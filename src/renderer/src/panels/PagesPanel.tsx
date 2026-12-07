@@ -87,7 +87,7 @@ import { ListPeek, Marked, Runs, fold, found } from '../components/ListText';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { PagesGroup } from './PagesGroup';
 import { saveOpenPost } from '../lib/post-draft';
-import { ancestorsOf, blockOf, dropOn, moved, outline, stepped, visiblePages, type Outline } from '../lib/page-outline';
+import { ancestorsOf, blockOf, dropOn, movesWithHint, moved, outline, stepped, visiblePages, type Outline } from '../lib/page-outline';
 import { routeWithin } from '@shared/page-tree';
 import { openImport } from './ImportDialog';
 import { StorefrontTemplates } from './Storefront';
@@ -1045,7 +1045,7 @@ export function PagesPanel() {
     const draft = isDraftPage(st, st.pages[id]);
     const within = place.get(id)?.parent;
     const under = blockOf(order, place, id).length - 1;
-    const withPages = under ? `with ${under === 1 ? 'its page' : `its ${under} pages`}` : undefined;
+    const withPages = movesWithHint(under);
     setMenuFor(id);
     const duplicate = async (asDraft: boolean) => {
       const r = await applyOps(
