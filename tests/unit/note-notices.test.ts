@@ -163,6 +163,18 @@ describe('a note a guest leaves while Notes & tasks is closed', () => {
     expect(said()).toEqual(['2 new notes from Ann (2) and Ann']);
   });
 
+  it('never lets one who has left take a name Share gives someone still there', () => {
+    const typed = { authorName: 'Ann (2)' };
+    store.setState({
+      live: { ...hosting('w1'), participants: [guest('g1', 'Ann'), guest('g2', 'Ann'), guest('g3', 'Ann (2)')] }
+    });
+    const a = note('a', typed);
+    leftBy('g3', a, old);
+    store.setState({ live: { ...hosting('w1'), participants: [guest('g1', 'Ann'), guest('g2', 'Ann')] } });
+    leftBy('g2', note('b'), a, old);
+    expect(said()).toEqual(['2 new notes from Ann (2) and Ann (2) (2)']);
+  });
+
   it('is not counted with one left in an earlier session', () => {
     left(note('a'), old);
     store.setState({ live: { ...hosting('w1'), runId: 'run-2' } });

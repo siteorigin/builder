@@ -23,14 +23,14 @@ function preview(text: string): string {
 type Said = { note: LiveNote; guestId: string };
 
 /**
- * The notice's words. Authors are named as Share names them ("Ann (2)"), those who have left after those still there,
- * all in one pass so no two ever read alike.
+ * The notice's words. Authors still there are named exactly as Share names them ("Ann (2)"); one who has left is then
+ * named around every name already given, so no two ever read alike.
  */
 function wording(said: readonly Said[], participants: Parameters<typeof distinctNames>[0]): string {
-  const here = new Set(participants.map((p) => p.guestId));
   const authors = new Map(said.map((x) => [x.guestId, x.note.authorName]));
-  const gone = [...authors].filter(([id]) => !here.has(id)).map(([guestId, displayName]) => ({ guestId, displayName }));
-  const names = distinctNames([...participants, ...gone]);
+  const names = distinctNames(participants);
+  for (const [guestId, displayName] of authors)
+    if (!names.has(guestId)) names.set(guestId, distinctNames([{ guestId, displayName }], names.values()).get(guestId)!);
   // One name for each guest, not for each spelling: two going by one name are two.
   const named = [...authors.keys()].map((id) => names.get(id)!);
   if (said.length === 1) return `${named[0]} left a note: “${preview(said[0].note.text)}”`;
