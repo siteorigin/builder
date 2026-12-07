@@ -97,6 +97,11 @@ const api: BuilderApi = {
   ai: bridge.namespace('ai'),
   notes: bridge.namespace('notes'),
   live: bridge.namespace('live'),
+  // Audio is sent, not asked: a batch every eighth of a second.
+  dictation: {
+    ...bridge.namespace('dictation'),
+    audio: (session: number, samples: Float32Array) => ipcRenderer.send('dictation:audio', session, samples)
+  },
   remote: { ...remote, join: releaseGate.during(remote.join) },
   on: ((channel: string, cb: (payload: unknown) => void) => {
     if (!ALLOWED_EVENTS.has(channel)) throw new Error(`Unknown channel ${channel}`);
@@ -106,6 +111,7 @@ const api: BuilderApi = {
   }) as BuilderApi['on'],
   componentPreviewResult: (requestId, results) => ipcRenderer.send('component-preview:result', requestId, results),
   previewControlResult: (requestId, result) => ipcRenderer.send('preview-control:result', requestId, result),
+  setPreviewScheme: (scheme) => ipcRenderer.send('preview:scheme', scheme),
   trace: (area, message) => ipcRenderer.send('app:trace', area, message),
   menuReady: () => ipcRenderer.send('menu:ready'),
   menuReceived: (id) => ipcRenderer.send('menu:received', id),

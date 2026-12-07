@@ -315,7 +315,8 @@ const createProject = shape({
   themeId: opt(str),
   variation: opt(nullable(str)),
   redesign: opt(bool),
-  attempt: opt(str)
+  attempt: opt(str),
+  source: opt(str)
 });
 /** A Shopify store as the Shopify settings name it (ShopifyDraft). */
 const shopifyDraft = shape({ mode: oneOf('mock', 'live'), shopDomain: str, publicToken: opt(str) });
@@ -406,6 +407,16 @@ export const IPC = {
   'app:gitRuntime': ch('app.gitRuntime'),
   'app:credentialProtection': ch('app.credentialProtection'),
   'app:setCredentialProtection': ch('app.setCredentialProtection', bool),
+  // The tier and the session are the dictation service's to check in full (tierOf, the session's number).
+  'dictation:status': ch('dictation.status'),
+  'dictation:download': ch('dictation.download', anything),
+  'dictation:pause': ch('dictation.pause', anything),
+  'dictation:remove': ch('dictation.remove', anything),
+  'dictation:revealFolder': ch('dictation.revealFolder'),
+  'dictation:openMicrophoneSettings': ch('dictation.openMicrophoneSettings'),
+  'dictation:check': ch('dictation.check'),
+  'dictation:start': ch('dictation.start'),
+  'dictation:stop': ch('dictation.stop', anything, anything),
   'app:setSettings': ch('app.setSettings', settingsPatch),
   'app:openExternal': ch('app.openExternal', str),
   'app:buildDetails': ch('app.buildDetails'),
@@ -424,10 +435,12 @@ export const IPC = {
   'projects:removeRecent': ch('projects.removeRecent', str),
   'projects:pinRecent': ch('projects.pinRecent', str, bool),
   'projects:create': ch('projects.create', createProject),
+  'projects:checkCreateDestination': ch('projects.checkCreateDestination', str, str, opt(str)),
   'projects:cancelCreate': ch('projects.cancelCreate'),
   'projects:websiteTools': ch('projects.websiteTools'),
   'projects:open': ch('projects.open', opt(str), opt(shape({ folder: opt(bool), replaces: opt(str), dropped: opt(bool) }))),
   'projects:chooseWordPress': ch('projects.chooseWordPress'),
+  'projects:chooseWebsiteFolder': ch('projects.chooseWebsiteFolder'),
   'projects:keptPicture': ch('projects.keptPicture', str),
   'projects:recentPicture': ch('projects.recentPicture', str),
   'projects:cancelOpen': ch('projects.cancelOpen', opt(num)),
@@ -751,6 +764,9 @@ export const IPC = {
   'ai:clearHistory': ch('ai.clearHistory', opt(str)),
   'ai:send': ch('ai.send', str, chatContext, opt(str), opt(recipient)),
   'ai:chooseTextFiles': ch('ai.chooseTextFiles'),
+  // The request's own checks are the handler's: readCaptureRequest reads the rectangles in full.
+  'ai:captureScreenshot': ch('ai.captureScreenshot', anything, str),
+  'ai:screenshot': ch('ai.screenshot', anything, str),
   'ai:saveGeneratedFile': ch('ai.saveGeneratedFile', str, str, str),
   'ai:stop': ch('ai.stop', str),
   'ai:answer': ch('ai.answer', str, str, either(str, shape({ assetId: str }))),
