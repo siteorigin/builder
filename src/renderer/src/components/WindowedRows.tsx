@@ -241,6 +241,30 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     if (Math.abs(delta) >= 1) box.scrollTop += delta;
   };
 
+  /** Whether a row now in the view went past the noted row, from one side of it in `was` (the rows' places before this
+   *  render) to the other: a move made where it shows (Move up or down, a drop), shown as it is. Holding the noted row
+   *  would scroll the moved row, or the rows it passed, out of the view instead. */
+  const movedPast = (was: Map<string, { group: string; index: number }>) => {
+    const a = anchor.current;
+    const box = shownBox();
+    const { at } = now.current;
+    const from = a ? was.get(a.key) : undefined;
+    const to = a ? at.get(a.key) : undefined;
+    const el = to ? groups.current.get(to.group) : undefined;
+    if (!a || !box || !from || !to || !el || from.group !== to.group) return false;
+    const top = box.getBoundingClientRect().top + box.clientTop;
+    const bottom = top + box.clientHeight;
+    for (const child of el.children) {
+      const key = (child as HTMLElement).dataset.row;
+      const p = key && key !== a.key ? was.get(key) : undefined;
+      const q = p ? at.get(key!) : undefined;
+      if (!p || !q || p.group !== from.group || (p.index < from.index) === (q.index < to.index)) continue;
+      const r = child.getBoundingClientRect();
+      if (r.height && r.bottom > top && r.top < bottom) return true;
+    }
+    return false;
+  };
+
   /** Move the window to the view; `remeasure` when the rows drawn may have changed size (a resize). */
   const move = (remeasure: boolean) => {
     const changed = remeasure && measure();
@@ -251,12 +275,13 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
   };
 
   // After every render: what was drawn is what the handlers read, its rows are measured, the first row in view is held
-  // where it was, and the window moves to the view, before the frame is painted.
+  // where it was (unless rows moved past it in the view), and the window moves to the view, before the frame is painted.
   useLayoutEffect(() => {
+    const was = now.current;
     now.current = { blocks, keep, win, at, byKey };
     if (revealed.current && keep.includes(revealed.current)) revealed.current = null;
     const changed = measure();
-    holdAnchor();
+    if (was.blocks === blocks || !movedPast(was.at)) holdAnchor();
     const next = windowNow();
     const moved = changed || gapMoved.current;
     gapMoved.current = false;

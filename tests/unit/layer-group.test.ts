@@ -49,7 +49,7 @@ interface EditorState {
   pageId: string | null;
   definitionMode: unknown;
   showSelection: number;
-  showMoved: { ref: ElementRef; revision: number } | null;
+  showMoved: { ref: ElementRef; revision: number; dir: -1 | 1 } | null;
   setState: (p: Partial<EditorState>) => void;
 }
 interface Plan {
@@ -429,13 +429,13 @@ describe('sections selected together in Layers', () => {
     setState({ showMoved: null });
     const picked = getState().selection;
     await actions.moveLayers(-1);
-    expect(getState().showMoved).toEqual({ ref: picked, revision: session.revision });
+    expect(getState().showMoved).toEqual({ ref: picked, revision: session.revision, dir: -1 });
     expect(getState().showMoved!.ref).toBe(picked);
     // One section alone, moved from the keyboard.
     const one = ref(home(), testimonials);
     setState({ selection: one, layerSet: null, showMoved: null });
     await actions.moveLayers(1);
-    expect(getState().showMoved).toEqual({ ref: one, revision: session.revision });
+    expect(getState().showMoved).toEqual({ ref: one, revision: session.revision, dir: 1 });
   });
 
   it('asks for nothing when no move happened, or the author picked something else meanwhile', async () => {

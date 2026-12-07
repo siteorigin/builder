@@ -713,9 +713,10 @@ export interface State {
   showSelection: number;
   /**
    * The selection a move just put somewhere else on the page, to be shown there once the page has the move's
-   * `revision` (issue #902): the selection itself is the same, so nothing else asks the page to scroll to it.
+   * `revision` (issue #902), and followed in Layers (#4169), one place up (`dir` -1) or down (1): the selection itself
+   * is the same, so nothing else asks the page or the tree to scroll to it.
    */
-  showMoved: { ref: ElementRef; revision: number } | null;
+  showMoved: { ref: ElementRef; revision: number; dir: -1 | 1 } | null;
   /** Bumped when the personal component library changes (#372), so Insert lists it again. */
   libraryVersion: number;
   pendingSave: number;

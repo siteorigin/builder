@@ -30,9 +30,9 @@ const ENTRY = [
   'window.store = useStore;',
   // ⇧⌘↑ and ⇧⌘↓ (the editor's own keys, not drawn here) and the menus' Move up and down.
   'window.moveLayers = moveLayers;',
-  // Main's side of an edit: the change applied, and the project's new copy sent with the reply, or after it when
-  // `window.lateCopy` (the two take separate ways, in either order).
-  "window.__bridge = { 'project.apply': async (batch) => { const s = useStore.getState().snapshot; const revision = s.revision + 1; const next = { ...s, state: applyOperations(s.state, batch.operations).state, revision }; if (window.lateCopy) setTimeout(() => useStore.setState({ snapshot: next }), 30); else useStore.setState({ snapshot: next }); return { ok: true, revision, results: [] }; } };"
+  // Main's side of an edit: the change applied, and the project's new copy drawn before the reply comes, or the reply
+  // first when `window.copyLast` (the two take separate ways, in either order).
+  "window.__bridge = { 'project.apply': async (batch) => { const s = useStore.getState().snapshot; const revision = s.revision + 1; const copy = () => useStore.setState({ snapshot: { ...s, state: applyOperations(s.state, batch.operations).state, revision } }); if (window.copyLast) setTimeout(copy, 30); else { copy(); await new Promise((r) => setTimeout(r, 30)); } return { ok: true, revision, results: [] }; } };"
 ].join('\n');
 
 /** The preload bridge: every call answers nothing, but those the page answers itself (`window.__bridge`, by path). */
@@ -370,12 +370,15 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
       // Past the panel's scroll of a new selection into view (60 ms after it), which a move must not need.
       await page.waitForTimeout(150);
     };
-    /** Move the selection one place, as ⇧⌘↑ / ⇧⌘↓ does, and wait for the tree to draw it there. */
-    const move = async (dir: -1 | 1) => {
+    /** Move the selection one place (`by`: as ⇧⌘↑ / ⇧⌘↓ does, unless given), and wait until the tree shows it there
+     *  and the move's reply has come. */
+    const move = async (dir: -1 | 1, by?: () => Promise<unknown>) => {
       const id = (await selected())!;
       const to = (await order()).indexOf(id) + dir;
-      await page.evaluate(`window.moveLayers(${dir})`);
+      const revision = (await page.evaluate<number>(`window.store.getState().snapshot.revision`)) + 1;
+      await (by ? by() : page.evaluate(`window.moveLayers(${dir})`));
       await settles(() => row(id).getAttribute('aria-posinset')).toBe(String(to + 1));
+      await settles(() => page.evaluate<number | null>(`window.store.getState().showMoved?.revision ?? null`)).toBe(revision);
       await frames();
       return { id, to };
     };
@@ -385,38 +388,60 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
       expect(await shown()).toEqual(expect.arrayContaining([id, beside]));
     };
 
-    // The project's new copy with the reply, then after it.
-    for (const late of [false, true]) {
-      await page.evaluate(`window.lateCopy = ${late}`);
-      // Up from near the top of the view, press after press.
-      await scrollTo(late ? 5000 : 3000);
+    for (const copyLast of [false, true]) {
+      await page.evaluate(`window.copyLast = ${copyLast}`);
+      // Up from near the top of the view, press after press, then once from the row's menu.
+      await scrollTo(copyLast ? 5000 : 3000);
       const top = (await shown())[1];
       await pick(top);
       for (let i = 0; i < 4; i++) await followed(await move(-1), -1);
       expect(await focused()).toBe(top);
+      const menu = async () => {
+        await row(top).locator('.layer-name').click({ button: 'right' });
+        await page.locator('[role="menuitem"]', { hasText: 'Move up' }).first().click();
+      };
+      await followed(await move(-1, menu), -1);
       // Down from near the bottom.
       const near = await shown();
       await pick(near[near.length - 2]);
       for (let i = 0; i < 4; i++) await followed(await move(1), 1);
     }
 
-    // A move that leaves the row in view, with room on the side it goes, leaves the view where it is.
+    // A move that leaves the row in view, with room on the side it goes, leaves the view where it is: from the middle,
+    // and from the first row in view, which rows then pass.
     await scrollTo(4000);
     const view = await shown();
     await pick(view[Math.floor(view.length / 2)]);
-    const still = await scrollTop();
+    let still = await scrollTop();
     await move(-1);
     await move(1);
     await move(1);
     expect(await scrollTop()).toBe(still);
+    const first = (await shown())[0];
+    await page.evaluate(
+      `${tree}.scrollTop += document.querySelector('.layers-tree [data-node="${first}"]').getBoundingClientRect().top - ${tree}.getBoundingClientRect().top`
+    );
+    await frames();
+    await pick(first);
+    still = await scrollTop();
+    await followed(await move(1), 1);
+    await followed(await move(1), 1);
+    expect(await scrollTop()).toBe(still);
 
-    // Several moved together: the primary row is followed.
+    // Several moved together, the primary row leading: it is followed up, then down.
     await scrollTo(2000);
-    const two = await shown();
-    await pick(two[1]);
-    await pick(two[2], true);
-    await settles(() => page.evaluate<number>(`document.querySelectorAll('.layers-tree [aria-selected="true"]').length`)).toBe(2);
+    const upper = await shown();
+    await pick(upper[3]);
+    await pick(upper[1], true);
+    const count = () => page.evaluate<number>(`document.querySelectorAll('.layers-tree [aria-selected="true"]').length`);
+    await settles(count).toBe(3);
+    expect(await selected()).toBe(upper[1]);
     for (let i = 0; i < 4; i++) await followed(await move(-1), -1);
+    const lower = await shown();
+    await pick(lower[lower.length - 4]);
+    await pick(lower[lower.length - 2], true);
+    await settles(count).toBe(3);
+    for (let i = 0; i < 4; i++) await followed(await move(1), 1);
   });
 
   it('opens the branches around a selection made elsewhere and scrolls its row into view, leaving focus where it is', async () => {
