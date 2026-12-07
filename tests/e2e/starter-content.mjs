@@ -119,7 +119,7 @@ try {
     'Contact › Contact details › Contact methods › Email › Value',
     'Contact › Contact details › Contact methods › Email › Link',
     'Contact › Contact details › Action link',
-    'Shared footer › Contact details › hello@example.com › Label',
+    'Shared footer › Contact details › hello@example.com › Text shown',
     'Shared footer › Contact details › hello@example.com › Destination'
   ]);
   await email.getByRole('button', { name: 'Open Contact › Contact details › Action link in the inspector' }).click();
