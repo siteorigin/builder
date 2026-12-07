@@ -227,6 +227,8 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       ]);
       const copy = JSON.parse(readFileSync((await download.path())!, 'utf8'));
       expect(copy).toMatchObject({ format: 'siteorigin-editorial-submission', mailboxId: world.mailboxId, envelope });
+      // With the proof the owner's Builder checks the writer's device by.
+      expect(copy.signer).toEqual(message.signer);
       // Every part of the body and the photo, exactly as the mailbox holds them.
       expect(copy.body).toEqual(message.body);
       expect(copy.attachments).toEqual(frames.map((chunks) => chunks.map((f) => toBase64Url(f))));
@@ -304,10 +306,24 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
 
       // Removing the link in one tab clears it from the other as well: nothing of it stays on screen.
       await a.page.getByRole('button', { name: 'Remove from this browser' }).click();
-      await a.page.getByRole('button', { name: 'Remove', exact: true }).click();
+      await a.page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
       await a.page.getByRole('heading', { name: 'Removed' }).waitFor();
       await b.page.getByRole('heading', { name: 'Removed' }).waitFor();
       expect(await b.page.locator('.title-input').count()).toBe(0);
+      // And from the browser's storage: the grant, its draft and its photo.
+      const left = await a.page.evaluate(`new Promise((resolve, reject) => {
+        const request = indexedDB.open('siteorigin-writer');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const names = ['grants', 'drafts', 'photos', 'outbox', 'sealed'];
+          const tx = request.result.transaction(names);
+          Promise.all(names.map((name) => new Promise((done) => {
+            const count = tx.objectStore(name).count();
+            count.onsuccess = () => done(count.result);
+          }))).then((counts) => resolve(counts.reduce((a, b) => a + b, 0)));
+        };
+      })`);
+      expect(left).toBe(0);
       expect([...a.problems, ...b.problems]).toEqual([]);
     } finally {
       await a.context.close();

@@ -258,7 +258,10 @@ describe('what the writer is told about a submission', () => {
   });
 
   it('says one never confirmed will not be once the link has ended, and leaves one already queued as it is', () => {
-    expect(submissionStatus(record({ state: 'uploading' }), NOW, NOW)).toMatchObject({ label: 'Not confirmed', urgeDownload: true });
+    const ended = submissionStatus(record({ state: 'uploading' }), NOW, NOW);
+    expect(ended).toMatchObject({ label: 'Not confirmed', urgeDownload: true });
+    // Never that it was not sent: its answer may have been lost on the way.
+    expect(ended.detail).toMatch(/before the mailbox confirmed it/);
     expect(submissionStatus(record(), NOW, NOW - DAY).label).toBe('Not confirmed');
     expect(submissionStatus(record({ state: 'uploading' }), NOW, NOW + DAY).label).toBe('Sending');
     expect(submissionStatus(record({ state: 'queued', receipt: receipt(NOW + 30 * DAY) }), NOW, NOW).label).toBe('Queued for owner');

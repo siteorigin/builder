@@ -7,6 +7,14 @@ import { linkFrom, WRITER_LINK_TYPES } from './editable';
  * hands focus back to what opened it.
  */
 
+/** Every dialog open now, each with how to cancel it. */
+const open = new Set<() => void>();
+
+/** Cancel every open dialog, as Escape would: the page it belonged to is going away. */
+export function dismissDialogs(): void {
+  for (const cancel of [...open]) cancel();
+}
+
 function modal<T>(build: (close: (value: T) => void) => { title: string; body: Node[]; cancelValue: T }): Promise<T> {
   return new Promise((resolve) => {
     const titleId = uid('dialog-title');
@@ -15,11 +23,14 @@ function modal<T>(build: (close: (value: T) => void) => { title: string; body: N
     const close = (value: T) => {
       if (settled) return;
       settled = true;
+      open.delete(cancel);
       dialog.close();
       dialog.remove();
       resolve(value);
     };
     const { title, body, cancelValue } = build(close);
+    const cancel = () => close(cancelValue);
+    open.add(cancel);
     dialog.append(h('h2', { id: titleId }, title), ...body);
     dialog.addEventListener('cancel', (e) => {
       e.preventDefault();

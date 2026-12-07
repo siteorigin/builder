@@ -5,8 +5,8 @@ import './jitless';
 import type { Brief } from '../../src/shared/editorial/briefs';
 import { MailboxClient } from './api';
 import { claimLink, finishClaim, pendingClaims, type ClaimFailure } from './claim';
-import { all, askToPersist, forgetClaim, forgetGrant, get, type GrantRecord } from './db';
-import { confirmDialog } from './dialogs';
+import { all, askToPersist, claimState, forgetClaim, forgetGrant, get, type GrantRecord } from './db';
+import { confirmDialog, dismissDialogs } from './dialogs';
 import { h, icon, ICONS } from './dom';
 import { entryWriter, type WriterView } from './editor';
 import { refreshDecisions, refreshDelivery, send } from './outbox';
@@ -39,6 +39,8 @@ const begin = () => ++navigation;
 const current = (nav: number) => nav === navigation;
 
 function show(...children: (Node | string | null)[]): void {
+  // A dialog the last screen opened (a photo picker, a link) goes with it.
+  dismissDialogs();
   view?.dispose();
   view = null;
   whenOnline = null;
@@ -88,6 +90,8 @@ const CLAIM_COPY: Record<ClaimFailure, [string, string, boolean]> = {
 
 async function openLink(fragment: string): Promise<void> {
   const nav = begin();
+  // The tab is leaving whatever link it showed: news of that link (its removal elsewhere) no longer concerns it.
+  stopSync();
   show(card('Opening the link…', 'Checking the link with the site’s mailbox.'));
   const outcome = await claimLink(client, fragment);
   if (!current(nav)) return;
@@ -118,10 +122,13 @@ async function openHeld(): Promise<void> {
   if (grants.length === 1) return openGrant(grants[0]);
   if (!grants.length && stalled.length) {
     // A link this browser began to open, cut off before the mailbox answered: finished when the mailbox is reachable.
+    const several = stalled.length > 1;
     show(
       card(
-        'The link is not open yet',
-        'This browser began opening a link for this site and could not reach the site’s mailbox to finish. It is tried again when the browser is back online.',
+        several ? 'The links are not open yet' : 'The link is not open yet',
+        several
+          ? `This browser began opening ${stalled.length} links for this site and could not reach the site’s mailbox to finish. They are tried again when the browser is back online.`
+          : 'This browser began opening a link for this site and could not reach the site’s mailbox to finish. It is tried again when the browser is back online.',
         h(
           'div',
           { class: 'row' },
@@ -135,13 +142,22 @@ async function openHeld(): Promise<void> {
                 click: async () => {
                   const at = navigation;
                   const confirmed = await confirmDialog(
-                    'Remove this link from this browser?',
-                    'The link may already be bound to this browser, so it may not open anywhere else: ask the site owner for a new one to write.',
+                    several ? `Remove these ${stalled.length} links from this browser?` : 'Remove this link from this browser?',
+                    several
+                      ? 'They may already be bound to this browser, so they may not open anywhere else: ask the site owner for new ones to write.'
+                      : 'The link may already be bound to this browser, so it may not open anywhere else: ask the site owner for a new one to write.',
                     'Remove',
                     true
                   );
                   if (!confirmed || !current(at)) return;
-                  for (const pending of stalled) await forgetClaim(pending);
+                  for (const pending of stalled) {
+                    // Finished in another tab while the question was up: the removal still stands, for the grant it made.
+                    const { grant } = await claimState(pending.lookupId);
+                    if (grant && grant.device.publicKey === pending.device.publicKey) {
+                      await forgetGrant(grant.key);
+                      tabs?.postMessage({ removed: grant.key });
+                    } else await forgetClaim(pending);
+                  }
                   if (current(at)) void openHeld();
                 }
               }
