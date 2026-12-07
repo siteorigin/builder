@@ -744,14 +744,19 @@ export function Toolbar() {
       checked: gridShown,
       toggle: true,
       shortcut: canvasKeys('column-grid'),
-      disabled: mode !== 'edit',
-      description: mode !== 'edit' ? 'Shown in Edit only.' : 'Columns over the page, never part of the website.',
+      disabled: mode !== 'edit' || !!definitionMode?.studio,
+      description:
+        mode !== 'edit'
+          ? 'Shown in Edit only.'
+          : definitionMode?.studio
+            ? 'Shown over pages, not in Component Studio.'
+            : 'Columns over the page, never part of the website.',
       onSelect: () => void runCanvasCommand('column-grid')
     },
     { id: 'column-grid-settings', label: 'Column grid settings…', onSelect: () => setState({ modal: { kind: 'column-grid' } }) }
   ];
   // What Zoom's trigger says beside the scale while the canvas shows reduced motion, or the column grid in Edit.
-  const gridOn = gridShown && mode === 'edit';
+  const gridOn = gridShown && mode === 'edit' && !definitionMode?.studio;
   const motionNote = `${reducedMotion ? '; reduced motion' : ''}${gridOn ? '; column grid' : ''}`;
   const openSettings = () => setState({ modal: { kind: 'settings' } });
   // The field shows four digits, and no width past four is allowed: a longer draft scrolls inside it, so it is refused

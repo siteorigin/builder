@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   autoColumns,
   COLUMN_GRID_DEFAULTS,
+  COLUMN_GRID_LIMITS,
   columnGridLayout,
   gridFill,
   parseColumnGridSettings,
@@ -60,6 +61,11 @@ describe('the column grid', () => {
     expect(g.columns[0].width).toBeCloseTo((960 - 5 * 20) / 6);
     // A margin wider than the max width leaves: the content is narrower than the max width.
     expect(columnGridLayout(1000, settings({ margin: 200, maxWidth: 960 }), site)!.width).toBe(600);
+    // No gutter and no margin are sizes too, not the site's.
+    const flush = columnGridLayout(1000, settings({ columns: 4, gutter: 0, margin: 0 }), site)!;
+    expect(flush.gutter).toBe(0);
+    expect(flush.left).toBe(0);
+    expect(flush.columns.map((c) => c.left)).toEqual([0, 250, 500, 750]);
   });
 
   it('fall back to set sizes where the page has not said', () => {
@@ -85,6 +91,8 @@ describe('the column grid', () => {
     expect(
       parseColumnGridSettings({ columns: 99, gutter: -5, margin: 12.6, maxWidth: 'wide', color: '#ABCDEF', opacity: 0, numbers: true })
     ).toEqual({ columns: 24, gutter: 0, margin: 13, maxWidth: null, color: '#abcdef', opacity: 5, numbers: true });
+    expect(parseColumnGridSettings({ maxWidth: 50 }).maxWidth).toBe(COLUMN_GRID_LIMITS.maxWidth.min);
+    expect(parseColumnGridSettings({ maxWidth: 1e9 }).maxWidth).toBe(COLUMN_GRID_LIMITS.maxWidth.max);
     expect(parseColumnGridSettings({ color: 'red', opacity: Number.NaN, numbers: 'yes' })).toMatchObject({
       color: COLUMN_GRID_DEFAULTS.color,
       opacity: COLUMN_GRID_DEFAULTS.opacity,
@@ -138,5 +146,6 @@ describe('the column grid’s settings on this computer', () => {
     // Emptied back to the site's own.
     store.setColumnGrid({ columns: null, gutter: null });
     expect(store.getState().columnGrid).toMatchObject({ columns: null, gutter: null });
+    expect(JSON.parse(kept.get('siteorigin.columnGrid')!)).toMatchObject({ columns: null, gutter: null });
   });
 });

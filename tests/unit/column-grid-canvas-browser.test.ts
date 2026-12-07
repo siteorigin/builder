@@ -156,6 +156,8 @@ describe.skipIf(!browserInstalled)('the canvas’s column grid (#4514)', { timeo
   const sizes = (watch: number, width: number, content: number | null = 600, gutter: number | null = 30) =>
     send('columnGridMeasured', { watch, width, content, gutter });
   const grid = () => page.locator('[data-testid="column-grid"]');
+  /** Once what the page has sent has reached the canvas and been drawn. */
+  const settle = () => page.evaluate('new Promise((r) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 50))');
   /** Each column as drawn: its left edge and width in the frame's pixels, as the canvas places it (this harness loads
    *  no stylesheets, so they are read from the column's own style). */
   const columns = () =>
@@ -180,6 +182,8 @@ describe.skipIf(!browserInstalled)('the canvas’s column grid (#4514)', { timeo
     const cols = await columns();
     expect(cols[0].left).toBe(150);
     expect(cols[7].left + cols[7].width).toBe(750);
+    // Numbered only when asked.
+    expect(await grid().locator('.ov-grid-num').count()).toBe(0);
     // Under everything else drawn on the page, and never what a click lands on.
     expect(await page.locator('.overlay-clip > :first-child').getAttribute('data-testid')).toBe('column-grid');
     // Nothing in it takes the pointer or the keyboard (the overlay's stylesheet keeps clicks off it), and assistive
@@ -200,6 +204,10 @@ describe.skipIf(!browserInstalled)('the canvas’s column grid (#4514)', { timeo
     await expect.poll(async () => (await columns()).length).toBe(4);
     expect((await columns()).map((c) => c.width)).toEqual([150, 150, 150, 150]);
     expect(await grid().locator('.ov-grid-num').allInnerTexts()).toEqual(['1', '2', '3', '4']);
+    // Zoomed out until the columns are too close for their numbers to be read, none is drawn.
+    await set({ zoom: 0.1 });
+    await expect.poll(() => grid().locator('.ov-grid-num').count()).toBe(0);
+    expect(await grid().locator('.ov-grid-col').count()).toBe(4);
     expect(
       await grid()
         .locator('.ov-grid-col')
@@ -221,6 +229,10 @@ describe.skipIf(!browserInstalled)('the canvas’s column grid (#4514)', { timeo
     expect(await grid().count()).toBe(0);
     await sizes(second, 900);
     await expect.poll(async () => (await columns())[0]?.left).toBe(150);
+    // Nor from a watch the canvas never started (at 800px wide and 10px apart, the first column would start at 50px).
+    await sizes(second + 1, 900, 800, 10);
+    await settle();
+    expect((await columns())[0].left).toBe(150);
     // The frame made wider: nothing is drawn until the page says the sizes at its new width.
     await set({ viewport: 1280 });
     await expect.poll(() => grid().count()).toBe(0);
@@ -232,14 +244,17 @@ describe.skipIf(!browserInstalled)('the canvas’s column grid (#4514)', { timeo
 
   it('hides in Preview and when turned off, and tells the page to stop', async () => {
     await set({ columnGridShown: true });
-    await sizes(await watching(), 900);
+    const first = await watching();
+    await sizes(first, 900);
     await grid().waitFor({ state: 'attached' });
     await set({ mode: 'preview' });
     await expect.poll(() => grid().count()).toBe(0);
     await expect.poll(async () => (await asked()).at(-1)).toEqual({ on: false });
     // Back in Edit it is drawn again, from a new watch.
     await set({ mode: 'edit' });
+    await expect.poll(async () => (await asked()).at(-1)?.on).toBe(true);
     const again = await watching();
+    expect(again).toBeGreaterThan(first);
     await sizes(again, 900);
     await grid().waitFor({ state: 'attached' });
     await set({ columnGridShown: false });

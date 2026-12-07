@@ -39,13 +39,16 @@ export function ColumnGridDialog() {
   const read = (key: Sized | 'opacity') => {
     const { min, max } = COLUMN_GRID_LIMITS[key];
     const r = readNumberDraft(draft[key], { min, max });
-    // A count of columns is a whole number; a size may be any.
-    if ('value' in r && key === 'columns' && !Number.isInteger(r.value)) return { problem: `Use a whole number from ${min} to ${max}.` };
+    // Every field keeps a whole number (a count, CSS pixels, a percent): a fraction is refused rather than rounded away.
+    if ('value' in r && !Number.isInteger(r.value)) return { problem: `Use a whole number from ${min} to ${max}.` };
     // Opacity always has a value: an emptied field is refused rather than taken as none.
     if ('empty' in r && key === 'opacity') return { problem: `Type a number from ${min} to ${max}.` };
     return r;
   };
-  const problems = { ...Object.fromEntries(SIZES.map(({ key }) => [key, read(key)])), opacity: read('opacity') };
+  const problems = Object.fromEntries((['columns', 'maxWidth', 'margin', 'gutter', 'opacity'] as const).map((k) => [k, read(k)])) as Record<
+    Sized | 'opacity',
+    ReturnType<typeof read>
+  >;
   const problemOf = (key: Sized | 'opacity') => {
     const r = problems[key];
     return r && 'problem' in r ? r.problem : null;
@@ -73,8 +76,9 @@ export function ColumnGridDialog() {
     setColor(COLUMN_GRID_DEFAULTS.color);
     setNumbers(COLUMN_GRID_DEFAULTS.numbers);
   };
+  // Enter in a number field applies; a held Enter (the one that opened the dialog, say) doesn't.
   const onEnter = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.nativeEvent.isComposing) apply();
+    if (e.key === 'Enter' && !e.repeat && !e.nativeEvent.isComposing) apply();
   };
   return (
     <Modal
@@ -113,13 +117,7 @@ export function ColumnGridDialog() {
           </Field>
         ))}
         <Field label="Color">
-          <input
-            className="column-grid-color"
-            type="color"
-            value={color}
-            onChange={(e) => setColor(e.target.value.toLowerCase())}
-            onKeyDown={onEnter}
-          />
+          <input className="column-grid-color" type="color" value={color} onChange={(e) => setColor(e.target.value.toLowerCase())} />
         </Field>
         <Field label="Opacity" hint="In percent." error={problemOf('opacity')}>
           <input

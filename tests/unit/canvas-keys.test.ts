@@ -175,8 +175,11 @@ describe('a canvas command', () => {
     expect(getState().mode).toBe('edit');
   });
 
-  it('shows and hides the column grid in Edit, once per press, and leaves Preview’s key alone', () => {
+  it('shows and hides the column grid in Edit, once per press, and leaves Preview’s and Component Studio’s key alone', () => {
     setState({ columnGridShown: false });
+    // A held key turns nothing on either.
+    expect(runCanvasCommand('column-grid', true)).toBe(true);
+    expect(getState().columnGridShown).toBe(false);
     expect(runCanvasCommand('column-grid')).toBe(true);
     expect(getState().columnGridShown).toBe(true);
     // Held down, it doesn't flicker on and off.
@@ -188,6 +191,11 @@ describe('a canvas command', () => {
     setState({ mode: 'preview' });
     expect(runCanvasCommand('column-grid')).toBe(false);
     expect(getState().columnGridShown).toBe(false);
+    // Component Studio shows a component on its own, with no page's columns to draw.
+    setState({ mode: 'edit', definitionMode: { definitionId: 'c1', studio: {} } });
+    expect(runCanvasCommand('column-grid')).toBe(false);
+    expect(getState().columnGridShown).toBe(false);
+    setState({ definitionMode: null });
     // Nothing about it is kept for the project.
     expect(saveLocalState).not.toHaveBeenCalled();
   });
@@ -233,6 +241,7 @@ describe('the canvas’s keys from the preview frame', () => {
     // From the page: kept from the page and the menu, and sent to the editor.
     expect(canvasKeyRoute(chord(), true, true)).toBe('forward');
     expect(canvasKeyRoute(chord({ key: 'P', code: 'KeyP' }), true, true)).toBe('forward');
+    expect(canvasKeyRoute(chord({ key: '&', code: 'Digit7' }), true, true)).toBe('forward');
     expect(canvasKeyRoute(chord({ meta: false, ctrl: true, key: ')', code: 'Digit0' }), false, true)).toBe('forward');
     // From the editor's own document: no copy, which focus moving into the page could run a second time.
     expect(canvasKeyRoute(chord(), true, false)).toBe('editor');

@@ -8,6 +8,11 @@ import { send } from './dom.js';
 const CONTENT = '--so-container-content';
 const GUTTER = '--so-container-gutter';
 const HIDDEN = 'display:block;margin:0;border:0;box-sizing:content-box;visibility:hidden;pointer-events:none;';
+/**
+ * What the probe takes for a property the site leaves out: far past any real size, so a property set or taken away
+ * always moves the probe (from none to 0px included), and its observer hears of it.
+ */
+const NONE = '100000px';
 
 /**
  * The watch while the editor draws the grid: the editor's number for it (`id`), the boxes it measures with, their
@@ -32,6 +37,7 @@ export function columnGridMessage(p) {
 export function stopColumnGrid() {
   if (!grid) return;
   grid.observer.disconnect();
+  removeEventListener('resize', sample);
   grid.host.remove();
   grid = null;
 }
@@ -44,7 +50,7 @@ function startWatch() {
   // No content of its own: its box is its padding, as wide as the content's widest and as tall as its margin. Each
   // side on its own, so a property the site leaves out zeroes only its own side.
   const probe = document.createElement('so-measure');
-  probe.style.cssText = `position:absolute;left:0;top:0;width:0;height:0;min-width:0;min-height:0;max-width:none;max-height:none;padding:0;padding-top:var(${GUTTER});padding-left:var(${CONTENT});${HIDDEN}`;
+  probe.style.cssText = `position:absolute;left:0;top:0;width:0;height:0;min-width:0;min-height:0;max-width:none;max-height:none;padding:0;padding-top:var(${GUTTER},${NONE});padding-left:var(${CONTENT},${NONE});${HIDDEN}`;
   host.appendChild(probe);
   document.documentElement.appendChild(host);
   // The window changing size moves the host; a site style changing (shown before its save, or saved) moves the probe,
@@ -52,6 +58,8 @@ function startWatch() {
   const observer = new ResizeObserver(() => sample());
   observer.observe(host);
   observer.observe(probe, { box: 'border-box' });
+  // A root that is transformed and sized holds the fixed host still as the window changes width: the window says so.
+  addEventListener('resize', sample);
   return { id: 0, host, probe, observer, last: null };
 }
 

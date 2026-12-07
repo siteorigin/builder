@@ -34,9 +34,10 @@ export function runCanvasCommand(command: CanvasCommand, repeat = false): boolea
     case 'switch-mode':
       if (!repeat) setMode(s.mode === 'edit' ? 'preview' : 'edit');
       return true;
-    // The grid is Edit's alone: Preview shows the page as a visitor sees it, and the key goes on there. Once per press.
+    // The grid is Edit's alone, over the site's pages: Preview shows the page as a visitor sees it, and the key goes on
+    // there; Component Studio shows a component on its own, with no page's columns to line it up with. Once per press.
     case 'column-grid':
-      if (s.mode !== 'edit') return false;
+      if (s.mode !== 'edit' || s.definitionMode?.studio) return false;
       if (!repeat) setState({ columnGridShown: !s.columnGridShown });
       return true;
   }

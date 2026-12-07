@@ -87,10 +87,13 @@ describe.skipIf(!browserInstalled)('the page’s sizes for the column grid (#451
     await expect.poll(last).toEqual({ watch: 2, width: 390, content: 1200, gutter: 20 });
     await frameWidth(1000);
     await expect.poll(last).toEqual({ watch: 2, width: 1000, content: 1200, gutter: 40 });
+    // Wider still, past the clamp's most: only the width changes.
+    await frameWidth(1100);
+    await expect.poll(last).toEqual({ watch: 2, width: 1100, content: 1200, gutter: 40 });
     // Started again (another page shown, say), it says the sizes at once under the new number, unchanged as they are.
     const before = (await reports()).length;
     await post('columnGrid', { on: true, watch: 3 });
-    await expect.poll(last).toEqual({ watch: 3, width: 1000, content: 1200, gutter: 40 });
+    await expect.poll(last).toEqual({ watch: 3, width: 1100, content: 1200, gutter: 40 });
     expect((await reports()).length).toBe(before + 1);
     // Still one set of measuring boxes.
     expect(await probes()).toEqual({ all: 2, inBody: 0 });
@@ -103,8 +106,26 @@ describe.skipIf(!browserInstalled)('the page’s sizes for the column grid (#451
       `const s = document.createElement('style'); s.id = 'live-token'; s.textContent = ':root{--so-container-content:60%}'; document.head.append(s)`
     );
     await expect.poll(last).toEqual({ watch: 4, width: 700, content: 420, gutter: 35 });
-    await frame.evaluate(`document.getElementById('live-token').textContent = ':root{--so-container-gutter:initial}'`);
+    const restyle = (css: string) => frame.evaluate(`document.getElementById('live-token').textContent = ${JSON.stringify(css)}`);
+    await restyle(':root{--so-container-gutter:initial}');
     await expect.poll(last).toEqual({ watch: 4, width: 700, content: 1200, gutter: null });
+    // From none to nothing at all: a size the site now sets, at zero.
+    await restyle(':root{--so-container-gutter:0px}');
+    await expect.poll(last).toEqual({ watch: 4, width: 700, content: 1200, gutter: 0 });
+    await restyle(':root{--so-container-content:initial}');
+    await expect.poll(last).toEqual({ watch: 4, width: 700, content: null, gutter: 35 });
+  });
+
+  it('follows the window’s width over a root that holds its measuring boxes still', async () => {
+    await frameWidth(1000);
+    // A transformed root of its own width is what a fixed box sizes to, whatever the window does.
+    await frame.evaluate(
+      `const s = document.createElement('style'); s.id = 'live-token'; s.textContent = 'html{transform:translateZ(0);width:600px}'; document.head.append(s)`
+    );
+    await post('columnGrid', { on: true, watch: 7 });
+    await expect.poll(last).toEqual({ watch: 7, width: 1000, content: 1200, gutter: 40 });
+    await frameWidth(1100);
+    await expect.poll(last).toEqual({ watch: 7, width: 1100, content: 1200, gutter: 40 });
   });
 
   it('stops when the grid is turned off: its boxes leave the page and nothing more is said', async () => {
