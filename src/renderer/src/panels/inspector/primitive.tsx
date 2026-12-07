@@ -224,7 +224,7 @@ export function PrimitiveInspector({
         {node.kind === 'image' && !isBinding(node.image) && (
           <div className="field" role="group" aria-label="Image" data-field="image">
             <FieldHome root={`${owner.kind}:${owner.id}:${node.id}:image`} alive={nodeAlive(owner, node.id)}>
-              <ImageEditor value={node.image} onChange={(v) => content('image', v)} state={state} />
+              <ImageEditor value={node.image} onChange={(v, edit) => content('image', v, edit)} state={state} />
             </FieldHome>
           </div>
         )}

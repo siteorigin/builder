@@ -240,7 +240,10 @@ function state(): ProjectState {
     },
     assets: { assets: { photo: image('photo'), clip: image('clip', { kind: 'video', mime: 'video/mp4' }) } },
     collections: {
-      nouvelles: { settings: { id: 'nouvelles', route: '/nouvelles', language: 'fr' }, entries: { e1: { id: 'e1', title: 'Le déménagement' } } },
+      nouvelles: {
+        settings: { id: 'nouvelles', route: '/nouvelles', language: 'fr' },
+        entries: { e1: { id: 'e1', title: 'Le déménagement' } }
+      },
       blog: { settings: { id: 'blog', route: '/blog' }, entries: { e2: { id: 'e2', title: 'Moving day' } } }
     }
   } as unknown as ProjectState;

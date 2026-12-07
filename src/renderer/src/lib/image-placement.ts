@@ -92,8 +92,7 @@ export function placementNearbyText(state: ProjectState, tree: NodeTree, nodeId:
     if (at + d < order.length) sideRank.set(order[at + d], d * 2);
   }
   const far = chain.length + 1;
-  const rank = (x: (typeof content)[number]) =>
-    row(x) ? -1 : (shared(x.c.nodeId) ?? far + (sideRank.get(x.section) ?? order.length * 2));
+  const rank = (x: (typeof content)[number]) => (row(x) ? -1 : (shared(x.c.nodeId) ?? far + (sideRank.get(x.section) ?? order.length * 2)));
   const ranked = content.map((x, i) => ({ x, i, r: rank(x) })).sort((a, b) => a.r - b.r || a.i - b.i);
   return upTo(ranked.map((y) => y.x.line));
 }

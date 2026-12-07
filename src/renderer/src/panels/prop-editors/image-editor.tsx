@@ -2,7 +2,7 @@ import { type ReactNode, useContext, useId, useRef, useState, useEffect } from '
 import { ImageOff, Image as ImageIcon, TriangleAlert, ImagePlus, Upload } from 'lucide-react';
 import type { ProjectState, ImageValue } from '@shared/types';
 import { copiesWrong } from '@shared/api';
-import { useStore, api } from '../../store';
+import { useStore, api, type PendingEdit } from '../../store';
 import { Tooltip } from '../../components/Tooltip';
 import { useLockedFields, useFieldHome, InfoTip, Field, DraftInput, SwitchRow } from '../../components/ui';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -51,6 +51,9 @@ export function SiteImageField({
   );
 }
 
+/** A description written with AI is its own undo step, whatever was typed in the field a moment before. */
+const OWN_STEP: PendingEdit = { operations: [], separate: true };
+
 /** Images whose description was kept from the picture they replaced and not yet checked, by field, image and
  *  description: the flag outlives the editor (a list item closed and opened again) until the description is checked or
  *  changed, and belongs to the one field it was raised in. */
@@ -83,7 +86,8 @@ export function ImageEditor({
   undescribed
 }: {
   value: ImageValue;
-  onChange: (v: ImageValue) => void;
+  /** `edit`: a change that is its own undo step (a description written with AI), never joined to the field's last edit. */
+  onChange: (v: ImageValue, edit?: PendingEdit) => void;
   state: ProjectState;
   title?: string;
   plain?: PlainImage;
@@ -319,9 +323,9 @@ export function ImageEditor({
     }),
     write: (alt) => {
       setCarried(false);
-      onChange({ ...latest.current, alt });
+      onChange({ ...latest.current, alt }, OWN_STEP);
     },
-    decorate: () => onChange({ ...latest.current, decorative: true }),
+    decorate: () => onChange({ ...latest.current, decorative: true }, OWN_STEP),
     request: () => place?.(itemId) ?? null,
     field: `${field}\u0000${v.assetId ?? ''}`,
     name: title ? `${title} description` : 'Image description',

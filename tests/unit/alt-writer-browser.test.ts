@@ -41,13 +41,14 @@ const ENTRY = [
     JSON.stringify(DEV) +
     ' } });',
   'window.writes = [];',
+  'window.edits = [];',
   'function Host({ state, start, placed }) {',
   '  const [value, setValue] = useState(start);',
   '  const [locked, setLocked] = useState(false);',
   '  window.value = () => value;',
   '  window.replace = setValue;',
   '  window.lock = setLocked;',
-  '  const editor = h(LockedFields, { value: locked }, h(ImageEditor, { value, state, onChange: (v) => { window.writes.push(v); setValue(v); } }));',
+  '  const editor = h(LockedFields, { value: locked }, h(ImageEditor, { value, state, onChange: (v, edit) => { window.writes.push(v); window.edits.push(edit ?? null); setValue(v); } }));',
   `  return placed ? h(ImagePlaceContext.Provider, { value: () => (${JSON.stringify(PLACE)}) }, editor) : editor;`,
   '}',
   'window.image = (state, start, placed) => {',
@@ -171,7 +172,8 @@ describe.skipIf(!browserInstalled)('Write with AI on an image placement’s desc
     ] as const);
   const writes = () => page.evaluate<ImageValue[]>('window.writes');
   const requests = () => page.evaluate<DescribeImageRequest[]>('window.described.requests');
-  const answer = (r: DescribeImageResult) => page.evaluate((r) => (window as unknown as { described: { answer(r: unknown): void } }).described.answer(r), r);
+  const answer = (r: DescribeImageResult) =>
+    page.evaluate((r) => (window as unknown as { described: { answer(r: unknown): void } }).described.answer(r), r);
   const description = () => page.getByRole('textbox', { name: 'Image description' });
   const write = () => page.getByRole('button', { name: 'Write with AI: Image description' });
   const by = { provider: 'openai', model: 'gpt-6-luna' } as const;
@@ -190,6 +192,8 @@ describe.skipIf(!browserInstalled)('Write with AI on an image placement’s desc
     expect(await write().isDisabled()).toBe(true);
     await answer({ ok: true, description: { kind: 'alt', text: 'Five bakers in aprons outside the shop' }, by });
     await expect.poll(writes).toEqual([{ assetId: 'team', alt: 'Five bakers in aprons outside the shop' }]);
+    // Its own undo step, never joined to what was typed in the field a moment before.
+    expect(await page.evaluate('window.edits')).toEqual([{ operations: [], separate: true }]);
     expect(await description().inputValue()).toBe('Five bakers in aprons outside the shop');
     expect(await page.getByRole('button', { name: 'Cancel' }).count()).toBe(0);
     expect((await said()).join(' ')).toContain('Description written.');
@@ -257,7 +261,9 @@ describe.skipIf(!browserInstalled)('Write with AI on an image placement’s desc
     await write().click();
     await expect.poll(requests).toHaveLength(1);
     await answer({ ok: true, description: { kind: 'decorative' }, by });
-    await expect.poll(() => page.locator('[data-alt-ai="decorative"]').getByText('This picture looks decorative.', { exact: false }).count()).toBe(1);
+    await expect
+      .poll(() => page.locator('[data-alt-ai="decorative"]').getByText('This picture looks decorative.', { exact: false }).count())
+      .toBe(1);
     // Heard as well as shown.
     expect((await said()).join(' ')).toContain('This picture looks decorative.');
     expect(await writes()).toEqual([]);
@@ -275,7 +281,7 @@ describe.skipIf(!browserInstalled)('Write with AI on an image placement’s desc
     await answer({ ok: false, reason: 'unavailable', unavailable: 'no-key', message });
     await expect.poll(() => page.locator('[data-alt-ai="problem"]').getByText(message).count()).toBe(1);
     await page.getByRole('button', { name: 'Open AI settings' }).click();
-    expect(await page.evaluate("window.useStore.getState().modal")).toEqual({ kind: 'settings', tab: 'ai' });
+    expect(await page.evaluate('window.useStore.getState().modal')).toEqual({ kind: 'settings', tab: 'ai' });
     expect(await writes()).toEqual([]);
   });
 
@@ -301,9 +307,9 @@ describe.skipIf(!browserInstalled)('Write with AI on an image placement’s desc
     await expect.poll(() => write().count()).toBe(0);
     await page.evaluate('window.lock(false)');
     await expect.poll(() => write().count()).toBe(1);
-    await page.evaluate("window.useStore.setState({ settings: { ai: { enabled: false } } })");
+    await page.evaluate('window.useStore.setState({ settings: { ai: { enabled: false } } })');
     await expect.poll(() => write().count()).toBe(0);
-    await page.evaluate("window.useStore.setState({ settings: null })");
+    await page.evaluate('window.useStore.setState({ settings: null })');
     await expect.poll(() => write().count()).toBe(1);
     // Nothing selected says where the picture is (a site image, Assets): no placement's description to write.
     await page.reload();

@@ -102,7 +102,10 @@ describe('the words near an image placement', () => {
     });
     expect(placementRequest(s, { kind: 'shell', id: 'header' }, 'photo', undefined, null).pageId).toBeUndefined();
     s.collections = {
-      blog: { settings: { id: 'blog', route: '/blog', template: page('t', '', { before: '', beside: '', inside: 'Post', after: '' }) }, entries: {} }
+      blog: {
+        settings: { id: 'blog', route: '/blog', template: page('t', '', { before: '', beside: '', inside: 'Post', after: '' }) },
+        entries: {}
+      }
     } as unknown as ProjectState['collections'];
     expect(placementRequest(s, { kind: 'template', id: 'blog' }, 'photo', undefined, 'about')).toEqual({
       collectionId: 'blog',
