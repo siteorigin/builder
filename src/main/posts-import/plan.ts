@@ -1099,7 +1099,17 @@ export function planPostImport(
   );
   // And the new pages' (#4102): one given an address other than its old one, with the folder the old site was installed
   // in taken off, never takes another page's or post's old address, which is kept working for that one.
-  const pagesOld = new Set(sourcePages.flatMap((p) => (pagesHere.has(p.key) ? [] : [oldAt(p)].flatMap((at) => (at ? [lower(at)] : [])))));
+  // Those of the pages and posts already here too, which updating them keeps, and the old posts page's, kept for the
+  // collection's index.
+  const onSite = (old: string | undefined) => {
+    const at = old ? onWebsite(mount, old) : null;
+    return at ? [lower(at)] : [];
+  };
+  const pagesOld = new Set([
+    ...sourcePages.flatMap((p) => onSite(p.oldPath)),
+    ...source.posts.flatMap((p) => (already.has(p.key) ? [p.oldPath, ...(p.oldAddresses ?? [])].flatMap(onSite) : [])),
+    ...onSite(source.postsPage?.oldPath)
+  ]);
   const othersOld = (p: SourcePage, r: string) => lower(r) !== lower(oldAt(p) ?? '') && (postsOld.has(lower(r)) || pagesOld.has(lower(r)));
   // A page's own address (a folder's page at `/about/`) claims it before a page file's (`/about.html`) made into it.
   const claims = new Map<string, { own: number; made: number }>();
@@ -2140,6 +2150,11 @@ export function planPostImport(
       archiveSources[k] = { keys: term.keys, ...(tax && !liveUpdating(tax, term.id) ? { updatePending: true as const } : {}) };
       return to;
     };
+    // The page that listed its latest posts first (#4102), which the collection's index is here, there either way: its
+    // address is never a term's. Kept with any post or page the import brings, however the posts already here are
+    // imported.
+    const postsPageKeys = [...source.posts, ...sourcePages].map((sp) => sp.key);
+    if (content && source.postsPage?.oldPath && postsPageKeys.length) keep(source.postsPage.oldPath, null, { id: '', keys: postsPageKeys });
     // Every category's and tag's own archive on the old site, under its installation, in the folder its settings put
     // it in: a category under another at its parents' address (`/thema/essen/kuchen/`), and at its own slug alone, which
     // WordPress sends on there.
@@ -2155,10 +2170,6 @@ export function planPostImport(
       // And each author's, which goes to the collection's index.
       if (oldFolders.author) for (const [slug, author] of byAuthor) keep(`${home}/${oldFolders.author}${slug}`, null, author);
     }
-    // And the page that listed its latest posts (#4102), which the collection's index is here, there either way: kept
-    // with any post or page the import brings, however the posts already here are imported.
-    if (content && source.postsPage?.oldPath)
-      keep(source.postsPage.oldPath, null, { id: '', keys: [...source.posts, ...sourcePages].map((sp) => sp.key) });
     // Then any other archive address the posts link to (a category under another: `/category/farming/soil/`).
     for (const row of oldSiteLinks) {
       const old = oldTermAddress(row.url, home, mount, oldFolders);
@@ -2210,10 +2221,9 @@ export function planPostImport(
       }
       const keys = [...u.searchParams.keys()];
       if (!keys.length) return !!posts.oldPath && lower(`${path.replace(/\/+$/, '')}/`) === lower(posts.oldPath);
+      // By its ID at the site's own address, whatever else the link asks.
       return (
-        keys.length === 1 &&
-        [`${home}/`, `${home}/index.php`, ...(home ? [home] : [])].includes(path) &&
-        u.searchParams.get('page_id')?.trim() === posts.id
+        [`${home}/`, `${home}/index.php`, ...(home ? [home] : [])].includes(path) && u.searchParams.get('page_id')?.trim() === posts.id
       );
     };
     const archiveLink = (url: string): LinkValue | null => {
@@ -2236,7 +2246,7 @@ export function planPostImport(
           (short && short !== old.address ? earlierTerm(short, old.taxonomy) : undefined))
         : undefined;
       let to: LinkValue | null = postsPageLink(url) ? { type: 'collection', target: collectionId } : null;
-      if (old && term) {
+      if (!to && old && term) {
         const skip = termsOn && liveSkipping(old.taxonomy, term.id);
         const update = termsOn && liveUpdating(old.taxonomy, term.id);
         if (skip) live.skip.add(`${old.taxonomy}\n${term.id}`);

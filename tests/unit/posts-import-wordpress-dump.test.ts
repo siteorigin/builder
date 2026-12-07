@@ -1781,6 +1781,55 @@ describe('a WordPress site installed in a folder of its own (#4102)', () => {
     expect(plan.archiveRedirects.some((r) => r.from === '/cafe/journal/')).toBe(false);
   });
 
+  it('imports a draft named as the posts page as the draft it is, its text kept', async () => {
+    const draft: Post = {
+      id: 95,
+      type: 'page',
+      status: 'draft',
+      slug: 'news-soon',
+      title: 'News soon',
+      date: '2019-02-01 00:00:00',
+      content: '<p>Coming.</p>'
+    };
+    const source = await sourceOf([['page_for_posts', '95']], [draft]);
+    expect(source.postsPage).toBeUndefined();
+    const page = source.pages?.find((p) => p.title === 'News soon');
+    expect([page?.draft, JSON.stringify(page?.body).includes('Coming.')]).toEqual([true, true]);
+  });
+
+  it('sends a link or a custom menu link to the posts page by its ID, with more in its query, to the index', async () => {
+    const linking: Post = {
+      id: 91,
+      type: 'post',
+      status: 'publish',
+      slug: 'by-id',
+      title: 'By ID',
+      date: '2019-08-02 00:00:00',
+      content: '<p><a href="https://example.com/cafe/?page_id=23&amp;utm_source=nav">News</a>.</p>',
+      terms: [2]
+    };
+    const custom: Post = {
+      id: 42,
+      type: 'nav_menu_item',
+      status: 'publish',
+      slug: '42',
+      title: 'News',
+      date: '2019-01-05 00:00:00',
+      order: 3,
+      terms: [5],
+      meta: [
+        ['_menu_item_type', 'custom'],
+        ['_menu_item_object', 'custom'],
+        ['_menu_item_url', 'https://example.com/cafe/?page_id=23'],
+        ['_menu_item_menu_item_parent', '0']
+      ]
+    };
+    const source = await sourceOf([], [linking, custom]);
+    expect(source.menus?.[0].items.find((it) => it.label === 'News')?.target).toEqual({ kind: 'index', postType: 'post' });
+    const post = planPostImport(blank, source, '2026-12-07').posts.find((p) => p.title === 'By ID')!;
+    expect(JSON.stringify(post.body)).toContain('"link":{"type":"collection","target":"posts"}');
+  });
+
   it('leaves the posts page out when the site was set to a static front page with none chosen', async () => {
     const source = await sourceOf([['page_on_front', '0']]);
     expect(source.settings?.front).toBe('posts');

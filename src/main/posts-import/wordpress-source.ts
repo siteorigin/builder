@@ -498,8 +498,8 @@ export async function wordpressSource(
   const unpublishedPages: string[] = [];
   for (const item of pageItems) {
     const status = statusDraft(item.status, item.password);
-    // One in the trash is told of as any other page there is.
-    if (postsPageId && item.id === postsPageId && status) {
+    // Only a published one: a draft keeps its own text, and one in the trash is told of as any other page there is.
+    if (postsPageId && item.id === postsPageId && status?.live) {
       const oldPath = oldPathOf(item.link, siteOrigin);
       postsPage = { id: postsPageId, ...(oldPath ? { oldPath } : {}) };
       postsPageTitle = htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled page';

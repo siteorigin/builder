@@ -240,6 +240,15 @@ function targetOf(
   }
   if (!/^https?:$/.test(url.protocol))
     return { target: { kind: 'lost', why: `its address (${raw.slice(0, 80)}) is not one a link can keep` } };
+  // The page that listed the latest posts, by its ID, is the collection's index here (#4102).
+  if (
+    ctx.postsPage &&
+    origin &&
+    url.origin === origin &&
+    sitePath(url.pathname) === homePath &&
+    url.searchParams.get('page_id')?.trim() === ctx.postsPage
+  )
+    return { target: { kind: 'index', postType: 'post' }, fallback: url.href };
   // The old site's own pages are the imported ones: its address is the project's Home.
   if (origin && url.origin === origin && !url.search) {
     const path = sitePath(url.pathname);
