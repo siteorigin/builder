@@ -65,7 +65,7 @@ import { treeFor } from '@shared/model';
 import { goToRefused, settleEdits } from '../lib/leave';
 import { afterEditsSettle, refusedTarget, type Refocusable } from '../lib/pending';
 import type { SampleContactGroup, SampleIdentityField } from '@shared/find-content';
-import { neverPublished, reviewBeforePublishing, sampleGroups, sampleWhere } from '../lib/sample-review';
+import { neverPublished, reviewBeforePublishing, sampleWhere, unkeptSampleValues } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
 import { LOCAL_URL_CODE, websiteFormNotes, websiteFormProblems, websiteTrees } from '@pipeline/validate';
 import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
@@ -1018,7 +1018,7 @@ function listedFixes(state: ProjectState, kept: readonly string[], diagnostics: 
   // A header notice past its end date (#2136) is worked out here, on this computer's today, not in the project's findings.
   const notes = healthNotesOf(state, [...diagnostics, ...expiredHeaderNotices(state, todayDate())], unpublished);
   return dialogFixLines({
-    samples: sampleGroups(state).flatMap((g) => (kept.includes(g.value) ? [] : [g.value])),
+    samples: unkeptSampleValues(state, kept),
     seo: notes.seo,
     problems: notes.problems,
     warnings: notes.warnings,

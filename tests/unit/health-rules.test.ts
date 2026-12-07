@@ -37,7 +37,7 @@ const { applyOperations } = await import('@pipeline/apply');
 const { contentModeRefusal } = await import('@pipeline/content-mode');
 const { canEditOperation } = await import('@shared/live/capabilities');
 const { ProjectSession } = await import('../../src/main/project/session');
-const { healthDiagnostics } = await import('../../src/renderer/src/lib/sample-review');
+const { healthDiagnostics, unkeptSampleValues } = await import('../../src/renderer/src/lib/sample-review');
 const { auditForHealth } = await import('../../src/renderer/src/lib/seo-health');
 
 const dirs: string[] = [];
@@ -232,6 +232,17 @@ describe('Project health with the project’s rules', () => {
     const base = fresh();
     expect(websiteReadiness(base, TODAY).samples.length).toBeGreaterThan(0);
     expect(websiteReadiness(apply(base, [rule('SAMPLE_CONTACT', 'off')]), TODAY).samples).toEqual([]);
+  });
+
+  it('lists no sample contact details in an export’s result once their check is turned off', () => {
+    const base = fresh();
+    const values = unkeptSampleValues(base, []);
+    expect(values.length).toBeGreaterThan(1);
+    // One kept on purpose is left out, the rest listed; with the check off, none is.
+    expect(unkeptSampleValues(base, [values[0]])).toEqual(values.slice(1));
+    expect(unkeptSampleValues(apply(base, [rule('SAMPLE_CONTACT', 'off')]), [])).toEqual([]);
+    // Another check turned off leaves them listed.
+    expect(unkeptSampleValues(apply(base, [rule('SECTION_EMPTY', 'off')]), [])).toEqual(values);
   });
 
   it('shows the Performance measurement through the rules, and the AI none turned off', () => {

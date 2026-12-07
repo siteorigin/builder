@@ -375,6 +375,13 @@ describe('checking a batch', () => {
     });
   });
 
+  it('refuses a batch that would change the project’s Project health rules, whatever comes before it (#4553)', () => {
+    for (const role of ['collaborator', 'copy-editor'] as const) {
+      const result = checkEditBatch(role, { operations: [setText, { type: 'health.setRule', code: 'SECTION_EMPTY', level: 'off' }] });
+      expect(result).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 1 } });
+    }
+  });
+
   it('accepts a collaborator’s visual edits and returns them as parsed, not as sent', () => {
     const result = checkEditBatch('collaborator', {
       operations: [{ ...setText, note: 'dropped' }, setStyle],
