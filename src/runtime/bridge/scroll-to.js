@@ -53,13 +53,18 @@ function pagePadding(side) {
     if (v instanceof CSSMathInvert) return 1 / px(v.value);
     if (v instanceof CSSMathMax) return Math.max(...of(v.values));
     if (v instanceof CSSMathMin) return Math.min(...of(v.values));
+    if (v instanceof CSSMathClamp) return Math.min(Math.max(px(v.lower), px(v.value)), px(v.upper));
     return NaN;
   };
   let value = NaN;
   try {
     value = px(document.documentElement.computedStyleMap().get(`scroll-padding-${side}`));
   } catch {
-    // No typed reading of it here: taken as none.
+    // No typed reading of it here: its plain length, if it is one, below.
+  }
+  if (!Number.isFinite(value)) {
+    const plain = getComputedStyle(document.documentElement).getPropertyValue(`scroll-padding-${side}`).trim();
+    value = /^-?[\d.]+px$/.test(plain) ? parseFloat(plain) : 0;
   }
   return Number.isFinite(value) && value > 0 ? value : 0;
 }
@@ -128,12 +133,14 @@ export function settleShown() {
     return;
   }
   if (h.still < STILL_FRAMES || !r) return;
-  // The header measured again, and the most it has covered kept: one that grows as the page scrolls is cleared as it
-  // is now, and one that goes away there (or shows only there) is not chased back and forth.
-  const clear = (h.clear = Math.max(h.clear, clearTop(target)));
+  // The header measured again. In view is clear of it as it is now; put back, it is put clear of the most it has
+  // covered meanwhile, so a header that grows as the page scrolls is cleared, and one that goes away there (or shows
+  // only there) is not chased back and forth.
+  const now = clearTop(target);
+  const clear = (h.clear = Math.max(h.clear, now));
   const top = shownTop(target, r, h.show, clear);
   // In view, or already where the page can show it best (the end of the page, or one taller than the frame).
-  if (comfortable(r, clear) || Math.abs(top - scrollY) <= 2) {
+  if (comfortable(r, now) || Math.abs(top - scrollY) <= 2) {
     h.at = r.top + scrollY;
     return;
   }

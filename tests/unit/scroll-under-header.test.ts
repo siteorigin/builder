@@ -22,6 +22,8 @@ const FRAME_H = 600;
 const ADD_CLEAR = 19;
 /** "A little space": no more than this past the header, in the editor's pixels, so the element's top stays near it. */
 const ROOM = 48;
+/** The room the bridge keeps under a header, in the editor's pixels. */
+const KEPT = 24;
 
 // `story` fits the frame but not the part of it below the header.
 const HEIGHTS: Record<string, number> = { hero: 500, about: 450, clients: 900, faq: 500, story: 580, contact: 450, footer: 300 };
@@ -144,6 +146,48 @@ describe.skipIf(!browserInstalled)('showing an element clear of the header that 
     expect(ys.length).toBeGreaterThan(3);
     expect(ys.every((y, i) => i === 0 || y >= ys[i - 1])).toBe(true);
     expect(await inFrame<number>(`return doc.adoptedStyleSheets.length;`)).toBe(0);
+  });
+
+  it('lands it there with the browser’s own scroll alone, nothing put right afterwards', async () => {
+    await use('published');
+    // Centred in the room below the header, and from its top, one too tall for it. The author's wheel ends the hold
+    // as the scroll starts: where the page ends up is where the browser's own scroll took it.
+    for (const [node, top] of [
+      ['about', (REACH.published + KEPT + FRAME_H - HEIGHTS.about) / 2],
+      ['clients', REACH.published + KEPT]
+    ] as const) {
+      await inFrame(`win.scrollTo({ top: 0, behavior: 'instant' });`);
+      await send('track', { selected: sel(node), hovered: null });
+      await send('scrollTo', { desc: sel(node), show: true });
+      await inFrame(`win.dispatchEvent(new win.WheelEvent('wheel', { deltaY: 1 }));`);
+      await scrolled();
+      expect(Math.round((await box(node)).top)).toBe(Math.round(top));
+    }
+  });
+
+  it('leaves a shown section where it shows once the header has gone, without keeping room for it', async () => {
+    await use('published');
+    await send('track', { selected: sel('about'), hovered: null });
+    await send('scrollTo', { desc: sel('about'), show: true });
+    await scrolled();
+    try {
+      // The header hides as the page settles, and an image above shrinks: the section rises to where nothing covers it.
+      await inFrame(
+        `doc.documentElement.style.setProperty('--so-header-offset', '0px'); doc.getElementById('bar').style.visibility = 'hidden';
+         doc.getElementById('hero').style.height = '${HEIGHTS.hero - 40}px';`
+      );
+      const at = await scrollY();
+      const top = (await box('about')).top;
+      await page.waitForTimeout(600);
+      await settle();
+      expect(await scrollY()).toBe(at);
+      expect((await box('about')).top).toBe(top);
+    } finally {
+      await inFrame(
+        `doc.documentElement.style.setProperty('--so-header-offset', '${REACH.published}px'); doc.getElementById('bar').style.visibility = '';
+         doc.getElementById('hero').style.height = '${HEIGHTS.hero}px';`
+      );
+    }
   });
 
   it('puts a shown section back clear of the header when the page above it changes', async () => {
@@ -301,12 +345,18 @@ describe.skipIf(!browserInstalled)('showing an element clear of the header that 
 
   it('works out a site’s own scroll padding given as a calculation', async () => {
     await use('published');
-    await withCss('html{scroll-padding-top:calc(25% + 12px)}', async () => {
-      await send('track', { selected: sel('clients'), hovered: null });
-      await send('scrollTo', { desc: sel('clients'), show: true });
-      await scrolled();
-      expect(Math.round((await box('clients')).top)).toBe(FRAME_H / 4 + 12);
-    });
+    for (const [padding, top] of [
+      ['calc(25% + 12px)', FRAME_H / 4 + 12],
+      ['clamp(0px, 20%, 150px)', FRAME_H / 5]
+    ] as const) {
+      await inFrame(`win.scrollTo({ top: 0, behavior: 'instant' });`);
+      await withCss(`html{scroll-padding-top:${padding}}`, async () => {
+        await send('track', { selected: sel('clients'), hovered: null });
+        await send('scrollTo', { desc: sel('clients'), show: true });
+        await scrolled();
+        expect(Math.round((await box('clients')).top)).toBe(top);
+      });
+    }
   });
 
   it('shows from its top a section the site’s own padding at the foot leaves too little room to centre', async () => {
