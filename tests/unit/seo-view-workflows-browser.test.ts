@@ -322,7 +322,10 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     const site = base.site.baseUrl!.replace(/\/$/, '');
     const project = structuredClone(base);
     project.pages.pg_services.seo = { ...project.pages.pg_services.seo, canonical: `${site}/nowhere/` };
-    project.collections.posts.entries.en_spring.seo = { ...project.collections.posts.entries.en_spring.seo, canonical: `${site}/elsewhere/` };
+    project.collections.posts.entries.en_spring.seo = {
+      ...project.collections.posts.entries.en_spring.seo,
+      canonical: `${site}/elsewhere/`
+    };
     const page = await open(null, project);
     const servicesRow = page.locator('.seo-ov-row[data-seo-row="page:pg_services"]');
     await servicesRow.waitFor();

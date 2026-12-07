@@ -199,9 +199,11 @@ describe('seoOverview', () => {
     };
     const site = state.site.baseUrl!.replace(/\/$/, '');
     const missing = canonical(state, `${site}/nowhere/`);
-    expect(runSeoAudit(missing).filter((f) => f.owner?.kind === 'page' && f.owner.id === 'pg_services').map((f) => f.code)).toEqual([
-      'SEO_CANONICAL_TARGET_MISSING'
-    ]);
+    expect(
+      runSeoAudit(missing)
+        .filter((f) => f.owner?.kind === 'page' && f.owner.id === 'pg_services')
+        .map((f) => f.code)
+    ).toEqual(['SEO_CANONICAL_TARGET_MISSING']);
     const services = row(seoOverview(missing), SERVICES);
     expect(services).toMatchObject({ level: 'warning', problems: ['canonical'] });
     // The finding as Project health lists it, with the way to the field that fixes it.
@@ -221,7 +223,10 @@ describe('seoOverview', () => {
       [`${site}/`, null]
     ] as const) {
       const r = row(seoOverview(canonical(state, url)), SERVICES);
-      expect(r.findings.map((f) => f.code), url).toEqual(code ? [code] : []);
+      expect(
+        r.findings.map((f) => f.code),
+        url
+      ).toEqual(code ? [code] : []);
       expect(r.level, url).toBe(code ? 'warning' : 'ok');
     }
     const drafted = run(state, { type: 'page.update', pageId: 'pg_services', draft: true });
