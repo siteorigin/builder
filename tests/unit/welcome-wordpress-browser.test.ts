@@ -60,6 +60,7 @@ const BRIDGE = `
       pathForFile: (file) => '/drops/' + file.name,
       menuReady() {},
       menuReceived() {},
+      menuDialogState() {},
       leaveResult() {},
       inspectResult() {},
       componentPreviewResult() {},
