@@ -326,8 +326,8 @@ export const seoDocumentId = (subject: (EffectiveSeo | ArchiveSeo)['subject']): 
 const namedIndex = (state: ProjectState, collectionId: string) =>
   `“${seoText(state.collections[collectionId]?.settings.name) || collectionId}” (index)`;
 
-/** "1 other page does", "2 other pages do": how many documents share the words a finding quotes. */
-const othersDo = (n: number) => (n === 1 ? '1 other page does' : `${n} other pages do`);
+/** "1 other page", "2 other pages": how many documents show the words a finding quotes, whether written or borrowed. */
+const otherPages = (n: number) => (n === 1 ? '1 other page' : `${n} other pages`);
 
 /** Quoted words that end a sentence: one full stop, never a second after the closing quote. */
 const quotedEnd = (value: string) => `“${value}”${/[.!?…]$/.test(value) ? '' : '.'}`;
@@ -377,7 +377,7 @@ function textRule(id: string, field: 'title' | 'description'): SeoAuditRule {
           ? {
               severity: 'warning' as const,
               code: 'SEO_DESCRIPTION_INHERITED',
-              message: `${nameOf(d)} has no description of its own, so it shows the site’s, as ${othersDo(peers.length)}: ${quotedEnd(value)}`,
+              message: `${nameOf(d)} has no description of its own, so it shows the site’s, the same words as ${otherPages(peers.length)}: ${quotedEnd(value)}`,
               explanation: INHERITED_DESCRIPTION + at
             }
           : {

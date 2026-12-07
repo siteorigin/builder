@@ -308,7 +308,7 @@ function textNote(
   if (t.status !== 'good' && tone === 'ok') tone = 'note';
   const detail = [
     findings.length && length && findings[0] !== length ? length.toLowerCase() : '',
-    inherited ? `shows the site’s, as ${others} ${t.duplicates === 1 ? 'does' : 'do'}` : '',
+    inherited ? `shows the site’s, the same as ${others}` : '',
     plural(t.chars, 'character'),
     t.fallback && !inherited
       ? t.from === 'name'
@@ -1280,7 +1280,7 @@ function docFindings(r: SeoOverviewRow): Array<{ tone: 'warn' | 'note'; label: s
     'description-missing': 'It has no description.',
     'description-duplicate': `${others(r.description, true)} the same description${r.description.from === 'excerpt' ? ': this one uses its excerpt, so write one of its own' : ''}.`,
     // Said without naming the others: the site's description is Home's, and this one is what needs words (#4212).
-    'description-inherited': `It has no description of its own, so it shows the site’s, as ${plural(r.description.duplicates, `${r.listed ? 'other' : 'published'} page or post`, `${r.listed ? 'other' : 'published'} pages and posts`)} ${r.description.duplicates === 1 ? 'does' : 'do'}. Write one of its own.`,
+    'description-inherited': `It has no description of its own, so it shows the site’s: the same words as ${plural(r.description.duplicates, `${r.listed ? 'other' : 'published'} page or post`, `${r.listed ? 'other' : 'published'} pages and posts`)}. Write one of its own.`,
     'description-length': `Its description is ${r.description.status === 'short' ? 'short' : 'long'} at ${plural(r.description.chars, 'character')}.`,
     'image-missing':
       r.image === 'gone' ? 'Its sharing image is missing from Assets.' : 'It has no sharing image, so shared links show no picture.',

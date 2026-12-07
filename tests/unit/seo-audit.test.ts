@@ -115,6 +115,10 @@ describe('runSeoAudit on a well set-up site', () => {
     expect(new Set(codes(live))).toEqual(
       new Set(['SEO_PAGE_UNLINKED', 'SEO_DESCRIPTION_INHERITED', 'SEO_ENTRY_HEADING_SKIP', 'ALT_MISSING'])
     );
+    expect(only(live, 'SEO_DESCRIPTION_INHERITED').map((f) => f.owner)).toEqual([
+      { kind: 'page', id: 'pg_secret' },
+      { kind: 'collection', id: 'posts' }
+    ]);
   });
 });
 
@@ -323,7 +327,7 @@ describe('baseline rules', () => {
         code: 'SEO_DESCRIPTION_INHERITED',
         severity: 'warning',
         owner: { kind: 'page', id: 'pg_pricing' },
-        message: `“Pricing” has no description of its own, so it shows the site’s, as 1 other page does: “${s.site.description}”`,
+        message: `“Pricing” has no description of its own, so it shows the site’s, the same words as 1 other page: “${s.site.description}”`,
         destination: { kind: 'pageSeo', pageId: 'pg_pricing', field: 'description' },
         aiFixable: true
       })
@@ -332,10 +336,12 @@ describe('baseline rules', () => {
     expect(described[0].message).not.toMatch(/Home/);
     // Each further page without one is flagged on its own; Home's count never grows.
     const more = run(s, { type: 'page.create', pageId: 'pg_faq', title: 'FAQ', route: '/faq/' });
-    expect(only(more, 'SEO_DESCRIPTION_INHERITED').map((f) => [f.owner?.id, f.message.match(/, as (.+?): “/)?.[1]])).toEqual([
-      ['pg_pricing', '2 other pages do'],
-      ['pg_faq', '2 other pages do']
-    ]);
+    expect(only(more, 'SEO_DESCRIPTION_INHERITED').map((f) => [f.owner?.id, f.message.match(/, the same words as (.+?): “/)?.[1]])).toEqual(
+      [
+        ['pg_pricing', '2 other pages'],
+        ['pg_faq', '2 other pages']
+      ]
+    );
     expect(only(more, 'SEO_DESCRIPTION_DUPLICATE')).toEqual([]);
     // Its own words fix it.
     const fixed = run(s, {
@@ -420,10 +426,11 @@ describe('baseline rules', () => {
       { type: 'page.create', pageId: 'pg_fr_about', title: 'À propos', route: '/fr/a-propos/' },
       { type: 'page.update', pageId: 'pg_fr_about', language: 'fr' }
     );
-    const inherited = only(s, 'SEO_DESCRIPTION_INHERITED').map((f) => f.owner?.id);
-    expect(inherited).toContain('pg_fr_about');
-    expect(inherited).not.toContain('pg_fr_home');
-    expect(inherited).not.toContain(home);
+    // Each language's words are told apart: the French page repeats the French Home alone, the index the English one.
+    expect(only(s, 'SEO_DESCRIPTION_INHERITED').map((f) => [f.owner, f.message.match(/, the same words as (.+?): “/)?.[1]])).toEqual([
+      [{ kind: 'page', id: 'pg_fr_about' }, '1 other page'],
+      [{ kind: 'collection', id: 'posts' }, '1 other page']
+    ]);
     expect(only(s, 'SEO_DESCRIPTION_DUPLICATE')).toEqual([]);
   });
 
@@ -438,7 +445,7 @@ describe('baseline rules', () => {
         severity: 'warning',
         owner: { kind: 'collection', id: 'posts' },
         site: 'description',
-        message: `“Posts” (index) has no description of its own, so it shows the site’s, as 1 other page does: “${state.site.description}”`,
+        message: `“Posts” (index) has no description of its own, so it shows the site’s, the same words as 1 other page: “${state.site.description}”`,
         aiFixable: true
       })
     ]);
@@ -475,6 +482,13 @@ describe('baseline rules', () => {
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', terms: { categories: ['classes'] } }
     );
     expect(only(paged, 'SEO_DESCRIPTION_INHERITED').map((f) => f.owner)).toEqual([{ kind: 'collection', id: 'posts' }]);
+    const counted = run(paged, { type: 'page.update', pageId: 'pg_services', description: '' });
+    expect(
+      only(counted, 'SEO_DESCRIPTION_INHERITED').map((f) => [f.owner?.id, f.message.match(/, the same words as (.+?): “/)?.[1]])
+    ).toEqual([
+      ['pg_services', '2 other pages'],
+      ['posts', '2 other pages']
+    ]);
     // A synced collection's index is written at its source: the AI can't fix it here.
     const synced = copy(s);
     (synced.collections.posts.settings as { sourceId?: string }).sourceId = 'src_posts';
@@ -1032,6 +1046,11 @@ describe('baseline rules', () => {
       })
     ]);
     expect(found.find((f) => f.owner?.kind === 'collection')?.destination).toBeUndefined();
+    expect(found.filter((f) => f.code === 'SEO_DESCRIPTION_INHERITED').map((f) => f.owner)).toEqual([
+      { kind: 'page', id: services },
+      { kind: 'page', id: 'pg_lost' },
+      { kind: 'collection', id: 'posts' }
+    ]);
     expect(found.find((f) => f.code === 'SEO_AI_SEARCH_CRAWLERS_BLOCKED')?.destination).toEqual({ kind: 'site', field: 'crawlerPolicy' });
     expect(found.find((f) => f.code === 'SEO_SITE_NOINDEX')?.destination).toEqual({ kind: 'site', field: 'noindex' });
   });

@@ -135,6 +135,8 @@ import {
   seoReadiness,
   seoSeverityChoices,
   SEO_PILLAR_NAMES,
+  sharedRuns,
+  sharedValue,
   type SeoAuditResult,
   type SeoPillarFilter,
   type SeoSeverityFilter
@@ -1133,30 +1135,6 @@ function SeoRow({ finding: f, state }: { finding: SeoFinding; state: ProjectStat
       {!(dest || fix) && <span className="health-hint">{f.explanation}</span>}
     </HealthRow>
   );
-}
-
-/** What a "same description as" finding says: whose, which field, and the words they share. Null for any other finding. */
-function sharedValue(f: SeoFinding): { name: string; what: string; value: string } | null {
-  if (!f.code.endsWith('_DUPLICATE')) return null;
-  const m = /^(.+?) has the same (.+?) as .+?: “(.*)”\.?$/su.exec(f.message);
-  return m ? { name: m[1], what: m[2], value: m[3] } : null;
-}
-
-/** A pillar's findings in order, the pages sharing one description (or title) collected into one run. */
-function sharedRuns(findings: SeoFinding[]): SeoFinding[][] {
-  const runs: SeoFinding[][] = [];
-  const byValue = new Map<string, SeoFinding[]>();
-  for (const f of findings) {
-    const v = sharedValue(f);
-    const key = v && `${f.code}\n${v.value}`;
-    const run = key ? byValue.get(key) : undefined;
-    if (run) run.push(f);
-    else {
-      runs.push([f]);
-      if (key) byValue.set(key, runs[runs.length - 1]);
-    }
-  }
-  return runs;
 }
 
 /**

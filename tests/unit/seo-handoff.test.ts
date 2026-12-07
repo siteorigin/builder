@@ -281,7 +281,15 @@ describe('the request for a finding', () => {
       { kind: 'collection', id: 'posts' }
     ]);
     expect(findingHandoff(s, inherited[1])).toEqual(archiveHandoff(s, 'posts', undefined));
-    expect(findingHandoff(s, inherited[0])?.text).toBe('Give the post “Spring” a meta description of its own that no other page shares');
+    expect(findingHandoff(s, inherited[0])).toEqual({
+      mode: 'edit',
+      scope: 'entry',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      text: 'Give the post “Spring” a meta description of its own that no other page shares'
+    });
+    // An index whose written words repeat another's asks the same.
+    expect(findingHandoff(s, { ...inherited[1], code: 'SEO_DESCRIPTION_DUPLICATE' })).toEqual(archiveHandoff(s, 'posts', undefined));
     // A synced collection's index is written at its source.
     const synced = structuredClone(s);
     (synced.collections.posts.settings as { sourceId?: string }).sourceId = 'src_posts';

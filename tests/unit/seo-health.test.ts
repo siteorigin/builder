@@ -16,7 +16,8 @@ import {
   seoPillarGroups,
   seoReadiness,
   seoSeverityChoices,
-  SEO_PILLAR_NAMES
+  SEO_PILLAR_NAMES,
+  sharedRuns
 } from '../../src/renderer/src/lib/seo-health';
 import { copy, run, auditSite } from './fixtures/seo-site';
 
@@ -207,5 +208,29 @@ describe('the readiness summary', () => {
     expect(seoCheckBeforePublishText([f('content', 'warning'), f('social', 'warning')])).toBe(
       'Worth checking before you publish, as are 2 warnings in Search & AI readiness.'
     );
+  });
+});
+
+describe('documents that share words, as Project health lists them', () => {
+  it('collects the pages sharing written words into one run, and leaves an index or a borrowing page on its own (#4212)', () => {
+    const { state, services } = auditSite();
+    const words = state.pages[services].seo.description!;
+    const s = run(
+      state,
+      { type: 'page.create', pageId: 'pg_twin', title: 'Twin', route: '/twin/' },
+      { type: 'page.update', pageId: 'pg_twin', description: words },
+      { type: 'collection.update', collectionId: 'posts', description: words },
+      { type: 'page.create', pageId: 'pg_bare', title: 'Bare', route: '/bare/' },
+      { type: 'page.update', pageId: state.site.homePageId, description: '' }
+    );
+    const content = runSeoAudit(s).filter((x) => x.code === 'SEO_DESCRIPTION_DUPLICATE' || x.code === 'SEO_DESCRIPTION_INHERITED');
+    const runs = sharedRuns(content).map((r) => r.map((x) => `${x.owner?.kind}:${x.owner?.id} ${x.code}`));
+    expect(runs).toEqual([
+      [`page:${services} SEO_DESCRIPTION_DUPLICATE`, 'page:pg_twin SEO_DESCRIPTION_DUPLICATE'],
+      ['page:pg_bare SEO_DESCRIPTION_INHERITED'],
+      // The index's description is written in the SEO view: on a row of its own, its explanation says so.
+      ['collection:posts SEO_DESCRIPTION_DUPLICATE']
+    ]);
+    expect(content.find((x) => x.owner?.kind === 'collection')?.explanation).toMatch(/written in the SEO view/);
   });
 });

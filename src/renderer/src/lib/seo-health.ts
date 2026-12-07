@@ -126,3 +126,31 @@ export function seoReadiness(findings: readonly SeoFinding[]): { tone: 'warn' | 
         : `${attention.length} of ${SEO_PILLARS.length} areas ${attention.length === 1 ? 'needs' : 'need'} attention.`
   };
 }
+
+/**
+ * What a "same description as" finding says: whose, which field, and the words they share. Null for any other finding,
+ * and for one with no field to lead to (a collection's index, written in the SEO view): Project health says that one
+ * on its own row, where its explanation says where it is fixed, rather than as a name with no way to its fix (#4212).
+ */
+export function sharedValue(f: SeoFinding): { name: string; what: string; value: string } | null {
+  if (!f.code.endsWith('_DUPLICATE') || !f.destination) return null;
+  const m = /^(.+?) has the same (.+?) as .+?: “(.*)”\.?$/su.exec(f.message);
+  return m ? { name: m[1], what: m[2], value: m[3] } : null;
+}
+
+/** A pillar's findings in order, the pages sharing one description (or title) collected into one run. */
+export function sharedRuns(findings: readonly SeoFinding[]): SeoFinding[][] {
+  const runs: SeoFinding[][] = [];
+  const byValue = new Map<string, SeoFinding[]>();
+  for (const f of findings) {
+    const v = sharedValue(f);
+    const key = v && `${f.code}\n${v.value}`;
+    const run = key ? byValue.get(key) : undefined;
+    if (run) run.push(f);
+    else {
+      runs.push([f]);
+      if (key) byValue.set(key, runs[runs.length - 1]);
+    }
+  }
+  return runs;
+}

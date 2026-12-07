@@ -260,14 +260,15 @@ describe('seoOverview', () => {
     expect(
       [HOME(inherited), SERVICES, BLOG].map((k) => [
         row(shared, k).description.duplicates,
+        row(shared, k).description.fallback,
         row(shared, k).description.from,
         row(shared, k).description.peers,
         row(shared, k).problems
       ])
     ).toEqual([
-      [0, 'site', [], []],
-      [2, 'site', ['Home', 'Posts'], ['description-inherited']],
-      [2, 'site', ['Home', 'Services'], ['description-inherited']]
+      [0, true, 'site', [], []],
+      [2, true, 'site', ['Home', 'Posts'], ['description-inherited']],
+      [2, true, 'site', ['Home', 'Services'], ['description-inherited']]
     ]);
     expect(row(shared, HOME(inherited)).level).toBe('ok');
     expect(row(shared, BLOG).level).toBe('warning');

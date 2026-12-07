@@ -298,7 +298,7 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(await homeRow.textContent()).not.toMatch(/Same as|repeated/);
     expect(await homeRow.textContent()).toContain('From the site’s description');
     expect(await pricingRow.getAttribute('data-level')).toBe('warning');
-    expect(await pricingRow.textContent()).toContain('No description of its own · shows the site’s, as 1 other does');
+    expect(await pricingRow.textContent()).toContain('No description of its own · shows the site’s, the same as 1 other');
     // In the sidebar, Pricing is marked and Home isn't.
     const mark = (key: string) => page.locator(`aside .seo-list [data-seo="${key}"] .seo-mark.warn`);
     expect(await mark(`page:${home}`).count()).toBe(0);
@@ -308,9 +308,9 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     const findings = page.locator('[data-seo-doc="page:pg_pricing"] .seo-findings');
     await findings.waitFor();
     expect(await findings.textContent()).toContain(
-      'It has no description of its own, so it shows the site’s, as 1 other page or post does. Write one of its own.'
+      'It has no description of its own, so it shows the site’s: the same words as 1 other page or post. Write one of its own.'
     );
-    expect(await findings.getByRole('button').count()).toBeGreaterThan(0);
+    expect(await findings.getByRole('button', { name: 'Edit the description' }).count()).toBe(1);
     await page.context().close();
   });
 
