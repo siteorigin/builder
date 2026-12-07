@@ -537,9 +537,7 @@ describe('the host report (#3336)', () => {
       startReal: null
     };
     const text = hostReportText(probe, { ...at, credential });
-    expect(text).toContain(
-      '  - apps/shop: books.co.za/[secret], Node.js 22.18.0, startup file start-[secret].cjs, production, running\n'
-    );
+    expect(text).toContain('  - apps/shop: books.co.za/[secret], Node.js 22.18.0, startup file start-[secret].cjs, production, running\n');
     expect(text).toContain('  - apps/[secret]: books.co.za/[secret], Node.js 22.18.0, startup file app.cjs, production, running\n');
     expect(text).toContain('  - apps/mixed: books.co.za/[secret], Node.js 22.18.0, startup file app.cjs, production, running\n');
     for (const leak of [

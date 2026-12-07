@@ -263,10 +263,7 @@ describe('the Setup Node.js App step (#3343)', () => {
     });
     // As the form holds them, typed: a folder with a slash after it is the same folder.
     expect(
-      webServerAppSetupValues(
-        { root: 'apps/shop/', startupFile: 'app.cjs', minNode: NODE_SERVER_MIN_VERSION },
-        'https://books.co.za/shop'
-      )
+      webServerAppSetupValues({ root: 'apps/shop/', startupFile: 'app.cjs', minNode: NODE_SERVER_MIN_VERSION }, 'https://books.co.za/shop')
     ).toMatchObject({ root: 'apps/shop' });
     // Nothing cPanel takes: no values.
     for (const [root, url] of [
