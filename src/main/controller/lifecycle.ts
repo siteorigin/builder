@@ -913,7 +913,7 @@ export class ProjectLifecycle {
    * name for a folder of that name already taken, the folder otherwise. `source`, a folder or file the project starts
    * from, is only read, so the project is never made inside it. Nothing is written.
    */
-  async destinationProblem(
+  async checkCreateDestination(
     name: string,
     parentDir: string,
     source?: string

@@ -693,7 +693,7 @@ export class Controller {
   }
 
   checkCreateDestination(name: string, parentDir: string, source?: string): Promise<{ about: 'name' | 'location'; message: string } | null> {
-    return this.lifecycle.destinationProblem(name, parentDir, source);
+    return this.lifecycle.checkCreateDestination(name, parentDir, source);
   }
 
   get isCreating(): boolean {
