@@ -131,6 +131,7 @@ import {
   unfilledImages,
   unlinkedButtons,
   unlinkedMenuLinks,
+  unlinkedSocialLinks,
   type HeadingReview,
   type OutlineHeading,
   type DraftLink,
@@ -1368,6 +1369,17 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
         message: `${label}: the “${m.label}” menu link has no destination, so it goes nowhere. Choose where it goes, or remove it from the menu.`,
         owner,
         nodeId: m.nodeId
+      });
+    for (const s of unlinkedSocialLinks(state, tree))
+      out.push({
+        severity: 'warning',
+        code: 'SOCIAL_LINK_UNLINKED',
+        message: `${label}: the “${s.label}” social link has no profile address, so its icon doesn’t show in the footer. Add the address, or remove the social link.`,
+        owner,
+        nodeId: s.nodeId,
+        // Two social links can share a name (two new ones are both Instagram): each is its own finding.
+        site: `${s.nodeId}|social|${s.itemId}`,
+        ...(s.direct ? withField({ prop: 'social', itemId: s.itemId, field: 'link' }) : {})
       });
     // Pages and the shared header and footer, as the export notes name them: a collection's layout is read without the
     // values of the entries it shows.

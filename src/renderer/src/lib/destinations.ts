@@ -153,7 +153,15 @@ export function entryTextDestination(state: ProjectState, entryId: string): Edit
 }
 
 /** The findings whose diagnostic names the content field that holds what it is about (Diagnostic.at). */
-const FIELD_CODES = new Set(['ALT_MISSING', 'BUTTON_UNLINKED', 'LINK_TO_DRAFT', 'IMAGE_UNFILLED', HEADER_NOTICE_EXPIRED, LOCAL_URL_CODE]);
+const FIELD_CODES = new Set([
+  'ALT_MISSING',
+  'BUTTON_UNLINKED',
+  'SOCIAL_LINK_UNLINKED',
+  'LINK_TO_DRAFT',
+  'IMAGE_UNFILLED',
+  HEADER_NOTICE_EXPIRED,
+  LOCAL_URL_CODE
+]);
 
 /**
  * The content field a finding names (Diagnostic.at), on its element as it is now: an image with no description at its

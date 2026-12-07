@@ -50,7 +50,8 @@ export function LinkEditor({
   sameTab,
   kindId: givenKindId,
   caption,
-  words
+  words,
+  startAs
 }: {
   value: LinkValue;
   onChange: (v: LinkValue, edit?: PendingEdit) => void;
@@ -63,6 +64,11 @@ export function LinkEditor({
   /** The ID of the kind of link's select, for a caller whose visible label (“Link”) is a label for it. */ kindId?: string;
   /** That visible label, kept in the select's name when its own name ("… link type") doesn't already say it. */ caption?: string;
   /** The link's own words, when the caller knows them: a counted click's name while it has none of its own. */ words?: string;
+  /**
+   * The kind a link with no destination opens as, its field ready to type in (a footer's social link starts as a web
+   * address, #4049). It saves nothing until something is typed, and choosing No link keeps the link as it is.
+   */
+  startAs?: 'url';
 }) {
   const v = value ?? { type: 'none', target: '' };
   const counts = useContext(CountsLinks);
@@ -78,13 +84,19 @@ export function LinkEditor({
   );
   // A type that needs a destination before it is a valid link (an address, a number) waits here until one
   // is entered; a new value (an undo, another selection) ends the wait.
-  const [pending, setPending] = useState<LinkValue['type'] | null>(null);
+  const opening = startAs && v.type === 'none' ? startAs : null;
+  const [pending, setPending] = useState<LinkValue['type'] | null>(opening);
+  // Whether the kind waiting was chosen here, rather than the one the link opens as: only a choice moves focus.
+  const chose = useRef(false);
   // What is wrong with a destination typed for an address, email or phone link, shown beside the field, which
   // keeps the text, unsent, until it is corrected or discarded with Escape (the project would refuse it).
   const [problem, setProblem] = useState<string | null>(null);
   const problemId = useId();
   const valueKey = JSON.stringify(value ?? null);
-  useEffect(() => setPending(null), [valueKey]);
+  useEffect(() => {
+    chose.current = false;
+    setPending(opening);
+  }, [valueKey, opening]);
   // The note about a section a page change let go lasts only while the link is still that page's top.
   useEffect(() => {
     const d = dropped.current;
@@ -188,7 +200,10 @@ export function LinkEditor({
       (shared ? sharedPageIds(state, shared) : pageIds(state, currentPageId)).has(anchor)
     )
       onChange({ type: t, target: anchor });
-    else setPending(t);
+    else {
+      chose.current = true;
+      setPending(t);
+    }
   };
   // A section the link jumps to that is no longer there: the picker keeps it, and says so under it.
   const sectionPage = type === 'anchor' ? currentPageId : type === 'page' ? v.target : null;
@@ -437,7 +452,7 @@ export function LinkEditor({
                   // A long address wraps, so the part that tells two links on one site apart is never hidden.
                   wrap={type !== 'tel'}
                   value={target}
-                  autoFocus={!!pending}
+                  autoFocus={!!pending && (chose.current || pending !== opening)}
                   aria-describedby={
                     [problem ? problemId : '', still ? pendingId : '', describedBy ?? ''].filter(Boolean).join(' ') || undefined
                   }

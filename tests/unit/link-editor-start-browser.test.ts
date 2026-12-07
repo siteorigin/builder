@@ -1,0 +1,161 @@
+/**
+ * A link that opens as a web address (#4049): a footer social link's Profile, while it goes nowhere, shows its Web
+ * address field ready to type in, saves nothing until an address is typed, and keeps No link when that is chosen.
+ * The real editor runs in a real browser, under a parent that applies each change as the project does.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import type { LinkValue } from '@shared/types';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://link-editor-start.test';
+const DEV = 'http://preview.link-editor-start.test';
+const src = (path: string) => JSON.stringify(resolve('src', path));
+const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/Inspector.css']
+  .map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
+  .join('\n');
+
+const ENTRY = [
+  "import { createElement as h, useState } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { LinkEditor } from ${src('renderer/src/panels/PropEditors')};`,
+  `import { useStore } from ${src('renderer/src/store')};`,
+  "const snapshot = (state) => ({ workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], runtime: { state: 'ready', url: " +
+    JSON.stringify(DEV) +
+    ' } });',
+  'window.writes = [];',
+  'function Host({ state, start, startAs }) {',
+  '  const [value, setValue] = useState(start);',
+  '  return h(LinkEditor, { value, state, label: "Profile", startAs, onChange: (v) => { window.writes.push(v); setValue(v); } });',
+  '}',
+  'window.link = (state, start, startAs) => {',
+  "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: snapshot(state), runtime: { state: 'ready', url: " +
+    JSON.stringify(DEV) +
+    ' } }));',
+  "  flushSync(() => createRoot(document.getElementById('root')).render(h(Host, { state, start, startAs })));",
+  '};'
+].join('\n');
+
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: () => (path === 'on' ? () => {} : Promise.resolve(undefined))
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'link-editor-start',
+        enforce: 'pre',
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The link editor did not bundle');
+  return chunk.code;
+}
+
+const none: LinkValue = { type: 'none', target: '' };
+
+describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)', { timeout: 30_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  const open = async (start: LinkValue, startAs?: 'url') => {
+    context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="dock" style="width: 340px; height: 760px; overflow: auto"><div id="dock-panel-inspect"><div id="root"></div></div></aside><script>${BRIDGE}</script><script src="/app.js"></script></body>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+    await page.evaluate(([s, v, as]) => (globalThis as unknown as { link(s: unknown, v: unknown, as: unknown): void }).link(s, v, as), [
+      createStarterState('business', 'Studio', false) as unknown,
+      start as unknown,
+      (startAs ?? null) as unknown
+    ] as const);
+  };
+  beforeEach(() => {
+    errors = [];
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  const writes = () => page.evaluate<LinkValue[]>('window.writes');
+  const kind = () => page.locator('select').first();
+  const address = () => page.getByRole('textbox', { name: 'Profile web address' });
+
+  it('opens a link that goes nowhere as a web address, ready to type in, and saves it once typed', async () => {
+    await open(none, 'url');
+    await expect.poll(() => kind().inputValue()).toBe('url');
+    expect(await address().isVisible()).toBe(true);
+    expect(await address().inputValue()).toBe('');
+    // Opening the field moves nothing: focus stays where the author was.
+    expect(await address().evaluate((el) => el === document.activeElement)).toBe(false);
+    // Nothing is saved until there is an address.
+    expect(await writes()).toEqual([]);
+    await address().fill('https://instagram.com/studio');
+    await address().press('Enter');
+    await expect.poll(writes).toEqual([{ type: 'url', target: 'https://instagram.com/studio' }]);
+    expect(await kind().inputValue()).toBe('url');
+  });
+
+  it('keeps No link when it is chosen, and a link with somewhere to go as it is', async () => {
+    await open(none, 'url');
+    await kind().selectOption('none');
+    await expect.poll(() => address().count()).toBe(0);
+    expect(await kind().inputValue()).toBe('none');
+    expect(await writes()).toEqual([]);
+    // Choosing Web address again opens its field, with the focus in it.
+    await kind().selectOption('url');
+    await expect.poll(() => address().evaluate((el) => el === document.activeElement)).toBe(true);
+    await context.close();
+    await open({ type: 'email', target: 'hello@example.com' }, 'url');
+    expect(await kind().inputValue()).toBe('email');
+  });
+
+  it('opens a link that goes nowhere as No link when nothing asks otherwise', async () => {
+    await open(none);
+    expect(await kind().inputValue()).toBe('none');
+    expect(await address().count()).toBe(0);
+  });
+});
