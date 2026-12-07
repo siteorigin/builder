@@ -61,6 +61,7 @@ import { entryRoute } from '@shared/collections';
 import { saveOpenPost } from './lib/post-draft';
 import { activeWorkspace, canvasCovered, viewChoice, workspaceFor } from './lib/workspace';
 import { focusWritingShown } from './lib/focus-writing';
+import { chosenLeftTab } from './lib/preview-panels';
 import { holdingWriterPlace } from './lib/writer-place';
 import { waitingPreview } from './lib/posts';
 import { followSmallWindowEdits, keepingPages } from './lib/small-window-pages';
@@ -885,8 +886,12 @@ export function Editor() {
       const from = beforeZoom.current;
       beforeZoom.current = null;
       // Only in the same workspace: one entered or left since (#2886) is the author's own choice of list.
-      if (from && from.opening === opening && !s.leftTab && s.workspace === from.workspace)
-        setState({ leftTab: from.leftTab, focusWriting: s.focusWriting });
+      if (from && from.opening === opening && !s.leftTab && s.workspace === from.workspace) {
+        // Site Preview has the sidebar put away (#4051): it is the list that comes back when Preview ends.
+        const tucked = s.previewPanels;
+        if (tucked && !tucked.chose.left) setState({ previewPanels: { ...tucked, leftTab: from.leftTab } });
+        else if (!tucked) setState({ leftTab: from.leftTab, focusWriting: s.focusWriting });
+      }
       return;
     }
     if (!s.leftTab || !(s.dockOpen || s.aiOpen)) return;
@@ -1263,7 +1268,10 @@ export function Editor() {
 
   useEffect(() => {
     const unsub = useStore.subscribe((s, prev) => {
-      if (s.leftTab !== prev.leftTab || s.rightTab !== prev.rightTab) saveLocal({ leftTab: s.leftTab ?? undefined, rightTab: s.rightTab });
+      // The author's list, not the sidebar site Preview put away for the canvas (#4051): their saved layout stays.
+      const left = chosenLeftTab(s);
+      if (left !== chosenLeftTab(prev) || s.rightTab !== prev.rightTab)
+        saveLocal({ leftTab: (left as LeftTab) ?? undefined, rightTab: s.rightTab });
       // Over this computer's own project: a guest's column is the session's, not the project's.
       // Only the author's own choice: never the column given way for another panel, or for want of room.
       if (s.aiOpen !== prev.aiOpen && aiOpenAsked() && !layoutDrivenNow() && s.screen === 'editor' && !isRemoteShell(s))

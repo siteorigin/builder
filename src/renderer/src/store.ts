@@ -130,6 +130,7 @@ import { slotTargetHolds, type SlotTarget } from '@shared/slot-target';
 import { leaveField } from './lib/leave-field';
 import type { PostRef } from './lib/posts';
 import type { CanvasDraftOffer } from './lib/canvas-drafts';
+import { previewPutsPanelsAway, type PreviewPanels } from './lib/preview-panels';
 import { asksForPanel, focusWritingShown, focusWritingTarget, type FocusWriting } from './lib/focus-writing';
 import type { ContentRequest, ContentReturn } from './lib/entry-source';
 import type { NewEntryDraft } from './lib/new-entry';
@@ -746,6 +747,11 @@ export interface State {
    */
   dockSteppedAside: boolean;
   /**
+   * The panels site Preview put away to give the canvas the window's width (#4051), while it shows: leaving it gives
+   * them back (lib/preview-panels). Never saved.
+   */
+  previewPanels: PreviewPanels | null;
+  /**
    * The widths the sidebar and the right side were given (lib/layout fits them to the window when it is too small for
    * both). The right side has one width, whichever of the AI, the Inspector and Site styles shows (#3021).
    */
@@ -1180,6 +1186,7 @@ const live = create<State>((set) => ({
   aiOpen: false,
   focusWriting: null,
   dockSteppedAside: false,
+  previewPanels: null,
   leftWidth: PANEL_DEFAULTS.left,
   rightWidth: PANEL_DEFAULTS.right,
   styleScope: 'base',
@@ -1665,6 +1672,11 @@ export const setState = (p: Partial<State>) => {
     p = { ...p, contentReturn: null, contentRequest: null };
   const win = typeof window !== 'undefined';
   p = dockStepsAside(before, p, { fresh: 'screen' in p, layout: layoutDriven, compact: win && compactSidePanels(window.innerWidth) });
+  p = previewPutsPanelsAway(before, p, {
+    fresh: 'screen' in p,
+    layout: layoutDriven,
+    compact: win && compactSidePanels(window.innerWidth)
+  });
   const one = oneRightPanel(before, p);
   // The AI column put away for the dock is the author's choice too (#3008): the project opens on the dock next time.
   if (one.aiOpen === false && !('aiOpen' in p) && !('screen' in p)) aiAsked = true;

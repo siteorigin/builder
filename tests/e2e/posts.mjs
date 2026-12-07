@@ -326,9 +326,12 @@ await eventually(
 );
 // The previewed post is what the toolbar and the Inspector name (#578), and the canvas's width is the author's again.
 await eventually(async () => assert.equal(await placeShown.innerText(), 'Opening the kiln', 'the toolbar names the previewed post'));
-await eventually(async () =>
-  assert.equal(await dockShown(), true, 'the right panel is back for the post on the canvas, as for a page (#2899)')
-);
+// Preview gives the post the window's width, as it does a page (#4051): both side panels are put away, the rails stay.
+await eventually(async () => assert.equal(await dockShown(), false, 'the right panel is put away for the preview'));
+assert.equal(await win.locator('#editor-sidebar').isVisible(), false, 'and so is the sidebar');
+// The right rail shows the Inspector again, beside the preview.
+await win.locator('.rail-right').getByRole('button', { name: 'Inspector', exact: true }).click();
+await eventually(async () => assert.equal(await dockShown(), true, 'the right panel shows from its rail'));
 await eventually(async () =>
   assert.match(await inspector.locator('.insp-kind-label').innerText(), /Draft post \(preview\)/, 'the Inspector names the previewed post')
 );
@@ -367,10 +370,8 @@ assert.equal(await article.locator('figure.so-rich__figure figcaption').innerTex
 await win.screenshot({ path: join(SHOTS, 'posts-preview-draft.png') });
 
 step('a visitor’s link from the post: the editor names where they went, and Back names the post again (#578)');
-// With the sidebar hidden, so nothing depends on the Posts panel showing.
-await win.getByRole('button', { name: 'Sidebar width' }).click();
-await win.getByRole('menuitem', { name: 'Hide sidebar' }).click();
-await eventually(async () => assert.equal(await win.locator('#editor-sidebar').isVisible(), false, 'the sidebar is hidden'));
+// With the sidebar Preview put away, so nothing depends on the Posts panel showing.
+assert.equal(await win.locator('#editor-sidebar').isVisible(), false, 'the sidebar is hidden');
 /** Follow a link on the page as a visitor does, once the page is ready for one, and wait to be there. */
 const visit = async (link, to) => {
   await eventually(async () =>
@@ -558,7 +559,7 @@ await eventually(
   async () => assert.equal(await frame.locator('article time').getAttribute('datetime'), '2025-06-01', 'the page shows the backdated day'),
   60000
 );
-await win.locator('.posts-panel').getByRole('button', { name: 'Back to writing' }).click();
+await win.locator('.preview-pill').getByRole('button', { name: 'Back to writing' }).click();
 // Back on the page the editor shows (Home), editing again.
 await eventually(
   async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), '/', 'the canvas returns to the page'),
