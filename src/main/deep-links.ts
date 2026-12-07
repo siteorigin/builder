@@ -83,6 +83,13 @@ export function createDeepLinks<W>(opts: DeepLinkRouterOptions<W>) {
     current = null;
   };
 
+  /** Call off every clone under way, settling once each has ended and removed what it made. */
+  const cancelWork = async (): Promise<void> => {
+    if (current?.work) abandon();
+    for (const work of unsettled.keys()) work.abort();
+    await Promise.all(unsettled.values());
+  };
+
   return {
     /** A link arrived: asked about once the editor is ready. False when it was dropped, unasked and unsaid. */
     receive(raw: unknown): boolean {
@@ -174,6 +181,7 @@ export function createDeepLinks<W>(opts: DeepLinkRouterOptions<W>) {
       }
       const work = new AbortController();
       c.work = work;
+      const isClone = c.link.kind === 'repo';
       const doing =
         c.link.kind === 'folder'
           ? opts.openFolder(c.link.folder)
@@ -192,7 +200,7 @@ export function createDeepLinks<W>(opts: DeepLinkRouterOptions<W>) {
         // Called off meanwhile (Cancel, the editor gone, the app quitting): nothing is opened for it, but a folder the
         // clone left all the same is said.
         if (work.signal.aborted) {
-          const kept = outcome.ok ? outcome.dir : outcome.kept;
+          const kept = !isClone ? undefined : outcome.ok ? outcome.dir : outcome.kept;
           return { ok: false, canceled: true, ...(kept ? { kept } : {}) };
         }
         return outcome;
@@ -223,11 +231,20 @@ export function createDeepLinks<W>(opts: DeepLinkRouterOptions<W>) {
     windowFailed() {
       if (!opts.window()) abandon();
     },
-    /** Call off every clone under way, settling once each has ended and removed what it made. */
-    async cancelWork(): Promise<void> {
-      if (current?.work) abandon();
-      for (const work of unsettled.keys()) work.abort();
-      await Promise.all(unsettled.values());
+    cancelWork,
+    /**
+     * The app is quitting: call off every clone, and any confirmed meanwhile, until none is left or `ms` has passed.
+     * True when none is left.
+     */
+    async endWork(ms: number): Promise<boolean> {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<'late'>((r) => (timer = setTimeout(() => r('late'), ms)));
+      try {
+        while (unsettled.size > 0) if ((await Promise.race([cancelWork(), late])) === 'late') break;
+      } finally {
+        clearTimeout(timer);
+      }
+      return unsettled.size === 0;
     },
     /** The app is quitting: no link is taken from now on, and a clone under way stops. */
     stop() {

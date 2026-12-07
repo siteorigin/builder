@@ -28,7 +28,11 @@ const KIND = 'x-scheme-handler/siteorigin';
  */
 function fakeXdg({ handler = '', code = 0, startError = null as NodeJS.ErrnoException | null, entry = '' } = {}) {
   const calls: Array<{ args: string[]; entryThere: boolean }> = [];
-  const spawn = (_command: string, args: string[]) => {
+  const commands = new Set<string>();
+  const dataHomes = new Set<string | undefined>();
+  const spawn = (command: string, args: string[], opts: { env?: NodeJS.ProcessEnv }) => {
+    commands.add(command);
+    dataHomes.add(opts.env?.XDG_DATA_HOME);
     calls.push({ args, entryThere: entry !== '' && existsSync(entry) });
     const stdout = new PassThrough();
     const child = Object.assign(new EventEmitter(), { stdout, kill: () => true });
@@ -40,7 +44,7 @@ function fakeXdg({ handler = '', code = 0, startError = null as NodeJS.ErrnoExce
     });
     return child as unknown as ChildProcess;
   };
-  return { spawn, calls };
+  return { spawn, calls, commands, dataHomes };
 }
 
 describe('the Exec line of the desktop entry', () => {
@@ -48,7 +52,7 @@ describe('the Exec line of the desktop entry', () => {
     expect(desktopExecArg('/home/sam/Apps/SiteOrigin Builder.AppImage')).toBe('"/home/sam/Apps/SiteOrigin Builder.AppImage"');
     // ", `, $ and \ escaped in the quotes, the backslashes escaped again for the string, % doubled.
     expect(desktopExecArg('/home/sam/a"b`c$d\\e%f')).toBe('"/home/sam/a\\\\"b\\\\`c\\\\$d\\\\\\\\e%%f"');
-    for (const bad of ['/home/sam/new\nline', '/home/sam/carriage\rreturn', '/home/sam/tab\tbed'])
+    for (const bad of ['/home/sam/new\nline', '/home/sam/carriage\rreturn', '/home/sam/tab\tbed', '/home/sam/del\u007fete'])
       expect(desktopExecArg(bad), JSON.stringify(bad)).toBeNull();
   });
 
@@ -80,6 +84,9 @@ describe('registering an AppImage for siteorigin:// links', () => {
     expect(readFileSync(file, 'utf8')).toBe(linkHandlerEntry('/opt/SiteOrigin.AppImage'));
     if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o644);
     expect(xdg.calls).toEqual([{ args: ['default', LINK_HANDLER_DESKTOP, KIND], entryThere: true }]);
+    // xdg-mime, told the data folder the entry was written in.
+    expect([...xdg.commands]).toEqual(['xdg-mime']);
+    expect([...xdg.dataHomes]).toEqual([dataHome]);
   });
 
   it('leaves a handler set since alone while its entry is unchanged, and sets one when none is set', async () => {
@@ -114,6 +121,16 @@ describe('registering an AppImage for siteorigin:// links', () => {
     await registerLinuxLinkHandler({ appImage: '/home/sam/Apps/SiteOrigin.AppImage', dataHome, spawn: moved.spawn });
     expect(readFileSync(file, 'utf8')).toContain('Exec="/home/sam/Apps/SiteOrigin.AppImage" %U');
     expect(moved.calls.map((c) => c.args)).toEqual([['default', LINK_HANDLER_DESKTOP, KIND]]);
+  });
+
+  it('sets no handler when it can’t tell which one is set', async () => {
+    const dataHome = tmp();
+    await registerLinuxLinkHandler({ appImage: '/opt/SiteOrigin.AppImage', dataHome, spawn: fakeXdg().spawn });
+    const failing = fakeXdg({ code: 4 });
+    await expect(registerLinuxLinkHandler({ appImage: '/opt/SiteOrigin.AppImage', dataHome, spawn: failing.spawn })).rejects.toThrow(
+      'xdg-mime ended with 4'
+    );
+    expect(failing.calls.map((c) => c.args)).toEqual([['query', 'default', KIND]]);
   });
 
   it('says so when xdg-mime fails or is missing, and when the path can’t be written', async () => {

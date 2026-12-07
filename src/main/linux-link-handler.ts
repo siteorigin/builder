@@ -66,16 +66,19 @@ export async function registerLinuxLinkHandler(opts: LinuxLinkHandlerOptions): P
     const temp = `${file}.${process.pid}.tmp`;
     await fs.writeFile(temp, entry, { mode: 0o644 });
     await fs.rename(temp, file);
-  } else if ((await run(spawn, 'xdg-mime', ['query', 'default', kind])).trim()) return;
-  await run(spawn, 'xdg-mime', ['default', LINK_HANDLER_DESKTOP, kind]);
+  } else if ((await run(spawn, 'xdg-mime', ['query', 'default', kind], opts.dataHome)).trim()) return;
+  await run(spawn, 'xdg-mime', ['default', LINK_HANDLER_DESKTOP, kind], opts.dataHome);
 }
 
-/** Run `command`, without a shell, and give what it printed; throws when it fails or takes too long. */
-function run(spawn: SpawnFn, command: string, args: string[]): Promise<string> {
+/**
+ * Run `command`, without a shell, with the data folder the entry was written in, and give what it printed; throws when
+ * it fails or takes too long.
+ */
+function run(spawn: SpawnFn, command: string, args: string[], dataHome: string): Promise<string> {
   return new Promise((resolve, reject) => {
     let child: ReturnType<SpawnFn>;
     try {
-      child = spawn(command, args, { stdio: ['ignore', 'pipe', 'ignore'], shell: false });
+      child = spawn(command, args, { stdio: ['ignore', 'pipe', 'ignore'], shell: false, env: { ...process.env, XDG_DATA_HOME: dataHome } });
     } catch (e) {
       reject(e instanceof Error ? e : new Error(String(e)));
       return;

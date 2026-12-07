@@ -1,3 +1,4 @@
+import { execFileSync, spawn as nodeSpawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,7 +8,9 @@ import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseDeepLink } from '../../src/shared/deep-link';
 import type { RepoLink } from '../../src/main/deep-links';
+import type { SpawnFn } from '../../src/main/runtime/process-tree';
 import {
+  CLONE_ATTRIBUTES,
   cloneArgs,
   cloneDestination,
   cloneEnv,
@@ -71,7 +74,7 @@ const exit = (run: Run, code: number) => {
 
 describe('the clone a link asks for: Git’s arguments and environment', () => {
   it('turns off hooks, the file system monitor and submodules, and passes the address after --', () => {
-    expect(cloneArgs(repoLink('&branch=release%2F2'), '/Users/sam/SiteOrigin/bakery', '/tmp/no-hooks')).toEqual([
+    expect(cloneArgs(repoLink('&branch=release%2F2'), '/Users/sam/SiteOrigin/bakery', '/tmp/no-hooks', '/tmp/template')).toEqual([
       '-c',
       'core.fsmonitor=false',
       '-c',
@@ -86,7 +89,7 @@ describe('the clone a link asks for: Git’s arguments and environment', () => {
       'fetch.fsckObjects=true',
       'clone',
       '--no-recurse-submodules',
-      '--template=',
+      '--template=/tmp/template',
       '--branch',
       'release/2',
       '--single-branch',
@@ -94,7 +97,7 @@ describe('the clone a link asks for: Git’s arguments and environment', () => {
       'https://github.com/siteorigin/bakery.git',
       '/Users/sam/SiteOrigin/bakery'
     ]);
-    expect(cloneArgs(repoLink(), '/d', '/h')).toEqual([
+    expect(cloneArgs(repoLink(), '/d', '/h', '/t')).toEqual([
       '-c',
       'core.fsmonitor=false',
       '-c',
@@ -109,7 +112,7 @@ describe('the clone a link asks for: Git’s arguments and environment', () => {
       'fetch.fsckObjects=true',
       'clone',
       '--no-recurse-submodules',
-      '--template=',
+      '--template=/t',
       '--',
       'https://github.com/siteorigin/bakery.git',
       '/d'
@@ -173,7 +176,7 @@ describe('the Git a link’s clone may use', () => {
   it('has the fixes for a repository that attacks the clone itself, in whichever release line it is', () => {
     for (const v of ['2.50.2', '2.51.3', '2.52.1', '2.53.1', '2.54.1', '2.55.1', '2.56.1', '2.56.2', '2.57.0', '2.60.0', '3.0.0'])
       expect(gitIsPatched(v), v).toBe(true);
-    for (const v of ['2.39.5', '2.47.1', '2.50.1', '2.51.0', '2.51.2', '2.52.0', '2.56.0', '2', '', 'x.y'])
+    for (const v of ['2.39.5', '2.47.1', '2.50.1', '2.51.0', '2.51.2', '2.52.0', '2.53.0', '2.54.0', '2.55.0', '2.56.0', '2', '', 'x.y'])
       expect(gitIsPatched(v), v).toBe(false);
   });
 });
@@ -192,7 +195,12 @@ describe('the clone a link asks for: running it', () => {
       destination,
       signal: new AbortController().signal,
       spawn: git.spawn,
-      beforeClone: async (dir) => void order.push(`before ${dir} ${existsSync(dir) ? 'made' : 'missing'}`)
+      // Waited for: Git starts only once it has finished.
+      beforeClone: async (dir) => {
+        const made = existsSync(dir);
+        await new Promise((r) => setTimeout(r, 20));
+        order.push(`before ${dir} ${made ? 'made' : 'missing'}`);
+      }
     });
     expect(r).toEqual({ ok: true, dir: destination });
     expect(order).toEqual([`before ${destination} made`, 'git']);
@@ -231,9 +239,13 @@ describe('the clone a link asks for: running it', () => {
     const parent = tmp();
     const destination = join(parent, 'bakery');
     let hooksDuring: string[] | null = null;
+    let templateDuring: string | null = null;
     const git = fakeGit((run) => {
       const at = run.args.find((a) => a.startsWith('core.hooksPath='))!.slice('core.hooksPath='.length);
       hooksDuring = existsSync(at) ? readdirSync(at) : null;
+      const template = run.args.find((a) => a.startsWith('--template='))!.slice('--template='.length);
+      templateDuring = readdirSync(template, { recursive: true }).map(String).sort().join(',');
+      templateDuring += `:${readFileSync(join(template, 'info', 'attributes'), 'utf8')}`;
       mkdirSync(join(destination, 'sites', 'main'), { recursive: true });
       exit(run, 0);
     });
@@ -252,12 +264,15 @@ describe('the clone a link asks for: running it', () => {
     expect(run.file).toBe('/usr/bin/git');
     expect(run.opts).toMatchObject({ shell: false, stdio: ['ignore', 'ignore', 'pipe'], cwd: parent, detached: true });
     expect(run.opts.env).toMatchObject({ GIT_ALLOW_PROTOCOL: 'https:ssh', GIT_TERMINAL_PROMPT: '0', GIT_LFS_SKIP_SMUDGE: '1' });
-    // Hooks are looked for in an empty folder of the app's own, there while Git runs and removed after.
-    expect(run.args.slice(2, 4)).toEqual(['-c', expect.stringMatching(/^core\.hooksPath=.*siteorigin-no-hooks-/)]);
+    // Hooks are looked for in an empty folder of the app's own, and the repository starts from a template of the app's
+    // own holding only the attributes that turn filters off: both there while Git runs and removed after.
+    expect(run.args.slice(2, 4)).toEqual(['-c', expect.stringMatching(/^core\.hooksPath=.*siteorigin-clone-/)]);
     const hooks = run.args[3].slice('core.hooksPath='.length);
     expect(isAbsolute(hooks)).toBe(true);
     expect(hooksDuring).toEqual([]);
     expect(existsSync(hooks)).toBe(false);
+    expect(templateDuring).toBe(`info,info/attributes:${CLONE_ATTRIBUTES}`);
+    expect(existsSync(run.args.find((a) => a.startsWith('--template='))!.slice('--template='.length))).toBe(false);
   });
 
   it('removes the folder it made when Git fails, and says why', async () => {
@@ -438,7 +453,11 @@ describe('the project folder in a clone', () => {
       signal: new AbortController().signal,
       spawn: git.spawn
     });
-    expect(r).toEqual({ ok: false, message: `The repository was cloned into ${destination}, but it has no folder sites/main to open.` });
+    expect(r).toEqual({
+      ok: false,
+      message: `The repository was cloned into ${destination}, but it has no folder sites/main to open.`,
+      kept: destination
+    });
     expect(readFileSync(join(destination, 'README.md'), 'utf8')).toBe('cloned');
   });
 });
@@ -463,5 +482,57 @@ describe('the files a project opened from a link has read before it is trusted',
     const dir = tmp();
     symlinkSync('/dev/zero', join(dir, 'package.json'));
     expect(await preTrustProblem(dir, FILES)).toBe('its package.json is a link');
+  });
+});
+
+const hasGit = (() => {
+  try {
+    execFileSync('git', ['--version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+describe.skipIf(!hasGit || process.platform === 'win32')('the clone a link asks for: with the computer’s own Git', () => {
+  it('runs no filter the repository names while it is checked out, and leaves the repository’s filters on after', async () => {
+    const root = tmp();
+    const src = join(root, 'src');
+    mkdirSync(src);
+    const inSrc = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=Sam', '-c', 'user.email=sam@example.com', '-c', 'init.defaultBranch=main', ...args], {
+        cwd: src,
+        stdio: 'ignore'
+      });
+    inSrc('init', '-q');
+    writeFileSync(join(src, '.gitattributes'), '*.txt filter=probe\n');
+    writeFileSync(join(src, 'menu.txt'), 'bread\n');
+    inSrc('add', '.');
+    inSrc('commit', '-qm', 'menu');
+    // A filter of the person's own, as their settings would name it: run by a shell, in the checkout, leaving a mark.
+    const mark = join(root, 'ran');
+    const probe = ['-c', `filter.probe.smudge=touch '${mark}'; cat`];
+    // It works: a plain clone runs it.
+    execFileSync('git', [...probe, 'clone', '-q', src, join(root, 'plain')], { stdio: 'ignore' });
+    expect(existsSync(mark)).toBe(true);
+    rmSync(mark);
+
+    const destination = join(root, 'bakery');
+    const link = repoLink();
+    const spawn: SpawnFn = (file, args, opts) =>
+      nodeSpawn(file, [...probe, ...args.map((a) => (a === link.repo.url ? src : a))], {
+        ...opts,
+        // The address is this computer's own repository.
+        env: { ...opts.env, GIT_ALLOW_PROTOCOL: 'file' }
+      });
+    const r = await cloneRepository({ git: 'git', link, destination, signal: new AbortController().signal, spawn });
+    expect(r).toEqual({ ok: true, dir: destination });
+    expect(existsSync(mark)).toBe(false);
+    expect(readFileSync(join(destination, 'menu.txt'), 'utf8')).toBe('bread\n');
+    expect(existsSync(join(destination, '.git', 'info', 'attributes'))).toBe(false);
+    // Once the author has it, the repository's own filter runs again.
+    rmSync(join(destination, 'menu.txt'));
+    execFileSync('git', [...probe, 'checkout', '--', 'menu.txt'], { cwd: destination, stdio: 'ignore' });
+    expect(existsSync(mark)).toBe(true);
   });
 });

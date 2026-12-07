@@ -35,8 +35,16 @@ export const KILL_GRACE_MS = 10_000;
 /** The largest project file read before the project is trusted that a project opened from a link may have. */
 const MAX_PRE_TRUST_BYTES = 64 * 1024 * 1024;
 
-/** The Git arguments for a clone of `link` into `destination`, hooks looked for in `hooksPath` (an empty folder). */
-export function cloneArgs(link: Pick<RepoLink, 'repo' | 'branch'>, destination: string, hooksPath: string): string[] {
+/** What a link's clone starts its repository with: no filter at all is run as files are checked out (CLONE_ATTRIBUTES). */
+export const CLONE_ATTRIBUTES = '* -filter\n';
+
+/**
+ * The Git arguments for a clone of `link` into `destination`: hooks looked for in `hooksPath` (an empty folder), and the
+ * new repository started from `templatePath`, which holds only CLONE_ATTRIBUTES as `info/attributes`. Those attributes
+ * come before the repository's own, so a filter of the person's (git-crypt, say, or one named by a path inside the
+ * checkout) is never run on the repository's files before it is trusted. They are removed once the clone is done.
+ */
+export function cloneArgs(link: Pick<RepoLink, 'repo' | 'branch'>, destination: string, hooksPath: string, templatePath: string): string[] {
   return [
     '-c',
     'core.fsmonitor=false',
@@ -52,8 +60,8 @@ export function cloneArgs(link: Pick<RepoLink, 'repo' | 'branch'>, destination: 
     'fetch.fsckObjects=true',
     'clone',
     '--no-recurse-submodules',
-    // No template folder, so no hooks of the person's own templates are copied in either.
-    '--template=',
+    // Not the person's own template folder, so none of its hooks are copied in either.
+    `--template=${templatePath}`,
     ...(link.branch ? ['--branch', link.branch, '--single-branch'] : []),
     '--',
     link.repo.url,
@@ -164,11 +172,14 @@ export async function cloneRepository(opts: CloneOptions): Promise<DeepLinkOutco
     const left = `What it had cloned, in ${destination}, could not be removed.`;
     return { ...result, kept: destination, message: result.message ? `${result.message} ${left}` : left };
   }
+  // The clone's own start, done with: the repository's filters run again from here, once the author has trusted it.
+  await fs.rm(join(destination, '.git', 'info', 'attributes'), { force: true }).catch(() => undefined);
   const dir = await projectFolder(destination, link.path);
   if (!dir)
     return {
       ok: false,
-      message: `The repository was cloned into ${destination}, but it has no folder ${link.path} to open.`
+      message: `The repository was cloned into ${destination}, but it has no folder ${link.path} to open.`,
+      kept: destination
     };
   return { ok: true, dir, ...(link.page ? { page: link.page } : {}) };
 }
@@ -177,8 +188,6 @@ type GitResult = { ok: true } | { ok: false; message: string; canceled?: boolean
 
 /** The Git releases with the fixes for a repository that attacks the clone itself (CVE-2026-111760): the first fixed patch of each line. */
 const FIRST_FIXED: Record<number, number> = { 50: 2, 51: 3, 52: 1, 53: 1, 54: 1, 55: 1, 56: 1 };
-/** The oldest fixed release, as the author is told it. */
-export const OLDEST_FIXED_GIT = '2.50.2';
 
 /** Whether Git `version` (`2.47.1`) has the fixes a clone of a repository from a link needs. */
 export function gitIsPatched(version: string): boolean {
@@ -190,29 +199,43 @@ export function gitIsPatched(version: string): boolean {
 }
 
 async function runGit(opts: CloneOptions, platform: NodeJS.Platform, spawn: SpawnFn): Promise<GitResult> {
-  // Made here, empty and the app's own (mkdtemp makes it for this user alone), so no hook can be found in it.
-  let hooksPath: string;
+  // Made here and the app's own (mkdtemp makes it for this user alone): an empty hooks folder, so no hook can be found
+  // in it, and the template the repository starts from.
+  let scratch: string;
   try {
-    hooksPath = await fs.mkdtemp(join(tmpdir(), 'siteorigin-no-hooks-'));
+    scratch = await fs.mkdtemp(join(tmpdir(), 'siteorigin-clone-'));
   } catch (e) {
     return { ok: false, message: `The repository could not be cloned: ${(e as Error).message}` };
   }
   try {
-    // Canceled while the folder was made: nothing is started.
+    const hooksPath = join(scratch, 'hooks');
+    const templatePath = join(scratch, 'template');
+    await fs.mkdir(hooksPath);
+    await fs.mkdir(join(templatePath, 'info'), { recursive: true });
+    await fs.writeFile(join(templatePath, 'info', 'attributes'), CLONE_ATTRIBUTES);
+    // Canceled while those were made: nothing is started.
     if (opts.signal.aborted) return { ok: false, canceled: true, message: 'The clone was canceled.' };
-    return await runGitWith(opts, platform, spawn, hooksPath);
+    return await runGitWith(opts, platform, spawn, hooksPath, templatePath);
+  } catch (e) {
+    return { ok: false, message: `The repository could not be cloned: ${(e as Error).message}` };
   } finally {
-    await fs.rm(hooksPath, { recursive: true, force: true }).catch(() => undefined);
+    await fs.rm(scratch, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 
-function runGitWith(opts: CloneOptions, platform: NodeJS.Platform, spawn: SpawnFn, hooksPath: string): Promise<GitResult> {
+function runGitWith(
+  opts: CloneOptions,
+  platform: NodeJS.Platform,
+  spawn: SpawnFn,
+  hooksPath: string,
+  templatePath: string
+): Promise<GitResult> {
   return new Promise((resolve) => {
     let stderr = '';
     let ended: 'canceled' | 'timeout' | null = null;
     let child: ReturnType<SpawnFn>;
     try {
-      child = spawn(opts.git, cloneArgs(opts.link, opts.destination, hooksPath), {
+      child = spawn(opts.git, cloneArgs(opts.link, opts.destination, hooksPath, templatePath), {
         cwd: dirname(opts.destination),
         env: cloneEnv(opts.env ?? process.env),
         stdio: ['ignore', 'ignore', 'pipe'],

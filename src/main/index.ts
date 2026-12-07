@@ -21,7 +21,7 @@ import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions, WebContent
 import { basename, join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { availableParallelism, homedir, release } from 'node:os';
-import { mkdir, open as fsOpen, rm, stat } from 'node:fs/promises';
+import { mkdir, open as fsOpen, realpath, rm, stat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 // First, so the trace (src/main/perf.ts) starts before anything else this module imports is evaluated.
 import { perf } from './perf';
@@ -90,7 +90,6 @@ import { createDeepLinks, linkInArgs, type RepoLink } from './deep-links';
 import { cloneDestination, cloneRepository, gitIsPatched, preTrustProblem } from './deep-link-clone';
 import { CONFIG_FILES } from './controller/shared';
 import { MANIFEST_FILE } from './project/documents';
-import { canonicalDir } from '../runtime/policy';
 import { validateRoute } from '@shared/routes';
 import { takeOverLinks } from './early-links';
 import { registerLinuxLinkHandler } from './linux-link-handler';
@@ -3694,7 +3693,8 @@ async function linkFolder(folder: string): Promise<DeepLinkOutcome> {
 
 /** A confirmed repository link (#4578): cloned with this computer's own Git into the folder the author was shown. */
 async function cloneLink(link: RepoLink, destination: string, signal: AbortSignal): Promise<DeepLinkOutcome> {
-  const git = await detectSystemGit();
+  // A Git with the fixes is looked for past an older one found first.
+  const git = await detectSystemGit({ accept: gitIsPatched });
   if (signal.aborted) return { ok: false, canceled: true };
   if (git.status !== 'present')
     return {
@@ -3708,7 +3708,10 @@ async function cloneLink(link: RepoLink, destination: string, signal: AbortSigna
   if (!gitIsPatched(git.version))
     return {
       ok: false,
-      message: `This computer’s Git (${git.version}) is missing security fixes that cloning from a link needs. Update Git to its latest release, then open the link again.`
+      message:
+        process.platform === 'darwin'
+          ? `This Mac’s Git (${git.version}) is missing security fixes that cloning from a link needs. Install the latest Git (from git-scm.com, or with Homebrew), then open the link again.`
+          : `This computer’s Git (${git.version}) is missing security fixes that cloning from a link needs. Update Git to its latest release, then open the link again.`
     };
   trace('link', `cloning ${link.repo.url} into ${destination}`);
   const r = await cloneRepository({
@@ -3718,7 +3721,9 @@ async function cloneLink(link: RepoLink, destination: string, signal: AbortSigna
     signal,
     // A new folder where a trusted project once was (moved away since) is asked about again, as an unpacked ZIP file is,
     // wherever in it the project is: forgotten before Git writes anything there.
-    beforeClone: (dir) => untrustWithin(canonicalDir(dir))
+    // Its real path, as trust is recorded under, found without holding the app up on a folder that stopped answering;
+    // a folder whose real path can't be found isn't cloned into.
+    beforeClone: async (dir) => untrustWithin(await realpath(dir))
   });
   if (!r.ok) return r;
   // What the open reads before the project is trusted follows links: a repository can't point one elsewhere.
@@ -4500,8 +4505,8 @@ let handingOver = false;
 let quitHeld = false;
 /** A quit is waiting for a link's clone to stop and remove what it made (#4578). */
 let linkWorkEnding = false;
-/** That wait ran out: the quit goes ahead without it. */
-let linkWorkGivenUp = false;
+/** The quit that wait asked for, once: it goes ahead whatever is left (a quit called off after it waits again). */
+let linkWaitOver = false;
 app.on('before-quit', (e) => {
   if (handingOver || updates?.holdsQuit()) {
     e.preventDefault();
@@ -4510,14 +4515,16 @@ app.on('before-quit', (e) => {
   }
   // A clone a link started stops, and what it made is removed, before the app goes (#4578). A quit asked again
   // meanwhile, or one that follows the last window closing on a clone already called off, waits for the same.
-  if (deepLinks.working && !linkWorkGivenUp) {
+  const waited = linkWaitOver;
+  linkWaitOver = false;
+  if (deepLinks.working && !waited) {
     e.preventDefault();
     if (!linkWorkEnding) {
       linkWorkEnding = true;
       // Bounded: a projects folder on a share that stopped answering never keeps the app from quitting.
-      void Promise.race([deepLinks.cancelWork(), new Promise((r) => setTimeout(r, 15_000))]).finally(() => {
+      void deepLinks.endWork(15_000).finally(() => {
         linkWorkEnding = false;
-        linkWorkGivenUp = deepLinks.working;
+        linkWaitOver = true;
         app.quit();
       });
     }

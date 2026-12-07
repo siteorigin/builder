@@ -16,7 +16,8 @@ function setup({
   // How a clone answers being called off: at once, or only when the test settles it (still stopping meanwhile).
   settleOnAbort = true,
   destination = async (name: string) => `/Users/sam/SiteOrigin/${name}`,
-  destinationTimeoutMs = undefined as number | undefined
+  destinationTimeoutMs = undefined as number | undefined,
+  openFolder = async (folder: string): Promise<DeepLinkOutcome> => ({ ok: true, dir: folder })
 } = {}) {
   const state = { window, opens: 0, now: 0 };
   const sent: DeepLinkPrompt[] = [];
@@ -29,9 +30,9 @@ function setup({
     send: (_w, prompt) => sent.push(prompt),
     destination,
     destinationTimeoutMs,
-    openFolder: async (folder) => {
+    openFolder: (folder) => {
       folders.push(folder);
-      return { ok: true, dir: folder };
+      return openFolder(folder);
     },
     clone: (link, destination, signal) =>
       new Promise<DeepLinkOutcome>((resolve) => {
@@ -94,6 +95,20 @@ describe('deep links: asking', () => {
     decide('/Users/sam/SiteOrigin/bakery');
     await tick();
     expect(sent.map((p) => [p.id, p.kind])).toEqual([[1, 'repo']]);
+  });
+
+  it('keeps to its refusal when the clone’s folder is decided after all, too late', async () => {
+    const { router, sent, state, clones } = setup({
+      destination: (name) => new Promise<string>((r) => setTimeout(() => r(`/Users/sam/SiteOrigin/${name}`), 30)),
+      destinationTimeoutMs: 5
+    });
+    router.ready(state.window!);
+    router.receive(REPO);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(sent.map((p) => p.kind)).toEqual(['refused']);
+    expect(router.pending).toMatchObject({ id: 1, kind: 'refused' });
+    expect(await router.answer(1, 'confirm')).toEqual({ ok: false });
+    expect(clones).toEqual([]);
   });
 
   it('says why a repository link came to nothing when its folder takes too long to decide, and takes the next', async () => {
@@ -254,6 +269,34 @@ describe('deep links: answering', () => {
     expect(await answer).toEqual({ ok: false, canceled: true, kept: '/Users/sam/SiteOrigin/bakery/site' });
   });
 
+  it('says where a clone left what it could not remove when Cancel reached it', async () => {
+    const { router, clones, state } = setup({ settleOnAbort: false });
+    router.ready(state.window!);
+    router.receive(REPO);
+    await tick();
+    const answer = router.answer(1, 'confirm');
+    await tick();
+    void router.answer(1, 'cancel');
+    clones[0].settle({
+      ok: false,
+      canceled: true,
+      message: 'The clone was canceled. What it had cloned, in /Users/sam/SiteOrigin/bakery, could not be removed.',
+      kept: '/Users/sam/SiteOrigin/bakery'
+    });
+    expect(await answer).toEqual({ ok: false, canceled: true, kept: '/Users/sam/SiteOrigin/bakery' });
+  });
+
+  it('says nothing was left by a folder link canceled while its folder was looked at', async () => {
+    let found!: (o: DeepLinkOutcome) => void;
+    const { router, state } = setup({ openFolder: () => new Promise<DeepLinkOutcome>((r) => (found = r)) });
+    router.ready(state.window!);
+    router.receive(FOLDER);
+    const answer = router.answer(1, 'confirm');
+    void router.answer(1, 'cancel');
+    found({ ok: true, dir: '/Users/sam/bakery' });
+    expect(await answer).toEqual({ ok: false, canceled: true });
+  });
+
   it('opens nothing for a clone that finished after it was called off', async () => {
     const { state } = setup();
     let finish!: (o: DeepLinkOutcome) => void;
@@ -389,5 +432,42 @@ describe('deep links: logging', () => {
     router.receive(FOLDER);
     expect(log).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith(expect.stringContaining('another is being asked about'));
+  });
+});
+
+describe('deep links: quitting', () => {
+  it('calls off every clone before the app goes, and one confirmed while it waits', async () => {
+    const { router, clones, state } = setup({ settleOnAbort: false });
+    router.ready(state.window!);
+    router.receive(REPO);
+    await tick();
+    void router.answer(1, 'confirm');
+    await tick();
+    const ending = router.endWork(5000);
+    expect(clones[0].signal.aborted).toBe(true);
+    // Another link is confirmed while the first clone is still stopping.
+    expect(router.receive(REPO)).toBe(true);
+    await tick();
+    void router.answer(2, 'confirm');
+    await tick();
+    expect(clones).toHaveLength(2);
+    clones[0].settle({ ok: false, canceled: true });
+    await tick();
+    expect(clones[1].signal.aborted).toBe(true);
+    clones[1].settle({ ok: false, canceled: true });
+    expect(await ending).toBe(true);
+    expect(router.working).toBe(false);
+  });
+
+  it('stops waiting for a clone that doesn’t end in time, so the app still quits', async () => {
+    const { router, clones, state } = setup({ settleOnAbort: false });
+    router.ready(state.window!);
+    router.receive(REPO);
+    await tick();
+    void router.answer(1, 'confirm');
+    await tick();
+    expect(await router.endWork(20)).toBe(false);
+    expect(clones[0].signal.aborted).toBe(true);
+    expect(router.working).toBe(true);
   });
 });

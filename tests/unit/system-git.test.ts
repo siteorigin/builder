@@ -43,6 +43,22 @@ describe.skipIf(process.platform === 'win32')('detectSystemGit', () => {
     expect(readFileSync(join(root, 'calls.log'), 'utf8')).toBe('--version\n');
   });
 
+  it('passes over a Git whose version won’t do for one later on, and reports the first only when none will', async () => {
+    const old = fakeGit('old', 'echo "git version 2.39.5 (Apple Git-154)"');
+    const newer = fakeGit('newer', 'echo "git version 2.56.1"');
+    const accept = (v: string) => v === '2.56.1';
+    await expect(detectSystemGit({ env: env(old, newer), extraDirs: [], platform: 'linux', accept })).resolves.toEqual({
+      status: 'present',
+      path: join(newer, 'git'),
+      version: '2.56.1'
+    });
+    await expect(detectSystemGit({ env: env(old, newer), extraDirs: [], platform: 'linux', accept: () => false })).resolves.toEqual({
+      status: 'present',
+      path: join(old, 'git'),
+      version: '2.39.5'
+    });
+  });
+
   it('reports a missing Git when there is none on PATH or in the usual places', async () => {
     mkdirSync(join(root, 'empty'));
     await expect(
