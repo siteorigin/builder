@@ -229,6 +229,78 @@ describe('an All-in-One WP Migration backup, read for the import (#3703)', () =>
     expect(source.media.every((m) => m.path && !m.problem)).toBe(true);
   });
 
+  // `UPLOADS` is in wp-config.php alone: only the backup's package.json says where the site served its uploads (#4437).
+  it('finds the pictures of a site whose wp-config.php named its uploads folder, by the address its package.json gives', async () => {
+    const file = backup(siteFiles(PICTURES, { uploadsConstant: 'media' }));
+    const dir = await siteFolder(join(scratch, 'uploads-constant'));
+    const first = await read(file, { keep: dir.file });
+    const winter = first.source.posts[0];
+    const inline = winter.body.find((b) => b.type === 'image') as { assetId: string };
+    expect(first.source.media.find((m) => m.key === inline.assetId)).toMatchObject({
+      ref: 'https://riverside.example/media/2019/03/loaf-300x200.jpg',
+      path: 'uploads/2019/03/loaf.jpg'
+    });
+    expect(first.source.media.find((m) => m.key === winter.featured)).toMatchObject({ path: 'uploads/2019/03/snow.jpg' });
+    expect(first.source.media.every((m) => m.path && !m.problem)).toBe(true);
+    // A review read again has the address with the site it kept.
+    const { bytes, sha256 } = first.source.kept!;
+    const again = await read(file, { from: { file: dir.file, bytes, sha256 } });
+    expect(again.source.media).toEqual(first.source.media);
+  });
+
+  it('offers a picture missing from such a backup at the uploads address its package.json gives', async () => {
+    const { source } = await read(backup(siteFiles({ '2019/03/loaf.jpg': Buffer.from('loaf') }, { uploadsConstant: 'media' })));
+    expect(source.media.find((m) => m.key === source.posts[0].featured)).toMatchObject({
+      notFound: true,
+      download: 'https://riverside.example/media/2019/03/snow.jpg'
+    });
+  });
+
+  // The database names no address for these either, so package.json's stands.
+  it.each(['', 'wp-content/uploads', '/var/www/riverside/media'])(
+    'takes package.json’s uploads address, on whatever host, for a database whose upload_path is "%s"',
+    async (uploadPath) => {
+      const cdn = 'https://cdn.example.net/riverside';
+      const files = siteFiles(PICTURES, { uploadPath, postedUploads: cdn }, { WordPress: { UploadsURL: `${cdn}/` } });
+      const { source } = await read(backup(files));
+      expect(source.media).toHaveLength(2);
+      expect(source.media.filter((m) => !m.path || m.problem)).toEqual([]);
+    }
+  );
+
+  it.each([
+    // The root: the post's picture names `wp-content/uploads`, which says where it is.
+    'https://riverside.example/',
+    // A folder no picture’s address can be matched under.
+    'https://cdn.example.net/media:public/'
+  ])('still finds every picture at wp-content/uploads when package.json says %s', async (address) => {
+    const { source } = await read(backup(siteFiles(PICTURES, {}, { WordPress: { UploadsURL: address } })));
+    expect(source.media).toHaveLength(2);
+    expect(source.media.filter((m) => !m.path || m.problem)).toEqual([]);
+  });
+
+  it.each<[string, SiteShape]>([
+    ['its own folder', { uploadPath: 'files' }],
+    ['its own address', { uploadUrl: 'https://cdn.example.net/riverside/media' }]
+  ])('takes %s from the database over the uploads address in package.json', async (_, shape) => {
+    const files = siteFiles(PICTURES, shape, { WordPress: { UploadsURL: 'https://riverside.example/other/' } });
+    const { source } = await read(backup(files));
+    const missing = source.media.filter((m) => !m.path || m.problem);
+    expect(missing).toEqual([]);
+    expect(JSON.stringify(source.media)).not.toContain('/other/');
+  });
+
+  it.each([undefined, '', 'media', 'file:///var/www/html/media/', 'https://user:secret@riverside.example/media/'])(
+    'keeps WordPress’s own uploads address for a package.json whose uploads address is %s',
+    async (address) => {
+      const files = siteFiles({}, {}, { WordPress: { UploadsURL: address } });
+      const { source } = await read(backup(files));
+      expect(source.media.find((m) => m.key === source.posts[0].featured)).toMatchObject({
+        download: 'https://riverside.example/wp-content/uploads/2019/03/snow.jpg'
+      });
+    }
+  );
+
   it('says a picture missing from the backup is not in it, offering its old address', async () => {
     const { source } = await read(backup(siteFiles({ '2019/03/loaf.jpg': Buffer.from('loaf') })));
     const missing = source.media.find((m) => m.key === source.posts[0].featured)!;
@@ -699,6 +771,15 @@ describe('a backup of a WordPress network, one of its sites chosen (#3710)', () 
     expect(source.posts.map((p) => p.title)).toEqual(['Winter workshop', 'Spring menu']);
     expect(media(source, inline(source))).toMatchObject({ path: 'uploads/2019/03/loaf.jpg' });
     expect(media(source, source.posts[0].featured)).toMatchObject({ notFound: true });
+  });
+
+  // Only a single site's backup takes its package.json's uploads address (#4437): a network's package.json is the network's.
+  it('keeps the main site’s own uploads address whatever the network’s package.json says', async () => {
+    const files = networkFiles({ '2019/03/loaf.jpg': Buffer.from('main loaf') }, OWN).map((f) =>
+      f.name === 'package.json' ? { ...f, bytes: packageJson(MAIN_SITE, { WordPress: { UploadsURL: `${NETWORK}/other/` } }) } : f
+    );
+    const { source } = await read(backup(files), { site: '1' });
+    expect(media(source, source.posts[0].featured)).toMatchObject({ download: `${NETWORK}/wp-content/uploads/2019/03/snow.jpg` });
   });
 
   it('reads a site of a network made before WordPress 3.5, its pictures in blogs.dir', async () => {
