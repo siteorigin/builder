@@ -270,7 +270,7 @@ try {
   await eventually(async () => assert.ok((await measuringWindows()).length >= 1, 'a check is measuring'), 20000, 50);
   await win.evaluate(() => window.builder.projects.close());
   const cut = await underWay;
-  assert.ok(cut?.error || cut?.thrown, `the check under way was called off: ${JSON.stringify(cut)}`);
+  assert.deepEqual(cut, { error: 'The page could not be measured: the check was stopped.' }, 'the check under way was called off');
   const all = await layoutWindows();
   assert.deepEqual(await alive(all.measuring), [], `no measuring window left after the project closed: ${JSON.stringify(all.measuring)}`);
   // None of them was ever shown or focused, from the moment it was made.

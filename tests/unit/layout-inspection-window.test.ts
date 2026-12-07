@@ -54,14 +54,23 @@ class FakeWindow {
 const defaultSession = { name: 'default' };
 vi.mock('electron', () => ({ BrowserWindow: FakeWindow, session: { defaultSession, fromPartition: () => ({}) } }));
 
-/** Each load of a page waits until the test answers it (or its window is called off). */
+/**
+ * Each load of a page waits until the test answers it (or its window is called off). As the real load does, it asks
+ * `admit` first, once its window is open, and takes that answer instead of loading the page when there is one; and it
+ * marks the page's report as it comes (onDone).
+ */
 const loads: Array<{ load: LayoutPageLoad; answer: (r: LayoutPageResult) => void }> = [];
 vi.mock('../../src/main/layout-inspection-page', () => ({
   measureLayoutPage: (_page: unknown, load: LayoutPageLoad, gone: AbortSignal) =>
     new Promise<LayoutPageResult>((resolve) => {
-      // The page's report is marked as it comes (onDone), as the real load does.
-      loads.push({ load, answer: (r) => (load.onDone?.(r.report), resolve(r)) });
       gone.addEventListener('abort', () => resolve({ report: { error: 'stopped' }, answered: false }), { once: true });
+      void (load.admit ? load.admit() : Promise.resolve(undefined)).then(
+        (instead) => {
+          if (instead !== undefined) return resolve({ report: instead, answered: true });
+          loads.push({ load, answer: (r) => (load.onDone?.(r.report), resolve(r)) });
+        },
+        (e: unknown) => resolve({ report: { error: String(e) }, answered: false })
+      );
     })
 }));
 
@@ -230,6 +239,36 @@ describe('the windows of the AI’s layout checks', () => {
     await settle();
     stop.abort();
     expect(await reading).toEqual(STOPPED);
+    // A request that could not be made gives its lane back too: three of them, then a check that loads at once.
+    const refused = [7, 8, 9].map((n) => layout.inspect(req(n), new AbortController().signal, () => Promise.reject(new Error('gone'))));
+    await Promise.all(refused);
+    const after = layout.inspect(req(10), new AbortController().signal);
+    await settle();
+    expect(loads.at(-1)?.load.requestId).toBe('r10');
+    loads.at(-1)!.answer({ report: { issues: [], sections }, answered: true });
+    expect(await after).toEqual({ issues: [] });
+    layout.dispose();
+  });
+
+  it('makes each load once it has a window, against the preview as it is then', async () => {
+    let preview = 'http://127.0.0.1:5173';
+    const layout = createLayoutInspector({
+      state: () => state,
+      preview: () => preview,
+      scheme: () => undefined,
+      host: () => 'app://editor/measure.html',
+      reduceMotion: () => false,
+      guard: () => undefined
+    });
+    const answers = [1, 2, 3, 4].map((n) => layout.inspect(req(n), new AbortController().signal));
+    await settle();
+    // The preview restarts on another port while the fourth waits for a window.
+    preview = 'http://127.0.0.1:6000';
+    loads[0].answer({ report: { issues: [], sections }, answered: true });
+    await settle();
+    expect(loads[3].load.url).toBe(`http://127.0.0.1:6000${state.pages[home].route}`);
+    for (const l of loads.slice(1)) l.answer({ report: { issues: [], sections }, answered: true });
+    await Promise.all(answers);
     layout.dispose();
   });
 

@@ -52,6 +52,11 @@ export interface LayoutPageLoad {
   requestId: string;
   /** The inspect command's payload, made once the page is ready: elements asked for are found against the project then. */
   command: () => Record<string, unknown>;
+  /**
+   * Called once the window shows its empty page, just before the frame is given the page: undefined to go on, or the
+   * answer instead (main/layout-inspection measureWhenPublished: the preview had not caught up).
+   */
+  admit?: () => Promise<unknown>;
   /** Timing marks (scripts/perf): the frame given its page, the page ready, and its report (or why there is none) as it came. */
   onLoad?: () => void;
   onReady?: () => void;
@@ -178,7 +183,7 @@ export async function measureLayoutPage(page: CdpPage, load: LayoutPageLoad, sig
               TELL_MS
             )
           : Promise.resolve();
-      void told.then(() => page.send('Runtime.runIfWaitingForDebugger', {}, child)).catch(() => undefined);
+      void told.then(() => (finished ? undefined : page.send('Runtime.runIfWaitingForDebugger', {}, child))).catch(() => undefined);
       return;
     }
     if (sessionId) return;
@@ -214,15 +219,21 @@ export async function measureLayoutPage(page: CdpPage, load: LayoutPageLoad, sig
   // deadline. Whatever is still unanswered fails when the window's session ends, after this answers.
   void (async () => {
     if (finished) return;
+    // Each step stops once the load has its answer: nothing is done on its window after.
     await page.send('Page.enable');
+    if (finished) return;
     await page.send('Runtime.enable');
+    if (finished) return;
     if (media.features.length) {
       // The window's own page too, for a frame that shares its process.
       await page.send('Emulation.setEmulatedMedia', media);
+      if (finished) return;
       await page.send('Target.setAutoAttach', FOLLOW);
+      if (finished) return;
     }
     const opened = new Promise<void>((resolve) => (hostLoaded = resolve));
     const nav = (await page.send('Page.navigate', { url: load.host })) as { frameId?: unknown; errorText?: string };
+    if (finished) return;
     if (nav.errorText || typeof nav.frameId !== 'string')
       throw new Error(`its window could not open its page (${nav.errorText ?? 'no frame'})`);
     await opened;
@@ -230,12 +241,27 @@ export async function measureLayoutPage(page: CdpPage, load: LayoutPageLoad, sig
     // A world of this process's own on the window's page, made once it has loaded: only it has the binding, so no
     // script of a page can pass anything on as the frame's.
     await page.send('Runtime.addBinding', { name: RELAY, executionContextName: WORLD });
+    if (finished) return;
     const made = (await page.send('Page.createIsolatedWorld', { frameId: nav.frameId, worldName: WORLD })) as {
       executionContextId?: unknown;
     };
     if (typeof made.executionContextId !== 'number') throw new Error('its window could not show the page');
     world = made.executionContextId;
     if (finished) return;
+    if (load.admit) {
+      // What the preview has published is read as late as it can be: what the page is loaded at next.
+      const instead = await load.admit();
+      if (finished) return;
+      if (instead !== undefined) {
+        // Not a load of the page: answered as it is, with nothing marked, and its window fit for the next.
+        finished = true;
+        clearTimeout(timer);
+        settle({ report: instead, answered: true });
+        return;
+      }
+      // The page's own time to load starts as its frame is given it, as in the editor.
+      deadline(LOAD_MS, 'Timed out loading the page.');
+    }
     load.onLoad?.();
     const r = (await page.send('Runtime.evaluate', { expression: hostScript(load, origin), contextId: world, returnByValue: true })) as {
       result?: { value?: unknown };

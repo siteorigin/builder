@@ -44,8 +44,11 @@ export interface LayoutDeps {
   preview(): string | null;
   /** The palette a page is measured in (measuringScheme): the one asked for, else the canvas's; none with one palette. */
   scheme(requested: unknown): PaletteScheme | undefined;
-  /** Measure one load of the page: the bridge's report, or why there is none. */
-  load(load: LayoutLoad): Promise<unknown>;
+  /**
+   * Measure one load of the page: the bridge's report, or why there is none. `prepare`, called once the load may start
+   * (it has a window), says what to load against the project and preview as they are then, or the answer instead.
+   */
+  load(attempt: number, prepare: () => LayoutLoad | { answer: unknown }): Promise<unknown>;
   /** Wait `ms`, or less once the check is called off. */
   pause(ms: number): Promise<void>;
   /** Ask the page for how long it waited for its images and fonts, and the pictures it held (scripts/perf). */
@@ -60,12 +63,13 @@ export const INSPECT_DEADLINE_MS = 50000;
 
 /**
  * Measure a page once the preview has published what it is measured at, so its report says which project revision the
- * preview served (`previewRevision`, on a report that is not an error). `measure` calls `admitted` once the page is
- * about to be loaded (after any wait for a window): it waits for `published` (at once when nothing was just written,
- * else as soon as the change's files are in the preview's hands; `caughtUp` false when they were not in time) and
- * answers undefined to go on, or the answer to give instead. So the revision said is the one published as the page was
- * loaded, not before it waited its turn. Past `deadlineMs` from the request, the check is called off (`measure`'s
- * signal) and the answer is an error thrown; a request that could not be made is answered at once.
+ * preview served (`previewRevision`, on a report that is not an error). `measure` calls `admitted` as the page is about
+ * to be loaded (its window open, just before its frame is given the page): it waits for `published` (at once when
+ * nothing was just written, else as soon as the change's files are in the preview's hands; `caughtUp` false when they
+ * were not in time) and answers undefined to go on, or the answer to give instead. So the revision said is the one
+ * published as the page was loaded, not before it waited its turn or its window opened. Past `deadlineMs` from the
+ * request, the check is called off (`measure`'s signal) and the answer is an error thrown, as it is when the request
+ * could not be made.
  */
 export function measureWhenPublished(
   published: () => Promise<{ previewRevision: number | null; caughtUp: boolean }>,
@@ -75,11 +79,18 @@ export function measureWhenPublished(
   const stop = new AbortController();
   /** The revision the preview had published as the page was loaded; unknown until then. */
   let served: number | null = null;
+  /** Why the request could not be made, when it could not: thrown, whatever the measurement made of it. */
+  let refused: Error | null = null;
   const admitted = async (): Promise<unknown> => {
-    const { previewRevision, caughtUp } = await published();
-    if (!caughtUp) return { error: NOT_CAUGHT_UP };
-    served = previewRevision;
-    return undefined;
+    try {
+      const { previewRevision, caughtUp } = await published();
+      if (!caughtUp) return { error: NOT_CAUGHT_UP };
+      served = previewRevision;
+      return undefined;
+    } catch (e) {
+      refused = e instanceof Error ? e : new Error(String(e));
+      throw refused;
+    }
   };
   return new Promise<unknown>((resolve, reject) => {
     let done = false;
@@ -92,6 +103,7 @@ export function measureWhenPublished(
     measure(stop.signal, admitted)
       .then((r) => {
         if (done) return;
+        if (refused) throw refused;
         done = true;
         clearTimeout(timer);
         resolve(r && typeof r === 'object' && !(r as { error?: unknown }).error && served !== null ? { ...r, previewRevision: served } : r);
@@ -168,35 +180,37 @@ export async function inspectLayoutPage(req: LayoutRequest, deps: LayoutDeps): P
   return report;
 }
 
-/** One load of the page, against the project and preview as they are now. */
-async function measure(req: LayoutRequest, attempt: number, deps: LayoutDeps): Promise<unknown> {
-  const preview = deps.preview();
-  const page = measuredTree(deps.state(), req.pageId);
-  if (!preview) return { error: 'The preview is not running.' };
-  if (!page) return { error: 'There is no such page on the site.' };
-  return deps.load({
-    url: preview + page.route,
-    width: req.width,
-    // The palette the page is measured in, set on the frame before the page loads (#2001).
-    scheme: deps.scheme(req.scheme),
-    requestId: req.requestId,
-    attempt,
-    command: () => {
-      // Elements asked for are found as the canvas finds a selection, against the project as it is now.
-      const now = deps.state();
-      const targets = Array.isArray(req.targets) && now ? req.targets.map((t) => descOf(now, t)) : undefined;
-      // `focus`: only findings on these elements are listed (validate_project narrowed to them).
-      const focus = Array.isArray(req.focus) ? req.focus : undefined;
-      // `animations`: an entrance under way is let end, so a box part way in is not measured as overflow.
-      return {
-        requestId: req.requestId,
-        ctx: page.ctx,
-        rootIds: [...page.tree.rootIds],
-        animations: true,
-        ...(deps.timing ? { timing: true } : {}),
-        ...(targets ? { targets } : {}),
-        ...(focus ? { focus } : {})
-      };
-    }
+/** One load of the page, against the project and preview as they are once it may start. */
+function measure(req: LayoutRequest, attempt: number, deps: LayoutDeps): Promise<unknown> {
+  return deps.load(attempt, () => {
+    const preview = deps.preview();
+    const page = measuredTree(deps.state(), req.pageId);
+    if (!preview) return { answer: { error: 'The preview is not running.' } };
+    if (!page) return { answer: { error: 'There is no such page on the site.' } };
+    return {
+      url: preview + page.route,
+      width: req.width,
+      // The palette the page is measured in, set on the frame before the page loads (#2001).
+      scheme: deps.scheme(req.scheme),
+      requestId: req.requestId,
+      attempt,
+      command: () => {
+        // Elements asked for are found as the canvas finds a selection, against the project as it is now.
+        const now = deps.state();
+        const targets = Array.isArray(req.targets) && now ? req.targets.map((t) => descOf(now, t)) : undefined;
+        // `focus`: only findings on these elements are listed (validate_project narrowed to them).
+        const focus = Array.isArray(req.focus) ? req.focus : undefined;
+        // `animations`: an entrance under way is let end, so a box part way in is not measured as overflow.
+        return {
+          requestId: req.requestId,
+          ctx: page.ctx,
+          rootIds: [...page.tree.rootIds],
+          animations: true,
+          ...(deps.timing ? { timing: true } : {}),
+          ...(targets ? { targets } : {}),
+          ...(focus ? { focus } : {})
+        };
+      }
+    };
   });
 }

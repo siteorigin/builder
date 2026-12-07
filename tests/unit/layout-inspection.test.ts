@@ -27,7 +27,13 @@ function deps(reports: unknown[], extra: Partial<LayoutDeps> = {}) {
     state: () => state,
     preview: () => 'http://127.0.0.1:5173',
     scheme: (requested) => (requested === 'dark' || requested === 'light' ? requested : undefined),
-    load: async (l) => (loads.push(l), structuredClone(reports.shift())),
+    // Each load made once it may start, as the inspector makes it once it has a window.
+    load: async (_attempt, prepare) => {
+      const l = prepare();
+      if ('answer' in l) return l.answer;
+      loads.push(l);
+      return structuredClone(reports.shift());
+    },
     pause: async (ms) => void pauses.push(ms),
     ...extra
   };
@@ -91,6 +97,34 @@ describe('a layout check of a page', () => {
     expect(loads.map((l) => l.attempt)).toEqual([1, 2]);
     // The element, as the bridge finds it on the page.
     expect(loads[1].command().targets).toEqual([expect.objectContaining({ ctx: `page:${home}`, node: ref.nodeId })]);
+  });
+
+  it('makes each load against the preview and project as they are once it may start', async () => {
+    let preview = 'http://127.0.0.1:5173';
+    const loads: LayoutLoad[] = [];
+    let start: () => void = () => undefined;
+    const report = inspectLayoutPage(
+      { requestId: 'r1', pageId: home, width: 390 },
+      {
+        state: () => state,
+        preview: () => preview,
+        scheme: () => undefined,
+        load: async (_attempt, prepare) => {
+          // Waiting for a window while the preview restarts on another port.
+          await new Promise<void>((r) => (start = r));
+          const l = prepare();
+          if ('answer' in l) return l.answer;
+          loads.push(l);
+          return { issues: [], sections };
+        },
+        pause: async () => undefined
+      }
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    preview = 'http://127.0.0.1:6000';
+    start();
+    expect(await report).toEqual({ issues: [] });
+    expect(loads[0].url).toBe(`http://127.0.0.1:6000${state.pages[home].route}`);
   });
 
   it('answers without loading anything when the preview is not running or the page is not there', async () => {
@@ -159,10 +193,10 @@ describe('a layout check waits for the preview to publish', () => {
 
   it('measures nothing before the change it is about has reached the preview', async () => {
     const loaded: string[] = [];
-    expect(await measureWhenPublished(async () => ({ previewRevision: 6, caughtUp: false }), measuring({ issues: [] }, loaded))).toEqual({
-      error: NOT_CAUGHT_UP
-    });
+    const published = vi.fn(async () => ({ previewRevision: 6, caughtUp: false }));
+    expect(await measureWhenPublished(published, measuring({ issues: [] }, loaded))).toEqual({ error: NOT_CAUGHT_UP });
     expect(loaded).toEqual([]);
+    expect(published).toHaveBeenCalledTimes(1);
   });
 
   it('calls the check off at its deadline, its window with it, and throws', async () => {
@@ -182,9 +216,16 @@ describe('a layout check waits for the preview to publish', () => {
     expect(signal!.aborted).toBe(true);
   });
 
-  it('answers at once when the request could not be made', async () => {
+  it('throws when the request could not be made, whatever the measurement made of it', async () => {
     await expect(measureWhenPublished(() => Promise.reject(new Error('No project is open.')), measuring({}))).rejects.toThrow(
       'No project is open.'
     );
+    // The page's load turns its failure into an answer of its own (its window had to be put away): still thrown.
+    await expect(
+      measureWhenPublished(
+        () => Promise.reject(new Error('No project is open.')),
+        async (_signal, admitted) => admitted().catch(() => ({ error: 'The page could not be measured: No project is open.' }))
+      )
+    ).rejects.toThrow('No project is open.');
   });
 });

@@ -33,9 +33,10 @@ export interface LayoutInspectorOptions extends Omit<LayoutDeps, 'load' | 'pause
 
 export interface LayoutInspector {
   /**
-   * Measure the page `req` names, once a lane is free; `signal` calls the check off, its window with it. `admitted`, once
-   * the first load has its lane and before it starts: undefined to go on, or the answer instead (the preview had not
-   * caught up), so what the preview published is read as late as the page is loaded.
+   * Measure the page `req` names, once a lane is free; `signal` calls the check off, its window with it. `admitted`, for
+   * the first load, once its window shows its empty page and just before the frame is given the page: undefined to go
+   * on, or the answer instead (the preview had not caught up), so what the preview published is read as late as the page
+   * is loaded.
    */
   inspect(req: LayoutRequest, signal: AbortSignal, admitted?: () => Promise<unknown>): Promise<unknown>;
   /** Call off every check under way or waiting, and destroy every window, held ones included. */
@@ -85,10 +86,8 @@ export function createLayoutInspector(opts: LayoutInspectorOptions): LayoutInspe
     else lane.busy = false;
   };
 
-  const load = async (lane: Lane, l: LayoutLoad, signal: AbortSignal): Promise<unknown> => {
+  const load = async (lane: Lane, l: LayoutLoad, signal: AbortSignal, admit?: () => Promise<unknown>): Promise<unknown> => {
     if (signal.aborted) return STOPPED;
-    // Marked as the report comes, as the editor marked it, before its window is put away; else once the load ends.
-    let marked = false;
     const done = await inHiddenPage(
       { session: electronSession.defaultSession, width: l.width, height: HEIGHT, signal, open, guard: opts.guard },
       (page, gone) =>
@@ -104,12 +103,11 @@ export function createLayoutInspector(opts: LayoutInspectorOptions): LayoutInspe
             sessionId: MEASURING_SESSION_PREFIX + newSessionId(),
             requestId: l.requestId,
             command: l.command,
+            ...(admit ? { admit } : {}),
             onLoad: () => opts.mark?.('inspect.load', l),
             onReady: () => opts.mark?.('inspect.ready', l),
-            onDone: (report) => {
-              marked = true;
-              opts.mark?.('inspect.done', l, report);
-            }
+            // Marked as the report comes, as the editor marked it, before its window is put away.
+            onDone: (report) => opts.mark?.('inspect.done', l, report)
           },
           gone
         ),
@@ -123,7 +121,6 @@ export function createLayoutInspector(opts: LayoutInspectorOptions): LayoutInspe
           ? STOPPED
           : { error: 'The page could not be measured: its window did not open.' }
         : { error: `The page could not be measured: ${done.error instanceof Error ? done.error.message : String(done.error)}` };
-    if (!marked) opts.mark?.('inspect.done', l, report);
     return report;
   };
 
@@ -139,41 +136,25 @@ export function createLayoutInspector(opts: LayoutInspectorOptions): LayoutInspe
       signal.addEventListener('abort', done, { once: true });
     });
 
-  /** What `p` answers, or null once `signal` ends first. */
-  const until = <T>(p: Promise<T>, signal: AbortSignal): Promise<T | null> =>
-    signal.aborted
-      ? Promise.resolve(null)
-      : new Promise<T | null>((resolve, reject) => {
-          const off = () => resolve(null);
-          signal.addEventListener('abort', off, { once: true });
-          p.then(
-            (v) => (signal.removeEventListener('abort', off), resolve(v)),
-            (e: unknown) => (signal.removeEventListener('abort', off), reject(e))
-          );
-        });
-
   return {
     async inspect(req, signal, admitted) {
       const stop = AbortSignal.any([signal, ending.signal]);
-      let first = true;
       // A check called off part way answers as one, whatever it had measured.
       const report = await inspectLayoutPage(req, {
         state: opts.state,
         preview: opts.preview,
         scheme: opts.scheme,
         timing: opts.timing,
-        // Each load has a lane of its own, given back while the page is given time before a second look.
-        load: async (l) => {
-          const lane = await take(stop, l.attempt === 1);
+        // Each load has a lane of its own, given back while the page is given time before a second look, and is made
+        // against the project and preview as they are once it has one.
+        load: async (attempt, prepare) => {
+          const lane = await take(stop, attempt === 1);
           if (!lane) return STOPPED;
           try {
-            if (first && admitted) {
-              first = false;
-              const instead = await until(admitted(), stop);
-              if (instead === null) return STOPPED;
-              if (instead !== undefined) return instead;
-            }
-            return await load(lane, l, stop);
+            if (stop.aborted) return STOPPED;
+            const l = prepare();
+            if ('answer' in l) return l.answer;
+            return await load(lane, l, stop, attempt === 1 ? admitted : undefined);
           } finally {
             release(lane);
           }
