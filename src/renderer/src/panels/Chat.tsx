@@ -458,7 +458,9 @@ export function Chat() {
   const answerText = askingKey && answerBox.key === askingKey ? answerBox.text : '';
   const composerText = asking ? answerText : draft;
   // The box shows each mention in the draft by its name (#4187), and reads each edit back onto the draft.
-  const mentionBox = useMentionBox(draft, conversation?.id, snap?.workspaceKey);
+  // The project a copy's mentions name items in: its folder and projectId, as an editor copy is told apart (lib/clipboard),
+  // so a copy pastes back into the same project after it is opened again, and into no other.
+  const mentionBox = useMentionBox(draft, conversation?.id, snap ? `${snap.dir}\n${snap.state.manifest?.projectId ?? ''}` : null);
   const boxText = asking ? answerText : mentionBox.shown.text;
   // An `@` put away with Escape belongs to the message it was typed in: a message sent or cleared, or another
   // conversation, starts with the menu ready again.
@@ -730,18 +732,6 @@ export function Chat() {
   // A restored draft (after a restart, a retry, or returning to its conversation, or once a question is answered)
   // gets its full height back.
   useLayoutEffect(() => sizeToFit(taRef.current), [configured, draftFirst, aiOpen, conversation?.id, askingKey]);
-  // Another conversation's draft starts the box's own Undo afresh (#4187). React leaves the box alone when the new draft
-  // reads the same as the last, and two drafts can read alike while naming different items: the box's Undo would
-  // otherwise carry the last conversation's edits into this one.
-  const undoFor = useRef(conversation?.id);
-  useLayoutEffect(() => {
-    const ta = taRef.current;
-    if (!ta || undoFor.current === conversation?.id) return;
-    undoFor.current = conversation?.id;
-    const text = ta.value;
-    ta.value = '';
-    ta.value = text;
-  }, [conversation?.id]);
   // A draft is measured again when the box changes width (the dock resized), so it neither scrolls early nor keeps
   // the height of a narrower box.
   useEffect(() => {
@@ -2015,8 +2005,11 @@ export function Chat() {
   /** What the composer does with each change to its text: the answer to a waiting question, or the draft. */
   /** What the composer held after the author's last edit of it (typing, a cut, the field's own Undo), or null before any. */
   const typedValue = useRef<string | null>(null);
+  /** The conversation that edit was in: another's box holds no draft of its own to undo until it is edited. */
+  const typedIn = useRef<string | undefined>(undefined);
   const typed = (box: HTMLTextAreaElement, input?: string) => {
     typedValue.current = box.value;
+    typedIn.current = conversation?.id;
     if (asking && askingKey) setAnswerBox({ key: askingKey, text: box.value });
     else {
       // Editing the message that came back makes its next Enter a deliberate send.
@@ -3672,7 +3665,9 @@ export function Chat() {
               // Emptied by the editor (a message sent, nothing typed yet), it holds no draft to undo: Cmd/Ctrl+Z and Edit → Undo
               // undo the project, such as the turn just sent (#2758). Emptied by the author's own edit, its Undo and Redo stay
               // with the text, so Redo after undoing a draft away brings the draft back rather than a project step.
-              data-empty-history={composerText === '' && typedValue.current !== '' ? 'project' : undefined}
+              data-empty-history={
+                composerText === '' && (typedValue.current !== '' || typedIn.current !== conversation?.id) ? 'project' : undefined
+              }
               placeholder={
                 asking
                   ? 'Type your answer…'
@@ -3727,6 +3722,7 @@ export function Chat() {
               // one is (#1410). Text pastes as it always has.
               onInput={(e) => !asking && mentionBox.input(e)}
               onCompositionStart={(e) => !asking && mentionBox.compositionStart(e)}
+              onCompositionEnd={() => mentionBox.compositionEnd()}
               onCopy={(e) => !asking && mentionBox.copy(e, false)}
               onCut={(e) => !asking && mentionBox.copy(e, true)}
               onPaste={(e) => {

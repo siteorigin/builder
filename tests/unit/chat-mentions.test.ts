@@ -323,6 +323,7 @@ describe('the box shows each mention by its name (#4187)', () => {
     // Either side of a mention, offsets move by what its IDs take; inside its name, they are at the token's end.
     expect(draftOffset(shown, 5)).toBe(5);
     expect(draftOffset(shown, 20)).toBe(20 + H.length - 11);
+    expect(draftOffset(shown, 23)).toBe(23 + H.length - 11);
     expect(draftOffset(shown, 16)).toBe(5 + H.length);
     expect(draftOffset(shown, 10)).toBe(5 + H.length);
     expect(draftOffset(shown, shown.text.length)).toBe(draft.length);

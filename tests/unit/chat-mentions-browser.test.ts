@@ -36,7 +36,7 @@ const ENTRY = [
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',
-  "window.so = { draft: () => useStore.getState().chatDrafts[useStore.getState().conversation.id] ?? '', open: (id, draft) => useStore.setState({ conversation: { id, title: id, createdAt: time, messages: [] }, chatDrafts: { ...useStore.getState().chatDrafts, [id]: draft } }), project: (key) => useStore.setState({ snapshot: { ...useStore.getState().snapshot, workspaceKey: key } }), addMessage: (m) => useStore.setState({ conversation: { ...useStore.getState().conversation, messages: [m] } }), toasts: () => useStore.getState().toasts.map((t) => t.text) };"
+  "window.so = { draft: () => useStore.getState().chatDrafts[useStore.getState().conversation.id] ?? '', open: (id, draft) => useStore.setState({ conversation: { id, title: id, createdAt: time, messages: [] }, chatDrafts: { ...useStore.getState().chatDrafts, [id]: draft } }), project: (dir) => useStore.setState({ snapshot: { ...useStore.getState().snapshot, dir } }), addMessage: (m) => useStore.setState({ conversation: { ...useStore.getState().conversation, messages: [m] } }), toasts: () => useStore.getState().toasts.map((t) => t.text) };"
 ].join('\n');
 
 /** The preload bridge: sends are recorded and accepted; anything else answers a promise of nothing. */
@@ -305,6 +305,12 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
       return { data: Object.fromEntries(data.types.map((k) => [k, data.getData(k)])), taken };
     })()`);
   const DRAFT_TYPE = 'application/x-siteorigin-chat-draft';
+  /** What a copy says it was copied in: the project's folder and projectId. */
+  const PROJECT = `/project\n${state.manifest.projectId}`;
+  const removeWords = (start: number, end: number) =>
+    page.evaluate(
+      `(() => { const ta = document.querySelector('textarea'); ta.focus(); ta.setSelectionRange(${start}, ${end}); document.execCommand('delete'); })()`
+    );
   const copiedWords = (data: Record<string, string>) => (JSON.parse(data[DRAFT_TYPE]) as { draft: string }).draft;
 
   it('shows a chosen item in the box by its name, marked, with no kind or IDs, and sends it with its IDs', async () => {
@@ -437,7 +443,7 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     await expect.poll(draft).toBe(`@Roof install Use  here${roof}`);
     expect(await marks()).toEqual(['@Roof install']);
     // Words copied in another project paste as the plain words they show: their IDs name that project's items.
-    await page.evaluate("so.project('another')");
+    await page.evaluate("so.project('/another')");
     await paste(0, 0, cut.data);
     await expect.poll(shownBox).toBe('@Roof install@Roof install Use  here@Roof install');
     expect(await draft()).toBe(`@Roof install@Roof install Use  here${roof}`);
@@ -469,7 +475,7 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     // that paste swap them back and forth.
     await paste(4, 'Use @Roof install'.length, {
       'text/plain': '@Roof install',
-      [DRAFT_TYPE]: JSON.stringify({ project: 'w', draft: roof1 })
+      [DRAFT_TYPE]: JSON.stringify({ project: PROJECT, draft: roof1 })
     });
     await expect.poll(draft).toBe(`Use ${roof1} here`);
     expect(await shownBox()).toBe('Use @Roof install here');
@@ -477,6 +483,13 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     await expect.poll(draft).toBe(`Use ${roof2} here`);
     await redo();
     await expect.poll(draft).toBe(`Use ${roof1} here`);
+    // Pasted over itself, it is a step of the box's that changes nothing: its Undo changes nothing either.
+    await paste(4, 'Use @Roof install'.length, {
+      'text/plain': '@Roof install',
+      [DRAFT_TYPE]: JSON.stringify({ project: PROJECT, draft: roof1 })
+    });
+    await undo();
+    expect(await draft()).toBe(`Use ${roof1} here`);
   });
 
   it('replaces a mention with plain words pasted over it, even words that start with its name or read the same', async () => {
@@ -516,6 +529,17 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     await undo();
     expect(await shownBox()).toBe('Use @Roof install here');
     expect(await draft()).toBe(`Use ${roof2} here`);
+    // Nor from one emptied by hand into another that is empty.
+    await page.evaluate(`so.open('c_m', '')`);
+    await box().click();
+    await box().pressSequentially('hello');
+    for (let i = 0; i < 5; i++) await box().press('Backspace');
+    await expect.poll(draft).toBe('');
+    await page.evaluate(`so.open('c_empty', '')`);
+    await caretTo(0);
+    await undo();
+    expect(await shownBox()).toBe('');
+    expect(await draft()).toBe('');
   });
 
   it('keeps a mention whole while an input method composes words right after it', async () => {
@@ -532,6 +556,16 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     await expect.poll(shownBox).toBe('Use @Roof installll');
     expect(await draft()).toBe(`Use ${roof}ll`);
     expect(await marks()).toEqual(['@Roof install']);
+    // Once it is done, edits are read as their own, never against what the box held when it began: the other image of
+    // the name pasted over this one stays when the letters after it are taken out.
+    const roof2 = mentionToken({ kind: 'asset', assetId: 'a_roof2', label: 'Roof install' });
+    await paste(4, 'Use @Roof install'.length, {
+      'text/plain': '@Roof install',
+      [DRAFT_TYPE]: JSON.stringify({ project: PROJECT, draft: roof2 })
+    });
+    await expect.poll(draft).toBe(`Use ${roof2}ll`);
+    await removeWords('Use @Roof install'.length, 'Use @Roof installll'.length);
+    await expect.poll(draft).toBe(`Use ${roof2}`);
   });
 
   it('shows a sent message’s mentions as chips of their names, not their tokens', async () => {

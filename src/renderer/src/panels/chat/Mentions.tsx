@@ -153,6 +153,7 @@ function copiedDraft(data: string, project: string | null | undefined): string |
  *  the box undoes as one step is a draft a letter, so it keeps far more than the box's own steps. */
 const STEPS = 1000;
 const STEP_TEXT = 2_000_000;
+const KEPT = 100;
 
 /**
  * The composer's box with each mention of the draft shown by its name (#4187): what the box shows, and the handlers
@@ -183,6 +184,8 @@ export function useMentionBox(draft: string, conversationId: string | null | und
    */
   const composing = useRef<{
     conversationId: string | null | undefined;
+    /** The draft the last step of it left: an edit of any other is not the composition's. */
+    last: string;
     draft: string;
     shown: string;
     start: number;
@@ -206,7 +209,8 @@ export function useMentionBox(draft: string, conversationId: string | null | und
     const drafts = [...h.drafts.slice(0, h.at + 1), next];
     let text = drafts.reduce((n, d) => n + d.length, 0);
     let from = 0;
-    while (from < drafts.length - 1 && (drafts.length - from > STEPS || text > STEP_TEXT)) text -= drafts[from++].length;
+    // The last KEPT drafts stay whatever their length.
+    while (drafts.length - from > STEPS || (text > STEP_TEXT && drafts.length - from > KEPT)) text -= drafts[from++].length;
     h.drafts = drafts.slice(from);
     h.at = h.drafts.length - 1;
   };
@@ -226,13 +230,18 @@ export function useMentionBox(draft: string, conversationId: string | null | und
     known.current = null;
     const h = history(prev);
     const step = input === 'historyUndo' ? -1 : input === 'historyRedo' ? 1 : 0;
-    for (let i = h.at + step; step && i >= 0 && i < h.drafts.length; i += step) {
-      const s = shownDraft(h.drafts[i]);
-      if (s.text !== value) continue;
-      h.at = i;
-      return { draft: h.drafts[i], shown: s, caret };
+    if (step) {
+      for (let i = h.at + step; i >= 0 && i < h.drafts.length; i += step) {
+        const s = shownDraft(h.drafts[i]);
+        if (s.text !== value) continue;
+        h.at = i;
+        return { draft: h.drafts[i], shown: s, caret };
+      }
+      // Words this box never held for this draft: another conversation's, or from before it was set from elsewhere. The
+      // draft stays as it is, and the box goes back to showing it.
+      return { draft: prev, shown: shownDraft(prev), caret: null };
     }
-    const c = composing.current?.conversationId === conversationId ? composing.current : null;
+    const c = composing.current?.conversationId === conversationId && composing.current.last === prev ? composing.current : null;
     const tail = c ? c.shown.length - c.end : 0;
     const composed =
       !k && c && value.length >= c.start + tail && value.startsWith(c.shown.slice(0, c.start)) && value.endsWith(c.shown.slice(c.end))
@@ -242,6 +251,7 @@ export function useMentionBox(draft: string, conversationId: string | null | und
       c && composed !== null
         ? editedDraft(c.draft, value, { known: { start: c.start, end: c.end, shown: composed, draft: composed } })
         : editedDraft(prev, value, { caret, known: k });
+    if (c && composed !== null) c.last = next.draft;
     took(prev, next.draft);
     const s = shownDraft(next.draft);
     return { draft: next.draft, shown: s, caret: s.text === value ? caret : shownOffset(s, next.caret) };
@@ -290,7 +300,13 @@ export function useMentionBox(draft: string, conversationId: string | null | und
     compositionStart(e: CompositionEvent<HTMLTextAreaElement>) {
       const box = e.currentTarget;
       composing.current =
-        box.value === shown.text ? { conversationId, draft, shown: shown.text, start: box.selectionStart, end: box.selectionEnd } : null;
+        box.value === shown.text
+          ? { conversationId, last: draft, draft, shown: shown.text, start: box.selectionStart, end: box.selectionEnd }
+          : null;
+    },
+    /** The composition ends with its last words read, and the edits after it are the box's own again. */
+    compositionEnd() {
+      composing.current = null;
     },
     /** A copy or cut of words holding a mention carries its token beside them, for a paste back into the box: with the
      *  project it names items in, so a paste into another project's composer never points at an item of its own. */
