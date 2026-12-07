@@ -1,8 +1,11 @@
 import type { ChatMention } from '@shared/api';
-import type { ProjectState } from '@shared/types';
-import { maskMentions, mentionSpans, mentionToken, messageMentions } from '@shared/chat-mentions';
+import type { ProjectState, TokenDef, TokenGroup } from '@shared/types';
+import { maskMentions, mentionLabel, mentionSpans, mentionToken, messageMentions } from '@shared/chat-mentions';
+import { axesOf } from '@shared/variants';
 import { entryRoute, orderedEntries } from '@shared/collections';
 import { displayName } from '@engine/tree';
+import { effectiveTokens } from '@engine/effective-tokens';
+import { followToken, tokenVar } from '@shared/styles';
 import { attachableRef } from './chatDrafts';
 import { pageChoices } from './page-switch';
 
@@ -59,7 +62,7 @@ export function mentionQuery(text: string, caret: number | null): MentionQuery |
  */
 export const mentionMenuShows = (query: string, rows: number): boolean => rows > 0 || (query.length <= LOOSE_QUERY && !/\s/.test(query));
 
-export type MentionGroup = 'Pages' | 'Sections' | 'Components' | 'Collections' | 'Entries' | 'Images and documents';
+export type MentionGroup = 'Pages' | 'Sections' | 'Components' | 'Collections' | 'Entries' | 'Images and documents' | 'Design tokens';
 
 /** One row of the menu: what it names, how it reads, and the item it writes in. */
 export interface MentionOption {
@@ -69,13 +72,101 @@ export interface MentionOption {
   /** What tells it apart: a page's address, the page a section is on, an entry's collection. */
   detail: string;
   mention: ChatMention;
+  /** A colour token's colour, as its value comes to through any links: what its swatch paints. */
+  swatch?: string;
 }
 
 /** The most rows one group lists, with and without words typed, and in all. */
 const PER_GROUP = 6;
 const PER_GROUP_BROWSING = 4;
 /** Room for every group's best matches, so an exact name in the last group is never cut. */
-const MAX_OPTIONS = PER_GROUP * 6;
+const MAX_OPTIONS = PER_GROUP * 7;
+
+/** What each kind of design token is called, as one of its rows reads. */
+export const TOKEN_GROUP_NAMES: Record<TokenGroup, string> = {
+  color: 'Color',
+  font: 'Font',
+  text: 'Text style',
+  space: 'Spacing',
+  container: 'Page width',
+  radius: 'Corner',
+  shadow: 'Shadow',
+  border: 'Border'
+};
+
+/** The first family of a font stack, unquoted: `"Inter", sans-serif` reads Inter. */
+const firstFamily = (stack: string) =>
+  stack
+    .split(',')[0]
+    .trim()
+    .replace(/^["']|["']$/g, '');
+
+/**
+ * A token's value as a row shows it, through any links to another token: a colour or a size as written, a font by its
+ * first family, a text style by its family and size. Empty when it comes to nothing readable.
+ */
+export function tokenValueText(tokens: TokenDef[], token: TokenDef): string {
+  const v = followToken(tokens, token.id);
+  if (typeof v === 'string') return token.group === 'font' ? firstFamily(v) : v.replace(/\s+/g, ' ').trim();
+  if (!v || typeof v !== 'object' || !('size' in v)) return '';
+  const f = v.family;
+  const stack = typeof f === 'string' ? f : f && typeof f === 'object' && 'token' in f ? followToken(tokens, String(f.token)) : '';
+  return [typeof stack === 'string' ? firstFamily(stack) : '', typeof v.size === 'string' ? v.size : ''].filter(Boolean).join(' · ');
+}
+
+/** A design token as a mention row: its name, its kind and value, and for a colour, its swatch. */
+function tokenRow(tokens: TokenDef[], t: TokenDef): Omit<MentionOption, 'group'> {
+  const label = text(t.label, t.id);
+  const value = tokenValueText(tokens, t);
+  return {
+    key: `token:${t.id}`,
+    label,
+    detail: value ? `${TOKEN_GROUP_NAMES[t.group] ?? t.group} · ${value}` : (TOKEN_GROUP_NAMES[t.group] ?? t.group),
+    mention: { kind: 'token', tokenId: t.id, label },
+    ...(t.group === 'color' && value ? { swatch: withSiteColors(tokens, value) } : {})
+  };
+}
+
+/** A colour with the site's own colour variables in it (a color-mix() of var(--so-color-accent)) filled in, as Site styles reads it. */
+function withSiteColors(tokens: TokenDef[], value: string): string {
+  let out = value;
+  for (let i = 0; i < 4 && /var\(--so-/i.test(out); i++)
+    out = out.replace(/var\((--so-[a-z0-9-]+)\)/gi, (m, name: string) => {
+      const t = tokens.find((x) => x.group === 'color' && tokenVar(x.id) === name);
+      const v = t ? followToken(tokens, t.id) : undefined;
+      return typeof v === 'string' ? v : m;
+    });
+  return out;
+}
+
+/** The site's design tokens, as Site styles lists them, each once: a token the project redefines is its own. */
+function siteTokens(state: ProjectState): TokenDef[] {
+  try {
+    const seen = new Set<string>();
+    return effectiveTokens(state).filter((t) => t && typeof t.id === 'string' && !seen.has(t.id) && (seen.add(t.id), true));
+  } catch {
+    // A theme that is not installed has no tokens to name.
+    return [];
+  }
+}
+
+/**
+ * The tokens a token chip in the composer can be swapped for (#4544): every token of its group, in the order Site
+ * styles lists them, as mention rows, with which of them it names now. Empty when the token is no longer in the site.
+ */
+export function tokenSiblings(
+  state: ProjectState,
+  tokenId: string
+): { rows: Array<Omit<MentionOption, 'group'>>; group: TokenGroup } | null {
+  const tokens = siteTokens(state);
+  const own = tokens.find((t) => t.id === tokenId);
+  if (!own) return null;
+  // Every row is of the one group, so each says only its value.
+  return {
+    group: own.group,
+    rows: tokens.filter((t) => t.group === own.group).map((t) => ({ ...tokenRow(tokens, t), detail: tokenValueText(tokens, t) }))
+  };
+}
 
 /** Text as it is compared: a decomposed accent, as macOS names files, reads the same as a composed one. */
 const fold = (s: string) => s.normalize('NFKC').toLowerCase();
@@ -100,7 +191,10 @@ function rank(q: string[], label: string, detail: string): number | null {
  * Rows that share a name, told apart by their IDs in their detail, as attached images are (two images called "Roof
  * install" are otherwise the same row to the eye and to a screen reader).
  */
-function withTwinIds(rows: Array<Omit<MentionOption, 'group'>>, field: 'definitionId' | 'assetId'): Array<Omit<MentionOption, 'group'>> {
+function withTwinIds(
+  rows: Array<Omit<MentionOption, 'group'>>,
+  field: 'definitionId' | 'assetId' | 'tokenId'
+): Array<Omit<MentionOption, 'group'>> {
   const counts = new Map<string, number>();
   for (const r of rows) counts.set(fold(r.label), (counts.get(fold(r.label)) ?? 0) + 1);
   return rows.map((row) => {
@@ -221,6 +315,15 @@ export function mentionOptions(state: ProjectState, query: string, opts: { pageI
         ];
       }),
       'assetId'
+    )
+  );
+
+  const tokens = siteTokens(state);
+  add(
+    'Design tokens',
+    withTwinIds(
+      tokens.map((t) => tokenRow(tokens, t)),
+      'tokenId'
     )
   );
 
@@ -371,4 +474,126 @@ export function editedDraft(
 export function wholeMentionAt(shown: ShownDraft, caret: number, back: boolean): { start: number; end: number } | null {
   const m = shown.mentions.find((s) => (back ? caret > s.start && caret <= s.end : caret >= s.start && caret < s.end));
   return m ? { start: m.start, end: m.end } : null;
+}
+
+/**
+ * The chips in the composer that open a popover when clicked (#4544): a design token's, to swap it for another of its
+ * group, and a component's, to attach its props, variants and slots.
+ */
+export const chipOpens = (m: ChatMention): m is Extract<ChatMention, { kind: 'token' | 'component' }> =>
+  m.kind === 'token' || m.kind === 'component';
+
+/**
+ * The chip a caret at `caret` of the box is on: one it is inside, else the one it is just after (where a click on a
+ * chip's last letter, or the keys, leave it), else the one it is just before. Null when it is on none.
+ */
+export function mentionAtCaret(shown: ShownDraft, caret: number): ShownMention | null {
+  return (
+    shown.mentions.find((m) => caret > m.start && caret < m.end) ??
+    shown.mentions.find((m) => caret === m.end) ??
+    shown.mentions.find((m) => caret === m.start) ??
+    null
+  );
+}
+
+/** An edit of the box and the draft it leaves: the stretch of the box it replaces, and where the caret goes after it. */
+export interface ChipEdit {
+  edit: KnownEdit;
+  /** The draft once the edit is made. */
+  draft: string;
+  /** Where the caret goes in the box after it. */
+  caret: number;
+}
+
+/** The edit that swaps the chip `m` of the box for another item, in place: its token in the draft, its name in the box. */
+export function swapMentionEdit(draft: string, m: ShownMention, next: ChatMention): ChipEdit {
+  const token = mentionToken(next);
+  const shown = `@${mentionLabel(next.label)}`;
+  return {
+    edit: { start: m.start, end: m.end, shown, draft: token },
+    draft: draft.slice(0, m.from) + token + draft.slice(m.to),
+    caret: m.start + shown.length
+  };
+}
+
+/** A prop value, variant or slot attached to a component chip, as the words written after it. */
+export type ChipAttachment =
+  { kind: 'prop'; key: string; value: string } | { kind: 'variant'; key: string; value: string } | { kind: 'slot'; key: string };
+
+/**
+ * A string as an attachment quotes it: as JSON, so the AI reads exactly the words given, with an `@[` that could start
+ * a mention's token escaped, so no value is ever read as an item it names.
+ */
+const quoted = (v: string) => JSON.stringify(v).replace(/@\[/g, '@\\u005b');
+
+/** The words an attachment is written as after its chip: ` (prop "heading" = "Summer offers")`, ` (slot "actions")`. */
+export function attachmentWords(a: ChipAttachment): string {
+  return a.kind === 'slot' ? ` (slot ${quoted(a.key)})` : ` (${a.kind} ${quoted(a.key)} = ${quoted(a.value)})`;
+}
+
+/** One attachment already after a chip, as attachmentWords writes it. */
+const ATTACHED = / \((?:prop|variant|slot) "(?:[^"\\\n]|\\.)*"(?: = "(?:[^"\\\n]|\\.)*")?\)/y;
+
+/**
+ * The edit that attaches words after the chip `m` of the box (`shown` being the box's text for the draft): after the
+ * attachments already there, so they read in the order they were made.
+ */
+export function attachEdit(draft: string, shown: ShownDraft, m: ShownMention, words: string): ChipEdit {
+  let at = m.to;
+  for (;;) {
+    ATTACHED.lastIndex = at;
+    const hit = ATTACHED.exec(draft);
+    // Never across another chip: attachments are plain words.
+    if (!hit || shown.mentions.some((x) => x.from < at + hit[0].length && x.to > at)) break;
+    at += hit[0].length;
+  }
+  const start = m.end + (at - m.to);
+  return {
+    edit: { start, end: start, shown: words, draft: words },
+    draft: draft.slice(0, at) + words + draft.slice(at),
+    caret: start + words.length
+  };
+}
+
+/** What a component chip's popover lists: the component's props, variant options and slots, each by key and name. */
+export interface ComponentDetails {
+  name: string;
+  props: Array<{ key: string; label: string; type: string }>;
+  variants: Array<{ axis: string; axisLabel: string; option: string; label: string; isDefault: boolean }>;
+  slots: Array<{ key: string; label: string }>;
+}
+
+/** The props, variant options and slots of one of the project's components, or null when it is no longer in the site. */
+export function componentDetails(state: ProjectState, definitionId: string): ComponentDetails | null {
+  const def = Object.hasOwn(state.components, definitionId) ? state.components[definitionId] : undefined;
+  if (!def) return null;
+  return {
+    name: text(def.name, 'Untitled component'),
+    props: Object.entries(def.properties ?? {}).flatMap(([key, p]) =>
+      p ? [{ key, label: text(p.label, key), type: String(p.type) }] : []
+    ),
+    variants: axesOf(def).flatMap(([axis, a]) =>
+      Object.entries(a.options).map(([option, o]) => ({
+        axis,
+        axisLabel: text(a.label, axis),
+        option,
+        label: text(o?.label, option),
+        isDefault: option === a.default
+      }))
+    ),
+    slots: Object.entries(def.slots ?? {}).flatMap(([key, sl]) => (sl ? [{ key, label: text(sl.label, key) }] : []))
+  };
+}
+
+/** A chip popover's search shows once its list is longer than this (#4544). */
+export const CHIP_SEARCH_FROM = 8;
+
+/** The rows of a chip popover that match the words typed in its search: each word anywhere in a row's name or detail. */
+export function filterChipRows<T extends { label: string; detail?: string }>(rows: T[], query: string): T[] {
+  const q = words(query);
+  if (!q.length) return rows;
+  return rows.filter((r) => {
+    const hay = `${fold(r.label)} ${fold(r.detail ?? '')}`;
+    return q.every((w) => hay.includes(w));
+  });
 }

@@ -2,13 +2,13 @@ import type { ChatMention, ChatMentionKind } from './api';
 
 /**
  * Items an AI chat message names with `@` (#1999): a page, a section on a page, a project component, a collection, an
- * entry or a library asset. Each one is written into the message as a token that carries its own IDs,
+ * entry, a library asset or a design token (#4544). Each one is written into the message as a token that carries its own IDs,
  * `@[Pricing](page:pg_x)`, so the words say which item they mean however many share its name, and the draft keeps them
  * through a restart, a recall and a retry with nothing kept beside it. The name in the brackets is what the author
  * reads; the IDs after it are what the request is about.
  */
 
-export const MENTION_KINDS: readonly ChatMentionKind[] = ['page', 'section', 'component', 'collection', 'entry', 'asset'];
+export const MENTION_KINDS: readonly ChatMentionKind[] = ['page', 'section', 'component', 'collection', 'entry', 'asset', 'token'];
 
 /** The most a message names: more is refused as unreadable, never cut. */
 export const MAX_MENTIONS = 20;
@@ -43,6 +43,8 @@ function idsOf(m: ChatMention): string[] {
       return [m.collectionId, m.entryId];
     case 'asset':
       return [m.assetId];
+    case 'token':
+      return [m.tokenId];
   }
 }
 
@@ -59,7 +61,7 @@ export function mentionToken(m: ChatMention): string {
 }
 
 // An ID of up to 200 UTF-16 units encodes to at most 1,800 characters.
-const TOKEN = /@\[([^[\]\\\n]{1,80})\]\((page|section|component|collection|entry|asset):([^()\s/]{1,1800}(?:\/[^()\s/]{1,1800})?)\)/g;
+const TOKEN = /@\[([^[\]\\\n]{1,80})\]\((page|section|component|collection|entry|asset|token):([^()\s/]{1,1800}(?:\/[^()\s/]{1,1800})?)\)/g;
 
 function decode(part: string): string | null {
   try {
@@ -89,6 +91,8 @@ function fromParts(label: string, kind: ChatMentionKind, ids: string): ChatMenti
       return two ? { kind, collectionId: a, entryId: b, label } : null;
     case 'asset':
       return two ? null : { kind, assetId: a, label };
+    case 'token':
+      return two ? null : { kind, tokenId: a, label };
   }
 }
 
@@ -192,6 +196,10 @@ export function readMentions(value: unknown): ChatMention[] | null | undefined {
       case 'asset':
         if (!idOk(r.assetId)) return null;
         out.push({ kind: 'asset', assetId: r.assetId, label });
+        break;
+      case 'token':
+        if (!idOk(r.tokenId)) return null;
+        out.push({ kind: 'token', tokenId: r.tokenId, label });
         break;
     }
   }

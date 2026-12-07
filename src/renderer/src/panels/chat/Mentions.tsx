@@ -25,6 +25,7 @@ import { api, setChatDraft } from '../../store';
 import { mentionSpans } from '@shared/chat-mentions';
 import { openMenus } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
+import { resolveCssColor } from '../../lib/color';
 
 /** What each kind of item an `@` names is called, for a chip's tooltip and a screen reader. */
 const MENTION_KIND_NAMES: Record<MentionOption['mention']['kind'], string> = {
@@ -33,8 +34,21 @@ const MENTION_KIND_NAMES: Record<MentionOption['mention']['kind'], string> = {
   component: 'Component',
   collection: 'Collection',
   entry: 'Entry',
-  asset: 'Image or document'
+  asset: 'Image or document',
+  token: 'Design token'
 };
+
+/** A colour token's swatch: the colour as the browser reads it, or a struck-through empty square when it can't. */
+export function TokenSwatch({ color }: { color: string }) {
+  const c = resolveCssColor(color);
+  return (
+    <span
+      className={`mention-swatch${c ? '' : ' none'}`}
+      aria-hidden="true"
+      style={c ? { background: `rgb(${Math.round(c.r)} ${Math.round(c.g)} ${Math.round(c.b)} / ${c.a})` } : undefined}
+    />
+  );
+}
 
 /** A sent message's words, with each item it names with `@` (#1999) shown as a chip of its name rather than its token. */
 export function MentionedText({ text }: { text: string }) {
@@ -101,10 +115,10 @@ export function MentionMenu({
     <div className="menu mention-menu" onMouseDown={(e) => e.preventDefault()}>
       {rows.length === 0 ? (
         <div className="mention-empty" role="status">
-          No pages, sections, components, entries or assets match “{query}”
+          No pages, sections, components, entries, assets or design tokens match “{query}”
         </div>
       ) : (
-        <div role="listbox" id={id} aria-label="Mention a page, section, component, entry or asset">
+        <div role="listbox" id={id} aria-label="Mention a page, section, component, entry, asset or design token">
           {groups.map((g) => (
             <div key={g.name} role="group" aria-labelledby={`${id}-${g.from}-h`}>
               <div id={`${id}-${g.from}-h`} role="presentation" className="menu-label">
@@ -122,6 +136,7 @@ export function MentionMenu({
                     onMouseMove={() => i !== active && onHover(i)}
                     onClick={() => onPick(r)}
                   >
+                    {r.swatch !== undefined && <TokenSwatch color={r.swatch} />}
                     <span className="grow">{r.label}</span>
                     {r.detail && <span className="hint">{r.detail}</span>}
                   </div>
@@ -444,7 +459,11 @@ export function MentionMarks({ shown, box }: { shown: ShownDraft; box: RefObject
   let at = 0;
   for (const m of shown.mentions) {
     if (m.start > at) out.push(shown.text.slice(at, m.start));
-    out.push(<mark key={m.start}>{shown.text.slice(m.start, m.end)}</mark>);
+    out.push(
+      <mark key={m.start} data-start={m.start}>
+        {shown.text.slice(m.start, m.end)}
+      </mark>
+    );
     at = m.end;
   }
   out.push(shown.text.slice(at));

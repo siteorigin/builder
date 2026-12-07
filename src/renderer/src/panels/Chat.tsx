@@ -179,16 +179,27 @@ import { composerKeyHint } from '../lib/shortcut-keys';
 import { afterSendCopy, attachedCopyFor, moveAttachedCopy, withAttachedCopy } from '../lib/chatCopiedComponent';
 import { componentCopyHere, confirmedComponentCopy } from '../lib/clipboard';
 import {
+  TOKEN_GROUP_NAMES,
+  attachEdit,
+  attachmentWords,
+  chipOpens,
+  componentDetails,
   draftOffset,
   insertMention,
+  mentionAtCaret,
   mentionMenuShows,
   mentionOptions,
   mentionQuery,
   shownDraft,
   shownOffset,
+  swapMentionEdit,
+  tokenSiblings,
+  type ChipEdit,
   type MentionOption,
-  type MentionQuery
+  type MentionQuery,
+  type ShownMention
 } from '../lib/chatMentions';
+import { ChipList, ChipValue, type ChipAnchor, type ChipRow } from './chat/ChipPopover';
 import { MAX_MENTIONS, messageMentions, plainMentions } from '@shared/chat-mentions';
 import { requestRoutingReview } from '../lib/formRoutingReview';
 import { perfOn, perfWork } from '../lib/perf';
@@ -2165,6 +2176,160 @@ export function Chat() {
     setCaret(caretAt);
   };
 
+  /**
+   * The chip of the message whose popover is open (#4544): a design token's, to swap it, or a component's, to attach its
+   * props, variants and slots. Held with the draft it was opened over, and put away once the draft is another.
+   */
+  const [chip, setChip] = useState<{
+    conversationId: string;
+    draft: string;
+    start: number;
+    anchor: ChipAnchor;
+    /** The component prop whose value is being typed. */
+    prop?: { key: string; label: string };
+  } | null>(null);
+  /** Whether the message holds a chip that opens a popover, so the box says how to open it from the keys. */
+  const chipKeys = mentionBox.shown.mentions.some((m) => chipOpens(m.mention));
+  const chipAt =
+    chip && !asking && conversation && chip.conversationId === conversation.id && chip.draft === draft
+      ? (mentionBox.shown.mentions.find((m) => m.start === chip.start && chipOpens(m.mention)) ?? null)
+      : null;
+  useEffect(() => {
+    if (chip && !chipAt) setChip(null);
+  }, [chip, chipAt]);
+  /**
+   * Open the popover of the chip at `caret` of the box: the one under `point` when a click put the caret there, else
+   * the one the caret is at (Alt+Down). True when one opened.
+   */
+  const openChip = (caret: number, point?: { x: number; y: number }): boolean => {
+    const ta = taRef.current;
+    if (!ta || !conversation || asking || ta.readOnly || ta.value !== mentionBox.shown.text) return false;
+    const rectsOf = (m: ShownMention) => [
+      ...(ta.parentElement?.querySelector(`.composer-marks mark[data-start="${m.start}"]`)?.getClientRects() ?? [])
+    ];
+    let found: { m: ShownMention; r: DOMRect } | null = null;
+    if (point) {
+      for (const m of mentionBox.shown.mentions) {
+        if (caret < m.start || caret > m.end || !chipOpens(m.mention)) continue;
+        // The line of the chip that was pressed, for one that wraps.
+        const r = rectsOf(m).find(
+          (b) => point.x >= b.left - 1 && point.x <= b.right + 1 && point.y >= b.top - 1 && point.y <= b.bottom + 1
+        );
+        if (r) {
+          found = { m, r };
+          break;
+        }
+      }
+    } else {
+      const m = mentionAtCaret(mentionBox.shown, caret);
+      const r = m && chipOpens(m.mention) ? rectsOf(m).at(-1) : undefined;
+      if (m && r) found = { m, r };
+    }
+    if (!found) return false;
+    const named = found.m.mention;
+    // A chip naming a token or component no longer in the site has nothing to list.
+    if (
+      named.kind === 'token' ? !tokenSiblings(st, named.tokenId) : named.kind === 'component' && !componentDetails(st, named.definitionId)
+    )
+      return false;
+    const { left, top, width, height } = found.r;
+    setChip({ conversationId: conversation.id, draft, start: found.m.start, anchor: { left, top, width, height } });
+    return true;
+  };
+  /** Put the chip's popover away: with the cursor back in the message (`back`), or wherever a press outside put focus. */
+  const closeChip = (back: boolean) => {
+    setChip(null);
+    if (back) taRef.current?.focus({ preventScroll: true });
+  };
+  /** Make a chip's edit as the box's own, so one Undo takes it out, with the cursor back in the message after it. */
+  const chipEdit = (at: ShownMention, make: (m: ShownMention) => ChipEdit) => {
+    setChip(null);
+    if (!conversation || selectChatDraft(getState()) !== draft) return;
+    const ce = make(at);
+    answeredAt.current = 0;
+    const ta = taRef.current;
+    if (ta) {
+      ta.focus({ preventScroll: true });
+      if (mentionBox.write(ta, ce.edit)) {
+        ta.setSelectionRange(ce.caret, ce.caret);
+        setCaret(ce.caret);
+        return;
+      }
+    }
+    caretAfterPick.current = { text: shownDraft(ce.draft).text, caret: ce.caret };
+    setChatDraft(conversation.id, ce.draft);
+    setCaret(ce.caret);
+  };
+  const chipPopover = (() => {
+    if (!chip || !chipAt) return null;
+    const m = chipAt.mention;
+    if (m.kind === 'token') {
+      const siblings = tokenSiblings(st, m.tokenId);
+      if (!siblings) return null;
+      const kind = TOKEN_GROUP_NAMES[siblings.group] ?? 'Design';
+      return (
+        <ChipList
+          key={`token:${chip.start}`}
+          anchor={chip.anchor}
+          label={`${kind} tokens`}
+          rows={siblings.rows.map((r) => ({ ...r, current: r.mention.kind === 'token' && r.mention.tokenId === m.tokenId }))}
+          empty="No tokens match"
+          onClose={closeChip}
+          onPick={(row) => {
+            const next = siblings.rows.find((r) => r.key === row.key)?.mention;
+            if (!next || row.current) return closeChip(true);
+            chipEdit(chipAt, (at) => swapMentionEdit(draft, at, next));
+          }}
+        />
+      );
+    }
+    if (m.kind !== 'component') return null;
+    const details = componentDetails(st, m.definitionId);
+    if (!details) return null;
+    const attach = (words: string) => chipEdit(chipAt, (at) => attachEdit(draft, mentionBox.shown, at, words));
+    if (chip.prop) {
+      const prop = chip.prop;
+      return (
+        <ChipValue
+          key={`prop:${chip.start}:${prop.key}`}
+          anchor={chip.anchor}
+          label={`${prop.label} value`}
+          onClose={closeChip}
+          onBack={() => setChip({ ...chip, prop: undefined })}
+          onAttach={(value) => attach(attachmentWords({ kind: 'prop', key: prop.key, value }))}
+        />
+      );
+    }
+    const rows: ChipRow[] = [
+      ...details.props.map((p) => ({ key: `prop:${p.key}`, label: p.label, detail: p.type, group: 'Props' })),
+      ...details.variants.map((v) => ({
+        key: `variant:${v.axis}:${v.option}`,
+        label: `${v.axisLabel}: ${v.label}`,
+        ...(v.isDefault ? { detail: 'Default' } : {}),
+        group: 'Variants'
+      })),
+      ...details.slots.map((sl) => ({ key: `slot:${sl.key}`, label: sl.label, group: 'Slots' }))
+    ];
+    return (
+      <ChipList
+        key={`component:${chip.start}`}
+        anchor={chip.anchor}
+        label={`${details.name}: attach a prop, variant or slot`}
+        rows={rows}
+        empty={rows.length ? 'Nothing matches' : `${details.name} has no props, variants or slots`}
+        onClose={closeChip}
+        onPick={(row) => {
+          const prop = details.props.find((p) => row.key === `prop:${p.key}`);
+          if (prop) return setChip({ ...chip, prop: { key: prop.key, label: prop.label } });
+          const v = details.variants.find((x) => row.key === `variant:${x.axis}:${x.option}`);
+          if (v) return attach(attachmentWords({ kind: 'variant', key: v.axis, value: v.option }));
+          const sl = details.slots.find((x) => row.key === `slot:${x.key}`);
+          if (sl) attach(attachmentWords({ kind: 'slot', key: sl.key }));
+        }}
+      />
+    );
+  })();
+
   // One send at a time, whoever starts it (the composer, a handed request, a queued follow-up): two started in the same
   // render would both see `sending` unset.
   const sendLock = useRef(false);
@@ -2201,13 +2366,7 @@ export function Chat() {
     // some of them going without their IDs.
     const named = context ? [] : messageMentions(text);
     if (named.length > MAX_MENTIONS)
-      return (
-        toast(
-          `A message can name up to ${MAX_MENTIONS} pages, sections, components, entries or assets with @. Remove some and send again.`,
-          'info'
-        ),
-        false
-      );
+      return (toast(`A message can name up to ${MAX_MENTIONS} items with @. Remove some and send again.`, 'info'), false);
     // The message belongs to the conversation (and project) it was written in.
     const conversationId = conversation.id;
     const opening = snap.workspaceKey;
@@ -2386,10 +2545,7 @@ export function Chat() {
     // The items it names with `@` go with it as a sent message's do (#1999), within the same limit.
     const named = messageMentions(draft);
     if (named.length > MAX_MENTIONS)
-      return void toast(
-        `A message can name up to ${MAX_MENTIONS} pages, sections, components, entries or assets with @. Remove some and queue it again.`,
-        'info'
-      );
+      return void toast(`A message can name up to ${MAX_MENTIONS} items with @. Remove some and queue it again.`, 'info');
     const ctx = chatContextFor(st, scope, {
       enabled: ctxOn,
       viewport,
@@ -3816,6 +3972,11 @@ export function Chat() {
               )}
             </div>
           )}
+          {!asking && chipKeys && (
+            <span id={`${headroomId}-chips`} className="sr-only">
+              Alt+Down on a design token or component in the message opens its options.
+            </span>
+          )}
           {/* What Enter does, for a screen reader arriving in the box: the mode, the full reach and the model, as the
               rows around it show them. */}
           {!asking && (
@@ -3861,6 +4022,7 @@ export function Chat() {
                   : [
                       `${headroomId}-sends`,
                       `${headroomId}-keys`,
+                      chipKeys ? `${headroomId}-chips` : '',
                       headroom ? headroomId : '',
                       scope.empty && !askMode && scopeChoices.length <= 1 ? `${headroomId}-scope` : '',
                       msgs.length === 0 && privacyLead ? `${headroomId}-privacy` : ''
@@ -3921,8 +4083,31 @@ export function Chat() {
                   )
                   .finally(() => setDroppingCount((n) => Math.max(0, n - 1)));
               }}
+              onClick={(e) => {
+                // A click on a token or component chip opens its popover (#4544): a plain click that left the caret in it.
+                const ta = e.currentTarget;
+                if (asking || e.button !== 0 || e.detail > 1 || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return;
+                if (ta.selectionStart === ta.selectionEnd) openChip(ta.selectionStart, { x: e.clientX, y: e.clientY });
+              }}
+              aria-keyshortcuts={!asking && chipKeys ? 'Alt+ArrowDown' : undefined}
               onKeyDown={(e) => {
                 if (!asking) mentionBox.keyDown(e);
+                // Alt+Down at a token or component chip opens its popover, as a click on it does (#4544).
+                if (
+                  !asking &&
+                  e.key === 'ArrowDown' &&
+                  e.altKey &&
+                  !e.shiftKey &&
+                  !e.metaKey &&
+                  !e.ctrlKey &&
+                  !isImeComposing(e) &&
+                  e.currentTarget.selectionStart === e.currentTarget.selectionEnd &&
+                  openChip(e.currentTarget.selectionStart)
+                ) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  return;
+                }
                 // While the `@` menu is open, its keys choose from it: the arrows move through its rows, Enter or Tab
                 // writes in the highlighted one, and Escape puts it away (and nothing else) until another `@`.
                 if (mentionOpen && mention && !isImeComposing(e) && !e.altKey && !e.metaKey && !e.ctrlKey) {
@@ -4231,6 +4416,8 @@ export function Chat() {
           </div>
         </div>
       ) : null}
+      {/* Outside the composer, so its presses never reach the composer's own (which put the caret in the message). */}
+      {chipPopover}
       {!configured && !asking && msgs.length > 0 && (
         <div className="chat-connect">
           {!draftFirst && anyConnected ? (
