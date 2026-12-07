@@ -480,7 +480,11 @@ describe('the variation a site’s styles start from (#4064)', () => {
     (s.tokens as { variation?: unknown }).variation = {
       id: 'ink',
       name: 'Ink',
-      tokens: { 'color.brand': '#112233', 'text.h1': { family: { token: 'font.display' }, size: '3rem', weight: 700 } }
+      tokens: {
+        'color.brand': '#112233',
+        'text.h1': { family: { token: 'font.display' }, size: '3rem', weight: 700 },
+        'text.h2': { family: 'Inter', weight: 'bold' }
+      }
     };
     expect(validateState(s).some((d) => /style variation recorded/.test(d.message))).toBe(false);
   });
