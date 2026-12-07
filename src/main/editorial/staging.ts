@@ -14,6 +14,12 @@
  *   intents/<hash of mailbox and submission>/intent.json       a decision about to land in the project (#4336)
  *   decisions/<hash of mailbox and submission>/decision.json   a decision landed, and what it did
  *   accepted/<hash of mailbox and submission>/accepted.json    a revision of a published entry accepted, kept here
+ *   deliveries/<hash of mailbox and message>/delivery.json     what the relay delivered, signed by the owner (#4341)
+ *   replies/<hash of mailbox and submission>/reply.json        the owner's sealed decision, kept before it is sent
+ *   sent/<hash of mailbox and decision>/sent.json              the relay's receipt for a reply sent
+ *   autostarts/<hash of mailbox and submission>/autostart.json an unattended approval about to change the project
+ *   outcomes/<hash of mailbox and submission>/outcome.json     what came of an unattended approval
+ *   deploys/<hash of mailbox and submission>/deploy.json       what came of deploying it unattended
  *
  * A slot is written by making its file in a new folder beside it and renaming that folder into place: the rename fails
  * when the slot is already there, so a slot only ever holds the one record first written to it. Records are canonical
@@ -27,11 +33,21 @@ import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { canonicalJson, readCanonicalJson } from '@shared/editorial/bytes';
-import { ATTACHMENT_META_SCHEMA, BRIEF_SCHEMA, SUBMISSION_BODY_SCHEMA } from '@shared/editorial/briefs';
+import { canonicalJson, readCanonicalJson, transcript } from '@shared/editorial/bytes';
+import { ATTACHMENT_META_SCHEMA, BRIEF_SCHEMA, DECISION_BODY_SCHEMA, SUBMISSION_BODY_SCHEMA } from '@shared/editorial/briefs';
 import { ATTACHMENT_MEDIA_TYPES, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from '@shared/editorial/limits';
 import { PROJECT_KEY_SCHEMA } from '@shared/editorial/content';
-import { DIGEST_SCHEMA, ID_SCHEMA, SUBMISSION_CONTEXT_SCHEMA, TIME_SCHEMA } from '@shared/editorial/wire';
+import { BODY_FRAMES_SCHEMA, MESSAGE_KINDS, SIGNER_PROOF_SCHEMA } from '@shared/editorial/mailbox';
+import { signBytes, verifySignature, type SigningKeyPair } from '@shared/editorial/signatures';
+import {
+  DECISION_ENVELOPE_SCHEMA,
+  DIGEST_SCHEMA,
+  ID_SCHEMA,
+  SIGNATURE_SCHEMA,
+  SUBMISSION_CONTEXT_SCHEMA,
+  SUBMISSION_ENVELOPE_SCHEMA,
+  TIME_SCHEMA
+} from '@shared/editorial/wire';
 import { canonicalDir } from '../../runtime/policy';
 import { syncDir } from '../project/fsutil';
 import { openRegularFile, readAtMost } from '../regular-file';
@@ -139,6 +155,137 @@ const ACCEPTED_SCHEMA = z.strictObject({
 export type AcceptedRevision = z.infer<typeof ACCEPTED_SCHEMA>;
 const MAX_RECORD_BYTES = 4096;
 
+/**
+ * One message the relay delivered, as the owner's sync verified and kept it (#4341): the relay's receipt for it, its
+ * signed envelope and its signer's proof, and for a submission the proposal and pictures it was staged as (their
+ * SHA-256), for a decision what it decided. Signed with the owner's key, so a record copied in or edited with the
+ * folder is never taken for one: what is approved unattended is only ever what this names, read back and checked.
+ */
+const DELIVERY_FIELDS = z.strictObject({
+  mailboxId: ID_SCHEMA,
+  relay: z.strictObject({
+    kind: z.enum(MESSAGE_KINDS),
+    messageId: ID_SCHEMA,
+    digest: DIGEST_SCHEMA,
+    seq: z.number().int().min(1),
+    acceptedAt: TIME_SCHEMA
+  }),
+  /** The submission it is, or the one it decides. */
+  submissionId: ID_SCHEMA,
+  envelope: z.union([SUBMISSION_ENVELOPE_SCHEMA, DECISION_ENVELOPE_SCHEMA]),
+  signer: SIGNER_PROOF_SCHEMA.nullable(),
+  staged: z.strictObject({ proposal: HASH_SCHEMA, media: z.array(HASH_SCHEMA).max(MAX_ATTACHMENTS) }).nullable(),
+  review: DECISION_BODY_SCHEMA.nullable(),
+  at: TIME_SCHEMA
+});
+const DELIVERY_SCHEMA = DELIVERY_FIELDS.extend({ signature: SIGNATURE_SCHEMA }).refine((d) => {
+  const e = d.envelope.context;
+  return d.relay.kind === 'submission'
+    ? e.kind === 'submission' && e.submissionId === d.submissionId && d.relay.messageId === d.submissionId && !!d.staged && !d.review
+    : e.kind === 'decision' && e.subject.submissionId === d.submissionId && d.relay.messageId === e.decisionId && !d.staged && !!d.review;
+}, 'The delivery is not the message it names.');
+export type Delivery = z.infer<typeof DELIVERY_SCHEMA>;
+export type UnsignedDelivery = z.infer<typeof DELIVERY_FIELDS>;
+const MAX_DELIVERY_BYTES = 512 * 1024;
+const deliveryTranscript = (d: UnsignedDelivery) => transcript('editorial-delivery', DELIVERY_FIELDS.parse(d));
+
+/** Sign a delivery's record with the owner's key, as the sync keeps it. */
+export async function signDelivery(owner: SigningKeyPair, d: UnsignedDelivery): Promise<Delivery> {
+  return DELIVERY_SCHEMA.parse({ ...d, signature: await signBytes(owner.privateKey, deliveryTranscript(d)) });
+}
+
+/** Whether a delivery's record is one the owner's key `ownerKey` signed. Never rejects. */
+export async function verifyDelivery(ownerKey: string, d: Delivery): Promise<boolean> {
+  try {
+    const { signature, ...fields } = d;
+    return await verifySignature(ownerKey, deliveryTranscript(fields), signature);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The owner's decision about a submission, sealed and kept before it is sent: sent again as these very bytes until the
+ * relay has it, since sealing it again would be another decision.
+ */
+const REPLY_SCHEMA = z
+  .strictObject({
+    mailboxId: ID_SCHEMA,
+    submissionId: ID_SCHEMA,
+    envelope: DECISION_ENVELOPE_SCHEMA,
+    body: BODY_FRAMES_SCHEMA,
+    at: TIME_SCHEMA
+  })
+  .refine(
+    (r) =>
+      r.envelope.context.mailboxId === r.mailboxId &&
+      r.envelope.context.subject.submissionId === r.submissionId &&
+      r.envelope.context.signer.kind === 'owner',
+    'The reply is not the owner’s decision about its submission.'
+  );
+export type Reply = z.infer<typeof REPLY_SCHEMA>;
+const MAX_REPLY_BYTES = 1024 * 1024;
+/** The relay's receipt for a reply: it has it, and the writer may read it. */
+const SENT_SCHEMA = z.strictObject({
+  mailboxId: ID_SCHEMA,
+  decisionId: ID_SCHEMA,
+  seq: z.number().int().min(1),
+  digest: DIGEST_SCHEMA,
+  at: TIME_SCHEMA
+});
+export type SentReply = z.infer<typeof SENT_SCHEMA>;
+
+/**
+ * An unattended approval about to change the project, kept before it does (#4341): one found with no outcome after a
+ * restart may have landed, so it is left for the owner, never tried again unattended.
+ */
+const AUTOSTART_SCHEMA = z.strictObject({
+  mailboxId: ID_SCHEMA,
+  submissionId: ID_SCHEMA,
+  payloadDigest: DIGEST_SCHEMA,
+  /** The grant whose trust it rests on, at its generation: the writer's, or the Editor's that accepted it. */
+  grantId: ID_SCHEMA,
+  generation: z.number().int().min(1),
+  /** The Editor's decision it carries out, when it is one. */
+  decisionId: ID_SCHEMA.nullable(),
+  /** Whether the owner had Auto-deploy on for it as it started: a stop before its deploy was recorded is told so. */
+  deploy: z.boolean(),
+  at: TIME_SCHEMA
+});
+export type AutoStart = z.infer<typeof AUTOSTART_SCHEMA>;
+const REASON_SCHEMA = z.string().min(1).max(500);
+/** What came of an unattended approval: `accepted`, left for the owner's `review` (and why), or `interrupted`. */
+const OUTCOME_SCHEMA = z.strictObject({
+  mailboxId: ID_SCHEMA,
+  submissionId: ID_SCHEMA,
+  payloadDigest: DIGEST_SCHEMA,
+  result: z.enum(['accepted', 'review', 'interrupted']),
+  reasons: z.array(REASON_SCHEMA).max(20),
+  at: TIME_SCHEMA
+});
+export type AutoOutcome = z.infer<typeof OUTCOME_SCHEMA>;
+/**
+ * What came of deploying an unattended approval: `deployed` (to `deployId`), `next-publish` (Accepted for next site
+ * publish, and why), or `unknown` when the host may have it and was never seen to.
+ */
+const DEPLOY_SCHEMA = z.strictObject({
+  mailboxId: ID_SCHEMA,
+  submissionId: ID_SCHEMA,
+  /** `unchanged`: the approval changed nothing the website shows (a draft), so nothing was sent. */
+  result: z.enum(['deployed', 'next-publish', 'unknown', 'unchanged']),
+  reason: REASON_SCHEMA.nullable(),
+  deployId: z.string().min(1).max(200).nullable(),
+  at: TIME_SCHEMA
+});
+export type DeployOutcome = z.infer<typeof DEPLOY_SCHEMA>;
+
+/** A message by the mailbox it came through, its kind and ID. */
+export interface MessageRef {
+  mailboxId: string;
+  kind: (typeof MESSAGE_KINDS)[number];
+  messageId: string;
+}
+
 /** A submission, by the mailbox it came through and its ID. */
 export interface SubmissionRef {
   mailboxId: string;
@@ -187,7 +334,13 @@ const KINDS = {
   receipts: 'receipt.json',
   intents: 'intent.json',
   decisions: 'decision.json',
-  accepted: 'accepted.json'
+  accepted: 'accepted.json',
+  deliveries: 'delivery.json',
+  replies: 'reply.json',
+  sent: 'sent.json',
+  autostarts: 'autostart.json',
+  outcomes: 'outcome.json',
+  deploys: 'deploy.json'
 } as const;
 type Kind = keyof typeof KINDS;
 const missing = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT';
@@ -208,11 +361,18 @@ export interface EditorialStaging {
   /** Whether a delivery is consumed: its receipt, its proposal and every picture there and whole. Never rejects. */
   received(ref: ReceiptRef): Promise<boolean>;
   /**
+   * A consumed delivery's proposal file and pictures, by their SHA-256 (hex): what its delivery record signs, with the
+   * proposal as read from those very bytes (`kept`). Never rejects.
+   */
+  stagedFiles(ref: ReceiptRef): Promise<{ proposal: string; media: string[]; kept: StagedProposal } | null>;
+  /**
    * Once the writes under way here are done, make what is staged survive a power cut: every folder's entries are
    * synced, whichever write made them and whether or not it finished. A delivery is acknowledged only after this.
    * Rejects when a folder a receipt needs is not there.
    */
   settle(): Promise<void>;
+  /** The same for the owner's replies kept to be sent: on the disk for good before any is sent. */
+  settleReplies(): Promise<void>;
   /** A staged proposal, or null when there is none (or none that can be read). */
   proposal(ref: SubmissionRef): Promise<StagedProposal | null>;
   /** Every staged proposal that can be read, oldest first. Writes nothing: a project with none has no folder for them. */
@@ -241,6 +401,36 @@ export interface EditorialStaging {
   intent(ref: SubmissionRef, decision: EntryDecision): Promise<DecisionIntent | null>;
   decision(ref: SubmissionRef, decision: EntryDecision): Promise<DecisionRecord | null>;
   accepted(ref: SubmissionRef): Promise<AcceptedRevision | null>;
+  /**
+   * Keep a delivery's record (#4341): `stored`, or `already` when one for the same message was kept from the same
+   * delivery (signed again, so not the same bytes). Rejects with EditorialConflictError for another delivery of it.
+   */
+  putDelivery(record: Delivery): Promise<'stored' | 'already'>;
+  /** A delivery's record, as kept (unverified: verifyDelivery says whether to trust it), or null. */
+  delivery(ref: MessageRef): Promise<Delivery | null>;
+  /** Every delivery's record that can be read, in the relay's order. */
+  deliveries(): Promise<Delivery[]>;
+  /**
+   * A submission's proposal exactly as its delivery's record names it: the record signed by `ownerKey`, the proposal's
+   * file and every picture's bytes the ones it hashed. Null otherwise. What an unattended approval applies.
+   */
+  trustedProposal(ref: SubmissionRef, ownerKey: string): Promise<{ proposal: StagedProposal; delivery: Delivery } | null>;
+  /** Keep the owner's sealed decision about a submission, once: the one kept, an earlier one when there was one. */
+  putReply(reply: Reply): Promise<Reply>;
+  reply(ref: SubmissionRef): Promise<Reply | null>;
+  replies(): Promise<Reply[]>;
+  putSent(record: SentReply): Promise<SentReply>;
+  sent(ref: { mailboxId: string; decisionId: string }): Promise<SentReply | null>;
+  /**
+   * Mark an unattended approval started, once, durably: true for the call that marked it, false when it was marked
+   * already (by an earlier try, or another meanwhile). Rejects when the slot holds something unreadable.
+   */
+  claimAutoStart(record: AutoStart): Promise<boolean>;
+  autoStart(ref: SubmissionRef): Promise<AutoStart | null>;
+  putOutcome(record: AutoOutcome): Promise<AutoOutcome>;
+  outcome(ref: SubmissionRef): Promise<AutoOutcome | null>;
+  putDeploy(record: DeployOutcome): Promise<DeployOutcome>;
+  deploy(ref: SubmissionRef): Promise<DeployOutcome | null>;
 }
 
 /** The staged records of the project in `dir` (its folder, as opened). */
@@ -349,7 +539,7 @@ export function createEditorialStaging(dir: string): EditorialStaging {
     return data && data.length === bytes && sha(data) === hash ? data : null;
   };
   /** The proposal a receipt is for, when the receipt, the proposal it names and every picture of it are there and whole. */
-  const receivedProposal = async (ref: ReceiptRef): Promise<StagedProposal | null> => {
+  const receivedProposal = async (ref: ReceiptRef): Promise<{ proposal: StagedProposal; hash: string } | null> => {
     if (!refOk(ref)) return null;
     const bytes = await readSlot('receipts', receiptSlot(ref), MAX_RECEIPT_BYTES).catch(() => null);
     const receipt = bytes && RECEIPT_SCHEMA.safeParse(readCanonicalJson(bytes, MAX_RECEIPT_BYTES));
@@ -359,7 +549,7 @@ export function createEditorialStaging(dir: string): EditorialStaging {
     const kept = await readProposal(ref).catch(() => null);
     if (!kept || sha(kept.bytes) !== r.proposal || kept.proposal.payloadDigest !== ref.payloadDigest) return null;
     for (const a of kept.proposal.attachments) if (!(await readMedia(a.hash, a.bytes))) return null;
-    return kept.proposal;
+    return { proposal: kept.proposal, hash: r.proposal };
   };
 
   type Decided = SubmissionRef & { decision?: EntryDecision };
@@ -397,6 +587,58 @@ export function createEditorialStaging(dir: string): EditorialStaging {
         throw new EditorialStagingError('The record of a decision about this submission is damaged.');
       return { record: earlier.data, stored: false };
     });
+
+  /** A ledger record's slot: its kind and what identifies it. */
+  const ledgerSlot = (kind: Kind, key: readonly string[]) => sha(canonicalJson([kind, ...key]));
+  /** Keep a ledger record once, durably: `stored`, or the record its slot held already. */
+  const keep = <T>(
+    kind: Kind,
+    key: readonly string[],
+    schema: z.ZodType<T>,
+    record: T,
+    max: number
+  ): Promise<{ stored: true } | { kept: T }> =>
+    serial(async () => {
+      const checked = schema.safeParse(record);
+      if (!checked.success) throw new EditorialStagingError('That is not a record the app can keep.');
+      const data = Buffer.from(canonicalJson(checked.data), 'utf8');
+      if (data.length > max) throw new EditorialStagingError('That record is too large to keep.');
+      const kept = await claim(kind, ledgerSlot(kind, key), data, max);
+      if (kept === 'stored') return { stored: true as const };
+      const earlier = schema.safeParse(readCanonicalJson(kept, max));
+      if (!earlier.success) throw new EditorialStagingError('A record kept for this submission is damaged.');
+      return { kept: earlier.data };
+    });
+  const keepOnce = async <T>(kind: Kind, key: readonly string[], schema: z.ZodType<T>, record: T, max: number): Promise<T> => {
+    const r = await keep(kind, key, schema, record, max);
+    return 'stored' in r ? schema.parse(record) : r.kept;
+  };
+  /** A ledger record, checked to be the one its slot is for: null when there is none, or it is not one. */
+  const look = async <T>(
+    kind: Kind,
+    key: readonly string[],
+    schema: z.ZodType<T>,
+    max: number,
+    keyOf: (r: T) => string[]
+  ): Promise<T | null> => {
+    // The slot is a hash of the key, so any key names a slot of the kind's own, and only a record naming it is read.
+    const bytes = await readSlot(kind, ledgerSlot(kind, key), max).catch(() => null);
+    const parsed = bytes && schema.safeParse(readCanonicalJson(bytes, max));
+    return parsed?.success && canonicalJson(keyOf(parsed.data)) === canonicalJson(key) ? parsed.data : null;
+  };
+  /** Every record of a kind that can be read, each in the slot made for it. */
+  const every = async <T>(kind: Kind, schema: z.ZodType<T>, max: number, keyOf: (r: T) => string[]): Promise<T[]> => {
+    if (!(await folders(kind, false))) return [];
+    const found: T[] = [];
+    for (const slot of (await fs.readdir(folderOf(kind))).filter((n) => HASH.test(n)).sort()) {
+      const bytes = await readSlot(kind, slot, max).catch(() => null);
+      const parsed = bytes && schema.safeParse(readCanonicalJson(bytes, max));
+      if (parsed?.success && ledgerSlot(kind, keyOf(parsed.data)) === slot) found.push(parsed.data);
+    }
+    return found;
+  };
+  const deliveryKey = (d: Pick<Delivery, 'mailboxId' | 'relay'>) => [d.mailboxId, d.relay.kind, d.relay.messageId];
+  const bySubmission = (r: SubmissionRef) => [r.mailboxId, r.submissionId];
 
   // By the folder's real path, so a project opened through a link shares the queue of the one opened where it is.
   const queueKey = join(canonicalDir(dir), EDITORIAL_DIR);
@@ -469,8 +711,14 @@ export function createEditorialStaging(dir: string): EditorialStaging {
     settle() {
       return serial(async () => {
         for (const at of [dir, join(dir, '.siteorigin'), root, folderOf('proposals'), folderOf('receipts')]) await syncDir(at);
-        // A submission without pictures leaves no folder for them.
-        await syncDir(folderOf('media')).catch((e: unknown) => (missing(e) ? undefined : Promise.reject(e as Error)));
+        // A submission without pictures leaves no folder for them; one taken before any delivery was kept, none for those.
+        for (const kind of ['media', 'deliveries'] as const)
+          await syncDir(folderOf(kind)).catch((e: unknown) => (missing(e) ? undefined : Promise.reject(e as Error)));
+      });
+    },
+    settleReplies() {
+      return serial(async () => {
+        for (const at of [dir, join(dir, '.siteorigin'), root, folderOf('replies')]) await syncDir(at);
       });
     },
     async proposal(ref) {
@@ -515,8 +763,56 @@ export function createEditorialStaging(dir: string): EditorialStaging {
     intent: (ref, decision) => readRecord('intents', INTENT_SCHEMA, ref, decision),
     decision: (ref, decision) => readRecord('decisions', DECISION_SCHEMA, ref, decision),
     accepted: (ref) => readRecord('accepted', ACCEPTED_SCHEMA, ref),
+    async putDelivery(record) {
+      const checked = DELIVERY_SCHEMA.safeParse(record);
+      if (!checked.success) throw new EditorialStagingError('That is not a delivery the app can keep.');
+      const key = [checked.data.mailboxId, checked.data.relay.kind, checked.data.relay.messageId];
+      const r = await keep('deliveries', key, DELIVERY_SCHEMA, checked.data, MAX_DELIVERY_BYTES);
+      if ('stored' in r) return 'stored';
+      // The same delivery kept before, signed then: the same in everything but when and the signature's randomness.
+      const same = (d: Delivery) => canonicalJson({ ...d, at: 0, signature: '' });
+      if (same(r.kept) === same(checked.data)) return 'already';
+      throw new EditorialConflictError('This message was kept already, from another delivery.');
+    },
+    delivery: (ref) => look('deliveries', [ref.mailboxId, ref.kind, ref.messageId], DELIVERY_SCHEMA, MAX_DELIVERY_BYTES, deliveryKey),
+    async deliveries() {
+      const all = await every('deliveries', DELIVERY_SCHEMA, MAX_DELIVERY_BYTES, deliveryKey);
+      return all.sort((a, b) => a.relay.seq - b.relay.seq);
+    },
+    async trustedProposal(ref, ownerKey) {
+      const delivery = await look(
+        'deliveries',
+        [ref.mailboxId, 'submission', ref.submissionId],
+        DELIVERY_SCHEMA,
+        MAX_DELIVERY_BYTES,
+        deliveryKey
+      );
+      if (!delivery?.staged || !(await verifyDelivery(ownerKey, delivery))) return null;
+      const kept = await readProposal(ref).catch(() => null);
+      if (!kept || sha(kept.bytes) !== delivery.staged.proposal || kept.proposal.payloadDigest !== delivery.relay.digest) return null;
+      const media = kept.proposal.attachments.map((a) => a.hash);
+      if (canonicalJson(media) !== canonicalJson(delivery.staged.media)) return null;
+      for (const a of kept.proposal.attachments) if (!(await readMedia(a.hash, a.bytes))) return null;
+      return { proposal: kept.proposal, delivery };
+    },
+    putReply: (reply) => keepOnce('replies', bySubmission(reply), REPLY_SCHEMA, reply, MAX_REPLY_BYTES),
+    reply: (ref) => look('replies', bySubmission(ref), REPLY_SCHEMA, MAX_REPLY_BYTES, bySubmission),
+    replies: () => every('replies', REPLY_SCHEMA, MAX_REPLY_BYTES, bySubmission),
+    putSent: (record) => keepOnce('sent', [record.mailboxId, record.decisionId], SENT_SCHEMA, record, MAX_RECORD_BYTES),
+    sent: (ref) => look('sent', [ref.mailboxId, ref.decisionId], SENT_SCHEMA, MAX_RECORD_BYTES, (r) => [r.mailboxId, r.decisionId]),
+    claimAutoStart: async (record) =>
+      'stored' in (await keep('autostarts', bySubmission(record), AUTOSTART_SCHEMA, record, MAX_RECORD_BYTES)),
+    autoStart: (ref) => look('autostarts', bySubmission(ref), AUTOSTART_SCHEMA, MAX_RECORD_BYTES, bySubmission),
+    putOutcome: (record) => keepOnce('outcomes', bySubmission(record), OUTCOME_SCHEMA, record, MAX_RECORD_BYTES),
+    outcome: (ref) => look('outcomes', bySubmission(ref), OUTCOME_SCHEMA, MAX_RECORD_BYTES, bySubmission),
+    putDeploy: (record) => keepOnce('deploys', bySubmission(record), DEPLOY_SCHEMA, record, MAX_RECORD_BYTES),
+    deploy: (ref) => look('deploys', bySubmission(ref), DEPLOY_SCHEMA, MAX_RECORD_BYTES, bySubmission),
+    async stagedFiles(ref) {
+      const got = await receivedProposal(ref).catch(() => null);
+      return got && { proposal: got.hash, media: got.proposal.attachments.map((a) => a.hash), kept: got.proposal };
+    },
     async media(ref, attachmentId) {
-      const proposal = await receivedProposal(ref);
+      const proposal = (await receivedProposal(ref))?.proposal;
       if (!proposal) throw new EditorialStagingError('That submission is not staged whole.');
       const a = proposal.attachments.find((x) => x.attachmentId === attachmentId);
       if (!a) throw new EditorialStagingError('That submission has no such picture.');

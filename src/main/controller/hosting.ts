@@ -13,7 +13,7 @@ import type { HandoverPublication, ProjectState } from '@shared/types';
 import type { WebServerHostReport } from '@shared/web-server-app';
 import { formPrint, formTestPage, formTestPages, websiteForms } from '@pipeline/website-forms';
 import { isHoldingWebsite } from '@generator/holding';
-import { PUBLISH_HISTORY_FILE, publishSlot, readPublishRecords } from '../publish-status';
+import { PUBLISH_HISTORY_FILE, publishSlot, readPublishRecords, type PublishSlot } from '../publish-status';
 import { NODE_SERVER_MIN_VERSION, publishDeployTarget, runsOnNode } from '@shared/deploy-target';
 import {
   WEB_SERVER_APP_SETUP_NEEDED,
@@ -235,10 +235,13 @@ import {
   sameBinding,
   type BrokenPagesStop,
   type DeployHandoff,
+  type PublishCapture,
   type SiteExportJob
 } from './shared';
 import type { ExportCoordinator } from './export';
 import type { GitPublishing } from './git-publishing';
+import { printDigest, sameDeployTarget, samePrint, type EditorialDeployGuard } from '../editorial/deploy';
+import type { PublishedAttest } from '../editorial/keys';
 
 /** `provider`'s latest connection: the one a call that names none uses. */
 const latestConnection = (provider: HostingProviderId, connections: readonly HostingConnectionInfo[]): HostingConnectionInfo | undefined =>
@@ -2833,11 +2836,11 @@ export class HostingPublishing {
    * recorded.
    */
   hostingPublish(request: HostingPublishRequest & { intent?: undefined }): Promise<HostingPublishResult>;
-  hostingPublish(request: unknown): Promise<HostingPublishOutcome>;
-  hostingPublish(request: unknown): Promise<HostingPublishOutcome> {
+  hostingPublish(request: unknown, editorial?: EditorialDeployGuard): Promise<HostingPublishOutcome>;
+  hostingPublish(request: unknown, editorial?: EditorialDeployGuard): Promise<HostingPublishOutcome> {
     const logged: { log?: WebServerLog } = {};
     const publish = async () => {
-      const r = await this.hostingPublishNow(request, logged);
+      const r = await this.hostingPublishNow(request, logged, editorial);
       // A preview goes to no web server (#3882).
       if ('preview' in r) return r;
       // A receipt means the server has it, whatever its check there said.
@@ -2850,8 +2853,40 @@ export class HostingPublishing {
     return timed('controller.hostingPublish', publish, (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
   }
 
+  /**
+   * Told of each publish to a host once the host confirmed it and it was recorded (#4341): the contributor mailbox keeps
+   * its own word of it (keys.ts, PublishedAttest), the only baseline an unattended deploy stands on.
+   */
+  onPublished: ((s: ProjectSession, slot: 'host' | 'hostFull', attest: PublishedAttest) => Promise<void>) | null = null;
+
+  private async attestPublished(s: ProjectSession, slot: PublishSlot, bound: HostingBinding, deployId: string, sent: PublishCapture) {
+    if (!this.onPublished || slot === 'git' || sent.authored === null) return;
+    const { provider, accountId, kind, siteId, mode } = bound;
+    await this.onPublished(s, slot, {
+      bindingId: bound.id,
+      target: { provider, accountId, kind, siteId, mode },
+      delivery: deployId,
+      print: await printDigest(sent.print),
+      authored: sent.authored,
+      at: Date.now()
+    }).catch((e: unknown) => console.warn(`editorial: the publish could not be recorded for unattended deploys: ${(e as Error).message}`));
+  }
+
+  /**
+   * Publish a contributor's approval unattended (#4341), and nothing else: only while the target serves exactly the
+   * deployment `guard.baseline` names, and only a website built from a capture that is exactly the approved one
+   * (EditorialDeployGuard). The main process's alone: nothing the editor sends reaches it.
+   */
+  publishEditorial(request: HostingPublishRequest & { intent?: undefined }, guard: EditorialDeployGuard): Promise<HostingPublishOutcome> {
+    return this.hostingPublish(request, guard);
+  }
+
   /** `logged` gets the publish's log once it is known to go to a web server (#3334). */
-  private async hostingPublishNow(request: unknown, logged: { log?: WebServerLog }): Promise<HostingPublishOutcome> {
+  private async hostingPublishNow(
+    request: unknown,
+    logged: { log?: WebServerLog },
+    editorial?: EditorialDeployGuard
+  ): Promise<HostingPublishOutcome> {
     const fail = (
       code: HostingFailure['code'],
       message: string,
@@ -2898,6 +2933,9 @@ export class HostingPublishing {
       return fail('invalid', 'That is not a way to publish.');
     const preview = intent?.kind === 'preview';
     const promote = intent?.kind === 'promote' ? intent.deployId : null;
+    // Unattended, a publish replaces nothing it was not asked about, and is never a preview or a promotion.
+    if (editorial && (intent || force || r.replaceLive !== undefined || r.replaceSite !== undefined || checked === undefined))
+      return fail('invalid', 'That is not a way to publish a contributor’s approval.');
     if (intent && mode !== 'static') return fail('unsupported-target', 'Only a static site can be published as a preview first.');
     if (preview && (force || r.replaceLive !== undefined || r.replaceSite !== undefined))
       return fail('invalid', 'A preview leaves the live site as it is, so there is nothing to replace there.');
@@ -3051,6 +3089,9 @@ export class HostingPublishing {
       secretValues.push(...secrets.values);
       if (signal.aborted || this.context.session !== s) return stopped();
       const bound = binding;
+      // Unattended (#4341), only to the very target last published to from here, whatever the binding's file says now.
+      if (editorial && !sameDeployTarget(bound, editorial.target))
+        return fail('failed', 'The site this project is bound to is not the one last published from here.');
       // The same target, by its binding and by what it names: an ID kept with another site (edited by hand) is not it.
       const sameTarget = (b: HostingBinding | null) => !!b && b.id === bound.id && sameHostingTarget(b, bound);
       // What the target may serve as it is published over (#2656): what this project last published there, what the
@@ -3082,6 +3123,15 @@ export class HostingPublishing {
         if (signal.aborted) return { ok: false, code: 'cancelled', message: HOSTING_CANCELLED };
         if ('code' in read) return read;
         seen.observed = read.live?.deployId ?? null;
+        // Unattended (#4341), only the very deployment last published from here: never an empty target, another way's
+        // deployment, or one the author may have meant to replace.
+        if (editorial) {
+          if (!editorial.still())
+            return { ok: false, code: 'failed', message: 'The owner’s trust in the approval changed, so nothing was sent.' };
+          return read.live?.deployId === editorial.baseline
+            ? null
+            : { ok: false, code: 'failed', message: 'The site at the host is not the one last published from this project.' };
+        }
         return !read.live || expected.has(read.live.deployId)
           ? null
           : HostingPublishing.liveAsked('live-changed', bound.siteName, read.live);
@@ -3117,6 +3167,12 @@ export class HostingPublishing {
         sent,
         netlifyForms
       }) => {
+        // Unattended (#4341), only a website built from exactly the approved capture: what the project's documents make
+        // of it, and its hand-written files as they were when it was last published. Anything else waits for the author.
+        if (editorial && (!editorial.still() || !samePrint(sent.print, editorial.print) || sent.authored !== editorial.authored)) {
+          outcome.result = fail('failed', 'The website changed beyond the approved submission while it was built, so nothing was sent.');
+          return { ok: false, message: '', warnings: [] };
+        }
         let browserCheck = checkedBuilt;
         // A page that showed the site's error page once opened (#1534): said as a build that failed is.
         let brokenPages: BrokenPagesStop | null = null;
@@ -3410,10 +3466,13 @@ export class HostingPublishing {
             if ('live' in changed) seen.stop = changed;
             throw new HostingError(changed.code === 'cancelled' ? 'cancelled' : 'failed', changed.message);
           },
-          // Nor is it sent again, after the host's limit or a lost answer, once the site was protected meanwhile.
+          // Nor is it sent again, after the host's limit or a lost answer, once the site was protected meanwhile, or the
+          // owner's trust in an unattended approval changed (#4341).
           beforeRetry: () => {
             const unconfirmed = passwordStop(s.state.site);
             if (unconfirmed) throw new HostingError('failed', unconfirmed);
+            if (editorial && !editorial.still())
+              throw new HostingError('failed', 'The owner’s trust in the approval changed, so nothing was sent.');
           }
         });
         // A backup made of what a web server's upload replaced can be shown in the file manager (#2659), whatever came of it.
@@ -3502,7 +3561,7 @@ export class HostingPublishing {
           if (promote) await this.recordHostingPreview(s, owner, sameTarget, null, promote);
           // The target holds what it did; and that is what this build is, as the record of that delivery now says. One
           // with no record of it lists no version of its own: it delivered nothing.
-          if (compared.recorded)
+          if (compared.recorded) {
             await this.exports.recordPublished(
               s,
               'host',
@@ -3511,6 +3570,9 @@ export class HostingPublishing {
               sent,
               warn
             );
+            // Not this app's word of what the site holds: nothing was sent, and the receipt it was compared with is the
+            // project folder's. An unattended deploy stands only on a publish this app saw confirmed.
+          }
           await this.exports.refreshPublishing(s);
           const shown = clean(notes);
           // The receipt keeps what visitors got, whatever it was: one turned away is said, with Publish anyway still
@@ -3622,6 +3684,7 @@ export class HostingPublishing {
           warn,
           publishSlot('host', bound.mode)
         );
+        await this.attestPublished(s, publishSlot('host', bound.mode), bound, confirmed.deployId, sent);
         await this.exports.refreshPublishing(s);
         let receipt = confirmed;
         if (checkAtHost) {

@@ -423,6 +423,11 @@ export class MailboxStore {
    * created reads, finds nothing and refuses, so it leaves no storage behind.
    */
   private ready: boolean;
+  /**
+   * The newest message queued for the owner since takeQueued() last read it, or null: what the owner's wakeup socket
+   * is told of (MAILBOX_WATCH). Set as a message is inserted, and put back as it was when its transaction rolls back.
+   */
+  private queued: number | null = null;
 
   /**
    * @param scope What the mailbox's blob keys start with, after their prefix: its object's own ID, which no other
@@ -442,10 +447,21 @@ export class MailboxStore {
    */
   private tx<T>(now: number, fn: () => Outcome<T>): Outcome<T> {
     if (!this.ready) return refuse(404, 'no_mailbox');
-    return this.transaction(() => {
-      this.purge(now);
-      return fn();
-    });
+    const queued = this.queued;
+    try {
+      return this.transaction(() => {
+        this.purge(now);
+        return fn();
+      });
+    } catch (e) {
+      this.queued = queued;
+      throw e;
+    }
+  }
+
+  /** Whether the mailbox has been made here. Reads only. */
+  exists(): boolean {
+    return this.mailbox() !== null;
   }
 
   private rows<T>(query: string, ...bindings: SqlValue[]): T[] {
@@ -1050,6 +1066,7 @@ export class MailboxStore {
     const seq = this.mailbox()!.last_seq + 1;
     const expiresAt = receipt.accepted_at + MESSAGE_RETENTION_MS;
     this.sql.exec('UPDATE mailbox SET last_seq = ? WHERE id = 1', seq);
+    this.queued = seq;
     this.sql.exec(
       `INSERT INTO receipts (seq, kind, message_id, digest, sender_grant_id, sender_generation, counted, accepted_at, expires_at, forget_at, subject, upload_id)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1759,6 +1776,38 @@ export class MailboxStore {
       this.sql.exec('UPDATE mailbox SET lease_holder = NULL, lease_expires_at = NULL WHERE id = 1');
       return done(204, null);
     });
+  }
+
+  /**
+   * The owner's wakeup socket asking to be held (MAILBOX_WATCH): only under the current lease, whose holder it is then
+   * held for. Answers with the newest sequence number in the owner's inbox, so the owner catches up at once.
+   */
+  watch(proof: CheckedProof, lease: Lease, now: number): Outcome<{ holderId: string; seq: number }> {
+    return this.tx(now, () => {
+      const spent = this.spend(proof, now);
+      if (!spent.ok) return spent;
+      if (proof.kind !== 'owner') return refuse(401, 'unauthenticated');
+      if (!this.isCurrent(lease, now)) return refuse(409, 'stale_lease');
+      return done(200, { holderId: lease.holderId, seq: this.newestPending(now) });
+    });
+  }
+
+  /** The holder of the owner's lease as of `now`, or null when no one holds it. Reads only. */
+  leaseHolder(now: number): string | null {
+    const m = this.mailbox();
+    return m ? (this.liveLease(m, now)?.holderId ?? null) : null;
+  }
+
+  /** The newest sequence number still waiting in the owner's inbox, or 0. */
+  private newestPending(now: number): number {
+    return this.count('SELECT COALESCE(MAX(seq), 0) AS n FROM messages WHERE host_pending = 1 AND expires_at > ?', now);
+  }
+
+  /** The newest message queued since the last call, or null: read once, then forgotten. */
+  takeQueued(): number | null {
+    const seq = this.queued;
+    this.queued = null;
+    return seq;
   }
 
   /**

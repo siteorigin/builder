@@ -1,7 +1,8 @@
 /**
  * The private half of contributor share links (#4322, #4329): for each editorial mailbox the owner has, its relay, the
- * credential that administers it, the owner's X25519 and P-256 keys that open and sign its messages, the grants it has
- * issued, and the one working copy of the project allowed to consume it. A file of the user's own
+ * owner's X25519 and P-256 keys that open its messages and prove the owner to the relay, the grants it has issued (with
+ * the briefs each was given and the owner's trust in it, #4341), and the one working copy of the project allowed to
+ * consume it. A file of the user's own
  * (`userData/editorial-keys.json`), readable only by their account, and encrypted when they turned that on in App
  * settings (credential-protection.ts), as every other saved credential is; never the project folder, which is copied,
  * synced and shared, and whose every copy would otherwise hold the authority to drain the mailbox.
@@ -20,18 +21,26 @@ import { readCredentialFile, unreadableCredentials, writeCredentialFile } from '
 import { MANIFEST_FILE } from '../project/documents';
 import { canonicalDir } from '../../runtime/policy';
 import { checkRelayUrl } from '@shared/live/relay-url';
+import { BRIEF_SCHEMA } from '@shared/editorial/briefs';
 import { digest64, fromBase64Url, toBase64Url } from '@shared/editorial/bytes';
+import { CLAIMED_GRANT_MS, MAILBOX_CHALLENGE_MS } from '@shared/editorial/mailbox';
 import { newRecipientKey } from '@shared/editorial/envelope';
 import { importHpkePrivateKey, type HpkeKeyPair } from '@shared/editorial/hpke';
-import { MAX_GRANTS } from '@shared/editorial/limits';
+import { MAX_ASSIGNMENTS_PER_GRANT, MAX_GRANTS } from '@shared/editorial/limits';
 import { generateSigningKeyPair, type SigningKeyPair } from '@shared/editorial/signatures';
-import { DIGEST_SCHEMA, GRANT_REGISTRATION_SCHEMA, ID_SCHEMA, KEY32_SCHEMA, P256_KEY_SCHEMA } from '@shared/editorial/wire';
+import {
+  DIGEST_SCHEMA,
+  GRANT_REGISTRATION_SCHEMA,
+  ID_SCHEMA,
+  KEY32_SCHEMA,
+  P256_KEY_SCHEMA,
+  SEALED_INVITE_SCHEMA,
+  TIME_SCHEMA
+} from '@shared/editorial/wire';
 
 /** The credential file's name in the app's data folder (private-files.ts keeps it, and copies of it, out of projects). */
 export const EDITORIAL_KEYS_FILE = 'editorial-keys.json';
 
-/** The longest mailbox administration credential kept, in characters: the relay's own token, opaque here. */
-const ADMIN_MAX = 4096;
 /** How many mailboxes the file keeps at most: one for each project the author has shared briefs from. */
 const MAX_MAILBOXES = 256;
 
@@ -52,16 +61,94 @@ const OWNER_KEYS_SCHEMA = z.strictObject({
 /** The owner's keys for one mailbox, as kept: private halves included. */
 export type OwnerKeys = z.infer<typeof OWNER_KEYS_SCHEMA>;
 
-const GRANT_SCHEMA = z.strictObject({
-  /** The owner's signed word for the grant: its scope (ID, generation, role, expiry, assignments) and its key. */
-  registration: GRANT_REGISTRATION_SCHEMA,
-  /** The P-256 key of the device that claimed it, once one has. */
-  deviceKey: P256_KEY_SCHEMA.nullable(),
-  revoked: z.boolean()
+/** A binding ID of the site's host (deploy bindings), as Site settings keeps it. */
+const BINDING_ID_SCHEMA = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+
+/**
+ * What the owner trusts a grant to do unattended (#4341), both off until the owner turns them on, and only for an
+ * Author or an Editor. `autoAccept`: a clean submission of its own (an Author's, or an Editor's), or one an Editor
+ * accepted, lands in the project as an approval would, without the owner reviewing it. `autoDeploy`: once landed, the
+ * site goes to the host bound as `bindingId` when nothing else is waiting to be published there; never on its own,
+ * and never because the project's own Publish the site with each post is on.
+ */
+export const TRUST_POLICY_SCHEMA = z.strictObject({
+  autoAccept: z.boolean(),
+  autoDeploy: z.strictObject({ bindingId: BINDING_ID_SCHEMA }).nullable()
 });
+export type TrustPolicy = z.infer<typeof TRUST_POLICY_SCHEMA>;
+export const NO_TRUST: TrustPolicy = { autoAccept: false, autoDeploy: null };
+
+const GRANT_SCHEMA = z
+  .strictObject({
+    /** The owner's signed word for the grant: its scope (ID, generation, role, expiry, assignments) and its key. */
+    registration: GRANT_REGISTRATION_SCHEMA,
+    /** The brief of each of its assignments, as issued, in the scope's order: what its submissions are checked against. */
+    briefs: z.array(BRIEF_SCHEMA).max(MAX_ASSIGNMENTS_PER_GRANT),
+    /** The name the owner knows the writer by. */
+    name: z.string().max(200).optional(),
+    /** The P-256 key of the device that claimed it, once one has. */
+    deviceKey: P256_KEY_SCHEMA.nullable(),
+    /**
+     * When the claim's challenge lapsed: the claim was made before then, so the grant lasts no longer than
+     * CLAIMED_GRANT_MS from it (effectiveExpiry). Null until a device is known.
+     */
+    claimedBefore: TIME_SCHEMA.nullable(),
+    revoked: z.boolean(),
+    /** The relay confirmed the revocation; until then the sync asks it again. */
+    revokeConfirmed: z.boolean().optional(),
+    /**
+     * The sealed invitation, kept until the relay confirms the grant's registration (issueGrant): the sync registers it
+     * again, the very same, until it does. Absent once the relay has it.
+     */
+    unregistered: SEALED_INVITE_SCHEMA.optional(),
+    policy: TRUST_POLICY_SCHEMA
+  })
+  .refine(
+    (g) =>
+      g.briefs.length === g.registration.header.grant.assignments.length &&
+      g.briefs.every((b, i) => b.assignmentId === g.registration.header.grant.assignments[i].assignmentId),
+    'The briefs are not the grant’s assignments.'
+  )
+  .refine(
+    (g) => g.registration.header.grant.role !== 'contributor' || (!g.policy.autoAccept && !g.policy.autoDeploy),
+    'A Contributor’s work is never accepted unattended.'
+  )
+  .refine((g) => g.policy.autoAccept || !g.policy.autoDeploy, 'A grant’s work is deployed unattended only once it is accepted so.');
 /** One grant the mailbox issued, as the owner keeps it. */
 export type StoredGrant = z.infer<typeof GRANT_SCHEMA>;
 const grantIdOf = (g: StoredGrant) => g.registration.header.grant.grantId;
+
+/**
+ * When a grant stops being one its work is accepted from: the deadline the owner signed, or 30 days from its claim
+ * (CLAIMED_GRANT_MS), whichever comes first. The claim is known only by when its challenge lapsed, so it is taken as
+ * made as early as it could have been, MAILBOX_CHALLENGE_MS before that: never later than the relay holds it to.
+ */
+export function effectiveExpiry(g: Pick<StoredGrant, 'registration' | 'claimedBefore'>): number {
+  const signed = g.registration.header.grant.expiresAt;
+  return g.claimedBefore === null ? signed : Math.min(signed, g.claimedBefore - MAILBOX_CHALLENGE_MS + CLAIMED_GRANT_MS);
+}
+
+/**
+ * A publish to the project's bound host, as this app recorded it once the host confirmed it (#4341): which target, which
+ * deployment, and what was sent (the digest of its websitePrint, and its hand-written files' authoredDigest). Kept here,
+ * beside the owner's keys, never in the project folder, so the baseline an unattended deploy stands on is the app's own
+ * word, not a file anyone who can write the folder could rewrite.
+ */
+const PUBLISHED_SCHEMA = z.strictObject({
+  bindingId: BINDING_ID_SCHEMA,
+  target: z.strictObject({
+    provider: z.string().min(1).max(40),
+    accountId: z.string().min(1).max(200),
+    kind: z.string().min(1).max(40),
+    siteId: z.string().min(1).max(400),
+    mode: z.enum(['static', 'full'])
+  }),
+  delivery: z.string().min(1).max(400),
+  print: DIGEST_SCHEMA,
+  authored: z.string().min(1).max(200),
+  at: TIME_SCHEMA
+});
+export type PublishedAttest = z.infer<typeof PUBLISHED_SCHEMA>;
 
 const relaySchema = z.string().refine((s) => {
   const c = checkRelayUrl(s);
@@ -72,12 +159,8 @@ const MAILBOX_SCHEMA = z
   .strictObject({
     mailboxId: ID_SCHEMA,
     relay: relaySchema,
-    /** What administers the mailbox on the relay: registers and revokes grants, and takes and acknowledges submissions. */
-    admin: z
-      .string()
-      .min(1)
-      .max(ADMIN_MAX)
-      .refine((s) => !/[\s\u0000-\u001f\u007f]/.test(s), 'Not a credential.'),
+    /** Whether the relay is known to have the mailbox: until it is, the sync creates it there first (the same keys, again). */
+    provisioned: z.boolean(),
     owner: OWNER_KEYS_SCHEMA,
     /** The one working copy that consumes the mailbox: the project, and its folder's real path. */
     workingCopy: z.strictObject({
@@ -85,7 +168,9 @@ const MAILBOX_SCHEMA = z
       dir: z.string().min(1).max(4096),
       folder: z.string().regex(/^[0-9]{1,40}$/)
     }),
-    grants: z.array(GRANT_SCHEMA).max(MAX_GRANTS)
+    grants: z.array(GRANT_SCHEMA).max(MAX_GRANTS),
+    /** The last publish to the bound host, each way (PublishedAttest). */
+    published: z.strictObject({ host: PUBLISHED_SCHEMA.optional(), hostFull: PUBLISHED_SCHEMA.optional() }).optional()
   })
   .refine((m) => new Set(m.grants.map(grantIdOf)).size === m.grants.length, 'A grant is kept twice.')
   .refine((m) => m.grants.every((g) => g.registration.header.mailboxId === m.mailboxId), 'A grant belongs to another mailbox.');
@@ -110,11 +195,13 @@ export type EditorialBinding =
 /** Whether a project in this binding takes submissions from its mailbox. */
 export const intakeOpen = (b: EditorialBinding): b is { state: 'bound'; mailboxId: string } => b.state === 'bound';
 
-/** A mailbox newly provisioned on the relay, to be kept for a project. */
+/**
+ * A mailbox about to be made on the relay, kept for a project before it is asked for (`provisioned` false), so a lost
+ * answer is asked again with the same keys rather than leaving a mailbox no one holds the keys to.
+ */
 export interface NewMailbox {
   mailboxId: string;
   relay: string;
-  admin: string;
   owner: OwnerKeys;
 }
 
@@ -122,7 +209,9 @@ export interface NewMailbox {
 export interface EditorialAuthority {
   mailboxId: string;
   relay: string;
-  admin: string;
+  provisioned: boolean;
+  /** The last publish to the bound host, each way, as this app recorded it. */
+  published: { host?: PublishedAttest; hostFull?: PublishedAttest };
   owner: {
     encryption: HpkeKeyPair;
     encryptionKeyId: string;
@@ -179,7 +268,19 @@ export interface EditorialKeyStore {
    */
   rebind(copy: WorkingCopy): Promise<void>;
   /** Keep `grant` for the project's mailbox, in place of any kept under its ID. Only from the bound working copy. */
-  putGrant(copy: WorkingCopy, grant: StoredGrant): Promise<void>;
+  putGrant(copy: WorkingCopy, grant: StoredGrant, check?: (was: StoredGrant | undefined) => void): Promise<void>;
+  /** Record that the relay has the mailbox now. Only from the bound working copy. */
+  markProvisioned(copy: WorkingCopy): Promise<void>;
+  /**
+   * Record a publish to the bound host (PublishedAttest), `slot` being the way it went: nothing when `copy` is not
+   * the bound working copy of a mailbox.
+   */
+  attestPublished(copy: WorkingCopy, slot: 'host' | 'hostFull', attest: PublishedAttest): Promise<void>;
+  /**
+   * Change one grant, kept under `grantId` at `generation`, through `edit`; the grant edited must still be one the app
+   * can keep. Refused for a grant reissued since (another generation) or never kept. Only from the bound working copy.
+   */
+  updateGrant(copy: WorkingCopy, grantId: string, generation: number, edit: (g: StoredGrant) => void): Promise<StoredGrant>;
   /** The mailbox's keys and grants, ready to use: null unless the project in `copy` is bound to it. */
   authority(copy: WorkingCopy): Promise<EditorialAuthority | null>;
   /** Forget the project's mailbox and everything kept for it. Only from the bound working copy. */
@@ -316,7 +417,7 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
       const record = MAILBOX_SCHEMA.safeParse({
         mailboxId: mailbox.mailboxId,
         relay: mailbox.relay,
-        admin: mailbox.admin,
+        provisioned: false,
         owner: mailbox.owner,
         workingCopy: await workingCopyOf(copy),
         grants: []
@@ -348,7 +449,7 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
         m.workingCopy = await workingCopyOf(copy);
       });
     },
-    putGrant(copy, grant) {
+    putGrant(copy, grant, check) {
       const checked = GRANT_SCHEMA.safeParse(grant);
       if (!checked.success) return Promise.reject(new EditorialKeyError('That is not a grant the app can keep.'));
       return change(async (all) => {
@@ -358,8 +459,43 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
         const id = grantIdOf(checked.data);
         const at = m.grants.findIndex((g) => grantIdOf(g) === id);
         if (at < 0 && m.grants.length >= MAX_GRANTS) throw new EditorialKeyError('This mailbox has as many grants as it can hold.');
+        // Asked in turn with every other change, once the store could take it: what it replaces, as it is now.
+        check?.(at < 0 ? undefined : m.grants[at]);
         if (at < 0) m.grants.push(checked.data);
         else m.grants[at] = checked.data;
+      });
+    },
+    markProvisioned(copy) {
+      return change(async (all) => {
+        (await boundRecord(all, copy)).provisioned = true;
+      });
+    },
+    attestPublished(copy, slot, attest) {
+      const checked = PUBLISHED_SCHEMA.safeParse(attest);
+      if (!checked.success) return Promise.reject(new EditorialKeyError('That is not a publish the app can keep.'));
+      return change(async (all) => {
+        const m = recordFor(all, copy.projectId);
+        if (!m || !intakeOpen(await statusOf(m, copy))) return;
+        m.published = { ...m.published, [slot]: checked.data };
+      });
+    },
+    updateGrant(copy, grantId, generation, edit) {
+      return change(async (all) => {
+        const m = await boundRecord(all, copy);
+        const at = m.grants.findIndex((g) => grantIdOf(g) === grantId);
+        const kept = at < 0 ? null : m.grants[at];
+        if (!kept || kept.registration.header.grant.generation !== generation)
+          throw new EditorialKeyError('That grant has been reissued or removed since.');
+        const draft = structuredClone(kept);
+        edit(draft);
+        const checked = GRANT_SCHEMA.safeParse(draft);
+        if (!checked.success || grantIdOf(checked.data) !== grantId || checked.data.registration.header.grant.generation !== generation)
+          throw new EditorialKeyError('That is not a grant the app can keep.');
+        // What was signed and issued never changes: only what the owner and the sync learn of it afterwards.
+        if (JSON.stringify([checked.data.registration, checked.data.briefs]) !== JSON.stringify([kept.registration, kept.briefs]))
+          throw new EditorialKeyError('A grant’s registration and briefs are kept as they were issued.');
+        m.grants[at] = checked.data;
+        return checked.data;
       });
     },
     async authority(copy) {
@@ -367,7 +503,14 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
       const all = await read();
       const m = recordFor(all, copy.projectId);
       if (!m || !intakeOpen(await statusOf(m, copy))) return null;
-      return { mailboxId: m.mailboxId, relay: m.relay, admin: m.admin, owner: await openOwnerKeys(m.owner), grants: m.grants };
+      return {
+        mailboxId: m.mailboxId,
+        relay: m.relay,
+        provisioned: m.provisioned,
+        published: m.published ?? {},
+        owner: await openOwnerKeys(m.owner),
+        grants: m.grants
+      };
     },
     forget(copy) {
       return change(async (all) => {

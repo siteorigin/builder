@@ -9,12 +9,14 @@
  * A delivery is acknowledged to the relay only once this says `stored` or `already`: should the app stop before that,
  * the relay delivers it again, and whatever was staged the first time is recognised and kept.
  */
+import { createHash } from 'node:crypto';
 import type { Brief, SubmissionBody } from '@shared/editorial/briefs';
+import { canonicalJson } from '@shared/editorial/bytes';
 import type { SubmissionContext } from '@shared/editorial/wire';
 import { openSpool, SpoolSizeError } from '../sources/spool';
 import { intakeOpen, type EditorialBinding, type EditorialKeyStore, type WorkingCopy } from './keys';
 import type { SanitizeResult } from './picture';
-import { createEditorialStaging, EditorialConflictError, type ReceiptRef, type StagedAttachment } from './staging';
+import { createEditorialStaging, EditorialConflictError, type ReceiptRef, type StagedAttachment, type StagedProposal } from './staging';
 
 /** The spool's folder in the app's data folder. */
 export const EDITORIAL_SPOOL = 'editorial-spool';
@@ -45,7 +47,8 @@ export interface IncomingSubmission {
  * to stage, as `reason` says. `conflict`: the same submission was staged already, from another payload.
  */
 export type IntakeResult =
-  | { status: 'stored' | 'already'; receipt: ReceiptRef }
+  /** Staged: `proposal` is exactly what this delivery stages as, which the owner's record of it may sign for. */
+  | { status: 'stored' | 'already'; receipt: ReceiptRef; proposal: StagedProposal }
   | { status: 'paused'; binding: EditorialBinding }
   | { status: 'refused'; reason: string }
   | { status: 'conflict' };
@@ -79,10 +82,10 @@ export async function stageSubmission(deps: IntakeDeps, copy: WorkingCopy, incom
   )
     return { status: 'refused', reason: 'The pictures are not the ones the submission names.' };
   const staging = createEditorialStaging(copy.dir);
-  if (await staging.received(receipt)) {
-    await staging.settle();
-    return { status: 'already', receipt };
-  }
+  // Staged by an earlier delivery. What is on the disk is only the folder's word, which anything that can write the
+  // folder could have changed while the delivery was still pending: it is recognised as this submission only when it is
+  // exactly what this one stages as, its pictures made safe again and compared by their bytes.
+  const already = await staging.received(receipt);
 
   const attachments: StagedAttachment[] = [];
   const spool = await openSpool(deps.spoolRoot);
@@ -101,7 +104,10 @@ export async function stageSubmission(deps: IntakeDeps, copy: WorkingCopy, incom
       if (!made.ok) return { status: 'refused', reason: `${meta.name}: ${made.reason}` };
       if (made.picture.mediaType !== meta.mediaType)
         return { status: 'refused', reason: `${meta.name} is not the kind of picture it says.` };
-      const hash = await staging.putMedia(made.picture.data);
+      // Staged before: only compared, never written (received() checked the kept pictures' bytes), so a delivery that is
+      // not this one leaves nothing behind. Otherwise kept, and a picture kept before whose bytes changed on the disk is
+      // refused here (putMedia): never this submission's.
+      const hash = already ? createHash('sha256').update(made.picture.data).digest('hex') : await staging.putMedia(made.picture.data);
       attachments.push({
         attachmentId: meta.attachmentId,
         name: meta.name,
@@ -119,8 +125,15 @@ export async function stageSubmission(deps: IntakeDeps, copy: WorkingCopy, incom
   // Asked again before anything says the submission is here: the binding may have moved while the pictures were made.
   const moved = await paused();
   if (moved) return moved;
+  const proposal = { context, payloadDigest: incoming.payloadDigest, brief: incoming.brief, body, attachments };
+  if (already) {
+    const kept = await staging.proposal(receipt);
+    if (!kept || canonicalJson(kept) !== canonicalJson(proposal)) return { status: 'conflict' };
+    await staging.settle();
+    return { status: 'already', receipt, proposal };
+  }
   try {
-    await staging.putProposal({ context, payloadDigest: incoming.payloadDigest, brief: incoming.brief, body, attachments });
+    await staging.putProposal(proposal);
   } catch (e) {
     if (e instanceof EditorialConflictError) return { status: 'conflict' };
     throw e;
@@ -128,5 +141,5 @@ export async function stageSubmission(deps: IntakeDeps, copy: WorkingCopy, incom
   await staging.putReceipt(receipt);
   // Even a slot an earlier, broken-off try had written is on the disk for good before the relay is told.
   await staging.settle();
-  return { status: 'stored', receipt };
+  return { status: 'stored', receipt, proposal };
 }

@@ -55,7 +55,6 @@ beforeEach(async () => {
   await keys.enroll(site, {
     mailboxId: world.mailboxId,
     relay: 'https://siteorigin.link',
-    admin: 'mbx_admin_1',
     owner: await newOwnerKeys()
   });
   deps = { keys, spoolRoot: join(root, 'userData', 'editorial-spool'), sanitize: sanitizeContributorPicture };
@@ -107,7 +106,11 @@ describe('staging a submission', () => {
   it('keeps the cleaned picture, then the proposal, then the receipt, and nothing in the website', async () => {
     const before = files(site.dir);
     const s = await submission();
-    expect(await stageSubmission(deps, site, s)).toEqual({ status: 'stored', receipt: refOf(s) });
+    expect(await stageSubmission(deps, site, s)).toMatchObject({
+      status: 'stored',
+      receipt: refOf(s),
+      proposal: { payloadDigest: s.payloadDigest }
+    });
 
     // The website, the library and the public files are as they were.
     const after = files(site.dir);
@@ -142,26 +145,51 @@ describe('staging a submission', () => {
     expect(readdirSync(deps.spoolRoot)).toEqual([]);
   });
 
-  it('acknowledges a delivery made again without staging anything twice', async () => {
+  it('acknowledges a delivery made again without staging anything twice, once it is the very one kept', async () => {
     const s = await submission();
     await stageSubmission(deps, site, s);
     const once = files(join(site.dir, EDITORIAL_DIR));
-    const again = await submission([{ bytes: photo }], { submissionId: s.context.submissionId, payloadDigest: s.payloadDigest });
-    // Its pictures are not even read.
-    again.attachments[0].chunks = (async function* () {
-      throw new Error('read');
-    })();
-    expect(
-      await stageSubmission(deps, site, {
-        ...again,
-        body: s.body,
-        attachments: [{ ...again.attachments[0], attachmentId: s.body.attachments[0].attachmentId }]
-      })
-    ).toEqual({
+    // Read again whole and made into the same proposal, pictures and all: acknowledged, nothing kept twice.
+    const same = { ...s, attachments: s.attachments.map((a) => ({ ...a, chunks: pieces(photo) })) };
+    expect(await stageSubmission(deps, site, same)).toMatchObject({
       status: 'already',
-      receipt: refOf(s)
+      receipt: refOf(s),
+      proposal: { payloadDigest: s.payloadDigest }
     });
     expect(files(join(site.dir, EDITORIAL_DIR))).toEqual(once);
+    expect(readdirSync(deps.spoolRoot)).toEqual([]);
+    // Under the same receipt, another picture of the very size the body declares: not what was kept, so not acknowledged.
+    const plain = await sharp({ create: { width: 64, height: 96, channels: 3, background: '#4080c0' } })
+      .jpeg()
+      .toBuffer();
+    const gap = photo.length - plain.length - 4;
+    const comment = Buffer.concat([Buffer.from([0xff, 0xfe, (gap + 2) >> 8, (gap + 2) & 0xff]), Buffer.alloc(gap, 0x20)]);
+    const otherPhoto = Buffer.concat([plain.subarray(0, 2), comment, plain.subarray(2)]);
+    expect(otherPhoto.length).toBe(photo.length);
+    const swapped = { ...s, attachments: s.attachments.map((a) => ({ ...a, chunks: pieces(otherPhoto) })) };
+    expect(await stageSubmission(deps, site, swapped)).toEqual({ status: 'conflict' });
+    // Or another body.
+    const reworded = {
+      ...same,
+      attachments: s.attachments.map((a) => ({ ...a, chunks: pieces(photo) })),
+      body: { ...s.body, note: 'Changed.' }
+    };
+    expect(await stageSubmission(deps, site, reworded as IncomingSubmission)).toEqual({ status: 'conflict' });
+    // Neither left anything behind.
+    expect(files(join(site.dir, EDITORIAL_DIR))).toEqual(once);
+    // A picture that stops coming is tried again later, never acknowledged.
+    const broken = {
+      ...s,
+      attachments: s.attachments.map((a) => ({
+        ...a,
+        chunks: (async function* () {
+          throw new Error('read');
+        })()
+      }))
+    };
+    await expect(stageSubmission(deps, site, broken)).rejects.toThrow('read');
+    const staging = createEditorialStaging(site.dir);
+    expect((await staging.proposal(s.context))?.body).toEqual(s.body);
   });
 
   it('picks up where a stop left off, before the proposal or before the receipt', async () => {
@@ -176,7 +204,11 @@ describe('staging a submission', () => {
       const staging = createEditorialStaging(site.dir);
       expect(await staging.received(refOf(s))).toBe(false);
       const again = { ...s, attachments: s.attachments.map((a) => ({ ...a, chunks: pieces(photo) })) };
-      expect(await stageSubmission(deps, site, again)).toEqual({ status: 'stored', receipt: refOf(s) });
+      expect(await stageSubmission(deps, site, again)).toMatchObject({
+        status: 'stored',
+        receipt: refOf(s),
+        proposal: { payloadDigest: s.payloadDigest }
+      });
       const now = files(join(site.dir, EDITORIAL_DIR));
       for (const p of Object.keys(whole)) expect(now[p], p).toBe(whole[p]);
       expect(await staging.received(refOf(s))).toBe(true);
@@ -257,7 +289,11 @@ describe('what is refused', () => {
     expect(readdirSync(deps.spoolRoot)).toEqual([]);
     // Delivered again, whole, it is taken in.
     const again = { ...s, attachments: s.attachments.map((a) => ({ ...a, chunks: pieces(photo) })) };
-    expect(await stageSubmission(deps, site, again)).toEqual({ status: 'stored', receipt: refOf(s) });
+    expect(await stageSubmission(deps, site, again)).toMatchObject({
+      status: 'stored',
+      receipt: refOf(s),
+      proposal: { payloadDigest: s.payloadDigest }
+    });
   });
 
   it('takes nothing into a copy of the project, which still reads what it carries', async () => {

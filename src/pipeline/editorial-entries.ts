@@ -64,6 +64,7 @@ import {
 import { DEFAULT_TEXT_MAX } from '@engine/values';
 import { EngineError } from '@engine/tree';
 import { applyOperations } from './apply';
+import { introducedProblems } from './validate';
 
 /** Why a brief cannot be made for an entry, or a proposal cannot land: in the author's words. */
 export class EditorialEntryError extends Error {}
@@ -721,6 +722,12 @@ export interface EntryProposalInput {
    * (the entry is again as the brief showed it, or a new one is gone): then approving lands the proposal itself.
    */
   accepted?: boolean;
+  /**
+   * An unattended approval (#4341): only a proposal that lands exactly on the base its brief showed. A new entry not
+   * made yet, an entry exactly as the brief showed it, never one accepted before, and nothing the project's checks would
+   * newly warn of: anything else is refused, and left for the owner to review.
+   */
+  strict?: boolean;
 }
 
 export interface EntryTarget {
@@ -888,7 +895,7 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
     return [...new Set(sources.flatMap((s) => ('attachmentId' in s && promoted.has(s.attachmentId) ? [s.attachmentId] : [])))];
   };
   /** The change tried on a copy: the entry it leaves, or why the project refuses it. */
-  const attempt = (op: EditOperation, attachments: readonly string[]): { entry: EntryDoc } | { reason: string } => {
+  const attempt = (op: EditOperation, attachments: readonly string[]): { entry: EntryDoc; state: ProjectState } | { reason: string } => {
     // Each picture once, however many attachments hold its bytes.
     const added = new Map(
       attachments.map((id) => promoted.get(id)!).flatMap((a) => (own(state.assets.assets, a.id) ? [] : [[a.id, a] as const]))
@@ -900,7 +907,7 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
     }
     try {
       const next = applyOperations(state, ops).state;
-      return { entry: next.collections[brief.collection.id].entries[(op as { entryId: string }).entryId] };
+      return { entry: next.collections[brief.collection.id].entries[(op as { entryId: string }).entryId], state: next };
     } catch (e) {
       if (e instanceof EngineError) return { reason: e.message };
       throw e;
@@ -919,10 +926,19 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
     return { status: 'apply', target, published: false, content: false, attachments: [], drift: [], operation: () => ({ ...op }) };
   };
 
+  /** Why an unattended approval would not land as `tried` leaves the project, or null. */
+  const unattended = (tried: { state: ProjectState }): EntryProposalPlan | null => {
+    if (!input.strict) return null;
+    const brought = introducedProblems(state, tried.state)[0];
+    return brought ? refused(`Approving it would bring in a problem: ${brought.message}`) : null;
+  };
+
   if (brief.mode === 'create') {
     const target: EntryTarget = { kind: 'entry', collectionId: c.settings.id, entryId: input.newEntryId, mode: 'create' };
     // Made already, by an earlier decision of this very submission (accepted as a draft, or one whose record was lost).
-    if (own(c.entries, input.newEntryId)) return publishAsIs(input.newEntryId);
+    // Unattended, that is never proof enough of what this submission did: the owner looks.
+    if (own(c.entries, input.newEntryId))
+      return input.strict ? refused('An entry from this submission is in the project already.') : publishAsIs(input.newEntryId);
     if (!draft.title.trim()) return refused('The submission has no title.');
     const drift = schemaDrift(paths.filter((p) => at(draft, p) !== undefined));
     if (drift) return refused(drift);
@@ -930,6 +946,8 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
     const op = entryOperation(target, brief, draft, paths, undefined, decision === 'accept-draft', assetOf);
     const tried = attempt(op, attachments);
     if ('reason' in tried) return refused(tried.reason);
+    const warned = unattended(tried);
+    if (warned) return warned;
     return {
       status: 'apply',
       target,
@@ -951,6 +969,12 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
   // Text the project keeps but no digest can take (a lone surrogate) is drift like any other change.
   const digest = await currentBaseDigest(brief, now.draft).catch(() => null);
   const asBriefed = digest === brief.baseDigest && now.unavailable.size === 0;
+  if (input.strict && !asBriefed) return refused('The entry changed since the brief was issued.');
+  if (input.strict && input.accepted) return refused('The submission was accepted as a draft before.');
+  // Approving a draft puts all of it on the website, the owner's own unpublished work in it beside the writer's: never
+  // unattended.
+  if (input.strict && decision === 'approve' && isDraftEntry(entry))
+    return refused('The entry is a draft, so putting it on the website is left to the owner.');
   if (input.accepted && !asBriefed) return publishAsIs(entry.id);
   // A taxonomy the proposal leaves out stays as the entry has it.
   const proposedAt = (p: string) => (p.startsWith('terms.') && at(draft, p) === undefined ? at(base, p) : at(draft, p));
@@ -977,6 +1001,8 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
   const op = entryOperation(target, brief, draft, changed, entry, publish ? false : undefined, assetOf);
   const tried = attempt(op, placed(changed));
   if ('reason' in tried) return refused(tried.reason);
+  const warned = unattended(tried);
+  if (warned) return warned;
   const expected = projectEntry(tried.entry, scope);
   // A value the project would keep in a form no brief can show (text joined up past a brief's limits) could be checked
   // against neither the entry nor a retry: refused, never landed unseen.

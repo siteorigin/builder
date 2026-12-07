@@ -77,11 +77,10 @@ const PASSWORD = 'correct horse battery';
 const GIT = 'ghp_8B2d6F0h4J8l2N6p0R4t8V2x';
 const SID = `sid_${'Q7'.repeat(21)}x`;
 // A contributor mailbox's administration credential and the owner's private keys (#4329).
-const ADMIN = 'mbx_admin_7Hq2Lw9Zp4Rt6Ux8Kd3';
 const OWNER = await newOwnerKeys();
 const MAILBOX = newId();
 const MEDIA = 'bunny-zone-password-5e1f';
-const SECRETS = [KEY, SOURCE, HOST, PASSWORD, GIT, SID, MEDIA, ADMIN, OWNER.encryption.privateKey, OWNER.signing.privateKey];
+const SECRETS = [KEY, SOURCE, HOST, PASSWORD, GIT, SID, MEDIA, OWNER.encryption.privateKey, OWNER.signing.privateKey];
 const BINDING = `hb_${'0'.repeat(24)}`;
 const REMOTE = `rb_${'0'.repeat(24)}`;
 
@@ -139,7 +138,7 @@ async function saveAll() {
   await remote().set(REMOTE, remoteOwner, { username: 'me', token: GIT });
   await media().save(mediaOwner, mediaPlace, { password: MEDIA });
   await writeCredentialFile(at('siteorigin-ai-session.json'), JSON.stringify({ installations: { 'https://ai.siteorigin.com': SID } }));
-  await editorial().enroll(workingCopy(), { mailboxId: MAILBOX, relay: 'https://siteorigin.link', admin: ADMIN, owner: OWNER });
+  await editorial().enroll(workingCopy(), { mailboxId: MAILBOX, relay: 'https://siteorigin.link', owner: OWNER });
 }
 /** Every credential, read as the app reads each. */
 async function readAll() {
@@ -151,10 +150,11 @@ async function readAll() {
     git: (await remote().resolve(REMOTE, remoteOwner))?.token,
     media: (await media().values())[0],
     free: (await free().secrets())[0],
-    editorial: (await editorial().authority(workingCopy()))?.admin
+    // The owner's keys open only when their private halves are read back whole.
+    editorial: (await editorial().authority(workingCopy()))?.owner.encryptionKeyId
   };
 }
-const ALL = { ai: KEY, source: SOURCE, host: HOST, web: PASSWORD, git: GIT, media: MEDIA, free: SID, editorial: ADMIN };
+const ALL = { ai: KEY, source: SOURCE, host: HOST, web: PASSWORD, git: GIT, media: MEDIA, free: SID, editorial: OWNER.encryption.keyId };
 
 beforeEach(() => {
   env.userData = mkdtempSync(join(tmpdir(), 'so-protect-'));

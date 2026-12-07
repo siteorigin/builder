@@ -359,6 +359,76 @@ describe('deciding a revision', () => {
   });
 });
 
+describe('an unattended approval (#4341)', () => {
+  it('lands only on the entry exactly as its brief showed it: a change elsewhere in the entry leaves it for review', async () => {
+    const { s, staging, deps } = await setup();
+    const { ref } = await stage(s, staging, 'en_live1', (d) => (d.title = 'Writer’s title'));
+    const proposal = (await staging.proposal(ref))!;
+    // The host changed a place the writer left alone: a hand-made approval keeps the host's change and lands the rest.
+    await s.apply(
+      { operations: [{ type: 'entry.update', collectionId: 'stories', entryId: 'en_live1', excerpt: 'Host’s summary.' }] },
+      { label: 'Summary' }
+    );
+    const revision = s.revision;
+    expect(await decideEntryProposal(deps, ref, 'approve', { unattended: proposal })).toEqual({
+      status: 'refused',
+      reason: 'The entry changed since the brief was issued.'
+    });
+    expect(s.revision).toBe(revision);
+    expect(stories(s).en_live1.title).toBe('Spring open day');
+    // Unattended, an approval is never landed again, nor anything but an approval.
+    expect(await decideEntryProposal(deps, ref, 'accept-draft', { unattended: proposal })).toMatchObject({ status: 'refused' });
+    expect(await decideEntryProposal(deps, ref, 'approve', { unattended: proposal, again: true })).toMatchObject({ status: 'refused' });
+  });
+
+  it('lands a clean one as the owner’s approval would, and never takes an entry already there for its own', async () => {
+    const { s, staging, deps } = await setup();
+    const clean = await stage(s, staging, 'en_live1', (d) => (d.title = 'Writer’s title'));
+    expect(await decideEntryProposal(deps, clean.ref, 'approve', { unattended: (await staging.proposal(clean.ref))! })).toMatchObject({
+      status: 'updated'
+    });
+    expect(stories(s).en_live1.title).toBe('Writer’s title');
+    // A new entry whose ID is in the project already (an earlier try's, or anything's): left for the owner.
+    const made = await stage(s, staging, null, (d) => (d.title = 'A new one'));
+    expect(await decideEntryProposal(deps, made.ref, 'accept-draft')).toMatchObject({ status: 'created' });
+    expect(await decideEntryProposal(deps, made.ref, 'approve', { unattended: (await staging.proposal(made.ref))! })).toEqual({
+      status: 'refused',
+      reason: 'An entry from this submission is in the project already.'
+    });
+  });
+
+  it('is stopped by the fence it was given as late as its journal taking its place', async () => {
+    const { s, staging, deps } = await setup();
+    const { ref } = await stage(s, staging, 'en_live1', (d) => (d.title = 'Writer’s title'));
+    // Asked as the save's turn comes, as its guard is first asked, and as its journal is about to take its place: the
+    // fence falls just before that last.
+    let asked = -1;
+    const fenced = {
+      ...deps,
+      session: {
+        get state() {
+          return s.state;
+        },
+        get revision() {
+          return s.revision;
+        },
+        withImport: <T>(fn: () => Promise<T>) => s.withImport(fn),
+        apply: (batch: Parameters<Session['apply']>[0], opts: Parameters<Session['apply']>[1]) => {
+          asked = 0;
+          return s.apply(batch, opts);
+        }
+      },
+      current: () => asked < 0 || ++asked < 3
+    };
+    const revision = s.revision;
+    const result = await decideEntryProposal(fenced, ref, 'approve', { unattended: (await staging.proposal(ref))! });
+    expect(asked).toBe(3);
+    expect(result).toEqual({ status: 'refused', reason: 'The decision was stopped.' });
+    expect(s.revision).toBe(revision);
+    expect(stories(s).en_live1.title).toBe('Spring open day');
+  });
+});
+
 describe('a decision stopped part way', () => {
   it('is recognised once landed, whatever record was lost, and never adds its entry or picture twice', async () => {
     const { dir, s, staging, deps } = await setup();
