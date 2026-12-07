@@ -150,7 +150,7 @@ import {
 import {
   changes,
   codePartPicture,
-  countStyles,
+  partChangeCounts,
   focusImage,
   inGroupAt,
   placementNoun,
@@ -475,7 +475,9 @@ export function InstanceInspector({
         : 'This picture can’t be shown here.'
     );
   const styledImage = styledPicture && !styledList ? { ...styledPicture, box: styledRef! } : (styledPicture ?? undefined);
-  const overrides = countStyles(node.overrides?.[styledPart]);
+  // Per part, so the heading and the Part menu show changes on every part, not only the one being edited.
+  const partChanges = partChangeCounts(Object.keys(def.parts), node.overrides);
+  const overrides = Object.values(partChanges).reduce((a, b) => a + b, 0);
   const selectPart = (p: string) => selectAndFocus({ owner, instancePath: [node.id], nodeId: def.parts[p].nodeId, partId: p });
   const editEverywhere = () => setState({ modal: { kind: 'edit-definition', ref: selection } });
   const makeUnique = () => setState({ modal: { kind: 'make-unique', owner, nodeId: node.id, definitionId: def.id } });
@@ -1225,7 +1227,7 @@ export function InstanceInspector({
                 >
                   {Object.entries(def.parts).map(([id, p]) => (
                     <option key={id} value={id}>
-                      {id === 'root' ? `Whole ${def.name.toLowerCase()}` : p.label}
+                      {`${id === 'root' ? `Whole ${def.name.toLowerCase()}` : p.label}${partChanges[id] ? ` · ${changes(partChanges[id])}` : ''}`}
                     </option>
                   ))}
                 </select>

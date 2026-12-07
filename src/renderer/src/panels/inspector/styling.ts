@@ -144,6 +144,19 @@ export function countStyles(styles: ResponsiveStyles | undefined): number {
   return Object.values(styles ?? {}).reduce((n, sc) => n + Object.keys(sc ?? {}).length, 0);
 }
 
+/** Style changes per part of a placement: only the parts that carry any, so the Part menu can mark them. */
+export function partChangeCounts(
+  partIds: readonly string[],
+  overrides: Record<string, ResponsiveStyles | undefined> | undefined
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const id of partIds) {
+    const n = countStyles(overrides?.[id]);
+    if (n) out[id] = n;
+  }
+  return out;
+}
+
 export const changes = (n: number) => `${n} change${n === 1 ? '' : 's'}`;
 
 /** The nearest repeat enclosing a node in a definition tree, if any. */
