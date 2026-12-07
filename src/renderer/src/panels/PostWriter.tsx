@@ -994,14 +994,21 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   useEffect(() => {
     const offFlush = registerFlush(() => draft.flush());
     // A live session the host ends reads the text the host never had, to offer it back (#1462): one the writer could not
-    // save (the host published the post meanwhile, #4323) as well as one waiting to be. Named as its saves name it, so
-    // the same text on its way is counted once.
+    // save (the host published the post meanwhile, #4323) as well as one waiting to be. Named and worded as its saves
+    // are, with no key of its own, so the same text on its way is counted once (sameUnsent).
     const offUnsent = registerUnsent(() => {
       const el = root.current ?? rootEl.current;
       const now = getState().snapshot?.state;
       if (!draft.dirty || !el || !now) return null;
       const label = `Edit ${entryNounLower(Object.hasOwn(now.collections ?? {}, post.collectionId) ? now.collections[post.collectionId] : collection)} text`;
-      return { key: draftKey, label, text: richTextToPlain(readArticle(el, now)) };
+      // Read as the session ends: text that will not read as the project's is still offered, as it shows.
+      let text: string;
+      try {
+        text = richTextToPlain(readArticle(el, now));
+      } catch {
+        text = el.innerText;
+      }
+      return { label, text };
     });
     const offOpen = setOpenWriter(
       () => draft.flush(),

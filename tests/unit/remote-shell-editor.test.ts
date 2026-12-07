@@ -847,6 +847,9 @@ describe('following the session', () => {
       ok: false,
       error: { code: 'CANCELLED', message: 'Only the host can change a published entry.', details: { operationIndex: 1 } }
     });
+    expect(await store.api.project.apply({ operations: [liveEdit, draftEdit] }, { opening: 'remote:join-1' })).toMatchObject({
+      error: { code: 'CANCELLED', details: { operationIndex: 0 } }
+    });
     expect(calls.remoteApply).toEqual([]);
     // Paused, the pause is what is said.
     emit('remote:changed', { joinId: 'join-1', snapshot: live(8, { state: posts as never, aiBusy: true }) });
