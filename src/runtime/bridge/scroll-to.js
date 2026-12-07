@@ -6,6 +6,7 @@ import { bridge } from './state.js';
 import { findAll, rectOf } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { stopKeeping } from './keep-in-view.js';
+import { coveredTop, heldInFrame } from './header.js';
 
 /** How long a scroll waits for its element: long enough for the site to build and mount a new section. */
 export const SCROLL_WAIT_MS = 3000;
@@ -15,9 +16,44 @@ export const REVISION_WAIT_MS = 10000;
 const SHOWN_SETTLE_MS = 2500;
 /** Frames the page must go without scrolling before the element is put back: a smooth scroll moves it every frame. */
 const STILL_FRAMES = 6;
-/** Whether a box shows comfortably in the frame, clear of its edges. */
-export function comfortable(r) {
-  return r.top >= 60 && r.bottom <= innerHeight - 20;
+/** Room kept between the site's header and an element shown under it, in the editor's pixels: past the Add button on
+ *  the element's top edge, which keeps 19px clear of a header (lib/add-place), with its outline and a little more. */
+const HEADER_ROOM = 24;
+/**
+ * How far down the frame `el` shows clear of the site's header that stays at the top (coveredTop, #4173), with room
+ * at the editor's size, whatever the zoom: 0 on a page without such a header, and for an element in that header or
+ * fixed in the frame, which scrolling never brings clear of it.
+ */
+export function clearTop(el) {
+  const covered = coveredTop();
+  return covered > 0 && !heldInFrame(el) ? covered + HEADER_ROOM / bridge.chromeScale : 0;
+}
+/** Whether a box shows comfortably in the frame, clear of its edges and of the header above `clear` (clearTop). */
+export function comfortable(r, clear) {
+  return r.top >= Math.max(60, clear) && r.bottom <= innerHeight - 20;
+}
+/** Whether box `r` shows from its top: one asked for in so many words (`show`) too tall to show whole below `clear`. */
+function fromTop(r, show, clear) {
+  return show && r.height > innerHeight - 20 - Math.max(60, clear);
+}
+/**
+ * Where `target` (box `r`) is shown (scrollShown): `top`, how far down the frame its top lands, and `pad`, the page's
+ * scroll padding at its top that has the browser land it there. On a page without a header (`clear` 0), its middle
+ * at the frame's middle, or its top at the frame's top (`start`), as the browser puts it by itself. Under a header,
+ * centred in the part of the frame below `clear`, or its top at `clear`: the site's own scroll margin round it (the
+ * room a jump link leaves under the header) counts, and only ever adds room.
+ */
+function landing(target, r, start, clear) {
+  if (!clear) return { top: start ? 0 : innerHeight / 2 - r.height / 2, pad: 0 };
+  const s = getComputedStyle(target);
+  const above = parseFloat(s.scrollMarginTop) || 0;
+  const below = start ? 0 : parseFloat(s.scrollMarginBottom) || 0;
+  const roof = Math.max(clear, above - below);
+  return { top: start ? roof : (roof + innerHeight - r.height) / 2, pad: roof - above + below };
+}
+/** How far down the frame the top of `target` (box `r`) lands when it is shown, wherever the page can scroll. */
+export function landsAt(target, r, show, clear = clearTop(target)) {
+  return landing(target, r, fromTop(r, show, clear), clear).top;
 }
 /** The element `desc` names that shows on the page, through any wrapper laid out as its content, or null. */
 export function shownTarget(desc) {
@@ -30,12 +66,11 @@ export function shownTarget(desc) {
   }
   return target;
 }
-/** The scroll position that shows box `r` as scrollToDesc does (its middle, or the top of a tall one shown from Layers), as far as the page can scroll. */
-function shownTop(r, show) {
+/** The scroll position that shows `target` (box `r`) as scrollToDesc does (landsAt), as far as the page can scroll. */
+function shownTop(target, r, show, clear) {
   const root = document.scrollingElement || document.documentElement;
   const end = Math.max(0, root.scrollHeight - root.clientHeight);
-  const top = show && r.height > innerHeight - 80 ? scrollY + r.top : scrollY + r.top + r.height / 2 - innerHeight / 2;
-  return Math.max(0, Math.min(end, Math.round(top)));
+  return Math.max(0, Math.min(end, Math.round(scrollY + r.top - landsAt(target, r, show, clear))));
 }
 /** Keeps the shown element in view while the page settles: run with each measurement, every frame while it holds. */
 export function settleShown() {
@@ -57,9 +92,11 @@ export function settleShown() {
     return;
   }
   if (h.still < STILL_FRAMES || !r) return;
-  const top = shownTop(r, h.show);
+  // The header measured again: one that changes as the page scrolls is cleared as it is now.
+  const clear = clearTop(target);
+  const top = shownTop(target, r, h.show, clear);
   // In view, or already where the page can show it best (the end of the page, or one taller than the frame).
-  if (comfortable(r) || Math.abs(top - scrollY) <= 2) {
+  if (comfortable(r, clear) || Math.abs(top - scrollY) <= 2) {
     h.at = r.top + scrollY;
     return;
   }
@@ -79,10 +116,34 @@ export function settleShown() {
 }
 /** Until when (performance.now()) a smooth scroll the bridge started may still be on its way. */
 let smoothUntil = 0;
-/** Scrolls `target` into view, noting a scroll that may animate (`auto` follows the site's CSS), which endScrolling can then end. */
-export function scrollShown(target, block, behavior) {
+/** A stylesheet the page adopts for the moment of a scroll only (scrollShown), made the first time it is needed. */
+let padSheet = null;
+/**
+ * Scrolls `target` into view where landsAt says (`show`: asked for in so many words), noting a scroll that may
+ * animate (`auto` follows the site's CSS), which endScrolling can then end. The browser's own scroll, which also
+ * brings it into view inside a box that scrolls (a carousel's slide). Under the site's header the page's scroll
+ * padding is set for the moment of the call, from a sheet of the bridge's that the page's own markup never shows:
+ * the browser takes where the scroll ends as it starts.
+ */
+export function scrollShown(target, show, behavior) {
   if (behavior !== 'instant') smoothUntil = performance.now() + SHOWN_SETTLE_MS;
-  target.scrollIntoView({ block, behavior });
+  const r = target.getBoundingClientRect();
+  const clear = clearTop(target);
+  const start = fromTop(r, show, clear);
+  const block = start ? 'start' : 'center';
+  if (!clear) {
+    target.scrollIntoView({ block, behavior });
+    return;
+  }
+  const { pad } = landing(target, r, start, clear);
+  if (!padSheet) padSheet = new CSSStyleSheet();
+  padSheet.replaceSync(`:root{scroll-padding-top:${pad}px!important;scroll-padding-bottom:0!important}`);
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, padSheet];
+  try {
+    target.scrollIntoView({ block, behavior });
+  } finally {
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== padSheet);
+  }
 }
 /**
  * Ends a smooth scroll of the bridge's still on its way, where it is. Chromium ignores a scroll to where the page
@@ -127,10 +188,9 @@ export function scrollToDesc(desc, show, waiting = false, moved = false) {
     target = next;
   }
   const r = target.getBoundingClientRect();
-  // Shown from Layers (`show`), one taller than the frame shows from its top. A pick on the page itself keeps its
-  // place on the page.
-  const block = show && r.height > innerHeight - 80 ? 'start' : 'center';
-  const fits = comfortable(r);
+  // Shown from Layers (`show`), one taller than the frame shows from its top (scrollShown). A pick on the page itself
+  // keeps its place on the page. Either is in view only clear of the site's header.
+  const fits = comfortable(r, clearTop(target));
   // Asked for in so many words (`show`: the command menu, Layers) or just moved, one in view already is still kept
   // there while the page settles: from where it shows now, so the author's own scrolling ends that at once.
   if (shows && (!fits || show || moved)) {
@@ -145,7 +205,7 @@ export function scrollToDesc(desc, show, waiting = false, moved = false) {
     scheduleRects();
   }
   if (fits) return true;
-  scrollShown(target, block, matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+  scrollShown(target, show, matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
   return true;
 }
 /** Tried again each time the page changes or is measured, until the element shows or the wait is over. */
