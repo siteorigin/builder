@@ -36,6 +36,7 @@ import {
   SPACING_PAIRS,
   styleDeclOrder,
   stylePropBindingError,
+  validateStyleValue,
   withColumnSizes,
   type StyleLayer,
   type StylePropDef
@@ -1523,7 +1524,7 @@ function Control({
   );
 }
 
-/** A custom value's field: a colour is checked before it is sent (ColorTextInput), anything else is sent as typed. */
+/** A custom value's field: each kind is checked before it is sent: a colour by ColorTextInput, anything else by CheckedValueInput. */
 function CustomValueInput({
   def,
   className,
@@ -1558,14 +1559,78 @@ function CustomValueInput({
       />
     );
   return (
-    <DraftInput
+    <CheckedValueInput
+      def={def}
       className={className}
       value={value}
       placeholder={placeholder}
       autoFocus={autoFocus}
-      onCommit={(t) => (t.trim() ? onSet(t.trim()) : false)}
+      onSet={onSet}
       ariaLabel={ariaLabel}
-      aria-describedby={describedBy}
+      describedBy={describedBy}
     />
+  );
+}
+
+/**
+ * A custom value that isn't a colour, checked as it is typed with the same check the project applies: text it refuses
+ * stays in the field with the reason beside it, marked as not saved, until it is corrected or discarded (Escape), so
+ * the reason is never left in a toast away from the field.
+ */
+function CheckedValueInput({
+  def,
+  className,
+  value,
+  placeholder,
+  autoFocus,
+  onSet,
+  ariaLabel,
+  describedBy
+}: {
+  def: StylePropDef;
+  className: string;
+  value: string;
+  placeholder?: string;
+  autoFocus: boolean;
+  onSet: (v: StyleValue | null) => void;
+  ariaLabel: string;
+  describedBy?: string;
+}) {
+  const refuse = (t: string) => {
+    const err = t.trim() ? validateStyleValue(def.id, t.trim()) : null;
+    return err ? { message: err } : null;
+  };
+  const [problem, setProblem] = useState<string | null>(null);
+  const problemId = useId();
+  return (
+    <>
+      <DraftInput
+        className={className}
+        value={value}
+        placeholder={placeholder}
+        autoFocus={autoFocus}
+        check={refuse}
+        onProblem={(p) => setProblem(p?.message ?? null)}
+        // Refused text never reaches the project, even from a field that goes away while focused.
+        onCommit={(t) => (t.trim() ? (refuse(t) ? false : onSet(t.trim())) : false)}
+        ariaLabel={ariaLabel}
+        aria-invalid={problem ? true : undefined}
+        aria-describedby={[problem ? problemId : undefined, describedBy].filter(Boolean).join(' ') || undefined}
+      />
+      {problem && (
+        <div className="field-error style-custom-error" id={problemId} role="alert">
+          {problem}{' '}
+          <span className="field-saved">
+            Not saved.
+            {value && (
+              <>
+                {' '}
+                The saved value is still <bdi>{value}</bdi>.
+              </>
+            )}
+          </span>
+        </div>
+      )}
+    </>
   );
 }
