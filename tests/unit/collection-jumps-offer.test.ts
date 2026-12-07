@@ -27,6 +27,7 @@ let actions: { canInlineEdit: (ref: ElementRef) => boolean };
 type Item = { label?: string; heading?: string; separator?: boolean };
 let menus: { elementMenu: (offer: { ai: boolean; structure: boolean }, parts: Record<string, Item | Item[] | undefined>) => Item[] };
 let store: { getState: () => unknown; setState: (p: Record<string, unknown>) => void };
+let newEntry: { newEntryAsk: (s: unknown, collectionId: string, at: 'sidebar' | 'list') => unknown };
 
 let state: ProjectState = createStarterState('business', 'Coast Realty', false);
 const owner: OwnerRef = { kind: 'page', id: state.site.homePageId };
@@ -113,6 +114,7 @@ beforeEach(async () => {
   actions = await load('../../src/renderer/src/lib/actions');
   menus = await load('../../src/renderer/src/lib/element-menu');
   store = await load('../../src/renderer/src/store');
+  newEntry = await load('../../src/renderer/src/lib/new-entry');
 });
 
 describe('the way from a section to Content, by who looks', () => {
@@ -142,6 +144,17 @@ describe('the way from a section to Content, by who looks', () => {
     expect(jumps.contentJumpsOffered(s)).toBe(true);
     expect(jumps.entryAddOffered(s, synced().collections.team)).toBe(false);
     expect(jumps.entryAddOffered(s, undefined)).toBe(false);
+  });
+
+  it('adds nothing to a collection connected to a source before its first sync, which brings its entries in (#3187)', () => {
+    const connected = { ...state, sources: { src_people: { id: 'src_people', collectionId: 'team' } } } as unknown as ProjectState;
+    expect(jumps.entryAddOffered(shown(null), state.collections.team)).toBe(true);
+    expect(newEntry.newEntryAsk(store.getState(), 'team', 'list')).not.toBeNull();
+    const s = shown(null, { project: connected });
+    expect(jumps.contentJumpsOffered(s)).toBe(true);
+    expect(jumps.entryAddOffered(s, connected.collections.team)).toBe(false);
+    // Nor does an Add asked before it was connected begin a form it can't send.
+    expect(newEntry.newEntryAsk(s, 'team', 'list')).toBeNull();
   });
 
   it('keeps both in Content mode, which protects only the design', () => {

@@ -243,8 +243,11 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     await page.keyboard.press('Enter');
     await expect.poll(focused).toBe('main: Text for “Spring hours and more”');
     await main().locator('form.entry-list-add').evaluate('(form) => form.requestSubmit()');
-    // The sidebar's New is held meanwhile: nothing begins, nothing moves.
-    expect(await sidebar().getByRole('button', { name: 'New post', exact: true }).isDisabled()).toBe(true);
+    // The sidebar's New is held meanwhile: pressed, nothing begins, nothing moves, and what is typed ahead keeps focus.
+    const held = sidebar().getByRole('button', { name: 'New post', exact: true });
+    expect(await held.getAttribute('aria-disabled')).toBe('true');
+    await held.click({ force: true });
+    expect(await focused()).toBe('main: Text for “Spring hours and more”');
     expect(await sidebar().getByLabel('New post title').count()).toBe(0);
     expect(await main().getByLabel('New post title').inputValue()).toBe('Spring hours and more');
     await release();

@@ -812,8 +812,14 @@ export function PostsPanel() {
   const draft = useStore(newEntryOf);
   const adding = useStore(newEntryShownAt) === 'sidebar';
   const title = draft?.title ?? '';
-  /** A new or copied entry on its way: no New begins another meanwhile, nor takes focus from what is typed ahead. */
+  /**
+   * A new or copied entry on its way: no New begins another meanwhile, nor takes focus from what is typed ahead for it
+   * (`waitOpen`: still focusable, so a press on it never moves focus, as a disabled button's does).
+   */
   const entryOpening = useStore((s) => !!s.postOpening);
+  const waitOpen = entryOpening
+    ? { 'aria-disabled': true as const, onMouseDown: (e: { preventDefault(): void }) => e.preventDefault() }
+    : { 'aria-disabled': undefined, onMouseDown: undefined };
   const [deleting, setDeleting] = useState<PostRef | null>(null);
   const [status, setStatus] = useState<PostStatus>('all');
   /** The term the list is narrowed to, as `grouping/term` (groupKey); empty for every post. */
@@ -2250,8 +2256,8 @@ export function PostsPanel() {
                 aria-expanded={adding}
                 aria-controls={adding ? `${uid}-add` : undefined}
                 aria-label={resumes ? `Continue draft: new ${entryNounLower(formTarget)} in ${formTarget!.settings.name}` : `New ${noun}`}
-                disabled={entryOpening}
-                onClick={() => (adding && !title.trim() ? cancelAdd() : openForm())}
+                {...waitOpen}
+                onClick={() => !entryOpening && (adding && !title.trim() ? cancelAdd() : openForm())}
               >
                 <Plus aria-hidden="true" /> <span className="posts-head-label">{resumes ? 'Continue draft' : `New ${noun}`}</span>
               </button>
@@ -2438,7 +2444,7 @@ export function PostsPanel() {
                 : `No ${pluralNoun(noun)} yet.`}
             </p>
             {canDraft && !connectedUnsynced && (
-              <button className="btn btn-sm btn-primary" disabled={entryOpening} onClick={openForm}>
+              <button className="btn btn-sm btn-primary" {...waitOpen} onClick={() => !entryOpening && openForm()}>
                 <Plus aria-hidden="true" /> {isBlog ? `Write the first ${noun}` : `Add the first ${noun}`}
               </button>
             )}

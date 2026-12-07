@@ -15,6 +15,7 @@ import { entryAt, returnTarget, sectionOf, type ContentReturn, type EntryAt } fr
 import { flushOpenPost, saveOpenPost } from './post-draft';
 import { newEntryAsk } from './new-entry';
 import { guestHeld, isRemoteShell, remoteLeftTabs, shellRole } from './remote-session';
+import { sourceOfCollection } from '@shared/sources';
 import { sampleEntries } from '@shared/template-view';
 import { activeWorkspace } from './workspace';
 
@@ -25,9 +26,16 @@ import { activeWorkspace } from './workspace';
 export const contentJumpsOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean =>
   !isRemoteShell(s) || remoteLeftTabs(shellRole(s)).has('posts');
 
-/** Whether it offers a new entry of `collection` from there: never one synced from a source, nor while a guest is held. */
+/**
+ * Whether it offers a new entry of `collection` from there: never one synced from a source, nor one connected to a
+ * source whose first sync brings its entries in (#3187), nor while a guest is held.
+ */
 export const entryAddOffered = (s: Pick<State, 'remote' | 'snapshot'>, collection: Parameters<typeof isReadOnlyCollection>[0]): boolean =>
-  !!collection && contentJumpsOffered(s) && !isReadOnlyCollection(collection) && !guestHeld(s);
+  !!collection &&
+  contentJumpsOffered(s) &&
+  !isReadOnlyCollection(collection) &&
+  !(s.snapshot && sourceOfCollection(s.snapshot.state, collection.settings.id)) &&
+  !guestHeld(s);
 
 /** An entry's title as a jump names it ("Edit Hannah Wells"): its own, or "Untitled team member" while it has none. */
 export const entryTitle = (at: Pick<EntryAt, 'collection' | 'entry'>): string =>

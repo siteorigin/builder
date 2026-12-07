@@ -90,6 +90,8 @@ export function newEntryAsk(s: State, collectionId: string, at: 'sidebar' | 'lis
       );
     return { newEntry: { ...d, at, seq } };
   }
+  // None begins for a collection whose entries come from a source (a jump's Add, asked before it was connected).
+  if (!takesNewEntry(s.snapshot.state, s.snapshot.state.collections[collectionId])) return null;
   return { newEntry: { opening, collectionId, title: '', at, busy: false, id: ++drafts, seq } };
 }
 
