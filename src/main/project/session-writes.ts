@@ -531,9 +531,11 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
         // above (while the journal was being written) is never replaced unseen.
         for (const [i, w] of writes.entries()) {
           // One saved outside the app while its rename waited to be tried again is kept, as one the check found is.
-          await staged[i].replace(() => unchangedOnDisk(w.path)).catch((e: unknown) => {
-            throw e instanceof RenameConflict ? new DiskConflictError(w.path) : e;
-          });
+          await staged[i]
+            .replace(() => unchangedOnDisk(w.path))
+            .catch((e: unknown) => {
+              throw e instanceof RenameConflict ? new DiskConflictError(w.path) : e;
+            });
           session.landing?.add(w.path);
           installed++;
         }

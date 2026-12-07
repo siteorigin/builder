@@ -449,7 +449,13 @@ async function stillTarget(path: string, target: WriteTarget): Promise<boolean> 
  * systems that file's owner and group, refusing (WriteRefused, as `path`) when they cannot be given. Private to its
  * owner until then. Flushed when `durable`.
  */
-async function writeTemp(tmp: string, data: string | Buffer, st: BigIntStats | null, path: string, opts: { mode?: number; durable: boolean }) {
+async function writeTemp(
+  tmp: string,
+  data: string | Buffer,
+  st: BigIntStats | null,
+  path: string,
+  opts: { mode?: number; durable: boolean }
+) {
   const mode = opts.mode ?? (st ? Number(st.mode & 0o7777n) : undefined);
   const handle = await fs.open(tmp, 'wx', mode === undefined ? 0o666 : 0o600);
   try {

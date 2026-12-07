@@ -125,16 +125,19 @@ describe('the export history file', () => {
     expect((await readExportHistory(join(dirs[0], 'plain', 'export-history.json'))).unread).toBe(true);
   });
 
-  it.skipIf(process.platform === 'win32')('writes over a link it read as none, never through it to the file it leads to (#4571)', async () => {
-    const path = local();
-    const elsewhere = join(dirs[0], 'elsewhere.json');
-    writeFileSync(elsewhere, 'not this app’s');
-    symlinkSync(elsewhere, path);
-    expect(await writeExportHistory(path, { exports: [site(1)] })).toBe(true);
-    expect(readFileSync(elsewhere, 'utf8')).toBe('not this app’s');
-    expect(lstatSync(path).isFile()).toBe(true);
-    expect((await readExportHistory(path)).history.exports.map((e) => e.revision)).toEqual([1]);
-  });
+  it.skipIf(process.platform === 'win32')(
+    'writes over a link it read as none, never through it to the file it leads to (#4571)',
+    async () => {
+      const path = local();
+      const elsewhere = join(dirs[0], 'elsewhere.json');
+      writeFileSync(elsewhere, 'not this app’s');
+      symlinkSync(elsewhere, path);
+      expect(await writeExportHistory(path, { exports: [site(1)] })).toBe(true);
+      expect(readFileSync(elsewhere, 'utf8')).toBe('not this app’s');
+      expect(lstatSync(path).isFile()).toBe(true);
+      expect((await readExportHistory(path)).history.exports.map((e) => e.revision)).toEqual([1]);
+    }
+  );
 
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     'says a file it cannot read now is unread, so it is never written over',

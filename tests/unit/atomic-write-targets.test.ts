@@ -216,7 +216,9 @@ describe.each(Object.entries(writers))('%s onto what is already there (#4571)', 
     const handle = await fsp.open(path, 'r');
     const proto = Object.getPrototypeOf(handle) as { chown: (uid: number, gid: number) => Promise<void> };
     await handle.close();
-    const chown = vi.spyOn(proto, 'chown').mockRejectedValue(Object.assign(new Error('EPERM: operation not permitted, fchown'), { code: 'EPERM' }));
+    const chown = vi
+      .spyOn(proto, 'chown')
+      .mockRejectedValue(Object.assign(new Error('EPERM: operation not permitted, fchown'), { code: 'EPERM' }));
     await expect(write(path, 'new')).rejects.toMatchObject({ name: 'WriteRefused', reason: 'owner' });
     // Only what differs is changed: -1 leaves the group as it is.
     expect(chown).toHaveBeenCalledWith(st.uid + 1, -1);
