@@ -1725,6 +1725,28 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(errors).toEqual([]);
   });
 
+  it('counts a new Blank site’s empty Home page as the status bar does: to review, not a warning, until the website has gone out (#4080)', async () => {
+    const blank = createStarterState('blank', 'Test Studio', false);
+    await open(1480, 920, { quiet: true, state: blank });
+    const home = {
+      severity: 'warning',
+      code: 'PAGE_EMPTY',
+      message: 'Home: the page is blank.',
+      owner: { kind: 'page', id: blank.site.homePageId }
+    };
+    await page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, diagnostics: ${JSON.stringify([home])} } }))`);
+    await openChecks(page);
+    const health = page.getByTestId('export-health-summary');
+    await expect.poll(() => health.innerText()).toMatch(/\b1 (more )?note\b/);
+    expect(await health.innerText()).not.toMatch(/warning/);
+    expect(await health.locator('.export-health-mark').count()).toBe(0);
+    // Once the website has gone out, it is a warning again, as in the status bar.
+    await page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, unexported: null } }))`);
+    await expect.poll(() => health.innerText()).toMatch(/^1 warning\b/);
+    expect(await health.locator('.export-health-mark').count()).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
   it('opens a published post that links to a draft in the writer, as Project health does, and the page link in the inspector (#1884)', async () => {
     const links = publicationPlan(draftLinked).draftLinks;
     // The case is the real one: the website waits on a link from Home and one in the post's text, to the same draft.

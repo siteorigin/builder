@@ -278,11 +278,17 @@ export interface HealthNotes {
 export function healthNotes({
   seo,
   diagnostics,
-  shown
+  shown,
+  review
 }: {
   seo: readonly SeoFinding[];
   diagnostics: readonly Diagnostic[];
   shown: readonly Diagnostic[];
+  /**
+   * A warning the status bar and Project health set apart as review before publishing, not a warning (#4080): a new
+   * site's empty Home page, say. Counted with the notes, in neutral ink, as they list it.
+   */
+  review?: (d: Diagnostic) => boolean;
 }): HealthNotes {
   const seoKeys = new Set(seo.map(diagnosticKey));
   const shownKeys = new Set(shown.map(formKey));
@@ -293,7 +299,7 @@ export function healthNotes({
   const rest = listed.filter((d) => !isSampleFinding(d));
   const due = seo.filter((f) => f.severity !== 'info').length;
   const problems = rest.filter((d) => d.severity === 'error').length;
-  const warnings = rest.filter((d) => d.severity === 'warning').length;
+  const warnings = rest.filter((d) => d.severity === 'warning' && !review?.(d)).length;
   return {
     seo: due,
     other: seo.length - due + rest.length - problems - warnings,

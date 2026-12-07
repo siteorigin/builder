@@ -78,7 +78,7 @@ import { treeFor } from '@shared/model';
 import { goToRefused, settleEdits } from '../lib/leave';
 import { afterEditsSettle, refusedTarget, type Refocusable } from '../lib/pending';
 import type { SampleContactGroup, SampleIdentityField } from '@shared/find-content';
-import { sampleGroups, sampleWhere } from '../lib/sample-review';
+import { neverPublished, reviewBeforePublishing, sampleGroups, sampleWhere } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
 import { LOCAL_URL_CODE, websiteFormProblems, websiteTrees } from '@pipeline/validate';
 import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
@@ -1022,9 +1022,9 @@ function BrowserCheckPages({ check, record, disabled }: { check: ExportBrowserCh
  * What the dialog lists to fix besides the export's own notes: the starter's sample contact details not kept on purpose,
  * and what keeps the website from being found or shared. A result never says "Nothing to fix." over them.
  */
-function listedFixes(state: ProjectState, kept: readonly string[], diagnostics: readonly Diagnostic[]): FixLine[] {
+function listedFixes(state: ProjectState, kept: readonly string[], diagnostics: readonly Diagnostic[], unpublished: boolean): FixLine[] {
   // A header notice past its end date (#2136) is worked out here, on this computer's today, not in the project's findings.
-  const notes = healthNotesOf(state, [...diagnostics, ...expiredHeaderNotices(state, todayDate())]);
+  const notes = healthNotesOf(state, [...diagnostics, ...expiredHeaderNotices(state, todayDate())], unpublished);
   return dialogFixLines({
     samples: sampleGroups(state).flatMap((g) => (kept.includes(g.value) ? [] : [g.value])),
     seo: notes.seo,
@@ -1034,10 +1034,19 @@ function listedFixes(state: ProjectState, kept: readonly string[], diagnostics: 
   });
 }
 
-/** What Project health lists beside what the dialog shows itself, counted once each (healthNotes). */
-function healthNotesOf(state: ProjectState, diagnostics: readonly Diagnostic[]): HealthNotes {
+/**
+ * What Project health lists beside what the dialog shows itself, counted once each (healthNotes), its warnings as the
+ * status bar counts them: what it sets apart as review before publishing while the website has never gone out is not
+ * one (#4080).
+ */
+function healthNotesOf(state: ProjectState, diagnostics: readonly Diagnostic[], unpublished: boolean): HealthNotes {
   const audit = auditForHealth(state);
-  return healthNotes({ seo: audit.ok ? audit.findings : [], diagnostics, shown: websiteFormProblems(state) });
+  return healthNotes({
+    seo: audit.ok ? audit.findings : [],
+    diagnostics,
+    shown: websiteFormProblems(state),
+    review: (d) => reviewBeforePublishing(d, state, unpublished)
+  });
 }
 
 /** Endpoint routes as the warning names them: all of a short list, the first few and a count of the rest otherwise. */
@@ -1237,6 +1246,7 @@ export function ExportModal() {
   // What else Project health lists, counted once each beside the forms named here: what keeps the website from being
   // found or shared (as its Search & AI readiness says it), its suggestions, and the project's other notes.
   const diagnostics = useStore((s) => s.snapshot?.diagnostics);
+  const unpublished = useStore((s) => neverPublished(s.snapshot));
   // The local addresses listed here are not counted again among Project health's notes, nor while the holding page is
   // all the website shows, when no code component of the site's goes out.
   const health = useMemo(
@@ -1244,10 +1254,11 @@ export function ExportModal() {
       state
         ? healthNotesOf(
             state,
-            (diagnostics ?? []).filter((d) => d.code !== LOCAL_URL_CODE)
+            (diagnostics ?? []).filter((d) => d.code !== LOCAL_URL_CODE),
+            unpublished
           )
         : null,
-    [state, diagnostics]
+    [state, diagnostics, unpublished]
   );
   // What the website card says it publishes: pages named when the list is short and counted when it is long, and a
   // connected store's pages after them (#3605), counted when a static website's build makes them.
@@ -1702,7 +1713,10 @@ export function ExportModal() {
         setResult({
           ...r,
           report: newReportId(),
-          fixesListed: r.ok && now.snapshot ? listedFixes(now.snapshot.state, now.keptSamples, now.snapshot.diagnostics) : undefined
+          fixesListed:
+            r.ok && now.snapshot
+              ? listedFixes(now.snapshot.state, now.keptSamples, now.snapshot.diagnostics, neverPublished(now.snapshot))
+              : undefined
         });
       settle.current = r.message ? 'result' : (from ?? kind);
     } catch (e) {

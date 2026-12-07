@@ -657,6 +657,16 @@ describe('the rest of Project health, as one counted line (#1288)', () => {
     const quiet = healthNotes({ seo: [], diagnostics: [diag('IMAGE_ALT', 'info')], shown: [] });
     expect(quiet).toEqual({ seo: 0, other: 1, problems: 0, warnings: 0, samples: 0, atSeo: false, atWarnings: false });
     expect(dialogFixes({ samples: [], seo: quiet.seo, problems: quiet.problems, warnings: quiet.warnings })).toEqual([]);
+    // What the status bar sets apart as review before publishing (a new site's empty Home page, #4080) is no warning
+    // here either: it stays with the notes, and the line leads nowhere in particular.
+    const home = diag('PAGE_EMPTY', 'warning', { owner: { kind: 'page', id: 'pg_home' } });
+    const setApart = healthNotes({ seo: [], diagnostics: [home, diag('HEADINGS', 'warning')], shown: [], review: (d) => d === home });
+    expect(setApart).toEqual({ seo: 0, other: 1, problems: 0, warnings: 1, samples: 0, atSeo: false, atWarnings: true });
+    expect(healthNotes({ seo: [], diagnostics: [home], shown: [], review: (d) => d === home })).toMatchObject({
+      other: 1,
+      warnings: 0,
+      atWarnings: false
+    });
   });
 });
 

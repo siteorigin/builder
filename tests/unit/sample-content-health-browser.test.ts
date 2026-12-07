@@ -254,15 +254,29 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
       page.evaluate(
         `(() => { const el = document.activeElement; return el?.closest('[data-group]')?.getAttribute('data-group') ?? (el?.classList.contains('health-summary') ? 'summary' : (el?.tagName ?? null)); })()`
       );
-    await open(false, { section: 'warnings' });
+    // A warning of the project's own: Home left blank beside the starter's other pages.
+    const blank = {
+      severity: 'warning',
+      code: 'PAGE_EMPTY',
+      message: 'Home: the page is blank.',
+      owner: { kind: 'page', id: state.site.homePageId }
+    };
+    await open(false, { section: 'warnings', diagnostics: [...found, blank] });
     await expect.poll(focused).toBe('warnings');
     expect(await page.evaluate('document.activeElement?.tagName')).toBe('H3');
-    // The next open starts its own list of page errors: this one's are read before it goes.
+    // Each open starts its own list of page errors: this one's are read before it goes.
+    expect(errors).toEqual([]);
+    await page.context().close();
+    // No warning left (the starter's contact details are review before publishing): the summary takes focus.
+    await open(false, { section: 'warnings' });
+    expect(await warnings().count()).toBe(0);
+    await expect.poll(focused).toBe('summary');
     expect(errors).toEqual([]);
     await page.context().close();
     // A problem is listed above the warnings: the summary, which leads to both, takes focus instead.
     const problem = { severity: 'error', code: 'LINK_SECTION_MISSING', message: 'Home: a link goes to a section that was removed.' };
-    await open(false, { section: 'warnings', diagnostics: [...found, problem] });
+    await open(false, { section: 'warnings', diagnostics: [...found, blank, problem] });
+    expect(await warnings().count()).toBe(1);
     await expect.poll(focused).toBe('summary');
   });
 
