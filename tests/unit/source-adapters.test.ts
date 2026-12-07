@@ -1271,18 +1271,27 @@ describe('Sanity, Strapi and WordPress sources', () => {
     expect(reply).toMatchObject({ ok: false, code: 'failed', detail });
     expect(none.seen[0].url.searchParams.get('page')).toBe('1');
     // Said as a Test says it: one sentence, with no parentheses inside its own.
-    const message = syncFailureMessage('Posts source', 'failed', !reply.ok ? reply.detail : undefined).replace('was not synced', 'could not be tested');
+    const message = syncFailureMessage('Posts source', 'failed', !reply.ok ? reply.detail : undefined).replace(
+      'was not synced',
+      'could not be tested'
+    );
     expect(message).toBe(`“Posts source” could not be tested: the source could not be read (${detail}).`);
     expect(message.match(/[()]/g)).toEqual(['(', ')']);
     // A custom type of post is named; a long address is cut, never the reason.
     const custom = await run({ adapter: 'wordpress', config: { url: `${none.origin}/${'a'.repeat(400)}`, resource: 'event' } });
     expect(custom).toMatchObject({ ok: false, code: 'failed' });
     const cut = !custom.ok ? custom.detail! : '';
-    expect(cut).toMatch(/^nothing was found at http:\/\/127\.0\.0\.1:\d+\/a+…, so the site may not be a WordPress site, or may not offer the type of post “event” through its REST API$/);
+    expect(cut).toMatch(
+      /^nothing was found at http:\/\/127\.0\.0\.1:\d+\/a+…, so the site may not be a WordPress site, or may not offer the type of post “event” through its REST API$/
+    );
     // A site whose first page was there, and whose next is not, is a read cut short, not a site without WordPress.
     const short = await server((req, res) =>
       req.url.searchParams.get('page') === '1'
-        ? send(res, Array.from({ length: 100 }, (_, i) => ({ id: i + 1, title: { rendered: `P${i}` } })), { 'x-wp-totalpages': '2' })
+        ? send(
+            res,
+            Array.from({ length: 100 }, (_, i) => ({ id: i + 1, title: { rendered: `P${i}` } })),
+            { 'x-wp-totalpages': '2' }
+          )
         : send(res, {}, {}, 404)
     );
     expect(await run({ adapter: 'wordpress', config: { url: short.origin } })).toMatchObject({

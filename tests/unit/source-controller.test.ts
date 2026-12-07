@@ -181,7 +181,10 @@ describe('saving a source’s settings in the editor', () => {
       draft({ config: { url: 'https://api.example/team', headers: { Authorization: 'Bearer abc123def456' } } }),
       c.openingKey!
     );
-    expect(header).toMatchObject({ ok: false, message: expect.stringMatching(/^The source “Team API” could not be tested: Authorization carries/) });
+    expect(header).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/^The source “Team API” could not be tested: Authorization carries/)
+    });
     // Refused by the operation's own shape, too, before its name is read.
     const shapeless = await c.testSource(draft({ removal: 'shred' as SourceSettingsDraft['removal'] }), c.openingKey!);
     expect(shapeless).toMatchObject({ ok: false, message: expect.stringMatching(/^The source could not be tested: /) });

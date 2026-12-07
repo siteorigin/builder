@@ -232,9 +232,9 @@ describe.skipIf(!browserInstalled)(
       expect(await said()).toBe('This address cannot be read. A usable one is a full web address, such as https://blog.example.com.');
       // The footer's link takes the person to it.
       await page.getByRole('button', { name: 'Correct the site address' }).click();
-      expect(await address.evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(
-        true
-      );
+      expect(
+        await address.evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)
+      ).toBe(true);
       // Put right, it is no longer marked, and Test asks the source.
       await address.fill('https://blog.example.com');
       expect(await address.getAttribute('aria-invalid')).toBeNull();
