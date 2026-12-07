@@ -283,6 +283,8 @@ describe('saving with stand-ins', () => {
     try {
       const heard: Array<StandInEntry[] | 'gone'> = [];
       let release!: () => void;
+      // Selected as the page shows it, in what it hears: it waits for this save.
+      const picked: ElementRef = { owner: p.owner, instancePath: [], nodeId: 'n_copy3' };
       const saving = saveWithStandIns(
         p.state,
         ops,
@@ -293,28 +295,46 @@ describe('saving with stand-ins', () => {
           await new Promise<void>((r) => (release = r));
           return { ok: true as const, revision: 7 };
         },
-        (shown) => heard.push(shown),
+        (shown) => {
+          heard.push(shown);
+          selectEarly(picked, shown[0].desc);
+        },
         () => heard.push('gone')
       );
       expect(heard).toEqual([sent]);
-      expect(earlyPending(selectEarly({ owner: p.owner, instancePath: [], nodeId: 'n_copy3' }, sent[0].desc))).toBe(true);
+      expect(earlyPending(picked)).toBe(true);
+      // One selected outside any save waits for none.
+      const elsewhere: ElementRef = { ...picked };
+      expect(earlyPending(selectEarly(elsewhere, sent[0].desc))).toBe(false);
       release();
       expect(await saving).toEqual({ ok: true, revision: 7 });
+      // Its save is over: an update that does not have it lets it go.
+      expect(earlyPending(picked)).toBe(false);
+      expect(selectedEarly(picked)).toBe(true);
       // Once the save has answered, what the page says is no longer heard.
       standInReport(ids.at(-1)!, null);
       expect(heard).toEqual([sent]);
-      // Refused, or the page took them away first.
+      // Refused, or the page took them away first: what was selected as they showed waits no longer, and the page's
+      // word after that is not heard.
+      const second: ElementRef = { ...picked };
       await saveWithStandIns(
         p.state,
         ops,
         async () => {
+          standInReport(ids.at(-1)!, [0]);
+          expect(earlyPending(second)).toBe(true);
           standInReport(ids.at(-1)!, null);
+          expect(earlyPending(second)).toBe(false);
+          standInReport(ids.at(-1)!, [0]);
           return { ok: false as const, revision: 0 };
         },
-        (shown) => heard.push(shown),
+        (shown) => {
+          heard.push(shown);
+          selectEarly(second, shown[0].desc);
+        },
         () => heard.push('gone')
       );
-      expect(heard).toEqual([sent, 'gone']);
+      expect(heard).toEqual([sent, sent, 'gone']);
       // A save that throws takes them away too, and throws on.
       await expect(
         saveWithStandIns(p.state, ops, async () => {
@@ -326,6 +346,30 @@ describe('saving with stand-ins', () => {
       setStandInSink({ show: () => false, handoff: () => log.push('handoff'), clear: () => log.push('clear') });
       await saveWithStandIns(p.state, ops, async () => ({ ok: true as const, revision: 8 }));
       expect(log).toHaveLength(7);
+    } finally {
+      setStandInSink(null);
+    }
+  });
+
+  it('tells the saver only of the entries the page says it shows', async () => {
+    const p = page();
+    const ops = duplicateOps({ owner: p.owner, parentId: p.grid, list: [p.a, p.b], ids: [p.a, p.b], indexes: [0, 1] });
+    let id = '';
+    let sent: StandInEntry[] = [];
+    setStandInSink({ show: (i, e) => ((id = i), (sent = e), true), handoff: () => undefined, clear: () => undefined });
+    try {
+      const heard: StandInEntry[][] = [];
+      await saveWithStandIns(
+        p.state,
+        ops,
+        async () => {
+          standInReport(id, [1]);
+          return { ok: true as const, revision: 3 };
+        },
+        (shown) => heard.push(shown)
+      );
+      expect(sent).toHaveLength(2);
+      expect(heard).toEqual([[sent[1]]]);
     } finally {
       setStandInSink(null);
     }

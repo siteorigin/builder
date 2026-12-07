@@ -26,7 +26,7 @@ details{display:block;height:50px}
 /** Sections a and b, and c inside the link an action wraps it in (Action.svelte), holding an element of its own (c1),
  *  a picture with a gradient, a radio button and a dialog's button; two rows of a list that repeats x and y; an empty
  *  container; a code placement with an empty slot; and an open disclosure. */
-const PAGE = `<main id="page"><section data-so-ctx="page:p" data-so-node="a">A</section><section data-so-ctx="page:p" data-so-node="b">B</section><a class="so-card-link so-action" href="#"><section data-so-ctx="page:p" data-so-node="c">C<span data-so-ctx="page:p" data-so-node="c1">inner</span><svg width="10" height="10"><defs><linearGradient id="g"></linearGradient></defs><rect width="10" height="10" fill="url(#g)"></rect></svg><input type="radio" name="pick" checked><button type="button" aria-controls="dlg" onclick="window.clicked = true">Peek</button><dialog id="dlg"></dialog></section></a></main>
+const PAGE = `<main id="page"><section data-so-ctx="page:p" data-so-node="a">A</section><section data-so-ctx="page:p" data-so-node="b">B</section><a class="so-card-link so-action" href="#"><section data-so-ctx="page:p" data-so-node="c" onmouseover="window.hovered = true">C<span data-so-ctx="page:p" data-so-node="c1">inner</span><svg width="10" height="10"><defs><linearGradient id="g"></linearGradient></defs><rect width="10" height="10" fill="url(#g)"></rect></svg><input type="radio" name="pick" checked><button type="button" aria-controls="dlg" onclick="window.clicked = true">Peek</button><dialog id="dlg"></dialog></section></a></main>
 <div id="rows"><ul><li data-so-ctx="page:p" data-so-node="x" data-so-items="r1">x</li><li data-so-ctx="page:p" data-so-node="y" data-so-items="r1">y</li></ul><ul><li data-so-ctx="page:p" data-so-node="x" data-so-items="r2">x</li><li data-so-ctx="page:p" data-so-node="y" data-so-items="r2">y</li></ul></div>
 <div id="box" data-so-ctx="page:p" data-so-node="box" data-so-empty-layout="Stack"></div>
 <div style="display: contents" data-so-ctx="page:p" data-so-node="card" data-so-code="true"><div class="inner"><span class="so-slot-empty" data-so-editor-only="" data-so-slot-empty="body" data-so-slot-ctx="page:p" data-so-slot-node="card"><strong>Body</strong></span></div></div>
@@ -227,7 +227,7 @@ describe.skipIf(!browserInstalled)('the page’s side of an element inserted or 
         radio: !!copy.querySelector('input').form?.hidden,
         checked: doc.querySelector('#page > a:not([data-so-stand-in]) input').checked,
         controls: copy.querySelector('button').getAttribute('aria-controls'),
-        handler: copy.querySelector('button').hasAttribute('onclick')
+        handler: copy.querySelector('button').hasAttribute('onclick') || copy.querySelector('section').hasAttribute('onmouseover')
       };
     `);
     expect(copy).toMatchObject({ tag: 'A', inner: 'c2', c1: 1, addressed: 1, radio: true, checked: true, handler: false });
@@ -357,13 +357,49 @@ describe.skipIf(!browserInstalled)('the page’s side of an element inserted or 
     expect(said).toEqual([{ id: `s${n}`, shown: [1] }]);
   });
 
+  it('tells the editor a change is gone when the page takes it away itself, never when the page shows its element', async () => {
+    const from = await page.evaluate<number>(`window.replies.length`);
+    const ended = () =>
+      page.evaluate<string[]>(
+        `window.replies.slice(${from}).filter((m) => m.type === 'standInShown' && m.payload.ended).map((m) => m.payload.id)`
+      );
+    await insertN();
+    await render('#page > section[data-so-node="a"]', '<h2 data-so-ctx="page:p" data-so-node="n">Heading</h2>', '#page h2');
+    expect(await ended()).toEqual([]);
+    // The page renders again with nowhere for it, and the element nowhere: it is gone for good.
+    await send('standIn', {
+      id: `s${++n}`,
+      entries: [{ desc: d('q'), to: [d('a'), d('q'), d('b')], at: 1, into: null, el: heading('q') }]
+    });
+    const lost = `s${n}`;
+    await inFrame(`doc.getElementById('page').innerHTML = ''; await new Promise((r) => queueMicrotask(r));`);
+    await settle();
+    expect(await ended()).toEqual([lost]);
+    // Preview takes the rest away, and says so.
+    await send('standIn', {
+      id: `s${++n}`,
+      entries: [{ desc: d('z'), to: [d('x'), d('z'), d('y')], at: 1, into: null, el: { tag: 'li', desc: at('z'), text: 'z' } }]
+    });
+    await send('mode', { mode: 'preview' });
+    expect(await ended()).toEqual([lost, `s${n}`]);
+  });
+
   it('gives two copies of one element shown at once ids of their own', async () => {
     const copyOfC = (node: string) => ({ desc: d(node), to: [d('a'), d('b'), d('c'), d(node)], at: 3, into: null, clone: [d('c')] });
     await send('standIn', { id: `s${++n}`, entries: [copyOfC('c2')] });
     await send('standIn', { id: `s${++n}`, entries: [copyOfC('c3')] });
+    // Two in one change, as a group duplicated together.
+    const list = [d('a'), d('b'), d('c'), d('c4'), d('c5')];
+    await send('standIn', {
+      id: `s${++n}`,
+      entries: [
+        { desc: d('c4'), to: list, at: 3, into: null, clone: [d('c')] },
+        { desc: d('c5'), to: list, at: 4, into: null, clone: [d('c')] }
+      ]
+    });
     const ids = await inFrame<string[]>(`return [...doc.querySelectorAll('[data-so-stand-in] linearGradient')].map((g) => g.id);`);
-    expect(ids).toHaveLength(2);
-    expect(new Set(ids).size).toBe(2);
+    expect(ids).toHaveLength(4);
+    expect(new Set(ids).size).toBe(4);
   });
 
   it('puts the first section of a page with nothing on it in the page’s <main>', async () => {
@@ -450,26 +486,48 @@ describe.skipIf(!browserInstalled)('the page’s side of an element inserted or 
     });
     const mark = () => inFrame<number>(`return doc.querySelector('[data-so-slot-empty]').getClientRects().length;`);
     expect(await mark()).toBe(0);
+    const second = n;
+    // A third change, elsewhere, still shown when both are taken away.
+    await insertN();
     await send('standIn', { id: `s${first}`, clear: true });
     expect(await mark()).toBe(0);
-    await send('standIn', { id: `s${n}`, clear: true });
+    await send('standIn', { id: `s${second}`, clear: true });
     expect(await mark()).toBe(1);
   });
 
-  it('never copies an element of the page’s own script: its place is kept, and the script is not started again', async () => {
+  it('never copies an element of the page’s own script, defined yet or not: its place is kept, and the script is not started again', async () => {
     const started = await inFrame<number>(`
       if (!customElements.get('so-widget'))
         customElements.define('so-widget', class extends HTMLElement { connectedCallback() { window.widgets = (window.widgets || 0) + 1; } });
       window.widgets = 0;
-      doc.getElementById('page').insertAdjacentHTML('beforeend', '<section data-so-ctx="page:p" data-so-node="w"><so-widget>W</so-widget></section>');
+      doc.getElementById('page').insertAdjacentHTML('beforeend',
+        '<section data-so-ctx="page:p" data-so-node="w"><div><p><so-widget>W</so-widget></p></div></section>' +
+        '<section data-so-ctx="page:p" data-so-node="u"><so-later>L</so-later></section>' +
+        '<section data-so-ctx="page:p" data-so-node="v"><button is="so-fancy">B</button></section>');
       return window.widgets;
     `);
     expect(started).toBe(1);
-    await send('standIn', { id: `s${++n}`, entries: [{ desc: d('w2'), to: [d('w'), d('w2')], at: 1, into: null, clone: [d('w')] }] });
+    const list = [d('w'), d('w2'), d('u'), d('u2'), d('v'), d('v2')];
+    await send('standIn', {
+      id: `s${++n}`,
+      entries: [
+        { desc: d('w2'), to: list, at: 1, into: null, clone: [d('w')] },
+        { desc: d('u2'), to: list, at: 3, into: null, clone: [d('u')] },
+        { desc: d('v2'), to: list, at: 5, into: null, clone: [d('v')] }
+      ]
+    });
     expect(await inFrame(`return { standIns: doc.querySelectorAll('[data-so-stand-in]').length, widgets: window.widgets };`)).toEqual({
       standIns: 0,
       widgets: 1
     });
+  });
+
+  it('copies a form whose controls are named as the form’s own properties', async () => {
+    await inFrame(`doc.getElementById('page').insertAdjacentHTML('beforeend',
+      '<section data-so-ctx="page:p" data-so-node="f"><form id="sign"><input name="attributes"><input name="id"></form></section>');`);
+    await send('standIn', { id: `s${++n}`, entries: [{ desc: d('f2'), to: [d('f'), d('f2')], at: 1, into: null, clone: [d('f')] }] });
+    expect(await shown('#page section')).toEqual(['a', 'b', 'c', 'f', 'f2*']);
+    expect(await inFrame(`return doc.querySelector('[data-so-stand-in] form').getAttribute('id');`)).toMatch(/^sign--so-stand-in-\d+$/);
   });
 
   it('gives a built stand-in the styles the page will have for it, which go with it, and draws an icon as the page does', async () => {
@@ -513,13 +571,33 @@ describe.skipIf(!browserInstalled)('the page’s side of an element inserted or 
         };
       `);
     expect(await look()).toEqual({ color: 'rgb(1, 2, 3)', drawn: ['path:d'], sheets: 1 });
+    const first = n;
+    await send('standIn', {
+      id: `s${++n}`,
+      entries: [
+        {
+          desc: d('m'),
+          to: [d('a'), d('m')],
+          at: 1,
+          into: null,
+          el: { tag: 'p', desc: at('m'), cls: ['so-n-m'], text: 'Other' },
+          css: '.so-n-m { color: rgb(4, 5, 6); }'
+        }
+      ]
+    });
+    const other = () => inFrame(`return getComputedStyle(doc.querySelector('p[data-so-stand-in]')).color;`);
+    expect(await other()).toBe('rgb(4, 5, 6)');
+    // The first change taken away: its styles go, the other's stay.
+    await send('standIn', { id: `s${first}`, clear: true });
+    expect(await look()).toEqual({ color: null, drawn: null, sheets: 1 });
+    expect(await other()).toBe('rgb(4, 5, 6)');
     await send('standIn', { id: `s${n}`, clear: true });
-    expect(await look()).toEqual({ color: null, drawn: null, sheets: 0 });
+    expect(await inFrame(`return doc.querySelectorAll('style[data-so-stand-in-css]').length;`)).toBe(0);
   });
 
   it('puts the element built in a copy of a Section the page shows, in place of what that one holds', async () => {
     await inFrame(`doc.getElementById('page').insertAdjacentHTML('beforeend',
-      '<section class="sec" data-so-ctx="page:p|s1" data-so-node="root"><div class="inner"><p data-so-ctx="page:p" data-so-node="k1">one</p><p data-so-ctx="page:p" data-so-node="k2">two</p></div></section>' +
+      '<section class="sec" data-so-ctx="page:p|s1" data-so-node="root"><div class="inner"><p data-so-ctx="page:p" data-so-node="k1">one</p><a class="so-action" href="#"><p data-so-ctx="page:p" data-so-node="k2">two</p></a></div></section>' +
       '<section class="sec" data-so-ctx="page:p|s2" data-so-node="root"><div class="inner"><span class="so-slot-empty" data-so-editor-only="" data-so-slot-empty="content" data-so-slot-ctx="page:p" data-so-slot-node="s2">Content</span></div></section>');`);
     const s1 = { ctx: 'page:p|s1', node: 'root', items: '' };
     const s2 = { ctx: 'page:p|s2', node: 'root', items: '' };
@@ -541,7 +619,7 @@ describe.skipIf(!browserInstalled)('the page’s side of an element inserted or 
     const copy = () =>
       inFrame(`
         const c = doc.querySelector('[data-so-stand-in]');
-        return c && { cls: c.className, ctx: c.dataset.soCtx, inner: [...c.querySelector('.inner')?.children ?? []].map((k) => k.localName + ':' + (k.dataset.soNode ?? '')) };
+        return c && { cls: c.className, ctx: c.dataset.soCtx, inner: [...(c.querySelector('.inner') ?? c).children].map((k) => k.localName + ':' + (k.dataset.soNode ?? '')) };
       `);
     await show([{ desc: s1, kids: [d('k1'), d('k2')], slot: { ctx: 'page:p', node: 's1', slot: 'content' } }]);
     expect(await copy()).toEqual({ cls: 'sec', ctx: 'page:p|s9', inner: ['h2:h9'] });
@@ -549,6 +627,13 @@ describe.skipIf(!browserInstalled)('the page’s side of an element inserted or 
     // One that holds nothing: its slot's placeholder goes from the copy.
     await show([{ desc: s2, kids: [], slot: { ctx: 'page:p', node: 's2', slot: 'content' } }]);
     expect(await copy()).toEqual({ cls: 'sec', ctx: 'page:p|s9', inner: ['h2:h9'] });
+    await send('standIn', { id: `s${n}`, clear: true });
+    // One holding a list, whose rows are no element of its own to take out: not copied, the Section built plain.
+    await inFrame(`doc.getElementById('page').insertAdjacentHTML('beforeend',
+      '<section class="sec" data-so-ctx="page:p|s3" data-so-node="root"><div class="inner"><p data-so-ctx="page:p" data-so-node="k3">three</p><p data-so-ctx="page:p" data-so-node="row" data-so-items="r1">row</p></div></section>');`);
+    const s3 = { ctx: 'page:p|s3', node: 'root', items: '' };
+    await show([{ desc: s3, kids: [d('k3'), d('list')], slot: { ctx: 'page:p', node: 's3', slot: 'content' } }]);
+    expect(await copy()).toEqual({ cls: '', ctx: 'page:p|s9', inner: ['h2:h9'] });
   });
 
   it('shows nothing in Preview or on a page the frame has left, and Preview takes stand-ins away', async () => {

@@ -297,19 +297,24 @@ export function shownDesc(entries: readonly StandInEntry[] | null, nodeId: strin
 
 /**
  * Selections made of new elements as the canvas shows them, before the project has them (their save on its way), with
- * where the canvas shows each: the Inspector waits for one quietly (selectedEarly), the canvas outlines its stand-in
- * (earlyDesc), and a snapshot that does not have it yet keeps it while a save shown with stand-ins is on its way
- * (earlyPending).
+ * where the canvas shows each and the save it waits for: the Inspector waits for one quietly (selectedEarly), the
+ * canvas outlines its stand-in (earlyDesc), and a snapshot that does not have it yet keeps it while that save is on its
+ * way and the page still shows it (earlyPending).
  */
-const early = new WeakMap<ElementRef, BridgeDesc>();
-let inFlight = 0;
+interface Pending {
+  /** Its save is on its way, and the page has not taken its stand-ins away. */
+  live: boolean;
+}
+const early = new WeakMap<ElementRef, { desc: BridgeDesc; save: Pending }>();
+/** The save whose `shown` is being told what the page shows: a selection made in it waits for that save. */
+let hearing: Pending | null = null;
 export function selectEarly<T extends ElementRef | null>(ref: T, desc: BridgeDesc): T {
-  if (ref) early.set(ref, desc);
+  if (ref) early.set(ref, { desc, save: hearing ?? { live: false } });
   return ref;
 }
 export const selectedEarly = (ref: ElementRef | null | undefined): boolean => !!ref && early.has(ref);
-export const earlyDesc = (ref: ElementRef | null | undefined): BridgeDesc | null => (ref && early.get(ref)) || null;
-export const earlyPending = (ref: ElementRef | null | undefined): boolean => selectedEarly(ref) && inFlight > 0;
+export const earlyDesc = (ref: ElementRef | null | undefined): BridgeDesc | null => (ref && early.get(ref)?.desc) || null;
+export const earlyPending = (ref: ElementRef | null | undefined): boolean => !!ref && !!early.get(ref)?.save.live;
 
 /** The canvas's way to its page's bridge (Canvas.tsx sets it while it shows a page in Edit). */
 export interface StandInSink {
@@ -349,17 +354,30 @@ export async function saveWithStandIns<R extends Pick<ApplyResult, 'ok' | 'revis
   const id = Math.random().toString(36).slice(2);
   const entries = sink && state ? standInEntries(state, ops) : null;
   const on = !!entries && !!sink?.show(id, entries);
-  if (on) {
-    inFlight++;
-    heard.set(id, (at) => (at ? shown?.(entries.filter((_, i) => at.includes(i))) : gone?.()));
-  }
+  const pending: Pending = { live: on };
+  if (on)
+    heard.set(id, (at) => {
+      if (!at) {
+        // Gone before the save answered: what was selected as it showed no longer waits for it.
+        pending.live = false;
+        heard.delete(id);
+        return gone?.();
+      }
+      const before = hearing;
+      hearing = pending;
+      try {
+        shown?.(entries.filter((_, i) => at.includes(i)));
+      } finally {
+        hearing = before;
+      }
+    });
   let r: R | null = null;
   try {
     r = await save();
     return r;
   } finally {
+    pending.live = false;
     if (on) {
-      inFlight--;
       heard.delete(id);
       if (r?.ok) sink?.handoff(id, r.revision);
       else sink?.clear(id);

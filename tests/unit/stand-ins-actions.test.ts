@@ -33,11 +33,13 @@ const bridge = {
         })()
       ),
     resync: async () => refresh(null),
-    snapshot: async () => current()
+    snapshot: async () => current(),
+    copy: (pageId: string, nodeId: string | string[], rev: number) => session.copy(pageId, nodeId, rev),
+    saveLocalState: async () => {}
   },
   ai: { stop: async () => {} }
 };
-vi.stubGlobal('window', { builder: bridge });
+vi.stubGlobal('window', { builder: bridge, addEventListener: () => {}, removeEventListener: () => {}, getSelection: () => null });
 
 interface EditorState {
   toasts: Array<{ text: string }>;
@@ -61,6 +63,10 @@ const actions = (await load('../../src/renderer/src/lib/actions')) as {
   deleteSelection: () => Promise<void>;
   duplicateSelection: () => Promise<void>;
   waitsForEarly: () => boolean;
+};
+const clipboard = (await load('../../src/renderer/src/lib/clipboard')) as {
+  copySelection: () => boolean;
+  pasteCopy: () => boolean;
 };
 const standIns = (await load('../../src/renderer/src/lib/stand-ins')) as {
   setStandInSink: (s: Sink | null) => void;
@@ -243,5 +249,74 @@ describe('a new element selected as the canvas shows it', () => {
     await done;
     await settle();
     expect(getState().selection?.nodeId).toBe(children(stack)[1]);
+  });
+
+  it('never deletes what was selected before when the copy Delete waited for is not made, nor once the author picks something else', async () => {
+    const before = session.revision;
+    refuse = true;
+    const first = await duplicateShown();
+    const deleting = actions.deleteSelection();
+    await tick();
+    first.open();
+    await first.done;
+    await deleting;
+    await settle();
+    // The copy was not made, and the paragraph selected again is not what Delete was asked for.
+    expect(getState().selection?.nodeId).toBe(a);
+    expect(children(stack)).toEqual([a, b]);
+    expect(session.revision).toBe(before);
+    refuse = false;
+    const second = await duplicateShown();
+    const again = actions.deleteSelection();
+    await tick();
+    setState({ selection: ref(b) });
+    second.open();
+    await second.done;
+    await again;
+    await settle();
+    // The copy was made, and nothing deleted: the author moved on from what Delete was asked for.
+    expect(children(stack)).toHaveLength(3);
+    expect(children(stack)).toEqual(expect.arrayContaining([a, b]));
+  });
+
+  it('lets go of a copy selected as it showed once its own save is over, whatever other save is on its way', async () => {
+    const { done, open, early } = await duplicateShown();
+    open();
+    await done;
+    await settle();
+    expect(getState().selection).toBe(early);
+    // Another change on its way, shown with stand-ins the page has not said it shows: the copy stays selected.
+    let release!: () => void;
+    gate = new Promise((r) => (release = r));
+    const other = actions.duplicateSelection();
+    await tick();
+    expect(getState().selection).toBe(early);
+    // The copy goes meanwhile (another window's change): the selection goes with it.
+    await session.apply({ operations: [{ type: 'node.remove', owner, nodeId: early!.nodeId }] }, { label: 'Delete', source: 'user' });
+    refresh();
+    expect(getState().selection).toBeNull();
+    release();
+    await other;
+    await settle();
+  });
+
+  it('pastes the copy asked for just before, once the element selected as it showed is there to copy', async () => {
+    // An older copy on the clipboard: the second paragraph.
+    setState({ selection: ref(b) });
+    expect(clipboard.copySelection()).toBe(true);
+    await settle();
+    const { done, open, early } = await duplicateShown();
+    expect(clipboard.copySelection()).toBe(true);
+    expect(clipboard.pasteCopy()).toBe(true);
+    open();
+    await done;
+    for (let i = 0; i < 5; i++) await settle();
+    const list = children(stack);
+    expect(list).toHaveLength(4);
+    expect(list.slice(0, 2)).toEqual([a, early!.nodeId]);
+    // What was pasted is a copy of the copy (the first paragraph's), not the older copy of the second.
+    const text = (id: string) => JSON.stringify(session.state.pages[owner.id].nodes[id]);
+    expect(text(list[2])).toContain('Ada');
+    expect(text(list[2])).not.toContain('Bo');
   });
 });

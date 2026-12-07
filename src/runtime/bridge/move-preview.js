@@ -222,6 +222,14 @@ function copyOf(unit) {
   copy.setAttribute(MOVE_COPY, '');
   return copy;
 }
+/** An element's own attributes and id, read as an element's even where a form's control named `attributes` or `id`
+ *  stands in for them on the form. */
+const ATTRIBUTES = Object.getOwnPropertyDescriptor(Element.prototype, 'attributes').get;
+const attrsOf = (el) => [...ATTRIBUTES.call(el)];
+const GET = Element.prototype.getAttribute;
+const SET = Element.prototype.setAttribute;
+const REMOVE = Element.prototype.removeAttribute;
+
 /**
  * A copy of `unit` to show in its place: nothing in it plays or loads (a video, a map's frame), the ids in it are its
  * own, so a picture's gradient or symbol, or a button's dialog, inside it is found in it rather than in the hidden
@@ -246,16 +254,17 @@ export function copyUnit(unit, forms, suffix = '--so-move') {
       el.setAttribute('preload', 'none');
     }
     if (CONTROLS.has(tag)) el.setAttribute('form', formFor(originals[i]?.form ?? null, forms));
-    for (const attr of [...el.attributes]) if (attr.localName.startsWith('on')) el.removeAttribute(attr.name);
-    if (el.id) {
-      renamed.set(el.id, `${el.id}${suffix}`);
-      el.id = `${el.id}${suffix}`;
+    for (const attr of attrsOf(el)) if (attr.localName.startsWith('on')) REMOVE.call(el, attr.name);
+    const id = GET.call(el, 'id');
+    if (id) {
+      renamed.set(id, `${id}${suffix}`);
+      SET.call(el, 'id', `${id}${suffix}`);
     }
   }
   if (renamed.size) {
     const ref = /url\(\s*(['"]?)#([^'")\s]+)\1\s*\)/g;
     for (const el of all)
-      for (const attr of [...el.attributes]) {
+      for (const attr of attrsOf(el)) {
         let v = attr.value;
         if (v.includes('url(')) v = v.replace(ref, (s, q, id) => (renamed.has(id) ? `url(${q}#${renamed.get(id)}${q})` : s));
         if (attr.localName === 'href' && el instanceof SVGElement && v.startsWith('#') && renamed.has(v.slice(1)))

@@ -46,12 +46,14 @@ const TAGS = new Set(
 const ATTRS = new Set(['data-so-empty-layout', 'data-so-unlinked', 'aria-hidden']);
 const CLASS = /^[A-Za-z_][\w-]{0,80}$/;
 const SVG = 'http://www.w3.org/2000/svg';
+const XHTML = 'http://www.w3.org/1999/xhtml';
 /** What an icon's drawing is made of (shared/icons.ts), as Icon.svelte draws it. */
 const ICON_TAGS = new Set(['path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse']);
 const ICON_ATTRS = new Set(['d', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'width', 'height', 'points']);
 /** Through the prototype: a form's control named "closest" or "matches" would hide the form's own. */
 const CLOSEST = Element.prototype.closest;
 const MATCHES = Element.prototype.matches;
+const HAS = Element.prototype.hasAttribute;
 const ADDRESS = ['data-so-ctx', 'data-so-node', 'data-so-items', 'data-so-code'];
 
 /**
@@ -198,11 +200,12 @@ function build(spec, items, count = { n: 0 }, depth = 0) {
 /**
  * Whether what the page shows of an element may be copied: nothing in it open (a disclosure, a menu), which the copy
  * would show open, or closed, with the page's own script running neither; and no element of the page's own script (a
- * custom element), which would start its work again in the copy whether or not the save is made.
+ * custom element, defined yet or not, or a built-in one customized with `is`), which would start its work again in the
+ * copy whether or not the save is made.
  */
 function copyable(unit) {
   if (MATCHES.call(unit, OPEN) || unit.querySelector(OPEN)) return false;
-  return ![unit, ...unit.querySelectorAll('*')].some((n) => n.localName.includes('-') && !!customElements.get(n.localName));
+  return ![unit, ...unit.querySelectorAll('*')].some((n) => (n.namespaceURI === XHTML && n.localName.includes('-')) || HAS.call(n, 'is'));
 }
 /** The first of `candidates` the page shows, in the row `items` where it can, and a copy of it as its own element. */
 function copyOf(b, candidates, items) {
@@ -212,7 +215,12 @@ function copyOf(b, candidates, items) {
     if (!el) continue;
     const unit = outer(el);
     if (!copyable(unit)) continue;
-    const copy = copyUnit(unit, b.forms, `--so-stand-in-${++copies}`);
+    let copy;
+    try {
+      copy = copyUnit(unit, b.forms, `--so-stand-in-${++copies}`);
+    } catch {
+      continue;
+    }
     const own = unit === el ? copy : copy.querySelector(sel(c));
     if (own) return { copy, own };
   }
@@ -258,6 +266,9 @@ function shellFor(b, spec, items) {
     if (!holder) continue;
     for (const u of held) u.remove();
     mark?.remove();
+    // What it holds is all gone from its slot, which is still in the copy: else (a list it holds renders rows of no
+    // element of its own, or one of them held the slot) the copy would show the other Section's content, or none.
+    if (!got.copy.contains(holder) || holder.children.length) continue;
     strip(got.copy, got.own);
     const made = kids.map((k) => build(k, items));
     if (made.some((k) => !k)) continue;
@@ -309,10 +320,11 @@ function unplace(p) {
 const stillThere = (p) => (p.el ? p.el.isConnected : p.parent.isConnected && (!p.before || p.before.parentNode === p.parent));
 
 /**
- * Take a change off the page: its stand-ins, bars, marks, styles and forms. `expired`: by its own time running out
- * before its save was handed over, which the editor hears (it may have selected an element no longer shown).
+ * Take a change off the page: its stand-ins, bars, marks, styles and forms. `tell`: ended by anything but the editor's
+ * word or the page showing every element itself (its time running out, a build error, Preview, another page, the page
+ * taking a stand-in away for good), which the editor hears: it may have selected an element no longer shown.
  */
-function end(b, expired = false) {
+function end(b, tell = false) {
   shown.delete(b.id);
   clearTimeout(b.timer);
   clearTimeout(b.grace);
@@ -327,12 +339,12 @@ function end(b, expired = false) {
     for (const el of document.querySelectorAll(`[${STAND_IN_INTO}]`)) el.removeAttribute(STAND_IN_INTO);
     for (const el of document.querySelectorAll(`[${STAND_IN_BAR}], [${STAND_IN_CSS}]`)) el.remove();
   }
-  if (expired) send('standInShown', { id: b.id, ended: true });
+  if (tell) send('standInShown', { id: b.id, ended: true });
   scheduleRects();
 }
 /** Take every change off the page (Preview, a build error, another page). */
 export function endStandIns() {
-  for (const b of [...shown.values()]) end(b);
+  for (const b of [...shown.values()]) end(b, true);
 }
 
 /** Where a bar marking `p` goes, in the page's coordinates: across the element after it, or the one before, or what holds it. */
@@ -370,7 +382,7 @@ export function reconcileStandIns() {
   if (!shown.size) return;
   for (const b of [...shown.values()]) {
     if (bridge.navigationId !== b.navigationId || bridge.mode !== 'edit') {
-      end(b);
+      end(b, true);
       continue;
     }
     for (const e of b.entries) {
@@ -384,9 +396,17 @@ export function reconcileStandIns() {
         if (!came) lost = true;
       }
       if (lost && ++e.tries <= TRIES) place(b, e);
-      if (!e.placed.length) e.done = true;
+      if (!e.placed.length) {
+        e.done = true;
+        // Taken away, and not to be shown again, with the page showing the element nowhere.
+        if (lost && !ownEls(e.spec.desc).length) e.gone = true;
+      }
     }
-    if (b.entries.every((e) => e.done)) end(b);
+    if (b.entries.every((e) => e.done))
+      end(
+        b,
+        b.entries.some((e) => e.gone)
+      );
     else if (b.barsShown) drawBars(b);
   }
 }
@@ -464,7 +484,7 @@ export function standInMessage(p, current) {
   const made = {
     id,
     navigationId: bridge.navigationId,
-    entries: entries.map((spec) => ({ spec, placed: [], rows: new Set(), tries: 0, done: false })),
+    entries: entries.map((spec) => ({ spec, placed: [], rows: new Set(), tries: 0, done: false, gone: false })),
     until: null,
     timer: 0,
     grace: 0,
@@ -485,6 +505,7 @@ export function standInMessage(p, current) {
     made.style.textContent = css;
     document.head.append(made.style);
   }
+  made.timer = setTimeout(() => shown.get(id) === made && end(made, true), STAND_IN_SHOW_MS);
   // In the list's order, so each is placed beside the one before it in the same change.
   for (const e of [...made.entries].sort((x, y) => x.spec.at - y.spec.at)) {
     place(made, e);
@@ -492,7 +513,6 @@ export function standInMessage(p, current) {
   }
   send('standInShown', { id, shown: made.entries.flatMap((e, i) => (e.placed.some((q) => q.el) ? [i] : [])) });
   if (made.entries.every((e) => e.done)) return end(made);
-  made.timer = setTimeout(() => shown.get(id) === made && end(made, true), STAND_IN_SHOW_MS);
   if (made.entries.some((e) => e.placed.some((q) => !q.el)))
     made.bars = setTimeout(() => {
       if (shown.get(id) !== made) return;

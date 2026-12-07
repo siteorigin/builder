@@ -4094,7 +4094,13 @@ export function shownUpdate(snap: ProjectSnapshot, s: State = getState()): Parti
   const view = keepViewValid(snap.state, s);
   // A new element selected as the canvas shows it, its save still on its way (lib/stand-ins): an update that does not
   // have it yet (another change landing first) keeps it, on the page it was made on.
-  if (view.selection === null && earlyPending(s.selection) && view.pageId === s.pageId && view.definitionMode === s.definitionMode)
+  if (
+    view.selection === null &&
+    earlyPending(s.selection) &&
+    view.pageId === s.pageId &&
+    view.definitionMode === s.definitionMode &&
+    (!('templateMode' in view) || view.templateMode === s.templateMode)
+  )
     delete view.selection;
   let update: Partial<State> = { snapshot: snap, runtime: snap.runtime, ...view, ...keepSeoSubject(snap.state, s.seoSubject) };
   if (!restoring.length) return update;

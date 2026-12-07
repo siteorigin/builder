@@ -262,19 +262,26 @@ export async function deletePart(ref: ElementRef | null = getState().selection, 
 export function waitsForEarly(s: State = getState()): boolean {
   return !!s.selection && selectedEarly(s.selection) && !!s.snapshot && !refExists(s.snapshot.state, s.selection);
 }
-/** Once the selection no longer waits for its save (the project has it, or it was refused and let go), at most 10 s.
- *  An action awaits this only when `waitsForEarly()`, so otherwise it reads the selection in the same task it was
- *  asked in, before the author can pick something else. */
-export function afterEarly(): Promise<void> {
-  if (!waitsForEarly()) return Promise.resolve();
+/**
+ * Whether the action asked for now may go on with the selection it was asked for: at once when that is no new element
+ * waiting for its save, else once the project has it (true), or not at all (false) when it was not made, the author
+ * picks something else meanwhile, or 10 s pass. An action awaits this only when `waitsForEarly()`, so otherwise it
+ * reads the selection in the same task it was asked in, before the author can pick something else.
+ */
+export function afterEarly(): Promise<boolean> {
+  const asked = getState().selection;
+  if (!waitsForEarly()) return Promise.resolve(true);
   return new Promise((done) => {
-    const stop = () => {
+    const stop = (ok: boolean) => {
       clearTimeout(timer);
       off();
-      done();
+      done(ok);
     };
-    const timer = setTimeout(stop, 10000);
-    const off = useStore.subscribe((s) => void (!waitsForEarly(s) && stop()));
+    const timer = setTimeout(() => stop(false), 10000);
+    const off = useStore.subscribe((s) => {
+      if (!sameRef(s.selection, asked)) stop(false);
+      else if (!waitsForEarly(s)) stop(true);
+    });
   });
 }
 
@@ -284,7 +291,7 @@ export function afterEarly(): Promise<void> {
  * (ungroupLayers), never a question Delete asks.
  */
 export async function deleteSelection() {
-  if (waitsForEarly()) await afterEarly();
+  if (waitsForEarly() && !(await afterEarly())) return;
   const s = getState();
   const t = structuralTarget(s.selection);
   let snap = s.snapshot;
@@ -368,7 +375,7 @@ export async function deleteSelection() {
  * it standing in for the copy until the page renders it (lib/stand-ins, #4593).
  */
 export async function duplicateSelection() {
-  if (waitsForEarly()) await afterEarly();
+  if (waitsForEarly() && !(await afterEarly())) return;
   const s = getState();
   const t = structuralTarget(s.selection);
   const snap = s.snapshot;
@@ -424,7 +431,7 @@ export async function detachPlacement(ref: ElementRef | null = getState().select
 }
 
 export async function moveSelection(dir: -1 | 1) {
-  if (waitsForEarly()) await afterEarly();
+  if (waitsForEarly() && !(await afterEarly())) return;
   const s = getState();
   const t = structuralTarget(s.selection);
   if (!t || !s.snapshot || saidLocked(t)) return;
@@ -606,7 +613,7 @@ export const asPlanned = (shown: LayersPlan | null, act: (plan: LayersPlan | nul
 
 /** Move the layers selected together one place up or down, in one change (the selection alone: moveSelection). */
 export async function moveLayers(dir: -1 | 1, plan = planLayers()): Promise<void> {
-  if (waitsForEarly()) return afterEarly().then(() => moveLayers(dir));
+  if (waitsForEarly()) return afterEarly().then((ok) => (ok ? moveLayers(dir) : undefined));
   if (!plan?.several) return moveSelection(dir);
   const why = lockedGroup(plan.snap.state, plan.group);
   if (why) return toast(why, 'error');
@@ -619,7 +626,7 @@ export async function moveLayers(dir: -1 | 1, plan = planLayers()): Promise<void
 /** Duplicate the layers selected together: the copies go together after the last of them, and are selected (with
  *  keyboard focus, when `follow`: asked for from Layers). */
 export async function duplicateLayers(plan = planLayers(), follow = focusInLayers()): Promise<void> {
-  if (waitsForEarly()) return afterEarly().then(() => duplicateLayers(planLayers(), follow));
+  if (waitsForEarly()) return afterEarly().then((ok) => (ok ? duplicateLayers(planLayers(), follow) : undefined));
   if (!plan?.several) return duplicateSelection();
   const why = lockedGroup(plan.snap.state, plan.group, false);
   if (why) return toast(why, 'error');
@@ -663,7 +670,7 @@ export async function duplicateLayers(plan = planLayers(), follow = focusInLayer
 
 /** Delete the layers selected together, in one change, with an Undo beside its notice (the selection alone: deleteSelection). */
 export async function deleteLayers(plan = planLayers()): Promise<void> {
-  if (waitsForEarly()) return afterEarly().then(() => deleteLayers());
+  if (waitsForEarly()) return afterEarly().then((ok) => (ok ? deleteLayers() : undefined));
   if (!plan?.several) return deleteSelection();
   const why = lockedGroup(plan.snap.state, plan.group);
   if (why) return toast(why, 'error');
@@ -1091,7 +1098,7 @@ export async function insert(
   selected?: (ref: ElementRef) => void
 ): Promise<string | undefined> {
   // Placed by the selection: a new element selected before its save landed is waited for, so this goes beside it.
-  if (waitsForEarly()) await afterEarly();
+  if (waitsForEarly() && !(await afterEarly())) return;
   const planned = getState().snapshot;
   const { role, at } = insertPlan(spec, planned);
   const st = planned?.state;
@@ -1108,6 +1115,16 @@ export async function insert(
   // said beside the button and must be checked first. Not made, or no longer shown: what was selected before is again,
   // unless the author has picked something else meanwhile.
   const back = () => getState().selection === ref && setState({ selection: from.selection });
+  const view = (v: State) =>
+    [
+      v.snapshot?.workspaceKey,
+      v.pageId,
+      v.templateMode?.collectionId,
+      v.templateMode?.entryId,
+      v.templateMode?.archive,
+      v.definitionMode?.definitionId,
+      activeWorkspace(v)
+    ].join('\u0000');
   const done = await saveWithStandIns(
     st,
     ops,
@@ -1115,7 +1132,8 @@ export async function insert(
     (shown) => {
       const d = shownDesc(shown, ref.nodeId);
       const s = getState();
-      if (checked || s.mode !== 'edit' || !d || s.selection !== from.selection) return;
+      if (checked || s.mode !== 'edit' || !d || s.selection !== from.selection || s.slotTarget !== from.slotTarget) return;
+      if (view(s) !== view(from)) return;
       markArrival(ref);
       setState({ selection: selectEarly(ref, d) });
     },
@@ -1131,20 +1149,10 @@ export async function insert(
   // author has gone to another project or view while it landed (opened a component in Component Studio, say) or chosen
   // something else: what they chose stays chosen.
   const now = getState();
-  const view = (v: typeof now) =>
-    [
-      v.snapshot?.workspaceKey,
-      v.pageId,
-      v.templateMode?.collectionId,
-      v.templateMode?.entryId,
-      v.templateMode?.archive,
-      v.definitionMode?.definitionId,
-      activeWorkspace(v)
-    ].join('\u0000');
   if (checked && (view(now) !== view(from) || !sameRef(now.selection, from.selection))) return done?.entryId;
-  // Nor once the author has picked something else while it showed.
+  // Nor once the author has picked something else while it showed, or gone to another page or view.
   const early = now.selection === ref;
-  if (!early && !sameRef(now.selection, from.selection)) return done?.entryId;
+  if (!early && (!sameRef(now.selection, from.selection) || view(now) !== view(from))) return done?.entryId;
   // Selected already as it showed: its cue went with it.
   if (now.mode === 'edit' && !early) markArrival(ref);
   setState({ selection: ref, ...placedPanel(getState()) });
@@ -1222,6 +1230,7 @@ export async function insertHere(
       const d = shownDesc(shown, ref.nodeId);
       const s = getState();
       if (s.mode !== 'edit' || s.definitionMode || activeWorkspace(s) || !d || s.selection !== from.selection) return;
+      if (s.pageId !== from.pageId || s.templateMode !== from.templateMode || s.slotTarget !== from.slotTarget) return;
       markArrival(ref);
       setState({ selection: selectEarly(ref, d) });
     },
