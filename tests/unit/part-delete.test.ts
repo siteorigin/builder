@@ -412,6 +412,9 @@ describe('deleting an optional part of a placed section (#3356)', () => {
     }
     expect(nodeOf('cards').props.heading).toBe('');
     expect(lastToast()).toMatchObject({ kind: 'info', text: expect.stringMatching(/^Deleted Heading/) });
+    await session.undo();
+    refresh(null);
+    expect(nodeOf('cards').props.heading).toBe('Typed on the page');
   });
 
   it('still refuses a part changed by someone else after its own inline edit landed (#4099)', async () => {
