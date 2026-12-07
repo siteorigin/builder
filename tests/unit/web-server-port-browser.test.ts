@@ -243,7 +243,7 @@ describe.skipIf(!browserInstalled)('the web server form refuses a stand-in Websi
       await render({});
       await page.getByRole('button', { name: 'Change', exact: true }).click();
       await address().fill(url);
-      await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+      await page.locator('button[type="submit"]').click();
       await expect.poll(() => problem().innerText()).toContain(said);
       expect(await problem().innerText()).toContain('Enter the address visitors reach the folder at');
       expect(await address().getAttribute('aria-invalid')).toBe('true');
