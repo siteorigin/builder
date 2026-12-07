@@ -1789,7 +1789,7 @@ await eventually(async () =>
 await win.keyboard.press('Tab');
 await win.keyboard.press('Home');
 await eventually(async () => assert.equal(await focusedTool(), 'Bold', 'Home moves to the first formatting command'));
-for (const label of ['Italic', 'Link', 'Bulleted list']) {
+for (const label of ['Italic', 'Link', 'Heading 3', 'Heading 4', 'Quote', 'Bulleted list']) {
   await win.keyboard.press('ArrowRight');
   await eventually(async () => assert.equal(await focusedTool(), label));
 }
