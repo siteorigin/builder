@@ -820,7 +820,7 @@ export function runReadEntry(args: ReadEntryArgs, host: ToolHost): ToolOutcome {
             ...(Object.keys(collection.settings.fields ?? {}).length
               ? {
                   fields: Object.entries(collection.settings.fields ?? {}).flatMap(([name, f]) =>
-                    f && typeof f === 'object' ? [{ name, type: f.type }] : []
+                    f && typeof f === 'object' ? [{ name, type: f.type, ...(f.type === 'date' && f.time ? { time: true } : {}) }] : []
                   )
                 }
               : {}),

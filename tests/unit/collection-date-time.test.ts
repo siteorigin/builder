@@ -29,6 +29,8 @@ import { fieldValueSchema } from '@shared/editorial/content';
 import { executeTool, type ToolHost } from '@agent/tools';
 import type { AuthorityGrants } from '@agent/scope';
 import { collectionGrantRefusal } from '@shared/collection-grant';
+import { queryProblem } from '@engine/collection-sources';
+import { collectionsSummary } from '@agent/context';
 
 const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
 
@@ -196,7 +198,8 @@ describe('a date and time brought in from elsewhere', () => {
     const rows = [
       ['Title', 'Starts', 'Ends'],
       ['Pottery night', '2027-06-01 18:45:00', '2027-06-01T21:00'],
-      ['Open day', '2027-06-02', '2027-06-02']
+      ['Open day', '2027-06-02', '2027-06-02'],
+      ['Late show', '2027-06-03T22:15:30+02:00', '2027-06-03']
     ];
     const table = readCsvTable('events.csv', csvText(rows));
     const plan = planRecordImport(s, 'events', table, suggestMapping(s.collections.events, table.columns), 'skip');
@@ -208,6 +211,8 @@ describe('a date and time brought in from elsewhere', () => {
     const byTitle = Object.fromEntries(Object.values(after.collections.events.entries).map((e) => [e.title, e.values]));
     expect(byTitle['Pottery night']).toMatchObject({ starts: '2027-06-01T18:45', ends: '2027-06-01' });
     expect(byTitle['Open day']).toMatchObject({ starts: '2027-06-02', ends: '2027-06-02' });
+    // The clock time it is written with, seconds and its zone left out.
+    expect(byTitle['Late show']).toMatchObject({ starts: '2027-06-03T22:15' });
     const bad = readCsvTable(
       'events.csv',
       csvText([
@@ -228,7 +233,15 @@ describe('a date and time brought in from elsewhere', () => {
     expect(syncedValue('2027-05-14', 'datetime')).toBe('2027-05-14');
     expect(syncedValue('2027-05-14T19:30:00Z', 'date')).toBe('2027-05-14');
     expect(calendarDateTime(Date.UTC(2027, 4, 14, 19, 30))).toBe('2027-05-14T19:30');
-    for (const bad of ['2027-05-14T24:00', '2027-02-30T10:00', 'May 14', '2027-05-14T19:30 tomorrow'])
+    expect(syncedValue('2027-05-14T19:30:45.120-05:00', 'datetime')).toBe('2027-05-14T19:30');
+    for (const bad of [
+      '2027-05-14T24:00',
+      '2027-02-30T10:00',
+      'May 14',
+      '2027-05-14T19:30 tomorrow',
+      '2027-05-14T19:30:99+99:99',
+      '2027-05-14T9:30'
+    ])
       expect(calendarDateTime(bad), bad).toBeUndefined();
   });
 });
@@ -247,6 +260,18 @@ describe('a date and time a source’s converter script reads', () => {
       starts: '2027-05-14T19:30',
       ends: '2027-05-14',
       day: '2027-05-15'
+    });
+    // Given a time zone, a moment sent in UTC is the clock time there; a malformed time is no date at all.
+    const zoned = await runConverter(
+      "export function convert(items, helpers) { return items.map((i, n) => ({ externalId: String(n), title: 'Fair', values: { a: helpers.dateTime(i.v, 'Africa/Johannesburg'), b: helpers.dateTime(i.v), c: helpers.dateTime(i.bad) ?? 'none', d: helpers.dateTime(i.local, 'Africa/Johannesburg') } })); }",
+      { richText: () => [] },
+      async () => [{ v: '2027-05-14T22:30:45+0000', bad: '2027-05-14T9:30', local: '2027-05-14T19:30' }]
+    );
+    expect((zoned.records as Array<{ values: unknown }>)[0].values).toEqual({
+      a: '2027-05-15T00:30',
+      b: '2027-05-14T22:30',
+      c: 'none',
+      d: '2027-05-14T19:30'
     });
   });
 });
@@ -317,6 +342,34 @@ describe('a date and time written by a writer or the assistant', () => {
     expect(off.ok).toBe(false);
     expect(JSON.stringify(off.content)).toMatch(/the author changes it in the collection's settings/);
     expect(now().collections.classes.settings.fields.starts).toMatchObject({ time: true });
+  });
+});
+
+describe('a list filtering by a date field that includes a time', () => {
+  it('takes a day, a day and time, or today, and refuses any other value or a time the field cannot hold', () => {
+    const s = events();
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    const problem = (field: string, op: string, value: unknown) =>
+      queryProblem(s, owner, { collectionId: 'events', where: [{ field, op, value }] });
+    expect(problem('field.starts', 'gte', 'today')).toBeNull();
+    expect(problem('field.starts', 'gte', '2027-05-14')).toBeNull();
+    expect(problem('field.starts', 'lt', '2027-05-14T19:30')).toBeNull();
+    expect(problem('field.starts', 'in', ['2027-05-14', '2027-05-15T09:00'])).toBeNull();
+    expect(problem('field.starts', 'lt', '2027-05-14T9:00')).toBe(
+      'filters Starts by "2027-05-14T9:00", which is not a date written YYYY-MM-DD or a date and time written YYYY-MM-DDTHH:MM.'
+    );
+    expect(problem('field.starts', 'in', ['2027-05-14', 'today'])).toMatch(/filters Starts by "today"/);
+    // A field without a time takes a day alone.
+    expect(problem('field.ends', 'eq', '2027-05-14T19:30')).toBe(
+      'filters Ends by "2027-05-14T19:30", which is not a date written YYYY-MM-DD.'
+    );
+    expect(problem('field.ends', 'exists', true)).toBeNull();
+  });
+
+  it('tells the assistant which date fields take a time', () => {
+    const c = collectionsSummary(events()).find((x) => x.id === 'events')!;
+    expect(JSON.stringify(c)).toContain('"name":"starts","type":"date","label":"Starts","time":true');
+    expect(JSON.stringify(c)).toMatch(/"name":"ends","type":"date","label":"Ends"(?!,"time")/);
   });
 });
 

@@ -392,7 +392,7 @@ function ListValue({
  * read as clearing the saved one: that is refused and said at the field, and the saved value stays, until it is finished
  * or cleared. Said from the field itself, so it goes as soon as the value is finished, cleared or put back.
  */
-function usePartialInput() {
+function usePartialInput(remount: unknown) {
   const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const [partial, setPartial] = useState(false);
   const unfinished = useCallback(() => !!(input.current as HTMLInputElement | null)?.validity?.badInput, []);
@@ -410,7 +410,8 @@ function usePartialInput() {
     el.addEventListener('input', typed);
     el.addEventListener('keydown', key);
     return () => (el.removeEventListener('blur', left), el.removeEventListener('input', typed), el.removeEventListener('keydown', key));
-  }, [unfinished]);
+    // Listened to again when the field is drawn anew (a time control added once the field includes one).
+  }, [unfinished, remount]);
   // The field putting its saved value back (after a refusal, or Escape) says so here: the error goes with it. Stable,
   // and returning nothing, since the field calls it from an effect.
   const redrawn = useCallback(() => void requestAnimationFrame(() => setPartial((p) => p && unfinished())), [unfinished]);
@@ -438,9 +439,21 @@ function DateValue({
   const timed = isCalendarDateTime(shown);
   const day = timed ? shown.slice(0, 10) : shown;
   const time = timed ? shown.slice(11) : '';
-  const dayField = usePartialInput();
-  const timeField = usePartialInput();
+  const dayField = usePartialInput(schema.time);
+  const timeField = usePartialInput(schema.time);
   const [needsDay, setNeedsDay] = useState(false);
+  // What was last sent, until the saved value catches up: a time changed then a date changed before the first save is
+  // heard of goes with that time, not the one still shown as saved.
+  const latest = useRef(shown);
+  useEffect(() => void (latest.current = shown), [shown]);
+  const sentTime = () => (isCalendarDateTime(latest.current) ? latest.current.slice(11) : '');
+  const sentDay = () => (isCalendarDateTime(latest.current) ? latest.current.slice(0, 10) : latest.current);
+  const send = (v: string) => {
+    latest.current = v;
+    const r = onSet(v);
+    if (r === false) latest.current = shown;
+    return r;
+  };
   const saved = shown ? ` ${formatDateFieldValue(shown, undefined)} is still saved.` : '';
   const error = dayField.partial
     ? `Finish the date or clear it.${saved}`
@@ -457,14 +470,16 @@ function DateValue({
       onDirty={dayField.redrawn}
       value={day}
       ariaLabel={schema.time ? `${schema.label}: date` : schema.label}
+      aria-invalid={dayField.partial || undefined}
       onCommit={(v) => {
         if (dayField.unfinished()) return (dayField.setPartial(true), refuse());
         dayField.setPartial(false);
-        if (v === day) return undefined;
-        if (v === '') return onSet('');
+        if (v === sentDay()) return undefined;
+        if (v === '') return send('');
         if (!isCalendarDate(v)) return refuse();
         setNeedsDay(false);
-        return onSet(time ? `${v}T${time}` : v);
+        const t = schema.time ? sentTime() : '';
+        return send(t ? `${v}T${t}` : v);
       }}
     />
   );
@@ -485,14 +500,16 @@ function DateValue({
           onDirty={timeField.redrawn}
           value={time}
           ariaLabel={`${schema.label}: time`}
+          aria-invalid={timeField.partial || (needsDay && !day) || undefined}
           onCommit={(v) => {
             if (timeField.unfinished()) return (timeField.setPartial(true), refuse());
             timeField.setPartial(false);
-            if (v === time) return undefined;
-            if (!day || !isCalendarDate(day)) return v ? (setNeedsDay(true), refuse()) : undefined;
+            const d = sentDay();
+            if (v === sentTime()) return undefined;
+            if (!d || !isCalendarDate(d)) return v ? (setNeedsDay(true), refuse()) : undefined;
             setNeedsDay(false);
-            if (v === '') return onSet(day);
-            return isCalendarDateTime(`${day}T${v}`) ? onSet(`${day}T${v}`) : refuse();
+            if (v === '') return send(d);
+            return isCalendarDateTime(`${d}T${v}`) ? send(`${d}T${v}`) : refuse();
           }}
         />
       </div>

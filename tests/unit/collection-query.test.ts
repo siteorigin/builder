@@ -1114,10 +1114,27 @@ describe('collection queries on a date field that includes a time (#4228)', () =
     const s = events();
     expect(on(s, q([{ field: 'field.starts', op: 'eq', value: '2027-05-14' }]))).toEqual(['en_allday', 'en_midnight', 'en_one', 'en_late']);
     expect(on(s, q([{ field: 'field.starts', op: 'gt', value: '2027-05-14' }]))).toEqual(['en_next']);
-    expect(on(s, q([{ field: 'field.starts', op: 'gte', value: '2027-05-14T00:01' }]))).toEqual(['en_one', 'en_late', 'en_next']);
-    expect(on(s, q([{ field: 'field.starts', op: 'eq', value: '2027-05-14T10:00' }]))).toEqual(['en_late']);
-    // `in` compares with each value as that value asks: a day by the day, a time to the minute.
-    expect(on(s, q([{ field: 'field.starts', op: 'in', value: ['2027-05-15', '2027-05-14T00:01'] }]))).toEqual(['en_one', 'en_next']);
+    // A day alone spans its day: on it at any of its times, and never before its own midnight.
+    expect(on(s, q([{ field: 'field.starts', op: 'gte', value: '2027-05-14T00:01' }]))).toEqual([
+      'en_allday',
+      'en_one',
+      'en_late',
+      'en_next'
+    ]);
+    expect(on(s, q([{ field: 'field.starts', op: 'eq', value: '2027-05-14T10:00' }]))).toEqual(['en_allday', 'en_late']);
+    expect(on(s, q([{ field: 'field.starts', op: 'lt', value: '2027-05-14T00:00' }]))).toEqual([]);
+    expect(on(s, q([{ field: 'field.starts', op: 'gt', value: '2027-05-14T00:00' }]))).toEqual(['en_one', 'en_late', 'en_next']);
+    // `in` compares with each value as that value asks: a day by the day, a time to the minute, in either order.
+    expect(on(s, q([{ field: 'field.starts', op: 'in', value: ['2027-05-15', '2027-05-14T00:01'] }]))).toEqual([
+      'en_allday',
+      'en_one',
+      'en_next'
+    ]);
+    expect(on(s, q([{ field: 'field.starts', op: 'in', value: ['2027-05-14T00:01', '2027-05-15'] }]))).toEqual([
+      'en_allday',
+      'en_one',
+      'en_next'
+    ]);
   });
 
   it('picks the same rows on the website, on each visitor’s day, as the query does', () => {

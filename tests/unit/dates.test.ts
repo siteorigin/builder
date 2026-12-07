@@ -93,11 +93,12 @@ describe('dates with a time of day (#4228)', () => {
       false
     ]);
     expect([isDateFieldValue('2027-05-14', undefined), isDateFieldValue('2027-05-14T19:30', false)]).toEqual([true, false]);
-    expect([calendarDayOf('2027-05-14T19:30'), calendarDayOf('2027-05-14'), calendarDayOf('soon')]).toEqual([
-      '2027-05-14',
-      '2027-05-14',
-      'soon'
-    ]);
+    expect([
+      calendarDayOf('2027-05-14T19:30'),
+      calendarDayOf('2027-05-14'),
+      calendarDayOf('soon'),
+      calendarDayOf('2027-05-14T24:00')
+    ]).toEqual(['2027-05-14', '2027-05-14', 'soon', '2027-05-14T24:00']);
   });
 
   it('writes the date and time as the language does, at the time stored whatever the computer’s time zone', () => {
@@ -113,6 +114,8 @@ describe('dates with a time of day (#4228)', () => {
       process.env.TZ = tz;
     }
     expect(formatDateFieldValue('2027-05-14T19:30', 'en')).toBe('May 14, 2027 at 7:30 PM');
+    expect(formatDateFieldValue('2027-05-14T09:05', 'en')).toBe('May 14, 2027 at 9:05 AM');
+    expect(formatDateFieldValue('2027-12-31T23:59', 'en-GB')).toBe('31 December 2027 at 23:59');
     expect(formatDateFieldValue('2027-05-14T19:30', 'de')).toBe('14. Mai 2027 um 19:30');
     expect(formatDateFieldValue('2027-05-14T19:30', 'zz-ZZ')).toBe('May 14, 2027 at 7:30 PM');
     // A day alone is written as a date is; anything else as written.
@@ -137,7 +140,8 @@ describe('dates in the exported site', () => {
     ]);
     // A date with a time of day is one too (#4228), when the clock has it.
     expect(['2027-05-14T19:30', '2027-05-14T00:00'].map(isDate)).toEqual([true, true]);
-    expect(['2027-05-14T24:00', '2027-05-14T19:30:00', '2027-02-30T10:00', '2027-05-14 19:30'].map(isDate)).toEqual([
+    expect(['2027-05-14T24:00', '2027-05-14T10:60', '2027-05-14T19:30:00', '2027-02-30T10:00', '2027-05-14 19:30'].map(isDate)).toEqual([
+      false,
       false,
       false,
       false,

@@ -234,12 +234,27 @@ const HELPERS = String.raw`(function (bridge) {
     const m = /^(\d{4}-\d{2}-\d{2})/.exec($String(v ?? '').trim());
     return m ? m[1] : undefined;
   };
-  // A date and its time of day as written (YYYY-MM-DDTHH:MM), for a date field that includes a time: the clock time
-  // the value gives, any time zone left out; a day alone when it gives none.
-  const dateTime = (v) => {
-    if (typeof v === 'number' && Number.isFinite(v) && Number.isFinite(new Date(v).getTime())) return new Date(v).toISOString().slice(0, 16);
-    const m = /^(\d{4}-\d{2}-\d{2})(?:[Tt ](\d{2}:\d{2}))?/.exec($String(v ?? '').trim());
-    return m ? (m[2] ? m[1] + 'T' + m[2] : m[1]) : undefined;
+  // A date and its time of day (YYYY-MM-DDTHH:MM), for a date field that includes a time: the clock time the value is
+  // written with, seconds left out, or a day alone when it gives none. Given a time zone ("Europe/Paris"), a moment that
+  // names its own offset (or a number) is the clock time there, for a source that sends every time in UTC.
+  const $Date = Date, $DTF = Intl.DateTimeFormat, $isNaN = Number.isNaN;
+  const STAMP = /^(\d{4}-\d{2}-\d{2})(?:[Tt ]((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d(?:\.\d+)?)?([Zz]|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?$/;
+  const inZone = (t, timeZone) => {
+    if ($isNaN(t.getTime())) return undefined;
+    const p = {};
+    for (const x of new $DTF('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(t)) p[x.type] = x.value;
+    return $String(p.year).padStart(4, '0') + '-' + p.month + '-' + p.day + 'T' + p.hour + ':' + p.minute;
+  };
+  const dateTime = (v, timeZone) => {
+    const zone = typeof timeZone === 'string' && timeZone ? timeZone : undefined;
+    if (typeof v === 'number' && Number.isFinite(v) && Number.isFinite(new $Date(v).getTime()))
+      return zone ? inZone(new $Date(v), zone) : new $Date(v).toISOString().slice(0, 16);
+    const s = $String(v ?? '').trim();
+    const m = STAMP.exec(s);
+    if (!m) return undefined;
+    if (!m[2]) return m[1];
+    if (zone && m[3]) return inZone(new $Date(s.replace(' ', 'T').replace(/([+-]\d{2})(\d{2})$/, '$1:$2')), zone);
+    return m[1] + 'T' + m[2];
   };
   const text = (s) => $String(s ?? '').split(/\n\s*\n/).map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean).map((p) => ({ type: 'p', spans: [{ text: p }] }));
   const richText = $freeze({

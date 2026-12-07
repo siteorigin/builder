@@ -467,14 +467,17 @@ function evaluate(state: ProjectState, query: CollectionQuery, place: QueryPlace
       want = known;
     }
     const exists = clause.value !== false;
-    // A date with a time compared with a day is compared by its day (#4228); `in` compares it with each value in turn.
-    if (op !== 'exists' && want.some((w) => isCalendarDate(w)) && isEntryDateField(collection, clause.field)) {
+    // A date compared with a date is compared by the day when either has no time (#4228): a time on the 14th is on the
+    // 14th, and a day alone spans its day. `in` compares it with each value in turn.
+    if (op !== 'exists' && op !== 'contains' && isEntryDateField(collection, clause.field)) {
       const values = want;
+      const test = (v: Read, w: QueryScalar, o: QueryOperator) =>
+        typeof v === 'string' && typeof w === 'string' && (isCalendarDate(w) || isCalendarDate(v))
+          ? passes(dayOf(v), o, [calendarDayOf(w)], exists)
+          : passes(v, o, [w], exists);
       filters.push((e) => {
         const v = read(e);
-        return op === 'in'
-          ? values.some((w) => passes(isCalendarDate(w) ? dayOf(v) : v, 'eq', [w], exists))
-          : passes(dayOf(v), op, values, exists);
+        return op === 'in' ? values.some((w) => test(v, w, 'eq')) : test(v, values[0], op);
       });
       continue;
     }

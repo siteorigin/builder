@@ -758,6 +758,8 @@ function collectionFieldSummary(name: string, f: CollectionFieldSchema) {
         }
       : {}),
     ...(f.type === 'reference' ? { collection: f.collection, ...(f.multiple ? { multiple: true } : {}) } : {}),
+    // A date that holds a time of day too (#4228): "YYYY-MM-DDTHH:MM", and helpers.dateTime in a converter.
+    ...(f.type === 'date' && f.time === true ? { time: true } : {}),
     // A list's rows: what one is called, its limits, and each cell by name (its entry's rows are read with read_collection_entry).
     ...(f.type === 'list'
       ? {
