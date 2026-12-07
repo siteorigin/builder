@@ -1058,7 +1058,13 @@ export class AssetCoordinator {
           return { ok: false, message: `${name} changed while the file was being chosen. Look at it again in Assets.` };
         try {
           const at = { revision: -1 };
-          const found = await locateAssetFile(s.dir, record, file, this.assetFence(s, record, at), Object.values(s.state.assets.assets));
+          const found = await locateAssetFile(
+            s.dir,
+            record,
+            file,
+            this.assetFence(s, record, at, true),
+            Object.values(s.state.assets.assets)
+          );
           if (found.same) {
             await this.peers.external.checkAssetFiles(s);
             // An image waiting for copies its missing file kept from being made has them made now.
@@ -1079,11 +1085,12 @@ export class AssetCoordinator {
               message: found.written.length ? `${name} is back in the project folder.` : `${name} already has that file.`
             };
           }
-          const carried = await this.carryEdit(s, record, found.stored, this.assetFence(s, record, at));
+          const carried = await this.carryEdit(s, record, found.stored, this.assetFence(s, record, at, true));
           if (carried.unchanged) {
             await this.peers.external.checkAssetFiles(s);
             // Copies its file's absence kept from being made are made now that it is back.
-            if (this.copiesFailed.delete(`${record.id}:${record.hash}`)) this.copyPending(s);
+            this.copiesFailed.delete(`${record.id}:${record.hash}`);
+            this.copyPending(s);
             return { ok: true, message: `${name} already shows that picture.` };
           }
           const op = carried.op;
@@ -1222,10 +1229,11 @@ export class AssetCoordinator {
    * Writes for one library image happen only while the project is still this one, open and owned by this app, and
    * the image still has the file they were made for; the slow part (decoding, resizing) is done before.
    */
-  private assetFence(s: ProjectSession, record: AssetRecord, at?: { revision: number }) {
+  private assetFence(s: ProjectSession, record: AssetRecord, at?: { revision: number }, whole = false) {
     return this.writeFence(s, () => {
       const now = s.state.assets.assets[record.id];
-      if (!now || !asItWas(now, record)) throw new AssetChanged();
+      // Copies are made of the picture shown, whatever it was made of; a new file (`whole`) carries its crop over too.
+      if (!now || now.file !== record.file || now.hash !== record.hash || (whole && !asItWas(now, record))) throw new AssetChanged();
       // What the record change that follows the writes expects to build on: anything landing between is a conflict.
       if (at) at.revision = s.revision;
     });
