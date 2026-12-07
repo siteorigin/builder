@@ -16,7 +16,7 @@
  * time and older forms that already clash still open.
  */
 import type { ComponentDefinition, ListItem } from '@shared/types';
-import { formFieldKey, formKeyFrom, formLabelMakesKey, formNameDecides, PLACEHOLDER_NAME, type FormField } from '@shared/form-contract';
+import { formFieldKey, formKeyFrom, formNameDecides, PLACEHOLDER_NAME, type FormField } from '@shared/form-contract';
 
 /** The name and label a form field without its own gets on export. */
 export function formDefaults(def: ComponentDefinition): { name?: unknown; label?: unknown } {
@@ -37,23 +37,27 @@ export function settleFormKeys(
 ): ListItem[] {
   // Each field as the export sends it: a missing name or label is its default.
   const sent = (f: FormField): FormField => ({ name: f?.name ?? defaults.name, label: f?.label ?? defaults.label });
+  // The key the placeholder label a new field starts with makes, which is no key of the field's own.
+  const placeholderKey = labelKey(defaults.label);
   const was = new Map<string, string>();
-  // The fields whose name the editor made from the placeholder label, with that name.
-  const placeholder = new Map<string, unknown>();
+  // The fields whose name the editor made from the placeholder label: that name, and the key their label made then.
+  const placeholder = new Map<string, { name: unknown; label: string }>();
   before.forEach((f, i) => {
     if (!f || typeof f.id !== 'string') return;
     was.set(f.id, formFieldKey(sent(f), i));
-    if (f[PLACEHOLDER_NAME] === true) placeholder.set(f.id, f.name);
+    if (f[PLACEHOLDER_NAME] === true) placeholder.set(f.id, { name: f.name, label: labelKey(sent(f).label) });
   });
   // Only this settling says which names are still the placeholder's.
   const out = after.map(({ [PLACEHOLDER_NAME]: _, ...f }) => f as ListItem);
   const fresh: number[] = [];
   out.forEach((f, i) => {
+    const made = placeholder.get(f.id);
     // Still the placeholder's name unless this edit typed one, or sent another (an agent rewriting the list).
-    const typed = formNameDecides(sent(f)) && (named.has(f.id) || f.name !== placeholder.get(f.id));
-    if (placeholder.has(f.id) && !typed) {
-      // Its first label with words of its own makes its key (#4130); until then the name stays the placeholder's.
-      if (formLabelMakesKey(sent(f), defaults.label)) {
+    if (made && !(formNameDecides(sent(f)) && (named.has(f.id) || f.name !== made.name))) {
+      // Its first label with words of its own makes its key (#4130); until then the name stays the placeholder's. A
+      // label left as it was (a swap to a form whose new fields start with another label) moves nothing.
+      const own = labelKey(sent(f).label);
+      if (own && own !== placeholderKey && own !== made.label) {
         f.name = '';
         fresh.push(i);
         return;
@@ -69,17 +73,31 @@ export function settleFormKeys(
     const taken = new Set(
       out.flatMap((f, j) => (j === i || (fresh.includes(j) && !formNameDecides(sent(f))) ? [] : [formFieldKey(sent(f), j)]))
     );
-    // A long label makes a key of its first words, short enough to stay a valid name once numbered: cut between
-    // characters, composed first so an accent typed as a separate mark stays on its letter.
-    const base = formKeyFrom([...String(sent(out[i]).label ?? '').normalize('NFC')].slice(0, KEY_LENGTH).join('')) || 'field';
+    const own = labelKey(sent(out[i]).label);
+    const base = own || 'field';
     let key = base;
     for (let n = 2; taken.has(key); n++) key = `${base}-${n}`;
     out[i].name = key;
     // A key made from the placeholder label, or a label without words, waits for a label of its own.
-    if (formLabelMakesKey(sent(out[i]), defaults.label)) delete out[i][PLACEHOLDER_NAME];
+    if (own && own !== placeholderKey) delete out[i][PLACEHOLDER_NAME];
     else out[i][PLACEHOLDER_NAME] = true;
   }
   return out;
+}
+
+/**
+ * The key a label makes on its own, or '' when it has no words. A long label makes it of its first words, short
+ * enough to stay a valid name once numbered: cut between characters, composed first so an accent typed as a separate
+ * mark stays on its letter.
+ */
+function labelKey(label: unknown): string {
+  let s = '';
+  try {
+    s = String(label ?? '');
+  } catch {
+    // A hand-edited label with no text form makes no key.
+  }
+  return formKeyFrom([...s.normalize('NFC')].slice(0, KEY_LENGTH).join(''));
 }
 
 /** The most characters of label text a generated key is made from. */

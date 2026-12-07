@@ -279,10 +279,18 @@ export function keepingFormKeys(
   const result = run();
   const after = node.props.fields;
   if (Array.isArray(after)) {
-    const at =
-      op.type === 'instance.setProp' && op.itemId && op.field === 'name'
-        ? placedItemIndex(after as ListItem[], op.owner, node.id, op.itemId)
-        : -1;
+    // A field's name set by this edit: by naming the field, or in the item's own fields (a whole-list rewrite carries
+    // every name, so there it counts only where it differs).
+    const setsName =
+      op.type === 'instance.setProp' &&
+      !!op.itemId &&
+      (op.field === 'name' ||
+        (op.field === undefined &&
+          !!op.value &&
+          typeof op.value === 'object' &&
+          !Array.isArray(op.value) &&
+          Object.hasOwn(op.value, 'name')));
+    const at = setsName ? placedItemIndex(after as ListItem[], op.owner, node.id, op.itemId!) : -1;
     const named = at >= 0 ? [(after as ListItem[])[at].id] : [];
     node.props.fields = settleFormKeys(before, after as ListItem[], new Set(named), formDefaults(def));
     // A question removed, or no longer a dropdown or single choice, takes its collection connection with it.

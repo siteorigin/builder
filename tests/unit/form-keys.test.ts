@@ -20,8 +20,12 @@ import {
   namesFormFields,
   formRefusesClashes,
   AMBIGUOUS_SOURCE,
-  PLACEHOLDER_NAME
+  PLACEHOLDER_NAME,
+  formFieldsAsSent
 } from '@shared/form-contract';
+import { settleFormKeys } from '@engine/form-keys';
+import { normalizeProp } from '@engine/values';
+import { checkProps, type FieldIssue } from '@agent/macros';
 import { getTheme } from '@catalogue/index';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@pipeline/apply';
@@ -322,14 +326,17 @@ describe('keys stay distinct and stable through edits', () => {
       s1,
       nodeId,
       { type: 'instance.setProp', itemId: a, field: 'label', value: 'Service' },
-      // Typed, however much it looks like the placeholder's.
-      { type: 'instance.setProp', itemId: b, field: 'name', value: 'field-5' },
+      // Typed, even as the very name the placeholder made.
+      { type: 'instance.setProp', itemId: b, field: 'name', value: 'field-2' },
       // A label without words makes no better key than the placeholder's, so the next one still may.
       { type: 'instance.setProp', itemId: c, field: 'label', value: '☎' }
     );
-    expect([a, b, c].map((id) => keysOf(s2, nodeId)[id])).toEqual(['service', 'field-5', 'field-3']);
-    // The hint under Field name says which key follows the label and which stays.
-    const hints = (s: ProjectState) => fieldsOf(s, nodeId).map((_, i, all) => formKeyNote(all, i).hint);
+    expect([a, b, c].map((id) => keysOf(s2, nodeId)[id])).toEqual(['service', 'field-2', 'field-3']);
+    // The hint under Field name, as the Inspector reads the fields, says which key follows the label and which stays.
+    const hints = (s: ProjectState) => {
+      const sent = formFieldsAsSent(contactForm, fieldsOf(s, nodeId));
+      return sent.map((_, i) => formKeyNote(sent, i).hint);
+    };
     expect(hints(s1).slice(-3)).toEqual([
       'Sent as “field” until the field has a label of its own, which makes a new one.',
       'Sent as “field-2” until the field has a label of its own, which makes a new one.',
@@ -337,7 +344,7 @@ describe('keys stay distinct and stable through edits', () => {
     ]);
     expect(hints(s2).slice(-3)).toEqual([
       'Sent as “service”. Changing the label keeps it; clear it to make a new one from the label.',
-      'Sent as “field-5”. Changing the label keeps it; clear it to make a new one from the label.',
+      'Sent as “field-2”. Changing the label keeps it; clear it to make a new one from the label.',
       'Sent as “field-3” until the field has a label of its own, which makes a new one.'
     ]);
     // The key a real label made stays through the label going back to the placeholder and on to another.
@@ -349,7 +356,7 @@ describe('keys stay distinct and stable through edits', () => {
       { type: 'instance.setProp', itemId: b, field: 'label', value: 'Preferred date' },
       { type: 'instance.setProp', itemId: c, field: 'label', value: 'Phone' }
     );
-    expect([a, b, c].map((id) => keysOf(s3, nodeId)[id])).toEqual(['service', 'field-5', 'phone-2']);
+    expect([a, b, c].map((id) => keysOf(s3, nodeId)[id])).toEqual(['service', 'field-2', 'phone-2']);
     expect(fieldsOf(s3, nodeId).some((f) => PLACEHOLDER_NAME in f)).toBe(false);
     expect(clashWarnings(s3)).toEqual([]);
     // A key a label made keeps it, even one that reads like the placeholder's numbered.
@@ -363,6 +370,27 @@ describe('keys stay distinct and stable through edits', () => {
       { type: 'instance.setProp', itemId: d, field: 'label', value: 'Service' }
     );
     expect(keysOf(s5, nodeId)[d]).toBe('field-2');
+    // A label whose words come past the characters a key is made from waits like a label without words.
+    const s6 = edit(s0, nodeId, { type: 'instance.listInsert' });
+    const e = fieldsOf(s6, nodeId).at(-1)!.id;
+    const long = edit(s6, nodeId, { type: 'instance.setProp', itemId: e, field: 'label', value: `${'•'.repeat(60)} Service` });
+    expect(fieldsOf(long, nodeId).at(-1)).toMatchObject({ name: 'field', [PLACEHOLDER_NAME]: true });
+    const short = edit(long, nodeId, { type: 'instance.setProp', itemId: e, field: 'label', value: 'Service' });
+    expect(fieldsOf(short, nodeId).at(-1)!.name).toBe('service');
+  });
+
+  it('moves no placeholder key when the label stays as it was, as a swap to another form leaves it (issue #4130)', () => {
+    const before = [{ id: 'a', label: 'Field', name: 'field-2', [PLACEHOLDER_NAME]: true }];
+    // The form swapped to starts its new fields as "Question": the field still has the label it had.
+    const swapped = settleFormKeys(before, [{ id: 'a', label: 'Field', name: 'field-2' }], new Set(), { name: '', label: 'Question' });
+    expect(swapped).toEqual([{ id: 'a', label: 'Field', name: 'field-2', [PLACEHOLDER_NAME]: true }]);
+    const labelled = settleFormKeys(swapped, [{ id: 'a', label: 'Service', name: 'field-2' }], new Set(), { name: '', label: 'Question' });
+    expect(labelled).toEqual([{ id: 'a', label: 'Service', name: 'service' }]);
+    // A change to the form's own field list rebuilds every row, mark and all.
+    const schema = contactForm.properties.fields;
+    expect(normalizeProp(schema, [{ ...before[0], type: 'text', required: false, placeholder: '' }], fresh(), 'Fields')).toEqual([
+      expect.objectContaining({ id: 'a', name: 'field-2', [PLACEHOLDER_NAME]: true })
+    ]);
   });
 
   it('makes the key of a signup form field from its first label too (issue #4130)', () => {
@@ -380,20 +408,52 @@ describe('keys stay distinct and stable through edits', () => {
 
   it('makes the key of a field the agent added from the label it gives it later (issue #4130)', () => {
     const { s: s0, nodeId } = withForm();
-    const s1 = edit(s0, nodeId, { type: 'instance.listInsert' }, { type: 'instance.listInsert', item: { type: 'email' } });
-    const [a, b] = fieldsOf(s1, nodeId).slice(-2);
-    expect([a.name, b.name]).toEqual(['field', 'field-2']);
-    // The agent rewrites the whole list, echoing one name and leaving out the other, and labels both the same.
+    const s1 = edit(
+      s0,
+      nodeId,
+      { type: 'instance.listInsert' },
+      { type: 'instance.listInsert', item: { type: 'email' } },
+      { type: 'instance.listInsert' },
+      { type: 'instance.listInsert' }
+    );
+    const [a, b, c, d] = fieldsOf(s1, nodeId).slice(-4);
+    expect([a.name, b.name, c.name, d.name]).toEqual(['field', 'field-2', 'field-3', 'field-4']);
+    // The agent rewrites the whole list: it echoes one name and leaves another out, and labels both the same; it names
+    // a third, freeing the key it had for a fourth labelled for it.
     const rewritten = edit(s1, nodeId, {
       type: 'instance.setProp',
       value: [
-        ...fieldsOf(s1, nodeId).slice(0, -2),
-        { id: a.id, label: 'Service', name: 'field', type: 'text' },
-        { id: b.id, label: 'Service', type: 'email' }
+        ...fieldsOf(s1, nodeId).slice(0, -4),
+        { ...a, label: 'Service' },
+        { id: b.id, label: 'Service', type: 'email' },
+        { ...c, name: 'customer' },
+        { id: d.id, label: 'Field 2', type: 'text' }
       ]
     });
-    expect(fieldsOf(rewritten, nodeId).map((f) => f.name)).toEqual(['name', 'email', 'phone', 'message', 'service', 'service-2']);
+    expect(fieldsOf(rewritten, nodeId).map((f) => f.name)).toEqual([
+      'name',
+      'email',
+      'phone',
+      'message',
+      'service',
+      'service-2',
+      'customer',
+      'field-2'
+    ]);
+    expect(fieldsOf(rewritten, nodeId).some((f) => PLACEHOLDER_NAME in f)).toBe(false);
     expect(clashWarnings(rewritten)).toEqual([]);
+    const relabelled = edit(rewritten, nodeId, { type: 'instance.setProp', itemId: c.id, field: 'label', value: 'Customer name' });
+    expect(keysOf(relabelled, nodeId)[c.id]).toBe('customer');
+    // A name sent in one item's own fields is the agent's choice, even the one the placeholder made.
+    const s2 = edit(s0, nodeId, { type: 'instance.listInsert' });
+    const e = fieldsOf(s2, nodeId).at(-1)!.id;
+    const patched = edit(s2, nodeId, { type: 'instance.setProp', itemId: e, value: { name: 'field', label: 'Service' } });
+    expect(fieldsOf(patched, nodeId).at(-1)).toMatchObject({ label: 'Service', name: 'field' });
+    // The agent reads the rows with their marks and may send them back: its tools take them, and the engine decides.
+    const issues: FieldIssue[] = [];
+    const def = s2.components[(home(s2).nodes[nodeId] as InstanceNode).definitionId];
+    checkProps(def, { fields: fieldsOf(s2, nodeId) }, s2, 'props', issues, (home(s2).nodes[nodeId] as InstanceNode).props);
+    expect(issues).toEqual([]);
   });
 
   it('keeps explicit keys when a label is translated', () => {

@@ -32,7 +32,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import { catalogueComponent, catalogueEntries, findTheme, listThemes } from '@catalogue/index';
 import { hasCollections, listsEntries } from '@shared/entry-feed';
-import { FORM_SERVICES, TURNSTILE_PROP, readsFormServices } from '@shared/form-contract';
+import { FORM_SERVICES, PLACEHOLDER_NAME, TURNSTILE_PROP, readsFormServices } from '@shared/form-contract';
 import { applyOperation } from '@pipeline/apply';
 import { definitionPack } from '@engine/install';
 import { sameValue } from '@engine/restore';
@@ -653,6 +653,8 @@ export function checkProps(
             continue;
           }
           const fs = Object.hasOwn(schema.fields, f) ? schema.fields[f] : undefined;
+          // A form field's mark the editor keeps for itself, read back with the row: settling the keys decides it again.
+          if (!fs && f === PLACEHOLDER_NAME) continue;
           if (!fs) {
             issues.push({
               field: `${itemPath}.${f}`,

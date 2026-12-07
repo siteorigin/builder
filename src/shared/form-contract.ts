@@ -584,12 +584,6 @@ export function formKeyFrom(text: string): string {
   return !name ? '' : RESERVED_KEYS.includes(name) ? `${name}-field` : name;
 }
 
-/** Whether a field's label makes a key of its own: it has words, and they are not the placeholder label's. */
-export function formLabelMakesKey(field: FormField, placeholder: unknown): boolean {
-  const own = formKeyFrom(text(field.label ?? ''));
-  return !!own && own !== formKeyFrom(text(placeholder ?? ''));
-}
-
 /** Whether a field's own name decides its key, rather than its label or its position in the form. */
 export function formNameDecides(field: FormField): boolean {
   return !!field.name && !!formKeyFrom(String(field.name));

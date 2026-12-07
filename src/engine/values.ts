@@ -68,7 +68,7 @@ import { declaredTokens } from './tokens';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { shopifyBindingProblem, type ShopifyBinding } from '@shared/shopify/connection';
 import { REQUIRED_REFUSAL, isEmptyPropValue, requiredMessage, shownValue } from '@shared/required';
-import { siteKeyTooLong } from '@shared/form-contract';
+import { PLACEHOLDER_NAME, siteKeyTooLong } from '@shared/form-contract';
 
 const own = <T>(rec: Record<string, T>, key: string): T | undefined => (Object.hasOwn(rec, key) ? rec[key] : undefined);
 
@@ -982,6 +982,9 @@ export function normalizeProp(schema: PropSchema, v: unknown, state: ProjectStat
         base ? ({ id: base.id } as ListItem) : undefined,
         base ? before.get(base.id) : undefined
       );
+      // A form field's mark the editor keeps for itself stays with its row (a definition's schema change rebuilds every
+      // placement's rows); an edit of the fields settles it again (form-keys.ts).
+      if (base?.[PLACEHOLDER_NAME] === true && !Object.hasOwn(schema.fields, PLACEHOLDER_NAME)) n[PLACEHOLDER_NAME] = true;
       seen.add(n.id);
       return n;
     });
