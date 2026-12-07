@@ -268,6 +268,23 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'projects.open-recent',
+    area: 'projects',
+    intent: 'Switch to another project I work on without going back to Welcome',
+    start: 'A project open, others on the recent list',
+    routes: ['menu:File > Open Recent > *', 'item:Toolbar:<data>'],
+    outcome:
+      'File → Open Recent lists the pinned and recent projects in Welcome’s order, same-named ones told apart, the open one and a missing one unavailable; the App menu offers the five most recent but the open one; choosing one opens it as its Welcome card does, and a folder gone since it was listed is looked for with Find folder…',
+    scenario: 'unit fixtures · none',
+    proof: [
+      { test: 'tests/unit/app-menu.test.ts', kind: 'unit', step: 'lists Welcome’s projects in File → Open Recent' },
+      { test: 'tests/unit/menu-commands.test.ts', kind: 'unit', step: 'carries Open Recent’s project to the editor' },
+      { test: 'tests/unit/recent-places.test.ts', kind: 'unit' },
+      { test: 'tests/unit/pinned-recents.test.ts', kind: 'unit', step: 'the menus that list the recent projects hear of every change' }
+    ],
+    gaps: [{ missing: 'No e2e script chooses a project from File → Open Recent or the App menu yet', owner: 'projects' }]
+  },
+  {
     id: 'projects.open-folder',
     area: 'projects',
     intent: 'Open a project by its folder where the file picker cannot choose folders',
