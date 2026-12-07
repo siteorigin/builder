@@ -62,7 +62,7 @@ export function deviceIdentity(grant: GrantRecord): DeviceIdentity {
  */
 export function submissionBody(brief: Brief, record: DraftRecord): SubmissionBody {
   const note = record.note.trim();
-  const base = {
+  const base: Omit<SubmissionBody, 'target' | 'draft'> = {
     v: EDITORIAL_VERSION,
     assignmentId: brief.assignmentId,
     baseDigest: brief.baseDigest,
