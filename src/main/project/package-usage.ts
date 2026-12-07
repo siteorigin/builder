@@ -6,7 +6,7 @@
  * so (`complete: false`), so a package it found no use of is never called unused.
  */
 import { constants as fsConstants, promises as fs } from 'node:fs';
-import { join, posix } from 'node:path';
+import { isAbsolute, join, posix, relative, sep } from 'node:path';
 import type { PackageSpot, PackageUsage } from '@shared/api';
 import { MAX_CODE_FILE_BYTES } from '@shared/code-workspace';
 import type { ComponentDefinition } from '@shared/types';
@@ -26,9 +26,11 @@ const SCANNED_ONLY = /\.(?:jsx|tsx|scss|sass|less)$/i;
  * The project's own build configuration at its root (`vite.config.ts`, `svelte.config.js`, `postcss.config.js`, …),
  * which runs as code when the site is built: the packages it imports count, and those of the project's files it imports.
  */
-const ROOT_CONFIG = /^[\w.-]+\.config\.(?:[cm]?[jt]s)$/;
-/** How a module a config imports by a relative path may be spelled on disk. */
-const LOCAL_ENDINGS = ['', '.js', '.ts', '.mjs', '.mts', '.cjs', '.cts', '/index.js', '/index.ts'];
+const ROOT_CONFIG = /^[^/\\]+\.config\.(?:[cm]?[jt]s)$/;
+/** How a module a config imports by a relative path may be spelled on disk, in the order Node and Vite try them. */
+const LOCAL_ENDINGS = ['', '.js', '.ts', '.mjs', '.mts', '.cjs', '.cts', '.jsx', '.tsx', '/index.js', '/index.ts', '/index.mjs'];
+/** The most of the project's own files outside src/ the configs lead the scan to. */
+const MAX_CONFIG_FILES = 200;
 
 /** The most bytes of the project's own files one scan reads. */
 export const MAX_SCAN_BYTES = 16 * 1024 * 1024;
@@ -242,13 +244,24 @@ function scriptSpecs(code: string): Found[] {
   return codeSpecs(code);
 }
 
+/**
+ * Sass or Less with its comments blanked, offsets kept: `/* … *\/`, and `//` to the line's end where it starts a line or
+ * follows a space or a rule's punctuation, never the `//` of an unquoted `url(https://…)`.
+ */
+function sassWithoutComments(text: string): string {
+  const blank = (s: string) => s.replace(/[^\n]/g, ' ');
+  return text
+    .replace(/\/\*[\s\S]*?(?:\*\/|$)/g, blank)
+    .replace(/(^|[\s;{}])(\/\/[^\n]*)/gm, (_, before: string, c: string) => before + blank(c));
+}
+
 /** The modules a file names, read as its extension says. */
 function specsOf(path: string, text: string): Found[] {
   const ext = path.slice(path.lastIndexOf('.')).toLowerCase();
   if (ext === '.svelte') return svelteSpecs(text);
   if (ext === '.css') return cssSpecs(text);
   // Sass and Less have line comments too: blanked as code's are, strings kept.
-  if (ext === '.scss' || ext === '.sass' || ext === '.less') return cssSpecs(withoutComments(text));
+  if (ext === '.scss' || ext === '.sass' || ext === '.less') return cssSpecs(sassWithoutComments(text));
   if (['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts'].includes(ext)) return scriptSpecs(text);
   // JSX, which the parser doesn't read, is looked through as text.
   if (ext === '.jsx' || ext === '.tsx') return codeSpecs(text, 0, JSX_PATTERNS);
@@ -447,15 +460,25 @@ export function scriptCommands(script: string): ScriptCommand[] {
         const load = eq ? { at: at + eq[1].length + 1, word: eq[2] } : NODE_LOADS.has(word) ? words[i + 1] : undefined;
         if (load && !load.op) {
           if (!eq) i++;
-          if (!/^[./]/.test(load.word)) out.push({ at: load.at, word: load.word, pkg: true });
-        }
+          // A package by its name, or by its installed path (`-r ./node_modules/dotenv/config.js`).
+          const installed = /^(?:\.\/)?node_modules\//.exec(load.word);
+          if (installed) out.push({ at: load.at + installed[0].length, word: load.word.slice(installed[0].length), pkg: true });
+          else if (!/^[./]/.test(load.word)) out.push({ at: load.at, word: load.word, pkg: true });
+        } else if (!word.startsWith('-'))
+          current = null; // Node's options end at the script it runs: the rest are its.
+        else if (word === '--') current = null;
       }
       continue;
     }
     if (mode === 'manager') {
       // Its own options first (`pnpm --silent eslint`).
       if (word.startsWith('-')) continue;
-      if (MANAGER_RUNS.has(word)) mode = manager === 'npm' && (word === 'run' || word === 'run-script') ? 'args' : 'runner';
+      if (MANAGER_RUNS.has(word)) {
+        const runsScript = word === 'run' || word === 'run-script';
+        mode = manager === 'npm' && runsScript ? 'args' : 'runner';
+        // `pnpm exec eslint` runs the eslint command even beside a script named eslint.
+        if (!runsScript) manager = null;
+      }
       // `yarn eslint .` and `pnpm eslint .` run eslint, or the script of that name; `npm eslint` is no command.
       else if (manager !== 'npm' && !MANAGER_OWN.has(word)) {
         out.push({ at, word, script: true });
@@ -587,7 +610,15 @@ async function scriptSpots(dir: string, text: string, lock: string | null): Prom
       // The command as written in the file: its offset in the value, counted in the value's JSON spelling.
       const offset = value < 0 ? Math.max(0, key) : value + 1 + (spelled ??= jsonOffsets(command))[at];
       for (const name of owners)
-        spots.push({ name, subpath: null, spec: word, kind: 'script', file: 'package.json', script, ...lineColumn(starts, offset) });
+        spots.push({
+          name,
+          subpath: named ? (packageSpec(word)?.subpath ?? null) : null,
+          spec: word,
+          kind: 'script',
+          file: 'package.json',
+          script,
+          ...lineColumn(starts, offset)
+        });
     }
   }
   return { spots, uncertain: [...uncertain] };
@@ -651,26 +682,57 @@ export async function scanPackageUsage(input: PackageScanInput): Promise<Package
   } catch {
     complete = false;
   }
-  const queue = [...rootNames];
-  const seen = new Set(queue);
+  // Each is placed by where it really is, so a folder linked out of the project or back into it is never followed.
+  const root = await fs.realpath(input.dir).catch(() => null);
+  const inside = async (path: string): Promise<string | null> => {
+    if (!root) return null;
+    const real = await fs.realpath(join(input.dir, ...path.split('/'))).catch(() => null);
+    if (!real) return null;
+    const rel = relative(root, real);
+    if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null;
+    const own = rel.split(sep).join('/');
+    return own.split('/').includes('node_modules') ? null : own;
+  };
+  const queue: string[] = [];
+  const seen = new Set<string>();
+  for (const name of rootNames) {
+    const own = await inside(name);
+    if (own && !seen.has(own)) (seen.add(own), queue.push(own));
+  }
   while (queue.length) {
     const file = queue.shift()!;
+    const st = await fs.stat(join(input.dir, ...file.split('/'))).catch(() => null);
+    if (!st?.isFile()) continue;
+    if (st.size > MAX_CODE_FILE_BYTES) {
+      complete = false;
+      continue;
+    }
+    if (!take(st.size)) continue;
     const got = await readText(join(input.dir, ...file.split('/')), MAX_CODE_FILE_BYTES);
     if (got === 'too-large') complete = false;
-    if (got === 'too-large' || got.text === null || !take(got.bytes)) continue;
+    if (got === 'too-large' || got.text === null) continue;
     spots.push(...spotsIn(file, got.text));
     for (const { spec } of specsOf(file, got.text)) {
       if (!spec.startsWith('./') && !spec.startsWith('../')) continue;
+      // A backslash may be a separator where it runs: not a path this walk can place.
+      if (spec.includes('\\')) {
+        complete = false;
+        continue;
+      }
       const base = posix.normalize(posix.join(posix.dirname(file), spec.replace(/[?#].*$/, '')));
-      // Under src/ it is read with the rest; outside the project or in installed packages, never.
-      if (base.startsWith('../') || base === '..' || base.startsWith('src/') || base.split('/').includes('node_modules')) continue;
+      // Under src/ it is read with the rest; outside the project, never.
+      if (base.startsWith('../') || base === '..' || base.startsWith('src/')) continue;
       for (const ending of LOCAL_ENDINGS) {
         const candidate = `${base}${ending}`;
-        if (seen.has(candidate) || !/\.[cm]?[jt]s$/.test(candidate)) continue;
-        const st = await fs.lstat(join(input.dir, ...candidate.split('/'))).catch(() => null);
+        if (!/\.[cm]?[jt]sx?$/.test(candidate)) continue;
+        const st = await fs.stat(join(input.dir, ...candidate.split('/'))).catch(() => null);
         if (!st?.isFile()) continue;
-        seen.add(candidate);
-        queue.push(candidate);
+        // The first spelling that exists is the module, read once however many files import it.
+        const own = await inside(candidate);
+        if (own && !own.startsWith('src/') && !seen.has(own)) {
+          if (seen.size >= MAX_CONFIG_FILES) complete = false;
+          else (seen.add(own), queue.push(own));
+        }
         break;
       }
     }

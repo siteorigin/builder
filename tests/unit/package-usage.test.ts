@@ -3,7 +3,7 @@
  * own under src/, stylesheets and package.json's scripts, offline, and says each spot exactly. Bounded, it says when it
  * stopped short, so a package it found no use of is never taken for unused.
  */
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -217,18 +217,62 @@ describe('scanPackageUsage (#4633)', () => {
     ]);
   });
 
+  it('never follows a config’s import out of the project, and reads each helper once, as the first spelling that exists', async () => {
+    const outside = project({ 'plugins.js': `import 'outside-only';\n` });
+    const dir = project({
+      'vite.config.js': `import './linked/plugins.js';\nimport './..\\\\outside.js';\nimport './helper';\nimport './ui/Button';\n`,
+      'other.config.cjs': `require('./helper');\n`,
+      'helper.js': `import 'helper-file';\n`,
+      'helper/index.js': `import 'helper-folder';\n`,
+      'ui/Button.tsx': `import { clsx } from 'clsx';\n`
+    });
+    symlinkSync(outside, join(dir, 'linked'), 'dir');
+    symlinkSync(dir, join(dir, 'loop'), 'dir');
+    const scan = await scanPackageUsage({ dir, appWrites: none, components: {} });
+    expect(scan.spots.map((s) => [s.file, s.name])).toEqual([
+      ['helper.js', 'helper-file'],
+      ['ui/Button.tsx', 'clsx']
+    ]);
+    // The backslashed path couldn't be placed, so the scan doesn't claim to have read everything.
+    expect(scan.complete).toBe(false);
+  });
+
+  it('reads Sass’s comments as comments but never an unquoted url’s slashes as one', async () => {
+    const dir = project({
+      'src/styles/app.scss': `$logo: url(https://example.com/logo.svg); @use "sass-kit";\n/* @use "block-comment"; */\n`
+    });
+    const scan = await scanPackageUsage({ dir, appWrites: none, components: {} });
+    expect(scan.spots.map((s) => [s.name, s.line, s.column])).toEqual([['sass-kit', 1, 49]]);
+  });
+
   it('reads what Node loads first as a use, and never a script’s own name as a package', async () => {
     const dir = project({
       'package.json': JSON.stringify({
-        scripts: { lint: 'echo ok', check: 'npm run lint && pnpm lint', seed: 'node --import tsx scripts/seed.ts' },
-        devDependencies: { lint: '1.0.0', tsx: '4.0.0' }
+        scripts: {
+          lint: 'echo ok',
+          check: 'npm run lint && pnpm lint',
+          seed: 'node --import tsx scripts/seed.ts',
+          eslint: 'echo ok',
+          go: 'pnpm exec eslint .',
+          env: 'node -r ./node_modules/dotenv/config.js app.js',
+          cli: 'node cli.js -- --import vitest'
+        },
+        devDependencies: { lint: '1.0.0', tsx: '4.0.0', eslint: '9.0.0', dotenv: '16.0.0', vitest: '3.0.0' }
       }),
+      'node_modules/eslint/package.json': JSON.stringify({ bin: { eslint: 'x.js' } }),
+      'node_modules/dotenv/package.json': JSON.stringify({ name: 'dotenv' }),
+      'node_modules/vitest/package.json': JSON.stringify({ bin: { vitest: 'x.js' } }),
       'node_modules/lint/package.json': JSON.stringify({ bin: { lint: 'x.js' } }),
       'node_modules/tsx/package.json': JSON.stringify({ bin: { tsx: 'x.js' } })
     });
     const scan = await scanPackageUsage({ dir, appWrites: none, components: {} });
     expect(usageOf(scan, 'lint')).toMatchObject({ spots: [], complete: true });
     expect(usageOf(scan, 'tsx').spots.map((s) => s.script)).toEqual(['seed']);
+    // `pnpm exec` runs the command, not the script of that name.
+    expect(usageOf(scan, 'eslint').spots.map((s) => s.script)).toEqual(['go']);
+    expect(usageOf(scan, 'dotenv').spots.map((s) => [s.script, s.subpath])).toEqual([['env', 'config.js']]);
+    // What follows the script Node runs is the script's.
+    expect(usageOf(scan, 'vitest').spots).toEqual([]);
   });
 
   it('says it stopped short when a folder is deeper than it reads, or can’t be read', async () => {
