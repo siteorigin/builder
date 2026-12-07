@@ -40,6 +40,12 @@ const normal = (text: string) =>
  */
 const CLAUSE_END = /(?:[.!?;:,…]+(?=\s|$)|[。！？]+)/u;
 
+/** Abbreviations whose full stop ends no sentence: "Use the label e.g. Send." is words. */
+const ABBREVIATION = /(?:^|\s)(?:e\.g|i\.e|etc|vs|cf|approx|mr|mrs|ms|dr|st|no)\.\s*$/iu;
+
+/** Whether a clause ends a sentence: with a full stop, question or exclamation mark, not an abbreviation's. */
+const endsSentence = (clause: string) => /[.!?…。！？]\s*$/u.test(clause) && !ABBREVIATION.test(clause);
+
 /**
  * One stretch's words, as words and commands in the order they were said. Words between commands are kept exactly as
  * Whisper wrote them; a command's own punctuation goes with it, and so does the comma of the pause before it.
@@ -68,7 +74,7 @@ export function parseDictation(text: string): DictationPart[] {
   };
   clauses.forEach((clause, i) => {
     const command = COMMANDS.get(normal(clause));
-    const sends = command === 'send' && i === clauses.length - 1 && (i === 0 || /[.!?…。！？]\s*$/u.test(clauses[i - 1]!));
+    const sends = command === 'send' && i === clauses.length - 1 && (i === 0 || endsSentence(clauses[i - 1]!));
     if (command && (command !== 'send' || sends)) {
       flush(true);
       parts.push({ kind: 'command', command });

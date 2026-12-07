@@ -74,10 +74,15 @@ interface Attempt {
   checking: boolean;
   /** Stopped (a hold released) while the model was checked for. */
   released: boolean;
+  /** The words this dictation wrote last, until a command: what a "send" after them would follow. */
+  lastWords: string | null;
   slowSaid: boolean;
 }
 
 const IDLE: ComposerDictationState = { phase: 'idle', mode: null, download: null, partial: '' };
+
+/** Words that lead into what follows them (a colon, an opening quote or bracket): a "send" after them is a word. */
+const opensQuote = (words: string) => /[:"“‘([]\s*$/u.test(words);
 
 const progressOf = (s: DictationModelStatus) =>
   s.state === 'ready' ? 1 : s.state === 'none' || !s.total ? 0 : Math.min(1, s.received / s.total);
@@ -142,7 +147,9 @@ export class ComposerDictation {
     if (held < HOLD_MS && this.st.mode === null) this.set({ mode: 'hands-free' });
     else {
       this.set({ mode: 'hold' });
-      this.stop();
+      // Let go while the model is looked for: a missing one is still downloaded, then listens hands-free.
+      if (this.attempt.checking) this.attempt.released = true;
+      else this.stop();
     }
   }
 
@@ -155,12 +162,13 @@ export class ComposerDictation {
     else if (phase !== 'finishing') this.stop();
   }
 
-  /** Stop listening: what was said is still written. Before it listens, it is given up on. */
+  /**
+   * Stop listening (pressed again): what was said is still written. Before it listens (the model looked for or
+   * downloading, the microphone opening), it is given up on, and never listens later.
+   */
   stop(): void {
     const a = this.attempt;
     if (!a) return;
-    // Released while the model is looked for: a missing one is still downloaded, then listens hands-free.
-    if (a.checking) return void (a.released = true);
     // Nothing has been heard yet (the model downloading, or the microphone still opening): it is given up on.
     if (!a.session) return this.cancel();
     // The preview shown stays until the stretch's final words replace it.
@@ -239,6 +247,7 @@ export class ComposerDictation {
       offModels: null,
       checking: true,
       released: false,
+      lastWords: null,
       slowSaid: false
     };
     this.attempt = a;
@@ -356,11 +365,20 @@ export class ComposerDictation {
       if (p.kind === 'text') {
         const r = this.host.write(p.text);
         if (r) this.wrote(r, true);
+        a.lastWords = r ? p.text : a.lastWords;
       } else if (p.command === 'newline') {
         const r = this.host.writeBreak('\n\n');
         if (r) this.wrote(r, false);
-      } else if (p.command === 'scratch') this.scratch();
-      else {
+        a.lastWords = null;
+      } else if (p.command === 'scratch') {
+        this.scratch();
+        a.lastWords = null;
+      } else if (a.lastWords !== null && opensQuote(a.lastWords)) {
+        // "Send" after words that lead into what comes next ("Use the label:", "Call it “"): the words it is.
+        const r = this.host.write(text.trim());
+        if (r) this.wrote(r, true);
+        a.lastWords = text;
+      } else {
         // "Send": listening ends, whatever is still being said, and the message goes as Enter sends it.
         this.cancel();
         this.host.submit();

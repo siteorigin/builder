@@ -43,6 +43,12 @@ describe('spoken commands', () => {
     expect(parseDictation('Use the label: Send.')).toEqual([{ kind: 'text', text: 'Use the label: Send.' }]);
     expect(parseDictation('Make it blue, send.')).toEqual([{ kind: 'text', text: 'Make it blue, send.' }]);
     expect(parseDictation('Send. Make it blue.')).toEqual([{ kind: 'text', text: 'Send. Make it blue.' }]);
+    expect(parseDictation('Use the label e.g. Send.')).toEqual([{ kind: 'text', text: 'Use the label e.g. Send.' }]);
+    expect(parseDictation('Make it blue; send.')).toEqual([{ kind: 'text', text: 'Make it blue; send.' }]);
+    expect(parseDictation('Is it blue? Send!')).toEqual([
+      { kind: 'text', text: 'Is it blue?' },
+      { kind: 'command', command: 'send' }
+    ]);
   });
 
   it('keeps the words between commands exactly as written: decimals, addresses and spacing', () => {
@@ -69,6 +75,7 @@ describe('spoken commands', () => {
     expect(joinDictated('First\n\n', 'add a button')).toBe('Add a button');
     expect(joinDictated('Call it (', 'the hero')).toBe('the hero');
     expect(joinDictated('Call it “', 'the hero')).toBe('the hero');
+    expect(joinDictated('Call it ‘', 'the hero')).toBe('the hero');
     expect(joinDictated('Make the', 'heading', 'bigger')).toBe(' heading ');
     expect(joinDictated('Make the', 'heading', '.')).toBe(' heading');
   });
@@ -78,7 +85,7 @@ describe('spoken commands', () => {
 type Said = DictationEvent extends infer E ? (E extends DictationEvent ? Omit<E, 'session'> : never) : never;
 
 /** A composer box as text and a caret, with dictation's writes as the host makes them. */
-function stand(opts: { models?: Partial<Record<DictationTier, DictationStatus['models'][DictationTier]>> } = {}) {
+function stand(opts: { models?: Partial<Record<DictationTier, DictationStatus['models'][DictationTier]>>; tier?: DictationTier } = {}) {
   const box = { text: '', caret: 0 };
   const log = {
     toasts: [] as Array<{ text: string; kind: string; action?: string }>,
@@ -100,6 +107,15 @@ function stand(opts: { models?: Partial<Record<DictationTier, DictationStatus['m
     box.caret = start + text.length;
     return { start, end: box.caret, text };
   };
+  const statusOf = (): DictationStatus => ({
+    folder: '/m',
+    failed: {},
+    microphone: 'granted',
+    models: { fast: { state: 'none' }, balanced: { state: 'ready' }, best: { state: 'ready' }, ...opts.models }
+  });
+  /** The status answers once this settles: held to act while the model is still looked for. */
+  let statusGate: Promise<void> = Promise.resolve();
+  let answerStatus: () => void = () => {};
   const host: ComposerDictationHost = {
     start: (h, signal, tier) => {
       log.starts++;
@@ -110,18 +126,16 @@ function stand(opts: { models?: Partial<Record<DictationTier, DictationStatus['m
         signal.addEventListener('abort', () => resolve({ ok: false, reason: 'stopped', message: 'Dictation was stopped.' }));
       });
     },
-    status: async () => ({
-      folder: '/m',
-      failed: {},
-      microphone: 'granted',
-      models: { fast: { state: 'none' }, balanced: { state: 'ready' }, best: { state: 'none' }, ...opts.models }
-    }),
+    status: async () => {
+      await statusGate;
+      return statusOf();
+    },
     download: async (tier) => void log.downloads.push(tier),
     onModels: (cb) => {
       modelListeners.add(cb);
       return () => void modelListeners.delete(cb);
     },
-    tier: () => 'balanced',
+    tier: () => opts.tier ?? 'balanced',
     write: (words) => insert(joinDictated(box.text.slice(0, box.caret), words, box.text.slice(box.caret))),
     writeBreak: (text) => insert(text),
     erase: (r) => {
@@ -179,7 +193,12 @@ function stand(opts: { models?: Partial<Record<DictationTier, DictationStatus['m
     model: (change: DictationModelChange) => {
       for (const cb of [...modelListeners]) cb(change);
     },
-    modelListeners
+    modelListeners,
+    /** Hold the status until `answerStatus`. */
+    holdStatus: () => {
+      statusGate = new Promise<void>((resolve) => (answerStatus = resolve));
+    },
+    answerStatus: () => answerStatus()
   };
 }
 
@@ -355,6 +374,18 @@ describe('a dictation’s words in the composer', () => {
     expect(s.log.submitted).toHaveLength(1);
   });
 
+  it('writes “send” as a word after words that lead into it, sending nothing', async () => {
+    const s = stand();
+    s.d.toggle();
+    await s.listening();
+    s.say({ type: 'text', text: 'Use the label:' });
+    s.say({ type: 'text', text: 'Send.' });
+    s.say({ type: 'text', text: 'Keep it blue.' });
+    expect(s.log.submitted).toEqual([]);
+    expect(s.box.text).toBe('Use the label: Send. Keep it blue.');
+    expect(s.d.state.phase).toBe('listening');
+  });
+
   it('writes nothing once cancelled, a final still on its way included', async () => {
     const s = stand();
     s.d.toggle();
@@ -467,6 +498,52 @@ describe('a dictation’s model and problems', () => {
     await s.settle();
     expect(s.log.downloads).toEqual([]);
     expect(s.d.state.phase).toBe('idle');
+  });
+
+  it('never listens later once pressed again while the model was looked for', async () => {
+    for (const models of [{ balanced: { state: 'none' as const } }, {}]) {
+      const s = stand({ models });
+      s.holdStatus();
+      s.d.press();
+      s.d.release();
+      // A second tap, then the keyboard, before the status answers.
+      s.d.press();
+      s.d.release();
+      expect(s.d.state.phase).toBe('idle');
+      s.answerStatus();
+      await s.settle();
+      s.model({ tier: 'balanced', status: { state: 'ready' } });
+      await s.settle();
+      expect(s.log.starts).toBe(0);
+      expect(s.log.downloads).toEqual([]);
+      expect(s.modelListeners.size).toBe(0);
+    }
+  });
+
+  it('listens with the tier it saw ready, once a hold released while it was looked for has downloaded it', async () => {
+    const s = stand({ tier: 'best', models: { best: { state: 'none' } } });
+    s.holdStatus();
+    s.d.press();
+    s.advance(HOLD_MS + 50);
+    s.d.release();
+    s.answerStatus();
+    await s.settle();
+    expect(s.log.downloads).toEqual(['best']);
+    s.model({ tier: 'best', status: { state: 'ready' } });
+    await s.listening();
+    expect(s.log.tiers).toEqual(['best']);
+    expect(s.d.state).toMatchObject({ phase: 'listening', mode: 'hands-free' });
+  });
+
+  it('stops waiting when the model is removed while it was looked for', async () => {
+    const s = stand({ models: { balanced: { state: 'downloading', received: 1, total: 100 } } });
+    s.holdStatus();
+    s.d.toggle();
+    s.model({ tier: 'balanced', status: { state: 'none' } });
+    s.answerStatus();
+    await s.settle();
+    expect(s.d.state.phase).toBe('idle');
+    expect(s.log.downloads).toEqual([]);
   });
 
   it('offers the Fast model once when decoding is slow, as a toast', async () => {

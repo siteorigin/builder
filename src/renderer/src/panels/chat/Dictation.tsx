@@ -10,7 +10,9 @@ import { Tooltip } from '../../components/Tooltip';
 import type { ComposerDictation, ComposerDictationState } from '../../lib/dictation/composer';
 
 export function useDictationState(dictation: ComposerDictation): ComposerDictationState {
-  return useSyncExternalStore(dictation.subscribe, () => dictation.state);
+  const now = () => dictation.state;
+  // The same on a server render (the editor's prompts are rendered so in tests): dictation is idle there.
+  return useSyncExternalStore(dictation.subscribe, now, now);
 }
 
 const percent = (progress: number) => Math.floor(progress * 100);

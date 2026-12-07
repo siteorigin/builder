@@ -3264,8 +3264,11 @@ export function Chat() {
   const dictationPoint = (shown: { text: string; mentions: Array<{ start: number; end: number }> }): number => {
     const box = taRef.current;
     const last = dictatedTo.current;
+    const mine = !!last && last.draft === selectChatDraft(getState());
+    // The author's caret while they are in the box showing the draft. Out of it, nobody has moved the caret since
+    // dictation wrote (a click would have focused the box), and the box may only just have been given its new words.
     let at =
-      box && box.value === shown.text ? box.selectionEnd : last && last.draft === selectChatDraft(getState()) ? last.at : shown.text.length;
+      box && box.value === shown.text && (document.activeElement === box || !mine) ? box.selectionEnd : mine ? last!.at : shown.text.length;
     at = Math.min(at, shown.text.length);
     return shown.mentions.find((m) => at > m.start && at < m.end)?.end ?? at;
   };
@@ -3292,8 +3295,8 @@ export function Chat() {
       const want = shownDraft(next).text;
       requestAnimationFrame(() => {
         const ta = taRef.current;
-        if (!ta || ta.value !== want) return;
-        if (document.activeElement !== ta) ta.setSelectionRange(caretAt, caretAt);
+        if (!ta || ta.value !== want || dictatedTo.current?.draft !== next) return;
+        ta.setSelectionRange(caretAt, caretAt);
         sizeToFit(ta);
       });
     }
@@ -3303,6 +3306,9 @@ export function Chat() {
   dictationEdits.current = {
     write: (make) => {
       if (!dictationWritable()) return null;
+      // The draft changed since dictation last wrote, by other means (replaced from a queued message, say): what it
+      // wrote before can no longer be told from the rest, so none of it is scratched.
+      if (dictatedTo.current && dictatedTo.current.draft !== selectChatDraft(getState())) dictation.edited();
       // The draft as it is now: the words just written may not have been shown yet.
       const shown = shownDraft(selectChatDraft(getState()));
       const at = dictationPoint(shown);
@@ -3334,6 +3340,8 @@ export function Chat() {
       submitComposer();
     }
   };
+  // Interim words put away by a click come back with the next ones (and the next dictation's).
+  if (interimHidden !== null && dictationState.partial !== interimHidden) setInterimHidden(null);
   /** What is being dictated, painted at the caret until its words are written (#4536). */
   const interim =
     !asking && dictationState.partial && dictationState.partial !== interimHidden
