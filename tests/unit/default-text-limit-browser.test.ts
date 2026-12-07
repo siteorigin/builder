@@ -8,7 +8,8 @@ import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import '../../src/renderer/src/panels/prop-editors/scalar-editor';
+import '../../src/renderer/src/panels/prop-editors/scalar-editor.tsx?raw';
+import '../../src/renderer/src/panels/PropEditors.css?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://default-text-limit.test';
@@ -23,7 +24,7 @@ const ENTRY = [
   'function App() {',
   "  const [value, setValue] = useState('Saved heading');",
   "  const onChange = (v) => { window.commits.push(v); if (v.length > 2000) return false; setValue(v); };",
-  "  return h('div', { style: { width: '320px', padding: '16px' } }, h(ScalarEditor, { schema: { type: 'string', label: 'Heading' }, value, onChange, state: {}, label: 'Heading' }), h('button', null, 'Elsewhere'));",
+  "  return h('div', { style: { width: '320px', padding: '16px' } }, h('button', null, 'Elsewhere'), h(ScalarEditor, { schema: { type: 'string', label: 'Heading' }, value, onChange, state: {}, label: 'Heading' }));",
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));"
 ].join('\n');
@@ -32,7 +33,9 @@ const BRIDGE = `
   const any = () => new Proxy(function () {}, { get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any()), apply: () => any() });
   window.builder = any();
 `;
-const css = ['tokens', 'reset', 'primitives'].map((n) => readFileSync(resolve(`src/renderer/src/styles/${n}.css`), 'utf8')).join('\n');
+const css = [...['tokens', 'reset', 'primitives'].map((n) => `src/renderer/src/styles/${n}.css`), 'src/renderer/src/panels/PropEditors.css']
+  .map((n) => readFileSync(resolve(n), 'utf8'))
+  .join('\n');
 
 async function bundle(): Promise<string> {
   const out = (await build({
@@ -103,5 +106,13 @@ describe.skipIf(!browserInstalled)('a text property without its own limit', { ti
     expect(await box.inputValue()).toBe(long);
     expect(await box.getAttribute('aria-invalid')).toBe('true');
     expect(await page.evaluate<number>('window.commits.length')).toBe(0);
+  });
+
+  it('leaves room for the count at the right of a focused one-line field', async () => {
+    const box = page.getByRole('textbox', { name: 'Heading' });
+    await box.focus();
+    await expect
+      .poll(() => page.evaluate<number>("Number.parseFloat(getComputedStyle(document.querySelector('textarea')).paddingRight)"))
+      .toBeGreaterThan(20);
   });
 });
