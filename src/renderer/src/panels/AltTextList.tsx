@@ -62,8 +62,11 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLDivElement>(null);
-  /** The row to focus once the list shows the change just saved. */
-  const focusAfter = useRef<{ key: string; next: string | null } | null>(null);
+  /**
+   * The row to focus once the list shows the change just saved (the project at `revision` or later): its Edit, or when
+   * the change took it out of the list, the next row's.
+   */
+  const focusAfter = useRef<{ key: string; next: string | null; revision: number } | null>(null);
   const summaryId = useId();
   const errorId = useId();
 
@@ -94,7 +97,7 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
   // After a save, focus goes back to the row's Edit, or, when the row left the list, to the next row, or the filter.
   useEffect(() => {
     const at = focusAfter.current;
-    if (!at) return;
+    if (!at || (snap?.revision ?? 0) < at.revision) return;
     focusAfter.current = null;
     const list = listRef.current;
     const button = (key: string | null) =>
@@ -113,7 +116,7 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
   const cancel = (key: string) => {
     setEditing(null);
     setError(null);
-    focusAfter.current = { key, next: null };
+    focusAfter.current = { key, next: null, revision: 0 };
   };
   const open = (r: AltRow) => {
     if (busy) return;
@@ -155,7 +158,11 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
       if (!done) return setError('The alt text could not be saved. Try again.');
       // The row after this one, in case the change takes this one out of the list.
       const order = groups.flatMap((g) => g.rows.map((r) => r.key));
-      focusAfter.current = { key: at.key, next: order[order.indexOf(at.key) + 1] ?? order[order.indexOf(at.key) - 1] ?? null };
+      focusAfter.current = {
+        key: at.key,
+        next: order[order.indexOf(at.key) + 1] ?? order[order.indexOf(at.key) - 1] ?? null,
+        revision: done.revision
+      };
       setEditing(null);
       setError(null);
       setSaid(`Saved the alt text of ${where}.`);

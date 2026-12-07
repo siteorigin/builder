@@ -152,8 +152,8 @@ describe.skipIf(!browserInstalled)('the alt text list, in a browser (#4143)', { 
     expect(await hero.locator('.alt-list-state').textContent()).toBe('No alt text');
 
     await hero.getByRole('button', { name: /^Edit the alt text of Image on Home/ }).click();
-    const field = page.getByLabel('Alt text of Image on Home');
-    expect(await field.evaluate((el) => el === document.activeElement)).toBe(true);
+    const field = page.getByLabel('Alt text of Image on Home', { exact: true });
+    expect(await field.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
     await field.fill(WORDS);
     await field.press('Enter');
     const heroField = altRows(state).find((r) => r.field.nodeId === heroId && r.status === 'none')!.field;
@@ -167,7 +167,7 @@ describe.skipIf(!browserInstalled)('the alt text list, in a browser (#4143)', { 
     await receive(after, 2);
     await expect.poll(() => hero.count()).toBe(0);
     expect(await page.locator('.alt-list-row').count()).toBe(missing.length - 1);
-    expect(await page.evaluate(() => !!document.activeElement?.closest('.alt-list, .seg, [role="radiogroup"]'))).toBe(true);
+    expect(await page.evaluate(`!!document.activeElement?.closest('.alt-list')`)).toBe(true);
 
     // Under All images it reads its new words.
     await page.getByRole('radio', { name: /All images/ }).click();
@@ -180,7 +180,7 @@ describe.skipIf(!browserInstalled)('the alt text list, in a browser (#4143)', { 
     await open(state);
     const hero = row(heroId);
     await hero.getByRole('button', { name: /^Edit the alt text/ }).click();
-    const field = page.getByLabel('Alt text of Image on Home');
+    const field = page.getByLabel('Alt text of Image on Home', { exact: true });
     await field.fill('   ');
     await field.press('Enter');
     expect(await page.getByRole('alert').textContent()).toBe('Write what the picture shows, or open it to mark it decorative.');
@@ -189,6 +189,6 @@ describe.skipIf(!browserInstalled)('the alt text list, in a browser (#4143)', { 
     expect(await page.evaluate('so.modal()?.kind')).toBe('alt-text');
     expect(await applied()).toEqual([]);
     // Focus is back on the row's Edit.
-    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('Edit');
+    expect(await page.evaluate('document.activeElement?.textContent')).toBe('Edit');
   });
 });
