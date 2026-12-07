@@ -832,12 +832,20 @@ export function HealthModal() {
       Object.hasOwn(st.components, d.owner.id)
         ? d.owner.id
         : null;
+    // What a code component renders (#4555): its code at that line, for whoever may edit code here. Otherwise the
+    // element that shows it, as for any other finding.
+    const line =
+      d.codeLocation && !role && codeEnabled && !readOnly && Object.hasOwn(st.components, d.codeLocation.definitionId)
+        ? d.codeLocation
+        : null;
     // A sample contact detail from the starter: replaced everywhere at once, changed in Site settings, or kept.
     const sample = sampleKindOf(d);
     // A form's settings or a site setting: opened where it is fixed, as an export's notes do.
     const dest =
-      asset || outlinePage || code ? null : reachable(destinationForDiagnostic(st, d) ?? seoDestinations.get(diagnosticKey(d)), role, st);
-    const target = asset || outlinePage || dest ? null : reachableTarget(diagnosticTarget(st, d), role, st);
+      asset || outlinePage || code || line
+        ? null
+        : reachable(destinationForDiagnostic(st, d) ?? seoDestinations.get(diagnosticKey(d)), role, st);
+    const target = asset || outlinePage || line || dest ? null : reachableTarget(diagnosticTarget(st, d), role, st);
     const lead = rest === undefined ? assetLead(st, d) : null;
     const open = sample ? (
       <SampleActions kind={sample} state={st} readOnly={readOnly} onKept={keptContact} />
@@ -858,6 +866,13 @@ export function HealthModal() {
       </button>
     ) : code ? (
       <button className="btn btn-sm" onClick={() => setState({ modal: { kind: 'source', definitionId: code } })}>
+        Edit code
+      </button>
+    ) : line ? (
+      <button
+        className="btn btn-sm"
+        onClick={() => setState({ modal: { kind: 'code-workspace', component: line.definitionId, line: line.line, column: line.column } })}
+      >
         Edit code
       </button>
     ) : dest ? (

@@ -2149,6 +2149,28 @@ export function accessibilityProblems(
   return { controls, videos };
 }
 
+/** The code components a tree renders, each at the element of the tree that shows it (#4555). */
+export function codePlacements(
+  state: ProjectState,
+  tree: NodeTree
+): Array<{ def: ComponentDefinition; nodeId: string; name: string; hidden: boolean }> {
+  const out: Array<{ def: ComponentDefinition; nodeId: string; name: string; hidden: boolean }> = [];
+  const path: Array<{ n: GraphNode; scope: Scope; def: ComponentDefinition | undefined }> = [];
+  walkRendered(state, tree, {
+    everyState: true,
+    node: (n, scope, _reportId, _inDef, def) => {
+      path.push({ n, scope, def });
+    },
+    done: () => {
+      path.pop();
+    },
+    code: (def, _props, reportId, _placement, n) => {
+      out.push({ def, nodeId: reportId, name: displayName(state, n), hidden: hiddenOnPath(path) });
+    }
+  });
+  return out;
+}
+
 /** The unlinked buttons one node of a page or shell tree renders: the node itself, or those inside a placement. */
 export function unlinkedButtonsAt(state: ProjectState, tree: NodeTree, nodeId: string): UnlinkedButton[] {
   return tree.nodes[nodeId] ? unlinkedButtons(state, { ...tree, rootIds: [nodeId] }) : [];

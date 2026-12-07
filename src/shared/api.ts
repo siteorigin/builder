@@ -426,6 +426,8 @@ export interface Diagnostic {
   site?: string;
   /** For a finding in a collection's layout: the published entry whose page shows it (see the engine's Diagnostic). */
   entryId?: string;
+  /** For a finding about what a code component renders: where in its source (see the engine's Diagnostic). */
+  codeLocation?: { definitionId: string; line: number; column: number };
   /** For sample content: what holds it within its section or setting, and the words or photo it still shows (see the engine's Diagnostic). */
   sample?: { what: string; words?: string; photo?: true };
   /** For text a placement's design makes hard to read: the placement's property its colour comes from (see the engine's Diagnostic). */
