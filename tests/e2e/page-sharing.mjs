@@ -67,7 +67,7 @@ const card = (name = 'Facebook') => view.getByRole('group', { name: `${name} lin
 /** The link card with the note under it, beside the settings in the SEO view. */
 const sharePreview = () => view.locator('.share-preview');
 const picker = () => section().locator('.insp-image');
-const chooser = () => picker().locator('.insp-image-top .btn', { hasText: /Choose image…|Change…/ });
+const chooser = () => picker().locator('.insp-image-top .btn', { hasText: /Choose image…|Choose for this page…|Change…/ });
 const back = () => picker().locator('.insp-image-top .btn:not([aria-expanded])', { hasText: /Use the site’s image|Remove image/ });
 const imageName = () => picker().locator('.insp-image-name');
 const cardText = async () => ({
@@ -284,7 +284,7 @@ assert.equal(await win.locator('.insp-image-pop').count(), 0, 'Kitchens opens wi
 assert.equal(await imageName().innerText(), 'Kitchen');
 
 step('the site’s image and public URL, set from the page panel, and a page that follows them');
-await win.getByRole('button', { name: 'Change the site’s sharing image' }).click();
+await win.getByRole('button', { name: 'Change site image' }).click();
 await siteSocial().waitFor({ state: 'visible' });
 await eventually(async () =>
   assert.equal(
@@ -308,14 +308,10 @@ await eventually(() => assert.equal(siteFile().baseUrl, 'https://studio.example/
 await openPage('Home');
 await eventually(async () => assert.equal(await imageName().innerText(), 'Studio table', 'Home shows the site’s image'));
 assert.match(await picker().innerText(), /The site’s sharing image\./, 'it says whose image it is');
-assert.equal(
-  await section().locator('.seo-image-status > span').innerText(),
-  'Using the site’s sharing image',
-  'one line says the page follows the site’s image'
-);
+assert.equal(await section().locator('.seo-image-status > span').count(), 0, 'the picker says it once, with no second line');
 assert.equal(pageFile(home).seo.socialImage, undefined, 'Home stores no image of its own');
 assert.equal(await back().count(), 0, 'there is nothing to clear on a page that follows the site');
-assert.equal(await chooser().innerText(), 'Choose image…');
+assert.equal(await chooser().innerText(), 'Choose for this page…');
 await loaded(cardImage(), /studio/);
 await loaded(pickerThumb(), /studio/);
 assert.equal((await cardText()).host, 'studio.example', 'the preview names the public URL’s host');
@@ -355,7 +351,7 @@ await eventually(() =>
   assert.equal(pageFile(home).seo.socialImage, sampleAsset('studio'), 'Home now holds the choice itself, though the site already had it')
 );
 assert.equal(await back().innerText(), 'Use the site’s image', 'and can return to following the site');
-await win.getByRole('button', { name: 'Change the site’s sharing image' }).click();
+await win.getByRole('button', { name: 'Change site image' }).click();
 await setSiteImage('Dining room');
 await eventually(() => assert.equal(siteFile().socialImage, sampleAsset('dining')));
 await openPage('Home');
@@ -370,7 +366,7 @@ await openPage('Home');
 await back().click();
 await eventually(() => assert.equal(pageFile(home).seo.socialImage, undefined, 'Home follows the site again'));
 await eventually(async () => assert.equal(await imageName().innerText(), 'Dining room'));
-await win.getByRole('button', { name: 'Change the site’s sharing image' }).click();
+await win.getByRole('button', { name: 'Change site image' }).click();
 await setSiteImage('Studio table');
 await eventually(() => assert.equal(siteFile().socialImage, sampleAsset('studio')));
 await openPage('Home');
@@ -384,7 +380,7 @@ await win.keyboard.press('Enter');
 await eventually(() => assert.equal(pageFile(kitchens).seo.socialImage, undefined, 'the page’s own image is gone from its file'));
 await eventually(async () => assert.equal(await imageName().innerText(), 'Studio table', 'Kitchens now shows the site’s image'));
 await loaded(cardImage(), /studio/);
-await eventually(async () => assert.equal(await focusedLabel(), 'Choose image…', 'focus lands on the chooser when the button goes'));
+await eventually(async () => assert.equal(await focusedLabel(), 'Choose for this page…', 'focus lands on the chooser when the button goes'));
 assert.equal(pageFile(about).seo.socialImage, sampleAsset('bedroom'), 'About keeps Bedroom');
 assert.equal(siteFile().socialImage, sampleAsset('studio'), 'the site keeps its image');
 const undone = await win.evaluate(() => window.builder.project.undo());

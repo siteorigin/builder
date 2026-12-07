@@ -189,8 +189,9 @@ describe('sharingView', () => {
     expect(v.imageNote).toBe(
       'Shown in link previews, and on this page’s card in page lists that follow it. Choose an image to use a different one for this page.'
     );
-    // The picker can't say the image it stands in with is the site's: one line under it does.
-    expect(v.imageStatus).toBe('Using the site’s sharing image');
+    // The picker says the image is the site's and names its button for this page, so no second line repeats it (#4111).
+    expect(v.imageStatus).toBeNull();
+    expect(v.picker).toMatchObject({ from: 'The site’s sharing image.', choose: 'Choose for this page…' });
     expect(v.picker.inherited).toBe('a_table');
   });
 

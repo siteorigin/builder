@@ -17,7 +17,7 @@ vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => unde
 
 const { activeWorkspace, canvasCovered } = await import('../../src/renderer/src/lib/workspace');
 const { waitingPreview } = await import('../../src/renderer/src/lib/posts');
-const { keepSeoSubject, sameSubject, seoCollectionScopes, seoDocument, seoDocuments, seoFilterFor, seoMatches } =
+const { docWords, keepSeoSubject, sameSubject, seoCollectionScopes, seoDocument, seoDocuments, seoFilterFor, seoMatches } =
   await import('../../src/renderer/src/lib/seo-view');
 
 /** The editor's state as these tests read and set it. The store and actions are loaded by path, as in page-place. */
@@ -707,5 +707,16 @@ describe('the SEO view\u2019s search and filter (#2302)', () => {
     expect(seoFilterFor(stored, 'one', state)).toEqual({ query: 'hello', scope: 'collection:posts' });
     expect(seoFilterFor(stored, 'two', state)).toEqual({ query: '', scope: 'all' });
     expect(seoFilterFor({ ...stored, scope: 'collection:gone' }, 'one', state)).toEqual({ query: 'hello', scope: 'all' });
+  });
+});
+
+describe('what the SEO view calls its documents (#4111)', () => {
+  it('speaks of pages while the site has no collection, and of pages and posts once it has one', () => {
+    expect(docWords({ collections: {} })).toEqual({ one: 'page', many: 'pages', any: 'pages' });
+    expect(docWords({ collections: { posts: {} } as unknown as ProjectState['collections'] })).toEqual({
+      one: 'page or post',
+      many: 'pages and posts',
+      any: 'pages or posts'
+    });
   });
 });

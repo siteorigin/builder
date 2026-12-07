@@ -2031,6 +2031,9 @@ interface DraftInputProps {
   /** With `limit`, for a short name: the count shows only while the field is focused, or once the text nears or
    *  passes the limit, so a list of names is not a column of counts. Long text keeps its count in view. */
   quietCount?: boolean;
+  /** With `limit`, for a field a length meter sits beside (a search title, #4111): the meter says how long the text is, so
+   *  the field's own count shows only once the text nears or passes the limit, never as a second reading of it. */
+  metered?: boolean;
   /** With `limit`: what to say about text over it in place of its count and the shortening it needs, or undefined to
    *  say those (a Turnstile secret key pasted as the site key, which shortening would only half publish, #3683). */
   tooLong?: (text: string) => string | undefined;
@@ -2159,6 +2162,7 @@ function DraftField({
   type,
   limit,
   quietCount,
+  metered,
   code,
   tooLong: tooLongWords,
   keep,
@@ -2906,7 +2910,8 @@ function DraftField({
     limit !== undefined ? limitNote(draft.length, limit, tooLong, draft.length > limit ? tooLongWords?.(draft) : undefined) : null;
   // A box of code: its count is only there (to see and to hear) once the text nears the limit.
   const codeBox = !!code && !!multiline && !wrap;
-  const counted = !!note && (!codeBox || note.over || draft.length >= limit! * CODE_COUNT_AT);
+  const nearLimit = !!note && (note.over || draft.length >= limit! * CODE_COUNT_AT);
+  const counted = !!note && (!codeBox || nearLimit) && (!metered || nearLimit);
   const noteId = `${generatedKey}-limit`;
   const common = {
     ref: setInput,
@@ -3019,7 +3024,7 @@ function DraftField({
   ) : (
     <input className={code ? `${className} code` : className} type={type} list={list} {...common} />
   );
-  const count = note && (
+  const count = note && (!metered || nearLimit) && (
     <div
       className={`field-count${note.over ? ' field-error' : quietCount && !tooLong && draft.length < limit! * 0.8 ? ' quiet' : ''}`}
       id={noteId}
