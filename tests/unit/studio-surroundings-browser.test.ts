@@ -20,7 +20,8 @@ const SITE = `
 :root{--so-color-text:#111111;--so-color-background:#ffffff;--so-font-body:Arial, sans-serif;--so-gap:8px}
 body{--so-ring:#ff0000;margin:0;background:var(--so-color-background) !important;color:var(--so-color-text);font-family:var(--so-font-body);font-size:16px;line-height:1.25}
 .card{border:2px solid var(--so-color-text);outline:1px solid var(--so-ring, #00ff00);padding:var(--so-gap, 3px)}
-.card h3{font-size:30px;margin:0}`;
+.card h3{font-size:30px;margin:0}
+main{text-align:left !important}`;
 
 /** An inline picture far longer than any value the preview takes. */
 const HUGE_PICTURE = `url('data:image/svg+xml,${'%20'.repeat(80_000)}')`;
@@ -172,6 +173,18 @@ describe.skipIf(!browserInstalled)('a placement’s surroundings, from the page 
     expect(surround.text).toMatchObject({ color: 'rgb(17, 17, 17)', 'line-height': '1.25' });
   });
 
+  it('leaves out a custom property holding a control character', async () => {
+    const frame = page.frames()[1];
+    await frame.evaluate(`document.querySelector('.wrap').style.setProperty('--so-odd', 'a\\u0001b')`);
+    try {
+      const { surround } = await measure('card', 'control');
+      expect(surround.vars).not.toHaveProperty('--so-odd');
+      expect(surround.vars).toHaveProperty('--so-color-text', '#ffffff');
+    } finally {
+      await frame.evaluate(`document.querySelector('.wrap').style.removeProperty('--so-odd')`);
+    }
+  });
+
   it('walks out of a form whose control takes the name of an element’s parent', async () => {
     const { surround } = await measure('form', 'form');
     expect(surround.surface).toEqual({ 'background-color': 'rgb(0, 255, 0)', 'background-image': 'none' });
@@ -193,13 +206,17 @@ describe.skipIf(!browserInstalled)('a placement’s surroundings, from the page 
 
   it('measures what shows through a page with no background of its own: the dark canvas in a dark scheme', async () => {
     const frame = page.frames()[1];
+    await page.emulateMedia({ colorScheme: 'dark' });
     await frame.evaluate(`document.body.style.setProperty('background', 'transparent', 'important');
       document.documentElement.style.colorScheme = 'dark';`);
     try {
       const { surround } = await measure('plain', 'canvas');
       expect(surround.surface).toEqual({ 'background-color': 'rgb(18, 18, 18)', 'background-image': 'none' });
+      // Measured in the dark palette, and named so.
+      expect(surround.scheme).toBe('dark');
     } finally {
       await frame.evaluate(`document.body.style.removeProperty('background'); document.documentElement.style.colorScheme = '';`);
+      await page.emulateMedia({ colorScheme: 'light' });
     }
   });
 
@@ -246,7 +263,7 @@ describe.skipIf(!browserInstalled)('a placement’s surroundings, from the page 
     const bare = await shown(undefined);
     expect(bare.card).toMatchObject({
       color: 'rgb(17, 17, 17)',
-      align: 'start',
+      align: 'left',
       padding: '8px',
       headingLine: '37.5px',
       ring: 'rgb(255, 0, 0)'

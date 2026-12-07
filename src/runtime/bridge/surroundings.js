@@ -37,6 +37,7 @@ const PICTURE = ['background-image', 'background-position', 'background-repeat',
 const MAX_VARS = 400;
 const MAX_VALUE = 8000;
 const MAX_CHARS = 64000;
+const CONTROL = /[\u0000-\u001f\u007f]/;
 
 /** An element's parent as the DOM has it: a form's control named `parentElement` never stands in for it. */
 const parentGet = Object.getOwnPropertyDescriptor(Node.prototype, 'parentElement').get;
@@ -87,14 +88,16 @@ function cssOf(c) {
 export function surroundingsOf(desc) {
   const all = findAll(desc);
   // Where it first shows, as the canvas outlines it; a placement hidden at this width is still somewhere on the page.
-  const el = all.find((e) => rectOf(e) && getComputedStyle(e).visibility !== 'hidden') ?? all[0];
+  const el = all.find((e) => rectOf(e) && getComputedStyle(e).visibility === 'visible') ?? all[0];
   const parent = el ? parentOf(el) : null;
   if (!parent) return null;
   const cs = getComputedStyle(parent);
   const root = getComputedStyle(document.documentElement);
   let budget = MAX_CHARS;
+  // A control character is never taken (the editor's preview would leave it out), so the answer's text, quoted as a
+  // message, is at most twice the budget.
   const fits = (name, value) => {
-    if (!value || value.length > MAX_VALUE || name.length + value.length > budget) return false;
+    if (!value || value.length > MAX_VALUE || CONTROL.test(value) || name.length + value.length > budget) return false;
     budget -= name.length + value.length;
     return true;
   };
@@ -134,7 +137,7 @@ export function surroundingsOf(desc) {
         }
       : picture;
   // A picture too long to carry is left out, and what was drawn over it and under it shows as one colour.
-  const kept = layered && Object.entries(layered).every(([name, value]) => name.length + value.length <= MAX_VALUE) ? layered : null;
+  const kept = layered && Object.values(layered).every((value) => value.length <= MAX_VALUE) ? layered : null;
   const surface = {};
   for (const [name, value] of [
     ['background-color', cssOf(over(kept ? below : over(above, below), canvas))],

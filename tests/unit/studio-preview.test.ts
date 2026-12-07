@@ -189,5 +189,6 @@ describe('Component Studio opened from a placement on a page (#4533)', () => {
     // Nor the project's local state, written as the studio opens and its view changes.
     expect(JSON.stringify(savedLocal)).not.toContain('rgb(16, 32, 64)');
     expect(JSON.stringify(savedLocal)).not.toContain('capturing');
+    expect(JSON.stringify(savedLocal)).not.toContain('surround');
   });
 });

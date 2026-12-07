@@ -148,6 +148,7 @@ describe('Component Studio: surroundings taken from a page (#4533)', () => {
         'not-custom': 'x',
         '--a b': 'x',
         '--accentué': 'teal',
+        '--brand\u00a0tone': 'navy',
         '--num': 3,
         '--ctl': 'a\nb',
         '--long': 'x'.repeat(9000),
@@ -158,7 +159,7 @@ describe('Component Studio: surroundings taken from a page (#4533)', () => {
       extra: { anything: true }
     });
     expect(kept).toEqual({
-      vars: { '--ok': '1px', '--accentué': 'teal', '--url': 'url("a.png")' },
+      vars: { '--ok': '1px', '--accentué': 'teal', '--brand\u00a0tone': 'navy', '--url': 'url("a.png")' },
       text: { color: 'red', 'font-size': '18px' },
       surface: { 'background-color': '#fff', 'background-image': 'linear-gradient(red, blue)' }
     });
@@ -175,6 +176,11 @@ describe('Component Studio: surroundings taken from a page (#4533)', () => {
     expect(charsOf(cut)).toBeLessThanOrEqual(SURROUND_MAX_CHARS);
     const keptVars = Object.keys(cut.vars ?? {}).length;
     expect(keptVars).toBe(Math.floor((SURROUND_MAX_CHARS - charsOf({ text: BAND.text, surface: BAND.surface })) / 7004));
+    // One budget for all three: type that takes nearly all of it leaves no room for a long custom property.
+    const wordy = Object.fromEntries(SURROUND_TEXT.slice(0, 8).map((p) => [p, 'x'.repeat(7900)]));
+    const crowded = previewSurround({ text: wordy, vars: heavy })!;
+    expect(Object.keys(crowded.text!)).toHaveLength(8);
+    expect(crowded.vars).toBeUndefined();
   });
 
   it('is checked on its way to the preview, and never refuses the request it comes with', () => {

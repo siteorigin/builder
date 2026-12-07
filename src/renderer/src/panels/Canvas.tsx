@@ -1412,64 +1412,60 @@ export function Canvas() {
 
   // Component Studio opened from a placement on the page (#4533): the page in the frame is asked, once, for the
   // surroundings of that placement (the one the last pick went through, else the one editing everywhere was entered
-  // from), and the studio's previews are shown in them. The frame on its way to that page (loading again, or back from
-  // another) and a save the page has not shown yet are waited for, all within one deadline from the request. No answer
-  // by then (the placement gone, the page never there) leaves the site's own surface. Only the studio that asked takes
-  // the answer: one opened again since has a request of its own, or none.
+  // from), and the studio's previews are shown in them. It is asked only once the frame is ready on that page and the
+  // page shows the latest save, checked every SURROUND_POLL_MS up to one deadline from the request (the frame loading
+  // again, or on its way back from another page, arrives in that time). No answer by then (the placement gone, the
+  // page never there) leaves the site's own surface. Only the studio that asked takes the answer: one opened again
+  // since has a request of its own, or none.
   const surroundAsked = studioView?.studio && capturingSurround(studioView.studio) ? (studioView.studio.surround as StudioCapture) : null;
   const surroundBy = useRef<{ asked: StudioCapture; at: number } | null>(null);
   const studioSchemeNow = useRef(studioScheme);
   studioSchemeNow.current = studioScheme;
+  const routeNow = useRef(view?.route);
+  routeNow.current = view?.route;
   useEffect(() => {
     const asked = surroundAsked;
     if (!asked) return;
     if (surroundBy.current?.asked !== asked) surroundBy.current = { asked, at: Date.now() + SURROUND_WAIT_MS };
     const left = surroundBy.current.at - Date.now();
-    const settle = (got: StudioSurround | null) => settleStudioSurround(asked, got);
     const s = getState();
     const st = s.snapshot?.state;
     const placement = [placementRef.current, s.definitionMode?.returnSelection].find(shownPlacement);
     const page = st && s.pageId && Object.hasOwn(st.pages, s.pageId) ? st.pages[s.pageId] : undefined;
-    if (left <= 0 || !st || !placement || !page || showsStudio()) return settle(null);
-    let live = true;
+    if (left <= 0 || !st || !placement || !page) return settleStudioSurround(asked, null);
     const requestId = Math.random().toString(36).slice(2);
-    const timer = setTimeout(() => {
-      live = false;
-      measureWaiters.current.delete(requestId);
-      settle(null);
-    }, left);
-    const ask = () => {
-      // Resolved against the project as the page shows it once caught up: a move undone meanwhile is where it is now.
-      const now = getState().snapshot?.state;
-      if (!live) return;
-      if (!now || !shownPlacement(placement)) {
-        live = false;
-        clearTimeout(timer);
-        return settle(null);
-      }
-      // In the palette the page says it measured them in, else the one the canvas shows as it is asked.
-      const scheme = studioSchemeNow.current;
-      measureWaiters.current.set(requestId, (raw) => {
-        live = false;
-        clearTimeout(timer);
-        settle(surroundAnswer(raw, page.title, scheme));
-      });
-      post('measureSurroundings', { requestId, desc: descOf(now, placement) });
-    };
-    // Asked only of that page, ready in this frame: until then, its ready runs this again.
-    const onPage = ready && readySession.current === session && !!view?.route && samePath(view.route, frameAt.current);
-    if (onPage) {
-      if (pageBehind()) gate.current!.hold(ask);
-      else ask();
-    }
-    // Gone before the answer (the canvas closed, the frame reloading): asked again as the frame is ready, as the studio
-    // is still asking.
-    return () => {
-      live = false;
+    let done = false;
+    let sent = false;
+    const stop = () => {
+      done = true;
+      clearInterval(poll);
       clearTimeout(timer);
       measureWaiters.current.delete(requestId);
     };
-  }, [surroundAsked, ready, session]); // eslint-disable-line react-hooks/exhaustive-deps
+    const finish = (got: StudioSurround | null) => {
+      if (done) return;
+      stop();
+      settleStudioSurround(asked, got);
+    };
+    const tryAsk = () => {
+      if (done || sent) return;
+      const now = getState().snapshot?.state;
+      if (!now || !shownPlacement(placement) || showsStudio()) return finish(null);
+      // That page, ready in this frame, with the latest save on it: measured before it, a move undone could still show.
+      const route = routeNow.current;
+      if (!readyNow.current || readySession.current !== session || !route || !samePath(route, frameAt.current) || pageBehind()) return;
+      sent = true;
+      // In the palette the page says it measured them in, else the one the canvas shows as it is asked.
+      const scheme = studioSchemeNow.current;
+      measureWaiters.current.set(requestId, (raw) => finish(surroundAnswer(raw, page.title, scheme)));
+      post('measureSurroundings', { requestId, desc: descOf(now, placement) });
+    };
+    const timer = setTimeout(() => finish(null), left);
+    const poll = setInterval(tryAsk, SURROUND_POLL_MS);
+    tryAsk();
+    // Gone before the answer (the canvas closed, the frame made again): asked again, as the studio is still asking.
+    return stop;
+  }, [surroundAsked, session]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Component Studio: a preview of what it shows, prepared again whenever that or the project changes (a quick run of
   // changes is one more preview once it pauses). While an inline text edit is open the frame is left as it is, since replacing it would
@@ -5046,6 +5042,8 @@ const OUTLINE_FADE_MS = 150;
  * page, a save the page has not shown yet, and the answer, before its first preview shows on the site's own surface.
  */
 const SURROUND_WAIT_MS = 1500;
+/** How often Component Studio's request for surroundings checks the frame is ready for it (#4533). */
+const SURROUND_POLL_MS = 100;
 /** How long a page ready under the picture kept of it waits for its first screen to be drawn before it takes the picture's place anyway (#1766). */
 const KEPT_HOLD_MS = 2000;
 /** How long the page shown must stay as it is before it is pictured for the project's next opening (#1766). */

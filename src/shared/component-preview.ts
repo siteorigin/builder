@@ -78,8 +78,8 @@ export const SURROUND_MAX_VARS = 400;
 export const SURROUND_MAX_CHARS = 64_000;
 /** The longest one value can be: a gradient, a font stack or an inline picture's address, never a document. */
 const SURROUND_MAX_VALUE = 8000;
-/** A custom property's name: any characters but spaces and controls (CSS allows non-ASCII ones), and not too long. */
-const CUSTOM_PROPERTY = /^--[^\s\u0000-\u001f\u007f]{1,120}$/u;
+/** A custom property's name: any characters but ASCII spaces and controls (CSS allows non-ASCII ones), not too long. */
+const CUSTOM_PROPERTY = /^--[^\u0000-\u0020\u007f]{1,120}$/u;
 
 /**
  * Surroundings as the preview takes them, from whatever claims to be some: each custom property with a plain name,
