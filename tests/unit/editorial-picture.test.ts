@@ -120,14 +120,14 @@ describe('in the media worker', () => {
   it('is refused when the worker fails, as nothing proves it safe', async () => {
     /** A worker that runs the real handler, or dies on every request. */
     class Worker implements WorkerHandle {
-      private listeners: Record<string, Array<(m?: unknown) => void>> = {};
+      private listeners: Record<string, Array<(m: unknown) => void>> = {};
       constructor(private readonly dies: boolean) {}
       postMessage(m: VariantRequest) {
         if (this.dies) setTimeout(() => this.listeners.exit?.forEach((l) => l(1)));
         else void handleVariantRequest(m).then((r: VariantReply) => this.listeners.message?.forEach((l) => l(r)));
       }
-      on(event: string, listener: (m?: never) => void) {
-        (this.listeners[event] ??= []).push(listener as (m?: unknown) => void);
+      on(event: string, listener: never) {
+        (this.listeners[event] ??= []).push(listener);
         return this;
       }
       kill() {
