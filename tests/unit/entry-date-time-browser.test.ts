@@ -142,9 +142,10 @@ describe.skipIf(!browserInstalled)('a date field with a time in an entry’s fie
     await time().press('Enter');
     await day().fill('2027-05-15');
     await day().press('Enter');
+    // The date goes with the time just sent, though the saved value (never updated here) still says 19:30.
     expect(await sets()).toEqual([
       ['starts', '2027-05-14T18:45'],
-      ['starts', '2027-05-15T19:30']
+      ['starts', '2027-05-15T18:45']
     ]);
   });
 
