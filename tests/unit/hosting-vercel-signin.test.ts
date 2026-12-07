@@ -306,7 +306,8 @@ describe('signing in to Vercel through the browser', () => {
           accessToken: 'vca_issued_1_a1b2c3d4e5f6a7b8c9d0',
           refreshToken: 'vcr_issued_1_f9e8d7c6b5a4f3e2d1c0',
           expiresAt: expect.any(Number)
-        }
+        },
+        reach: ['team_sam']
       }
     ]);
     expect(kept[0].auth.expiresAt).toBeGreaterThan(Date.now() + 3500_000);

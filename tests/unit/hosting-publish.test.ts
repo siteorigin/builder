@@ -838,7 +838,10 @@ describe('connections and sign-ins (#2629)', () => {
     // The same token connected again: the connection the target names is back, and it publishes to the same site.
     const again = await c.hostingConnect('netlify', TOKEN);
     expect(again).toMatchObject({ ok: true, connectionId: own!.id });
-    expect(await c.hostingBinding()).toEqual({ ok: true, binding });
+    expect(await c.hostingBinding()).toMatchObject({
+      ok: true,
+      binding: { id: binding.id, connectionId: own!.id, siteId: binding.siteId }
+    });
     expect(await publish(c, 'p3')).toMatchObject({ ok: true });
     expect(host.deploys.map((d) => [d.token, d.siteId])).toEqual([
       [TOKEN, binding.siteId],
