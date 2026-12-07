@@ -326,7 +326,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     const open = before.lastIndexOf('add(');
     if (open < 0 || before.slice(open).includes(')')) return ok({ signature: null });
     const args = before.slice(open + 4);
-    return ok({ signature: { selectedItem: 0, argumentIndex: args.split(',').length - 1, span: { start: open + 4, length: args.length }, items: [{ label: 'add(a: number, b: number): number', isVariadic: false, documentation: 'Adds two numbers.', parameters: [{ label: 'a: number', labelSpan: { start: 4, length: 9 } }, { label: 'b: number', labelSpan: { start: 15, length: 9 }, documentation: 'The second number.' }] }] } });
+    return ok({ signature: { selectedItem: 0, argumentIndex: args.split(',').length - 1, span: { start: open + 4, length: args.length }, items: [{ label: 'add(a: number, b: number): ' + (args.includes('2') ? 'three' : 'number'), isVariadic: false, documentation: 'Adds two numbers.', parameters: [{ label: 'a: number', labelSpan: { start: 4, length: 9 } }, { label: 'b: number', labelSpan: { start: 15, length: 9 }, documentation: 'The second number.' }] }] } });
   };`;
 
   /** Where the second letter of the first `word` in the editor is on screen, and the top of that line of text. */
@@ -447,7 +447,12 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.keyboard.press('Backspace');
     await page.keyboard.type(',');
     await sig.locator('.cm-intel-param', { hasText: 'b: number' }).waitFor();
-    await page.keyboard.type(' 2)');
+    // The same call, its line changing as it is written (a generic one's types filled in): nothing more is said.
+    await page.evaluate('window.__said = []');
+    await page.keyboard.type(' 2');
+    await sig.filter({ hasText: 'three' }).waitFor();
+    expect(await page.evaluate('window.__said')).toEqual([]);
+    await page.keyboard.type(')');
     await sig.waitFor({ state: 'detached' });
     expect((await lines()).at(-1)).toBe('add(1, 2)');
     // Asked for from the keyboard inside a call.

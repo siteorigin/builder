@@ -328,9 +328,9 @@ function signatureHelp(ask: () => CodeIntelAsker | undefined): Extension {
       /** Whether signature help is wanted: from a typed `(` or `,` until it closes. */
       open = false;
       asked = 0;
-      /** The parameter, and the signature, last told to a screen reader: moving within them says nothing more. */
+      /** The parameter, and the call and overload, last told to a screen reader: moving within them says nothing more. */
       said = '';
-      saidLabel = '';
+      saidCall = '';
       /** Asked for from the keyboard: the answer is said in full, even when it is what is on screen already. */
       explicit = false;
       timer: ReturnType<typeof setTimeout> | undefined;
@@ -358,7 +358,7 @@ function signatureHelp(ask: () => CodeIntelAsker | undefined): Extension {
         this.open = false;
         this.explicit = false;
         this.said = '';
-        this.saidLabel = '';
+        this.saidCall = '';
         this.asked++;
         clearTimeout(this.timer);
       }
@@ -384,13 +384,14 @@ function signatureHelp(ask: () => CodeIntelAsker | undefined): Extension {
         const from = Math.min(signature.span.start, head);
         const to = Math.max(signature.span.start + signature.span.length, head);
         // Opening, asked for, or another call or overload: the signature and its parameter. Otherwise only a new parameter.
-        const label = activeParameter(signature).item.label;
-        const whole = explicit || !this.view.state.field(signatureField) || label !== this.saidLabel;
+        // A call is known by where its arguments start (its line can change as a generic one's types are filled in).
+        const call = `${signature.span.start}:${signature.items.indexOf(activeParameter(signature).item)}`;
+        const whole = explicit || !this.view.state.field(signatureField) || call !== this.saidCall;
         const parameter = signatureSaid(signature, false);
         const said = signatureSaid(signature, whole);
         const tell = whole || parameter !== this.said;
         this.said = parameter;
-        this.saidLabel = label;
+        this.saidCall = call;
         this.view.dispatch({
           effects: [showSignature.of({ pos: head, from, to, signature }), ...(tell && said ? [EditorView.announce.of(said)] : [])]
         });
