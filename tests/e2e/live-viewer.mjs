@@ -281,7 +281,11 @@ try {
   await tab.fill('#note-text', noteText);
   // Watched for before it is sent: the notice is only up a few seconds.
   const told = win.locator('.toasts .toast.info', { hasText: `Ann Lee left a note: “${noteText}”` });
-  const seen = told.waitFor();
+  // Pictured as soon as it shows, faded fully in, so the viewer's own checks cannot outlast it.
+  const seen = told.waitFor().then(async () => {
+    await told.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    await win.screenshot({ path: join(SHOTS, 'live-viewer-note-toast.png') });
+  });
   // Awaited below: a failure meanwhile is reported there, not as an unhandled rejection.
   seen.catch(() => undefined);
   await tab.click('#note-send');
@@ -292,9 +296,6 @@ try {
   );
   // The host, with Notes & tasks closed, is told who left it and what it says (#4038).
   await seen;
-  // Faded fully in, for the picture.
-  await told.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
-  await win.screenshot({ path: join(SHOTS, 'live-viewer-note-toast.png') });
   // Counted in the toolbar before the host opens anything: the guest's note was pushed to the editor.
   const notesButton = win.getByRole('button', { name: /^Notes & tasks,/ });
   await eventually(
