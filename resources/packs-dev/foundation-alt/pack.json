@@ -19819,55 +19819,6 @@
 					"group": "Text",
 					"sampleDefault": true
 				},
-				"provider": {
-					"type": "enum",
-					"label": "Form service",
-					"default": "endpoint",
-					"options": [
-						{
-							"value": "endpoint",
-							"label": "Form endpoint (Formspree, Basin, Getform…)"
-						},
-						{
-							"value": "web3forms",
-							"label": "Web3Forms"
-						},
-						{
-							"value": "netlify",
-							"label": "Netlify Forms (Netlify hosting only)"
-						}
-					],
-					"group": "Sending"
-				},
-				"endpoint": {
-					"type": "string",
-					"label": "Form endpoint URL",
-					"default": "",
-					"description": "The HTTPS address your form service gives you, such as https://formspree.io/f/abc123, or one of the site’s own API endpoints, such as /api/contact, on a Node.js server.",
-					"group": "Sending"
-				},
-				"accessKey": {
-					"type": "string",
-					"label": "Web3Forms access key",
-					"default": "",
-					"description": "Only used with Web3Forms.",
-					"group": "Sending"
-				},
-				"formName": {
-					"type": "string",
-					"label": "Form name",
-					"default": "contact",
-					"description": "Names the form: the site’s analytics count its submissions by it, and Netlify Forms lists its messages under it. Give each form on the site its own.",
-					"group": "Sending"
-				},
-				"turnstileSiteKey": {
-					"type": "string",
-					"label": "Cloudflare Turnstile site key",
-					"maxLength": 32,
-					"default": "",
-					"description": "The public site key of a Cloudflare Turnstile widget, for a form that sends to a form service’s HTTPS endpoint or Web3Forms. Its secret key goes in the form service’s settings, never here. Empty: no check.",
-					"group": "Sending"
-				},
 				"fields": {
 					"type": "list",
 					"label": "Fields",
@@ -20019,6 +19970,55 @@
 					],
 					"max": 12,
 					"titleField": "label"
+				},
+				"provider": {
+					"type": "enum",
+					"label": "Form service",
+					"default": "endpoint",
+					"options": [
+						{
+							"value": "endpoint",
+							"label": "Form endpoint (Formspree, Basin, Getform…)"
+						},
+						{
+							"value": "web3forms",
+							"label": "Web3Forms"
+						},
+						{
+							"value": "netlify",
+							"label": "Netlify Forms (Netlify hosting only)"
+						}
+					],
+					"group": "Sending"
+				},
+				"endpoint": {
+					"type": "string",
+					"label": "Form endpoint URL",
+					"default": "",
+					"description": "The HTTPS address your form service gives you, such as https://formspree.io/f/abc123, or one of the site’s own API endpoints, such as /api/contact, on a Node.js server.",
+					"group": "Sending"
+				},
+				"accessKey": {
+					"type": "string",
+					"label": "Web3Forms access key",
+					"default": "",
+					"description": "Only used with Web3Forms.",
+					"group": "Sending"
+				},
+				"formName": {
+					"type": "string",
+					"label": "Form name",
+					"default": "contact",
+					"description": "Names the form: the site’s analytics count its submissions by it, and Netlify Forms lists its messages under it. Give each form on the site its own.",
+					"group": "Sending"
+				},
+				"turnstileSiteKey": {
+					"type": "string",
+					"label": "Cloudflare Turnstile site key",
+					"maxLength": 32,
+					"default": "",
+					"description": "The public site key of a Cloudflare Turnstile widget, for a form that sends to a form service’s HTTPS endpoint or Web3Forms. Its secret key goes in the form service’s settings, never here. Empty: no check.",
+					"group": "Sending"
 				},
 				"submitLabel": {
 					"type": "string",
@@ -24346,55 +24346,6 @@
 					"group": "Text",
 					"sampleDefault": true
 				},
-				"provider": {
-					"type": "enum",
-					"label": "Form service",
-					"default": "endpoint",
-					"options": [
-						{
-							"value": "endpoint",
-							"label": "Form endpoint (Formspree, Basin, Getform…)"
-						},
-						{
-							"value": "web3forms",
-							"label": "Web3Forms"
-						},
-						{
-							"value": "netlify",
-							"label": "Netlify Forms (Netlify hosting only)"
-						}
-					],
-					"group": "Sending"
-				},
-				"endpoint": {
-					"type": "string",
-					"label": "Form endpoint URL",
-					"default": "",
-					"description": "The HTTPS address your form service gives you, such as https://formspree.io/f/abc123, or one of the site’s own API endpoints, such as /api/contact, on a Node.js server.",
-					"group": "Sending"
-				},
-				"accessKey": {
-					"type": "string",
-					"label": "Web3Forms access key",
-					"default": "",
-					"description": "Only used with Web3Forms.",
-					"group": "Sending"
-				},
-				"formName": {
-					"type": "string",
-					"label": "Form name",
-					"default": "newsletter",
-					"description": "Names the form: the site’s analytics count its submissions by it, and Netlify Forms lists its messages under it. Give each form on the site its own.",
-					"group": "Sending"
-				},
-				"turnstileSiteKey": {
-					"type": "string",
-					"label": "Cloudflare Turnstile site key",
-					"maxLength": 32,
-					"default": "",
-					"description": "The public site key of a Cloudflare Turnstile widget, for a form that sends to a form service’s HTTPS endpoint or Web3Forms. Its secret key goes in the form service’s settings, never here. Empty: no check.",
-					"group": "Sending"
-				},
 				"fields": {
 					"type": "list",
 					"label": "Fields",
@@ -24522,6 +24473,55 @@
 					],
 					"max": 12,
 					"titleField": "label"
+				},
+				"provider": {
+					"type": "enum",
+					"label": "Form service",
+					"default": "endpoint",
+					"options": [
+						{
+							"value": "endpoint",
+							"label": "Form endpoint (Formspree, Basin, Getform…)"
+						},
+						{
+							"value": "web3forms",
+							"label": "Web3Forms"
+						},
+						{
+							"value": "netlify",
+							"label": "Netlify Forms (Netlify hosting only)"
+						}
+					],
+					"group": "Sending"
+				},
+				"endpoint": {
+					"type": "string",
+					"label": "Form endpoint URL",
+					"default": "",
+					"description": "The HTTPS address your form service gives you, such as https://formspree.io/f/abc123, or one of the site’s own API endpoints, such as /api/contact, on a Node.js server.",
+					"group": "Sending"
+				},
+				"accessKey": {
+					"type": "string",
+					"label": "Web3Forms access key",
+					"default": "",
+					"description": "Only used with Web3Forms.",
+					"group": "Sending"
+				},
+				"formName": {
+					"type": "string",
+					"label": "Form name",
+					"default": "newsletter",
+					"description": "Names the form: the site’s analytics count its submissions by it, and Netlify Forms lists its messages under it. Give each form on the site its own.",
+					"group": "Sending"
+				},
+				"turnstileSiteKey": {
+					"type": "string",
+					"label": "Cloudflare Turnstile site key",
+					"maxLength": 32,
+					"default": "",
+					"description": "The public site key of a Cloudflare Turnstile widget, for a form that sends to a form service’s HTTPS endpoint or Web3Forms. Its secret key goes in the form service’s settings, never here. Empty: no check.",
+					"group": "Sending"
 				},
 				"submitLabel": {
 					"type": "string",
