@@ -336,5 +336,10 @@ describe('a source’s own origin on this computer', () => {
     expect(await check(['127.0.0.1'])('http://api.localhost:1337/a.png', 'http://api.localhost:1337')).toBe(LOCAL);
     expect(await check(['10.0.0.5'])('http://10.0.0.5/a.png', 'http://10.0.0.5')).toBe(LOCAL);
     expect(await check([])('http://localhost:1337/a.png', own)).toBe('a picture’s address could not be found');
+    // A host that could not be checked in time is no host checked: the sample does not pass it.
+    const slow = createHostCheck(async () => ({ ok: false, code: 'timeout', message: 'slow', host: 'cdn.example.com', redirected: false }));
+    expect(await slow('https://cdn.example.com/a.png')).toBe('a picture took too long to arrive');
+    const busy = createHostCheck(async () => ({ ok: false, code: 'busy', message: 'busy', host: 'cdn.example.com', redirected: false }));
+    expect(await busy('https://cdn.example.com/a.png')).toBe('a picture’s host could not be checked');
   });
 });

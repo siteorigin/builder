@@ -17,7 +17,7 @@ const live = () => new AbortController().signal;
 /** The fetcher over canned replies (safe-fetch-harness.ts), every name on the public web unless `names` says otherwise. */
 async function web(replies: Record<string, () => Response>, names: Record<string, string[]> = {}) {
   const net = await cannedWeb(replies, { resolve: (host) => names[host] ?? [PUBLIC] });
-  return { asked: net.asked, fetchImage: createFetchImage(net.fetch) };
+  return { asked: net.asked, lookups: net.lookups, fetchImage: createFetchImage(net.fetch) };
 }
 const reply =
   (body: string | Uint8Array, type: string | null, headers: Record<string, string> = {}) =>
@@ -103,7 +103,7 @@ describe('downloading a picture', () => {
   });
 
   it('asks nothing of this computer, the local network or anything but the web', async () => {
-    const { asked, fetchImage } = await web(
+    const { asked, lookups, fetchImage } = await web(
       {},
       { 'inside.example.com': ['10.0.0.5'], 'mixed.example.com': [PUBLIC, '192.168.1.1'], 'nat.example.com': ['64:ff9b::a00:5'] }
     );
@@ -124,10 +124,12 @@ describe('downloading a picture', () => {
     ])
       expect(remoteImageAddressProblem(url), url).not.toBeNull();
     for (const host of ['inside', 'mixed', 'nat'])
-      expect(await downloadRemoteImage(`https://${host}.example/a.png`, { signal: live(), fetchImage }), host).toEqual({
+      expect(await downloadRemoteImage(`https://${host}.example.com/a.png`, { signal: live(), fetchImage }), host).toEqual({
         ok: false,
         message: 'its address leads to this computer or the local network, which is never read'
       });
+    // Refused by where each name leads, not by its name.
+    expect(lookups.filter((h) => h !== 'ipv4only.arpa')).toEqual(['inside.example.com', 'mixed.example.com', 'nat.example.com']);
     expect(asked).toEqual([]);
   });
 
@@ -168,6 +170,13 @@ describe('downloading a picture', () => {
     expect(await downloadRemoteImage('https://slow.example.com/a.png', { signal: stop.signal, fetchImage: never })).toEqual({
       ok: false,
       message: 'Canceled'
+    });
+    // A server that keeps the fetch waiting past its own window says so too, not that it could not be reached.
+    const port = await serve(() => undefined);
+    const quiet = createFetchImage(testNetwork({ port, headersMs: 100 }).fetch);
+    expect(await downloadRemoteImage(`http://slow.example.com:${port}/a.png`, { signal: live(), fetchImage: quiet })).toEqual({
+      ok: false,
+      message: `slow.example.com:${port} took too long to send it`
     });
   });
 });

@@ -76,7 +76,7 @@ export interface Limiter {
   readonly waiting: number;
 }
 
-export function createLimiter(limits: Limits = LIMITS, now: () => number = Date.now): Limiter {
+export function createLimiter(limits: Limits = LIMITS, now: () => number = () => performance.now()): Limiter {
   let active = 0;
   const hosts = new Map<string, { active: number; bucket: Bucket }>();
   const global = new Bucket(limits.globalRate, limits.globalBurst, now());

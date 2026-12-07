@@ -89,8 +89,9 @@ function pageError(f: SafeFetchFailure, max: number): WebPageError {
     case 'too-many-redirects':
       return new WebPageError('failed', 'The page redirects too many times to be read.');
     case 'too-large':
-    case 'compression-ratio':
       return tooLarge(max);
+    case 'compression-ratio':
+      return new WebPageError('failed', 'The page unpacks to far more than any real page would, so it was not read.');
     case 'unsupported-encoding':
       return new WebPageError('failed', 'The site sent the page in a compression that cannot be read.');
     case 'invalid-compression':
@@ -151,6 +152,7 @@ const binary = (bytes: Buffer, contentType: string): boolean =>
 
 export async function fetchPage(address: string, opts: FetchPageOptions = {}): Promise<FetchedPage> {
   const max = opts.maxBytes ?? MAX_PAGE_BYTES;
+  if (opts.signal?.aborted) throw new WebPageError('cancelled', 'Canceled');
   if (!URL.canParse(address)) throw new WebPageError('refused', 'That is not a web address.');
   if (address.length > 2048) throw new WebPageError('refused', 'That address is too long to read.');
   // The address as the assistant reads it: a local name, a sign-in or a port is refused in its own words.
@@ -163,6 +165,8 @@ export async function fetchPage(address: string, opts: FetchPageOptions = {}): P
     timeoutMs: opts.timeoutMs ?? TIMEOUT_MS,
     signal: opts.signal,
     accept: ACCEPT[opts.kind ?? 'page'],
+    // A page in English where the site has one, as the author reads it; any other where not.
+    language: 'en;q=0.5,*;q=0.4',
     statuses: 'any',
     unpackGzip: sitemap,
     checkHop: (to, from) => {

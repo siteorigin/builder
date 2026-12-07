@@ -241,8 +241,10 @@ describe('which addresses are read', () => {
     const site = await serve(html('<p>Hi</p>'));
     const v6 = '2606:4700:64::a00:1';
     for (const probe of [async () => [], () => Promise.reject(new Error('SERVFAIL')), () => new Promise<never>(() => undefined)]) {
+      const net = testNetwork({ port: site.port, probeMs: 50, resolve: (host) => (host === 'ipv4only.arpa' ? probe() : [v6, PUBLIC]) });
+      expect((await fetchPage('http://acme.com/', { safeFetch: net.fetch })).body).toContain('Hi');
+      expect(net.dialled.map((d) => d.address)).toEqual([PUBLIC]);
       const answering = (found: string[]) => resolving(site.port, (host) => (host === 'ipv4only.arpa' ? probe() : found), 50);
-      expect((await fetchPage('http://acme.com/', answering([v6, PUBLIC]))).body).toContain('Hi');
       await expect(fetchPage('http://acme.com/', answering([v6]))).rejects.toMatchObject({
         kind: 'failed',
         message: expect.stringContaining('could not be checked')

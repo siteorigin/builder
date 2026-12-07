@@ -30,6 +30,9 @@ export function rawProblem(raw: string, max: number): Refusal | null {
   if (raw.length > max) return { code: 'invalid-url' };
   // eslint-disable-next-line no-control-regex
   if (/[\u0000- \u007f]/.test(raw) || raw.includes('\\')) return { code: 'invalid-url' };
+  // A web address that names its scheme is written with its authority after exactly two slashes: a parser takes
+  // "http:134744072" and "http:///@host" for addresses whose hosts were never written as hosts.
+  if (/^https?:/i.test(raw) && !/^https?:\/\/(?!\/)/i.test(raw)) return { code: 'invalid-url' };
   const authority = authorityOf(raw);
   if (authority === undefined) return null;
   if (authority.includes('@')) return { code: 'credentials' };

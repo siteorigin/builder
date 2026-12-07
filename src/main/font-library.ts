@@ -100,7 +100,12 @@ export async function fetchLimited(
     redirects: 'refuse',
     expect
   });
-  if (got.ok) return got.bytes ?? Buffer.alloc(0);
+  if (got.ok) {
+    // A reply with no content is none of the files the library asks for.
+    if (got.status === 204 || got.status === 205)
+      throw new FontLibraryError(`Fontsource could not send ${name} (error ${got.status}). Try again later.`);
+    return got.bytes ?? Buffer.alloc(0);
+  }
   switch (got.code) {
     case 'cancelled':
       throw new FontLibraryError('The download was stopped.');
@@ -118,6 +123,10 @@ export async function fetchLimited(
       throw new FontLibraryError(`${name} is not a font file the library can add.`);
     case 'timeout':
       throw new FontLibraryError('Fontsource took too long to answer. Check your internet connection and try again.');
+    case 'blocked-address':
+      throw new FontLibraryError('Fontsource’s address leads to this computer or a private network here, so nothing was downloaded.');
+    case 'tls':
+      throw new FontLibraryError('Fontsource’s security certificate could not be verified, so nothing was downloaded.');
     case 'busy':
       throw new FontLibraryError(got.message);
     default:

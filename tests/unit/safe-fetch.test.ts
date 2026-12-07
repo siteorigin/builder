@@ -6,6 +6,7 @@ import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PUBLIC, serve, testNetwork, type TestServer } from './safe-fetch-harness';
+import { sniff } from '../../src/main/safe-fetch/body';
 import type { SafeFetchResult } from '../../src/main/safe-fetch/types';
 
 const servers: TestServer[] = [];
@@ -74,8 +75,20 @@ describe('where a fetch may go', () => {
     const probed = testNetwork({ resolve: { ...nat64, 'acme.com': ['2606:4700::1111'] }, port: s.port });
     expect(await probed.fetch('https://acme.com/', ok)).toMatchObject({ ok: true });
     expect(probed.dialled[0].address).toBe('2606:4700::1111');
-    const hidden = testNetwork({ resolve: { 'ipv4only.arpa': ['2001:db8:64::c000:aa'], 'acme.com': ['2001:db8:64::a00:1'] } });
+    // A translator at a prefix of this network's own, which reads as public: 10.0.0.1 behind it is still refused.
+    const hidden = testNetwork({ resolve: { 'ipv4only.arpa': ['2a00:1:2:3:4:5:c000:aa'], 'acme.com': ['2a00:1:2:3:4:5:a00:1'] } });
     expect(failed(await hidden.fetch('https://acme.com/', ok))).toBe('blocked-address');
+    // An answer for the probe that shows no translator's prefix (a filter's own) leaves IPv6 unchecked: IPv4 alone is dialled.
+    const filtered = testNetwork({
+      resolve: { 'ipv4only.arpa': ['2606:4700::6810:1'], 'acme.com': ['2606:4700::1111', PUBLIC] },
+      port: s.port
+    });
+    expect(await filtered.fetch('https://acme.com/', ok)).toMatchObject({ ok: true });
+    expect(filtered.dialled[0].address).toBe(PUBLIC);
+    // The probe's own IPv4 addresses alone: there is no translator, and IPv6 is dialled as it is.
+    const direct = testNetwork({ resolve: { 'ipv4only.arpa': ['192.0.0.170'], 'acme.com': ['2606:4700::1111'] }, port: s.port });
+    expect(await direct.fetch('https://acme.com/', ok)).toMatchObject({ ok: true });
+    expect(direct.dialled[0].address).toBe('2606:4700::1111');
   });
 
   it('reads an address strictly as written', async () => {
@@ -98,6 +111,15 @@ describe('where a fetch may go', () => {
       [`https://acme.com/${'a'.repeat(2100)}`, 'invalid-url']
     ];
     for (const [url, code] of cases) expect(failed(await net.fetch(url, ok)), url).toBe(code);
+    expect(net.dialled).toEqual([]);
+  });
+
+  it('takes a web address only with its authority after exactly two slashes', async () => {
+    const net = testNetwork({ resolve: () => ['127.0.0.1'] });
+    // A parser reads each as a host never written as one: 8.8.8.8, or acme.com behind an empty sign-in.
+    for (const raw of ['http:134744072/', 'http:///@acme.com/', 'https:/acme.com/', 'http:2130706433'])
+      expect(failed(await net.fetch(raw, ok)), raw).toBe('invalid-url');
+    expect(net.lookups).toEqual([]);
     expect(net.dialled).toEqual([]);
   });
 
@@ -165,10 +187,24 @@ describe('redirects', () => {
       res.end('end');
     });
     const net = testNetwork({ port: s.port });
-    expect(await net.fetch('https://acme.com/5', ok)).toMatchObject({ ok: true, url: 'https://acme.com/9', redirected: true });
-    expect(failed(await net.fetch('https://acme.com/1', ok))).toBe('too-many-redirects');
+    expect(await net.fetch('https://acme.com/4', ok)).toMatchObject({ ok: true, url: 'https://acme.com/9', redirected: true });
+    expect(failed(await net.fetch('https://acme.com/3', ok))).toBe('too-many-redirects');
     expect(await net.fetch('https://acme.com/local', ok)).toMatchObject({ ok: false, code: 'blocked-address', redirected: true });
     expect(failed(await net.fetch('https://acme.com/8', { ...ok, redirects: 'refuse' }))).toBe('refused');
+  });
+
+  it('show the caller a copy of each hop, so nothing it does to one changes where the fetch goes', async () => {
+    const s = await start((_q, res) => res.end('fine'));
+    const net = testNetwork({ port: s.port });
+    const r = await net.fetch('https://acme.com/', {
+      ...ok,
+      checkHop: (u) => {
+        u.hostname = '127.0.0.1';
+        return null;
+      }
+    });
+    expect(r).toMatchObject({ ok: true, url: 'https://acme.com/' });
+    expect(net.dialled).toEqual([{ host: 'acme.com', address: PUBLIC, port: 443 }]);
   });
 
   it('ask the caller of each hop, in its own words', async () => {
@@ -248,6 +284,47 @@ describe('replies', () => {
     } finally {
       raw.close();
     }
+  });
+});
+
+describe('a reply’s headers, all told', () => {
+  /** A server that answers each path with the raw reply `reply` gives it. */
+  const rawSite = async (reply: (path: string) => string) => {
+    const raw = createNetServer((socket) =>
+      socket.once('data', (d) => socket.end(reply(/^GET (\S+)/.exec(d.toString('latin1'))?.[1] ?? '/')))
+    );
+    await new Promise<void>((r) => raw.listen(0, '127.0.0.1', r));
+    return { raw, port: (raw.address() as AddressInfo).port };
+  };
+  const fields = (n: number, p: string) => Array.from({ length: n }, (_, i) => `x-${p}-${i}: v\r\n`).join('');
+  /** Early hints with `early` fields, then a reply with `final` (two of them its framing), then `trailers` after its body. */
+  const reply = (early: number, final: number, trailers: number) =>
+    `HTTP/1.1 103 Early Hints\r\n${fields(early, 'e')}\r\n` +
+    `HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\ntrailer: x-t-0\r\n${fields(final - 2, 'f')}\r\n` +
+    `1\r\na\r\n0\r\n${fields(trailers, 't')}\r\n`;
+
+  it('are held to one count across early hints, the reply and its trailers', async () => {
+    const { raw, port } = await rawSite((path) =>
+      path === '/under' ? reply(40, 30, 20) : path === '/over' ? reply(60, 30, 20) : reply(101, 3, 0)
+    );
+    try {
+      const net = testNetwork({ port });
+      expect(await net.fetch('https://acme.com/under', ok)).toMatchObject({ ok: true, size: 1 });
+      // 60 + 30 + 20: each block alone is under the cap, together they are not.
+      expect(failed(await net.fetch('https://acme.com/over', ok))).toBe('headers-too-large');
+      expect(failed(await net.fetch('https://acme.com/early', ok))).toBe('headers-too-large');
+    } finally {
+      raw.close();
+    }
+  });
+
+  it('time out a server that goes quiet part way through its body, as one that took too long', async () => {
+    const s = await start((_q, res) => {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.write('the start');
+    });
+    const net = testNetwork({ port: s.port, idleMs: 200 });
+    expect(failed(await net.fetch('https://acme.com/', ok))).toBe('timeout');
   });
 });
 
@@ -350,7 +427,68 @@ describe('bodies', () => {
   });
 });
 
+describe('what a body is', () => {
+  /** An ISO media file's ftyp box: its major brand, then its compatible ones. */
+  const ftyp = (major: string, compatible: string[]) => {
+    const brands = Buffer.from(`${major}\0\0\0\0${compatible.join('')}`, 'latin1');
+    const box = Buffer.alloc(8);
+    box.writeUInt32BE(8 + brands.length);
+    box.write('ftyp', 4, 'latin1');
+    return Buffer.concat([box, brands, Buffer.alloc(64)]);
+  };
+
+  it('reads an ISO media file’s brands whole and one at a time', () => {
+    // AVIF's brand after the first 32 bytes, beside the HEIF ones before it.
+    expect(sniff(ftyp('mif1', ['mif1', 'miaf', 'MA1B', 'abcd', 'avif']))).toBe('avif');
+    expect(sniff(ftyp('heic', ['mif1', 'heic']))).toBe('heic');
+    // Letters that run across two brands, or into the minor version, are no brand.
+    expect(sniff(ftyp('isom', ['xavi', 'fxyz']))).not.toBe('avif');
+  });
+
+  it('reads text in UTF-16 either way round', () => {
+    const svg = '\ufeff<svg xmlns="http://www.w3.org/2000/svg"/>';
+    expect(sniff(Buffer.from(svg, 'utf16le'))).toBe('svg');
+    expect(sniff(Buffer.from(svg, 'utf16le').swap16())).toBe('svg');
+  });
+
+  it('waits for an ISO media file’s brands before it settles what it is', async () => {
+    const file = ftyp('mif1', ['mif1', 'miaf', 'MA1B', 'abcd', 'avif']);
+    const s = await start((_q, res) => {
+      res.writeHead(200, { 'content-type': 'image/avif' });
+      // Its first 32 bytes show only HEIF brands; the rest come a moment later.
+      res.write(file.subarray(0, 32));
+      setTimeout(() => res.end(file.subarray(32)), 50);
+    });
+    const sunk: number[] = [];
+    const r = await testNetwork({ port: s.port }).fetch('https://acme.com/a.avif', {
+      ...ok,
+      expect: ['avif'],
+      sink: async (c) => void sunk.push(c.length)
+    });
+    expect(r).toMatchObject({ ok: true, sniffed: 'avif', size: file.length });
+    expect(sunk.reduce((a, b) => a + b, 0)).toBe(file.length);
+  });
+
+  it('judges a gzip file it unpacks by what it unpacks to', async () => {
+    const s = await start((req, res) =>
+      res.end(gzipSync(req.url === '/map.xml.gz' ? '<?xml version="1.0"?><urlset/>' : '<!doctype html><p>no'))
+    );
+    const net = testNetwork({ port: s.port });
+    const asked = { ...ok, unpackGzip: true, expect: ['xml'] as const };
+    expect(await net.fetch('https://acme.com/map.xml.gz', asked)).toMatchObject({ ok: true, sniffed: 'xml' });
+    expect(failed(await net.fetch('https://acme.com/page.gz', asked))).toBe('unsupported-content');
+  });
+});
+
 describe('time and turns', () => {
+  it('end at their deadline though a sink never finishes, and let the next fetch to that host have its turn', async () => {
+    const s = await start((_q, res) => res.end(PNG));
+    const net = testNetwork({ port: s.port, limits: { perHost: 1 } });
+    const r = await net.fetch('https://acme.com/a', { ...ok, timeoutMs: 300, sink: () => new Promise(() => undefined) });
+    expect(failed(r)).toBe('timeout');
+    expect(await net.fetch('https://acme.com/b', ok)).toMatchObject({ ok: true });
+  });
+
   it('say a fetch stopped by its caller was canceled, and one past its deadline took too long', async () => {
     const s = await start(() => undefined);
     const net = testNetwork({ port: s.port });

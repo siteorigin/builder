@@ -43,6 +43,8 @@ function adapterError(f: SafeFetchFailure): AdapterError {
       return new AdapterError('image', 'a picture’s address names a port pictures are never fetched from');
     case 'unverifiable':
       return new AdapterError('image', 'a picture’s host could not be checked as public from this network');
+    case 'timeout':
+      return new AdapterError('network', 'a picture took too long to arrive');
     case 'headers-too-large':
     case 'unsupported-encoding':
     case 'invalid-compression':
@@ -108,7 +110,9 @@ export const createHostCheck =
   async (url: string, own?: string): Promise<string | null> => {
     if (!URL.canParse(url)) return 'a picture’s address cannot be read';
     const refused = await checkTarget(url, { ports: 'web', maxUrlLength: 8192, loopbackOrigin: ownLoopbackOrigin(own) });
-    return refused && adapterError(refused).detail ? adapterError(refused).detail! : null;
+    if (!refused) return null;
+    // A host that could not be checked (its name slow to resolve, the app busy) is no host checked.
+    return adapterError(refused).detail ?? 'a picture’s host could not be checked';
   };
 
 /** Any picture an import fetches: posts' pictures and linked files, and the importers by address. */

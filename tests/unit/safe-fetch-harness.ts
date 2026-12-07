@@ -5,7 +5,7 @@
  * (safe-fetch-isolation.test.ts).
  */
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { isIP, type AddressInfo } from 'node:net';
+import { isIP, Socket, type AddressInfo } from 'node:net';
 import type { NetworkInterfaceInfo } from 'node:os';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -87,7 +87,21 @@ export function testNetwork(opts: TestNetworkOptions = {}): TestNetwork {
         });
       dialled.push({ host, address, port });
       asked.push(url.href);
-      const to = typeof opts.port === 'function' ? opts.port(address, port) : (opts.port ?? port);
+      // A test with no server of its own expects no connection: one made anyway is refused here, never sent to a port
+      // on this computer that something else may be listening on.
+      if (opts.port === undefined)
+        return httpRequest({
+          ...options,
+          lookup: undefined,
+          createConnection: () => {
+            const socket = new Socket();
+            process.nextTick(() =>
+              socket.destroy(Object.assign(new Error('No test server for this connection'), { code: 'ECONNREFUSED' }))
+            );
+            return socket;
+          }
+        });
+      const to = typeof opts.port === 'function' ? opts.port(address, port) : opts.port;
       // Plain http to the test's server on loopback, whatever the scheme, so no address is ever asked of its real host.
       // The address asked goes with it, for a server that answers by it (cannedWeb).
       return httpRequest({

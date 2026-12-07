@@ -31,7 +31,10 @@ const temp = () => {
   dirs.push(d);
   return d;
 };
-afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+afterEach(async () => {
+  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+  await closeCannedWebs();
+});
 
 const jpeg = async () =>
   new Uint8Array(
@@ -302,7 +305,6 @@ describe('downloading the pictures the author asked for', () => {
     await downloadPictures(s, ['https://riverside.example.com/a.jpg'], { signal: new AbortController().signal, fetchImage });
     expect(web.asked).toEqual(['https://riverside.example.com/a.jpg']);
     expect(s.outcomes.get('https://riverside.example.com/a.jpg')).toEqual({ problem: 'it is not at a secure (HTTPS) address' });
-    await closeCannedWebs();
   });
 
   it('says why each picture could not be downloaded: an error answer, the wrong type, damaged bytes, an address refused', async () => {

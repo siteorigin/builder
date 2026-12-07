@@ -13,7 +13,7 @@
 import type { ClientRequest, IncomingMessage, RequestOptions } from 'node:http';
 import { isIP } from 'node:net';
 import type { NetworkInterfaceInfo } from 'node:os';
-import { hostName, NAT64_PROBE } from '../web-page/address';
+import { hostName, NAT64_PROBE, translatedBy } from '../web-page/address';
 import { BodyError, readBody } from './body';
 import { isAllowedAddress, isLoopback, rawProblem, urlProblem, type Refusal } from './destination';
 import { QueueFullError, type Limiter } from './limiter';
@@ -49,9 +49,12 @@ const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 /** The most a reply's headers may be, in bytes and in fields (its informational replies and trailers counted too). */
 export const MAX_HEADER_BYTES = 32 * 1024;
 export const MAX_HEADER_FIELDS = 100;
-/** How long a hop may take to send its headers, and the longest its connection may stay silent. */
-export const HEADERS_MS = 10_000;
-export const IDLE_MS = 10_000;
+/**
+ * How long a hop may take to send its headers, and the longest its connection may stay silent: as long as the callers'
+ * own windows for a whole picture or font (30 s), so a slow server is cut off by the caller's deadline, in its words.
+ */
+export const HEADERS_MS = 30_000;
+export const IDLE_MS = 30_000;
 /** How long this network's NAT64 translator is waited for. */
 const PROBE_MS = 3000;
 /** Headers the transport writes itself, never a caller's. */
@@ -113,13 +116,19 @@ function codeOf(e: unknown): Refusal {
 export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFetchCheck } {
   /** This network's translator's answers for NAT64_PROBE, or none when it gives none in time. */
   const probe = async (signal: AbortSignal): Promise<string[]> => {
-    const found = await until(
-      net.lookup(NAT64_PROBE, signal),
-      AbortSignal.any([signal, AbortSignal.timeout(net.probeMs ?? PROBE_MS)])
-    ).catch(() => [] as Array<{ address: string }>);
+    const within = AbortSignal.any([signal, AbortSignal.timeout(net.probeMs ?? PROBE_MS)]);
+    const found = await until(net.lookup(NAT64_PROBE, within), within).catch(() => [] as Array<{ address: string }>);
     signal.throwIfAborted();
     return found.map((a) => a.address);
   };
+
+  /**
+   * Whether this network's answer for NAT64_PROBE is understood, so its IPv6 addresses can be checked for the IPv4 ones
+   * they stand for: its own IPv4 addresses alone (no translator), or IPv6 ones that show the prefix a translator uses.
+   * Any other answer (none, or one a filter made up) leaves IPv6 unverifiable.
+   */
+  const understood = (probed: readonly string[]): boolean =>
+    probed.length > 0 && probed.every((p) => (isIP(p) === 4 ? /^192\.0\.0\.17[01]$/.test(p) : translatedBy(p, [p]).length > 0));
 
   /**
    * The addresses `u`'s host is dialled at: every one it resolves to checked, all of them public (or, at a source's
@@ -134,7 +143,7 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
       ? [{ address: host, family }]
       : (
           await until(net.lookup(host, signal), signal).catch((e: unknown) => {
-            if (signal.aborted) throw e;
+            if (signal.aborted || e instanceof QueueFullError) throw e;
             return [];
           })
         )
@@ -149,15 +158,29 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
     const probed = found.some((a) => a.family === 6) ? await probe(signal) : [];
     const interfaces = net.interfaces();
     if (!found.every((a) => isAllowedAddress(a.address, probed, interfaces))) throw new Refused({ code: 'blocked-address' });
-    const dialled = probed.length ? found : found.filter((a) => a.family === 4);
+    const dialled = understood(probed) ? found : found.filter((a) => a.family === 4);
     if (!dialled.length) throw new Refused({ code: 'unverifiable' });
     return dialled;
   };
 
-  /** Ask for `u` at `addresses` alone, over a connection of its own. Settles with the reply's headers. */
-  const ask = (u: URL, addresses: Address[], headers: Record<string, string>, signal: AbortSignal) =>
+  /**
+   * Ask for `u` at `addresses` alone, over a connection of its own. Settles with the reply's headers once they arrive
+   * within `budget` (its informational replies' counted too). `stalled` is told when the server keeps it waiting too
+   * long, before the headers or after.
+   */
+  const ask = (
+    u: URL,
+    addresses: Address[],
+    headers: Record<string, string>,
+    signal: AbortSignal,
+    budget: HeaderBudget,
+    stalled: () => void
+  ) =>
     new Promise<IncomingMessage>((resolve, reject) => {
-      let informational = 0;
+      const stall = () => {
+        stalled();
+        req.destroy(new HopTimeout());
+      };
       const req = net.request(u, {
         method: 'GET',
         protocol: u.protocol,
@@ -171,16 +194,16 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
         lookup: (_host, o, done) => (o.all ? done(null, addresses) : done(null, addresses[0].address, addresses[0].family)),
         headers
       });
-      const slow = setTimeout(() => req.destroy(new HopTimeout()), net.headersMs ?? HEADERS_MS);
-      req.setTimeout(net.idleMs ?? IDLE_MS, () => req.destroy(new HopTimeout()));
+      const slow = setTimeout(stall, net.headersMs ?? HEADERS_MS);
+      req.setTimeout(net.idleMs ?? IDLE_MS, stall);
       req.on('information', (info) => {
-        informational += info.rawHeaders.length / 2;
+        if (!budget.spend(info.rawHeaders)) req.destroy(new Refused({ code: 'headers-too-large' }));
       });
       req.on('response', (res) => {
         clearTimeout(slow);
         // Its end is told by whatever reads it: stopped between, it has nobody to tell.
         res.on('error', () => undefined);
-        if (informational + res.rawHeaders.length / 2 > MAX_HEADER_FIELDS) {
+        if (!budget.spend(res.rawHeaders)) {
           res.destroy();
           return reject(new Refused({ code: 'headers-too-large' }));
         }
@@ -219,7 +242,8 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
     if (!URL.canParse(raw, from?.href)) throw new Refused({ code: 'invalid-url' });
     const u = new URL(raw, from ?? undefined);
     u.hash = '';
-    const refused = opts.checkHop?.(u, from);
+    // Copies: what the caller is shown is not what is dialled.
+    const refused = opts.checkHop?.(new URL(u.href), from && new URL(from.href));
     if (refused) throw new Refused({ code: 'refused', message: refused });
     const atOwn = own !== undefined && u.origin === own;
     const problem = urlProblem(u, raw, { ports: opts.ports ?? 'default', httpsOnly: !!opts.httpsOnly, max, own: atOwn });
@@ -228,6 +252,8 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
   };
 
   const fetch: SafeFetch = async (url, opts) => {
+    if (!(opts.maxBytes >= 0) || !(opts.timeoutMs > 0))
+      throw new TypeError('A fetch needs a byte cap of 0 or more and a deadline of more than 0 ms.');
     const deadline = AbortSignal.timeout(opts.timeoutMs);
     const signal = opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline;
     if (opts.sink && opts.unpackGzip) throw new Error('A sink takes the body as it comes: it cannot be unpacked as well.');
@@ -242,10 +268,11 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
     let from: URL | null = null;
     let raw = url;
     let hops = 0;
+    let stalled = false;
     try {
       for (; ; hops++) {
         // The hop being asked, for what a failure says of it, before it is checked.
-        if (URL.canParse(raw, from?.href)) u = new URL(raw, from ?? undefined);
+        if (raw.length <= (opts.maxUrlLength ?? 2048) && URL.canParse(raw, from?.href)) u = new URL(raw, from ?? undefined);
         const hop = parse(raw, from, opts, loopback);
         u = hop.u;
         // A source's own origin is left for good once the way leaves it.
@@ -253,6 +280,7 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
         first ??= u.origin;
         if (u.origin !== first) mine = false;
         const release = await net.limiter.acquire(hostName(u).toLowerCase(), signal);
+        const budget = headerBudget();
         let res: IncomingMessage | undefined;
         try {
           signal.throwIfAborted();
@@ -264,10 +292,13 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
               host: u.host,
               'user-agent': 'Mozilla/5.0 (compatible; SiteOriginBuilder)',
               accept: opts.accept ?? '*/*',
+              ...(opts.language ? { 'accept-language': opts.language } : {}),
               'accept-encoding': 'gzip, deflate, br',
               ...(mine ? Object.fromEntries(callerHeaders) : {})
             },
-            signal
+            signal,
+            budget,
+            () => (stalled = true)
           );
           const status = res.statusCode ?? 0;
           const location = REDIRECTS.has(status) ? res.headers.location : undefined;
@@ -300,7 +331,7 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
             unpackGzip: opts.unpackGzip,
             sink: opts.sink
           });
-          if (fieldsOf(res) > MAX_HEADER_FIELDS) throw new Refused({ code: 'headers-too-large' });
+          if (!budget.spend(res.rawTrailers)) throw new Refused({ code: 'headers-too-large' });
           return {
             ok: true,
             url: u.href,
@@ -318,8 +349,9 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
       }
     } catch (e) {
       const redirected = hops > 0;
-      if (opts.signal?.aborted) return failure('cancelled', u, redirected);
-      if (deadline.aborted) return failure('timeout', u, redirected);
+      // Whichever ended it first: the caller, the deadline, or a server that went quiet (which the body sees as a cut).
+      if (opts.signal?.aborted && signal.reason === opts.signal.reason) return failure('cancelled', u, redirected);
+      if (deadline.aborted || stalled) return failure('timeout', u, redirected);
       const why = codeOf(e);
       return failure(why.code, u, redirected, why.message);
     }
@@ -346,4 +378,20 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
 }
 
 /** A reply's headers and trailers, counted as fields. */
-const fieldsOf = (res: IncomingMessage): number => (res.rawHeaders.length + res.rawTrailers.length) / 2;
+/** What one hop's replies may spend on headers, its informational replies and trailers included. */
+interface HeaderBudget {
+  /** Spends `raw` (a reply's rawHeaders or rawTrailers); false once more than MAX_HEADER_FIELDS or MAX_HEADER_BYTES is spent. */
+  spend(raw: readonly string[]): boolean;
+}
+const headerBudget = (): HeaderBudget => {
+  let fields = 0;
+  let bytes = 0;
+  return {
+    spend(raw) {
+      fields += raw.length / 2;
+      // Each field as it was sent: its name, ": ", its value and its line end; and each block's status line or end.
+      bytes += raw.reduce((n, s) => n + Buffer.byteLength(s), 0) + raw.length * 2 + 16;
+      return fields <= MAX_HEADER_FIELDS && bytes <= MAX_HEADER_BYTES;
+    }
+  };
+};

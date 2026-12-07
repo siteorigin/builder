@@ -89,8 +89,11 @@ export interface SafeFetchOptions {
   expect?: readonly Sniffed[];
   /** A body that is itself a gzip file (a sitemap's .xml.gz) is unpacked, within the same limits. Not with `sink`. */
   unpackGzip?: boolean;
-  /** The Accept header. */
+  /**
+   * The Accept and Accept-Language headers: preferences any site may see, so sent at every hop, unlike `headers`.
+   */
   accept?: string;
+  language?: string;
   /**
    * Headers of the caller's own (an Authorization, a token): sent to the first address's origin alone, and dropped for
    * good once a redirect leaves it.

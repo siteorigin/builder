@@ -9,7 +9,7 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { networkInterfaces } from 'node:os';
 import { createSafeFetch } from './core';
-import { createLimiter } from './limiter';
+import { createLimiter, QueueFullError } from './limiter';
 import type { SafeFetch, SafeFetchCheck } from './types';
 
 export type {
@@ -32,9 +32,13 @@ const MAX_LOOKUPS = 8;
 let lookups = 0;
 const turns: Array<() => void> = [];
 
+/** Lookups waiting for one of those: past these, a fetch is told the app is busy. */
+const MAX_WAITING = 512;
+
 async function systemLookup(host: string, signal: AbortSignal): Promise<Array<{ address: string; family: number }>> {
   while (lookups >= MAX_LOOKUPS) {
     signal.throwIfAborted();
+    if (turns.length >= MAX_WAITING) throw new QueueFullError();
     await new Promise<void>((resolve, reject) => {
       const stop = () => {
         const i = turns.indexOf(go);
@@ -49,6 +53,8 @@ async function systemLookup(host: string, signal: AbortSignal): Promise<Array<{ 
       turns.push(go);
     });
   }
+  // A fetch given up while it waited starts no lookup.
+  signal.throwIfAborted();
   lookups++;
   try {
     return await lookup(host, { all: true, verbatim: true });

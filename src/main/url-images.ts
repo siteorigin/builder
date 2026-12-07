@@ -112,6 +112,7 @@ function failure(url: string, e: unknown): string {
   if (/could not be found/.test(detail)) return `${host} could not be found. Check the address.`;
   if (/local network/.test(detail)) return LOCAL;
   if (/redirects too often/.test(detail)) return `${host} redirects too many times.`;
+  if (/took too long/.test(detail)) return `${host} took too long to send the image. Try again.`;
   if (e.code === 'network') return `${host} could not be reached. Check your connection and try again.`;
   // The address check's own words, for a hop a redirect led to.
   return detail || `${host} did not send the image.`;

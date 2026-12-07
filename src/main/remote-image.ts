@@ -85,6 +85,7 @@ function failure(url: string, e: unknown): string {
   const status = /\((\d{3})\)/.exec(detail)?.[1];
   if (status) return `${host} answered ${status}`;
   if (/could not be found/.test(detail)) return `${host} could not be found`;
+  if (/took too long/.test(detail)) return `${host} took too long to send it`;
   if (e.code === 'network') return `${host} could not be reached`;
   if (/local network/.test(detail)) return LOCAL;
   if (/redirects too often/.test(detail)) return `${host} redirects it too often`;
