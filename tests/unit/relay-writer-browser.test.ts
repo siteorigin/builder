@@ -304,6 +304,12 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       expect(await a.page.locator('.photo img').count()).toBe(1);
       expect(await a.page.locator('.photo .picture-missing, .rt-figure-missing').count()).toBe(0);
 
+      // Sent, so the browser holds a sealed copy for the removal to delete as well.
+      await a.page.locator('.title-input').fill('Two tabs');
+      await a.page.getByLabel('Subtitle').fill('One browser');
+      await a.page.getByRole('button', { name: 'Send to the site owner' }).click();
+      await badge(a.page, 'Queued for owner');
+
       // Removing the link in one tab clears it from the other as well: nothing of it stays on screen.
       await a.page.getByRole('button', { name: 'Remove from this browser' }).click();
       await a.page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();

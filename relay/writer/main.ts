@@ -38,12 +38,16 @@ let navigation = 0;
 const begin = () => ++navigation;
 const current = (nav: number) => nav === navigation;
 
+/** The link whose writer or assignments this tab shows now, if it shows one. */
+let shown: string | null = null;
+
 function show(...children: (Node | string | null)[]): void {
   // A dialog the last screen opened (a photo picker, a link) goes with it.
   dismissDialogs();
   view?.dispose();
   view = null;
   whenOnline = null;
+  shown = null;
   root.replaceChildren(...children.filter((c): c is Node | string => c !== null));
   root.focus({ preventScroll: true });
 }
@@ -90,8 +94,6 @@ const CLAIM_COPY: Record<ClaimFailure, [string, string, boolean]> = {
 
 async function openLink(fragment: string): Promise<void> {
   const nav = begin();
-  // The tab is leaving whatever link it showed: news of that link (its removal elsewhere) no longer concerns it.
-  stopSync();
   show(card('Opening the link…', 'Checking the link with the site’s mailbox.'));
   const outcome = await claimLink(client, fragment);
   if (!current(nav)) return;
@@ -150,15 +152,19 @@ async function openHeld(): Promise<void> {
                     true
                   );
                   if (!confirmed || !current(at)) return;
-                  for (const pending of stalled) {
-                    // Finished in another tab while the question was up: the removal still stands, for the grant it made.
-                    const { grant } = await claimState(pending.lookupId);
-                    if (grant && grant.device.publicKey === pending.device.publicKey) {
-                      await forgetGrant(grant.key);
-                      tabs?.postMessage({ removed: grant.key });
-                    } else await forgetClaim(pending);
-                  }
-                  if (current(at)) void openHeld();
+                  for (const pending of stalled) await forgetClaim(pending);
+                  if (!current(at)) return;
+                  // A link another tab finished opening while the question was up is not removed from here: it may
+                  // already hold what was written there, which only its own removal says it deletes.
+                  const opened = (await Promise.all(stalled.map((p) => claimState(p.lookupId)))).some((state) => state.grant);
+                  if (!opened) return void openHeld();
+                  show(
+                    card(
+                      'The link opened in another tab',
+                      'It was not removed, since it may already hold writing from that tab. Open it to see what it holds, and remove it there if you still want to.',
+                      h('button', { type: 'button', class: 'button primary', on: { click: () => void openHeld() } }, 'Open it')
+                    )
+                  );
                 }
               }
             },
@@ -261,6 +267,7 @@ async function openGrant(grant: GrantRecord, assignmentId?: string): Promise<voi
       ),
       footer
     );
+    shown = grant.key;
     return;
   }
   const back =
@@ -277,6 +284,7 @@ async function openGrant(grant: GrantRecord, assignmentId?: string): Promise<voi
       ),
       footer
     );
+    shown = grant.key;
     return;
   }
   const writer = await entryWriter(client, grant, brief);
@@ -286,6 +294,7 @@ async function openGrant(grant: GrantRecord, assignmentId?: string): Promise<voi
   }
   show(back, banner, writer.element, footer);
   view = writer;
+  shown = grant.key;
 }
 
 async function removeGrant(grant: GrantRecord): Promise<void> {
@@ -311,13 +320,17 @@ async function removeGrant(grant: GrantRecord): Promise<void> {
 /** Other tabs of this page in this browser, told when a link is removed so none keeps showing what it held. */
 const tabs = 'BroadcastChannel' in window ? new BroadcastChannel('siteorigin-writer') : null;
 tabs?.addEventListener('message', (e: MessageEvent<{ removed?: string }>) => {
-  if (e.data?.removed && syncing?.grant.key === e.data.removed) removedElsewhere();
+  if (e.data?.removed) removedElsewhere(e.data.removed);
 });
 
-/** The link this tab shows was removed from the browser in another tab: nothing of it stays on screen. */
-function removedElsewhere(): void {
+/**
+ * A link was removed from the browser in another tab: this tab stops following it, and if it shows the link, nothing
+ * of it stays on screen. A tab busy opening another link is left to it.
+ */
+function removedElsewhere(key: string): void {
+  if (syncing?.grant.key === key) stopSync();
+  if (shown !== key) return;
   begin();
-  stopSync();
   show(card('Removed', 'This link was removed from this browser in another tab. Nothing of it is left here.'));
 }
 
@@ -330,7 +343,7 @@ async function sync(): Promise<void> {
   try {
     // Removed in another tab that could not say so (the channel is not everywhere): checked on every wake-up.
     if (!(await get('grants', s.grant.key))) {
-      if (syncing === s) removedElsewhere();
+      if (syncing === s) removedElsewhere(s.grant.key);
       return;
     }
     // Once the link has ended, the mailbox answers it nothing: what this browser knows is all there is, and the page
