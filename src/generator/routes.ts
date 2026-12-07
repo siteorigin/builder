@@ -15,6 +15,7 @@ import { isBinding } from '@shared/types';
 import { sitePageTransition } from '@shared/motion';
 import { PAGE_CHANGES_FILE, PAGE_TRANSITION_FILE } from './runtime-files';
 import { routeDir, routeUrl } from '@shared/routes';
+import { HIDE_FRAME_SCROLLBAR_JS } from '@shared/preview-frame';
 import { NOT_FOUND_ROUTE } from '@shared/not-found';
 import { directionIn, languageKey, siteDirection, siteLanguage } from '@shared/languages';
 import { publicUrl } from '@shared/public-url';
@@ -696,9 +697,12 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // The page says its scripts run (SCRIPTS_CLASS) before any of it is drawn, as a classic script in its head, after the
   // remembered theme: on every page but one served as plain HTML, whose route module says so in its data (see
   // ./static-pages), and which loads no script and shows nothing that needs one. The editor's preview runs every page's
-  // scripts.
+  // scripts. In the editor's own frames it also lays the page out at the frame's whole width, its scrollbar taking no
+  // room, as on a phone (#4138, HIDE_FRAME_SCROLLBAR_JS): before the site's own code measures it as it starts.
   const marker = `<script>document.documentElement.classList.add(${js(SCRIPTS_CLASS)});</script>`;
-  const scriptsMark = opts.instrument ? `\n\t${marker}` : `\n\t{#if !page.data?.${STATIC_HTML_DATA}}${marker}{/if}`;
+  const scriptsMark = opts.instrument
+    ? `\n\t${marker}\n\t<script>${HIDE_FRAME_SCROLLBAR_JS}</script>`
+    : `\n\t{#if !page.data?.${STATIC_HTML_DATA}}${marker}{/if}`;
   // A page served as plain HTML that shows the theme's header closes its phone menu as the header's own script would
   // (see ./static-pages). Inserted by a hydrated page's client, as on arriving from one, the script never runs: the
   // header's own script is running there.

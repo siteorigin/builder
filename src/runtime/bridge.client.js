@@ -6,7 +6,7 @@
 // what the page can call does so in its install function, and the calls below run them in the order the bridge
 // has always run them: listeners for the same event run in the order they were added.
 import { inkBounds } from './ink-bounds.js';
-import { bridge, measuring, parentWin } from './bridge/state.js';
+import { bridge, measuring, parentWin, sessionId } from './bridge/state.js';
 import { installNavigation, reloadMissingPage, shownPath } from './bridge/navigation.js';
 import { send } from './bridge/dom.js';
 import { installGhost } from './bridge/ghost.js';
@@ -24,6 +24,7 @@ import { installReplay, reducedMotion, stopReplay } from './bridge/replay.js';
 import { installCommands } from './bridge/commands.js';
 import { installPageWatch } from './bridge/page-watch.js';
 import { installReporting, reportError, reportHistory, reportRenderErrors, retryRenderErrors } from './bridge/reporting.js';
+import { EDITOR_FRAME_NAME } from '../shared/preview-frame.ts';
 
 installNavigation();
 installGhost();
@@ -38,6 +39,12 @@ installReplay();
 installCommands();
 installPageWatch();
 installReporting();
+
+// In the editor's own frames and windows the page's scrollbar takes no room from it, as a phone's overlay scrollbar
+// takes none (#4138): the page is laid out, measured and pictured at the frame's whole width, and still scrolls. The
+// page's head says so before any of it is drawn (HIDE_FRAME_SCROLLBAR_JS); this makes sure of it before the editor
+// hears the page is ready, on a page whose head did not.
+if (EDITOR_FRAME_NAME.test(sessionId)) document.documentElement.style.setProperty('scrollbar-width', 'none', 'important');
 
 if (import.meta.hot) {
   // Sent once the batch's own update has been applied (src/runtime/publication-gate.ts), and acknowledged as this

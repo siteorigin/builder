@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, posix, relative, sep } from 'node:path';
 import { languageDirection } from '@shared/languages';
+import { HIDE_FRAME_SCROLLBAR_JS } from '@shared/preview-frame';
 import {
   ISOLATED_DIR,
   PREVIEW_COMPONENT_STYLES,
@@ -65,6 +66,7 @@ const PREVIEW_ENTRY = 'virtual:siteorigin-component-preview/';
 /** The page a component preview is shown on: nothing but the module that mounts it. */
 export function previewDocument(key: string, lang: string, dir: 'ltr' | 'rtl' = 'ltr'): string {
   // Marked as running scripts, as the site's layout marks a page that runs them, so a state's hidden content stays hidden.
+  // Laid out at its frame's whole width from the start, as the site's pages are in the editor (#4138).
   return `<!doctype html>
 <html lang="${lang}" dir="${dir}" class="so-js">
 	<head>
@@ -72,6 +74,7 @@ export function previewDocument(key: string, lang: string, dir: 'ltr' | 'rtl' = 
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="robots" content="noindex" />
 		<title>Component preview</title>
+		<script>${HIDE_FRAME_SCROLLBAR_JS}</script>
 	</head>
 	<body>
 		<script type="module" src="/@id/${PREVIEW_ENTRY}${key}.js"></script>

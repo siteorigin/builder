@@ -421,8 +421,7 @@ export function installCommands() {
         break;
       }
       case 'inspect': {
-        // This frame is measured and never scrolled: a classic scrollbar would take its width from the viewport.
-        document.documentElement.style.scrollbarWidth = 'none';
+        // The page is measured at its frame's whole width: its scrollbar takes none of it (bridge.client.js, #4138).
         // Measure only once web fonts and images have settled: both change line wrapping and widths. Images that
         // still show nothing then get their own, shorter, deadline to be requested again. The editor waits 8s for
         // the answer from its first message: what settling and images leave of 7s goes to the readability checks.
