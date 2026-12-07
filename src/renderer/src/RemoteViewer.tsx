@@ -33,7 +33,8 @@ export function RemoteViewer() {
       if (openDialogs.length) return;
       const cmd = (e as CustomEvent).detail;
       if (cmd === 'close-project') void confirmLeaveLive();
-      else if (LOCAL_PROJECT_COMMANDS.has(cmd)) toast('Leave the live session first: a project of your own opens once you have left.', 'info');
+      else if (LOCAL_PROJECT_COMMANDS.has(cmd))
+        toast('Leave the live session first: a project of your own opens once you have left.', 'info');
       else if (cmd === 'settings') setState({ modal: { kind: 'settings' } });
     };
     window.addEventListener('builder-command', onCmd);
@@ -122,9 +123,7 @@ export function viewerProblem(remote: {
 function ViewerPreview({ follow, onPath }: { follow: boolean; onPath: (path: string | null) => void }) {
   const remote = useStore(admittedRemote)!;
   const reloadSeq = useStore((s) => s.remoteReload.seq);
-  const hostPath = useStore((s) =>
-    s.remotePresence?.joinId === remote.joinId ? (s.remotePresence.host?.previewPath ?? null) : null
-  );
+  const hostPath = useStore((s) => (s.remotePresence?.joinId === remote.joinId ? (s.remotePresence.host?.previewPath ?? null) : null));
   const frame = useRef<HTMLIFrameElement>(null);
   const [session, setSession] = useState(newSession);
   // The page the frame was last on, as its bridge said: a reload shows the same page. It opens where the host is.

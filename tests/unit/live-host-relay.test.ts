@@ -134,13 +134,7 @@ async function started(h: ReturnType<typeof host>, duration: '30m' | '2h' | 'pro
 }
 
 /** A guest the host has let in, holding a working preview cookie. */
-async function admitted(
-  h: ReturnType<typeof host>,
-  run: LiveRun,
-  roomId: string,
-  name = 'Ann',
-  role: GuestRole = 'viewer'
-) {
+async function admitted(h: ReturnType<typeof host>, run: LiveRun, roomId: string, name = 'Ann', role: GuestRole = 'viewer') {
   const joined = await joinGuest(relay, roomId, name);
   await until(() => h.requests.find((r) => r.guestId === joined.guestId), `${name}'s join request`);
   expect(h.manager.admit(run, joined.guestId, role)).toEqual({ ok: true });

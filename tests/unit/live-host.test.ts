@@ -1382,7 +1382,9 @@ describe('guests’ editor calls', () => {
     });
     socket.receive(everyone(['viewer', 'collaborator', 'copy-editor']));
     const sentSince = (from: number, event: string) =>
-      socket.sent.slice(from).filter((f): f is Extract<FrameOf<'host-to-relay'>, { type: 'rpc:event' }> => f.type === 'rpc:event' && f.event === event);
+      socket.sent
+        .slice(from)
+        .filter((f): f is Extract<FrameOf<'host-to-relay'>, { type: 'rpc:event' }> => f.type === 'rpc:event' && f.event === event);
     const changedTo = (from: number) => sentSince(from, 'project:changed').map((f) => f.guestId);
 
     let from = socket.sent.length;
@@ -1409,9 +1411,10 @@ describe('guests’ editor calls', () => {
     await wait(20);
     expect(changedTo(from)).toEqual(['g3']);
     socket.receive({ type: 'rpc:request', guestId: 'g2', requestId: 'b1', method: 'project.snapshot', args: [] });
-    expect(
-      await until(() => socket.sent.find((f) => f.type === 'rpc:response' && f.requestId === 'b1'), 'the refusal')
-    ).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+    expect(await until(() => socket.sent.find((f) => f.type === 'rpc:response' && f.requestId === 'b1'), 'the refusal')).toMatchObject({
+      ok: false,
+      error: { code: 'PERMISSION_DENIED' }
+    });
 
     // Nobody left who reads it: the preview's state still goes to everyone, and no documents to anybody.
     socket.receive(everyone(['viewer', 'viewer', 'copy-editor']));

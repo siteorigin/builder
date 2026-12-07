@@ -535,7 +535,12 @@ describe('a project too large for one frame, in parts (#3888)', () => {
       change(g, { kind: 'missed' });
       await new Promise((r) => setTimeout(r, 60));
       expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3]);
-      expect(g.socket().sent.slice(sentBefore).filter((f) => f.type === 'rpc:request')).toEqual([]);
+      expect(
+        g
+          .socket()
+          .sent.slice(sentBefore)
+          .filter((f) => f.type === 'rpc:request')
+      ).toEqual([]);
       expect(g.manager.state).toMatchObject({ role: 'viewer', tooLarge: false });
 
       // Made one that reads it again: the project is asked for afresh, whatever revision it was at, and handed over.

@@ -701,7 +701,10 @@ describe('checking a call', () => {
     // A viewer is never sent the project (#4324), however it asks.
     for (const args of [[], ['extra']])
       expect(checkRpcRequest('viewer', 'project.snapshot', args)).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
-    expect(checkRpcRequest('collaborator', 'project.snapshot', ['extra'])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(checkRpcRequest('collaborator', 'project.snapshot', ['extra'])).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT' }
+    });
     // The local API's options object (label, coalesceKey, opening) never comes from a guest.
     expect(checkRpcRequest('collaborator', 'project.apply', [{ operations: [setText] }, { opening: 'x' }])).toMatchObject({
       ok: false,
