@@ -807,10 +807,17 @@ export function StyleControls({
     // own corner in that rule still comes after.
     const here = corner ? { ...(designSizesWin ? inherited?.[at(scope)] : undefined), ...own, [p.id]: undefined } : {};
     const kept = designSizesWin ? inherited?.[at(scope)]?.[p.id] : undefined;
+    // Editing a look, a stronger layer (a placement's own change) can set the corner over this rule.
+    const overruled =
+      corner &&
+      ownIndex >= 0 &&
+      read.cascadeLayers.some(
+        (l) => l.strength > cascadeLayers[ownIndex].strength && [at('base'), at(preview)].some((k) => l.styles?.[k]?.[p.id] !== undefined)
+      );
     const shows =
       kept !== undefined && corner
         ? ({ value: kept, from: 'design' } as const)
-        : here.radius !== undefined
+        : here.radius !== undefined && !overruled
           ? ({ value: here.radius, from: 'shorthand' } as const)
           : showsThrough(p.id);
     const under = shows.value;
@@ -819,14 +826,14 @@ export function StyleControls({
       shows.from === 'shorthand'
         ? 'From Corner radius'
         : shows.from === 'all-sizes'
-        ? 'From All sizes'
-        : shows.from === 'size'
-          ? `From ${SCOPE_LABEL[preview]}`
-          : shows.from === 'design'
-            ? 'From the design'
-            : shows.from === 'default'
-              ? 'From Default'
-              : undefined;
+          ? 'From All sizes'
+          : shows.from === 'size'
+            ? `From ${SCOPE_LABEL[preview]}`
+            : shows.from === 'design'
+              ? 'From the design'
+              : shows.from === 'default'
+                ? 'From Default'
+                : undefined;
     // Under All sizes, a size with its own value here wins over whatever is set for all sizes; so does the
     // design's own value for the previewed size when nothing here overrides it (or, for a component's own
     // design, whenever it has one).

@@ -115,7 +115,9 @@ describe.skipIf(!browserInstalled)('Per-corner radius (#4521)', { timeout: 60_00
   });
 
   const open = async (set: { styles?: object; inherited?: object }) => {
-    await page.addInitScript(`window.__styles = ${JSON.stringify(set.styles ?? {})}; window.__inherited = ${JSON.stringify(set.inherited)};`);
+    await page.addInitScript(
+      `window.__styles = ${JSON.stringify(set.styles ?? {})}; window.__inherited = ${JSON.stringify(set.inherited)};`
+    );
     await page.goto(`${SITE}/`);
     await page.locator('[data-prop="radius"]').waitFor();
   };
@@ -124,7 +126,7 @@ describe.skipIf(!browserInstalled)('Per-corner radius (#4521)', { timeout: 60_00
 
   it('lists the corners under Corner radius, each showing the radius in use', async () => {
     await open({ styles: { base: { radius: '12px', radiusStartEnd: '2px', radiusEndEnd: '0' } } });
-    const rows = await page.locator('[data-prop]').evaluateAll((els) => els.map((e) => e.getAttribute('data-prop')));
+    const rows = await page.locator('[data-prop]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.prop));
     expect(rows).toEqual(['radius', 'radiusStartStart', 'radiusStartEnd', 'radiusEndStart', 'radiusEndEnd']);
     expect(await page.locator('[data-prop="radiusStartStart"] .style-label').textContent()).toBe('Top left');
     expect(await showing('radiusStartStart')).toBe('12px');

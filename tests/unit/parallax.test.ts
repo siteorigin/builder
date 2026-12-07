@@ -9,7 +9,15 @@ import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import type { AssetRecord, ComponentDefinition, ElementNode, ImageNode, InstanceNode, ProjectState, TextNode } from '@shared/types';
-import { PARALLAX_PRESETS, partStyleControls, stateStyleError, styleSetFor, styleToCss, validateStyleValue } from '@shared/styles';
+import {
+  RADIUS_CORNERS,
+  PARALLAX_PRESETS,
+  partStyleControls,
+  stateStyleError,
+  styleSetFor,
+  styleToCss,
+  validateStyleValue
+} from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
 import { prop } from '@catalogue/dsl';
 import { applyOperations } from '@pipeline/apply';
@@ -125,10 +133,10 @@ describe('the parallax style', () => {
           b.image('thumb', prop('photo'), { name: 'Thumb' })
         ])
     });
-    expect(partStyleControls(def, 'photo')).toEqual(['aspectRatio', 'objectPosition', 'parallax', 'radius']);
+    expect(partStyleControls(def, 'photo')).toEqual(['aspectRatio', 'objectPosition', 'parallax', 'radius', ...RADIUS_CORNERS]);
     expect(partStyleControls(def, 'root')).toEqual(['paddingBlock', 'background', 'backgroundImage', 'parallax']);
     // An image its design does not let authors crop is not offered it.
-    expect(partStyleControls(def, 'thumb')).toEqual(['radius']);
+    expect(partStyleControls(def, 'thumb')).toEqual(['radius', ...RADIUS_CORNERS]);
     const release = {
       kind: 'code',
       owner: 'theme',

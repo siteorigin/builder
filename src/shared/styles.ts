@@ -2920,17 +2920,16 @@ export function styleWinnerInRange(
  */
 export function cascadeStyles(layers: StyleLayer[]): ResponsiveStyles {
   const { winners, beats } = cascadeOf(layers);
+  const values = (list: CascadeDecl[]) => Object.fromEntries(list.map((d) => [d.prop, d.value]));
   // A corner a Corner radius beats is left out: the shorthand alone sets that corner there.
-  const values = (list: CascadeDecl[]) => {
+  const unbeaten = (list: CascadeDecl[]) => {
     const whole = list.find((d) => d.prop === 'radius');
-    return Object.fromEntries(
-      list.filter((d) => !whole || !RADIUS_CORNERS.includes(d.prop) || !beats(whole, d)).map((d) => [d.prop, d.value])
-    );
+    return list.filter((d) => !whole || !RADIUS_CORNERS.includes(d.prop) || !beats(whole, d));
   };
   const out: ResponsiveStyles = {};
   const shown = new Set<CascadeDecl>();
   for (const size of CASCADE_SIZES) {
-    const at = winners(appliesAt(size));
+    const at = unbeaten(winners(appliesAt(size)));
     at.forEach((d) => shown.add(d));
     if (at.length) out[size] = values(at);
   }
@@ -3447,6 +3446,12 @@ export function flattenContainers(layers: StyleLayer[], opts: Pick<FlattenOption
       // Custom CSS is left out only where the winner sets everything it does.
       const covered = c.prop !== 'customCss' || c.names.every((n) => r.names.includes(n));
       if (sameRule && own(r) && own(c)) {
+        // A Corner radius that won over a corner sets all the corner did, so the corner is simply left out.
+        const [whole, one] = r.prop === 'radius' ? [r, c] : [c, r];
+        if (whole.prop === 'radius' && RADIUS_CORNERS.includes(one.prop) && before(whole, one)) {
+          left.add(one);
+          continue;
+        }
         // Two properties in one rule are written in a fixed order (a shorthand before its own longhands): the one written
         // later wins there, which must be the one that won.
         if (r.prop !== c.prop) {
