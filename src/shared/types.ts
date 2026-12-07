@@ -2293,6 +2293,12 @@ export interface ProjectTask {
    * with the others lined up, in the list's order. Absent while not; ticking a task off takes it out.
    */
   queued?: true;
+  /**
+   * The pinned note the task was made from (#4040), by its ID: Notes & tasks counts the two once, offers the note as a
+   * task no more, and ticking the task off resolves the note. Set when the task is added, from the note's More menu
+   * alone, and kept for the task's life.
+   */
+  sourceNoteId?: string;
 }
 
 /**

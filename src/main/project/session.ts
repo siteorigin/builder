@@ -1,10 +1,10 @@
 import { EventEmitter } from 'node:events';
-import type { NoteChange } from '@shared/live/notes';
+import type { LiveNote, NoteChange } from '@shared/live/notes';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import { type BriefWriteGrant, briefWriteRefusal } from '@shared/brief';
-import { isTaskOp, type TaskWriteGrant, taskWriteRefusal } from '@shared/tasks';
+import { isTaskOp, notesTickedOff, type TaskWriteGrant, taskWriteRefusal } from '@shared/tasks';
 import { isAuthorOp, isProfileCredit } from '@shared/authors';
 import { isShopifyOp, type ShopifyWriteGrant } from '@shared/shopify-setup';
 import { shopifyGrantRefusal, unverifiedShopifyBindings } from '@engine/shopify-bindings';
@@ -115,6 +115,7 @@ import {
   LOCAL_DIR,
   LOCK_UNCHECKED,
   missingCodeMessage,
+  pendingId,
   readPresent,
   sameContent,
   textOf,
@@ -2663,6 +2664,10 @@ export class ProjectSession extends EventEmitter {
               };
             rebaseRun = made;
           }
+          // A task made from a pinned note, ticked off in the editor, resolves its note (#4040): a change of this step's own,
+          // so undoing the tick opens the note again. An AI run's ticks resolve theirs as its turn is kept (commitRun).
+          const resolving = opts.history === false || opts.runId ? [] : this.tickResolutions(this.state, next);
+          const notesPending = resolving.length ? [{ id: pendingId(), changes: resolving, direction: 'forward' as const }] : [];
           let ev: SessionEvent;
           const persisting = perf.span('session.persist');
           try {
@@ -2671,6 +2676,8 @@ export class ProjectSession extends EventEmitter {
             ev = await this.persist(next, {
               ...opts,
               ...(rebaseRun ? { rebaseRun, coalesceKey: undefined } : {}),
+              // A step that resolves a note is one of its own, never joined to the one before it, which would drop the note.
+              ...(resolving.length ? { notes: resolving, notesPending, coalesceKey: undefined } : {}),
               // One step is saved as any edit is; several each get theirs (CommitOptions.steps).
               ...(stepStates ? { stepStates, coalesceKey: undefined } : steps ? { steps: undefined, coalesceKey: steps[0] } : {}),
               // An import that updates a component in place is checked against every placement of it, as a rebuild is (#2204).
@@ -2690,6 +2697,7 @@ export class ProjectSession extends EventEmitter {
           }
           // Nothing filed before this save can be granted or used now.
           this.routingGrants.forget(this.revision);
+          this.emitNotes(notesPending);
           // A sync the main process made for the run: its step may rewrite that collection's entries (HistoryEntry.synced).
           if (opts.sourceSync && opts.runId && this.activeRun?.id === opts.runId)
             (this.activeRun.synced ??= new Set()).add(opts.sourceSync.collectionId);
@@ -3218,6 +3226,28 @@ export class ProjectSession extends EventEmitter {
     return codePartTexts(source);
   }
 
+  /**
+   * The pinned notes the project's owner keeps (controller/notes.ts), as last read: null until they are. Ticking a
+   * task off resolves only a note that is open (tickResolutions).
+   */
+  notesKnown: () => readonly LiveNote[] | null = () => null;
+
+  /**
+   * The note changes a change from `before` to `after` makes by ticking off tasks made from notes (#4040): each such
+   * note resolved, if it is open. A note already resolved, or gone, is left out, so undoing the tick never opens one the
+   * author resolved themselves. Notes not read yet, or with History's moves of them still to be made, are each resolved:
+   * a change that leaves a resolved note as it is.
+   */
+  tickResolutions(before: ProjectState, after: ProjectState): Array<Extract<NoteChange, { kind: 'resolve' }>> {
+    const ids = notesTickedOff(before, after);
+    if (!ids.length) return [];
+    // While History's note moves are still being made, the notes as last read are not yet what they will be.
+    const known = this.notesPending().length ? null : this.notesKnown();
+    return ids
+      .filter((id) => !known || known.some((n) => n.id === id && !n.resolved))
+      .map((id) => ({ kind: 'resolve' as const, id, resolved: true }));
+  }
+
   private emitNotes(pending: PendingNotes[]): void {
     return aiRuns.emitNotes(this.host, pending);
   }
@@ -3414,6 +3444,7 @@ type SessionSees = {
   editedSources: ProjectSession['editedSources'];
   emit: ProjectSession['emit'];
   emitNotes: ProjectSession['emitNotes'];
+  tickResolutions: ProjectSession['tickResolutions'];
   failedSave: ProjectSession['failedSave'];
   fence: ProjectSession['fence'];
   fenced: ProjectSession['fenced'];

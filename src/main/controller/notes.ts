@@ -180,6 +180,11 @@ export class PinnedNotes {
     );
   }
 
+  /** The notes of the project open in `session` as last read, without reading them: null until they are (#4040). */
+  notesKnown(session: ProjectSession): readonly LiveNote[] | null {
+    return this.notesStore?.session === session ? this.notesStore.store.known() : null;
+  }
+
   /** The open project's notes as an AI request reads them (#2000), newest first; null when they cannot be read. */
   async notesForAi(): Promise<LiveNote[] | null> {
     return this.peers.lifecycle.workspaceKey ? ((await this.listNotes(this.peers.lifecycle.workspaceKey))?.notes ?? null) : null;

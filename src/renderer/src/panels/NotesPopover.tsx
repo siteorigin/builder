@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { NOTE_TEXT_MAX, normalizeNoteText, type LiveNote } from '@shared/live/notes';
 import { VIEWPORT_PRESETS } from '@shared/styles';
-import { MAX_TASKS, newTaskId, projectTasks } from '@shared/tasks';
+import { MAX_TASKS, newTaskId, projectTasks, taskFromNote } from '@shared/tasks';
 import { projectDisplayName } from '@shared/project-name';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { applyOps, getState, projectHistory, setState, toast, useStore } from '../store';
@@ -97,6 +97,14 @@ export function NotesControl({ compact = false }: { compact?: boolean }) {
   const focusRequest = useStore((s) => s.notesFocusRequest);
   const openTaskCount = useStore((s) =>
     isRemoteShell(s) || !s.snapshot ? 0 : projectTasks(s.snapshot.state).filter((t) => !t.done).length
+  );
+  // The notes an open task was made from (#4040), one ID a line: the note and its task are one piece of work, counted once.
+  const tasked = useStore((s) =>
+    isRemoteShell(s) || !s.snapshot
+      ? ''
+      : projectTasks(s.snapshot.state)
+          .flatMap((t) => (!t.done && t.sourceNoteId !== undefined ? [t.sourceNoteId] : []))
+          .join('\n')
   );
   const trigger = useRef<HTMLButtonElement>(null);
   const returnFocusFrame = useRef<number | null>(null);
@@ -208,13 +216,17 @@ export function NotesControl({ compact = false }: { compact?: boolean }) {
   // A local project always shows the button (even before notes load or with nothing open) so a first task can be added.
   // In the remote shell it is always there too: opening it asks for the host's notes again.
   if (!remote && !opening) return null;
-  const openNoteCount = notes && (!opening || notes.opening === opening) ? openNotes(notes.notes).length : 0;
-  const count = remote ? openNoteCount : openNoteCount + openTaskCount;
+  const shownNotes = notes && (!opening || notes.opening === opening) ? openNotes(notes.notes) : [];
+  const openNoteCount = shownNotes.length;
+  // An open note made a task is counted as the task to do it is (#4040); the Notes view still lists and counts it.
+  const taskedIds = new Set(tasked ? tasked.split('\n') : []);
+  const untaskedNoteCount = remote ? openNoteCount : shownNotes.filter((n) => !taskedIds.has(n.id)).length;
+  const count = remote ? openNoteCount : untaskedNoteCount + openTaskCount;
   const heading = remote ? 'Notes' : 'Notes & tasks';
   // What is open, in words: "3 tasks to do, 2 notes open"; the button shows the total beside its glyph.
   const counts = [
     !remote && openTaskCount > 0 && `${countOf(openTaskCount, 'task')} to do`,
-    openNoteCount > 0 && `${countOf(openNoteCount, 'note')} open`
+    untaskedNoteCount > 0 && `${countOf(untaskedNoteCount, 'note')} open`
   ]
     .filter(Boolean)
     .join(', ');
@@ -862,6 +874,9 @@ function NoteRow({
   const menu = useMenu();
   // The host's to-do list takes a note as a task (#1927): never a guest's, whose session has no list.
   const tasksOpen = useStore((s) => !isRemoteShell(s) && !!s.snapshot && !s.snapshot.readOnly);
+  // Made a task once (#4040): its task, done or not, is where the work on it goes on.
+  const tasked = useStore((s) => !!s.snapshot && !!taskFromNote(s.snapshot.state, note.id));
+  const taskable = tasksOpen && !note.resolved && !tasked;
   const aiOn = useStore(aiHandoffOffered);
   const aiBusy = useStore((s) => !!s.runStatus || !!guestAiWaits(s));
   /** Fix with AI (#2000): the AI panel opens on the note's element or page with a request about it, never sent; the
@@ -903,11 +918,17 @@ function NoteRow({
       (folded?.querySelector<HTMLElement>('summary') ?? check ?? box.querySelector<HTMLElement>('.notes-form textarea'))?.focus();
     });
   };
-  /** The note as a task on the to-do list, linked to where the note is, and left open here. */
+  /**
+   * The note as a task on the to-do list, linked to where the note is and to the note itself (#4040), and left open
+   * here: resolving it now would tell a guest their feedback was dealt with before any work was done. Ticking the task
+   * off resolves it.
+   */
   const makeTask = async (forAi: boolean) => {
     const s = getState();
     const now = s.notes?.notes.find((n) => n.id === note.id) ?? note;
-    if (!s.snapshot || projectTasks(s.snapshot.state).length >= MAX_TASKS)
+    if (!s.snapshot) return;
+    if (taskFromNote(s.snapshot.state, now.id)) return void toast('That note is already a task in Tasks.', 'info');
+    if (projectTasks(s.snapshot.state).length >= MAX_TASKS)
       return void toast(`The to-do list holds at most ${MAX_TASKS} tasks. Clear done ones or remove some first.`, 'info');
     const title = noteTaskTitle(now.text);
     // Where the note is pinned, as closely as a task can say it: its section of the page, else the page or the entry.
@@ -931,7 +952,8 @@ function NoteRow({
           title,
           ...(title !== now.text ? { note: now.text } : {}),
           ...(target ? { target } : {}),
-          ...(forAi ? { queued: true } : {})
+          ...(forAi ? { queued: true } : {}),
+          sourceNoteId: now.id
         }
       ],
       'Add project task from note'
@@ -953,7 +975,7 @@ function NoteRow({
             { separator: true } as MenuItem
           ]
         : []),
-      ...(tasksOpen && !note.resolved
+      ...(taskable
         ? [
             { label: 'Make a task', icon: <ListPlus />, onSelect: () => void makeTask(false) } as MenuItem,
             ...(aiOn ? [{ label: 'Make a task for AI', icon: <Sparkles />, onSelect: () => void makeTask(true) } as MenuItem] : [])
@@ -961,7 +983,7 @@ function NoteRow({
         : []),
       ...(manage
         ? [
-            ...(tasksOpen && !note.resolved ? [{ separator: true } as MenuItem] : []),
+            ...(taskable ? [{ separator: true } as MenuItem] : []),
             {
               label: 'Delete note',
               icon: <Trash2 />,
@@ -973,7 +995,7 @@ function NoteRow({
     ];
     menu.openAt(el, items, 'Note actions', { portalOwner });
   };
-  const offersMore = manage || (tasksOpen && !note.resolved) || (aiOn && !note.resolved && (note.pageId !== undefined || entryAsk));
+  const offersMore = manage || taskable || (aiOn && !note.resolved && (note.pageId !== undefined || entryAsk));
   const initial = [...note.authorName.trim()][0]?.toUpperCase() ?? '?';
   return (
     <li
