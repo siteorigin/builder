@@ -122,7 +122,6 @@ import { pageChoices, matchesWords, matchesNear, commandText, exactDetailFirst, 
 import { fold, folded } from '@shared/fold';
 import { Runs } from '../components/ListText';
 import { VIEWPORT_PRESETS } from '@shared/styles';
-import { CANVAS_SHORTCUTS, shortcutHint, type CanvasCommand } from '@shared/shortcuts';
 import { runCanvasCommand } from '../lib/canvas-commands';
 import { LucideIcon } from '../components/InsertIcon';
 import { openContentMatch } from './FindReplace';
@@ -150,8 +149,6 @@ import { guestCanSend } from '@shared/seoHandoff';
 import type { ContentField } from '@shared/find-content';
 import { Tooltip } from '../components/Tooltip';
 
-/** A canvas command's key (#4198), written the Mac way as every row's is. */
-const canvasKeys = (command: CanvasCommand) => shortcutHint(CANVAS_SHORTCUTS[command].binding);
 
 /**
  * Commands Content mode (#2403) leaves out: each adds to a page, makes a component, or opens Site styles or Site settings,
@@ -864,7 +861,7 @@ export function CommandMenu() {
         : [
             {
               id: 'preview',
-              kbd: canvasKeys('switch-mode'),
+              shortcut: 'switchMode' as const,
               label: mode === 'edit' ? 'Switch to preview' : 'Switch to editing',
               keywords: 'edit preview mode',
               action: undefined,
@@ -875,7 +872,7 @@ export function CommandMenu() {
             // The canvas's zoom (#4198), as the toolbar's Zoom menu and its keys set it, from the zoom when chosen.
             {
               id: 'zoom-in',
-              kbd: canvasKeys('zoom-in'),
+              shortcut: 'zoomIn' as const,
               label: 'Zoom in',
               keywords: 'canvas zoom bigger larger magnify scale',
               group: 'View',
@@ -884,7 +881,7 @@ export function CommandMenu() {
             },
             {
               id: 'zoom-out',
-              kbd: canvasKeys('zoom-out'),
+              shortcut: 'zoomOut' as const,
               label: 'Zoom out',
               keywords: 'canvas zoom smaller scale',
               group: 'View',
@@ -893,7 +890,7 @@ export function CommandMenu() {
             },
             {
               id: 'zoom-fit',
-              kbd: canvasKeys('zoom-fit'),
+              shortcut: 'zoomFit' as const,
               label: 'Zoom to fit the window',
               keywords: 'canvas zoom fit window scale',
               group: 'View',
@@ -902,7 +899,7 @@ export function CommandMenu() {
             },
             {
               id: 'zoom-100',
-              kbd: canvasKeys('zoom-100'),
+              shortcut: 'zoom100' as const,
               label: 'Zoom to 100%',
               keywords: 'canvas zoom actual size 100 percent scale',
               group: 'View',
