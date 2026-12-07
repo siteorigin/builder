@@ -47,3 +47,20 @@ export async function readAtMost(
   }
   return n > maxBytes ? null : buf.subarray(0, n);
 }
+
+/**
+ * A regular file's bytes, never through a link and never more than `maxBytes`: a file that grew or was swapped for
+ * something larger after it was checked is refused before it is read whole. Counts nothing, so a task thread can read
+ * with it (packs/files.ts readRegularFile counts the read for the main process's trace).
+ */
+export async function readRegularBytes(abs: string, maxBytes: number): Promise<Buffer> {
+  const { handle, stat } = await openRegularFile(abs);
+  try {
+    if (stat.size > maxBytes) throw new Error(`${abs} is larger than expected.`);
+    const bytes = await readAtMost(handle, stat.size, maxBytes);
+    if (!bytes) throw new Error(`${abs} is larger than expected.`);
+    return bytes;
+  } finally {
+    await handle.close();
+  }
+}

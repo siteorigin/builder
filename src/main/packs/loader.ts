@@ -6,36 +6,13 @@
  */
 import { validateRoute } from '@shared/routes';
 import { promises as fs, type Stats } from 'node:fs';
-import { basename, join, relative, sep, isAbsolute } from 'node:path';
-import { z } from 'zod';
-import type { AppearPreset, ComponentDefinition, GraphNode, MotionSpeed, ProjectState } from '@shared/types';
-import {
-  APPEAR_PRESETS,
-  COMPONENT_CATEGORIES,
-  LIST_FEEDS,
-  MOTION_SPEEDS,
-  SCHEMA_VERSION,
-  SLOT_PRIMITIVES,
-  conditionRef,
-  isBinding,
-  isStateRef,
-  slotChildren
-} from '@shared/types';
+import { basename, join } from 'node:path';
+import type { ComponentDefinition, GraphNode, ProjectState } from '@shared/types';
+import { LIST_FEEDS, SCHEMA_VERSION, conditionRef, isBinding, isStateRef, slotChildren } from '@shared/types';
 import { slotDecl, slotDeclProblem, slotFill } from '@engine/slots';
-import {
-  BUNDLED_PACK_IDS,
-  PACK_FILE_RE,
-  PACK_FORMAT,
-  PACK_ID_RE,
-  PACK_MANIFEST,
-  PACK_VERSION_RE,
-  previewFiles,
-  type PackManifest,
-  type ThemePack
-} from '@catalogue/pack';
-import { PACK_SIGNATURE, checkPackSignature } from './signing';
-import { BUNDLED_SAMPLE_LICENSE, CONTENT_REF_RE, PAGE_LAYOUT_CATEGORIES, type PackNode, type PackTree } from '@catalogue/content';
-import { FONT_FAMILY_RE } from '@shared/fonts';
+import { BUNDLED_PACK_IDS, PACK_MANIFEST, previewFiles, type PackManifest, type ThemePack } from '@catalogue/pack';
+import { trustedPackKeys } from './signing';
+import { BUNDLED_SAMPLE_LICENSE, CONTENT_REF_RE, type PackNode, type PackTree } from '@catalogue/content';
 import { codeAxisProblems, variantIdsValid } from '@shared/variants';
 import { propBindingSchema } from '@shared/bindings';
 import { sampleDefaultProblem } from '@shared/sample-defaults';
@@ -59,9 +36,13 @@ import {
   stateRefProblem,
   uiStateProblem
 } from '@engine/schema';
-import { sha } from '../project/fsutil';
 import { packManifestProblems } from '../codecheck';
-import { readRegularFile, type PackFileSource } from './files';
+import type { PackFileSource } from './files';
+import { plainPath, type ListedFile, type PackProblem } from './verify';
+import { THREAD_BYTE_BUDGET, ThreadTaskError, type ThreadPool } from '../thread-pool';
+import type { ThreadTask } from '../thread-protocol';
+import packManifest from '../thread-tasks/pack-manifest';
+import packFiles from '../thread-tasks/pack-files';
 import type { PackRefusal } from '@shared/api';
 import { perf } from '../perf';
 
@@ -83,6 +64,12 @@ export interface LoadedPack {
 
 export const LIMITS = {
   manifestBytes: 16 * 1024 * 1024,
+  /**
+   * How deep pack.json's objects and lists nest, and how many values it holds (verify.ts jsonShapeProblem): what its
+   * parse builds in a task thread's capped memory. Foundation nests 18 deep and holds about 39,000.
+   */
+  manifestDepth: 128,
+  manifestMarks: 500_000,
   files: 4096,
   fontBytes: 4 * 1024 * 1024,
   previewBytes: 512 * 1024,
@@ -123,286 +110,6 @@ export class Refused extends Error {}
 const refuse = (reason: string): never => {
   throw new Refused(reason);
 };
-
-const ID = z
-  .string()
-  .regex(/^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)*$/)
-  .max(80);
-const text = (max: number) => z.string().max(max);
-const file = z.string().regex(PACK_FILE_RE);
-
-const fontFace = z.strictObject({
-  file,
-  weight: z.string().regex(/^([1-9]\d{0,2}|1000)( ([1-9]\d{0,2}|1000))?$/),
-  style: z.enum(['normal', 'italic']),
-  unicodeRange: z
-    .string()
-    .regex(/^U\+[0-9A-Fa-f?]{1,6}(-[0-9A-Fa-f]{1,6})?(,\s*U\+[0-9A-Fa-f?]{1,6}(-[0-9A-Fa-f]{1,6})?)*$/)
-    .max(4000)
-    .optional(),
-  format: z.enum(['woff2', 'woff2-variations'])
-});
-
-const font = z.strictObject({
-  family: z.string().regex(FONT_FAMILY_RE),
-  name: text(60).min(1),
-  category: z.enum(['sans-serif', 'serif', 'monospace', 'display', 'handwriting']),
-  stack: text(300).regex(/^[^;{}<>\\]*$/),
-  license: z.string(),
-  notice: text(64 * 1024).min(1),
-  faces: z.array(fontFace).min(1).max(64)
-});
-
-const tokenRef = z.strictObject({ token: z.string().regex(/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)*$/) });
-const cssText = z
-  .string()
-  .max(500)
-  .regex(/^[^;{}<>\\]*$/);
-const tokenValue = z.union([
-  cssText,
-  tokenRef,
-  z.strictObject({
-    family: z.union([cssText, tokenRef]),
-    size: cssText,
-    lineHeight: cssText,
-    weight: z.union([cssText, z.number()]),
-    tracking: cssText,
-    transform: cssText.optional()
-  })
-]);
-const contrastPair = z.strictObject({
-  id: z.string().max(80),
-  use: text(200),
-  fg: z.string().max(80),
-  bg: z.union([z.string().max(80), z.strictObject({ mix: z.tuple([z.string().max(80), z.number(), z.string().max(80)]) })]),
-  state: z.enum(['rest', 'hover']),
-  varyingGround: z.boolean().optional(),
-  group: z.string().max(80),
-  fixable: z.boolean().optional(),
-  min: z.number().positive().max(21).optional(),
-  opacity: z.number().gt(0).max(1).optional()
-});
-
-/** The parts of a definition the loader relies on; the rest is checked by what reads it (the engine and generator). */
-const component = z
-  .object({
-    schemaVersion: z.number(),
-    id: z.string(),
-    componentId: ID,
-    contractVersion: z.number().int().positive(),
-    kind: z.enum(['managed', 'code']),
-    owner: z.literal('theme'),
-    name: text(80).min(1),
-    description: text(1000),
-    category: z.string().max(40),
-    tags: z.array(text(60)).max(40),
-    icon: text(60).optional(),
-    properties: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,59}$/), z.object({ type: z.string(), label: z.string() }).loose()),
-    parts: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,59}$/), z.object({ nodeId: z.string(), label: z.string() }).loose()),
-    slots: z
-      .record(
-        z.string(),
-        z.strictObject({
-          label: z.string(),
-          description: text(300).optional(),
-          categories: z
-            .array(z.enum(COMPONENT_CATEGORIES as unknown as [string, ...string[]]))
-            .max(20)
-            .optional(),
-          componentIds: z.array(text(120).min(1)).max(50).optional(),
-          primitives: z
-            .array(z.enum(SLOT_PRIMITIVES as unknown as [string, ...string[]]))
-            .max(6)
-            .optional(),
-          max: z.number().int().min(0).max(1000).optional()
-        })
-      )
-      .optional(),
-    variantAxes: z
-      .record(
-        z.string(),
-        z
-          .object({
-            label: z.string(),
-            prop: z.string().optional(),
-            default: z.string(),
-            options: z.record(z.string(), z.object({ label: z.string() }).loose())
-          })
-          .loose()
-      )
-      .optional(),
-    tree: z
-      .object({ rootIds: z.array(z.string()).min(1), nodes: z.record(z.string(), z.object({ id: z.string(), kind: z.string() }).loose()) })
-      .optional(),
-    source: z
-      .string()
-      .max(256 * 1024)
-      .optional(),
-    copyFields: z.array(z.string().max(130)).max(200).optional(),
-    outline: z.unknown().optional(),
-    shownWhen: z.record(z.string().max(130), z.unknown()).optional(),
-    paint: z.record(z.string(), z.unknown()).optional(),
-    clippedPictures: z.array(z.string().max(60)).max(20).optional(),
-    provenance: z.object({ pack: z.string(), packVersion: z.string(), componentId: z.string() }).loose(),
-    license: z.string(),
-    examples: z.array(z.unknown()).optional()
-  })
-  .loose();
-
-const previewVariants = z.record(z.string(), z.record(z.string(), file));
-const previews = z.strictObject({
-  default: file,
-  variants: previewVariants.optional(),
-  variations: z.record(z.string(), z.strictObject({ default: file.optional(), variants: previewVariants.optional() })).optional()
-});
-
-/** Theme content (catalogue/content.ts): the shapes the loader relies on; what each node holds is checked when placed. */
-const CONTENT_ID = z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/);
-const packTree = z.strictObject({
-  rootIds: z.array(z.string().max(80)).max(200),
-  nodes: z.record(
-    z.string().max(80),
-    z
-      .object({
-        id: z.string().max(80),
-        kind: z.enum(['element', 'text', 'image', 'link', 'icon', 'divider', 'repeat', 'slot', 'instance'])
-      })
-      .loose()
-  )
-});
-const card = {
-  id: CONTENT_ID,
-  name: text(80).min(1),
-  description: text(600),
-  tags: z.array(text(60)).max(40).optional(),
-  preview: file.optional()
-};
-const pageLayout = z.strictObject({
-  ...card,
-  category: z.enum(PAGE_LAYOUT_CATEGORIES),
-  tree: packTree,
-  showHeader: z.boolean().optional(),
-  showFooter: z.boolean().optional()
-});
-const pattern = z.strictObject({ ...card, category: z.string().max(40), tree: packTree });
-const styleVariation = z.strictObject({ ...card, tokens: z.record(z.string().regex(/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)*$/), tokenValue) });
-const collectionLayout = z.strictObject({
-  ...card,
-  target: z.enum(['entry', 'archive']),
-  kind: z.enum(['editorial', 'structured']).optional(),
-  tree: packTree
-});
-const media = z.strictObject({
-  id: CONTENT_ID,
-  file,
-  name: text(120).min(1),
-  alt: text(400),
-  width: z.number().int().positive().max(10000),
-  height: z.number().int().positive().max(10000),
-  license: z.string().max(80),
-  attribution: text(300).optional()
-});
-const kitPage = z.strictObject({
-  key: CONTENT_ID,
-  title: text(80).min(1),
-  route: z
-    .string()
-    .max(200)
-    .regex(/^\/([^\s?#]*\/)?$/),
-  description: text(400).optional(),
-  layout: CONTENT_ID.optional(),
-  tree: packTree.optional(),
-  showHeader: z.boolean().optional(),
-  showFooter: z.boolean().optional(),
-  inMenu: z.boolean().optional()
-});
-const kitCollection = z.strictObject({
-  key: z.string().regex(/^[a-z][a-z0-9-]{0,59}$/),
-  settings: z.record(z.string(), z.unknown()),
-  entryLayout: CONTENT_ID.optional(),
-  archiveLayout: CONTENT_ID.optional(),
-  entries: z.array(z.record(z.string(), z.unknown())).max(100),
-  inMenu: z.boolean().optional()
-});
-const siteKit = z.strictObject({
-  ...card,
-  variation: CONTENT_ID.optional(),
-  siteDescription: text(400).optional(),
-  header: packTree,
-  footer: packTree,
-  pages: z.array(kitPage).min(1).max(60),
-  collections: z.array(kitCollection).max(20).optional(),
-  pagePreviews: z.record(CONTENT_ID, file).optional()
-});
-
-const manifestSchema = z.strictObject({
-  format: z.literal(PACK_FORMAT),
-  schemaVersion: z.number().int(),
-  id: z.string().regex(PACK_ID_RE),
-  name: text(80).min(1),
-  version: z.string().regex(PACK_VERSION_RE),
-  license: z.string(),
-  description: text(400),
-  tokens: z
-    .array(
-      z.strictObject({
-        id: z.string().regex(/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)*$/),
-        label: text(80),
-        group: z.enum(['color', 'font', 'text', 'space', 'container', 'radius', 'shadow', 'border']),
-        value: tokenValue,
-        description: text(400).optional()
-      })
-    )
-    .max(400),
-  contrastPairs: z.array(contrastPair).max(200).optional(),
-  baseCss: text(512 * 1024),
-  fonts: z.array(font).max(32),
-  components: z.array(component).min(1).max(400),
-  aiProfile: z
-    .object({
-      guidance: z.array(text(600)).max(40),
-      examples: z
-        .array(
-          z
-            .object({
-              id: z.string(),
-              componentId: z.string(),
-              keywords: z.array(z.string()),
-              description: z.string(),
-              props: z.record(z.string(), z.unknown())
-            })
-            .loose()
-        )
-        .max(200)
-        .optional()
-    })
-    .loose(),
-  devOnly: z.boolean().optional(),
-  pageLayouts: z.array(pageLayout).max(400).optional(),
-  patterns: z.array(pattern).max(800).optional(),
-  siteKits: z.array(siteKit).max(60).optional(),
-  styleVariations: z.array(styleVariation).max(60).optional(),
-  collectionLayouts: z.array(collectionLayout).max(200).optional(),
-  media: z.array(media).max(1000).optional(),
-  defaults: z
-    .strictObject({
-      siteKit: CONTENT_ID.optional(),
-      entryLayout: CONTENT_ID.optional(),
-      motion: z
-        .strictObject({
-          entrance: z.enum(['none', ...APPEAR_PRESETS] as ['none', ...AppearPreset[]]),
-          speed: z.enum(MOTION_SPEEDS as [MotionSpeed, ...MotionSpeed[]])
-        })
-        .optional()
-    })
-    .optional(),
-  switchFamily: z
-    .string()
-    .regex(/^[a-z][a-z0-9-]{0,39}$/)
-    .optional(),
-  previews: z.record(ID, previews).optional(),
-  files: z.record(file, z.strictObject({ size: z.number().int().nonnegative(), sha256: z.string().regex(/^[0-9a-f]{64}$/) }))
-});
 
 /**
  * CSS a pack writes into every site unchanged: no other stylesheets, no remote or local resources, no markup. An
@@ -899,21 +606,85 @@ function checkContent(m: PackManifest, source: PackRoot['source']) {
   }
 }
 
-/** Is this a WOFF2 font or a WebP image, by its first bytes? */
-/** Is this a whole WOFF2 font or WebP image: its signature, and the length its header gives as the file's own? */
-const isWoff2 = (b: Buffer) => b.length >= 48 && b.subarray(0, 4).toString('latin1') === 'wOF2' && b.readUInt32BE(8) === b.length;
-const isWebp = (b: Buffer) =>
-  b.length >= 20 &&
-  b.subarray(0, 4).toString('latin1') === 'RIFF' &&
-  b.subarray(8, 12).toString('latin1') === 'WEBP' &&
-  b.readUInt32LE(4) + 8 === b.length;
-
 /** A path that is a real folder or file, never a link to somewhere else. */
 async function plain(abs: string, kind: 'dir' | 'file'): Promise<Stats> {
-  const st = await fs.lstat(abs).catch(() => refuse(`${abs} is missing.`));
-  if (st.isSymbolicLink()) refuse(`${abs} is a link, which packs may not contain.`);
-  if (kind === 'dir' ? !st.isDirectory() : !st.isFile()) refuse(`${abs} is not a ${kind === 'dir' ? 'folder' : 'file'}.`);
-  return st;
+  const st = await plainPath(abs, kind);
+  return typeof st === 'string' ? refuse(st) : st;
+}
+
+/**
+ * Where loadPackDir runs its checks of a release's bytes (verify.ts): on the app's task threads once the main process
+ * names them at launch (index.ts), and otherwise in this thread, as tests and scripts run it.
+ */
+export interface PackThreads {
+  run: ThreadPool['run'];
+  /** End the threads with nothing left to do: a scan is over, and they would only hold memory until their idle time. */
+  trim(): void;
+}
+
+let threads: PackThreads | null = null;
+
+/** Check releases on these threads from now on; null checks them in this thread again. */
+export function usePackThreads(next: PackThreads | null): void {
+  threads = next;
+}
+
+/** Run a pack task (thread-tasks/) on the task threads, holding up to `bytes` of their memory, or else here. */
+async function runPackTask<I, O>(name: string, task: ThreadTask<I, O>, input: I, bytes: number): Promise<O> {
+  if (!threads) return (await task(input)).value;
+  return (await threads.run<ThreadTask<I, O>>(name, { bytes, prepare: () => ({ value: input }) })) as O;
+}
+
+/** The most files, and declared bytes, one batch of a release's file checks takes; and how many batches run at once. */
+const FILE_BATCH = { files: 64, bytes: 4 * 1024 * 1024 };
+const FILE_BATCHES_AT_ONCE = 3;
+
+/**
+ * Check a release's files (verify.ts checkPackFiles) in batches across the task threads, a few at a time, and give
+ * the problem of the first file, in their order, that has one. Once a batch finds one, no later batch starts, and every
+ * batch already started is waited for: one before it that also finds a problem decides, and nothing is still reading
+ * the folder (an install's staging folder, say) when this returns. A task that could not run at all (the threads have
+ * stopped, say) is thrown, in its place in that order.
+ */
+async function checkFiles(dir: string, files: ListedFile[]): Promise<PackProblem | undefined> {
+  const batches: ListedFile[][] = [];
+  let bytes = 0;
+  for (const f of files) {
+    const last = batches.at(-1);
+    if (last && last.length < FILE_BATCH.files && bytes + f.size <= FILE_BATCH.bytes) last.push(f);
+    else {
+      batches.push([f]);
+      bytes = 0;
+    }
+    bytes += f.size;
+  }
+  const outcomes: ({ problem: PackProblem } | { thrown: unknown } | undefined)[] = [];
+  let stop = batches.length;
+  let next = 0;
+  const lane = async () => {
+    while (next < stop) {
+      const i = next++;
+      const batch = batches[i];
+      // A few of its files read at once, each whole (and one byte past it, to tell a file that grew), with room for
+      // the batch as it is handed over and answered.
+      const held = batch.reduce((n, f) => n + f.size + 1, 64 * 1024);
+      try {
+        const done = await runPackTask('pack-files', packFiles, { dir, files: batch }, held);
+        perf.count('files.read', done.reads);
+        perf.count('files.hashed', done.hashed);
+        perf.count('files.hashedBytes', done.hashedBytes);
+        if (!done.failure) continue;
+        outcomes[i] = { problem: done.failure };
+      } catch (thrown) {
+        outcomes[i] = { thrown };
+      }
+      stop = Math.min(stop, i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(FILE_BATCHES_AT_ONCE, batches.length) }, lane));
+  const first = outcomes.find((o) => o !== undefined);
+  if (first && 'thrown' in first) throw first.thrown;
+  return first?.problem;
 }
 
 /**
@@ -925,41 +696,25 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
   const manifestPath = join(dir, PACK_MANIFEST);
   const st = await plain(manifestPath, 'file');
   if (st.size > LIMITS.manifestBytes) refuse(`${PACK_MANIFEST} is larger than ${LIMITS.manifestBytes / 1024 / 1024} MB.`);
-  const raw = await readRegularFile(manifestPath, LIMITS.manifestBytes).catch((e: Error) =>
-    refuse(`${PACK_MANIFEST} could not be read: ${e.message}`)
+  // Read, parsed, and checked against its schema and any signature on a task thread (verify.ts readPackManifest). A scan
+  // reads one release at a time, and what a parse builds can only be known once it is done, so it may take all of
+  // the threads' memory.
+  const read = await runPackTask(
+    'pack-manifest',
+    packManifest,
+    {
+      dir,
+      user: root.source === 'user',
+      keys: trustedPackKeys(),
+      limits: { bytes: LIMITS.manifestBytes, depth: LIMITS.manifestDepth, marks: LIMITS.manifestMarks }
+    },
+    THREAD_BYTE_BUDGET
   );
-  let json: unknown;
-  try {
-    json = JSON.parse(raw.toString('utf8'));
-  } catch (e) {
-    refuse(`${PACK_MANIFEST} is not valid JSON: ${(e as Error).message}`);
-  }
-  if (json && typeof json === 'object' && 'format' in json && (json as { format: unknown }).format !== PACK_FORMAT)
-    refuse(`The pack is in release format ${String((json as { format: unknown }).format)}; this app reads format ${PACK_FORMAT}.`);
-  const parsed = manifestSchema.safeParse(json);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    refuse(`${PACK_MANIFEST} is malformed at ${issue.path.join('.') || 'the top level'}: ${issue.message}`);
-  }
-  // The checked shape is the manifest as written: its definitions are kept as stored, byte for byte.
-  const m = json as PackManifest;
-  if (m.schemaVersion !== SCHEMA_VERSION)
-    refuse(`The pack is written for document schema ${m.schemaVersion}; this app reads ${SCHEMA_VERSION}.`);
-  const folder = dir.split(sep).pop();
-  if (folder !== m.id) refuse(`The folder is named "${folder}" but holds the pack "${m.id}". Name the folder after the pack.`);
-  // An installed release may be signed (pack.sig): a bad or untrusted signature refuses it outright, never loads it as
-  // unsigned. A bundled release is the app's own and needs none, and a development one is trusted by the launch.
-  let signed = false;
-  if (root.source === 'user') {
-    const sigPath = join(dir, PACK_SIGNATURE);
-    const sigStat = await fs.lstat(sigPath).catch(() => null);
-    if (sigStat) {
-      if (!sigStat.isFile() || sigStat.size > 4096) refuse(`${PACK_SIGNATURE} is not a signature file.`);
-      const checked = checkPackSignature(raw, (await readRegularFile(sigPath, 4096)).toString('utf8'));
-      if (!checked.ok) refuse(checked.reason);
-      signed = true;
-    }
-  }
+  perf.count('files.read', read.reads);
+  if ('refusal' in read) return refuse(read.refusal);
+  if ('error' in read) throw new Error(read.error);
+  const m = read.manifest as PackManifest;
+  const signed = read.signed;
   if (!licenseAllowed(m.license, vouched(root.source, signed)))
     refuse(`The pack's license "${m.license}" does not allow its components to be published in websites.`);
   checkCss(m.baseCss, 'Its base CSS');
@@ -1014,40 +769,34 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
     lower.add(f.toLowerCase());
   }
 
-  // Each file is the one listed: same size and hash, a real file inside the pack, of the expected type.
-  const files = new Map<string, PackFileSource>();
-  let total = raw.length;
+  // Each file's listed size is within the limits, in the manifest's order, before any file is read: the first that
+  // is not stops the list there.
+  const listedFiles: ListedFile[] = [];
+  let tooLarge: string | undefined;
+  let total = read.bytes;
   for (const [rel, want] of Object.entries(m.files)) {
     const limit = rel.startsWith('fonts/') ? LIMITS.fontBytes : rel.startsWith('media/') ? LIMITS.mediaBytes : LIMITS.previewBytes;
-    if (want.size > limit) refuse(`${rel} is larger than ${limit / 1024} KB.`);
-    total += want.size;
-    if (total > LIMITS.packBytes) refuse(`The pack is larger than ${LIMITS.packBytes / 1024 / 1024} MB.`);
-    const [sub] = rel.split('/');
-    await plain(join(dir, sub), 'dir');
-    const abs = join(dir, ...rel.split('/'));
-    const inside = relative(dir, abs);
-    if (inside.startsWith('..') || isAbsolute(inside)) refuse(`${rel} is outside the pack.`);
-    const fst = await plain(abs, 'file');
-    if (fst.size !== want.size)
-      refuse(`${rel} is ${fst.size} bytes, but the pack lists ${want.size}. The pack is damaged or was changed after it was built.`);
-    const bytes = await readRegularFile(abs, want.size).catch((e: Error) => refuse(`${rel} could not be read: ${e.message}`));
-    if (bytes.length !== want.size)
-      refuse(`${rel} is ${bytes.length} bytes, but the pack lists ${want.size}. The pack is damaged or was changed after it was built.`);
-    perf.count('files.hashed');
-    perf.count('files.hashedBytes', bytes.length);
-    if (sha(bytes) !== want.sha256)
-      refuse(`${rel} does not match the hash the pack lists. The pack is damaged or was changed after it was built.`);
-    if (rel.endsWith('.woff2') && !isWoff2(bytes)) refuse(`${rel} is not a WOFF2 font.`);
-    if (rel.endsWith('.webp') && !isWebp(bytes)) refuse(`${rel} is not a WebP image.`);
-    files.set(rel, { abs, size: want.size, sha256: want.sha256 });
+    if (want.size > limit) tooLarge = `${rel} is larger than ${limit / 1024} KB.`;
+    else if ((total += want.size) > LIMITS.packBytes) tooLarge = `The pack is larger than ${LIMITS.packBytes / 1024 / 1024} MB.`;
+    if (tooLarge) break;
+    listedFiles.push({ rel, size: want.size, sha256: want.sha256 });
   }
+  // Each file before it is the one listed: same size and hash, a real file inside the pack, of the expected type. A
+  // problem with one of them comes before a later file's size, as when each file was checked in turn.
+  const problem = await checkFiles(dir, listedFiles);
+  if (problem && 'refusal' in problem) refuse(problem.refusal);
+  if (problem && 'error' in problem) throw new Error(problem.error);
+  if (tooLarge) refuse(tooLarge);
+  const files = new Map<string, PackFileSource>(
+    listedFiles.map(({ rel, size, sha256 }) => [rel, { abs: join(dir, ...rel.split('/')), size, sha256 }])
+  );
   const { format: _f, schemaVersion: _s, files: _files, ...data } = m;
   void _f;
   void _s;
   void _files;
   perf.count('files.hashed');
-  perf.count('files.hashedBytes', raw.length);
-  return { pack: { ...data, digest: sha(raw), source: root.source, ...(signed ? { signed: true } : {}) }, files };
+  perf.count('files.hashedBytes', read.bytes);
+  return { pack: { ...data, digest: read.digest, source: root.source, ...(signed ? { signed: true } : {}) }, files };
 }
 
 /**
@@ -1079,19 +828,25 @@ export async function scanPacks(roots: PackRoot[], bundledIds: readonly string[]
   const found: FoundPack[] = [];
   const reviewed = new Set<string>();
   const order: PackRoot['source'][] = ['bundled', 'dev', 'user'];
-  for (const root of order.flatMap((source) => roots.filter((r) => r.source === source))) {
-    const names = await fs.readdir(root.dir).catch(() => [] as string[]);
-    for (const name of root.source === 'bundled' ? bundledOrder(names, bundledIds) : names.sort()) {
-      if (name.startsWith('.')) continue;
-      const dir = join(root.dir, name);
-      try {
-        const loaded = await loadPackDir(dir, root, reviewed);
-        if (root.source === 'bundled') for (const c of loaded.pack.components) if (c.kind === 'code' && c.source) reviewed.add(c.source);
-        found.push({ dir, root, loaded });
-      } catch (e) {
-        found.push({ dir, root, refusal: e instanceof Refused ? e.message : `It could not be read: ${(e as Error).message}` });
+  try {
+    for (const root of order.flatMap((source) => roots.filter((r) => r.source === source))) {
+      const names = await fs.readdir(root.dir).catch(() => [] as string[]);
+      for (const name of root.source === 'bundled' ? bundledOrder(names, bundledIds) : names.sort()) {
+        if (name.startsWith('.')) continue;
+        const dir = join(root.dir, name);
+        try {
+          const loaded = await loadPackDir(dir, root, reviewed);
+          if (root.source === 'bundled') for (const c of loaded.pack.components) if (c.kind === 'code' && c.source) reviewed.add(c.source);
+          found.push({ dir, root, loaded });
+        } catch (e) {
+          // The app is quitting: the scan stops, rather than calling every release left unreadable.
+          if (e instanceof ThreadTaskError && e.code === 'stopped') throw e;
+          found.push({ dir, root, refusal: e instanceof Refused ? e.message : `It could not be read: ${(e as Error).message}` });
+        }
       }
     }
+  } finally {
+    threads?.trim();
   }
   return found;
 }

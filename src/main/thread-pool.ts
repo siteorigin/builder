@@ -94,6 +94,11 @@ export type AnyThreadTask = ThreadTask<never, unknown>;
 export interface ThreadPool {
   /** Run the task named `task` (its module's name in thread-tasks/). Rejects with a ThreadTaskError, or an abort's reason. */
   run<T extends AnyThreadTask>(task: string, run: ThreadRun<Parameters<T>[0]>): Promise<Awaited<ReturnType<T>>['value']>;
+  /**
+   * End every thread that has no task now, rather than at its idle time: a burst of work is over (the theme packs are
+   * loaded) and its threads would only hold memory. A task asked for later starts a thread again.
+   */
+  trim(): void;
   /** End every thread and refuse every task, waiting or running, for good (the app is quitting). */
   stop(): void;
 }
@@ -354,6 +359,9 @@ export function createThreadPool(
         waiting.push(job);
         pump();
       });
+    },
+    trim() {
+      for (const slot of slots) if (slot.worker && !slot.job && !slot.ending) end(slot);
     },
     stop() {
       if (stopped) return;

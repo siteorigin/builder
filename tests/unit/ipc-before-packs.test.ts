@@ -63,6 +63,14 @@ describe('requests answered before the theme packs are verified', () => {
       expect(all.get(channel)).toBe(false);
   });
 
+  it('verifies the packs on the task threads, set before the packs gate is made (#4289)', () => {
+    const top = source.statements.map((s) => s.getText(source).replace(/\s+/g, ' '));
+    const threads = top.indexOf('usePackThreads({ run: runThreadTask, trim: trimThreadPool });');
+    const gate = top.findIndex((s) => s.startsWith('const packs = createPacksGate('));
+    expect(threads).toBeGreaterThanOrEqual(0);
+    expect(gate).toBeGreaterThan(threads);
+  });
+
   it('keeps the editor’s compiled script between launches', () => {
     expect(source.text).toMatch(
       /registerSchemesAsPrivileged\(\[\s*\{\s*scheme: 'app',\s*privileges: \{[^}]*\bcodeCache: true\b[^}]*\}\s*\}\s*\]\)/

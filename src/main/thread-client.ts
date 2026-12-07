@@ -23,5 +23,8 @@ const pool = createThreadPool(() => spawnThread(join(app.getAppPath(), 'out', 'm
 
 export const runThreadTask = pool.run;
 
+/** End the threads that have nothing to do now (thread-pool.ts trim). */
+export const trimThreadPool = (): void => pool.trim();
+
 /** End the threads and refuse every task (the app is quitting). */
 export const stopThreadPool = (): void => pool.stop();

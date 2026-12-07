@@ -31,19 +31,27 @@ MCowBQYDK2VwAyEAOJqh6CRgeomPlsdSYovdwl8+XFJZt82a5JLTFOX9JaU=
 -----END PUBLIC KEY-----`
 };
 
-/** Keys a test adds for the run (never set by the app itself). */
-const extraKeys = new Map<string, KeyObject>();
+/** Keys a test adds for the run (never set by the app itself), as PEM. */
+const extraKeys = new Map<string, string>();
 
 /** Trust another key for this run: for tests, which sign releases with a key of their own. */
 export function trustPackKeyForTests(keyId: string, publicKeyPem: string): () => void {
-  extraKeys.set(keyId, createPublicKey(publicKeyPem));
+  // Read now, so a key that is not one fails here rather than at the first release it should check.
+  createPublicKey(publicKeyPem);
+  extraKeys.set(keyId, publicKeyPem);
   return () => void extraKeys.delete(keyId);
 }
 
-function trustedKey(keyId: string): KeyObject | null {
-  const extra = extraKeys.get(keyId);
-  if (extra) return extra;
-  const pem = Object.hasOwn(TRUSTED_PACK_KEYS, keyId) ? TRUSTED_PACK_KEYS[keyId] : undefined;
+/**
+ * Every key this run trusts, by key ID, as PEM: what a task thread checking a signature is handed, since it shares
+ * none of this module's state. A test's key stands in for a shipped one with its ID.
+ */
+export function trustedPackKeys(): Readonly<Record<string, string>> {
+  return { ...TRUSTED_PACK_KEYS, ...Object.fromEntries(extraKeys) };
+}
+
+function trustedKey(keys: Readonly<Record<string, string>>, keyId: string): KeyObject | null {
+  const pem = Object.hasOwn(keys, keyId) ? keys[keyId] : undefined;
   if (!pem) return null;
   try {
     return createPublicKey(pem);
@@ -53,10 +61,14 @@ function trustedKey(keyId: string): KeyObject | null {
 }
 
 /**
- * Whether `sigText` (pack.sig's contents) is a trusted key's signature of `manifest` (pack.json's bytes). Answers
- * with the reason when it is not; null when there is no signature to check.
+ * Whether `sigText` (pack.sig's contents) is a signature of `manifest` (pack.json's bytes) by one of `keys` (by key
+ * ID, as PEM: the keys this run trusts unless given). Answers with the reason when it is not.
  */
-export function checkPackSignature(manifest: Buffer, sigText: string): { ok: true; keyId: string } | { ok: false; reason: string } {
+export function checkPackSignature(
+  manifest: Uint8Array,
+  sigText: string,
+  keys: Readonly<Record<string, string>> = trustedPackKeys()
+): { ok: true; keyId: string } | { ok: false; reason: string } {
   let sig: PackSignature;
   try {
     sig = JSON.parse(sigText) as PackSignature;
@@ -65,7 +77,7 @@ export function checkPackSignature(manifest: Buffer, sigText: string): { ok: tru
   }
   if (!sig || typeof sig.keyId !== 'string' || typeof sig.signature !== 'string' || sig.signature.length > 200)
     return { ok: false, reason: `${PACK_SIGNATURE} is malformed.` };
-  const key = trustedKey(sig.keyId);
+  const key = trustedKey(keys, sig.keyId);
   if (!key)
     return {
       ok: false,
