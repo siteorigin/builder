@@ -129,6 +129,24 @@ export function siblings(state: ProjectState, t: ElementRef | null): { index: nu
   return info ? { index: info.index, count: info.list.length } : null;
 }
 
+/** Whether the selection can be picked up and dragged, by the toolbar's grip or the one on its outline (#4074): an
+ *  element the author may arrange (`structure`, see structureOffered), not a part of a component, not locked or inside
+ *  a locked layer, with siblings to go among or (`canMove`) another place on the page to go to. Never while layers are
+ *  selected together (`group`): a drag moves one element, and the arrows move them all. */
+export function gripOffered(
+  structure: boolean,
+  snapState: ProjectState | undefined,
+  selection: ElementRef | null,
+  sib: { index: number; count: number } | null,
+  canMove: boolean,
+  group: ReturnType<typeof liveGroup>
+): boolean {
+  const t = structuralTarget(selection);
+  if (group || !structure || !t || selection?.instancePath.length) return false;
+  if (snapState && heldByLock(snapState, t, null)) return false;
+  return (!!sib && sib.count > 1) || canMove;
+}
+
 /** Whether an Add list opened on `list` (its project, revision and page) still stands for the editor as `s` has it:
  *  editing that page, outside Component Studio, with the project writable and the AI not working. */
 export function addListHolds(
@@ -378,8 +396,6 @@ export function SelectionChip({
   // With layers selected together, one such layer among them holds them all where they are.
   const fixed = !!snapState && heldByLock(snapState, t, group);
   const canReorder = structural && !fixed && !!sib && sib.count > 1;
-  // A drag takes it among its siblings, or (a lone card in a column too) to another place on the page.
-  const canGrip = !gripless && (canReorder || (structural && !fixed && canMove));
   const canUp = group ? group.indexes[0] > 0 : !!sib && sib.index > 0;
   const canDown = group ? group.indexes[group.indexes.length - 1] < group.list.length - 1 : !!sib && sib.index < sib.count - 1;
   const canPrev = !!item && !stepBlocked?.prev && !!stepItem(item.parts, item.n, -1);
@@ -476,7 +492,7 @@ export function SelectionChip({
       onFocus={trackFocus}
       onBlur={trackBlur}
     >
-      {canGrip && !group && (
+      {!gripless && gripOffered(structure, snapState, selection, sib, canMove, group) && (
         // Pointer-only, so it is hidden from assistive tech: Move up and Move down are its equivalent. A drag moves one
         // element, so it is not offered while layers are selected together (the arrows move them all).
         <Tooltip label="Drag to move">

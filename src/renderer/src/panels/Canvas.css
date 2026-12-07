@@ -892,6 +892,58 @@
       transition: none;
     }
   }
+  /* The grip on the selection's outline (#4074): the selection picked up where it is, as by the toolbar's grip in the
+     strip above the page. A 24px tab of the selection's blue at the outline's leading top corner, keylined white then
+     ink as an Add button is so it holds on any page: standing on the top edge (its foot on the outline), hanging inside
+     from it, beside a side edge, or hanging from the bottom edge (see placeMoveGrip). Pointer-only, as the toolbar's
+     grip is. */
+  .ov-move-grip {
+    position: absolute;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    border-radius: var(--r-sm);
+    background: var(--select);
+    color: #fff;
+    box-shadow:
+      0 0 0 1px #fff,
+      0 0 0 2px #101828;
+    pointer-events: auto;
+    touch-action: none;
+    cursor: grab;
+  }
+  .ov-move-grip.above {
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+  .ov-move-grip.below,
+  .ov-move-grip.inside {
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+  }
+  .ov-move-grip svg {
+    width: 14px;
+    height: 14px;
+    stroke-width: 2.4;
+  }
+  .ov-move-grip:hover {
+    background: color-mix(in srgb, var(--select) 78%, #101828);
+  }
+  .ov-move-grip:active {
+    cursor: grabbing;
+  }
+  /* While the page draws the selection's outline as it scrolls, the grip trails it as the Add buttons do: out of sight. */
+  .overlay-layer.paged .ov-move-grip {
+    opacity: 0;
+    pointer-events: none;
+  }
+  @media (forced-colors: active) {
+    .ov-move-grip {
+      border: 1px solid CanvasText;
+      background: SelectedItem;
+      color: SelectedItemText;
+    }
+  }
   /* The quick insert list an Add button opens (the canvas's, or a slot's in the Inspector). A popover at the menus'
      level (z-index as .menu), built from the house pieces: the .input field, .menu-item rows with the command menu's
      highlight (the accent tint and the 2px inset focus outline on the row Enter adds), .menu-label headings that stay
