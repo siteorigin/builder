@@ -1,0 +1,346 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { ElementRef, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
+import type { ProjectSnapshot } from '@shared/api';
+import { createStarterState } from '@catalogue/starters';
+import { ProjectSession } from '../../src/main/project/session';
+import { forwardsKey } from '../../src/main/history-keys';
+import { forwardedKeyRuns } from '../../src/renderer/src/lib/history';
+
+// Cut (⌘X and the menus) and Move within… for a single layer (#4170), run against a real project session behind a
+// stand-in for the preload bridge, as copy-paste-menus.test.ts runs Copy and Paste.
+let session: ProjectSession;
+const opening = 'opening#cut-and-move-within';
+let pending: Promise<unknown> = Promise.resolve();
+const track = <T>(p: Promise<T>) => ((pending = p), p);
+type Copy = (pageId: string, nodeId: string | string[], rev: number, key?: string) => Promise<unknown>;
+const ownCopy: Copy = (pageId, nodeId, rev, key) =>
+  key === opening ? session.copy(pageId, nodeId, rev) : Promise.resolve({ ok: false, message: 'That project is no longer open.' });
+const bridge = {
+  project: {
+    apply: (
+      batch: Parameters<ProjectSession['apply']>[0],
+      opts: { label?: string; coalesceKey?: string } = {}
+    ): Promise<Awaited<ReturnType<ProjectSession['apply']>>> =>
+      track(session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' }).then(refresh)),
+    undo: () => track(session.undo().then(refresh)),
+    copy: ownCopy,
+    saveLocalState: async () => {}
+  },
+  ai: { stop: async () => {} },
+  platform: 'darwin'
+};
+vi.stubGlobal('window', { builder: bridge });
+
+interface EditorState {
+  toasts: Array<{ text: string; kind: string }>;
+  snapshot: ProjectSnapshot | null;
+  selection: ElementRef | null;
+  layerSet: { owner: OwnerRef; ids: string[]; anchor: string } | null;
+  pageId: string | null;
+  mode: 'edit' | 'preview';
+  definitionMode: unknown;
+}
+interface Item {
+  label?: string;
+  shortcut?: string;
+  onSelect?: () => void;
+}
+type Plan = { group: { ids: string[] }; several: boolean };
+const load = (path: string) => import(/* @vite-ignore */ path);
+let store: { getState: () => EditorState; setState: (p: Partial<EditorState>) => void };
+let clipboard: {
+  cutSelection: (plan?: unknown) => boolean;
+  cutRefusal: (plan: unknown) => string | null;
+  cutOffered: (s?: unknown) => boolean;
+  pasteCopy: () => boolean;
+  copiedHere: () => { label: string; count: number } | null;
+};
+let actions: { planLayers: () => Plan | null; selectPage: (id: string) => void };
+let menus: { copyPasteItems: (a: { cut?: (() => void) | null; copy: (() => void) | null; paste: (() => void) | null }) => Item[] };
+let clipKeys: { clipKeyIsEditors: (chord: 'copy' | 'cut' | 'paste', target: unknown, body: unknown, selection?: unknown) => boolean };
+let within: {
+  withinPlaces: (
+    st: ProjectState,
+    tree: NodeTree,
+    g: unknown,
+    what: string
+  ) => { heading: string; label: string; places: Array<{ ops: EditOperation[]; label: string; said: string }> };
+};
+let editor: { handleShortcut: (key: string, mod: boolean, shift: boolean, askAi?: boolean, repeat?: boolean) => boolean };
+const getState = () => store.getState();
+const setState = (p: Partial<EditorState>) => store.setState(p);
+
+function refresh<T>(r: T): T {
+  setState({
+    snapshot: {
+      state: session.state,
+      revision: session.revision,
+      history: session.historyInfo(),
+      workspaceKey: opening,
+      aiBusy: false,
+      dir: 'project'
+    } as unknown as ProjectSnapshot
+  });
+  return r;
+}
+
+const dirs: string[] = [];
+beforeEach(async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'so-cut-move-within-'));
+  dirs.push(dir);
+  session = await ProjectSession.create(dir, createStarterState('business', 'Studio', false));
+  bridge.project.copy = ownCopy;
+  vi.resetModules();
+  vi.stubGlobal('window', { builder: bridge, addEventListener: () => {}, removeEventListener: () => {}, getSelection: () => null });
+  store = await load('../../src/renderer/src/store');
+  actions = await load('../../src/renderer/src/lib/actions');
+  clipboard = await load('../../src/renderer/src/lib/clipboard');
+  menus = await load('../../src/renderer/src/panels/CopyPaste');
+  clipKeys = await load('../../src/renderer/src/lib/clip-keys');
+  within = await load('../../src/renderer/src/panels/move-within');
+  editor = await load('../../src/renderer/src/Editor');
+  setState({
+    toasts: [],
+    selection: null,
+    layerSet: null,
+    pageId: session.state.site.homePageId,
+    definitionMode: null,
+    mode: 'edit'
+  });
+  refresh(null);
+});
+afterEach(async () => {
+  await pending.catch(() => undefined);
+  await session.close();
+  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+});
+
+const homeId = () => session.state.site.homePageId;
+const home = (): OwnerRef => ({ kind: 'page', id: homeId() });
+const roots = () => session.state.pages[homeId()].rootIds;
+const ref = (owner: OwnerRef, nodeId: string): ElementRef => ({ owner, instancePath: [], nodeId });
+const componentIdOf = (pageId: string, nodeId: string) =>
+  session.state.components[(session.state.pages[pageId].nodes[nodeId] as InstanceNode).definitionId].componentId;
+const entries = () => session.historyInfo().entries.filter((e) => e.applied).length;
+const lastToast = () => getState().toasts.at(-1);
+
+describe('Cut', () => {
+  it('lists Cut with this platform’s key before Copy, only when the menu gives it', () => {
+    const list = menus.copyPasteItems({ cut: () => undefined, copy: () => undefined, paste: () => undefined });
+    expect(list.map((i) => [i.label, i.shortcut])).toEqual([
+      ['Cut', '⌘X'],
+      ['Copy', '⌘C'],
+      ['Paste', '⌘V']
+    ]);
+    expect(menus.copyPasteItems({ copy: () => undefined, paste: () => undefined }).map((i) => i.label)).toEqual(['Copy', 'Paste']);
+    expect(menus.copyPasteItems({ cut: null, copy: () => undefined, paste: null }).map((i) => i.label)).toEqual(['Copy']);
+  });
+
+  it('copies a section and removes it in one change, which one Undo puts back where it was', async () => {
+    const at = 2;
+    const cut = roots()[at];
+    const kind = componentIdOf(homeId(), cut);
+    const before = roots().length;
+    const n = entries();
+    setState({ selection: ref(home(), cut) });
+    expect(clipboard.cutSelection()).toBe(true);
+    await vi.waitFor(() => expect(lastToast()?.text).toMatch(/^Cut .+\. Paste it on any page with ⌘V\.$/));
+    expect(roots()).toHaveLength(before - 1);
+    expect(roots()).not.toContain(cut);
+    expect(entries()).toBe(n + 1);
+    expect(
+      session
+        .historyInfo()
+        .entries.filter((e) => e.applied)
+        .at(-1)?.label
+    ).toMatch(/^Cut /);
+    expect(getState().selection).toBeNull();
+    expect(clipboard.copiedHere()).toMatchObject({ count: 1 });
+    // Never said as a copy: the notice is the Cut's.
+    expect(getState().toasts.some((t) => /^Copied /.test(t.text))).toBe(false);
+
+    await bridge.project.undo();
+    expect(roots()).toHaveLength(before);
+    expect(roots()[at]).toBe(cut);
+
+    // Cut again, then pasted on another page: it lands there as a copy does.
+    refresh(null);
+    setState({ selection: ref(home(), cut) });
+    clipboard.cutSelection();
+    await vi.waitFor(() => expect(roots()).not.toContain(cut));
+    const other = session.state.site.pageOrder.find((id) => id !== homeId())!;
+    actions.selectPage(other);
+    const otherBefore = session.state.pages[other].rootIds.length;
+    expect(clipboard.pasteCopy()).toBe(true);
+    await vi.waitFor(() => expect(session.state.pages[other].rootIds).toHaveLength(otherBefore + 1));
+    expect(componentIdOf(other, session.state.pages[other].rootIds.at(-1)!)).toBe(kind);
+  });
+
+  it('cuts the layers selected together as one change', async () => {
+    const [a, b] = [roots()[1], roots()[2]];
+    const before = roots().length;
+    const n = entries();
+    setState({ selection: ref(home(), a), layerSet: { owner: home(), ids: [a, b], anchor: a } });
+    expect(actions.planLayers()?.several).toBe(true);
+    clipboard.cutSelection();
+    await vi.waitFor(() => expect(lastToast()?.text).toMatch(/Paste them on any page with ⌘V\.$/));
+    expect(roots()).toHaveLength(before - 2);
+    expect(entries()).toBe(n + 1);
+    expect(clipboard.copiedHere()).toMatchObject({ count: 2 });
+  });
+
+  it('pastes what was cut once it has gone when ⌘V follows at once, so the page holds it once', async () => {
+    const cut = roots()[1];
+    const kind = componentIdOf(homeId(), cut);
+    const before = roots().length;
+    setState({ selection: ref(home(), cut) });
+    clipboard.cutSelection();
+    // Pressed before the copy has even been taken.
+    expect(clipboard.pasteCopy()).toBe(true);
+    await vi.waitFor(() => expect(lastToast()?.text).toMatch(/^Cut /));
+    await vi.waitFor(() => expect(roots()).toHaveLength(before));
+    await pending;
+    expect(roots()).not.toContain(cut);
+    expect(roots().filter((id) => componentIdOf(homeId(), id) === kind)).toHaveLength(1);
+  });
+
+  it('removes nothing when its copy is refused', async () => {
+    const cut = roots()[1];
+    setState({ selection: ref(home(), cut), snapshot: { ...getState().snapshot!, revision: session.revision - 1 } });
+    clipboard.cutSelection();
+    await vi.waitFor(() => expect(lastToast()).toMatchObject({ kind: 'error' }));
+    await pending;
+    expect(roots()).toContain(cut);
+    expect(clipboard.copiedHere()).toBeNull();
+  });
+
+  it('leaves the layer where it is, copied, when the project changes between the copy and the removal', async () => {
+    const cut = roots()[1];
+    const n = entries();
+    bridge.project.copy = async (pageId, nodeId, rev, key) => {
+      const r = await ownCopy(pageId, nodeId, rev, key);
+      // Another change lands (the AI, another window) once the copy is taken.
+      await session.apply(
+        { operations: [{ type: 'node.move', owner: home(), nodeId: roots()[0], parentId: null, index: 3 }] },
+        { label: 'Move', source: 'user' }
+      );
+      return r;
+    };
+    setState({ selection: ref(home(), cut) });
+    clipboard.cutSelection();
+    await vi.waitFor(() => expect(lastToast()?.text).toMatch(/changed before it could be cut, so it stays where it is\. It is copied/));
+    expect(roots()).toContain(cut);
+    expect(entries()).toBe(n + 1);
+    expect(clipboard.copiedHere()).toMatchObject({ count: 1 });
+  });
+
+  it('is refused for a locked section, a part of a placed component and the shared header, and says why', async () => {
+    const locked = roots()[1];
+    await bridge.project.apply({ operations: [{ type: 'node.setLocked', owner: home(), nodeId: locked, locked: true }] } as never);
+    setState({ selection: ref(home(), locked) });
+    const lockedPlan = actions.planLayers();
+    expect(clipboard.cutRefusal(lockedPlan)).toBeTruthy();
+    expect(clipboard.cutSelection()).toBe(true);
+    expect(lastToast()?.kind).toBe('error');
+    await pending;
+    expect(roots()).toContain(locked);
+
+    // A part of the placed section is selected through its placement.
+    const placed = roots().find((id) => id !== locked && session.state.pages[homeId()].nodes[id].kind === 'instance')!;
+    setState({ selection: ref(home(), placed) });
+    const part = { ...actions.planLayers()!, selection: { owner: home(), instancePath: [placed], nodeId: 'n_part' } };
+    expect(clipboard.cutRefusal(part)).toMatch(/part of a placed component/);
+
+    const header = session.state.shell?.header?.rootIds?.[0];
+    if (header) {
+      setState({ selection: ref({ kind: 'shell', id: 'header' }, header) });
+      const plan = actions.planLayers();
+      if (plan) expect(clipboard.cutRefusal(plan)).toMatch(/shared header and footer/);
+    }
+  });
+
+  it('is not the author’s while the project is read-only or in a live session’s guest', () => {
+    setState({ selection: ref(home(), roots()[1]), snapshot: { ...getState().snapshot!, readOnly: true } as unknown as ProjectSnapshot });
+    expect(clipboard.cutSelection()).toBe(false);
+    refresh(null);
+    expect(clipboard.cutOffered(getState())).toBe(true);
+  });
+});
+
+describe('⌘X', () => {
+  it('cuts from the editor’s key handler once, and not again while held', async () => {
+    const cut = roots()[1];
+    setState({ selection: ref(home(), cut) });
+    expect(editor.handleShortcut('x', true, false, false, true)).toBe(true);
+    await pending;
+    expect(roots()).toContain(cut);
+    expect(editor.handleShortcut('x', true, false)).toBe(true);
+    await vi.waitFor(() => expect(roots()).not.toContain(cut));
+  });
+
+  it('is taken only where Delete is, so a field or another panel keeps its own Cut', () => {
+    const body = {};
+    const inside = (...selectors: string[]) => ({
+      closest: (list: string) => (selectors.some((s) => list.split(', ').includes(s)) ? {} : null)
+    });
+    for (const control of [body, inside('.layers-tree'), inside('.canvas'), inside('.ov-chip')])
+      expect(clipKeys.clipKeyIsEditors('cut', control, body)).toBe(true);
+    for (const control of [inside('.pages-list'), inside('.insp-head'), inside('.assets'), inside('.toolbar'), null])
+      expect(clipKeys.clipKeyIsEditors('cut', control, body)).toBe(false);
+  });
+
+  it('is passed on from the page frame while editing, never while its text is being edited or selected', () => {
+    const press = { key: 'x', code: 'KeyX', meta: true, ctrl: false, shift: false, alt: false };
+    expect(forwardsKey(press, '', true)).toBe(true);
+    const at = { editor: true, mode: 'edit' as const, inlineEdit: false, frameText: false, overlay: false, focus: 'canvas' as const };
+    expect(forwardedKeyRuns(at, 'x', true)).toBe(true);
+    expect(forwardedKeyRuns({ ...at, inlineEdit: true }, 'x', true)).toBe(false);
+    expect(forwardedKeyRuns({ ...at, frameText: true }, 'x', true)).toBe(false);
+    expect(forwardedKeyRuns({ ...at, mode: 'preview' }, 'x', true)).toBe(false);
+  });
+});
+
+describe('Move within… for one layer', () => {
+  const placesFor = (id: string) => {
+    setState({ selection: ref(home(), id) });
+    const plan = actions.planLayers()!;
+    return within.withinPlaces(session.state, session.state.pages[homeId()] as unknown as NodeTree, plan.group, 'Last');
+  };
+
+  it('offers the top, every place between and the end, leaving out where it already is', () => {
+    const list = roots();
+    const last = list.at(-1)!;
+    const { places, heading } = placesFor(last);
+    expect(heading).toBe('Move Last within the page');
+    // Before each other section, the first of them the top; the end is where it is already.
+    expect(places).toHaveLength(list.length - 1);
+    expect(places.every((p) => p.label.startsWith('Before '))).toBe(true);
+    const middle = placesFor(list[2]).places;
+    expect(middle.map((p) => p.label).at(-1)).toBe('To the end');
+    // Before the section right after it is where it is already: every other place, and the end.
+    expect(middle).toHaveLength(list.length - 1);
+    expect(middle.some((p) => p.ops.length === 1 && (p.ops[0] as { index: number }).index === 2)).toBe(false);
+  });
+
+  it('takes the last section to the top in one change, which one Undo takes back', async () => {
+    const list = [...roots()];
+    const last = list.at(-1)!;
+    const top = placesFor(last).places[0];
+    expect(top.said).toMatch(/^before /);
+    const n = entries();
+    await bridge.project.apply({ operations: top.ops } as never);
+    expect(roots()).toEqual([last, ...list.slice(0, -1)]);
+    expect(entries()).toBe(n + 1);
+    await bridge.project.undo();
+    expect(roots()).toEqual(list);
+  });
+
+  it('says the end of the page for the last place', () => {
+    const end = placesFor(roots()[0]).places.at(-1)!;
+    expect(end).toMatchObject({ label: 'To the end', said: 'to the end of the page' });
+  });
+});
