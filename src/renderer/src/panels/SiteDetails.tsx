@@ -226,6 +226,19 @@ const ADDRESS_PART_FIELDS: Record<AddressPart, { label: string; id: string; hint
 };
 
 /**
+ * Under Published by while no local business is chosen: what choosing one adds, so an author of a shop or practice
+ * learns of the fields without switching to see them (#4052). A business starter leaves the kind unset on purpose.
+ */
+const LOCAL_BUSINESS_ADDS = 'Local business adds opening hours, service area, map position and more';
+/** Published by's explanation: what each kind is for, and everything Local business adds. */
+const PUBLISHED_BY_INFO =
+  'Who search engines and AI answer engines are told the site belongs to. Choose Local business for a shop, practice or other business customers visit or call: it adds opening hours, a service area, the business type, a price range, the map position and the address in parts, which search engines and maps show.';
+/** The everyday profiles a business or person has elsewhere, as Profiles asks for them (#4052). */
+const PROFILES_INFO =
+  'Its pages elsewhere that say who it is, such as Instagram, Facebook, LinkedIn or YouTube, or its Google Business Profile.';
+const PROFILES_PLACEHOLDER = 'https://www.instagram.com/…';
+
+/**
  * Who publishes the site (shared/site-identity.ts), as its pages tell search engines and AI answer engines: its kind,
  * name, home page, logo, profiles elsewhere and contact details, and a local business's service areas, hours, prices and place on the
  * map. Each field saves on its own, and text it can't take stays in it with the reason, as the Public URL does.
@@ -266,9 +279,11 @@ function IdentityFields({
             identity.geo ||
             identity.businessType)
             ? 'Another kind clears address parts, service areas, hours, prices and map position'
-            : undefined
+            : kind === 'Person' || kind === 'LocalBusiness'
+              ? undefined
+              : LOCAL_BUSINESS_ADDS
         }
-        info="Who search engines and AI answer engines are told the site belongs to."
+        info={PUBLISHED_BY_INFO}
       >
         <select
           id="site-identity-kind"
@@ -324,9 +339,9 @@ function IdentityFields({
         id="site-identity-profiles"
         label="Profiles"
         hint="One address per line"
-        info="Pages elsewhere that say who it is, such as Wikidata, LinkedIn, GitHub, X or YouTube."
+        info={PROFILES_INFO}
         value={linesOf(identity.sameAs)}
-        placeholder="https://www.wikidata.org/wiki/…"
+        placeholder={PROFILES_PLACEHOLDER}
         multiline
         rows={3}
         check={(v) => refusalOf(checkProfiles(v))}
