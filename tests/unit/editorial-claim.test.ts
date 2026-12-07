@@ -299,9 +299,10 @@ describe('grant registrations', () => {
     // Another grant's claim, or one for another sealed invitation, is not this grant's device.
     const editorInvite = await createInvitation(world.editor.invitation, world.owner.signing);
     expect(await verifyGrantDevice(owner, world.mailboxId, editorInvite.registration, signed)).toBeNull();
-    expect(
-      await verifyGrantDevice(owner, world.mailboxId, { ...registration, inviteDigest: editorInvite.registration.inviteDigest }, signed)
-    ).toBeNull();
+    // A registration the owner did sign, of another sealed invitation for this grant.
+    const otherInvite = await resign({ ...unsigned, inviteDigest: editorInvite.registration.inviteDigest });
+    expect(await verifyRegistration(owner, otherInvite)).not.toBeNull();
+    expect(await verifyGrantDevice(owner, world.mailboxId, otherInvite, signed)).toBeNull();
     // Everything matching but the key it is checked against, or the mailbox it is looked up for.
     expect(await verifyGrantDevice(world.editor.device.publicKey, world.mailboxId, registration, signed)).toBeNull();
     expect(await verifyGrantDevice(owner, newId(), registration, signed)).toBeNull();

@@ -84,6 +84,7 @@ describe('checkChallenge', () => {
     expect(checkChallenge({ ...state, revoked: true }, answer, NOW)).toEqual({ ok: false, reason: 'revoked' });
     // The challenge still open, the grant lapsed.
     expect(checkChallenge({ ...state, expiresAt: NOW }, answer, NOW)).toEqual({ ok: false, reason: 'expired' });
+    expect(checkChallenge({ ...state, expiresAt: NOW - 1 }, answer, NOW)).toEqual({ ok: false, reason: 'expired' });
   });
 });
 

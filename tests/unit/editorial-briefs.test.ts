@@ -12,7 +12,14 @@ import {
   type SubmissionBody
 } from '@shared/editorial/briefs';
 import { canonicalJson, newId, readCanonicalJson, utf8 } from '@shared/editorial/bytes';
-import { FIELD_DESCRIPTOR_SCHEMA, fieldValueSchema, LINK_SCHEMA, PROJECT_KEY_SCHEMA, RICH_TEXT_SCHEMA } from '@shared/editorial/content';
+import {
+  FIELD_DESCRIPTOR_SCHEMA,
+  fieldEmpty,
+  fieldValueSchema,
+  LINK_SCHEMA,
+  PROJECT_KEY_SCHEMA,
+  RICH_TEXT_SCHEMA
+} from '@shared/editorial/content';
 import { isRichBlock } from '@shared/richtext';
 import { emptyDraft, entryBody, entryBrief, makeWorld } from './editorial-fixtures';
 
@@ -404,7 +411,10 @@ describe('entry submissions against their brief', () => {
     const photo = (id: string, caption: string) => [{ id, image: { source: { assetId: 'as_x' }, alt: '' }, caption }];
     expect(fieldValueSchema(gallery).safeParse(photo('i_k3j9x2ab', 'c'.repeat(300))).success).toBe(true);
     expect(fieldValueSchema(gallery).safeParse(photo('i_k3j9x2ab', 'c'.repeat(301))).success).toBe(false);
+    // Counted in UTF-16 units, as the engine counts: 151 emoji are 302 of them.
+    expect(fieldValueSchema(gallery).safeParse(photo('i_k3j9x2ab', '😀'.repeat(151))).success).toBe(false);
     expect(fieldValueSchema(gallery).safeParse(photo('a.b', '')).success).toBe(false);
+    expect(fieldValueSchema(gallery).safeParse(photo('', '')).success).toBe(false);
     expect(fieldValueSchema(gallery).safeParse(photo('x'.repeat(65), '')).success).toBe(false);
     // A body's attachments: 24 MiB together, and not one byte more.
     const MiB = 1024 * 1024;
@@ -418,6 +428,7 @@ describe('entry submissions against their brief', () => {
         draft: { changes: [] }
       }).success;
     expect(body([8 * MiB, 8 * MiB, 8 * MiB])).toBe(true);
+    expect(body([8 * MiB, 8 * MiB, 8 * MiB - 1, 1])).toBe(true);
     expect(body([8 * MiB, 8 * MiB, 8 * MiB - 1, 2])).toBe(false);
   });
 });
@@ -489,8 +500,15 @@ describe('editorial rich text', () => {
       false,
       false
     ]);
+    expect([ok('email', 'alice@.b'), ok('email', 'alice@b.c')]).toEqual([false, true]);
     // A blank address goes nowhere; a phone number has digits.
     expect([ok('page', ' '), ok('tel', 'abc'), ok('tel', '+1 (555) 010-0000')]).toEqual([false, false, true]);
+    // Too few digits, and a letter among enough of them.
+    expect([ok('tel', '12-'), ok('tel', '123abc')]).toEqual([false, false]);
+    // A required link is empty when it goes nowhere, as shared/required.ts reads one.
+    const linkField = FIELD_DESCRIPTOR_SCHEMA.parse({ name: 'cta', label: 'Button', kind: 'link' });
+    expect(fieldEmpty(linkField, { type: 'page', target: ' ' })).toBe(true);
+    expect(fieldEmpty(linkField, { type: 'page', target: 'pg_home' })).toBe(false);
     // Bounded in the code units the engine counts, before any pattern runs: 2,206 of them, in 1,106 code points.
     expect(ok('email', `a@${'😀'.repeat(1100)}.com`)).toBe(false);
     expect(ok('email', `a@${'😀'.repeat(900)}.com`)).toBe(true);
