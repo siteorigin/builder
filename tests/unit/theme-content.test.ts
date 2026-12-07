@@ -471,6 +471,8 @@ describe('the variation a site’s styles start from (#4064)', () => {
     (s.tokens as { variation?: unknown }).variation = { id: 'ink', name: 'Ink', tokens: null };
     expect(validateState(s).some((d) => /style variation recorded/.test(d.message))).toBe(true);
     expect(applyOperations(s, [{ type: 'theme.applyVariation', variationId: 'paper' }]).state.tokens.variation?.id).toBe('paper');
+    (s.tokens as { variation?: unknown }).variation = { id: 'ink', name: 'Ink', tokens: ['#112233'] };
+    expect(validateState(s).some((d) => /style variation recorded/.test(d.message))).toBe(true);
   });
 });
 

@@ -1417,19 +1417,24 @@ export function SiteStyles() {
     if (!theme.tokens.some((t) => t.id === id) || (!Object.hasOwn(overrides, id) && !fromVariation(id))) return false;
     return !alike(id, nowValue(id), themeValue(id));
   };
+  /** Save a change of a style a variation set: refused if the project moved on, so it never overwrites a newer variation. */
+  const setOnVariation = (ops: Op<'token.set'>[], id: string) =>
+    sendTokens(st, ops, () => commitOps(ops, `Change ${byId(id)?.label ?? id}`, undefined, snap.revision));
   /**
-   * Put a style back where the site's styles start: the theme's value, or the variation's as it gave it. That is one
-   * step from none at all, since a text style's value is merged metric by metric with the one it replaces. Refused if
-   * the project moved on meanwhile, so a reset never brings back a variation another change replaced.
+   * Put a style back where the site's styles start: the theme's value, or the variation's as it gave it. A text style's
+   * value is merged metric by metric with the one it replaces, so it is put back from none at all, in the same step.
    */
   const reset = (id: string) => {
     if (!fromVariation(id)) return set(id, null);
-    const value = (byId(id)?.group === 'text' ? textMetrics(baseTokens, id) : null) ?? start!.tokens[id];
-    const ops: Op<'token.set'>[] = [
-      { type: 'token.set', tokenId: id, value: null },
-      { type: 'token.set', tokenId: id, value }
-    ];
-    return sendTokens(st, ops, () => commitOps(ops, `Change ${byId(id)?.label ?? id}`, undefined, snap.revision));
+    if (byId(id)?.group !== 'text') return setOnVariation([{ type: 'token.set', tokenId: id, value: start!.tokens[id] }], id);
+    const value = textMetrics(baseTokens, id) ?? start!.tokens[id];
+    return setOnVariation(
+      [
+        { type: 'token.set', tokenId: id, value: null },
+        { type: 'token.set', tokenId: id, value }
+      ],
+      id
+    );
   };
   // The look the site's values match now, over every style a variation sets: the variation's values (the theme's where it
   // leaves one alone), or the theme's own (''). The one the site starts from wins a tie.
@@ -1945,7 +1950,9 @@ export function SiteStyles() {
     const resetMetric = (k: TextMetric) =>
       TEXT_METRICS.every((m) => m === k || sameValue(metricOf(v, m), metricOf(base, m)))
         ? reset(t.id)
-        : set(t.id, { [k]: metricOf(base, k) });
+        : fromVariation(t.id)
+          ? setOnVariation([{ type: 'token.set', tokenId: t.id, value: { [k]: metricOf(base, k) } }], t.id)
+          : set(t.id, { [k]: metricOf(base, k) });
     /** One metric: its label (with the reset beside it, outside the label) over its control. */
     // A control that places the hint itself (Size, which keeps it under its field and above its Edit as CSS) takes it.
     const metric = (k: TextMetric, control: (id: string, hint?: string) => ReactNode, ownHint = false) => {
