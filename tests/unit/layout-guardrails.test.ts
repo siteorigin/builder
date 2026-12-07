@@ -272,6 +272,12 @@ describe('a grid child spanning more columns than its grid has', () => {
     );
   });
 
+  it('leaves out an item placed in a named area, whose columns come from the area (#4599)', () => {
+    expect(guardrails(bento({ base: { columnSpan: '3', gridArea: 'feature' } }))).toEqual([]);
+    // Auto places it by its numbers again.
+    expect(guardrails(bento({ base: { columnSpan: '3', gridArea: 'auto' } }))).toHaveLength(1);
+  });
+
   it('leaves phones out of a span set for all sizes, whatever the phone grid', () => {
     const s = bento(undefined, { base: { layout: 'grid', columns: 3 }, phone: { columns: 2 }, tablet: { columns: 2 } });
     expect(guardrails(s).map((d) => d.message.match(/: (on [a-z ]+),/)?.[1])).toEqual(['on tablets']);
