@@ -357,10 +357,11 @@ export const sameStyleValue = (a: StyleValue | undefined, b: StyleValue | undefi
 
 /**
  * Whether a drag that lands on `landed` (at `px`) saves nothing: it is what is stored, or, for a side left at its
- * default (nothing stored), it is the size the box already showed when the drag began (`start`, in frame pixels).
+ * default (nothing stored), it is the size the box already showed when the drag began (`start`, in frame pixels;
+ * null when the edit sets sides that showed other sizes, so only the stored value counts).
  */
-export const spacingUnchanged = (stored: StyleValue | undefined, landed: StyleValue, px: number, start: number): boolean =>
-  stored === undefined ? Math.round(px) === Math.round(start) : sameStyleValue(stored, landed);
+export const spacingUnchanged = (stored: StyleValue | undefined, landed: StyleValue, px: number, start: number | null): boolean =>
+  stored === undefined && start !== null ? Math.abs(px - start) < 0.05 : sameStyleValue(stored, landed);
 
 /** The one edit a drag saves. */
 export function spacingOp(target: SpacingTarget, scope: ResponsiveScope, property: string, value: StyleValue): EditOperation {

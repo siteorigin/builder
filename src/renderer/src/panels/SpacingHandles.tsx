@@ -254,8 +254,9 @@ export function SpacingHandles({
   /** The handles this selection has now, with where each sits on screen. */
   const gripsFor = (t: SpacingTarget): Grip[] => {
     const out: Grip[] = [];
-    const stored = (property: string, start: number) => (v: StyleValue, px: number) =>
-      spacingUnchanged(storedSpacing(t, scope, property), v, px, start);
+    // `start` is the size the handle's own side showed; it stands for the edit only when every side the edit sets showed it.
+    const stored = (property: string, start: number, alike: boolean) => (v: StyleValue, px: number) =>
+      spacingUnchanged(storedSpacing(t, scope, property), v, px, alike ? start : null);
     const st = getState().snapshot?.state;
     /** A value in words: its site style (as measured, or by name until it is) and size. */
     const said = (properties: string[], px: number, scale: Scale) =>
@@ -381,7 +382,11 @@ export function SpacingHandles({
             dragValue(draggedSize(h.box === 'padding' ? pd[h.side] : mg[h.side], travel, zm, h.grow, signed), stops, exact, signed),
           decls: (v) => previewDecls(plan, v, rtl),
           media: previewMedia(scope),
-          unchanged: stored(plan.property, start),
+          unchanged: stored(
+            plan.property,
+            start,
+            plan.sides.every((side) => (h.box === 'padding' ? pd[side] : mg[side]) === start)
+          ),
           text: dragLabel
         });
       }
@@ -510,7 +515,11 @@ export function SpacingHandles({
             reach: (travel, zm, stops, exact) => dragValue(draggedSize(start, travel, zm, 1), stops, exact),
             decls: (v) => gapDecls(plan, v),
             media: previewMedia(scope),
-            unchanged: stored(plan.property, start),
+            unchanged: stored(
+              plan.property,
+              start,
+              plan.axes.every((a) => (a === 'x' ? layout.columnGap : layout.rowGap) === start)
+            ),
             text: dragLabel
           },
           { x: r.left + r.width / 2, y: r.top + r.height / 2 },

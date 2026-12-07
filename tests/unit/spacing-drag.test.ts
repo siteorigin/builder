@@ -355,6 +355,9 @@ describe('spacingTarget: the styles a drag writes', () => {
     // A drag down to 0 on a side whose default is larger still saves.
     const down = dragValue(0, SCALE, false);
     expect(spacingUnchanged(undefined, down.value, down.px, 16)).toBe(false);
+    // Sides that showed other sizes, or a fraction of a pixel dropped to zero, still save.
+    expect(spacingUnchanged(undefined, '0', 0, null)).toBe(false);
+    expect(spacingUnchanged(undefined, '0', 0, 0.25)).toBe(false);
     // A side with a value stored compares with that value.
     expect(spacingUnchanged({ token: 'space.md' }, { token: 'space.md' }, 16, 24)).toBe(true);
     expect(spacingUnchanged({ token: 'space.md' }, '0', 0, 0)).toBe(false);
