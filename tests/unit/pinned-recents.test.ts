@@ -306,6 +306,21 @@ describe('the menus that list the recent projects (#4146)', () => {
     expect(heard).toBe(4);
   });
 
+  it('show a folder on a share that stops answering as unavailable, asking it once however often they look', async () => {
+    const a = site('alpha');
+    await settings.addRecent(a, 'Alpha', 'pa');
+    const { promises } = await import('node:fs');
+    const access = vi.spyOn(promises, 'access').mockImplementation(() => new Promise<void>(() => undefined));
+    try {
+      const [first, second] = await Promise.all([settings.recentChoices(), settings.recentUnavailable(a)]);
+      expect(first).toEqual([{ dir: a, name: 'Alpha', missing: true }]);
+      expect(second).toBe(true);
+      expect(access).toHaveBeenCalledTimes(1);
+    } finally {
+      access.mockRestore();
+    }
+  }, 10_000);
+
   it('list a project whose folder has gone, or no longer holds it, as missing, with nothing a card alone reads', async () => {
     const a = site('alpha');
     const b = site('beta');

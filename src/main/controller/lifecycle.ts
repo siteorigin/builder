@@ -147,7 +147,8 @@ import {
   removeRecent,
   renameRecent,
   trust,
-  untrust
+  untrust,
+  recentUnavailable
 } from '../settings';
 import { MAX_COPY_NAME, packageNameFor, projectDisplayName, projectFolder, projectFolderName } from '@shared/project-name';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
@@ -1439,7 +1440,7 @@ export class ProjectLifecycle {
   ): Promise<OpenResult> {
     // Chosen from Open Recent (#4146): a listed folder that no longer holds a project (moved, renamed, deleted, or a file
     // now where it was) is not opened, nor read as a ZIP file; the screen looks for it as Find folder… does (#217).
-    if (opts.recent && dirArg !== undefined && !existsSync(join(dirArg, MANIFEST_FILE))) return { ok: false, missing: true };
+    if (opts.recent && dirArg !== undefined && (await recentUnavailable(dirArg))) return { ok: false, missing: true };
     // Called off from the start, so a window that goes while its picker is up never gets a ZIP file unpacked for it.
     const abort = new AbortController();
     this.openAborts.add(abort);

@@ -633,17 +633,26 @@ const listedMissing = (dir: string) =>
     () => true
   );
 
-/** The menus' checks still under way, by folder: a share that has stopped answering is asked once, however often the
- *  menus read the list, so its checks never pile up in the file system's worker threads. */
-const menuChecks = new Map<string, Promise<boolean>>();
-function menuMissing(dir: string): Promise<boolean> {
-  let check = menuChecks.get(dir);
+/** The Open Recent checks still under way, by folder: a share that has stopped answering is asked once, however often
+ *  it is asked about, so its checks never pile up in the file system's worker threads. */
+const recentChecks = new Map<string, Promise<boolean>>();
+
+/**
+ * Whether a project chosen from Open Recent or the App menu (#4146) is not to be opened from `dir` now: its folder no
+ * longer holds it, or did not answer within RECENT_CHECK_MS (a share that has stopped answering). Never blocks: such a
+ * share is never then read synchronously, which would hold the whole app until it answered.
+ */
+export function recentUnavailable(dir: string): Promise<boolean> {
+  let check = recentChecks.get(dir);
   if (!check) {
-    check = listedMissing(dir).finally(() => menuChecks.delete(dir));
-    menuChecks.set(dir, check);
+    check = listedMissing(dir).finally(() => recentChecks.delete(dir));
+    recentChecks.set(dir, check);
   }
-  return check;
+  return Promise.race([check, new Promise<boolean>((done) => setTimeout(done, RECENT_CHECK_MS, true).unref?.())]);
 }
+
+/** How long Open Recent waits to hear whether a listed folder is still there. */
+const RECENT_CHECK_MS = 1500;
 
 /**
  * The recent projects as File → Open Recent and the App menu offer them (#4146): only what names and orders them, and
@@ -656,15 +665,11 @@ export async function recentChoices(): Promise<RecentChoice[]> {
       dir: r.dir,
       name: r.name,
       ...(r.pinned === true ? { pinned: true } : {}),
-      // A folder on a share that has stopped answering is offered as there: one silent share never holds up the menus.
-      // Opening it then says what it finds.
-      missing: await Promise.race([menuMissing(r.dir), new Promise<boolean>((done) => setTimeout(done, MENU_CHECK_MS, false).unref?.())])
+      // A folder on a share that has stopped answering is shown unavailable: one silent share never holds up the menus.
+      missing: await recentUnavailable(r.dir)
     }))
   );
 }
-
-/** How long the menus wait to hear whether a listed folder is still there. */
-const MENU_CHECK_MS = 1500;
 
 export async function recents(): Promise<RecentProject[]> {
   const s = await loadSettings();
