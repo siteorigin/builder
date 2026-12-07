@@ -925,6 +925,17 @@
       display: inline-flex;
     }
   }
+  /* While the strip carries a finding's message, the hints give way to it, not it to them (#4117): the save key is
+     dropped, and the quiet leave hint too unless the strip is wide. The armed hint ("Press Tab to leave", after Escape) stays and takes its room back for as long as it is armed, and
+     the leave instruction is still read out to a screen reader. */
+  .cw-editor .code-status:has(.code-status-message) .code-status-keys.save {
+    display: none;
+  }
+  @container (max-width: 960px) {
+    .cw-editor .code-status:has(.code-status-message) .code-status-hint:not(.active) {
+      display: none;
+    }
+  }
   .code-foot-note.problem {
     color: var(--text);
   }
