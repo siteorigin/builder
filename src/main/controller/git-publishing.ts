@@ -470,6 +470,11 @@ export class GitPublishing {
    */
   gitRemoteCancel(): void {
     this.gitPublishRun?.abort(STOPPED);
+    this.cancelGitChecks();
+  }
+
+  /** Call off the checks of the branch waiting or under way: stopped at the author's word, or their project going away. */
+  cancelGitChecks(): void {
     for (const run of this.gitCheckRuns) run.abort(STOPPED);
   }
 

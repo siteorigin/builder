@@ -2184,6 +2184,7 @@ export class ProjectLifecycle {
       void this.dropCreatedTools(session);
       // Its publication is another app's to publish now.
       this.peers.git.gitPublishRun?.abort();
+      this.peers.git.cancelGitChecks();
       // A private copy's preview goes on only where there is still a project to copy.
       if (!this.stage || previewUnavailable(session)) void this.context.dev?.stop();
       void this.startRuntime().catch(() => undefined);
@@ -4300,8 +4301,10 @@ export class ProjectLifecycle {
   }
 
   private async closeNow() {
-    // A publish to a Git repository goes no further once the close begins: nothing is sent for a project going away.
+    // A publish to a Git repository goes no further once the close begins: nothing is sent for a project going away,
+    // and a check of its branch holds nothing up for the next one.
     this.peers.git.gitPublishRun?.abort();
+    this.peers.git.cancelGitChecks();
     // Nor does a web server's Test and connect (#3161): nothing more is made or written on the server.
     for (const b of this.peers.hosting.webServerSaves) b.abort();
     // Nor a change to its app's variables (#3342): one sent already is left to the server.

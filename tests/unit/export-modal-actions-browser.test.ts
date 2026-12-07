@@ -3055,7 +3055,9 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const sharedQuestion = page.getByRole('dialog', { name: 'Push to “main”?' });
 
     // main holding commits: checked again, then asked, before anything is prepared or sent; clicked twice at once, once.
-    await push.evaluate((b: HTMLElement) => (b.click(), b.click()));
+    await page.evaluate(
+      `(() => { const b = [...document.querySelectorAll('[data-testid="git-publish"] button')].find((e) => e.textContent.trim() === 'Push to branch'); b.click(); b.click(); })()`
+    );
     await sharedQuestion.waitFor();
     expect(await calls('check')).toEqual([['check', SHOWN]]);
     expect(await sharedQuestion.innerText()).toContain('main at c0ffee1');
