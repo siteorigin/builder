@@ -90,11 +90,16 @@ export function StyleParts({
   const read = (text: string): Parts | null => (kind === 'border' ? parseBorder(text) : parseShadow(text));
   const start: Parts = (seed ? read(seed) : null) ?? (kind === 'border' ? BORDER_START : SHADOW_START);
   const parts = current ? read(current) : start;
+  // A colour picked whose save is still waiting for the one before it (see ColorPick): a change made meanwhile takes it
+  // along, so the colour's own turn never writes over that change.
+  const picked = useRef<string | null>(null);
   const edit = (patch: Parts) => {
     // Read when the change is made, not when its field was drawn: a colour picked can be sent after a later change.
     const base = (latest.current ? read(latest.current) : start) ?? null;
     if (!base) return;
-    const next = { ...base, ...patch };
+    const waiting = picked.current;
+    picked.current = null;
+    const next = { ...base, ...(waiting === null ? {} : { color: waiting }), ...patch };
     return send(kind === 'border' ? formatBorder(next as BorderParts) : formatShadow(next as ShadowParts));
   };
 
@@ -117,14 +122,16 @@ export function StyleParts({
     const site = variable ? colors.find((c) => tokenVar(c.id) === variable) : undefined;
     const own = !variable && written.toLowerCase() !== 'currentcolor';
     return (
-      <div className="style-part style-part-color">
+      <div className="style-part style-piece-color">
         <span>
           <ColorPick
             className="md"
             value={site ? paint(site.id) : written}
             label={`${label} custom color`}
             propId="color"
-            onPick={(next) => edit({ color: next })}
+            onPreview={(next) => (picked.current = next)}
+            // False for a pick another change has already taken along, or replaced.
+            onPick={(next) => (picked.current === next ? edit({ color: next }) : false)}
           />
         </span>
         <select
@@ -156,15 +163,23 @@ export function StyleParts({
     );
   };
 
+  // The value in effect is one the fields cannot show: changing one starts afresh, which is said before it happens.
+  const startsAfresh = !current && !!seed && seed !== 'none' && !read(seed);
+
   return (
     <>
+      {startsAfresh && (
+        <p className="style-custom-hint">
+          The fields can’t show the {kind} in use. Changing one replaces it with a {kind === 'border' ? 'new border' : 'single shadow'}.
+        </p>
+      )}
       {!parts ? (
         <p className="style-custom-hint">The fields can’t show this value. Edit it as CSS below.</p>
       ) : kind === 'border' ? (
-        <div className="style-parts" role="group" aria-label={`${label} parts`}>
+        <div className="style-pieces" role="group" aria-label={`${label} parts`}>
           {length('width', 'Width', 'width', false, true)}
-          <label className="style-part">
-            <span className="style-part-name">Line</span>
+          <label className="style-piece">
+            <span className="style-piece-name">Line</span>
             <select
               className={`select sm style-select${value ? ' is-set' : ' is-inherited'}`}
               value={parts.line}
@@ -182,13 +197,13 @@ export function StyleParts({
           {color()}
         </div>
       ) : (
-        <div className="style-parts" role="group" aria-label={`${label} parts`}>
+        <div className="style-pieces" role="group" aria-label={`${label} parts`}>
           {length('x', 'X', 'x offset', true, true)}
           {length('y', 'Y', 'y offset', true)}
           {length('blur', 'Blur', 'blur', false)}
           {length('spread', 'Spread', 'spread', true)}
           {color()}
-          <label className="style-part-check">
+          <label className="style-piece-check">
             <input type="checkbox" checked={!!parts.inset} onChange={(e) => edit({ inset: e.target.checked })} />
             Inside the box
           </label>
@@ -231,8 +246,8 @@ function PartLength({
       : { message: `Use ${negative ? 'a' : 'a positive'} length such as 2px or 0.25rem for ${name}.` };
   return (
     <>
-      <label className="style-part">
-        <span className="style-part-name">{name}</span>
+      <label className="style-piece">
+        <span className="style-piece-name">{name}</span>
         <DraftInput
           className={`input sm style-input${draft ? ' is-inherited' : ' is-set'}`}
           value={value}

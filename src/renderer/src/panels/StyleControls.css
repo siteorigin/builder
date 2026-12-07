@@ -752,44 +752,45 @@
     flex: 1 0 100%;
   }
   /* A border's or shadow's parts (#4178): one to a row, each readable at the dock's width. */
-  .style-parts {
+  .style-pieces {
     display: flex;
     flex-direction: column;
     gap: 6px;
     flex: 1 0 100%;
     min-width: 0;
   }
-  .style-part,
-  .style-part-css {
+  .style-piece,
+  .style-piece-css {
     display: flex;
     align-items: center;
     gap: 6px;
     min-width: 0;
   }
-  .style-part-css {
+  .style-piece-css {
     flex: 1 0 100%;
+    flex-wrap: wrap;
   }
-  .style-part > :is(.input, .select),
-  .style-part-css > .input {
+  .style-piece > :is(.input, .select),
+  .style-piece-css > .input {
     flex: 1;
-    width: 100%;
+    width: 0;
     min-width: 0;
   }
-  .style-part-name {
+  .style-piece-name {
     flex: 0 0 40px;
     font-size: 12px;
     color: var(--text-2);
   }
-  .style-parts > .style-custom-error {
+  .style-pieces > .style-custom-error {
     flex: none;
   }
   /* The colour's swatch stands where the other rows have their name, so its list has the room. */
-  .style-part-color > :first-child {
+  .style-piece-color > :first-child {
     flex: 0 0 40px;
     display: flex;
     justify-content: center;
   }
-  .style-part-check {
+  .style-piece-check {
     display: flex;
     align-items: center;
     gap: 6px;

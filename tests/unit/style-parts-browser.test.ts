@@ -139,7 +139,7 @@ describe.skipIf(!browserInstalled)('Custom border and shadow fields (#4178)', { 
     await open();
     await choose('Border');
     expect(await field('Border width').inputValue()).toBe('1px');
-    expect(await field('Border width').evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await field('Border width').evaluate((el) => el.matches(':focus'))).toBe(true);
     await field('Border width').blur();
     expect(await sets()).toEqual([]);
     await commit('Border width', '2');
@@ -147,7 +147,7 @@ describe.skipIf(!browserInstalled)('Custom border and shadow fields (#4178)', { 
     await field('Border color').selectOption({ label: color.label });
     expect((await sets()).at(-1)).toEqual(['border', `2px dashed var(${tokenVar(color.id)})`]);
     expect(await sets()).toHaveLength(3);
-    expect(await field('Border value').inputValue()).toBe(`2px dashed var(${tokenVar(color.id)})`);
+    expect(await field('Border CSS value').inputValue()).toBe(`2px dashed var(${tokenVar(color.id)})`);
   });
 
   it('gives every side the same fields', async () => {
@@ -158,9 +158,31 @@ describe.skipIf(!browserInstalled)('Custom border and shadow fields (#4178)', { 
       borderInlineEnd: '4px solid red'
     });
     const widths = page.getByLabel(/ width$/);
-    await expect
-      .poll(() => widths.evaluateAll((all) => all.map((el) => (el as HTMLInputElement).value)))
-      .toEqual(['1px', '2px', '3px', '4px']);
+    await expect.poll(async () => Promise.all((await widths.all()).map((w) => w.inputValue()))).toEqual(['1px', '2px', '3px', '4px']);
+    for (const width of await widths.all()) {
+      await width.fill('9');
+      await width.press('Enter');
+    }
+    expect(await sets()).toEqual(
+      ['borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd'].map((side) => [side, '9px solid red'])
+    );
+  });
+
+  it('starts a side from the whole Border in effect', async () => {
+    await open({ border: '4px dashed red' });
+    await choose('Top, border top');
+    const width = page.getByLabel(/top.* width$/i);
+    expect(await width.inputValue()).toBe('4px');
+    await width.fill('6');
+    await width.press('Enter');
+    expect(await sets()).toEqual([['borderBlockStart', '6px dashed red']]);
+  });
+
+  it('says so before replacing a value in use that the fields cannot show', async () => {
+    await open({ border: 'thin solid red' });
+    await choose('Top, border top');
+    expect(await page.getByText('The fields can’t show the border in use.').count()).toBe(1);
+    expect(await sets()).toEqual([]);
   });
 
   it('reads a shadow written as CSS and changes one part of it', async () => {
@@ -168,8 +190,11 @@ describe.skipIf(!browserInstalled)('Custom border and shadow fields (#4178)', { 
     expect(await field('Shadow y offset').inputValue()).toBe('4px');
     expect(await field('Shadow blur').inputValue()).toBe('12px');
     await commit('Shadow x offset', '-3');
+    await commit('Shadow y offset', '5');
+    await commit('Shadow blur', '7');
+    await commit('Shadow spread', '2');
     await field('Shadow parts').getByLabel('Inside the box').check();
-    expect((await sets()).at(-1)).toEqual(['shadow', 'inset -3px 4px 12px 0px #222222']);
+    expect((await sets()).at(-1)).toEqual(['shadow', 'inset -3px 5px 7px 2px #222222']);
   });
 
   it('keeps a length it cannot take, with the reason, and saves nothing', async () => {
@@ -183,10 +208,11 @@ describe.skipIf(!browserInstalled)('Custom border and shadow fields (#4178)', { 
   it('leaves a value the fields cannot show to the CSS field, which still takes it', async () => {
     const layered = '0 1px 2px red, 0 4px 8px blue';
     await open({ shadow: layered });
-    expect(await field('Shadow value').inputValue()).toBe(layered);
+    expect(await field('Shadow CSS value').inputValue()).toBe(layered);
     expect(await page.getByLabel('Shadow blur').count()).toBe(0);
     expect(await page.getByText('The fields can’t show this value.').count()).toBe(1);
-    await commit('Shadow value', '1px 2px 3px red');
+    await commit('Shadow CSS value', '1px 2px 3px red');
+    expect(await sets()).toEqual([['shadow', '1px 2px 3px red']]);
     await expect.poll(() => field('Shadow blur').inputValue()).toBe('3px');
   });
 
@@ -197,6 +223,27 @@ describe.skipIf(!browserInstalled)('Custom border and shadow fields (#4178)', { 
     await field('Border line style').selectOption('dotted');
     expect((await sets()).at(-1)).toEqual(['border', '5px dotted red']);
     expect(await field('Border width').inputValue()).toBe('5px');
+  });
+
+  it('keeps a color still waiting to save when another part changes', async () => {
+    await open({ border: '1px solid #ff0000' });
+    await page.evaluate('window.holding = true');
+    const swatch = page.getByRole('button', { name: /^Border custom color/ });
+    await swatch.click();
+    const hue = page.getByRole('slider', { name: 'Hue' });
+    // The first pick is sent; the second waits for it.
+    await hue.press('PageUp');
+    await hue.press('PageUp');
+    const waiting = await swatch.getAttribute('aria-label');
+    await page.keyboard.press('Escape');
+    await field('Border line style').selectOption('dotted');
+    const [first, second] = (await sets()).map(([, v]) => String(v));
+    const color = second.split(' ').at(-1)!;
+    expect(waiting).toContain(color);
+    expect(first).not.toContain(color);
+    await page.evaluate('window.held.splice(0).forEach((land) => land(true))');
+    await page.waitForTimeout(700);
+    expect((await sets()).at(-1)).toEqual(['border', `1px dotted ${color}`]);
   });
 
   it('builds on the saved value again once a save is refused', async () => {

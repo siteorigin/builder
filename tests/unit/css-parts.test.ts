@@ -8,7 +8,8 @@ describe('parseBorder', () => {
     ['2px dashed #2f5d50', { width: '2px', line: 'dashed', color: '#2f5d50' }],
     ['  solid   rgb(0 0 0 / 0.2)  0.5rem ', { width: '0.5rem', line: 'solid', color: 'rgb(0 0 0 / 0.2)' }],
     ['1px SOLID var(--so-color-brand)', { width: '1px', line: 'solid', color: 'var(--so-color-brand)' }],
-    ['0 dotted', { width: '0px', line: 'dotted', color: 'currentcolor' }]
+    ['0 dotted', { width: '0px', line: 'dotted', color: 'currentcolor' }],
+    ['3px double navy', { width: '3px', line: 'double', color: 'navy' }]
   ])('reads %s', (value, parts) => expect(parseBorder(value)).toEqual(parts));
 
   it.each([
@@ -22,6 +23,8 @@ describe('parseBorder', () => {
     '1px solid var(--brand)',
     'calc(1px + 1px) solid red',
     '1px solid red blue',
+    '1px solid dashed red',
+    '1px\u00a0solid red',
     '1px 2px solid red',
     '1vw solid red',
     'var(--so-border-hairline)',
@@ -49,6 +52,7 @@ describe('parseShadow', () => {
       { inset: true, x: '-2px', y: '4px', blur: '0px', spread: '-1px', color: 'rgba(0, 0, 0, 0.25)' }
     ],
     ['INSET 0 1px red', { inset: true, x: '0px', y: '1px', blur: '0px', spread: '0px', color: 'red' }],
+    ['1px 2px 3px 4px red', { inset: false, x: '1px', y: '2px', blur: '3px', spread: '4px', color: 'red' }],
     ['1em 1rem', { inset: false, x: '1em', y: '1rem', blur: '0px', spread: '0px', color: 'currentcolor' }]
   ])('reads %s', (value, parts) => expect(parseShadow(value)).toEqual(parts));
 
@@ -56,6 +60,7 @@ describe('parseShadow', () => {
     'none',
     '',
     '4px red',
+    'red 0 1px blue',
     'inset inset 0 1px red',
     '0 inset 1px red',
     '0 1px red,',

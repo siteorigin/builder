@@ -43,7 +43,7 @@ export function partLength(text: string, negative: boolean): string | null {
 
 // A colour function is one whole call: two run together are not a colour.
 const isColor = (s: string) => siteColorVar(s) !== null || (isColorText(s) && (!s.includes('(') || wholeCall(s)));
-const words = (value: string) => splitTop(value.trim(), (ch) => /\s/.test(ch));
+const words = (value: string) => splitTop(value.trim(), (ch) => /[ \t\n\r\f]/.test(ch));
 /** A zero may be written without a unit; anything else needs one. */
 const lengthWord = (s: string) => ZERO.test(s) || LENGTH.test(s);
 

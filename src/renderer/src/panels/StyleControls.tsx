@@ -630,11 +630,14 @@ export function StyleControls({
     // for All sizes, the design's (or its look's) in this state, or the resting style.
     // In a container width, it is what the previewed size shows, from this element's own value for that size, for all
     // sizes, or the design.
-    const shows = state
-      ? stateUnder({ prop: p.id, scope, state, preview, styles, inherited, designSizesWin, wideColumns, layers })
-      : range
-        ? rangeUnder(p.id)
-        : styleUnder({ prop: p.id, scope: scope as ResponsiveScope, styles, inherited, designSizesWin, wideColumns });
+    const showsThrough = (prop: string) =>
+      state
+        ? stateUnder({ prop, scope, state, preview, styles, inherited, designSizesWin, wideColumns, layers })
+        : range
+          ? rangeUnder(prop)
+          : styleUnder({ prop, scope: scope as ResponsiveScope, styles, inherited, designSizesWin, wideColumns });
+    const shownUnder = (prop: string) => showsThrough(prop).value;
+    const shows = showsThrough(p.id);
     const under = shows.value;
     const underText = describeStyleValue(p, under, tokens, properties);
     const underFrom =
@@ -836,6 +839,7 @@ export function StyleControls({
               under={under}
               underText={underText}
               underFrom={underFrom}
+              seedFrom={SIDES[p.id]?.pair === 'border' ? (own.border ?? shownUnder('border')) : undefined}
               tokens={tokens}
               properties={properties}
               onNewProperty={properties && onNewProperty ? (start) => onNewProperty(p.id, start, state ?? undefined) : undefined}
@@ -1149,6 +1153,7 @@ function Control({
   under: below,
   underText,
   underFrom,
+  seedFrom,
   tokens,
   properties,
   onNewProperty,
@@ -1165,6 +1170,8 @@ function Control({
   underText: string;
   /** Where the value showing through comes from, named in the open menu. */
   underFrom?: string;
+  /** For a side of the border with no value of its own: the whole Border in effect, where its custom fields start. */
+  seedFrom?: StyleValue;
   tokens: TokenDef[];
   /** The component properties a style here may follow (see StyleControls). */
   properties?: Record<string, PropSchema>;
@@ -1345,6 +1352,11 @@ function Control({
   // at the strength the link paints it).
   const currentEnd = isToken(current) ? (def.kind === 'color' ? linkedColor(tokens, current) : resolved(tokens, current.token)) : current;
   const currentText = currentEnd === undefined || typeof currentEnd === 'object' ? undefined : String(currentEnd);
+  const writtenOut = (v: StyleValue | undefined): string | undefined => {
+    const from = followed(v);
+    const end = isToken(from) ? resolved(tokens, from.token) : from;
+    return end === undefined || typeof end === 'object' ? undefined : String(end);
+  };
   // While a custom value is drafted over a stored or inherited one, that one still applies until the draft commits.
   const keeps = set ? describeStyleValue(def, value, tokens, properties) : underText;
   const cancelDraft = () => {
@@ -1383,7 +1395,7 @@ function Control({
       placeholder={currentText ?? (def.kind === 'color' ? '#1c2742' : def.placeholder ? `For example ${def.placeholder}` : undefined)}
       autoFocus={autoFocus}
       onSet={save}
-      ariaLabel={project ? `${label} stack` : `${label} value`}
+      ariaLabel={project ? `${label} stack` : def.kind === 'border' || def.kind === 'shadow' ? `${label} CSS value` : `${label} value`}
       describedBy={[describedBy, literal ? undefined : draftId].filter(Boolean).join(' ') || undefined}
     />
   );
@@ -1533,7 +1545,8 @@ function Control({
               kind={def.kind}
               label={label}
               value={literal ? String(value) : ''}
-              seed={currentText}
+              // A side with nothing of its own draws the whole Border in effect.
+              seed={currentText ?? writtenOut(seedFrom)}
               colors={tokens.filter((t) => t.group === 'color')}
               paint={(id) => linkedColor(tokens, { token: id })}
               autoFocus={!literal}
@@ -1541,10 +1554,12 @@ function Control({
               onSet={onSet}
             >
               {(save) => (
-                <label className="style-part-css">
-                  <span className="style-part-name">CSS</span>
+                <div className="style-piece-css">
+                  <span className="style-piece-name" aria-hidden="true">
+                    CSS
+                  </span>
                   {customField(save, false)}
-                </label>
+                </div>
               )}
             </StyleParts>
           ) : (
