@@ -143,6 +143,7 @@ import { SiteOriginAdapter, testSiteOrigin } from '@agent/siteorigin';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { localServerKey } from '@shared/local';
 import type { Recipient } from '@shared/turn-model';
+import type { FrontierProvider } from '@shared/ai-routing';
 import { offeredTiers, type RouteOptions } from '@agent/routing';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import { createWebPageHost } from './web-page/host';
@@ -158,8 +159,8 @@ import { checkSvelteSource, codeContractNames, codePropsTaken, componentSources,
 import { designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
 import { modelCopyOfLibraryImage, renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
-import { createImageDescriber, describeRoute, describeTarget } from './image-describer';
-import { AI_OFF_MESSAGE } from '@agent/describe-image';
+import { createImageDescriber, describeRoute, describeTarget, SETTINGS_CHANGED } from './image-describer';
+import { AI_OFF_MESSAGE, DESCRIBER_MODELS, describerDestination, type Describer } from '@agent/describe-image';
 import { setSiteIconRenderer } from './project/site-icons';
 import { setSlowStartLog, setToolsCheck, setToolsStore, stopWarmers, sweepToolsStore } from './runtime/manager';
 import { STORE_FOLDER } from './runtime/tools-store';
@@ -918,27 +919,64 @@ async function routeOptions(): Promise<RouteOptions> {
   });
 }
 
+/** One reading of the AI setup, as the image describer chooses its model from it, and the local server it names. */
+async function describerFacts() {
+  const s = (await loadSettings()).settings.ai;
+  const endpoint = await localEndpoint(s);
+  return {
+    facts: {
+      on: aiFeaturesOn && s.enabled,
+      routing: s.routing,
+      provider: s.provider,
+      frontier: s.frontier,
+      models: s.models,
+      local: { model: endpoint.model, server: localServerKey(endpoint.baseURL) }
+    },
+    local: endpoint
+  };
+}
+
+/**
+ * Where the image describer would send a picture for a run whose chat goes to `chat` (#4267), for the assistant's
+ * prompts, or null when it has nowhere to: Settings and the saved keys are read, and nothing is sent. A picture goes
+ * only where the chat itself goes: OpenAI's or Anthropic's light model for a chat on that provider (with its key), or
+ * the chat's own model on the chat's own local server. A chat on SiteOrigin AI has none: its pictures never go to
+ * another provider. Each answer is kept with the models it names (`disclosedTries`), and a description for that run is
+ * made with those alone.
+ */
+async function describerDestinationNow(chat: { provider: ProviderId; model: string; localServer?: string | null }): Promise<string | null> {
+  if (!aiFeaturesOn) return null;
+  const s = (await loadSettings()).settings.ai;
+  if (!s.enabled) return null;
+  const hosted = async (provider: FrontierProvider) =>
+    (await getKey(provider).catch(() => null))?.key ? [{ provider, model: DESCRIBER_MODELS[provider] } as Describer] : [];
+  let tries: Describer[] = [];
+  if (chat.provider === 'openai' || chat.provider === 'anthropic') tries = await hosted(chat.provider);
+  else if (chat.provider === 'local') {
+    // The chat's own server, as Settings name it still: one changed since the chat opened gets nothing of its pictures.
+    const endpoint = await localEndpoint(s);
+    if (chat.localServer && localServerKey(endpoint.baseURL) === chat.localServer)
+      tries = [{ provider: 'local', model: chat.model, fineTuned: false }];
+  }
+  if (!tries.length) return null;
+  const text = describerDestination(tries, chat.provider === 'local' ? (chat.localServer ?? null) : null);
+  disclosedTries.delete(text);
+  disclosedTries.set(text, { tries, server: chat.provider === 'local' ? (chat.localServer ?? null) : null });
+  // A few are kept: a run reads it once as it starts, and the latest ones are the runs still going.
+  for (const old of disclosedTries.keys()) if (disclosedTries.size > 16) disclosedTries.delete(old);
+  return text;
+}
+
+/** The models (and local server) each destination given to a run names, by its words (describerDestinationNow). */
+const disclosedTries = new Map<string, { tries: Describer[]; server: string | null }>();
+
 /**
  * Describing library images for their alt text (#4262), for the editor and the main process's own work: the model is
  * chosen from one reading of Settings, as chat would reach it, and only a small copy of the picture is sent.
  */
 const imageDescriber = createImageDescriber({
   aiOn: () => aiFeaturesOn,
-  facts: async () => {
-    const s = (await loadSettings()).settings.ai;
-    const endpoint = await localEndpoint(s);
-    return {
-      facts: {
-        on: aiFeaturesOn && s.enabled,
-        routing: s.routing,
-        provider: s.provider,
-        frontier: s.frontier,
-        models: s.models,
-        local: { model: endpoint.model, server: localServerKey(endpoint.baseURL) }
-      },
-      local: endpoint
-    };
-  },
+  facts: describerFacts,
   key: async (provider) => (await getKey(provider))?.key ?? null,
   openHosted: (provider, key, model) => cloudProviders.adapter(provider, key, model),
   openLocal: async (model, local, signal) => {
@@ -1134,6 +1172,35 @@ const orchestrator = new Orchestrator({
     win && !win.isDestroyed()
       ? websiteInspector.inspect(url, opts)
       : Promise.resolve({ ok: false as const, reason: 'stopped' as const, message: 'The editor is closed.' }),
+  describer: (chat) => describerDestinationNow(chat),
+  // A picture of the project the run is in, while it is still the one open (#4267): described as the editor's own
+  // requests are, and stopped with the run, AI features turning off, a key removed or the project closing.
+  describeImage: async (session, request, signal, disclosed) => {
+    const open = controller.session;
+    const opening = controller.openingKey;
+    // A project closing has no opening any more: nothing of it is described from then on.
+    if (!open || open !== session || controller.quitting || !opening)
+      return { ok: false as const, reason: 'cancelled' as const, message: 'The project was closed before the picture could be described.' };
+    const target = describeTarget(open.state, open.dir, request);
+    if (typeof target === 'string') return { ok: false as const, reason: 'image' as const, message: target };
+    // Only where the run told the model (and so the author) a picture goes: the models its chat named, never a plan
+    // from Settings as they are now.
+    const named = disclosedTries.get(disclosed);
+    if (!named) return { ok: false as const, reason: 'failed' as const, message: SETTINGS_CHANGED };
+    return imageDescriber.describe(target, {
+      signal,
+      pinned: {
+        tries: named.tries,
+        // The local server as Settings name it now, with its key as it is now, read once the description is under way:
+        // a server moved since the run started gets nothing.
+        local: async () => {
+          const endpoint = await localEndpoint((await loadSettings()).settings.ai);
+          return named.server !== null && localServerKey(endpoint.baseURL) !== named.server ? null : endpoint;
+        }
+      },
+      current: () => !controller.quitting && controller.session === open && controller.openingKey === opening
+    });
+  },
   sources: (signal, runId) => controller.agentSources(signal, runId),
   endpoints: (session, runId, signal) => controller.agentEndpoints(session, runId, signal),
   shopify: (session, runId, signal) => controller.agentShopify(session, runId, signal),
@@ -1534,10 +1601,20 @@ function registerIpc() {
       imageDescriber.stopProvider('local');
       for (const test of testAborts) test.abort();
     }
+    // A local chat's picture goes to the server the chat named (#4267): one being moved stops before Settings change in
+    // memory, and again once they are saved, so nothing under way sends to the old address in between.
+    const movesLocal =
+      patch.ai?.local &&
+      'baseURL' in patch.ai.local &&
+      localServerKey(String(patch.ai.local.baseURL)) !== localServerKey(before.local.baseURL);
+    if (movesLocal) imageDescriber.stopProvider('local');
     let s: Awaited<ReturnType<typeof updateSettings>>;
     let rebuildMenu = false;
     try {
       s = await updateSettings(patch);
+      // A picture being described for a local chat goes to the server the chat named (#4267): one moved to another
+      // address stops it before it is sent, and a description asked for from now on finds the new one and is refused.
+      if (localServerKey(s.ai.local.baseURL) !== localServerKey(before.local.baseURL)) imageDescriber.stopProvider('local');
       // Reload and the developer tools come and go with Developer mode.
       if (s.developerMode !== developerModeOn) {
         developerModeOn = s.developerMode;

@@ -5,7 +5,8 @@
  *
  * A text file attached as source copy (#1925) sends its name and text with the message, like the message's own words.
  * An image attachment sends its name and ID; searching the library also gives text such as its alt suggestion and
- * description (`assetSummary`, agent/tools.ts), so the list is not a closed one (#1144).
+ * description (`assetSummary`, agent/tools.ts), so the list is not a closed one (#1144). A library picture the assistant
+ * has described goes, as a small copy, only where the chat itself goes (#4267).
  */
 import type { DescriberChoice } from '@shared/api';
 
@@ -25,10 +26,15 @@ export const AI_IMAGE_FACTS: readonly AiPrivacyFact[] = [
   // A canvas screenshot (#4538) is the one picture that goes: the request it is attached to shows it to the model.
   { what: 'Canvas screenshots you capture', sent: 'are sent with the message, as pictures the model sees.' },
   { what: 'Library images', sent: 'are referred to by ID, with text such as name, alt text and private note.' },
-  // Write with AI beside an image's alt text (#4265) is the one place a library picture goes, at the author's request.
+  // Write with AI beside an image's alt text (#4265) sends a library picture at the author's request.
   {
     what: 'Write with AI for alt text',
     sent: 'gives a small copy of that one picture, and for a placed image its page title and nearby words, to the model that describes it, which may be at a provider over the internet, on a server you set up, or on this computer.'
+  },
+  // The assistant has a picture it places described (#4267), only where the chat itself goes.
+  {
+    what: 'Library images the assistant describes',
+    sent: 'are sent as a small copy, without location or camera details, with the page’s title and language, only where the chat itself goes: to GPT-6 Luna for a chat on OpenAI, to Claude Haiku 5.5 for a chat on Anthropic, or to a local chat’s own model, wherever its server runs. That model writes their alt text. A chat on the free SiteOrigin AI model sends none.'
   }
 ];
 

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 
 const WORDING =
-  'Image files are not uploaded with a message. Canvas screenshots you capture are sent with the message, as pictures the model sees. Library images are referred to by ID, with text such as name, alt text and private note. Write with AI for alt text gives a small copy of that one picture, and for a placed image its page title and nearby words, to the model that describes it, which may be at a provider over the internet, on a server you set up, or on this computer.';
+  'Image files are not uploaded with a message. Canvas screenshots you capture are sent with the message, as pictures the model sees. Library images are referred to by ID, with text such as name, alt text and private note. Write with AI for alt text gives a small copy of that one picture, and for a placed image its page title and nearby words, to the model that describes it, which may be at a provider over the internet, on a server you set up, or on this computer. Library images the assistant describes are sent as a small copy, without location or camera details, with the page’s title and language, only where the chat itself goes: to GPT-6 Luna for a chat on OpenAI, to Claude Haiku 5.5 for a chat on Anthropic, or to a local chat’s own model, wherever its server runs. That model writes their alt text. A chat on the free SiteOrigin AI model sends none.';
 /** What is sent of a text file attached as source copy (#1925): its text, with the message. */
 const TEXT_FILES = 'Text files you attach are sent with their names and contents.';
 
