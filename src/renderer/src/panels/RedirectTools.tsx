@@ -14,6 +14,8 @@ const CHECK_AFTER = 200;
 const SLICE_MS = 12;
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** The lines with something to say shown at first, and how many more each Show more adds: a paste of thousands stays quick. */
+const SHOWN_LINES = 500;
 
 /**
  * Import redirects (#4551): a migration's redirects pasted at once, one per line, as `old-address destination` with
@@ -43,6 +45,7 @@ export function RedirectImportDialog({
   const [refused, setRefused] = useState<string | null>(null);
   // The revision a save was refused at because the project had moved on: its plan is never sent again.
   const [stale, setStale] = useState<number | undefined>(undefined);
+  const [shown, setShown] = useState(SHOWN_LINES);
   const alive = useRef(true);
   useEffect(
     () => () => {
@@ -179,7 +182,7 @@ export function RedirectImportDialog({
         )}
         {said.length > 0 && (
           <ul className="so-import-lines" aria-label="Lines with something to know">
-            {said.map((r) => (
+            {said.slice(0, shown).map((r) => (
               <li key={r.line} className={`so-import-line is-${r.problem !== undefined ? 'error' : 'warning'}`}>
                 {r.problem !== undefined ? <CircleAlert aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
                 <span className="so-import-where">Line {r.line}</span> <code className="so-import-text-line">{r.text}</code>{' '}
@@ -189,6 +192,14 @@ export function RedirectImportDialog({
                 </span>
               </li>
             ))}
+            {said.length > shown && (
+              <li className="so-import-more">
+                {count(said.length - shown, 'more line')} not shown yet.{' '}
+                <button type="button" className="link-btn" onClick={() => setShown((n) => n + SHOWN_LINES)}>
+                  Show more
+                </button>
+              </li>
+            )}
           </ul>
         )}
         {current && adding > 0 && !said.length && (

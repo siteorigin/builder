@@ -322,7 +322,8 @@ export function RedirectsFields({
     const found = findings(r.from);
     return goneOf(r) || found.some((d) => d.severity === 'error') ? 'error' : found.length ? 'warning' : null;
   };
-  flaggedFirst.current = list.find((r) => severityOf(r))?.from ?? null;
+  // Not one open in its form, which has no Edit button to focus.
+  flaggedFirst.current = list.find((r) => r.from !== editing && severityOf(r))?.from ?? null;
   /** A row's element, put in the page first when a long list has left it out, so a control in it can take focus. */
   const rowEl = (from: string) =>
     rowsApi.current?.reveal(from) ?? root.current?.querySelector<HTMLElement>(`[data-from="${CSS.escape(from)}"]`) ?? null;
@@ -1272,7 +1273,9 @@ export function RedirectsFields({
             <WindowedRows
               api={rowsApi}
               scroller={scroller}
-              keep={[editing, focusRow, askedRow]}
+              // The first and last rows too, so Tab into the list from the head (Shift+Tab from below it) starts at its
+              // first (last) row, never at whichever the view shows.
+              keep={[editing, focusRow, askedRow, rows[0].from, rows[rows.length - 1].from]}
               blocks={[
                 {
                   key: 'redirects',

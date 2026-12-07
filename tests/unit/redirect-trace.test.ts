@@ -124,6 +124,17 @@ describe('traceRedirect', () => {
     });
   });
 
+  it('says the site’s feed is at its own address once the website has one', () => {
+    const s = run(
+      site(),
+      { type: 'site.update', baseUrl: 'https://riverside.example.com' },
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false }
+    );
+    expect(traceRedirect(s, '/rss.xml')).toMatchObject({ hops: [], end: { kind: 'feed', to: '/rss.xml' } });
+    expect(traceRedirect(site(), '/rss.xml')).toMatchObject({ end: { kind: 'none' } });
+  });
+
   it('says a collection’s archive page is at its own address, with no redirect', () => {
     const s = run(site(), { type: 'collection.create', collectionId: 'posts' });
     const blog = s.collections.posts.settings.route as string;
@@ -146,6 +157,18 @@ describe('traceRedirect', () => {
     ];
     expect(traceRedirect(s, blog)).toMatchObject({ end: { kind: 'external' } });
     expect(createRedirectTracer(s)(blog)).toMatchObject({ hops: [], end: { kind: 'archive', to: blog } });
+    // So it is where the redirect the first reading follows leads nowhere.
+    const nowhere = structuredClone(s);
+    nowhere.site.redirects![0] = { from: blog, to: '/missing/', custom: true };
+    expect(traceRedirect(nowhere, blog)).toMatchObject({ end: { kind: 'missing' } });
+    expect(createRedirectTracer(nowhere)(blog)).toMatchObject({ hops: [], end: { kind: 'archive', to: blog } });
+    // A redirect leading nowhere with no archive to take its address still says why.
+    const lost = run(
+      site(),
+      { type: 'redirect.add', from: '/gone/', to: '/nowhere/' },
+      { type: 'page.update', pageId: 'pg_draft0001', draft: true }
+    );
+    expect(createRedirectTracer(lost)('/gone/')).toMatchObject({ end: { kind: 'missing', to: '/nowhere/' } });
     // Where the website agrees, the way as the author made it is kept, hop by hop.
     const chain = run(site(), { type: 'redirect.add', from: '/b/', to: '/docs/' }, { type: 'redirect.add', from: '/a/', to: '/b/' });
     expect(createRedirectTracer(chain)('/a/')!.hops).toHaveLength(2);

@@ -350,17 +350,13 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     expect(await drawn()).toBeLessThan(100);
     expect(await page.locator('[data-from="/old-390/"]').count()).toBe(0);
     // Project health asks for the first redirect that needs attention (lib/site-settings.ts): it is put in the page.
-    await page.evaluate(() =>
-      globalThis.dispatchEvent(
-        new CustomEvent('inspector-open-section', {
-          detail: { id: 'site-redirects', scroll: false, focus: '.so-redirect:is(.has-error, .has-warning) .so-redirect-edit' }
-        })
-      )
+    await page.evaluate(
+      "window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: { id: 'site-redirects', scroll: false, focus: '.so-redirect:is(.has-error, .has-warning) .so-redirect-edit' } }))"
     );
     const flagged = page.locator('.so-redirect:is(.has-error, .has-warning) .so-redirect-edit');
     await expect.poll(() => flagged.getAttribute('aria-label')).toBe('Edit the redirect from /old-390/');
     // Scrolled to the end, the last rows are drawn, and the list is still only what is in view.
-    await page.locator('.ssv-scroll').evaluate((el) => (el as HTMLElement).scrollTo(0, (el as HTMLElement).scrollHeight));
+    await page.evaluate("const el = document.querySelector('.ssv-scroll'); el.scrollTo(0, el.scrollHeight)");
     await page.locator('[data-from="/old-399/"]').waitFor();
     expect(await drawn()).toBeLessThan(100);
   });

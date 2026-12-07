@@ -13,11 +13,17 @@ export function createRedirectTracer(state: ProjectState): (input: string) => Re
   let published: ProjectState | undefined;
   return (input) => {
     const trace = traceRedirect(state, input);
-    // Only a way that lands somewhere through redirects can be answered otherwise once drafts are left out.
-    if (!trace || !trace.hops.length || trace.landing === undefined) return trace;
+    // Only an address a redirect starts at can be answered otherwise once drafts are left out, and never one ending at a
+    // draft, which the published state has no word for.
+    if (!trace || !trace.hops.length || ((trace.end.kind === 'page' || trace.end.kind === 'entry') && trace.end.draft)) return trace;
     published ??= publishedState(state);
     if (published === state) return trace;
+    // The published state keeps only the redirects that arrive, so one that leads nowhere is gone from it: its reading is
+    // the answer only where it lands visitors somewhere the first one does not.
     const built = traceRedirect(published, input);
-    return built && (built.end.kind !== trace.end.kind || built.landing !== trace.landing) ? built : trace;
+    const lands =
+      built &&
+      (built.landing !== undefined || (!built.hops.length && ['page', 'entry', 'archive', 'feed', 'file'].includes(built.end.kind)));
+    return built && lands && (built.end.kind !== trace.end.kind || built.landing !== trace.landing) ? built : trace;
   };
 }
