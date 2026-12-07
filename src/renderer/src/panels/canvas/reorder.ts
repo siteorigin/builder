@@ -1,7 +1,7 @@
 /** The selection chip's grip, where a drop can only take the selection among its siblings: a live line where it would land. */
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { findParent } from '@engine/tree';
-import { applyOps } from '../../store';
+import type { commitOps } from '../../store';
 import { treeFor } from '@shared/model';
 import { editLabel } from '../../lib/edit-label';
 import type { ElementRef } from '@shared/types';
@@ -13,6 +13,7 @@ import type { BridgeDesc } from '@shared/model';
 import { structuralTarget } from '../../lib/actions';
 import { structuralLockWhy } from '../../lib/locks';
 import { type DragPoint, chromeLabel } from './SelectionChrome';
+import type { NodeMove } from '../../lib/move-preview';
 
 /** What startSiblingReorder reaches in the canvas, bound for the render that calls it. */
 export interface ReorderContext {
@@ -32,6 +33,8 @@ export interface ReorderContext {
   } | null;
   currentZoom: () => number;
   announcedMove: (move: () => Promise<unknown>) => Promise<void>;
+  /** Save the move, shown on the page in its new place until the page renders it (see commitCanvasMove). */
+  commitMove: (op: NodeMove, label: string, revision: number, itemPath?: string[]) => ReturnType<typeof commitOps>;
 }
 
 /** Drag a selected element to reorder it among its siblings, with a live insertion indicator. */
@@ -47,7 +50,8 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
     descFor,
     shownFrame,
     currentZoom,
-    announcedMove
+    announcedMove,
+    commitMove
   } = ctx;
   e.preventDefault();
   const s = getState();
@@ -158,12 +162,13 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
     // go was read from the page before the save.
     if (getState().snapshot?.revision !== revision || pageBehind())
       return void toast(`${name} wasn’t moved: the page was still updating. Drag it again.`, 'info');
+    // Shown in its new place at once, in every copy of a repeated list, the one dragged in included.
     void announcedMove(() =>
-      applyOps(
-        [{ type: 'node.move', owner: t.owner, nodeId: t.nodeId, parentId: info.parentId, slot: info.slot, index }],
+      commitMove(
+        { type: 'node.move', owner: t.owner, nodeId: t.nodeId, parentId: info.parentId, slot: info.slot, index },
         editLabel(st, 'Move', t),
-        undefined,
-        revision
+        revision,
+        s.selection?.itemPath
       )
     );
   };

@@ -21,7 +21,8 @@ import {
 import { findParent } from '@engine/tree';
 import { newId } from '@shared/ids';
 import { presetForWidth } from '@shared/styles';
-import { applyOps } from '../store';
+import { commitOps } from '../store';
+import { moveLists, type NodeMove } from '../lib/move-preview';
 import { REPLAY_ENTRANCE_EVENT, type ReplayEntranceDetail } from '../lib/entrance-replay';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { CANVAS_DRAFT, setCanvasCommit } from '../lib/pending';
@@ -2744,6 +2745,50 @@ export function Canvas() {
     };
   };
 
+  /** A move dropped on the canvas whose save has not answered yet: the grip starts no other drag until it has, since the
+   *  page shows that move only as the bridge's copy (commitCanvasMove) and a drag would read its places from it. */
+  const movePending = useRef(false);
+  /**
+   * Save a move dropped on the canvas (#4507), shown on the page in its new place at once: the page shows a copy of the
+   * element where it lands (src/runtime/bridge/move-preview.js) until it renders the saved change itself, and puts the
+   * element back where it was if the save is refused. `itemPath` is the copy of a repeated list the drag was in.
+   * Answers as commitOps does.
+   */
+  async function commitCanvasMove(op: NodeMove, label: string, revision: number, itemPath?: string[]) {
+    const st = getState().snapshot?.state;
+    const tree = st && treeFor(st, op.owner);
+    const lists = st && tree ? moveLists(st, tree, op) : null;
+    const desc = (nodeId: string, slot?: string) =>
+      descFor({
+        owner: op.owner,
+        instancePath: [],
+        nodeId,
+        ...(slot !== undefined ? { slot } : {}),
+        ...(itemPath?.length ? { itemPath } : {})
+      });
+    const id = Math.random().toString(36).slice(2);
+    const shown = !!lists && !!desc(op.nodeId);
+    if (lists && shown)
+      post('movePreview', {
+        id,
+        at: lists.at,
+        to: lists.to.map((n) => desc(n)),
+        ...(lists.from ? { from: lists.from.map((n) => desc(n)) } : {}),
+        into: lists.into && desc(lists.into.nodeId, lists.into.slot),
+        out: lists.out && desc(lists.out.nodeId, lists.out.slot)
+      });
+    movePending.current = true;
+    let r: Awaited<ReturnType<typeof commitOps>> = null;
+    try {
+      r = await commitOps([op], label, undefined, revision);
+      return r;
+    } finally {
+      movePending.current = false;
+      // Handed to the save, which the page shows once it has its revision; a refused one is put back now.
+      if (shown) post('movePreview', r?.ok ? { id, handoff: r.revision } : { id, clear: true });
+    }
+  }
+
   /** See startSiblingReorder. */
   function startReorder(e: React.PointerEvent): Promise<void> {
     return startSiblingReorder(
@@ -2758,7 +2803,8 @@ export function Canvas() {
         descFor,
         shownFrame,
         currentZoom,
-        announcedMove
+        announcedMove,
+        commitMove: commitCanvasMove
       },
       e
     );
@@ -2766,6 +2812,7 @@ export function Canvas() {
 
   /** The chip's grip: the selection moves anywhere on the page a drop can take it, or else among its siblings. */
   const onGrip = (e: React.PointerEvent) => {
+    if (movePending.current) return;
     const started = startMoveDrag(e);
     if (started === 'unsupported') void startReorder(e);
   };
@@ -2844,7 +2891,7 @@ export function Canvas() {
             // or another selection, takes none of it.
             const now = getState();
             if (now.snapshot?.workspaceKey !== snap.workspaceKey || !now.selection || refKey(now.selection) !== source) return;
-            const r = await applyOps([op], label, undefined, snap.revision);
+            const r = await commitCanvasMove(op, label, snap.revision);
             if (r && where) setAnnouncement(`${name} moved ${whereText(where)}.`);
           })(),
         refuse: (why) => toast(`${name} wasn’t moved: ${why}`, 'info'),

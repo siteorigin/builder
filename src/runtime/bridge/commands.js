@@ -24,6 +24,7 @@ import { setCursorOn } from './cursor.js';
 import { clearSpacing, measureSpace, settleSpacing, showSpacing, spacingShown } from './spacing.js';
 import { clearStyle, stylePreviewMessage } from './style-preview.js';
 import { clearTokens, tokenPreviewMessage } from './token-preview.js';
+import { endMove, movePreviewMessage, settleMove } from './move-preview.js';
 import { stopKeeping } from './keep-in-view.js';
 import {
   clearTop,
@@ -96,6 +97,7 @@ export function installCommands() {
           clearSpacing();
           clearStyle();
           clearTokens();
+          endMove();
           stopShowing();
         }
         // A double-click from before the change starts nothing after it.
@@ -479,6 +481,11 @@ export function installCommands() {
       case 'tokenPreview':
         tokenPreviewMessage(m.payload);
         break;
+      // A move dropped on the canvas: shown in its new place before its save reaches the page, handed to the save, or put
+      // back (move-preview.js). Only one for the page this frame shows is shown.
+      case 'movePreview':
+        movePreviewMessage(m.payload, !leftBehind(m));
+        break;
       // The editor's own port for those, which reaches this page without waiting on the main process (a save keeps it
       // busy). The last one given replaces any before it.
       case 'stylePort': {
@@ -545,6 +552,7 @@ export function installCommands() {
       case 'revision':
         bridge.revision = m.payload.revision;
         stopReplay();
+        settleMove();
         break;
       // Replay the selected element's entrance once (see startReplay). Asked of a page this frame has since left, or of
       // an element that is no longer the selection, it plays nothing.
