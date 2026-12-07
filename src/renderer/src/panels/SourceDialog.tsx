@@ -588,6 +588,8 @@ function CodeEditor({
       tabIndex={-1}
       role="group"
       aria-labelledby={labelledBy}
+      // Code reads left to right whichever way the editor does (#4564).
+      dir="ltr"
       className={`code-frame sd-script${invalid ? ' invalid' : ''}${focused ? ' focused' : ''}${selecting ? ' selecting' : ''}${locked ? ' locked' : ''}`}
       data-testid={testId}
     />
@@ -1325,6 +1327,7 @@ export function SourceDialog({
       <textarea
         id={`${uid}-${k}`}
         className="textarea sd-code"
+        dir="ltr"
         spellCheck={false}
         rows={rows}
         placeholder={placeholder}

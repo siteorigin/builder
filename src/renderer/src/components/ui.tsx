@@ -2004,7 +2004,8 @@ function CodeFrame({
       onMouseDown={press}
       onScrollCapture={follow}
     >
-      <span className="code-body">
+      {/* The numbers and the code read left to right whichever way the editor does; the foot is the editor's (#4564). */}
+      <span className="code-body" dir="ltr">
         {marked > 0 && <span className="code-band" ref={band} style={at(marked)} aria-hidden="true" />}
         <span className="code-gutter" aria-hidden="true">
           <span className="code-gutter-lines" ref={gutter}>
@@ -2244,7 +2245,8 @@ function DraftField({
 }: DraftInputProps) {
   const content = useContext(ContentLanguageContext);
   const lang = ownLang ?? (prose ? content?.lang : undefined);
-  const dir = ownDir ?? (prose && content ? (prose === 'auto' ? 'auto' : content.dir) : undefined);
+  // Code reads left to right whichever way the editor does (#4564).
+  const dir = ownDir ?? (prose && content ? (prose === 'auto' ? 'auto' : content.dir) : code ? 'ltr' : undefined);
   const readOnly = useContext(LockedFieldsContext) || !!ownReadOnly;
   const autosaving = useContext(AutosaveFieldsContext);
   // How the field is shown when it is out of sight: its own way (a section of Site settings), else its panel's.

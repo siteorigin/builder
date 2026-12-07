@@ -748,6 +748,7 @@ export function IntegrationFields({
                           <input
                             id={`integration-${id}-new-${field.key}`}
                             className="input code"
+                            dir="ltr"
                             value={typed[field.key] ?? ''}
                             readOnly={saving}
                             maxLength={field.takesAddress ? undefined : field.max}

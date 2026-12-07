@@ -22,6 +22,7 @@ const ENTRY = [
   `import { SettingsModal } from ${src('renderer/src/panels/SettingsModal')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { editorI18n, followEditorLocale, setEditorLocale } from ${src('renderer/src/lib/i18n')};`,
+  `import { CodeArea, DraftInput } from ${src('renderer/src/components/ui')};`,
   'followEditorLocale();',
   "const root = createRoot(document.getElementById('root'));",
   'window.mount = () => {',
@@ -30,6 +31,12 @@ const ENTRY = [
   "  flushSync(() => useStore.setState({ settings, providers: [], modal: { kind: 'settings' } }));",
   '  flushSync(() => root.render(h(SettingsModal)));',
   '};',
+  'window.mountFields = () => flushSync(() => root.render(h("div", null,',
+  '  h(DraftInput, { id: "plain", value: "", onCommit: () => {}, ariaLabel: "plain" }),',
+  '  h(DraftInput, { id: "line", value: "", onCommit: () => {}, ariaLabel: "line", code: {} }),',
+  '  h(DraftInput, { id: "box", value: "a", onCommit: () => {}, ariaLabel: "box", code: {}, multiline: true, readOnly: true }),',
+  '  h(CodeArea, { id: "area", value: "a", onChange: () => {}, "aria-label": "area" })',
+  ')));',
   'window.unmount = () => flushSync(() => root.render(null));',
   'window.setLocale = (locale) => setEditorLocale(locale);',
   'window.locale = () => editorI18n.locale;'
@@ -219,6 +226,22 @@ describe.skipIf(!browserInstalled)('the editor in another language', { timeout: 
     expect(await title()).toBe('應用程式設定');
     expect(await root()).toEqual({ lang: 'zh-TW', dir: 'ltr' });
     expect(await call('locale')).toBe('zh-TW');
+  });
+
+  it('keeps code reading left to right in a right-to-left editor, and only code', async () => {
+    await open();
+    await call('setLocale', 'ar');
+    await call('mountFields');
+    const direction = (selector: string) => page.evaluate((s) => getComputedStyle(document.querySelector(s)!).direction, selector);
+    expect(await direction('#plain')).toBe('rtl');
+    expect(await direction('#line')).toBe('ltr');
+    expect(await direction('#box')).toBe('ltr');
+    expect(await direction('#area')).toBe('ltr');
+    // The numbers sit at the code's left; the frame's foot is the editor's.
+    const gutter = await page.locator('.code-gutter').first().boundingBox();
+    const input = await page.locator('#box').boundingBox();
+    expect(gutter!.x).toBeLessThan(input!.x);
+    expect(await direction('.code-foot')).toBe('rtl');
   });
 
   it('steps through a row of choices the way it is drawn: right to left, Left goes on', async () => {
