@@ -308,7 +308,7 @@ export interface EntryNeighbours {
 
 /** Everything a template's binding reads beyond the entry itself. */
 export interface EntryReadContext {
-  state: Pick<ProjectState, 'site' | 'pages' | 'assets' | 'collections'>;
+  state: Pick<ProjectState, 'site' | 'pages' | 'assets' | 'collections' | 'authors'>;
   collection: Collection;
   entry: EntryDoc;
   neighbours: EntryNeighbours;
