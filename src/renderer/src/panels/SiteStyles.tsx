@@ -25,6 +25,7 @@ import { PaletteHarmony } from './PaletteHarmony';
 import { getTheme, listThemes, themePinProblem, type ThemePack } from '@catalogue/index';
 import { comparePackVersions, PACK_VERSION_RE } from '@catalogue/pack';
 import { usePackPreview } from '../components/PackPreview';
+import { variationSwatches } from '../lib/site-look';
 import { REDESIGN_EVENT } from '../lib/redesign';
 import { installedFonts } from '@catalogue/fonts';
 import {
@@ -596,22 +597,16 @@ function NameWithReset({ label, reset }: { label: string; reset: ReactNode }) {
 }
 
 /** The reset control on a changed value: the mark is the action, and it names what it puts back. */
-/** Where a changed value goes back to: the theme's default, or (in the dark palette) the colour of the light one. */
+/**
+ * Where a changed value goes back to: the theme's default, the value the style variation the site starts from gave it
+ * (`{ variation }`), or (in the dark palette) the colour of the light one.
+ */
 const RESET_FROM = { theme: ['the theme', "the theme's"], light: ['the light colors', "the light colors'"] } as const;
+type ResetFrom = keyof typeof RESET_FROM | { variation: string };
 
-function ResetDot({
-  label,
-  theme,
-  onReset,
-  from = 'theme'
-}: {
-  label: string;
-  theme: string;
-  onReset: () => unknown;
-  from?: keyof typeof RESET_FROM;
-}) {
+function ResetDot({ label, theme, onReset, from = 'theme' }: { label: string; theme: string; onReset: () => unknown; from?: ResetFrom }) {
   const say = useContext(SayContext);
-  const [origin, whose] = RESET_FROM[from];
+  const [origin, whose] = typeof from === 'string' ? RESET_FROM[from] : [from.variation, `${from.variation}'s`];
   return (
     <Tooltip label="Reset" state={`Changed from ${origin}. Goes back to ${whose} ${theme}.`}>
       <button
@@ -760,36 +755,61 @@ function LookSwatch({ look }: { look: SiteLook }) {
  * read-only gets the reason in the card instead, and nothing the project would refuse.
  */
 /**
- * The theme's style variations: ready-made sets of colours, fonts and spacing for the same design. Applying one sets
- * the tokens it gives as the site's own values (one step, undoable); the rest of the site's changes are kept.
+ * The theme's style variations: ready-made sets of colours, fonts and spacing for the same design, with the theme's own
+ * look first. Applying one sets the tokens it gives as the site's own values (one step, undoable); the rest of the
+ * site's changes are kept. The one whose values the site has now is marked as Font pairings mark theirs (#4064): a ring,
+ * a check and `aria-pressed`. The one the site's styles start from, once a style it sets has changed, says so instead.
  */
-function StyleVariations({ theme, say, disabled }: { theme: ThemePack; say: (text: string) => void; disabled: boolean }) {
+function StyleVariations({
+  theme,
+  inUse,
+  startsFrom,
+  say,
+  disabled
+}: {
+  theme: ThemePack;
+  /** The look the site's values match now: a variation's ID, '' for the theme's own, null for neither. */
+  inUse: string | null;
+  /** The look the site's styles start from: a variation's ID, '' for the theme's own. */
+  startsFrom: string;
+  say: (text: string) => void;
+  disabled: boolean;
+}) {
   const variations = theme.styleVariations ?? [];
   if (!variations.length) return null;
-  const apply = async (id: string, name: string) => {
+  const apply = async (id: string | null, name: string) => {
     const r = await commitOps([{ type: 'theme.applyVariation', variationId: id }], `Use the ${name} style`);
     if (r?.ok) {
       say(`${name} applied. You can undo this.`);
       toast(`${name} applied.`, 'info', undoAction(r));
     }
   };
+  const looks = [
+    {
+      id: '',
+      name: `${theme.name} default`,
+      description: `${theme.name}'s own colors, fonts and spacing.`,
+      preview: undefined,
+      tokens: undefined
+    },
+    ...variations
+  ];
   return (
     <div className="ss-variations" role="group" aria-label="Style variations">
       <div className="ss-eyebrow">Style variations</div>
       <div className="ss-variation-list">
-        {variations.map((v) => (
+        {looks.map((v) => (
           <VariationTile
             key={v.id}
             theme={theme}
-            id={v.id}
             name={v.name}
             description={v.description}
             preview={v.preview}
-            colors={['color.brand', 'color.accent', 'color.background'].flatMap((t) =>
-              typeof v.tokens[t] === 'string' ? [v.tokens[t] as string] : []
-            )}
+            colors={variationSwatches(theme.tokens, v.tokens ? { tokens: v.tokens } : undefined)}
+            selected={inUse === v.id}
+            modified={inUse !== v.id && startsFrom === v.id}
             disabled={disabled}
-            onApply={() => void apply(v.id, v.name)}
+            onApply={() => void apply(v.id || null, v.name)}
           />
         ))}
       </div>
@@ -803,22 +823,29 @@ function VariationTile({
   description,
   preview,
   colors,
+  selected,
+  modified,
   disabled,
   onApply
 }: {
   theme: ThemePack;
-  id: string;
   name: string;
   description: string;
   preview?: string;
   colors: string[];
+  selected: boolean;
+  modified: boolean;
   disabled: boolean;
   onApply: () => void;
 }) {
   const shot = usePackPreview(preview ? theme.id : undefined, preview);
+  const state = modified
+    ? `${description ? `${description} ` : ''}Your site started from it, and some of its styles have changed since.`
+    : description;
   return (
-    <Tooltip state={description} silent={!description}>
-      <button type="button" className="ss-variation" disabled={disabled} onClick={onApply}>
+    <Tooltip state={state} silent={!state}>
+      {/* Choosing the look in use again changes nothing, so it does nothing; a changed one is put back as it was. */}
+      <button type="button" className="ss-variation" aria-pressed={selected} disabled={disabled} onClick={selected ? undefined : onApply}>
         {shot ? (
           <img src={shot} alt="" draggable={false} />
         ) : (
@@ -829,6 +856,12 @@ function VariationTile({
           </span>
         )}
         <span className="ss-variation-name">{name}</span>
+        {modified && <span className="ss-variation-note">Changed</span>}
+        {selected && (
+          <span className="ss-variation-mark" aria-hidden="true">
+            <Check />
+          </span>
+        )}
       </button>
     </Tooltip>
   );
@@ -1355,17 +1388,41 @@ export function SiteStyles() {
   const theme = getTheme(st.site.themeId);
   const overrides = st.tokens.overrides;
   const byId = (id: string) => tokens.find((t) => t.id === id);
-  const themeValue = (id: string) => (theme.tokens.find((t) => t.id === id) ?? st.tokens.custom.find((t) => t.id === id))?.value;
-  // A saved override that happens to equal the theme's value is not a change the owner can see.
+  // The style variation the site's styles start from (TokensDoc.variation, #4064): the values it gave are where the
+  // site's own changes are counted from and go back to, as the theme's are for every style it leaves alone.
+  const start = st.tokens.variation;
+  const fromVariation = (id: string) => !!start && Object.hasOwn(start.tokens, id) && theme.tokens.some((t) => t.id === id);
+  const baseTokens = start ? theme.tokens.map((t) => (fromVariation(t.id) ? { ...t, value: start.tokens[t.id] } : t)) : theme.tokens;
+  /** Where a change of a style goes back to, for its reset's words. */
+  const resetFrom = (id: string): ResetFrom => (fromVariation(id) ? { variation: start!.name } : 'theme');
+  const themeValue = (id: string) => (baseTokens.find((t) => t.id === id) ?? st.tokens.custom.find((t) => t.id === id))?.value;
+  /** Two values of a style alike as the panel shows them: a text style metric by metric. */
+  const alike = (id: string, a: unknown, b: unknown) =>
+    byId(id)?.group === 'text'
+      ? TEXT_METRICS.every((k) => sameValue(metricOf(a as TextStyleValue, k), metricOf(b as TextStyleValue, k)))
+      : sameValue(a, b);
+  // A saved override that happens to equal the theme's value (or the variation's) is not a change the owner can see.
   const changed = (id: string) => {
     // Your own styles have no theme value to differ from, or to go back to.
     if (!(id in overrides) || !theme.tokens.some((t) => t.id === id)) return false;
-    const v = overrides[id];
-    const b = themeValue(id);
-    if (byId(id)?.group === 'text')
-      return TEXT_METRICS.some((k) => !sameValue(metricOf(v as TextStyleValue, k), metricOf(b as TextStyleValue, k)));
-    return !sameValue(v, b);
+    return !alike(id, overrides[id], themeValue(id));
   };
+  /** Put a style back where the site's styles start: the variation's value, or the theme's. */
+  const reset = (id: string) => (fromVariation(id) ? set(id, start!.tokens[id]) : set(id, null));
+  // The look the site's values match now, over every style a variation sets: the variation's values (the theme's where it
+  // leaves one alone), or the theme's own (''). The one the site starts from wins a tie.
+  const lookInUse = ((): string | null => {
+    const variations = theme.styleVariations ?? [];
+    const ids = [...new Set(variations.flatMap((v) => Object.keys(v.tokens)))].filter((id) => theme.tokens.some((t) => t.id === id));
+    const own = (id: string) => theme.tokens.find((t) => t.id === id)?.value;
+    const now = (id: string) => (Object.hasOwn(overrides, id) ? overrides[id] : own(id));
+    const matches = (vals?: Record<string, unknown>) =>
+      ids.every((id) => alike(id, now(id), vals && Object.hasOwn(vals, id) ? vals[id] : own(id)));
+    const looks = [{ id: '', tokens: undefined }, ...variations].sort(
+      (a, b) => Number(b.id === (start?.id ?? '')) - Number(a.id === (start?.id ?? ''))
+    );
+    return looks.find((v) => matches(v.tokens))?.id ?? null;
+  })();
   /**
    * A change of a site style, shown on the canvas at once and handed to its save (lib/token-preview); a picker shows
    * its own picks. Resolves to the save's result, or null when it was refused.
@@ -1468,7 +1525,7 @@ export function SiteStyles() {
     (t) => t.id === theme.id || ((!t.devOnly || dev || t.source === 'dev') && !!theme.switchFamily && t.switchFamily === theme.switchFamily)
   );
   const hex = (id: string) => resolveColor(tokens, byId(id)?.value);
-  const themeHex = (id: string) => resolveColor(theme.tokens, themeValue(id));
+  const themeHex = (id: string) => resolveColor(baseTokens, themeValue(id));
   // Colours as the palette shown has them. In the dark palette a colour is changed when it has a dark value of its
   // own, and going back shows its light colour again.
   const darkOwn = st.tokens.darkOverrides ?? {};
@@ -1668,7 +1725,7 @@ export function SiteStyles() {
                     onReset={() => setShown(t.id, null)}
                   />
                 ) : (
-                  <ResetDot label={t.label} theme={`color, ${themeHex(t.id)}`} onReset={() => set(t.id, null)} />
+                  <ResetDot label={t.label} theme={`color, ${themeHex(t.id)}`} from={resetFrom(t.id)} onReset={() => reset(t.id)} />
                 ))
               }
             />
@@ -1828,7 +1885,12 @@ export function SiteStyles() {
             {changed(t.id) && (
               <>
                 {' '}
-                <ResetDot label={t.label} theme={`font, ${familyName(resolvedText(theme.tokens, t.id))}`} onReset={() => set(t.id, null)} />
+                <ResetDot
+                  label={t.label}
+                  theme={`font, ${familyName(resolvedText(baseTokens, t.id))}`}
+                  from={resetFrom(t.id)}
+                  onReset={() => reset(t.id)}
+                />
               </>
             )}
           </div>
@@ -1850,7 +1912,7 @@ export function SiteStyles() {
     const v = textMetrics(tokens, t.id, themeValue(t.id));
     if (!v) return null;
     // The theme's own metrics, worked out through its links, so a field is marked changed only when it differs from them.
-    const base = (textMetrics(theme.tokens, t.id) ?? themeValue(t.id) ?? v) as TextStyleValue;
+    const base = (textMetrics(baseTokens, t.id) ?? themeValue(t.id) ?? v) as TextStyleValue;
     const famRef = refOf(v.family);
     const stack = famRef ? fontStack(famRef) : String(v.family);
     // The named weights, with the style's own and the theme's among them when they fall between (Foundation's buttons are 550).
@@ -1862,7 +1924,7 @@ export function SiteStyles() {
     // Put back one metric; when that leaves the whole style matching the theme, drop the change entirely.
     const resetMetric = (k: TextMetric) =>
       TEXT_METRICS.every((m) => m === k || sameValue(metricOf(v, m), metricOf(base, m)))
-        ? set(t.id, null)
+        ? reset(t.id)
         : set(t.id, { [k]: metricOf(base, k) });
     /** One metric: its label (with the reset beside it, outside the label) over its control. */
     // A control that places the hint itself (Size, which keeps it under its field and above its Edit as CSS) takes it.
@@ -1882,6 +1944,7 @@ export function SiteStyles() {
                 <ResetDot
                   label={`${t.label} ${METRIC_NAMES[k]}`}
                   theme={`${METRIC_NAMES[k]}, ${show('text', k, metricOf(base, k))}`}
+                  from={resetFrom(t.id)}
                   onReset={() => resetMetric(k)}
                 />
               </>
@@ -2012,7 +2075,7 @@ export function SiteStyles() {
               {t.label}
             </span>
           </button>
-          {changed(t.id) && <ResetDot label={t.label} theme="text style" onReset={() => set(t.id, null)} />}
+          {changed(t.id) && <ResetDot label={t.label} theme="text style" from={resetFrom(t.id)} onReset={() => reset(t.id)} />}
           <span className="ss-text-meta" id={`${bodyId}-meta`}>
             {friendlySize(v.size)}, {weightWords(v.weight).toLowerCase()}, {famLabel}
           </span>
@@ -2107,7 +2170,12 @@ export function SiteStyles() {
                 label={t.label}
                 reset={
                   changed(t.id) && (
-                    <ResetDot label={name} theme={`value, ${show(g, null, themeValue(t.id))}`} onReset={() => set(t.id, null)} />
+                    <ResetDot
+                      label={name}
+                      theme={`value, ${show(g, null, themeValue(t.id))}`}
+                      from={resetFrom(t.id)}
+                      onReset={() => reset(t.id)}
+                    />
                   )
                 }
               />
@@ -2185,7 +2253,8 @@ export function SiteStyles() {
               <ResetDot
                 label="Button corners"
                 theme={`corners, ${show('radius', null, themeValue(t.id))}`}
-                onReset={() => set(t.id, null)}
+                from={resetFrom(t.id)}
+                onReset={() => reset(t.id)}
               />
             </>
           )}
@@ -2565,7 +2634,7 @@ export function SiteStyles() {
                                 {d.nowColor && <span className="ss-chip" style={{ background: d.nowColor }} aria-hidden="true" />}
                                 {d.now}
                                 <span className="ss-review-was">
-                                  {' instead of the theme’s '}
+                                  {fromVariation(id) ? ` instead of ${start!.name}’s ` : ' instead of the theme’s '}
                                   {d.wasColor && <span className="ss-chip" style={{ background: d.wasColor }} aria-hidden="true" />}
                                   {d.was}
                                 </span>
@@ -2574,7 +2643,8 @@ export function SiteStyles() {
                             <ResetDot
                               label={reviewName(id)}
                               theme={diffs.length === 1 ? `${diffs[0].what ? diffs[0].what + ', ' : ''}${diffs[0].was}` : 'values'}
-                              onReset={() => set(id, null)}
+                              from={resetFrom(id)}
+                              onReset={() => reset(id)}
                             />
                           </li>
                         );
@@ -2604,6 +2674,7 @@ export function SiteStyles() {
                           Reset all to {theme.name}
                         </button>
                         <span className="ss-review-undo" id={`${reviewId}-undo`}>
+                          {start ? `Also removes the ${start.name} style. ` : ''}
                           {remakesDark ? `Also remakes the ${dual ? '' : 'saved '}dark colors, including ones you changed. ` : ''}You can
                           undo this.
                         </span>
@@ -2614,7 +2685,7 @@ export function SiteStyles() {
               )
             }
           />
-          <StyleVariations theme={theme} say={say} disabled={!!snap.readOnly} />
+          <StyleVariations theme={theme} inUse={lookInUse} startsFrom={start?.id ?? ''} say={say} disabled={!!snap.readOnly} />
           {/* Any theme outside this one's family is a different design: a new project from one of its kits, carrying the site over. */}
           {listThemes().some((t) => !t.devOnly && t.id !== theme.id && (!theme.switchFamily || t.switchFamily !== theme.switchFamily)) && (
             <p className="ss-redesign">
