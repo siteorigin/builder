@@ -10,6 +10,7 @@ import { insertionPoint } from './actions';
 import { markArrival } from './arrival';
 import { claimForInsert } from './clip-keys';
 import { treeFor } from '@shared/model';
+import { specPlace } from '@shared/insert-at';
 
 /** The personal library changed: Insert lists it again. */
 export const libraryChanged = () => setState({ libraryVersion: getState().libraryVersion + 1 });
@@ -110,7 +111,9 @@ export async function removeFromLibrary(entry: Pick<SavedComponent, 'id' | 'dige
 export async function insertSaved(entry: SavedComponent, tile?: unknown): Promise<string | undefined> {
   const start = getState();
   const snap = start.snapshot;
-  const at = snap ? insertionPoint(entry.role, start.selection, snap, undefined, start.slotTarget) : null;
+  // Its design is read once it is imported: until then it is a block, which goes beside a selected paragraph or span
+  // container rather than into it, as its Insert tile says (see specPlace).
+  const at = snap ? specPlace(snap.state, insertionPoint(entry.role, start.selection, snap, undefined, start.slotTarget), {}) : null;
   if (!snap || !at) return;
   const place = {
     owner: at.owner,

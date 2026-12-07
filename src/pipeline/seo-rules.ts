@@ -1424,7 +1424,9 @@ const collectionArchives: SeoAuditRule = {
             site: 'archive',
             explanation:
               'The index is a page of the website and is listed in the sitemap, so search engines and visitors find a page with nothing on it. Publish an entry, or turn the collection’s index page off until it has one.',
-            aiFixable: false
+            aiFixable: false,
+            // Its entries, to publish one, and its settings, where its index page is turned off (#4213).
+            destination: { kind: 'collection', collectionId: index.collectionId }
           })
         );
         continue;

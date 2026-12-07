@@ -435,13 +435,14 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
     try {
       await page.click('#add-ash');
       await settled(page, 2);
-      // Only the cart's ID is kept, under the site's own key, with the random mark of the last change beside it.
+      // Only the cart's ID is kept, under the site's own key, with the mark of the last change beside it: how many changes
+      // there have been, and a random word.
       const kept = Object.fromEntries(await page.evaluate(() => Object.entries(localStorage)));
       const key = Object.keys(kept).find((k) => !k.endsWith(':changed'))!;
       expect(key).toMatch(/^so-cart:/);
       expect(kept[key]).toBe('gid://shopify/Cart/hl-1?key=secret');
       expect(Object.keys(kept).sort()).toEqual([key, `${key}:changed`]);
-      expect(kept[`${key}:changed`]).toMatch(/^[0-9a-z]+$/);
+      expect(kept[`${key}:changed`]).toMatch(/^1\.[0-9a-z]+$/);
       await page.reload();
       await expect.poll(() => page.evaluate('window.mounted === true')).toBe(true);
       await settled(page, 2);
@@ -549,6 +550,120 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
       expect([...problems, ...more]).toEqual([]);
     } finally {
       await one.context().close();
+    }
+  });
+
+  it('adds to the cart another tab made, however late what that tab stored reaches this one', async () => {
+    const store = memoryStorefront();
+    const { page: one, problems } = await open(store);
+    try {
+      const { page: two, problems: more } = await open(store, one);
+      await settled(one, 0);
+      await settled(two, 0);
+      // The second tab's page goes on seeing localStorage as it was, and hears of no change to it, until it is let
+      // through: as a page does when the cart's lock reaches it before what the tab before it stored there.
+      await two.evaluate(`{
+        const seen = new Map(Object.entries(localStorage));
+        const { getItem, setItem, removeItem } = Storage.prototype;
+        window.late = true;
+        Storage.prototype.getItem = function (k) {
+          return window.late ? (seen.get(k) ?? null) : getItem.call(this, k);
+        };
+        Storage.prototype.setItem = function (k, v) {
+          seen.set(k, String(v));
+          return setItem.call(this, k, v);
+        };
+        Storage.prototype.removeItem = function (k) {
+          seen.delete(k);
+          return removeItem.call(this, k);
+        };
+        addEventListener('storage', (e) => window.late && e.stopImmediatePropagation(), true);
+      }`);
+      await one.click('#add-sand');
+      await settled(one, 1);
+      await two.click('#add-ash');
+      await settled(two, 3);
+      // One cart: the second tab read the cart the first made, then added to it, though its own storage still shows none.
+      expect(store.ops.filter((op) => op !== 'GetLocalization').slice(0, 3)).toEqual(['CreateCart', 'GetCart', 'AddCartLines']);
+      expect(store.ops.filter((op) => op === 'CreateCart')).toHaveLength(1);
+      expect(store.sent.filter((s) => s.op === 'AddCartLines').map((s) => s.variables.cartId)).toEqual([
+        'gid://shopify/Cart/hl-1?key=secret'
+      ]);
+      expect(store.quantities()).toEqual({ Sand: 1, Ash: 2 });
+      await two.evaluate('window.late = false');
+      await settled(one, 3);
+      const kept = Object.fromEntries(await two.evaluate(() => Object.entries(localStorage)));
+      expect(Object.values(kept)).toContain('gid://shopify/Cart/hl-1?key=secret');
+      expect(Object.keys(kept)).toHaveLength(2);
+      expect([...problems, ...more]).toEqual([]);
+    } finally {
+      await one.context().close();
+    }
+  });
+
+  it('goes by localStorage where the record IndexedDB holds is behind it, or holds no cart, as one a tab could not keep', async () => {
+    const store = memoryStorefront();
+    const { page, problems } = await open(store);
+    /** Puts what a tab could have left in IndexedDB, from what the page's localStorage holds now. */
+    const leave = (record: string) =>
+      page.evaluate(`new Promise((resolve, reject) => {
+        const key = Object.keys(localStorage).find((k) => !k.endsWith(':changed'));
+        const mark = localStorage.getItem(key + ':changed');
+        const request = indexedDB.open('so-cart', 1);
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const t = request.result.transaction('tabs', 'readwrite');
+          t.objectStore('tabs').put(${record}, key);
+          t.oncomplete = () => (request.result.close(), resolve());
+          t.onerror = () => reject(t.error);
+        };
+      })`);
+    try {
+      await settled(page, 0);
+      await page.click('#add-sand');
+      await settled(page, 1);
+      // A record from a change before the last, holding the cart that one replaced...
+      await leave(`{ [key]: 'gid://shopify/Cart/gone?key=old', [key + ':changed']: '0.old' }`);
+      await page.click('#add-ash');
+      await settled(page, 3);
+      // ...and one from the last change, but without the cart it made.
+      await leave(`{ [key]: null, [key + ':changed']: mark }`);
+      await page.click('#add-sand');
+      await settled(page, 4);
+      expect(store.ops.filter((op) => op === 'CreateCart')).toHaveLength(1);
+      expect(store.sent.filter((s) => s.op === 'AddCartLines').map((s) => s.variables.cartId)).toEqual([
+        'gid://shopify/Cart/hl-1?key=secret',
+        'gid://shopify/Cart/hl-1?key=secret'
+      ]);
+      expect(store.quantities()).toEqual({ Sand: 2, Ash: 2 });
+      expect(problems).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it('keeps to localStorage where IndexedDB is refused, still finding the cart again after a reload', async () => {
+    const store = memoryStorefront();
+    const { page, problems } = await open(store);
+    try {
+      await page
+        .context()
+        .addInitScript(
+          "Object.defineProperty(window, 'indexedDB', { get() { throw new DOMException('The user denied permission to access the database.', 'SecurityError'); } })"
+        );
+      await page.reload();
+      await expect.poll(() => page.evaluate('window.mounted === true')).toBe(true);
+      await settled(page, 0);
+      await page.click('#add-sand');
+      await settled(page, 1);
+      await page.reload();
+      await expect.poll(() => page.evaluate('window.mounted === true')).toBe(true);
+      await settled(page, 1);
+      expect(store.ops.filter((op) => op === 'CreateCart')).toHaveLength(1);
+      expect(Object.keys(Object.fromEntries(await page.evaluate(() => Object.entries(localStorage))))).toHaveLength(2);
+      expect(problems).toEqual([]);
+    } finally {
+      await page.context().close();
     }
   });
 

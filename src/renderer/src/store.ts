@@ -546,7 +546,8 @@ export interface State {
    * What of the open post's text to bring into view once the writer shows it: a picture (Show in Assets, counted from
    * 1), or words of a paragraph or list item to select (a Find and Replace match, see lib/find-content entryTextAt).
    */
-  postReveal: { entryId: string; seq: number; picture?: number; text?: PostTextAt } | null;
+  /** `alt`: picture `picture` opens at its description (a Find and Replace match in its alt text, #4140). */
+  postReveal: { entryId: string; seq: number; picture?: number; text?: PostTextAt; alt?: boolean } | null;
   /**
    * An entry the Content panel is making or copying, to open in the writer once it is (#1394). Until then the writer
    * still shows the entry open before it: that one takes nothing typed, and the writer says what it is waiting for
@@ -713,9 +714,10 @@ export interface State {
   showSelection: number;
   /**
    * The selection a move just put somewhere else on the page, to be shown there once the page has the move's
-   * `revision` (issue #902): the selection itself is the same, so nothing else asks the page to scroll to it.
+   * `revision` (issue #902), and followed in Layers (#4169), one place up (`dir` -1) or down (1): the selection itself
+   * is the same, so nothing else asks the page or the tree to scroll to it.
    */
-  showMoved: { ref: ElementRef; revision: number } | null;
+  showMoved: { ref: ElementRef; revision: number; dir: -1 | 1 } | null;
   /** Bumped when the personal component library changes (#372), so Insert lists it again. */
   libraryVersion: number;
   pendingSave: number;

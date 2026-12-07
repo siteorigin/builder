@@ -9,7 +9,7 @@ import type { GraphNode, OwnerRef, ProjectState, ResponsiveScope, ResponsiveStyl
 import { CONTAINER_SCOPES } from '@shared/types';
 import { applyOperations } from '@pipeline/apply';
 import { childLists, findParent, subtreeIds } from '@engine/tree';
-import { blocksSaving, introducedDiagnostics, validateState, type Diagnostic } from '@pipeline/validate';
+import { blocksSaving, introducedDiagnostics, refusalText, validateState, type Diagnostic } from '@pipeline/validate';
 import type { InsertSpec } from '@shared/insert-search';
 import { dropAt, dropReaches, moveIndex, shownOrder, type Box } from './reorder';
 import { whereFor, type InsertAt, type InsertRole, type Where } from '@shared/insert-at';
@@ -396,7 +396,7 @@ function tryDrop(
     return { refused: (e instanceof Error ? e.message : String(e)).replace(/^Operation \d+ \([\w.]+\): /, '') };
   }
   const introduced = introducedDiagnostics(before(), savingProblems(next));
-  return introduced.length ? { refused: introduced.map((d) => d.message).join(' ') } : { refused: null, next };
+  return introduced.length ? { refused: refusalText(next, introduced) } : { refused: null, next };
 }
 
 /** The problems that stop a project being saved, as the project counts them before a change. */

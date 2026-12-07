@@ -4,6 +4,7 @@
  * whatever design passes its settings on. The form's own destinations
  * (FORM_DESTINATIONS) are also refused by name before a guest's batch runs (shared/live/capabilities.ts).
  */
+import type { EditOperation } from '@shared/ops';
 import type { GraphNode, OwnerKind, ProjectState } from '@shared/types';
 import { EMPTY_ROUTING as EMPTY, formDestinationProps, propDefault as defaultOf, routingText as text } from './form-destinations';
 import { allTrees } from './tree';
@@ -99,11 +100,30 @@ const HOST_ENTRY_FIELDS = ['slug', 'publishedAt', 'updatedAt', 'draft', 'source'
 const HOST_ENTRY_SEO = ['noindex', 'searchHidden', 'canonical', 'structuredType'] as const;
 
 /**
+ * Why a guest is refused any change to a published entry (#4323): what visitors read is the host's to change. A guest
+ * suggests a change with a pinned note on it instead, which the editor offers where the entry has a page.
+ */
+export const HOST_PUBLISHED_ENTRY = 'Only the host can change a published entry.';
+
+/**
+ * The first of a guest's operations that writes an entry published in `state` (#4323), or -1: for the guest's own
+ * editor to hold back what the host would refuse whole (guestEntryChange), naming the operation. An entry the batch
+ * adds is not in `state`, so a new draft's words go with it.
+ */
+export function publishedEntryEdit(state: ProjectState, operations: readonly EditOperation[]): number {
+  return operations.findIndex(
+    (op) => op.type === 'entry.update' && own(own(state.collections, op.collectionId)?.entries, op.entryId)?.draft === false
+  );
+}
+
+/**
  * Why `after` changes what only the host decides of a collection's entries (#2187), or null when it does not. Guests
- * write entries' words, pictures and search text, and add drafts: never a collection, never an entry deleted, and
- * never an entry's address, dates, publication, origin, or search engines' treatment. A new entry is a draft with
- * none of those set, under an ID nothing in the project has ever named: an old address kept working for an entry,
- * or one an export delivered for it, would otherwise become the guest's new entry's.
+ * write drafts' words, pictures and search text, and add drafts: never a collection, never an entry deleted, never an
+ * entry's address, dates, publication, origin, or search engines' treatment, and nothing of an entry published as the
+ * batch found it (#4323), which the next export or publish would put on the website unreviewed. That is the project the
+ * batch is saved over, so a draft the host published while a guest's edit was on its way is the host's by then. A new
+ * entry is a draft with none of those set, under an ID nothing in the project has ever named: an old address kept
+ * working for an entry, or one an export delivered for it, would otherwise become the guest's new entry's.
  */
 export function guestEntryChange(before: ProjectState, after: ProjectState): string | null {
   const ids = (s: ProjectState) => Object.keys(s.collections ?? {});
@@ -134,6 +154,7 @@ export function guestEntryChange(before: ProjectState, after: ProjectState): str
         if (!sameValue(prior[k], entry[k]))
           return k === 'draft' ? 'Only the host can publish or unpublish an entry.' : `Only the host can change an entry’s ${k}.`;
       for (const k of HOST_ENTRY_SEO) if (!sameValue(prior.seo?.[k], entry.seo?.[k])) return `Only the host can change an entry’s ${k}.`;
+      if (prior.draft === false && !sameValue(prior, entry)) return HOST_PUBLISHED_ENTRY;
     }
   }
   return null;
