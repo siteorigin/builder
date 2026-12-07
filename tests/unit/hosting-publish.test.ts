@@ -4996,15 +4996,26 @@ describe('whether the live site is up to date (#2649)', () => {
         publishedAt: first.receipt.publishedAt,
         entries: {}
       },
-      publishedAt: first.receipt.publishedAt
+      publishedAt: first.receipt.publishedAt,
+      liveVersion: { id: expect.any(String), by: 'host', site: 'bookshop.netlify.app' }
     });
     expect(published(c)).toEqual([ROW]);
     const original = c.snapshot()!.versions!.list.find((v) => v.name === ROW)!;
+    // Its version is the one the host has, and the site as it is now (#4216).
+    const live = () => status(c)?.liveVersion?.id;
+    const matching = () => c.snapshot()!.matchingVersions;
+    expect(live()).toBe(original.id);
+    await vi.waitFor(() => expect(matching()).toContain(original.id));
 
     await rename(c, 'Bookshop & Café');
     expect(status(c)).toMatchObject({ state: 'changes', publishedAt: first.receipt.publishedAt });
+    // Changed since: still what the host has, and no longer what the site is, from the very next snapshot on.
+    expect(live()).toBe(original.id);
+    expect(matching() ?? []).not.toContain(original.id);
+    await vi.waitFor(() => expect(matching()).toEqual([]));
     expect(await c.undo()).toMatchObject({ ok: true });
     expect(status(c)).toMatchObject({ state: 'live' });
+    await vi.waitFor(() => expect(matching()).toContain(original.id));
 
     // The same website again is sent nowhere (#2651): the host already serves it, and it is still live. The next
     // change is a delivery of its own, and so is the same website published anyway.
@@ -5012,9 +5023,16 @@ describe('whether the live site is up to date (#2649)', () => {
     expect(status(c)).toMatchObject({ state: 'live', publishedAt: first.receipt.publishedAt });
     expect(published(c)).toEqual([ROW]);
     await rename(c, 'Bookshop & Café');
+    expect(live()).toBe(original.id);
     expect((await publish(c, 'p3')).ok).toBe(true);
+    // The mark moves to the delivery's own version.
+    const third = c.snapshot()!.versions!.list[0];
+    expect(third.name).toBe(ROW);
+    expect(live()).toBe(third.id);
     expect((await publish(c, 'p3b', undefined, true)).ok).toBe(true);
     expect(published(c)).toEqual([ROW, ROW, ROW]);
+    expect(live()).toBe(c.snapshot()!.versions!.list[0].id);
+    expect(live()).not.toBe(third.id);
 
     // Restoring what was live first and publishing it puts it back.
     const key = c.snapshot()!.workspaceKey;
@@ -5054,8 +5072,11 @@ describe('whether the live site is up to date (#2649)', () => {
       c.hostingCancel('p3');
       throw new Error('socket hang up');
     };
+    expect(status(c)?.liveVersion?.id).toBe(c.snapshot()!.versions!.list.find((v) => v.name === ROW)!.id);
     expect(await publish(c, 'p3', undefined, true)).toMatchObject({ ok: false, code: 'outcome-unknown' });
     expect(status(c)).toMatchObject({ state: 'changes' });
+    // Whether the host has it or the publish before is unknown: no version is said to be live (#4216).
+    expect(status(c)).not.toHaveProperty('liveVersion');
     expect(published(c)).toEqual([ROW]);
     // Refused by the host: nothing is listed, and what it holds is as it was. What is live is looked at first (#2656).
     host.duringUpload = async () => undefined;

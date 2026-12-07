@@ -1,7 +1,21 @@
 import './SavedVersions.css';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArchiveRestore, ArrowLeft, Bookmark, BookmarkPlus, Check, CircleAlert, CircleCheck, Eye, Globe, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import {
+  ArchiveRestore,
+  ArrowLeft,
+  Bookmark,
+  BookmarkPlus,
+  Check,
+  CircleAlert,
+  CircleCheck,
+  Eye,
+  Globe,
+  Pencil,
+  Pin,
+  PinOff,
+  Trash2
+} from 'lucide-react';
 import type { RestoreVersionResult, SavedVersionInfo, VersionReview } from '@shared/api';
 import { contentModeOn, CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { api, confirmDialog, getState, setState, toast, undoAction, useStore } from '../store';
