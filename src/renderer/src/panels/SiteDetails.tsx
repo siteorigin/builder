@@ -15,7 +15,7 @@ import { openSiteStyles } from '../lib/actions';
 import { ChoiceField, DraftInput, Field, SwitchRow, type DraftHandle, type DraftProblem } from '../components/ui';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { SiteImageField } from './PropEditors';
-import { useCropWarning } from './SharingPreview';
+import { useCropWarning, useFaviconWarning } from './SharingPreview';
 import { LanguageSuggestions } from './LanguageSuggestions';
 import { directionHint, languageCodeFor, namedLanguage } from './site-details';
 import { checkSiteUrl, publicUrl, siteMount } from '@shared/public-url';

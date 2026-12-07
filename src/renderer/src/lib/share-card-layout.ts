@@ -86,14 +86,16 @@ const FAVICON_SHAPE_TOLERANCE = 1.1;
  * inside a square, so a wide or tall one shrinks with empty space around it. Nothing for an SVG (it has no pixels to
  * blur and its shape is the author's), nor for a picture whose size isn't known.
  */
-export function faviconWarning(picture: (Pick<AssetRecord, 'mime'> & ShareImageSize) | undefined): string | null {
-  if (!picture || picture.mime === 'image/svg+xml') return null;
+export function faviconWarning(picture: (Pick<AssetRecord, 'mime'> & ShareImageSize) | undefined, originalMissing = false): string | null {
+  if (!picture || originalMissing || picture.mime === 'image/svg+xml') return null;
   const { width, height } = picture;
   if (!measured(width) || !measured(height)) return null;
+  const notes: string[] = [];
   if (Math.max(width, height) / Math.min(width, height) > FAVICON_SHAPE_TOLERANCE) {
-    return 'It will be shrunk to fit a square, with empty space around it. A square picture works best.';
+    notes.push('It will be shrunk to fit a square, with empty space around it. A square picture works best.');
   }
-  return Math.min(width, height) < FAVICON_MIN ? 'It is smaller than 48 × 48 pixels and will look blurry.' : null;
+  if (Math.min(width, height) < FAVICON_MIN) notes.push('It is smaller than 48 × 48 pixels and will look blurry.');
+  return notes.length ? notes.join(' ') : null;
 }
 
 /** Slack's attachment bounds for a picture. */

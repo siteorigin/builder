@@ -24,7 +24,9 @@ export function useCropWarning(state: ProjectState | undefined, assetId: string 
 /** `faviconWarning` of the library picture the Favicon field shows. */
 export function useFaviconWarning(state: ProjectState | undefined, assetId: string | null | undefined): string | null {
   const asset = state && assetId && Object.hasOwn(state.assets.assets, assetId) ? state.assets.assets[assetId] : undefined;
-  return asset?.kind === 'image' ? faviconWarning(asset) : null;
+  const snapshot = useStore((s) => s.snapshot);
+  if (asset?.kind !== 'image') return null;
+  return faviconWarning(asset, !!snapshot?.missingAssets.some((m) => m.assetId === asset.id && m.original));
 }
 
 /**

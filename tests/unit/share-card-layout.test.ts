@@ -238,8 +238,10 @@ describe('faviconWarning (#4116)', () => {
       [47, 47]
     ])
       expect(fav(w, h), `${w} × ${h}`).toBe(BLURRY);
-    // The shape note comes first when both apply.
-    expect(fav(40, 20)).toBe(SHAPE);
+    // Both notes show when both apply.
+    expect(fav(40, 20)).toBe(`${SHAPE} ${BLURRY}`);
+    // A picture whose original is gone is left to the field's Missing status.
+    expect(faviconWarning({ mime: 'image/png', ...size(32, 32) }, true)).toBeNull();
   });
 
   it('says nothing of a good square picture, an SVG, or a picture of unknown size', () => {
