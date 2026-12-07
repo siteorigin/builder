@@ -355,7 +355,7 @@ describe('project session', () => {
     // A page file added outside the app counts too.
     writeFileSync(sitePath, JSON.stringify(site, null, 2) + '\n');
     writeFileSync(join(dir, 'siteorigin/pages/pg_outside.json'), readFileSync(join(dir, `siteorigin/pages/${aboutId}.json`), 'utf8'));
-    expect((await s.undo()).error?.message).toMatch(/pg_outside\.json changed outside the app/);
+    expect((await s.undo()).error?.message).toMatch(/a page changed outside the app/);
     rmSync(join(dir, 'siteorigin/pages/pg_outside.json'));
     expect((await s.undo()).ok).toBe(true);
     expect(s.state.pages[contactId].route).toBe('/contact/');
