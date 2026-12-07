@@ -41,6 +41,7 @@ import { SHOW_OWN_STYLE_EVENT, showItemStyle } from '../../lib/open-destination'
 import { scopeForWidth, MEDIA_QUERIES, placementStyleControls } from '@shared/styles';
 import { stylePreviewDecls, previewPick, pickRef, handOverShown, endPick } from '../../lib/style-preview';
 import { codePartImage, codePartImageProps, type UnlinkedButton } from '@generator/checks';
+import { photoVariants } from '@generator/photo-tone';
 import { repeatedPartList } from '@shared/item-styles';
 import { catalogueComponent } from '@catalogue/index';
 import {
@@ -353,6 +354,8 @@ export function InstanceInspector({
   const hiddenAxes = sectionHiddenAxes(def, node);
   const axes = axesOf(def).filter(([id, a]) => Object.keys(a.options).length > 1 && !hiddenAxes.includes(id));
   const selectedAxes = selectedVariants(def, node.variants);
+  // What each axis shows: a Centered hero's light tone shows as its Dark one over a darkened picture (#4089).
+  const shownAxes = selectedVariants(def, photoVariants(state, def, node));
   const uses = instancesOf(state, def.id).length;
   const partIds = def.kind === 'managed' ? Object.keys(def.parts).filter((p) => p !== 'root') : [];
   const rootPart = def.parts.root;
@@ -1180,7 +1183,15 @@ export function InstanceInspector({
       {axes.length > 0 && (
         <Section title="Design" id="design" level={LEVEL}>
           {axes.map(([axisId, axis]) => (
-            <Field key={axisId} label={axis.label}>
+            <Field
+              key={axisId}
+              label={axis.label}
+              hint={
+                typeof shownAxes[axisId] === 'string' && shownAxes[axisId] !== selectedAxes[axisId]
+                  ? `Shows as ${axis.options[shownAxes[axisId] as string]?.label ?? shownAxes[axisId]} while the background picture’s overlay darkens it.`
+                  : undefined
+              }
+            >
               {isBinding(selectedAxes[axisId]) ? (
                 // Chosen by a property of the component this one sits in.
                 <select className="select" value="" disabled>

@@ -1818,6 +1818,27 @@ export function isScrim(raw: string): boolean {
 }
 
 /**
+ * A scrim as written, for reading it: one colour, or a gradient's direction or shape (`lead`, as isScrim reads it) and
+ * its stops, each a colour at up to two places. Null for one that is no scrim.
+ */
+export function scrimStops(
+  raw: string
+): { kind: 'color' | 'linear' | 'radial'; lead: string | null; stops: Array<{ color: string; at: string[] }> } | null {
+  const s = raw.trim();
+  if (!isScrim(s)) return null;
+  const m = /^(linear|radial)-gradient\((.*)\)$/is.exec(s);
+  if (!m) return { kind: 'color', lead: null, stops: [{ color: s, at: [] }] };
+  const parts = splitTop(m[2], (ch) => ch === ',');
+  const words = (p: string) => splitTop(p, (ch) => /\s/.test(ch));
+  const lead = parts.length && !isScrimColor(words(parts[0])[0] ?? '') ? words(parts.shift()!).join(' ') : null;
+  const stops = parts.map((p) => {
+    const [color, ...at] = words(p);
+    return { color, at };
+  });
+  return { kind: m[1].toLowerCase() as 'linear' | 'radial', lead, stops };
+}
+
+/**
  * A scrim's colours: hex of 3, 4, 6 or 8 digits, rgb(), hsl(), oklch(), oklab(), lch() or lab() of plain numbers, a
  * few keywords, a site colour's variable (`var(--so-color-background)`, which follows the dark palette), or a
  * color-mix() of two of those. No other variable, which could name the picture itself, and nothing a colour function

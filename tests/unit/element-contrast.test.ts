@@ -12,7 +12,8 @@ import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@pipeline/apply';
 import { adviceValidation, blocksSaving, validateState, type Diagnostic } from '@pipeline/validate';
-import { bodyPaints, elementContrastDiagnostics, scrimColor } from '@pipeline/element-contrast';
+import { bodyPaints, elementContrastDiagnostics } from '@pipeline/element-contrast';
+import { scrimColor } from '@shared/scrim-color';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { defKey } from '@shared/component-paths';
 
@@ -406,6 +407,71 @@ describe('text over a background picture (#1489)', () => {
     expect(contrast(photo('linear-gradient(to bottom, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.7))', '#ffffff'))[0].message).toContain(
       'with a gradient overlay, so its contrast can’t be measured'
     );
+  });
+
+  it('asks for light text under an overlay that darkens the picture, not a stronger overlay (#4089)', () => {
+    // The theme's dark text under Darken: no strength of a black overlay makes it readable.
+    const [d, ...rest] = contrast(photo('rgba(0, 0, 0, 0.45)', '#191a18'));
+    expect(rest).toEqual([]);
+    expect(d.code).toBe(UNVERIFIED);
+    expect(d.message).toContain(
+      'where the picture is close to the text’s color it has as little as 1.00:1 contrast, and text this size needs at least 4.5:1. A stronger overlay won’t make this text readable, since it takes what’s behind the text toward a dark color: choose a light text color, and check that the text reads well across the picture.'
+    );
+    expect(d.message).not.toContain('Make the overlay stronger');
+    // Light text under an overlay that lightens the picture: the other way round.
+    expect(contrast(photo('rgba(255, 255, 255, 0.6)', '#eeeeee'))[0].message).toContain(
+      'since it takes what’s behind the text toward a light color: choose a dark text color,'
+    );
+    // A see-through card laid over the overlay: white text on a light wash over Darken, which a stronger overlay helps.
+    const card = page(
+      [
+        el('n_hero', { base: { backgroundImage: { assetId: 'as_dark', scrim: 'rgba(0, 0, 0, 0.45)' } } } as never, ['n_card']),
+        el('n_card', { base: { background: 'rgb(255 255 255 / 35%)', color: '#ffffff' } }, ['n_t']),
+        text('n_t')
+      ],
+      withPhoto(fresh())
+    );
+    expect(contrast(card)[0].message).toContain('Make the overlay stronger, or check that the text reads well across the picture.');
+    // Dark text on a see-through dark card over Darken: a stronger overlay still leaves it on black.
+    const darkCard = page(
+      [
+        el('n_hero', { base: { backgroundImage: { assetId: 'as_dark', scrim: 'rgba(0, 0, 0, 0.45)' } } } as never, ['n_card']),
+        el('n_card', { base: { background: 'rgb(0 0 0 / 20%)', color: '#191a18' } }, ['n_t']),
+        text('n_t')
+      ],
+      withPhoto(fresh())
+    );
+    expect(contrast(darkCard)[0].message).toContain('toward a dark color: choose a light text color');
+    // Light text on a light see-through card over Darken: a stronger overlay takes what's behind it toward the card's
+    // light wash over black, not toward black.
+    const lightCard = page(
+      [
+        el('n_hero', { base: { backgroundImage: { assetId: 'as_dark', scrim: 'rgba(0, 0, 0, 0.45)' } } } as never, ['n_card']),
+        el('n_card', { base: { background: 'rgb(255 255 255 / 65%)', color: '#eeeeee' } }, ['n_t']),
+        text('n_t')
+      ],
+      withPhoto(fresh())
+    );
+    expect(contrast(lightCard)[0].message).toContain('toward a light color: choose a dark text color');
+    // An overlay that follows the page's colour, light in one palette and dark in the other: gray text calls for dark
+    // text in one and a stronger overlay in the other, so the advice says neither alone.
+    const both = photo('color-mix(in srgb, var(--so-color-background) 45%, transparent)', '#888888');
+    both.tokens.colorSchemeMode = 'toggle';
+    both.tokens.darkOverrides = { 'color.background': '#111311' };
+    const [mixed, ...others] = contrast(both);
+    expect(others).toEqual([]);
+    expect(mixed.message).toContain(
+      'Choose a text color that stands further apart from the overlay’s color, or make the overlay stronger where that helps, and check that the text reads well across the picture.'
+    );
+    // Text a stronger overlay would make readable keeps that advice: light text on Darken, gray a full black reaches.
+    for (const [scrim, color] of [
+      ['rgba(0, 0, 0, 0.45)', '#ffffff'],
+      ['rgba(0, 0, 0, 0.1)', '#777777'],
+      ['rgba(255, 255, 255, 0.45)', '#000000']
+    ])
+      expect(contrast(photo(scrim, color))[0].message).toContain(
+        'Make the overlay stronger, or check that the text reads well across the picture.'
+      );
   });
 });
 
@@ -1373,6 +1439,54 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
     (home(s).nodes.n_sec as InstanceNode).props.heading = 'Rooms that rest';
     return partStyle(partStyle(partStyle(s, 'root', 'background', '#f8fafc'), 'root', 'color', '#e2e8f0'), 'lead', 'color', '#eef2f6');
   };
+
+  it('reads a Centered hero over a darkened picture in the Dark tone the site shows it in (#4089)', () => {
+    // A theme whose Centered hero declares how it paints its heading, as Foundation's Split hero does.
+    const T = (id: string) => ({ token: `color.${id}` });
+    const paint = {
+      tag: 'section',
+      classes: ['hero', 'so-section'],
+      part: 'root',
+      rules: {
+        base: { background: T('background'), color: T('text') },
+        'tone-inverse': { background: T('inverse'), color: T('on-inverse') },
+        'tone-brand': { background: T('brand'), color: T('on-brand') }
+      },
+      children: [
+        {
+          tag: 'h1',
+          classes: ['hero__heading'],
+          part: 'heading',
+          rules: { base: { textStyle: 'text.h1' } },
+          text: { prop: 'heading', tagProp: 'headingLevel' }
+        }
+      ]
+    };
+    const acme = foundationAs('acme', ['hero.centered'], (c) => ({ ...c, paint }) as ComponentDefinition);
+    beside([acme], () => {
+      const hero = (scrim: string) =>
+        partStyle(withPhoto(placeDef(fresh(), acme.components[0])), 'root', 'backgroundImage', { assetId: 'as_dark', scrim });
+      // Darkened strongly, its heading is On inverse's light colour, which reads over any picture.
+      expect(contrast(hero('rgba(0, 0, 0, 0.65)'))).toEqual([]);
+      // Under Darken, the light heading may meet a light part of the picture: a stronger overlay is the advice.
+      const [d, ...rest] = contrast(hero('rgba(0, 0, 0, 0.45)'));
+      expect(rest).toEqual([]);
+      expect(JSON.parse(d.site!)).toEqual(['n_sec', 'hero__heading', 'overlay']);
+      expect(d.message).toMatch(
+        /where the picture is light it has as little as 2\.\d\d:1 contrast, and text even this large needs at least 3:1/
+      );
+      expect(d.message).toContain('Make the overlay stronger');
+      // A lightening overlay leaves its tone as chosen: the theme's dark heading, which reads over it.
+      expect(contrast(hero('rgba(255, 255, 255, 0.7)'))).toEqual([]);
+      // Soft background is a light tone too: darkened, it shows (and is read in) the Dark tone.
+      const soft = hero('rgba(0, 0, 0, 0.65)');
+      (home(soft).nodes.n_sec as InstanceNode).variants = { tone: 'muted' };
+      expect(contrast(soft)).toEqual([]);
+      // Brand, chosen, is read as it is: its own light words.
+      (home(soft).nodes.n_sec as InstanceNode).variants = { tone: 'brand' };
+      expect(contrast(soft)).toEqual([]);
+    });
+  });
 
   it('reads another bundled theme’s section as its release declares it paints, exactly as Foundation’s (#3809)', () => {
     // Its Split hero under a component ID of its own, so nothing keyed by Foundation's IDs reads it.

@@ -59,6 +59,7 @@ import { resolveAssetIcon } from '@shared/asset-icons';
 import { pickImagesField } from '@shared/image-lists';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { axesOf, codeAxisProps, selectedVariants, selectedVariantStyles } from '@shared/variants';
+import { photoVariants } from './photo-tone';
 import { itemOverrideClass, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { propBindingSchema } from '@shared/bindings';
 import { isCalendarDate } from '@shared/dates';
@@ -2577,7 +2578,9 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
     if (propName === 'links' && !ctx.def && ctx.menuSwitch?.nodeIds.has(node.id)) expr = `[...(${expr} ?? []), ...${ctx.menuSwitch.expr}]`;
     attrs.push(propAttr(propKey(keyed, propName), expr));
   }
-  const chosen = Object.entries(selectedVariants(def, node.variants));
+  // A theme section's light tone shows as its Dark one over a picture its overlay darkens (#4089).
+  const variants = photoVariants(ctx.state, def, node);
+  const chosen = Object.entries(selectedVariants(def, variants));
   const axes = new Map(axesOf(def));
   // A bound axis shows its default for any value that is not one of its options.
   const variantExpr = (v: unknown, axis: string) => {
@@ -2589,7 +2592,7 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   // A code placement whose own choice names none of the options is given nothing on that axis, so the code's own
   // fallback shows, as it did before axes (a first-format value naming no variant passed no `variant`).
   const stale = (axis: string) => {
-    const own = code && node.variants && Object.hasOwn(node.variants, axis) ? node.variants[axis] : undefined;
+    const own = code && variants && Object.hasOwn(variants, axis) ? variants[axis] : undefined;
     return typeof own === 'string' && !Object.hasOwn(axes.get(axis)!.options, own);
   };
   // Code takes each axis through the property its manifest declares for it (a design's edited file included, whose

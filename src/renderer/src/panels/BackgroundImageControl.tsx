@@ -1,4 +1,5 @@
 import { useId, useState, type CSSProperties } from 'react';
+import { SCRIM_PRESETS } from '@shared/scrim-color';
 import type { BackgroundImageValue, ResponsiveScope, StyleScope, StyleValue, TokenDef } from '@shared/types';
 import { BACKGROUND_SIZES, TILE_SIZE, canonicalBackgroundImage, isBackgroundImageValue } from '@shared/background-image';
 import { isScrim, linkOf, scrimVars, tokenVar } from '@shared/styles';
@@ -70,19 +71,6 @@ function TileWidthInput({
     </div>
   );
 }
-
-/**
- * Overlays to start from: a colour or gradient over the picture, so text on top stays readable. Stored as its `scrim`.
- * Fading toward the page's background follows its colour into the dark palette, where the text turns light too, so
- * the site's own text stays readable on it in both (offered only on a site with that colour).
- */
-export const SCRIM_PRESETS: Array<{ value: string; label: string }> = [
-  { value: 'rgba(0, 0, 0, 0.45)', label: 'Darken' },
-  { value: 'rgba(0, 0, 0, 0.65)', label: 'Darken strongly' },
-  { value: `color-mix(in srgb, var(${tokenVar('color.background')}) 75%, transparent)`, label: 'Fade to the page background' },
-  { value: 'linear-gradient(to bottom, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.7))', label: 'Darken toward the bottom' },
-  { value: 'linear-gradient(to right, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0))', label: 'Darken from the left' }
-];
 
 /** How a background image reads in the panel: what it fills and whether it has an overlay. */
 export function describeBackgroundImage(v: StyleValue | undefined): string {

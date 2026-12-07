@@ -15,7 +15,6 @@ import {
   cascadeStyles,
   followedText,
   isGradient,
-  isScrim,
   isStylePropRef,
   linkOf,
   parseCustomCss,
@@ -41,6 +40,8 @@ import { placementStart } from './detach';
 import { paintStyles, type PaintNode } from '@shared/section-paint';
 import { bundledPaint } from '@engine/shipped-copy';
 import { paintsPicture } from '@generator/background';
+import { scrimColor } from '@shared/scrim-color';
+import { photoVariants } from '@generator/photo-tone';
 import { displayName } from '@engine/tree';
 import { rulesOf, themeFontRules, themePaintRules, type FontRules, type ThemeLayoutRules } from '@engine/theme-layout-rules';
 import { siteGlobalCss } from '@shared/site-code';
@@ -59,7 +60,9 @@ import { itemHeadingFor } from '@shared/item-heading';
  * - Over a background picture, the overlay is what the text sits on: a solid one is checked as a colour; a see-through
  *   one could show any part of the picture, so the text is checked against every colour it can make of one, from it
  *   over black to it over white, and is said to need checking when any may be hard to read. A picture with no overlay, or a gradient one, can't be measured,
- *   so its text is said to need checking rather than passed.
+ *   so its text is said to need checking rather than passed. Text no strength of its overlay makes readable (dark text
+ *   under one that darkens the picture) is told to change colour instead (#4089); a Centered hero over a darkened
+ *   picture is read in the Dark tone it shows (generator/photo-tone.ts).
  * - Only what is known for certain is measured, since a wrong warning is worse than a missed one. The page starts
  *   with the theme's text colour on its page background; inside a placed code component, whose own markup and
  *   stylesheet may paint anything, nothing is known until an element of the page sets a colour or a background again.
@@ -113,6 +116,12 @@ interface Paint {
   ground: Ground | null;
   /** A background picture behind with no overlay, or a gradient one: what this can't measure. */
   picture: Picture | null;
+  /**
+   * Over a picture under an overlay: the ground it makes, and the colour that ground tends to as the overlay gets
+   * stronger (the overlay as if it covered the picture, with any see-through colour laid over it since). Read only while
+   * the ground is still that one.
+   */
+  overlay?: { cover: Rgba; ground: Ground };
   /** An element on the way set a text colour, a background or a picture. */
   chosen: boolean;
   /** The text size set on the way, in CSS pixels at most; undefined for the theme's own, null for one this can't read. */
@@ -202,88 +211,6 @@ function colorReader(tokens: TokenDef[]) {
   };
 }
 
-/**
- * A scrim that is one colour, as it paints in this palette: a site colour's variable followed (to a colour written out
- * that a scrim takes: anything else may paint nothing), and a color-mix() worked out where it can be (one with
- * `transparent`, in any space, or two colours of srgb's own gamut in srgb, mixed as a browser does, with premultiplied
- * alpha). Null for anything else, which is then measured as an overlay that can't be known.
- */
-export function scrimColor(scrim: string, tokens: TokenDef[]): Rgba | null {
-  /** A colour as written, a site colour's variable followed. */
-  const written = (text: string): string | null => {
-    const v = /^var\(\s*(--so-color-[A-Za-z0-9-]+)\s*\)$/.exec(text.trim());
-    if (!v) return text.trim();
-    const t = tokens.find((x) => x.group === 'color' && tokenVar(x.id) === v[1]);
-    const value = t ? followedText(tokens, t.id).trim() : '';
-    return value && isScrim(value) && !/gradient\(|var\(|color-mix\(/i.test(value) ? value : null;
-  };
-  const color = (text: string): Rgba | null => {
-    const w = written(text);
-    return w === null ? null : parseColor(w);
-  };
-  const mix = /^color-mix\(\s*in\s+([a-z0-9-]+)\s*,(.*)\)$/is.exec(scrim.trim());
-  if (!mix) return color(scrim);
-  const sides = splitArgs(mix[2]).map((side) => {
-    const m = /^(.*?)(?:\s+(\d+(?:\.\d+)?)%)?$/s.exec(side.trim())!;
-    return { text: m[1].trim(), share: m[2] === undefined ? undefined : Number(m[2]) / 100 };
-  });
-  if (sides.length !== 2) return null;
-  const [a, b] = sides;
-  // Shares as CSS reads them: a missing one is what the other leaves, both missing are half each; a total under 100%
-  // makes the mix see-through by that much.
-  const pa = a.share ?? (b.share === undefined ? 0.5 : 1 - b.share);
-  const pb = b.share ?? 1 - pa;
-  const total = pa + pb;
-  if (!(total > 0)) return null;
-  const scale = Math.min(1, total);
-  const clear = (x: { text: string }) => /^transparent$/i.test(x.text);
-  if (clear(a) || clear(b)) {
-    const [solid, share] = clear(a) ? [b, pb] : [a, pa];
-    const c = color(solid.text);
-    return c ? { ...c, a: c.a * (share / total) * scale } : null;
-  }
-  // A colour that may lie outside srgb (a wider space, an hsl() or rgb() past its range) is mixed by a browser from
-  // channels this would have clipped: only hex, keywords and rgb() within range are mixed here.
-  const narrow = (x: { text: string }) => {
-    const w = written(x.text) ?? '(';
-    if (/^(#[0-9a-f]+|[a-z]+)$/i.test(w)) return true;
-    const m = /^rgba?\(([^()]*)\)$/i.exec(w);
-    return (
-      !!m &&
-      m[1]
-        .split(/[\s,/]+/)
-        .filter(Boolean)
-        .slice(0, 3)
-        .every((c) => (c.endsWith('%') ? Number(c.slice(0, -1)) <= 100 : Number(c) <= 255) && !c.startsWith('-'))
-    );
-  };
-  if (mix[1].toLowerCase() !== 'srgb' || !narrow(a) || !narrow(b)) return null;
-  const [ca, cb] = [color(a.text), color(b.text)];
-  if (!ca || !cb) return null;
-  const [wa, wb] = [ca.a * (pa / total), cb.a * (pb / total)];
-  const alpha = wa + wb;
-  if (alpha <= 0) return { r: 0, g: 0, b: 0, a: 0 };
-  const ch = (k: 'r' | 'g' | 'b') => (ca[k] * wa + cb[k] * wb) / alpha;
-  return { r: ch('r'), g: ch('g'), b: ch('b'), a: alpha * scale };
-}
-
-/** A function's arguments, split at the commas outside any brackets. */
-function splitArgs(text: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let cur = '';
-  for (const ch of text) {
-    if (ch === '(') depth++;
-    else if (ch === ')') depth--;
-    if (depth === 0 && ch === ',') {
-      out.push(cur);
-      cur = '';
-    } else cur += ch;
-  }
-  out.push(cur);
-  return out;
-}
-
 /** `top` over a ground, as a ground: an opaque colour covers it; a see-through one is laid over both its ends. */
 function over(top: Rgba, ground: Ground | null): Ground | null {
   if (top.a >= 1) return { lo: top, hi: top, exact: true };
@@ -321,6 +248,17 @@ function lowest(fg: Rgba, ground: Ground): { ratio: number; at: Worst } {
     if (ratio < worst.ratio) worst = { ratio, at: 'close' };
   }
   return worst;
+}
+
+/**
+ * The text an overlay calls for when no strength of it makes `fg` readable over a picture (#4089): what the ground
+ * tends to as the overlay covers more of the picture (`cover`, opaque) still has under `min` contrast with the text.
+ * Light text over an overlay that darkens the picture, dark over one that lightens it. Undefined when a stronger
+ * overlay would do.
+ */
+function overlayCalls(fg: Rgba, cover: Rgba, min: number): 'light' | 'dark' | undefined {
+  if (contrastBetween(compositeOver(fg, cover), cover) >= min) return undefined;
+  return contrastBetween(WHITE, cover) > contrastBetween(BLACK, cover) ? 'light' : 'dark';
 }
 
 const HEADING = /^h[1-6]$/;
@@ -458,6 +396,9 @@ export function bodyPaints(css: string): boolean {
   return background === `var(${tokenVar('color.background')})` && color === `var(${tokenVar('color.text')})`;
 }
 
+/** What text over an overlay calls for: a stronger overlay, or light or dark text (overlayCalls). */
+type Calls = 'stronger' | 'light' | 'dark';
+
 interface Finding {
   code: 'TEXT_CONTRAST_LOW' | 'TEXT_CONTRAST_UNVERIFIED';
   /** The node it is reported on: the text, or the page's placement whose design shows it. */
@@ -474,7 +415,9 @@ interface Finding {
   placement?: { label: string; def: ComponentDefinition; props: Array<{ fg?: string; bg?: string }> };
   keys: Key[];
   /** The lowest contrast found, where over a picture it was, and the highest minimum any of its places needs. */
-  worst?: { ratio: number; min: number; at: Worst };
+  worst?: { ratio: number; min: number; at: Worst; calls?: Calls };
+  /** Over an overlay, what each place calls for: a stronger overlay, or text of the other lightness (overlayCalls). */
+  calls?: Set<Calls>;
   /** The highest contrast found where it holds, to say when the lowest is only one of several. */
   best?: number;
 }
@@ -684,6 +627,7 @@ function treeContrast(
     if (worst && (!kept.worst || worst.ratio < kept.worst.ratio)) kept.worst = { ...worst, min: Math.max(worst.min, kept.worst?.min ?? 0) };
     else if (worst && kept.worst) kept.worst.min = Math.max(kept.worst.min, worst.min);
     if (worst && (kept.best === undefined || worst.ratio > kept.best)) kept.best = worst.ratio;
+    if (worst?.calls) (kept.calls ??= new Set()).add(worst.calls);
   };
 
   /**
@@ -821,8 +765,12 @@ function treeContrast(
           coveredOwn = !!mine && !picked(size, 'background') && !!bg && bg.a >= 1;
           // A colour over a bare picture covers it, or lets it show through: either way it is measured as it is. Over a
           // gradient overlay, only one that covers it can be.
+          const under = next.ground;
           next.ground = !bg ? null : next.picture === 'gradient' && bg.a < 1 ? null : over(bg, next.picture === 'bare' ? ANY : next.ground);
           if (!bg || bg.a >= 1 || (bg.a > 0 && next.picture === 'bare')) next.picture = null;
+          // A see-through colour laid over the overlay is part of what a stronger overlay leaves to read on.
+          if (bg && next.ground && p.overlay && p.overlay.ground === under && next.ground !== under)
+            next.overlay = { cover: compositeOver(bg, p.overlay.cover), ground: next.ground };
         }
         const image = at.backgroundImage;
         // One the site can't paint writes nothing, so a picture set elsewhere for this size may still show.
@@ -842,6 +790,7 @@ function treeContrast(
             // black and over white.
             next.ground = over(solid, ANY);
             next.picture = null;
+            if (next.ground && solid.a > 0) next.overlay = { cover: { ...solid, a: 1 }, ground: next.ground };
           }
         }
         // An inset shadow paints over the background, beneath the text.
@@ -909,7 +858,16 @@ function treeContrast(
       const { ratio, at: where } = lowest(p.fg, p.ground);
       if (ratio >= min) continue;
       if (p.ground.exact) record({ ...base, code: 'TEXT_CONTRAST_LOW', kind: 'low', site: site('low') }, key, { ratio, min, at: where }, p);
-      else record({ ...base, code: 'TEXT_CONTRAST_UNVERIFIED', kind: 'overlay', site: site('overlay') }, key, { ratio, min, at: where }, p);
+      else {
+        // Only over the overlay alone: a see-through colour laid on it makes a ground a stronger overlay may still fix.
+        const calls = p.overlay?.ground === p.ground ? overlayCalls(p.fg, p.overlay.cover, min) : undefined;
+        record(
+          { ...base, code: 'TEXT_CONTRAST_UNVERIFIED', kind: 'overlay', site: site('overlay') },
+          key,
+          { ratio, min, at: where, calls: calls ?? 'stronger' },
+          p
+        );
+      }
     }
   };
 
@@ -945,7 +903,8 @@ function treeContrast(
     outside: Paints,
     pagePath: ReadonlySet<string>
   ): boolean => {
-    const chosen = selectedVariants(def, inst.variants);
+    // The options as the site renders them: a light tone shows as the Dark one over a darkened picture (#4089).
+    const chosen = selectedVariants(def, photoVariants(state, def, inst));
     if (Object.values(chosen).some((v) => typeof v !== 'string')) return false;
     const option = (axis: string) => (Object.hasOwn(chosen, axis) ? (chosen[axis] as string) : '');
     const around: Paints = new Map([...outside].map(([key, p]) => [key, { ...p, fgProp: undefined, bgProp: undefined }]));
@@ -1222,9 +1181,18 @@ function treeContrast(
       : 'Choose a text color or a background that stands further apart.';
     if (f.kind === 'low')
       message = `${label}: ${where}${subject} is hard to read: its color has ${asLittle}${keyRatios}:1 contrast with the background behind it, and text ${w!.min === TEXT_CONTRAST ? 'this size' : 'even this large'} needs at least ${w!.min}:1. ${choose}`;
-    else if (f.kind === 'overlay')
-      message = `${label}: ${where}${subject} sits on a background picture that shows through the color over it, so where the picture is ${w!.at === 'close' ? 'close to the text’s color' : w!.at} it has as little as ${keyRatios}:1 contrast, and text ${w!.min === TEXT_CONTRAST ? 'this size' : 'even this large'} needs at least ${w!.min}:1. Make the overlay stronger, or check that the text reads well across the picture.`;
-    else if (f.kind === 'gradient')
+    else if (f.kind === 'overlay') {
+      // A stronger overlay helps only text that stands apart from the overlay's own colour (#4089): said only where
+      // every place it holds agrees.
+      const calls = f.calls?.size === 1 ? [...f.calls][0] : f.calls?.size ? 'mixed' : 'stronger';
+      const advice =
+        calls === 'light' || calls === 'dark'
+          ? `A stronger overlay won’t make this text readable, since it takes what’s behind the text toward a ${calls === 'light' ? 'dark' : 'light'} color: choose a ${calls} text color, and check that the text reads well across the picture.`
+          : calls === 'mixed'
+            ? 'Choose a text color that stands further apart from the overlay’s color, or make the overlay stronger where that helps, and check that the text reads well across the picture.'
+            : 'Make the overlay stronger, or check that the text reads well across the picture.';
+      message = `${label}: ${where}${subject} sits on a background picture that shows through the color over it, so where the picture is ${w!.at === 'close' ? 'close to the text’s color' : w!.at} it has as little as ${keyRatios}:1 contrast, and text ${w!.min === TEXT_CONTRAST ? 'this size' : 'even this large'} needs at least ${w!.min}:1. ${advice}`;
+    } else if (f.kind === 'gradient')
       message = `${label}: ${where}${subject} sits on a background picture with a gradient overlay, so its contrast can’t be measured. Check that the text reads well across the picture, or choose a solid overlay.`;
     else
       message = `${label}: ${where}${subject} sits on a background picture with no overlay, so its contrast can’t be measured, and text is hard to read wherever the picture is close to its color. Add an overlay to the picture (Darken, say), or check that the text reads well across it.`;
