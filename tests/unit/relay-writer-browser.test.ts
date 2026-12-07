@@ -646,7 +646,7 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       await page.getByRole('button', { name: 'Send to the site owner' }).click();
       await page.locator('.field.invalid[data-field="heading"]', { hasText: 'not removed' }).waitFor();
       await page.locator('.copy-table.invalid td.invalid').waitFor();
-      expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Prices: row 1, Price');
+      expect(await page.locator(':focus').getAttribute('aria-label')).toBe('Prices: row 1, Price');
       expect(await inboxSize(owner)).toBe(0);
       // The table is put back as the brief gave it.
       await page.getByRole('button', { name: 'Put back Prices as it was' }).click();
