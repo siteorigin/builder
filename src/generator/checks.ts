@@ -107,6 +107,7 @@ import { CODE_TEXT_ATTR, codePartTags, codeTextField, parseCodeTextPath } from '
 import { findTheme } from '@catalogue/index';
 import { bundledRendering, rendersAsShipped, shippedAsIs, shippedOnceSlots } from '@engine/shipped-copy';
 import { isMenuSection, menuSection } from './menu-section';
+import { COMPARE_PLANS, comparePlanValue } from './compare-plans';
 import { headingInMarkdownOnly, itemHeadingTag, shippedButtonsOutline, shippedOutline, shownWhenChosen } from './shipped-outlines';
 import { labelKeyFor } from '@shared/component-props';
 import type { CheckParts } from '@engine/validation-cache';
@@ -2301,9 +2302,7 @@ const markedPaths = new WeakMap<ComponentDefinition, string[]>();
  */
 export const FOUNDATION_OBJECT_TEXT: Readonly<Record<string, readonly string[]>> = {
   'features.bento': ['featured.title', 'featured.description', 'featured.linkLabel'],
-  'pricing.compare': ['planOne', 'planTwo', 'planThree'].flatMap((plan) =>
-    ['name', 'price', 'period', 'actionLabel'].map((f) => `${plan}.${f}`)
-  )
+  'pricing.compare': COMPARE_PLANS.flatMap(({ prop }) => ['name', 'price', 'period', 'actionLabel'].map((f) => `${prop}.${f}`))
 };
 
 /** A text marker's paths in a bundled definition's own code, read once per definition the app loaded. */
@@ -2370,16 +2369,17 @@ type GateContext = {
   handed?: (prop: string) => boolean;
 };
 
-/** Whether the comparison shows its third plan: only while it has a name. */
-const thirdPlanShown = ({ state, props }: GateContext) => shown((props.planThree as { name?: unknown } | undefined)?.name, state);
+/** Whether the comparison shows one of its plans: the first two always, the third and fourth only while named. */
+const comparePlanShown = (plan: (typeof COMPARE_PLANS)[number], { state, props }: GateContext) =>
+  !plan.optional || shown(comparePlanValue(props, plan.prop).name, state);
 
 /**
  * The comparison's plan text (FOUNDATION_OBJECT_TEXT): a name shows in the plans row and over each feature's value,
  * and an action in the last row, while the plans row holds the price and period, the price in a part of its own. The
- * third plan shows none of it without a name.
+ * third and fourth plans show none of it without a name.
  */
 const COMPARE_PLAN_GATES: Record<string, (c: GateContext) => boolean> = Object.fromEntries(
-  (['planOne', 'planTwo', 'planThree'] as const).flatMap((plan) =>
+  COMPARE_PLANS.flatMap((plan) =>
     (
       [
         ['name', () => true],
@@ -2387,14 +2387,14 @@ const COMPARE_PLAN_GATES: Record<string, (c: GateContext) => boolean> = Object.f
         ['period', (c: GateContext) => !c.hidden(['plans'])],
         ['actionLabel', () => true]
       ] as const
-    ).map(([field, gate]) => [`${plan}.${field}`, (c: GateContext) => (plan !== 'planThree' || thirdPlanShown(c)) && gate(c)])
+    ).map(([field, gate]) => [`${plan.prop}.${field}`, (c: GateContext) => comparePlanShown(plan, c) && gate(c)])
   )
 );
 
 /**
  * Marked text a Foundation section's markup shows only in some states, where having words is not enough: the
  * screenshot hero's frame title only in its window frame, the comparison's highlight label only over a highlighted
- * plan it shows (its third only while that has a name) and its plans' words as COMPARE_PLAN_GATES says, the bento's
+ * plan it shows (its third and fourth only while named) and its plans' words as COMPARE_PLAN_GATES says, the bento's
  * featured card only while its placement shows it, a testimonial's initials only without a portrait, and the
  * price list's words only while its placement shows the parts they are in.
  */
@@ -2408,8 +2408,9 @@ const FOUNDATION_GATES: Record<string, Record<string, (c: GateContext) => boolea
   ),
   'pricing.compare': {
     highlightLabel: (c) => {
-      const plan = c.variant('highlight');
-      return plan === undefined || plan === 'one' || plan === 'two' || (plan === 'three' && thirdPlanShown(c));
+      const key = c.variant('highlight');
+      const plan = COMPARE_PLANS.find((p) => p.key === key);
+      return key === undefined || (!!plan && comparePlanShown(plan, c));
     },
     ...COMPARE_PLAN_GATES
   },
@@ -4420,11 +4421,16 @@ function codeLinks(
     if (which === 'shell.header' && key === 'noticeLink' && !headerNoticeLinkNamed(props)) continue;
     take(def.properties, props, key, { text: schema.label, shown: false }, `${placement}:${key}`);
     // An object's fields, each named by the label field beside it, else by the object's name. The comparison's third
-    // plan shows nothing without a name.
+    // and fourth plans show nothing without a name.
     if (schema.type === 'object') {
       const obj = props[key];
       if (!obj || typeof obj !== 'object' || Array.isArray(obj)) continue;
-      if (key === 'planThree' && def.componentId === 'pricing.compare' && rendersAsShipped(def) && !words((obj as { name?: unknown }).name))
+      if (
+        def.componentId === 'pricing.compare' &&
+        COMPARE_PLANS.some((p) => p.optional && p.prop === key) &&
+        rendersAsShipped(def) &&
+        !words((obj as { name?: unknown }).name)
+      )
         continue;
       for (const f of Object.keys(schema.fields))
         take(schema.fields, obj as Record<string, unknown>, f, { text: schema.label, shown: false }, `${placement}:${key}:${f}`, true);

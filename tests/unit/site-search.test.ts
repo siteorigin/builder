@@ -446,6 +446,61 @@ describe('site search index', () => {
     expect(priced).not.toContain('$350');
   });
 
+  it('lists the comparison’s fourth plan while it is named, after the second when the third is not', () => {
+    let s = withSearch();
+    const plan = (name: string, price: string) => ({
+      name,
+      price,
+      period: 'Per month',
+      actionLabel: '',
+      actionLink: { type: 'none', target: '' }
+    });
+    s = apply(s, [
+      {
+        type: 'node.insert',
+        owner: home(s),
+        componentId: 'pricing.compare',
+        props: {
+          planThree: plan(' ', 'THIRDPRICE'),
+          planFour: plan('Private office', '$1,150'),
+          features: [
+            {
+              id: 'f1',
+              feature: 'Meeting rooms',
+              detail: '',
+              one: 'included',
+              oneNote: '',
+              two: 'text',
+              twoNote: 'Two hours a month',
+              three: 'text',
+              threeNote: 'THIRDNOTE',
+              four: 'text',
+              fourNote: 'Twelve hours a month'
+            }
+          ]
+        }
+      } as EditOperation
+    ]);
+    const text = () => pageText(s, s.pages[s.site.homePageId]).split('\n');
+    const lines = text();
+    for (const words of ['Private office', '$1,150', 'Twelve hours a month']) expect(lines).toContain(words);
+    expect(lines.indexOf('Design')).toBeLessThan(lines.indexOf('Private office'));
+    // Each feature's values in the plans' order, the second's before the fourth's.
+    expect(lines.indexOf('Two hours a month')).toBeGreaterThan(-1);
+    expect(lines.indexOf('Two hours a month')).toBeLessThan(lines.indexOf('Twelve hours a month'));
+    expect(lines).not.toContain('THIRDPRICE');
+    expect(lines).not.toContain('THIRDNOTE');
+    const compare = Object.values(s.pages[s.site.homePageId].nodes).find(
+      (n) => n.kind === 'instance' && s.components[(n as InstanceNode).definitionId]?.componentId === 'pricing.compare'
+    )!;
+    s = apply(s, [
+      { type: 'instance.setProp', owner: home(s), nodeId: compare.id, prop: 'planFour', field: 'name', value: '' } as EditOperation
+    ]);
+    const unnamed = text();
+    expect(unnamed).not.toContain('$1,150');
+    expect(unnamed).not.toContain('Twelve hours a month');
+  });
+
   it('keeps the words of a design around the page’s own content in the order they show (#1351)', () => {
     let s = withSearch();
     const spec: DesignSpec = {

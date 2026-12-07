@@ -59,6 +59,7 @@ import { checkVideoValue } from '@shared/video';
 import { parseEmbedUrl } from '@shared/embed';
 import { visitorTextFor } from '@shared/visitor-text';
 import { pageLanguage } from '@shared/languages';
+import { shownComparePlans } from './compare-plans';
 
 /** What the Markdown of one document is written for. */
 export interface MarkdownContext {
@@ -483,7 +484,7 @@ export function pageMarkdown(
 
   /**
    * Foundation's comparison of plans, as the release shows it: its introduction, then a table of the plans (the third
-   * only while it is named, the recommended one marked) with their prices, each feature's value for each, and their
+   * and fourth only while they are named, the recommended one marked) with their prices, each feature's value for each, and their
    * buttons, then its note. A part its placement hides at every size is left out, as the site leaves it out.
    */
   const compare = (def: ComponentDefinition, props: Record<string, unknown>, n: InstanceNode, scope: Scope) => {
@@ -499,20 +500,7 @@ export function pageMarkdown(
     const chosen = selectedVariants(def, n.variants).highlight;
     const picked = typeof chosen === 'string' ? chosen : evaluate(chosen, scope);
     const highlight = axis && typeof picked === 'string' && Object.hasOwn(axis.options, picked) ? picked : axis?.default;
-    type Plan = {
-      key: 'one' | 'two' | 'three';
-      name?: unknown;
-      price?: unknown;
-      period?: unknown;
-      actionLabel?: unknown;
-      actionLink?: unknown;
-    };
-    const plans: Plan[] = (['one', 'two', 'three'] as const)
-      .map((key) => {
-        const v = props[`plan${key[0].toUpperCase()}${key.slice(1)}`];
-        return { ...(v && typeof v === 'object' ? (v as Omit<Plan, 'key'>) : {}), key };
-      })
-      .filter((p) => p.key !== 'three' || text(p.name));
+    const plans = shownComparePlans(props, (name) => !!text(name));
     // A row's value the placement never set is its field's default, as the site fills it in.
     const schema = def.properties.features;
     const fields = schema?.type === 'list' ? schema.fields : {};
