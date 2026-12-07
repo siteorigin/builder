@@ -5,6 +5,7 @@
  * anatomy (label, control, hint or error), so a reference reads like its neighbours, and what a reference names is
  * said by name, with drafts, entries of one title and entries that have gone told apart.
  */
+import { entryByline } from '@shared/authors';
 import './PostTerms.css';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
@@ -551,7 +552,7 @@ function ReferenceValue({
   const shown =
     many && needle
       ? options.filter((o) =>
-          `${o.title} ${named(o.id).more} ${o.publishedAt} ${formatCalendarDate(o.publishedAt, state.site.language)} ${o.slug} ${o.author ?? ''}`
+          `${o.title} ${named(o.id).more} ${o.publishedAt} ${formatCalendarDate(o.publishedAt, state.site.language)} ${o.slug} ${entryByline(state, o)}`
             .toLowerCase()
             .includes(needle)
         )

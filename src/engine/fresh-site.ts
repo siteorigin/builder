@@ -3,7 +3,8 @@
  * who reuses one client's site for the next. The pages, designs, styles, collections and media stay; what belonged to
  * the first client goes: the site's name (the copy's own now), its public address, its publisher and their contact
  * details, analytics, search engine verification, the addresses kept working for old links and the ones the website
- * was exported with, where its contact forms send, and the private brief and to-do list.
+ * was exported with, where its contact forms send, the private brief and to-do list, and the author directory with
+ * every post's credit to one of its authors (#4327).
  *
  * What is cleared is left for Project health to ask for again: the publisher and the public address are missing, the
  * places that showed the old contact details show the catalogue's samples, and each form still names its service but
@@ -14,6 +15,7 @@ import type { ComponentDefinition, GraphNode, NodeTree, ProjectState, PropSchema
 import { isBinding } from '@shared/types';
 import { FORM_DESTINATIONS, TURNSTILE_PROP, isFormContract, sendsFormMessages } from '@shared/form-contract';
 import { carrySiteName, siteNameText } from '@shared/site-name';
+import { isProfileCredit } from '@shared/authors';
 import { resetBusinessDetails } from './business-details';
 import { enclosingRepeatProp, templateTrees } from './tree';
 
@@ -50,8 +52,19 @@ export function startFreshSite(state: ProjectState, name: string): string | null
   for (const page of Object.values(state.pages)) delete page.liveAddress;
   delete state.brief;
   delete state.tasks;
-  // The first client's writers are theirs, as their publisher is (#4325).
+  // The first client's writers are theirs, as their publisher is (#4325): no post is credited to one, nor any
+  // collection's new posts (#4327). A name a post wrote out stays with its words.
   delete state.authors;
+  for (const c of Object.values(state.collections ?? {})) {
+    if (!isRecord(c)) continue;
+    if (isRecord(c.settings)) delete c.settings.defaultAuthorId;
+    for (const entry of Object.values(isRecord(c.entries) ? c.entries : {})) {
+      if (!isRecord(entry) || !Array.isArray(entry.authors)) continue;
+      const written = entry.authors.filter((credit) => !isProfileCredit(credit));
+      if (written.length) entry.authors = written;
+      else delete entry.authors;
+    }
+  }
   clearFormDestinations(state);
   return null;
 }

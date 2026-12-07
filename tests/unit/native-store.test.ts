@@ -189,7 +189,8 @@ describe('sharing a project’s native binaries', () => {
     expect(readFileSync(storedBinding(), 'utf8')).toBe('rolldown native code');
   });
 
-  it.skipIf(process.getuid?.() === 0)(
+  // Windows will not rename over a file held open, so there the project keeps its own: the store is macOS's alone.
+  it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
     'never stores the file npm wrote, so a write through one already open cannot reach the others',
     async () => {
       const a = project('a');

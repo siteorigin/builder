@@ -162,7 +162,7 @@ export function previewProject(
         entryId: `en_preview${i}`,
         ...post,
         ...picture,
-        author: 'Studio team',
+        authors: [{ credit: 'Studio team' }],
         draft: false
       });
     }

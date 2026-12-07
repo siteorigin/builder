@@ -171,12 +171,13 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
 /** What each section reached by a `siteSection` destination is called, as its heading in Site settings says. */
 export const SITE_SECTION_NAMES: Record<Extract<EditorDestination, { kind: 'siteSection' }>['section'], string> = {
   'site-deployment': SITE_SETTINGS_SECTION_NAMES['site-deployment'],
-  'site-endpoints': SITE_SETTINGS_SECTION_NAMES['site-endpoints']
+  'site-endpoints': SITE_SETTINGS_SECTION_NAMES['site-endpoints'],
+  'site-shopify': SITE_SETTINGS_SECTION_NAMES['site-shopify']
 };
 
 /**
- * Open Deployment or API endpoints in Site settings (#2141), turning Developer mode on first when the section shows only
- * with it. A guest is told the section is the host's, and a project in Content mode that Site settings is held; neither
+ * Open Deployment, API endpoints or the Shopify store in Site settings (#2141, #4224), turning Developer mode on first
+ * when the section shows only with it. A guest is told the section is the host's, and a project in Content mode that Site settings is held; neither
  * changes a setting or closes the dialog that asked. A setting that could not be saved is said, and nothing moves.
  */
 async function openSiteSection(section: Extract<EditorDestination, { kind: 'siteSection' }>['section']) {

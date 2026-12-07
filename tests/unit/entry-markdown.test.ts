@@ -44,7 +44,7 @@ describe('entryMarkdown', () => {
   it('writes a published article’s standard fields in the keys the folder import reads', () => {
     const { text, mediaOmitted } = copy({
       updatedAt: '2026-03-09',
-      author: 'Ana Ruiz',
+      authors: [{ credit: 'Ana Ruiz' }],
       excerpt: 'A short summary.',
       terms: { categories: ['news', 'guides'], tags: ['clay'] }
     });
@@ -82,7 +82,7 @@ describe('entryMarkdown', () => {
     const title = `"Hello": it's #1 — {a} [b] & *c* | d > e % @f \`g\` \\ back\u00a0slash\u2028next\u0085end`;
     const excerpt = 'First line\n---\n  indented: true\n\nlast\ttab';
     const author = 'yes';
-    const { text } = copy({ title, excerpt, author });
+    const { text } = copy({ title, excerpt, authors: [{ credit: author }] });
     // Nothing in a value closes the front matter early.
     expect(text.split('\n').filter((l) => l === '---')).toHaveLength(2);
     const { yaml, builder } = front(text);

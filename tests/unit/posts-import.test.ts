@@ -823,10 +823,11 @@ describe('planning an import', () => {
       tags: { label: 'Tags', terms: { bread: { label: 'Bread' } } }
     });
     const entries = Object.values(posts.entries);
-    expect(entries.map((e) => [e.title, e.slug, e.publishedAt, e.draft, e.author])).toEqual([
-      ['Winter workshop & tasting', 'winter-workshop', '2019-03-01', false, 'Sam Baker'],
-      ['Spring menu', 'spring-menu', '2019-04-02', false, 'Sam Baker'],
-      ['Summer plans', 'summer-plans', '2026-11-24', true, 'Sam Baker']
+    const sam = [{ credit: 'Sam Baker' }];
+    expect(entries.map((e) => [e.title, e.slug, e.publishedAt, e.draft, e.authors])).toEqual([
+      ['Winter workshop & tasting', 'winter-workshop', '2019-03-01', false, sam],
+      ['Spring menu', 'spring-menu', '2019-04-02', false, sam],
+      ['Summer plans', 'summer-plans', '2026-11-24', true, sam]
     ]);
     const [winter, spring] = entries;
     expect(winter.terms).toEqual({ categories: ['news', 'workshops'], tags: ['bread'] });

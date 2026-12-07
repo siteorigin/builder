@@ -463,6 +463,8 @@ describe('the app’s whole set, as the selector takes and lists it (#3342)', ()
     const json = envVarsJson(vars);
     expect(new Map(Object.entries(JSON.parse(json) as Record<string, string>))).toEqual(vars);
     const command = envCommand(APP, vars);
+    // The shells are a web server account's own: Windows has none of them to run the command in.
+    if (process.platform === 'win32') return;
     // Each shell present here runs it with printf in the selector's place: the last word it prints is the set as sent.
     const shells = [
       '/bin/sh',

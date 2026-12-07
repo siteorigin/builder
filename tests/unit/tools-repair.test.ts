@@ -351,7 +351,8 @@ describe('website tools set up again at open', () => {
 
     await repair();
     expect(await dependenciesReady(project)).toBe(true);
-    expect(lstatSync(join(project, 'vendor-bin', 'cli-tool')).isSymbolicLink()).toBe(true);
+    // npm's command is a link, or on Windows a shim it writes.
+    expect(lstatSync(join(project, 'vendor-bin', 'cli-tool')).isSymbolicLink()).toBe(process.platform !== 'win32');
     // The link itself went: no package left has a command.
     expect(existsSync(at('.bin'))).toBe(false);
   });
@@ -386,7 +387,11 @@ describe('website tools set up again at open', () => {
     const before = await setUp({ ...tools(), 'cli-a': cli('cli-a'), 'cli-b': cli('cli-b') });
     const nativePackage = hold('native-tool/index.js');
     // The command is the one package's: the lock drops that one, and keeps the other.
-    const owner = readlinkSync(at('.bin/shared-cli')).includes('cli-a') ? 'cli-a' : 'cli-b';
+    // Which package it starts: where the link leads, or what npm's shim on Windows names.
+    const command = at('.bin/shared-cli');
+    const leadsTo = process.platform === 'win32' ? readFileSync(command, 'utf8') : readlinkSync(command);
+    expect(leadsTo).toMatch(/cli-[ab]/);
+    const owner = leadsTo.includes('cli-a') ? 'cli-a' : 'cli-b';
     const { [owner]: _owner, ...rest } = before;
     writePackageFiles(rest);
 

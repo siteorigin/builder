@@ -35,6 +35,7 @@
  *
  * A collection whose entries have no text of their own (`hasBody: false`) has no `body` or `readingTime`.
  */
+import { entryByline } from './authors';
 import type {
   AudioValue,
   Collection,
@@ -307,7 +308,7 @@ export interface EntryNeighbours {
 
 /** Everything a template's binding reads beyond the entry itself. */
 export interface EntryReadContext {
-  state: Pick<ProjectState, 'site' | 'pages' | 'assets' | 'collections'>;
+  state: Pick<ProjectState, 'site' | 'pages' | 'assets' | 'collections' | 'authors'>;
   collection: Collection;
   entry: EntryDoc;
   neighbours: EntryNeighbours;
@@ -465,7 +466,8 @@ export function entryFieldValue(ctx: EntryReadContext, field: string, form: Entr
     case 'updatedAt':
       return date(entry.updatedAt);
     case 'author':
-      return str(entry.author);
+      // The byline its credits read as (#4327): '' for none, so a template's `when` on it hides it.
+      return entryByline(state, entry);
     case 'excerpt':
       return str(entry.excerpt);
     case 'featuredImage':

@@ -2627,6 +2627,11 @@ export interface CollectionDoc {
   description?: string;
   /** What one entry is called ("Team member" of "Team"), where the collection's name would read wrong. */
   singularName?: string;
+  /**
+   * The author of the site's directory a new entry made in the editor is credited to (#4327): an imported or synced
+   * one, or one made with its credits given (none among them), is credited as it says. Absent: no one.
+   */
+  defaultAuthorId?: string;
   /** Whether entries have text of their own (`body`). Absent: they do. A record without it keeps an empty body. */
   hasBody?: boolean;
   /** The pages the website has for it. Absent: an entry page each and an archive, as a blog has. */
@@ -2750,8 +2755,11 @@ export interface EntryDoc {
   updatedAt?: string;
   /** A draft stays in the project and keeps its address, but is left out of the website. */
   draft: boolean;
-  /** Who wrote it, shown as written. */
-  author?: string;
+  /**
+   * Who it is credited to, in order (#4327, shared/authors): a profile of the site's author directory by its ID, or a
+   * credit written out once ("Guest post by the Harbour Trust"). Absent: no one. Read as one line through entryByline.
+   */
+  authors?: EntryAuthorCredit[];
   excerpt?: string;
   /** A library image's asset ID. */
   featuredImage?: string;
@@ -2782,6 +2790,9 @@ export interface EntryDoc {
   /** The post it was imported from, so importing that site's later export or that folder again knows it (#1519, #2241). */
   imported?: EntryImport;
 }
+
+/** One credit of an entry's byline (#4327): an author of the site's directory, or a name written out for this entry alone. */
+export type EntryAuthorCredit = { authorId: string } | { credit: string };
 
 /**
  * What an entry was imported from: a WordPress post (the site's address, as its export names it, and the post's ID

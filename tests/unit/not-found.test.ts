@@ -43,6 +43,7 @@ import {
   settleServerHook,
   notFoundAddressWarning,
   notFoundHostNote,
+  notFoundHostSummary,
   notFoundPageProblem,
   ownNotFoundFileStop,
   pageRelativeAddresses,
@@ -1033,6 +1034,17 @@ describe('exporting the not-found page', () => {
       'have those hosts show /studio/404.html for missing addresses under /studio/. The .htaccess beside it, which Apache and LiteSpeed read, sets it as the 404 error document (ErrorDocument 404 /studio/404.html).'
     );
     expect(notFoundHostNote('/a/b-c')).toContain('ErrorDocument 404 /a/b-c/404.html');
+  });
+
+  it('#4115: summarises the hosting note in a sentence or two, shorter than the full note', () => {
+    const root = notFoundHostSummary('');
+    expect(root).toContain('Cloudflare Pages, Netlify and Vercel need nothing');
+    expect(root).toContain('any other host needs /404.html set as its 404 error document');
+    expect(root).not.toContain('public_html');
+    const sub = notFoundHostSummary('/studio');
+    expect(sub).toContain('Netlify and Vercel need /studio/404.html set up');
+    expect(sub).not.toMatch(/automatically/);
+    for (const base of ['', '/studio']) expect(notFoundHostSummary(base).length).toBeLessThan(notFoundHostNote(base).length / 2);
   });
 
   it('#1910: says the page changes language under a translated Home, so the host must show it at the missing address', () => {

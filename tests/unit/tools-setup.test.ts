@@ -2113,22 +2113,16 @@ describe('a new project’s tools, installed beside it while it is made', () => 
       it('gives a project with another version of a native package its own stored copy', async () => {
         await setUp(project);
         const [bumped] = mac.filter((p) => p.native).map((p) => p.location.replace(/^.*node_modules\//, ''));
+        // The package's folder as this system writes it: a scoped name is two folders.
+        const inBumped = (f: string) => f.includes(join(bumped));
         npm.install = named((name) => (name === bumped ? '1.0.1' : '1.0.0'));
         const other = second();
         await setUp(other);
         for (const f of bindings()) {
-          if (f.includes(bumped)) expect(ino(other, f)).not.toBe(ino(project, f));
+          if (inBumped(f)) expect(ino(other, f)).not.toBe(ino(project, f));
           else expect(ino(other, f)).toBe(ino(project, f));
         }
-        expect(
-          readFileSync(
-            join(
-              other,
-              bindings().find((f) => f.includes(bumped))!
-            ),
-            'utf8'
-          )
-        ).toBe(`${bumped}@1.0.1 native code`);
+        expect(readFileSync(join(other, bindings().find(inBumped)!), 'utf8')).toBe(`${bumped}@1.0.1 native code`);
         expect(readdirSync(store())).toHaveLength(bindings().length + 1);
       });
 

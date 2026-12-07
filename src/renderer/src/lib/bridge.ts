@@ -33,14 +33,15 @@ const MAX_MESSAGE_CHARS = 200_000;
 const MAX_NAVIGATION_CHARS = 100;
 
 /**
- * Reports about the page as the frame shows it (picks, the pointer, geometry, an inspection): one from a navigation the
+ * Reports about the page as the frame shows it (picks, the pointer, geometry, an inspection, a click on a shop section's
+ * way to its store): one from a navigation the
  * editor has moved past, or from a revision older than the page has since reported showing, describes something no
  * longer there and is dropped. A measurement the editor waits on (`measured`, `spaceMeasured`, `pointed`) is let
  * through for its waiter to settle as unmeasured when `staleFor` says so, so nothing waits on an answer never coming.
  * Everything else keeps its own checks: an inline edit's commit or cancel is matched to the edit it ends and checked
  * against the project before it is applied, so it is kept for recovery whatever page or revision it comes from.
  */
-const VIEW_MESSAGES = new Set(['select', 'dblclick', 'contextmenu', 'hover', 'key', 'rects', 'inspectResult']);
+const VIEW_MESSAGES = new Set(['select', 'dblclick', 'contextmenu', 'hover', 'key', 'rects', 'inspectResult', 'openShopifySettings']);
 /** Reports that move the view on within the document the frame shows: only that document's count. */
 const VIEW_UPDATES = new Set(['navigated', 'revisionApplied']);
 

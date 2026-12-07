@@ -69,7 +69,7 @@ function project(): { state: ProjectState; table: { nodeId: string; prop: string
       collectionId: 'posts',
       entryId: 'en_news',
       title: `${NAME} news`,
-      author: `${NAME} staff`,
+      authors: [{ credit: `${NAME} staff` }],
       excerpt: `${NAME} and ${NAME} again.`,
       body
     }
@@ -249,7 +249,7 @@ describe('replace_site_text', () => {
     // The post's words change with their bold, and its link stays where it was.
     const entry = s.collections.posts.entries.en_news;
     expect(entry.title).toBe('North Studio news');
-    expect(entry.author).toBe('North Studio staff');
+    expect(entry.authors).toEqual([{ credit: 'North Studio staff' }]);
     expect(entry.excerpt).toBe('North Studio and North Studio again.');
     expect(entry.body).toEqual([
       {

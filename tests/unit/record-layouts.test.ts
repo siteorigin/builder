@@ -403,7 +403,7 @@ describe('a records index (#1857)', () => {
       type: 'entry.update',
       collectionId: 'properties',
       entryId: 'en_bastide',
-      author: 'Ana Ruiz'
+      authors: [{ credit: 'Ana Ruiz' }]
     } as EditOperation);
     const html = index(s);
     expect(html).toContain('Bastide de Lourmarin');

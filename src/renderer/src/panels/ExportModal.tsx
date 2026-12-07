@@ -2480,7 +2480,7 @@ export function ExportModal() {
             className={`scope-note export-result ${shown.ok ? 'shared' : 'danger'}`}
             role={shown.ok ? 'status' : 'alert'}
             data-report={shown.report}
-            aria-describedby={shown.ok && shown.hosting ? hostingId : undefined}
+            aria-describedby={shown.ok && shown.hosting ? (shown.hostingSummary ? `${hostingId}-summary` : hostingId) : undefined}
           >
             {shown.ok ? <CircleCheck /> : <CircleAlert />}
             <div className="export-note-body">
@@ -2578,7 +2578,17 @@ export function ExportModal() {
               <Info aria-hidden />
               <span className="export-note-body">
                 <strong>Publishing it</strong>
-                <span>{shown.hosting}</span>
+                {shown.hostingSummary ? (
+                  <>
+                    <span id={`${hostingId}-summary`}>{shown.hostingSummary}</span>
+                    <details className="export-hosting-steps">
+                      <summary>Show every host’s steps</summary>
+                      <span>{shown.hosting}</span>
+                    </details>
+                  </>
+                ) : (
+                  <span>{shown.hosting}</span>
+                )}
               </span>
             </div>
           )}

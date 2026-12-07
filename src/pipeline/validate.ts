@@ -2,7 +2,7 @@ import type { ExportNote } from '@shared/api';
 import { ASSET_ALT_UNCHECKED, altUnchecked } from '@shared/asset-alt';
 import { isLinkedFileKind } from '@shared/document-files';
 import { isCalendarDate } from '@shared/dates';
-import { projectAuthors } from '@shared/authors';
+import { danglingAuthorReferences, projectAuthors } from '@shared/authors';
 import { isLocalHostname, localAddressIn } from '@shared/local-address';
 import { storedCanonical } from '@shared/seo';
 import { findEntry } from '@shared/collections';
@@ -169,6 +169,7 @@ import {
   unresolvedShopifyBindings,
   unusedShopifyPlace
 } from '@engine/shopify-bindings';
+import { shopSectionsIn } from '@engine/shop-sections';
 import { productGridHiddenProps } from '@shared/product-grid';
 import { verificationProblems } from '@shared/site-verification';
 import {
@@ -416,8 +417,15 @@ export function coreValidation(state: ProjectState, cache?: ValidationCache): Co
     ...allTrees(state).flatMap((t) => keep.tree(t, 'shopifyBindings', () => treeShopifyBindings(t))),
     ...keep.shared('shopifyBindingDefaults', () => definitionShopifyBindings(state))
   ];
-  // One a placement's settings leave unused (a Product grid's other source) shows nothing from any store: not flagged.
-  for (const use of unresolvedShopifyBindings(state, bindings).filter((u) => !unusedShopifyPlace(state, u.place)))
+  // A shop section on a site with no store to read is said once, as that (SHOPIFY_UNCONNECTED, above): what it chose
+  // can be chosen again only once a store is connected, and is checked again then.
+  const storeless = new Set(
+    out.flatMap((d) => (d.code === SHOPIFY_UNCONNECTED && d.owner && d.nodeId ? [`${d.owner.kind}:${d.owner.id}|${d.nodeId}`] : []))
+  );
+  for (const use of unresolvedShopifyBindings(state, bindings)) {
+    if (!('definitionId' in use.place) && storeless.has(`${use.place.owner.kind}:${use.place.owner.id}|${use.place.nodeId}`)) continue;
+    // One a placement's settings leave unused (a Product grid's other source) shows nothing from any store: not flagged.
+    if (unusedShopifyPlace(state, use.place)) continue;
     out.push({
       severity: 'warning',
       code: 'SHOPIFY_BINDING_UNRESOLVED',
@@ -427,6 +435,7 @@ export function coreValidation(state: ProjectState, cache?: ValidationCache): Co
         : { owner: use.place.owner, nodeId: use.place.nodeId }),
       site: placeKey(use.place)
     });
+  }
   // The links to sections that do not exist go here (adviceValidation).
   const linksAt = out.length;
   append(
@@ -1378,6 +1387,7 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
         ? layoutPinProblems(state, tree)
         : [])
       out.push({ severity: 'warning', code: 'SECTION_EMPTY', message: `${label}: ${emptySectionMessage(e)}`, owner, nodeId: e.nodeId });
+    append(out, shopUnconnectedDiagnostics(state, owner, tree, label));
   }
   // Theme definitions are fixed theme data; a project component's own forms are checked like a page's.
   const inTheme = owner.kind === 'component' && state.components[owner.id]?.owner === 'theme';
@@ -1461,6 +1471,35 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
     }
   }
   return out;
+}
+
+/** Project health's finding for a shop section on a site with no Shopify store to read (#4224). */
+export const SHOPIFY_UNCONNECTED = 'SHOPIFY_UNCONNECTED';
+
+/**
+ * The shop sections a tree places while the site has no Shopify store it can read (#4224), each its own finding: the
+ * editor shows sample products in them, and the website shows visitors none. A section in a design is found where the
+ * design is placed, once for each place it shows one (`site` names the way to it). They go once a store is connected.
+ */
+function shopUnconnectedDiagnostics(state: ProjectState, owner: OwnerRef, tree: NodeTree, label: string): Diagnostic[] {
+  if (isShopifyConnection(state.site.shopify)) return [];
+  const store =
+    state.site.shopify === undefined ? 'the site is not connected to a Shopify store' : 'the site’s Shopify connection cannot be used';
+  return Object.values(tree.nodes).flatMap((n) =>
+    n.kind === 'instance' && Object.hasOwn(state.components, n.definitionId)
+      ? shopSectionsIn(state, state.components[n.definitionId]).map(({ path, def }): Diagnostic => {
+          const where = path.length ? `${def.name} in ${displayName(state, n)}` : displayName(state, n);
+          return {
+            severity: 'warning',
+            code: SHOPIFY_UNCONNECTED,
+            message: `${label}: ${store}, so visitors will see no products in ${where}. The editor shows sample products there until a store is connected in Site settings > Shopify store.`,
+            owner,
+            nodeId: n.id,
+            ...(path.length ? { site: `${n.id}|${path.join('|')}` } : {})
+          };
+        })
+      : []
+  );
 }
 
 /**
@@ -1576,6 +1615,19 @@ function defaultDiagnostics(state: ProjectState): Diagnostic[] {
   picture(state.site.identity?.logo, 'The site’s logo', 'logo');
   for (const p of Object.values(state.pages))
     picture(p.seo?.socialImage, `${p.title}: the page’s sharing image`, 'socialImage', { kind: 'page', id: p.id });
+  // Each author a post credits, or a collection gives its new posts, is in the directory (#4327): no edit leaves one
+  // out (applyOperations), but a hand edit or a document copied in from elsewhere can.
+  for (const r of danglingAuthorReferences(state))
+    out.push({
+      severity: 'warning',
+      code: 'AUTHOR_MISSING',
+      message:
+        r.kind === 'entry'
+          ? `“${r.title}” credits an author the site’s author directory does not have (${r.authorId}), so its byline leaves them out. Credit someone else.`
+          : `${r.name} gives new entries an author the site’s author directory does not have (${r.authorId}). Choose another default author.`,
+      owner: r.kind === 'entry' ? { kind: 'entry', id: r.entryId } : { kind: 'collection', id: r.collectionId },
+      site: r.kind === 'entry' ? `authors:${r.authorId}` : `defaultAuthorId:${r.authorId}`
+    });
   // Each author's portrait (#4325): a picture of the library's, so one whose image has gone is a problem too (an AI
   // turn undone on its own that added it, a library changed outside the app).
   for (const a of Object.values(projectAuthors(state))) {

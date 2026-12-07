@@ -197,6 +197,10 @@ import { electronUpdater, svelteCompiler } from './lazy-packages';
 import { reducedMotionPreview, type ReducedMotionPreview } from './reduced-motion-preview';
 import type { ComponentDefinition } from '@shared/types';
 import { AppClipboard } from './app-clipboard';
+import { keepLinkTargetsOnRemove } from '../runtime/windows-remove';
+
+// Before anything is removed: on Windows a folder removed must not take what a junction in it leads to.
+keepLinkTargetsOnRemove();
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** Load the Svelte compiler ahead of the first open; a failure here is left for the check that needs it to report. */

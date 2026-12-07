@@ -61,7 +61,11 @@ function taggedSite() {
         tags: { label: 'Tags', terms: { wheel: { label: 'Wheel, throwing' }, glaze: { label: 'Glazing' } } }
       }
     },
-    updatePost({ author: 'Ana Ruiz', updatedAt: '2027-03-10', terms: { categories: ['classes', 'news'], tags: ['wheel', 'glaze'] } })
+    updatePost({
+      authors: [{ credit: 'Ana Ruiz' }],
+      updatedAt: '2027-03-10',
+      terms: { categories: ['classes', 'news'], tags: ['wheel', 'glaze'] }
+    })
   );
   return { state: s, services };
 }

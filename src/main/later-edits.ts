@@ -1,7 +1,8 @@
+import { entryAuthorIds, entryByline } from '@shared/authors';
 import { createHash } from 'node:crypto';
 import { publishedState } from '@engine/published-state';
 import type { UnexportedChanges } from '@shared/api';
-import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
+import type { AssetRecord, CollectionDoc, ComponentDefinition, ProjectState } from '@shared/types';
 import type { EndpointDigest } from './project/endpoints';
 
 /**
@@ -76,6 +77,9 @@ const assetPart = ({ variants: _variants, copiesPending: _pending, altSuggestion
   own
 );
 
+/** A collection's settings as their part: without who new posts are credited to (#4327), which no page shows. */
+const settingsPart = ({ defaultAuthorId: _defaultAuthorId, ...own }: CollectionDoc) => (void _defaultAuthorId, own);
+
 const prints = new WeakMap<ProjectState, WebsitePrint>();
 
 /** The print of the website `state` would build now (see WebsitePrint). */
@@ -91,9 +95,18 @@ export function websitePrint(state: ProjectState): WebsitePrint {
   for (const [cid, collection] of Object.entries(live.collections ?? {})) {
     if (!collection || typeof collection !== 'object') continue;
     const { entries, settings } = collection;
-    print[`collection:${cid}`] = { h: digest(settings), n: settings?.name || cid };
+    // Read as before without one, so a collection that never had a default prints as it always did.
+    print[`collection:${cid}`] = {
+      h: digest(settings?.defaultAuthorId === undefined ? settings : settingsPart(settings)),
+      n: settings?.name || cid
+    };
     for (const [eid, entry] of Object.entries(entries ?? {}))
-      print[`entry:${eid}`] = { h: digest(entry), n: typeof entry?.title === 'string' ? entry.title : eid, c: cid };
+      print[`entry:${eid}`] = {
+        // An entry crediting an author of the directory reads their name now (#4327): renamed, its page reads otherwise.
+        h: entryAuthorIds(entry).length ? digest(JSON.stringify([entry, entryByline(live, entry)])) : digest(entry),
+        n: typeof entry?.title === 'string' ? entry.title : eid,
+        c: cid
+      };
   }
   for (const [id, component] of Object.entries(live.components))
     if (component && typeof component === 'object')

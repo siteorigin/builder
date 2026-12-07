@@ -2,6 +2,7 @@
  * The Posts workspace: a collection's entries listed for finding and sorting, and the operations its buttons send.
  * Plain functions over the project, tested without a renderer; the panel and the writer call them.
  */
+import { entryByline } from '@shared/authors';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import type { Collection, CollectionFieldSchema, EntryDoc, ProjectState, RichText } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
@@ -368,14 +369,16 @@ export function postCounts(collection: Collection): Record<PostStatus, number> {
 /**
  * The collection's posts that match `query` (in the title, address, author, excerpt, text, terms or field values,
  * ignoring case and accents) and `filter`, in `sort`'s order. Ties keep the collection's own order, so rows never trade
- * places on their own. `collections` are the project's, for the titles of the entries a reference field names.
+ * places on their own. `collections` are the project's, for the titles of the entries a reference field names, and
+ * `directory` its author directory, for the names a byline credits (#4327).
  */
 export function postRows(
   collection: Collection,
   query: string,
   sort: PostSort,
   filter: PostFilter = {},
-  collections: Record<string, Collection> = {}
+  collections: Record<string, Collection> = {},
+  directory: Pick<ProjectState, 'authors'> = {}
 ): PostRow[] {
   const q = words(query.trim());
   const ordered = orderedEntries(collection).filter((e) => !!e && typeof e === 'object' && kept(e, filter));
@@ -384,7 +387,7 @@ export function postRows(
   const fields = (e: EntryDoc): Record<(typeof POST_FIELDS)[number], unknown> => ({
     title: e.title,
     route: entryRoute(collection, e) ?? e.slug,
-    author: e.author,
+    author: entryByline(directory, e),
     excerpt: e.excerpt
   });
   const matchOf = (e: EntryDoc): { field: PostField; text: string; label?: string } | undefined => {
@@ -493,7 +496,8 @@ export function duplicatePostOps(state: ProjectState, ref: PostRef): { ops: Edit
     body: structuredClone(e.body),
     terms: structuredClone(e.terms ?? {}),
     values: structuredClone(e.values ?? {}),
-    ...(e.author ? { author: e.author } : {}),
+    // Credited as the post is, or to no one as it is: never to the collection's default author (#4327).
+    authors: Array.isArray(e.authors) && e.authors.length ? structuredClone(e.authors) : null,
     ...(e.excerpt ? { excerpt: e.excerpt } : {}),
     ...(e.featuredImage ? { featuredImage: e.featuredImage } : {}),
     // Its own words for the picture, never the library's suggestion, which the copy follows as the post does.

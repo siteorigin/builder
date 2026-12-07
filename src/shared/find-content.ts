@@ -3,10 +3,12 @@
  * shared header and footer, each labelled by page, section and field. A replacement is one batch of ordinary edits,
  * reviewed against a dry run first, so it undoes in one step and shows every text and destination it changes.
  */
+import { entryByline, soleWrittenCredit, writtenCredits } from './authors';
 import { RSS_HREF } from '@shared/rss-files';
 import { storefrontPath } from '@shared/storefront/routes';
 import type { EditorDestination } from '@shared/api';
 import type {
+  EntryAuthorCredit,
   ElementRef,
   GraphNode,
   ImageValue,
@@ -613,7 +615,8 @@ function entryFields(state: ProjectState): ContentField[] {
         });
       const fields: Array<[EntryField, unknown]> = [
         ['title', e.title],
-        ['author', e.author],
+        // Its byline as visitors read it (#4327); one name written out alone is words to replace like any other.
+        ['author', entryByline(state, e)],
         ['excerpt', e.excerpt],
         ...(bodied ? ([['body', e.body]] as Array<[EntryField, unknown]>) : []),
         ...(paged
@@ -632,7 +635,11 @@ function entryFields(state: ProjectState): ContentField[] {
             : typeof value !== 'string' || !value.trim()
         )
           continue;
-        const held = rich ? textProblem(state, value) : null;
+        const held = rich
+          ? textProblem(state, value)
+          : field === 'author' && soleWrittenCredit(e) === null
+            ? { problem: CREDITS_HELD, unreadable: false }
+            : null;
         out.push({
           key: JSON.stringify(['entry', c.settings.id, e.id, 'text', field]),
           owner: { kind: 'entry', id: e.id, collectionId: c.settings.id },
@@ -1604,7 +1611,10 @@ function shownBy(state: ProjectState, fields: ContentField[]): Map<string, { fie
 /** The longest title and excerpt an entry edit takes (see entry.update in @shared/ops). */
 const ENTRY_TITLE_MAX = 200;
 const ENTRY_EXCERPT_MAX = 320;
-const ENTRY_AUTHOR_MAX = 80;
+const ENTRY_AUTHOR_MAX = TEXT_LIMITS.entryCredit;
+
+/** Why a byline that credits an author of the site's directory, or several names, is not replaced as words (#4327). */
+const CREDITS_HELD = 'Its byline credits an author of the site’s directory or several names, so change it in the post’s details.';
 const clipped = (t: string) => (t.length > 60 ? `${t.slice(0, 60)}…` : t);
 
 /** The error a dry run raised, without the batch position the project adds for its own logs. */
@@ -1859,7 +1869,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     // As the entry edit stores them: trimmed, and an excerpt left empty removed.
     const edit: {
       title?: string;
-      author?: string | null;
+      authors?: EntryAuthorCredit[] | null;
       excerpt?: string | null;
       body?: RichText;
       seoTitle?: string;
@@ -1886,7 +1896,10 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       if (title !== entry?.title) edit.title = title;
     }
     if (e.value.author !== undefined) {
-      const author = e.value.author.trim();
+      const author = e.value.author.replace(/\s+/g, ' ').trim();
+      // Only a byline of one name written out is replaced as words (#4327): who else it credits is the post's to say.
+      const was = soleWrittenCredit(entry);
+      if (was === null) return { operations: [], changes: [], error: `${name}: ${CREDITS_HELD}`, skipped };
       if (author.length > ENTRY_AUTHOR_MAX)
         return {
           operations: [],
@@ -1894,7 +1907,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
           error: `Replacing would make the author of ${name} longer than ${ENTRY_AUTHOR_MAX} characters. Use shorter words, or leave that match out.`,
           skipped
         };
-      if (author !== (entry?.author ?? '')) edit.author = author || null;
+      if (author !== was.trim()) edit.authors = writtenCredits(author);
     }
     if (e.value.excerpt !== undefined) {
       const excerpt = e.value.excerpt.trim();
@@ -1947,7 +1960,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     if (e.values) edit.values = e.values;
     const stores: Record<Exclude<EntryField, 'value'>, keyof typeof edit> = {
       title: 'title',
-      author: 'author',
+      author: 'authors',
       excerpt: 'excerpt',
       body: 'body',
       seoTitle: 'seoTitle',

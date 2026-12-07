@@ -77,6 +77,7 @@ import { archivePresetProblem, type ArchivePreset } from '@shared/archive-preset
 import { archiveSortOf, archiveSortProblem } from '@shared/archive-sort';
 import { checkCollectionStructuredData, isEntryStructuredType, prunedStructuredData } from '@shared/entry-structured-data';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
+import { AUTHOR_ID_RE, entryCreditsProblem, storedCredits } from '@shared/authors';
 import { addressSlug, isDeviceName, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
 import { articleOnly, isImageBlock, isRichBlock, type RichImageBlock } from '@shared/richtext';
 import { newId } from '@shared/ids';
@@ -874,7 +875,10 @@ function pagesOf(input: CollectionPages): CollectionPages {
 }
 
 /** The settings that say what a collection is, as given: its kind, what one entry is called, and what its index says of itself. */
-function applyIdentity(settings: CollectionDoc, op: Pick<Op<'collection.update'>, 'kind' | 'singularName' | 'description'>) {
+function applyIdentity(
+  settings: CollectionDoc,
+  op: Pick<Op<'collection.update'>, 'kind' | 'singularName' | 'description' | 'defaultAuthorId'>
+) {
   if (op.description !== undefined) {
     const description = descriptionOf(op.description);
     if (description) settings.description = description;
@@ -888,6 +892,14 @@ function applyIdentity(settings: CollectionDoc, op: Pick<Op<'collection.update'>
     const name = op.singularName?.trim();
     if (name) settings.singularName = name;
     else delete settings.singularName;
+  }
+  // Whether the directory has that author is checked once the batch is done (applyOperations), so one batch can add
+  // an author and make them the default, in either order.
+  if (op.defaultAuthorId === null) delete settings.defaultAuthorId;
+  else if (op.defaultAuthorId !== undefined) {
+    if (!AUTHOR_ID_RE.test(op.defaultAuthorId))
+      fail(`"${op.defaultAuthorId.slice(0, 40)}" is no author’s ID: au_ followed by lowercase letters and numbers.`);
+    settings.defaultAuthorId = op.defaultAuthorId;
   }
 }
 
@@ -1689,7 +1701,7 @@ type EntryFields = Partial<
     | 'publishedAt'
     | 'updatedAt'
     | 'draft'
-    | 'author'
+    | 'authors'
     | 'excerpt'
     | 'featuredImage'
     | 'featuredImageAlt'
@@ -1732,12 +1744,18 @@ function applyEntryFields(
   if (op.updatedAt === null) delete entry.updatedAt;
   else if (op.updatedAt !== undefined) entry.updatedAt = date(op.updatedAt, 'The revision date');
   if (op.draft !== undefined) entry.draft = op.draft;
-  for (const k of ['author', 'excerpt'] as const) {
-    const v = op[k];
-    if (v === undefined) continue;
-    const t = v?.trim();
-    if (t) entry[k] = t;
-    else delete entry[k];
+  // Its credits are replaced whole, in the order given; whether each author is in the directory is checked once the
+  // batch is done (applyOperations), so one batch can remove an author and credit their posts to another in any order.
+  if (op.authors === null) delete entry.authors;
+  else if (op.authors !== undefined) {
+    const problem = entryCreditsProblem(op.authors);
+    if (problem) fail(`${label}: ${problem}`);
+    entry.authors = storedCredits(op.authors);
+  }
+  if (op.excerpt !== undefined) {
+    const t = op.excerpt?.trim();
+    if (t) entry.excerpt = t;
+    else delete entry.excerpt;
   }
   // A featured image's description is of that one picture: it goes with it, and another picture given without one
   // starts with none of its own, showing the library's suggestion for it.
@@ -1933,7 +1951,17 @@ function entryResult(c: Collection, entry: EntryDoc): OpResult {
   return { collectionId: c.settings.id, entryId: entry.id, slug: entry.slug, ...(route !== undefined ? { route } : {}) };
 }
 
-export function entryCreate(state: ProjectState, op: Op<'entry.create'>, sync?: { collectionId: string }): OpResult {
+/**
+ * Adds an entry. One made in the editor and given no credits of its own is credited to its collection's default author
+ * (#4327); one given `authors: null`, one imported (`imported`), one a sync writes and one a live session's guest adds
+ * (`guest`: an author's credit is the host's to give) are credited only as they say.
+ */
+export function entryCreate(
+  state: ProjectState,
+  op: Op<'entry.create'>,
+  sync?: { collectionId: string },
+  opts: { guest?: boolean } = {}
+): OpResult {
   const c = getCollection(state, op.collectionId);
   refuseSynced(c, 'added to', sync);
   const id = op.entryId ?? newId('en');
@@ -1961,7 +1989,12 @@ export function entryCreate(state: ProjectState, op: Op<'entry.create'>, sync?: 
   // An old address kept for this ID (a document edited by hand) is the entry's own again.
   const route = entryRoute(c, entry);
   if (route !== undefined) claimOwnAddresses(state, new Map([[route.toLowerCase(), id]]));
-  applyEntryFields(state, c, entry, { ...op, slug: undefined });
+  const defaultAuthorId = c.settings.defaultAuthorId;
+  const credited =
+    op.authors === undefined && op.imported === undefined && !sync && !opts.guest && typeof defaultAuthorId === 'string'
+      ? { authors: [{ authorId: defaultAuthorId }] }
+      : {};
+  applyEntryFields(state, c, entry, { ...op, ...credited, slug: undefined });
   if (op.redirectFrom !== undefined) keepOldAddress(state, c, entry, op.redirectFrom);
   if (op.imported !== undefined) setImported(entry, op.imported);
   if (Array.isArray(c.settings.entryOrder)) c.settings.entryOrder.push(id);
@@ -2385,6 +2418,10 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
           owner: eo,
           site: 'body'
         });
+      // Its byline (#4327): the website shows what it can read of a damaged one, and no author missing from the directory.
+      const creditsProblem = e.authors !== undefined ? entryCreditsProblem(e.authors) : null;
+      if (creditsProblem)
+        out.push({ severity: 'warning', code: 'ENTRY_AUTHORS_INVALID', message: `${what}: ${creditsProblem}`, owner: eo, site: 'authors' });
       const sourceProblem = e.source !== undefined ? entrySourceProblem(e.source) : null;
       if (sourceProblem)
         out.push({ severity: 'warning', code: 'ENTRY_SOURCE_INVALID', message: `${what}: ${sourceProblem}`, owner: eo, site: 'source' });
@@ -2855,6 +2892,8 @@ function collectionSettingProblem(s: CollectionDoc): string | null {
   if (s.kind !== undefined && !COLLECTION_KINDS.includes(s.kind)) return `its kind is not ${COLLECTION_KINDS.join(' or ')}.`;
   if (s.singularName !== undefined && (typeof s.singularName !== 'string' || !s.singularName.trim()))
     return 'what one entry is called is not a name.';
+  if (s.defaultAuthorId !== undefined && (typeof s.defaultAuthorId !== 'string' || !AUTHOR_ID_RE.test(s.defaultAuthorId)))
+    return 'its default author is not an author’s ID.';
   if (s.hasBody !== undefined && typeof s.hasBody !== 'boolean') return 'whether entries have text is not true or false.';
   if (s.rss !== undefined && typeof s.rss !== 'boolean') return 'whether its entries are in the RSS feed is not true or false.';
   if (s.rssContent !== undefined && !RSS_CONTENTS.includes(s.rssContent))

@@ -310,7 +310,7 @@ describe('project session', () => {
     expect(r.ok).toBe(false);
     // The move kept /contact/ working for Contact in site.json (#169), so the outside edit changed a document the
     // undo restores, and it is refused before anything else is checked.
-    expect(r.error?.message).toMatch(/Cannot undo "Move Contact" because siteorigin\/site\.json has changed since/);
+    expect(r.error?.message).toMatch(/Cannot undo "Move Contact" because the site settings, header or footer has changed since/);
     expect(again.state.pages[contactId].route).toBe('/sales/');
     expect(again.state.site.redirects).toEqual([{ from: '/contact/', pageId: aboutId }]);
     await again.close();
@@ -355,7 +355,7 @@ describe('project session', () => {
     // A page file added outside the app counts too.
     writeFileSync(sitePath, JSON.stringify(site, null, 2) + '\n');
     writeFileSync(join(dir, 'siteorigin/pages/pg_outside.json'), readFileSync(join(dir, `siteorigin/pages/${aboutId}.json`), 'utf8'));
-    expect((await s.undo()).error?.message).toMatch(/pg_outside\.json changed outside the app/);
+    expect((await s.undo()).error?.message).toMatch(/a page changed outside the app/);
     rmSync(join(dir, 'siteorigin/pages/pg_outside.json'));
     expect((await s.undo()).ok).toBe(true);
     expect(s.state.pages[contactId].route).toBe('/contact/');

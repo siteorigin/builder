@@ -333,6 +333,14 @@ describe('the layout with a language version and the language switcher', () => {
       expect(layout.match(/\.\.\.otherLanguages\]/g)).toHaveLength(2);
       expect(layout).toMatch(/const otherLanguages = \$derived\(/);
       expect(layout).toContain('"Español"');
+      // The links say which language they lead to, and the header's link carries it to the anchor (#4161).
+      expect(layout).toContain('"lang":"es"');
+      const header = [...generateProject(on, { instrument }).values()]
+        .filter((c): c is string => typeof c === 'string' && c.includes('so-header__link'))
+        .join('\n');
+      expect(header).toContain('lang={item.lang}');
+      expect(header).toContain('hreflang={item.lang}');
+      expect(header).toContain('dir={item.dir}');
       expect(() => compile(layout, { generate: 'server', filename: LAYOUT, runes: true })).not.toThrow();
       expect(() => compile(layout, { generate: 'client', filename: LAYOUT, runes: true })).not.toThrow();
     }

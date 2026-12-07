@@ -999,47 +999,51 @@ describe('replacing an AppImage (#3870)', () => {
     return dir;
   };
 
-  it('copies the new image beside the old one and renames it in under the old name, keeping its permissions', async () => {
-    const dir = folder();
-    clearFs();
-    const copy = hold('copyFile');
-    let replacing: Promise<string> | null = null;
-    try {
-      const old = join(dir, 'Apps', 'siteorigin-builder-1.0.0-linux-x86_64.AppImage');
-      const downloaded = join(dir, 'cache', 'siteorigin-builder-1.1.0-linux-x86_64.AppImage');
-      writeFileSync(old, 'old');
-      chmodSync(old, 0o700);
-      writeFileSync(downloaded, 'new');
-      replacing = replaceAppImage(old, downloaded);
-      // Off the main thread (#4294): the copy is handed to the thread pool, exclusively, into a private folder beside
-      // the old image, and nothing is replaced while it runs.
-      const [from, to, mode] = await copy.called;
-      expect(from).toBe(downloaded);
-      expect(basename(String(to))).toBe('siteorigin-builder-1.0.0-linux-x86_64.AppImage');
-      expect(basename(dirname(String(to)))).toMatch(/^\.siteorigin-update-/);
-      expect(dirname(dirname(String(to)))).toBe(realpathOf(join(dir, 'Apps')));
-      expect(mode).toBe(constants.COPYFILE_EXCL);
-      await flush();
-      expect(readFileSync(old, 'utf8')).toBe('old');
-      expect(fsStep('rename')).not.toHaveBeenCalled();
-      copy.release();
-      const at = await replacing;
-      // Shortcuts to it, and its .home and .config folders, still find it.
-      expect(at).toBe(realpathOf(old));
-      expect(readFileSync(old, 'utf8')).toBe('new');
-      // Not opened up to others, and runnable by its owner.
-      expect(statSync(old).mode & 0o777).toBe(0o700);
-      // Nothing staged is left behind, and the download is untouched.
-      expect(readdirSync(join(dir, 'Apps'))).toEqual(['siteorigin-builder-1.0.0-linux-x86_64.AppImage']);
-      expect(readFileSync(downloaded, 'utf8')).toBe('new');
-    } finally {
-      copy.release();
-      await replacing?.catch(() => undefined);
-      rmSync(dir, { recursive: true, force: true });
+  // An AppImage is Linux's own, and these ask what only a POSIX file system keeps: Windows has no execute bit.
+  it.skipIf(process.platform === 'win32')(
+    'copies the new image beside the old one and renames it in under the old name, keeping its permissions',
+    async () => {
+      const dir = folder();
+      clearFs();
+      const copy = hold('copyFile');
+      let replacing: Promise<string> | null = null;
+      try {
+        const old = join(dir, 'Apps', 'siteorigin-builder-1.0.0-linux-x86_64.AppImage');
+        const downloaded = join(dir, 'cache', 'siteorigin-builder-1.1.0-linux-x86_64.AppImage');
+        writeFileSync(old, 'old');
+        chmodSync(old, 0o700);
+        writeFileSync(downloaded, 'new');
+        replacing = replaceAppImage(old, downloaded);
+        // Off the main thread (#4294): the copy is handed to the thread pool, exclusively, into a private folder beside
+        // the old image, and nothing is replaced while it runs.
+        const [from, to, mode] = await copy.called;
+        expect(from).toBe(downloaded);
+        expect(basename(String(to))).toBe('siteorigin-builder-1.0.0-linux-x86_64.AppImage');
+        expect(basename(dirname(String(to)))).toMatch(/^\.siteorigin-update-/);
+        expect(dirname(dirname(String(to)))).toBe(realpathOf(join(dir, 'Apps')));
+        expect(mode).toBe(constants.COPYFILE_EXCL);
+        await flush();
+        expect(readFileSync(old, 'utf8')).toBe('old');
+        expect(fsStep('rename')).not.toHaveBeenCalled();
+        copy.release();
+        const at = await replacing;
+        // Shortcuts to it, and its .home and .config folders, still find it.
+        expect(at).toBe(realpathOf(old));
+        expect(readFileSync(old, 'utf8')).toBe('new');
+        // Not opened up to others, and runnable by its owner.
+        expect(statSync(old).mode & 0o777).toBe(0o700);
+        // Nothing staged is left behind, and the download is untouched.
+        expect(readdirSync(join(dir, 'Apps'))).toEqual(['siteorigin-builder-1.0.0-linux-x86_64.AppImage']);
+        expect(readFileSync(downloaded, 'utf8')).toBe('new');
+      } finally {
+        copy.release();
+        await replacing?.catch(() => undefined);
+        rmSync(dir, { recursive: true, force: true });
+      }
     }
-  });
+  );
 
-  it('makes a file only its owner could read runnable by its owner', async () => {
+  it.skipIf(process.platform === 'win32')('makes a file only its owner could read runnable by its owner', async () => {
     const dir = folder();
     try {
       const old = join(dir, 'Apps', 'SiteOrigin.AppImage');
@@ -1167,26 +1171,30 @@ describe('replacing an AppImage (#3870)', () => {
 });
 
 describe('starting the new version once this one has gone (#3870)', () => {
-  it('waits for the process to exit, then runs the file with the arguments, from a detached shell', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'relaunch-'));
-    try {
-      const marker = join(dir, 'started');
-      const script = join(dir, 'app');
-      writeFileSync(script, `#!/bin/sh\nprintf '[%s]' "$@" > "${marker}"\n`);
-      chmodSync(script, 0o755);
-      const running = spawn('sleep', ['0.6']);
-      const exited = new Promise((r) => running.on('exit', r));
-      await startAfterExit(script, ['--flag', 'two words', ''], running.pid!, spawn, process.env);
-      await new Promise((r) => setTimeout(r, 300));
-      expect(existsSync(marker)).toBe(false);
-      await exited;
-      for (let i = 0; i < 50 && !existsSync(marker); i++) await new Promise((r) => setTimeout(r, 100));
-      // Each argument arrives whole.
-      expect(readFileSync(marker, 'utf8')).toBe('[--flag][two words][]');
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
+  // The waiter is a shell script, which only a POSIX system runs.
+  it.skipIf(process.platform === 'win32')(
+    'waits for the process to exit, then runs the file with the arguments, from a detached shell',
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'relaunch-'));
+      try {
+        const marker = join(dir, 'started');
+        const script = join(dir, 'app');
+        writeFileSync(script, `#!/bin/sh\nprintf '[%s]' "$@" > "${marker}"\n`);
+        chmodSync(script, 0o755);
+        const running = spawn('sleep', ['0.6']);
+        const exited = new Promise((r) => running.on('exit', r));
+        await startAfterExit(script, ['--flag', 'two words', ''], running.pid!, spawn, process.env);
+        await new Promise((r) => setTimeout(r, 300));
+        expect(existsSync(marker)).toBe(false);
+        await exited;
+        for (let i = 0; i < 50 && !existsSync(marker); i++) await new Promise((r) => setTimeout(r, 100));
+        // Each argument arrives whole.
+        expect(readFileSync(marker, 'utf8')).toBe('[--flag][two words][]');
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     }
-  });
+  );
 
   const fakeChild = () => {
     const child = new EventEmitter() as EventEmitter & {
