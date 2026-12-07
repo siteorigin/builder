@@ -1,8 +1,9 @@
 import type { EntryDraft, InvitationPayload } from '../../src/shared/editorial/briefs';
-import type { ClaimResponse, Receipt } from '../../src/shared/editorial/mailbox';
+import type { ClaimResponse } from '../../src/shared/editorial/mailbox';
 import type { SigningKeyPair } from '../../src/shared/editorial/signatures';
-import type { AttachmentMediaType, ReviewDecision } from '../../src/shared/editorial/limits';
+import type { AttachmentMediaType } from '../../src/shared/editorial/limits';
 import type { GrantRegistration, SignedDeviceClaim, SubmissionEnvelope } from '../../src/shared/editorial/wire';
+import type { StatusInput } from './status';
 
 /**
  * What the writer keeps in this browser, in IndexedDB on the mailbox origin: the links it claimed (each with its
@@ -18,9 +19,11 @@ import type { GrantRegistration, SignedDeviceClaim, SubmissionEnvelope } from '.
  *   nothing of the old one's.
  * - `drafts`: the writer's working draft of one assignment, saved as it is typed, its photos named in order.
  * - `photos`: each attached photo's file, by its attachment ID, apart from the draft so typing never rewrites them.
- * - `outbox`: each sealed submission (its envelope and every encrypted chunk), written before any of it is sent, so a
- *   closed tab or a lost connection resumes the upload with the same bytes, and the writer can keep a copy of the
- *   ciphertext; with what the mailbox and the reviewers have said of it since.
+ * - `outbox`: each sealed submission (its envelope, and what was sent in the writer's words), with what the mailbox
+ *   and the reviewers have said of it since.
+ * - `sealed`: each sealed submission's encrypted chunks, written with its `outbox` record before any of it is sent,
+ *   so a closed tab or a lost connection resumes the upload with the same bytes, and the writer can keep a copy of
+ *   the ciphertext.
  * - `meta`: small records, such as how far the replies have been read.
  */
 
@@ -84,41 +87,29 @@ export interface DraftRecord {
   updatedAt: number;
 }
 
-/** Where a submission is, as far as this browser knows. */
-export type SubmissionState = 'sealed' | 'uploading' | 'queued' | 'received' | 'gone';
-
-export interface DecisionRecord {
-  decision: ReviewDecision;
-  feedback: string;
-  decidedAt: number;
-  /** Who decided: the site's owner, or an Editor the owner named. */
-  by: 'owner' | 'editor';
-}
-
-export interface SubmissionRecord {
-  submissionId: string;
+/**
+ * A sealed submission as this browser follows it: what the writer sent and what the mailbox and reviewers have said
+ * of it since. Its ciphertext is kept apart, in `sealed`, so listing what was sent never loads every photo.
+ */
+export interface SubmissionRecord extends StatusInput {
   grantKey: string;
   assignmentId: string;
-  /** The sealed message as it is sent: its signed envelope, its body's chunks and each photo's. */
+  /** The signed envelope, which a decision names and the mailbox's receipt digests. */
   envelope: SubmissionEnvelope;
-  body: Uint8Array[];
-  attachments: Uint8Array[][];
-  /** What the writer sent, to show it again: the title, and the draft as it was. */
-  title: string;
+  /** What the writer sent, to show it again: the draft as it was. */
   draft: EntryDraft;
   note: string;
   /** The revision of the draft it sealed. */
   revision: number;
-  sealedAt: number;
-  state: SubmissionState;
   uploadId?: string;
-  receipt?: Receipt;
-  receivedAt?: number;
-  decision?: DecisionRecord;
-  /** Why the last attempt to send it stopped, for the writer to read; cleared when one succeeds. */
-  problem?: string;
-  /** True once the relay refused it for good: it is not tried again. */
-  refused?: boolean;
+}
+
+/** A sealed submission's encrypted frames, as they are sent: its body's chunks and each photo's. */
+export interface SealedRecord {
+  submissionId: string;
+  grantKey: string;
+  body: Uint8Array[];
+  attachments: Uint8Array[][];
 }
 
 export interface MetaRecord {
@@ -132,6 +123,7 @@ type Stores = {
   drafts: DraftRecord;
   photos: PhotoRecord;
   outbox: SubmissionRecord;
+  sealed: SealedRecord;
   meta: MetaRecord;
 };
 export type StoreName = keyof Stores;
@@ -152,6 +144,8 @@ export function openDb(): Promise<IDBDatabase> {
       photos.createIndex('grantKey', 'grantKey');
       const outbox = db.createObjectStore('outbox', { keyPath: 'submissionId' });
       outbox.createIndex('grantKey', 'grantKey');
+      const sealed = db.createObjectStore('sealed', { keyPath: 'submissionId' });
+      sealed.createIndex('grantKey', 'grantKey');
       db.createObjectStore('meta', { keyPath: 'key' });
     };
     request.onsuccess = () => {
@@ -241,20 +235,86 @@ export async function completeClaim(grant: GrantRecord): Promise<void> {
 }
 
 /**
+ * Store a claim this browser is beginning, unless one for the same link is already stored (another tab began it
+ * first): the claim that is stored, which every tab then finishes with the same device key.
+ */
+export async function insertClaim(claim: ClaimRecord): Promise<ClaimRecord> {
+  const db = await openDb();
+  const tx = db.transaction('claims', 'readwrite');
+  const s = tx.objectStore('claims');
+  const held = (await done(s.get(claim.lookupId))) as ClaimRecord | undefined;
+  if (!held) s.add(claim);
+  await finished(tx);
+  return held ?? claim;
+}
+
+/**
+ * Write records that belong to a grant, in one transaction with the check that this browser still holds the grant:
+ * nothing is written for a link removed from the browser meanwhile, in this tab or another. False when it was removed.
+ */
+async function withGrant(grantKey: string, stores: StoreName[], write: (tx: IDBTransaction) => void): Promise<boolean> {
+  const db = await openDb();
+  const tx = db.transaction(['grants', ...stores], 'readwrite');
+  const held = await done(tx.objectStore('grants').getKey(grantKey));
+  if (held === undefined) {
+    tx.abort();
+    await finished(tx).catch(() => {});
+    return false;
+  }
+  write(tx);
+  await finished(tx);
+  return true;
+}
+
+/** Keep a photo for a grant's draft; false when the grant was removed from this browser. */
+export const keepPhoto = (photo: PhotoRecord): Promise<boolean> =>
+  withGrant(photo.grantKey, ['photos'], (tx) => tx.objectStore('photos').put(photo));
+
+/** Keep a sealed submission and its ciphertext together; false when the grant was removed from this browser. */
+export const keepSealed = (record: SubmissionRecord, sealed: SealedRecord): Promise<boolean> =>
+  withGrant(record.grantKey, ['outbox', 'sealed'], (tx) => {
+    tx.objectStore('outbox').put(record);
+    tx.objectStore('sealed').put(sealed);
+  });
+
+/**
+ * Save a draft as revision `next.revision`, only over the revision this tab read (`next.revision - 1`), and let go of
+ * the photos it no longer names, in the same transaction: a stale tab can neither save over a newer draft nor delete
+ * a photo the newer one still holds.
+ */
+export async function saveDraft(next: DraftRecord, dropPhotos: readonly string[] = []): Promise<'saved' | 'conflict' | 'gone'> {
+  let outcome: 'saved' | 'conflict' = 'saved';
+  const held = await withGrant(next.grantKey, ['drafts', 'photos'], (tx) => {
+    const drafts = tx.objectStore('drafts');
+    const request = drafts.get(next.key);
+    request.onsuccess = () => {
+      const current = request.result as DraftRecord | undefined;
+      if ((current?.revision ?? 0) !== next.revision - 1) {
+        outcome = 'conflict';
+        return;
+      }
+      drafts.put(next);
+      for (const id of dropPhotos) tx.objectStore('photos').delete(id);
+    };
+  });
+  return held ? outcome : 'gone';
+}
+
+/**
  * Forget a claimed link on this browser: its grant with its device key, every draft and photo written under it, and
  * every submission it sealed. What was already sent stays in the owner's mailbox; this browser can no longer read
  * the replies or send anything under the link.
  */
 export async function forgetGrant(grantKey: string): Promise<void> {
   const db = await openDb();
-  const tx = db.transaction(['grants', 'drafts', 'photos', 'outbox', 'meta'], 'readwrite');
+  const tx = db.transaction(['grants', 'drafts', 'photos', 'outbox', 'sealed', 'meta'], 'readwrite');
   tx.objectStore('grants').delete(grantKey);
-  for (const name of ['drafts', 'photos', 'outbox'] as const) {
+  for (const name of ['drafts', 'photos', 'outbox', 'sealed'] as const) {
     const index = tx.objectStore(name).index('grantKey');
     const keys = (await done(index.getAllKeys(grantKey))) as IDBValidKey[];
     for (const key of keys) tx.objectStore(name).delete(key);
   }
-  tx.objectStore('meta').delete(IDBKeyRange.bound(`${grantKey}/`, `${grantKey}/￿`));
+  tx.objectStore('meta').delete(IDBKeyRange.bound(`${grantKey}/`, `${grantKey}/\uffff`));
   await finished(tx);
 }
 

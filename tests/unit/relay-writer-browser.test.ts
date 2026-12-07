@@ -105,9 +105,10 @@ async function tab(context?: BrowserContext): Promise<{ page: Page; context: Bro
   });
   page.on('pageerror', (error) => problems.push(error.message));
   // Run before the page's own script, outside its policy: every violation the policy reports.
-  await page.addInitScript(() =>
-    document.addEventListener('securitypolicyviolation', (e) => console.error(`policy: ${e.violatedDirective} ${e.blockedURI}`))
-  );
+  await page.addInitScript({
+    content:
+      "document.addEventListener('securitypolicyviolation', (e) => console.error('policy: ' + e.violatedDirective + ' ' + e.blockedURI));"
+  });
   return { page, context: ctx, problems };
 }
 
@@ -139,7 +140,7 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       await page.getByRole('button', { name: 'Place a photo' }).click();
       await page.locator('dialog .picture-choice').first().click();
       await page.locator('.rt-figure input[placeholder^="What the photo shows"]').fill('Tables laid for lunch');
-      await page.locator('.save-state[data-state="saved"]').waitFor();
+      await page.locator('.save-state[data-state="saved"]', { hasText: 'Saved in this browser' }).waitFor();
 
       // The draft is the browser's: it is there after a reload, with no link in the address.
       await page.reload();
@@ -226,7 +227,10 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       ]);
       const copy = JSON.parse(readFileSync((await download.path())!, 'utf8'));
       expect(copy).toMatchObject({ format: 'siteorigin-editorial-submission', mailboxId: world.mailboxId, envelope });
+      // Every part of the photo, as the mailbox holds it.
+      expect(copy.attachments.map((frames: string[]) => frames.length)).toEqual(envelope.attachments.map((a) => a.totalChunks));
       expect(JSON.stringify(copy)).not.toContain('Spring open day');
+      expect(download.suggestedFilename().toLowerCase()).not.toContain('spring');
       expect(problems).toEqual([]);
     } finally {
       await context.close();
@@ -245,8 +249,10 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       await first.page.locator('.title-input').waitFor();
       await second.page.goto(address);
       await second.page.getByRole('heading', { name: 'This link cannot be opened' }).waitFor();
+      // Pasted into the same tab: only the fragment changes, and it leaves the address bar as well.
       await second.page.goto(`${origin}/m/${world.mailboxId}#v1.${toBase64Url(randomBytes(8))}`);
       await second.page.getByRole('heading', { name: 'This link is incomplete' }).waitFor();
+      expect(second.page.url()).toBe(`${origin}/m/${world.mailboxId}`);
 
       const pageWorld = await makeWorld({ now: Date.now(), certified: true, brief: await documentPageBrief() });
       const pageOwner = new Owner(pageWorld);
@@ -257,6 +263,46 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
     } finally {
       await first.context.close();
       await second.context.close();
+    }
+  });
+
+  it('opens a link in two tabs of one browser at once, and a stale tab never deletes a photo the newer draft holds', async () => {
+    const world = await makeWorld({ now: Date.now(), certified: true });
+    const owner = new Owner(world);
+    await owner.create();
+    const address = await owner.link();
+    const a = await tab();
+    // The same browser: one IndexedDB for both tabs.
+    const b = await tab(a.context);
+    try {
+      // Both claim at once, and both finish with the one device key the first stored.
+      await Promise.all([a.page.goto(address), b.page.goto(address)]);
+      await a.page.locator('.title-input').waitFor();
+      await b.page.locator('.title-input').waitFor();
+
+      await a.page.locator('input[type="file"][aria-label="Attach photos"]').setInputFiles(PHOTO);
+      await a.page.locator('.photo .photo-name', { hasText: 'dining.jpg' }).waitFor();
+      await a.page.locator('.save-state[data-state="saved"]', { hasText: 'Saved in this browser' }).waitFor();
+      await b.page.reload();
+      await b.page.locator('.photo .photo-name', { hasText: 'dining.jpg' }).waitFor();
+
+      // The first tab places the photo: a revision the second has not read.
+      await a.page.getByRole('button', { name: 'Place a photo' }).click();
+      await a.page.locator('dialog .picture-choice').first().click();
+      await a.page.locator('.rt-figure input[placeholder^="What the photo shows"]').fill('Tables laid for lunch');
+      await a.page.locator('.save-state[data-state="saved"]', { hasText: 'Saved in this browser' }).waitFor();
+
+      // The second, stale, removes it: its save is refused, and the photo stays in the browser.
+      await b.page.getByRole('button', { name: 'Remove dining.jpg' }).click();
+      await b.page.getByRole('button', { name: 'Remove photo' }).click();
+      await b.page.locator('.save-state[data-state="error"]').waitFor();
+      await a.page.reload();
+      await a.page.locator('.rt-figure .rt-figure-img').waitFor();
+      expect(await a.page.locator('.photo img').count()).toBe(1);
+      expect(await a.page.locator('.photo .picture-missing, .rt-figure-missing').count()).toBe(0);
+      expect([...a.problems, ...b.problems]).toEqual([]);
+    } finally {
+      await a.context.close();
     }
   });
 });

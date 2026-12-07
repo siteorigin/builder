@@ -10,7 +10,7 @@ import {
   type Credit
 } from '../../src/shared/editorial/content';
 import type { MailboxClient } from './api';
-import { all, get, put, remove, update, type DraftAttachment, type DraftRecord, type GrantRecord } from './db';
+import { all, get, keepPhoto, saveDraft, type DraftAttachment, type DraftRecord, type GrantRecord } from './db';
 import { confirmDialog, pictureDialog } from './dialogs';
 import { announce, h, icon, ICONS, uid } from './dom';
 import { fieldControl, imagePicker, type FieldControl } from './fields';
@@ -30,8 +30,8 @@ export interface WriterView {
   element: HTMLElement;
   /** Show what changed in the outbox since. */
   refresh(): Promise<void>;
-  /** Save what is unsaved now, before the page goes away. */
-  flush(): Promise<void>;
+  /** Save what is unsaved now, before the page goes away: whether everything on the form is saved. */
+  flush(): Promise<boolean>;
   dispose(): void;
 }
 
@@ -96,6 +96,8 @@ export async function entryWriter(client: MailboxClient, grant: GrantRecord, bri
   let disposed = false;
   let conflict = false;
   let dirty = false;
+  /** Photos removed from the draft, deleted from the browser with the save that drops them. */
+  const dropping = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let saving: Promise<void> = Promise.resolve();
   const saveState = h('span', { class: 'save-state', role: 'status' });
@@ -152,17 +154,28 @@ export async function entryWriter(client: MailboxClient, grant: GrantRecord, bri
     }
   }) as HTMLInputElement;
 
-  /** Check and keep a photo the writer chose: its attachment, or why it cannot be attached. */
-  async function attach(file: File): Promise<DraftAttachment | string> {
+  /**
+   * Check and keep a photo the writer chose: its attachment, or why it cannot be attached. One at a time, so photos
+   * chosen together are counted against the limits one after another.
+   */
+  let admitting: Promise<unknown> = Promise.resolve();
+  function attach(file: File): Promise<DraftAttachment | string> {
+    const next = admitting.then(() => admit(file));
+    admitting = next.catch(() => {});
+    return next;
+  }
+  async function admit(file: File): Promise<DraftAttachment | string> {
     const checked = await checkPhoto(file, attachments);
     if (!checked.ok) return checked.problem;
     try {
-      await put('photos', { attachmentId: checked.attachment.attachmentId, grantKey: grant.key, blob: checked.blob });
+      if (!(await keepPhoto({ attachmentId: checked.attachment.attachmentId, grantKey: grant.key, blob: checked.blob })))
+        return 'This link was removed from this browser.';
     } catch {
       return 'This browser has no room to keep the photo. Free some space, or remove other photos, and try again.';
     }
     attachments.push(checked.attachment);
     urls.set(checked.attachment.attachmentId, URL.createObjectURL(checked.blob));
+    // Only the list of photos: what is placed in the entry is untouched, and stays where the writer is working.
     drawPhotos();
     changed();
     announce(`Attached ${checked.attachment.name}.`);
@@ -181,9 +194,10 @@ export async function entryWriter(client: MailboxClient, grant: GrantRecord, bri
     const url = urls.get(a.attachmentId);
     if (url) URL.revokeObjectURL(url);
     urls.delete(a.attachmentId);
+    // Deleted from the browser with the save that drops it from the draft, and only if that save is not stale.
+    dropping.add(a.attachmentId);
     changed();
     await flush();
-    await remove('photos', a.attachmentId);
     drawPhotos();
     announce(`Removed ${a.name}.`);
   }
@@ -209,9 +223,6 @@ export async function entryWriter(client: MailboxClient, grant: GrantRecord, bri
     );
     const total = attachments.reduce((n, a) => n + a.bytes, 0);
     photoCount.textContent = `${attachments.length} of 8 photos, ${(total / MB).toFixed(1)} of 24 MB`;
-    body.refreshPictures();
-    featured.refresh();
-    controls.forEach((c) => c.refreshPictures());
   }
   const photoCount = h('p', { class: 'muted small' });
 
@@ -384,45 +395,51 @@ export async function entryWriter(client: MailboxClient, grant: GrantRecord, bri
     };
   }
 
-  /** Save the form now, if it changed: one revision more, unless another tab saved this draft since this one read it. */
-  async function flush(): Promise<void> {
+  /**
+   * Save the form now, if it changed: one revision more, unless another tab saved this draft since this one read it.
+   * Whether everything on the form is saved now: not when the browser refused it, or another tab's draft is newer.
+   */
+  async function flush(): Promise<boolean> {
     clearTimeout(timer);
     saving = saving.then(async () => {
-      if (!dirty || conflict) return;
-      dirty = false;
-      const next: DraftRecord = {
-        ...record,
-        draft: collect(),
-        note: note.value,
-        attachments: [...attachments],
-        revision: record.revision + 1,
-        updatedAt: Date.now()
-      };
-      try {
-        await update('drafts', key, (current) => {
-          if ((current?.revision ?? 0) !== record.revision) {
-            conflict = true;
-            return undefined;
-          }
-          return next;
-        });
-      } catch {
-        dirty = true;
-        saveState.textContent = 'Not saved: this browser would not keep the draft';
-        saveState.dataset.state = 'error';
-        return;
+      // Edits made while a save is under way are saved straight after it.
+      while (dirty && !conflict) {
+        dirty = false;
+        const dropped = [...dropping];
+        const next: DraftRecord = {
+          ...record,
+          draft: collect(),
+          note: note.value,
+          attachments: [...attachments],
+          revision: record.revision + 1,
+          updatedAt: Date.now()
+        };
+        let outcome;
+        try {
+          outcome = await saveDraft(next, dropped);
+        } catch {
+          dirty = true;
+          saveState.textContent = 'Not saved: this browser would not keep the draft';
+          saveState.dataset.state = 'error';
+          return;
+        }
+        if (outcome !== 'saved') {
+          conflict = true;
+          conflictBanner.hidden = false;
+          form.inert = true;
+          saveState.textContent =
+            outcome === 'gone' ? 'Not saved: this link was removed from this browser' : 'Not saved: changed in another tab';
+          saveState.dataset.state = 'error';
+          updateSend();
+          return;
+        }
+        record = next;
+        for (const id of dropped) dropping.delete(id);
       }
-      if (conflict) {
-        conflictBanner.hidden = false;
-        form.inert = true;
-        saveState.textContent = 'Not saved: changed in another tab';
-        saveState.dataset.state = 'error';
-        return;
-      }
-      record = next;
-      setSaved();
+      if (!conflict && !dirty) setSaved();
     });
-    return saving;
+    await saving;
+    return !dirty && !conflict;
   }
 
   // ---- Sending ----
@@ -436,11 +453,17 @@ export async function entryWriter(client: MailboxClient, grant: GrantRecord, bri
   ) as HTMLButtonElement;
   const progress = h('span', { class: 'muted small', role: 'status' });
   let sentRevisions = new Set<number>();
+  let sending = false;
 
   function updateSend(): void {
     const unchanged = !dirty && sentRevisions.has(record.revision);
-    sendButton.disabled = unchanged || conflict;
-    sendButton.title = unchanged ? 'This version is already sent. Edit the draft to send a new one.' : '';
+    const ended = grant.claim.expiresAt <= Date.now();
+    sendButton.disabled = unchanged || conflict || ended || sending;
+    sendButton.title = ended
+      ? 'This link has ended: nothing more can be sent with it.'
+      : unchanged
+        ? 'This version is already sent. Edit the draft to send a new one.'
+        : '';
   }
 
   function showIssues(list: { path: readonly (string | number)[]; message: string }[]): void {
@@ -455,8 +478,11 @@ export async function entryWriter(client: MailboxClient, grant: GrantRecord, bri
     }
     for (const issue of list) {
       const [where, what, name] = issue.path;
+      // The brief's own checks name the field in their words rather than by path.
+      const named = /^Field “(.+?)”/.exec(issue.message)?.[1];
       if (where === 'draft' && what === 'values' && typeof name === 'string' && controls.has(name))
         controls.get(name)!.setError(issue.message);
+      else if (named && controls.has(named) && !issue.message.endsWith(' is required.')) controls.get(named)!.setError(issue.message);
       else if (where === 'draft' && what === 'title') titleField.setError(issue.message);
       else if (where === 'draft' && what === 'excerpt') excerptField.setError(issue.message);
       else if (!/^Field “.+” is required\.$/.test(issue.message)) general.push(issue.message);
@@ -470,34 +496,43 @@ export async function entryWriter(client: MailboxClient, grant: GrantRecord, bri
   }
 
   async function sendNow(): Promise<void> {
-    await flush();
-    if (conflict) return;
+    // Only what is saved is sent, and only once all of it is: never an older revision under newer edits.
+    if (!(await flush())) {
+      if (!conflict) progress.textContent = 'Not sent: the draft could not be saved in this browser first.';
+      return;
+    }
+    // The revision saved now, whatever the writer types while it is sealed and sent.
+    const saved = record;
     issues.hidden = true;
-    const found = draftIssues(brief, submissionBody(brief, record));
-    const missing = brief.fields.some((f) => f.required && fieldEmpty(f, record.draft.values[f.name]));
+    const found = draftIssues(brief, submissionBody(brief, saved));
+    const missing = brief.fields.some((f) => f.required && fieldEmpty(f, saved.draft.values[f.name]));
     if (found.length || missing) {
       showIssues(found);
       return;
     }
     showIssues([]);
     issues.hidden = true;
-    sendButton.disabled = true;
+    sending = true;
+    updateSend();
     progress.textContent = 'Sealing…';
+    let outcome: string;
     try {
-      const sealed = await sealDraft(grant, brief, record);
-      sentRevisions.add(record.revision);
+      const sealed = await sealDraft(grant, brief, saved);
+      sentRevisions.add(saved.revision);
       await refresh();
       progress.textContent = 'Sending…';
       const result = await send(client, grant, sealed, ({ sent, total }) => {
         progress.textContent = total ? `Sending photos: ${sent} of ${total} parts` : 'Sending…';
       });
-      progress.textContent = result.receipt ? 'Queued for the site owner.' : (result.problem ?? '');
+      outcome = result.receipt ? 'Queued for the site owner.' : (result.problem ?? '');
       announce(result.receipt ? 'Sent. It is queued for the site owner.' : (result.problem ?? 'Not sent yet.'));
     } catch (error) {
-      progress.textContent = error instanceof Error ? error.message : 'The draft could not be sealed.';
+      outcome = error instanceof Error ? error.message : 'The draft could not be sealed.';
     }
-    updateSend();
+    sending = false;
     await refresh();
+    // Until the next refresh, when the list of what was sent says where it is.
+    progress.textContent = outcome;
   }
 
   // ---- The page ----
@@ -507,6 +542,7 @@ export async function entryWriter(client: MailboxClient, grant: GrantRecord, bri
     if (disposed) return;
     const sent = (await all('outbox', { name: 'grantKey', value: grant.key })).filter((s) => s.assignmentId === brief.assignmentId);
     sentRevisions = new Set(sent.map((s) => s.revision));
+    if (!sending) progress.textContent = '';
     updateSend();
     history.replaceChildren((await historyList(client, grant, brief.assignmentId, () => void refresh())) ?? '');
   }

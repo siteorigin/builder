@@ -18,12 +18,12 @@ import {
 } from '../../src/shared/editorial/mailbox';
 import { signingKeyId } from '../../src/shared/editorial/signatures';
 import { transient, type DeviceIdentity, type Failure, type MailboxClient } from './api';
-import { all, get, put, update, type DraftRecord, type GrantRecord, type SubmissionRecord } from './db';
+import { all, get, keepSealed, update, type DraftRecord, type GrantRecord, type SealedRecord, type SubmissionRecord } from './db';
 
 /**
  * Sending a draft and following it afterwards. A draft revision is sealed once (sealSubmission makes a new submission
- * ID and new ciphertext every time it runs), and the sealed message is stored in the outbox before any of it is sent:
- * the outbox is the writer's encrypted checkpoint. Sending it again, after a closed tab, a lost connection or an
+ * ID and new ciphertext every time it runs), and the sealed message is stored (`outbox` and `sealed`) before any of it
+ * is sent: the writer's encrypted checkpoint. Sending it again, after a closed tab, a lost connection or an
  * upload that ran past its hour, resends exactly those bytes, and the mailbox answers with the receipt it gave, the
  * chunks it still lacks, or a fresh upload. Only a receipt says the submission is queued for the owner.
  *
@@ -101,13 +101,12 @@ export async function sealDraft(grant: GrantRecord, brief: EntryBrief, draft: Dr
       body: submissionBody(brief, draft),
       attachments
     });
+    const submissionId = sealed.envelope.context.submissionId;
     const record: SubmissionRecord = {
-      submissionId: sealed.envelope.context.submissionId,
+      submissionId,
       grantKey: grant.key,
       assignmentId: draft.assignmentId,
       envelope: sealed.envelope,
-      body: sealed.body,
-      attachments: sealed.attachments,
       title: draft.draft.title,
       draft: draft.draft,
       note: draft.note,
@@ -115,10 +114,13 @@ export async function sealDraft(grant: GrantRecord, brief: EntryBrief, draft: Dr
       sealedAt: sealed.envelope.context.createdAt,
       state: 'sealed'
     };
-    await put('outbox', record);
+    if (!(await keepSealed(record, { submissionId, grantKey: grant.key, body: sealed.body, attachments: sealed.attachments })))
+      throw new Error(REMOVED);
     return record;
   });
 }
+
+const REMOVED = 'This link was removed from this browser.';
 
 /** What the writer is told when a send stops, and whether it is tried again by itself. */
 function stopped(failure: Failure): { problem: string; refused: boolean } {
@@ -150,8 +152,10 @@ function stopped(failure: Failure): { problem: string; refused: boolean } {
       };
     case 'grant_unavailable':
     case 'generation':
-    case 'unauthenticated':
       return { problem: 'This link no longer works: it has ended or the site owner has withdrawn it.', refused: true };
+    case 'unauthenticated':
+      // A proof that came too late (a tab asleep between asking for its challenge and using it) is asked for again.
+      return { problem: 'Waiting to send: the mailbox did not take this browser’s proof. It is tried again later.', refused: false };
     default:
       return transient(failure)
         ? { problem: 'Waiting to send: the mailbox had a problem. It is tried again later.', refused: false }
@@ -168,8 +172,7 @@ async function save(record: SubmissionRecord): Promise<SubmissionRecord> {
     if (!current) return undefined;
     const merged = { ...current, ...record };
     if (current.receipt && !record.receipt) merged.receipt = current.receipt;
-    if (current.decision && (!record.decision || current.decision.decidedAt > record.decision.decidedAt))
-      merged.decision = current.decision;
+    if (current.decision && (!record.decision || current.decision.seq > record.decision.seq)) merged.decision = current.decision;
     if (rank(current.state) > rank(record.state)) {
       merged.state = current.state;
       merged.receivedAt = current.receivedAt;
@@ -181,6 +184,9 @@ async function save(record: SubmissionRecord): Promise<SubmissionRecord> {
 
 const RANK = { sealed: 0, uploading: 1, queued: 2, received: 3, gone: 3 } as const;
 const rank = (state: SubmissionRecord['state']) => RANK[state];
+
+/** Whether this browser still holds a submission: not when its link was removed from the browser meanwhile. */
+const held = async (submissionId: string) => (await get('outbox', submissionId)) !== undefined;
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const RESPONSE = z.union([RECEIPT_SCHEMA, UPLOAD_STATUS_SCHEMA]);
@@ -196,7 +202,8 @@ export interface SendProgress {
 
 /**
  * Send a sealed submission, or resume it, until the mailbox gives its receipt; or stop, saying why. A transient stop is
- * tried again on the page's next wake-up; a refusal is not.
+ * tried again on the page's next wake-up; a refusal is not. A submission removed from this browser (with its link) is
+ * not sent, and one removed while it is being sent stops at the next part.
  */
 export async function send(
   client: MailboxClient,
@@ -205,10 +212,13 @@ export async function send(
   onProgress: (progress: SendProgress) => void = () => {}
 ): Promise<SubmissionRecord> {
   return locked(`siteorigin-writer:send:${submission.submissionId}`, async () => {
-    let record = (await get('outbox', submission.submissionId)) ?? submission;
-    if (record.receipt || record.refused) return record;
+    const stored = await get('outbox', submission.submissionId);
+    const sealed = await get('sealed', submission.submissionId);
+    if (!stored || !sealed) return { ...submission, problem: REMOVED, refused: true };
+    if (stored.receipt || stored.refused) return stored;
+    let record: SubmissionRecord = stored;
     const identity = deviceIdentity(grant);
-    const total = record.attachments.reduce((n, frames) => n + frames.length, 0);
+    const total = sealed.attachments.reduce((n, frames) => n + frames.length, 0);
     const stop = async (failure: Failure) => save({ ...record, ...stopped(failure) });
     const queued = async (receipt: Receipt) => {
       if (receipt.messageId !== record.submissionId || receipt.digest !== (await submissionDigest(record.envelope)))
@@ -220,7 +230,7 @@ export async function send(
       const opened = await client.asDevice(
         identity,
         'submissions',
-        { envelope: record.envelope, body: record.body.map((f) => toBase64Url(f)) },
+        { envelope: record.envelope, body: sealed.body.map((f) => toBase64Url(f)) },
         RESPONSE
       );
       if (!opened.ok) return stop(opened);
@@ -235,9 +245,10 @@ export async function send(
         const at = record.envelope.attachments.findIndex((a) => a.attachmentId === attachmentId);
         if (at < 0) return save({ ...record, problem: 'The mailbox asked for a photo this submission does not carry.', refused: true });
         for (const index of indices) {
-          const frame = record.attachments[at][index];
+          const frame = sealed.attachments[at]?.[index];
           if (!frame)
             return save({ ...record, problem: 'The mailbox asked for part of a photo this submission does not have.', refused: true });
+          if (!(await held(record.submissionId))) return { ...record, problem: REMOVED, refused: true };
           const data = { submissionId: record.submissionId, uploadId: status.uploadId, attachmentId, index, frame: toBase64Url(frame) };
           for (let busy = 0; ; busy++) {
             const put = await client.asDevice(identity, 'submissions/chunk', data, UPLOAD_STATUS_SCHEMA);
@@ -258,6 +269,7 @@ export async function send(
       }
       if (restart) continue;
 
+      if (!(await held(record.submissionId))) return { ...record, problem: REMOVED, refused: true };
       for (let busy = 0; ; busy++) {
         const commit = await client.asDevice(
           identity,
@@ -316,22 +328,30 @@ export async function refreshDecisions(client: MailboxClient, grant: GrantRecord
   const changed: SubmissionRecord[] = [];
   let after = Number((await get('meta', repliesKey(grant)))?.value ?? 0);
   let reader: Awaited<ReturnType<typeof importHpkePrivateKey>> | null = null;
+  // Read as far as `seq`, never back: another tab may have read further meanwhile.
+  const readTo = (seq: number) =>
+    update('meta', repliesKey(grant), (current) => ({ key: repliesKey(grant), value: Math.max(Number(current?.value ?? 0), seq) }));
   for (;;) {
     const page = await client.asDevice(identity, 'replies/list', { after, limit: REPLY_PAGE }, PAGE_SCHEMA);
     if (!page.ok) break;
     for (const receipt of page.body.items) {
+      // A page that does not move on is the mailbox misbehaving: stop, and ask again next time.
+      if (receipt.seq <= after) return changed;
       if (receipt.kind === 'decision') {
         const fetched = await client.asDevice(identity, 'replies/fetch', { seq: receipt.seq }, MESSAGE_SCHEMA);
         // Tried again from here next time, unless it is gone for good.
         if (!fetched.ok && fetched.error !== 'not_found') return changed;
         if (fetched.ok) {
+          // The reply fetched must be the one listed, or the cursor would pass a reply never read.
+          const got = fetched.body.receipt;
+          if (got.seq !== receipt.seq || got.messageId !== receipt.messageId || got.digest !== receipt.digest) return changed;
           reader ??= await importHpkePrivateKey(fromBase64Url(invitation.grantKey)!);
-          const opened = await openReply(grant, fetched.body, reader, scope.keyId);
+          const opened = await openReply(grant, fetched.body, receipt.seq, reader, scope.keyId);
           if (opened) changed.push(opened);
         }
       }
       after = receipt.seq;
-      await put('meta', { key: repliesKey(grant), value: after });
+      await readTo(after);
     }
     if (page.body.items.length < REPLY_PAGE) break;
   }
@@ -341,6 +361,7 @@ export async function refreshDecisions(client: MailboxClient, grant: GrantRecord
 async function openReply(
   grant: GrantRecord,
   message: z.infer<typeof MESSAGE_SCHEMA>,
+  seq: number,
   reader: Awaited<ReturnType<typeof importHpkePrivateKey>>,
   keyId: string
 ): Promise<SubmissionRecord | null> {
@@ -348,7 +369,8 @@ async function openReply(
   const envelope = message.envelope;
   if (!('subject' in envelope.context)) return null;
   const subject = await get('outbox', envelope.context.subject.submissionId);
-  if (!subject || subject.grantKey !== grant.key || subject.decision?.decidedAt === envelope.context.createdAt) return null;
+  // Of several decisions about one submission, the one the mailbox took last stands, whatever its sender's clock says.
+  if (!subject || subject.grantKey !== grant.key || (subject.decision && subject.decision.seq >= seq)) return null;
   const signer = envelope.context.signer;
   let signerKey = invitation.owner.signingKey;
   let signerGrant;
@@ -373,15 +395,13 @@ async function openReply(
     { recipient: { kind: 'grant', grantId: grant.grantId, generation: grant.generation, keyId }, keyPair: reader }
   );
   if (!opened.ok) return null;
-  const decidedAt = opened.value.envelope.context.createdAt;
-  // The latest decision about a submission stands.
-  if (subject.decision && subject.decision.decidedAt > decidedAt) return null;
   return save({
     ...subject,
     decision: {
       decision: opened.value.body.decision,
       feedback: opened.value.body.feedback ?? '',
-      decidedAt,
+      decidedAt: opened.value.envelope.context.createdAt,
+      seq,
       by: signer.kind === 'owner' ? 'owner' : 'editor'
     }
   });
@@ -391,14 +411,14 @@ async function openReply(
  * The writer's encrypted copy of a submission: what the owner's Builder can check and open as if it came from the
  * mailbox. It carries no key and nothing in the clear.
  */
-export function submissionPackage(grant: GrantRecord, record: SubmissionRecord): SubmissionPackage {
+export function submissionPackage(grant: GrantRecord, record: SubmissionRecord, sealed: SealedRecord): SubmissionPackage {
   return {
     format: SUBMISSION_PACKAGE_FORMAT,
     v: EDITORIAL_VERSION,
     mailboxId: grant.mailboxId,
     envelope: record.envelope,
-    body: record.body.map((f) => toBase64Url(f)),
-    attachments: record.attachments.map((frames) => frames.map((f) => toBase64Url(f))),
+    body: sealed.body.map((f) => toBase64Url(f)),
+    attachments: sealed.attachments.map((frames) => frames.map((f) => toBase64Url(f))),
     signer: { registration: grant.registration, claim: grant.signedClaim }
   };
 }

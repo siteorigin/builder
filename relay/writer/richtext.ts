@@ -8,7 +8,7 @@ import {
   insertText,
   isTextType,
   joinRuns,
-  linkAt,
+  linkRange,
   normalizeBlocks,
   plainRun,
   runText,
@@ -133,11 +133,6 @@ export class RichTextEditor {
     return out;
   }
 
-  /** Redraw the photos, after the draft's photos changed. */
-  refreshPictures(): void {
-    this.draw();
-  }
-
   // ---- The model ----
 
   private runAt([b, i, c]: Path): EditorialRun {
@@ -165,14 +160,21 @@ export class RichTextEditor {
     this.past.push(JSON.stringify(this.blocks));
     if (this.past.length > HISTORY) this.past.shift();
     this.future = [];
+    // Typing after a structural edit is a step of its own.
+    this.typedAt = 0;
   }
 
+  /** Undo or redo: the caret stays in the same run, at the same place where it can. */
   private restore(from: string[], to: string[]): void {
     const state = from.pop();
     if (!state) return;
+    const runs = [...this.body.querySelectorAll<HTMLElement>('[data-path]')];
+    const focus = this.active ? runs.indexOf(this.active) : -1;
+    const at = (this.active && !(this.active instanceof HTMLTextAreaElement) && selectionIn(this.active)?.[0]) || 0;
     to.push(JSON.stringify(this.blocks));
+    this.typedAt = 0;
     this.blocks = JSON.parse(state) as Block[];
-    this.changed(null);
+    this.changed(focus < 0 ? null : focus, at);
   }
 
   /** After a structural change: tidy the model, redraw, and put the caret at run `focus`, offset `at`. */
@@ -181,11 +183,12 @@ export class RichTextEditor {
     if (!this.blocks.length) this.blocks = [{ type: 'p', spans: [] }];
     this.draw();
     if (focus !== null) {
-      const el = this.body.querySelectorAll<HTMLElement>('[data-path]')[focus];
+      const runs = this.body.querySelectorAll<HTMLElement>('[data-path]');
+      const el = runs[Math.min(focus, runs.length - 1)];
       if (el instanceof HTMLTextAreaElement) {
         el.focus();
         el.setSelectionRange(at, at);
-      } else if (el) select(el, at);
+      } else if (el) select(el, Math.min(at, el.textContent?.length ?? 0));
     }
     this.onChange();
   }
@@ -501,7 +504,8 @@ export class RichTextEditor {
     body.addEventListener('beforeinput', (e) => {
       const el = e.target as HTMLElement;
       const path = this.pathOf(el);
-      if (!path) return;
+      // An input method composing text is left to it: what it commits is read back on input.
+      if (!path || e.isComposing) return;
       const type = e.inputType;
       if (type === 'insertParagraph' || type === 'insertLineBreak') {
         e.preventDefault();
@@ -528,6 +532,13 @@ export class RichTextEditor {
       this.typing();
       const run = readRun(el);
       this.setRun(path, run);
+      // A line break or a line the browser made itself is drawn again as the one line the model holds, so the page
+      // and the caret's offsets agree with it.
+      if (el.querySelector('br:not(:last-child), div, p')) {
+        const at = selectionIn(el);
+        drawRun(el, run);
+        if (at) select(el, Math.min(at[0], runText(run).length));
+      }
       el.toggleAttribute('data-empty', !run.length);
       this.onChange();
     });
@@ -536,7 +547,9 @@ export class RichTextEditor {
       const path = this.pathOf(el);
       if (!el || !path) return;
       e.preventDefault();
-      this.paste(el, path, e.clipboardData?.getData('text/plain') ?? '');
+      // Only text is taken: a clipboard with none (a picture alone) changes nothing.
+      const text = e.clipboardData?.getData('text/plain') ?? '';
+      if (text) this.paste(el, path, text);
     });
     body.addEventListener('dragover', (e) => {
       if (this.pathOf(e.target as Element)) e.preventDefault();
@@ -547,7 +560,7 @@ export class RichTextEditor {
     body.addEventListener('keydown', (e) => {
       const el = e.target as HTMLElement;
       const path = this.pathOf(el);
-      if (!path) return;
+      if (!path || e.isComposing || e.keyCode === 229) return;
       const key = e.key.toLowerCase();
       if (isMod(e) && !e.altKey && ['b', 'i', 'e', 'k', 'z', 'y'].includes(key)) {
         e.preventDefault();
@@ -558,6 +571,10 @@ export class RichTextEditor {
         else if ((key === 'z' && e.shiftKey) || key === 'y') this.restore(this.future, this.past);
         else this.restore(this.past, this.future);
       } else if (e.key === 'Tab' && path.length === 2 && 'items' in this.blocks[path[0]]) {
+        // Tab indents a list item, and once it can go no further moves on as everywhere else, so focus never sticks.
+        const block = this.blocks[path[0]] as Extract<Block, { items: unknown }>;
+        const depth = block.depth ?? 1;
+        if (e.shiftKey ? depth <= 1 : depth >= MAX_LIST_DEPTH) return;
         e.preventDefault();
         this.indent(el, path, e.shiftKey ? -1 : 1);
       }
@@ -740,16 +757,15 @@ export class RichTextEditor {
     const path = this.pathOf(el);
     let at = el && selectionIn(el);
     if (!el || !path || !at) return;
-    const run = readRun(el);
-    const current = linkAt(run, at[0], at[1]);
+    const found = linkRange(readRun(el), at[0], at[1]);
     if (at[0] === at[1]) {
-      if (!current) {
+      if (!found) {
         announce('Select the words to link first.');
         return;
       }
-      at = this.linkExtent(run, at[0]);
+      at = [found.start, found.end];
     }
-    const answer = await linkDialog(current);
+    const answer = await linkDialog(found?.link ?? null);
     if (answer === null) {
       select(el, at[0], at[1]);
       return;
@@ -760,17 +776,6 @@ export class RichTextEditor {
     drawRun(el, next);
     select(el, at[1]);
     this.onChange();
-  }
-
-  /** The text of the link the caret is in. */
-  private linkExtent(run: EditorialRun, offset: number): [number, number] {
-    let pos = 0;
-    for (const span of run) {
-      const end = pos + span.text.length;
-      if (span.link && offset >= pos && offset <= end) return [pos, end];
-      pos = end;
-    }
-    return [offset, offset];
   }
 
   private insert(block: Block): void {

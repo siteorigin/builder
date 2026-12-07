@@ -1,6 +1,6 @@
 import type { MailboxClient } from './api';
-import { all, type GrantRecord, type SubmissionRecord } from './db';
-import { h, icon, ICONS } from './dom';
+import { all, get, type GrantRecord, type SubmissionRecord } from './db';
+import { announce, h, icon, ICONS } from './dom';
 import { send, submissionPackage } from './outbox';
 import { formatTime, packageFileName, submissionStatus } from './status';
 
@@ -9,9 +9,14 @@ import { formatTime, packageFileName, submissionStatus } from './status';
  * and its encrypted copy to download (urged when the mailbox is about to let it go uncollected).
  */
 
-/** Save a submission's encrypted copy as a file. */
-export function downloadPackage(grant: GrantRecord, record: SubmissionRecord): void {
-  const blob = new Blob([JSON.stringify(submissionPackage(grant, record), null, 2)], { type: 'application/json' });
+/** Save a submission's encrypted copy as a file; its ciphertext is read from the browser only now. */
+export async function downloadPackage(grant: GrantRecord, record: SubmissionRecord): Promise<void> {
+  const sealed = await get('sealed', record.submissionId);
+  if (!sealed) {
+    announce('This browser no longer holds the encrypted copy.');
+    return;
+  }
+  const blob = new Blob([JSON.stringify(submissionPackage(grant, record, sealed), null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = h('a', { href: url, download: packageFileName(record), class: 'visually-hidden' });
   document.body.append(a);
@@ -40,8 +45,9 @@ export async function historyList(
 
 function historyItem(client: MailboxClient, grant: GrantRecord, record: SubmissionRecord, onChange: () => void): HTMLElement {
   const status = submissionStatus(record);
+  // Once the link has ended the mailbox takes nothing more from it: the copy is what is left to do.
   const retry =
-    !record.receipt && !record.refused
+    !record.receipt && !record.refused && grant.claim.expiresAt > Date.now()
       ? h(
           'button',
           {
@@ -79,7 +85,7 @@ function historyItem(client: MailboxClient, grant: GrantRecord, record: Submissi
         {
           type: 'button',
           class: status.urgeDownload ? 'button primary small' : 'button small',
-          on: { click: () => downloadPackage(grant, record) }
+          on: { click: () => void downloadPackage(grant, record) }
         },
         icon(ICONS.download),
         'Download encrypted copy'

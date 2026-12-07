@@ -57,6 +57,17 @@ export class MailboxClient {
     data: unknown,
     schema: T
   ): Promise<Answer<z.infer<T>>> {
+    const answer = await this.proven(identity, operation, data, schema);
+    // A challenge used after it lapsed (a tab asleep in between) is refused: asked for once more, fresh.
+    return !answer.ok && answer.error === 'unauthenticated' ? this.proven(identity, operation, data, schema) : answer;
+  }
+
+  private async proven<T extends z.ZodType>(
+    identity: DeviceIdentity,
+    operation: MailboxOperation,
+    data: unknown,
+    schema: T
+  ): Promise<Answer<z.infer<T>>> {
     const principal: Principal = {
       kind: 'device',
       grantId: identity.grantId,
@@ -99,8 +110,9 @@ export class MailboxClient {
     try {
       json = response.status === 204 ? null : await response.json();
     } catch {
-      // A gateway's page in place of the mailbox's answer: treated as the mailbox being out of reach.
-      return { ok: false, status: response.status, error: response.status >= 500 ? 'offline' : 'malformed' };
+      // A gateway's page in place of the mailbox's answer, or a success whose answer was lost on the way (the request
+      // may have done its work, and asking again gets the same answer): treated as the mailbox being out of reach.
+      return { ok: false, status: response.status, error: response.ok || response.status >= 500 ? 'offline' : 'malformed' };
     }
     if (!response.ok) {
       const refusal = ERROR_RESPONSE_SCHEMA.safeParse(json);

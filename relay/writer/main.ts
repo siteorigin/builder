@@ -4,8 +4,8 @@ import './jitless';
 
 import type { Brief } from '../../src/shared/editorial/briefs';
 import { MailboxClient } from './api';
-import { claimLink, finishClaim, pendingClaims, type ClaimFailure } from './claim';
-import { all, askToPersist, forgetGrant, type GrantRecord } from './db';
+import { CLAIM_RETRIES, claimLink, finishClaim, pendingClaims, type ClaimFailure } from './claim';
+import { all, askToPersist, forgetGrant, remove, type ClaimRecord, type GrantRecord } from './db';
 import { confirmDialog } from './dialogs';
 import { h, icon, ICONS } from './dom';
 import { entryWriter, type WriterView } from './editor';
@@ -27,10 +27,21 @@ document.body.append(h('div', { id: 'announce', class: 'visually-hidden', 'aria-
 
 let view: WriterView | null = null;
 let syncing: { grant: GrantRecord; timer?: ReturnType<typeof setTimeout>; running: boolean } | null = null;
+/** What to try again when the browser is back online, while the page shows that it could not reach the mailbox. */
+let whenOnline: (() => void) | null = null;
+
+/**
+ * Each opening (a link, a pasted link, a choice) takes a number; what an earlier one finds once a later one has begun
+ * is dropped, so a slow answer never replaces what the writer opened since.
+ */
+let navigation = 0;
+const begin = () => ++navigation;
+const current = (nav: number) => nav === navigation;
 
 function show(...children: (Node | string | null)[]): void {
   view?.dispose();
   view = null;
+  whenOnline = null;
   root.replaceChildren(...children.filter((c): c is Node | string => c !== null));
   root.focus({ preventScroll: true });
 }
@@ -76,8 +87,10 @@ const CLAIM_COPY: Record<ClaimFailure, [string, string, boolean]> = {
 };
 
 async function openLink(fragment: string): Promise<void> {
+  const nav = begin();
   show(card('Opening the link…', 'Checking the link with the site’s mailbox.'));
   const outcome = await claimLink(client, fragment);
+  if (!current(nav)) return;
   if (!outcome.ok) {
     const [title, message, retry] = CLAIM_COPY[outcome.reason];
     show(
@@ -87,6 +100,7 @@ async function openLink(fragment: string): Promise<void> {
         retry ? h('button', { type: 'button', class: 'button primary', on: { click: () => void openLink(fragment) } }, 'Try again') : null
       )
     );
+    if (retry) whenOnline = () => void openLink(fragment);
     return;
   }
   void askToPersist();
@@ -95,9 +109,45 @@ async function openLink(fragment: string): Promise<void> {
 
 /** What this browser holds for the mailbox, when the page opens without a link. */
 async function openHeld(): Promise<void> {
-  for (const pending of await pendingClaims(mailboxId)) await finishClaim(client, pending);
+  const nav = begin();
+  const stalled: ClaimRecord[] = [];
+  for (const pending of await pendingClaims(mailboxId)) {
+    const outcome = await finishClaim(client, pending);
+    if (!outcome.ok && CLAIM_RETRIES.has(outcome.reason)) stalled.push(pending);
+  }
   const grants = (await all('grants')).filter((g) => g.mailboxId === mailboxId);
+  if (!current(nav)) return;
   if (grants.length === 1) return openGrant(grants[0]);
+  if (!grants.length && stalled.length) {
+    // A link this browser began to open, cut off before the mailbox answered: finished when the mailbox is reachable.
+    show(
+      card(
+        'The link is not open yet',
+        'This browser began opening a link for this site and could not reach the site’s mailbox to finish. It is tried again when the browser is back online.',
+        h(
+          'div',
+          { class: 'row' },
+          h('button', { type: 'button', class: 'button primary', on: { click: () => void openHeld() } }, 'Try again'),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'button danger',
+              on: {
+                click: async () => {
+                  for (const pending of stalled) await remove('claims', pending.lookupId);
+                  void openHeld();
+                }
+              }
+            },
+            'Remove from this browser'
+          )
+        )
+      )
+    );
+    whenOnline = () => void openHeld();
+    return;
+  }
   if (!grants.length) {
     show(
       card(
@@ -133,6 +183,7 @@ async function openHeld(): Promise<void> {
 }
 
 async function openGrant(grant: GrantRecord, assignmentId?: string): Promise<void> {
+  const nav = begin();
   startSync(grant);
   const assignments = grant.invitation.assignments;
   const chosen = assignmentId
@@ -207,6 +258,10 @@ async function openGrant(grant: GrantRecord, assignmentId?: string): Promise<voi
     return;
   }
   const writer = await entryWriter(client, grant, brief);
+  if (!current(nav)) {
+    writer.dispose();
+    return;
+  }
   show(back, banner, writer.element, footer);
   view = writer;
 }
@@ -219,9 +274,12 @@ async function removeGrant(grant: GrantRecord): Promise<void> {
     true
   );
   if (!confirmed) return;
+  begin();
   stopSync();
   view?.dispose();
   view = null;
+  // Anything still running for the link (a photo being kept, a submission being sealed or sent) checks that this
+  // browser holds the link before it writes, and stops once it does not.
   await forgetGrant(grant.key);
   show(card('Removed', 'Nothing of this link is left in this browser.'));
 }
@@ -230,15 +288,18 @@ async function removeGrant(grant: GrantRecord): Promise<void> {
 
 async function sync(): Promise<void> {
   const s = syncing;
-  // Once the link has ended, the mailbox answers it nothing: what this browser knows is all there is.
-  if (!s || s.running || document.visibilityState === 'hidden' || s.grant.claim.expiresAt <= Date.now()) return;
+  if (!s || s.running || document.visibilityState === 'hidden') return;
   s.running = true;
   try {
-    const waiting = (await all('outbox', { name: 'grantKey', value: s.grant.key })).filter((r) => !r.receipt && !r.refused);
-    for (const record of waiting) await send(client, s.grant, record);
-    await refreshDelivery(client, s.grant);
-    await refreshDecisions(client, s.grant);
-    await view?.refresh();
+    // Once the link has ended, the mailbox answers it nothing: what this browser knows is all there is, and the page
+    // still moves on with the clock (a submission's last week in the mailbox, the day it leaves).
+    if (s.grant.claim.expiresAt > Date.now()) {
+      const waiting = (await all('outbox', { name: 'grantKey', value: s.grant.key })).filter((r) => !r.receipt && !r.refused);
+      for (const record of waiting) await send(client, s.grant, record);
+      await refreshDelivery(client, s.grant);
+      await refreshDecisions(client, s.grant);
+    }
+    if (syncing === s) await view?.refresh();
   } catch (error) {
     console.error('Could not reach the mailbox', error);
   } finally {
@@ -262,7 +323,10 @@ function stopSync(): void {
   syncing = null;
 }
 
-addEventListener('online', () => void sync());
+addEventListener('online', () => {
+  if (whenOnline) whenOnline();
+  else void sync();
+});
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') void sync();
 });

@@ -60,7 +60,15 @@ export function readRun(el: HTMLElement): EditorialRun {
         break;
       }
       case 'BR':
+        // A line break the browser made inside the text keeps its words apart; the one it leaves in an empty element
+        // to hold it open is nothing.
+        if (node !== el.lastChild) spans.push({ ...format, text: ' ' });
         return;
+      case 'DIV':
+      case 'P':
+        // A line the browser split off on its own: still one line here, its words apart.
+        if (spans.length) spans.push({ ...format, text: ' ' });
+        break;
     }
     for (const child of node.childNodes) walk(child, next);
   };

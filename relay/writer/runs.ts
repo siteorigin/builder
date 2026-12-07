@@ -1,4 +1,4 @@
-import type { EditorialLink, EditorialRichText, EditorialRun } from '../../src/shared/editorial/content';
+import { TEXT_MAX, type EditorialLink, type EditorialRichText, type EditorialRun } from '../../src/shared/editorial/content';
 
 /**
  * Runs of text as the protocol holds them (content.ts, RUN_SCHEMA): spans one after another, each with its own marks
@@ -34,14 +34,32 @@ function clean(span: Span): Span {
 /** The run's text. */
 export const runText = (run: EditorialRun): string => run.map((s) => s.text).join('');
 
-/** The same run with empty spans gone and neighbours of the same formatting joined. */
+/**
+ * The same run with empty spans gone and neighbours of the same formatting joined, no span longer than the protocol
+ * takes (TEXT_MAX): a longer stretch is held as several spans of the same formatting.
+ */
 export function normalizeRun(run: EditorialRun): EditorialRun {
   const out: Span[] = [];
   for (const span of run) {
-    if (!span.text) continue;
-    const last = out[out.length - 1];
-    if (last && sameFormat(last, span)) last.text += span.text;
-    else out.push(clean(span));
+    let text = span.text;
+    // How much of `text` fits in `limit`, never cutting between the halves of a character beyond the BMP.
+    const fits = (limit: number) => {
+      const cut = Math.min(text.length, limit);
+      return cut > 0 && cut < text.length && /[\uDC00-\uDFFF]/.test(text[cut]) ? cut - 1 : cut;
+    };
+    while (text) {
+      const last = out[out.length - 1];
+      const room = last && sameFormat(last, span) ? TEXT_MAX - last.text.length : 0;
+      const joined = room > 0 ? fits(room) : 0;
+      if (joined > 0) {
+        last.text += text.slice(0, joined);
+        text = text.slice(joined);
+        continue;
+      }
+      const cut = fits(TEXT_MAX);
+      out.push(clean({ ...span, text: text.slice(0, cut) }));
+      text = text.slice(cut);
+    }
   }
   return out;
 }
@@ -113,6 +131,28 @@ export function setLink(run: EditorialRun, start: number, end: number, link: Edi
 export function linkAt(run: EditorialRun, start: number, end: number): EditorialLink | null {
   if (start !== end) return sliceRun(run, start, end)[0]?.link ?? null;
   return sliceRun(run, start, start + 1)[0]?.link ?? sliceRun(run, Math.max(start - 1, 0), start)[0]?.link ?? null;
+}
+
+/**
+ * The link at a selection or caret, as linkAt finds it, and the text it covers: for a selection, the selection; at a
+ * caret, the whole link, across every neighbouring span with the same link whatever its marks. Null with no link.
+ */
+export function linkRange(run: EditorialRun, start: number, end: number): { link: EditorialLink; start: number; end: number } | null {
+  const link = linkAt(run, start, end);
+  if (!link) return null;
+  if (start !== end) return { link, start, end };
+  // The character linkAt took the link from: the one after the caret if it is linked, else the one before.
+  const at = sliceRun(run, start, start + 1)[0]?.link ? start : start - 1;
+  const bounds: [number, number][] = [];
+  let pos = 0;
+  for (const span of run) bounds.push([pos, (pos += span.text.length)]);
+  const k = bounds.findIndex(([a, b]) => at >= a && at < b);
+  const same = (i: number) => JSON.stringify(run[i].link ?? null) === JSON.stringify(link);
+  let first = k;
+  let last = k;
+  while (first > 0 && same(first - 1)) first--;
+  while (last < run.length - 1 && same(last + 1)) last++;
+  return { link, start: bounds[first][0], end: bounds[last][1] };
 }
 
 /**

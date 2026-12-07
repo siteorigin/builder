@@ -197,7 +197,7 @@ describe('the mailbox origin', () => {
   });
 
   it('serves the browser writer’s page for any well-formed mailbox ID under its own strict policy, with its files', async () => {
-    const get = async (url: string, init: RequestInit = {}) => {
+    const get = async (url: string, init: Parameters<Relay['fetch']>[1] = {}) => {
       const response = await relay.fetch(url, init);
       return { status: response.status, headers: response.headers, text: await response.text() };
     };
@@ -218,6 +218,7 @@ describe('the mailbox origin', () => {
       "connect-src 'self'",
       "worker-src 'none'",
       "frame-src 'none'",
+      "base-uri 'none'",
       "form-action 'none'",
       "frame-ancestors 'none'",
       "require-trusted-types-for 'script'",

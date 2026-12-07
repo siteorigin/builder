@@ -19,8 +19,6 @@ export interface FieldControl {
   value(): unknown;
   /** Show a problem under the field, or clear it. */
   setError(message: string | null): void;
-  /** Redraw what shows the draft's photos. */
-  refreshPictures(): void;
 }
 
 export interface FieldContext {
@@ -40,10 +38,9 @@ function frame(field: AnyField, control: HTMLElement, labelFor: string | null): 
     field.required ? h('span', { class: 'required' }, ' (required)') : null
   );
   const help = field.help ? h('p', { id: helpId, class: 'help' }, field.help) : null;
-  queueMicrotask(() => {
-    const el = labelFor ? document.getElementById(labelFor) : null;
-    el?.setAttribute('aria-describedby', [help ? helpId : '', errorId].filter(Boolean).join(' '));
-  });
+  // The control is not in the document yet: found inside what it was given.
+  const described = labelFor ? (control.id === labelFor ? control : control.querySelector(`#${CSS.escape(labelFor)}`)) : null;
+  described?.setAttribute('aria-describedby', [help ? helpId : '', errorId].filter(Boolean).join(' '));
   const element = h(
     labelFor ? 'div' : 'fieldset',
     { class: 'field', 'data-field': field.name },
@@ -64,14 +61,12 @@ function frame(field: AnyField, control: HTMLElement, labelFor: string | null): 
   };
 }
 
-const nothing = () => {};
-
 /** A photo picker for an image value: a preview, a description, and choose, change or remove. */
 export function imagePicker(
   start: ImageRef | null,
   ctx: FieldContext,
   onChange: (value: ImageRef) => void
-): { element: HTMLElement; refresh(): void; value(): ImageRef } {
+): { element: HTMLElement; value(): ImageRef } {
   let value: ImageRef = start ? structuredClone(start) : { source: null, alt: '' };
   const element = h('div', { class: 'image-field' });
   const draw = () => {
@@ -159,11 +154,27 @@ export function imagePicker(
     );
   };
   draw();
-  return { element, refresh: draw, value: () => value };
+  return { element, value: () => value };
 }
 
-/** The control for one field (or one cell of a list field's row), starting from `start`. */
+/**
+ * The control for one field (or one cell of a list field's row), starting from `start`. Until the writer changes it,
+ * its value is exactly the value it started from, so a field the writer never touched comes back as it came (an
+ * option or a link the form cannot show in full, references in their own order).
+ */
 export function fieldControl(field: AnyField, start: unknown, ctx: FieldContext): FieldControl {
+  let touched = false;
+  const control = makeControl(field, start, {
+    ...ctx,
+    onChange: () => {
+      touched = true;
+      ctx.onChange();
+    }
+  });
+  return { ...control, value: () => (touched || start === undefined ? control.value() : start) };
+}
+
+function makeControl(field: AnyField, start: unknown, ctx: FieldContext): FieldControl {
   const id = uid(`field-${field.name}`);
   const changed = () => ctx.onChange();
   switch (field.kind) {
@@ -177,7 +188,7 @@ export function fieldControl(field: AnyField, start: unknown, ctx: FieldContext)
       };
       const input = (field.multiline ? h('textarea', { ...attrs, rows: 4 }) : h('input', { ...attrs, type: 'text' })) as
         HTMLInputElement | HTMLTextAreaElement;
-      return { ...frame(field, input, id), value: () => (input.value === '' ? undefined : input.value), refreshPictures: nothing };
+      return { ...frame(field, input, id), value: () => (input.value === '' ? undefined : input.value) };
     }
     case 'number': {
       const input = h('input', {
@@ -193,8 +204,15 @@ export function fieldControl(field: AnyField, start: unknown, ctx: FieldContext)
       }) as HTMLInputElement;
       return {
         ...frame(field, input, id),
-        value: () => (input.value.trim() === '' ? undefined : Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : NaN),
-        refreshPictures: nothing
+        // What the browser could not read as a number is a mistake to show, not an empty field.
+        value: () =>
+          input.validity.badInput
+            ? NaN
+            : input.value.trim() === ''
+              ? undefined
+              : Number.isFinite(input.valueAsNumber)
+                ? input.valueAsNumber
+                : NaN
       };
     }
     case 'boolean': {
@@ -202,7 +220,7 @@ export function fieldControl(field: AnyField, start: unknown, ctx: FieldContext)
       const control = h('label', { class: 'check' }, input, field.label);
       const framed = frame({ ...field, label: field.label }, control, null);
       framed.element.querySelector('legend')?.classList.add('visually-hidden');
-      return { ...framed, value: () => input.checked, refreshPictures: nothing };
+      return { ...framed, value: () => input.checked };
     }
     case 'enum':
     case 'audio': {
@@ -220,8 +238,7 @@ export function fieldControl(field: AnyField, start: unknown, ctx: FieldContext)
       return {
         ...frame(field, select, id),
         value: () =>
-          field.kind === 'audio' ? (select.value ? { assetId: select.value } : null) : select.value === '' ? undefined : select.value,
-        refreshPictures: nothing
+          field.kind === 'audio' ? (select.value ? { assetId: select.value } : null) : select.value === '' ? undefined : select.value
       };
     }
     case 'date': {
@@ -232,7 +249,7 @@ export function fieldControl(field: AnyField, start: unknown, ctx: FieldContext)
         value: typeof start === 'string' ? start : '',
         on: { input: changed }
       }) as HTMLInputElement;
-      return { ...frame(field, input, id), value: () => (input.value === '' ? undefined : input.value), refreshPictures: nothing };
+      return { ...frame(field, input, id), value: () => (input.value === '' ? undefined : input.value) };
     }
     case 'reference': {
       if (!field.multiple) {
@@ -242,7 +259,7 @@ export function fieldControl(field: AnyField, start: unknown, ctx: FieldContext)
           h('option', { value: '', selected: !start }, 'None'),
           ...field.choices.map((c) => h('option', { value: c.entryId, selected: c.entryId === start }, c.label))
         ) as HTMLSelectElement;
-        return { ...frame(field, select, id), value: () => (select.value === '' ? undefined : select.value), refreshPictures: nothing };
+        return { ...frame(field, select, id), value: () => (select.value === '' ? undefined : select.value) };
       }
       const chosen = new Set(Array.isArray(start) ? (start as string[]) : []);
       const boxes = field.choices.map(
@@ -258,8 +275,7 @@ export function fieldControl(field: AnyField, start: unknown, ctx: FieldContext)
         value: () => {
           const ids = boxes.filter(([, box]) => box.checked).map(([entryId]) => entryId);
           return ids.length ? ids : undefined;
-        },
-        refreshPictures: nothing
+        }
       };
     }
     case 'link': {
@@ -292,17 +308,15 @@ export function fieldControl(field: AnyField, start: unknown, ctx: FieldContext)
           // A site link from the brief that this page cannot edit is kept as it came.
           if (link && !known && target.value === link.target) return link;
           const made = linkFrom(type.value, target.value, newTab.checked);
-          return typeof made === 'string' ? { type: type.value, target: target.value } : made;
-        },
-        refreshPictures: nothing
+          return typeof made === 'string' ? { type: type.value, target: target.value, ...(newTab.checked ? { newTab: true } : {}) } : made;
+        }
       };
     }
     case 'image': {
       const picker = imagePicker((start as ImageRef | null) ?? null, ctx, changed);
       return {
         ...frame(field, picker.element, null),
-        value: () => (picker.value().source ? picker.value() : undefined),
-        refreshPictures: picker.refresh
+        value: () => (picker.value().source ? picker.value() : undefined)
       };
     }
     case 'richtext': {
@@ -312,8 +326,7 @@ export function fieldControl(field: AnyField, start: unknown, ctx: FieldContext)
         value: () => {
           const blocks = editor.value();
           return blocks.length ? blocks : undefined;
-        },
-        refreshPictures: () => editor.refreshPictures()
+        }
       };
     }
     case 'gallery':
@@ -375,8 +388,7 @@ function galleryControl(field: Extract<FieldDescriptor, { kind: 'gallery' }>, st
   draw();
   return {
     ...frame(field, h('div', {}, list, add), null),
-    value: () => (items.length ? items : undefined),
-    refreshPictures: draw
+    value: () => (items.length ? items : undefined)
   };
 }
 
@@ -476,7 +488,6 @@ function listControl(field: Extract<FieldDescriptor, { kind: 'list' }>, start: u
         }
         return { id: row.id, values };
       });
-    },
-    refreshPictures: () => rows.forEach((row) => row.cells.forEach((c) => c.refreshPictures()))
+    }
   };
 }

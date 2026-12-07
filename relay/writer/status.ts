@@ -1,4 +1,5 @@
-import type { SubmissionRecord } from './db';
+import type { ReviewDecision } from '../../src/shared/editorial/limits';
+import type { Receipt } from '../../src/shared/editorial/mailbox';
 
 /**
  * What the writer is told about each submission, from what this browser knows of it. Each state is only claimed once
@@ -6,6 +7,35 @@ import type { SubmissionRecord } from './db';
  * mailbox says the owner's Builder collected it, and a decision only once a signed one opened and named this very
  * submission. An accepted submission is approved, not live: the owner still publishes the site.
  */
+
+/** Where a submission is, as far as this browser knows. */
+export type SubmissionState = 'sealed' | 'uploading' | 'queued' | 'received' | 'gone';
+
+export interface DecisionRecord {
+  decision: ReviewDecision;
+  feedback: string;
+  decidedAt: number;
+  /** The reply's place in the mailbox: of several decisions about one submission, the later one stands. */
+  seq: number;
+  /** Who decided: the site's owner, or an Editor the owner named. */
+  by: 'owner' | 'editor';
+}
+
+/** What the status of a sealed submission is read from (db.ts keeps it in `outbox`). */
+export interface StatusInput {
+  submissionId: string;
+  /** The title the writer sent. */
+  title: string;
+  sealedAt: number;
+  state: SubmissionState;
+  receipt?: Receipt;
+  receivedAt?: number;
+  decision?: DecisionRecord;
+  /** Why the last attempt to send it stopped, for the writer to read; cleared when one succeeds. */
+  problem?: string;
+  /** True once the relay refused it for good: it is not tried again. */
+  refused?: boolean;
+}
 
 export type Tone = 'neutral' | 'progress' | 'good' | 'warning' | 'danger';
 
@@ -27,7 +57,7 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', tim
 export const formatDate = (ms: number): string => dateFormat.format(ms);
 export const formatTime = (ms: number): string => timeFormat.format(ms);
 
-export function submissionStatus(record: SubmissionRecord, now = Date.now()): SubmissionStatus {
+export function submissionStatus(record: StatusInput, now = Date.now()): SubmissionStatus {
   const decision = record.decision;
   const by = decision?.by === 'editor' ? 'An editor' : 'The site owner';
   if (decision?.decision === 'request-changes')
@@ -59,7 +89,7 @@ export function submissionStatus(record: SubmissionRecord, now = Date.now()): Su
     return {
       label: 'Received in Builder',
       tone: 'good',
-      detail: `The site owner’s Builder collected it${record.receivedAt ? ` on ${formatDate(record.receivedAt)}` : ''}. Any decision on it shows here.`,
+      detail: `The site’s mailbox reports that the site owner’s Builder collected it${record.receivedAt ? ` on ${formatDate(record.receivedAt)}` : ''}. Any decision on it shows here.`,
       urgeDownload: false
     };
   if (record.state === 'gone')
@@ -97,13 +127,10 @@ export function submissionStatus(record: SubmissionRecord, now = Date.now()): Su
   };
 }
 
-/** A file name for a submission's encrypted copy. */
-export function packageFileName(record: SubmissionRecord): string {
-  const slug =
-    record.title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 50) || 'submission';
-  return `${slug}-${new Date(record.sealedAt).toISOString().slice(0, 10)}.siteorigin-submission.json`;
+/**
+ * A file name for a submission's encrypted copy: the day it was sealed and the start of its ID, never its title, so
+ * the name says nothing of an unpublished entry to wherever the file is sent.
+ */
+export function packageFileName(record: Pick<StatusInput, 'submissionId' | 'sealedAt'>): string {
+  return `siteorigin-submission-${new Date(record.sealedAt).toISOString().slice(0, 10)}-${record.submissionId.slice(0, 8)}.json`;
 }
