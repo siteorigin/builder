@@ -20,6 +20,7 @@ import { componentCopy, type ComponentCapture } from '../app-clipboard';
 import { findTheme } from '@catalogue/index';
 import { heldSummary } from '@shared/held';
 import { ProjectSession } from '../project/session';
+import type { CommitOptions } from '../project/session-types';
 import { written } from '../project/save-error';
 import type { AuthorSave } from '@agent/orchestrator';
 import { loadSettings } from '../settings';
@@ -149,7 +150,7 @@ export class EditingCoordinator {
           recoverable: true
         }
       };
-    const save = async (b: EditBatch): Promise<ApplyResult> => {
+    const save = async (b: EditBatch, guard?: CommitOptions['guard']): Promise<ApplyResult> => {
       // An edit belongs to the project it was made in: one closing, closed or switched meanwhile never receives it.
       if (this.context.session !== session || this.peers.lifecycle.closing)
         return {
@@ -171,7 +172,8 @@ export class EditingCoordinator {
           coalesceKey: opts.coalesceKey,
           ...(opts.steps ? { steps: opts.steps } : {}),
           source: 'user',
-          codeAllowed
+          codeAllowed,
+          ...(guard ? { guard } : {})
         })
       );
     };

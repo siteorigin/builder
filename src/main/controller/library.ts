@@ -21,6 +21,7 @@ import { formRoutingReview } from '@engine/form-routing';
 import type { AssetRecord, FontSource, ProjectState } from '@shared/types';
 import type { ThemePack } from '@catalogue/pack';
 import { ProjectSession } from '../project/session';
+import type { CommitOptions } from '../project/session-types';
 import { importImageBytes } from '../project/assets';
 import type { AgentFontLibrary, AgentImages, AgentLibrary } from '@agent/orchestrator';
 import { downloadRemoteImage, remoteImageAddressProblem } from '../remote-image';
@@ -338,14 +339,20 @@ export class LibraryCoordinator {
    * pictures back with the content and Undo carries on past earlier changes to the library. Planned in the import queue,
    * on the project as it is then; a batch planned at a revision the project has left is saved as it is, to be refused.
    * A picture that can't be added leaves them all out: the content is placed without them (its pictures empty) and
-   * `samplePicturesProblem` says why. `save` saves a batch as the author's edits are saved; the results are the batch's.
+   * `samplePicturesProblem` says why. `save` saves a batch as the author's edits are saved, refused as `guard` says once
+   * it has its turn; the results are the batch's.
    */
-  saveWithSamples(session: ProjectSession, batch: EditBatch, save: (batch: EditBatch) => Promise<ApplyResult>): Promise<ApplyResult> {
+  saveWithSamples(
+    session: ProjectSession,
+    batch: EditBatch,
+    save: (batch: EditBatch, guard?: CommitOptions['guard']) => Promise<ApplyResult>
+  ): Promise<ApplyResult> {
     return this.peers.assets.serialImport(() =>
       session.withImport(async () => {
         const wanted = samplesWanted(session.state, batch.operations);
         const stale = batch.expectedRevision !== undefined && batch.expectedRevision !== session.revision;
         if (!wanted.length || stale || session.readOnly || this.context.session !== session || this.context.aiBusy()) return save(batch);
+        const theme = session.state.site.themeId;
         let added: Array<Extract<EditOperation, { type: 'asset.add' }>> = [];
         let problem: string | undefined;
         try {
@@ -360,7 +367,14 @@ export class LibraryCoordinator {
           samplesWanted(session.state, batch.operations).flatMap(({ pack, media }) => media.map((id) => sampleAssetId(pack.id, id)))
         );
         added = added.filter((op) => still.has(op.asset.id));
-        const r = await save({ ...batch, operations: [...added, ...batch.operations] });
+        // Asked again once the save has its turn, after any change queued ahead of it: one that switched the site's theme
+        // or put back one of these pictures (an Undo or Redo) refuses it, to be chosen again, rather than save pictures
+        // the content no longer shows or add one twice.
+        const guard: CommitOptions['guard'] = (next) =>
+          next || (session.state.site.themeId === theme && !added.some((op) => Object.hasOwn(session.state.assets.assets, op.asset.id)))
+            ? null
+            : { code: 'STALE_REVISION', message: 'The project changed while the sample pictures were being added.', recoverable: true };
+        const r = await save({ ...batch, operations: [...added, ...batch.operations] }, added.length ? guard : undefined);
         return {
           ...r,
           ...(r.results ? { results: r.results.slice(added.length) } : {}),

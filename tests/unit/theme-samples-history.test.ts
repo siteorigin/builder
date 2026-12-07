@@ -91,6 +91,7 @@ describe('placing theme content that shows sample pictures (#4055)', () => {
     const home = s.state.pages[s.state.site.homePageId];
     const hero = home.rootIds[0];
     const steps = () => s.historyInfo().entries.map((e) => e.label);
+    const heading = () => (s.state.pages[home.id].nodes[hero] as { props: Record<string, unknown> }).props.heading;
     const library = () => Object.keys(s.state.assets.assets).sort();
     expect(PORTFOLIO.some((id) => id in s.state.assets.assets)).toBe(false);
 
@@ -158,22 +159,26 @@ describe('placing theme content that shows sample pictures (#4055)', () => {
     }
     expect(made.record.id in s.state.assets.assets).toBe(false);
     expect((await c.undo())?.ok).toBe(true);
-    expect((s.state.pages[home.id].nodes[hero] as { props: Record<string, unknown> }).props.heading).not.toBe('Fired by hand');
+    expect(heading()).not.toBe('Fired by hand');
 
     // Redo brings everything back, the page with its pictures last.
     for (let i = 0; i < 4; i++) expect((await s.redo()).ok).toBe(true);
     expect(s.state.pages[pageId].title).toBe('Portfolio');
     for (const id of PORTFOLIO) expect(s.state.assets.assets[id]?.kind).toBe('image');
 
-    // A jump in History → Changes reaches back before the import, and forward again past the page.
+    // A jump in History → Changes crosses all four steps, back before the edit on Home and forward again past the page.
     const entries = s.historyInfo().entries;
-    const first = entries[entries.length - 4];
-    const back = await c.stepHistory(first.id, 'undo', { revision: s.revision }, opening);
+    expect(entries.slice(-4).map((e) => e.label)).toEqual(['Edit', 'Import image', 'Choose image', 'Add page Portfolio']);
+    const back = await c.stepHistory(entries[entries.length - 4].id, 'undo', { revision: s.revision, count: 4 }, opening);
     expect(back.error?.message).toBeUndefined();
     expect(PORTFOLIO.some((id) => id in s.state.assets.assets)).toBe(false);
-    const forward = await c.stepHistory(entries[entries.length - 1].id, 'redo', { revision: s.revision }, opening);
+    expect(made.record.id in s.state.assets.assets).toBe(false);
+    expect(heading()).not.toBe('Fired by hand');
+    const forward = await c.stepHistory(entries[entries.length - 1].id, 'redo', { revision: s.revision, count: 4 }, opening);
     expect(forward.error?.message).toBeUndefined();
     expect(s.state.pages[pageId].title).toBe('Portfolio');
+    expect(made.record.id in s.state.assets.assets).toBe(true);
+    expect(heading()).toBe('Fired by hand');
   });
 
   it('adds a pattern’s pictures with it, reuses those already in the library, and one Undo takes back only its own', async () => {
@@ -191,6 +196,9 @@ describe('placing theme content that shows sample pictures (#4055)', () => {
     const node = first.results![0].nodeId as string;
     expect(s.state.pages[owner.id].nodes[node]).toBeDefined();
     for (const id of GALLERY) expect(s.state.assets.assets[id]?.kind).toBe('image');
+    // The gallery the pattern placed shows them.
+    const placed = JSON.stringify(s.state.pages[owner.id].nodes);
+    for (const id of GALLERY) expect(placed).toContain(id);
     await c.copiesMade();
     const withFirst = libraryFile(dir);
 
@@ -207,5 +215,37 @@ describe('placing theme content that shows sample pictures (#4055)', () => {
     expect((await c.undo())?.ok).toBe(true);
     expect(node in s.state.pages[owner.id].nodes).toBe(false);
     expect(GALLERY.some((id) => id in s.state.assets.assets)).toBe(false);
+  });
+
+  it('takes the import turn only for content that shows pictures the library lacks, and never for a batch saved as steps', async () => {
+    const { c, s, opening } = await openProject();
+    const library = (c as unknown as { library: { saveWithSamples: (...args: unknown[]) => unknown } }).library;
+    const turns = vi.spyOn(library, 'saveWithSamples');
+    const portfolio = { type: 'page.create' as const, title: 'Portfolio', route: '/portfolio/', layoutId: 'portfolio' };
+    await c.apply({ operations: [{ type: 'site.update', name: 'Kiln works' }] }, { label: 'Rename site', opening });
+    await c.apply({ operations: [{ type: 'page.create', title: 'Plain', route: '/plain/' }] }, { label: 'Add page Plain', opening });
+    await c.apply({ operations: [portfolio] }, { label: 'Add page Portfolio', opening, steps: ['k'] });
+    expect(turns).not.toHaveBeenCalled();
+    expect((await c.apply({ operations: [portfolio] }, { label: 'Add page Portfolio', opening })).ok).toBe(true);
+    expect(turns).toHaveBeenCalledTimes(1);
+    expect(PORTFOLIO.every((id) => id in s.state.assets.assets)).toBe(true);
+  });
+
+  it('refuses the change, adding nothing, when one of its pictures is put back ahead of its save', async () => {
+    const { c, s, opening } = await openProject();
+    const owner = { kind: 'page' as const, id: s.state.site.homePageId };
+    const apply = s.apply.bind(s);
+    // A Redo that brings back one of the pictures, queued just ahead of the save that would add it.
+    vi.spyOn(s, 'apply').mockImplementationOnce((batch, opts) => {
+      void apply({ operations: [batch.operations[0]] }, { label: 'Redo' });
+      return apply(batch, opts);
+    });
+    const r = await c.apply(
+      { operations: [{ type: 'pattern.insert', owner, parentId: null, patternId: 'gallery-and-quote' }] },
+      { label: 'Insert Gallery and quote on Home', opening }
+    );
+    expect(r.error?.code).toBe('STALE_REVISION');
+    expect(GALLERY.filter((id) => id in s.state.assets.assets)).toHaveLength(1);
+    expect(s.historyInfo().entries.at(-1)?.label).toBe('Redo');
   });
 });
