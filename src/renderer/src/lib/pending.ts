@@ -113,8 +113,7 @@ export function onEditBegun(fn: () => void): () => void {
 
 /** Follow a change until it lands: a settle running meanwhile waits for it and hears if it failed, even one
  *  started before the settle (by leaving a field just before choosing Close Project). `begun` false: no change the
- *  author starts now (onEditBegun), but an Undo or Redo of the project, presses of them waiting, or text typed earlier
- *  being saved. */
+ *  author starts now (onEditBegun), but an Undo or Redo of the project, or presses of them waiting. */
 export function trackApply(p: Promise<ApplyOutcome>, begun = true): void {
   inflight.add(p);
   if (begun) editBegun();

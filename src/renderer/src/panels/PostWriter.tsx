@@ -698,6 +698,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const unreadable = articleProblem(entry.body);
   /** The text the writer and the project last agreed on: what it showed from the project, or what it saved. */
   const agreed = useRef<RichText>(Array.isArray(entry.body) ? entry.body : []);
+  /** The writer's own text saves, each a change started (it drops Undo and Redo presses waiting): an Undo pressed here
+   *  saves the typing first, and that save is no reason to drop the press itself (#4058). */
+  const ownSaves = useRef(0);
   /** Where the caret was when Undo or Redo was asked for, to put it back once the text is shown again. */
   const caretAfterHistory = useRef<ArticleCaret | null>(null);
   const [status, setStatus] = useState<{ dirty: boolean; saving: boolean; problem: DraftProblem | null }>({
@@ -860,15 +863,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             { unsent }
           );
           // Followed as a save in flight: Save and leaving the project wait for it. Several steps refused together are
-          // saved again one at a time, which says which one could not be. Text typed before now is no change started
-          // now: the typing itself said so (an input event), and an Undo that saves it first goes on after it.
+          // saved again one at a time, which says which one could not be.
+          ownSaves.current++;
           trackApply(
             outcome.then((o) =>
               o.kind === 'applied' || o.kind === 'unchanged' || (o.kind === 'failed' && o.refused && steps.length > 1)
                 ? { ok: true }
                 : { ok: false, message: o.kind === 'failed' ? o.message : undefined }
-            ),
-            false
+            )
           );
           const o = await outcome;
           await committed.catch(() => undefined);
@@ -1161,12 +1163,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const el = root.current;
     caretAfterHistory.current = el ? caretIn(el) : null;
     const typed = draft.changes;
-    const interruptions = historyInterruptions();
+    // Changes started anywhere but in this writer's own saves of its text.
+    const elsewhere = () => historyInterruptions() - ownSaves.current;
+    const before = elsewhere();
     const saved = await draft.flush();
     if (!saved && draft.dirty) return;
     // A change made after the press (typing saved with what came before it, a change started elsewhere, the project
     // being left) is never what the press takes back (#4058).
-    if (draft.changes !== typed || historyInterruptions() !== interruptions) return;
+    if (draft.changes !== typed || elsewhere() !== before) return;
     draft.newStep();
     projectHistory(action, repeat);
   }
