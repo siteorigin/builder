@@ -26,8 +26,12 @@ interface Frame {
   slots?: { placed: InstanceNode; frame: Frame };
 }
 
-/** Deeper than any real nesting: a design that places itself stops here. */
-const MAX_DEPTH = 24;
+/**
+ * The most nodes one lookup reads. Layers asks for every row, so a design that places itself, or places others many
+ * times over, must not be walked to the end.
+ */
+const BUDGET = 500;
+type Walk = { left: number };
 
 const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined =>
   record && Object.hasOwn(record, key) ? record[key] : undefined;
@@ -42,7 +46,11 @@ function valueIn(v: unknown, frame: Frame): unknown {
 
 function headingFrom(value: unknown): SectionHeading | null {
   if (value instanceof Setting) return { setting: value.label };
-  const text = typeof value === 'string' ? value : Array.isArray(value) ? richTextToPlain(toRichText(value)) : '';
+  const text = Array.isArray(value)
+    ? richTextToPlain(toRichText(value))
+    : typeof value === 'string' || typeof value === 'number'
+      ? String(value)
+      : '';
   const words = text.replace(/\s+/g, ' ').trim();
   return words ? { words } : null;
 }
@@ -53,16 +61,18 @@ function headingProp(def: ComponentDefinition): string | undefined {
   return own(def.properties, 'title')?.type === 'string' && own(def.properties, 'headingLevel') ? 'title' : undefined;
 }
 
-function placementHeading(state: ProjectState, n: InstanceNode, frame: Frame, depth: number): SectionHeading | null {
+function placementHeading(state: ProjectState, n: InstanceNode, frame: Frame, walk: Walk): SectionHeading | null {
   const def = own(state.components, n.definitionId);
-  if (!def || depth > MAX_DEPTH) return null;
+  if (!def) return null;
   const given = (name: string) => (Object.hasOwn(n.props, name) ? valueIn(n.props[name], frame) : def.properties[name].default);
   if (!def.tree) {
     const prop = headingProp(def);
     if (prop) return headingFrom(given(prop));
-    // A layout has no heading of its own: it is told apart by the first one put in it.
+    // A layout has no heading of its own: it is told apart by the first one put in it. Other code may not render
+    // what its slots hold (a gallery column its arrangement leaves out).
+    if (def.category !== 'layout') return null;
     for (const slot of Object.keys(def.slots ?? {})) {
-      const found = firstHeading(state, slotChildren(n, slot), frame, depth + 1);
+      const found = firstHeading(state, slotChildren(n, slot), frame, walk);
       if (found) return found;
     }
     return null;
@@ -70,14 +80,24 @@ function placementHeading(state: ProjectState, n: InstanceNode, frame: Frame, de
   const props = Object.fromEntries(Object.keys(def.properties).map((name) => [name, given(name)]));
   // Whatever a visitor can open (a tab, a disclosure) counts, so the name does not follow the canvas.
   const inner: Frame = { tree: def.tree, def, scope: { props, everyState: true }, slots: { placed: n, frame } };
-  return firstHeading(state, def.tree.rootIds, inner, depth + 1);
+  return firstHeading(state, def.tree.rootIds, inner, walk);
+}
+
+/** What a placement puts in a slot, and where that is written. A design that only hands its own empty slot on gives nothing. */
+function supplied(from: Frame['slots'], slot: string, walk: Walk): { ids: string[]; frame: Frame } | null {
+  const ids = from ? slotChildren(from.placed, slot) : [];
+  if (!from || !ids.length || walk.left-- <= 0) return null;
+  const only = ids.length === 1 && from.frame.def ? own(from.frame.tree.nodes, ids[0]) : undefined;
+  const handedOn = only?.kind === 'slot' && !slotFallback(only).length && !only.when && !only.unless;
+  return handedOn && !supplied(from.frame.slots, only.slot, walk) ? null : { ids, frame: from.frame };
 }
 
 /** The first heading with words among these nodes, in the order the page shows them. */
-function firstHeading(state: ProjectState, ids: string[], frame: Frame, depth: number): SectionHeading | null {
+function firstHeading(state: ProjectState, ids: string[], frame: Frame, walk: Walk): SectionHeading | null {
   for (const id of ids) {
     const n: GraphNode | undefined = own(frame.tree.nodes, id);
-    if (!n || depth > MAX_DEPTH) continue;
+    if (walk.left-- <= 0) break;
+    if (!n) continue;
     if (frame.scope && !rendersIn(state, frame.tree, frame.scope, n)) continue;
     let found: SectionHeading | null = null;
     if (n.kind === 'text') {
@@ -88,15 +108,12 @@ function firstHeading(state: ProjectState, ids: string[], frame: Frame, depth: n
         }
       } else if (/^h[1-6]$/.test(renderedTag(n, frame.scope ?? { props: {} }, frame.def).tag)) found = headingFrom(value);
     } else if (n.kind === 'element') {
-      found = firstHeading(state, n.children, frame, depth + 1);
+      found = firstHeading(state, n.children, frame, walk);
     } else if (n.kind === 'instance') {
-      found = placementHeading(state, n, frame, depth + 1);
+      found = placementHeading(state, n, frame, walk);
     } else if (n.kind === 'slot') {
-      const from = frame.slots;
-      const supplied = from ? slotChildren(from.placed, n.slot) : [];
-      found = supplied.length
-        ? firstHeading(state, supplied, from!.frame, depth + 1)
-        : firstHeading(state, slotFallback(n), frame, depth + 1);
+      const given = supplied(frame.slots, n.slot, walk);
+      found = given ? firstHeading(state, given.ids, given.frame, walk) : firstHeading(state, slotFallback(n), frame, walk);
     }
     // A repeat's items are many and come and go with its list: none of them names the section.
     if (found) return found;
@@ -109,5 +126,5 @@ function firstHeading(state: ProjectState, ids: string[], frame: Frame, depth: n
  * design that is, if any.
  */
 export function sectionHeading(state: ProjectState, tree: NodeTree, n: InstanceNode, def?: ComponentDefinition): SectionHeading | null {
-  return placementHeading(state, n, { tree, def }, 0);
+  return placementHeading(state, n, { tree, def }, { left: BUDGET });
 }

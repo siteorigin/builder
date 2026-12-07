@@ -677,17 +677,18 @@ describe('placed section names (#4171)', () => {
     const card = t.insert('block.feature');
     set(t, card, 'title', 'Fast delivery');
     expect(label(t, card).label).toBe('Feature card · Fast delivery');
-    const video = t.insert('media.video');
-    set(t, video, 'heading', '');
+    // The compact video has a title and no heading: its title names the player.
+    const video = t.insert('block.video');
     set(t, video, 'title', 'Studio tour');
-    expect(label(t, video).label).toBe('Video');
+    expect(label(t, video).label).toBe('Compact video');
   });
 
   it('names a layout by the first heading put in it', () => {
     const t = nested();
     expect(label(t, t.section).label).toBe('Section');
-    t.run([{ type: 'node.insert', owner: t.owner, parentId: t.grid, primitive: 'heading', text: 'Our makers' }]);
-    // The grid sits in the section's content: its heading names the section.
+    for (const text of ['Our makers', 'A later heading'])
+      t.run([{ type: 'node.insert', owner: t.owner, parentId: t.grid, primitive: 'heading', text }]);
+    // The grid sits in the section's content: its first heading names the section.
     expect(label(t, t.section).label).toBe('Section · Our makers');
   });
 
@@ -719,6 +720,11 @@ describe('placed section names (#4171)', () => {
     m.def.properties.show = { type: 'boolean', label: 'Show heading', default: false };
     m.heading.when = { $prop: 'show' };
     expect(m.named()).toBe('Maker grid');
+    instance.props.show = true;
+    expect(m.named()).toBe('Maker grid · From the placement');
+    // A number a heading shows is read as its digits.
+    instance.props.headline = 2027;
+    expect(m.named()).toBe('Maker grid · 2027');
   });
 
   it('names the setting inside the design of the component being edited', () => {
@@ -729,6 +735,54 @@ describe('placed section names (#4171)', () => {
     const around = { ...m.def, id: 'around', properties: { title: { type: 'string' as const, label: 'Title', default: 'x' } } };
     expect(layerLabel(m.state, m.def.tree!, outer, around).label).toBe('Maker grid · Title');
   });
+
+  it('reads a slot’s own heading until the placement fills it, however the slot is handed on', () => {
+    const m = made();
+    const root = m.def.tree!.nodes[m.def.tree!.rootIds[0]] as { children: string[] };
+    m.def.tree!.nodes.outlet = { id: 'outlet', kind: 'slot', slot: 'extra', children: [m.heading.id] };
+    root.children = ['outlet'];
+    expect(m.named()).toBe('Maker grid · Our makers');
+    const page = m.state.pages[m.pageId];
+    const instance = page.nodes[m.placed] as InstanceNode;
+    page.nodes.mine = { id: 'mine', kind: 'text', tag: 'h2', text: 'Put here by the page' };
+    instance.slots = { extra: ['mine'] };
+    expect(m.named()).toBe('Maker grid · Put here by the page');
+    // A design around it that only hands its own empty slot on leaves the inner slot's heading showing.
+    m.state.components.wrapper = {
+      ...m.def,
+      id: 'wrapper',
+      name: 'Wrapper',
+      tree: {
+        rootIds: ['inner'],
+        nodes: {
+          inner: { id: 'inner', kind: 'instance', definitionId: m.def.id, props: {}, slots: { extra: ['on'] } },
+          on: { id: 'on', kind: 'slot', slot: 'extra' }
+        }
+      }
+    };
+    page.nodes[m.placed] = { id: m.placed, kind: 'instance', definitionId: 'wrapper', props: {} };
+    expect(m.named()).toBe('Wrapper · Our makers');
+  });
+
+  it('gives up on a design that places others too many times over to read', () => {
+    const m = made();
+    // Eight levels of eight placements each, with no heading anywhere: 16 million without a limit.
+    for (let level = 0; level < 8; level++) {
+      const ids = Array.from({ length: 8 }, (_, i) => `p${i}`);
+      m.state.components[`level${level}`] = {
+        ...m.def,
+        id: `level${level}`,
+        tree: {
+          rootIds: ids,
+          nodes: Object.fromEntries(ids.map((id) => [id, { id, kind: 'instance', definitionId: `level${level + 1}`, props: {} }]))
+        }
+      };
+    }
+    m.state.components.level8 = { ...m.def, id: 'level8', tree: { rootIds: [], nodes: {} } };
+    const page = m.state.pages[m.pageId];
+    page.nodes[m.placed] = { id: m.placed, kind: 'instance', definitionId: 'level0', props: {} };
+    expect(m.named()).toBe('Maker grid');
+  }, 5_000);
 
   it('stops at a design that places itself, and says a missing component is missing', () => {
     const m = made();

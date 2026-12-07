@@ -151,6 +151,7 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     expect(await row.getAttribute('aria-label')).toMatch(/^Split hero: Rooms that work as hard as the people living in them/);
     await heading('');
     await expect.poll(() => row.locator('.layer-name').textContent()).toBe('Split hero');
+    expect(await row.getAttribute('aria-label')).not.toContain('Rooms that work');
   });
 
   /** The head's switcher, by what it names; the page rows of its menu, with whether each is chosen. */
