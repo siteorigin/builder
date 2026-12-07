@@ -175,6 +175,10 @@ describe('a model’s copy of a library image', () => {
       ['width="6000" height="6000"', 1],
       // A side under a pixel once drawn small: kept at one.
       ['width="1200" height="0.75"', 1024],
+      // One side in points, the other taken from it through the viewBox: too large to read at twice its size.
+      ['height="6000pt" viewBox="0 0 6000 6000"', 1],
+      // Its sizes broken across lines.
+      ['width="1in\n" height="\n2in" viewBox="0 0 1 2"', 1 / 2],
       // Physical, and so small its size at 72 dpi is rounded.
       ['width="0.021in" height="0.021in" viewBox="0 0 10 10"', 1],
       // A side in pixels beside one in inches: 40 × 24 CSS pixels, and 40 × 0.672.
@@ -207,6 +211,11 @@ describe('a model’s copy of a library image', () => {
       ["<svg height = '12pt' width='40'>", { width: 1, height: 2 }],
       ['<svg width="100%" height="10mm" viewBox="0 0 10 10">', { width: 1, height: 2 }],
       ['<svg viewBox="0 0 10 10">', { width: 1, height: 1 }],
+      // A side not given, or a percentage, is taken from the other through the viewBox.
+      ['<svg height="1in" viewBox="0 0 2 1">', { width: 2, height: 2 }],
+      ['<svg width="100%" height="1in" viewBox="0 0 2 1">', { width: 2, height: 2 }],
+      ['<svg width="30" height="100%" viewBox="0 0 2 1">', { width: 1, height: 1 }],
+      ['<svg width="1in\n" height="\n2cm">', { width: 2, height: 2 }],
       ['<svg width="3PC" height="1.5e1px">', { width: 2, height: 1 }],
       // Another attribute ending in its name is not its size, nor a size inside the picture.
       ['<svg stroke-width="2in" viewBox="0 0 10 10"><rect width="1in" height="1in"/>', { width: 1, height: 1 }]

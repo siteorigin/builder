@@ -348,11 +348,18 @@ const PHYSICAL_LENGTH = /^\+?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?\s*(?:in|cm|mm|pt|
  */
 export function svgSideGrowth(markup: string): { width: 1 | 2; height: 1 | 2 } {
   const root = /<svg\b[^>]*>/i.exec(markup)?.[0] ?? '';
-  const side = (name: string): 1 | 2 => {
-    const value = new RegExp(`\\s${name}\\s*=\\s*(["'])(.*?)\\1`, 'i').exec(root)?.[2]?.trim() ?? '';
-    return PHYSICAL_LENGTH.test(value) ? 2 : 1;
+  const side = (name: string): 1 | 2 | null => {
+    const value = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i')
+      .exec(root)
+      ?.slice(1)
+      .find((v) => v !== undefined)
+      ?.trim();
+    // None, or a percentage: libvips takes it from the other side through the viewBox's shape.
+    return !value || value.endsWith('%') ? null : PHYSICAL_LENGTH.test(value) ? 2 : 1;
   };
-  return { width: side('width'), height: side('height') };
+  const width = side('width');
+  const height = side('height');
+  return { width: width ?? height ?? 1, height: height ?? width ?? 1 };
 }
 
 /** A small copy of a picture for a model to read: its bytes, its format and its size. */
@@ -389,17 +396,22 @@ export async function renderModelCopy(buf: Buffer, mime: string, maxEdge = MODEL
     if (own.width > 0 && own.height > 0 && grows.width === grows.height) {
       // Each side grows as the density does, or as its square: solved for the copy's longest side, and solved once more
       // from what that drew, since the size at 72 dpi is rounded. librsvg takes no more than 2400.
-      const p = grows.width;
+      let p = grows.width;
       const solve = (d: number, edge: number) => Math.min(2400, Math.max(1, d * (maxEdge / edge) ** (1 / p)));
       density = solve(72, Math.max(own.width, own.height));
-      const drawn = await sizeAt(density).catch(() => null);
+      let drawn = await sizeAt(density).catch(() => null);
+      // Over the pixel limit there: its sides grow the other way than their units said. Solved for that instead.
+      if (!drawn) {
+        p = p === 1 ? 2 : 1;
+        density = solve(72, Math.max(own.width, own.height));
+        drawn = await sizeAt(density).catch(() => null);
+      }
       const edge = drawn ? Math.max(drawn.width, drawn.height) : 0;
       if (edge > 0 && Math.abs(edge - maxEdge) > 2) density = solve(density, edge);
     } else if (own.width > 0 && own.height > 0) {
       // A side of each kind has the shape a browser draws only at 96 dpi (96 pixels to the inch): drawn there (at 72 when
       // that is over the pixel limit) and scaled to the copy's size.
-      const at96 = (side: number, p: 1 | 2) => side * (96 / 72) ** p;
-      density = at96(own.width, grows.width) * at96(own.height, grows.height) <= MAX_VARIANT_PIXELS ? 96 : 72;
+      density = (await sizeAt(96).catch(() => null)) ? 96 : 72;
       fitDrawn = true;
     }
   }
