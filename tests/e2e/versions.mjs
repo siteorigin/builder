@@ -95,6 +95,31 @@ async function run(mode) {
     const approved = (await snapshot()).state.site.name;
     assert.ok((await apply([{ type: 'site.update', name: 'Redesign' }], 'Rename site')).ok);
     assert.ok((await apply([{ type: 'page.create', title: 'Experiments' }], 'Add page')).ok);
+    const view = history.getByTestId('version-view');
+    const footer = win.locator('.modal-foot');
+    /** The saved page the view shows has mounted in its frame: its header, its main content, and a title naming it. */
+    const viewed = async (page) => {
+      const title = `“${page}” as saved in “Approved by client”`;
+      await view.locator(`.version-view-frame[data-state="ready"] iframe[title=${JSON.stringify(title)}]`).waitFor({ timeout: 60_000 });
+      const inside = view.frameLocator('.version-view-frame iframe');
+      await inside.locator('main#main').waitFor();
+      assert.ok((await inside.locator('main#main').innerText()).trim().length > 0, 'the saved page’s content is shown');
+      assert.ok((await inside.locator('header').count()) > 0, 'with the header it was saved with');
+    };
+
+    step(`[${mode}] look at the version’s pages as they were saved, from its row and from its review (#4062)`);
+    await row.getByRole('button', { name: 'View “Approved by client” as it was saved' }).click();
+    await viewed('Home');
+    assert.match(await view.innerText(), /This is the site as this version saved it, not as it is now/);
+    const pages = await view.getByRole('combobox', { name: 'Page' }).locator('option').allTextContents();
+    assert.ok(pages.length > 1 && pages[0] === 'Home (/)', `its pages, Home first: ${pages.join(', ')}`);
+    assert.ok(!pages.some((p) => p.startsWith('Experiments')), 'the page added since isn’t one of its pages');
+    const about = pages.find((p) => p !== 'Home (/)');
+    await view.getByRole('combobox', { name: 'Page' }).selectOption({ label: about });
+    await viewed(about.replace(/ \(.*\)$/, ''));
+    await footer.getByRole('button', { name: 'All saved versions' }).click();
+    await row.waitFor();
+    assert.equal((await snapshot()).state.site.name, 'Redesign', 'looking changes nothing');
     await row.getByRole('button', { name: 'Restore “Approved by client”…' }).click();
     const review = history.getByTestId('version-review');
     await eventually(async () => {
@@ -102,7 +127,12 @@ async function run(mode) {
       assert.match(text, /Removes 1 page it doesn’t have: “Experiments”/);
       assert.match(text, /Changes site settings/);
     });
+    await footer.getByRole('button', { name: 'View pages' }).click();
+    await viewed('Home');
+    await footer.getByRole('button', { name: 'Restore…' }).click();
+    await eventually(async () => assert.match(await review.innerText(), /Removes 1 page it doesn’t have: “Experiments”/));
     assert.equal((await snapshot()).state.site.name, 'Redesign', 'reviewing changes nothing');
+    assert.deepEqual(errors, [], 'no page errors while looking');
 
     step(`[${mode}] restore it: the replaced work is kept, and Undo takes the restore back`);
     await history.getByTestId('restore-version').click();

@@ -48,6 +48,7 @@ const BRIDGE = `
   const project = {
     prepareSavedVersionPage: async (id, pageId, key) => {
       window.calls.push(['prepare', id, pageId, key]);
+      if (window.hold) await new Promise((r) => (window.release = r));
       if (window.answer) return window.answer;
       const k = 'k' + String(++made).padStart(23, '0');
       return { ok: true, key: k, path: '/__siteorigin/component/' + k + '/', pageId: pageId ?? 'p_home', pages };
@@ -193,7 +194,13 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     await open();
     await page.getByRole('button', { name: 'View “Before launch” as it was saved' }).click();
     await frame().and(page.locator('[data-state="ready"]')).waitFor();
+    await page.evaluate(() => ((window as unknown as { hold: boolean }).hold = true));
     await view().getByRole('combobox', { name: 'Page' }).selectOption('p_about');
+    // While About is prepared, Home is no longer shown as the page the list names.
+    expect(await frame().getAttribute('data-state')).toBe('loading');
+    expect(await frame().locator('iframe').evaluate((el) => getComputedStyle(el).visibility)).toBe('hidden');
+    await expect(view().locator('.version-view-state').textContent()).resolves.toContain('Preparing the page as it was saved…');
+    await page.evaluate(() => (window as unknown as { release: () => void }).release());
     await expect.poll(() => frame().locator('iframe').getAttribute('src')).toBe(`${DEV}/__siteorigin/component/${key(2)}/`);
     expect(await calls()).toEqual([
       ['prepare', 'v1', null, 'w1'],

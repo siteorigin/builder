@@ -201,8 +201,10 @@ export function SavedVersionView({
             value={pageId ?? ''}
             disabled={!pages?.length}
             onChange={(e) => {
+              // The page shown before is hidden while the one chosen is prepared: the frame never shows another page than the list names.
               setPageId(e.target.value);
               setAsked(e.target.value);
+              setReady(false);
             }}
           >
             {!pages && <option value="">Loading pages…</option>}
