@@ -95,6 +95,7 @@ describe('registering an AppImage for siteorigin:// links', () => {
     const chosen = fakeXdg({ handler: 'other-builder.desktop' });
     await registerLinuxLinkHandler({ appImage: '/opt/SiteOrigin.AppImage', dataHome, spawn: chosen.spawn });
     expect(chosen.calls.map((c) => c.args)).toEqual([['query', 'default', KIND]]);
+    expect([...chosen.dataHomes]).toEqual([dataHome]);
     // None set (an earlier registration failed, say): set now.
     const none = fakeXdg();
     await registerLinuxLinkHandler({ appImage: '/opt/SiteOrigin.AppImage', dataHome, spawn: none.spawn });

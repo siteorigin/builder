@@ -39,6 +39,42 @@ const MAX_PRE_TRUST_BYTES = 64 * 1024 * 1024;
 export const CLONE_ATTRIBUTES = '* -filter\n';
 
 /**
+ * Every event Git runs hooks for (githooks(5)). Each is turned off for the clone (`hook.<event>.enabled`, Git 2.55 and
+ * later), so a hook the person set in their Git configuration rather than in a hooks folder, which `core.hooksPath`
+ * doesn't reach, never runs in the new checkout either. An older Git has no such hooks and ignores the settings.
+ */
+export const HOOK_EVENTS = [
+  'applypatch-msg',
+  'pre-applypatch',
+  'post-applypatch',
+  'pre-commit',
+  'pre-merge-commit',
+  'prepare-commit-msg',
+  'commit-msg',
+  'post-commit',
+  'pre-rebase',
+  'post-checkout',
+  'post-merge',
+  'pre-push',
+  'pre-receive',
+  'update',
+  'proc-receive',
+  'post-receive',
+  'post-update',
+  'reference-transaction',
+  'push-to-checkout',
+  'pre-auto-gc',
+  'post-rewrite',
+  'sendemail-validate',
+  'fsmonitor-watchman',
+  'p4-changelist',
+  'p4-prepare-changelist',
+  'p4-post-changelist',
+  'p4-pre-submit',
+  'post-index-change'
+] as const;
+
+/**
  * The Git arguments for a clone of `link` into `destination`: hooks looked for in `hooksPath` (an empty folder), and the
  * new repository started from `templatePath`, which holds only CLONE_ATTRIBUTES as `info/attributes`. Those attributes
  * come before the repository's own, so a filter of the person's (git-crypt, say, or one named by a path inside the
@@ -58,6 +94,7 @@ export function cloneArgs(link: Pick<RepoLink, 'repo' | 'branch'>, destination: 
     'core.protectHFS=true',
     '-c',
     'fetch.fsckObjects=true',
+    ...HOOK_EVENTS.flatMap((event) => ['-c', `hook.${event}.enabled=false`]),
     'clone',
     '--no-recurse-submodules',
     // Not the person's own template folder, so none of its hooks are copied in either.
@@ -173,7 +210,15 @@ export async function cloneRepository(opts: CloneOptions): Promise<DeepLinkOutco
     return { ...result, kept: destination, message: result.message ? `${result.message} ${left}` : left };
   }
   // The clone's own start, done with: the repository's filters run again from here, once the author has trusted it.
-  await fs.rm(join(destination, '.git', 'info', 'attributes'), { force: true }).catch(() => undefined);
+  try {
+    await fs.rm(join(destination, '.git', 'info', 'attributes'), { force: true });
+  } catch (e) {
+    return {
+      ok: false,
+      message: `The repository was cloned into ${destination}, but it couldn’t be finished: ${(e as Error).message}`,
+      kept: destination
+    };
+  }
   const dir = await projectFolder(destination, link.path);
   if (!dir)
     return {
@@ -186,10 +231,14 @@ export async function cloneRepository(opts: CloneOptions): Promise<DeepLinkOutco
 
 type GitResult = { ok: true } | { ok: false; message: string; canceled?: boolean };
 
-/** The Git releases with the fixes for a repository that attacks the clone itself (CVE-2026-111760): the first fixed patch of each line. */
-const FIRST_FIXED: Record<number, number> = { 50: 2, 51: 3, 52: 1, 53: 1, 54: 1, 55: 1, 56: 1 };
+/**
+ * The Git releases a link's clone may use: the first patch of each line with the fixes for a repository that attacks the
+ * clone itself (CVE-2026-111760). Not 2.54: it runs hooks set in the configuration but has no switch to turn them off
+ * for each event (HOOK_EVENTS), which came in 2.55.
+ */
+const FIRST_FIXED: Record<number, number> = { 50: 2, 51: 3, 52: 1, 53: 1, 55: 1, 56: 1 };
 
-/** Whether Git `version` (`2.47.1`) has the fixes a clone of a repository from a link needs. */
+/** Whether Git `version` (`2.47.1`) can clone a repository from a link safely. */
 export function gitIsPatched(version: string): boolean {
   const [major = 0, minor = 0, patch = 0] = version.split('.').map((n) => Number.parseInt(n, 10) || 0);
   if (major !== 2) return major > 2;

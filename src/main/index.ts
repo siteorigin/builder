@@ -3692,10 +3692,18 @@ async function linkFolder(folder: string): Promise<DeepLinkOutcome> {
 }
 
 /** A confirmed repository link (#4578): cloned with this computer's own Git into the folder the author was shown. */
+/** Null once `signal` is aborted. */
+function whenAborted(signal: AbortSignal): Promise<null> {
+  return new Promise((resolve) => {
+    if (signal.aborted) resolve(null);
+    else signal.addEventListener('abort', () => resolve(null), { once: true });
+  });
+}
+
 async function cloneLink(link: RepoLink, destination: string, signal: AbortSignal): Promise<DeepLinkOutcome> {
-  // A Git with the fixes is looked for past an older one found first.
-  const git = await detectSystemGit({ accept: gitIsPatched });
-  if (signal.aborted) return { ok: false, canceled: true };
+  // A Git that will do is looked for past an older one found first; Cancel doesn't wait for the search.
+  const git = await Promise.race([detectSystemGit({ accept: gitIsPatched }), whenAborted(signal)]);
+  if (!git || signal.aborted) return { ok: false, canceled: true };
   if (git.status !== 'present')
     return {
       ok: false,
@@ -3704,14 +3712,15 @@ async function cloneLink(link: RepoLink, destination: string, signal: AbortSigna
           ? 'Cloning a repository needs Git, and this Mac doesn’t have it. Install Apple’s command line tools (xcode-select --install in Terminal), then open the link again.'
           : 'Cloning a repository needs Git, and this computer doesn’t have it. Install Git, then open the link again.'
     };
-  // An older Git can be made to run a repository's code by the clone itself (CVE-2026-111760).
+  // An older Git can be made to run a repository's code by the clone itself (CVE-2026-111760), or can't be kept from
+  // running hooks set in the person's configuration (gitIsPatched).
   if (!gitIsPatched(git.version))
     return {
       ok: false,
       message:
         process.platform === 'darwin'
-          ? `This Mac’s Git (${git.version}) is missing security fixes that cloning from a link needs. Install the latest Git (from git-scm.com, or with Homebrew), then open the link again.`
-          : `This computer’s Git (${git.version}) is missing security fixes that cloning from a link needs. Update Git to its latest release, then open the link again.`
+          ? `This Mac’s Git (${git.version}) is too old to clone from a link safely. Install the latest Git (from git-scm.com, or with Homebrew), then open the link again.`
+          : `This computer’s Git (${git.version}) is too old to clone from a link safely. Update Git to its latest release, then open the link again.`
     };
   trace('link', `cloning ${link.repo.url} into ${destination}`);
   const r = await cloneRepository({
@@ -4508,6 +4517,9 @@ let linkWorkEnding = false;
 /** The quit that wait asked for, once: it goes ahead whatever is left (a quit called off after it waits again). */
 let linkWaitOver = false;
 app.on('before-quit', (e) => {
+  // Taken by whichever quit comes next, held or not: only that one goes ahead without waiting for links' clones.
+  const waited = linkWaitOver;
+  linkWaitOver = false;
   if (handingOver || updates?.holdsQuit()) {
     e.preventDefault();
     quitHeld = true;
@@ -4515,8 +4527,6 @@ app.on('before-quit', (e) => {
   }
   // A clone a link started stops, and what it made is removed, before the app goes (#4578). A quit asked again
   // meanwhile, or one that follows the last window closing on a clone already called off, waits for the same.
-  const waited = linkWaitOver;
-  linkWaitOver = false;
   if (deepLinks.working && !waited) {
     e.preventDefault();
     if (!linkWorkEnding) {

@@ -61,6 +61,8 @@ export function createDeepLinks<W>(opts: DeepLinkRouterOptions<W>) {
   let cooldownUntil = -Infinity;
   let refusedUntil = -Infinity;
   let stopped = false;
+  /** A quit is waiting for clones to stop (endWork): no link is taken, and none is acted on. */
+  let ending = false;
   /**
    * Confirmed work not yet ended, each with how to call it off: kept apart from the link being asked about, which goes
    * as soon as the work is called off, while its clone is still stopping and removing what it made. Quitting waits for
@@ -93,7 +95,7 @@ export function createDeepLinks<W>(opts: DeepLinkRouterOptions<W>) {
   return {
     /** A link arrived: asked about once the editor is ready. False when it was dropped, unasked and unsaid. */
     receive(raw: unknown): boolean {
-      if (stopped) return false;
+      if (stopped || ending) return false;
       if (opts.now() < cooldownUntil) {
         log('A siteorigin:// link was dropped: another was canceled moments ago.');
         return false;
@@ -175,6 +177,8 @@ export function createDeepLinks<W>(opts: DeepLinkRouterOptions<W>) {
         return { ok: false, canceled: true };
       }
       if (c.work) return { ok: false };
+      // Confirmed as the app quits: nothing is started that the quit would cut off.
+      if (ending) choice = 'dismiss';
       if (choice === 'dismiss' || !c.link) {
         current = null;
         return { ok: false };
@@ -233,16 +237,18 @@ export function createDeepLinks<W>(opts: DeepLinkRouterOptions<W>) {
     },
     cancelWork,
     /**
-     * The app is quitting: call off every clone, and any confirmed meanwhile, until none is left or `ms` has passed.
-     * True when none is left.
+     * The app is quitting: call off every clone, waiting until none is left or `ms` has passed, and take no link
+     * meanwhile. True when none is left.
      */
     async endWork(ms: number): Promise<boolean> {
+      ending = true;
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const late = new Promise<'late'>((r) => (timer = setTimeout(() => r('late'), ms)));
+      const late = new Promise<void>((r) => (timer = setTimeout(r, ms)));
       try {
-        while (unsettled.size > 0) if ((await Promise.race([cancelWork(), late])) === 'late') break;
+        await Promise.race([cancelWork(), late]);
       } finally {
         clearTimeout(timer);
+        ending = false;
       }
       return unsettled.size === 0;
     },

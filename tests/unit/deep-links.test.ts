@@ -436,7 +436,7 @@ describe('deep links: logging', () => {
 });
 
 describe('deep links: quitting', () => {
-  it('calls off every clone before the app goes, and one confirmed while it waits', async () => {
+  it('calls off every clone before the app goes, and takes no link while it waits', async () => {
     const { router, clones, state } = setup({ settleOnAbort: false });
     router.ready(state.window!);
     router.receive(REPO);
@@ -445,18 +445,33 @@ describe('deep links: quitting', () => {
     await tick();
     const ending = router.endWork(5000);
     expect(clones[0].signal.aborted).toBe(true);
-    // Another link is confirmed while the first clone is still stopping.
-    expect(router.receive(REPO)).toBe(true);
-    await tick();
-    void router.answer(2, 'confirm');
-    await tick();
-    expect(clones).toHaveLength(2);
+    // A link that arrives while the clone is still stopping is dropped: nothing starts that the quit would cut off.
+    expect(router.receive(REPO)).toBe(false);
     clones[0].settle({ ok: false, canceled: true });
-    await tick();
-    expect(clones[1].signal.aborted).toBe(true);
-    clones[1].settle({ ok: false, canceled: true });
     expect(await ending).toBe(true);
     expect(router.working).toBe(false);
+    // A quit called off after the wait leaves links taken again.
+    expect(router.receive(REPO)).toBe(true);
+  });
+
+  it('starts nothing for a link confirmed while a quit waits', async () => {
+    const { router, clones, state } = setup({ settleOnAbort: false });
+    router.ready(state.window!);
+    router.receive(REPO);
+    await tick();
+    void router.answer(1, 'confirm');
+    await tick();
+    // The editor reloads: its clone is called off but still stopping, and the next link is asked about.
+    router.unready(state.window!);
+    router.ready(state.window!);
+    expect(router.receive(REPO)).toBe(true);
+    await tick();
+    const ending = router.endWork(5000);
+    expect(await router.answer(2, 'confirm')).toEqual({ ok: false });
+    expect(clones).toHaveLength(1);
+    expect(router.pending).toBeNull();
+    clones[0].settle({ ok: false, canceled: true });
+    expect(await ending).toBe(true);
   });
 
   it('stops waiting for a clone that doesn’t end in time, so the app still quits', async () => {

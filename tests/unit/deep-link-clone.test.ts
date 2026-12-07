@@ -11,6 +11,7 @@ import type { RepoLink } from '../../src/main/deep-links';
 import type { SpawnFn } from '../../src/main/runtime/process-tree';
 import {
   CLONE_ATTRIBUTES,
+  HOOK_EVENTS,
   cloneArgs,
   cloneDestination,
   cloneEnv,
@@ -72,7 +73,15 @@ const exit = (run: Run, code: number) => {
   setImmediate(() => run.child.emit('close', code, null));
 };
 
+/** Every hook event turned off, as the clone's arguments give it. */
+const hooksOff = HOOK_EVENTS.flatMap((event) => ['-c', `hook.${event}.enabled=false`]);
+
 describe('the clone a link asks for: Git’s arguments and environment', () => {
+  it('turns off every hook event a clone fires, set in a hooks folder or in the person’s configuration', () => {
+    for (const event of ['post-checkout', 'post-index-change', 'reference-transaction', 'pre-auto-gc'])
+      expect(HOOK_EVENTS).toContain(event);
+  });
+
   it('turns off hooks, the file system monitor and submodules, and passes the address after --', () => {
     expect(cloneArgs(repoLink('&branch=release%2F2'), '/Users/sam/SiteOrigin/bakery', '/tmp/no-hooks', '/tmp/template')).toEqual([
       '-c',
@@ -87,6 +96,7 @@ describe('the clone a link asks for: Git’s arguments and environment', () => {
       'core.protectHFS=true',
       '-c',
       'fetch.fsckObjects=true',
+      ...hooksOff,
       'clone',
       '--no-recurse-submodules',
       '--template=/tmp/template',
@@ -110,6 +120,7 @@ describe('the clone a link asks for: Git’s arguments and environment', () => {
       'core.protectHFS=true',
       '-c',
       'fetch.fsckObjects=true',
+      ...hooksOff,
       'clone',
       '--no-recurse-submodules',
       '--template=/t',
@@ -173,10 +184,27 @@ describe('the clone a link asks for: Git’s arguments and environment', () => {
 });
 
 describe('the Git a link’s clone may use', () => {
+  // 2.54 runs hooks set in the configuration with no switch to turn them off for each event, so none of it will do.
   it('has the fixes for a repository that attacks the clone itself, in whichever release line it is', () => {
-    for (const v of ['2.50.2', '2.51.3', '2.52.1', '2.53.1', '2.54.1', '2.55.1', '2.56.1', '2.56.2', '2.57.0', '2.60.0', '3.0.0'])
+    for (const v of ['2.50.2', '2.51.3', '2.52.1', '2.53.1', '2.55.1', '2.56.1', '2.56.2', '2.57.0', '2.60.0', '3.0.0'])
       expect(gitIsPatched(v), v).toBe(true);
-    for (const v of ['2.39.5', '2.47.1', '2.50.1', '2.51.0', '2.51.2', '2.52.0', '2.53.0', '2.54.0', '2.55.0', '2.56.0', '2', '', 'x.y'])
+    for (const v of [
+      '2.39.5',
+      '2.47.1',
+      '2.50.1',
+      '2.51.0',
+      '2.51.2',
+      '2.52.0',
+      '2.53.0',
+      '2.54.0',
+      '2.54.1',
+      '2.54.2',
+      '2.55.0',
+      '2.56.0',
+      '2',
+      '',
+      'x.y'
+    ])
       expect(gitIsPatched(v), v).toBe(false);
   });
 });
@@ -485,54 +513,87 @@ describe('the files a project opened from a link has read before it is trusted',
   });
 });
 
-const hasGit = (() => {
+/** The computer's own Git's major and minor version, if it has one. */
+const gitVersion = (() => {
   try {
-    execFileSync('git', ['--version'], { stdio: 'ignore' });
-    return true;
+    const m = /(\d+)\.(\d+)/.exec(execFileSync('git', ['--version'], { encoding: 'utf8' }));
+    return m ? [Number(m[1]), Number(m[2])] : null;
   } catch {
-    return false;
+    return null;
   }
 })();
+// 2.54 can't be kept from running hooks set in the configuration, and a link's clone refuses it (gitIsPatched).
+const usableGit = !!gitVersion && !(gitVersion[0] === 2 && gitVersion[1] === 54);
 
-describe.skipIf(!hasGit || process.platform === 'win32')('the clone a link asks for: with the computer’s own Git', () => {
-  it('runs no filter the repository names while it is checked out, and leaves the repository’s filters on after', async () => {
+describe.skipIf(!usableGit || process.platform === 'win32')('the clone a link asks for: with the computer’s own Git', () => {
+  it('runs no filter or hook of the person’s while it is checked out, and leaves the repository’s filters on after', async () => {
     const root = tmp();
     const src = join(root, 'src');
-    mkdirSync(src);
+    mkdirSync(join(src, 'kitchen'), { recursive: true });
     const inSrc = (...args: string[]) =>
       execFileSync('git', ['-c', 'user.name=Sam', '-c', 'user.email=sam@example.com', '-c', 'init.defaultBranch=main', ...args], {
         cwd: src,
         stdio: 'ignore'
       });
     inSrc('init', '-q');
+    // Filters named at the top and in a folder of the repository's own.
     writeFileSync(join(src, '.gitattributes'), '*.txt filter=probe\n');
+    writeFileSync(join(src, 'kitchen', '.gitattributes'), '*.md filter=probe2\n');
     writeFileSync(join(src, 'menu.txt'), 'bread\n');
+    writeFileSync(join(src, 'kitchen', 'oven.md'), 'hot\n');
     inSrc('add', '.');
     inSrc('commit', '-qm', 'menu');
-    // A filter of the person's own, as their settings would name it: run by a shell, in the checkout, leaving a mark.
-    const mark = join(root, 'ran');
-    const probe = ['-c', `filter.probe.smudge=touch '${mark}'; cat`];
-    // It works: a plain clone runs it.
-    execFileSync('git', [...probe, 'clone', '-q', src, join(root, 'plain')], { stdio: 'ignore' });
-    expect(existsSync(mark)).toBe(true);
-    rmSync(mark);
+    // What the person's settings would name, each run in the checkout and leaving a mark: two filters, and (Git 2.54 and
+    // later) a hook set in the configuration for each event a clone fires.
+    const mark = (name: string) => join(root, `ran-${name}`);
+    const person = [
+      '-c',
+      `filter.probe.smudge=touch '${mark('smudge')}'; cat`,
+      '-c',
+      `filter.probe2.smudge=touch '${mark('smudge2')}'; cat`,
+      ...['post-checkout', 'post-index-change', 'reference-transaction'].flatMap((event) => [
+        '-c',
+        `hook.mark-${event}.command=touch '${mark(event)}'`,
+        '-c',
+        `hook.mark-${event}.event=${event}`
+      ])
+    ];
+    const marks = () =>
+      readdirSync(root)
+        .filter((f) => f.startsWith('ran-'))
+        .sort();
+    const configHooks = gitVersion![0] > 2 || gitVersion![1] >= 55;
+    // They work: a plain clone runs them.
+    execFileSync('git', [...person, 'clone', '-q', src, join(root, 'plain')], { stdio: 'ignore' });
+    expect(marks()).toEqual(
+      [
+        'ran-smudge',
+        'ran-smudge2',
+        ...(configHooks ? ['ran-post-checkout', 'ran-post-index-change', 'ran-reference-transaction'] : [])
+      ].sort()
+    );
+    for (const f of marks()) rmSync(join(root, f));
 
     const destination = join(root, 'bakery');
     const link = repoLink();
     const spawn: SpawnFn = (file, args, opts) =>
-      nodeSpawn(file, [...probe, ...args.map((a) => (a === link.repo.url ? src : a))], {
+      nodeSpawn(file, [...person, ...args.map((a) => (a === link.repo.url ? src : a))], {
         ...opts,
         // The address is this computer's own repository.
         env: { ...opts.env, GIT_ALLOW_PROTOCOL: 'file' }
       });
     const r = await cloneRepository({ git: 'git', link, destination, signal: new AbortController().signal, spawn });
     expect(r).toEqual({ ok: true, dir: destination });
-    expect(existsSync(mark)).toBe(false);
+    expect(marks()).toEqual([]);
     expect(readFileSync(join(destination, 'menu.txt'), 'utf8')).toBe('bread\n');
+    expect(readFileSync(join(destination, 'kitchen', 'oven.md'), 'utf8')).toBe('hot\n');
     expect(existsSync(join(destination, '.git', 'info', 'attributes'))).toBe(false);
     // Once the author has it, the repository's own filter runs again.
     rmSync(join(destination, 'menu.txt'));
-    execFileSync('git', [...probe, 'checkout', '--', 'menu.txt'], { cwd: destination, stdio: 'ignore' });
-    expect(existsSync(mark)).toBe(true);
+    execFileSync('git', ['-c', `filter.probe.smudge=touch '${mark('smudge')}'; cat`, 'checkout', '--', 'menu.txt'], {
+      cwd: destination,
+      stdio: 'ignore'
+    });
+    expect(marks()).toEqual(['ran-smudge']);
   });
 });
