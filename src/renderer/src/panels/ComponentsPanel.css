@@ -520,6 +520,13 @@
     width: 13px;
     height: 13px;
   }
+  /* Create from selection, on a row of its own above them. */
+  .cmp-empty-from {
+    margin-bottom: 6px;
+  }
+  .cmp-empty-from .btn {
+    flex: 1;
+  }
   /* Start blank and Build with AI, side by side as two equal doors while they fit. */
   .cmp-empty-pair .btn {
     flex: 1 1 0;

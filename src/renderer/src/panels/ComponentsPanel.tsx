@@ -61,7 +61,8 @@ import { definitionPack } from '@engine/install';
 import { placesOf } from '@engine/tree';
 import { dependentsOf } from '@engine/definitions';
 import { versionIndex } from '@shared/component-lineage';
-import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
+import { createComponentTarget } from '@shared/model';
+import { api, commitOps, getState, setState, toast, undoAction, useStore, type State } from '../store';
 import { copiedHere, copyComponent } from '../lib/clipboard';
 import { useMenu, type MenuItem } from '../components/ui';
 import { componentLibrary, type InstalledEntry, type LibraryEntry } from '../lib/component-library';
@@ -84,10 +85,11 @@ import { canDuplicate } from '../lib/duplicate-component';
 import { removeFromLibrary, saveToLibrary } from '../lib/saved-components';
 import { openInsertSearchFor } from '../lib/insert-focus';
 import { codeParents, overviewPlaces, showOverviewPlace, type OverviewPlace } from '../lib/component-overview';
-import { askAiAboutComponent, openComponentStudio } from '../lib/actions';
+import { askAiAboutComponent, currentOwner, liveGroup, openComponentStudio } from '../lib/actions';
 import { editWithAiOffered, shellRole } from '../lib/remote-session';
 import { useSavedLibrary } from '../lib/use-saved-library';
-import { openComponentEntry, pickedEntry } from '../lib/component-open';
+import { componentPreviewShown, openComponentEntry, pickedEntry } from '../lib/component-open';
+import { structuralLockWhy } from '../lib/locks';
 import { aiFeaturesOn, aiUnconnected, NO_PROVIDER_NOTE } from '../lib/ai-features';
 import { ComponentThumb, SavedComponentThumb } from '../components/ComponentThumb';
 import { usePackPreview } from '../components/PackPreview';
@@ -271,6 +273,37 @@ function CardPlaces({
   );
 }
 
+/**
+ * The selection Create component… would act on from this tab (#4160), or null: one layer of what is open (never several
+ * selected together), as createComponentTarget and its locks allow, and not while a theme component's preview covers it.
+ */
+function selectionTarget(s: State) {
+  const ref = s.selection;
+  const owner = currentOwner(s);
+  if (!ref || !s.snapshot || ref.owner.kind !== owner?.kind || ref.owner.id !== owner.id) return null;
+  if (liveGroup(s) || componentPreviewShown(s)) return null;
+  const target = createComponentTarget(s.snapshot, ref);
+  return target && !structuralLockWhy(s.snapshot.state, target) ? target : null;
+}
+
+/** The empty Your components group's way to make one of the selection (#4160). It alone follows the selection. */
+function CreateFromSelection() {
+  const offered = useStore((s) => !!selectionTarget(s));
+  if (!offered) return null;
+  const create = () => {
+    const ref = selectionTarget(getState());
+    if (ref) setState({ modal: { kind: 'create-component', ref } });
+  };
+  return (
+    <div className="cmp-empty-actions cmp-empty-from">
+      <button type="button" className="btn btn-sm" onClick={create}>
+        <Component aria-hidden="true" />
+        Create from selection…
+      </button>
+    </div>
+  );
+}
+
 export function ComponentsPanel() {
   const snap = useStore((s) => s.snapshot);
   const open = useStore((s) => s.leftTab === 'components');
@@ -438,6 +471,13 @@ export function ComponentsPanel() {
           ? 'Make a design you can reuse on any page. Start blank, or describe it and the AI builds it.'
           : 'Make a design you can reuse on any page.'}
       </p>
+      {/* The most common way in: what is already built on a page (#4160). A read-only project offers no such command. */}
+      {!readOnly && (
+        <p>
+          Already built it? Right-click the section or group on the page or in Layers and choose <b>Create component</b>.
+        </p>
+      )}
+      <CreateFromSelection />
       <div className="cmp-empty-actions cmp-empty-pair">
         <button className="btn btn-sm" disabled={readOnly} onClick={newComponent}>
           <Plus aria-hidden="true" />
