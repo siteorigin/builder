@@ -197,7 +197,7 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
       'It needs “svelte” ^4.0.0 alongside it, and 5.59.1 is set up.',
       'It asks for Node.js >=99, and the website tools run on Node.js 24.11.0.'
     ]);
-    expect(await shown.locator('.packages-facts').textContent()).toBe('Asked for^1.0.0Set up1.2.0LicenceMIT');
+    expect(await shown.locator('.packages-facts').textContent()).toBe('Asked for^1.0.0Set up1.2.0LicenseMIT');
     await shown.getByRole('button', { name: 'Source' }).click();
     await shown.getByRole('button', { name: 'npm' }).click();
     expect((await calls()).filter((c) => c[0] === 'open')).toEqual([

@@ -99,7 +99,7 @@ export function sourceAddress(repository: unknown): string | null {
   return webAddress(url);
 }
 
-/** A package's licence, from `license` (a string, or the older `{ type }`). */
+/** A package's license, from `license` (a string, or the older `{ type }`). */
 export const licenseOf = (license: unknown): string | null =>
   text(typeof license === 'object' && license ? (license as { type?: unknown }).type : license, 200);
 

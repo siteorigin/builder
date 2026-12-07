@@ -148,7 +148,7 @@ function InstalledDetails({
         <dd className="mono">{p.wanted || 'Any version'}</dd>
         <dt>Set up</dt>
         <dd className="mono">{p.installed ?? 'Not set up yet'}</dd>
-        <dt>Licence</dt>
+        <dt>License</dt>
         <dd>{p.license ?? details?.license ?? 'Not given'}</dd>
         {registryAllowed && (
           <>
