@@ -16,7 +16,7 @@ import { applyOps, api, markDraft, setState, useStore, confirmDialog, warningsTo
 import { CODE_DRAFT } from '../lib/pending';
 import { Field, Modal, Spinner, Tabs } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
-import { insert } from '../lib/actions';
+import { insert, insertPlan } from '../lib/actions';
 import { prepareCodeForSave } from '../lib/code';
 import { useAddPackage, type AddPackage, type AddingPackage } from '../lib/add-package';
 import { missingPackageOf } from '@shared/code-workspace';
@@ -1403,7 +1403,8 @@ export function NewCodeComponentModal() {
       if (checked.warnings?.length) warningsToast('Created', checked.warnings, id);
       setState({ modal: null });
       // Nowhere to put it from here (a code component open in Component Studio): said, rather than nothing happening.
-      if (!(await insert({ definitionId: id }, title))) toast(`Created ${title}, but it isn’t placed yet. Add it from Insert.`, 'info');
+      if (!insertPlan({ definitionId: id }).at) toast(`Created ${title}. There’s no place for it here, so add it from Insert.`, 'info');
+      else await insert({ definitionId: id }, title);
     } catch {
       setErrors([wrote ? CREATE_FAILED : CREATE_CHECK_FAILED]);
     } finally {

@@ -361,7 +361,9 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
     const owner = { kind: 'component' as const, id: definitionId };
     const design = r.state.components[definitionId];
     if (design.kind !== 'managed') throw new Error('a design of elements');
-    r = applyOperations(r.state, [{ type: 'node.insert', owner, parentId: design.tree.rootIds[0], slot: 'content', definitionId: ticker }]);
+    r = applyOperations(r.state, [
+      { type: 'node.insert', owner, parentId: design.tree!.rootIds[0], slot: 'content', definitionId: ticker }
+    ]);
     const nodeId = r.results[0].nodeId as string;
     await show(r.state, { definitionMode: { definitionId, returnPageId: about }, selection: { owner, instancePath: [], nodeId } });
     await developer(true);
