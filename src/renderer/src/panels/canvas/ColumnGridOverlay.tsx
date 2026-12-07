@@ -1,11 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { ColumnGridLayout } from '../../lib/column-grid';
-
-/** `#rrggbb` at `alpha` (0 to 1), as `rgb(r g b / a)`. */
-export function gridFill(color: string, alpha: number): string {
-  const n = Number.parseInt(color.slice(1), 16);
-  return `rgb(${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255} / ${Math.round(alpha * 1000) / 1000})`;
-}
+import { gridFill, type ColumnGridLayout } from '../../lib/column-grid';
 
 /**
  * The canvas's column grid (#4514): a band for each column over the whole height of the frame, in the frame's own

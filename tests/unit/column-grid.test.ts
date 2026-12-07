@@ -8,12 +8,12 @@ import {
   autoColumns,
   COLUMN_GRID_DEFAULTS,
   columnGridLayout,
+  gridFill,
   parseColumnGridSettings,
   SITE_CONTAINER_FALLBACK,
   type ColumnGridSettings
 } from '../../src/renderer/src/lib/column-grid';
 import { VIEWPORT_PRESETS } from '@shared/styles';
-import { gridFill } from '../../src/renderer/src/panels/canvas/ColumnGridOverlay';
 
 const settings = (over: Partial<ColumnGridSettings> = {}): ColumnGridSettings => ({ ...COLUMN_GRID_DEFAULTS, ...over });
 const site = { content: 1200, gutter: 40 };
@@ -103,7 +103,11 @@ describe('the column grid’s colour', () => {
 
 describe('the column grid’s settings on this computer', () => {
   const kept = new Map<string, string>();
-  let store: typeof import('../../src/renderer/src/store');
+  // Loaded by its path, as the renderer's modules are in the other tests: this test's type check is Node's.
+  let store: {
+    getState: () => { columnGrid: ColumnGridSettings; columnGridShown: boolean };
+    setColumnGrid: (change: Partial<ColumnGridSettings>) => void;
+  };
   beforeAll(async () => {
     // The renderer's store reads the preload bridge, and its saved settings, as it loads.
     vi.stubGlobal('window', {
@@ -117,7 +121,8 @@ describe('the column grid’s settings on this computer', () => {
       removeItem: (k: string) => void kept.delete(k)
     });
     kept.set('siteorigin.columnGrid', JSON.stringify({ columns: 6, color: 'not a colour' }));
-    store = await import(/* @vite-ignore */ '../../src/renderer/src/store');
+    const load = (path: string) => import(/* @vite-ignore */ path);
+    store = await load('../../src/renderer/src/store');
   });
 
   it('start from what was kept, valid parts only, with the grid itself off', () => {

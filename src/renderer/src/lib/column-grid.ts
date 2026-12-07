@@ -124,3 +124,9 @@ export function columnGridLayout(width: number, settings: ColumnGridSettings, si
     columns: Array.from({ length: count }, (_, i) => ({ left: left + i * (col + gutter), width: col }))
   };
 }
+
+/** `#rrggbb` at `alpha` (0 to 1), as `rgb(r g b / a)`: the tint each column is drawn in. */
+export function gridFill(color: string, alpha: number): string {
+  const n = Number.parseInt(color.slice(1), 16);
+  return `rgb(${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255} / ${Math.round(alpha * 1000) / 1000})`;
+}
