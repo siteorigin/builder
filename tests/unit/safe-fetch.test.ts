@@ -492,6 +492,28 @@ describe('what a body is', () => {
 });
 
 describe('time and turns', () => {
+  it('hear out a sink that stops the fetch as it fails, or throws as it is called', async () => {
+    const s = await start((_q, res) => res.end(PNG));
+    const net = testNetwork({ port: s.port });
+    const stop = new AbortController();
+    const stopping = await net.fetch('https://acme.com/a', {
+      ...ok,
+      signal: stop.signal,
+      sink: () => {
+        stop.abort();
+        return Promise.reject(new Error('disk gone'));
+      }
+    });
+    expect(failed(stopping)).toBe('cancelled');
+    const throwing = await net.fetch('https://acme.com/b', {
+      ...ok,
+      sink: () => {
+        throw new Error('disk gone');
+      }
+    });
+    expect(failed(throwing)).toBe('sink-failed');
+  });
+
   it('end at their deadline though a sink never finishes, and let the next fetch to that host have its turn', async () => {
     const s = await start((_q, res) => res.end(PNG));
     const net = testNetwork({ port: s.port, limits: { perHost: 1 } });

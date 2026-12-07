@@ -138,7 +138,11 @@ const SIGNATURE_BYTES = 32;
 
 /** `work`, given up on (with the signal's reason) as soon as `signal` aborts, whether or not it ever settles. */
 function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason as Error);
+  if (signal.aborted) {
+    // Its end is nobody's to hear, but it is heard.
+    work.catch(() => undefined);
+    return Promise.reject(signal.reason as Error);
+  }
   return new Promise<T>((resolve, reject) => {
     const stop = () => reject(signal.reason as Error);
     signal.addEventListener('abort', stop, { once: true });
@@ -163,13 +167,13 @@ export async function readBody(res: IncomingMessage, opts: ReadOptions): Promise
   let settled = !opts.expect;
   const hand = async (c: Buffer) => {
     if (!opts.sink) return void chunks.push(c);
-    // A sink that never settles holds nothing past the fetch's own end: its deadline, or the caller's abort.
-    await untilAborted(
-      opts.sink(c).catch(() => {
-        throw new BodyError('sink-failed');
-      }),
-      signal
-    );
+    signal.throwIfAborted();
+    // A sink that never settles holds nothing past the fetch's own end: its deadline, or the caller's abort. One that
+    // throws as it is called has failed as one that rejects has.
+    const write = (async () => opts.sink!(c))().catch(() => {
+      throw new BodyError('sink-failed');
+    });
+    await untilAborted(write, signal);
   };
   /** Whether the first bytes are a kind the caller takes: a gzip file to unpack is judged by what it unpacks to. */
   const takes = (kind: Sniffed) => opts.expect!.includes(kind) || (!!opts.unpackGzip && kind === 'gzip');
