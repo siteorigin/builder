@@ -16,6 +16,7 @@ import {
   briefProjection,
   checkBriefDigest,
   computeBaseDigest,
+  COPY_LOCATOR_SCHEMA,
   copyValueSchema,
   issueBrief,
   type CopyField,
@@ -30,6 +31,7 @@ import { canonicalJson } from '@shared/editorial/bytes';
 import {
   IMAGE_REF_SCHEMA,
   LABEL_MAX,
+  MAX_CHOICES,
   PROJECT_KEY_SCHEMA,
   RICH_TEXT_SCHEMA,
   RUN_SCHEMA,
@@ -41,7 +43,7 @@ import {
 } from '@shared/editorial/content';
 import { EDITORIAL_VERSION } from '@shared/editorial/limits';
 import type { EditOperation } from '@shared/ops';
-import { articleOnly, toRichText, type RichText } from '@shared/richtext';
+import { articleOnly, spanRuns, toRichText, type RichText } from '@shared/richtext';
 import { cellSpans } from '@shared/table-cells';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import {
@@ -67,8 +69,10 @@ import {
   type ResolveImage
 } from './editorial-values';
 import { placedItemIndex } from './install';
+import { lockedAt, parentMap } from './locks';
 import { shownOnceIn } from './slots';
 import { readTable, TABLE_LIMITS } from './table';
+import { MAX_RICH_BLOCKS as PAGE_RICH_BLOCKS, MAX_RICH_CHARS as PAGE_RICH_CHARS } from './values';
 import { childLists } from './tree';
 
 const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined =>
@@ -225,12 +229,19 @@ export function pageCopySlots(state: ProjectState, pageId: string, editable: Cop
     const def = root.kind === 'instance' ? own(state.components, root.definitionId) : undefined;
     return { id: `section:${shortHash(root.id)}`, label: label(root.name ?? def?.name, 'Section') };
   };
+  const up = parentMap(page);
   for (const { node, root } of readingOrder(page)) {
-    if (!shownOnceIn(state, page, node.id)) continue;
+    // A locked element (or one inside a locked one) is changed by no one until it is unlocked.
+    if (!shownOnceIn(state, page, node.id) || lockedAt(page, node.id, up)) continue;
     const section = sectionOf(root);
     const push = (slot: Omit<CopySlot, 'section'>) => {
       const full = { ...slot, section };
-      if (fits(full) && (!mustShow(full.locator) || shows(full.kind, full.value, state))) out.push(full);
+      if (
+        COPY_LOCATOR_SCHEMA.safeParse(full.locator).success &&
+        fits(full) &&
+        (!mustShow(full.locator) || shows(full.kind, full.value, state))
+      )
+        out.push(full);
     };
     if (node.kind === 'text') {
       if (isBinding(node.text)) continue;
@@ -363,11 +374,15 @@ export async function extractPageCopyBrief(state: ProjectState, request: PageCop
   if (!page) throw new EditorialBriefError('That page is not in the project.');
   const sections: PageCopyBrief['sections'] = [];
   const byId = new Map<string, PageCopyBrief['sections'][number]>();
+  const parts = new Map<string, number>();
   for (const slot of pageCopySlots(state, request.pageId)) {
     const section = slot.section ?? { id: 'search', label: 'Search results' };
     let at = byId.get(section.id);
-    if (!at) {
-      at = { sectionId: section.id, label: section.label, fields: [] };
+    // A section holds at most MAX_CHOICES fields: a long table goes on in a section of the same name, numbered on.
+    if (!at || at.fields.length >= MAX_CHOICES) {
+      const part = (parts.get(section.id) ?? 0) + 1;
+      parts.set(section.id, part);
+      at = { sectionId: part === 1 ? section.id : `${section.id}:${part}`, label: section.label, fields: [] };
       byId.set(section.id, at);
       sections.push(at);
     }
@@ -419,8 +434,9 @@ export function documentPageRegions(state: ProjectState, pageId: string): ProseR
   if (!page) return [];
   const editable = copyEditableLookup(state);
   const out: ProseRegion[] = [];
+  const up = parentMap(page);
   for (const { node } of readingOrder(page)) {
-    if (!shownOnceIn(state, page, node.id)) continue;
+    if (!shownOnceIn(state, page, node.id) || lockedAt(page, node.id, up)) continue;
     if (node.kind === 'text') {
       if (!node.rich || isBinding(node.text)) continue;
       const locator: ProseLocator = { at: 'node', nodeId: node.id };
@@ -611,8 +627,9 @@ function proseProblem(blocks: RichText, where: string, sectionHeadings: boolean)
 
 /** A page's prose split into a text section each, at each section heading (h2), as an imported page's is. */
 function proseSections(blocks: RichText): { heading: string | null; body: RichText }[] {
-  const out: { heading: string | null; body: RichText }[] = [];
-  let current: { heading: string | null; body: RichText } | null = null;
+  type Section = { heading: string | null; body: RichText; chars: number };
+  const out: Section[] = [];
+  let current: Section | null = null;
   for (const b of blocks) {
     if (b.type === 'h2') {
       if (current) out.push(current);
@@ -622,12 +639,22 @@ function proseSections(blocks: RichText): { heading: string | null; body: RichTe
           .join('')
           .replace(/\s+/g, ' ')
           .trim(),
-        body: []
+        body: [],
+        chars: 0
       };
       continue;
     }
-    current ??= { heading: null, body: [] };
+    current ??= { heading: null, body: [], chars: 0 };
+    // A text section holds as much as the engine lets one: what is more goes on in the next, under no heading.
+    const chars = spanRuns(b)
+      .flat()
+      .reduce((n, x) => n + x.text.length, 0);
+    if (current.body.length && (current.body.length >= PAGE_RICH_BLOCKS || current.chars + chars > PAGE_RICH_CHARS)) {
+      out.push(current);
+      current = { heading: null, body: [], chars: 0 };
+    }
     current.body.push(b);
+    current.chars += chars;
   }
   if (current) out.push(current);
   return out.filter((s) => s.heading || s.body.length);
@@ -743,7 +770,7 @@ function introHeading(state: ProjectState, page: PageDoc): string | null {
     const node = own(page.nodes, id);
     if (node?.kind !== 'instance') continue;
     const def = own(state.components, node.definitionId);
-    if (def?.componentId === PAGE_INTRO_SECTION && own(node.props, 'heading') === page.title) return node.id;
+    if (def?.componentId === PAGE_INTRO_SECTION && own(node.props, 'heading') === page.title && !lockedAt(page, node.id)) return node.id;
   }
   return null;
 }
@@ -763,6 +790,8 @@ function compilePageCopy(state: ProjectState, brief: PageCopyBrief, draft: PageC
     if (!field) return { ok: false, problem: 'A change is to a field the brief does not offer.' };
     if (!copyValueSchema(field).safeParse(change.value).success)
       return { ok: false, problem: `“${field.label}” holds a value of another kind.` };
+    // A value handed back as it was given is no change, whatever the page holds there now.
+    if (same(change.value, field.value)) continue;
     const slot = slots.get(locatorKey(placedLocator(state, owner, field.locator)));
     if (!slot || slot.kind !== field.kind) {
       conflicts.push({ id: field.fieldId, reason: 'no longer on the page as copy to change' });
@@ -772,7 +801,6 @@ function compilePageCopy(state: ProjectState, brief: PageCopyBrief, draft: PageC
       conflicts.push({ id: field.fieldId, reason: 'changed since the brief' });
       continue;
     }
-    if (same(change.value, field.value)) continue;
     if (mustShow(field.locator) && !shows(field.kind, change.value, state))
       return { ok: false, problem: `“${field.label}” is left empty: a copy editor rewords and replaces, but does not clear.` };
     const op = copyOperation(state, owner, field, change.value, resolve);

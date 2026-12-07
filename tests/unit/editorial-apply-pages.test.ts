@@ -65,7 +65,7 @@ function designed(): ProjectState {
 }
 
 /** The open project, saving as the session does: at its revision, through the batch's guard, as one step. */
-function host(initial: ProjectState, opts: { extra?: EditOperation[]; bump?: number } = {}) {
+function host(initial: ProjectState, opts: { extra?: EditOperation[]; bump?: number; meanwhile?: EditOperation[] } = {}) {
   let state = initial;
   let revision = 1;
   let bumps = opts.bump ?? 0;
@@ -96,9 +96,10 @@ function host(initial: ProjectState, opts: { extra?: EditOperation[]; bump?: num
       return { record, existing: false };
     },
     async apply(batch, { guard }) {
-      // Someone else saved first, `bump` times.
+      // Someone else saved first, `bump` times: `meanwhile`, or nothing that shows.
       if (bumps > 0) {
         bumps--;
+        if (opts.meanwhile) state = apply(state, opts.meanwhile);
         revision++;
       }
       if (batch.expectedRevision !== revision)
@@ -115,7 +116,7 @@ function host(initial: ProjectState, opts: { extra?: EditOperation[]; bump?: num
 }
 
 /** Stage `body`, answering `brief`, with the pictures it attaches, as intake does. */
-async function stage(brief: Brief, body: SubmissionBody, pictures: Map<string, Buffer> = new Map()) {
+async function stage(brief: Brief, body: SubmissionBody, pictures: Map<string, Buffer> = new Map(), received = true) {
   const staging = createEditorialStaging(dir);
   const attachments = [];
   for (const meta of body.attachments) {
@@ -149,8 +150,11 @@ async function stage(brief: Brief, body: SubmissionBody, pictures: Map<string, B
     body,
     attachments
   });
-  await staging.putReceipt({ ...ref, payloadDigest });
-  await staging.settle();
+  // Without its receipt, the submission is staged only in part, as one cut off before it was received.
+  if (received) {
+    await staging.putReceipt({ ...ref, payloadDigest });
+    await staging.settle();
+  }
   return ref;
 }
 
@@ -159,7 +163,13 @@ const png = () =>
     .png()
     .toBuffer();
 
-async function worksheet(state: ProjectState, value: (field: { fieldId: string; kind: string }) => unknown, attach?: string) {
+async function worksheet(
+  state: ProjectState,
+  value: (field: { fieldId: string; kind: string }) => unknown,
+  attach?: string,
+  more: { fieldId: string; value: unknown }[] = [],
+  received = true
+) {
   const brief = await extractPageCopyBrief(state, { assignmentId: newId(), pageId: 'pg_about001', title: 'Refresh' });
   const fields = brief.sections.flatMap((s) => s.fields);
   const image = fields.find((f) => f.kind === 'image')!;
@@ -174,19 +184,20 @@ async function worksheet(state: ProjectState, value: (field: { fieldId: string; 
     draft: {
       changes: [
         { fieldId: heading.fieldId, value: value(heading) },
-        ...(attach ? [{ fieldId: image.fieldId, value: { source: { attachmentId: attach }, alt: 'Our oven' } }] : [])
+        ...(attach ? [{ fieldId: image.fieldId, value: { source: { attachmentId: attach }, alt: 'Our oven' } }] : []),
+        ...more
       ]
     }
   };
-  const ref = await stage(brief, body, attach && bytes ? new Map([[attach, bytes]]) : undefined);
-  return { ref, image: image.locator as { nodeId: string; prop: string } };
+  const ref = await stage(brief, body, attach && bytes ? new Map([[attach, bytes]]) : undefined, received);
+  return { ref, bytes, image: image.locator as { nodeId: string; prop: string } };
 }
 
 describe('accepting a page-copy worksheet', () => {
   it('promotes the attached picture and saves it with the page’s edits as one step', async () => {
     const state = designed();
     const att = newId();
-    const { ref, image } = await worksheet(state, () => 'We bake bread', att);
+    const { ref, image, bytes } = await worksheet(state, () => 'We bake bread', att);
     const { h, imported, saves, current } = host(state);
     const r = await applyPageProposal(h, ref);
     expect(r).toEqual({ status: 'applied', pageId: 'pg_about001', revision: 2 });
@@ -195,7 +206,14 @@ describe('accepting a page-copy worksheet', () => {
     expect(saves[0][0]).toMatchObject({ type: 'asset.add' });
     const after = current();
     const placed = (after.pages.pg_about001.nodes[image.nodeId] as InstanceNode).props[image.prop] as { assetId: string; alt: string };
-    expect(after.assets.assets[placed.assetId]).toMatchObject({ kind: 'image', mime: 'image/png' });
+    // The very record the step added, made from the staged picture's bytes.
+    expect(placed.assetId).toBe((saves[0][0] as { asset: AssetRecord }).asset.id);
+    expect(placed.assetId).not.toBe(LIBRARY_PICTURE.id);
+    expect(after.assets.assets[placed.assetId]).toMatchObject({
+      kind: 'image',
+      mime: 'image/png',
+      hash: createHash('sha256').update(bytes!).digest('hex')
+    });
     expect(placed.alt).toBe('Our oven');
     expect((after.pages.pg_about001.nodes.n_hero0001 as InstanceNode).props.heading).toBe('We bake bread');
   });
@@ -224,11 +242,42 @@ describe('accepting a page-copy worksheet', () => {
     expect(linked.current()).toBe(state);
   });
 
-  it('tries again when another edit was saved first', async () => {
+  it('writes no picture when the save would be refused, as the Copy Editor check finds a link added', async () => {
+    const state = designed();
+    const linked = [{ type: 'p', spans: [{ text: 'Since ' }, { text: '1990', link: { type: 'url', target: 'https://example.com/' } }] }];
+    const { ref } = await worksheet(state, () => 'We bake bread', newId(), [{ fieldId: 'prop:n_text0001:body', value: linked }]);
+    const { h, imported, saves } = host(state);
+    expect(await applyPageProposal(h, ref)).toMatchObject({ status: 'refused', reason: expect.stringMatching(/links/) });
+    expect(imported).toEqual([]);
+    expect(saves).toEqual([]);
+  });
+
+  it('checks again against what another edit saved first: kept where it is elsewhere, a conflict where it is the field', async () => {
     const state = designed();
     const { ref } = await worksheet(state, () => 'We bake bread');
-    const { h } = host(state, { bump: 1 });
-    expect(await applyPageProposal(h, ref)).toMatchObject({ status: 'applied' });
+    const story = host(state, {
+      bump: 1,
+      meanwhile: [{ type: 'instance.setProp', owner, nodeId: 'n_text0001', prop: 'heading', value: 'Our story' } as EditOperation]
+    });
+    expect(await applyPageProposal(story.h, ref)).toMatchObject({ status: 'applied' });
+    const nodes = story.current().pages.pg_about001.nodes;
+    expect((nodes.n_hero0001 as InstanceNode).props.heading).toBe('We bake bread');
+    expect((nodes.n_text0001 as InstanceNode).props.heading).toBe('Our story');
+    const clash = host(state, {
+      bump: 1,
+      meanwhile: [{ type: 'instance.setProp', owner, nodeId: 'n_hero0001', prop: 'heading', value: 'Bread!' } as EditOperation]
+    });
+    expect(await applyPageProposal(clash.h, ref)).toMatchObject({ status: 'conflict', conflicts: [{ id: 'prop:n_hero0001:heading' }] });
+    expect((clash.current().pages.pg_about001.nodes.n_hero0001 as InstanceNode).props.heading).toBe('Bread!');
+  });
+
+  it('takes nothing from a submission not staged whole', async () => {
+    const state = designed();
+    const { ref } = await worksheet(state, () => 'We bake bread', newId(), [], false);
+    const { h, imported, saves } = host(state);
+    expect(await applyPageProposal(h, ref)).toEqual({ status: 'refused', reason: expect.stringMatching(/whole/) });
+    expect(imported).toEqual([]);
+    expect(saves).toEqual([]);
   });
 });
 
@@ -252,11 +301,28 @@ describe('accepting a new prose page', () => {
     const ref = await stage(brief, body);
     const { h, current } = host(state);
     const pageId = acceptedPageId(ref);
+    expect(pageId).toMatch(/^pg_[0-9a-f]{24}$/);
+    expect(acceptedPageId({ ...ref, submissionId: newId() })).not.toBe(pageId);
+    expect(acceptedPageId({ ...ref, mailboxId: newId() })).not.toBe(pageId);
     expect(await applyPageProposal(h, ref)).toEqual({ status: 'applied', pageId, revision: 2 });
     expect(current().pages[pageId]).toMatchObject({ title: 'Privacy policy', route: '/privacy/', draft: true });
-    expect(changedElsewhere(state, current(), pageId)).toBeNull();
+    expect(changedElsewhere(state, current(), pageId, true)).toBeNull();
+    // Not as a revision: a revision never puts a page in the order.
+    expect(changedElsewhere(state, current(), pageId)).toMatch(/only that page/);
     // Accepted again: the page is there already, and nothing more is made.
     expect(await applyPageProposal(h, ref)).toEqual({ status: 'applied', pageId, revision: 2, already: true });
+  });
+
+  it('lets another language’s version be marked for review, and nothing else of another page change', () => {
+    const state = designed();
+    const home = Object.keys(state.pages).find((id) => id !== 'pg_about001')!;
+    const marked = {
+      ...state,
+      pages: { ...state.pages, [home]: { ...state.pages[home], translationReview: { fr: 'pending' } } }
+    } as ProjectState;
+    expect(changedElsewhere(state, marked, 'pg_about001')).toBeNull();
+    const retitled = { ...state, pages: { ...state.pages, [home]: { ...state.pages[home], title: 'Elsewhere' } } };
+    expect(changedElsewhere(state, retitled, 'pg_about001')).toMatch(/only that page/);
   });
 
   it('refuses a submission that is not staged here', async () => {

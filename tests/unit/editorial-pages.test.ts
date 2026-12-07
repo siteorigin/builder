@@ -21,6 +21,7 @@ import {
 } from '@engine/editorial-pages';
 import { fromEditorialRichText, toEditorialRichText } from '@engine/editorial-values';
 import { newId } from '@shared/editorial/bytes';
+import { sameValue } from '@shared/same';
 
 const para = (text: string): EditorialRichText[number] => ({ type: 'p', spans: [{ text }] });
 const h2 = (text: string): EditorialRichText[number] => ({ type: 'h2', spans: [{ text }] });
@@ -77,8 +78,11 @@ describe('a new prose page', () => {
       [{ type: 'p', spans: [{ text: 'None.' }] }],
       [{ type: 'p', spans: [{ text: 'Write to us.' }] }]
     ]);
-    // Nothing else of the site changed.
+    // Nothing else of the site changed: every other page as it was, the new one last in the order.
     expect(Object.keys(after.pages).sort()).toEqual([...Object.keys(state.pages), 'pg_privacy01'].sort());
+    for (const id of Object.keys(state.pages)) expect(sameValue(after.pages[id], state.pages[id]), id).toBe(true);
+    expect(after.site.pageOrder).toEqual([...state.site.pageOrder, 'pg_privacy01']);
+    expect(sameValue(after.site.shell, state.site.shell)).toBe(true);
     // Accepted again, the page is there already.
     expect(await compilePageProposal(after, { brief, draft }, new Map(), { pageId: 'pg_privacy01' })).toMatchObject({ ok: false });
   });
@@ -90,7 +94,7 @@ describe('a new prose page', () => {
       title: 'T',
       routeHint: '/t/',
       seo: { title: '', description: '' },
-      regions: [{ regionId: 'body', blocks: [para('Hi')] }]
+      regions: [{ regionId: 'body', blocks: [para('Hi'), { type: 'ul' as const, items: [[{ text: 'One' }]] }] }]
     };
     const r = await compilePageProposal(state, { brief, draft }, new Map(), {
       pageId: 'pg_terms001',
@@ -98,7 +102,12 @@ describe('a new prose page', () => {
       route: '/terms/'
     });
     if (!r.ok) throw new Error(r.problem);
-    expect(apply(state, r.operations).pages.pg_terms001).toMatchObject({ title: 'Terms of use', route: '/terms/' });
+    const made = apply(state, r.operations);
+    expect(made.pages.pg_terms001).toMatchObject({ title: 'Terms of use', route: '/terms/' });
+    expect(instances(made.pages.pg_terms001, made, 'content.text')[0].props.body).toEqual([
+      { type: 'p', spans: [{ text: 'Hi' }] },
+      { type: 'ul', items: [[{ text: 'One' }]] }
+    ]);
     const table = { type: 'table', rows: [[[{ text: 'a' }]]] } as EditorialRichText[number];
     const bad = await compilePageProposal(
       state,
@@ -109,6 +118,23 @@ describe('a new prose page', () => {
       }
     );
     expect(bad).toMatchObject({ ok: false, problem: expect.stringMatching(/tables/) });
+  });
+
+  it('goes on in another text section where one would hold more than a page’s text may', async () => {
+    const state = site();
+    const brief = await extractDocumentPageBrief(state, { assignmentId: newId(), title: 'Long' });
+    const long = 'word '.repeat(2200).trim();
+    const draft = {
+      title: 'Long',
+      routeHint: '/long/',
+      seo: { title: '', description: '' },
+      regions: [{ regionId: 'body', blocks: [para(long), para(long), para('End.')] }]
+    };
+    const r = await compilePageProposal(state, { brief, draft }, new Map(), { pageId: 'pg_long0001' });
+    if (!r.ok) throw new Error(r.problem);
+    const after = apply(state, r.operations);
+    const bodies = instances(after.pages.pg_long0001, after, 'content.text').map((x) => x.props.body as unknown[]);
+    expect(bodies.map((b) => b.length)).toEqual([1, 2]);
   });
 });
 
@@ -162,6 +188,29 @@ describe('revising an existing prose page', () => {
     ]);
     // The part not given to the writer is as it was.
     expect(sections[0].props.body).toEqual(instances(state.pages.pg_terms001, state, 'content.text')[0].props.body);
+
+    // An introduction saying something of its own keeps it; one that is locked is never written.
+    const intro = instances(state.pages.pg_terms001, state, 'intro.page')[0];
+    const owner = { kind: 'page' as const, id: 'pg_terms001' };
+    for (const ops of [
+      [{ type: 'instance.setProp', owner, nodeId: intro.id, prop: 'heading', value: 'Our terms' }],
+      [{ type: 'node.setLocked', owner, nodeId: intro.id, locked: true }]
+    ] as EditOperation[][]) {
+      const own = apply(state, ops);
+      const b = await extractDocumentPageBrief(own, {
+        assignmentId: newId(),
+        title: 'Retitle',
+        pageId: 'pg_terms001',
+        regions: [refunds.regionId]
+      });
+      const res = await compilePageProposal(own, { brief: b, draft: structuredClone(draft) as never }, new Map());
+      if (!res.ok) throw new Error(res.problem);
+      const done = apply(own, res.operations);
+      expect(done.pages.pg_terms001.title).toBe('Terms of sale');
+      expect(instances(done.pages.pg_terms001, done, 'intro.page')[0].props.heading).toBe(
+        instances(own.pages.pg_terms001, own, 'intro.page')[0].props.heading
+      );
+    }
   });
 
   it('refuses a revision once the page moved on since the brief, naming what changed, and a part no longer there', async () => {
@@ -207,10 +256,8 @@ describe('revising an existing prose page', () => {
       await compilePageProposal(state, { brief, draft: { ...draft, regions: [{ regionId: 'body', blocks: [] }] } }, new Map())
     ).toMatchObject({ ok: false });
     const tampered = { ...brief, snapshot: { ...brief.snapshot, title: 'Other' } } as DocumentPageBrief;
-    expect(await compilePageProposal(state, { brief: tampered, draft }, new Map())).toMatchObject({
-      ok: false,
-      problem: expect.stringMatching(/brief/)
-    });
+    const forged = await compilePageProposal(state, { brief: tampered, draft }, new Map());
+    expect(forged).toEqual({ ok: false, problem: expect.stringMatching(/not one this project issued/) });
   });
 });
 
@@ -266,10 +313,24 @@ describe('a page-copy worksheet', () => {
     const heading = brief.sections.flatMap((s) => s.fields).find((f) => f.fieldId === 'prop:n_hero0001:heading');
     expect(heading).toMatchObject({ kind: 'text', value: 'We make bread' });
     // The same page gives the same worksheet IDs, whatever its values.
-    const again = await extractPageCopyBrief(state, { assignmentId: newId(), pageId: 'pg_about001', title: 'Again' });
+    const reworded = apply(state, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: 'pg_about001' },
+        nodeId: 'n_hero0001',
+        prop: 'heading',
+        value: 'Other words'
+      } as EditOperation
+    ]);
+    const again = await extractPageCopyBrief(reworded, { assignmentId: newId(), pageId: 'pg_about001', title: 'Again' });
     expect(again.sections.flatMap((s) => s.fields.map((f) => f.fieldId))).toEqual(
       brief.sections.flatMap((s) => s.fields.map((f) => f.fieldId))
     );
+    // A locked section is no one's to change until it is unlocked.
+    const locked = apply(state, [
+      { type: 'node.setLocked', owner: { kind: 'page', id: 'pg_about001' }, nodeId: 'n_hero0001', locked: true } as EditOperation
+    ]);
+    expect(pageCopySlots(locked, 'pg_about001').some((s) => 'nodeId' in s.locator && s.locator.nodeId === 'n_hero0001')).toBe(false);
     expect(placeId({ at: 'list-item', nodeId: 'n', prop: 'items', itemId: 'x'.repeat(200), field: 'title' })).toMatch(
       /^list-item:h[0-9a-z]+$/
     );
@@ -289,9 +350,13 @@ describe('a page-copy worksheet', () => {
     if (!r.ok) throw new Error(r.problem);
     expect(r.trusted).toEqual([]);
     expect(
-      r.copy?.every((op) => ('owner' in op ? op.owner.kind === 'page' && op.owner.id === 'pg_about001' : op.type === 'page.update'))
+      r.copy?.every((op) =>
+        'owner' in op ? op.owner.kind === 'page' && op.owner.id === 'pg_about001' : op.type === 'page.update' && op.pageId === 'pg_about001'
+      )
     ).toBe(true);
     const after = apply(state, r.operations);
+    for (const id of Object.keys(state.pages)) if (id !== 'pg_about001') expect(sameValue(after.pages[id], state.pages[id]), id).toBe(true);
+    expect(sameValue(after.site, state.site)).toBe(true);
     expect(copyEditorBatchProblem(state, after, r.copy!)).toBeNull();
     const page = after.pages.pg_about001;
     expect((page.nodes.n_hero0001 as InstanceNode).props.heading).toBe('We bake bread');
@@ -308,7 +373,10 @@ describe('a page-copy worksheet', () => {
       { type: 'instance.setProp', owner, nodeId: 'n_text0001', prop: 'heading', value: 'Story' } as EditOperation
     ]);
     const ok = await compilePageProposal(elsewhere, { brief, draft }, new Map());
-    expect(ok.ok).toBe(true);
+    if (!ok.ok) throw new Error(ok.problem);
+    const both = apply(elsewhere, ok.operations).pages.pg_about001.nodes;
+    expect((both.n_hero0001 as InstanceNode).props.heading).toBe('We bake bread');
+    expect((both.n_text0001 as InstanceNode).props.heading).toBe('Story');
     // The same field: a conflict, and nothing to apply.
     const same = apply(state, [
       { type: 'instance.setProp', owner, nodeId: 'n_hero0001', prop: 'heading', value: 'Bread!' } as EditOperation
@@ -318,6 +386,13 @@ describe('a page-copy worksheet', () => {
       problem: expect.any(String),
       conflicts: [{ id: 'prop:n_hero0001:heading', reason: 'changed since the brief' }]
     });
+    // A field handed back as it was given is no change, so the owner's edit there stands in the way of nothing.
+    const echoed = {
+      changes: [...draft.changes.map((c) => ({ ...c, value: 'We make bread' })), { fieldId: 'page:seoTitle', value: 'About us' }]
+    };
+    const kept = await compilePageProposal(same, { brief, draft: echoed }, new Map());
+    if (!kept.ok) throw new Error(kept.problem);
+    expect(kept.operations).toEqual([{ type: 'page.update', pageId: 'pg_about001', seoTitle: 'About us' }]);
     // Clearing a field is not a Copy Editor's to do.
     const cleared = { changes: [{ fieldId: 'prop:n_hero0001:heading', value: ' ' }] };
     expect(await compilePageProposal(state, { brief, draft: cleared }, new Map())).toMatchObject({
@@ -366,6 +441,10 @@ describe('editorial values', () => {
       { type: 'table', rows: [[[{ text: 'a' }]]], head: true }
     ] as const;
     const out = toEditorialRichText(structuredClone(blocks) as never);
+    expect(out[0]).toEqual({
+      type: 'p',
+      spans: [{ text: 'See ' }, { text: 'us', strong: true, link: { type: 'page', target: 'pg_home', newTab: true } }]
+    });
     expect(out[2]).toEqual({ type: 'image', image: { source: { assetId: 'as_pic1' }, alt: 'A' }, caption: 'C' });
     expect(fromEditorialRichText(out, (s) => ('assetId' in s ? s.assetId : null))).toEqual(blocks);
   });

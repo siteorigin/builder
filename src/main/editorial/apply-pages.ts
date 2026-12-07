@@ -91,19 +91,33 @@ export async function applyPageProposal(
   const proposal = { brief, draft: body.draft as DocumentPageDraft | PageCopyDraft } as PageProposal;
   const pageId = brief.target === 'document-page' ? (brief.pageId ?? acceptedPageId(ref)) : brief.pageId;
   const create = brief.target === 'document-page' && brief.mode === 'create' ? { ...overrides, pageId } : undefined;
+  if (!host.open()) return { status: 'refused', reason: 'The project was closed.' };
   if (create && Object.hasOwn(host.state().pages, pageId)) return { status: 'applied', pageId, revision: host.revision(), already: true };
 
   const attachments = pageProposalAttachments(proposal);
   const answer = (r: Extract<PageProposalResult, { ok: false }>): PageApplyResult =>
     r.conflicts?.length ? { status: 'conflict', reason: r.problem, conflicts: r.conflicts } : { status: 'refused', reason: r.problem };
-  // Checked against the page before any picture is written: each attached picture stands in for the one it will be.
-  const tried = await compilePageProposal(host.state(), proposal, new Map(attachments.map((id) => [id, `attachment:${id}`])), create);
+  // Checked against the page before any picture is written, as the save will check it: each attached picture stands
+  // in for the library record it will be, so a proposal the page moved on from, or one the save would refuse, costs
+  // the library nothing.
+  const stand = attachments.map((id, i): AssetRecord => ({ ...STAND_IN, id: `as_pending${i}`, hash: id }));
+  const first = host.state();
+  const tried = await compilePageProposal(first, proposal, new Map(attachments.map((id, i) => [id, stand[i].id])), create);
   if (!tried.ok) return answer(tried);
+  const standOps = stand.map((asset) => ({ type: 'asset.add', asset }) as EditOperation);
+  let dry: string | null;
+  try {
+    dry = saveProblem(first, applyOperations(first, [...standOps, ...tried.operations]).state, standOps, tried, !!create);
+  } catch (e) {
+    dry = (e as Error).message.replace(/^Operation \d+ \([\w.]+\): /, '');
+  }
+  if (dry) return { status: 'refused', reason: dry };
 
   // The pictures the proposal places, from the staged copies, each into the library's files.
   const known = Object.values(host.state().assets.assets);
   const promoted = new Map<string, string>();
   const added: AssetRecord[] = [];
+  const reused = new Map<string, string>();
   for (const attachmentId of attachments) {
     if (!host.open()) return { status: 'refused', reason: 'The project was closed.' };
     const media = await staging.media(receipt, attachmentId);
@@ -117,19 +131,25 @@ export async function applyPageProposal(
     if (!existing) {
       added.push(record);
       known.push(record);
-    }
+    } else reused.set(record.id, record.hash);
     promoted.set(attachmentId, record.id);
   }
   const assetOps = added.map((asset) => ({ type: 'asset.add', asset }) as EditOperation);
 
   for (let attempt = 0; ; attempt++) {
     if (!host.open()) return { status: 'refused', reason: 'The project was closed.' };
+    // The project and its revision read together: an edit saved while the proposal is checked makes the save stale,
+    // and it is checked again, rather than saved over.
     const before = host.state();
+    const revision = host.revision();
+    // A library picture the attachment turned out to be must still be that picture.
+    if ([...reused].some(([id, hash]) => before.assets.assets[id]?.hash !== hash))
+      return { status: 'refused', reason: 'A picture the proposal places changed in the library while it was being accepted.' };
     const compiled = await compilePageProposal(before, proposal, promoted, create);
     if (!compiled.ok) return answer(compiled);
     const operations = [...assetOps, ...compiled.operations];
-    const guard = commitGuard(host, before, assetOps, compiled);
-    const r = await host.apply({ operations, expectedRevision: host.revision() }, { label: `Accept “${brief.title.slice(0, 60)}”`, guard });
+    const guard = commitGuard(host, before, assetOps, compiled, !!create);
+    const r = await host.apply({ operations, expectedRevision: revision }, { label: `Accept “${brief.title.slice(0, 60)}”`, guard });
     if (r.ok) return { status: 'applied', pageId: compiled.pageId, revision: r.revision };
     if (r.error?.code === 'STALE_REVISION' && attempt < STALE_RETRIES) continue;
     return { status: 'refused', reason: r.error?.message ?? 'The proposal could not be saved.' };
@@ -137,6 +157,39 @@ export async function applyPageProposal(
 }
 
 const refusal = (message: string): ToolError => ({ code: 'CANCELLED', message, recoverable: false });
+
+/** A library picture standing in, in the check made before any picture is written, for one the proposal will bring. */
+const STAND_IN: AssetRecord = {
+  id: 'as_pending',
+  name: 'Picture',
+  file: 'pending.png',
+  mime: 'image/png',
+  bytes: 1,
+  hash: '',
+  kind: 'image',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  width: 1,
+  height: 1
+};
+
+/**
+ * Why saving `next` is refused, or null: it changed nothing but the proposal's page and the pictures it brought, and a
+ * worksheet's edits are a Copy Editor's against the project as everything else in the batch (the pictures) left it.
+ */
+function saveProblem(
+  before: ProjectState,
+  next: ProjectState,
+  assetOps: EditOperation[],
+  compiled: Extract<PageProposalResult, { ok: true }>,
+  created: boolean,
+  baseline?: () => ProjectState
+): string | null {
+  const elsewhere = changedElsewhere(before, next, compiled.pageId, created);
+  if (elsewhere) return elsewhere;
+  if (!compiled.copy) return null;
+  const base = baseline ? baseline() : applyOperations(before, [...assetOps, ...compiled.trusted]).state;
+  return copyEditorBatchProblem(base, next, compiled.copy)?.message ?? null;
+}
 
 /**
  * The check the save makes on the project it is about to write: still the project open, and changed nowhere but the
@@ -148,7 +201,8 @@ function commitGuard(
   host: PageApplyHost,
   before: ProjectState,
   assetOps: EditOperation[],
-  compiled: Extract<PageProposalResult, { ok: true }>
+  compiled: Extract<PageProposalResult, { ok: true }>,
+  created: boolean
 ): (next: ProjectState | null) => ToolError | null {
   let baseline: ProjectState | undefined;
   let checked: { next: ProjectState; problem: ToolError | null } | undefined;
@@ -156,16 +210,16 @@ function commitGuard(
     if (!host.open()) return { code: 'CANCELLED', message: 'The project was closed.', recoverable: true };
     if (!next) return null;
     if (checked?.next === next) return checked.problem;
-    baseline ??= applyOperations(before, [...assetOps, ...compiled.trusted]).state;
-    let problem: ToolError | null = null;
-    const elsewhere = changedElsewhere(before, next, compiled.pageId);
-    if (elsewhere) problem = refusal(elsewhere);
-    else if (compiled.copy) {
-      const copy = copyEditorBatchProblem(baseline, next, compiled.copy);
-      if (copy) problem = refusal(copy.message);
-    }
-    checked = { next, problem };
-    return problem;
+    const problem = saveProblem(
+      before,
+      next,
+      assetOps,
+      compiled,
+      created,
+      () => (baseline ??= applyOperations(before, [...assetOps, ...compiled.trusted]).state)
+    );
+    checked = { next, problem: problem ? refusal(problem) : null };
+    return checked.problem;
   };
 }
 
@@ -183,10 +237,10 @@ const without = (o: unknown, key: string): unknown => {
 /**
  * Why `next` changed more than accepting a page may, or null: every page but `pageId`, and everything but the pages,
  * the library, the designs and the site's page order exactly as `before` had them; the library and the designs (with
- * their theme lock) only added to, as the pictures it brings and the sections a new page is made of; and the page order
- * only `pageId` put in it.
+ * their theme lock) only added to, as the pictures it brings and the sections a new page is made of; another language's
+ * version of a page only marked for review; and the page order, for a new page, only `pageId` put in it.
  */
-export function changedElsewhere(before: ProjectState, next: ProjectState, pageId: string): string | null {
+export function changedElsewhere(before: ProjectState, next: ProjectState, pageId: string, created = false): string | null {
   const outside = 'Accepting a contributor’s page changes only that page and the pictures it brings.';
   for (const key of new Set([...Object.keys(before), ...Object.keys(next)])) {
     const was = (before as unknown as Record<string, unknown>)[key];
@@ -195,7 +249,13 @@ export function changedElsewhere(before: ProjectState, next: ProjectState, pageI
     switch (key) {
       case 'pages':
         for (const id of new Set([...Object.keys(before.pages), ...Object.keys(next.pages)]))
-          if (id !== pageId && before.pages[id] !== next.pages[id] && !sameValue(before.pages[id], next.pages[id])) return outside;
+          if (
+            id !== pageId &&
+            before.pages[id] !== next.pages[id] &&
+            // Another language's version of the page marked for review is the engine's doing, from the page's own edit.
+            !sameValue(without(before.pages[id], 'translationReview'), without(next.pages[id], 'translationReview'))
+          )
+            return outside;
         continue;
       case 'assets':
         if (
@@ -213,7 +273,7 @@ export function changedElsewhere(before: ProjectState, next: ProjectState, pageI
         continue;
       }
       case 'site': {
-        const order = (v: ProjectState) => (v.site.pageOrder ?? []).filter((id) => id !== pageId);
+        const order = (v: ProjectState) => (v.site.pageOrder ?? []).filter((id) => !created || id !== pageId);
         if (!sameValue(without(before.site, 'pageOrder'), without(next.site, 'pageOrder')) || !sameValue(order(before), order(next)))
           return outside;
         continue;
