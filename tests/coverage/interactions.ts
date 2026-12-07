@@ -280,9 +280,10 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/app-menu.test.ts', kind: 'unit', step: 'lists Welcome’s projects in File → Open Recent' },
       { test: 'tests/unit/menu-commands.test.ts', kind: 'unit', step: 'carries Open Recent’s project to the editor' },
       { test: 'tests/unit/recent-places.test.ts', kind: 'unit' },
-      { test: 'tests/unit/pinned-recents.test.ts', kind: 'unit', step: 'hear of every change to the list, wherever it was made' }
+      { test: 'tests/unit/pinned-recents.test.ts', kind: 'unit', step: 'hear of every change to the list, wherever it was made' },
+      { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'File → Open Recent lists both projects' }
     ],
-    gaps: [{ missing: 'No e2e script chooses a project from File → Open Recent or the App menu yet', owner: 'projects' }]
+    gaps: [{ missing: 'No e2e script chooses a project from the toolbar App menu’s recent projects yet', owner: 'projects' }]
   },
   {
     id: 'projects.open-folder',

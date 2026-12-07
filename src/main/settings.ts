@@ -267,6 +267,10 @@ const recentsListeners = new Set<() => void>();
 function recentsChanged() {
   if (!cache || cache.recents === notifiedRecents) return;
   notifiedRecents = cache.recents;
+  tellRecentsListeners();
+}
+
+function tellRecentsListeners() {
   for (const listener of [...recentsListeners])
     try {
       listener();
@@ -643,16 +647,35 @@ const recentChecks = new Map<string, Promise<boolean>>();
  * share is never then read synchronously, which would hold the whole app until it answered.
  */
 export function recentUnavailable(dir: string): Promise<boolean> {
+  const late = lateAnswers.get(dir);
+  if (late !== undefined && Date.now() - late < LATE_ANSWER_MS) return Promise.resolve(false);
+  lateAnswers.delete(dir);
   let check = recentChecks.get(dir);
   if (!check) {
     check = listedMissing(dir).finally(() => recentChecks.delete(dir));
     recentChecks.set(dir, check);
+    const started = check;
+    let waited = false;
+    setTimeout(() => (waited = true), RECENT_CHECK_MS).unref?.();
+    // A slow disk that answers after the wait: its entry, shown unavailable meanwhile, is offered again at once rather
+    // than at the next refresh. The answer is kept a little while, so the menus read it again without asking the folder
+    // (which could be slow once more), and choosing the entry then opens it.
+    void started.then((missing) => {
+      if (!waited || missing) return;
+      lateAnswers.set(dir, Date.now());
+      tellRecentsListeners();
+    });
   }
   return Promise.race([check, new Promise<boolean>((done) => setTimeout(done, RECENT_CHECK_MS, true).unref?.())]);
 }
 
 /** How long Open Recent waits to hear whether a listed folder is still there. */
 const RECENT_CHECK_MS = 1500;
+
+/** When each folder that answered only after Open Recent stopped waiting said it still holds its project, by folder. */
+const lateAnswers = new Map<string, number>();
+/** How long such an answer stands before the folder is asked again. */
+const LATE_ANSWER_MS = 10_000;
 
 /**
  * The recent projects as File → Open Recent and the App menu offer them (#4146): only what names and orders them, and

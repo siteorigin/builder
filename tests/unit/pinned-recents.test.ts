@@ -321,6 +321,47 @@ describe('the menus that list the recent projects (#4146)', () => {
     }
   }, 10_000);
 
+  it('offer a folder that answered too slowly again once it answers, without asking it again', async () => {
+    const a = site('alpha');
+    await settings.addRecent(a, 'Alpha', 'pa');
+    const { promises } = await import('node:fs');
+    let answer: (() => void) | undefined;
+    const access = vi.spyOn(promises, 'access').mockImplementation(() => new Promise<void>((done) => (answer = done)));
+    try {
+      let heard = 0;
+      settings.onRecentsChanged(() => heard++);
+      // A slow disk: the check outlasts the wait, so the entry is shown unavailable for now.
+      expect(await settings.recentChoices()).toEqual([{ dir: a, name: 'Alpha', missing: true }]);
+      expect(heard).toBe(0);
+      answer?.();
+      // Once it answers, the menus hear of it and list the project as there, and choosing it opens it.
+      await vi.waitFor(() => expect(heard).toBe(1));
+      expect(await settings.recentChoices()).toEqual([{ dir: a, name: 'Alpha', missing: false }]);
+      expect(await settings.recentUnavailable(a)).toBe(false);
+      expect(access).toHaveBeenCalledTimes(1);
+    } finally {
+      access.mockRestore();
+    }
+  }, 10_000);
+
+  it('say nothing when a folder that answered too slowly answers that its project has gone', async () => {
+    const a = site('alpha');
+    await settings.addRecent(a, 'Alpha', 'pa');
+    const { promises } = await import('node:fs');
+    let refuse: ((e: Error) => void) | undefined;
+    const access = vi.spyOn(promises, 'access').mockImplementation(() => new Promise<void>((_done, fail) => (refuse = fail)));
+    try {
+      let heard = 0;
+      settings.onRecentsChanged(() => heard++);
+      expect(await settings.recentChoices()).toEqual([{ dir: a, name: 'Alpha', missing: true }]);
+      refuse?.(new Error('ENOENT'));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(heard).toBe(0);
+    } finally {
+      access.mockRestore();
+    }
+  }, 10_000);
+
   it('list a project whose folder has gone, or no longer holds it, as missing, with nothing a card alone reads', async () => {
     const a = site('alpha');
     const b = site('beta');
