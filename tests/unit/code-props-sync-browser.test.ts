@@ -19,8 +19,10 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { NewCodeComponentModal } from ${renderer('panels/SourceModal')};`,
   `import { useStore } from ${renderer('store')};`,
-  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'newCode' }, settings: { ai: {} }, providers: [] }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(NewCodeComponentModal)));"
+  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'newCode' }, settings: { ai: {}, developerMode: !!window.__dev }, providers: [] }));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(NewCodeComponentModal)));",
+  // Developer mode turned on or off while the dialog is open.
+  'window.__setDev = (on) => flushSync(() => useStore.setState((s) => ({ settings: { ...s.settings, developerMode: on } })));'
 ].join('\n');
 
 /**
@@ -120,6 +122,8 @@ describe.skipIf(!browserInstalled)('declaring a new code component’s propertie
     });
     await page.goto(`${SITE}/`);
     await page.locator('.cm-content').waitFor();
+    // Without Developer mode there is no Reference tab (#4121).
+    expect(await page.getByRole('tab', { name: 'Reference' }).count()).toBe(0);
     const note = page.locator('.code-props-sync');
     // The starter's code takes the starter's properties: nothing to say.
     await page.waitForFunction(`!document.querySelector('.cm-editor')?.textContent?.includes('Checking')`);
@@ -148,5 +152,44 @@ describe.skipIf(!browserInstalled)('declaring a new code component’s propertie
     expect(Object.keys(properties)).toEqual(['heading', 'monthly', 'discount']);
     expect(properties.heading.default).toBe('Simple pricing');
     expect(properties.monthly).toMatchObject({ type: 'number', label: 'Monthly', default: 29 });
+  });
+  it('explains the conventions in a Reference tab in Developer mode, and keeps the code as it was', async () => {
+    page = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' })).newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) => {
+      if (new URL(route.request().url()).pathname === '/app.js')
+        return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__dev = true; window.__taken = ${JSON.stringify(taken)}; window.__starter = ${JSON.stringify(starter)};</script><script src="/app.js"></script>`
+      });
+    });
+    await page.goto(`${SITE}/`);
+    await page.locator('.cm-content').waitFor();
+    const starterCode = await page.locator('.cm-content').textContent();
+    // The starter shows a slot as well as a styleable part (#4121).
+    expect(starterCode).toContain('{@render slot_content?.()}');
+    expect(starterCode).toContain('data-so-part="heading"');
+    // An edit not created yet survives a visit to the Reference.
+    await page.locator('.cm-content').click();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+End' : 'Control+End');
+    await page.keyboard.type('draft-4121');
+    await page.getByRole('tab', { name: 'Reference' }).click();
+    const ref = page.getByRole('tabpanel', { name: 'Reference' });
+    for (const name of ['Properties and their defaults', 'Slots', 'Styleable parts', 'The root class', 'Site style variables'])
+      await ref.getByRole('heading', { name }).waitFor();
+    const examples = await ref.locator('.code-ref-example').allTextContents();
+    expect(examples.join('\n')).toContain('{@render slot_content?.()}');
+    expect(examples.join('\n')).toContain('class={so_o?.heading} data-so-part="heading"');
+    expect(examples.join('\n')).toContain("class={['custom', className]}");
+    // No project here, so no variables to list.
+    await ref.getByText('Open a project to see its variables.').waitFor();
+    // Developer mode turned off with the Reference open: the tab goes, and the code shows with the edit in it.
+    await page.evaluate('window.__setDev(false)');
+    await page.waitForFunction(`!document.getElementById('new-code-tab-reference')`);
+    expect(await page.getByRole('tab', { name: /^Svelte source/ }).getAttribute('aria-selected')).toBe('true');
+    await page.locator('.cm-content').waitFor();
+    expect(await page.locator('.cm-content').textContent()).toContain('draft-4121');
   });
 });

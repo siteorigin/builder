@@ -1,15 +1,19 @@
 /**
  * What New code component starts from. It places the classes each placement gives it (`class` on its root, `so_o` on
- * each part it marks), so what the Inspector styles reaches that placement alone.
+ * each part it marks), so what the Inspector styles reaches that placement alone, and renders one slot (`slot_content`)
+ * that elements can be dropped into on the canvas (#4121).
  */
 export const CODE_STARTER = `<script>
-	let { heading = 'Hello', text = 'A custom component.', class: className = '', so_o } = $props();
+	let { heading = 'Hello', text = 'A custom component.', class: className = '', so_o, slot_content } = $props();
 	let count = $state(0);
 </script>
 
 <section class={['custom', className]}>
 	<h2 class={so_o?.heading} data-so-part="heading">{heading}</h2>
 	<p>{text}</p>
+	<div class="content">
+		{@render slot_content?.()}
+	</div>
 	<button type="button" onclick={() => count++}>Clicked {count} times</button>
 </section>
 

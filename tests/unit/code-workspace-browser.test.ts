@@ -46,8 +46,8 @@ const ENTRY = [
   `import { CodeWorkspace } from ${renderer('panels/CodeWorkspace')};`,
   `import { ConfirmHost } from ${renderer('components/ConfirmDialog')};`,
   `import { useStore } from ${renderer('store')};`,
-  // The Properties tab reads the theme's tokens.
-  "registerPacks([{ id: 'test', tokens: [] }]);",
+  // The Properties tab reads the theme's tokens, and the Reference tab lists them with its stylesheet's variables.
+  "registerPacks([{ id: 'test', tokens: [{ id: 'text.h2', label: 'H2', group: 'text', value: {} }, { id: 'space.section', label: 'Section', group: 'space', value: '4rem' }], baseCss: ':root { --so-test-rule: 1px; }' }]);",
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'code-workspace' }, pageId: window.__pageId, runtime: { state: 'ready', url: window.__preview }, settings: { developerMode: window.__dev !== false, ai: window.__ai ? { provider: 'openai' } : {}, externalEditor: { kind: 'system' } }, providers: window.__ai ? [{ id: 'openai', configured: true }] : [], snapshot: { dir: '/projects/site', state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [] } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Fragment, null, h(CodeWorkspace, window.__start ? { start: window.__start } : {}), h(ConfirmHost, {}))));",
   // A change to the project from elsewhere (an undo, the AI): the component removed.
@@ -1046,6 +1046,34 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(await page.getByRole('toolbar', { name: 'Code workspace' }).count()).toBe(0);
     expect(await page.locator('.cw-preview').count()).toBe(0);
     expect((await calls()).some((c) => c[0] === 'prepare')).toBe(false);
+    // The conventions reference is Developer mode's (#4121).
+    expect(await page.getByRole('tab', { name: 'Svelte source' }).count()).toBe(1);
+    expect(await page.getByRole('tab', { name: 'Reference' }).count()).toBe(0);
+  });
+
+  it('has no Reference tab for a component that is not code', async () => {
+    const project = structuredClone(state);
+    project.components[def.id] = { ...project.components[def.id], kind: 'managed' };
+    await open({ project, start: { kind: 'component', definitionId: def.id } });
+    await page.getByRole('tab', { name: /^Svelte source/ }).waitFor();
+    expect(await page.getByRole('tab', { name: 'Reference' }).count()).toBe(0);
+  });
+
+  it('explains a code component’s conventions and lists the site’s variables in its Reference tab', async () => {
+    await open();
+    await page.locator('.cw-file', { hasText: 'Greeting' }).click();
+    await page.locator('.cm-content').waitFor();
+    await page.getByRole('tab', { name: 'Reference' }).click();
+    const ref = page.getByRole('tabpanel', { name: 'Reference' });
+    await ref.getByRole('heading', { name: 'Slots' }).waitFor();
+    for (const name of ['Properties and their defaults', 'Styleable parts', 'The root class', 'Site style variables'])
+      expect(await ref.getByRole('heading', { name }).count()).toBe(1);
+    expect(await ref.getByRole('list', { name: 'Text styles' }).getByText('--so-text-h2-family', { exact: true }).count()).toBe(1);
+    expect(await ref.getByRole('list', { name: 'Spacing' }).getByText('--so-space-section', { exact: true }).count()).toBe(1);
+    expect(await ref.getByRole('list', { name: 'Theme stylesheet' }).getByText('--so-test-rule', { exact: true }).count()).toBe(1);
+    // Back to the code, still open where it was.
+    await page.getByRole('tab', { name: /^Svelte source/ }).click();
+    await page.locator('.cm-content').waitFor();
   });
 
   it('previews in a frame that never speaks for the canvas, a page or a component on its own', async () => {
