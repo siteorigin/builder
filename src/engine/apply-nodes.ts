@@ -1089,6 +1089,12 @@ function styleTokens(n: GraphNode): string[] {
   return out;
 }
 
+/** The site colour a drop shadow or an outline names by its variable that this site doesn't have, if any. */
+function missingRuleColor(state: ProjectState, prop: string, v: unknown): string | undefined {
+  const written = isFilterValue(v) ? filterColors(v) : prop === 'outlineColor' && typeof v === 'string' ? [v] : [];
+  return written.map((c) => missingScrimColor(state, c)).find(Boolean);
+}
+
 /**
  * Take a copy of page content as it is now, for a later paste that must not depend on the original. Several nodes
  * are copied together only when they are siblings (one list of one parent), and are kept in the page's order.
@@ -1208,13 +1214,18 @@ export function nodePaste(state: ProjectState, op: Op<'node.paste'>, clip: Clipb
       if (n.itemOverrides && !Object.keys(n.itemOverrides).length) delete n.itemOverrides;
     }
     for (const t of styleTokens(n)) if (!tokens.has(t)) gone(`uses the site style "${t}"`);
+    for (const rs of [n.styles, ...(n.kind === 'instance' ? Object.values(n.overrides ?? {}) : []), ...itemStyleRecords(n)])
+      for (const [prop, v] of Object.values(rs ?? {}).flatMap((sc) => Object.entries(sc ?? {}))) {
+        const color = missingRuleColor(state, prop, v);
+        if (color) gone(`uses the site color "${color}"`);
+      }
     // A rule it started with that names a site style this project lacks could not come back: it goes, so that rule
     // counts as a change here (#4172).
     if (n.kind !== 'instance' && n.startStyles) {
       for (const [key, sc] of Object.entries(n.startStyles)) {
         for (const [prop, v] of Object.entries(sc ?? {})) {
           const token = ruleToken(prop, v);
-          if (token !== undefined && !tokens.has(token)) delete sc![prop];
+          if ((token !== undefined && !tokens.has(token)) || missingRuleColor(state, prop, v)) delete sc![prop];
         }
         if (!Object.keys(sc ?? {}).length) delete n.startStyles[key as StyleScopeKey];
       }
@@ -1640,6 +1651,7 @@ export function nodeResetStyles(state: ProjectState, op: Op<'node.resetStyles'>)
     const start = node.startStyles;
     let known: Set<string> | undefined;
     const restorable = ([prop, v]: [string, unknown]) => {
+      if (missingRuleColor(state, prop, v)) return false;
       const token = ruleToken(prop, v);
       if (token === undefined) return true;
       known ??= new Set(effectiveTokens(state).map((t) => t.id));

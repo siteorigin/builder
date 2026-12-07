@@ -9,7 +9,7 @@ import type { ElementNode, FilterValue, ProjectState, StyleState, StyleValue } f
 import { STYLE_PROPS, isStateStyleProp, styleSetFor, styleToCss, validateStyleValue } from '@shared/styles';
 import { describeFilter } from '@shared/filters';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@pipeline/apply';
+import { applyOperations, captureClipboard } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { literalTokenUses } from '@engine/tokens';
 import { generateSiteCss } from '@generator/index';
@@ -97,9 +97,16 @@ describe('filter, blend mode and outline styles', () => {
   });
 
   it('keep outline colours to ones a browser paints, in any hue unit', () => {
-    for (const ok of ['hsl(0.5turn 70% 50%)', 'rgb(255 0 0 / 1e-7)', 'rgb(0%, 50%, 0%)', 'currentcolor'])
+    for (const ok of [
+      'hsl(0.5turn 70% 50%)',
+      'rgb(255 0 0 / 1e-7)',
+      'rgb(0%, 50%, 0%)',
+      'rgb(none 255 0 / 0.5)',
+      'oklch(0.7 0.1 none)',
+      'currentcolor'
+    ])
       expect(validateStyleValue('outlineColor', ok), ok).toBeNull();
-    expect(validateStyleValue('outlineColor', 'rgb(0, 50%, 0)')).toBeTruthy();
+    for (const bad of ['rgb(0, 50%, 0)', 'rgb(none, 255, 0)']) expect(validateStyleValue('outlineColor', bad), bad).toBeTruthy();
     expect(() => set(withBoxes(), 'outlineColor', 'var(--so-color-nope)')).toThrow(/not one of the site's colors/);
   });
 
@@ -120,6 +127,27 @@ describe('filter, blend mode and outline styles', () => {
     ];
     const plan = planStylePaste(s, copy, { owner: owner(s), instancePath: [], nodeId: 'n_other' }, 'every');
     expect(plan.operations).toEqual([]);
+  });
+
+  it.each([
+    ['filter', { layers: [{ kind: 'drop-shadow', x: '0px', y: '2px', blur: '4px', color: 'var(--so-color-nope)' }] }],
+    ['outlineColor', 'var(--so-color-nope)']
+  ])('never bring back a %s naming a colour the site lacks, by paste or reset', (prop, value) => {
+    const s = withBoxes();
+    const box = () => home(s).nodes.n_box as ElementNode;
+    // Only how it started names the colour: the copy arrives without that rule.
+    box().startStyles = { base: { [prop]: value as StyleValue } };
+    const reset = applyOperations(s, [{ type: 'node.resetStyles', owner: owner(s), nodeId: 'n_box' }]).state;
+    expect(styles(reset)?.base?.[prop]).toBeUndefined();
+    const paste = () => {
+      const clip = captureClipboard(s, s.site.homePageId, 'n_box');
+      return applyOperations(s, [{ type: 'node.paste', clipboardId: clip.id, toOwner: owner(s), parentId: null }], { clipboards: [clip] });
+    };
+    const pasted = paste();
+    expect((home(pasted.state).nodes[pasted.results[0].nodeId as string] as ElementNode).startStyles).toBeUndefined();
+    // A style it wears naming the colour refuses the paste.
+    box().styles = { 'base:hover': { [prop]: value as StyleValue } };
+    expect(paste).toThrow(/uses the site color "--so-color-nope"/);
   });
 
   it('store the list as written, keeping a hidden layer, and export grayscale that a hover turns off', () => {
