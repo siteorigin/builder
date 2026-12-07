@@ -22,7 +22,7 @@ import { countMediaRead, perf } from '../perf';
 import { readRegularFile } from '../packs/files';
 import { sanitizeSvg } from './svg';
 import { fontInfo, heifBrands, heifHasAlpha, imageInfo, imageProblem, isAnimatedPng, type ImageProblem } from './media';
-import { createVariantClient, MAX_VARIANT_PIXELS, WEB_EDGE, webCopySize, type WebCopyResult } from './media-client';
+import { createVariantClient, MAX_VARIANT_PIXELS, WEB_EDGE, webCopySize, type ModelCopyResult, type WebCopyResult } from './media-client';
 import type { SiteIconRenderer } from './site-icons';
 import { DESKTOP_FONT_EXTENSIONS, DesktopFontError, FONT_COLLECTION_EXTENSIONS, sfntKind, sfntToWoff2 } from './woff2';
 
@@ -37,6 +37,7 @@ import {
   type PhotoMetadata
 } from './photo-metadata';
 import type { PhotoDecoder } from './photo-convert';
+import { isLibraryImageFile } from './library-image';
 
 export { imageSize } from './media';
 
@@ -1801,6 +1802,26 @@ export async function inspectLibraryImage(
     if (!known.includes(r.found.hash)) return answer(null);
   }
   return null;
+}
+
+/**
+ * A library image's small copy for a model to read (#4262), made in the media worker from its file, which the editor's
+ * main process never reads: see renderModelCopy. The record names the file, and the project's documents can be edited
+ * by hand, so only an image directly in the project's own static/assets/ is read, never through a linked folder (the
+ * worker checks the folder again around its read), and only while its bytes are the picture the record names.
+ * `signal` cancels it. Never rejects.
+ */
+export async function modelCopyOfLibraryImage(dir: string, record: AssetRecord, signal?: AbortSignal): Promise<ModelCopyResult> {
+  if (!isLibraryImageFile(record)) return { ok: false, unreadable: false };
+  try {
+    const root = await fs.realpath(dir);
+    const assets = join(root, 'static', 'assets');
+    if ((await fs.realpath(join(dir, 'static', 'assets'))) !== assets) return { ok: false, unreadable: false };
+    const pixels = record.width && record.height ? record.width * record.height : undefined;
+    return await mediaWorker.modelCopy(join(assets, basename(record.file)), assets, record.mime, record.hash, pixels, signal);
+  } catch {
+    return { ok: false, unreadable: false };
+  }
 }
 
 /**

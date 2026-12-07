@@ -8,7 +8,7 @@ import { isRequiredRefusal } from '@shared/required';
 import { quietFocus } from '../../components/Tooltip';
 import { openSection } from '../../components/ui';
 import { cardToReturnTo } from '../../lib/component-open';
-import { leaveStudioToEdit } from '../../lib/actions';
+import { leaveStudioToEdit, placementToReturnTo } from '../../lib/actions';
 
 /**
  * Select a list's component, open its Content and land in that list: on one row (expanded when `expand`), or
@@ -86,14 +86,14 @@ export function selectAndFocus(ref: ElementRef) {
   focusName();
 }
 
-/** Leave Edit everywhere for the page it was entered from; focus lands on that page's name, not the body. */
+/** Leave Edit everywhere for the page it was entered from, selecting the placement it started from; focus lands on that name. */
 export const doneEditing = () => {
   const dm = useStore.getState().definitionMode;
   if (!dm) return;
   // Entered from a card in the Components tab (#3470), focus goes back to that card.
   const card = dm.studio ? cardToReturnTo(dm.definitionId) : null;
   if (dm.studio) leaveStudioToEdit();
-  else setState({ definitionMode: null, pageId: dm.returnPageId, selection: null });
+  else setState({ definitionMode: null, pageId: dm.returnPageId, selection: placementToReturnTo(dm) });
   if (card) requestAnimationFrame(() => card.isConnected && card.focus());
   else focusName();
 };

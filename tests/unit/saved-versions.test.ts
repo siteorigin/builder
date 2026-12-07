@@ -2410,6 +2410,7 @@ describe('the saved version wording', () => {
     components: 0,
     library: false,
     tasks: false,
+    authors: false,
     other: false,
     documents: false,
     files: [],

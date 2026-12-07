@@ -76,7 +76,7 @@ import { translationsToReview } from '@shared/translation-review';
 import { openEditorDestination } from '../lib/open-destination';
 import { editHeaderMenu } from '../lib/edit-header-menu';
 import { isDraftPage } from '@engine/published-state';
-import { contentSections, offerKey, pageLayoutsOffered, parseOfferKey } from '../lib/theme-content';
+import { layoutNote, offerKey, pageLayoutsOffered, parseOfferKey } from '../lib/theme-content';
 import { headerOrderPlan, inHeaderMenu } from '../lib/page-navigation';
 import { followsPageOrder, pageHeaderMenu } from '@engine/header-order';
 import { setHeaderMenuOrder } from '../lib/header-menu-order';
@@ -172,10 +172,9 @@ function starterNote(st: ProjectState, key: string): string {
   const at = parseOfferKey(key);
   const offer = at && pageLayoutsOffered(st).find((o) => o.pack.id === at.packId);
   const layout = offer?.items.find((l) => l.id === at!.id);
-  if (!offer || !layout) return 'No sections, ready for the first one';
-  const names = contentSections(offer.pack, layout.tree);
-  const from = offer.own ? '' : ` From the ${offer.pack.name} theme.`;
-  return `${layout.description}${names.length ? ` ${names.join(', ')}.` : ''}${from}`;
+  if (!offer || !layout) return 'No sections, ready for the first one.';
+  const note = layoutNote(offer.pack, layout);
+  return offer.own ? note : `${note}${note ? ' ' : ''}From the ${offer.pack.name} theme.`;
 }
 
 /** The layout Add page starts with: the site theme's page introduction, when it has one. */

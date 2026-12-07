@@ -2,6 +2,7 @@ import { promises as fs, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
   AssetsDoc,
+  AuthorsDoc,
   Collection,
   CollectionDoc,
   ComponentDefinition,
@@ -22,6 +23,7 @@ import { BRIEF_FILE, BRIEF_FIELDS } from '@shared/brief';
 import { HANDOVER_FILE } from '@shared/handover-note';
 import { TASKS_FILE, tasksDocProblem } from '@shared/tasks';
 import { PUBLISHED_FILE, publishedDocProblem } from '@shared/published';
+import { AUTHORS_FILE, authorsDocProblem } from '@shared/authors';
 import { isCollectionId, isEntryId } from '@shared/collections';
 import { CONVERTER_FILE, isSourceId, MAX_CONVERTER, sourceDocProblem } from '@shared/sources';
 import { shopifyConnectionProblem } from '@shared/shopify/connection';
@@ -43,7 +45,7 @@ const SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
 export function isCanonicalPath(p: string): boolean {
   return (
     p === MANIFEST_FILE ||
-    /^siteorigin\/(site|tokens|assets|theme-lock|brief|tasks|handover|published)\.json$/.test(p) ||
+    /^siteorigin\/(site|tokens|assets|theme-lock|brief|tasks|handover|published|authors)\.json$/.test(p) ||
     /^siteorigin\/pages\/[A-Za-z0-9_-]+\.json$/.test(p) ||
     /^siteorigin\/components\/[A-Za-z0-9][A-Za-z0-9._-]*\/component\.json$/.test(p) ||
     collectionPathOf(p) !== null ||
@@ -206,6 +208,8 @@ export function stateToDocs(state: ProjectState): Map<string, string> {
   if (state.handover) docs.set(HANDOVER_FILE, textOf(state.handover));
   // Only once an export has delivered the website.
   if (state.published) docs.set(PUBLISHED_FILE, textOf(state.published));
+  // Only while it holds a profile: an empty author directory is no file.
+  if (state.authors) docs.set(AUTHORS_FILE, textOf(state.authors));
   for (const id of Object.keys(state.pages).sort()) docs.set(`${DOC_DIR}/pages/${id}.json`, textOf(state.pages[id]));
   for (const id of Object.keys(state.components).sort()) {
     const def = state.components[id];
@@ -264,7 +268,9 @@ export function shareUnchanged(
   /** `a` where it is `b`'s very value and its files read the same, else `b`. */
   const keep = <T>(a: T, b: T, ...paths: string[]): T => (same(...paths) && sameValue(a, b) ? a : b);
   const out: ProjectState = { ...next };
-  const single = <K extends 'manifest' | 'site' | 'tokens' | 'assets' | 'themeLock' | 'brief' | 'tasks' | 'handover' | 'published'>(
+  const single = <
+    K extends 'manifest' | 'site' | 'tokens' | 'assets' | 'themeLock' | 'brief' | 'tasks' | 'handover' | 'published' | 'authors'
+  >(
     k: K,
     path: string
   ) => {
@@ -279,6 +285,7 @@ export function shareUnchanged(
   single('tasks', TASKS_FILE);
   single('handover', HANDOVER_FILE);
   single('published', PUBLISHED_FILE);
+  single('authors', AUTHORS_FILE);
   out.pages = record(prev.pages, next.pages, (id, a, b) => keep(a, b, `${DOC_DIR}/pages/${id}.json`));
   out.components = record(prev.components, next.components, (id, a, b) =>
     keep(a, b, componentDocPath(id), ...(b.sourcePath && b.source !== undefined ? [b.sourcePath] : []))
@@ -348,7 +355,7 @@ export type DocReader = (abs: string, rel: string) => Promise<string | null>;
 export async function foreignDocument(dir: string, read: DocReader = readDoc): Promise<{ path: string; version: number } | null> {
   const paths = [
     MANIFEST_FILE,
-    ...['site', 'tokens', 'assets', 'theme-lock', 'brief', 'tasks', 'handover'].map((d) => `${DOC_DIR}/${d}.json`)
+    ...['site', 'tokens', 'assets', 'theme-lock', 'brief', 'tasks', 'handover', 'authors'].map((d) => `${DOC_DIR}/${d}.json`)
   ];
   const names = async (rel: string) => (existsSync(join(dir, rel)) ? (await fs.readdir(join(dir, rel)).catch(() => [])).sort() : []);
   for (const f of await names(`${DOC_DIR}/pages`)) if (f.endsWith('.json')) paths.push(`${DOC_DIR}/pages/${f}`);
@@ -699,6 +706,7 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
   if (exists(TASKS_FILE)) state.tasks = tasksDoc(await load<unknown>(TASKS_FILE, true));
   if (exists(HANDOVER_FILE)) state.handover = handoverDoc(await load<unknown>(HANDOVER_FILE, true));
   if (exists(PUBLISHED_FILE)) state.published = publishedDoc(await load<unknown>(PUBLISHED_FILE, true));
+  if (exists(AUTHORS_FILE)) state.authors = authorsDoc(await load<unknown>(AUTHORS_FILE, true));
   // External sources: each folder's settings, checked to hold no credential before anything else reads them.
   const sources: Record<string, SourceDoc> = {};
   for (const d of await list(`${DOC_DIR}/sources`, (p) => sourcePathOf(p))) {
@@ -756,6 +764,17 @@ function tasksDoc(doc: unknown): ProjectTasksDoc {
   const problem = tasksDocProblem(doc);
   if (problem) throw damagedFile(TASKS_FILE, `${TASKS_FILE} ${problem}. Restore it from a copy, or correct it.`);
   return doc as ProjectTasksDoc;
+}
+
+/**
+ * A stored author directory (#4325), checked whole (every profile well formed under its own ID, each slug once), or the
+ * project is not read. Kept as stored, as a to-do list is. Which library images the portraits name is Project health's
+ * to say, as for the site's logo.
+ */
+function authorsDoc(doc: unknown): AuthorsDoc {
+  const problem = authorsDocProblem(doc);
+  if (problem) throw damagedFile(AUTHORS_FILE, `${AUTHORS_FILE} ${problem}. Restore it from a copy, or correct it.`);
+  return doc as AuthorsDoc;
 }
 
 /** A stored handover note (#2406), checked: its note is text, or the project is not read. Kept as stored. */

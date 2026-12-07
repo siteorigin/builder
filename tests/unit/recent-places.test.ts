@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { RecentProject } from '@shared/api';
-import { recentGroups, whereLabels } from '../../src/renderer/src/lib/recent-places';
+import { compactPath, recentGroups, whereLabels } from '../../src/renderer/src/lib/recent-places';
 
 const recent = (dir: string, name: string, missing = false, pinned = false): RecentProject => ({
   dir,
@@ -95,5 +95,23 @@ describe('the pinned and recent groups on Welcome (#259)', () => {
     // Twins in different groups are told apart too: "~" would make the two Studios look alike.
     expect(labels.get('/Users/ana/Websites/studio')).toBe('/Users/ana/Websites/studio');
     expect(labels.get('/Users/ben/Websites/studio')).toBe('/Users/ben/Websites/studio');
+  });
+});
+
+describe('compactPath', () => {
+  const dir = '/private/var/folders/3v/2rxc0nyd4ynf5l6xb0vg9qj80000gn/T/workspace/SiteOrigin/cafe-studio-q4';
+  it('keeps the project folder and the one it sits in before folders further up', () => {
+    const out = compactPath(dir, [], 45);
+    expect(out.endsWith('/SiteOrigin/cafe-studio-q4')).toBe(true);
+    expect(out.length).toBeLessThanOrEqual(45);
+  });
+  it('drops whole folders only', () => {
+    for (let max = 0; max < dir.length; max++) {
+      for (const seg of compactPath(dir, [], max).split('/')) expect(seg === '…' || dir.split('/').includes(seg)).toBe(true);
+    }
+  });
+  it('keeps the segment that tells same-named projects apart', () => {
+    const other = '/private/var/folders/aa/bb/T/workspace/SiteOrigin/cafe-studio-q4';
+    expect(compactPath(dir, [other], 30)).toContain('3v');
   });
 });

@@ -2199,16 +2199,32 @@ export async function postPreviewHandoff(
   return previewHandoff(st, subject, field, withTypedSeo(st, subject, typed), isRemoteShell(now), intent);
 }
 
-/** Close Component Studio, on the page it was entered from: what is asked for next is of the website, not the component. */
-export function leaveStudio() {
+/**
+ * The placement Edit everywhere was entered from, while it is still on the page (or shell) that editing returns to;
+ * else null. A collection layout's placement is not restored: it needs its layout open first.
+ */
+export function placementToReturnTo(dm: NonNullable<State['definitionMode']>): ElementRef | null {
+  const ref = dm.returnSelection;
+  const st = getState().snapshot?.state;
+  if (!ref || !st) return null;
+  if (!(ref.owner.kind === 'shell' || (ref.owner.kind === 'page' && ref.owner.id === dm.returnPageId))) return null;
+  return resolveRef(st, ref).node?.kind === 'instance' ? { ...ref } : null;
+}
+
+/**
+ * Close Component Studio, on the page it was entered from: what is asked for next is of the website, not the component.
+ * `restore`: finishing (Done), so the placement it was entered from is selected again.
+ */
+export function leaveStudio(restore = false) {
   const dm = getState().definitionMode;
-  if (dm?.studio) setState({ definitionMode: null, pageId: dm.returnPageId, selection: null, previewReturn: null });
+  if (dm?.studio)
+    setState({ definitionMode: null, pageId: dm.returnPageId, selection: restore ? placementToReturnTo(dm) : null, previewReturn: null });
 }
 
 /** Done in Component Studio, from Edit or its Preview: the studio closes, and the page it returns to is edited. */
 export function leaveStudioToEdit() {
   setMode('edit');
-  leaveStudio();
+  leaveStudio(true);
 }
 
 /**
@@ -2313,7 +2329,12 @@ export function openComponentStudio(definitionId: string, opts: { keepList?: boo
     componentPreview: null,
     componentsStudio: null,
     pageId: returnPageId,
-    definitionMode: { definitionId, returnPageId, studio },
+    definitionMode: {
+      definitionId,
+      returnPageId,
+      ...(same && now.definitionMode?.returnSelection ? { returnSelection: now.definitionMode.returnSelection } : {}),
+      studio
+    },
     selection: kept ?? (root ? { owner: { kind: 'component', id: definitionId }, instancePath: [], nodeId: root } : null),
     rightTab: 'inspect',
     ...(opts.keepList && typeof window !== 'undefined' && compactSidePanels(window.innerWidth) ? {} : { dockOpen: true }),

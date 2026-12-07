@@ -81,6 +81,8 @@ export function menuCommandsOffered({
   const project = free && projectOpen;
   return {
     'new-project': local,
+    // Starting from a WordPress site is Welcome's: offered only while no project is open (#4201).
+    'start-from-wordpress': local && !projectOpen,
     'open-project': local,
     'open-project-folder': local,
     'join-live': local,
@@ -344,6 +346,13 @@ export function appMenuTemplate(
           accelerator: 'CmdOrCtrl+Shift+N',
           enabled: offered['new-project'],
           click: send('new-project')
+        },
+        // Welcome's Start from a WordPress site… (#3698), offered while no project is open (#4201).
+        {
+          id: 'start-from-wordpress',
+          label: 'New Project from WordPress Site…',
+          enabled: offered['start-from-wordpress'],
+          click: send('start-from-wordpress')
         },
         {
           id: 'open-project',

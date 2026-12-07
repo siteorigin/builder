@@ -42,10 +42,13 @@ const ENTRY = [
   // then the editor is drawn again at once with the value as it was (a copy, as another snapshot would bring it).
   'function Host({ state, start }) {',
   '  const [value, setValue] = useState(start);',
+  // Props the field's placement gives the editor, changed while it is open (the header's name shown or not, #4081).
+  '  const [given, setGiven] = useState({});',
+  '  window.give = setGiven;',
   '  window.value = () => value;',
   // Another window's change, heard while the author types.
   '  window.replace = setValue;',
-  '  return h(ImageEditor, { value, state, title: "Image", onChange: (v) => { window.writes.push(v); setValue((was) => ({ ...was })); setTimeout(() => setValue(v), 150); } });',
+  '  return h(ImageEditor, { value, state, title: "Image", ...given, onChange: (v) => { window.writes.push(v); setValue((was) => ({ ...was })); setTimeout(() => setValue(v), 150); } });',
   '}',
   'window.image = (state, start) => {',
   "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: snapshot(state), runtime: { state: 'ready', url: " +
@@ -187,6 +190,21 @@ describe.skipIf(!browserInstalled)(
       expect((await writes()).at(-1)).toEqual({ assetId: 'hero', alt: 'Old description', decorative: true });
     });
 
+    it('says why a picture needs no description in place of it and the switch, and keeps both for when it does (#4081)', async () => {
+      const why = 'Beside the site name, it needs no description.';
+      await page.evaluate(`window.give({ undescribed: ${JSON.stringify(why)} })`);
+      await expect.poll(() => page.getByText(why).count()).toBe(1);
+      expect(await description().count()).toBe(0);
+      expect(await decorative().count()).toBe(0);
+      // The picture can still be changed or removed.
+      expect(await page.getByRole('button', { name: 'Remove image' }).count()).toBe(1);
+      await page.evaluate('window.give({})');
+      expect(await description().inputValue()).toBe('Old description');
+      expect(await decorative().isChecked()).toBe(false);
+      expect(await page.getByText(why).count()).toBe(0);
+      expect(await writes()).toEqual([]);
+    });
+
     it('keeps the new description when the image is removed straight from the field', async () => {
       await description().fill('A new description');
       await page.getByRole('button', { name: 'Remove image' }).click();
@@ -298,6 +316,27 @@ describe.skipIf(!browserInstalled)(
       delete state.assets.assets[HERO].altSuggestion;
       await replaceWithOwn({ assetId: HERO, alt: SAMPLE }, state);
       expect((await settled()).alt).toBe('');
+    });
+
+    it('asks nothing of a kept description while the new picture needs none, and flags it once it does (#4081)', async () => {
+      // A logo removed beside the site name keeps its description, shown while there is no picture.
+      await mount({ assetId: null, alt: 'Our waiting room' });
+      const why = 'Beside the site name, it needs no description.';
+      await page.evaluate(`window.give({ undescribed: ${JSON.stringify(why)} })`);
+      expect(await page.getByRole('textbox', { name: 'Image description' }).inputValue()).toBe('Our waiting room');
+      await page.getByRole('button', { name: 'Choose image…', exact: true }).click();
+      await page
+        .locator('.insp-image-pop [role="option"]', { hasText: 'Our clinic' })
+        .or(page.getByRole('option', { name: /^Our clinic/ }))
+        .first()
+        .click();
+      await expect.poll(settled).toEqual({ assetId: 'own', alt: 'Our waiting room' });
+      await expect.poll(() => page.getByText(why).count()).toBe(1);
+      expect(await kept().count()).toBe(0);
+      expect(await page.getByText(/kept from the previous image/).count()).toBe(0);
+      // Shown alone, it needs its description, and the one kept is flagged to be checked.
+      await page.evaluate('window.give({})');
+      await expect.poll(() => kept().count()).toBeGreaterThan(0);
     });
 
     it('keeps a description the author wrote, flagged to be checked', async () => {

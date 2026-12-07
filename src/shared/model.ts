@@ -1124,6 +1124,11 @@ export function shellReach(
 const inWords = (items: string[]) =>
   items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 
+/** The pages a shared part reaches, as the Inspector's note says them: "the 1 page that uses it", "all 4 pages that use it". */
+export function sharedPagesPhrase(n: number): string {
+  return n === 1 ? 'the 1 page that uses it' : `all ${n} pages that use it`;
+}
+
 /**
  * The pages a shared header or footer shows on, by name in site order: `text` names up to `max` of them and counts
  * the rest ("Home, About and 4 more"), and `all` names every one, for a tooltip. A draft is marked, since the

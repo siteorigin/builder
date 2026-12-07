@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import sharp, { type Metadata, type Sharp } from 'sharp';
 import {
   MAX_VARIANT_PIXELS,
@@ -334,6 +335,124 @@ export async function renderWebCopy(buf: Buffer | string, maxEdge = WEB_EDGE, ta
   return { data, mime: clear ? 'image/png' : 'image/jpeg', width: info.width, height: info.height };
 }
 
+/** The longest side of the copy of a library image a model reads to describe it (#4262). */
+export const MODEL_COPY_EDGE = 1024;
+
+/** A length in physical units (inches, centimetres, millimetres, points, picas). */
+const PHYSICAL_LENGTH = /^\+?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?\s*(?:in|cm|mm|pt|pc)$/i;
+
+/**
+ * How each side of an SVG grows with the density libvips draws it at, read from its root element: with it (1) for a
+ * side in pixels or none (its viewBox's), with its square (2) for one in physical units, which librsvg draws at the
+ * density before libvips scales it again.
+ */
+export function svgSideGrowth(markup: string): { width: 1 | 2; height: 1 | 2 } {
+  const root = /<svg\b[^>]*>/i.exec(markup)?.[0] ?? '';
+  const side = (name: string): 1 | 2 | null => {
+    const value = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i')
+      .exec(root)
+      ?.slice(1)
+      .find((v) => v !== undefined)
+      ?.trim();
+    // None, or a percentage: libvips takes it from the other side through the viewBox's shape.
+    return !value || value.endsWith('%') ? null : PHYSICAL_LENGTH.test(value) ? 2 : 1;
+  };
+  const width = side('width');
+  const height = side('height');
+  return { width: width ?? height ?? 1, height: height ?? width ?? 1 };
+}
+
+/** A small copy of a picture for a model to read: its bytes, its format and its size. */
+export interface ModelCopy {
+  data: Buffer;
+  mime: 'image/jpeg' | 'image/png';
+  width: number;
+  height: number;
+}
+
+/**
+ * A small copy of a library image for a model to read (#4262): at most `maxEdge` on its longest side (never enlarged
+ * past it, an SVG drawn to it), turned the way its orientation says, its first frame if it moves, in sRGB, and with
+ * nothing of the original's metadata (EXIF, GPS location, camera details, XMP, its colour profile): the pixels are
+ * taken out raw and written again. An SVG is cleaned first, as an import cleans one, since the file may have been
+ * replaced outside the app. A picture with see-through pixels stays a PNG, so a light logo meant for a dark ground keeps
+ * its shape; any other is a JPEG.
+ */
+export async function renderModelCopy(buf: Buffer, mime: string, maxEdge = MODEL_COPY_EDGE): Promise<ModelCopy> {
+  let density: number | undefined;
+  /** An SVG drawn at the shape a browser gives it, then scaled to the copy's size: enlarged too. */
+  let fitDrawn = false;
+  if (mime === 'image/svg+xml') {
+    const markup = sanitizeSvg(buf);
+    buf = Buffer.from(markup);
+    const svg = buf;
+    const sizeAt = async (d: number) => {
+      const meta = await sharp(svg, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error', density: d }).metadata();
+      return { width: meta.width ?? 0, height: meta.height ?? 0 };
+    };
+    // 72 dpi draws the SVG at its own size; it is drawn at the copy's size instead, so a small icon is read sharp.
+    const own = await sizeAt(72);
+    const grows = svgSideGrowth(markup);
+    if (own.width > 0 && own.height > 0 && grows.width === grows.height) {
+      // Each side grows as the density does, or as its square: solved for the copy's longest side, and solved once more
+      // from what that drew, since the size at 72 dpi is rounded. librsvg takes no more than 2400.
+      let p = grows.width;
+      const solve = (d: number, edge: number) => Math.min(2400, Math.max(1, d * (maxEdge / edge) ** (1 / p)));
+      density = solve(72, Math.max(own.width, own.height));
+      let drawn = await sizeAt(density).catch(() => null);
+      // Over the pixel limit there: its sides grow the other way than their units said. Solved for that instead.
+      if (!drawn) {
+        p = p === 1 ? 2 : 1;
+        density = solve(72, Math.max(own.width, own.height));
+        drawn = await sizeAt(density).catch(() => null);
+      }
+      const edge = drawn ? Math.max(drawn.width, drawn.height) : 0;
+      if (edge > 0 && Math.abs(edge - maxEdge) > 2) density = solve(density, edge);
+    } else if (own.width > 0 && own.height > 0) {
+      // A side of each kind has the shape a browser draws only at 96 dpi (96 pixels to the inch): drawn there (at 72 when
+      // that is over the pixel limit) and scaled to the copy's size.
+      density = (await sizeAt(96).catch(() => null)) ? 96 : 72;
+      fitDrawn = true;
+    }
+  }
+  const open = () =>
+    sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error', pages: 1, page: 0, ...(density ? { density } : {}) });
+  const meta = await open().metadata();
+  const shown = { width: meta.autoOrient?.width ?? meta.width ?? 0, height: meta.autoOrient?.height ?? meta.height ?? 0 };
+  if (!shown.width || !shown.height) throw new Error('The picture has no size.');
+  const scale = maxEdge / Math.max(shown.width, shown.height);
+  const size = fitDrawn
+    ? { width: Math.max(1, Math.round(shown.width * scale)), height: Math.max(1, Math.round(shown.height * scale)) }
+    : webCopySize(shown.width, shown.height, maxEdge);
+  let img = open().autoOrient();
+  if (size.width !== shown.width || size.height !== shown.height) img = img.resize({ width: size.width, height: size.height, fit: 'fill' });
+  // 8 bits a channel in sRGB, as plain samples: nothing of the file's own travels with them.
+  const { data, info } = await toSrgb(img, meta).toColourspace('srgb').raw({ depth: 'uchar' }).toBuffer({ resolveWithObject: true });
+  const raw = { raw: { width: info.width, height: info.height, channels: info.channels } };
+  let clear = false;
+  if (info.channels === 4 || info.channels === 2)
+    for (let i = info.channels - 1; i < data.length && !clear; i += info.channels) clear = data[i] < 255;
+  const out = clear
+    ? await sharp(data, raw).png().toBuffer({ resolveWithObject: true })
+    : await sharp(data, raw).removeAlpha().jpeg({ quality: 85 }).toBuffer({ resolveWithObject: true });
+  return { data: out.data, mime: clear ? 'image/png' : 'image/jpeg', width: out.info.width, height: out.info.height };
+}
+
+/**
+ * The most bytes a model's copy may have: its base64 stays under the 5 MB a provider takes for one picture. A photo's
+ * JPEG is far smaller; only a large, busy picture with see-through pixels, kept a PNG, comes near it.
+ */
+export const MODEL_COPY_MAX_BYTES = 3_750_000;
+
+/** renderModelCopy at MODEL_COPY_EDGE, or smaller when its copy would be over MODEL_COPY_MAX_BYTES. */
+export async function smallModelCopy(buf: Buffer, mime: string): Promise<ModelCopy> {
+  for (const edge of [MODEL_COPY_EDGE, 768, 512]) {
+    const copy = await renderModelCopy(buf, mime, edge);
+    if (copy.data.length <= MODEL_COPY_MAX_BYTES) return copy;
+  }
+  throw new Error('The picture’s copy is too large to send.');
+}
+
 /**
  * How a cropped or turned picture (#1932) is written: in its source's format, at a quality its responsive copies,
  * made from it in turn, lose little more from. A PNG stays lossless.
@@ -514,6 +633,22 @@ function packIco(images: ReadonlyArray<{ size: number; png: Buffer }>): Buffer {
 }
 
 /**
+ * A library image's bytes, read here at `path`: only a regular file, never through a link, and nothing implausibly
+ * large. A file that changes while it is read is read again (readLibraryFile): bytes read meanwhile are no picture's.
+ * `stamp` is the path as it was looked at, as the main process looks at it. Null when it could not be read.
+ */
+async function readLibraryPicture(path: string, tally?: Tally): Promise<{ buf: Buffer; stamp: string } | null> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const looked = await fs.lstat(path, { bigint: true }).catch(() => null);
+    if (!looked?.isFile() || looked.size > BigInt(MAX_LIBRARY_FILE)) return null;
+    const read = await readLibraryFile(path, looked, (n) => tally && (tally.readBytes += n));
+    if (read === null) return null;
+    if (read !== 'changed') return { buf: read, stamp: stampOf(looked) };
+  }
+  return null;
+}
+
+/**
  * A library image's file read here, so the editor's main process never holds it (#1046): what Assets asks about the
  * picture it shows, its private metadata and credits, and with `ask.plan` its web-sized copy, made as libraryWebCopyPlan
  * makes one (assets.ts), when its bytes are the picture the library recorded and no copy of them has been weighed yet.
@@ -525,21 +660,9 @@ async function lookAtLibraryImage(
   tally?: Tally
 ): Promise<{ library?: LibraryReply; web?: { data: Uint8Array; mime: 'image/jpeg' | 'image/png'; width: number; height: number } }> {
   const { path, mime, library: ask } = m;
-  let buf: Buffer | null = null;
-  let stamp = '';
-  // A file that changes while it is read is read again (readLibraryFile): bytes read meanwhile are no picture's.
-  for (let attempt = 0; attempt < 3 && !buf; attempt++) {
-    const looked = await fs.lstat(path, { bigint: true }).catch(() => null);
-    if (!looked?.isFile() || looked.size > BigInt(MAX_LIBRARY_FILE)) return {};
-    const read = await readLibraryFile(path, looked, (n) => tally && (tally.readBytes += n));
-    if (read === null) return {};
-    if (read !== 'changed') {
-      buf = read;
-      // The path as it was looked at, as the main process looks at it: what it compares this answer with.
-      stamp = stampOf(looked);
-    }
-  }
-  if (!buf) return {};
+  const read = await readLibraryPicture(path, tally);
+  if (!read) return {};
+  const { buf, stamp } = read;
   const hash = createHash('sha256').update(buf).digest('hex');
   const cleaned = cleanPhoto(buf);
   const info = mime === 'image/jpeg' || mime === 'image/png' ? imageInfo(buf, mime) : null;
@@ -607,6 +730,28 @@ async function handle(m: VariantRequest, tally?: Tally, post?: (early: VariantRe
         ok: true,
         variants: [],
         web: { ...web, data: new Uint8Array(web.data.buffer, web.data.byteOffset, web.data.byteLength) }
+      };
+    }
+    if (m.kind === 'model' && m.path) {
+      // The library file is read here, never by the editor's main process. It may have been replaced outside the app
+      // since it was imported, whatever its record says, so its bytes must be the picture its type names before
+      // anything decodes them; an SVG is cleaned as it is drawn. Whatever stops the copy after the read is the picture's.
+      // The folder the file is in is the project's own before and after it is read: never one put in its place meanwhile.
+      const inFolder = async () => !!m.folder && (await fs.realpath(dirname(m.path!)).catch(() => null)) === m.folder;
+      const read = (await inFolder()) ? await readLibraryPicture(m.path, tally) : null;
+      if (!read || !(await inFolder())) return { id: m.id, ok: false, error: 'The picture’s file could not be read.' };
+      // Another picture in its file is not the one the library's copies and the record show: never described for it.
+      if (createHash('sha256').update(read.buf).digest('hex') !== m.hash)
+        return { id: m.id, ok: false, error: 'The picture’s file has changed since it was added.', changed: true };
+      const unreadable = { id: m.id, ok: false as const, error: 'The picture could not be decoded.', unreadable: true };
+      if (m.mime !== 'image/svg+xml' && imageProblem(read.buf, m.mime)) return unreadable;
+      const copy = await smallModelCopy(read.buf, m.mime).catch(() => null);
+      if (!copy) return unreadable;
+      return {
+        id: m.id,
+        ok: true,
+        variants: [],
+        model: { ...copy, data: new Uint8Array(copy.data.buffer, copy.data.byteOffset, copy.data.byteLength) }
       };
     }
     const buf = m.path ? await readFile(m.path) : Buffer.from(m.data.buffer, m.data.byteOffset, m.data.byteLength);

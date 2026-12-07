@@ -1659,6 +1659,94 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await expect.poll(() => page.evaluate(`window.__modal`)).toEqual({ kind: 'health', section: 'seo' });
   });
 
+  it('leads Before you publish with Project health’s warnings, as warnings, and opens Project health at them (#4050)', async () => {
+    await open(1480, 920, { quiet: true, bridge: CANCEL_BRIDGE });
+    // Findings as the project's snapshot brings them, for the issue's kind of case: a blank page and two empty
+    // sections, a note, and sample content the pages still show.
+    const owner = { kind: 'page', id: 'pg_home' };
+    const diagnostics = [
+      { severity: 'warning', code: 'PAGE_EMPTY', message: 'Menu: the page is blank.', owner },
+      { severity: 'warning', code: 'SECTION_EMPTY', message: 'Home: the Map section is empty.', owner, nodeId: 'n_map' },
+      { severity: 'warning', code: 'SECTION_EMPTY', message: 'Home: the Gallery section is empty.', owner, nodeId: 'n_g' },
+      { severity: 'info', code: 'IMAGE_ALT', message: 'An image has no description.' },
+      { severity: 'warning', code: 'SAMPLE_STARTER_COPY', message: 'Home: starter copy.', owner, nodeId: 'n_copy' }
+    ];
+    const send = (found: object[]) =>
+      page.evaluate(
+        `window.__store.setState((s) => ({ modal: { kind: 'export', tab: 'files' }, snapshot: { ...s.snapshot, diagnostics: ${JSON.stringify(found)} } }))`
+      );
+    // The ink a warning's mark takes, as the theme resolves it, and the ink an element has.
+    const amber = () =>
+      page.evaluate<string>(
+        `(() => { const el = document.createElement('span'); el.style.color = 'var(--amber)'; document.querySelector('.modal').append(el); const c = getComputedStyle(el).color; el.remove(); return c; })()`
+      );
+    const ink = (selector: string) => page.evaluate<string>(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).color`);
+    await send(diagnostics);
+    const checks = page.getByTestId('publish-checks');
+    const toggle = checks.locator('.publish-checks-toggle');
+    const lead = checks.locator('#publish-checks-line .publish-checks-lead');
+    const mark = checks.locator('.publish-checks-mark');
+    // Folded, the line leads with the warnings, and names the sample content too, with a warning's mark in amber.
+    await expect.poll(() => lead.innerText()).toBe('3 warnings and 1 sample item to replace or keep.');
+    expect(await toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(await page.getByTestId('publish-checks-optional').innerText()).toBe('Optional, with more suggestions inside.');
+    expect(await checks.getAttribute('class')).toContain('is-advisory');
+    expect(await mark.getAttribute('class')).toContain('lucide-triangle-alert');
+    expect(await ink('.publish-checks-mark')).toBe(await amber());
+    // Open, the counted line leads with them too, with the same mark, and never calls them notes.
+    await openChecks(page);
+    const health = page.getByTestId('export-health-summary');
+    expect(await health.innerText()).toMatch(/^3 warnings and 1 more note\.\s*Review in Project health$/);
+    expect(await health.locator('.export-health-mark.lucide-triangle-alert').count()).toBe(1);
+    expect(await ink('.export-health-mark')).toBe(await amber());
+    await health.getByRole('button', { name: 'Review in Project health' }).click();
+    await expect.poll(() => page.evaluate(`window.__modal`)).toEqual({ kind: 'health', section: 'warnings' });
+    // Notes alone carry no mark, and open Project health at its summary, as before.
+    await send(diagnostics.slice(3, 4));
+    await expect.poll(() => health.innerText()).toMatch(/^1 note\.\s*Review in Project health$/);
+    expect(await health.locator('.export-health-mark').count()).toBe(0);
+    expect(await checks.getAttribute('class')).not.toContain('is-advisory');
+    expect(await mark.getAttribute('class')).toContain('lucide-list-checks');
+    await health.getByRole('button', { name: 'Review in Project health' }).click();
+    await expect.poll(() => page.evaluate(`window.__modal`)).toEqual({ kind: 'health' });
+    // A problem of the project's own (a link to a removed section) leads, in the status bar's words, and after an
+    // export the result calls them problems and warnings, as the status bar and Project health do.
+    await send([...diagnostics, { severity: 'error', code: 'LINK_SECTION_MISSING', message: 'Home: a link goes to a removed section.' }]);
+    await expect.poll(() => lead.textContent()).toBe('1 problem, 3 warnings and 1 sample item to replace or keep.');
+    await page.locator('.export-card:not(.secondary)').click();
+    await expect.poll(() => page.evaluate('typeof window.__settle')).toBe('function');
+    await page.evaluate(
+      `window.__settle({ ok: true, path: '/exports/test-studio-site', message: 'Exported 1 page.', warnings: [], notes: [] })`
+    );
+    const result = page.locator('.export-result');
+    await expect.poll(() => result.count()).toBe(1);
+    expect(await result.innerText()).toContain('1 problem and 3 warnings to check are in Project health.');
+    expect(await result.innerText()).not.toMatch(/notes? to check/);
+    expect(errors).toEqual([]);
+  });
+
+  it('counts a new Blank site’s empty Home page as the status bar does: to review, not a warning, until the website has gone out (#4080)', async () => {
+    const blank = createStarterState('blank', 'Test Studio', false);
+    await open(1480, 920, { quiet: true, state: blank });
+    const home = {
+      severity: 'warning',
+      code: 'PAGE_EMPTY',
+      message: 'Home: the page is blank.',
+      owner: { kind: 'page', id: blank.site.homePageId }
+    };
+    await page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, diagnostics: ${JSON.stringify([home])} } }))`);
+    await openChecks(page);
+    const health = page.getByTestId('export-health-summary');
+    await expect.poll(() => health.innerText()).toMatch(/\b1 (more )?note\b/);
+    expect(await health.innerText()).not.toMatch(/warning/);
+    expect(await health.locator('.export-health-mark').count()).toBe(0);
+    // Once the website has gone out, it is a warning again, as in the status bar.
+    await page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, unexported: null } }))`);
+    await expect.poll(() => health.innerText()).toMatch(/^1 warning\b/);
+    expect(await health.locator('.export-health-mark').count()).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
   it('opens a published post that links to a draft in the writer, as Project health does, and the page link in the inspector (#1884)', async () => {
     const links = publicationPlan(draftLinked).draftLinks;
     // The case is the real one: the website waits on a link from Home and one in the post's text, to the same draft.

@@ -443,6 +443,14 @@
   .export-health-go svg {
     color: var(--text-2);
   }
+  /* The project's own problems and warnings lead the line with a warning's mark, as the folded card does (#4050). */
+  .export-health-mark {
+    width: 14px;
+    height: 14px;
+    margin-right: 6px;
+    vertical-align: -2px;
+    color: var(--amber);
+  }
   .export-samples-kept > svg {
     width: 14px;
     height: 14px;

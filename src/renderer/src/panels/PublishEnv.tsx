@@ -38,6 +38,7 @@ import type { HostingState } from './PublishPanel';
 import { Tooltip } from '../components/Tooltip';
 import { Disclosure } from '../components/Disclosure';
 import { HostAllowMore } from '../components/HostSignIn';
+import { readInFlight, type EnvReadFlight } from './env-reads';
 
 /** Where a variable is set, as the dialog says it. */
 export type EnvPlace = 'host' | 'local' | 'none';
@@ -260,6 +261,10 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   held.current = hosting.held;
   // Each read's number: one asked before a later read, or before a variable was set since, is dropped.
   const reads = useRef(0);
+  // The refresh still on its way, so a further trigger for the same target and connection joins it (#4242).
+  const flight = useRef<EnvReadFlight | null>(null);
+  const connectionNow = useRef(connection);
+  connectionNow.current = connection;
   const savingNow = useRef<string | null>(null);
   const busy = useRef(hosting.busy);
   busy.current = hosting.busy;
@@ -294,15 +299,28 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
     return true;
   }, []);
 
-  const refresh = useCallback(() => {
-    const at = live.current;
-    // Not while a publish checks them itself: its read is the one its warning goes by.
-    if (!at || busy.current) return;
-    const kind = reviewNow.current;
-    if (!kind) return;
-    const n = ++reads.current;
-    void readEnv(kind, at).then((r) => apply(at, n, r));
-  }, [apply]);
+  const refresh = useCallback(
+    (joining = false) => {
+      const at = live.current;
+      // Not while a publish checks them itself: its read is the one its warning goes by.
+      if (!at || busy.current) return;
+      const kind = reviewNow.current;
+      if (!kind) return;
+      // A trigger nobody asked for (the window regaining focus) joins a read already on its way for this target and
+      // connection (#4242): a second one would sign in to the host again while the first is still running. A request
+      // (Try again, a change made here, a restart) always reads afresh.
+      const sig = `${kind}\n${at}\n${connectionNow.current}`;
+      if (joining && readInFlight(flight.current, reads.current, sig, Date.now())) return;
+      const n = ++reads.current;
+      const mine = { sig, n, at: Date.now() };
+      flight.current = mine;
+      void readEnv(kind, at).then((r) => {
+        if (flight.current === mine) flight.current = null;
+        return apply(at, n, r);
+      });
+    },
+    [apply]
+  );
 
   // A new target or project starts again: nothing it said of another is kept.
   useEffect(() => {
@@ -319,7 +337,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   useEffect(() => {
     if (!key) return;
     const again = () => {
-      if (!savingNow.current && !busy.current) refresh();
+      if (!savingNow.current && !busy.current) refresh(true);
     };
     window.addEventListener('focus', again);
     return () => window.removeEventListener('focus', again);

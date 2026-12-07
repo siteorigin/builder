@@ -2,6 +2,7 @@ import type { ExportNote } from '@shared/api';
 import { ASSET_ALT_UNCHECKED, altUnchecked } from '@shared/asset-alt';
 import { isLinkedFileKind } from '@shared/document-files';
 import { isCalendarDate } from '@shared/dates';
+import { projectAuthors } from '@shared/authors';
 import { isLocalHostname, localAddressIn } from '@shared/local-address';
 import { storedCanonical } from '@shared/seo';
 import { findEntry } from '@shared/collections';
@@ -146,6 +147,7 @@ import { formDestinationLookup } from '@engine/form-destinations';
 import { SHELL_PARTS, showsPart } from '@shared/page-shell';
 import { isDraftEntry, siteEntries } from '@shared/collections';
 import { liveRedirects } from '@shared/redirects';
+import { headerLogoBesideName } from '@shared/header-logo';
 import { isDraftPage } from '@engine/published-state';
 import { publishedState } from '@engine/published-state';
 import { effectiveTokens } from '@engine/effective-tokens';
@@ -1103,6 +1105,11 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
   let ignored = new Set<unknown>();
   // An audio property's values (#1945), by reference: a recording, never a picture, and with nothing to describe.
   let recordings = new Set<unknown>();
+  /**
+   * A header placement's logo shown beside the site name (#4081), by reference: Foundation's header shows it
+   * decorative there, so its description is never read and none is asked for.
+   */
+  let besideName: unknown;
   /** A project component's placement as it shows, with the defaults it follows filled in (#2831). */
   const shownNodes = new Map<string, GraphNode>();
   const walk = (v: unknown, nodeId: string, shown = true) => {
@@ -1206,6 +1213,7 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
       o.assetId &&
       !(isVideoValue(v) && asset?.kind !== 'image') &&
       !o.decorative &&
+      v !== besideName &&
       typeof o.alt !== 'object' &&
       !String(o.alt ?? '').trim() &&
       owner.kind !== 'component'
@@ -1239,6 +1247,8 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
         ? { ...Object.fromEntries(inherited.map(([k, sch]) => [k, sch.default])), ...n.props }
         : undefined;
     if (shownProps && n.kind === 'instance') shownNodes.set(n.id, { ...n, props: shownProps });
+    besideName =
+      n.kind === 'instance' && headerLogoBesideName(state, def, shownProps ?? n.props) ? (shownProps ?? n.props).logo : undefined;
     recordings = new Set();
     if (n.kind === 'instance')
       for (const [k, sch] of Object.entries(props ?? {}))
@@ -1508,6 +1518,19 @@ function defaultDiagnostics(state: ProjectState): Diagnostic[] {
   picture(state.site.identity?.logo, 'The site’s logo', 'logo');
   for (const p of Object.values(state.pages))
     picture(p.seo?.socialImage, `${p.title}: the page’s sharing image`, 'socialImage', { kind: 'page', id: p.id });
+  // Each author's portrait (#4325): a picture of the library's, so one whose image has gone is a problem too (an AI
+  // turn undone on its own that added it, a library changed outside the app).
+  for (const a of Object.values(projectAuthors(state))) {
+    const what = `${a.name}: the author’s portrait`;
+    if (typeof a.avatar === 'string' && a.avatar && !Object.hasOwn(state.assets.assets, a.avatar))
+      out.push({
+        severity: 'error',
+        code: 'ASSET_MISSING',
+        message: `${what} names an image that is not in the library ("${a.avatar}"). Choose another image.`,
+        site: `author:${a.id}`
+      });
+    else picture(a.avatar, what, `author:${a.id}`);
+  }
   return out;
 }
 

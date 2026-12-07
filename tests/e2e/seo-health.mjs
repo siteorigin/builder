@@ -379,7 +379,10 @@ await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true
 await win.getByRole('tab', { name: 'Export files' }).click();
 await openPublishChecks(modal);
 const preflight = modal.getByTestId('export-health-summary');
-await eventually(async () => assert.match(await preflight.innerText(), /^6 search and sharing suggestions( and \d+ more notes?)?\./));
+// The project's own warnings lead, as warnings (#4050), before the search and sharing findings.
+await eventually(async () =>
+  assert.match(await preflight.innerText(), /^\d+ warnings?(, | and )6 search and sharing suggestions( and \d+ more notes?)?\./)
+);
 assert.doesNotMatch(await modal.innerText(), /won’t stop the export/);
 // The findings themselves, and their ways to the fix, are in Project health.
 assert.equal(await modal.getByText('No public site URL is set.').count(), 0, 'no finding is listed in the dialog');
@@ -392,9 +395,9 @@ health = win.getByRole('dialog', { name: 'Project health' });
 await health.waitFor();
 await eventually(async () =>
   assert.equal(
-    await isFocused(health.locator('.health-summary')),
+    await isFocused(health.locator('[data-group="warnings"] h3')),
     true,
-    'Project health opens at its summary when project warnings also need review'
+    'Project health opens at its warnings, which the line leads with (#4050)'
   )
 );
 await closeDialog();
@@ -405,7 +408,7 @@ mkdirSync(exportsDir, { recursive: true });
 await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
 await win.getByRole('tab', { name: 'Export files' }).click();
 await openPublishChecks(modal);
-await preflight.filter({ hasText: /^6 search and sharing suggestions/ }).waitFor();
+await preflight.filter({ hasText: /\b6 search and sharing suggestions/ }).waitFor();
 await answerChoosers(app, [{ dialog: 'open', selection: 'folder', paths: [exportsDir] }]);
 await siteCard.click();
 const result = modal.locator('.export-result');
@@ -429,7 +432,9 @@ await eventually(async () => assert.equal((await snapshot()).state.site.baseUrl,
 await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
 await win.getByRole('tab', { name: 'Export files' }).click();
 await openPublishChecks(modal);
-await eventually(async () => assert.match(await preflight.innerText(), /^5 search and sharing suggestions( and \d+ more notes?)?\./));
+await eventually(async () =>
+  assert.match(await preflight.innerText(), /^\d+ warnings?(, | and )5 search and sharing suggestions( and \d+ more notes?)?\./)
+);
 await closeDialog();
 
 assert.deepEqual(errors, [], `no page errors: ${errors.join('\n')}`);

@@ -11,6 +11,7 @@ import { applyOperations } from '@pipeline/apply';
 import { placeTree, resolveRefs, sampleAssetId, samplesWanted } from '@engine/theme-content';
 import { kitMedia } from '@pipeline/site-kits';
 import { carryOver } from '@engine/redesign';
+import { layoutNote } from '../../src/renderer/src/lib/theme-content';
 import { validateState } from '@pipeline/validate';
 import { restorePacks } from './fixtures/packs';
 
@@ -406,5 +407,45 @@ describe('style variations, one after another', () => {
     expect(s.tokens.overrides['color.surface']).toBe('#fafaf5');
     expect(Object.hasOwn(s.tokens.overrides, 'color.brand')).toBe(false);
     expect(s.tokens.overrides['space.section']).toBe('6rem');
+  });
+});
+
+describe('what Add page says a layout starts with (renderer/lib/theme-content.ts layoutNote)', () => {
+  const pack = () => getTheme('foundation');
+  const layout = (id: string) => pack().pageLayouts!.find((l) => l.id === id)!;
+
+  it('leaves out the one section a layout is named for, which the picker already names', () => {
+    const intro = layout('intro');
+    expect(intro.name).toBe('Page introduction');
+    expect(layoutNote(pack(), intro)).toBe(intro.description);
+    expect(layoutNote(pack(), intro)).not.toMatch(/Page introduction\.$/);
+    // However its name is spaced or capitalised.
+    expect(layoutNote(pack(), { ...intro, name: ' page  Introduction ' })).toBe(intro.description);
+  });
+
+  it('lists the sections of any other layout by their Insert names, as a sentence of its own', () => {
+    const name = (id: string) => pack().components.find((c) => c.componentId === id)!.name;
+    const about = layout('about-test');
+    expect(layoutNote(pack(), about)).toBe(`Who we are. Starts with ${name('intro.page')} and ${name('content.media')}.`);
+    // A third section of its own, beside the two the layout places.
+    const cta = layout('cta-only');
+    const three = {
+      ...about,
+      tree: {
+        rootIds: [...about.tree.rootIds, 'third'],
+        nodes: { ...about.tree.nodes, third: { ...cta.tree.nodes[cta.tree.rootIds[0]], id: 'third' } }
+      }
+    };
+    expect(new Set(three.tree.rootIds).size).toBe(3);
+    expect(layoutNote(pack(), three)).toBe(
+      `Who we are. Starts with ${name('intro.page')}, ${name('content.media')} and ${name('content.media')}.`
+    );
+  });
+
+  it('names a lone section called something else, and ends a description without a stop before the list', () => {
+    const one = { name: 'Welcome', description: 'A first word', tree: layout('intro').tree };
+    expect(layoutNote(pack(), one)).toBe('A first word. Starts with Page introduction.');
+    expect(layoutNote(pack(), { ...one, description: '' })).toBe('Starts with Page introduction.');
+    expect(layoutNote(pack(), { ...one, tree: { rootIds: [], nodes: {} } })).toBe('A first word.');
   });
 });
