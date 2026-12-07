@@ -2158,9 +2158,16 @@ describe('media.carousel (issue #381)', () => {
     expect(named(decorative)).toMatch(/<img\b[^>]*alt=""[\s\S]*<span class="so-visually-hidden">Slide<\/span>/);
     const decorativeMissing = { ...slide('m', '', away), image: { assetId: null, alt: '', decorative: true } };
     expect(named(decorativeMissing)).toMatch(/aria-hidden="true"[\s\S]*<span class="so-visually-hidden">Slide<\/span>/);
-    // Its own description and its caption name it otherwise.
+    // Its caption names it otherwise.
     expect(named(slide('c', 'Kitchen', away))).toContain('Kitchen</figcaption>');
-    expect(named(slide('a', '', away, 'A calm kitchen'))).toContain('aria-label="A calm kitchen"');
+    // A sample description on an unfilled picture is never announced as a photo; the link keeps its fallback name.
+    const sample = named(slide('a', '', away, 'A calm kitchen'));
+    expect(sample).not.toContain('A calm kitchen');
+    expect(sample).toMatch(/role="img" aria-label="Slide"/);
+    // With no link around it, the unfilled slot is hidden from assistive technology rather than described.
+    const bare1 = list(rendered({ slides: [slide('z', '', undefined, 'A calm kitchen')] }))![2];
+    expect(bare1).not.toContain('A calm kitchen');
+    expect(bare1).not.toContain('role="img"');
   });
 
   it('has no buttons or count until the page’s script runs, and nothing at all without slides', () => {
