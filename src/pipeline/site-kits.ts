@@ -7,6 +7,8 @@
 import type { AssetRecord, InstanceNode, ListItem, NodeTree, PageDoc, ProjectState } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
 import { newId } from '@shared/ids';
+import { fillSiteName } from '@shared/site-name';
+import { withStartTree } from '@shared/start-styles';
 import type { ThemePack } from '@catalogue/pack';
 import type { SiteKit } from '@catalogue/content';
 import { applyOperation } from './apply';
@@ -105,7 +107,7 @@ function placeShell(state: ProjectState, pack: ThemePack, kit: SiteKit, part: 'h
       id: newId('i')
     }));
   }
-  return tree;
+  return withStartTree(tree);
 }
 
 /**
@@ -129,7 +131,7 @@ export function buildKit(
       id,
       title: p.title,
       route: p.route,
-      seo: p.description ? { description: p.description.split('{siteName}').join(opts.siteName) } : {},
+      seo: p.description ? { description: fillSiteName(p.description, opts.siteName) } : {},
       showHeader: p.showHeader ?? true,
       showFooter: p.showFooter ?? true,
       rootIds: [],
@@ -139,7 +141,7 @@ export function buildKit(
     if (p.route === '/') s.site.homePageId = id;
   }
   s.site.pageOrder = kit.pages.map((p) => pages.get(p.key)!);
-  if (kit.siteDescription) s.site.description = kit.siteDescription.split('{siteName}').join(opts.siteName);
+  if (kit.siteDescription) s.site.description = fillSiteName(kit.siteDescription, opts.siteName);
   const variation = opts.variation === null ? undefined : (opts.variation ?? kit.variation);
   if (variation) applyVariation(s, pack, variation);
   const collections = new Map<string, string>();
@@ -164,12 +166,8 @@ export function buildKit(
     ] as const) {
       if (!layoutId) continue;
       const layout = pack.collectionLayouts?.find((l) => l.id === layoutId) ?? fail(`${pack.name} has no collection layout "${layoutId}".`);
-      (col.settings as unknown as Record<string, NodeTree>)[field] = placeTree(
-        s,
-        pack,
-        layout.tree,
-        base,
-        `Collection layout ${layout.name}`
+      (col.settings as unknown as Record<string, NodeTree>)[field] = withStartTree(
+        placeTree(s, pack, layout.tree, base, `Collection layout ${layout.name}`)
       );
     }
     for (const e of c.entries) {
@@ -188,7 +186,8 @@ export function buildKit(
     const page = s.pages[pages.get(p.key)!];
     const ctx: PlaceContext = { ...base, owner: { kind: 'page', id: page.id }, pageTitle: page.title };
     const layout = p.layout ? findPageLayout(pack, p.layout) : undefined;
-    const tree = placeTree(s, pack, layout ? layout.tree : p.tree!, ctx, `Site kit ${kit.name}: the page "${p.key}"`);
+    // A new project starts with no changes: its starter's elements start with the styles they arrive with (#4172).
+    const tree = withStartTree(placeTree(s, pack, layout ? layout.tree : p.tree!, ctx, `Site kit ${kit.name}: the page "${p.key}"`));
     page.rootIds = tree.rootIds;
     page.nodes = tree.nodes;
     if (layout?.showHeader === false && p.showHeader === undefined) page.showHeader = false;

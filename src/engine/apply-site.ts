@@ -56,7 +56,8 @@ import {
   literalTokenUses,
   tokenPropUsageCounts,
   darkBlocksKeep,
-  forEachTokenRef
+  forEachTokenRef,
+  type TokenRefSite
 } from './tokens';
 import { hasDarkPalette, deriveDarkPalette } from '@shared/color-scheme';
 import type { OpResult } from './apply-types';
@@ -418,6 +419,21 @@ export function tokenRemove(state: ProjectState, op: Op<'token.remove'>): OpResu
         darkMap[site.tokenId] = dark;
       site.replace(clone(site.scheme === 'dark' ? dark : literal));
     });
+  } else {
+    // Only what elements started with names it (#4172): they keep its value, so a reset never brings back a style the
+    // site no longer has. A text style has no plain value, nor a style whose value can't be worked out: their rules go.
+    const starts: TokenRefSite[] = [];
+    forEachTokenRef(state, (id, site) => {
+      if (id === t.id && site.start) starts.push(site);
+    });
+    let literal: TokenValue | undefined;
+    if (starts.length && t.group !== 'text')
+      try {
+        literal = resolvedTokenValue(state, t.id);
+      } catch {
+        literal = undefined;
+      }
+    for (const site of starts) site.replace(literal === undefined ? undefined : clone(literal));
   }
   state.tokens.custom = state.tokens.custom.filter((x) => x.id !== t.id);
   delete state.tokens.overrides[t.id];
@@ -439,12 +455,25 @@ export function tokenReplace(state: ProjectState, fromId: string, toId: string):
       site.kind === 'style' && site.property && Object.hasOwn(STYLE_PROP_MAP, site.property)
         ? STYLE_PROP_MAP[site.property].containerTokens
         : undefined;
-    if (only && to.group === 'container' && !only.includes(to.id))
+    if (only && to.group === 'container' && !only.includes(to.id)) {
+      // A starting style the element no longer shows keeps the value it showed, so a reset brings that back even once
+      // the style it named is gone.
+      if (site.start) {
+        let literal: TokenValue | undefined;
+        try {
+          literal = resolvedTokenValue(state, from.id);
+        } catch {
+          literal = undefined;
+        }
+        site.replace(literal === undefined ? undefined : clone(literal));
+        return;
+      }
       fail(
         `"${to.label}" is a page width, and ${STYLE_PROP_MAP[site.property!].label} uses "${from.label}" in ${site.label}: padding of that size would push the page sideways. Replace it with another spacing size or the page gutter.`
       );
+    }
     site.replace({ token: to.id });
-    replaced++;
+    if (!site.start) replaced++;
   });
   assertNoTokenCycles(state);
   return { replaced };

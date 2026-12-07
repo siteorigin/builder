@@ -21,6 +21,8 @@ import { documentGraph, searchPageUrl } from '@generator/structured-data';
 import { validateOperation } from '@shared/ops';
 import { SITE_SEO_ARGS } from '../../src/agent/seo-tools';
 import {
+  ADDRESS_PARTS,
+  IDENTITY_LIMITS,
   checkAreaList,
   checkCoordinates,
   checkEmail,
@@ -33,6 +35,7 @@ import {
   sitePublisher
 } from '@shared/site-identity';
 import { checkHeld, fieldKey, readField, readFields, shownField, typedText } from '@shared/held';
+import { detailTexts } from '@engine/business-details';
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
 import { ProjectSession } from '../../src/main/project/session';
 import { copy, image, run, seoSite } from './fixtures/seo-site';
@@ -488,6 +491,104 @@ describe('the publisher in the connected graph', () => {
     expect(node(person, `${ROOT}#webpage`).about).toEqual({ '@id': `${ROOT}#person` });
   });
 
+  it('gives a local business’s address as a PostalAddress of the parts it was given, and keeps the line it shows (#4107)', () => {
+    const { state } = site();
+    // The line the site shows is the author's own, written as they write addresses: never made of the parts.
+    const LINE = 'Unit 4, The Old Mill, 142 Oak St · Portland';
+    const PARTS = {
+      streetAddress: '142 Oak Street',
+      addressLocality: 'Portland',
+      addressRegion: 'OR',
+      postalCode: '97204',
+      addressCountry: 'US'
+    };
+    const s = run(business(state), {
+      type: 'site.update',
+      identity: { businessType: 'HomeAndConstructionBusiness', address: LINE, ...PARTS }
+    });
+    const g = homeGraph(s);
+    expect(g['@graph'][0]).toMatchObject({ '@type': 'HomeAndConstructionBusiness' });
+    expect(g['@graph'][0].address).toEqual({ '@type': 'PostalAddress', ...PARTS });
+    // The exported Home page says it so.
+    const exported = graphsByDocument(generateProject(s)).get(`siteorigin/pages/${s.site.homePageId}.json`)!;
+    expect(exported[0]['@graph'][0].address).toEqual({ '@type': 'PostalAddress', ...PARTS });
+    // So does a business of any type, or of none.
+    for (const businessType of ['Restaurant', null])
+      expect(homeGraph(run(s, { type: 'site.update', identity: { businessType } }))['@graph'][0].address).toEqual({
+        '@type': 'PostalAddress',
+        ...PARTS
+      });
+    // The line the author typed is still what the site shows, in its sections, footer and contact details.
+    expect(sitePublisher(s.site, () => true).address).toBe(LINE);
+    expect(detailTexts(s.site).address).toBe(LINE);
+
+    // Only the parts given are said, each kept on one line; a part cleared is no longer said, nor kept.
+    const some = run(s, { type: 'site.update', identity: { addressRegion: '', postalCode: null, streetAddress: '  15   Elm\nAvenue ' } });
+    expect(some.site.identity).toMatchObject({ streetAddress: '15 Elm Avenue', addressLocality: 'Portland', addressCountry: 'US' });
+    expect(some.site.identity).not.toHaveProperty('addressRegion');
+    expect(some.site.identity).not.toHaveProperty('postalCode');
+    expect(homeGraph(some)['@graph'][0].address).toEqual({
+      '@type': 'PostalAddress',
+      streetAddress: '15 Elm Avenue',
+      addressLocality: 'Portland',
+      addressCountry: 'US'
+    });
+    expect(detailTexts(some.site).address).toBe(LINE);
+    // With no part left, the address is the line the site shows, as before.
+    const none = run(some, { type: 'site.update', identity: { streetAddress: '', addressLocality: '', addressCountry: '' } });
+    for (const part of ADDRESS_PARTS) expect(none.site.identity).not.toHaveProperty(part);
+    expect(homeGraph(none)['@graph'][0].address).toBe(LINE);
+    // Parts alone, with no line for the site to show, are still the business's address.
+    const partsOnly = run(none, { type: 'site.update', identity: { address: '', postalCode: '97204' } });
+    expect(homeGraph(partsOnly)['@graph'][0].address).toEqual({ '@type': 'PostalAddress', postalCode: '97204' });
+    expect(detailTexts(partsOnly.site)).not.toHaveProperty('address');
+
+    // Each part is one line no longer than Site details keeps.
+    for (const part of ADDRESS_PARTS) {
+      const most = IDENTITY_LIMITS[part];
+      expect(run(s, { type: 'site.update', identity: { [part]: 'x'.repeat(most) } as never }).site.identity, part).toHaveProperty(
+        part,
+        'x'.repeat(most)
+      );
+      expect(refusal(s, { type: 'site.update', identity: { [part]: 'x'.repeat(most + 1) } as never }), part).toMatch(
+        new RegExp(`can be at most ${most} characters`)
+      );
+    }
+    expect(refusal(s, { type: 'site.update', identity: { postalCode: '9'.repeat(21) } })).toMatch(
+      /The postal code can be at most 20 characters\./
+    );
+    // They are said of a local business only: another kind clears every one, and refuses each in the same patch.
+    for (const kind of ['Organization', 'Person'] as const) {
+      const other = run(s, { type: 'site.update', identity: { kind } });
+      for (const part of ADDRESS_PARTS) expect(other.site.identity, `${kind} ${part}`).not.toHaveProperty(part);
+      expect(homeGraph(other)['@graph'][0].address).toBe(LINE);
+      for (const part of ADDRESS_PARTS)
+        expect(refusal(state, { type: 'site.update', identity: { kind, [part]: PARTS[part] } as never }), part).toMatch(
+          /^The parts of a postal address, .* are said of a local business/
+        );
+    }
+    // A hand edit that leaves them on another kind says nothing of them; a damaged part is left out without the rest.
+    const handEdited = copy(s);
+    for (const kind of ['Organization', 'Person']) {
+      handEdited.site.identity = { kind, address: LINE, ...PARTS } as never;
+      expect(homeGraph(handEdited)['@graph'][0].address, kind).toBe(LINE);
+    }
+    handEdited.site.identity = {
+      kind: 'LocalBusiness',
+      streetAddress: 42,
+      addressLocality: '  Portland ',
+      postalCode: '9'.repeat(30)
+    } as never;
+    expect(homeGraph(handEdited)['@graph'][0].address).toEqual({ '@type': 'PostalAddress', addressLocality: 'Portland' });
+
+    // The operation and the AI's update_site_seo keep every part they are given.
+    const parsed = validateOperation({ type: 'site.update', identity: { kind: 'LocalBusiness', ...PARTS } });
+    expect(parsed.ok && parsed.op).toMatchObject({ identity: PARTS });
+    expect(SITE_SEO_ARGS.parse({ identity: { address: LINE, ...PARTS } }).identity).toEqual({ address: LINE, ...PARTS });
+    expect(SITE_SEO_ARGS.safeParse({ identity: { postalCode: '' } }).success).toBe(true);
+    expect(SITE_SEO_ARGS.safeParse({ identity: { postalCode: '9'.repeat(21) } }).success).toBe(false);
+  });
+
   it('says a place on the equator, and leaves out what a hand-edited identity has that the website can’t use', () => {
     const { state } = site();
     const equator = documentGraph(
@@ -919,7 +1020,7 @@ describe('the areas a local business serves (#2161)', () => {
       telephone: '+27 21 555 0134'
     });
     expect(refusal(state, { type: 'site.update', identity: { kind: 'Organization', areaServed: ['Cape Town'] } })).toMatch(
-      /Service areas, opening hours and their note, a price range and a map position are said of a local business/
+      /The parts of a postal address, service areas, opening hours and their note, a price range and a map position are said of a local business/
     );
     // An empty list clears them.
     s = run(s, { type: 'site.update', identity: { areaServed: [] } });

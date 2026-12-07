@@ -10,7 +10,11 @@
     "scripts/samples/electron-shim.ts",
     "tests/e2e/*.mjs",
     "tests/e2e/design/*.{mjs,ts}",
-    ".agents/skills/{release,screencast}/scripts/*.mjs"
+    ".agents/skills/{release,screencast}/scripts/*.mjs",
+    // The editor's project worker (#4277): its questions are found by import.meta.glob, which Knip does not follow, and
+    // the editor's side of it is for the surfaces that ask (#4298-#4301).
+    "src/renderer/src/lib/project-worker/index.ts",
+    "src/renderer/src/lib/project-worker/queries/*.worker-query.ts"
   ],
   "project": [
     "*.{ts,mjs}",

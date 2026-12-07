@@ -1187,6 +1187,12 @@ export const OPERATION_SCHEMAS = {
       .regex(/^n_[a-z0-9]{4,32}$/)
       .optional()
       .describe('Internal: lets one batch insert a node and fill it. Not offered to the model.'),
+    startStyles: z
+      .record(z.string(), z.record(z.string(), STYLE_VALUE))
+      .optional()
+      .describe(
+        "Internal: a basic element's styles beyond its own as Insert makes it (a column layout's grid and cells), by size and state, part of how it starts rather than changes. Not offered to the model."
+      ),
     samplePrices: SAMPLE_PRICES_ARG,
     owner,
     parentId: z
@@ -1404,7 +1410,11 @@ export const OPERATION_SCHEMAS = {
   'node.resetStyles': z.object({
     type: z.literal('node.resetStyles'),
     owner,
-    nodeId: z.string(),
+    nodeId: z
+      .string()
+      .describe(
+        'The element to reset. An element (not a component placement) goes back to the styles it started with: a basic element as inserted, starter content as it came; anything set since goes.'
+      ),
     partId: z.string().optional(),
     itemId: z
       .string()
@@ -2127,9 +2137,41 @@ export const OPERATION_SCHEMAS = {
             'Every https:// address of a profile that says who the publisher is (Wikidata, LinkedIn, GitHub, X, YouTube). Replaces the list.'
           ),
         twitterSite: z.string().max(IDENTITY_LIMITS.twitterSite).nullable().optional().describe('X (Twitter) handle, e.g. "@riverside".'),
-        address: z.string().max(IDENTITY_LIMITS.address).nullable().optional().describe('Postal address on one line.'),
+        address: z
+          .string()
+          .max(IDENTITY_LIMITS.address)
+          .nullable()
+          .optional()
+          .describe('Postal address on one line, as the site shows it (footer, contact details).'),
         telephone: z.string().max(IDENTITY_LIMITS.telephone).nullable().optional(),
         email: z.string().max(IDENTITY_LIMITS.email).nullable().optional(),
+        streetAddress: z
+          .string()
+          .max(IDENTITY_LIMITS.streetAddress)
+          .nullable()
+          .optional()
+          .describe(
+            'Local business only: the street part of its postal address, for search engines only (with addressLocality, addressRegion, postalCode and addressCountry). The site still shows address.'
+          ),
+        addressLocality: z
+          .string()
+          .max(IDENTITY_LIMITS.addressLocality)
+          .nullable()
+          .optional()
+          .describe('Local business only: the city or town.'),
+        addressRegion: z
+          .string()
+          .max(IDENTITY_LIMITS.addressRegion)
+          .nullable()
+          .optional()
+          .describe('Local business only: the state or province.'),
+        postalCode: z.string().max(IDENTITY_LIMITS.postalCode).nullable().optional().describe('Local business only.'),
+        addressCountry: z
+          .string()
+          .max(IDENTITY_LIMITS.addressCountry)
+          .nullable()
+          .optional()
+          .describe('Local business only: the two-letter country code, e.g. "US".'),
         areaServed: z
           .array(z.string().max(IDENTITY_LIMITS.areaLine))
           .max(IDENTITY_LIMITS.areas)
@@ -2168,7 +2210,7 @@ export const OPERATION_SCHEMAS = {
       .nullable()
       .optional()
       .describe(
-        'Who publishes the site, for search engines and AI answer engines. Only the fields given change; null clears one (so does "" for text, or [] for a list), and identity: null clears all of it. Service areas, opening hours, hoursNote, price range and geo belong to a LocalBusiness: another kind clears them.'
+        'Who publishes the site, for search engines and AI answer engines. Only the fields given change; null clears one (so does "" for text, or [] for a list), and identity: null clears all of it. The address parts, service areas, opening hours, hoursNote, price range and geo belong to a LocalBusiness: another kind clears them.'
       )
   }),
   'redirect.add': z
@@ -2844,6 +2886,7 @@ export const OPERATION_SCHEMAS = {
       copiesPending: z.literal(true).optional(),
       description: z.string().optional(),
       altSuggestion: z.string().optional(),
+      altSuggestionUnchecked: z.literal(true).optional(),
       font: FONT_FACE.optional(),
       fontSource: FONT_SOURCE.optional(),
       originalName: z.string().max(255).optional(),
@@ -2856,6 +2899,9 @@ export const OPERATION_SCHEMAS = {
     name: z.string().max(120).optional(),
     description: limited(TEXT_LIMITS.assetDescription).optional(),
     altSuggestion: limited(TEXT_LIMITS.altSuggestion).optional(),
+    // Editor only (#4263): true with altSuggestion, AI wrote those words and no one has checked them yet; false, the
+    // author checked the suggestion as it is. Different words without it are the author's, and clear it.
+    altSuggestionUnchecked: z.boolean().optional(),
     font: FONT_FACE.optional(),
     // Editor only: the font library's record of where a font file it already holds came from (#1916).
     fontSource: FONT_SOURCE.optional()

@@ -2759,6 +2759,8 @@ export type RemoteEnding =
   | 'replaced'
   | 'lost'
   | 'unavailable'
+  | 'missing'
+  | 'gone'
   | 'refused';
 
 /**
@@ -4227,6 +4229,9 @@ export interface BuilderApi {
   menuReceived(id: number): void;
   /** Tell the main process the mounted editor's current panel and mode state for the View menu, or null when no editor is shown (#2889). */
   menuViewState(state: EditorViewMenuSnapshot | null): void;
+  /** Tell the main process whether a dialog is open over the screen, Welcome's or the editor's, which acts on no menu
+   *  command meanwhile: the menu then shows those commands unavailable (#4119). */
+  menuDialogState(open: boolean): void;
   /**
    * Open the application menu under a point of the page, in CSS pixels (the menu button's bottom-left corner), on the
    * platforms that show the menu button rather than a menu bar (#1355). Resolves once the menu has closed.

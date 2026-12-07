@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import type { EditOperation } from '@shared/ops';
+import { entryRoute } from '@shared/collections';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://notes-popover.test';
@@ -109,6 +110,15 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
       publishedAt: '2026-04-01',
       draft: false,
       body: ['New kiln.']
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_glaze',
+      title: 'Glaze night',
+      publishedAt: '2026-03-01',
+      draft: false,
+      body: ['Glaze night.']
     }
   ] as EditOperation[]).state.collections;
   const notes = {
@@ -174,7 +184,11 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
         contentType: 'text/html; charset=utf-8',
         body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__notes = ${JSON.stringify(notes)};
           window.__answer = (path, args) => {
-            if (path === 'notes.add') return { ok: true, notes: { notes: [{ id: 'n3', text: args[1].text, authorName: 'Host', authorRole: 'host', createdAt: Date.now(), pageId: args[1].pageId, target: args[1].target, resolved: false }, ...window.__notes.notes], guestNotes: true } };
+            if (path === 'notes.add') {
+              const { pageId, collectionId, entryId, target } = args[1];
+              const place = pageId !== undefined ? { pageId } : { collectionId, entryId };
+              return { ok: true, notes: { notes: [{ id: 'n3', text: args[1].text, authorName: 'Host', authorRole: 'host', createdAt: Date.now(), ...place, target: target ?? null, resolved: false }, ...window.__notes.notes], guestNotes: true } };
+            }
             if (path === 'notes.resolve') return { ok: true, notes: { notes: window.__notes.notes.map((n) => (n.id === args[1] ? { ...n, resolved: args[2] } : n)), guestNotes: true } };
             return { ok: true };
           };</script><script src="/app.js"></script>`
@@ -318,6 +332,100 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await page.waitForFunction(`${read}.toasts.some((t) => t.includes('index opens in it once it is ready'))`);
     expect(await page.evaluate(read)).toMatchObject({ mode: 'preview', post: null });
     expect(await page.evaluate('window.__store.getState().viewport')).toBe(390);
+  });
+
+  it('pins the host’s note to the post its writer or preview shows, and to nothing off any page or post (#4035)', async () => {
+    await open();
+    const name = state.collections.posts.settings.name;
+    const kiln = { collectionId: 'posts', entryId: 'en_kiln' };
+    const glazeRoute = entryRoute(state.collections.posts, state.collections.posts.entries.en_glaze)!;
+    const where = () => page.textContent('.notes-where');
+    const set = (patch: Record<string, unknown>) => page.evaluate(`window.__store.setState(${JSON.stringify(patch)})`);
+    const pinsTo = (text: string, why?: string) => expect.poll(where, why ? { message: why } : undefined).toBe(text);
+    // The post open in the writer.
+    await set({ workspace: 'posts', leftTab: 'posts', postView: 'write', post: kiln });
+    await openNotes();
+    await pinsTo(`Pins to New kiln in ${name}`);
+    expect(await page.getAttribute('.notes-form textarea', 'disabled')).toBeNull();
+    await page.fill('.notes-form textarea', 'Tighten the intro');
+    await page.keyboard.press('Enter');
+    const row = page.locator('.notes-list[aria-label="Open notes"] .notes-row:has-text("Tighten the intro")');
+    await row.waitFor();
+    expect(await page.evaluate<unknown[]>('window.__calls')).toEqual([
+      ['notes.add', 'w1', { text: 'Tighten the intro', ...kiln, target: null, viewportWidth: 1280 }]
+    ]);
+    expect(await row.locator('.notes-meta').textContent()).toContain(`New kiln in ${name}`);
+    // It asks the AI about the post, and makes a task linked to it.
+    await page.evaluate(`window.__store.setState({ conversation: { id: 'c1', title: '', messages: [] } })`);
+    expect(await noteMenu('Tighten the intro')).toEqual(['Fix with AI', 'Make a task', 'Make a task for AI', 'Delete note']);
+    // A component's design kept under the writer is covered by it: the post is what shows.
+    await set({ definitionMode: { definitionId: 'd1', returnPageId: home, studio: { variants: {}, sample: 'defaults' } } });
+    await pinsTo(`Pins to New kiln in ${name}`, 'the writer over Component Studio');
+    await set({ definitionMode: null });
+    // The post's preview pins to it; one that went on to another post pins to that one, to a page to that page, and to an
+    // address that is neither (an index, the not-found page) nowhere.
+    await set({ mode: 'preview', postView: 'preview', postPreviewAt: null });
+    await pinsTo(`Pins to New kiln in ${name}`, 'the post’s preview');
+    await set({ postPreviewAt: glazeRoute });
+    await pinsTo(`Pins to Glaze night in ${name}`, 'another post the preview went on to');
+    await set({ postPreviewAt: state.pages[other].route });
+    await pinsTo(`Pins to ${state.pages[other].title}`, 'a page the preview went on to');
+    await set({ postPreviewAt: '/no-such-page' });
+    await pinsTo('No page or entry shown', 'an address that is no page or entry');
+    // The writer with no post chosen (the Content list), Site settings and the SEO view over the canvas: nowhere to pin.
+    await set({ mode: 'edit', postView: 'write', post: null, postPreviewAt: null });
+    await pinsTo('No page or entry shown', 'the Content list');
+    expect(await page.getAttribute('.notes-form textarea', 'placeholder')).toBe('Open a page or entry to leave a note on it');
+    expect(await page.getAttribute('.notes-form textarea', 'disabled')).not.toBeNull();
+    for (const workspace of ['site', 'seo']) {
+      await set({ workspace, leftTab: workspace, post: kiln });
+      await pinsTo('No page or entry shown', workspace);
+    }
+    // Back on the page, the page again; but not Component Studio, nor the site's preview at an address no page has.
+    await set({ workspace: null, leftTab: 'pages', post: null });
+    await pinsTo(`Pins to ${state.pages[home].title}`, 'the page');
+    await set({ definitionMode: { definitionId: 'd1', returnPageId: home, studio: { variants: {}, sample: 'defaults' } } });
+    await pinsTo('No page or entry shown', 'Component Studio');
+    await set({ definitionMode: null, mode: 'preview', sitePreviewAt: '/blog/' });
+    await pinsTo('No page or entry shown', 'the site’s preview at an index');
+    await set({ mode: 'edit', sitePreviewAt: null });
+    await pinsTo(`Pins to ${state.pages[home].title}`, 'the page again');
+    // The note opens its post in the preview, where it was left.
+    await page.click('.notes-jump >> text=Tighten the intro');
+    await page.waitForFunction(`window.__store.getState().postView === 'preview'`);
+    expect(await page.evaluate('(() => { const s = window.__store.getState(); return { mode: s.mode, post: s.post }; })()')).toEqual({
+      mode: 'preview',
+      post: kiln
+    });
+  });
+
+  it('says where an empty list pins, and pins to no post that has gone or that a guest shows (#4035)', async () => {
+    await open();
+    const name = state.collections.posts.settings.name;
+    const kiln = { collectionId: 'posts', entryId: 'en_kiln' };
+    const where = () => page.textContent('.notes-where');
+    await page.evaluate(
+      `window.__store.setState({ notes: { notes: [], guestNotes: true, opening: 'w1' }, workspace: 'posts', leftTab: 'posts', postView: 'write', post: ${JSON.stringify(kiln)} })`
+    );
+    await openNotes();
+    await expect.poll(() => page.textContent('.notes-empty-title')).toBe('Pin a note to this entry');
+    expect(await page.textContent('.notes-empty p:not(.notes-empty-title)')).toBe(
+      `Type above and press Enter to pin one to New kiln in ${name}.`
+    );
+    // Taken out of the project while its writer is open: nowhere.
+    await page.evaluate(
+      `window.__store.setState((s) => { const st = structuredClone(s.snapshot.state); delete st.collections.posts.entries.en_kiln; return { snapshot: { ...s.snapshot, state: st } }; })`
+    );
+    await expect.poll(where).toBe('No page or entry shown');
+    expect(await page.textContent('.notes-empty-title')).toBe('Pin a note to this page');
+    // A guest in the remote shell, writing or previewing the host's post, pins to the host's pages alone.
+    await page.evaluate(
+      `window.__store.setState((s) => ({ remote: { phase: 'admitted', joinId: 'j1', role: 'collaborator' }, snapshot: { ...s.snapshot, state: ${JSON.stringify(state).replace(/</g, '\\u003c')}, workspaceKey: 'remote:j1' }, notes: { notes: [], guestNotes: true, opening: 'remote:j1' } }))`
+    );
+    await expect.poll(where).toBe('No page shown');
+    expect(await page.getAttribute('.notes-form textarea', 'placeholder')).toBe('Open a page to leave a note on it');
+    expect(await page.getAttribute('.notes-form textarea', 'disabled')).not.toBeNull();
+    expect(await page.evaluate<unknown[]>('window.__calls')).toEqual([]);
   });
 
   it('opens the page alone, and says so, for an element its page no longer shows', async () => {

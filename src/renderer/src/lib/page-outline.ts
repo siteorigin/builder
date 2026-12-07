@@ -73,3 +73,8 @@ export function dropOn(order: string[], place: Map<string, Place>, collapsed: Re
   const block = blockOf(order, place, target);
   return block[block.length - 1];
 }
+
+/** The order menu's hint for a page that carries subpages when it moves: "with its subpage", "with its 3 subpages". */
+export function movesWithHint(under: number): string | undefined {
+  return under ? `with ${under === 1 ? 'its subpage' : `its ${under} subpages`}` : undefined;
+}

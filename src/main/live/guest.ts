@@ -147,6 +147,8 @@ export const ENDING_MESSAGES: Readonly<Record<RemoteEnding, string>> = {
   replaced: 'Your place in the live session was taken up by another connection.',
   lost: 'The connection to the live session was lost, and your place in it was not kept. Join again with the invite link.',
   unavailable: 'The live session could not be reached. Check the invite link and your connection, then try again.',
+  missing: 'There is no live session at this invite link. It may have ended, or the link may be wrong: check it with the host.',
+  gone: 'The live session ended while this computer was reconnecting to it.',
   refused: 'The relay refused this connection to the live session.'
 };
 
@@ -1431,9 +1433,14 @@ export class LiveGuestManager {
       case LIVE_CLOSE_CODES.POLICY:
       case LIVE_CLOSE_CODES.TOO_LARGE:
         return this.end(join, 'refused');
+      case LIVE_CLOSE_CODES.NO_ROOM:
+        // The relay has no room at this link (#4209): there never was one, or it ended (a place held in it with it)
+        // while this computer was away, for a reason the relay no longer has to say.
+        return this.end(join, join.resumeToken ? 'gone' : 'missing');
     }
-    // Never given a place: the relay could not be reached, or the room is not there.
-    if (!join.resumeToken) return this.end(join, 'unavailable');
+    // Never given a place: a room that ended before this socket said what it was is not there either; anything else
+    // is a relay that could not be reached, or that refused the connection without saying why.
+    if (!join.resumeToken) return this.end(join, code === LIVE_CLOSE_CODES.ENDED ? 'missing' : 'unavailable');
     // The relay closes with ENDED only when the room it held this place in is gone.
     if (code === LIVE_CLOSE_CODES.ENDED) return this.end(join, 'ended');
     this.scheduleReconnect(join);

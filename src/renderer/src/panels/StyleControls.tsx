@@ -15,6 +15,7 @@ import type {
 } from '@shared/types';
 import { CONTAINER_SCOPES, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { hasGroupStyles } from '@shared/interaction-groups';
+import { changedStyles, styleRuleChanged } from '@shared/start-styles';
 import {
   CONTAINER_SCOPE_LABEL,
   CONTAINER_SCOPE_RANGE,
@@ -408,7 +409,8 @@ export function StyleControls({
   properties,
   onNewProperty,
   onPreview,
-  hoverPresets
+  hoverPresets,
+  start
 }: {
   styles: ResponsiveStyles | undefined;
   inherited: ResponsiveStyles | undefined;
@@ -476,10 +478,18 @@ export function StyleControls({
   onNewProperty?: (prop: string, start: StyleValue | undefined, state?: StyleState) => void;
   /** Where the named hover effects (#3492) are applied, when they are offered here. */
   hoverPresets?: HoverPresetsAt;
+  /**
+   * The styles the element started with (#4172), stored in the same rules as `styles`: only where `styles` differs from
+   * them is a change, counted, marked and reset (to its starting value), while every value in `styles` shows in effect.
+   */
+  start?: ResponsiveStyles;
 }) {
   const scope = useStore((s) => s.styleScope);
   const chosenState = useStore((s) => s.styleState);
   const viewport = useStore((s) => s.viewport);
+  // The changes, keyed as the styles are (a starting rule taken away kept as null): what every mark, count and reset
+  // reads. Without starting styles, every stored rule is a change.
+  const marks = (start ? changedStyles(styles, start) : styles) as ResponsiveStyles | undefined;
   const preview = sizeForWidth(viewport);
   // The shape of the selected element's box on the canvas, for a crop no aspect ratio declares (a fixed height, say):
   // or of the part the picture shows in, measured for as long as these controls show it (see framedPart).
@@ -518,19 +528,24 @@ export function StyleControls({
   const focusNext = (...selectors: string[]) => {
     if (root.current?.contains(document.activeElement)) pendingFocus.current = selectors;
   };
-  // Group states are offered inside a group, or where one already holds changes.
-  const groupOffered = !!states && (!!grouped || hasGroupStyles(styles));
+  // Group states are offered inside a group, or where one already holds changes or a rule the element started with
+  // (one taken away stays offered, for its reset).
+  const groupOffered = !!states && (!!grouped || hasGroupStyles(styles) || hasGroupStyles(start));
   const listed = withGridChildProps(allowed, !!gridChild);
   const candidates = listed?.length ? listed : STYLE_PROPS.map((p) => p.id);
   // Hover, focus and pressed states are offered where a property a state can change is, or where one is already set.
   const statesOffered =
     states &&
-    (candidates.some((p) => isStateStyleProp(p) || (groupOffered && isStateStyleProp(p, 'groupHover'))) || hasStateStyles(styles));
+    (candidates.some((p) => isStateStyleProp(p) || (groupOffered && isStateStyleProp(p, 'groupHover'))) ||
+      hasStateStyles(styles) ||
+      hasStateStyles(start));
   // A group state chosen for another element is no state of this one.
   const state = statesOffered && (!isGroupStyleState(chosenState) || groupOffered) ? chosenState : null;
   // A value set outside the offered controls (by the AI, say) still gets a row, so it can be seen and reset.
   const setOutside = listed?.length
-    ? [...new Set(rulesIn(styles, state).flatMap((sc) => Object.keys(sc ?? {})))].filter((id) => !listed.includes(id))
+    ? [...new Set([...rulesIn(styles, state), ...rulesIn(start, state)].flatMap((sc) => Object.keys(sc ?? {})))].filter(
+        (id) => !listed.includes(id)
+      )
     : [];
   // A container width range being edited, rather than a screen size; or the one screen size being edited.
   const range = isContainerScope(scope) ? scope : undefined;
@@ -583,7 +598,8 @@ export function StyleControls({
   const grid = layouts.includes('grid');
   const positioned = reached('position').some((v) => v !== 'static');
   // Set at any size: such a row always shows, so "From All sizes" and "Phone uses …" are never hidden.
-  const setAnywhere = (id: string) => own[id] !== undefined || rulesIn(styles, state).some((sc) => sc?.[id] !== undefined);
+  const setAnywhere = (id: string) =>
+    own[id] !== undefined || [...rulesIn(styles, state), ...rulesIn(start, state)].some((sc) => sc?.[id] !== undefined);
   const relevant = (id: string) => {
     if (setAnywhere(id)) return true;
     if (id === 'order') return false;
@@ -594,12 +610,12 @@ export function StyleControls({
     // An origin, duration or easing shows once what it refines is in effect.
     return refinementShown(id, reached, offered) ?? true;
   };
-  const total = Object.values(styles ?? {}).reduce((n, s) => n + Object.keys(s ?? {}).length, 0);
+  const total = Object.values(marks ?? {}).reduce((n, s) => n + Object.keys(s ?? {}).length, 0);
   // A size's reset clears its hover, focus and pressed changes with it, so they count as its changes. In a state,
   // only that state's changes at this size count.
   const here = state
-    ? Object.keys(own).length
-    : Object.entries(styles ?? {}).reduce((n, [k, s]) => n + (parseStyleScopeKey(k)?.scope === scope ? Object.keys(s ?? {}).length : 0), 0);
+    ? Object.keys(marks?.[at(scope)] ?? {}).length
+    : Object.entries(marks ?? {}).reduce((n, [k, s]) => n + (parseStyleScopeKey(k)?.scope === scope ? Object.keys(s ?? {}).length : 0), 0);
   const sizeName = (s: StyleScope) => scopeLabel(s).toLowerCase();
   // " on hover", " with keyboard focus", " while pressed": after a property or a size, in the chosen state.
   const inState = state ? ` ${STATE_WORDS[state]}` : '';
@@ -753,19 +769,26 @@ export function StyleControls({
     // The previewed size leads: it is why the canvas may not match the value above.
     lines.sort((a, b) => Number(!!b.previewed) - Number(!!a.previewed));
     const sourceId = `${moreId}-${p.id}-src`;
-    const resetTo = underText
-      ? ` to ${underText} ${underFrom === 'From All sizes' ? 'from All sizes' : underFrom === 'From Default' ? 'from Default' : shows.from === 'size' ? `from ${SCOPE_LABEL[preview]}` : 'from the design'}`
-      : '';
+    // With starting styles, a rule is a change only where it differs from how the element started, and its reset brings
+    // that starting value back (#4172).
+    const startValue = start?.[at(scope)]?.[p.id];
+    const changed = start ? styleRuleChanged(styles, start, at(scope), p.id) : value !== undefined;
+    const resetTo =
+      startValue !== undefined
+        ? ` to ${describeStyleValue(p, startValue, tokens, properties)}`
+        : underText
+          ? ` to ${underText} ${underFrom === 'From All sizes' ? 'from All sizes' : underFrom === 'From Default' ? 'from Default' : shows.from === 'size' ? `from ${SCOPE_LABEL[preview]}` : 'from the design'}`
+          : '';
     const resetName = `Reset ${label}${inState}${scope === 'base' ? '' : ` on ${sizeName(scope)}`}${resetTo}`;
     return (
-      <div className={`style-row${value !== undefined ? ' set' : ''}${side ? ' is-side' : ''}`} key={p.id} data-prop={p.id}>
+      <div className={`style-row${changed ? ' set' : ''}${side ? ' is-side' : ''}`} key={p.id} data-prop={p.id}>
         {/* Not a <label>: the reset button beside the name must never be the target of a click on the name.
             Each control carries its own accessible name. */}
         <div className="style-label">
           <Tooltip state={p.description}>
             <span>{side ? SIDES[p.id].short : label}</span>
           </Tooltip>
-          {value !== undefined && (
+          {changed && (
             <Tooltip label="Reset" state={resetName.replace(/^Reset /, '')}>
               <button
                 type="button"
@@ -777,7 +800,7 @@ export function StyleControls({
                     `[data-group="${p.group}"] .style-group-toggle`,
                     '[role="radio"][aria-checked="true"]'
                   );
-                  onSet(p.id, null, undefined, state ?? undefined);
+                  onSet(p.id, startValue ?? null, undefined, state ?? undefined);
                 }}
               >
                 <RotateCcw aria-hidden="true" />
@@ -822,6 +845,7 @@ export function StyleControls({
               describedBy={lines.length ? sourceId : undefined}
               onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
               onPreview={onPreview && !state ? (v) => onPreview(p.id, v) : undefined}
+              changed={changed}
             />
           )}
         </div>
@@ -970,7 +994,7 @@ export function StyleControls({
   const others = total - here;
   const resetText =
     scope === 'base' && resetLabel && !others ? resetLabel : `Reset ${here === 1 ? 'the change' : `${here} changes`} for ${size}`;
-  const ranged = CONTAINER_SCOPES.some((c) => has(styles, c, null, true));
+  const ranged = CONTAINER_SCOPES.some((c) => has(marks, c, null, true));
   const resetHint =
     scope === 'base'
       ? others
@@ -981,7 +1005,7 @@ export function StyleControls({
   // the hint names them, so the count matches what the author can see.
   const statesHere = state
     ? []
-    : Object.entries(styles ?? {}).flatMap(([k, v]) => {
+    : Object.entries(marks ?? {}).flatMap(([k, v]) => {
         const key = parseStyleScopeKey(k);
         return key?.scope === scope && key.state && v ? Object.keys(v).map(() => key.state!) : [];
       });
@@ -995,8 +1019,8 @@ export function StyleControls({
   const stateResets: Array<{ text: string; hint: string; run: () => void }> = [];
   if (state && onReset) {
     const name = STATE_LABEL[state].toLowerCase();
-    const everySize = stateChangeCount(styles, state);
-    const withChanges = statesWithChanges(styles);
+    const everySize = stateChangeCount(marks, state);
+    const withChanges = statesWithChanges(marks);
     if (here > 0)
       stateResets.push({
         text: `Reset ${here === 1 ? `the ${name} change` : `${here} ${name} changes`} for ${size}`,
@@ -1009,7 +1033,7 @@ export function StyleControls({
     if (everySize > here)
       stateResets.push({
         text: `Reset ${name} at every size`,
-        hint: `Clears every ${name} change${subject}, at every size${CONTAINER_SCOPES.some((c) => styles?.[styleScopeKey(c, state)]) ? ' and container width' : ''}. Default stays as it is.`,
+        hint: `Clears every ${name} change${subject}, at every size${CONTAINER_SCOPES.some((c) => marks?.[styleScopeKey(c, state)]) ? ' and container width' : ''}. Default stays as it is.`,
         run: () => onReset(undefined, [state])
       });
     if (withChanges.some((st) => st !== state))
@@ -1021,8 +1045,8 @@ export function StyleControls({
   }
   return (
     <div className="style-controls" ref={root}>
-      <ScopePicker styles={styles} state={state}>
-        {statesOffered && <StatePicker styles={styles} state={state} scope={scope} part={statePart} grouped={groupOffered} />}
+      <ScopePicker styles={marks} state={state}>
+        {statesOffered && <StatePicker styles={marks} state={state} scope={scope} part={statePart} grouped={groupOffered} />}
       </ScopePicker>
       {hoverPresets && !range && <HoverPresetField at={hoverPresets} scope={scope} />}
       {groupList.map(group)}
@@ -1133,7 +1157,8 @@ function Control({
   state: styleState,
   describedBy,
   onSet,
-  onPreview
+  onPreview,
+  changed
 }: {
   def: StylePropDef;
   label: string;
@@ -1153,6 +1178,8 @@ function Control({
   onSet: (v: StyleValue | null) => void;
   /** A colour picked, before its save is sent (see StyleControls). */
   onPreview?: (v: StyleValue) => void;
+  /** False for a value the element started with (#4172): it shows in effect, untinted, as no change. */
+  changed?: boolean;
 }) {
   // Choosing "Custom value…" opens an editor first; nothing is written until a value is entered, and the
   // stored value (a site style, a preset) stays in place until then.
@@ -1177,7 +1204,7 @@ function Control({
   const setDrafting = (on: boolean) => setDraftingAt(on ? here : null);
   const tokOpts = tokenOptions(tokens, def.tokenGroup, def.containerTokens);
   const set = value !== undefined;
-  const state = set ? ' is-set' : ' is-inherited';
+  const state = !set ? ' is-inherited' : changed === false ? ' is-start' : ' is-set';
   // A colour showing through at a strength is named alone: its Strength field, right under it, says how strong.
   const underTok = def.kind === 'color' && !set && isToken(under) && partStrength(under) ? under : undefined;
   const ghostText = underTok ? tokenText(def, tokens, underTok.token) : underText || 'Default';
@@ -1433,7 +1460,7 @@ function Control({
           </span>
           <span className="focus-number">
             <DraftInput
-              className={`input sm style-input${strengthHere ? ' is-set' : ' is-inherited'}`}
+              className={`input sm style-input${strengthHere ? (changed === false ? ' is-start' : ' is-set') : ' is-inherited'}`}
               value={strengthHere ? strengthText(value).slice(0, -1) : ''}
               placeholder={strengthText(strength).slice(0, -1)}
               ariaLabel={`${label} strength, 0 to 100%`}
@@ -1490,7 +1517,7 @@ function Control({
             // Each size and state has its own field: text refused in one never shows, or saves, in another.
             key={`${scope}:${styleState ?? ''}`}
             def={def}
-            className={`input sm grow style-input${def.kind === 'color' ? ' mono' : ''}${literal ? ' is-set' : ''}`}
+            className={`input sm grow style-input${def.kind === 'color' ? ' mono' : ''}${literal ? (changed === false ? ' is-start' : ' is-set') : ''}`}
             value={literal ? String(value) : ''}
             placeholder={currentText ?? (def.kind === 'color' ? '#1c2742' : def.placeholder ? `For example ${def.placeholder}` : undefined)}
             autoFocus={!literal && !project}

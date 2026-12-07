@@ -4,7 +4,7 @@
  * it, keeps what is folded under it with it.
  */
 import { describe, expect, it } from 'vitest';
-import { ancestorsOf, blockOf, dropOn, moved, outline, stepped, visiblePages } from '../../src/renderer/src/lib/page-outline';
+import { ancestorsOf, blockOf, dropOn, movesWithHint, moved, outline, stepped, visiblePages } from '../../src/renderer/src/lib/page-outline';
 
 const routes: Record<string, string> = {
   home: '/',
@@ -125,5 +125,13 @@ describe('folded pages in the Pages outline', () => {
 
   it('a drop after an open page is on that page', () => {
     expect(dropOn(order, place, new Set(), 'services', true)).toBe('services');
+  });
+});
+
+describe('movesWithHint (#4087)', () => {
+  it('names subpages, singular and plural, and nothing for a page without any', () => {
+    expect(movesWithHint(0)).toBeUndefined();
+    expect(movesWithHint(1)).toBe('with its subpage');
+    expect(movesWithHint(3)).toBe('with its 3 subpages');
   });
 });

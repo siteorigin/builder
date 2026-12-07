@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { tokenizer, tokTypes, type Token } from 'acorn';
 import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
+import { altUnchecked } from '@shared/asset-alt';
 import { isAppCodePath } from '@shared/code-workspace';
 import {
   MAX_PACKAGE_BYTES,
@@ -92,7 +93,8 @@ export async function packComponent(
       hash: a.hash,
       data: buf.toString('base64'),
       ...(a.description ? { description: a.description } : {}),
-      ...(a.altSuggestion ? { altSuggestion: a.altSuggestion } : {})
+      ...(a.altSuggestion ? { altSuggestion: a.altSuggestion } : {}),
+      ...(altUnchecked(a) ? { altSuggestionUnchecked: true as const } : {})
     });
   }
   const text = `${JSON.stringify(pkg, null, 2)}\n`;
@@ -469,6 +471,8 @@ export async function preparePackageImport(
     if (!stored.existing) {
       if (img.description) stored.record.description = img.description;
       if (img.altSuggestion) stored.record.altSuggestion = img.altSuggestion;
+      // AI's words nobody has checked stay marked in the project they go to (#4263).
+      if (img.altSuggestionUnchecked && altUnchecked({ kind: 'image', ...img })) stored.record.altSuggestionUnchecked = true;
       assets.push({ type: 'asset.add', asset: stored.record });
       known.push(stored.record);
     }

@@ -736,6 +736,13 @@ interface NodeBase {
   name?: string;
   styles?: ResponsiveStyles;
   /**
+   * The styles the element arrived with (#4172): a basic element's starting look from Insert, or theme content's
+   * as placed. Editor only: the site renders `styles` alone, which still holds every rule in effect. Only where
+   * `styles` differs from these is an author's change, which a reset takes back to these. Absent: every rule in
+   * `styles` is a change.
+   */
+  startStyles?: ResponsiveStyles;
+  /**
    * Render only when the bound value is truthy (non-empty string, true, non-empty list, link with target), or,
    * for a comparison, when the bound value equals (`eq`) or differs from (`ne`) the given literal.
    */
@@ -1974,10 +1981,22 @@ export interface SiteIdentity {
   sameAs?: string[];
   /** The publisher's X (Twitter) handle, with its @. */
   twitterSite?: string;
-  /** A postal address, as one line. */
+  /** A postal address, as one line: the one the site shows, written as its country writes addresses. */
   address?: string;
   telephone?: string;
   email?: string;
+  /**
+   * A local business's postal address in parts, for search engines only (Schema.org's PostalAddress): each part is
+   * optional, and none of them changes the line the site shows (`address`).
+   */
+  streetAddress?: string;
+  /** The city, town or locality. */
+  addressLocality?: string;
+  /** The state, province or region. */
+  addressRegion?: string;
+  postalCode?: string;
+  /** The country, best as its two-letter ISO 3166-1 code ("US", "ZA"). */
+  addressCountry?: string;
   /** Where a local business works, one area per line ("Cape Town Southern Suburbs"), for one with no street address to give. */
   areaServed?: string[];
   /** When a local business is open, one Schema.org period per line ("Mo-Fr 09:00-17:00"). */
@@ -2056,6 +2075,11 @@ export interface AssetRecord {
   copiesPending?: true;
   description?: string;
   altSuggestion?: string;
+  /**
+   * The suggested alt text was written by AI and no one has checked it yet (#4263), so a wrong guess is not published
+   * unseen. New words or the author's confirmation clear it; it is only ever on an image that has a suggestion.
+   */
+  altSuggestionUnchecked?: true;
   /** For a font: the family it provides and the weight (or variable range, "100 900") and style of this file. */
   font?: FontFace;
   /**

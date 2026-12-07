@@ -49,6 +49,7 @@ const BRIDGE = `
       on: () => () => {},
       menuReady() {},
       menuReceived() {},
+      menuDialogState() {},
       leaveResult() {},
       inspectResult() {},
       componentPreviewResult() {},

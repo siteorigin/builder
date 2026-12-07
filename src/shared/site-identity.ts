@@ -69,6 +69,11 @@ export const IDENTITY_LIMITS = {
   profiles: 20,
   twitterSite: 16,
   address: 300,
+  streetAddress: 200,
+  addressLocality: 100,
+  addressRegion: 100,
+  postalCode: 20,
+  addressCountry: 60,
   telephone: 40,
   email: 254,
   hours: 14,
@@ -91,6 +96,11 @@ export const IDENTITY_FIELDS = [
   'address',
   'telephone',
   'email',
+  'streetAddress',
+  'addressLocality',
+  'addressRegion',
+  'postalCode',
+  'addressCountry',
   'areaServed',
   'openingHours',
   'hoursNote',
@@ -101,6 +111,22 @@ export const IDENTITY_FIELDS = [
   'hasMenu',
   'acceptsReservations'
 ] as const satisfies ReadonlyArray<keyof SiteIdentity>;
+
+/**
+ * The parts of a local business's postal address, named as Schema.org's PostalAddress names them, in the order Site
+ * details shows them. They are said only to search engines, beside the address line the site shows (`address`), which
+ * the author writes as their country writes addresses: the parts never make up that line, nor it them (#4107).
+ */
+export const ADDRESS_PARTS = ['streetAddress', 'addressLocality', 'addressRegion', 'postalCode', 'addressCountry'] as const;
+export type AddressPart = (typeof ADDRESS_PARTS)[number];
+/** Each part as the editor names it. */
+export const ADDRESS_PART_NAMES: Record<AddressPart, string> = {
+  streetAddress: 'street address',
+  addressLocality: 'city or locality',
+  addressRegion: 'region',
+  postalCode: 'postal code',
+  addressCountry: 'country'
+};
 
 /** A change to the identity: a field given a value takes it; one given null, "" or an empty list is cleared. */
 export type IdentityPatch = { [K in keyof SiteIdentity]?: (K extends 'businessType' ? string : SiteIdentity[K]) | null };
@@ -557,6 +583,12 @@ function checkField(key: keyof SiteIdentity, value: unknown, isImage: (id: strin
       return checkTwitterHandle(text);
     case 'address':
       return checkLine(text, IDENTITY_LIMITS.address, 'The address');
+    case 'streetAddress':
+    case 'addressLocality':
+    case 'addressRegion':
+    case 'postalCode':
+    case 'addressCountry':
+      return checkLine(text, IDENTITY_LIMITS[key], `The ${ADDRESS_PART_NAMES[key]}`);
     case 'telephone':
       return checkTelephone(text);
     case 'email':
@@ -586,6 +618,11 @@ const isEmpty = (v: unknown) => v === null || v === undefined || v === '' || (Ar
 
 /** What only a local business has: kept only while the identity is one, so nothing hidden comes back with a later switch. */
 export const BUSINESS_FIELDS = [
+  'streetAddress',
+  'addressLocality',
+  'addressRegion',
+  'postalCode',
+  'addressCountry',
   'areaServed',
   'openingHours',
   'hoursNote',
@@ -602,8 +639,9 @@ export const FOOD_FIELDS = ['servesCuisine', 'hasMenu', 'acceptsReservations'] a
 /**
  * The identity once `patch` is applied to `current` (whatever was stored, even something edited into another shape
  * by hand), or why it can't be: each field given a value is checked, and one given null, "" or an empty list is
- * cleared. A patch of null clears the whole identity. Undefined when nothing is left. Service areas, opening hours,
- * price range and map position belong to a local business: another kind clears them, and refuses them in the same patch.
+ * cleared. A patch of null clears the whole identity. Undefined when nothing is left. The postal address's parts,
+ * service areas, opening hours, price range and map position belong to a local business: another kind clears them, and
+ * refuses them in the same patch.
  */
 export function patchIdentity(
   current: unknown,
@@ -630,7 +668,7 @@ export function patchIdentity(
     const given = BUSINESS_FIELDS.filter((key) => Object.hasOwn(patch, key) && patch[key] !== undefined && !isEmpty(next[key]));
     if (given.length)
       return no(
-        'Service areas, opening hours and their note, a price range and a map position are said of a local business: choose Local business as who publishes the site first.'
+        'The parts of a postal address, service areas, opening hours and their note, a price range and a map position are said of a local business: choose Local business as who publishes the site first.'
       );
     // Choosing another kind clears them; an edit of another field, or the same kind again, leaves whatever is stored alone.
     if (next.kind !== was) for (const key of BUSINESS_FIELDS) delete next[key];
@@ -665,9 +703,12 @@ export interface Publisher {
   logo?: string;
   sameAs: string[];
   twitterSite?: string;
+  /** The address line the site shows, as the author wrote it. */
   address?: string;
   telephone?: string;
   email?: string;
+  /** A local business's postal address for search engines: the parts it was given, when it was given any. */
+  postalAddress?: Partial<Record<AddressPart, string>>;
   /** Said of a local business only. */
   areaServed: string[];
   openingHours: string[];
@@ -718,6 +759,12 @@ export function sitePublisher(site: SiteDoc, isImage: (id: string) => boolean): 
   const food = local && isFoodBusiness(businessType);
   const opt = <K extends keyof Publisher>(k: K, v: Publisher[K] | undefined): Partial<Publisher> =>
     v === undefined ? {} : ({ [k]: v } as Partial<Publisher>);
+  // Each part on its own: one a hand edit damaged is left out without the rest.
+  const parts = local
+    ? Object.fromEntries(
+        ADDRESS_PARTS.flatMap((k) => (usable<string>(k, stored, isImage) ? [[k, usable<string>(k, stored, isImage)!]] : []))
+      )
+    : {};
   return {
     kind: kind ?? 'Organization',
     chosen: !!kind,
@@ -729,6 +776,7 @@ export function sitePublisher(site: SiteDoc, isImage: (id: string) => boolean): 
     ...opt('address', usable<string>('address', stored, isImage)),
     ...opt('telephone', usable<string>('telephone', stored, isImage)),
     ...opt('email', usable<string>('email', stored, isImage)),
+    ...opt('postalAddress', Object.keys(parts).length ? parts : undefined),
     areaServed: local ? usableList(stored.areaServed, (v) => checkArea(v)).slice(0, IDENTITY_LIMITS.areas) : [],
     openingHours: local ? usableList(stored.openingHours, checkOpeningHours).slice(0, IDENTITY_LIMITS.hours) : [],
     ...opt('hoursNote', local ? usable<string>('hoursNote', stored, isImage) : undefined),

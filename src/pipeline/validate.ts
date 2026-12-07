@@ -1,4 +1,5 @@
 import type { ExportNote } from '@shared/api';
+import { ASSET_ALT_UNCHECKED, altUnchecked } from '@shared/asset-alt';
 import { isLinkedFileKind } from '@shared/document-files';
 import { isCalendarDate } from '@shared/dates';
 import { isLocalHostname, localAddressIn } from '@shared/local-address';
@@ -1518,6 +1519,22 @@ export const pixelLimitMessage = (a: { name: string; width?: number; height?: nu
 export const largeFileMessage = (a: { name: string; kind: string; bytes: number }) =>
   `${a.name} is ${bytesText(a.bytes)}. Consider ${a.kind === 'font' ? 'a smaller font file, such as a WOFF2 subset with only the characters the site uses,' : 'a smaller image'} for faster pages.`;
 
+/** What Project health notes of a library image whose suggested alt text AI wrote and no one has checked (#4263). */
+export const uncheckedAltMessage = (a: { name: string }) =>
+  `${a.name} has suggested alt text written by AI that no one has checked yet. Read it in Assets, then confirm or change it.`;
+
+/**
+ * Library images whose suggested alt text AI wrote and no one has checked (#4263): a note each, used or not, since every
+ * new placement starts with those words and a featured image or sharing card publishes them as they are.
+ */
+function uncheckedAltDiagnostics(state: ProjectState): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  for (const a of Object.values(state.assets.assets))
+    if (altUnchecked(a))
+      out.push({ severity: 'info', code: ASSET_ALT_UNCHECKED, message: uncheckedAltMessage(a), owner: { kind: 'asset', id: a.id } });
+  return out;
+}
+
 /** Library files too large for fast pages: what coreValidation reports last. */
 function assetSizeDiagnostics(state: ProjectState): Diagnostic[] {
   const out: Diagnostic[] = [];
@@ -1610,7 +1627,8 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
     ...unfilledImageDiagnostics(state, keep),
     ...formNameDiagnostics(state, keep),
     ...runtimeFontDiagnostics(state),
-    ...missingFontDiagnostics(state)
+    ...missingFontDiagnostics(state),
+    ...uncheckedAltDiagnostics(state)
   ];
   append(
     rest,
@@ -2641,6 +2659,21 @@ interface StyleContext {
 }
 
 /**
+ * Whether a node's starting styles are rules a reset can bring back: sets of rules by size and state, on a node styled
+ * itself, and no background picture (which the library may replace or remove). A rule naming a site style the site has
+ * since lost is no error: the live styles are checked on their own, and a reset leaves that rule out.
+ */
+function startStylesShape(n: GraphNode): boolean {
+  if (n.kind === 'instance' || n.kind === 'repeat' || n.kind === 'slot') return false;
+  const rs = (n as { startStyles?: unknown }).startStyles;
+  const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  return (
+    plain(rs) &&
+    Object.entries(rs).every(([key, sc]) => parseStyleScopeKey(key) !== null && plain(sc) && !Object.hasOwn(sc, 'backgroundImage'))
+  );
+}
+
+/**
  * A check of style rules, adding what it finds to `out`. `design`: the managed design whose own node the rules belong
  * to, whose site style properties they may follow (see styleBindingProblem); without it no rule may follow one.
  */
@@ -2930,6 +2963,16 @@ function nodeStructure(
         owner,
         nodeId: n.id,
         site: `${n.id}|styles`
+      });
+    // What an element started with (#4172) is kept for its reset: a placement, a list and a slot start with no styles.
+    if (Object.hasOwn(n, 'startStyles') && !startStylesShape(n))
+      out.push({
+        severity: 'error',
+        code: 'START_STYLES_INVALID',
+        message: `${label}: ${nodeLabel(n)} keeps the styles it started with in a form a reset can't bring back. Remove its "startStyles".`,
+        owner,
+        nodeId: n.id,
+        site: `${n.id}|startStyles`
       });
     if (n.kind === 'slot' && !def)
       out.push({

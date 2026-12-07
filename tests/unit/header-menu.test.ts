@@ -974,6 +974,162 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
     });
   }, 60_000);
 
+  /** Resizes the window and waits for the header to settle at the new width. */
+  const resize = async (page: Page, width: number, height = 844) => {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(SETTLED);
+  };
+
+  it('closes a phone menu the page widens out of, so it stays closed when the page narrows again, with or without the header’s script (#4137)', async () => {
+    for (const [name, scripts] of [
+      ['short', 'now'],
+      ['plain', 'late']
+    ] as const) {
+      // Served as plain HTML, the site's script never starts: what runs is the page's head.
+      await withSite(name, { width: 390, height: 844 }, scripts, async (page) => {
+        await page.locator('.so-header__toggle').tap();
+        await expect.poll(() => expanded(page)).toBe(true);
+        // Resized, but still a phone: the menu stays open.
+        for (const width of [360, 700, 390]) {
+          await resize(page, width);
+          expect(await menuOpen(page), `${name} at ${width}px`).toBe(true);
+        }
+        // Turned to landscape, the full row of links shows and the menu closes, so turning back leaves it closed.
+        await resize(page, 820);
+        expect((await page.evaluate(ARRANGEMENT)) as Arrangement, `${name}: the full row shows`).toMatchObject({
+          compact: false,
+          navShown: true
+        });
+        await expect.poll(() => expanded(page), { message: `${name}: closed once the row shows` }).toBe(false);
+        await resize(page, 390);
+        expect(await expanded(page), `${name} back at a phone width`).toBe(false);
+        expect(await menuOpen(page)).toBe(false);
+
+        // Opened from the menu button, which holds focus: closed as the row hides the button, focus moves to the brand.
+        const openFromButton = async () => {
+          await page.evaluate("(() => { const t = document.querySelector('.so-header__toggle'); t.focus(); t.click(); })()");
+          await expect.poll(() => expanded(page)).toBe(true);
+          expect((await focus(page))?.toggle).toBe(true);
+        };
+        await openFromButton();
+        await resize(page, 820);
+        await expect.poll(() => expanded(page)).toBe(false);
+        expect(await focus(page), `${name}: focus on the brand`).toMatchObject({ inHeader: true, toggle: false, text: 'Studio North' });
+        await resize(page, 390);
+        expect(await expanded(page)).toBe(false);
+        // The same when focus has left the hidden button for the page before the header hears that the page has
+        // widened (the resize is heard before the width query changes): Chromium takes it off as the layout hides the
+        // button, and WebKit is made to here.
+        await openFromButton();
+        await page.evaluate(
+          "addEventListener('resize', () => { document.querySelector('.so-header__toggle').blur(); window.lostFirst = document.activeElement === document.body; }, { once: true, capture: true })"
+        );
+        await resize(page, 820);
+        expect(await page.evaluate('window.lostFirst'), `${name}: focus on the page as the resize is heard`).toBe(true);
+        await expect.poll(() => expanded(page)).toBe(false);
+        expect(await focus(page), `${name}: focus on the brand`).toMatchObject({ inHeader: true, toggle: false, text: 'Studio North' });
+        await resize(page, 390);
+        expect(await expanded(page)).toBe(false);
+
+        // From a link in the menu, focus stays on that link, which the row shows.
+        await page.locator('.so-header__toggle').tap();
+        await expect.poll(() => expanded(page)).toBe(true);
+        await page.locator('#so-site-nav ul a').nth(1).focus();
+        const link = await focus(page);
+        expect(link?.href, `${name}: focus on a menu link`).toBeTruthy();
+        await resize(page, 820);
+        await expect.poll(() => expanded(page)).toBe(false);
+        expect(await focus(page), `${name}: focus stays on the link`).toEqual(link);
+        await resize(page, 390);
+        expect(await expanded(page)).toBe(false);
+
+        // Where the page has no focus (the editor's toolbar resizing its preview), the menu closes and focus is left
+        // where it is, never moved into the page.
+        await openFromButton();
+        await page.evaluate(
+          'document.hasFocus = () => false; window.moved = []; const focus = HTMLElement.prototype.focus; HTMLElement.prototype.focus = function (options) { moved.push(this.className); return focus.call(this, options); }'
+        );
+        await resize(page, 820);
+        await expect.poll(() => expanded(page)).toBe(false);
+        expect(await page.evaluate('window.moved'), `${name}: no focus moved`).toEqual([]);
+        await resize(page, 390);
+        expect(await expanded(page)).toBe(false);
+      });
+    }
+  }, 60_000);
+
+  it('keeps a phone menu open as the page widens into the compact header while the row does not fit (#4137)', async () => {
+    await withSite('medium', { width: 390, height: 844 }, 'now', async (page) => {
+      await page.locator('.so-header__toggle').tap();
+      await expect.poll(() => expanded(page)).toBe(true);
+      await resize(page, 900, 800);
+      expect(((await page.evaluate(ARRANGEMENT)) as Arrangement).compact, 'the row does not fit at 900px').toBe(true);
+      expect(await menuOpen(page), 'still open in the compact header').toBe(true);
+      await resize(page, 390);
+      expect(await menuOpen(page), 'still open back at a phone width').toBe(true);
+    });
+    // A link in the menu with focus: the compact header takes over all the same, and the link keeps focus in it.
+    await withSite('medium', { width: 390, height: 844 }, 'now', async (page) => {
+      await page.locator('.so-header__toggle').tap();
+      await expect.poll(() => expanded(page)).toBe(true);
+      await page.locator('#so-site-nav ul a').nth(2).focus();
+      const link = await focus(page);
+      expect(link?.text).toBe(MEDIUM_LABELS[2]);
+      await resize(page, 900, 800);
+      expect(await page.evaluate(ROW_FITS), 'the row does not fit at 900px').toBe(false);
+      expect(((await page.evaluate(ARRANGEMENT)) as Arrangement).compact, 'the compact header').toBe(true);
+      expect(await expanded(page), 'still open in the compact header').toBe(true);
+      expect(await menuOpen(page)).toBe(true);
+      expect(await focus(page), 'focus stays on the link').toEqual(link);
+      await resize(page, 390);
+      expect(await menuOpen(page), 'still open back at a phone width').toBe(true);
+    });
+    // Served as plain HTML, a header whose row the estimate finds too long is compact from the server on.
+    await withSite('plain', { width: 390, height: 844 }, 'late', async (page) => {
+      await page.evaluate("document.querySelector('header.so-header').classList.add('so-header--compact')");
+      await page.locator('.so-header__toggle').tap();
+      await expect.poll(() => expanded(page)).toBe(true);
+      await resize(page, 820);
+      expect(await menuOpen(page), 'still open in the compact header').toBe(true);
+      await resize(page, 390);
+      expect(await menuOpen(page), 'still open back at a phone width').toBe(true);
+    });
+  }, 60_000);
+
+  it('hands focus in a submenu of the phone menu to its button as the page widens and the menu closes (#4137)', async () => {
+    await withSite('subs', { width: 390, height: 844 }, 'now', async (page) => {
+      await page.locator('.so-header__toggle').tap();
+      await expect.poll(() => expanded(page)).toBe(true);
+      // Contact's submenu, the second one.
+      await page.locator('.so-header__sub-toggle').nth(1).tap();
+      const child = page.locator('.so-header__sub a', { hasText: 'Visit us' });
+      await expect.poll(() => child.isVisible()).toBe(true);
+      await child.focus();
+      expect((await focus(page))?.text).toBe('Visit us');
+      await resize(page, 1280, 800);
+      await expect.poll(() => expanded(page)).toBe(false);
+      expect((await page.evaluate(ARRANGEMENT)) as Arrangement).toMatchObject({ compact: false, navShown: true });
+      expect(await child.isVisible(), 'the submenu folds away with the menu').toBe(false);
+      expect(
+        await page.evaluate("document.activeElement === document.querySelectorAll('.so-header__sub-toggle')[1]"),
+        'focus on its button'
+      ).toBe(true);
+    });
+  }, 60_000);
+
+  it('closes a menu left open where the row shows as the header’s script starts (#4137)', async () => {
+    await withSite('short', { width: 390, height: 844 }, 'late', async (page, start) => {
+      await page.locator('.so-header__toggle').tap();
+      await expect.poll(() => expanded(page)).toBe(true);
+      await resize(page, 820);
+      expect(await expanded(page), 'nothing closes it before the script runs').toBe(true);
+      await start();
+      await expect.poll(() => expanded(page)).toBe(false);
+      await resize(page, 390);
+      expect(await menuOpen(page)).toBe(false);
+    });
+  }, 60_000);
+
   // Tab follows links in Chromium; Safari's engine moves through links only when the visitor turns that on.
   it.runIf(engineName === 'chromium')(
     'closes when focus leaves the header, leaving it on the control it reached',

@@ -519,6 +519,8 @@ function endedBy(code: number | null): string | null {
       return 'The relay refused this computer’s connection.';
     case LIVE_CLOSE_CODES.TOO_LARGE:
       return 'The relay refused a message that was too large.';
+    case LIVE_CLOSE_CODES.NO_ROOM:
+      return 'The live session has ended: the relay no longer holds it.';
     default:
       return null;
   }

@@ -8,6 +8,7 @@ import { basename, isAbsolute, join, relative } from 'node:path';
 import type { FontFileData, ImportChoices, ImportReview, ImportReviewRow, SavedAltReview, WebCopyPlan } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, FontSource } from '@shared/types';
+import { altUnchecked } from '@shared/asset-alt';
 import type { Diagnostic } from '@pipeline/validate';
 import { readLibraryImage, listNames } from '../export';
 import { ProjectSession } from '../project/session';
@@ -712,8 +713,20 @@ export class AssetCoordinator {
           const made = await storeLibraryWebCopy(s.dir, record, buf, Object.values(s.state.assets.assets), this.assetFence(s, record, at));
           if ('lighter' in made)
             return { ok: false, message: `A web-sized copy of ${name} would be less than a third lighter, so it was left as it is.` };
-          const ops = [
-            ...(made.existing ? [] : [{ type: 'asset.add' as const, asset: made.record }]),
+          // The copy says what the image says as it lands: words changed or checked meanwhile are never put back (#4263).
+          const described = (): AssetRecord => {
+            const { description: _d, altSuggestion: _a, altSuggestionUnchecked: _u, ...file } = made.record;
+            void [_d, _a, _u];
+            const now = s.state.assets.assets[assetId];
+            return {
+              ...file,
+              ...(now?.description ? { description: now.description } : {}),
+              ...(now?.altSuggestion ? { altSuggestion: now.altSuggestion } : {}),
+              ...(altUnchecked(now) ? { altSuggestionUnchecked: true as const } : {})
+            };
+          };
+          const opsNow = () => [
+            ...(made.existing ? [] : [{ type: 'asset.add' as const, asset: described() }]),
             // The copy is the same picture: every use keeps its alt text, whatever the copy's own suggestion says.
             ...(opts.replace ? [{ type: 'asset.replace' as const, assetId, withAssetId: made.record.id, keepAlt: true }] : [])
           ];
@@ -731,10 +744,11 @@ export class AssetCoordinator {
           };
           const changed = { ok: false, message: `${name} changed while its copy was being made, so nothing was changed. Try again.` };
           if (!fresh()) return changed;
-          if (!ops.length) return { ok: true, assetId: made.record.id, message: `${made.record.name} is already in Assets.` };
+          if (made.existing && !opts.replace)
+            return { ok: true, assetId: made.record.id, message: `${made.record.name} is already in Assets.` };
           // Only on top of the project as it was when the copy was written (or now, when nothing was written); an
           // unrelated change meanwhile is no reason to fail, as long as both pictures are as they were.
-          const apply = (expectedRevision: number) => s.apply({ operations: ops, expectedRevision }, { label, source: 'user' });
+          const apply = (expectedRevision: number) => s.apply({ operations: opsNow(), expectedRevision }, { label, source: 'user' });
           let r = await apply(at.revision >= 0 ? at.revision : s.revision);
           if (r.error?.code === 'STALE_REVISION' && fresh()) r = await apply(s.revision);
           if (r.error?.code === 'STALE_REVISION') return changed;

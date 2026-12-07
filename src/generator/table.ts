@@ -25,7 +25,9 @@ export const TABLE_SVELTE = String.raw`<script>
 	 * "rowHeaders", the first column names its row the same way (scope="row") and stays pinned at the start while the
 	 * other columns scroll past. A table wider than its container scrolls sideways inside its own region, which the
 	 * keyboard can reach and scroll, and which is named by "caption" (shown above the table), else by "label" (the
-	 * heading of the section around it, say), else by the site's word for a table. A column aligned to the end (or the
+	 * heading of the section around it, say), else by the site's word for a table. Each edge the table continues past is
+	 * shaded, so a visitor whose screen shows no scrollbar sees that more of it scrolls into view there; the shade goes
+	 * from an edge once the table is scrolled to it, and a table that fits has none. A column aligned to the end (or the
 	 * centre) sits there whichever way the page reads, and lines up figures on their last digit. Figures alone in a cell
 	 * (a phone number, a time, a price) keep their own reading order in a right-to-left page. Printed, every column is
 	 * on the sheet and each row stays whole.
@@ -243,6 +245,105 @@ export const TABLE_SVELTE = String.raw`<script>
 			color: var(--so-table-pin-text, inherit);
 		}
 	}
+	/* A wide table is cut at the region's edge, and a phone or a Mac shows no scrollbar until a scroll starts, so each
+	   edge the table continues past is shaded: in the text's own colour, faint enough to read the words beneath, over
+	   any fill the cells have and on any ground, and never in the way of a tap. An edge's shade goes once the table is
+	   scrolled to it, and a table that fits has none. The stylesheet draws it alone, from the region's own scroll
+	   position, so a page served without scripts shows it too; a browser that can't tie a style to scrolling shows
+	   none. The region is a grid of one cell that the table and the two shades share, each shade held at its edge of
+	   the region while the table scrolls beneath it. With pinned row headings the start's shade is cast by the headings
+	   themselves, onto the values passing under them. Printed, there is no shade. */
+	@media screen {
+		.so-table__scroll {
+			display: grid;
+			isolation: isolate;
+		}
+		.so-table__table {
+			grid-area: 1 / 1;
+			/* A region taller than its table (stretched in a grid) leaves the table its own height, at the top. */
+			align-self: start;
+		}
+		.so-table__scroll::before,
+		.so-table__scroll::after,
+		:where(.so-table__scroll--pinned) .so-table__cell:where(:first-child)::after {
+			content: '';
+			inline-size: 1.5em;
+			pointer-events: none;
+			opacity: 0;
+			/* Deepest at the edge, fading towards the table's middle. */
+			background: linear-gradient(to var(--so-table-shade-to), color-mix(in srgb, currentColor 20%, transparent), transparent);
+		}
+		.so-table__scroll::before,
+		.so-table__scroll::after {
+			grid-area: 1 / 1;
+			position: sticky;
+			z-index: 1;
+		}
+		.so-table__scroll::before {
+			justify-self: start;
+			inset-inline-start: 0;
+		}
+		.so-table__scroll::after {
+			justify-self: end;
+			inset-inline-end: 0;
+		}
+		.so-table__scroll--pinned::before {
+			content: none;
+		}
+		:where(.so-table__scroll--pinned) .so-table__cell:where(:first-child)::after {
+			position: absolute;
+			inset-block: 0;
+			inset-inline-start: 100%;
+		}
+		/* Which way a shade fades, whichever way the page reads. */
+		.so-table__scroll::before,
+		:where(.so-table__scroll--pinned) .so-table__cell:where(:first-child)::after,
+		.so-table__scroll:dir(rtl)::after {
+			--so-table-shade-to: right;
+		}
+		.so-table__scroll::after,
+		.so-table__scroll:dir(rtl)::before,
+		:where(.so-table__scroll--pinned) .so-table__cell:where(:first-child):dir(rtl)::after {
+			--so-table-shade-to: left;
+		}
+		/* The start's shade comes in over the first quarter em the table scrolls from its start (whose first column has
+		   no padding there, so its words are cut at once), and the end's goes over the last half em before its end (the
+		   last column's own padding); over each half of the way when the table is less than that too wide, so a table a
+		   few pixels too wide is shaded as clearly as a far wider one. */
+		@supports (animation-timeline: scroll()) {
+			/* The region's own sideways scroll, by name: its shades and its cells' look it up as theirs. */
+			.so-table__scroll {
+				scroll-timeline: --so-table-scroll inline;
+			}
+			.so-table__scroll::before,
+			:where(.so-table__scroll--pinned) .so-table__cell:where(:first-child)::after {
+				animation: so-table-shade-in linear both;
+				animation-timeline: --so-table-scroll;
+				animation-range: 0 min(0.25em, 50%);
+			}
+			.so-table__scroll::after {
+				animation: so-table-shade-out linear both;
+				animation-timeline: --so-table-scroll;
+				animation-range: max(50%, calc(100% - 0.5em)) 100%;
+			}
+		}
+	}
+	@keyframes so-table-shade-in {
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
+	}
+	@keyframes so-table-shade-out {
+		from {
+			opacity: 1;
+		}
+		to {
+			opacity: 0;
+		}
+	}
 	/* At phone widths a link alone in its cell is a tap target of a fingertip's size, its words centred in it. */
 	@media screen and (max-width: 767.98px) {
 		.so-table__cell > :global(a.so-table__cell-link) {
@@ -257,6 +358,19 @@ export const TABLE_SVELTE = String.raw`<script>
 			background: Canvas;
 			color: CanvasText;
 			border-inline-end-color: CanvasText;
+		}
+		/* The system's colours draw no shade, so an edge the table continues past is ruled instead. */
+		.so-table__scroll::before,
+		.so-table__scroll::after,
+		:where(.so-table__scroll--pinned) .so-table__cell:where(:first-child)::after {
+			background: none;
+		}
+		.so-table__scroll::before,
+		:where(.so-table__scroll--pinned) .so-table__cell:where(:first-child)::after {
+			border-inline-start: 2px solid CanvasText;
+		}
+		.so-table__scroll::after {
+			border-inline-end: 2px solid CanvasText;
 		}
 	}
 	/* Printed, every column is on the sheet whatever the visitor had scrolled to: the region stops scrolling, and the

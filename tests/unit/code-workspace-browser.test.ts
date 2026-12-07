@@ -101,7 +101,7 @@ const BRIDGE = `
       return { ok: true };
     },
     readSource: async () => window.__source,
-    validateSource: async (code) => (window.__calls.push(['validate']), { ok: true, errors: [], diagnostics: [], props: window.__taken ? window.__taken(code) : null }),
+    validateSource: async (code) => (window.__calls.push(['validate']), { ok: true, errors: [], diagnostics: window.__diagnose ? window.__diagnose(code) : [], props: window.__taken ? window.__taken(code) : null }),
     prepareComponentPreview: async (spec) => (window.__calls.push(['prepare', spec.definitionId, ...(spec.props ? [spec.props] : [])]), spec.props && window.__refuseProps ? { ok: false, message: 'Assumed minutes: 50 is more than 10.' } : { ok: true, key: 'k-' + spec.definitionId, path: '/__preview/' + spec.definitionId, definitionId: spec.definitionId }),
     releaseComponentPreview: async (key) => void window.__calls.push(['release', key]),
     openInEditor: async (opening, target) => (window.__calls.push(['editor', target, opening]), { ok: true }),
@@ -724,6 +724,30 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     const preview = await box('.cw-preview');
     expect(tabs.x).toBeGreaterThanOrEqual(files.x + files.width);
     expect(tabs.x + tabs.width).toBeLessThanOrEqual(preview.x);
+  });
+
+  it('gives the status strip’s keyboard hints up before a finding’s message (#4117)', async () => {
+    await open({ styles: true, viewport: { width: 1440, height: 900 }, start: { kind: 'component', definitionId: def.id } });
+    await page.evaluate(
+      `window.__diagnose = (code) => code.includes('</p></p>') ? [{ severity: 'error', line: 2, column: 0, message: '\`</section>\` attempted to close an element that was not open.' }] : []`
+    );
+    await page.locator('.cm-content').click();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+End' : 'Control+End');
+    await page.keyboard.type('</p></p>');
+    const message = page.locator('.code-status-message');
+    await message.waitFor({ timeout: 15000 });
+    const fits = await page.evaluate(
+      `(() => { const el = document.querySelector('.code-status-message'); return el.scrollWidth <= el.clientWidth + 1; })()`
+    );
+    expect(fits, 'the whole message shows').toBe(true);
+    // Still focused in the editor, so the hints would be drawn if they had room.
+    expect(await page.locator('.code-frame.focused').count()).toBe(1);
+    expect(await page.locator('.code-status-keys.save').isVisible()).toBe(false);
+    // Escape arms the way out: that instruction is shown over the message, which is its own, short-lived state.
+    await page.keyboard.press('Escape');
+    await page.locator('.code-status-hint.active').waitFor();
+    // The way out is still told to a screen reader.
+    expect(await page.locator('.sr-only', { hasText: 'Escape, then Tab' }).count()).toBeGreaterThan(0);
   });
 
   const shown = async (pane: 'Files' | 'Preview') => {

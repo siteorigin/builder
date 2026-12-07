@@ -398,6 +398,8 @@ function checkNoteCall(method: string, args: readonly unknown[]): CapabilityResu
       const issue = draft.error.issues[0];
       return invalid(`${issue.path.map(String).join('.') || 'note'}: ${issue.message}`);
     }
+    // A guest names a page or an address; a collection's entry is the host's editor's to name (#4035).
+    if (draft.data.entryId !== undefined) return invalid('note: A guest names the page a note is on, or its address.');
     return { ok: true, value: { method, args: [draft.data] } };
   }
   if (method === 'notes.resolve')

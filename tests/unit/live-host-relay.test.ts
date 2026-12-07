@@ -499,7 +499,7 @@ describe('ending a live session', () => {
     expect(h.sockets[0].socket.readyState).toBe(WebSocket.CLOSED);
     expect(h.manager.state).toEqual({ phase: 'idle', lastError: null });
     // The room is gone from the relay: nobody can join or reconnect to it.
-    expect((await relay.fetch(`/s/${state.roomId}/ws`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
+    expect(await relay.noRoomAnswer(state.roomId)).toBe(LIVE_CLOSE_CODES.NO_ROOM);
   });
 
   it('ends the room when the project goes without saying so', async () => {
@@ -536,7 +536,7 @@ describe('ending a live session', () => {
     expect(h.states.some((state) => 'roomId' in state)).toBe(false);
     await until(() => h.sockets[0].socket.readyState === WebSocket.CLOSED, 'the connection closed');
     expect(roomId).not.toBeNull();
-    expect((await relay.fetch(`/s/${roomId}/ws`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
+    expect(await relay.noRoomAnswer(roomId!)).toBe(LIVE_CLOSE_CODES.NO_ROOM);
   });
 
   it('asks for no room when stopped before the connection opens', async () => {

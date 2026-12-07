@@ -280,12 +280,32 @@ function virtualProvider(id, root) {
 /**
  * A Vite plugin that records the packages whose code is in one build's final chunks and assets, as
  * `{ target, packages: [{ name, version, dir } | { name, version, notice }] }` in `file`: modules under node_modules,
- * and the bundler's own helpers (virtualProvider). A production build only; the dev server writes nothing.
+ * and the bundler's own helpers (virtualProvider). A production build only; the dev server writes nothing. A worker the
+ * build bundles of its own (the editor's project worker) comes into the build only as its finished script, so its
+ * packages are recorded by `worker()`, a plugin of its bundle (Vite's `worker.plugins`), into the same record.
  */
 function bundledPackagesPlugin(target, file) {
   let roots = new Set();
   let virtual = new Map();
   let base = process.cwd();
+  const record = (bundle) => {
+    for (const out of Object.values(bundle)) {
+      const ids =
+        out.type === 'chunk'
+          ? (out.moduleIds ?? Object.keys(out.modules ?? {}))
+          : [...(out.originalFileNames ?? [])].map((n) => (isAbsolute(n) ? n : resolve(base, n)));
+      for (const id of ids) {
+        const root = packageRootOf(id);
+        if (root) {
+          if (existsSync(join(root, 'package.json'))) roots.add(root);
+          continue;
+        }
+        const provider = virtualProvider(id, base);
+        if (provider?.dir) roots.add(provider.dir);
+        else if (provider?.notice) virtual.set(`${provider.notice.name}@${provider.notice.version}`, provider.notice);
+      }
+    }
+  };
   return {
     name: 'siteorigin-bundled-packages',
     apply: 'build',
@@ -298,23 +318,10 @@ function bundledPackagesPlugin(target, file) {
       virtual = new Map();
     },
     generateBundle(_options, bundle) {
-      for (const out of Object.values(bundle)) {
-        const ids =
-          out.type === 'chunk'
-            ? (out.moduleIds ?? Object.keys(out.modules ?? {}))
-            : [...(out.originalFileNames ?? [])].map((n) => (isAbsolute(n) ? n : resolve(base, n)));
-        for (const id of ids) {
-          const root = packageRootOf(id);
-          if (root) {
-            if (existsSync(join(root, 'package.json'))) roots.add(root);
-            continue;
-          }
-          const provider = virtualProvider(id, base);
-          if (provider?.dir) roots.add(provider.dir);
-          else if (provider?.notice) virtual.set(`${provider.notice.name}@${provider.notice.version}`, provider.notice);
-        }
-      }
+      record(bundle);
     },
+    // Bundled while the build that holds it runs, after its start and before its write.
+    worker: () => ({ name: 'siteorigin-bundled-packages-worker', apply: 'build', generateBundle: (_options, bundle) => record(bundle) }),
     writeBundle() {
       const packages = [
         ...[...roots].map((dir) => {

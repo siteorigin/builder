@@ -382,7 +382,7 @@ await win.getByRole('radio', { name: /^Unused/ }).click();
 await pause(300);
 await win.locator('.asset-cleanup .btn-danger').click();
 const storage = win.getByTestId('asset-storage');
-await storage.getByText('Kept for Undo').waitFor({ timeout: 30000 });
+await storage.getByText('Kept for Undo', { exact: true }).waitFor({ timeout: 30000 });
 await scrollBody('end');
 await pause(300);
 await shot('storage-kept', '.asset-storage', { themes: ['light'] });

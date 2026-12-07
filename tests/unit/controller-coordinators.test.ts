@@ -168,6 +168,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'apply',
       'saveWhileAsking',
       'undo',
+      'redo',
       'undoEntry',
       'reviewAiTurn',
       'aiTurnCaptures',

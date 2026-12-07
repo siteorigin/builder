@@ -298,6 +298,13 @@ async function main(): Promise<void> {
       await response.arrayBuffer();
       expectStatus(response, 404, 'preview after the room ended');
     });
+
+    await check('a socket to the ended room is closed with NO_ROOM', async () => {
+      // The app tells a session that has ended from a relay it cannot reach by this code alone (#4209).
+      const late = await Peer.open<'relay-to-guest', 'guest-to-relay'>(relaySocketUrl(relay, roomSocketPath(room)), 'guest-to-relay');
+      const close = await late.waitClosed();
+      if (close.code !== LIVE_CLOSE_CODES.NO_ROOM) throw new Error(`closed with ${close.code}, not ${LIVE_CLOSE_CODES.NO_ROOM}`);
+    });
     console.log(`Relay smoke test passed: ${step} steps.`);
   } finally {
     // A failed run ends its room rather than leaving it for the host's reconnect grace, taking it back first if the

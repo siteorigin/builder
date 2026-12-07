@@ -160,6 +160,18 @@ export class Relay {
   }
 
   /**
+   * How the relay answers a socket to a room that is not there: the code it closes the socket with at once (NO_ROOM,
+   * #4209), or the HTTP status it refuses one with.
+   */
+  async noRoomAnswer(roomId: string): Promise<number> {
+    const response = await this.fetch(`/s/${roomId}/ws`, { headers: { upgrade: 'websocket' } });
+    if (response.status !== 101 || !response.webSocket) return response.status;
+    const peer = new Peer(response.webSocket);
+    this.peers.add(peer);
+    return (await peer.closed()).code;
+  }
+
+  /**
    * Wait for the simulator itself. wrangler can report its worker ready a moment before its local runtime has made
    * the simulator, so whatever needs the simulator (its address, hibernation) waits for it here first.
    */
