@@ -174,7 +174,7 @@ export function extractWebPage(html: string, address: string): WebPageContent {
     }
   };
 
-  /** The words so far, as pieces; `line` is the one being written. */
+  /** The words so far, a line each. */
   const lines: string[] = [];
   let written = 0;
   /**
