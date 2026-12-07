@@ -16,9 +16,20 @@ run_worker_first = true
 name = "ROOMS"
 class_name = "SessionRoom"
 
+# Contributor mailboxes (README.md, Contributor mailboxes): one EditorialMailbox object per mailbox, answering on the
+# relay's `w.` host. Optional: a relay without this binding keeps serving live sessions and answers the `w.` host with
+# 503. The production environment binds it when contributor links are provisioned there.
+[[durable_objects.bindings]]
+name = "MAILBOXES"
+class_name = "EditorialMailbox"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["SessionRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["EditorialMailbox"]
 
 # New rooms per client IP address. Counted per Cloudflare location and approximate: an abuse guardrail, not a quota.
 [[ratelimits]]
@@ -31,6 +42,12 @@ simple = { limit = 6, period = 60 }
 name = "ROOM_CONNECT_LIMITER"
 namespace_id = "7611"
 simple = { limit = 30, period = 60 }
+
+# New contributor mailboxes per client IP address: an owner makes one per site, so a handful a minute is plenty.
+[[ratelimits]]
+name = "MAILBOX_CREATION_LIMITER"
+namespace_id = "7612"
+simple = { limit = 4, period = 60 }
 
 # Tunables, in milliseconds. SESSION_SIGNING_KEY is a secret: `wrangler secret put SESSION_SIGNING_KEY --env production` for the deployed relay,
 # relay/.dev.vars locally (see .dev.vars.example).
@@ -91,3 +108,8 @@ simple = { limit = 6, period = 60 }
 name = "ROOM_CONNECT_LIMITER"
 namespace_id = "7611"
 simple = { limit = 30, period = 60 }
+
+[[env.production.ratelimits]]
+name = "MAILBOX_CREATION_LIMITER"
+namespace_id = "7612"
+simple = { limit = 4, period = 60 }

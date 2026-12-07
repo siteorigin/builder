@@ -74,3 +74,30 @@ export async function readBoundedText(request: Request, max: number): Promise<st
   }
   return new TextDecoder().decode(bytes);
 }
+
+/**
+ * The headers the Worker uses to tell an EditorialMailbox what it has already checked: the mailbox origin the request
+ * came to (what its proofs are bound to) and the mailbox ID from its path. Every request to a mailbox is built from
+ * scratch, so nothing a client sends arrives under these names.
+ */
+export const MAILBOX_HEADERS = {
+  origin: 'x-relay-mailbox-origin',
+  mailbox: 'x-relay-mailbox'
+} as const;
+
+/**
+ * A mailbox's JSON answer, or a refusal's `{ error }`: never cached, never sniffed, never framed, readable by its own
+ * origin's pages only, and with no CORS grant of any kind. A 204 has no body.
+ */
+export function mailboxJson(status: number, body: unknown, headers: Record<string, string> = {}): Response {
+  const base = {
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    'cross-origin-resource-policy': 'same-origin',
+    'referrer-policy': 'no-referrer',
+    'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+    ...headers
+  };
+  if (status === 204) return new Response(null, { status, headers: base });
+  return new Response(JSON.stringify(body), { status, headers: { ...base, 'content-type': 'application/json; charset=utf-8' } });
+}

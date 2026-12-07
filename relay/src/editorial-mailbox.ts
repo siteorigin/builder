@@ -1,0 +1,363 @@
+import { DurableObject } from 'cloudflare:workers';
+import { verifyDeviceChallenge, verifyDeviceClaim, verifyRegistration, inviteDigest } from '../../src/shared/editorial/bootstrap';
+import { fromBase64Url, randomBytes, toBase64Url, type Bytes } from '../../src/shared/editorial/bytes';
+import {
+  checkSubmissionFrames,
+  decisionDigest,
+  recipientKeyId,
+  recipientsProblem,
+  submissionDigest,
+  verifyDecisionEnvelope,
+  verifySubmissionEnvelope
+} from '../../src/shared/editorial/envelope';
+import { checkStreamFrames } from '../../src/shared/editorial/frames';
+import {
+  ACK_DATA_SCHEMA,
+  authenticated,
+  CHALLENGE_REQUEST_SCHEMA,
+  CLAIM_DATA_SCHEMA,
+  DECISION_DATA_SCHEMA,
+  FETCH_DATA_SCHEMA,
+  LEASE_ACQUIRE_DATA_SCHEMA,
+  LEASE_DATA_SCHEMA,
+  LIST_DATA_SCHEMA,
+  LOOKUP_DATA_SCHEMA,
+  mailboxPath,
+  REGISTER_DATA_SCHEMA,
+  requestDigest,
+  REVOKE_DATA_SCHEMA,
+  SUBMISSION_DATA_SCHEMA,
+  verifyChallengeRequest,
+  verifyMailboxCreate,
+  verifyOwnerChallenge,
+  type MailboxOperation,
+  type Proof
+} from '../../src/shared/editorial/mailbox';
+import { signingKeyId } from '../../src/shared/editorial/signatures';
+import { submissionCipherBytes } from '../../src/shared/editorial/wire';
+import type { z } from 'zod';
+import type { Env } from './config';
+import { MAILBOX_HEADERS, mailboxJson } from './http';
+import { MailboxStore, refuse, type CheckedProof, type Outcome, type Sql } from './mailbox-store';
+
+/**
+ * One contributor mailbox (README.md, Contributor mailboxes): the owner's grants and their links, the sealed
+ * submissions its writers send and the decisions its reviewers return, kept in the object's SQLite database
+ * (mailbox-store.ts) until the owner collects them or they expire. Each mailbox ID names one object.
+ *
+ * The Worker (index.ts) has already checked the request's host, origin, path, method, type and size; the object
+ * checks everything a request claims. It verifies signatures and ciphertext first, then hands what verified to the
+ * store, whose transaction checks again whatever another request could have changed in the meantime, so an
+ * interleaving can never act on a grant, a challenge, a lease or a quota as it was before an await.
+ *
+ * Its alarm is set for the next thing due (grants lapsing, messages and receipts expiring, challenges and the lease
+ * running out) in the same synchronous turn as each change, so the runtime commits the two together: no change is
+ * ever stored without the alarm that will expire it. Every operation also expires what is already due first, as of
+ * its own time, so a late alarm never extends anyone's access.
+ */
+export class EditorialMailbox extends DurableObject<Env> {
+  private readonly store: MailboxStore;
+  /** The alarm as last set, or undefined when unknown (after waking, once it has fired, or after a failed write). */
+  private alarmAt: number | null | undefined = undefined;
+  /** The last alarm write, which the alarm handler waits for so that a failed one fails the alarm and is retried. */
+  private alarmWrite: Promise<void> = Promise.resolve();
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    const sql: Sql = { exec: (query, ...bindings) => ctx.storage.sql.exec(query, ...bindings) };
+    // The next deadline is read inside the transaction, so anything that throws rolls back the whole change; the alarm
+    // is set straight after, in the same synchronous turn, so Cloudflare commits the two together.
+    this.store = new MailboxStore(sql, (fn) => {
+      let next: number | null = null;
+      const result = ctx.storage.transactionSync(() => {
+        const value = fn();
+        next = this.store.nextDeadline();
+        return value;
+      });
+      this.schedule(next);
+      return result;
+    });
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const origin = request.headers.get(MAILBOX_HEADERS.origin) ?? '';
+    const mailboxId = request.headers.get(MAILBOX_HEADERS.mailbox) ?? '';
+    const operation = new URL(request.url).pathname.slice(1);
+    let body: unknown;
+    try {
+      body = JSON.parse(await request.text());
+    } catch {
+      return mailboxResponse(refuse(400, 'bad_request'));
+    }
+    return mailboxResponse(await this.answer(origin, mailboxId, operation as MailboxOperation | '', body));
+  }
+
+  async alarm(): Promise<void> {
+    // The alarm that woke us is spent; expiring what is due sets the next one. If that cannot be set, the alarm fails
+    // and Cloudflare runs it again.
+    this.alarmAt = undefined;
+    this.alarmWrite = Promise.resolve();
+    this.store.expireDue(Date.now());
+    await this.alarmWrite;
+  }
+
+  /**
+   * Set the alarm for the next thing due, or clear it when nothing is. Called in the same synchronous turn as the
+   * transaction it follows and not awaited, so the runtime coalesces the alarm with that transaction's writes and
+   * commits them atomically; a failed write breaks the object before its answer is sent.
+   */
+  private schedule(next: number | null): void {
+    if (next === this.alarmAt) return;
+    let write: Promise<void>;
+    try {
+      write = next === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(next);
+    } catch (error) {
+      // The change is already committed: never fail its request after the fact. The next change sets the alarm, and
+      // an alarm handler that cannot set its successor fails, so Cloudflare runs it again.
+      console.error('Could not set the mailbox’s alarm', error);
+      this.alarmWrite = Promise.reject(error);
+      this.alarmWrite.catch(() => {});
+      return;
+    }
+    this.alarmAt = next;
+    this.alarmWrite = write;
+    write.catch((error: unknown) => {
+      if (this.alarmAt === next) this.alarmAt = undefined;
+      console.error('Could not set the mailbox’s alarm', error);
+    });
+  }
+
+  private async answer(origin: string, mailboxId: string, operation: MailboxOperation | '', body: unknown): Promise<Outcome> {
+    const now = () => Date.now();
+    switch (operation) {
+      case '':
+        return this.create(origin, mailboxId, body);
+      case 'challenges': {
+        // Asked for with the principal's own key, so no one else can use up its challenges (CHALLENGE_REQUEST_SCHEMA).
+        const parsed = CHALLENGE_REQUEST_SCHEMA.safeParse(body);
+        if (!parsed.success) return refuse(400, 'bad_request');
+        const { principal, requestDigest: digest, requestId } = parsed.data;
+        const owner = this.store.owner();
+        if (!owner) return refuse(404, 'no_mailbox');
+        if (principal.kind === 'owner') {
+          if (!(await verifyChallengeRequest(origin, mailboxId, owner.signingKey, parsed.data))) return refuse(401, 'unauthenticated');
+          const issued = this.store.ownerChallenge(digest, requestId, nonce(), now());
+          return issued.ok ? { ...issued, body: { kind: 'owner', challenge: issued.body } } : issued;
+        }
+        const grant = this.store.deviceGrant(principal.grantId);
+        if (!grant?.deviceKey) return refuse(403, 'grant_unavailable');
+        if (!(await verifyChallengeRequest(origin, mailboxId, grant.deviceKey, parsed.data))) return refuse(401, 'unauthenticated');
+        const issued = this.store.deviceChallenge(principal, digest, requestId, nonce(), now());
+        return issued.ok ? { ...issued, body: { kind: 'device', challenge: issued.body } } : issued;
+      }
+      case 'invites/open': {
+        const parsed = LOOKUP_DATA_SCHEMA.safeParse(body);
+        return parsed.success ? this.store.openInvite(parsed.data.lookupId, now()) : refuse(400, 'bad_request');
+      }
+      case 'invites/challenge': {
+        const parsed = LOOKUP_DATA_SCHEMA.safeParse(body);
+        return parsed.success ? this.store.claimChallenge(parsed.data.lookupId, nonce(), now()) : refuse(400, 'bad_request');
+      }
+      case 'invites/claim':
+        return this.claim(body);
+      case 'grants/register':
+        return this.withProof(origin, mailboxId, operation, REGISTER_DATA_SCHEMA, body, ['owner'], async (proof, data) => {
+          const owner = this.store.owner()!;
+          const registration = await verifyRegistration(owner.signingKey, data.registration);
+          if (!registration || registration.header.mailboxId !== mailboxId) return refuse(422, 'invalid_message');
+          if ((await inviteDigest(data.sealed)) !== registration.inviteDigest) return refuse(422, 'invalid_message');
+          const bytes = fromBase64Url(data.sealed.iv)!.length + fromBase64Url(data.sealed.ciphertext)!.length;
+          return this.store.register(proof, registration, data.sealed, bytes, now());
+        });
+      case 'grants/revoke':
+        return this.withProof(origin, mailboxId, operation, REVOKE_DATA_SCHEMA, body, ['owner'], async (proof, data) =>
+          this.store.revoke(proof, data.grantId, data.generation, now())
+        );
+      case 'submissions':
+        return this.withProof(origin, mailboxId, operation, SUBMISSION_DATA_SCHEMA, body, ['device'], (proof, data) =>
+          this.submission(proof, mailboxId, data)
+        );
+      case 'decisions':
+        return this.withProof(origin, mailboxId, operation, DECISION_DATA_SCHEMA, body, ['owner', 'device'], (proof, data) =>
+          this.decision(proof, mailboxId, data)
+        );
+      case 'inbox/list':
+      case 'review/list':
+      case 'replies/list': {
+        const queue = operation.split('/')[0] as 'inbox' | 'review' | 'replies';
+        return this.withProof(
+          origin,
+          mailboxId,
+          operation,
+          LIST_DATA_SCHEMA,
+          body,
+          queue === 'inbox' ? ['owner'] : ['device'],
+          async (proof, data) => this.store.list(proof, queue, data.after, data.limit, now())
+        );
+      }
+      case 'inbox/fetch':
+      case 'review/fetch':
+      case 'replies/fetch': {
+        const queue = operation.split('/')[0] as 'inbox' | 'review' | 'replies';
+        return this.withProof(
+          origin,
+          mailboxId,
+          operation,
+          FETCH_DATA_SCHEMA,
+          body,
+          queue === 'inbox' ? ['owner'] : ['device'],
+          async (proof, data) => this.store.fetch(proof, queue, data.seq, now())
+        );
+      }
+      case 'inbox/ack':
+        return this.withProof(origin, mailboxId, operation, ACK_DATA_SCHEMA, body, ['owner'], async (proof, data) =>
+          this.store.ack(proof, data.lease, data.seq, data.messageId, data.digest, now())
+        );
+      case 'lease/acquire':
+        return this.withProof(origin, mailboxId, operation, LEASE_ACQUIRE_DATA_SCHEMA, body, ['owner'], async (proof, data) =>
+          this.store.acquireLease(proof, data.holderId, now())
+        );
+      case 'lease/renew':
+        return this.withProof(origin, mailboxId, operation, LEASE_DATA_SCHEMA, body, ['owner'], async (proof, data) =>
+          this.store.renewLease(proof, data.lease, now())
+        );
+      case 'lease/release':
+        return this.withProof(origin, mailboxId, operation, LEASE_DATA_SCHEMA, body, ['owner'], async (proof, data) =>
+          this.store.releaseLease(proof, data.lease, now())
+        );
+      default:
+        return refuse(404, 'not_found');
+    }
+  }
+
+  /** Create the mailbox for the owner keys its ID is the hash of, signed for this origin by the owner's key. */
+  private async create(origin: string, mailboxId: string, body: unknown): Promise<Outcome> {
+    const created = await verifyMailboxCreate(origin, body);
+    if (!created) return refuse(401, 'unauthenticated');
+    if (created.mailboxId !== mailboxId) return refuse(400, 'bad_request');
+    return this.store.create(
+      {
+        mailboxId,
+        signingKey: created.signingKey,
+        signingKeyId: await signingKeyId(created.signingKey),
+        encryptionKey: created.encryptionKey,
+        encryptionKeyId: await recipientKeyId(created.encryptionKey)
+      },
+      Date.now()
+    );
+  }
+
+  /** A device's claim of a link: verified against the link's registration, then bound (or retried) by the store. */
+  private async claim(body: unknown): Promise<Outcome> {
+    const parsed = CLAIM_DATA_SCHEMA.safeParse(body);
+    if (!parsed.success) return refuse(400, 'bad_request');
+    const registration = this.store.linkRegistration(parsed.data.claim.lookupId, Date.now());
+    if (!registration) {
+      const known = this.store.deviceGrant(parsed.data.claim.grantId);
+      return known && (known.state === 'revoked' || known.state === 'expired')
+        ? refuse(403, 'grant_unavailable')
+        : refuse(404, 'not_found');
+    }
+    const signed = await verifyDeviceClaim(registration, parsed.data);
+    if (!signed) return refuse(401, 'unauthenticated');
+    return this.store.claim(signed, await signingKeyId(signed.claim.deviceKey), Date.now());
+  }
+
+  /**
+   * An authenticated operation: its data parsed, its proof's challenge naming exactly this request, and its signature
+   * verified against the owner's key or the bound device's, before `run` checks the rest and calls the store (which
+   * spends the challenge in the same transaction as the change).
+   */
+  private async withProof<T extends z.ZodType>(
+    origin: string,
+    mailboxId: string,
+    operation: MailboxOperation,
+    schema: T,
+    body: unknown,
+    allowed: ReadonlyArray<'owner' | 'device'>,
+    run: (proof: CheckedProof, data: z.infer<T>) => Promise<Outcome>
+  ): Promise<Outcome> {
+    const parsed = authenticated(schema).safeParse(body);
+    if (!parsed.success) return refuse(400, 'bad_request');
+    // The schema is generic, so its parsed shape is spelled out here.
+    const { proof, data } = parsed.data as { proof: Proof; data: z.infer<T> };
+    if (!allowed.includes(proof.kind)) return refuse(401, 'unauthenticated');
+    const owner = this.store.owner();
+    if (!owner) return refuse(404, 'no_mailbox');
+    if (proof.challenge.mailboxId !== mailboxId) return refuse(401, 'unauthenticated');
+    if (proof.challenge.requestDigest !== (await requestDigest(origin, mailboxPath(mailboxId, operation), data)))
+      return refuse(401, 'unauthenticated');
+    if (proof.kind === 'owner') {
+      if (!(await verifyOwnerChallenge(owner.signingKey, proof.challenge, proof.signature))) return refuse(401, 'unauthenticated');
+      return run({ kind: 'owner', challenge: proof.challenge }, data);
+    }
+    const grant = this.store.deviceGrant(proof.challenge.grantId);
+    if (!grant?.deviceKey || !(await verifyDeviceChallenge(grant.deviceKey, proof.challenge, proof.signature)))
+      return refuse(401, 'unauthenticated');
+    return run({ kind: 'device', challenge: proof.challenge }, data);
+  }
+
+  /** A writer's sealed submission: signed by its grant's bound device, sealed to exactly whom its assignment names. */
+  private async submission(proof: CheckedProof, mailboxId: string, data: z.infer<typeof SUBMISSION_DATA_SCHEMA>): Promise<Outcome> {
+    if (proof.kind !== 'device') return refuse(401, 'unauthenticated');
+    const grant = this.store.deviceGrant(proof.challenge.grantId);
+    const owner = this.store.owner()!;
+    if (!grant?.deviceKey) return refuse(401, 'unauthenticated');
+    // Attachments are stored in their own blob store (#4335); until it lands a submission carries its body alone.
+    if (data.envelope.attachments.length > 0) return refuse(422, 'attachments_unsupported');
+    const envelope = await verifySubmissionEnvelope(data.envelope, grant.deviceKey);
+    if (!envelope || envelope.context.mailboxId !== mailboxId || envelope.context.grantId !== grant.grantId)
+      return refuse(422, 'invalid_message');
+    const assignment = grant.scope.assignments.find((a) => a.assignmentId === envelope.context.assignmentId);
+    if (!assignment || recipientsProblem(envelope, owner.encryptionKeyId, assignment)) return refuse(422, 'invalid_message');
+    const frames = decodeFrames(data.body);
+    if (!frames || !(await checkSubmissionFrames(envelope, frames, []))) return refuse(422, 'invalid_message');
+    return this.store.submit(
+      proof,
+      { envelope, digest: await submissionDigest(envelope), body: data.body, cipherBytes: submissionCipherBytes(envelope) },
+      Date.now()
+    );
+  }
+
+  /** A review decision: signed by the owner, or by an Editor grant's bound device, as the request's own proof says. */
+  private async decision(proof: CheckedProof, mailboxId: string, data: z.infer<typeof DECISION_DATA_SCHEMA>): Promise<Outcome> {
+    const owner = this.store.owner()!;
+    const signerKey = proof.kind === 'owner' ? owner.signingKey : this.store.deviceGrant(proof.challenge.grantId)?.deviceKey;
+    if (!signerKey) return refuse(401, 'unauthenticated');
+    const envelope = await verifyDecisionEnvelope(data.envelope, signerKey);
+    if (!envelope || envelope.context.mailboxId !== mailboxId) return refuse(422, 'invalid_message');
+    const frames = decodeFrames(data.body);
+    if (!frames || !(await checkStreamFrames(envelope.body, frames))) return refuse(422, 'invalid_message');
+    return this.store.decide(
+      proof,
+      {
+        envelope,
+        digest: await decisionDigest(envelope),
+        body: data.body,
+        cipherBytes: submissionCipherBytes({ body: envelope.body, attachments: [], wraps: envelope.wraps })
+      },
+      Date.now()
+    );
+  }
+}
+
+/** A fresh challenge nonce: 32 random bytes. */
+const nonce = () => toBase64Url(randomBytes(32));
+
+/** Frames as bytes, or null when one is not canonical base64url (the schema already checked each one is). */
+function decodeFrames(frames: readonly string[]): Bytes[] | null {
+  const out: Bytes[] = [];
+  for (const frame of frames) {
+    const bytes = fromBase64Url(frame);
+    if (!bytes) return null;
+    out.push(bytes);
+  }
+  return out;
+}
+
+/** A store's outcome as the mailbox's HTTP answer. */
+function mailboxResponse(outcome: Outcome): Response {
+  if (outcome.ok) return mailboxJson(outcome.status, outcome.body);
+  const { error, limit, retryAfter } = outcome;
+  return mailboxJson(outcome.status, { error, ...(limit ? { limit } : {}) }, retryAfter ? { 'retry-after': String(retryAfter) } : {});
+}

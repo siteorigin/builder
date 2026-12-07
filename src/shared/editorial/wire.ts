@@ -167,7 +167,11 @@ export const SIGNED_DEVICE_CLAIM_SCHEMA = z.strictObject({
 });
 export type SignedDeviceClaim = z.infer<typeof SIGNED_DEVICE_CLAIM_SCHEMA>;
 
-/** A claimed device proving it is still the one bound to its grant: the relay's fresh challenge, signed by the device. */
+/**
+ * A claimed device proving it is still the one bound to its grant: the relay's fresh challenge, signed by the device.
+ * It names the one request it authorizes, by the digest of its origin, path and data (mailbox.ts, requestDigest), so a
+ * signed answer can never be spent on any other operation.
+ */
 export const DEVICE_CHALLENGE_SCHEMA = z.strictObject({
   v: VERSION_SCHEMA,
   mailboxId: ID_SCHEMA,
@@ -175,7 +179,8 @@ export const DEVICE_CHALLENGE_SCHEMA = z.strictObject({
   generation: GENERATION_SCHEMA,
   deviceKeyId: DIGEST_SCHEMA,
   nonce: NONCE_SCHEMA,
-  expiresAt: TIME_SCHEMA
+  expiresAt: TIME_SCHEMA,
+  requestDigest: DIGEST_SCHEMA
 });
 export type DeviceChallenge = z.infer<typeof DEVICE_CHALLENGE_SCHEMA>;
 
