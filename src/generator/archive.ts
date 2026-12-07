@@ -591,6 +591,7 @@ function browseResults(
 type ArchivePart =
   | 'eyebrow'
   | 'author'
+  | 'about'
   | 'avatar'
   | 'role'
   | 'bio'
@@ -712,7 +713,7 @@ object-fit: cover;
 border-radius: 50%;`
   ],
   [
-    [['.so-archive__about', 'author']],
+    [['.so-archive__about', 'about']],
     `display: flex;
 flex: 1 1 16rem;
 flex-direction: column;
@@ -1110,6 +1111,7 @@ function authorIntro(state: ProjectState, authorId: string, uses: Set<ArchivePar
     );
   }
   if (image) uses.add('avatar');
+  if (text.length) uses.add('about');
   return [
     `\t\t\t<div class="so-archive__author">`,
     ...(image ? [`\t\t\t\t<SoImage image={${js(image)}} sizes="6rem" eager class="so-archive__avatar" />`] : []),

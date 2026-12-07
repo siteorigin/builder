@@ -1,0 +1,350 @@
+/**
+ * Authors' archives (#4333): each author of the site's directory credited on a published entry of a collection with
+ * archives has paginated pages of their own under it, at `author/<slug>/`, introduced by the author's portrait, role,
+ * bio and profile links, listed in the sitemap, linked across translated collections, and kept working at the
+ * addresses an export delivered when the author's slug or the collection's address changes.
+ */
+import { describe, expect, it } from 'vitest';
+import type { AssetRecord, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
+import { validateState } from '@pipeline/validate';
+import { generateProject, generateSitemap } from '@generator/index';
+import { archiveFile } from '@generator/archive';
+import { publishedState } from '@engine/published-state';
+import { liveRedirects } from '@shared/redirects';
+import { withPublished } from '@shared/published';
+import { deliveredEntries, hasAuthorArchives, RESERVED_GROUPING_IDS } from '@shared/collections';
+import {
+  archivePages,
+  archivePathTail,
+  archiveWords,
+  authorArchiveTail,
+  collectionIndexRoutes,
+  deliveredArchives,
+  isIndexArchive,
+  linkRoutes
+} from '@shared/archives';
+
+const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
+/** The project once the website has been exported as it is now (#3093). */
+function exported(s: ProjectState): ProjectState {
+  const live = publishedState(s);
+  return { ...s, published: withPublished(s.published, live, deliveredEntries(live), deliveredArchives(live)) ?? s.published };
+}
+const post = (entryId: string, publishedAt: string, authors: unknown, extra: Record<string, unknown> = {}): EditOperation =>
+  ({
+    type: 'entry.create',
+    collectionId: 'posts',
+    entryId,
+    title: `Post ${entryId}`,
+    slug: entryId.slice(3),
+    publishedAt,
+    draft: false,
+    ...(authors ? { authors } : {}),
+    ...extra
+  }) as EditOperation;
+const portrait: AssetRecord = {
+  id: 'img_ana',
+  name: 'Ana',
+  file: 'static/assets/ana-1a2b3c4d.jpg',
+  mime: 'image/jpeg',
+  bytes: 10,
+  hash: 'hash-ana',
+  kind: 'image',
+  width: 400,
+  height: 400,
+  createdAt: '2026-01-01T00:00:00.000Z'
+};
+
+/**
+ * A blog of one entry a page: Ana and Sam co-write one post, Ana writes another and Sam a third; a guest's name is
+ * written out on a fourth; Dee is credited only on a draft, and Noor on nothing. Ana's slug is also a category's ID.
+ */
+function blog(): ProjectState {
+  const start = createStarterState('business', 'Riverside Bakery', false);
+  start.assets.assets.img_ana = portrait;
+  return run(
+    start,
+    { type: 'site.update', baseUrl: 'https://example.com' } as EditOperation,
+    {
+      type: 'author.create',
+      authorId: 'au_ana1',
+      name: 'Ana Ruiz',
+      slug: 'ana',
+      role: 'Head baker',
+      bio: 'Writes about <b>bread</b>.\n\nAnd about rye.',
+      avatar: 'img_ana',
+      url: 'https://ana.example',
+      sameAs: ['https://bsky.app/profile/ana', 'https://ana.example/']
+    } as EditOperation,
+    { type: 'author.create', authorId: 'au_sam1', name: 'Sam Lee', slug: 'sam' } as EditOperation,
+    { type: 'author.create', authorId: 'au_dee1', name: 'Dee', slug: 'dee' } as EditOperation,
+    { type: 'author.create', authorId: 'au_noor', name: 'Noor', slug: 'noor' } as EditOperation,
+    {
+      type: 'collection.create',
+      collectionId: 'posts',
+      pageSize: 1,
+      taxonomies: { categories: { label: 'Categories', terms: { ana: { label: 'Ana’s picks' } } }, tags: { label: 'Tags', terms: {} } }
+    } as EditOperation,
+    post('en_both', '2026-11-01', [{ authorId: 'au_ana1' }, { authorId: 'au_sam1' }], { terms: { categories: ['ana'] } }),
+    post('en_ana', '2026-11-02', [{ authorId: 'au_ana1' }]),
+    post('en_sam', '2026-11-04', [{ authorId: 'au_sam1' }, { credit: 'Ana Ruiz' }]),
+    post('en_guest', '2026-11-03', [{ credit: 'A guest' }]),
+    post('en_draft', '2026-11-05', [{ authorId: 'au_dee1' }], { draft: true })
+  );
+}
+
+const authorPages = (s: ProjectState) =>
+  archivePages(s)
+    .filter((p) => p.authorId)
+    .map((p) => ({ authorId: p.authorId, route: p.route, page: p.page, pages: p.pages, entryIds: p.entryIds, prev: p.prev, next: p.next }));
+
+describe("an author's archive", () => {
+  it("lists each credited author's published entries in the collection's order, a page at a time, co-written ones in each", () => {
+    const s = blog();
+    expect(hasAuthorArchives(s.collections.posts.settings)).toBe(true);
+    expect(authorPages(s)).toEqual([
+      { authorId: 'au_ana1', route: '/blog/author/ana/', page: 1, pages: 2, entryIds: ['en_ana'], prev: undefined, next: '/blog/author/ana/page/2/' },
+      { authorId: 'au_ana1', route: '/blog/author/ana/page/2/', page: 2, pages: 2, entryIds: ['en_both'], prev: '/blog/author/ana/', next: undefined },
+      { authorId: 'au_sam1', route: '/blog/author/sam/', page: 1, pages: 2, entryIds: ['en_sam'], prev: undefined, next: '/blog/author/sam/page/2/' },
+      { authorId: 'au_sam1', route: '/blog/author/sam/page/2/', page: 2, pages: 2, entryIds: ['en_both'], prev: '/blog/author/sam/', next: undefined }
+    ]);
+    // The category with Ana's slug as its ID keeps its own archive, and the index stays the collection's.
+    expect(archivePages(s).some((p) => p.term?.id === 'ana' && p.route === '/blog/category/ana/')).toBe(true);
+    expect(collectionIndexRoutes(s)).toEqual({ posts: '/blog/' });
+    expect(archivePages(s).filter((p) => isIndexArchive(p)).map((p) => p.route)).toEqual(['/blog/', '/blog/page/2/', '/blog/page/3/', '/blog/page/4/']);
+    // An author's archive is no link of the term kind: a page reading its address back finds nothing there.
+    expect(Object.hasOwn(linkRoutes(s), '/blog/author/ana/')).toBe(false);
+    expect(archiveWords(s, archivePages(s).find((p) => p.authorId === 'au_ana1' && p.page === 2)!)).toMatchObject({
+      heading: 'Ana Ruiz',
+      name: 'Ana Ruiz – Page 2 of 2',
+      description: 'Posts by Ana Ruiz, from Riverside Bakery.'
+    });
+  });
+
+  it('follows the collection’s own order and leaves out a retired author never, a removed credit always', () => {
+    const s = run(
+      blog(),
+      { type: 'entry.reorder', collectionId: 'posts', entryIds: ['en_both', 'en_ana', 'en_sam', 'en_guest', 'en_draft'] } as EditOperation,
+      { type: 'author.update', authorId: 'au_sam1', retired: true } as EditOperation
+    );
+    expect(authorPages(s).filter((p) => p.authorId === 'au_ana1').map((p) => p.entryIds)).toEqual([['en_both'], ['en_ana']]);
+    expect(authorPages(s).some((p) => p.authorId === 'au_sam1')).toBe(true);
+    // Publishing the draft gives Dee an archive; taking the credit away takes it.
+    const dee = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft', draft: false } as EditOperation);
+    expect(authorPages(dee).find((p) => p.authorId === 'au_dee1')?.route).toBe('/blog/author/dee/');
+    const gone = run(dee, { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft', authors: [{ credit: 'Dee' }] } as EditOperation);
+    expect(authorPages(gone).some((p) => p.authorId === 'au_dee1')).toBe(false);
+  });
+
+  it('is on by default for articles, off for records, and either as the collection says', () => {
+    const off = run(blog(), { type: 'collection.update', collectionId: 'posts', authorArchives: false } as EditOperation);
+    expect(off.collections.posts.settings.authorArchives).toBe(false);
+    expect(authorPages(off)).toEqual([]);
+    // Term archives off leaves the authors' on.
+    const noTerms = run(blog(), { type: 'collection.update', collectionId: 'posts', termArchives: false } as EditOperation);
+    expect(authorPages(noTerms).length).toBe(4);
+    const records = run(blog(), { type: 'collection.update', collectionId: 'posts', kind: 'structured' } as EditOperation);
+    expect(authorPages(records)).toEqual([]);
+    const opted = run(records, { type: 'collection.update', collectionId: 'posts', authorArchives: true } as EditOperation);
+    expect(authorPages(opted).length).toBe(4);
+    // Never without archive pages.
+    expect(hasAuthorArchives({ pages: { detail: true, archive: false }, authorArchives: true })).toBe(false);
+    // A hand-edited value of another kind is reported.
+    const damaged = structuredClone(blog());
+    (damaged.collections.posts.settings as unknown as Record<string, unknown>).authorArchives = 'yes';
+    expect(validateState(damaged).some((d) => d.message.includes('whether its authors have archive pages'))).toBe(true);
+  });
+
+  it('keeps the author/ folder for the archive: no grouping, page or other collection can take it', () => {
+    expect(RESERVED_GROUPING_IDS.has('author')).toBe(true);
+    expect(() =>
+      run(blog(), { type: 'collection.update', collectionId: 'posts', taxonomies: { author: { label: 'Writers', terms: {} } } } as EditOperation)
+    ).toThrow(/"author" can't be a grouping ID/);
+    expect(() => run(blog(), { type: 'page.create', title: 'Ana', route: '/blog/author/ana/' } as EditOperation)).toThrow(
+      /archive pages/
+    );
+    expect(() => run(blog(), { type: 'collection.create', collectionId: 'writers', route: '/blog/author/' } as EditOperation)).toThrow(
+      /archive pages/
+    );
+    // Kept whether its authors' archives are on or not.
+    const off = run(blog(), { type: 'collection.update', collectionId: 'posts', authorArchives: false } as EditOperation);
+    expect(() => run(off, { type: 'page.create', title: 'Ana', route: '/blog/author/ana/' } as EditOperation)).toThrow(/archive pages/);
+    // Any slug an address can have is read as an author's archive address, in any script.
+    expect(archivePathTail('/blog/', '/blog/author/ана/page/2/')).toBe('author/ана/page/2/');
+    expect(authorArchiveTail('/blog/', '/blog/author/ана/page/2/')).toEqual({ slug: 'ана', page: 2 });
+    expect(archivePathTail('/blog/', '/blog/author/a/b/')).toBeNull();
+  });
+
+  it('stops before an address something else holds, as every archive series does', () => {
+    const s = structuredClone(blog());
+    // A page made by hand before the folder was kept, at the second page's address.
+    const res = applyOperations(s, [{ type: 'page.create', title: 'Old', route: '/old-page/' } as EditOperation]);
+    const pageId = (res.results[0] as { pageId: string }).pageId;
+    res.state.pages[pageId].route = '/blog/author/ana/page/2/';
+    const ana = authorPages(res.state).filter((p) => p.authorId === 'au_ana1');
+    expect(ana).toEqual([expect.objectContaining({ route: '/blog/author/ana/', pages: 1, next: undefined })]);
+  });
+
+  it("is introduced by the author's portrait, role, bio and profile links, above the entries, in the website", () => {
+    const s = blog();
+    const files = generateProject(publishedState(s));
+    const ana = files.get(archiveFile('/blog/author/ana/'))!;
+    expect(ana).toContain('<p class="so-archive__eyebrow">');
+    expect(ana).toContain('{"Author"}');
+    expect(ana).toContain('<h1 class="so-archive__heading">{"Ana Ruiz"}</h1>');
+    expect(ana).toContain('<p class="so-archive__role">{"Head baker"}</p>');
+    // The bio is text, a paragraph for each run between blank lines: markup in it is shown as written.
+    expect(ana).toContain('<p class="so-archive__bio">{"Writes about \\u003cb>bread\\u003c/b>."}</p>');
+    expect(ana).toContain('<p class="so-archive__bio">{"And about rye."}</p>');
+    expect(ana).not.toContain('<b>bread</b>.</p>');
+    // Each profile once, the website first.
+    expect(ana).toContain(
+      '<ul class="so-archive__links"><li><a href="https://ana.example/" rel="me">{"ana.example"}</a></li><li><a href="https://bsky.app/profile/ana" rel="me">{"bsky.app"}</a></li></ul>'
+    );
+    expect(ana).toMatch(/<SoImage image=\{\{"src":"\/assets\/ana-1a2b3c4d\.jpg","alt":"",[^}]*"decorative":true\}\} sizes="6rem" eager class="so-archive__avatar" \/>/);
+    expect(ana).toContain('import SoImage from');
+    expect(ana.indexOf('so-archive__author"')).toBeLessThan(ana.indexOf('so-archive__card'));
+    // It leads back to the collection's index, and its page links stay within the author's pages.
+    expect(ana).toMatch(/<a href=\{resolve\("\/blog\/"\)\}>\{"Posts"\}<\/a>/);
+    expect(ana).toContain('"/blog/author/ana/page/2/"');
+    expect(ana).not.toContain('"/blog/page/2/"');
+    expect(ana).toContain('.so-archive__author {');
+    // Sam has no portrait or profile: no introduction, and none of its styles.
+    const sam = files.get(archiveFile('/blog/author/sam/'))!;
+    expect(sam).toContain('<h1 class="so-archive__heading">{"Sam Lee"}</h1>');
+    expect(sam).not.toContain('so-archive__author');
+    expect(sam).not.toContain('so-archive__avatar');
+    // In its own design too, above the layout.
+    const designed = run(s, { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation);
+    const own = generateProject(publishedState(designed)).get(archiveFile('/blog/author/ana/'))!;
+    expect(own).toContain('<p class="so-archive__role">{"Head baker"}</p>');
+    expect(own.indexOf('so-archive__role')).toBeLessThan(own.indexOf('</header>'));
+  });
+
+  it('is in the sitemap, every page of it', () => {
+    const xml = generateSitemap(publishedState(blog()))!;
+    for (const route of ['/blog/author/ana/', '/blog/author/ana/page/2/', '/blog/author/sam/'])
+      expect(xml).toContain(`<loc>https://example.com${route}</loc>`);
+    expect(xml).not.toContain('/blog/author/dee/');
+    expect(xml).not.toContain('/blog/author/noor/');
+  });
+
+  it('names its versions in the linked collections where the author has an archive too, and no others', () => {
+    const s = run(
+      blog(),
+      {
+        type: 'collection.create',
+        collectionId: 'actualites',
+        name: 'Actualités',
+        route: '/fr/actualites/',
+        language: 'fr',
+        linkTranslationTo: 'posts'
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'actualites',
+        entryId: 'en_pain',
+        title: 'Pain',
+        slug: 'pain',
+        publishedAt: '2026-11-02',
+        draft: false,
+        authors: [{ authorId: 'au_ana1' }]
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'actualites',
+        entryId: 'en_brouillon',
+        title: 'Brouillon',
+        slug: 'brouillon',
+        publishedAt: '2026-11-02',
+        draft: true,
+        authors: [{ authorId: 'au_sam1' }]
+      } as EditOperation
+    );
+    const files = generateProject(publishedState(s));
+    const tags = (file: string) =>
+      [...files.get(file)!.matchAll(/<link rel="alternate" hreflang="([^"]+)" href=\{"([^"]+)"\} \/>/g)].map((m) => [m[1], m[2]]);
+    const anaSet = [
+      ['fr', 'https://example.com/fr/actualites/author/ana/'],
+      ['en', 'https://example.com/blog/author/ana/'],
+      ['x-default', 'https://example.com/blog/author/ana/']
+    ];
+    expect(tags(archiveFile('/blog/author/ana/'))).toEqual(anaSet);
+    expect(tags(archiveFile('/fr/actualites/author/ana/'))).toEqual(anaSet);
+    // Sam's French credit is on a draft: no version to name. A later page names none either.
+    expect(tags(archiveFile('/blog/author/sam/'))).toEqual([]);
+    expect(tags(archiveFile('/blog/author/ana/page/2/'))).toEqual([]);
+    const fr = files.get(archiveFile('/fr/actualites/author/ana/'))!;
+    expect(fr).toContain('{"Auteur"}');
+    const xml = generateSitemap(publishedState(s))!;
+    const body = xml.match(/<url><loc>https:\/\/example\.com\/fr\/actualites\/author\/ana\/<\/loc>([\s\S]*?)<\/url>/)![1];
+    expect([...body.matchAll(/hreflang="([^"]+)" href="([^"]+)"/g)].map((m) => [m[1], m[2]])).toEqual(anaSet);
+  });
+});
+
+describe("an author's archive's old addresses", () => {
+  const sent = (s: ProjectState) => Object.fromEntries(liveRedirects(publishedState(s)).map((r) => [r.from, r.to]));
+  const rename = (slug: string, authorId = 'au_ana1') => ({ type: 'author.update', authorId, slug }) as EditOperation;
+
+  it('send visitors on to the same page at a new slug, once an export delivered them', () => {
+    const moved = run(exported(blog()), rename('ana-ruiz'));
+    expect(moved.site.redirects).toEqual(
+      expect.arrayContaining([
+        { from: '/blog/author/ana/', to: '/blog/author/ana-ruiz/', archiveOf: 'posts' },
+        { from: '/blog/author/ana/page/2/', to: '/blog/author/ana-ruiz/page/2/', archiveOf: 'posts' }
+      ])
+    );
+    expect(sent(moved)).toMatchObject({ '/blog/author/ana/': '/blog/author/ana-ruiz/' });
+    // An old address the collection keeps in its own author folder is its own: the project reports nothing.
+    expect(validateState(moved).filter((d) => d.code === 'ARCHIVE_ADDRESS_TAKEN')).toEqual([]);
+    // Renamed again, the oldest address goes straight to the newest, never through the one between.
+    const again = run(exported(moved), rename('ruiz'));
+    expect(sent(again)).toMatchObject({
+      '/blog/author/ana/': '/blog/author/ruiz/',
+      '/blog/author/ana-ruiz/': '/blog/author/ruiz/',
+      '/blog/author/ana/page/2/': '/blog/author/ruiz/page/2/'
+    });
+    // Back to the first slug, the archive takes its address back; the delivered ones between lead to it.
+    const back = run(again, rename('ana'));
+    expect((back.site.redirects ?? []).some((r) => r.from === '/blog/author/ana/')).toBe(false);
+    expect(sent(back)).toEqual({ '/blog/author/ana-ruiz/': '/blog/author/ana/', '/blog/author/ana-ruiz/page/2/': '/blog/author/ana/page/2/' });
+  });
+
+  it('are not kept when no export ever delivered them', () => {
+    const moved = run(blog(), rename('ana-ruiz'));
+    expect(moved.site.redirects ?? []).toEqual([]);
+  });
+
+  it('give way to another author who takes the slug, and follow the newest occupant once it was delivered', () => {
+    const renamed = run(exported(blog()), rename('ana-ruiz'));
+    const taken = run(renamed, rename('ana', 'au_sam1'));
+    // Sam's archive is what the website has at the address now.
+    expect(authorPages(taken).find((p) => p.authorId === 'au_sam1')?.route).toBe('/blog/author/ana/');
+    expect(sent(taken)['/blog/author/ana/']).toBeUndefined();
+    // Delivered there, then renamed: the address follows Sam.
+    const left = run(exported(taken), rename('sam-lee', 'au_sam1'));
+    expect(sent(left)).toMatchObject({ '/blog/author/ana/': '/blog/author/sam-lee/' });
+  });
+
+  it('follow the collection when it moves, its slug and all, and stay with the author when it moves back', () => {
+    const moved = run(exported(blog()), { type: 'collection.update', collectionId: 'posts', route: '/journal/' } as EditOperation);
+    expect(sent(moved)).toMatchObject({
+      '/blog/author/ana/': '/journal/author/ana/',
+      '/blog/author/ana/page/2/': '/journal/author/ana/page/2/',
+      '/blog/author/sam/': '/journal/author/sam/'
+    });
+    // An author renamed after an earlier rename and a move: the alias kept for the first slug follows both.
+    const renamed = run(exported(blog()), rename('ana-ruiz'));
+    const thenMoved = run(renamed, { type: 'collection.update', collectionId: 'posts', route: '/journal/' } as EditOperation);
+    expect(sent(thenMoved)).toMatchObject({ '/blog/author/ana/': '/journal/author/ana-ruiz/' });
+    // Moved away, renamed, moved back: the first slug's address still leads to the author.
+    const away = run(exported(blog()), { type: 'collection.update', collectionId: 'posts', route: '/journal/' } as EditOperation);
+    const home = run(away, rename('ana-ruiz'), { type: 'collection.update', collectionId: 'posts', route: '/blog/' } as EditOperation);
+    expect(sent(home)).toMatchObject({ '/blog/author/ana/': '/blog/author/ana-ruiz/' });
+    // While Sam's address, unchanged, is the archive's again.
+    expect((home.site.redirects ?? []).some((r) => r.from === '/blog/author/sam/')).toBe(false);
+  });
+});
