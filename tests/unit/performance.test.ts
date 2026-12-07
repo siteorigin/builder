@@ -338,7 +338,8 @@ describe('a page’s part of the performance report', () => {
   });
 
   it('never flags a first-screen picture or a lazy one as eager offscreen (#4554)', () => {
-    const only = (at: Partial<SampledImage>) => codes(sample({ images: [image('/assets/a.jpg', { slotWidth: null, sizes: null, fileWidth: null, ...at })] }));
+    const only = (at: Partial<SampledImage>) =>
+      codes(sample({ images: [image('/assets/a.jpg', { slotWidth: null, sizes: null, fileWidth: null, ...at })] }));
     expect(only({ inView: true, loading: 'eager' })).not.toContain('PERF_OFFSCREEN_EAGER');
     expect(only({ inView: false, loading: 'lazy' })).not.toContain('PERF_OFFSCREEN_EAGER');
     expect(only({ inView: true, loading: 'lazy' })).not.toContain('PERF_OFFSCREEN_EAGER');
