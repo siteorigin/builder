@@ -344,6 +344,8 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
     await left(1002, '2 new notes from Ann');
     await expect.poll(shown).toEqual(['2 new notes from Ann']);
     // One that merely ran out of time is held while pointed at, as any notice is.
+    // The pointer is already where it appeared: moved off and back, so it is seen to arrive.
+    await page.mouse.move(0, 0);
     await notice('2 new notes').hover();
     await page.evaluate(`so.setState({ toasts: [] })`);
     expect(await shown()).toEqual(['2 new notes from Ann']);
