@@ -305,13 +305,31 @@ export function videoPlayerSvelte(instrument = false): string {
 	let choice = $state('');
 	/** The clip and the way it plays: another of either is another element. */
 	const clip = $derived(fileSrc + ' ' + playback);
+	/**
+	 * The clip's address as the server wrote it into the page. A file of the site is a path relative to the page there and
+	 * from the site's root here: writing the other string would load the clip again, cutting off its first play.
+	 */
+	let served = $state('');
+	const clipSrc = $derived(served && sameFile(served, fileSrc) ? served : fileSrc);
+	/** How many times the clip has started loading: a new load stops it, so a loop that should play plays again. */
+	let loads = $state(0);
 	// Another element starts from nothing the visitor chose for the last one, paused until it plays.
 	$effect.pre(() => {
 		void clip;
 		choice = '';
 		paused = true;
+		served = '';
 	});
+	/** Whether two addresses name the same file, as this page finds them. */
+	function sameFile(a, b) {
+		try {
+			return new URL(a, document.baseURI).href === new URL(b, document.baseURI).href;
+		} catch {
+			return false;
+		}
+	}
 	onMount(() => {
+		served = media?.getAttribute('src') ?? '';
 		${
       instrument
         ? 'ready = true;'
@@ -336,13 +354,15 @@ export function videoPlayerSvelte(instrument = false): string {
 		const el = media;
 		// Read every time, so asking for reduced motion is heard however the clip came to be playing.
 		const calm = reduced;
+		// And again after each new load of the clip, which stops it.
+		void loads;
 		if (!el || !ready) return;
 		// The button says what the element is doing, even one a visitor started with its own controls before now.
 		paused = el.paused;
 		${instrument ? 'if (!live) return void el.pause();\n\t\t' : ''}if (!loop) return;
 		if (choice ? choice === 'pause' : calm) return void el.pause();
 		// A browser that refuses to start it leaves it paused, its button offering Play.
-		el.play()?.catch?.(() => {});
+		if (el.paused) el.play()?.catch?.(() => {});
 	});
 	// The button does what it says at once, whatever paused the clip (the system's own media keys too).
 	function toggle() {
@@ -365,7 +385,7 @@ export function videoPlayerSvelte(instrument = false): string {
 			<video
 				bind:this={media}
 				class="so-video__media"
-				src={fileSrc}
+				src={clipSrc}
 				poster={posterSrc}
 				aria-label={titled || undefined}
 				controls={!loop || !ready}
@@ -373,6 +393,7 @@ export function videoPlayerSvelte(instrument = false): string {
 				{loop}
 				playsinline
 				preload="metadata"
+				onloadstart={() => loads++}
 				onplay={() => (paused = false)}
 				onpause={() => (paused = true)}${inert}
 			></video>
