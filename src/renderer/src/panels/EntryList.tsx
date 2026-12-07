@@ -1,6 +1,6 @@
 import './EntryList.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { AlertTriangle, ChevronRight, FileText, Newspaper, Plug, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { AlertTriangle, ChevronRight, FileText, Newspaper, Plug, Plus, RefreshCw, Search, Settings2, X } from 'lucide-react';
 import type { Collection } from '@shared/types';
 import { getState, setState, useStore } from '../store';
 import { shellRole } from '../lib/remote-session';
@@ -17,6 +17,7 @@ import { entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun }
 import {
   emptyCollectionNote,
   emptyCollectionTitle,
+  emptyNeedsFields,
   entryListAnnouncement,
   entryListCountLine,
   entryListNoMatch,
@@ -24,10 +25,11 @@ import {
   firstEntryLabel
 } from '../lib/entry-list';
 import { syncSourceNow } from '../lib/source-sync';
-import { cancelNewEntry, dropEmptyNewEntry, newEntryOf, newEntryShownAt, startNewEntry, takesNewEntry } from '../lib/new-entry';
+import { cancelNewEntry, dropEmptyNewEntry, newEntryOf, newEntryShownAt, openSaved, startNewEntry, takesNewEntry } from '../lib/new-entry';
 import { openInContent } from '../lib/actions';
 import { entryPicture } from './PostsPanel';
 import { NewEntryForm } from './NewEntryForm';
+import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 
 /** What a find matched besides the title, in the words of the field it matched ("Role: Director", "By Ana Lima"). */
 function matchLine(r: PostRow, words: string[]): { node: React.ReactNode; text: string } | null {
@@ -314,6 +316,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
       onCancel={cancelAdd}
     />
   );
+  const needsFields = role === null && emptyNeedsFields(collection, canAdd, fromSource);
+  const [schema, setSchema] = useState(false);
   const sourceName = source?.name;
   // A failure is old news while a sync is trying again.
   const shownFailure = syncingHere ? undefined : failure;
@@ -405,6 +409,11 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
             {addForm}
             {/* Its first action, in the form's place while its own form shows; beside another collection's. */}
             {!adding && newButton(firstEntryLabel(collection))}
+            {needsFields && !adding && (
+              <button type="button" className="btn" data-testid="entry-list-add-fields" onClick={() => void openSaved().then((ok) => ok && setSchema(true))}>
+                <Settings2 aria-hidden="true" /> Add fields
+              </button>
+            )}
             {syncButton(true)}
           </div>
         ) : (
@@ -607,6 +616,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
           </>
         )}
       </section>
+      {schema && <CollectionSchemaDialog collectionId={id} at="fields" onClose={() => setSchema(false)} />}
     </div>
   );
 }
