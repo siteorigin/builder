@@ -52,6 +52,7 @@ import {
   WRITES_AT_ONCE
 } from './fsutil';
 import { designAt, textOfBytes } from './edited-design';
+import { keepPageCopies, wipedPages } from './page-recovery';
 import { putRunFile, readRunFile, runFileHash } from './run-files';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
 import { isApiEndpointFile } from '@shared/endpoints';
@@ -480,6 +481,11 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
     return true;
   };
   stillAllowed();
+  // A page this change empties, or takes more than half the nodes of, is kept as it is on disk first (#4572), each
+  // copy flushed before the journal that could finish the change takes its place. Best-effort: never stops the save.
+  // A page whose file is already gone has nothing on disk to keep.
+  const wiped = wipedPages(session.state, next, Object.keys(changed)).filter((p) => !opts.absent?.has(p.path));
+  if (wiped.length) await keepPageCopies(session.dir, wiped, session.docs);
   let changedFiles: string[];
   // Files replaced or removed so far: a change stopped before the first one has changed nothing on disk.
   let installed = 0;
