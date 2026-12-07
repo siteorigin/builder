@@ -99,8 +99,12 @@
     box-shadow: var(--shadow-lg);
     font-size: 13px;
   }
+  /* Out of a crop or screenshot, but still focused: hidden by its visibility it would lose the keyboard (or never take
+     it, opened while the pin's crop is taken). Nor is it what the capture finds over the page beside it. */
   html.region-capturing .comment-pin-editor {
-    visibility: hidden !important;
+    opacity: 0 !important;
+    transition: none !important;
+    pointer-events: none !important;
   }
   .comment-pin-head {
     display: flex;

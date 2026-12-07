@@ -261,8 +261,6 @@ const localWorkspaceState = shape({
   chatDrafts: opt(recordOf(str)),
   chatImages: opt(recordOf(strings)),
   chatTextFiles: opt(recordOf(arrayOf(shape({ id: str, name: str, text: str })))),
-  chatScreenshots: opt(recordOf(list)),
-  commentPins: opt(shape({ next: num, pins: list })),
   chatSiteGrants: opt(recordOf(oneOf(true))),
   chatConversation: opt(str),
   chatMode: opt(oneOf('edit', 'ask')),
