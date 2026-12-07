@@ -1,14 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Keepalive, KEEPALIVE_INTERVAL_MS, KEEPALIVE_PING, KEEPALIVE_PONG, KEEPALIVE_TIMEOUT_MS } from '../../src/shared/live/keepalive';
+import {
+  Keepalive,
+  KEEPALIVE_INTERVAL_MS,
+  KEEPALIVE_PING,
+  KEEPALIVE_PONG,
+  KEEPALIVE_RELAY_TIMEOUT_MS,
+  KEEPALIVE_TIMEOUT_MS
+} from '../../src/shared/live/keepalive';
 import { parseFrame } from '../../src/shared/live/messages';
 
-/** The keepalive's watchdog (#4649), on a clock the test moves a millisecond at a time. */
+/**
+ * The keepalive's watchdog (#4649), on clocks the test moves a millisecond at a time: the monotonic clock and the wall
+ * clock move together unless a test moves one alone.
+ */
 
 let now = 0;
+let wall = 1_000_000;
 beforeEach(() => {
   now = 0;
+  wall = 1_000_000;
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   vi.spyOn(performance, 'now').mockImplementation(() => now);
+  vi.spyOn(Date, 'now').mockImplementation(() => wall);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -19,10 +32,12 @@ afterEach(() => {
 function advance(ms: number) {
   for (let i = 0; i < ms; i++) {
     now++;
+    wall++;
     vi.advanceTimersByTime(1);
   }
 }
 
+/** Interval 30, timeout 70: a ping sent once the socket is quiet past the timeout has 10 to be answered. */
 function watched(options: { buffered?: () => number } = {}) {
   const log = { pings: 0, dead: 0 };
   const keepalive = new Keepalive({
@@ -37,8 +52,10 @@ function watched(options: { buffered?: () => number } = {}) {
 }
 
 describe('the keepalive', () => {
-  it('allows two missed pings and a little over before a socket is taken for dead', () => {
-    expect(KEEPALIVE_TIMEOUT_MS).toBeGreaterThan(2 * KEEPALIVE_INTERVAL_MS);
+  it('pings every 30 s; a host or guest gives up after 70 s of silence, the relay after one ping more', () => {
+    expect(KEEPALIVE_INTERVAL_MS).toBe(30_000);
+    expect(KEEPALIVE_TIMEOUT_MS).toBe(70_000);
+    expect(KEEPALIVE_RELAY_TIMEOUT_MS).toBe(100_000);
     // Neither is a frame of the protocol: nothing that parses frames ever takes one for one.
     for (const text of [KEEPALIVE_PING, KEEPALIVE_PONG]) {
       expect(parseFrame('host-to-relay', text).ok).toBe(false);
@@ -47,22 +64,25 @@ describe('the keepalive', () => {
   });
 
   it('pings on the interval and calls a socket that hears nothing dead once, at the timeout', () => {
-    const { log } = watched();
+    const { keepalive, log } = watched();
     advance(29);
     expect(log.pings).toBe(0);
     advance(1);
     expect(log.pings).toBe(1);
     advance(30);
     expect(log.pings).toBe(2);
+    advance(9);
     expect(log.dead).toBe(0);
-    advance(10);
+    advance(1);
     expect(log.dead).toBe(1);
-    // Stopped: nothing more is sent or called.
+    // Stopped for good: no timer left, and starting again does nothing.
+    expect(vi.getTimerCount()).toBe(0);
+    keepalive.start();
     advance(1000);
     expect(log).toEqual({ pings: 2, dead: 1 });
   });
 
-  it('counts anything heard as alive, however long the socket has been open', () => {
+  it('counts anything heard as alive, from the moment it is heard', () => {
     const { keepalive, log } = watched();
     for (let i = 0; i < 20; i++) {
       advance(50);
@@ -70,34 +90,71 @@ describe('the keepalive', () => {
     }
     expect(log.dead).toBe(0);
     expect(log.pings).toBeGreaterThanOrEqual(30);
-    advance(70);
+    advance(69);
+    expect(log.dead).toBe(0);
+    advance(1);
     expect(log.dead).toBe(1);
   });
 
-  it('is not taken for dead while what it sends is still leaving, and is once that stops', () => {
-    let queued = 10_000;
+  it('keeps a socket whose queue is going down, never past twice the timeout without a word', () => {
+    let queued = 1_000_000;
     const { log } = watched({ buffered: () => queued });
-    for (let i = 0; i < 10; i++) {
+    // Draining all along: alive until the cap, then dead once a ping has gone unanswered.
+    for (let i = 0; i < 4; i++) {
       advance(30);
-      queued -= 500;
+      queued -= 1000;
     }
     expect(log.dead).toBe(0);
-    advance(100);
+    for (let i = 0; i < 2; i++) {
+      advance(10);
+      queued -= 1000;
+    }
     expect(log.dead).toBe(1);
   });
 
-  it('checks once against the real silence when its timer fires late, as after the computer slept', () => {
-    const { log } = watched();
-    // The clock moves on with no timer running (the computer asleep), then the timer due at 30 ms fires.
-    now += 500;
-    advance(30);
+  it('does not count a queue that is growing, nor one that has stopped moving', () => {
+    let queued = 0;
+    const { log } = watched({ buffered: () => queued });
+    for (let i = 0; i < 7; i++) {
+      advance(10);
+      queued += 1000;
+    }
     expect(log.dead).toBe(1);
-    expect(log.pings).toBe(0);
+  });
+
+  it('gives a timer that fires late a ping and its time to be answered, as after the computer slept', () => {
+    const { keepalive, log } = watched();
+    // The clocks move on with no timer running, then the timer due at 30 fires: it pings rather than giving up.
+    now += 500;
+    wall += 500;
+    advance(30);
+    expect(log).toEqual({ pings: 1, dead: 0 });
+    // Answered: alive.
+    keepalive.heard();
+    advance(60);
+    expect(log.dead).toBe(0);
+    // Late again, and not answered this time: dead once the ping has had its time.
+    now += 500;
+    wall += 500;
+    advance(9);
+    expect(log.dead).toBe(0);
+    advance(11);
+    expect(log.dead).toBe(1);
+  });
+
+  it('counts time the monotonic clock missed, as a Linux computer’s while it slept', () => {
+    const { log } = watched();
+    wall += 500;
+    advance(30);
+    expect(log).toEqual({ pings: 1, dead: 0 });
+    advance(10);
+    expect(log.dead).toBe(1);
   });
 
   it('does nothing once stopped, and starts only once', () => {
     const { keepalive, log } = watched();
     keepalive.stop();
+    expect(vi.getTimerCount()).toBe(0);
     keepalive.start();
     advance(1000);
     expect(log).toEqual({ pings: 0, dead: 0 });

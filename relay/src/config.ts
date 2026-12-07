@@ -1,4 +1,4 @@
-import { KEEPALIVE_TIMEOUT_MS } from '../../src/shared/live/keepalive';
+import { KEEPALIVE_RELAY_TIMEOUT_MS } from '../../src/shared/live/keepalive';
 import { MAX_HOST_GRACE_MS } from '../../src/shared/live/limits';
 import type { EditorialMailbox } from './editorial-mailbox';
 import type { SessionRoom } from './session-room';
@@ -75,7 +75,7 @@ export function relayConfig(env: Env): RelayConfig {
     handshakeTimeoutMs: millis(env.HANDSHAKE_TIMEOUT_MS, 30 * SECOND, 5 * MINUTE),
     previewHeadTimeoutMs: millis(env.PREVIEW_HEAD_TIMEOUT_MS, 30 * SECOND, 5 * MINUTE),
     previewIdleTimeoutMs: millis(env.PREVIEW_IDLE_TIMEOUT_MS, 30 * SECOND, 5 * MINUTE),
-    keepaliveTimeoutMs: millis(env.KEEPALIVE_TIMEOUT_MS, KEEPALIVE_TIMEOUT_MS, 10 * MINUTE)
+    keepaliveTimeoutMs: millis(env.KEEPALIVE_TIMEOUT_MS, KEEPALIVE_RELAY_TIMEOUT_MS, 10 * MINUTE)
   };
 }
 

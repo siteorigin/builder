@@ -117,6 +117,8 @@ const takesCursor = (ws: WebSocket, cursor: unknown) => (cursor ? ws.bufferedAmo
 /** Whether a pointer's position is larger than the relay passes on (MAX_CURSOR_BYTES). */
 const oversizedCursor = (cursor: unknown) => cursor !== null && utf8Length(JSON.stringify(cursor)) > MAX_CURSOR_BYTES;
 const expiryCode = (problem: ExpiryProblem): ProtocolErrorCode => (problem.code === 'ENDED' ? 'WRONG_STATE' : 'INVALID_FRAME');
+/** How often a socket's last frame is written to its attachment (see heard): at most this far behind after hibernation. */
+const HEARD_CHECKPOINT_MS = 10_000;
 const frameErrorCode = (error: FrameError): ProtocolErrorCode =>
   error.code === 'TOO_LARGE' ? 'TOO_LARGE' : error.code === 'INVALID' && error.path === 'version' ? 'UNSUPPORTED_VERSION' : 'INVALID_FRAME';
 /** What a refused frame is told: a version it cannot speak names the one this relay does (#4207), whatever the schema says. */
@@ -234,7 +236,7 @@ export class SessionRoom extends DurableObject<Env> {
     this.wake(Date.now());
     const heard = this.live(ws);
     if (!heard) return;
-    this.heardAt.set(heard.connectionId, Date.now());
+    this.heard(ws, heard, Date.now());
     this.expireDue(Date.now());
     const attachment = this.live(ws);
     if (!attachment) return;
@@ -957,7 +959,7 @@ export class SessionRoom extends DurableObject<Env> {
     const next = silence === null ? due : Math.min(due ?? Infinity, silence);
     // While sockets are watched the alarm is never put later: an earlier one only checks them a little early, and is
     // not written again for every frame that moves a deadline on.
-    const keep = silence !== null && typeof this.alarmAt === 'number' && this.alarmAt < next;
+    const keep = silence !== null && next !== null && typeof this.alarmAt === 'number' && this.alarmAt < next;
     if (next !== this.alarmAt && !keep) {
       this.alarmAt = next;
       const write = next === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(next);
@@ -1091,9 +1093,23 @@ export class SessionRoom extends DurableObject<Env> {
   }
 
   /** When a socket last said anything: a frame, a ping the runtime answered, or being established. */
+  /**
+   * A socket sent a frame: kept in memory, and written to its attachment once every HEARD_CHECKPOINT_MS, so the room
+   * still knows roughly when after it hibernates (a socket busy sending frames may have its pings queued behind them).
+   */
+  private heard(ws: WebSocket, attachment: SocketAttachment, now: number): void {
+    this.heardAt.set(attachment.connectionId, now);
+    if (
+      (attachment.phase === 'host' || attachment.phase === 'guest') &&
+      now - (attachment.heard ?? attachment.since ?? 0) >= HEARD_CHECKPOINT_MS
+    )
+      writeAttachment(ws, { ...attachment, heard: now });
+  }
+
   private lastHeard(ws: WebSocket, attachment: SocketAttachment): number {
     return Math.max(
       attachment.since ?? 0,
+      attachment.heard ?? 0,
       this.heardAt.get(attachment.connectionId) ?? 0,
       this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0
     );

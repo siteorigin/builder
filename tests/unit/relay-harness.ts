@@ -10,6 +10,7 @@ import { generateHostKeyPair, previewHostLabel, signHostChallenge, toBase64Url, 
 import type { SessionDuration } from '../../src/shared/live/expiry';
 import { LIVE_PROTOCOL_VERSION, PREVIEW_CHUNK_BYTES, type GuestRole } from '../../src/shared/live/limits';
 import { encodeFrame, type Direction, type Frame, type FrameOf } from '../../src/shared/live/messages';
+import { KEEPALIVE_INTERVAL_MS, KEEPALIVE_PING } from '../../src/shared/live/keepalive';
 import { previewChunkCost } from '../../src/shared/live/preview';
 import { PREVIEW_ADMISSION_PATH, roomPreviewOrigin } from '../../src/shared/live/relay-url';
 
@@ -326,6 +327,22 @@ export class Peer<In extends Incoming, Out extends Outgoing> {
     const encoded = encodeFrame(direction as Direction, frame as never);
     if (!encoded.ok) throw new Error(`Test frame is not valid: ${encoded.error.message}`);
     this.ws.send(encoded.frame);
+  }
+
+  /**
+   * Ping on an interval, as a live host or guest does once it has its place (keepalive.ts), until the socket closes:
+   * a peer a long script keeps open is otherwise taken for dead by the relay.
+   */
+  keepAlive(intervalMs = KEEPALIVE_INTERVAL_MS): void {
+    const timer = setInterval(() => {
+      if (this.closeEvent) return clearInterval(timer);
+      try {
+        this.ws.send(KEEPALIVE_PING);
+      } catch {
+        clearInterval(timer);
+      }
+    }, intervalMs);
+    timer.unref?.();
   }
 
   /** Send raw text or bytes, as a misbehaving peer would. */

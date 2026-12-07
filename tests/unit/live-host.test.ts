@@ -2786,25 +2786,30 @@ describe('collaborators’ pointers in the editor (#4645)', () => {
 
 describe('keepalive (#4649)', () => {
   const PONG = JSON.parse(KEEPALIVE_PONG) as FrameOf<'relay-to-host'>;
+  const ref = { owner: { kind: 'page' as const, id: 'pg_home' }, instancePath: [], nodeId: 'n_title' };
+  const cursor: Cursor = { previewPath: '/', page: { x: 0.5, y: 0.25 }, target: { ref, x: 0.1, y: 0.9 } };
+  const pinged = (socket: FakeSocket) => socket.sent.filter((f) => (f.type as string) === 'keepalive:ping').length;
 
   it('pings while it holds the room and takes the room back once the relay falls silent, socket still open', async () => {
-    const h = editor({ timings: { keepaliveMs: 40, silenceMs: 300 } });
+    const h = editor({ timings: { keepaliveMs: 50, silenceMs: 600 } });
     const { socket, roomId, publicKey, run } = await letIn(h);
     socket.receive({ type: 'presence:changed', participant: { kind: 'guest', guestId: 'g1' }, presence: HERE });
-    expect(h.presence.at(-1)).toMatchObject({ guests: { g1: HERE } });
-    await until(() => socket.sent.some((f) => (f.type as string) === 'keepalive:ping'), 'a ping');
-    // A pong, or any frame at all, says the connection is alive: well past the silence allowed, it still holds the room.
-    for (let i = 0; i < 8; i++) {
-      await wait(50);
-      socket.receive(i % 2 ? PONG : roster('collaborator'));
-    }
+    socket.receive({ type: 'cursor:changed', participant: { kind: 'guest', guestId: 'g1' }, cursor });
+    await until(() => h.presence.at(-1)?.cursors.g1, 'the pointer');
+    await until(() => pinged(socket), 'a ping');
+    // Pongs alone, then frames alone, say the connection is alive: well past the silence allowed, it still holds the room.
+    for (const frame of [PONG, roster('collaborator')])
+      for (let i = 0; i < 14; i++) {
+        await wait(50);
+        socket.receive(frame);
+      }
     expect(h.sockets).toHaveLength(1);
     expect(h.manager.state.phase).toBe('active');
     // Then nothing: the socket is never closed by the relay or the network, and is given up all the same.
     const next = await until(() => h.sockets[1], 'the reconnect');
     expect(socket.closedWith).toBe(4000);
     expect(h.manager.state.phase).toBe('reconnecting');
-    // Where the guest was is no longer known.
+    // Where the guest was, and its pointer, are no longer known.
     expect(h.presence.at(-1)).toEqual({
       workspaceKey: run.workspaceKey,
       runId: run.runId,
@@ -2823,11 +2828,11 @@ describe('keepalive (#4649)', () => {
     expect(h.sockets).toHaveLength(2);
   });
 
-  it('keeps a connection that is busy sending while what it sends is still leaving', async () => {
-    const h = host({ timings: { keepaliveMs: 40, silenceMs: 200 } });
+  it('keeps a connection that is busy sending while what it sends is still leaving, and gives it up once that stops', async () => {
+    const h = host({ timings: { keepaliveMs: 50, silenceMs: 500 } });
     const { socket } = await opened(h);
     socket.bufferedAmount = 1_000_000;
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 14; i++) {
       await wait(50);
       socket.bufferedAmount -= 50_000;
     }

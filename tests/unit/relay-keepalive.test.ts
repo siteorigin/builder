@@ -49,6 +49,24 @@ describe('the keepalive', () => {
     room.host.close();
   });
 
+  it('counts a socket’s frames as it counts its pings, before and after the room hibernates', async () => {
+    const room = await openRoom(relay);
+    const stopHost = pinging(room.host);
+    const ann = await joinGuest(relay, room.roomId);
+    await admitGuest(room.host, ann, 'collaborator');
+    const at = (x: number) => ({ pageId: 'pg_home', viewportWidth: 1280 + x, selection: null, previewPath: '/' });
+    for (let i = 0; i < 16; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      ann.guest.send('guest-to-relay', { type: 'presence:update', presence: at(i) });
+      if (i === 8) await relay.hibernate(room.roomId);
+    }
+    // Four seconds of frames and never a ping: still in the room.
+    expect(ann.guest.closeEvent).toBeNull();
+    stopHost();
+    room.host.close();
+    ann.guest.close();
+  });
+
   it('closes a guest that falls silent, keeps its place for its grace, and lets it back with its token', async () => {
     const room = await openRoom(relay);
     const stopHost = pinging(room.host);

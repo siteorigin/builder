@@ -17,8 +17,14 @@ export const KEEPALIVE_PING = '{"type":"keepalive:ping"}';
 export const KEEPALIVE_PONG = '{"type":"keepalive:pong"}';
 /** How often a connected host or guest pings. */
 export const KEEPALIVE_INTERVAL_MS = 30_000;
-/** How long a socket may go without a word before it is taken for dead: two pings missed, and time for them to arrive. */
+/** How long a host or guest may hear nothing before it takes its socket for dead: two pings missed, and time for them to arrive. */
 export const KEEPALIVE_TIMEOUT_MS = 2 * KEEPALIVE_INTERVAL_MS + 10_000;
+/**
+ * How long the relay lets a socket say nothing before it takes it for dead: one ping more than the host and guests
+ * allow, as a browser tab in the background may run its timers only once a minute, and late. The host and guests
+ * detect a dead connection first and take their places back; the relay's check is for a peer that never comes back.
+ */
+export const KEEPALIVE_RELAY_TIMEOUT_MS = KEEPALIVE_TIMEOUT_MS + KEEPALIVE_INTERVAL_MS;
 
 export interface KeepaliveOptions {
   /** Send the ping on the socket. */
@@ -26,8 +32,9 @@ export interface KeepaliveOptions {
   /** Nothing has been heard in time: the socket is dead. Called once, and the watchdog has stopped. */
   dead: () => void;
   /**
-   * What the socket still has queued to send. A queue that is going down is the far end taking data, so a socket
-   * busy sending something large is not taken for dead while what it sends is still leaving.
+   * What the socket still has queued to send. A queue that is going down may be the far end taking data, so a socket
+   * busy sending something large is not taken for dead while what it sends is still leaving, but never past twice the
+   * timeout without a word: a queue can drain into this computer's own buffers with nothing reaching the far end.
    */
   buffered?: () => number;
   intervalMs?: number;
@@ -35,23 +42,31 @@ export interface KeepaliveOptions {
 }
 
 /**
- * One socket's watchdog: it pings on the interval and calls `dead` once nothing has been heard for the timeout. Time is
- * measured by elapsed silence, not by counting timers, so a timer that fires late (after the computer slept) checks
- * once against how long it has really been. Started once the socket has its place, fed with `heard` on every message,
- * and stopped with the socket.
+ * One socket's watchdog: it pings on the interval, and calls `dead` once nothing has been heard for the timeout and a
+ * ping has since gone unanswered for the rest of the time two pings get (timeout less two intervals). Silence is time
+ * elapsed, on the monotonic clock or the wall clock, whichever says longer, not a count of timers: a timer that fires
+ * late (after the computer slept, or the process stalled) first sends a ping and gives it that long to be answered,
+ * rather than giving up a socket that never had the chance to show it is alive. Started once the socket has its
+ * place, fed with `heard` on every message, and stopped with the socket.
  */
 export class Keepalive {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
   private heardAt = 0;
+  private heardWall = 0;
   private pingedAt = 0;
+  /** The first ping sent since anything was heard, until something is. */
+  private probeAt: number | null = null;
+  private drainedAt = -Infinity;
   private lastBuffered = 0;
   private readonly intervalMs: number;
   private readonly timeoutMs: number;
+  private readonly answerMs: number;
 
   constructor(private readonly options: KeepaliveOptions) {
     this.intervalMs = options.intervalMs ?? KEEPALIVE_INTERVAL_MS;
     this.timeoutMs = options.timeoutMs ?? KEEPALIVE_TIMEOUT_MS;
+    this.answerMs = Math.max(0, this.timeoutMs - 2 * this.intervalMs);
   }
 
   /** Start watching, counting from now. Once only: a stopped watchdog stays stopped. */
@@ -59,6 +74,7 @@ export class Keepalive {
     if (this.stopped || this.timer) return;
     const now = performance.now();
     this.heardAt = this.pingedAt = now;
+    this.heardWall = Date.now();
     this.lastBuffered = this.options.buffered?.() ?? 0;
     this.arm(now);
   }
@@ -66,6 +82,8 @@ export class Keepalive {
   /** Something arrived on the socket: it is alive. */
   heard(): void {
     this.heardAt = performance.now();
+    this.heardWall = Date.now();
+    this.probeAt = null;
   }
 
   stop(): void {
@@ -74,8 +92,26 @@ export class Keepalive {
     this.timer = null;
   }
 
+  /** How long the socket has gone without showing it is alive. */
+  private quiet(now: number): number {
+    const silent = this.silent(now);
+    return silent >= 2 * this.timeoutMs ? silent : Math.min(silent, now - this.drainedAt);
+  }
+
+  /** How long since anything was heard, on whichever clock says longer: the monotonic one may stop while asleep. */
+  private silent(now: number): number {
+    return Math.max(now - this.heardAt, Date.now() - this.heardWall);
+  }
+
   private arm(now: number): void {
-    const due = Math.min(this.pingedAt + this.intervalMs, this.heardAt + this.timeoutMs);
+    const silent = this.silent(now);
+    const quiet = this.quiet(now);
+    // Quiet past the timeout, only the probe's answer is waited for; otherwise the next ping, the timeout, or the most
+    // a draining queue is allowed.
+    const due =
+      quiet < this.timeoutMs
+        ? Math.min(this.pingedAt + this.intervalMs, now + this.timeoutMs - quiet, now + 2 * this.timeoutMs - silent)
+        : (this.probeAt ?? now) + this.answerMs;
     this.timer = setTimeout(() => this.tick(), Math.max(0, due - now));
   }
 
@@ -84,21 +120,25 @@ export class Keepalive {
     if (this.stopped) return;
     const now = performance.now();
     const buffered = this.options.buffered?.() ?? 0;
-    if (buffered < this.lastBuffered) this.heardAt = now;
+    if (buffered < this.lastBuffered) this.drainedAt = now;
     this.lastBuffered = buffered;
-    if (now - this.heardAt >= this.timeoutMs) {
-      this.stop();
-      return this.options.dead();
-    }
-    if (now - this.pingedAt >= this.intervalMs) {
-      this.pingedAt = now;
-      try {
-        this.options.ping();
-      } catch {
-        // A socket that cannot take the ping says so by closing, or by staying silent until the timeout.
+    if (this.quiet(now) >= this.timeoutMs) {
+      if (this.probeAt !== null && now - this.probeAt >= this.answerMs) {
+        this.stop();
+        return this.options.dead();
       }
-      if (this.stopped) return;
+      if (this.probeAt === null) this.ping(now);
+    } else if (now - this.pingedAt >= this.intervalMs) this.ping(now);
+    if (!this.stopped) this.arm(now);
+  }
+
+  private ping(now: number): void {
+    this.pingedAt = now;
+    this.probeAt ??= now;
+    try {
+      this.options.ping();
+    } catch {
+      // A socket that cannot take the ping says so by closing, or by staying silent until the timeout.
     }
-    this.arm(now);
   }
 }

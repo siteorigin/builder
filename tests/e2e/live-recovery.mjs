@@ -289,6 +289,8 @@ try {
   step('a viewer is admitted, opens the preview, pins a note and points at the page');
   const robin = await joinGuest(relay, room.roomId, 'Robin');
   viewer = robin.guest;
+  // A live guest pings once it has its place: a raw socket kept open through the AI steps below does the same.
+  viewer.keepAlive();
   await eventually(async () =>
     assert.ok(
       (await roster()).some((p) => p.guestId === robin.guestId && p.status === 'pending'),
