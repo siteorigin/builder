@@ -226,7 +226,6 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
   const choose = (v: Filter) => {
     setFilter(v);
     setSaid('');
-    setError(null);
   };
 
   const summary = !state

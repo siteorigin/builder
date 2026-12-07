@@ -315,6 +315,15 @@ describe('changing one image’s alt text from the list', () => {
     const damaged = planAltText(s, rows[1].field, 'Curtains drawn at dusk');
     expect(damaged.operations).toEqual([]);
     expect(damaged.error).toBe(rows[1].held);
+    // Listed for a copy editor too, held the same way.
+    expect(altRows(s, { wholeText: true }).filter((r) => r.label.startsWith('Picture') && r.held)).toHaveLength(2);
+    // A block that is an object but can't be read again is said as damage when saving, never as an internal error.
+    const odd = withPost();
+    (odd.collections.posts.entries.en_linen.body as unknown[])[0] = { type: 'p', spans: null };
+    const oddRow = altRows(odd).find((r) => r.label === 'Picture 2 in the text')!;
+    const refused = planAltText(odd, oddRow.field, 'Curtains drawn at dusk');
+    expect(refused.operations).toEqual([]);
+    expect(refused.error).not.toMatch(/Cannot read properties|undefined|null/);
     // One picture alone also says whether it is decorative, which is not a copy editor's to say (#2786): theirs is
     // changed with the text, as Find changes it.
     const clean = withPost();

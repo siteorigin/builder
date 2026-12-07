@@ -791,7 +791,8 @@ function entryFields(state: ProjectState, allAlts = false, alone = false): Conte
       if (bodied && Array.isArray(e.body) && e.body.length) {
         const damaged = (e.body as unknown[]).some((b) => !b || typeof b !== 'object');
         const held = !alone ? textProblem(state, e.body) : damaged ? (textProblem(state, e.body) ?? { problem: DAMAGED_TEXT }) : null;
-        if (held?.unreadable && !alone) continue;
+        // Find leaves out text the writer can't show; the list of every picture lists its pictures, held.
+        if (held?.unreadable && !allAlts) continue;
         let n = 0;
         (e.body as unknown[]).forEach((b, block) => {
           if (!b || typeof b !== 'object' || !isImageBlock(b as RichText[number])) return;
@@ -1546,7 +1547,8 @@ export function planAltText(state: ProjectState, f: ContentField, words: string)
   try {
     applyOperations(state, [v.op]);
   } catch (e) {
-    return fail(plainError(e));
+    // A block the project can't read again fails as it is counted: said as the damage it is.
+    return fail(e instanceof TypeError ? DAMAGED_TEXT : plainError(e));
   }
   return { operations: [v.op], changes: [{ field: f, kind: 'text', before: part.text, after: next }], skipped: 0, replaced: [m.id] };
 }
