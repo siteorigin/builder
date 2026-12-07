@@ -2972,28 +2972,35 @@ function TokenValueInput({
       ? { from: caret.current.from, to: caret.current.to }
       : { from: el?.selectionStart ?? end, to: el?.selectionEnd ?? end };
   };
+  // The text and selection a handle kept from an earlier render works on. With the typed field gone (its text saved,
+  // the chip field still loading), the saved text as it is now, the selection shifted by the whitespace the save trimmed.
+  const where = () => {
+    const el = input.current;
+    const now = el?.value ?? saved.current;
+    let { from, to } = at();
+    if (!el && caret.current) {
+      const by = caret.current.lead - (now.length - now.trimStart().length);
+      from = Math.max(0, Math.min(now.length, from - by));
+      to = Math.max(0, Math.min(now.length, to - by));
+    }
+    return { now, from, to };
+  };
   handle.current = {
     insert: (text) => {
-      // The typed field gone (its text saved, the chip field still loading): the saved text as it is now, the selection
-      // shifted by the whitespace the save trimmed.
-      const el = input.current;
-      const now = el?.value ?? saved.current;
-      let { from, to } = at();
-      if (!el && caret.current) {
-        const by = caret.current.lead - (now.length - now.trimStart().length);
-        from = Math.max(0, from - by);
-        to = Math.max(0, to - by);
-      }
+      const { now, from, to } = where();
       caret.current = null;
       setDraft({ text: now.slice(0, from) + text + now.slice(to), at: from + text.length });
     },
     owns: (el) => !!input.current && (document.activeElement === input.current || el === input.current),
-    text: () => input.current?.value ?? field.value,
+    text: () => where().now,
     focus: () => input.current?.focus(),
-    caret: () => at(),
+    caret: () => {
+      const { from, to } = where();
+      return { from, to };
+    },
     capture: (keep) => {
       caret.current = null;
-      const text = input.current?.value ?? field.value;
+      const text = input.current?.value ?? saved.current;
       if (keep) caret.current = { ...at(), lead: text.length - text.trimStart().length };
     },
     settle: () => {}
