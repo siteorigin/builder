@@ -133,6 +133,12 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
         `<main style="display:flow-root;margin-top:-12px"><section id="sel" style="width:100px;height:60px;margin-top:12px;content:url(&quot;${svg}&quot;)"><div style="height:20px;margin-top:40px">Fallback</div></section><div>Below</div></main>`
       )
     ).toBeNull();
+    // A fieldset's legend sits apart from the content beside it, which scrolls on its own.
+    expect(
+      await read(
+        `<fieldset id="f" style="display:block;height:100px;overflow:auto;overflow-anchor:none;border:0;padding:0;margin:0"><legend style="display:block;margin:0 0 40px">L</legend><div id="sel" style="height:20px;margin-top:12px">x</div><div style="height:400px"></div></fieldset><script>document.getElementById('f').scrollTop = 12</script>`
+      )
+    ).toBeNull();
     // Nor anywhere near margin trimming: a trimmed sibling's empty child, or a trimmed parent's first child.
     expect(
       await read(
@@ -370,6 +376,13 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
     ).toBeNull();
     // An empty box that draws nothing passes the walk on.
     expect((await between(''))?.bottom).toMatchObject({ px: 40, relation: 'below' });
+  });
+
+  it('reads past text set as an element’s own content, which does not replace it', async () => {
+    const r = await read(
+      `<main style="display:flow-root"><div style="height:20px"></div><section style="margin-top:40px"><div id="sel" style="margin-top:12px;content:'note'"><h2 style="margin-top:80px">x</h2></div></section></main>`
+    );
+    expect(r?.top).toEqual({ px: 80, side: 'top', relation: 'child' });
   });
 
   it('reads into a list item that draws no marker, and past a cleared parent’s padding to its own children', async () => {

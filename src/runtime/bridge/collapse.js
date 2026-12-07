@@ -128,12 +128,16 @@ function layoutParent(r, el) {
   return p;
 }
 
+/** A content value that replaces the element itself with an image. */
+const REPLACING = /^(url\(|(-webkit-)?image-set\(|(repeating-)?(linear|radial|conic)-gradient\()/;
+
 /** Whether a box's margins meet its children's, as far as what it is goes: no new block formatting context. */
 function sharesContext(r, el) {
   if (el === document.documentElement || !isHtml(el) || OWN_LAYOUT.has(LOCAL_NAME.call(el))) return false;
   const s = r.style(el);
-  // Replaced by an image of its own (content: url(…)), like an img: what it holds is never laid out.
-  if (s.content && s.content !== 'normal' && s.content !== 'none') return false;
+  // Replaced by an image of its own (content: url(…)), like an img: what it holds is never laid out. Text in content
+  // does nothing on an element itself.
+  if (REPLACING.test(s.content || '')) return false;
   if (OWN_CONTEXT.has(s.display) || !FLOW_CONTAINER.has(s.display)) return false;
   if (s.float !== 'none' || /^(absolute|fixed)$/.test(s.position)) return false;
   if (!/^(visible|clip)$/.test(s.overflowX) || !/^(visible|clip)$/.test(s.overflowY)) return false;
@@ -162,6 +166,11 @@ function inFlowBlock(r, el) {
   if (s.writingMode !== 'horizontal-tb') return false;
   const p = layoutParent(r, el);
   if (!p) return false;
+  // A fieldset lays out its legend apart from the rest, which scrolls on its own: its children are left alone.
+  if (LOCAL_NAME.call(p) === 'fieldset') {
+    r.unknown = true;
+    return false;
+  }
   const ps = r.style(p);
   return FLOW_CONTAINER.has(ps.display) && ps.writingMode === 'horizontal-tb';
 }
