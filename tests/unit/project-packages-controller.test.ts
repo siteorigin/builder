@@ -445,7 +445,10 @@ describe('changing the project’s npm packages (#1480)', () => {
     npm.answer = addZod;
     expect((await c.changeProjectPackage({ add: 'zod@4.1.0' }, opening)).ok).toBe(true);
     mkdirSync(join(dir, 'src/routes/api/orders'), { recursive: true });
-    writeFileSync(join(dir, 'src/routes/api/orders/+server.ts'), `import { z } from 'zod/mini';\nexport const GET = () => new Response(String(z));\n`);
+    writeFileSync(
+      join(dir, 'src/routes/api/orders/+server.ts'),
+      `import { z } from 'zod/mini';\nexport const GET = () => new Response(String(z));\n`
+    );
     writeFileSync(join(dir, 'src/zod.css'), `@import 'zod/styles.css';\n`);
     const pkg = JSON.parse(read('package.json'));
     pkg.scripts.schema = 'zod --emit';

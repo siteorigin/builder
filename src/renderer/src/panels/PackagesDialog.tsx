@@ -111,8 +111,7 @@ const downloadsText = (n: number) => `${n.toLocaleString()} last week`;
 type UsageState = { state: 'loading' } | { state: 'done'; usage: PackageUsage } | { state: 'failed'; message: string };
 
 /** What a spot is written in, as the author knows it: a code component by name, a script by its name, else the file. */
-const spotFile = (s: PackageSpot) =>
-  s.component ? s.component.name : s.script ? `package.json, the “${s.script}” script` : s.file;
+const spotFile = (s: PackageSpot) => (s.component ? s.component.name : s.script ? `package.json, the “${s.script}” script` : s.file);
 
 /** Open the code workspace at a spot: a code component in its own editor, a file of the project's own in the workspace's. */
 const openSpot = (s: PackageSpot) =>

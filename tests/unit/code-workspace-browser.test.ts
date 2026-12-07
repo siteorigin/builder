@@ -1253,7 +1253,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
   });
 
   it('opens a code component at the spot a package is used (#4633)', async () => {
-    const code = '<script>\n\timport { z } from \'zod\';\n</script>\n<p>{String(z)}</p>\n';
+    const code = "<script>\n\timport { z } from 'zod';\n</script>\n<p>{String(z)}</p>\n";
     await open({ start: { kind: 'component', definitionId: def.id }, at: { line: 2, column: 21 }, source: code });
     await expect.poll(() => page.evaluate('document.activeElement?.classList.contains("cm-content")')).toBe(true);
     await page.keyboard.type('@');

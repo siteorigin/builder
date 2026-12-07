@@ -222,7 +222,10 @@ function packageSpec(spec: string): { name: string; subpath: string | null } | n
   if (bare === 'svelte' || bare.startsWith('svelte/') || /^[a-z][a-z0-9+.-]*:/i.test(bare)) return null;
   const name = packageOf(bare);
   if (!name) return null;
-  const rest = bare.slice(name.length).replace(/^\//, '').replace(/[?#].*$/, '');
+  const rest = bare
+    .slice(name.length)
+    .replace(/^\//, '')
+    .replace(/[?#].*$/, '');
   return { name, subpath: rest || null };
 }
 
@@ -317,7 +320,11 @@ const binCommands = (name: string, bin: unknown): string[] =>
  * The commands each declared package installs, by command (a command two packages install names both), as the
  * installed package's package.json names them, else as the lock does; and the declared packages neither tells of.
  */
-async function binaries(dir: string, declared: string[], lock: string | null): Promise<{ byCommand: Map<string, Set<string>>; unknown: string[] }> {
+async function binaries(
+  dir: string,
+  declared: string[],
+  lock: string | null
+): Promise<{ byCommand: Map<string, Set<string>>; unknown: string[] }> {
   const byCommand = new Map<string, Set<string>>();
   const unknown: string[] = [];
   let locked: Record<string, { bin?: unknown }> = {};

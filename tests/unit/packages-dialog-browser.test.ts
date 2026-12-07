@@ -263,7 +263,12 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     // A script is where it is: package.json isn't opened in the workspace.
     expect(await uses.getByRole('button').count()).toBe(2);
     await uses.getByRole('button', { name: /^Open src\/routes\/api\/orders\/\+server\.ts at line 4/ }).click();
-    expect(await page.evaluate('window.__modal()')).toEqual({ kind: 'code-workspace', file: 'src/routes/api/orders/+server.ts', line: 4, column: 20 });
+    expect(await page.evaluate('window.__modal()')).toEqual({
+      kind: 'code-workspace',
+      file: 'src/routes/api/orders/+server.ts',
+      line: 4,
+      column: 20
+    });
     expect((await calls()).filter((c) => c[0] === 'usage')).toEqual([
       ['usage', 'w1', 'svelte-charts'],
       ['usage', 'w1', 'zod']
@@ -278,7 +283,18 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
           usage: {
             name: 'svelte-charts',
             complete: true,
-            spots: [{ name: 'svelte-charts', subpath: null, spec: 'svelte-charts', kind: 'import', file: 'src/lib/siteorigin/custom/Chart.svelte', line: 3, column: 9, component: { id: 'c-chart', name: 'Chart' } }]
+            spots: [
+              {
+                name: 'svelte-charts',
+                subpath: null,
+                spec: 'svelte-charts',
+                kind: 'import',
+                file: 'src/lib/siteorigin/custom/Chart.svelte',
+                line: 3,
+                column: 9,
+                component: { id: 'c-chart', name: 'Chart' }
+              }
+            ]
           }
         }
       }

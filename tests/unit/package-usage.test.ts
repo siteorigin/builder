@@ -73,7 +73,9 @@ describe('scanPackageUsage (#4633)', () => {
     expect(at('d3-array')).toEqual([['src/lib/helpers.js', 3, 16, 'import', null, 'd3-array']]);
     expect(at('@fontsource/inter')).toEqual([['src/app.css', 2, 14, 'css', '400.css', '@fontsource/inter/400.css']]);
     expect(at('sass-kit')).toEqual([['src/app.css', 3, 7, 'css', 'mixins', 'sass-kit/mixins']]);
-    expect(at('maplibre-gl')).toEqual([['src/routes/+page.svelte', 10, 11, 'css', 'dist/maplibre-gl.css', 'maplibre-gl/dist/maplibre-gl.css']]);
+    expect(at('maplibre-gl')).toEqual([
+      ['src/routes/+page.svelte', 10, 11, 'css', 'dist/maplibre-gl.css', 'maplibre-gl/dist/maplibre-gl.css']
+    ]);
     // Every spot's line and column land on what was written there.
     const texts: Record<string, string> = { 'src/lib/siteorigin/custom/Schema.svelte': schema };
     for (const s of scan.spots) {
@@ -113,13 +115,18 @@ describe('scanPackageUsage (#4633)', () => {
 
   it('is incomplete when a script runs a command a package whose commands are unknown may install', async () => {
     const dir = project({
-      'package.json': JSON.stringify({ scripts: { gen: 'cross-env NODE_ENV=production site-build' }, devDependencies: { '@acme/build-kit': '1.0.0' } })
+      'package.json': JSON.stringify({
+        scripts: { gen: 'cross-env NODE_ENV=production site-build' },
+        devDependencies: { '@acme/build-kit': '1.0.0' }
+      })
     });
     const scan = await scanPackageUsage({ dir, appWrites: none, components: {} });
     expect(scan.spots).toEqual([]);
     expect(scan.complete).toBe(false);
     // The shell's own commands never make it so.
-    const plain = project({ 'package.json': JSON.stringify({ scripts: { clean: 'rm -rf build && echo ok' }, devDependencies: { mystery: '1.0.0' } }) });
+    const plain = project({
+      'package.json': JSON.stringify({ scripts: { clean: 'rm -rf build && echo ok' }, devDependencies: { mystery: '1.0.0' } })
+    });
     expect((await scanPackageUsage({ dir: plain, appWrites: none, components: {} })).complete).toBe(true);
   });
 
@@ -159,13 +166,9 @@ describe('scanPackageUsage (#4633)', () => {
 
 describe('scriptCommands and withoutComments (#4633)', () => {
   it('finds the command each part of a script runs, past variables and runners', () => {
-    expect(scriptCommands('NODE_ENV=x vite build && tsc -p . || npx --yes svelte-kit sync; pnpm exec playwright test | cat').map((c) => c.word)).toEqual([
-      'vite',
-      'tsc',
-      'svelte-kit',
-      'playwright',
-      'cat'
-    ]);
+    expect(
+      scriptCommands('NODE_ENV=x vite build && tsc -p . || npx --yes svelte-kit sync; pnpm exec playwright test | cat').map((c) => c.word)
+    ).toEqual(['vite', 'tsc', 'svelte-kit', 'playwright', 'cat']);
     expect(scriptCommands('./scripts/x.sh && node scripts/y.js').map((c) => c.word)).toEqual(['node']);
   });
 
