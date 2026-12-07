@@ -116,7 +116,9 @@ describe.skipIf(!browserInstalled)('Join live session’s form', { timeout: 30_0
     await link().fill(`siteorigin.link/s/${ROOM}`);
     await name().fill('Sarah');
     await ask();
-    await expect.poll(() => page.evaluate('window.joins')).toEqual([{ inviteLink: `https://siteorigin.link/s/${ROOM}`, displayName: 'Sarah' }]);
+    await expect
+      .poll(() => page.evaluate('window.joins'))
+      .toEqual([{ inviteLink: `https://siteorigin.link/s/${ROOM}`, displayName: 'Sarah' }]);
     await expect.poll(said).toEqual([UNREACHABLE]);
   });
 
@@ -132,12 +134,16 @@ describe.skipIf(!browserInstalled)('Join live session’s form', { timeout: 30_0
   it('lets go of the last attempt’s failure once the link is edited, and never brings it back', async () => {
     await failOnce();
     // The main process says the same ending again (another window's state, a reload): the dialog said it already.
-    await page.evaluate(`window.store.setState({ remote: { phase: 'idle', ended: { reason: 'unavailable', message: ${JSON.stringify(UNREACHABLE)} } } })`);
+    await page.evaluate(
+      `window.store.setState({ remote: { phase: 'idle', ended: { reason: 'unavailable', message: ${JSON.stringify(UNREACHABLE)} } } })`
+    );
     await expect.poll(said).toEqual([UNREACHABLE]);
     await link().press('End');
     await page.keyboard.type('x');
     await expect.poll(said).toEqual([]);
-    await page.evaluate(`window.store.setState({ remote: { phase: 'idle', ended: { reason: 'unavailable', message: ${JSON.stringify(UNREACHABLE)} } } })`);
+    await page.evaluate(
+      `window.store.setState({ remote: { phase: 'idle', ended: { reason: 'unavailable', message: ${JSON.stringify(UNREACHABLE)} } } })`
+    );
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
     expect(await said()).toEqual([]);
     // The link edited into something that is not one, and asked with: only what is wrong now is said.
@@ -145,7 +151,9 @@ describe.skipIf(!browserInstalled)('Join live session’s form', { timeout: 30_0
     await ask();
     await expect
       .poll(said)
-      .toEqual(['field: That is not a live session invite link. Paste the whole link the host shared, such as https://siteorigin.link/s/…']);
+      .toEqual([
+        'field: That is not a live session invite link. Paste the whole link the host shared, such as https://siteorigin.link/s/…'
+      ]);
     expect(await page.evaluate('window.joins.length')).toBe(1);
     // Put right and asked again, the join is made, and its own answer is the only thing said.
     await link().fill(`https://siteorigin.link/s/${ROOM}`);

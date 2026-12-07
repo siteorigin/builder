@@ -157,7 +157,10 @@ describe('invite links', () => {
     expect(parsePastedInviteLink(`siteorigin.link:8443/s/${ROOM}`)).toEqual({ relayUrl: 'https://siteorigin.link:8443', roomId: ROOM });
     // A whole link is read as it is, on its own scheme.
     expect(parsePastedInviteLink(`https://siteorigin.link/s/${ROOM}`)).toEqual(relay);
-    expect(parsePastedInviteLink(`http://relay.localhost:8787/s/${ROOM}`)).toEqual({ relayUrl: 'http://relay.localhost:8787', roomId: ROOM });
+    expect(parsePastedInviteLink(`http://relay.localhost:8787/s/${ROOM}`)).toEqual({
+      relayUrl: 'http://relay.localhost:8787',
+      roomId: ROOM
+    });
   });
 
   it('gives no other scheme to a link that names one, and still refuses what is not an invite link', () => {
