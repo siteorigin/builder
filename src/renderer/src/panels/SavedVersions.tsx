@@ -414,9 +414,10 @@ export function SavedVersionsPanel({
         <ArrowLeft /> All saved versions
       </button>
       <span className="spacer" />
-      {/* What restoring it would change comes first, as from its row: the review has the Restore. */}
+      {/* What restoring it would change comes first, as from its row: the review has the Restore. Its row's word is used:
+          a version the site already matches has nothing to restore (#4216). */}
       <button className="btn btn-primary" data-testid="view-restore" onClick={() => void review(viewing)} disabled={busy}>
-        <ArchiveRestore /> {blocked ? 'Review…' : 'Restore…'}
+        <ArchiveRestore /> {blocked || matching?.includes(viewing.id) ? 'Review…' : 'Restore…'}
       </button>
     </>
   ) : open ? (

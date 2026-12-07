@@ -42,7 +42,7 @@ const ENTRY = [
   'const panels = {',
   "  schema: () => h(CollectionSchemaDialog, { collectionId: 'posts', onClose: () => {} }),",
   "  contract: () => h('div', { className: 'insp', style: { width: 320 } }, h(PropertiesSection, { def, level: 3 }), h(VariantsSection, { def, level: 3, onStyle: () => {} }), h(UiStateSection, { def, level: 3 })),",
-  "  versions: () => h('div', { style: { width: 560 } }, h(SavedVersionsPanel, { active: true, foot: null, onBusy: () => {} }))",
+  "  versions: () => h('div', { style: { width: 560 } }, h(SavedVersionsPanel, { active: true, foot: document.getElementById('foot'), onBusy: () => {} }))",
   '};',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(panels[window.__panel])));"
 ].join('\n');
@@ -155,7 +155,7 @@ describe.skipIf(!browserInstalled)('rows of fields and buttons share one height 
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__panel = ${json(panel)}; window.__project = ${json(state)}; window.__definition = ${json(definition)}; window.__versions = ${json(versions)}; window.__extra = ${json(extra)}; window.__packs = ${json(listThemes())};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><footer id="foot"></footer><script>${BRIDGE}window.__panel = ${json(panel)}; window.__project = ${json(state)}; window.__definition = ${json(definition)}; window.__versions = ${json(versions)}; window.__extra = ${json(extra)}; window.__packs = ${json(listThemes())};</script><script src="/app.js"></script>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -225,7 +225,7 @@ describe.skipIf(!browserInstalled)('rows of fields and buttons share one height 
     const restore = second.getByRole('button', { name: 'Restore “First draft”…' });
     expect(await restore.innerText()).toBe('Restore…');
     expect(await restore.getAttribute('aria-describedby')).toBe('version-marks-v2');
-    expect(await controlHeights(first)).toEqual([26, 26, 26, 26]);
+    expect(await controlHeights(first)).toEqual([26, 26, 26, 26, 26]);
     expect(await page.locator('.history-intro').innerText()).not.toContain('No saved version');
   });
 
@@ -239,5 +239,15 @@ describe.skipIf(!browserInstalled)('rows of fields and buttons share one height 
     await page.locator('.versions-list li').first().waitFor();
     expect(await page.locator('.history-intro').innerText()).not.toContain('No saved version');
     expect(await page.getByRole('button', { name: /^Review / }).count()).toBe(0);
+  });
+
+  it('offers the review, not a restore, from the view of the version the site matches (#4216)', async () => {
+    await open('versions', { matchingVersions: ['v1'] });
+    const footerButton = page.getByTestId('view-restore');
+    await page.locator('li[data-version="v1"]').getByRole('button', { name: 'View “Before launch” as it was saved' }).click();
+    expect(await footerButton.innerText()).toBe('Review…');
+    await page.getByRole('button', { name: 'All saved versions' }).click();
+    await page.locator('li[data-version="v2"]').getByRole('button', { name: 'View “First draft” as it was saved' }).click();
+    expect(await footerButton.innerText()).toBe('Restore…');
   });
 });
