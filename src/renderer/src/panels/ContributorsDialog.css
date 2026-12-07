@@ -12,6 +12,20 @@
   .contributors p {
     margin: 0;
   }
+  /* Fieldsets only to hold their controls still while a change is under way: no frame of their own. */
+  fieldset.contributors-form {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  fieldset.contributors-trust {
+    min-width: 0;
+    margin: 0;
+    padding: 6px 0 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+  }
   .contributors-loading {
     display: flex;
     justify-content: center;

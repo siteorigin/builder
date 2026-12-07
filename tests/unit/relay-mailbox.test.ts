@@ -505,11 +505,18 @@ describe('the owner’s view of its links (#4344)', () => {
     expect((await mailbox.create()).status).toBe(201);
     const { writer, editor } = mailbox.world;
     const ids = [writer.scope.grantId, editor.scope.grantId];
+    const registeredFrom = Date.now();
     const link = await mailbox.register('writer');
+    const registeredBy = Date.now();
     // One it never saw is left out. An unclaimed link lasts a day at most, whatever the grant's own deadline.
     const before = await mailbox.as('owner', 'grants/status', { grantIds: ids });
-    expect(before).toMatchObject({ status: 200, body: { grants: [{ grantId: writer.scope.grantId, generation: 1, state: 'unclaimed' }] } });
-    expect(before.body.grants[0].expiresAt).toBeLessThanOrEqual(Date.now() + UNCLAIMED_LINK_MS);
+    expect(before).toMatchObject({
+      status: 200,
+      body: { grants: [{ grantId: writer.scope.grantId, generation: 1, state: 'unclaimed', waiting: 0 }] }
+    });
+    expect(before.body.grants).toHaveLength(1);
+    expect(before.body.grants[0].expiresAt).toBeGreaterThanOrEqual(Math.min(writer.scope.expiresAt, registeredFrom + UNCLAIMED_LINK_MS));
+    expect(before.body.grants[0].expiresAt).toBeLessThanOrEqual(Math.min(writer.scope.expiresAt, registeredBy + UNCLAIMED_LINK_MS));
     expect((await mailbox.claim(link.fragment)).status).toBe(201);
     const client = createMailboxClient({
       relay: ORIGIN,
@@ -518,14 +525,46 @@ describe('the owner’s view of its links (#4344)', () => {
       transport: relayTransport(relay)
     });
     const [claimed] = await client.grantStatuses(ids);
-    expect(claimed).toMatchObject({ grantId: writer.scope.grantId, generation: 1, state: 'claimed' });
+    expect(claimed).toMatchObject({ grantId: writer.scope.grantId, generation: 1, state: 'claimed', waiting: 0 });
     expect(claimed.expiresAt).toBeLessThanOrEqual(writer.scope.expiresAt);
     expect(await client.grantStatuses([])).toEqual([]);
-    // A writer's device never reads it, and a grant named twice is no request.
-    expect((await mailbox.as('writer', 'grants/status', { grantIds: ids })).status).toBe(401);
+    // What the writer sent and the owner has not taken yet is counted: a reissue waits for it.
+    const sealed = await writerSubmission(mailbox.world, Date.now());
+    expect((await mailbox.as('writer', 'submissions', { envelope: sealed.envelope, body: frames64(sealed.body) })).status).toBe(201);
+    expect((await client.grantStatuses(ids))[0]).toMatchObject({ grantId: writer.scope.grantId, waiting: 1 });
+    // A writer's device never reads it, even with a proof the relay issued it, and a grant named twice is no request.
+    const data = { grantIds: ids };
+    const proved = await mailbox.proof('writer', 'grants/status', data);
+    if (!('proof' in proved)) throw new Error('The writer was issued no proof.');
+    expect((await call(relay, mailbox.path('grants/status'), { body: { proof: proved.proof, data } })).status).toBe(401);
+    // The owner's proof is good once.
+    const owner = await mailbox.proof('owner', 'grants/status', data);
+    if (!('proof' in owner)) throw new Error('The owner was issued no proof.');
+    expect((await call(relay, mailbox.path('grants/status'), { body: { proof: owner.proof, data } })).status).toBe(200);
+    expect((await call(relay, mailbox.path('grants/status'), { body: { proof: owner.proof, data } })).status).toBe(401);
     expect((await mailbox.as('owner', 'grants/status', { grantIds: [ids[0], ids[0]] })).status).toBe(400);
     await mailbox.as('owner', 'grants/revoke', { grantId: writer.scope.grantId, generation: 1 });
     expect((await client.grantStatuses(ids))[0]).toMatchObject({ state: 'revoked' });
+
+    // The client takes only the grants it asked about, each once, whatever the answer holds.
+    const base = relayTransport(relay);
+    const extra = { ...claimed, grantId: editor.scope.grantId };
+    const answering = createMailboxClient({
+      relay: ORIGIN,
+      mailboxId: mailbox.world.mailboxId,
+      owner: mailbox.world.owner.signing,
+      transport: {
+        ...base,
+        fetch: async (url, init) =>
+          url.endsWith('/grants/status')
+            ? new Response(JSON.stringify({ grants: [claimed, claimed, extra] }), {
+                status: 200,
+                headers: { 'content-type': 'application/json' }
+              })
+            : base.fetch(url, init)
+      }
+    });
+    expect(await answering.grantStatuses([writer.scope.grantId])).toEqual([claimed]);
   });
 });
 
@@ -1378,6 +1417,8 @@ describe('attachments', () => {
       body: { error: 'attachments_not_allowed' }
     });
     expect(await relay.mailboxRows(MAILBOX, world.mailboxId, 'SELECT upload_id FROM uploads')).toEqual([]);
+    // Nor is any of the writer's allowance for uploads spent on it.
+    expect(await relay.mailboxRows(MAILBOX, world.mailboxId, 'SELECT * FROM upload_admissions')).toEqual([]);
     const text = await writerSubmission(world, Date.now());
     expect((await mailbox.as('writer', 'submissions', { envelope: text.envelope, body: frames64(text.body) })).status).toBe(201);
   });

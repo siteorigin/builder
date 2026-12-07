@@ -12,10 +12,11 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { mailboxOrigin, mailboxPath, type MailboxRoute } from '@shared/editorial/mailbox';
+import { mailboxOrigin, mailboxPath, type ClaimChallenge, type MailboxRoute } from '@shared/editorial/mailbox';
 import type { ContributorHost, ContributorsView, InviteDraft } from '@shared/editorial/management';
 import { generateSigningKeyPair } from '@shared/editorial/signatures';
 import { EditorialService, type EditorialHost } from '../../src/main/controller/editorial';
+import type { MailboxTransport } from '../../src/main/editorial/mailbox-client';
 import type { ProjectSession } from '../../src/main/project/session';
 import { claimFor, lookupIdOf, relayTransport } from './mailbox-fixtures';
 import { ORIGIN, randomAddress, startRelay, type Relay } from './relay-harness';
@@ -57,8 +58,43 @@ function host(): EditorialHost {
     publishEditorial: never,
     relay: async () => ({ ok: true, url: ORIGIN, source: 'env' }),
     publishTarget: async () => target,
-    transport: relayTransport(relay),
+    transport: transport(),
     log: () => {}
+  };
+}
+
+/**
+ * What the test does to the owner's requests on their way: holds revocations until it lets them go, refuses
+ * registrations, and rewrites what `grants/status` answers.
+ */
+const gate: {
+  revokes: Promise<void> | null;
+  refuseRegistrations: boolean;
+  statuses: ((grants: Array<Record<string, unknown>>) => Array<Record<string, unknown>>) | null;
+} = { revokes: null, refuseRegistrations: false, statuses: null };
+beforeEach(() => {
+  gate.revokes = null;
+  gate.refuseRegistrations = false;
+  gate.statuses = null;
+});
+
+function transport(): MailboxTransport {
+  const base = relayTransport(relay);
+  return {
+    ...base,
+    async fetch(url, init) {
+      const path = new URL(url).pathname;
+      if (path.endsWith('/grants/revoke') && gate.revokes) await gate.revokes;
+      if (path.endsWith('/grants/register') && gate.refuseRegistrations)
+        return new Response(JSON.stringify({ error: 'bad_request' }), { status: 400, headers: { 'content-type': 'application/json' } });
+      const response = await base.fetch(url, init);
+      if (!path.endsWith('/grants/status') || !gate.statuses || response.status !== 200) return response;
+      const body = JSON.parse(await response.text()) as { grants: Array<Record<string, unknown>> };
+      return new Response(JSON.stringify({ grants: gate.statuses(body.grants) }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    }
   };
 }
 
@@ -115,7 +151,20 @@ async function claim(url: string): Promise<number> {
     });
   const challenge = await post('invites/challenge', { lookupId: await lookupIdOf(fragment, mailboxId) });
   if (challenge.status !== 200) return challenge.status;
-  return (await post('invites/claim', await claimFor(fragment, await challenge.json(), await generateSigningKeyPair()))).status;
+  return (await post('invites/claim', await claimFor(fragment, (await challenge.json()) as ClaimChallenge, await generateSigningKeyPair())))
+    .status;
+}
+
+/** Whether the relay still lets a browser open the link `url`: what it answers the claim's first step. */
+async function opens(url: string): Promise<number> {
+  const fragment = url.slice(url.indexOf('#') + 1);
+  const mailboxId = new URL(url).pathname.split('/').filter(Boolean).pop()!;
+  const answer = await relay.fetch(`${mailboxOrigin(ORIGIN)}${mailboxPath(mailboxId, 'invites/challenge')}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': randomAddress() },
+    body: JSON.stringify({ lookupId: await lookupIdOf(fragment, mailboxId) })
+  });
+  return answer.status;
 }
 
 /** The link `copyLink` puts on the clipboard. */
@@ -123,7 +172,7 @@ async function copied(s: ProjectSession, ref: { grantId: string; generation: num
   return service.copyLink(s, ref);
 }
 
-describe('a project’s contributor links', () => {
+describe('a project’s contributor links', { timeout: 60_000 }, () => {
   it('turns them on, issues one the owner copies, sees a browser claim it, and gives the writer a fresh one', async () => {
     const s = session('site');
     const off = await service.view(s, true);
@@ -133,8 +182,10 @@ describe('a project’s contributor links', () => {
 
     await service.enable(s);
     await until(async () => (await bound(s, false)).provisioned);
+    const before = service.fence.epoch;
     const ref = await service.issue(s, draft());
     expect(ref.generation).toBe(1);
+    expect(service.fence.epoch).toBe(before);
 
     let view = await bound(s);
     expect(view.links).toHaveLength(1);
@@ -154,16 +205,25 @@ describe('a project’s contributor links', () => {
     expect(url.startsWith(`${mailboxOrigin(ORIGIN)}/`)).toBe(true);
     expect(url).toContain('#');
 
-    // A browser claims it: the owner sees so on the next look, and the link can no longer be copied.
+    // A browser claims it: Copy asks the relay, so it is refused at once, before the dialog has looked again.
     expect(await claim(url)).toBe(201);
+    await expect(copied(s, ref)).rejects.toThrow('can no longer be copied');
     view = await bound(s);
     expect(view.links[0]).toMatchObject({ state: 'claimed', copyable: false });
-    await expect(copied(s, ref)).rejects.toThrow('can no longer be copied');
     // A second browser cannot claim it.
     expect(await claim(url)).not.toBe(201);
 
-    // The writer moved browsers: a fresh link, the same assignment, under the next generation.
+    // Work the old link sent and Builder has not taken in yet would be refused once it is replaced: not until it is.
+    gate.statuses = (grants) => grants.map((g) => ({ ...g, waiting: 1 }));
+    await expect(service.reissue(s, ref)).rejects.toThrow('still taking in what Sam Rivers sent');
+    expect((await bound(s, false)).links[0].generation).toBe(1);
+    gate.statuses = null;
+
+    // The writer moved browsers: a fresh link, the same assignment, under the next generation. Only a replaced
+    // generation's trust changes for approvals under way: a new link's issue moves nothing.
+    const epoch = service.fence.epoch;
     const next = await service.reissue(s, ref);
+    expect(service.fence.epoch).toBeGreaterThan(epoch);
     expect(next).toEqual({ grantId: ref.grantId, generation: 2 });
     view = await bound(s);
     expect(view.links).toHaveLength(1);
@@ -173,46 +233,96 @@ describe('a project’s contributor links', () => {
     expect(fresh).not.toBe(url);
     // A change made to the link as it was before is refused, and leaves the fresh one as it is.
     await expect(service.revoke(s, ref)).rejects.toThrow('reissued');
-    await expect(service.reissue(s, ref)).rejects.toThrow('reissued');
-    await expect(service.setTrust(s, ref, { autoAccept: false, autoDeploy: null })).rejects.toThrow('reissued');
+    await expect(service.reissue(s, ref)).rejects.toThrow('That link has been reissued or removed since. Look at it again.');
+    await expect(service.setTrust(s, ref, { autoAccept: false, autoDeploy: null })).rejects.toThrow(
+      'That link has been reissued or removed since. Look at it again.'
+    );
     expect(await copied(s, next)).toBe(fresh);
     expect(await claim(fresh)).toBe(201);
     expect((await bound(s)).links[0]).toMatchObject({ state: 'claimed', revokePending: false });
   });
 
-  it('revokes a link at once, and tells the relay', async () => {
+  it('revokes a link at once, says so until the relay is told, and the relay then stops it', async () => {
     const s = session('site');
     await service.enable(s);
     const ref = await service.issue(s, draft());
+    const url = await copied(s, ref);
+    let release = () => {};
+    gate.revokes = new Promise((r) => (release = r));
     await service.revoke(s, ref);
-    let view = await bound(s, false);
-    expect(view.links[0]).toMatchObject({ state: 'revoked', copyable: false });
+    // Taken nothing from at once, and never copied again; the relay, not told yet, still serves it.
+    const view = await bound(s, false);
+    expect(view.links[0]).toMatchObject({ state: 'revoked', revokePending: true, copyable: false });
     await expect(copied(s, ref)).rejects.toThrow('can no longer be copied');
+    expect(await opens(url)).toBe(200);
+
+    release();
+    gate.revokes = null;
     await until(async () => !(await bound(s, false)).links[0].revokePending);
-    view = await bound(s);
-    expect(view.links[0]).toMatchObject({ state: 'revoked', checked: true });
+    expect((await bound(s)).links[0]).toMatchObject({ state: 'revoked', checked: true });
+    expect(await opens(url)).not.toBe(200);
+    // Ended and the relay told: the writer can be given a fresh link.
+    const next = await service.reissue(s, ref);
+    expect((await bound(s)).links[0]).toMatchObject({ generation: next.generation, state: 'unclaimed', copyable: true });
+  });
+
+  it('gives a fresh link for one revoked before the relay ever registered it', async () => {
+    const s = session('site');
+    await service.enable(s);
+    await until(async () => (await bound(s, false)).provisioned);
+    gate.refuseRegistrations = true;
+    const ref = await service.issue(s, draft());
+    expect((await bound(s, false)).links[0]).toMatchObject({ state: 'pending', copyable: false });
+    await expect(copied(s, ref)).rejects.toThrow('still waiting for the relay');
+    await expect(service.reissue(s, ref)).rejects.toThrow('still waiting for the relay');
+
+    await service.revoke(s, ref);
+    expect((await bound(s, false)).links[0]).toMatchObject({ state: 'revoked', revokePending: false });
+    gate.refuseRegistrations = false;
+    const next = await service.reissue(s, ref);
+    expect((await bound(s)).links[0]).toMatchObject({ generation: next.generation, state: 'unclaimed', copyable: true });
+    expect(await claim(await copied(s, next))).toBe(201);
+  });
+
+  it('leaves the open project’s intake running when a late call names a project that closed', async () => {
+    const s = session('site');
+    await service.enable(s);
+    const gone = session('other');
+    open.delete(gone);
+    await service.opened(gone);
+    // Still the one running: a link is issued and registered as before.
+    const ref = await service.issue(s, draft());
+    expect((await bound(s)).links.find((l) => l.grantId === ref.grantId)).toMatchObject({ state: 'unclaimed', copyable: true });
   });
 
   it('keeps Auto-accept from a Contributor, and Auto-deploy to the very host the project publishes to', async () => {
     const s = session('site');
     await service.enable(s);
     await expect(service.issue(s, draft({ trust: { autoAccept: true, autoDeploy: null } }))).rejects.toThrow('always reviewed');
+    expect((await bound(s, false)).links).toHaveLength(0);
     const contributor = await service.issue(s, draft());
+    const policyOf = async (ref: { grantId: string }) => (await bound(s, false)).links.find((l) => l.grantId === ref.grantId)!.policy;
     await expect(service.setTrust(s, contributor, { autoAccept: true, autoDeploy: null })).rejects.toThrow('always reviewed');
+    expect(await policyOf(contributor)).toEqual({ autoAccept: false, autoDeploy: null });
 
-    // No host yet: Auto-deploy is refused.
+    // No host yet: Auto-deploy is refused. Nor is it ever without Auto-accept.
     await expect(service.issue(s, draft({ role: 'author', trust: { autoAccept: true, autoDeploy: 'b_site1' } }))).rejects.toThrow(
       'has changed'
     );
+    expect((await bound(s, false)).links).toHaveLength(1);
     target = { bindingId: 'b_site1', label: 'harbour on Vercel' };
     const author = await service.issue(s, draft({ name: 'Ana', role: 'author', trust: { autoAccept: true, autoDeploy: 'b_site1' } }));
     const shown = () => bound(s, false).then((v) => v.links.find((l) => l.grantId === author.grantId)!);
     expect((await shown()).policy).toEqual({ autoAccept: true, autoDeploy: 'b_site1' });
     expect((await bound(s, false)).host).toEqual(target);
 
+    await expect(service.setTrust(s, author, { autoAccept: false, autoDeploy: 'b_site1' })).rejects.toThrow('needs Auto-accept');
+    expect((await shown()).policy).toEqual({ autoAccept: true, autoDeploy: 'b_site1' });
+
     // The project now publishes elsewhere: Auto-deploy there must be turned on again.
     target = { bindingId: 'b_site2', label: 'harbour on Netlify' };
     await expect(service.setTrust(s, author, { autoAccept: true, autoDeploy: 'b_site1' })).rejects.toThrow('has changed');
+    expect((await shown()).policy).toEqual({ autoAccept: true, autoDeploy: 'b_site1' });
     await service.setTrust(s, author, { autoAccept: true, autoDeploy: 'b_site2' });
     expect((await shown()).policy).toEqual({ autoAccept: true, autoDeploy: 'b_site2' });
 
@@ -228,6 +338,7 @@ describe('a project’s contributor links', () => {
     const before = session('site');
     await service.enable(before);
     const ref = await service.issue(before, draft());
+    expect((await bound(before)).links[0].copyable).toBe(true);
     await service.closed();
     open.delete(before);
 
@@ -236,14 +347,18 @@ describe('a project’s contributor links', () => {
     open.add(s);
     await service.opened(s);
     const paused: ContributorsView = await service.view(s, true);
-    expect(paused).toEqual({ state: 'moved', boundDir: expect.stringContaining('site') });
+    expect(paused).toEqual({ state: 'moved', boundDir: expect.stringMatching(/[\\/]site$/) });
     await expect(service.issue(s, draft())).rejects.toThrow('does not receive');
 
     await service.rebind(s);
     const view = await bound(s);
     expect(view.links.map((l) => l.grantId)).toEqual([ref.grantId]);
     // Its secret stayed with the opening it was made in: a fresh link is the way to send it again.
-    expect(view.links[0].copyable).toBe(false);
+    expect(view.links[0]).toMatchObject({ state: 'unclaimed', copyable: false });
+    // Intake runs here now: a new link is registered and claimed.
+    const more = await service.issue(s, draft({ name: 'Jo' }));
+    expect(await claim(await copied(s, more))).toBe(201);
+    expect((await bound(s)).links.find((l) => l.grantId === more.grantId)).toMatchObject({ state: 'claimed' });
 
     const locked = session('locked', site(), { reason: 'This project is open read-only.' });
     expect(await service.view(locked, false)).toEqual({ state: 'read-only', reason: 'This project is open read-only.' });

@@ -286,6 +286,11 @@ export interface EditorialKeyStore {
    * can keep. Refused for a grant reissued since (another generation) or never kept. Only from the bound working copy.
    */
   updateGrant(copy: WorkingCopy, grantId: string, generation: number, edit: (g: StoredGrant) => void): Promise<StoredGrant>;
+  /**
+   * Forget up to `most` grants `which` picks, oldest first as kept, to make room for new ones: the owner's code says
+   * which can go (none a message may still come under). How many went. Only from the bound working copy.
+   */
+  forgetGrants(copy: WorkingCopy, which: (g: StoredGrant) => boolean, most: number): Promise<number>;
   /** The mailbox's keys and grants, ready to use: null unless the project in `copy` is bound to it. */
   authority(copy: WorkingCopy): Promise<EditorialAuthority | null>;
   /** Forget the project's mailbox and everything kept for it. Only from the bound working copy. */
@@ -516,6 +521,19 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
         owner: await openOwnerKeys(m.owner),
         grants: m.grants
       };
+    },
+    forgetGrants(copy, which, most) {
+      return change(async (all) => {
+        const m = await boundRecord(all, copy);
+        const kept: StoredGrant[] = [];
+        let gone = 0;
+        for (const g of m.grants) {
+          if (gone < most && which(g)) gone++;
+          else kept.push(g);
+        }
+        m.grants = kept;
+        return gone;
+      });
     },
     forget(copy) {
       return change(async (all) => {

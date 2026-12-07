@@ -31,7 +31,31 @@ function site(): ProjectState {
     { type: 'author.create', authorId: 'au_ana1', name: 'Ana Diaz' } as EditOperation,
     { type: 'collection.create', collectionId: 'stories', name: 'Stories', route: '/stories/' } as EditOperation,
     { type: 'entry.create', collectionId: 'stories', entryId: 'en_story1', title: 'Spring open day', draft: false } as EditOperation,
+    {
+      type: 'asset.add',
+      asset: {
+        id: 'as_cover1',
+        name: 'Harbour at dawn',
+        file: 'static/assets/harbour-1a2b3c4d.jpg',
+        mime: 'image/jpeg',
+        bytes: 1000,
+        width: 1600,
+        height: 900,
+        hash: 'h',
+        kind: 'image',
+        createdAt: '2026-01-01T00:00:00Z'
+      }
+    } as EditOperation,
+    // A required picture always has a default in the library; a new entry's brief shows none of it.
+    {
+      type: 'collection.create',
+      collectionId: 'gallery',
+      name: 'Gallery',
+      route: '/gallery/',
+      fields: { cover: { type: 'image', label: 'Cover', required: true, default: { assetId: 'as_cover1', alt: 'Harbour at dawn' } } }
+    } as EditOperation,
     { type: 'page.create', pageId: 'pg_about001', title: 'About', route: '/about/' } as EditOperation,
+    { type: 'page.create', pageId: 'pg_empty001', title: 'Contact', route: '/contact/' } as EditOperation,
     {
       type: 'node.insert',
       owner,
@@ -87,6 +111,8 @@ describe('what a link can give its writer', () => {
     });
     expect(targets.prosePages).toContainEqual({ id: 'pg_about001', title: 'About' });
     expect(targets.copyPages).toContainEqual({ id: 'pg_about001', title: 'About' });
+    // A page with no prose to write is not offered for its text.
+    expect(targets.prosePages.map((p) => p.id)).not.toContain('pg_empty001');
     expect(targets.authors).toEqual([{ id: 'au_ana1', name: 'Ana Diaz' }]);
   });
 });
@@ -113,6 +139,13 @@ describe('the draft the dialog sends', () => {
     );
     expect(INVITE_DRAFT_SCHEMA.safeParse({ ...base, targets: [] }).success).toBe(false);
     expect(INVITE_DRAFT_SCHEMA.safeParse({ ...base, targets: [base.targets[0], base.targets[0]] }).success).toBe(false);
+    // A new page is the same one whatever its title's case and spaces.
+    const pages = [
+      { kind: 'new-page', title: 'Privacy policy' },
+      { kind: 'new-page', title: '  privacy POLICY ' }
+    ];
+    expect(INVITE_DRAFT_SCHEMA.safeParse({ ...base, targets: pages }).success).toBe(false);
+    expect(INVITE_DRAFT_SCHEMA.safeParse({ ...base, targets: [pages[0], { kind: 'new-page', title: 'Terms' }] }).success).toBe(true);
     // A window the dialog does not offer, and a field it does not send.
     expect(INVITE_DRAFT_SCHEMA.safeParse({ ...base, days: 3 }).success).toBe(false);
     expect(INVITE_DRAFT_SCHEMA.safeParse({ ...base, extra: 1 }).success).toBe(false);
@@ -162,6 +195,10 @@ describe('a new link’s invitation', () => {
       ['page-copy', null, 'Rewrite the copy of “About”']
     ]);
     expect(briefs.every((b) => b.instructions === 'Keep it short.')).toBe(true);
+    // The new entry is credited to the link's author, who is the one credit offered first.
+    const entry = briefs[0];
+    if (entry.target !== 'entry') throw new Error('Not an entry.');
+    expect(entry.snapshot.credits).toEqual([{ authorId: 'au_ana1' }]);
     const page = briefs[2];
     if (page.target !== 'document-page' || page.mode !== 'create') throw new Error('Not a new page.');
     expect(page.snapshot).toMatchObject({ title: 'Privacy policy', routeHint: '/privacy-policy/' });
@@ -182,13 +219,43 @@ describe('a new link’s invitation', () => {
       allowAttachments: d.allowAttachments,
       assignments: draftAssignments(state, d)
     });
-    await expect(inviteFor(state, a, input(draft({ authorId: 'au_gone1' })), NOW)).rejects.toThrow(InviteError);
-    await expect(
-      inviteFor(state, a, input(draft({ targets: [{ kind: 'entry', collectionId: 'stories', entryId: 'en_gone1' }] })), NOW)
-    ).rejects.toThrow(InviteError);
-    await expect(inviteFor(state, a, input(draft({ targets: [{ kind: 'prose-page', pageId: 'pg_gone001' }] })), NOW)).rejects.toThrow(
-      InviteError
+    const refusal = (d: InviteDraft) =>
+      inviteFor(state, a, input(d), NOW).then(
+        () => null,
+        (e: unknown) => e as Error
+      );
+    const author = await refusal(draft({ authorId: 'au_gone1' }));
+    expect(author).toBeInstanceOf(InviteError);
+    expect(author?.message).toBe('That author is no longer in the site’s directory.');
+    // The extractors' own words, never the plain fallback.
+    for (const target of [
+      { kind: 'entry', collectionId: 'stories', entryId: 'en_gone1' },
+      { kind: 'prose-page', pageId: 'pg_gone001' }
+    ] as const) {
+      const e = await refusal(draft({ targets: [target] }));
+      expect(e).toBeInstanceOf(InviteError);
+      expect(e?.message).not.toMatch(/cannot be given to a writer as it is/);
+    }
+  });
+
+  it('refuses a link without photos for a new entry that must have a picture, and makes it with them', async () => {
+    const state = site();
+    const a = await authority();
+    const d = draft({ targets: [{ kind: 'collection', collectionId: 'gallery' }] });
+    const input = (allowAttachments: boolean) => ({
+      grantId: newId(),
+      generation: 1,
+      role: d.role,
+      name: d.name,
+      authorId: null,
+      days: d.days,
+      allowAttachments,
+      assignments: draftAssignments(state, d)
+    });
+    await expect(inviteFor(state, a, input(false), NOW)).rejects.toThrow(
+      '“Write a new entry for Gallery” needs a picture in Cover, and this link does not take photos.'
     );
+    await expect(inviteFor(state, a, input(true), NOW)).resolves.toMatchObject({ grant: { scope: { allowAttachments: true } } });
   });
 });
 
@@ -245,8 +312,8 @@ describe('a reissue', () => {
     );
     const before = first.assignments.map((x) => x.brief);
     const after = again.assignments.map((x) => x.brief);
-    expect(after.map((b) => [b.assignmentId, b.title, b.target, 'mode' in b ? b.mode : null])).toEqual(
-      before.map((b) => [b.assignmentId, b.title, b.target, 'mode' in b ? b.mode : null])
+    expect(after.map((b) => [b.assignmentId, b.title, b.instructions, b.target, 'mode' in b ? b.mode : null])).toEqual(
+      before.map((b) => [b.assignmentId, b.title, 'Keep it short.', b.target, 'mode' in b ? b.mode : null])
     );
     const entry = after[1];
     if (entry.target !== 'entry') throw new Error('Not an entry.');

@@ -12,9 +12,11 @@ import {
   type GrantRole,
   type InviteTarget,
   type InviteWindow,
-  type TrustInput
+  type TrustInput,
+  targetKey
 } from '@shared/editorial/management';
-import { api, confirmDialog, getState, setState, toast, useStore } from '../store';
+import { MAX_ASSIGNMENTS_PER_GRANT } from '@shared/editorial/limits';
+import { api, confirmDialog, dismissToast, getState, setState, toast, toastWithId, useStore } from '../store';
 import { Facts, Field, Modal, Segmented, Spinner, SwitchRow } from '../components/ui';
 
 /**
@@ -22,8 +24,8 @@ import { Facts, Field, Modal, Segmented, Spinner, SwitchRow } from '../component
  * account, from Share and from Content. The owner chooses who a link is for, what they may write, the site author
  * their work is credited to, how long it lasts and whether it takes photos; then copies it, sees whether a browser has
  * claimed it, gives a fresh one to a writer who moved browsers, revokes it, and (for an Author or an Editor) decides
- * whether their work is applied without review. A link's secret never reaches this page: the main process puts it on
- * the clipboard.
+ * whether their work is applied without review. A link's secret is never held here: the main process puts it on the
+ * clipboard, so it stays out of the editor's state and logs.
  */
 
 /** How often the dialog asks the relay how the links stand while it is open. */
@@ -69,6 +71,8 @@ export function openContributors(collectionId?: string): void {
  * so once, with the way to choose, since nothing writers send is taken in until then. A copy says nothing: the original
  * receives them.
  */
+let movedNotice: number | null = null;
+
 export function useMovedContributorsNotice(opening: string | undefined): void {
   useEffect(() => {
     if (!opening) return;
@@ -78,7 +82,7 @@ export function useMovedContributorsNotice(opening: string | undefined): void {
       .then(
         (r) => {
           if (!live || !r?.ok || r.value?.state !== 'moved' || getState().snapshot?.workspaceKey !== opening) return;
-          toast(
+          movedNotice = toastWithId(
             'This project was moved, so what its writers send waits at the relay until you choose to receive it here.',
             'info',
             { label: 'Contributor links…', run: () => openContributors(), opening },
@@ -99,32 +103,47 @@ export function ContributorsDialog({ opening, collectionId }: { opening: string;
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(!!collectionId);
   const [fresh, setFresh] = useState<string | null>(null);
-  const asking = useRef(false);
-  /** A look asked for while another is under way: taken once that one ends, so what a change did is always seen. */
+  /** The look under way, which a look asked for meanwhile is taken after (`again`): awaiting it sees both. */
+  const asking = useRef<Promise<void> | null>(null);
   const again = useRef(false);
+  /** The view the last look gave, read by what acts on a link once it has looked again. */
+  const latest = useRef<ContributorsView | null>(null);
+  /** Whether the dialog is still on screen: what finishes after it closed does nothing more. */
+  const shown = useRef(true);
+  useEffect(
+    () => () => {
+      shown.current = false;
+    },
+    []
+  );
   const close = () => setState({ modal: null });
 
   const load = useCallback(
-    async (refresh: boolean) => {
+    (refresh: boolean): Promise<void> => {
       if (asking.current) {
         again.current = true;
-        return;
+        return asking.current;
       }
-      asking.current = true;
-      try {
-        do {
-          again.current = false;
-          const r = await api.project
-            .editorialContributors(opening, refresh)
-            .catch((e: unknown) => ({ ok: false as const, message: (e as Error).message }));
-          if (r.ok) {
-            setView(r.value);
-            setProblem(null);
-          } else setProblem(r.message);
-        } while (again.current);
-      } finally {
-        asking.current = false;
-      }
+      const look = (async () => {
+        try {
+          do {
+            again.current = false;
+            const r = await api.project
+              .editorialContributors(opening, refresh)
+              .catch((e: unknown) => ({ ok: false as const, message: (e as Error).message }));
+            if (!shown.current) return;
+            if (r.ok) {
+              latest.current = r.value;
+              setView(r.value);
+              setProblem(null);
+            } else setProblem(r.message);
+          } while (again.current);
+        } finally {
+          asking.current = null;
+        }
+      })();
+      asking.current = look;
+      return look;
     },
     [opening]
   );
@@ -135,20 +154,30 @@ export function ContributorsDialog({ opening, collectionId }: { opening: string;
     return () => window.clearInterval(timer);
   }, [load]);
 
-  /** Run one change, then look again. */
+  /** Run one change, then look again: the dialog stays busy until it shows what the change did. */
   const act = async <T,>(request: () => Promise<ContributorsResult<T>>): Promise<{ value: T } | null> => {
     setBusy(true);
     try {
       return await ask(request());
     } finally {
-      setBusy(false);
       await load(true);
+      if (shown.current) setBusy(false);
     }
   };
 
   const copy = async (link: Pick<ContributorLink, 'grantId' | 'generation' | 'name'>) => {
+    if (!shown.current) return;
     if (await ask(api.project.editorialCopyLink(opening, { grantId: link.grantId, generation: link.generation })))
       toast(`Link copied. Send it to ${link.name} yourself: anyone with it can open it until it is claimed.`, 'success');
+  };
+
+  /** Copy a link just made, once the view shows it can be: otherwise say when it can. */
+  const copyMade = async (ref: { grantId: string; generation: number }, name: string) => {
+    const now = latest.current;
+    const made = now?.state === 'bound' ? now.links.find((l) => l.grantId === ref.grantId && l.generation === ref.generation) : null;
+    if (!shown.current) return;
+    if (made?.copyable) await copy({ ...ref, name });
+    else toast(`The link for ${name} is made. Copy it here once the relay has registered it.`, 'info');
   };
 
   const title = 'Contributor links';
@@ -179,10 +208,11 @@ export function ContributorsDialog({ opening, collectionId }: { opening: string;
         collectionId={collectionId}
         onCancel={() => setCreating(false)}
         onCreated={async (ref, name) => {
+          if (!shown.current) return;
           setCreating(false);
           setFresh(ref.grantId);
           await load(true);
-          await copy({ ...ref, name });
+          await copyMade(ref, name);
         }}
       />
     );
@@ -211,7 +241,11 @@ export function ContributorsDialog({ opening, collectionId }: { opening: string;
                 type="button"
                 className="btn btn-primary"
                 disabled={busy}
-                onClick={() => void act(() => api.project.editorialRebind(opening))}
+                onClick={() =>
+                  void act(() => api.project.editorialRebind(opening)).then((done) => {
+                    if (done && movedNotice !== null) dismissToast(movedNotice);
+                  })
+                }
               >
                 <FolderInput aria-hidden="true" /> Receive contributions here
               </button>
@@ -285,7 +319,16 @@ export function ContributorsDialog({ opening, collectionId }: { opening: string;
         </p>
       )}
       {view.state === 'bound' && (
-        <LinkList opening={opening} view={view} fresh={fresh} busy={busy} act={act} copy={copy} onNew={() => setCreating(true)} />
+        <LinkList
+          opening={opening}
+          view={view}
+          fresh={fresh}
+          busy={busy}
+          act={act}
+          copy={copy}
+          copyMade={copyMade}
+          onNew={() => setCreating(true)}
+        />
       )}
     </Modal>
   );
@@ -298,6 +341,7 @@ function LinkList({
   busy,
   act,
   copy,
+  copyMade,
   onNew
 }: {
   opening: string;
@@ -306,6 +350,7 @@ function LinkList({
   busy: boolean;
   act: <T>(request: () => Promise<ContributorsResult<T>>) => Promise<{ value: T } | null>;
   copy: (link: ContributorLink) => Promise<void>;
+  copyMade: (ref: { grantId: string; generation: number }, name: string) => Promise<void>;
   onNew: () => void;
 }) {
   const authors = useStore((s) => s.snapshot?.state.authors?.authors);
@@ -343,11 +388,12 @@ function LinkList({
               busy={busy}
               act={act}
               copy={copy}
+              copyMade={copyMade}
             />
           ))}
         </ul>
       )}
-      {view.room === 0 && <p className="muted">This project has as many links as it can keep.</p>}
+      {view.room === 0 && <p className="muted">This project has as many working links as it can keep. Revoke one to make room.</p>}
       <p className="muted contributors-closed">{CLOSED_COPY}</p>
     </div>
   );
@@ -361,7 +407,8 @@ function LinkRow({
   fresh,
   busy,
   act,
-  copy
+  copy,
+  copyMade
 }: {
   opening: string;
   link: ContributorLink;
@@ -371,26 +418,31 @@ function LinkRow({
   busy: boolean;
   act: <T>(request: () => Promise<ContributorsResult<T>>) => Promise<{ value: T } | null>;
   copy: (link: ContributorLink) => Promise<void>;
+  copyMade: (ref: { grantId: string; generation: number }, name: string) => Promise<void>;
 }) {
   const ref = { grantId: link.grantId, generation: link.generation };
   const state = STATE_WORDS[link.state];
   const ended = link.state === 'revoked' || link.state === 'expired';
   const trusted = link.role !== 'contributor' && !ended;
   const setTrust = (trust: TrustInput) => void act(() => api.project.editorialSetTrust(opening, ref, trust));
+  // Auto-deploy as kept goes to one host: shown on only while that is the host the project publishes to now.
+  const deploysHere = !!host && link.policy.autoDeploy === host.bindingId;
+  const deploysElsewhere = !!link.policy.autoDeploy && !deploysHere;
+  const trustedBefore = link.role !== 'contributor' && link.policy.autoAccept;
   const reissue = async () => {
     const ok = await confirmDialog({
       title: `Give ${link.name} a fresh link?`,
-      body: `The link they have now stops working, and anything they have not sent from it stays in that browser. The new link gives them the same things to write, read from the project as it is now, for ${link.days === 1 ? '1 day' : `${link.days} days`}.${link.role !== 'contributor' ? ' Their work is reviewed before it is applied again until you turn Auto-accept back on.' : ''}`,
+      body: `The link they have now stops working once the relay has the new one, and anything not sent from it stays in that browser. The new link gives them the same things to write, read from the project as it is now, for ${link.days === 1 ? '1 day' : `${link.days} days`}.${trustedBefore ? ` Their work is reviewed before it is applied again${link.policy.autoDeploy ? ', and not deployed,' : ''} until you turn Auto-accept back on.` : ''}`,
       confirmLabel: 'Make a fresh link'
     });
     if (!ok) return;
     const next = await act(() => api.project.editorialReissue(opening, ref));
-    if (next) await copy({ ...link, ...next.value });
+    if (next) await copyMade(next.value, link.name);
   };
   const revoke = async () => {
     const ok = await confirmDialog({
       title: `Revoke ${link.name}’s link?`,
-      body: 'It stops working at once: nothing more is taken from it, and what it sent and you have not reviewed yet is never applied on its own.',
+      body: 'Builder takes nothing more from it at once, and the relay stops it as soon as Builder can tell it. What it sent that you have not reviewed yet is never applied on its own.',
       confirmLabel: 'Revoke link',
       danger: true
     });
@@ -433,26 +485,33 @@ function LinkRow({
         <p className="muted small">Its link was shown when it was made. To send it again, make a fresh link.</p>
       )}
       {trusted && (
-        <div className="contributors-trust">
+        <fieldset className="contributors-trust" disabled={busy}>
           <Segmented
             radio
+            label={`${link.name}’s work`}
             value={link.policy.autoAccept ? 'auto' : 'review'}
             options={[
               { value: 'review', label: 'Review before applying' },
               { value: 'auto', label: 'Auto-accept' }
             ]}
-            onChange={(v) => setTrust({ autoAccept: v === 'auto', autoDeploy: v === 'auto' ? link.policy.autoDeploy : null })}
+            onChange={(v) =>
+              setTrust({ autoAccept: v === 'auto', autoDeploy: v === 'auto' && deploysHere ? link.policy.autoDeploy : null })
+            }
           />
           {host && link.policy.autoAccept && (
             <SwitchRow
-              checked={!!link.policy.autoDeploy}
+              checked={deploysHere}
               disabled={busy}
               label={`Auto-deploy to ${host.label} when the site has no other changes`}
-              hint="Only when what is live is exactly what Builder last published. Otherwise it waits for your next publish."
+              hint={
+                deploysElsewhere
+                  ? 'It was on for a host this project no longer publishes to, so nothing is deployed. Turn it on to deploy here.'
+                  : 'Only when what is live is exactly what Builder last published. Otherwise it waits for your next publish.'
+              }
               onChange={(on) => setTrust({ autoAccept: true, autoDeploy: on ? host.bindingId : null })}
             />
           )}
-        </div>
+        </fieldset>
       )}
     </li>
   );
@@ -477,6 +536,16 @@ function targetLabel(t: InviteTarget, targets: ContributorTargets): string {
 }
 
 const NEW_PAGE = 'new-page';
+
+/** Every existing thing the project offers a writer, as the list of choices names it. */
+function offerable(targets: ContributorTargets): InviteTarget[] {
+  return [
+    ...targets.collections.map((c): InviteTarget => ({ kind: 'collection', collectionId: c.id })),
+    ...targets.collections.flatMap((c) => c.entries.map((e): InviteTarget => ({ kind: 'entry', collectionId: c.id, entryId: e.id }))),
+    ...targets.prosePages.map((p): InviteTarget => ({ kind: 'prose-page', pageId: p.id })),
+    ...targets.copyPages.map((p): InviteTarget => ({ kind: 'page-copy', pageId: p.id }))
+  ];
+}
 
 function NewLinkForm({
   opening,
@@ -506,8 +575,16 @@ function NewLinkForm({
   const [photos, setPhotos] = useState(false);
   const [instructions, setInstructions] = useState('');
   const [autoAccept, setAutoAccept] = useState(false);
-  const [autoDeploy, setAutoDeploy] = useState(false);
+  /** The host Auto-deploy was turned on for: on only while it is the host the project publishes to now. */
+  const [deployTo, setDeployTo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const nameField = useRef<HTMLInputElement>(null);
+  const collectionName = useStore((st) =>
+    collectionId && st.snapshot && Object.hasOwn(st.snapshot.state.collections, collectionId)
+      ? st.snapshot.state.collections[collectionId].settings.name
+      : null
+  );
+  const autoDeploy = !!host && deployTo === host.bindingId;
 
   useEffect(() => {
     let live = true;
@@ -519,30 +596,43 @@ function NewLinkForm({
         if (!r.ok) return setProblem(r.message);
         setTargets(r.value);
         if (collectionId && r.value.collections.some((c) => c.id === collectionId)) setChosen([{ kind: 'collection', collectionId }]);
+        // The fields arrive after the dialog took focus: the name takes it, unless the owner has moved it on since.
+        requestAnimationFrame(() => {
+          const at = document.activeElement;
+          if (live && nameField.current && (!at || at === document.body || at.closest('.modal-foot'))) nameField.current.focus();
+        });
       });
     return () => {
       live = false;
     };
   }, [opening, collectionId]);
 
-  const key = (t: InviteTarget) => JSON.stringify(t);
+  // The same target as the main process judges it: a new page by its title, whatever its case and spaces.
+  const key = (t: InviteTarget) => targetKey(t);
+  const full = chosen.length >= MAX_ASSIGNMENTS_PER_GRANT;
   const add = (value: string) => {
     setAdding('');
     if (!value || value === NEW_PAGE) return setAdding(value);
-    const t = JSON.parse(value) as InviteTarget;
-    if (!chosen.some((c) => key(c) === key(t))) setChosen([...chosen, t]);
+    const t = targets && offerable(targets).find((x) => key(x) === value);
+    if (t && !full && !chosen.some((c) => key(c) === key(t))) setChosen([...chosen, t]);
+  };
+  /** The new page typed, with what is chosen: what is chosen as it is when there is none, or it is there already. */
+  const withPage = (from: InviteTarget[]): InviteTarget[] => {
+    const title = adding === NEW_PAGE ? pageTitle.trim() : '';
+    if (!title) return from;
+    const t: InviteTarget = { kind: 'new-page', title };
+    return from.some((c) => key(c) === key(t)) || from.length >= MAX_ASSIGNMENTS_PER_GRANT ? from : [...from, t];
   };
   const addPage = () => {
-    const title = pageTitle.trim();
-    if (!title) return;
-    const t: InviteTarget = { kind: 'new-page', title };
-    if (!chosen.some((c) => key(c) === key(t))) setChosen([...chosen, t]);
+    if (!pageTitle.trim()) return;
+    setChosen(withPage(chosen));
     setPageTitle('');
     setAdding('');
   };
 
   const trusted = role !== 'contributor';
-  const ready = !!name.trim() && chosen.length > 0 && room > 0 && !busy;
+  const asked = withPage(chosen);
+  const ready = !!name.trim() && asked.length > 0 && room > 0 && !busy;
   const create = async () => {
     if (!ready) return;
     setBusy(true);
@@ -553,7 +643,8 @@ function NewLinkForm({
         authorId: authorId || null,
         days,
         allowAttachments: photos,
-        targets: chosen,
+        // A page title typed and not yet added is one of them: it is never lost.
+        targets: asked,
         instructions,
         trust: { autoAccept: trusted && autoAccept, autoDeploy: trusted && autoAccept && autoDeploy && host ? host.bindingId : null }
       })
@@ -592,9 +683,15 @@ function NewLinkForm({
           <Spinner />
         </div>
       ) : (
-        <div className="contributors-form">
-          <Field label="Who it is for" controlId={`${uid}-name`} hint="Only you see this name.">
+        <fieldset className="contributors-form" disabled={busy}>
+          {collectionId && !targets.collections.some((c) => c.id === collectionId) && (
+            <p className="muted">
+              New entries in {collectionName ?? 'that collection'} cannot be given to a writer. Choose something else they can write.
+            </p>
+          )}
+          <Field label="Who it is for" controlId={`${uid}-name`} hint="They see it too, as the name of their link.">
             <input
+              ref={nameField}
               id={`${uid}-name`}
               className="input"
               value={name}
@@ -612,7 +709,10 @@ function NewLinkForm({
               options={(['contributor', 'author', 'editor'] as const).map((r) => ({ value: r, label: ROLE_LABELS[r] }))}
               onChange={(r) => {
                 setRole(r);
-                if (r === 'contributor') setAutoAccept(false);
+                if (r === 'contributor') {
+                  setAutoAccept(false);
+                  setDeployTo(null);
+                }
               }}
             />
           </Field>
@@ -634,8 +734,14 @@ function NewLinkForm({
                 ))}
               </ul>
             )}
-            <select id={`${uid}-add`} className="select" value={adding} onChange={(e) => add(e.target.value)}>
-              <option value="">{chosen.length ? 'Add something else…' : 'Choose what they can write…'}</option>
+            <select id={`${uid}-add`} className="select" value={adding} disabled={full} onChange={(e) => add(e.target.value)}>
+              <option value="">
+                {full
+                  ? 'A link can give at most 32 things to write'
+                  : chosen.length
+                    ? 'Add something else…'
+                    : 'Choose what they can write…'}
+              </option>
               {targets.collections.length > 0 && (
                 <optgroup label="New entries">
                   {targets.collections.map((c) => {
@@ -693,7 +799,7 @@ function NewLinkForm({
                   autoFocus
                   onChange={(e) => setPageTitle(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                       e.preventDefault();
                       addPage();
                     }
@@ -735,7 +841,7 @@ function NewLinkForm({
           </Field>
           <Field
             label="Link works for"
-            hint="A link not opened within a day stops working. Once opened, it lasts until then, and 30 days at most."
+            hint="It must be opened within a day of being made. Once opened, it works until the end of this time, and for 30 days at most."
           >
             <Segmented
               radio
@@ -770,7 +876,7 @@ function NewLinkForm({
                 ]}
                 onChange={(v) => {
                   setAutoAccept(v === 'auto');
-                  if (v !== 'auto') setAutoDeploy(false);
+                  if (v !== 'auto') setDeployTo(null);
                 }}
               />
             </Field>
@@ -778,13 +884,13 @@ function NewLinkForm({
           {trusted && autoAccept && host && (
             <SwitchRow
               checked={autoDeploy}
-              onChange={setAutoDeploy}
+              onChange={(on) => setDeployTo(on ? host.bindingId : null)}
               label={`Auto-deploy to ${host.label} when the site has no other changes`}
               hint="Only when what is live is exactly what Builder last published. Otherwise it waits for your next publish."
             />
           )}
           {trusted && <p className="muted small">{CLOSED_COPY}</p>}
-        </div>
+        </fieldset>
       )}
     </Modal>
   );

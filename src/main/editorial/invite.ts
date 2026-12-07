@@ -138,6 +138,20 @@ async function briefsFor(state: ProjectState, given: readonly Assignment[], auth
   return briefs;
 }
 
+/**
+ * The field a writer must put a picture in and could not without attaching one, by its label: a required picture or
+ * gallery an entry's brief starts empty. Null when there is none.
+ */
+function needsPicture(brief: Brief): string | null {
+  if (brief.target !== 'entry') return null;
+  for (const f of brief.fields) {
+    if (!f.required || (f.kind !== 'image' && f.kind !== 'gallery')) continue;
+    const v: unknown = brief.mode === 'create' ? undefined : brief.snapshot.values[f.name];
+    if (v === undefined || v === null || (Array.isArray(v) && v.length === 0)) return f.label;
+  }
+  return null;
+}
+
 /** What a reissue of `grant` gives again: each assignment as it was given, and the author and window it named. */
 export function reissueAssignments(grant: StoredGrant): Assignment[] {
   return grant.briefs.map((b): Assignment => {
@@ -200,6 +214,13 @@ export async function inviteFor(
   const authorId = input.authorId ?? undefined;
   if (authorId && !own(projectAuthors(state), authorId)) throw new InviteError('That author is no longer in the site’s directory.');
   const briefs = await briefsFor(state, input.assignments, authorId);
+  if (!input.allowAttachments) {
+    const stuck = briefs.map((b) => [b, needsPicture(b)] as const).find(([, field]) => field);
+    if (stuck)
+      throw new InviteError(
+        `“${stuck[0].title}” needs a picture in ${stuck[1]}, and this link does not take photos. Let it take photos, or give the writer something else.`
+      );
+  }
   const key = await newRecipientKey();
   return {
     v: EDITORIAL_VERSION,

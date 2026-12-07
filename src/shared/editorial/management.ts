@@ -29,7 +29,8 @@ export const INVITE_TARGET_SCHEMA = z.discriminatedUnion('kind', [
 ]);
 export type InviteTarget = z.infer<typeof INVITE_TARGET_SCHEMA>;
 
-const targetKey = (t: InviteTarget): string =>
+/** What makes two targets the same one: a new page by its title, whatever its case and spaces. */
+export const targetKey = (t: InviteTarget): string =>
   t.kind === 'collection'
     ? `c/${t.collectionId}`
     : t.kind === 'entry'

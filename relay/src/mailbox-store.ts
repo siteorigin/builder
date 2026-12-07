@@ -17,6 +17,7 @@ import {
   type ClaimChallenge,
   type ClaimResponse,
   type GrantState,
+  type GrantStanding,
   type GrantStatus,
   type Lease,
   type MailboxError,
@@ -832,13 +833,22 @@ export class MailboxStore {
    * How the mailbox holds each of `grantIds` now (#4344), after whatever was due has lapsed: the owner's view of which
    * links were claimed. A grant it holds no row for (never registered, or forgotten) is left out.
    */
-  grantStatuses(proof: CheckedProof, grantIds: readonly string[], now: number): Outcome<{ grants: GrantStatus[] }> {
+  grantStatuses(proof: CheckedProof, grantIds: readonly string[], now: number): Outcome<{ grants: GrantStanding[] }> {
     return this.tx(now, () => {
       const spent = this.spend(proof, now);
       if (!spent.ok) return spent;
       const grants = grantIds.flatMap((id) => {
         const row = this.grantRow(id);
-        return row ? [this.status(row)] : [];
+        if (!row) return [];
+        // What the link's writer sent that the owner has not taken yet: the sender is on the receipt, not the message.
+        const waiting = this.count(
+          `SELECT COUNT(*) AS n FROM messages m JOIN receipts r ON r.seq = m.seq
+           WHERE r.kind = 'submission' AND m.host_pending = 1 AND m.expires_at > ? AND r.sender_grant_id = ? AND r.sender_generation = ?`,
+          now,
+          row.grant_id,
+          row.generation
+        );
+        return [{ ...this.status(row), waiting }];
       });
       return done(200, { grants });
     });

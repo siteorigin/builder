@@ -576,8 +576,14 @@ export const GRANT_STATUS_SCHEMA = z.strictObject({
   expiresAt: TIME_SCHEMA
 });
 export type GrantStatus = z.infer<typeof GRANT_STATUS_SCHEMA>;
+/**
+ * A grant as `grants/status` tells its owner: as it stands, and how many messages from its current generation the owner
+ * has not taken yet (a reissue waits for none, as the owner's intake refuses a generation it replaced).
+ */
+export const GRANT_STANDING_SCHEMA = z.strictObject({ ...GRANT_STATUS_SCHEMA.shape, waiting: z.number().int().min(0) });
+export type GrantStanding = z.infer<typeof GRANT_STANDING_SCHEMA>;
 /** What `grants/status` answers: each grant named that the mailbox holds, as it holds it; one it never saw is left out. */
-export const GRANT_STATUSES_SCHEMA = z.strictObject({ grants: z.array(GRANT_STATUS_SCHEMA).max(MAX_GRANTS) });
+export const GRANT_STATUSES_SCHEMA = z.strictObject({ grants: z.array(GRANT_STANDING_SCHEMA).max(MAX_GRANTS) });
 
 /** What `invites/open` answers while the link is unclaimed: the owner's registration of its grant and the sealed invitation. */
 export const INVITE_RESPONSE_SCHEMA = z.strictObject({ registration: GRANT_REGISTRATION_SCHEMA, sealed: SEALED_INVITE_SCHEMA });

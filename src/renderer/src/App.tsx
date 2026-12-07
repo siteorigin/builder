@@ -676,7 +676,9 @@ function openingModalsClosed(): { modal?: null } {
     kind === 'handover' ||
     kind === 'history' ||
     // Write missing alt text, whose run is one opening's and ends with it (#4266).
-    kind === 'alt-run'
+    kind === 'alt-run' ||
+    // Contributor links, whose links and requests are one opening's (#4344).
+    kind === 'contributors'
     ? { modal: null }
     : {};
 }

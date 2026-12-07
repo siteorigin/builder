@@ -45,7 +45,10 @@ const BRIDGE = `
   const answers = {
     editorialContributors: () => ({ ok: true, value: window.__view }),
     editorialTargets: () => ({ ok: true, value: window.__targets }),
-    editorialIssue: () => ({ ok: true, value: { grantId: 'gr_new', generation: 1 } }),
+    editorialIssue: () => {
+      if (window.__afterIssue) window.__view = window.__afterIssue;
+      return { ok: true, value: { grantId: 'gr_new', generation: 1 } };
+    },
     editorialCopyLink: () => ({ ok: true, value: null }),
     editorialSetTrust: () => ({ ok: true, value: null }),
     editorialRebind: () => {
@@ -157,7 +160,10 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     expect(errors).toEqual([]);
   });
 
-  const open = async (view: ContributorsView, more: { collectionId?: string; afterRebind?: ContributorsView } = {}): Promise<Page> => {
+  const open = async (
+    view: ContributorsView,
+    more: { collectionId?: string; afterRebind?: ContributorsView; afterIssue?: ContributorsView } = {}
+  ): Promise<Page> => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 1000 }, reducedMotion: 'reduce' });
     const p = await context.newPage();
     page = p;
@@ -171,6 +177,7 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
         `window.__project = ${json(project)};`,
         `window.__view = ${json(view)};`,
         `window.__afterRebind = ${json(more.afterRebind)};`,
+        `window.__afterIssue = ${json(more.afterIssue)};`,
         `window.__targets = ${json(TARGETS)};`,
         `window.__collectionId = ${json(more.collectionId)} ?? undefined;`
       ].join('');
@@ -183,6 +190,7 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     await p.getByRole('dialog').waitFor();
     return p;
   };
+  const names = (p: Page) => p.evaluate<string[]>('window.__calls.map((c) => c.name)');
   const calls = (p: Page, name: string) =>
     p.evaluate<Array<{ args: unknown[] }>>(
       `window.__calls.filter((c) => c.name === ${JSON.stringify(name)}).map((c) => ({ args: c.args }))`
@@ -204,8 +212,11 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
           allowAttachments: true,
           state: 'claimed',
           copyable: false,
-          policy: { autoAccept: true, autoDeploy: null }
+          // On for a host the project no longer publishes to.
+          policy: { autoAccept: true, autoDeploy: 'b_gone1' }
         }),
+        link({ grantId: 'gr_pat', name: 'Pat', state: 'pending', copyable: false }),
+        link({ grantId: 'gr_lee', name: 'Lee', state: 'revoked', revokePending: true, copyable: false }),
         link({ grantId: 'gr_old', name: 'Old link', state: 'revoked', copyable: false })
       ])
     );
@@ -215,16 +226,24 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     expect(await row('Ana').innerText()).toContain('Opened in a browser');
     expect(await row('Ana').innerText()).toContain('Credited to Ana Diaz');
     expect(await row('Old link').innerText()).toContain('Revoked');
+    expect(await row('Pat').innerText()).toContain('Waiting for the relay');
+    expect(await row('Lee').innerText()).toContain('Revoked, telling the relay');
     // Its facts are said apart, never joined by a dot.
     expect(await p.getByRole('dialog').innerText()).not.toMatch(/[·•]/);
 
-    // A Contributor's work is always reviewed: no trust to choose. An ended link can only be given again.
+    // A Contributor's work is always reviewed: no trust to choose. An ended link can only be given again, once the
+    // relay has it: never one still waiting for the relay, nor one whose revocation the relay has not had.
     expect(await row('Sam Rivers').getByRole('radio').count()).toBe(0);
     expect(await row('Old link').getByRole('button', { name: 'Revoke' }).count()).toBe(0);
+    expect(await row('Old link').getByRole('button', { name: 'Fresh link' }).count()).toBe(1);
+    expect(await row('Pat').getByRole('button', { name: 'Fresh link' }).count()).toBe(0);
+    expect(await row('Lee').getByRole('button', { name: 'Fresh link' }).count()).toBe(0);
     expect(await row('Ana').getByRole('button', { name: 'Copy link' }).count()).toBe(0);
 
-    // An Author trusted to Auto-accept can be let Auto-deploy to the project's host.
+    // Auto-deploy kept for another host shows off here, and says why; turned on, it goes to the project's host now.
     expect(await row('Ana').getByRole('radio', { name: 'Auto-accept' }).getAttribute('aria-checked')).toBe('true');
+    expect(await row('Ana').getByRole('switch').getAttribute('aria-checked')).toBe('false');
+    expect(await row('Ana').innerText()).toContain('no longer publishes to');
     await row('Ana').getByText('Auto-deploy to harbour on Vercel when the site has no other changes').click();
     await expect
       .poll(() => calls(p, 'editorialSetTrust'))
@@ -236,8 +255,11 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     await expect.poll(() => toasts(p)).toEqual([expect.objectContaining({ kind: 'success', text: expect.stringContaining('Sam Rivers') })]);
   });
 
-  it('makes a link from what the owner chose, then copies it', async () => {
-    const p = await open(bound([]), { collectionId: 'stories' });
+  it('makes a link from what the owner chose, shows it, then copies it', async () => {
+    const p = await open(bound([]), {
+      collectionId: 'stories',
+      afterIssue: bound([link({ grantId: 'gr_new', name: 'Ana', role: 'author' })])
+    });
     const make = p.getByRole('button', { name: 'Make link and copy it' });
     await make.waitFor();
     // Started from a collection: its new entries are chosen already.
@@ -256,6 +278,9 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     expect(await p.getByRole('dialog').innerText()).toContain('While Builder is closed');
 
     await p.getByLabel('What they can write').selectOption({ label: 'The copy of About, field by field' });
+    // A new page's title typed and not yet added is one of them all the same.
+    await p.getByLabel('What they can write').selectOption({ label: 'A new page, such as a privacy policy…' });
+    await p.getByLabel('The new page’s title').fill('Privacy policy');
     await p.getByLabel('Credit their posts to').selectOption({ label: 'Ana Diaz' });
     await p.getByRole('radio', { name: '30 days' }).click();
     await p.getByText('Let them attach photos').click();
@@ -276,7 +301,8 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
               allowAttachments: true,
               targets: [
                 { kind: 'collection', collectionId: 'stories' },
-                { kind: 'page-copy', pageId: 'pg_about001' }
+                { kind: 'page-copy', pageId: 'pg_about001' },
+                { kind: 'new-page', title: 'Privacy policy' }
               ],
               instructions: 'Keep it short.',
               trust: { autoAccept: true, autoDeploy: 'b_site1' }
@@ -285,19 +311,37 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
         }
       ]);
     await expect.poll(() => calls(p, 'editorialCopyLink')).toEqual([{ args: ['w1', { grantId: 'gr_new', generation: 1 }] }]);
+    // Back at the list, the new link shows; it was copied only after it was made and the list looked again.
+    await p.locator('.contributors-row.fresh', { hasText: 'Ana' }).waitFor();
+    const order = (await names(p)).filter((n) => n !== 'editorialTargets');
+    expect(order.indexOf('editorialIssue')).toBeLessThan(order.lastIndexOf('editorialContributors'));
+    expect(order.lastIndexOf('editorialContributors')).toBeLessThan(order.indexOf('editorialCopyLink'));
+  });
+
+  it('offers no Auto-deploy while the project has no publishing host', async () => {
+    const p = await open({ ...(bound([]) as Extract<ContributorsView, { state: 'bound' }>), host: null }, { collectionId: 'stories' });
+    await p.getByLabel('Who it is for').fill('Ana');
+    await p.getByRole('radio', { name: 'Author' }).click();
+    await p.getByRole('radio', { name: 'Auto-accept' }).click();
+    expect(await p.getByText(/Auto-deploy/).count()).toBe(0);
+    expect(await p.getByRole('switch').count()).toBe(1);
   });
 
   it('asks before a moved project receives contributions in its new folder', async () => {
     const p = await open({ state: 'moved', boundDir: '/Users/sam/Sites/harbour' }, { afterRebind: bound([]) });
-    expect(await p.getByRole('dialog').innerText()).toContain('/Users/sam/Sites/harbour');
+    await p.getByText('/Users/sam/Sites/harbour').waitFor();
     // Said as the project opens, too, with the way to choose.
     await expect
       .poll(() => toasts(p))
       .toEqual([{ kind: 'info', text: expect.stringContaining('This project was moved'), action: 'Contributor links…' }]);
-    await p.getByRole('button', { name: 'Keep paused' }).waitFor();
+    // Keep paused takes nothing in.
+    await p.getByRole('button', { name: 'Keep paused' }).click();
+    expect(await calls(p, 'editorialRebind')).toEqual([]);
     await p.getByRole('button', { name: 'Receive contributions here' }).click();
-    await expect.poll(() => calls(p, 'editorialRebind')).toHaveLength(1);
+    await expect.poll(() => calls(p, 'editorialRebind')).toEqual([{ args: ['w1'] }]);
     await p.getByText('No links yet.', { exact: false }).waitFor();
+    // What the notice said no longer holds: it goes.
+    await expect.poll(() => toasts(p)).toEqual([]);
   });
 
   it('says why links cannot be turned on when the relay’s address is not usable', async () => {
@@ -305,5 +349,13 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     await p.getByRole('alert').waitFor();
     expect(await p.getByRole('alert').innerText()).toContain('not usable');
     expect(await p.getByRole('button', { name: 'Turn on contributor links' }).isDisabled()).toBe(true);
+  });
+
+  it('turns links on through the app’s relay', async () => {
+    const p = await open({ state: 'unenrolled', relay: { ok: true, url: 'https://siteorigin.link' } });
+    const on = p.getByRole('button', { name: 'Turn on contributor links' });
+    await on.waitFor();
+    expect(await on.isEnabled()).toBe(true);
+    expect(await p.getByRole('dialog').innerText()).toContain('siteorigin.link');
   });
 });

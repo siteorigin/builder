@@ -373,6 +373,35 @@ describe('grants', () => {
     expect(effectiveExpiry({ ...claimed, claimedBefore: DAY })).toBe(DAY - MAILBOX_CHALLENGE_MS + CLAIMED_GRANT_MS);
   });
 
+  it('forgets the grants the owner picks to make room, oldest first and no more than asked, from the bound copy alone', async () => {
+    const world = await makeWorld();
+    const site = project('site');
+    await store().enroll(site, mailbox(await newOwnerKeys(), world.mailboxId));
+    const writer = (await createInvitation(world.writer.invitation, world.owner.signing)).registration;
+    const editor = (await createInvitation(world.editor.invitation, world.owner.signing)).registration;
+    const grant = (registration: typeof writer, revoked: boolean): StoredGrant => ({
+      registration,
+      briefs: registration.header.grant.assignments.length ? [world.brief] : [],
+      deviceKey: null,
+      claimedBefore: null,
+      revoked,
+      policy: NO_TRUST
+    });
+    await store().putGrant(site, grant(writer, true));
+    await store().putGrant(site, grant(editor, true));
+    const ids = async () => (await store().authority(site))!.grants.map((g) => g.registration.header.grant.grantId);
+    // Only those picked, at most as many as asked, the oldest kept first.
+    expect(await store().forgetGrants(site, (g) => g.revoked, 1)).toBe(1);
+    expect(await ids()).toEqual([world.editor.scope.grantId]);
+    expect(await store().forgetGrants(site, () => false, 5)).toBe(0);
+    expect(await ids()).toEqual([world.editor.scope.grantId]);
+    // A copy of the folder takes nothing away.
+    const copy = { ...site, dir: join(root, 'copy') };
+    cpSync(site.dir, copy.dir, { recursive: true });
+    await expect(store().forgetGrants(copy, () => true, 5)).rejects.toThrow();
+    expect(await ids()).toEqual([world.editor.scope.grantId]);
+  });
+
   it('forgets a mailbox and everything kept for it', async () => {
     const site = project('site');
     await store().enroll(site, mailbox(await newOwnerKeys()));

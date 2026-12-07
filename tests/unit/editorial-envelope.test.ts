@@ -232,13 +232,12 @@ describe('sealed submissions', () => {
     // The reader's record of the grant says no photos: what came with one is refused, before any key is opened.
     const trust = { ...(await trustFor(world)), grant: plain };
     expect(await openSubmission(sealed, trust, world.owner.reader)).toEqual({ ok: false, problem: NO_ATTACHMENTS });
-    const text = await sealWith(world, []);
-    expect((await openSubmission(text.sealed, trust, world.owner.reader)).ok).toBe(true);
-    // The writer's own invitation, saying the same, never seals one.
+    // The writer's own invitation, saying the same, never seals one; text alone it seals, and the reader opens.
     const invitation = { ...world.writer.invitation, grant: { ...world.writer.invitation.grant, scope: plain } };
-    await expect(sealWith({ ...world, writer: { ...world.writer, invitation } }, [{ kind: 'png', bytes: 900 }])).rejects.toThrow(
-      NO_ATTACHMENTS
-    );
+    const plainWorld = { ...world, writer: { ...world.writer, invitation } };
+    await expect(sealWith(plainWorld, [{ kind: 'png', bytes: 900 }])).rejects.toThrow(NO_ATTACHMENTS);
+    const text = await sealWith(plainWorld, []);
+    expect((await openSubmission(text.sealed, trust, world.owner.reader)).ok).toBe(true);
   });
 
   it('opens nothing under a grant whose generation the reader holds as newer', async () => {
