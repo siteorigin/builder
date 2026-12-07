@@ -1712,7 +1712,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // A problem of the project's own (a link to a removed section) leads, in the status bar's words, and after an
     // export the result calls them problems and warnings, as the status bar and Project health do.
     await send([...diagnostics, { severity: 'error', code: 'LINK_SECTION_MISSING', message: 'Home: a link goes to a removed section.' }]);
-    await expect.poll(() => lead.evaluate((el) => el.textContent)).toBe('1 problem, 3 warnings and 1 sample item to replace or keep.');
+    await expect.poll(() => lead.textContent()).toBe('1 problem, 3 warnings and 1 sample item to replace or keep.');
     await page.locator('.export-card:not(.secondary)').click();
     await expect.poll(() => page.evaluate('typeof window.__settle')).toBe('function');
     await page.evaluate(
