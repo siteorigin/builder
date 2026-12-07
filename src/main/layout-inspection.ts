@@ -59,18 +59,28 @@ export const NOT_CAUGHT_UP = 'The preview has not caught up with the latest chan
 export const INSPECT_DEADLINE_MS = 50000;
 
 /**
- * Measure a page once the preview has published what it is measured at (`published`: at once when nothing was just
- * written, else as soon as the change's files are in the preview's hands; `caughtUp` false when they were not in time),
- * so its report says which project revision the preview served (`previewRevision`, on a report that is not an error).
- * Past `deadlineMs` from the request, the check is called off (`measure`'s signal) and the answer is an error thrown;
- * a request that could not be made is answered at once.
+ * Measure a page once the preview has published what it is measured at, so its report says which project revision the
+ * preview served (`previewRevision`, on a report that is not an error). `measure` calls `admitted` once the page is
+ * about to be loaded (after any wait for a window): it waits for `published` (at once when nothing was just written,
+ * else as soon as the change's files are in the preview's hands; `caughtUp` false when they were not in time) and
+ * answers undefined to go on, or the answer to give instead. So the revision said is the one published as the page was
+ * loaded, not before it waited its turn. Past `deadlineMs` from the request, the check is called off (`measure`'s
+ * signal) and the answer is an error thrown; a request that could not be made is answered at once.
  */
 export function measureWhenPublished(
   published: () => Promise<{ previewRevision: number | null; caughtUp: boolean }>,
-  measure: (signal: AbortSignal) => Promise<unknown>,
+  measure: (signal: AbortSignal, admitted: () => Promise<unknown>) => Promise<unknown>,
   deadlineMs = INSPECT_DEADLINE_MS
 ): Promise<unknown> {
   const stop = new AbortController();
+  /** The revision the preview had published as the page was loaded; unknown until then. */
+  let served: number | null = null;
+  const admitted = async (): Promise<unknown> => {
+    const { previewRevision, caughtUp } = await published();
+    if (!caughtUp) return { error: NOT_CAUGHT_UP };
+    served = previewRevision;
+    return undefined;
+  };
   return new Promise<unknown>((resolve, reject) => {
     let done = false;
     const timer = setTimeout(() => {
@@ -79,22 +89,12 @@ export function measureWhenPublished(
       stop.abort();
       reject(new Error('The preview did not respond in time.'));
     }, deadlineMs);
-    published()
-      .then(async ({ previewRevision, caughtUp }) => {
-        if (done) return;
-        if (!caughtUp) {
-          done = true;
-          clearTimeout(timer);
-          resolve({ error: NOT_CAUGHT_UP });
-          return;
-        }
-        const r = await measure(stop.signal);
+    measure(stop.signal, admitted)
+      .then((r) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
-        resolve(
-          r && typeof r === 'object' && !(r as { error?: unknown }).error && previewRevision !== null ? { ...r, previewRevision } : r
-        );
+        resolve(r && typeof r === 'object' && !(r as { error?: unknown }).error && served !== null ? { ...r, previewRevision: served } : r);
       })
       .catch((e: unknown) => {
         clearTimeout(timer);

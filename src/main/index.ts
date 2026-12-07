@@ -618,8 +618,8 @@ function inspectLayout(pageId: string, width: number, opts: InspectLayoutOptions
   const requestId = Math.random().toString(36).slice(2);
   // One measurement, from the request to its answer (scripts/perf: the ai scenario); each load of it is marked by `req`.
   const end = perf.on ? perf.span('ai.inspect', { req: requestId, width, revision: controller.session?.revision ?? null }) : null;
-  // The deadline covers waiting for a private copy of the project to catch up too, and for a window to be free.
-  const answer = measureWhenPublished(publishedPreview, (signal) =>
+  // The deadline covers waiting for a window to be free too, and then for a private copy of the project to catch up.
+  const answer = measureWhenPublished(publishedPreview, (signal, admitted) =>
     layoutInspector.inspect(
       {
         requestId,
@@ -629,7 +629,8 @@ function inspectLayout(pageId: string, width: number, opts: InspectLayoutOptions
         ...(opts.focus ? { focus: opts.focus } : {}),
         ...(opts.scheme ? { scheme: opts.scheme } : {})
       },
-      signal
+      signal,
+      admitted
     )
   );
   if (end)

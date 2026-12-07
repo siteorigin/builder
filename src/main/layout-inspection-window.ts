@@ -1,10 +1,10 @@
 /**
  * The AI's layout checks (#4279) in windows of their own that are never shown or focused (main/hidden-page), rather
  * than in frames of the editor's window: the editor's page does none of their work, and a check runs while the
- * project's preview does, with or without an editor window. At most LANES checks run at once (as many as a run asks for
- * at once, MEASURE_AT_ONCE), the rest wait their turn in the order asked; each lane keeps its window between loads that
- * went as they should (HiddenPageHolder) until it has been idle a while. Each load is main/layout-inspection-page's, in
- * the app's own session, as the editor's frames are.
+ * project's preview does, with or without an editor window. At most LANES pages are loaded at once (as many as a run
+ * asks for at once, MEASURE_AT_ONCE), the rest wait their turn in the order asked, a second look at a page that looked
+ * behind first; each lane keeps its window between loads that went as they should (HiddenPageHolder) until it has been
+ * idle a while. Each load is main/layout-inspection-page's, in the app's own session, as the editor's frames are.
  */
 import { session as electronSession, type BrowserWindow, type WebContents } from 'electron';
 import { HiddenPageHolder, inHiddenPage } from './hidden-page';
@@ -32,8 +32,12 @@ export interface LayoutInspectorOptions extends Omit<LayoutDeps, 'load' | 'pause
 }
 
 export interface LayoutInspector {
-  /** Measure the page `req` names, once a lane is free; `signal` calls the check off, its window with it. */
-  inspect(req: LayoutRequest, signal: AbortSignal): Promise<unknown>;
+  /**
+   * Measure the page `req` names, once a lane is free; `signal` calls the check off, its window with it. `admitted`, once
+   * the first load has its lane and before it starts: undefined to go on, or the answer instead (the preview had not
+   * caught up), so what the preview published is read as late as the page is loaded.
+   */
+  inspect(req: LayoutRequest, signal: AbortSignal, admitted?: () => Promise<unknown>): Promise<unknown>;
   /** Call off every check under way or waiting, and destroy every window, held ones included. */
   dispose(): void;
 }
@@ -46,12 +50,12 @@ interface Lane {
 export function createLayoutInspector(opts: LayoutInspectorOptions): LayoutInspector {
   const open = new Set<BrowserWindow>();
   const lanes: Lane[] = Array.from({ length: LANES }, () => ({ holder: new HiddenPageHolder(), busy: false }));
-  /** Checks waiting for a lane, in the order asked: each takes one, or null once it is called off. */
+  /** Loads waiting for a lane, in the order asked (a second look first): each takes one, or null once called off. */
   const queue: Array<(lane: Lane | null) => void> = [];
   /** Ends with dispose: every check under way or waiting then. */
   let ending = new AbortController();
 
-  const take = (signal: AbortSignal): Promise<Lane | null> => {
+  const take = (signal: AbortSignal, first: boolean): Promise<Lane | null> => {
     if (signal.aborted) return Promise.resolve(null);
     const free = lanes.find((l) => !l.busy);
     if (free) {
@@ -69,7 +73,9 @@ export function createLayoutInspector(opts: LayoutInspectorOptions): LayoutInspe
         given(null);
       };
       signal.addEventListener('abort', off, { once: true });
-      queue.push(given);
+      // A second look is at a page already measured once: it goes before the checks that have not started.
+      if (first) queue.push(given);
+      else queue.unshift(given);
     });
   };
   /** The lane goes to the check that has waited longest, or is free. */
@@ -81,6 +87,8 @@ export function createLayoutInspector(opts: LayoutInspectorOptions): LayoutInspe
 
   const load = async (lane: Lane, l: LayoutLoad, signal: AbortSignal): Promise<unknown> => {
     if (signal.aborted) return STOPPED;
+    // Marked as the report comes, as the editor marked it, before its window is put away; else once the load ends.
+    let marked = false;
     const done = await inHiddenPage(
       { session: electronSession.defaultSession, width: l.width, height: HEIGHT, signal, open, guard: opts.guard },
       (page, gone) =>
@@ -97,7 +105,11 @@ export function createLayoutInspector(opts: LayoutInspectorOptions): LayoutInspe
             requestId: l.requestId,
             command: l.command,
             onLoad: () => opts.mark?.('inspect.load', l),
-            onReady: () => opts.mark?.('inspect.ready', l)
+            onReady: () => opts.mark?.('inspect.ready', l),
+            onDone: (report) => {
+              marked = true;
+              opts.mark?.('inspect.done', l, report);
+            }
           },
           gone
         ),
@@ -111,7 +123,7 @@ export function createLayoutInspector(opts: LayoutInspectorOptions): LayoutInspe
           ? STOPPED
           : { error: 'The page could not be measured: its window did not open.' }
         : { error: `The page could not be measured: ${done.error instanceof Error ? done.error.message : String(done.error)}` };
-    opts.mark?.('inspect.done', l, report);
+    if (!marked) opts.mark?.('inspect.done', l, report);
     return report;
   };
 
@@ -127,25 +139,48 @@ export function createLayoutInspector(opts: LayoutInspectorOptions): LayoutInspe
       signal.addEventListener('abort', done, { once: true });
     });
 
-  return {
-    async inspect(req, signal) {
-      const stop = AbortSignal.any([signal, ending.signal]);
-      const lane = await take(stop);
-      if (!lane) return STOPPED;
-      try {
-        // A check called off part way answers as one, whatever it had measured.
-        const report = await inspectLayoutPage(req, {
-          state: opts.state,
-          preview: opts.preview,
-          scheme: opts.scheme,
-          timing: opts.timing,
-          load: (l) => load(lane, l, stop),
-          pause: (ms) => pause(ms, stop)
+  /** What `p` answers, or null once `signal` ends first. */
+  const until = <T>(p: Promise<T>, signal: AbortSignal): Promise<T | null> =>
+    signal.aborted
+      ? Promise.resolve(null)
+      : new Promise<T | null>((resolve, reject) => {
+          const off = () => resolve(null);
+          signal.addEventListener('abort', off, { once: true });
+          p.then(
+            (v) => (signal.removeEventListener('abort', off), resolve(v)),
+            (e: unknown) => (signal.removeEventListener('abort', off), reject(e))
+          );
         });
-        return stop.aborted ? STOPPED : report;
-      } finally {
-        release(lane);
-      }
+
+  return {
+    async inspect(req, signal, admitted) {
+      const stop = AbortSignal.any([signal, ending.signal]);
+      let first = true;
+      // A check called off part way answers as one, whatever it had measured.
+      const report = await inspectLayoutPage(req, {
+        state: opts.state,
+        preview: opts.preview,
+        scheme: opts.scheme,
+        timing: opts.timing,
+        // Each load has a lane of its own, given back while the page is given time before a second look.
+        load: async (l) => {
+          const lane = await take(stop, l.attempt === 1);
+          if (!lane) return STOPPED;
+          try {
+            if (first && admitted) {
+              first = false;
+              const instead = await until(admitted(), stop);
+              if (instead === null) return STOPPED;
+              if (instead !== undefined) return instead;
+            }
+            return await load(lane, l, stop);
+          } finally {
+            release(lane);
+          }
+        },
+        pause: (ms) => pause(ms, stop)
+      });
+      return stop.aborted ? STOPPED : report;
     },
     dispose() {
       ending.abort();

@@ -81,12 +81,16 @@ describe('a layout check of a page', () => {
 
   it('keeps the first answer when only an element asked for was missing and the second load failed', async () => {
     const first = { issues: [], sections, targets: [{ elements: [] }] };
-    const { d } = deps([first, { error: 'Timed out loading the page.' }]);
+    const { d, loads } = deps([first, { error: 'Timed out loading the page.' }]);
     const ref = { owner: { kind: 'page' as const, id: home }, instancePath: [], nodeId: state.pages[home].rootIds[0] };
     expect(await inspectLayoutPage({ requestId: 'r1', pageId: home, width: 390, targets: [ref] }, d)).toEqual({
       issues: [],
       targets: [{ elements: [] }]
     });
+    // It was looked at again: an element that rendered nowhere may be one the server had not shown yet.
+    expect(loads.map((l) => l.attempt)).toEqual([1, 2]);
+    // The element, as the bridge finds it on the page.
+    expect(loads[1].command().targets).toEqual([expect.objectContaining({ ctx: `page:${home}`, node: ref.nodeId })]);
   });
 
   it('answers without loading anything when the preview is not running or the page is not there', async () => {
@@ -103,26 +107,32 @@ describe('a layout check of a page', () => {
 });
 
 describe('a layout check waits for the preview to publish', () => {
-  it('stamps a report with the revision the preview served, and never an error', async () => {
-    expect(
-      await measureWhenPublished(
-        async () => ({ previewRevision: 7, caughtUp: true }),
-        async () => ({ issues: [] })
-      )
-    ).toEqual({
+  /** A measurement that loads the page once admitted (as the inspector does once a window is free), answering `report`. */
+  const measuring =
+    (report: unknown, loaded: string[] = []) =>
+    async (_signal: AbortSignal, admitted: () => Promise<unknown>) => {
+      const instead = await admitted();
+      if (instead !== undefined) return instead;
+      loaded.push('load');
+      return report;
+    };
+
+  it('stamps a report with the revision the preview served as the page was loaded, and never an error', async () => {
+    expect(await measureWhenPublished(async () => ({ previewRevision: 7, caughtUp: true }), measuring({ issues: [] }))).toEqual({
       issues: [],
       previewRevision: 7
     });
     expect(
-      await measureWhenPublished(
-        async () => ({ previewRevision: 7, caughtUp: true }),
-        async () => ({ error: 'Timed out loading the page.' })
-      )
+      await measureWhenPublished(async () => ({ previewRevision: 7, caughtUp: true }), measuring({ error: 'Timed out loading the page.' }))
     ).toEqual({ error: 'Timed out loading the page.' });
     // No preview revision to say.
+    expect(await measureWhenPublished(async () => ({ previewRevision: null, caughtUp: true }), measuring({ issues: [] }))).toEqual({
+      issues: []
+    });
+    // A check answered before it loaded anything (no preview, no such page, called off) says no revision.
     expect(
       await measureWhenPublished(
-        async () => ({ previewRevision: null, caughtUp: true }),
+        async () => ({ previewRevision: 7, caughtUp: true }),
         async () => ({ issues: [] })
       )
     ).toEqual({
@@ -130,10 +140,29 @@ describe('a layout check waits for the preview to publish', () => {
     });
   });
 
+  it('reads the revision when the page is loaded, not when the check was asked for', async () => {
+    let revision = 7;
+    let admit: () => void = () => undefined;
+    const answer = measureWhenPublished(
+      async () => ({ previewRevision: revision, caughtUp: true }),
+      async (signal, admitted) => {
+        // Waiting for a window while the project moves on.
+        await new Promise<void>((r) => (admit = r));
+        return measuring({ issues: [] })(signal, admitted);
+      }
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    revision = 8;
+    admit();
+    expect(await answer).toEqual({ issues: [], previewRevision: 8 });
+  });
+
   it('measures nothing before the change it is about has reached the preview', async () => {
-    const measure = vi.fn(async () => ({ issues: [] }));
-    expect(await measureWhenPublished(async () => ({ previewRevision: 6, caughtUp: false }), measure)).toEqual({ error: NOT_CAUGHT_UP });
-    expect(measure).not.toHaveBeenCalled();
+    const loaded: string[] = [];
+    expect(await measureWhenPublished(async () => ({ previewRevision: 6, caughtUp: false }), measuring({ issues: [] }, loaded))).toEqual({
+      error: NOT_CAUGHT_UP
+    });
+    expect(loaded).toEqual([]);
   });
 
   it('calls the check off at its deadline, its window with it, and throws', async () => {
@@ -144,17 +173,18 @@ describe('a layout check waits for the preview to publish', () => {
       (s) => ((signal = s), new Promise(() => undefined))
     );
     const failed = expect(answer).rejects.toThrow('The preview did not respond in time.');
-    await vi.advanceTimersByTimeAsync(INSPECT_DEADLINE_MS);
+    // As long as the editor gave it: two loads of 20 s and the pause between them.
+    expect([INSPECT_DEADLINE_MS, RETRY_MS]).toEqual([50000, 1500]);
+    await vi.advanceTimersByTimeAsync(INSPECT_DEADLINE_MS - 1);
+    expect(signal!.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
     await failed;
     expect(signal!.aborted).toBe(true);
   });
 
   it('answers at once when the request could not be made', async () => {
-    await expect(
-      measureWhenPublished(
-        () => Promise.reject(new Error('No project is open.')),
-        async () => ({})
-      )
-    ).rejects.toThrow('No project is open.');
+    await expect(measureWhenPublished(() => Promise.reject(new Error('No project is open.')), measuring({}))).rejects.toThrow(
+      'No project is open.'
+    );
   });
 });

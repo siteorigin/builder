@@ -59,7 +59,8 @@ const loads: Array<{ load: LayoutPageLoad; answer: (r: LayoutPageResult) => void
 vi.mock('../../src/main/layout-inspection-page', () => ({
   measureLayoutPage: (_page: unknown, load: LayoutPageLoad, gone: AbortSignal) =>
     new Promise<LayoutPageResult>((resolve) => {
-      loads.push({ load, answer: resolve });
+      // The page's report is marked as it comes (onDone), as the real load does.
+      loads.push({ load, answer: (r) => (load.onDone?.(r.report), resolve(r)) });
       gone.addEventListener('abort', () => resolve({ report: { error: 'stopped' }, answered: false }), { once: true });
     })
 }));
@@ -73,15 +74,19 @@ const STOPPED = { error: 'The page could not be measured: the check was stopped.
 
 function inspector() {
   const guarded: unknown[] = [];
+  const marks: unknown[] = [];
   const it = createLayoutInspector({
     state: () => state,
     preview: () => 'http://127.0.0.1:5173',
     scheme: () => undefined,
     host: () => 'app://editor/measure.html',
     reduceMotion: () => false,
-    guard: (wc) => void guarded.push(wc)
+    guard: (wc) => void guarded.push(wc),
+    // As the report was then: the check goes on to trim it.
+    mark: (name, load, report) =>
+      void marks.push([name, load.requestId, load.attempt, ...(report === undefined ? [] : [structuredClone(report)])])
   });
-  return { inspector: it, guarded };
+  return { inspector: it, guarded, marks };
 }
 /** Let every step that is ready go on. */
 const settle = async () => {
@@ -191,8 +196,66 @@ describe('the windows of the AI’s layout checks', () => {
     expect(await answers[0]).toEqual(STOPPED);
     await settle();
     expect(FakeWindow.made[0].destroyed).toBe(true);
-    // Nothing was waiting for the lane it gave up.
+    // Nothing was waiting for the lane it gave up: it is free for the next check, not kept by the one that left.
     expect(loads.map((l) => l.load.requestId)).toEqual(['r1', 'r2', 'r3']);
+    const next = layout.inspect(req(5), new AbortController().signal);
+    await settle();
+    expect(loads.map((l) => l.load.requestId)).toEqual(['r1', 'r2', 'r3', 'r5']);
+    loads[3].answer({ report: { issues: [], sections }, answered: true });
+    expect(await next).toEqual({ issues: [] });
+    layout.dispose();
+  });
+
+  it('reads what the preview published only once a check has its window, so it is what the page is loaded at', async () => {
+    const { inspector: layout } = inspector();
+    const asked: string[] = [];
+    const admit = (id: string, instead?: unknown) => async () => (asked.push(id), instead);
+    const answers = [1, 2, 3, 4].map((n) => layout.inspect(req(n), new AbortController().signal, admit(`r${n}`)));
+    await settle();
+    // The fourth waits its turn before it asks.
+    expect(asked).toEqual(['r1', 'r2', 'r3']);
+    loads[0].answer({ report: { issues: [], sections }, answered: true });
+    await settle();
+    expect(asked).toEqual(['r1', 'r2', 'r3', 'r4']);
+    // A preview that had not caught up is the answer, and nothing is loaded for it.
+    const behind = layout.inspect(req(5), new AbortController().signal, admit('r5', { error: 'behind' }));
+    loads[1].answer({ report: { issues: [], sections }, answered: true });
+    expect(await behind).toEqual({ error: 'behind' });
+    expect(loads.map((l) => l.load.requestId)).toEqual(['r1', 'r2', 'r3', 'r4']);
+    for (const l of loads.slice(2)) l.answer({ report: { issues: [], sections }, answered: true });
+    expect(await Promise.all(answers)).toEqual(Array(4).fill({ issues: [] }));
+    // A check called off while it reads gives its lane back and answers as stopped.
+    const stop = new AbortController();
+    const reading = layout.inspect(req(6), stop.signal, () => new Promise(() => undefined));
+    await settle();
+    stop.abort();
+    expect(await reading).toEqual(STOPPED);
+    layout.dispose();
+  });
+
+  it('gives a second look at a page that looked behind the next lane, before checks that have not started', async () => {
+    const { inspector: layout, marks } = inspector();
+    const answers = [1, 2, 3, 4, 5].map((n) => layout.inspect(req(n), new AbortController().signal));
+    await settle();
+    // r1's page is missing its sections: its lane goes to r4 while it is given time.
+    loads[0].answer({ report: { issues: [], sections: [] }, answered: true });
+    await settle();
+    expect(loads.map((l) => l.load.requestId)).toEqual(['r1', 'r2', 'r3', 'r4']);
+    await new Promise((r) => setTimeout(r, 1600));
+    // The next lane free goes to r1's second look, not to r5, which asked later than r1.
+    loads[1].answer({ report: { issues: [], sections }, answered: true });
+    await settle();
+    expect(loads.slice(4).map((l) => l.load.requestId)).toEqual(['r1']);
+    loads[4].answer({ report: { issues: [], sections }, answered: true });
+    await settle();
+    expect(loads.slice(5).map((l) => l.load.requestId)).toEqual(['r5']);
+    for (const l of [loads[2], loads[3], loads[5]]) l.answer({ report: { issues: [], sections }, answered: true });
+    expect(await Promise.all(answers)).toEqual(Array(5).fill({ issues: [] }));
+    // Each load's report is marked as it came, with the request and attempt it was for.
+    expect(marks.filter((m) => (m as unknown[])[0] === 'inspect.done' && (m as unknown[])[1] === 'r1')).toEqual([
+      ['inspect.done', 'r1', 1, { issues: [], sections: [] }],
+      ['inspect.done', 'r1', 2, { issues: [], sections }]
+    ]);
     layout.dispose();
   });
 });

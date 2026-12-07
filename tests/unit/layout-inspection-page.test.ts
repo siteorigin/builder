@@ -6,30 +6,43 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CdpPage } from '../../src/main/review-shot';
 import { LOAD_MS, MEASURE_MS, measureLayoutPage, type LayoutPageLoad } from '../../src/main/layout-inspection-page';
+import { MAX_MESSAGE_CHARS } from '../../src/shared/bridge';
 
 type Listener = (method: string, params: Record<string, unknown>, sessionId?: string) => void;
 
-/** A window's DevTools session: its page loads at once, and every command is kept, with the session it was sent to. */
-function fakePage() {
+/** The world the session makes on the window's page, as DevTools numbers it. */
+const WORLD = 41;
+
+/**
+ * A window's DevTools session: its page loads at once, and every command is kept, with the session it was sent to.
+ * `hold`: commands it never answers.
+ */
+function fakePage(hold: (method: string, sessionId?: string) => boolean = () => false) {
   const listeners = new Set<Listener>();
   const sent: Array<{ method: string; params?: Record<string, unknown>; sessionId?: string }> = [];
   const emit: Listener = (method, params, sessionId) => listeners.forEach((l) => l(method, params, sessionId));
   const page: CdpPage = {
     send: async (method, params, sessionId) => {
       sent.push({ method, params, sessionId });
-      if (method === 'Page.navigate') queueMicrotask(() => emit('Page.loadEventFired', {}));
+      if (hold(method, sessionId)) return new Promise(() => undefined);
+      if (method === 'Page.navigate') {
+        queueMicrotask(() => emit('Page.loadEventFired', {}));
+        return { frameId: 'F1', loaderId: 'L1' };
+      }
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: WORLD };
       if (method === 'Runtime.evaluate' && String(params?.expression).includes("createElement('iframe')"))
         return { result: { value: true } };
       return {};
     },
     listen: (l) => (listeners.add(l), () => void listeners.delete(l))
   };
-  /** A message of the frame's bridge, passed on by the window's page. */
-  const bridge = (m: Record<string, unknown>, sessionId?: string) =>
+  /** A message of the frame's bridge, passed on by the window's page (from its world, unless `context` says otherwise). */
+  const bridge = (m: Record<string, unknown>, sessionId?: string, context = WORLD) =>
     emit(
       'Runtime.bindingCalled',
       {
         name: '__siteoriginMeasured',
+        executionContextId: context,
         payload: JSON.stringify({ protocolVersion: 1, sessionId: 'so-measure-a', navigationId: 'd1.0', revision: 3, payload: {}, ...m })
       },
       sessionId
@@ -61,18 +74,32 @@ afterEach(() => {
 describe('a layout check’s load of a page', () => {
   it('opens the editor’s empty page, puts the page in a measuring frame of it, and measures it once its bridge is ready', async () => {
     const f = fakePage();
-    const marks: string[] = [];
+    const marks: unknown[] = [];
     const done = measureLayoutPage(
       f.page,
-      load({ scheme: 'dark', onLoad: () => marks.push('load'), onReady: () => marks.push('ready') }),
+      load({
+        scheme: 'dark',
+        onLoad: () => marks.push('load'),
+        onReady: () => marks.push('ready'),
+        onDone: (report) => marks.push(['done', report])
+      }),
       new AbortController().signal
     );
     await settle();
     expect(f.sent.find((c) => c.method === 'Page.navigate')?.params).toEqual({ url: 'app://editor/measure.html' });
-    // The binding is added once the window's page has loaded, before the frame is.
+    // Once the window's page has loaded: a world of the session's own on it, which alone has the binding, and the frame
+    // made from there.
     const order = f.sent.map((c) => c.method);
     expect(order.indexOf('Runtime.addBinding')).toBeGreaterThan(order.indexOf('Page.navigate'));
-    const script = String(f.sent.find((c) => String(c.params?.expression).includes("createElement('iframe')"))?.params?.expression);
+    expect(order.indexOf('Page.createIsolatedWorld')).toBeGreaterThan(order.indexOf('Runtime.addBinding'));
+    expect(f.sent.find((c) => c.method === 'Runtime.addBinding')?.params).toEqual({
+      name: '__siteoriginMeasured',
+      executionContextName: 'siteorigin-measure'
+    });
+    expect(f.sent.find((c) => c.method === 'Page.createIsolatedWorld')?.params).toEqual({ frameId: 'F1', worldName: 'siteorigin-measure' });
+    const made = f.sent.find((c) => String(c.params?.expression).includes("createElement('iframe')"));
+    expect(made?.params?.contextId).toBe(WORLD);
+    const script = String(made?.params?.expression);
     expect(script).toContain('frame.name = "so-measure-a"');
     expect(script).toContain("'allow-scripts allow-same-origin'");
     expect(script).toContain('"width":"390px","height":"900px"');
@@ -81,6 +108,8 @@ describe('a layout check’s load of a page', () => {
     // Only what came from the frame, from the preview's origin, is passed on.
     expect(script).toContain('e.source !== frame.contentWindow || e.origin !== origin');
     expect(script).toContain('const origin = "http://127.0.0.1:5173"');
+    // Nothing longer than the bridge takes is passed on.
+    expect(script).toContain(`text.length <= ${MAX_MESSAGE_CHARS}`);
     expect(marks).toEqual(['load']);
 
     f.bridge({ type: 'ready', payload: { path: '/about' } });
@@ -98,9 +127,15 @@ describe('a layout check’s load of a page', () => {
         payload: { requestId: 'r1', ctx: 'page:p', rootIds: ['s1'], animations: true }
       }
     ]);
+    // Sent into the world it made.
+    expect(f.sent.filter((c) => String(c.params?.expression).includes('__siteoriginPost(m)')).map((c) => c.params?.contextId)).toEqual([
+      WORLD
+    ]);
     f.bridge({ type: 'inspectResult', payload: { requestId: 'r1', report: { viewportWidth: 390, issues: [], colorScheme: 'dark' } } });
     // Said in the palette it was measured in.
     expect(await done).toEqual({ report: { viewportWidth: 390, issues: [], scheme: 'dark' }, answered: true });
+    // The report is marked as it came, before it is put in the palette's words.
+    expect(marks.at(-1)).toEqual(['done', { viewportWidth: 390, issues: [], colorScheme: 'dark' }]);
     // Nothing is left listening.
     expect(f.listeners.size).toBe(0);
   });
@@ -114,8 +149,11 @@ describe('a layout check’s load of a page', () => {
     f.bridge({ type: 'ready', payload: {} });
     f.bridge({ sessionId: 'so-measure-b', type: 'inspectResult', payload: { requestId: 'r1', report: { other: 'session' } } });
     f.bridge({ type: 'inspectResult', payload: { requestId: 'r0', report: { other: 'request' } } });
-    // A frame's own DevTools session is not the window's page.
+    // A frame's own DevTools session is not the window's page, and no other script on it has the binding.
     f.bridge({ type: 'inspectResult', payload: { requestId: 'r1', report: { other: 'target' } } }, 'child-1');
+    f.bridge({ type: 'inspectResult', payload: { requestId: 'r1', report: { other: 'world' } } }, undefined, 1);
+    // Longer than the bridge takes: not read.
+    f.bridge({ type: 'inspectResult', payload: { requestId: 'r1', report: { long: 'x'.repeat(MAX_MESSAGE_CHARS) } } });
     // The page reloaded: a result from the load before it is about a page no longer there.
     f.bridge({ navigationId: 'd2.0', revision: 4, type: 'ready', payload: {} });
     f.bridge({ type: 'inspectResult', payload: { requestId: 'r1', report: { stale: true } } });
@@ -134,6 +172,8 @@ describe('a layout check’s load of a page', () => {
   });
 
   it('gives up on a page that never says it is ready, or never answers, as the editor did', async () => {
+    // The editor's deadlines: 12 s to load and say it is ready, then 8 s to be measured.
+    expect([LOAD_MS, MEASURE_MS]).toEqual([12000, 8000]);
     vi.useFakeTimers();
     const f = fakePage();
     const never = measureLayoutPage(f.page, load(), new AbortController().signal);
@@ -150,6 +190,13 @@ describe('a layout check’s load of a page', () => {
     await vi.advanceTimersByTimeAsync(1);
     // A check that could not run still names the palette it was for.
     expect(await silent).toEqual({ report: { error: 'Timed out measuring the page.', scheme: 'light' }, answered: false });
+
+    // A window whose page never commits: DevTools never answers the navigation, and the load still gives up on time.
+    const h = fakePage((method) => method === 'Page.navigate');
+    const stuck = measureLayoutPage(h.page, load(), new AbortController().signal);
+    await vi.advanceTimersByTimeAsync(LOAD_MS);
+    expect(await stuck).toEqual({ report: { error: 'Timed out loading the page.' }, answered: false });
+    expect(h.listeners.size).toBe(0);
   });
 
   it('answers at once when called off, whatever it was waiting for', async () => {
@@ -185,12 +232,17 @@ describe('a layout check’s load of a page', () => {
     expect(f.sent.find((c) => c.method === 'Emulation.setEmulatedMedia' && !c.sessionId)?.params).toEqual(reduce);
     f.emit('Target.attachedToTarget', { sessionId: 'child-1', targetInfo: { type: 'iframe' }, waitingForDebugger: true });
     f.emit('Target.attachedToTarget', { sessionId: 'worker-1', targetInfo: { type: 'worker' }, waitingForDebugger: true });
+    // A frame inside the measured page (a map, a player), attached through the frame that holds it.
+    f.emit('Target.attachedToTarget', { sessionId: 'child-2', targetInfo: { type: 'iframe' }, waitingForDebugger: true }, 'child-1');
     await settle();
     const of = (s: string) => f.sent.filter((c) => c.sessionId === s).map((c) => [c.method, c.params]);
-    expect(of('child-1')).toEqual([
-      ['Emulation.setEmulatedMedia', reduce],
-      ['Runtime.runIfWaitingForDebugger', {}]
-    ]);
+    const follow = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
+    for (const frame of ['child-1', 'child-2'])
+      expect(of(frame)).toEqual([
+        ['Emulation.setEmulatedMedia', reduce],
+        ['Target.setAutoAttach', follow],
+        ['Runtime.runIfWaitingForDebugger', {}]
+      ]);
     // Anything else is let go as it is.
     expect(of('worker-1')).toEqual([['Runtime.runIfWaitingForDebugger', {}]]);
     f.bridge({ type: 'ready', payload: {} });
@@ -207,6 +259,21 @@ describe('a layout check’s load of a page', () => {
     h.bridge({ type: 'ready', payload: {} });
     h.bridge({ type: 'inspectResult', payload: { requestId: 'r1', report: {} } });
     await motion;
+
+    // A frame that never answers being told is let go regardless, before long.
+    vi.useFakeTimers();
+    const k = fakePage((method, sessionId) => method === 'Emulation.setEmulatedMedia' && sessionId === 'slow');
+    const slow = measureLayoutPage(k.page, load({ reduceMotion: true }), new AbortController().signal);
+    await vi.advanceTimersByTimeAsync(0);
+    k.emit('Target.attachedToTarget', { sessionId: 'slow', targetInfo: { type: 'iframe' }, waitingForDebugger: true });
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(k.sent.some((c) => c.sessionId === 'slow' && c.method === 'Runtime.runIfWaitingForDebugger')).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(k.sent.some((c) => c.sessionId === 'slow' && c.method === 'Runtime.runIfWaitingForDebugger')).toBe(true);
+    k.bridge({ type: 'ready', payload: {} });
+    k.bridge({ type: 'inspectResult', payload: { requestId: 'r1', report: {} } });
+    await slow;
+    vi.useRealTimers();
 
     // With neither, nothing is held at its start: the page follows this computer, as the editor's frames do.
     const g = fakePage();

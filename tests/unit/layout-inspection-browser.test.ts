@@ -83,9 +83,13 @@ async function measure(body: string, load: Partial<LayoutPageLoad> = {}) {
   pages.set(path, PAGE(body));
   const p = await context.newPage();
   try {
-    const { targetInfos } = (await raw('Target.getTargets')) as { targetInfos: Array<{ targetId: string; type: string; url: string }> };
-    const target = targetInfos.filter((t) => t.type === 'page' && t.url === 'about:blank').at(-1)!;
-    const { sessionId: own } = (await raw('Target.attachToTarget', { targetId: target.targetId, flatten: true })) as { sessionId: string };
+    // This page's own target, whatever other blank tabs the browser has.
+    const probe = await context.newCDPSession(p);
+    const { targetInfo } = (await probe.send('Target.getTargetInfo')) as { targetInfo: { targetId: string } };
+    await probe.detach();
+    const { sessionId: own } = (await raw('Target.attachToTarget', { targetId: targetInfo.targetId, flatten: true })) as {
+      sessionId: string;
+    };
     // The page's own session is the window's; every other one is a session it attached to.
     const cdp: CdpPage = {
       send: (method, params, sessionId) => raw(method, params ?? {}, sessionId ?? own),
@@ -149,6 +153,7 @@ describe.skipIf(!browserInstalled)('a layout check’s load in a hidden window',
     const light = await measure('', { scheme: 'light' });
     expect(light.report).toMatchObject({ scheme: 'light' });
     expect((light.report as { error?: string }).error).toBeUndefined();
+    expect((light.frame as { scheme: string }).scheme).toBe('light');
   });
 
   it('measures the page as a visitor who asks for reduced motion sees it, when the canvas shows it so', async () => {
