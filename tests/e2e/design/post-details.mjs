@@ -144,7 +144,7 @@ await apply([
     entryId: 'en_kiln0001',
     title: 'Opening the kiln after the spring glaze firing',
     publishedAt: '2026-11-12',
-    author: 'Mere Tākao',
+    authors: [{ credit: 'Mere Tākao' }],
     excerpt: 'What changed in the March firing, and why the celadon came out the way it did.',
     ...(picture ? { featuredImage: picture } : {}),
     terms: { categories: ['glazes', 'firing'], tags: ['celadon', 'cone-10', 'kiln-opening'] },
@@ -313,7 +313,7 @@ await apply([
     collectionId: 'case-studies',
     entryId: 'en_case0001',
     title: 'A dinner service for the harbour restaurant',
-    author: 'Mere Tākao',
+    authors: [{ credit: 'Mere Tākao' }],
     values: { client: 'The Wharf Kitchen', sector: 'Hospitality', duration: 'Six months', completed: '2026-06-30' },
     body: ['The brief was simple: plates that look like the harbour on a grey morning.']
   }

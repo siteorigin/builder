@@ -115,7 +115,7 @@ await apply([
     entryId: 'en_kiln0001',
     title: 'Opening the kiln after the spring glaze firing',
     publishedAt: '2026-11-12',
-    author: 'Mere Tākao',
+    authors: [{ credit: 'Mere Tākao' }],
     excerpt: 'What changed in the March firing, and why the celadon came out the way it did.',
     terms: { categories: ['glazes', 'firing'], tags: ['celadon', 'cone-10', 'kiln-opening'] },
     body: ['Every firing is a small act of faith.']
@@ -127,7 +127,7 @@ await apply([
     title: 'Open studio weekend',
     publishedAt: '2026-10-02',
     draft: false,
-    author: 'Mere Tākao',
+    authors: [{ credit: 'Mere Tākao' }],
     terms: { categories: ['events', 'open-studio', 'glazes'], tags: ['studio-tour'] },
     body: ['Nearly three hundred people came through.']
   }
