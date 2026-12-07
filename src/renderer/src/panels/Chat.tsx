@@ -447,10 +447,16 @@ export function Chat() {
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const findInput = useRef<HTMLInputElement>(null);
+  const chatRoot = useRef<HTMLDivElement>(null);
   /** Where focus was when Find opened, given back when it closes. */
   const findReturn = useRef<HTMLElement | null>(null);
   const findMatch = useMemo(() => (findOpen ? transcriptMatcher(findQuery) : null), [findOpen, findQuery]);
-  const findHits = useTranscriptFind(logRef, findMatch, conversation?.id);
+  // Find taking the reader to a match is the reader's own scrolling: the log stops following its end and stays there.
+  const findHits = useTranscriptFind(logRef, findMatch, conversation?.id, () => {
+    following.current = false;
+    jumping.current = false;
+    opened.current = null;
+  });
   // Another conversation starts without Find.
   useEffect(() => setFindOpen(false), [conversation?.id]);
   const openFind = () => {
@@ -465,17 +471,31 @@ export function Chat() {
     setFindOpen(false);
     const back = findReturn.current;
     findReturn.current = null;
-    (back?.isConnected && back.offsetParent ? back : logRef.current)?.focus();
+    // Once the disclosures Find held open have folded again: what focus was on may have gone with them.
+    requestAnimationFrame(() => {
+      if (back?.isConnected && back.offsetParent) back.focus();
+      if (!back || document.activeElement !== back) logRef.current?.focus();
+    });
   };
-  /** Cmd/Ctrl+F with focus anywhere in the panel finds in the conversation; Shift+Cmd/Ctrl+F stays Find and replace. */
-  const onPanelKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (!isFindKey(e, api.platform === 'darwin') || e.defaultPrevented || isImeComposing(e) || !conversation || !msgs.length) return;
-    // The key is the panel's alone: the editor's own shortcuts (Edit with AI can be bound to it) never see it.
+  /**
+   * Cmd/Ctrl+F with focus anywhere in the AI column (its heading and notes too) finds in the conversation;
+   * Shift+Cmd/Ctrl+F stays Find and replace. Heard on the column itself, before the editor's own shortcuts (Edit with AI
+   * can be bound to it), which never see it.
+   */
+  const findKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  findKey.current = (e) => {
+    if (!isFindKey(e, api.platform === 'darwin') || e.defaultPrevented || e.isComposing || !conversation || !msgs.length) return;
     e.preventDefault();
     e.stopPropagation();
-    e.nativeEvent.stopPropagation();
     openFind();
   };
+  useEffect(() => {
+    const at = chatRoot.current?.closest<HTMLElement>('#editor-ai') ?? chatRoot.current;
+    if (!at) return;
+    const onKey = (e: KeyboardEvent) => findKey.current(e);
+    at.addEventListener('keydown', onKey);
+    return () => at.removeEventListener('keydown', onKey);
+  }, []);
   /** A request is running, in this thread or another: the next message waits for it to end. */
   const running = busy;
   /** ...and it is this thread's. */
@@ -2618,25 +2638,31 @@ export function Chat() {
   const copyChat = () => {
     const c = getState().conversation;
     if (!c?.messages.length) return;
-    const { markdown, truncated } = transcriptMarkdown(c, getState().snapshot?.history);
-    void (navigator.clipboard?.writeText(markdown) ?? Promise.reject(new Error('no clipboard'))).then(
-      () =>
-        toast(
-          truncated
-            ? 'Copied the start of the conversation as Markdown. It is too long to copy whole.'
-            : 'Copied the conversation as Markdown.',
-          truncated ? 'info' : 'success'
-        ),
-      () => toast('Could not copy the conversation. Try again.', 'error')
-    );
+    void Promise.resolve()
+      .then(() => {
+        const { markdown, truncated } = transcriptMarkdown(c, getState().snapshot?.history);
+        return (navigator.clipboard?.writeText(markdown) ?? Promise.reject(new Error('No clipboard'))).then(() => truncated);
+      })
+      .then(
+        (truncated) =>
+          toast(
+            truncated
+              ? 'Copied the start of the conversation as Markdown. It is too long to copy whole.'
+              : 'Copied the conversation as Markdown.',
+            truncated ? 'info' : 'success'
+          ),
+        () => toast('Could not copy the conversation. Try again.', 'error')
+      );
   };
   const openHistory = async (el: HTMLElement) => {
     const listed = await api.ai.conversations().catch((e: Error) => {
       if (stillOpen()) toast(e.message || 'Could not list the earlier conversations.', 'error');
       return null;
     });
-    if (!listed || !stillOpen()) return;
-    const { list } = listed;
+    if (!stillOpen()) return;
+    // A list that could not be read still leaves the conversation open now to copy.
+    const list = listed?.list ?? [];
+    if (!listed && !getState().conversation?.messages.length) return;
     // A new conversation left before anything was sent is not saved, so its draft is offered here instead.
     const unsent = unsentDrafts(
       getState().chatDrafts,
@@ -2970,7 +2996,7 @@ export function Chat() {
   ) : null;
   return (
     // Marked while a question waits (its card below), so the stylesheet need not ask with `:has()` at every change.
-    <div className={`chat${asking ? ' asking' : ''}`} onKeyDown={onPanelKey}>
+    <div className={`chat${asking ? ' asking' : ''}`} ref={chatRoot}>
       {/* Shown with or without a provider, so earlier conversations stay reachable after one is removed. */}
       {conversation && (
         <div className="chat-head">

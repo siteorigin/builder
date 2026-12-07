@@ -153,6 +153,7 @@ export function ResultCard({
   const reportFound = useFindOpens(() =>
     reverted
       ? [
+          resultText,
           plainMarkdown(resultText),
           ...issues,
           ...unverified,

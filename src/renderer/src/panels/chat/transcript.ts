@@ -3,7 +3,7 @@ import { plainMentions } from '@shared/chat-mentions';
 import { readTextFile } from '@shared/chat-text-files';
 import { contentSearch } from '@shared/find-content';
 import { summaryNow, turnState, type TurnHistory } from '@shared/turns';
-import { summaryOf } from './turn';
+import { summaryOf } from '../../lib/result';
 
 /**
  * The most a copied conversation holds, in UTF-8 bytes, its truncation notice included: well inside what every
@@ -17,24 +17,42 @@ export const TRUNCATED_NOTICE = '_This copy stops here: the rest of the conversa
 const encoder = new TextEncoder();
 const bytesOf = (s: string) => encoder.encode(s).length;
 
-/** A name as plain Markdown text: its characters that Markdown reads as formatting are escaped. */
-const escapeName = (s: string) => s.replace(/[\\`*_[\]<>#|~]/g, (c) => `\\${c}`).replace(/\s+/g, ' ');
+/** A name as plain Markdown text on one line: what Markdown would read as formatting, a list number or an entity is escaped. */
+const escapeName = (s: string) =>
+  s
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[\\`*_[\]<>#|~&]/g, (c) => `\\${c}`)
+    .replace(/^(\d+)([.)])/, '$1\\$2')
+    .replace(/^([-+])(?=\s|$)/, '\\$1');
 
-/** Words with every code fence they open closed again, so an unfinished one never takes in what follows it. */
+/** A fence line's marker as CommonMark reads it: up to three spaces, then three or more backticks or tildes. */
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+
+/**
+ * Words with every code fence they leave open closed again, so an unfinished one never takes in what follows it. Read as
+ * CommonMark does: a backtick fence's info string holds no backtick (a line of ```code``` is inline code, not a fence),
+ * and only the same marker, at least as long and with nothing after it, closes one.
+ */
 function closeFences(text: string): string {
   let open: string | null = null;
   for (const line of text.split('\n')) {
-    const fence = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
-    if (!fence) continue;
-    if (!open) open = fence;
-    else if (fence[0] === open[0] && fence.length >= open.length && !line.trim().slice(fence.length).trim()) open = null;
+    const f = FENCE.exec(line);
+    if (!f) continue;
+    const [, marker, rest] = f;
+    if (!open) {
+      if (marker[0] !== '`' || !rest.includes('`')) open = marker;
+    } else if (marker[0] === open[0] && marker.length >= open.length && !rest.trim()) open = null;
   }
   return open ? `${text}\n${open}` : text;
 }
 
 /** What was attached to a request, by name: library images, documents and fonts, text files, and a copied component. */
 export function attachmentNames(m: ChatMessage): string[] {
-  const images = Array.isArray(m.images) ? m.images.flatMap((i) => (typeof i?.name === 'string' ? [i.name] : [])) : [];
+  // As the conversation shows them (Messages.tsx): a picture without its asset is not one.
+  const images = Array.isArray(m.images)
+    ? m.images.flatMap((i) => (typeof i?.assetId === 'string' && typeof i.name === 'string' ? [i.name] : []))
+    : [];
   const files = Array.isArray(m.context?.textFiles) ? m.context.textFiles.flatMap((f) => readTextFile(f)?.name ?? []) : [];
   const copied = typeof m.context?.copiedComponent?.label === 'string' ? [m.context.copiedComponent.label] : [];
   return [...images, ...files, ...copied];
@@ -51,6 +69,13 @@ function requestSection(m: ChatMessage): string {
   return parts.join('\n\n');
 }
 
+/** Lines as a block quote, each one marked, so none of them (a fence, a heading) can step out of it. */
+const quoted = (text: string) =>
+  closeFences(text.trim())
+    .split('\n')
+    .map((l) => (l ? `> ${l}` : '>'))
+    .join('\n');
+
 /**
  * A turn as a section of the copy: what the assistant said (its result's words once it ended, what it has written so
  * far while it runs), with the questions it asked on the way and their answers. Its steps, checks and tool output stay
@@ -61,7 +86,9 @@ function replySection(m: ChatMessage, history: TurnHistory | null | undefined): 
   const words = (turn ? summaryOf({ ...turn.result, summary: summaryNow(turn) }) : typeof m.text === 'string' ? m.text : '').trim();
   const asked = turnQuestions(m).flatMap((q) =>
     typeof q?.text === 'string'
-      ? [`> **Question:** ${q.text.trim()}\n>\n> **Answer:** ${typeof q.answered === 'string' ? q.answered.trim() : 'Not answered'}`]
+      ? [
+          `${quoted(`**Question:** ${q.text}`)}\n>\n${quoted(`**Answer:** ${typeof q.answered === 'string' ? q.answered : 'Not answered'}`)}`
+        ]
       : []
   );
   const parts = ['## Assistant', ...asked];
@@ -82,17 +109,24 @@ function prefixWithin(text: string, bytes: number): string {
   return text.slice(0, end);
 }
 
+/** A cut taken back to the last space in it, when there is one, so it never ends mid-word. */
+function atWord(cut: string): string {
+  for (let i = cut.length - 1; i > 0; i--) if (/\s/.test(cut[i])) return cut.slice(0, i).trimEnd();
+  return cut;
+}
+
 /**
  * The conversation as Markdown for the clipboard: its title, then each request and reply in order under its own
  * heading, with attachments by name. A conversation longer than `maxBytes` keeps whole sections from the start, cut
- * into the first that does not fit when enough room is left, and ends with a notice that it stops short.
+ * into the first that does not fit when enough room is left, and ends with a notice that it stops short. What it
+ * returns is never longer than `maxBytes`.
  */
 export function transcriptMarkdown(
   conversation: Pick<Conversation, 'title' | 'messages'>,
   history?: TurnHistory | null,
   maxBytes = CHAT_MARKDOWN_MAX_BYTES
 ): { markdown: string; truncated: boolean } {
-  const title = typeof conversation.title === 'string' && conversation.title.trim() ? conversation.title.trim() : 'AI conversation';
+  const title = typeof conversation.title === 'string' && conversation.title.trim() ? conversation.title : 'AI conversation';
   const sections = [`# ${escapeName(title)}`];
   for (const m of Array.isArray(conversation.messages) ? conversation.messages : []) {
     if (!m || typeof m !== 'object') continue;
@@ -107,6 +141,8 @@ export function transcriptMarkdown(
   if (bytesOf(whole) <= maxBytes) return { markdown: whole, truncated: false };
   const tail = `\n\n---\n\n${TRUNCATED_NOTICE}\n`;
   const room = maxBytes - bytesOf(tail);
+  // Too little room for even the notice: nothing is copied, and the copy says it stopped short.
+  if (room < 0) return { markdown: '', truncated: true };
   let out = '';
   for (const s of sections) {
     const next = out ? `${out}\n\n${s}` : s;
@@ -114,13 +150,18 @@ export function transcriptMarkdown(
       out = next;
       continue;
     }
-    // The section that does not fit is cut, when what is left is worth keeping, with any fence it opened closed after it.
+    // The section that does not fit is cut, when what is left is worth keeping, with any fence it opened closed after
+    // it; the closing fence's own room is made by taking the cut back until the whole fits.
     const sep = out ? '\n\n' : '';
-    const left = room - bytesOf(out) - bytesOf(sep) - 8;
-    if (left > 256) {
-      let cut = prefixWithin(s, left).replace(/\s+\S*$/, '');
-      cut = closeFences(cut);
-      if (bytesOf(out + sep + cut) <= room) out = `${out}${sep}${cut}`;
+    let left = room - bytesOf(out) - bytesOf(sep);
+    while (left > 256) {
+      const cut = closeFences(atWord(prefixWithin(s, left)));
+      const over = bytesOf(out + sep + cut) - room;
+      if (over <= 0) {
+        out = `${out}${sep}${cut}`;
+        break;
+      }
+      left -= over;
     }
     break;
   }
@@ -132,10 +173,13 @@ export function transcriptMatcher(query: string): ((text: string) => Iterable<[n
   return query.trim() ? contentSearch(query) : null;
 }
 
-/** Markdown's markup taken out of words, so a search finds what the reader sees ("**billing** [address](…)"). */
+/**
+ * Markdown's markup taken out of words, so a search finds what the reader sees ("**billing** [address](…)"). Underscores
+ * stay, since code and names (snake_case) show them; an emphasis marked with them is also searched in the raw words.
+ */
 export function plainMarkdown(text: string): string {
   return text
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/(\*\*|__|\*|_|~~|`+)/g, '')
-    .replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/gm, '');
+    .replace(/(\*\*|\*|~~|`+)/g, '')
+    .replace(/^ {0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/gm, '');
 }

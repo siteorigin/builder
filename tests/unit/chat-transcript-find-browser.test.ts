@@ -79,9 +79,10 @@ const BRIDGE = `
   const answers = { 'ai.localContext': { server: 'http://127.0.0.1:9/v1', reportedWindow: null }, 'ai.localModels': { ok: true, models: ['test-model'] }, 'ai.providers': ${PROVIDERS}, 'ai.conversations': { list: [] } };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
-    apply: (_, __, args) => (window.calls.push([path, args]), path === 'on' ? () => {} : path === 'pathForFile' ? '' : Promise.resolve(answers[path]))
+    apply: (_, __, args) => (window.calls.push([path, args]), path === 'on' ? () => {} : path === 'pathForFile' ? '' : window.rejectNext === path ? Promise.reject(new Error('Could not read the conversations folder.')) : Promise.resolve(answers[path]))
   });
   window.builder = any('');
+  window.answers = answers;
   window.copied = [];
   Object.defineProperty(navigator, 'clipboard', { value: { writeText: (t) => (window.copied.push(t), Promise.resolve()) } });
 `;
@@ -149,7 +150,7 @@ describe.skipIf(!browserInstalled)('Find in an AI conversation and Copy chat as 
               .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
               #root { width: 360px; height: 560px; display: flex; flex-direction: column; }
               textarea { min-height: 38px; max-height: 240px; box-sizing: border-box; font: inherit; }
-            </style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+            </style><body><div id="editor-ai"><button id="ai-head">AI</button><div id="root"></div></div><script>${BRIDGE}</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -182,7 +183,7 @@ describe.skipIf(!browserInstalled)('Find in an AI conversation and Copy chat as 
   const find = async (q: string) => {
     await box().focus();
     await page.keyboard.press('Meta+f');
-    await expect.poll(() => field().evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => field().evaluate((el) => el.matches(':focus'))).toBe(true);
     await field().fill(q);
     await frames();
   };
@@ -203,8 +204,27 @@ describe.skipIf(!browserInstalled)('Find in an AI conversation and Copy chat as 
     expect(await count()).toBe('1 of 4');
     await field().press('Escape');
     await expect.poll(() => page.locator('.chat-find').count()).toBe(0);
-    expect(await box().evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => box().evaluate((el) => el.matches(':focus'))).toBe(true);
     expect(await painted()).toEqual({ all: 0, active: '', inView: false });
+  });
+
+  it('goes back with the Previous button, and closes on Escape from one of its buttons', async () => {
+    await open();
+    await find('studio');
+    await page.getByRole('button', { name: 'Previous match' }).click();
+    expect(await count()).toBe('4 of 4');
+    expect((await painted()).inView).toBe(true);
+    await page.getByRole('button', { name: 'Previous match' }).click();
+    expect(await count()).toBe('3 of 4');
+    await page.getByRole('button', { name: 'Previous match' }).press('Escape');
+    await expect.poll(() => page.locator('.chat-find').count()).toBe(0);
+  });
+
+  it('opens from anywhere in the AI column, its heading included', async () => {
+    await open();
+    await page.locator('#ai-head').focus();
+    await page.keyboard.press('Meta+f');
+    await expect.poll(() => page.locator('.chat-find').count()).toBe(1);
   });
 
   it('says when nothing matches, and leaves Shift+Cmd+F to the site’s Find and replace', async () => {
@@ -223,6 +243,11 @@ describe.skipIf(!browserInstalled)('Find in an AI conversation and Copy chat as 
     await find('reset billing');
     expect(await count()).toBe('1 of 1');
     expect((await painted()).active).toBe('reset billing');
+    expect(
+      await page.evaluate<boolean>(
+        "(() => { const r = [...CSS.highlights.get('chat-find-active')][0]; return r.startContainer.parentElement.tagName === 'STRONG' && r.endContainer.parentElement.tagName !== 'STRONG'; })()"
+      )
+    ).toBe(true);
   });
 
   it('opens the steps of a turn that hold a match, and folds them again once Find closes', async () => {
@@ -232,6 +257,8 @@ describe.skipIf(!browserInstalled)('Find in an AI conversation and Copy chat as 
     await find('billing settings');
     await expect.poll(count).toBe('1 of 1');
     expect(await toggle.getAttribute('aria-expanded')).toBe('true');
+    // Only the turn holding the match opens.
+    expect(await page.locator('[data-message-id="m_a0"] .reply-toggle').getAttribute('aria-expanded')).toBe('false');
     expect(await painted()).toEqual({ all: 1, active: 'billing settings', inView: true });
     await field().press('Escape');
     await frames();
@@ -265,6 +292,12 @@ describe.skipIf(!browserInstalled)('Find in an AI conversation and Copy chat as 
     expect(await count()).toBe('2 of 2');
     await page.evaluate("so.stream('First the header. Then the **header** links, and a header image.')");
     await expect.poll(count).toBe('2 of 3');
+    // A match arriving ahead of it in the same reply: Find stays on the same words, now the third match.
+    await page.evaluate("so.stream('A header first. First the header. Then the **header** links, and a header image.')");
+    await expect.poll(count).toBe('3 of 4');
+    expect(
+      await page.evaluate<string>("(() => [...CSS.highlights.get('chat-find-active')][0].startContainer.parentElement.tagName)()")
+    ).toBe('STRONG');
   });
 
   it('copies the conversation as Markdown from the header menu', async () => {
@@ -279,5 +312,13 @@ describe.skipIf(!browserInstalled)('Find in an AI conversation and Copy chat as 
     expect(md.match(/^## (You|Assistant)$/gm)).toHaveLength(8);
     // The steps are not part of the dialogue.
     expect(md).not.toContain('Read billing settings');
+  });
+
+  it('still offers the copy when the earlier conversations cannot be listed', async () => {
+    await open();
+    await page.evaluate("window.rejectNext = 'ai.conversations'");
+    await page.getByRole('button', { name: 'Earlier conversations' }).click();
+    await page.getByRole('menuitem', { name: 'Copy chat as Markdown' }).click();
+    await expect.poll(() => page.evaluate<number>('window.copied.length')).toBe(1);
   });
 });

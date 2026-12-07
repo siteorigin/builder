@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from 'react';
 import { BookOpen, CircleAlert, CircleCheck, CircleDashed, CircleStop, Info, TriangleAlert } from 'lucide-react';
 import { type ChatActivity, type ChatMessage } from '@shared/api';
-import { checksOf, saysUnchanged } from '../../lib/result';
+import { checksOf } from '../../lib/result';
 import { Tooltip } from '../../components/Tooltip';
 
 /** What the run strip says for each phase of a run. Running with no step reported yet is the model thinking. */
@@ -100,22 +100,7 @@ export function outcome(r: Pick<NonNullable<ChatMessage['result']>, 'status' | '
   }
 }
 
-/** A summary that only repeats its outcome ("Stopped.") says what happened to the site instead. */
-export function summaryOf(r: NonNullable<ChatMessage['result']>) {
-  if (r.ask && r.status === 'cancelled' && /^stopped\.?$/i.test(r.summary.trim()))
-    return 'You stopped this question. It could not change anything.';
-  if (r.status === 'cancelled' && /^stopped\.?$/i.test(r.summary.trim()))
-    return r.changes.length ? 'You stopped this request. Its changes were undone.' : 'You stopped this request before it changed anything.';
-  // A failed edit that changed nothing says so, unless its own words already do.
-  if (r.status === 'failed' && !r.ask && !r.changes.length && !saysUnchanged(r.summary)) {
-    const words = r.summary.trim();
-    const unchanged = 'Nothing on your site was changed.';
-    // Before words that hold a code fence, closed or not, so the code cannot take it in.
-    if (/```|~~~/.test(words)) return `${unchanged}\n\n${words}`;
-    return `${words} ${unchanged}`;
-  }
-  return r.summary;
-}
+export { summaryOf } from '../../lib/result';
 
 /** The author's request a reply answers: the nearest user message before it. */
 export function previousUser(msgs: ChatMessage[], i: number): ChatMessage | undefined {
