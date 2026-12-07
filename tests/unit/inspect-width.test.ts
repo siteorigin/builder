@@ -26,17 +26,25 @@ describe('layout inspection width', () => {
         await page.route(`${origin}/**`, (route) => {
           const path = new URL(route.request().url()).pathname;
           if (path === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
-          // The same page with no bridge, which shows the fixture's scrollbar takes its width.
+          // The same page with no bridge, which shows the fixture's scrollbar takes its width. The site's own important
+          // rule for its scrollbar is one the editor's rule has to outweigh, during an inspection too.
           if (path === '/frame' || path === '/bare')
             return route.fulfill({
               contentType: 'text/html',
-              body: `<!doctype html><html><head><style>html{overflow-y:scroll}body{margin:0}</style></head><body><main data-so-node="n" data-so-ctx="page:p" style="height:4000px"><h1>Tall</h1></main>${path === '/frame' ? '<script type="module" src="/bridge.js"></script>' : ''}</body></html>`
+              body: `<!doctype html><html><head><style>html{overflow-y:scroll;scrollbar-width:thin !important}body{margin:0}</style></head><body><main data-so-node="n" data-so-ctx="page:p" style="height:4000px"><h1>Tall</h1></main>${path === '/frame' ? '<script type="module" src="/bridge.js"></script>' : ''}</body></html>`
             });
           return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>host</title>' });
         });
         await page.goto(`${origin}/`);
         // Runs in the browser, so it is passed as text (the Node project has no DOM types).
-        const report = await page.evaluate<{ viewportWidth: number; bare: number; before: number }>(`new Promise((done, fail) => {
+        const report = await page.evaluate<{
+          viewportWidth: number;
+          bare: number;
+          bareBar: string;
+          before: number;
+          after: number;
+          priority: string;
+        }>(`new Promise((done, fail) => {
         const at = (src, name) => {
           const frame = document.createElement('iframe');
           if (name) frame.name = name;
@@ -46,29 +54,39 @@ describe('layout inspection width', () => {
           return frame;
         };
         let bare = 0;
+        let bareBar = '';
         let frame = null;
-        const control = at('/bare', 'so-bare');
+        const control = at('/bare', 'so-measure-bare');
         control.onload = () => {
           bare = control.contentDocument.documentElement.clientWidth;
-          frame = at('/frame', 'so-test');
+          bareBar = control.contentWindow.getComputedStyle(control.contentDocument.documentElement).scrollbarWidth;
+          frame = at('/frame', 'so-measure-test');
         };
         let before = 0;
         window.addEventListener('message', (e) => {
           // Measured as the bridge says the page is ready, before the editor asks for any inspection.
-          if (e.data?.type === 'ready' && frame && e.source === frame.contentWindow) {
+          if (!frame || e.source !== frame.contentWindow) return;
+          if (e.data?.type === 'ready') {
             before = frame.contentDocument.documentElement.clientWidth;
-            frame.contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'inspect', payload: { requestId: 'r' } }, '*');
+            frame.contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-measure-test', type: 'inspect', payload: { requestId: 'r' } }, '*');
           }
-          if (e.data?.type === 'inspectResult') done({ ...e.data.payload.report, bare, before });
+          if (e.data?.type === 'inspectResult' && e.data.payload?.requestId === 'r') {
+            const root = frame.contentDocument.documentElement;
+            done({ ...e.data.payload.report, bare, bareBar, before, after: root.clientWidth, priority: root.style.getPropertyPriority('scrollbar-width') });
+          }
         });
         setTimeout(() => fail(new Error('No inspection result.')), 8000);
       })`);
         // The fixture really does lose width to a scrollbar, but the bridge lays its page out at the full width from
         // the start (#4138), and the inspection measures it so.
+        expect(report.bareBar).toBe('thin');
         expect(report.bare).toBeGreaterThan(0);
         expect(report.bare).toBeLessThan(390);
         expect(report.before).toBe(390);
         expect(report.viewportWidth).toBe(390);
+        // The editor's rule keeps its weight through the inspection.
+        expect(report.after).toBe(390);
+        expect(report.priority).toBe('important');
       } finally {
         await browser.close();
       }

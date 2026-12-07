@@ -44,7 +44,8 @@ installReporting();
 // takes none (#4138): the page is laid out, measured and pictured at the frame's whole width, and still scrolls. The
 // page's head says so before any of it is drawn (HIDE_FRAME_SCROLLBAR_JS); this makes sure of it before the editor
 // hears the page is ready, on a page whose head did not.
-if (EDITOR_FRAME_NAME.test(sessionId)) document.documentElement.style.setProperty('scrollbar-width', 'none', 'important');
+const editorFrame = EDITOR_FRAME_NAME.test(sessionId);
+if (editorFrame) document.documentElement.style.setProperty('scrollbar-width', 'none', 'important');
 
 if (import.meta.hot) {
   // Sent once the batch's own update has been applied (src/runtime/publication-gate.ts), and acknowledged as this
@@ -140,6 +141,9 @@ style.textContent =
   ' html[data-so-editing] .so-overlay-peek { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; margin: 4px 0; padding: 6px 10px; border: 1px dashed rgba(100, 116, 139, 0.7); border-radius: 6px; background: #f8fafc; color: #334155; font: 600 12px/1.35 system-ui, -apple-system, sans-serif; letter-spacing: normal; text-align: start; text-transform: none; cursor: pointer; }' +
   ' html[data-so-editing] .so-overlay-peek::after { content: "Show to edit"; margin-inline-start: auto; font-weight: 500; opacity: 0.75; }' +
   ' html[data-so-editing] .so-overlay-peek[aria-expanded="true"]::after { content: "Hide"; }';
+// The same in the editor's frames for a page whose body scrolls on its own, and for one whose own code replaces the
+// style the page's root was given: neither scrollbar takes room from the page.
+if (editorFrame) style.textContent += ' html:not(#so-editor), body:not(#so-editor) { scrollbar-width: none !important; }';
 document.head.appendChild(style);
 document.documentElement.toggleAttribute('data-so-editing', true);
 const previewAtStart = previewState();
