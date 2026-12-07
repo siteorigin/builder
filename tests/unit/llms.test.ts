@@ -654,6 +654,96 @@ describe('Markdown copies', () => {
     expect(row).not.toContain('$10');
   });
 
+  it('writes a named fourth plan in its own column, after the second when the third has no name', () => {
+    const site = designedSite();
+    const owner = { kind: 'page' as const, id: site.home };
+    const plan = (name: string, price: string, actionLabel = '', actionLink: unknown = { type: 'none', target: '' }) => ({
+      name,
+      price,
+      period: 'a month',
+      actionLabel,
+      actionLink
+    });
+    const placed = insert(discovery(site.state), site.home, 'pricing.compare', {
+      eyebrow: '',
+      heading: 'Memberships',
+      lead: '',
+      planOne: plan('Day pass', '$25'),
+      planTwo: plan('Hot desk', '$190'),
+      planThree: plan('  ', '$320', 'Reserve a desk'),
+      planFour: plan('Private office', '$1,150', 'Book a tour', { type: 'page', target: site.services }),
+      features: [
+        {
+          id: 'f1',
+          feature: 'Meeting rooms',
+          detail: '',
+          one: 'excluded',
+          oneNote: '',
+          two: 'included',
+          twoNote: '',
+          three: 'included',
+          threeNote: 'THIRDNOTE',
+          four: 'text',
+          fourNote: '12 hours'
+        },
+        // A row the placement never filled in: the fourth plan's cell starts as an empty note, not a check.
+        { id: 'f2', feature: 'Lockers' },
+        {
+          id: 'f3',
+          feature: 'Day passes for guests',
+          detail: '',
+          one: 'excluded',
+          oneNote: '',
+          two: 'included',
+          twoNote: '',
+          three: 'included',
+          threeNote: '',
+          four: 'excluded',
+          fourNote: ''
+        }
+      ]
+    });
+    const s = run(placed.state, { type: 'instance.setVariant', owner, nodeId: placed.nodeId, axis: 'highlight', variant: 'four' });
+    const md = files(s).get('static/index.html.md')!;
+    expect(md).toContain(
+      [
+        '### Memberships',
+        '',
+        '|   | Day pass | Hot desk | Private office (Recommended) |',
+        '| --- | --- | --- | --- |',
+        '|   | $25 a month | $190 a month | $1,150 a month |',
+        '| Meeting rooms | Not included | Included | 12 hours |',
+        '| Lockers | Included | Included |   |',
+        '| Day passes for guests | Not included | Included | Not included |',
+        '|   |   |   | [Book a tour](https://example.com/studio/services/) |'
+      ].join('\n')
+    );
+    expect(md).not.toContain('$320');
+    expect(md).not.toContain('THIRDNOTE');
+    // Named, the third takes its place between the second and the fourth: four plans side by side.
+    const all = files(
+      run(s, { type: 'instance.setProp', owner, nodeId: placed.nodeId, prop: 'planThree', field: 'name', value: 'Dedicated desk' })
+    ).get('static/index.html.md')!;
+    expect(all).toContain(
+      [
+        '|   | Day pass | Hot desk | Dedicated desk | Private office (Recommended) |',
+        '| --- | --- | --- | --- | --- |',
+        '|   | $25 a month | $190 a month | $320 a month | $1,150 a month |',
+        '| Meeting rooms | Not included | Included | Included THIRDNOTE | 12 hours |',
+        '| Lockers | Included | Included | Included |   |',
+        '| Day passes for guests | Not included | Included | Included | Not included |'
+      ].join('\n')
+    );
+    // Without a name the fourth plan goes too, its stored words and highlight with it.
+    const two = files(run(s, { type: 'instance.setProp', owner, nodeId: placed.nodeId, prop: 'planFour', field: 'name', value: '' })).get(
+      'static/index.html.md'
+    )!;
+    expect(two).toContain('|   | Day pass | Hot desk |\n| --- | --- | --- |');
+    expect(two).not.toContain('$1,150');
+    expect(two).not.toContain('Book a tour');
+    expect(two).not.toContain('Recommended');
+  });
+
   it('names each tab’s panel by its tab, and writes a plan’s features as its text says them', () => {
     const site = designedSite();
     let s = insert(discovery(site.state), site.home, 'tabs.showcase', {

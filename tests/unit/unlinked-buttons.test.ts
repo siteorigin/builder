@@ -763,7 +763,7 @@ describe('reporting buttons without a destination', () => {
     expect(unlinkedAt(s1, owner, pricing.id).map((b) => b.link?.itemId)).toEqual(plans.slice(1).map((p) => p.id));
   });
 
-  it('reports a shipped Pricing comparison’s plan actions, leaving out a third plan with no name', () => {
+  it('reports a shipped Pricing comparison’s plan actions, leaving out a third or fourth plan with no name', () => {
     const s = fresh();
     const def = s.components[installComponent(s, 'pricing.compare')];
     const compare = place(s, def);
@@ -784,6 +784,20 @@ describe('reporting buttons without a destination', () => {
     compare.props.planOne = { ...plan('planOne'), actionLabel: words.planOne, actionLink: { type: 'email', target: 'hello@example.com' } };
     compare.props.planThree = { ...plan('planThree'), actionLabel: words.planThree, name: '' };
     expect(unlinkedAt(s, owner, compare.id).map((b) => b.link?.prop)).toEqual(['planTwo']);
+    // The fourth plan starts without a name, so its words show no button until it has one.
+    compare.props.planFour = { ...plan('planFour'), actionLabel: 'Book a tour' };
+    expect(unlinkedAt(s, owner, compare.id).map((b) => b.link?.prop)).toEqual(['planTwo']);
+    compare.props.planFour = { ...plan('planFour'), actionLabel: 'Book a tour', name: 'Private office' };
+    expect(unlinkedAt(s, owner, compare.id).map((b) => [b.link, b.hide])).toEqual([
+      [
+        { prop: 'planTwo', field: 'actionLink' },
+        { prop: 'planTwo', field: 'actionLabel' }
+      ],
+      [
+        { prop: 'planFour', field: 'actionLink' },
+        { prop: 'planFour', field: 'actionLabel' }
+      ]
+    ]);
   });
 
   it('leaves out a shipped Feature card with words and no destination, which shows no button at all', () => {

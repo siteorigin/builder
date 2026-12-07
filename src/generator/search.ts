@@ -45,6 +45,7 @@ import {
 } from './checks';
 import { showsBody } from './entry-template';
 import { isMenuSection, menuSection } from './menu-section';
+import { shownComparePlans } from './compare-plans';
 import { siteEntries } from '@shared/collections';
 import { archiveWords, collectionIndexRoutes } from '@shared/archives';
 import { resolveLink } from './index';
@@ -332,27 +333,14 @@ function tableWords(value: unknown): unknown[] {
 }
 
 /**
- * Foundation's comparison of plans, as the release shows it (and its Markdown writes it): each plan (the third only
- * while it is named) with its price and period, each feature with its detail and each plan's value and note (the
- * included and excluded labels where a plan uses them), and the plans' buttons that go somewhere. A part its
- * placement hides at every size is left out.
+ * Foundation's comparison of plans, as the release shows it (and its Markdown writes it): each plan (the third and
+ * fourth only while they are named) with its price and period, each feature with its detail and each plan's value
+ * and note (the included and excluded labels where a plan uses them), and the plans' buttons that go somewhere. A
+ * part its placement hides at every size is left out.
  */
 function comparisonWords(state: ProjectState, def: ComponentDefinition, props: Record<string, unknown>, n: InstanceNode): unknown[] {
   const hiddenPart = (part: string, itemId?: string) => codePartsHidden(def, n, [part], itemId);
-  type Plan = {
-    key: 'one' | 'two' | 'three';
-    name?: unknown;
-    price?: unknown;
-    period?: unknown;
-    actionLabel?: unknown;
-    actionLink?: unknown;
-  };
-  const plans: Plan[] = (['one', 'two', 'three'] as const)
-    .map((key) => {
-      const v = props[`plan${key[0].toUpperCase()}${key.slice(1)}`];
-      return { ...(v && typeof v === 'object' ? (v as Omit<Plan, 'key'>) : {}), key };
-    })
-    .filter((p) => p.key !== 'three' || oneLine(p.name));
+  const plans = shownComparePlans(props, (name) => !!oneLine(name));
   const schema = def.properties.features;
   const fields = schema?.type === 'list' ? schema.fields : {};
   // A row's value the placement never set is its field's default, as the site fills it in; a list handed in by the

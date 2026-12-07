@@ -5117,6 +5117,19 @@ describe('ai-profile examples', () => {
     const ids = retrieveExamples(state, 'home hero landing site website services', 5).map((e) => e.componentId);
     expect(new Set(ids).size).toBe(ids.length);
   });
+
+  it('shows the four-plan comparison only for a request that asks for four (#4125)', () => {
+    const state = createStarterState('business', 'Test', false);
+    const compare = (ask: string) => retrieveExamples(state, ask, 5).find((e) => e.componentId === 'pricing.compare');
+    const four = compare('Compare our four membership tiers feature by feature')!;
+    expect(four.id).toBe('pricing-compare-coworking');
+    expect(four.variants).toEqual({ highlight: 'four' });
+    expect((four.props.planFour as { name: string }).name).toBeTruthy();
+    expect(compare('Compare our 4 plans in a pricing table')!.id).toBe('pricing-compare-coworking');
+    // Without a four in the request the three-plan example stays first, memberships and tiers included.
+    expect(compare('Compare our cleaning packages feature by feature')!.id).toBe('pricing-compare-cleaning');
+    expect(compare('Compare our three membership tiers feature by feature')!.id).toBe('pricing-compare-cleaning');
+  });
 });
 
 describe('sections only a full run lists (fullListingOnly)', () => {
@@ -6352,7 +6365,7 @@ describe('a run limited to one page (#513)', () => {
     // A Pricing page gets its plans, with sample prices the call names and the reply says to replace (#3961).
     for (const req of [site, constrainedSite]) {
       expect(req.system).toContain(
-        'A Pricing page, or a request for prices or plans, gets a plans section (such as pricing.plans) with two or three plans.'
+        'A Pricing page, or a request for prices or plans, gets a plans section (such as pricing.plans) with two or three plans, or the plans the user names when the section holds that many.'
       );
       expect(req.system).toContain(
         'when they gave none, write sample prices that fit the business, name each in samplePrices, and say in your reply that they are sample prices to replace with real ones.'

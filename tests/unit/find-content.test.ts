@@ -1146,6 +1146,14 @@ describe('the release’s own sections (#1341)', () => {
       name: ''
     };
     expect(findContent(compare.s, 'Best value')).toEqual([]);
+    // So does the fourth, which starts without one, whether or not the third has a name.
+    compare.node.variants = { ...compare.node.variants, highlight: 'four' };
+    expect(findContent(compare.s, 'Best value')).toEqual([]);
+    compare.node.props.planFour = {
+      ...(compare.s.components[compare.node.definitionId].properties.planFour as { default: object }).default,
+      name: 'Private office'
+    };
+    expect(findContent(compare.s, 'Best value')).toHaveLength(1);
     // A testimonial's initials show only without a portrait.
     const quote = insert(fresh(), 'block.testimonial', { initials: 'QZ' });
     expect(labels(quote.s, 'QZ').map(([, blocked]) => blocked)).toEqual([undefined]);
@@ -1185,6 +1193,18 @@ describe('the release’s own sections (#1341)', () => {
     const third = (compare.s.components[compare.node.definitionId].properties.planThree as { default: Record<string, unknown> }).default;
     compare.node.props.planThree = { ...third, name: '', price: 'ORIONPRICE' };
     expect(findContent(compare.s, 'ORIONPRICE')).toEqual([]);
+    // So does the fourth, which comes after the second while the third has no name.
+    const fourth = (compare.s.components[compare.node.definitionId].properties.planFour as { default: Record<string, unknown> }).default;
+    compare.node.props.planFour = { ...fourth, price: 'ORIONFOURTH' };
+    expect(findContent(compare.s, 'ORIONFOURTH')).toEqual([]);
+    compare.node.props.planFour = { ...fourth, name: 'Private office', price: 'ORIONFOURTH' };
+    expect(labels(compare.s, 'ORIONFOURTH')).toEqual([['Fourth plan price', undefined]]);
+    const { after: priced } = apply(compare.s, findContent(compare.s, 'ORIONFOURTH'), '$1,150');
+    expect(instanceOf(priced, 'pricing.compare', home(priced).id).props.planFour).toEqual({
+      ...fourth,
+      name: 'Private office',
+      price: '$1,150'
+    });
   });
 
   it('lists an object’s link beside the label that names it, and only where the release shows both (#1776)', () => {
@@ -1228,6 +1248,19 @@ describe('the release’s own sections (#1341)', () => {
     expect(findContent(compare.s, 'ORIONQUOTE')).toEqual([]);
     expect(findContent(compare.s, 'example.org/quote')).toEqual([]);
     expect(siteLinks(compare.s).filter((l) => l.nodeId === compare.node.id)).toEqual([]);
+    // The fourth plan's action likewise, which starts without a name.
+    const fourth = (compare.s.components[compare.node.definitionId].properties.planFour as { default: Record<string, unknown> }).default;
+    const tour = { type: 'url', target: 'https://example.org/tour' };
+    compare.node.props.planFour = { ...fourth, actionLabel: 'ORIONTOUR', actionLink: tour };
+    expect(findContent(compare.s, 'ORIONTOUR')).toEqual([]);
+    expect(siteLinks(compare.s).filter((l) => l.nodeId === compare.node.id)).toEqual([]);
+    compare.node.props.planFour = { ...fourth, name: 'Private office', actionLabel: 'ORIONTOUR', actionLink: tour };
+    expect(labels(compare.s, 'ORIONTOUR')).toEqual([['Fourth plan action label', undefined]]);
+    expect(
+      siteLinks(compare.s)
+        .filter((l) => l.nodeId === compare.node.id)
+        .map((l) => [l.label, l.link])
+    ).toEqual([['ORIONTOUR', tour]]);
   });
 
   it('changes an object a design hands its section on that design’s placement, and nothing a design fixes (#1776)', () => {
@@ -1284,12 +1317,13 @@ describe('the release’s own sections (#1341)', () => {
         const def = theme.components.find((c) => c.componentId === componentId && c.kind === 'code')!;
         const source = def.source ?? '';
         expect(shippedCode(s, def), componentId).toBeUndefined();
-        // The comparison renders each plan as `plan`, the third only while it has a name; the bento its card directly.
+        // The comparison renders each plan as `plan`, the third and fourth only while named; the bento its card directly.
         const ref = componentId === 'pricing.compare' ? 'plan' : 'featured';
         if (componentId === 'pricing.compare') {
           expect(source).toMatch(/\{\s*\.\.\.planOne,\s*key:\s*'one'\s*\}/);
           expect(source).toMatch(/\{\s*\.\.\.planTwo,\s*key:\s*'two'\s*\}/);
           expect(source).toMatch(/has\(planThree\?\.name\)\s*&&\s*\{\s*\.\.\.planThree,\s*key:\s*'three'\s*\}/);
+          expect(source).toMatch(/has\(planFour\?\.name\)\s*&&\s*\{\s*\.\.\.planFour,\s*key:\s*'four'\s*\}/);
           // The price in a part of its own inside the plans row, as its gate reads it.
           expect(source).toMatch(/<tr class=\{\['compare__plans', so_o\?\.plans\]\}>/);
           expect(source).toMatch(/\{#if has\(plan\.price\)\}<p class=\{\['compare__price', so_o\?\.price\]\}>\{plan\.price\}<\/p>\{\/if\}/);
