@@ -192,12 +192,19 @@ const NOT_YET = Object.freeze({ ok: false, reason: 'failed', messages: [] });
  * beside it, and the buyer would lose the other tab's lines. So, while it holds the lock, a tab also keeps what it
  * writes in IndexedDB, whose transactions every tab sees in order, and lets go only once that is done; the next tab
  * reads it there first (begin) and goes by it until it lets go (end). Where IndexedDB can't be used, or answers too
- * slowly, it is localStorage alone. Calls throw as localStorage's do.
+ * slowly, it is localStorage alone. The mark counts the cart's changes (\`{count}.{random word}\`), so a record behind
+ * what the page's localStorage shows, left by a turn that could not keep it there (IndexedDB failed, or the tab closed
+ * first), is told apart and goes unused. Calls throw as localStorage's do.
  */
+/** How many changes a mark counts (0 for none). */
+const changeCount = (mark) => parseInt(mark ?? '', 10) || 0;
+
 function sharedStorage(key) {
 	const WAIT = 2000;
-	/** The database, opened once (null: none to use), and whether the page is done with it. */
+	const MARK = key + ':changed';
+	/** The database, opened once (null: none to use), whether a turn is using it, and whether the page is done with it. */
 	let db = null;
+	let active = false;
 	let closed = false;
 	/** During a turn: what the database holds, with what this turn wrote over it (null: localStorage alone). */
 	let held = null;
@@ -230,23 +237,22 @@ function sharedStorage(key) {
 			request.onupgradeneeded = () => request.result.createObjectStore('tabs');
 			request.onsuccess = () => {
 				const opened = request.result;
-				if (!closed && done(opened)) {
+				if (done(opened)) {
 					opened.onversionchange = () => {
 						opened.close();
 						db = null;
 					};
 					return;
 				}
-				// Opened once the page was done, or after it was given up on: not kept.
+				// Opened after it was given up on: not kept.
 				opened.close();
-				fail();
 			};
 			request.onerror = fail;
 			request.onblocked = fail;
 		}, null));
 	/** What the database holds for this cart: an object (empty: nothing yet), or null when it can't be read. */
 	const read = async () => {
-		const opened = closed ? null : await open();
+		const opened = await open();
 		if (!opened) return null;
 		return settle((done, fail) => {
 			const request = opened.transaction('tabs', 'readonly').objectStore('tabs').get(key);
@@ -281,8 +287,10 @@ function sharedStorage(key) {
 		db = null;
 	};
 	return {
+		// An ID the record does not hold is taken from localStorage when it has one: one cleared is a cart Shopify said is
+		// gone, so it costs one request more at most, where a record that missed a newer ID would make a second cart.
 		getItem(name) {
-			return held && name in held ? held[name] : localStorage.getItem(name);
+			return held?.[name] ?? localStorage.getItem(name);
 		},
 		setItem(name, value) {
 			localStorage.setItem(name, value);
@@ -296,20 +304,30 @@ function sharedStorage(key) {
 			held[name] = null;
 			keep();
 		},
-		/** The lock is this tab's: what the tab before it kept is read. */
+		/** The lock is this tab's: what the tab before it kept is read, unless the page's own localStorage is later. */
 		async begin() {
-			held = await read();
+			active = true;
+			const record = await read();
+			let mine = null;
+			try {
+				mine = localStorage.getItem(MARK);
+			} catch {
+				// No storage: the record alone.
+			}
+			// A record behind localStorage is replaced by what this turn writes.
+			held = record && (changeCount(record[MARK]) >= changeCount(mine) ? record : {});
 		},
 		/** The lock is about to go: what this tab wrote is kept first. */
 		async end() {
 			await writes;
 			held = null;
+			active = false;
 			if (closed) shut();
 		},
-		/** The page is done: the database is closed once no turn is using it. */
+		/** The page is done: the database is closed once no turn is using it (one still queued opens it again). */
 		close() {
 			closed = true;
-			if (!held) shut();
+			if (!active) shut();
 		}
 	};
 }
@@ -407,7 +425,7 @@ function tabs(key, storage) {
 			} finally {
 				// A change, answered or not, may have been made: the other tabs are told.
 				if (changes) {
-					seen = Math.random().toString(36).slice(2);
+					seen = \`\${changeCount(mark()) + 1}.\${Math.random().toString(36).slice(2)}\`;
 					try {
 						storage.setItem(MARK, seen);
 					} catch {
