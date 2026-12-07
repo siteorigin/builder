@@ -242,9 +242,10 @@ export function exported(exports: unknown, key: string): string | null | undefin
   return Array.isArray(files) ? files[0] : files;
 }
 
-const exists = (path: string) =>
+/** Whether `path` is a file: a folder an export names, or a path names, finds nothing to import. */
+const isFile = (path: string) =>
   fs.stat(path).then(
-    () => true,
+    (st) => st.isFile(),
     () => false
   );
 /** What a file named without its extension may be, as the website's build looks for it. */
@@ -270,12 +271,12 @@ export async function importResolves(modules: string, spec: string): Promise<boo
     // Found where any of the build's environments finds a file.
     const files = exportedFiles(manifest.exports, `.${sub}`);
     if (!Array.isArray(files)) return false;
-    for (const file of files) if (await exists(join(dir, file))) return true;
+    for (const file of files) if (await isFile(join(dir, file))) return true;
     return false;
   }
   // The package's own entry is taken as its build finds it (main, or index.js); a path in it must be there.
   if (!sub) return true;
-  for (const ending of ENDINGS) if (await exists(join(dir, `${sub}${ending}`))) return true;
+  for (const ending of ENDINGS) if (await isFile(join(dir, `${sub}${ending}`))) return true;
   return false;
 }
 

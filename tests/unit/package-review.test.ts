@@ -215,6 +215,9 @@ describe('checking imports against the packages set up', () => {
       'gone/package.json': JSON.stringify({ exports: { '.': './missing.js' } }),
       'split/package.json': JSON.stringify({ exports: { '.': { browser: './missing.js', node: './server.js' } } }),
       'split/server.js': '',
+      'folder/package.json': JSON.stringify({ exports: { '.': { browser: './missing.js', node: './dist/assets' } } }),
+      'folder/dist/assets/a.js': '',
+      'neither/package.json': JSON.stringify({ exports: { '.': { browser: './client.js', node: './server.js' } } }),
       '@scope/plain/dist/style.css': ''
     });
     expect(await importResolves(m, 'zod')).toBe(true);
@@ -228,6 +231,10 @@ describe('checking imports against the packages set up', () => {
     expect(await importResolves(m, 'gone')).toBe(false);
     // The browser's file is missing, the server's is there: the import still finds a file.
     expect(await importResolves(m, 'split')).toBe(true);
+    // A folder is no file to import, and neither environment's missing file is found.
+    expect(await importResolves(m, 'folder')).toBe(false);
+    expect(await importResolves(m, 'neither')).toBe(false);
+    expect(await importResolves(m, '@scope/plain/dist')).toBe(false);
   });
 
   it('names each import of a changed package that finds nothing, and checks no other package', async () => {
