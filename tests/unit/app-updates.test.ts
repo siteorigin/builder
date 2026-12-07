@@ -738,6 +738,7 @@ describe('in-app updates (#3870)', () => {
     expect(failing.relaunch).not.toHaveBeenCalled();
     expect(failing.quit).not.toHaveBeenCalled();
     expect(failed).toHaveBeenCalledWith('ENOSPC: no space left on device');
+    expect(failing.prompts.failed).toHaveBeenCalledWith('ENOSPC: no space left on device');
     expect(heldAtFailure).toEqual([false]);
     expect(failing.time.pending()).toEqual([]);
 
@@ -893,6 +894,24 @@ describe('in-app updates (#3870)', () => {
     expect(s.relaunch).toHaveBeenCalledOnce();
     expect(s.quit).not.toHaveBeenCalled();
     expect(s.time.pending()).toEqual([]);
+
+    // A retry that times out while still waiting for a copy given up on never starts one of its own.
+    const stuck = deferred<string>();
+    install.mockReturnValueOnce(stuck.promise);
+    s.updates.install(failed);
+    await flush();
+    await s.time.advance(10_000);
+    expect(install).toHaveBeenCalledTimes(4);
+    s.updates.install(failed);
+    await flush();
+    await s.time.advance(10_000);
+    expect(failed).toHaveBeenCalledTimes(5);
+    expect(s.updates.holdsQuit()).toBe(false);
+    stuck.resolve('/home/a/Apps/SiteOrigin.AppImage');
+    await flush();
+    expect(install).toHaveBeenCalledTimes(4);
+    expect(s.relaunch).toHaveBeenCalledOnce();
+    expect(s.time.pending()).toEqual([]);
   });
 
   it('on Linux, says nothing and starts nothing once the app is going, mid-copy or mid-start (#4294)', async () => {
@@ -940,8 +959,10 @@ describe('in-app updates (#3870)', () => {
       /app\.on\('before-quit', \(e\) => \{\s*if \(handingOver \|\| updates\?\.holdsQuit\(\)\) \{\s*e\.preventDefault\(\);\s*quitHeld = true;\s*return;/
     );
     expect(index).toMatch(/function updateInstallFailed\(\) \{[^}]*if \(quitHeld\) \{\s*quitHeld = false;\s*app\.quit\(\);\s*return;/);
-    // No project opens while the install has the app: its quit would end the app under it without asking.
+    // No project opens, and no live session is joined, while the install has the app: its quit would end the app
+    // under it without asking.
     expect(index).toMatch(/if \(updates\?\.takeInstall\(\)\) \{[^}]*controller\.quitting = true;/);
+    expect(index).toMatch(/handle\('remote:join', \(opts: unknown\) => \{\n(?:.*\n){0,3}?\s*if \(controller\.quitting\) return \{ ok: false/);
   });
 
   it('installs nothing without a downloaded update', async () => {

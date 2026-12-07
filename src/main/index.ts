@@ -1528,6 +1528,8 @@ function registerIpc() {
   // names the join it is for, so one meant for a join that has ended reaches no other.
   handle('remote:join', (opts: unknown) => {
     if (controller.session) return { ok: false, message: 'Close the open project before joining a live session.' };
+    // The app ends (or restarts into an update) without leaving a session joined now, and what is typed in it is lost.
+    if (controller.quitting) return { ok: false, message: 'SiteOrigin Builder is quitting, so the live session was not joined.' };
     // A project pointed at on Welcome is not what is being joined: its preview stops.
     void controller.dropWarm();
     return controller.remote.join(opts);

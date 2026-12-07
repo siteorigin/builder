@@ -835,6 +835,8 @@ export class ProjectLifecycle {
     // Sent by the editor window: a request without a name, a folder and a starter this app offers makes nothing, and
     // changes nothing open.
     if (!createOptions(opts)) return { ok: false, message: 'The project could not be created: no name, folder or starter was given.' };
+    // The app ends (or restarts into an update) before a project begun now could be finished: none is begun.
+    if (this.context.quitting) return { ok: false, message: 'SiteOrigin Builder is quitting, so the project was not created.' };
     // A project pointed at on Welcome is not the one being made: its preview stops.
     void this.dropWarm();
     // Cancel is offered from the moment Create is pressed, so it works from then on, up to the switch. A later creation
