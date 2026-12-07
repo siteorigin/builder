@@ -140,6 +140,7 @@ import { createComponentTarget, refExists, resolveRef, treeFor } from '@shared/m
 import { repeatAsListTarget } from '../lib/repeat-as-list';
 import { turnIntoSlotItem, turnIntoSlotTarget } from '../lib/turn-into-slot';
 import { placeWords } from '../lib/edit-label';
+import { applyVisibility, hideable, sizeIcon, visibilityCommands } from '../lib/visibility-menu';
 import { describeConditions } from '../lib/conditions';
 import { OutlinePanel } from './OutlinePanel';
 import { templateOwner } from '@shared/template-view';
@@ -241,9 +242,6 @@ function dragBadge(e: React.DragEvent, text: string) {
   setTimeout(() => el.remove(), 0);
 }
 
-/** The icon for a screen size, as the toolbar's size buttons show it. */
-const sizeIcon = (size: Size) => (size === 'phone' ? <Smartphone /> : size === 'tablet' ? <Tablet /> : <Monitor />);
-
 /**
  * The sizes a layer hides itself at, as a tag: "Phone" after a closed eye, at every width (the phone and tablet icons
  * are too alike to stand for the words in a row). A tag of its own while another size is previewed; the face of the
@@ -266,31 +264,6 @@ const refuse = (why: string) => {
   toast(why, 'info');
   say(why);
 };
-
-/** Whether hiding a layer can work: not a repeat or slot, and not a code component that ignores the classes it is given. */
-function hideable(state: ProjectState, n: GraphNode) {
-  if (n.kind === 'repeat' || n.kind === 'slot') return false;
-  if (n.kind !== 'instance') return true;
-  const def = state.components[n.definitionId];
-  return !!def && codeTakesOverrides(def);
-}
-
-/** Change where a layer shows (see lib/layers: every size, or the size being previewed). */
-function applyVisibility(owner: OwnerRef, nodeId: string, edits: VisibilityEdit[], label: string) {
-  if (!edits.length) return;
-  void applyOps(
-    edits.map((e) => ({
-      type: 'node.setStyle' as const,
-      owner,
-      nodeId,
-      ...(e.partId ? { partId: e.partId } : {}),
-      scope: e.scope,
-      property: 'hidden',
-      value: e.value
-    })),
-    label
-  );
-}
 
 /** What the dot on a component's glyph means. */
 const MADE_HERE = 'Made in this project';
@@ -1481,24 +1454,16 @@ export function LayersPanel() {
         );
       }
       if (editable && !fixed && !ref.instancePath.length && hideable(st, node)) {
-        const edit = (edits: VisibilityEdit[], label: string, menuLabel: string, icon: React.ReactNode) => {
-          if (edits.length) out.push({ label: menuLabel, icon, onSelect: () => applyVisibility(ref.owner, node.id, edits, label) });
-        };
-        // History names the layer and where it is: "Hide Gallery on Home on phone".
-        const who = `${name} ${placeWords(st, ref.owner)}`;
-        edit(showHereEdits(st, node, size), `Show ${who} on ${size}`, `Show on ${size}`, sizeIcon(size));
-        edit(everySizeEdits(st, node, false), `Show ${who}`, 'Show at every size', <Eye />);
-        // Hidden here by itself and by a layer above: showing it is not enough on its own, and the menu says why.
         const above = vis.hiddenHere && !vis.hiddenBy && !part ? hiddenAncestor(st, tree, node.id, size) : null;
+        const cmds = visibilityCommands(st, ref.owner, node, name, size, !!vis.hiddenBy);
+        out.push(...cmds.show);
+        // Hidden here by itself and by a layer above: showing it is not enough on its own, and the menu says why.
         if (above)
           out.push(
             { heading: `Also hidden on ${size} by ${above.name}` },
             { label: `Select ${above.target}`, icon: <CornerLeftUp />, onSelect: () => selectHider(ref.owner, above) }
           );
-        // Already hidden here by a layer above: these add the layer's own setting, and say so.
-        const also = vis.hiddenBy ? 'Also hide' : 'Hide';
-        edit(hideHereEdits(st, node, size), `Hide ${who} on ${size}`, `${also} on ${size} only`, sizeIcon(size));
-        edit(everySizeEdits(st, node, true), `Hide ${who}`, `${also} at every size`, <EyeOff />);
+        out.push(...cmds.hide);
       }
       return out;
     };

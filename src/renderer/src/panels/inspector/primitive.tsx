@@ -37,7 +37,7 @@ import { LoopSourceControls } from '../CollectionListControls';
 import { elementKind, Header, LEVEL, Problem, Problems, Section, type Tokens } from './chrome';
 import { changes, focusImage, inGroupAt, presetsAt, resetWords, shownImage, styleAt, styleKey, styleResets, useDevUrl } from './styling';
 import { revealContentField, useFieldReveal } from './reveal';
-import { clipboardActions, groupedItems, lockMenu, SelectionActions, wrapMenu } from './selection-actions';
+import { clipboardActions, groupedItems, lockMenu, SelectionActions, visibilityMenu, wrapMenu } from './selection-actions';
 import { GroupScope, OwnerScope } from './scopes';
 import { carouselOffered, CarouselSwitch, DividerShapeFields, EntryNoteSection, GroupSwitch, UnstyledStructure } from './element-controls';
 import { nodeAlive } from './edits';
@@ -115,6 +115,7 @@ export function PrimitiveInspector({
           ]
         : []),
       ...styleItems,
+      ...visibilityMenu(state, selection, !!plan?.several),
       ...lockMenu(state, selection)
     ],
     structural

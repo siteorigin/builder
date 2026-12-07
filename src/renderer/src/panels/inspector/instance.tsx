@@ -172,7 +172,7 @@ import {
   useDevUrl
 } from './styling';
 import { itemTitle, revealContentField, revealListField, selectAndFocus, useFieldRefusals, useFieldReveal } from './reveal';
-import { clipboardActions, groupedItems, lockMenu, SelectionActions, wrapMenu } from './selection-actions';
+import { clipboardActions, groupedItems, lockMenu, SelectionActions, visibilityMenu, wrapMenu } from './selection-actions';
 import { ColumnLayout, GroupScope, OwnerScope, PartsButton } from './scopes';
 import { EntryNoteSection } from './element-controls';
 import { applyListOp, applyTableEdit, nodeAlive, propAlive, readProp, rowAlive } from './edits';
@@ -622,6 +622,7 @@ export function InstanceInspector({
         : []),
       { separator: true },
       ...styleItems,
+      ...visibilityMenu(state, selection, !!plan?.several),
       ...lockMenu(state, selection)
     ],
     shell
