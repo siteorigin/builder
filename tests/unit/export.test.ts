@@ -804,6 +804,18 @@ describe('website export assets', () => {
       renameSync(join(dir, 'static/assets/offer-1a2b3c4d.docx'), join(dir, 'static/assets/Offer-1a2b3c4d.docx'));
       expect(await draftOnlyAssetFiles(dir, state, drafts)).toContain('static/assets/Offer-1a2b3c4d.docx');
     }
+    // The portrait of an author no published post credits is held as a draft's picture is (#4327); one a published post
+    // credits never is, though a draft names its file.
+    const authored = applyOperations(state, [
+      { type: 'author.create', authorId: 'au_aaaa1111', name: 'Ana Ruiz', avatar: 'leaflet' },
+      { type: 'author.create', authorId: 'au_bbbb2222', name: 'Ben Ong', avatar: 'spare' },
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', title: 'Open day', draft: false, authors: [{ authorId: 'au_aaaa1111' }] }
+    ] as EditOperation[]).state;
+    expect(await draftOnlyAssetFiles(dir, authored, drafts)).toEqual([...held, 'static/assets/spare-aaaaaaaa.svg'].sort());
+    const portraits = await draftOnlyAssetFiles(dir, authored, named);
+    expect(portraits).toContain('static/assets/spare-aaaaaaaa.svg');
+    expect(portraits.filter((f) => f.includes('leaflet'))).toEqual([]);
     // A project without drafts holds nothing back.
     expect(await draftOnlyAssetFiles(dir, publishedState(state), new Map())).toEqual([]);
     expect(heldDraftAssetsNote(state, ['static/assets/offer-1a2b3c4d.docx', 'static/assets/banner-77777777.jpg'])).toBe(

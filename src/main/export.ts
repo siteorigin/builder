@@ -81,6 +81,7 @@ import {
 import { siteEntries, isDraftEntry } from '@shared/collections';
 import { liveRedirects } from '@shared/redirects';
 import { creditedAuthorsOnly, publishedState } from '@engine/published-state';
+import { authorAvatarIds } from '@shared/authors';
 import { GENERATED_DIR, defFile } from '@shared/component-paths';
 import { isFileAddress } from '@shared/routes';
 import { SEARCH_INDEX_FILE } from '@generator/search';
@@ -1064,6 +1065,18 @@ export async function pruneWebsiteAssets(project: string, state: ProjectState, k
   });
 }
 
+/** The files of the library images the author directory shows as portraits (#4325): each one's original and its copies. */
+export function portraitFiles(state: ProjectState): Set<string> {
+  const out = new Set<string>();
+  for (const id of authorAvatarIds(state)) {
+    const a = Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
+    // Whatever its kind: a record the directory names ships (libraryAsShipped), so its file does too. One that is no
+    // picture (a hand edit) is Project health's to report.
+    if (a) for (const f of [a.file, ...(a.variants ?? []).map((v) => v.file)]) out.add(f);
+  }
+  return out;
+}
+
 /**
  * The files in static/assets/ of a staged editable project that only its drafts use (#1450), for holdDraftAssets to
  * keep out of the handoff's own build, which serves static/ as it is. The copy's generated files are the published
@@ -1117,7 +1130,10 @@ export async function draftOnlyAssetFiles(project: string, state: ProjectState, 
     for (const f of own) library.add(f);
     if (drafted.has(a.id) || own.some((f) => held.has(f))) for (const f of own) held.add(f);
   }
-  return candidates.filter((rel) => held.has(rel) && library.has(rel));
+  // Never the portrait of an author a published entry credits, which the directory the website carries shows, though a
+  // draft names its file or a record no published entry needs shares it (#4327).
+  const portraits = new Set([...portraitFiles(live)].map((f) => f.toLowerCase()));
+  return candidates.filter((rel) => held.has(rel) && library.has(rel) && !portraits.has(rel.toLowerCase()));
 }
 
 /**

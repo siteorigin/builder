@@ -27,7 +27,6 @@ import { basename, dirname, join, sep } from 'node:path';
 import type { ComponentDefinition, NodeTree, ProjectState } from '@shared/types';
 import { holdsSecretValue, isSensitiveName, MIN_SECRET_LENGTH } from '@shared/sources';
 import { keptPublishedAddresses } from '@shared/collections';
-import { authorAvatarIds } from '@shared/authors';
 import { getTheme } from '@catalogue/index';
 import { redirectKey } from '@generator/checks';
 import { webMcpFormFile } from '@generator/index';
@@ -72,6 +71,7 @@ import {
   themeNotice,
   componentThemesNotice,
   noticeFilesIn,
+  portraitFiles,
   writeSamplePicturesNotice,
   uncleanableMessage,
   unusedComponents,
@@ -248,18 +248,6 @@ export function publicationState(state: ProjectState): ProjectState {
   void _sources;
   void _published;
   return { ...rest, manifest, site, collections };
-}
-
-/** The files of the library images the author directory shows as portraits (#4325): each one's original and its copies. */
-function portraitFiles(state: ProjectState): Set<string> {
-  const out = new Set<string>();
-  for (const id of authorAvatarIds(state)) {
-    const a = Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
-    // Whatever its kind: a record the directory names ships (libraryAsShipped), so its file does too. One that is no
-    // picture (a hand edit) is Project health's to report.
-    if (a) for (const f of [a.file, ...(a.variants ?? []).map((v) => v.file)]) out.add(f);
-  }
-  return out;
 }
 
 /** The text of `state`'s canonical documents other than its library's, where a record in use is named by its ID. */
