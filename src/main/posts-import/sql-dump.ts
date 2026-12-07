@@ -71,8 +71,11 @@ export interface DumpReadOptions {
    * Only with `prefix`. No two tables asked for may come to the same name.
    */
   named?: Readonly<Record<string, string>>;
-  /** The database to read, for a dump of several (USE, or tables named like `db`.`wp_posts`): every other is passed over. */
-  schema?: string;
+  /**
+   * The database to read, for a dump of several (USE, or tables named like `db`.`wp_posts`): every other is passed over.
+   * Null reads only tables the dump names in no database.
+   */
+  schema?: string | null;
   /** Called with each row of a table asked for, as it is read. */
   onRow: (row: DumpRow) => void;
   signal?: AbortSignal;
@@ -87,11 +90,12 @@ export interface DumpSummary {
   /** Every table the dump creates or fills, by its full name, in the order they first appear (at most MAX_TABLE_NAMES). */
   tables: string[];
   /**
-   * The tables of the dump that may be a WordPress network's (#4438), by their full names, kept apart from `tables` so a
+   * The tables of the dump that may be a WordPress network's (#4438), by their full names and their database (null: none
+   * named), kept apart from `tables` so a
    * network of many sites still shows them all: its list of sites (`wp_blogs`) and each site's posts and options tables
    * past its main one's (`wp_2_posts`, `wp_2_options`), at most MAX_NETWORK_TABLE_NAMES of them (a few more lists of sites past that).
    */
-  networkTables: string[];
+  networkTables: Array<{ name: string; schema: string | null }>;
   /** Rows read, by table asked for. */
   rows: Record<string, number>;
   /** Every stream read ended with the marker a finished dump ends with (mysqldump's "Dump completed", Duplicator's end marker). */
@@ -278,7 +282,7 @@ export class DumpReader {
   private readonly named = new Map<string, string>();
   private site: Site | null = null;
   private readonly givenPrefix: boolean;
-  private readonly givenSchema: string | undefined;
+  private readonly givenSchema: string | null | undefined;
   /** Lower-cased full table name -> what was asked of it, once the prefix is known. */
   private wanted = new Map<string, Asked>();
   /** Lower-cased full table name -> the name a row of it first came under: another differing only in case is another table. */
@@ -304,7 +308,8 @@ export class DumpReader {
   private readonly noticed = new Set<string>();
   private readonly tableNames: string[] = [];
   private readonly seenTables = new Set<string>();
-  private readonly networkNames = new Set<string>();
+  /** DumpSummary.networkTables, by identity. */
+  private readonly networkNames = new Map<string, { name: string; schema: string | null }>();
   private readonly rows: Record<string, number> = {};
   private allCompleted = true;
   private reads = 0;
@@ -441,7 +446,7 @@ export class DumpReader {
       prefix: this.site?.prefix ?? null,
       schema: this.site?.schema ?? null,
       tables: [...this.tableNames],
-      networkTables: [...this.networkNames],
+      networkTables: [...this.networkNames.values()].map((t) => ({ ...t })),
       rows: { ...this.rows },
       completed: this.reads > 0 && this.allCompleted,
       peakHeldBytes: this.peakHeld
@@ -549,10 +554,13 @@ export class DumpReader {
     this.passed.clear();
   }
 
-  private noteTable(name: string) {
+  private noteTable(ref: TableRef) {
+    const { name } = ref;
     // A list of sites is kept past the cap: what the network's sites are is told only from it.
-    if (NETWORK_TABLE.test(name) && this.networkNames.size < MAX_NETWORK_TABLE_NAMES + (/blogs$/i.test(name) ? 64 : 0))
-      this.networkNames.add(name);
+    if (NETWORK_TABLE.test(name) && this.networkNames.size < MAX_NETWORK_TABLE_NAMES + (/blogs$/i.test(name) ? 64 : 0)) {
+      const schema = this.schemaOf(ref);
+      this.networkNames.set(identity(schema, name), { name, schema });
+    }
     if (this.tableNames.length >= MAX_TABLE_NAMES || this.seenTables.has(name)) return;
     this.seenTables.add(name);
     this.tableNames.push(name);
@@ -1315,7 +1323,7 @@ export class DumpReader {
       if (!created) return;
       const ref = created.table;
       this.stmtTable = ref.name;
-      this.noteTable(ref.name);
+      this.noteTable(ref);
       // A table in a database not asked for is not the site's.
       if (!this.inScope(ref)) return void this.idOf(ref);
       // A TEMPORARY table hides the table of its name until it is dropped: no dump makes one, and the reader follows none.
@@ -1348,7 +1356,7 @@ export class DumpReader {
       const ref = this.insertHead()?.table;
       if (!ref) this.fail(`${this.statementName()} could not be read`, this.lineOf(buf, at));
       this.stmtTable = ref.name;
-      this.noteTable(ref.name);
+      this.noteTable(ref);
       if (this.wantedFor(ref)) this.fail(`${this.statementName()} is not written in a way the reader can read`, this.stmtLine);
       this.passOver(ref);
     }
@@ -1479,7 +1487,7 @@ export class DumpReader {
     if (parsed) this.stmtTable = parsed.table.name;
     if (!parsed?.rows) this.fail(`${this.statementName()} could not be read`, this.lineOf(buf, i));
     const { table: ref, columns: listed } = parsed;
-    this.noteTable(ref.name);
+    this.noteTable(ref);
     const id = this.idOf(ref);
     // An INSERT's column list names its own rows only: the table's columns stay as its CREATE TABLE said.
     const known = listed ?? this.columnsOf.get(id);

@@ -1491,7 +1491,9 @@ describe('a database dump of a whole WordPress network (#4438)', () => {
         ]),
         subsite('wp_2_', 'Kitchen &amp; Notes', kitchen, 'Soup of the day'),
         subsite('wp_3_', 'Spam', 'https://riverside.example/spam', 'Spam'),
-        subsite('wp_4_', 'Deleted', 'https://riverside.example/deleted', 'Deleted')
+        subsite('wp_4_', 'Deleted', 'https://riverside.example/deleted', 'Deleted'),
+        // Tables of a site the network doesn't list.
+        subsite('wp_6_', 'Unlisted', 'https://riverside.example/unlisted', 'Unlisted')
       )
     );
     const read: number[] = [];
@@ -1545,8 +1547,10 @@ describe('a database dump of a whole WordPress network (#4438)', () => {
     });
     expect(main.posts.map((p) => p.title)).not.toContain('Soup of the day');
     expect(main.siteKey).toBe('https://riverside.example');
-    // Written to since its sites were offered: not the file they were offered from.
-    writeFileSync(path, Buffer.concat([readFileSync(path), Buffer.from('\n')]));
+    // Written to since its sites were offered, though as long as it was: not the file they were offered from.
+    const now = readFileSync(path, 'utf8');
+    writeFileSync(path, now.replace('Soup of the day', 'Soup of the dog'));
+    expect(readFileSync(path).length).toBe(Buffer.byteLength(now));
     await expect(
       readWordPressDump(path, pages, undefined, undefined, true, ['post'], undefined, undefined, undefined, { ...offered.dump, site: '2' })
     ).rejects.toThrow('chosen.sql changed after it was read. Choose Import… again.');
@@ -1568,6 +1572,18 @@ describe('a database dump of a whole WordPress network (#4438)', () => {
       )
     );
     expect((await readSite(deleted, pages, undefined, undefined, true, ['post'])).posts.map((p) => p.title)).toEqual(titles);
+    // Its second site's tables in another database than its list of sites: no site of it.
+    const elsewhere = file(
+      'elsewhere.sql',
+      network(
+        blogs([
+          [1, '/', 0, 0],
+          [2, '/kitchen/', 0, 0]
+        ]),
+        Buffer.from(subsite('wp_2_', 'Kitchen Notes', kitchen, 'Soup of the day').toString('utf8').replaceAll('`wp_2_', '`other`.`wp_2_'))
+      )
+    );
+    expect((await readSite(elsewhere, pages, undefined, undefined, true, ['post'])).posts.map((p) => p.title)).toEqual(titles);
   });
 
   it('says a network of more sites than Import offers is one, and how to bring one of them', async () => {

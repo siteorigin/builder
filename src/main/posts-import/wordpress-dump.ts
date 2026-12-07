@@ -306,8 +306,8 @@ async function readFiles(files: DumpFiles, options: DumpReadOptions): Promise<Du
 export interface DumpSiteOptions {
   /** The site's table prefix, for a dump holding more than one site's tables: found from the dump otherwise. */
   prefix?: string;
-  /** The database the site's tables are in, for a dump of several. */
-  schema?: string;
+  /** The database the site's tables are in, for a dump of several: null for those it names in none. */
+  schema?: string | null;
   /**
    * The site's addresses as what holds the dump says them (a backup's own record of them, #3703), for a site whose
    * options name none: its options' always come first, since they are what its content's addresses were made from.
@@ -433,7 +433,7 @@ interface NetworkFound {
 async function readNetwork(
   open: () => DumpFiles,
   sites: ReadonlyArray<{ id: string; prefix: string }>,
-  { signal, schema, roster }: { signal?: AbortSignal; schema?: string; roster?: string }
+  { signal, schema, roster }: { signal?: AbortSignal; schema?: string | null; roster?: string }
 ): Promise<NetworkFound> {
   const out: NetworkFound = { names: new Map(), listed: new Set() };
   if (!sites.length) return out;
@@ -486,11 +486,14 @@ class TooManySites extends Error {}
 async function dumpNetworkSites(
   open: () => DumpFiles,
   summary: DumpSummary,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  /** Called before the dump is read again for the network's sites, when it is. */
+  reading?: () => void
 ): Promise<{ sites: ImportSite[]; base: string; schema: string | null } | null> {
-  const base = summary.prefix;
+  const { prefix: base, schema } = summary;
   if (base === null) return null;
-  const lower = new Set(summary.networkTables.map((t) => t.toLowerCase()));
+  // Only the tables in the found site's database: another's are no site of its network.
+  const lower = new Set(summary.networkTables.filter((t) => t.schema === schema).map((t) => t.name.toLowerCase()));
   const b = base.toLowerCase();
   if (!lower.has(`${b}blogs`)) return null;
   // Each site with its own tables, as the dump names them: its posts and options both.
@@ -502,11 +505,8 @@ async function dumpNetworkSites(
   }
   if (ids.size < 2) return null;
   const candidates = [...ids].sort(byId).map((id) => ({ id, prefix: blogPrefix(base, id) }));
-  const { names, listed } = await readNetwork(open, candidates, {
-    ...(signal ? { signal } : {}),
-    ...(summary.schema !== null ? { schema: summary.schema } : {}),
-    roster: base
-  });
+  reading?.();
+  const { names, listed } = await readNetwork(open, candidates, { ...(signal ? { signal } : {}), schema, roster: base });
   // A site the network lists with options of its own to read.
   const sites = candidates
     .filter(({ id }) => listed.has(id) && names.has(id))
@@ -515,7 +515,7 @@ async function dumpNetworkSites(
       return offeredSite(id, own.blogname, [own.home, own.siteurl], id === '1');
     });
   if (!sites.some((s) => s.id !== '1')) return null;
-  return { sites, base, schema: summary.schema };
+  return { sites, base, schema };
 }
 
 /** Numeric IDs in order, however long: `9` before `10`. */
@@ -1086,7 +1086,7 @@ async function readDumpFile(
       // A network's site has its own tables, and shares the network's users (#3710).
       read = await readDumpSite(bytes, {
         prefix: blogPrefix(chosen.base, chosen.site),
-        ...(chosen.schema !== null ? { schema: chosen.schema } : {}),
+        schema: chosen.schema,
         network: { id: chosen.site, main: chosen.site === '1', base: chosen.base },
         ...(signal ? { signal } : {})
       });
@@ -1108,20 +1108,13 @@ async function readDumpFile(
       });
       if ('summary' in first) {
         // A whole network's (#4438): read once more, for its sites, which are offered in place of its main one.
-        const { prefix } = first.summary;
-        const lists = prefix !== null && first.summary.networkTables.some((t) => t.toLowerCase() === `${prefix}blogs`.toLowerCase());
-        if (lists) total = done + stat.size * 2;
-        const network = lists ? await dumpNetworkSites(bytes, first.summary, signal) : null;
-        if (network) {
-          total = done;
-          progress?.({ phase: 'file', done, total });
-          read = { sites: network.sites, dump: { base: network.base, schema: network.schema, stamp } };
-        } else read = await readSiteRows(bytes, first, options);
+        const network = await dumpNetworkSites(bytes, first.summary, signal, () => (total = done + stat.size * 2));
+        if (network) read = { sites: network.sites, dump: { base: network.base, schema: network.schema, stamp } };
+        else read = await readSiteRows(bytes, first, options);
       } else read = first;
     }
-    // Every read must have read one file.
-    const after = await handle.stat();
-    if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) throw new DumpError('it changed while it was being read.');
+    // Every read must have read one file, the one whose stamp was taken (and a network's sites offered from).
+    if (archiveStamp(await handle.stat({ bigint: true })) !== stamp) throw new DumpError('it changed while it was being read.');
     signal?.throwIfAborted();
   } catch (e) {
     if (signal?.aborted && e === signal.reason) throw e;

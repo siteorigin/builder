@@ -281,7 +281,9 @@ export async function zipReader(origin: ZipOrigin, password?: string): Promise<P
  * else (a theme's file) is no site's of its own, and is looked up as before.
  */
 export function networkScoped(lookup: PictureLookup, place: NetworkPlace, content: readonly string[]): PictureLookup {
-  const mine = (segments: string[]) => {
+  const mine = (given: string[]) => {
+    // Folders compared without regard to case, as a disk that ignores it opens them (a dump's folder beside it, #4438).
+    const segments = given.map((s) => s.toLowerCase());
     // Whose folder it is in, when a site's: the first mark of one, as the site's own address would name it.
     for (let i = 0; i + 1 < segments.length; i++) {
       if ((segments[i] === 'sites' || segments[i] === 'blogs.dir') && /^\d+$/.test(segments[i + 1]))
@@ -289,7 +291,7 @@ export function networkScoped(lookup: PictureLookup, place: NetworkPlace, conten
     }
     if (place.main) return true;
     // Unmarked, in the network's own uploads: the main site's.
-    const inContent = content.every((s, i) => segments[i] === s);
+    const inContent = content.every((s, i) => segments[i] === s.toLowerCase());
     return !(inContent && (segments[content.length] === 'uploads' || segments[content.length] === 'blogs.dir'));
   };
   return {
