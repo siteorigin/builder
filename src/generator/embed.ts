@@ -202,6 +202,8 @@ export function embedFrameSvelte(instrument = false): string {
 		width: 100%;
 		min-height: 100px;
 		overflow: hidden;
+		/* The button asks how tall its frame is, so a short one can tighten itself instead of being cut off. */
+		container-type: size;
 		border-radius: var(--so-radius-lg, 0);
 		border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
 		background: color-mix(in srgb, currentColor 5%, transparent);
@@ -251,6 +253,18 @@ export function embedFrameSvelte(instrument = false): string {
 	}
 	.so-embed__title {
 		max-width: 40ch;
+	}
+	/* In a short frame (a compact player's 152px, down to the 100px floor) the icon goes and the spacing tightens, so the
+	   line saying which site the content loads from stays inside it. */
+	@container (max-height: 200px) {
+		.so-embed__show {
+			gap: 0.1rem;
+			padding: 0.25rem 0.75rem;
+			line-height: 1.25;
+		}
+		.so-embed__icon {
+			display: none;
+		}
 	}
 	.so-embed__note {
 		font-size: 0.875em;
@@ -307,6 +321,7 @@ export function embedFrameSvelte(instrument = false): string {
 	@media print {
 		.so-embed__frame:has(> .so-embed__show) {
 			aspect-ratio: auto !important;
+			container-type: normal;
 			height: auto !important;
 			min-height: 0;
 			border: 0;
