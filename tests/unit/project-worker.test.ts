@@ -649,10 +649,44 @@ describe('answers that are no longer the project’s', () => {
       }
     };
     const out = await ask(w, w.bridge.ask(counting, input, { signal: controller.signal }));
-    expect('error' in out && (out.error as Error).name).toBe('AbortError');
+    expect('error' in out && out.error).toBe(controller.signal.reason);
     expect(w.workers[0].received.slice(-2).map((m) => m.kind)).toEqual(['query', 'cancel']);
     // Never started on.
     expect(w.steps['given up while sent']).toBeUndefined();
+  });
+
+  it('answers a question given up as it is being sent with its asker’s reason, whatever happens next in the sending', async () => {
+    const w = make();
+    w.open();
+    await ask(w, w.bridge.ask(projectInfo, undefined));
+    const why = new Error('Moved on');
+    // Given up, then its input cannot be read: nothing is sent, and the asker hears its own reason.
+    let controller = new AbortController();
+    const unreadable = {
+      n: 1,
+      get tag(): string {
+        controller.abort(why);
+        throw new Error('Unreadable');
+      }
+    };
+    const sent = w.workers[0].received.length;
+    const failed = await ask(w, w.bridge.ask(counting, unreadable, { signal: controller.signal }));
+    expect('error' in failed && failed.error).toBe(why);
+    expect(w.workers[0].received.length).toBe(sent);
+    // Given up, then the project changes as it is sent: still the asker's reason, not a stale answer.
+    controller = new AbortController();
+    const changing = {
+      n: 1,
+      get tag() {
+        controller.abort(why);
+        w.edit(setText(w.state, 'Typed as it was sent'));
+        return 'changing';
+      }
+    };
+    const changed = await ask(w, w.bridge.ask(counting, changing, { signal: controller.signal }));
+    expect('error' in changed && changed.error).toBe(why);
+    expect(w.workers[0].received.slice(-3).map((m) => m.kind)).toEqual(['patch', 'query', 'cancel']);
+    expect(w.steps.changing).toBeUndefined();
   });
 
   it('says a question failed when it throws, when its answer cannot be sent, and when nothing answers it', async () => {

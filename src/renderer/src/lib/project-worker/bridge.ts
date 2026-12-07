@@ -230,11 +230,17 @@ export function createProjectWorkerBridge(editor: BridgeEditor): ProjectWorkerBr
       }
       const id = ++ids;
       return new Promise<Output>((resolve, reject) => {
+        // The question is being sent until postMessage returns: its input is read as it goes, and an abort then (from
+        // a getter in it, say) settles it at once but sends its cancel only after it, so the cancel never goes first.
+        let sending = true;
+        let cancelled = false;
         const onAbort = () => {
           if (!r.pending.has(id)) return;
           settle(r, id, { error: signal!.reason });
-          if (run === r) r.worker.postMessage({ kind: 'cancel', id });
+          cancelled = true;
+          if (!sending && run === r) r.worker.postMessage({ kind: 'cancel', id });
         };
+        signal?.addEventListener('abort', onAbort, { once: true });
         r.pending.set(id, {
           stamp: r.stamp,
           resolve: resolve as (value: unknown) => void,
@@ -244,17 +250,15 @@ export function createProjectWorkerBridge(editor: BridgeEditor): ProjectWorkerBr
         try {
           r.worker.postMessage({ kind: 'query', id, stamp: r.stamp, query: query.id, input });
         } catch (e) {
-          // An input that could not be sent: a function in it, say.
+          // An input that could not be sent (a function in it, say): nothing went, so there is nothing to cancel.
           settle(r, id, {
             error: new ProjectQueryError('failed', `The question could not be sent to the project worker: ${messageOf(e)}`)
           });
           return;
+        } finally {
+          sending = false;
         }
-        // Heard only once the question is on its way, so its cancel never goes before it. An abort while it was being
-        // sent (its input read as it went) is taken now.
-        if (!r.pending.has(id)) return;
-        signal?.addEventListener('abort', onAbort, { once: true });
-        if (signal?.aborted) onAbort();
+        if (cancelled && run === r) r.worker.postMessage({ kind: 'cancel', id });
       });
     },
     get running() {
