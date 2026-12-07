@@ -34,9 +34,11 @@ type Doc = Record<string, unknown> & { _id: string; _rev: string };
  */
 async function sanity(
   docs: Doc[],
-  opts: { refuse?: boolean; dropPost?: boolean; omitted?: unknown[]; queries?: Record<string, unknown[]> } = {}
+  opts: { refuse?: boolean; dropPost?: boolean; omitted?: unknown[]; queries?: Record<string, unknown[]>; after?: Doc[] } = {}
 ) {
   const seen: Seen[] = [];
+  /** What it holds now: `after` once a change was made. */
+  let held = docs;
   let origin = '';
   const s = createServer((req, res) => {
     let body = '';
@@ -56,10 +58,11 @@ async function sanity(
     if (method === 'POST' && opts.dropPost) return void res.destroy();
     if (path.startsWith('data/doc/production/')) {
       const ids = decodeURIComponent(path.slice('data/doc/production/'.length)).split(',');
-      return send(res, { documents: docs.filter((d) => ids.includes(d._id)), omitted: opts.omitted ?? [] });
+      return send(res, { documents: held.filter((d) => ids.includes(d._id)), omitted: opts.omitted ?? [] });
     }
     if (path === 'data/mutate/production' || path === 'data/actions/production') {
       if (opts.refuse) return send(res, { error: { description: `Document revision mismatch; token ${TOKEN}` } }, 409);
+      if (opts.after) held = opts.after;
       return send(res, { transactionId: 'tx-after', results: [] });
     }
     if (path === 'data/query/production') {
@@ -271,10 +274,31 @@ describe('publishing, discarding and unpublishing', () => {
     expect(api.posts()).toEqual([]);
   });
 
-  it('discards only the draft read', async () => {
-    const api = await sanity([published, draft]);
-    await run(api.origin, { kind: 'discard', id: 'post-1', base: { published: 'p1', draft: 'd1' } });
+  it('discards only the draft read, while the published document is still the one read', async () => {
+    const api = await sanity([published, draft], { after: [published] });
+    const r = await run(api.origin, { kind: 'discard', id: 'post-1', base: { published: 'p1', draft: 'd1' } });
+    // Unpublished meanwhile, the draft would be the document's last copy: the guard refuses, and nothing is deleted.
+    expect(body(api.posts()[0])).toEqual({
+      mutations: [
+        { patch: { id: 'post-1', ifRevisionID: 'p1', unset: ['_revision_lock_pseudo_field_'] } },
+        { delete: { id: 'drafts.post-1', ifRevisionID: 'd1' } }
+      ]
+    });
+    expect(r.ok && r.draft).toMatchObject({ kind: 'committed', document: { revisions: { published: 'p1', draft: null } } });
+  });
+
+  it('deletes a never-published document by discarding its draft, and says it is gone', async () => {
+    const api = await sanity([draft], { after: [] });
+    const r = await run(api.origin, { kind: 'discard', id: 'post-1', base: { published: null, draft: 'd1' } });
     expect(body(api.posts()[0])).toEqual({ mutations: [{ delete: { id: 'drafts.post-1', ifRevisionID: 'd1' } }] });
+    expect(r.ok && r.draft).toEqual({ kind: 'committed', document: null, gone: true });
+  });
+
+  it('refuses to discard, sending nothing, once the document was published or unpublished since it was read', async () => {
+    const api = await sanity([published, draft]);
+    const r = await run(api.origin, { kind: 'discard', id: 'post-1', base: { published: null, draft: 'd1' } });
+    expect(r).toMatchObject({ ok: false, code: 'conflict' });
+    expect(api.posts()).toEqual([]);
   });
 
   it('unpublishes with Sanity’s own Unpublish, keeping the document as a draft', async () => {
@@ -356,7 +380,7 @@ describe('reading', () => {
       ]
     });
     const v = await run(api.origin, { kind: 'revision', id: 'post-1', variant: 'draft', revision: 'rev-3' });
-    expect(v.ok && v.draft).toEqual({ kind: 'revision', details: { title: 'Older title', 'value:rating': 3 } });
+    expect(v.ok && v.draft).toEqual({ kind: 'revision', details: { title: 'Older title', 'value:rating': 3 }, locked: [] });
   });
 });
 

@@ -331,8 +331,9 @@ const keptNote = (rel: string) =>
  */
 export function secretsFromEnv(sources: readonly SourceDoc[], env: Readonly<Record<string, string | undefined>>): Record<string, string> {
   const names = [...new Set(sources.flatMap((s) => sourceReadSecretNames(s)))].sort();
-  const writes = new Set(sources.flatMap((s) => (editsDrafts(s) && writeSecretName(s) ? [writeSecretName(s)!] : [])));
-  const sent = names.find((n) => writes.has(n));
+  // By the variable each is read from: `cms-write` and `CMS_WRITE` are the same one.
+  const writes = new Set(sources.flatMap((s) => (editsDrafts(s) && writeSecretName(s) ? [secretEnvName(writeSecretName(s)!)] : [])));
+  const sent = names.find((n) => writes.has(secretEnvName(n)));
   if (sent !== undefined)
     throw new SyncCliError(`A source reads with ${sent}, the secret a Sanity source edits its drafts with, which a sync never sends.`);
   const byVar = new Map<string, string>();

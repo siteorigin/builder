@@ -26,7 +26,6 @@ import {
   type WorkerRequest
 } from './protocol';
 import {
-  draftValueProblem,
   isRevision,
   isSanityDocumentId,
   type DraftDetails,
@@ -163,11 +162,28 @@ function checkedDetails(v: unknown, fields: readonly DraftField[]): DraftDetails
   const out: DraftDetails = {};
   for (const [k, x] of Object.entries(v)) {
     const f = fields.find((d) => d.key === k);
-    if (!f || x === null || draftValueProblem(f, x as never) !== null) return null;
+    // What the detail's kind holds, of a bounded size: a value the collection would refuse (an option it no longer
+    // has, a day that is no day) is still shown, to be put right, and Save and Publish hold it to the collection.
+    const fits =
+      f?.kind === 'number'
+        ? typeof x === 'number' && Number.isFinite(x)
+        : f?.kind === 'boolean'
+          ? typeof x === 'boolean'
+          : !!f && typeof x === 'string' && x.length <= MAX_DETAIL_TEXT;
+    if (!fits) return null;
     out[k] = x as DraftDetails[string];
   }
   return out;
 }
+
+/** The longest text a detail shown may hold. */
+const MAX_DETAIL_TEXT = 20_000;
+
+/** Keys of details, each one asked for, once each. */
+const checkedKeys = (v: unknown, fields: readonly DraftField[]): string[] | null =>
+  Array.isArray(v) && new Set(v).size === v.length && v.every((k) => typeof k === 'string' && fields.some((f) => f.key === k))
+    ? [...(v as string[])]
+    : null;
 
 /** A document as a reply gives it, or null when it is not one of the document asked for. */
 function checkedDocument(v: unknown, id: string, fields: readonly DraftField[]): DraftDocument | null {
@@ -236,15 +252,18 @@ function checkedPayload(p: unknown, request: Omit<DraftRequest, 'id'>): DraftPay
       return { kind: 'history', rows: out };
     }
     case 'revision': {
-      const details = (v as { details?: unknown }).details;
-      if (v.kind !== 'revision') return null;
-      if (details === null) return { kind: 'revision', details: null };
+      const { details, locked } = v as { details?: unknown; locked?: unknown };
+      const keys = checkedKeys(locked, fields);
+      if (v.kind !== 'revision' || !keys) return null;
+      if (details === null) return { kind: 'revision', details: null, locked: keys };
       const checked = checkedDetails(details, fields);
-      return checked ? { kind: 'revision', details: checked } : null;
+      return checked ? { kind: 'revision', details: checked, locked: keys } : null;
     }
     default: {
-      const document = (v as { document?: unknown }).document;
-      if (v.kind !== 'committed') return null;
+      const { document, gone } = v as { document?: unknown; gone?: unknown };
+      if (v.kind !== 'committed' || (gone !== undefined && (gone !== true || document !== null))) return null;
+      // Gone only by a discard: no other change takes a document's last version away.
+      if (gone === true) return a.kind === 'discard' ? { kind: 'committed', document: null, gone: true } : null;
       if (document === null) return { kind: 'committed', document: null };
       const checked = checkedDocument(document, a.id, fields);
       return checked ? { kind: 'committed', document: checked } : null;
@@ -410,7 +429,8 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
             else fail('invalid');
           } else if (r.ok === false && typeof r.code === 'string' && DRAFT_FAILURES.has(r.code)) {
             if (r.code === 'incomplete') {
-              const errors = checkedErrors(r.errors, request.fields);
+              // Only Publish is refused detail by detail.
+              const errors = request.action.kind === 'publish' ? checkedErrors(r.errors, request.fields) : null;
               if (errors) fail('incomplete', errors);
               else fail('invalid');
             } else fail(r.code as DraftFailure);

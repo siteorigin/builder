@@ -800,8 +800,11 @@ function draftEditingProblem(d: Record<string, unknown>): string | null {
   if (config.editing === undefined) return write !== null ? 'it names a secret to edit drafts with, but does not edit them.' : null;
   if (d.adapter !== 'sanity' || config.editing !== 'drafts') return 'it edits drafts in a way no source does.';
   if (write === null) return `it edits drafts, so it needs a secret to edit them with (${WRITE_TOKEN_SLOT}).`;
-  if (isSecretRef(config.credentials?.token) && config.credentials.token.$secret === write)
+  if (isSecretRef(config.credentials?.token) && secretEnvName(config.credentials.token.$secret) === secretEnvName(write))
     return 'it reads with the secret it edits drafts with. Reading needs a secret of its own, so the one that can change documents is only sent to change them.';
+  // A document unpublished here takes its entry off the website as a draft: never removed (a page may link to it) or kept live.
+  if (d.removal !== undefined && d.removal !== 'unpublish')
+    return 'its drafts are edited here, so an entry whose document is unpublished becomes a draft: its removal setting is “unpublish”.';
   if (d.converter !== undefined)
     return 'it is read by its converter, so it cannot edit drafts: only details read detail by detail are known to be a document’s.';
   if (effectiveMapping('sanity', d.mapping as SourceMapping | undefined).externalId !== '_id')

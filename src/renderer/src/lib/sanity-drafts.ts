@@ -1,6 +1,7 @@
 /**
  * The editor's side of a Sanity document's details (#4651): what each form control holds, and the values a Save sends.
- * A control holds text (a number and a day as typed) or a switch's yes or no; a value sent is what Sanity stores.
+ * Every control holds text: a number and a day as typed, an option's value, and a yes-or-no detail as `yes`, `no` or
+ * nothing (not set, which is neither). A value sent is what Sanity stores.
  */
 import {
   draftValueProblem,
@@ -12,15 +13,22 @@ import {
 } from '@shared/sanity-drafts';
 
 /** What a detail's control holds. */
-export type FormValue = string | boolean;
+export type FormValue = string;
+
+/** A number as an author writes one: digits, an optional sign and decimal part, nothing a program reads otherwise (`0x10`, `1e3`). */
+const DECIMAL = /^-?\d+(?:\.\d+)?$/;
+
+/** A control's value for a detail's value: blank for none. */
+export function formValue(field: DraftField, v: DraftValue | undefined): FormValue {
+  if (v === null || v === undefined) return '';
+  if (field.kind === 'boolean') return v === true ? 'yes' : v === false ? 'no' : '';
+  return String(v);
+}
 
 /** The controls' values for a version's details: blank where it has none. */
 export function formValues(fields: readonly DraftField[], details: DraftDetails | null): Record<string, FormValue> {
   const out: Record<string, FormValue> = {};
-  for (const f of fields) {
-    const v = details && Object.hasOwn(details, f.key) ? details[f.key] : null;
-    out[f.key] = f.kind === 'boolean' ? v === true : v === null || v === undefined ? '' : String(v);
-  }
+  for (const f of fields) out[f.key] = formValue(f, details && Object.hasOwn(details, f.key) ? details[f.key] : null);
   return out;
 }
 
@@ -35,8 +43,8 @@ export function changedKeys(
 
 /**
  * The values a Save sends for the controls changed since `was` (the version shown), or why each that cannot be one is
- * not: a number not written as one, a day not written YYYY-MM-DD. Details shown but not edited here (`locked`) are left
- * out.
+ * not: a number not written as one, a day not written YYYY-MM-DD, a value its collection does not allow. Details shown
+ * but not edited here (`locked`) are left out.
  */
 export function saveValues(
   fields: readonly DraftField[],
@@ -49,18 +57,19 @@ export function saveValues(
   for (const key of changedKeys(fields, now, was)) {
     if (locked.includes(key)) continue;
     const f = fields.find((x) => x.key === key)!;
-    const given = now[key];
+    const given = now[key] ?? '';
     let v: DraftValue;
-    if (f.kind === 'boolean') v = given === true;
-    else if (typeof given !== 'string' || !given.trim()) v = null;
+    if (f.kind === 'boolean') v = given === 'yes' ? true : given === 'no' ? false : null;
+    else if (f.kind === 'enum') v = given === '' ? null : given;
+    else if (!given.trim()) v = null;
     else if (f.kind === 'number') {
       const n = Number(given.trim());
-      if (!Number.isFinite(n)) {
+      if (!DECIMAL.test(given.trim()) || !Number.isFinite(n) || (Number.isInteger(n) && !Number.isSafeInteger(n))) {
         errors.push({ key, message: 'Write a number, such as 12 or 4.5.' });
         continue;
       }
       v = n;
-    } else v = f.kind === 'slug' || f.kind === 'date' || f.kind === 'enum' ? given.trim() : given;
+    } else v = f.kind === 'slug' || f.kind === 'date' ? given.trim() : given;
     const problem = draftValueProblem(f, v);
     if (problem) errors.push({ key, message: problem });
     else values[key] = v;
@@ -72,5 +81,5 @@ export function saveValues(
 export function draftStatus(r: Pick<DraftListRow, 'published' | 'draft'>): string {
   if (r.published && r.draft) return 'Published, with unpublished changes';
   if (r.published) return 'Published';
-  return 'Draft, never published';
+  return 'Draft, not published';
 }

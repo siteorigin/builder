@@ -405,8 +405,7 @@ export function kindChange(f: SourceForm, adapter: SourceAdapterId): Partial<Sou
         cursorPath: '',
         nextPath: '',
         // Only a Sanity source's drafts are edited here.
-        editing: false,
-        writeToken: ''
+        ...(f.editing || f.writeToken ? { editing: false, writeToken: '' } : {})
       };
 }
 
@@ -521,7 +520,8 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
     adapter: f.adapter,
     collectionId,
     config,
-    ...(f.removal !== 'unpublish' ? { removal: f.removal } : {})
+    // A source whose drafts are edited here (#4651) makes an unpublished document's entry a draft, whatever was set.
+    ...(f.removal !== 'unpublish' && config.editing !== 'drafts' ? { removal: f.removal } : {})
   };
   if (f.shape === 'converter') return { ...draft, converter: f.converter };
   const mapping: Record<string, unknown> = {};

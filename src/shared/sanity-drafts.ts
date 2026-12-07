@@ -163,6 +163,8 @@ export function groqProvenance(groq: string): GroqProvenance | null {
       rest = 'document';
       continue;
     }
+    // A condition (`featured => {...}`) may give any key: no shape this can tell.
+    if (item.includes('=>')) return null;
     if (item.startsWith('...')) {
       // A spread of something else may give any key, over the document's: only the keys listed after it are known.
       rest = 'none';
@@ -184,13 +186,16 @@ export function groqProvenance(groq: string): GroqProvenance | null {
     let key: string | null;
     let from: string | null;
     if (colon < 0) {
-      // A name alone (`title`) is that attribute; anything else (`author->`, `tags[]`, `slug{current}`) is not plain.
+      // A name alone (`title`) is that attribute; a name followed by a join, a list or a projection of its own
+      // (`author->`, `tags[]`, `slug{current}`) is a key of that name made another way. Anything else (a condition
+      // `featured => {...}`, which may give any key, a function call) is no shape this can tell.
       key = IDENT.test(item) ? item : null;
       from = key;
       if (key === null) {
-        const named = /^([A-Za-z_][A-Za-z0-9_]*)/.exec(item);
-        if (named) ((key = named[1]), (from = null));
-        else return null;
+        const named = /^([A-Za-z_][A-Za-z0-9_]*)\s*(?:->|\[|\{)/.exec(item);
+        if (!named || item.includes('=>')) return null;
+        key = named[1];
+        from = null;
       }
     } else {
       key = keyOf(item.slice(0, colon));
@@ -240,6 +245,10 @@ export interface DraftField {
   required: boolean;
   /** An option field's values. */
   options?: string[];
+  /** A number field's bounds, and a text field's longest value, as its collection holds them to. */
+  min?: number;
+  max?: number;
+  maxLength?: number;
 }
 
 /** A detail the collection reads that is not edited here, and why. */
@@ -271,12 +280,13 @@ export const MAX_DRAFT_FIELDS = 40;
 export function sanityDraftFields(
   source: Pick<SourceDoc, 'adapter' | 'config' | 'mapping'>,
   collection: Pick<CollectionDoc, 'fields'>
-): { fields: DraftField[]; skipped: DraftFieldSkipped[] } {
+): { fields: DraftField[]; skipped: DraftFieldSkipped[]; traced: boolean; unchecked: string[] } {
   const mapping = effectiveMapping('sanity', source.mapping);
   const provenance = groqProvenance(source.config.groq ?? '');
   const fields: DraftField[] = [];
   const skipped: DraftFieldSkipped[] = [];
   // Each record must be its document, by the document's own ID: one the query makes up could name another document.
+  // Without that, no document is acted on at all (`traced` false), not only none edited.
   const ownId =
     !!provenance &&
     (provenance.whole || (provenance.keys.has('_id') ? provenance.keys.get('_id') === '_id' : provenance.rest === 'document'));
@@ -287,29 +297,51 @@ export function sanityDraftFields(
         ? 'The source’s query does not give each document’s own _id, so its records cannot be told to be its documents.'
         : 'The source’s query is not one whose details can be traced back to its documents. Read whole documents (*[_type == "post"]), or name each detail ({ _id, title, "summary": excerpt }).'
     });
-    return { fields, skipped };
+    return { fields, skipped, traced: false, unchecked: [] };
   }
   const paths: string[] = [];
+  /** Details publishing needs that are not edited here, so cannot be checked before a document is published. */
+  const unchecked: string[] = [];
   // No two details write the same place, or one inside another's.
   const overlaps = (p: string) => paths.some((q) => q === p || q.startsWith(`${p}.`) || p.startsWith(`${q}.`));
-  const add = (key: string, label: string, kind: DraftFieldKind, read: string | undefined, required: boolean, options?: string[]) => {
-    if (read === undefined) return;
+  const add = (
+    key: string,
+    label: string,
+    kind: DraftFieldKind,
+    read: string | undefined,
+    required: boolean,
+    more: Pick<DraftField, 'options' | 'min' | 'max' | 'maxLength'> = {}
+  ) => {
+    if (read === undefined) {
+      if (required) unchecked.push(label);
+      return;
+    }
     const path = documentPathOf(provenance, read);
     const why =
       path === null
         ? `The source’s query makes it from ${read.slice(0, 60)} in a way that is not one of the document’s own details, so it is edited in Sanity Studio.`
         : overlaps(path)
           ? 'Another detail is read from the same place in the document.'
-          : null;
-    if (why || path === null) return void skipped.push({ label, why: why ?? '' });
-    if (fields.length >= MAX_DRAFT_FIELDS) return void skipped.push({ label, why: 'A document shows only so many details here.' });
+          : fields.length >= MAX_DRAFT_FIELDS
+            ? 'A document shows only so many details here.'
+            : null;
+    if (why !== null || path === null) {
+      skipped.push({ label, why: why ?? '' });
+      if (required) unchecked.push(label);
+      return;
+    }
     paths.push(path);
-    fields.push({ key, label, kind, path, required, ...(options ? { options } : {}) });
+    const bounds = Object.fromEntries(Object.entries(more).filter(([, v]) => v !== undefined)) as typeof more;
+    fields.push({ key, label, kind, path, required, ...bounds });
   };
   for (const d of BUILT_IN) add(d.key, d.label, d.kind, mapping[d.key], d.key === 'title');
-  for (const [name, read] of Object.entries(mapping.values ?? {})) {
-    const f = Object.hasOwn(collection.fields ?? {}, name) ? collection.fields[name] : undefined;
-    if (!f || typeof read !== 'string') continue;
+  for (const [name, f] of Object.entries(collection.fields ?? {})) {
+    const read = Object.hasOwn(mapping.values ?? {}, name) ? mapping.values![name] : undefined;
+    if (typeof read !== 'string') {
+      // Not read detail by detail (not read at all, or a list's rows): nothing here says what publishing gives it.
+      if (f.required) unchecked.push(f.label);
+      continue;
+    }
     const kind: DraftFieldKind | null =
       f.type === 'string'
         ? f.format === 'date'
@@ -328,16 +360,22 @@ export function sanityDraftFields(
                 : null;
     if (!kind) {
       skipped.push({ label: f.label, why: 'Its kind of value is edited in Sanity Studio.' });
+      if (f.required) unchecked.push(f.label);
       continue;
     }
-    add(`value:${name}`, f.label, kind, read, !!f.required, f.type === 'enum' ? f.options.map((o) => o.value) : undefined);
+    add(`value:${name}`, f.label, kind, read, !!f.required, {
+      options: f.type === 'enum' ? f.options.map((o) => o.value) : undefined,
+      min: f.type === 'number' ? f.min : undefined,
+      max: f.type === 'number' ? f.max : undefined,
+      maxLength: f.type === 'string' && kind !== 'date' ? f.maxLength : undefined
+    });
   }
   for (const [key, label] of [
     ['body', 'Text'],
     ['featuredImageUrl', 'Featured image']
   ] as const)
     if (mapping[key] !== undefined) skipped.push({ label, why: 'Edited in Sanity Studio.' });
-  return { fields, skipped };
+  return { fields, skipped, traced: true, unchecked };
 }
 
 // ---------------------------------------------------------------------------
@@ -380,12 +418,16 @@ export function draftValueProblem(field: DraftField, value: DraftValue): string 
     case 'paragraph':
     case 'slug':
       if (typeof value !== 'string') return 'It is not text.';
-      if (value.length > (field.kind === 'paragraph' ? 5000 : 400)) return 'It is too long.';
+      if (value.length > (field.maxLength ?? (field.kind === 'paragraph' ? 5000 : 400)))
+        return `It is longer than ${field.maxLength ?? (field.kind === 'paragraph' ? 5000 : 400)} characters.`;
       if (field.kind === 'slug' && value.trim() && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value.trim()))
         return 'Use lowercase letters, numbers and hyphens, such as spring-sale.';
       return null;
     case 'number':
-      return typeof value === 'number' && Number.isFinite(value) ? null : 'It is not a number.';
+      if (typeof value !== 'number' || !Number.isFinite(value)) return 'It is not a number.';
+      if (field.min !== undefined && value < field.min) return `It is at least ${field.min}.`;
+      if (field.max !== undefined && value > field.max) return `It is at most ${field.max}.`;
+      return null;
     case 'boolean':
       return typeof value === 'boolean' ? null : 'It is not yes or no.';
     case 'date':
@@ -482,12 +524,23 @@ export type SanityDraftResult =
       ok: true;
       kind: 'committed';
       action: 'save' | 'publish' | 'discard' | 'unpublish';
+      /** The document as it is now; null when it could not be read again, or when it is gone (`gone`). */
       document: DraftDocument | null;
+      /** Its only version was discarded, so the document is no longer in Sanity. */
+      gone?: true;
       /** After Publish and Unpublish, how the collection's sync went, so the website follows. */
       synced?: { ok: true } | { ok: false; message: string };
     }
   | { ok: true; kind: 'history'; rows: DraftHistoryRow[] }
-  | { ok: true; kind: 'revision'; variant: 'published' | 'draft'; revision: string; details: DraftDetails | null }
+  | {
+      ok: true;
+      kind: 'revision';
+      variant: 'published' | 'draft';
+      revision: string;
+      details: DraftDetails | null;
+      /** Details that version held in a shape this cannot show: a restore leaves them as they are now. */
+      locked: string[];
+    }
   | {
       ok: false;
       /**
@@ -499,4 +552,6 @@ export type SanityDraftResult =
       message: string;
       errors?: DraftFieldError[];
       document?: DraftDocument | null;
+      /** After a Publish or Unpublish whose outcome is unknown, how the collection's sync went. */
+      synced?: { ok: true } | { ok: false; message: string };
     };

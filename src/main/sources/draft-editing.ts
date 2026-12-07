@@ -81,6 +81,8 @@ export function draftFailureMessage(name: string, code: DraftRunError['code'], s
       return 'Sanity took too long to answer, so it was stopped. If a change was sent, check the document before trying again.';
     case 'stopped':
       return 'It was stopped.';
+    case 'crashed':
+      return 'Editing stopped unexpectedly. The document has been read again: check it before trying again.';
     case 'incomplete':
       return 'It cannot be published yet: put right the details marked.';
     default:

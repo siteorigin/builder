@@ -505,6 +505,9 @@ const sanity: SourceAdapter = {
     const token = slotSecret(config, 'token', secrets);
     const u = under(sanityBase(config, env, sanityApi(config)), `v2021-10-21/data/query/${encodeURIComponent(config.dataset!)}`);
     u.searchParams.set('query', config.groq!);
+    // Published documents only, before the query's own order and slices: a token that reads drafts never has one take
+    // the place of the published document it would show (filtered out after a limit, it would leave none).
+    u.searchParams.set('perspective', 'published');
     const r = await transport.json(u.href, { headers: bearer(token) });
     const out: unknown[] = [];
     // A draft (or a release's version) of a document is never one the site shows, whatever the token may read.

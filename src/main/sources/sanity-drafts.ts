@@ -54,9 +54,9 @@ export type DraftAction =
 export type DraftPayload =
   | { kind: 'list'; rows: DraftListRow[]; total: number }
   | { kind: 'read'; document: DraftDocument }
-  | { kind: 'committed'; document: DraftDocument | null }
+  | { kind: 'committed'; document: DraftDocument | null; gone?: true }
   | { kind: 'history'; rows: DraftHistoryRow[] }
-  | { kind: 'revision'; details: DraftDetails | null };
+  | { kind: 'revision'; details: DraftDetails | null; locked: string[] };
 
 /**
  * Why a draft action failed: the sync's own reasons, `conflict` (a guard moved: read the document again), `missing`
@@ -408,7 +408,7 @@ async function revisionDetails(
   id: string,
   variant: 'published' | 'draft',
   revision: string
-): Promise<DraftDetails | null> {
+): Promise<{ details: DraftDetails | null; locked: string[] }> {
   const want = variant === 'draft' ? draftIdOf(id) : id;
   let body: unknown;
   try {
@@ -419,15 +419,15 @@ async function revisionDetails(
     ).body;
   } catch (e) {
     const d = asDraftError(e, false);
-    if (d.code === 'missing') return null;
+    if (d.code === 'missing') return { details: null, locked: [] };
     throw d;
   }
   const docs = readPath(body, 'documents');
   if (!Array.isArray(docs)) throw new DraftError('invalid');
   const doc = docs.find((d) => isRecord(d) && d._id === want);
-  if (!doc) return null;
+  if (!doc) return { details: null, locked: [] };
   if ((doc as Record<string, unknown>)._rev !== revision) throw new DraftError('invalid');
-  return detailsOf(doc as Record<string, unknown>, ctx.fields).details;
+  return detailsOf(doc as Record<string, unknown>, ctx.fields);
 }
 
 /** Run one draft action. */
@@ -440,7 +440,10 @@ export async function runDraft(action: DraftAction, ctx: DraftContext): Promise<
   const reread = async (): Promise<DraftPayload> => {
     // What was sent is done: the document is read again to show it, and a read that fails shows it as unknown.
     try {
-      return { kind: 'committed', document: shown(ctx, id, await readPair(ctx, id)) };
+      const pair = await readPair(ctx, id);
+      // Its only version discarded: the document is gone, which is no failure to read it.
+      if (!pair.published && !pair.draft) return { kind: 'committed', document: null, gone: true };
+      return { kind: 'committed', document: shown(ctx, id, pair) };
     } catch {
       return { kind: 'committed', document: null };
     }
@@ -455,7 +458,7 @@ export async function runDraft(action: DraftAction, ctx: DraftContext): Promise<
       return { kind: 'history', rows: await history(ctx, id) };
     case 'revision':
       if (!isRevision(action.revision)) throw new DraftError('invalid');
-      return { kind: 'revision', details: await revisionDetails(ctx, id, action.variant, action.revision) };
+      return { kind: 'revision', ...(await revisionDetails(ctx, id, action.variant, action.revision)) };
     case 'save': {
       const pair = await guardedPair(ctx, id, action.base);
       if (pair.draft) {
@@ -517,7 +520,15 @@ export async function runDraft(action: DraftAction, ctx: DraftContext): Promise<
     case 'discard': {
       const pair = await guardedPair(ctx, id, action.base);
       if (!pair.draft) throw new DraftError('missing');
-      await send(ctx, 'mutate', { mutations: [{ delete: { id: draft, ifRevisionID: pair.draft._rev } }] });
+      // Discarding changes to a published document never deletes the document: only while its published copy is
+      // still the one read (unpublished meanwhile, the draft would be its last copy) is the draft deleted. The guard
+      // changes nothing, as Sanity Studio guards a published copy when it publishes.
+      await send(ctx, 'mutate', {
+        mutations: [
+          ...(pair.published ? [{ patch: { id, ifRevisionID: pair.published._rev, unset: [REVISION_LOCK] } }] : []),
+          { delete: { id: draft, ifRevisionID: pair.draft._rev } }
+        ]
+      });
       return reread();
     }
     case 'unpublish': {

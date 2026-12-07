@@ -1422,7 +1422,7 @@ export class Controller {
   }
 
   sanityDraft(sourceId: string, request: SanityDraftRequest, opening: string): Promise<SanityDraftResult> {
-    return this.sources.sanityDraft(sourceId, opening, request);
+    return this.sources.sanityDraft(sourceId, request, opening);
   }
 
   testSource(draft: SourceSettingsDraft, opening: string): Promise<SourceSampleResult> {

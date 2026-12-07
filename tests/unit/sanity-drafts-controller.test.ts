@@ -20,10 +20,12 @@ interface Sent {
 class FakeSync extends EventEmitter {
   postMessage(m: Sent) {
     env.sent.push(m);
-    const reply =
-      m.mode === 'draft'
-        ? { id: m.id, ...(env.draft(m) ?? { ok: false, code: 'failed' }) }
-        : { id: m.id, ok: true, records: [], images: [], ...(m.mode === 'sample' ? { raw: [] } : {}) };
+    const scripted = m.mode === 'draft' ? (env.draft(m) ?? { ok: false, code: 'failed' }) : null;
+    // Held: no answer comes, as from a slow Sanity.
+    if (scripted?.hold) return;
+    const reply = scripted
+      ? { id: m.id, ...scripted }
+      : { id: m.id, ok: true, records: [], images: [], ...(m.mode === 'sample' ? { raw: [] } : {}) };
     queueMicrotask(() => this.emit('message', reply));
   }
   kill() {
@@ -34,7 +36,7 @@ class FakeSync extends EventEmitter {
 const env = vi.hoisted(() => ({
   userData: '',
   sent: [] as Sent[],
-  draft: (() => undefined) as (m: Sent) => Record<string, unknown> | undefined
+  draft: (() => undefined) as (m: Sent) => (Record<string, unknown> & { hold?: boolean }) | undefined
 }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -55,6 +57,7 @@ const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
 const { createSecretStore } = await import('../../src/main/sources/secrets');
 import type { EditOperation } from '@shared/ops';
+import { sourceFingerprint } from '@shared/sources';
 import type { SourceSettingsDraft } from '@shared/api';
 
 const dirs: string[] = [];
@@ -95,7 +98,7 @@ const doc = (rev = 'd1') => ({
   locked: []
 });
 
-async function opened() {
+async function opened(fields?: Record<string, unknown>) {
   env.userData = tmp('so-sanity-userdata-');
   env.sent = [];
   env.draft = () => undefined;
@@ -105,7 +108,8 @@ async function opened() {
       collectionId: 'posts',
       name: 'Posts',
       kind: 'structured',
-      pages: { detail: false, archive: false }
+      pages: { detail: false, archive: false },
+      ...(fields ? { fields } : {})
     } as EditOperation
   ]).state;
   const dir = tmp('so-sanity-project-');
@@ -117,12 +121,15 @@ async function opened() {
   const secrets = createSecretStore(() => join(env.userData, 'source-secrets.json')).in(dir);
   await secrets.set(state.manifest.projectId, 'reader', READER);
   await secrets.set(state.manifest.projectId, 'editor', EDITOR);
-  return { c, dir };
+  return { c, dir, secrets, projectId: state.manifest.projectId };
 }
 
-async function savedToEdit() {
-  const o = await opened();
-  const r = await o.c.saveSource(settings(), o.c.openingKey!);
+/** The settings saved now, as Source settings opens on them: what a save over them is made against. */
+const base = (c: InstanceType<typeof Controller>) => sourceFingerprint(c.session!.state.sources!.posts);
+
+async function savedToEdit(extra: Partial<SourceSettingsDraft['config']> = {}, fields?: Record<string, unknown>) {
+  const o = await opened(fields);
+  const r = await o.c.saveSource(settings(extra), o.c.openingKey!);
   expect(r).toMatchObject({ ok: true });
   env.sent = [];
   return o;
@@ -159,6 +166,82 @@ describe('editing a Sanity source’s drafts', () => {
     await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!);
     env.draft = () => ({ ok: true, draft: { kind: 'read', document: { ...doc(), id: 'post-9' } } });
     expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-9' }, o.c.openingKey!)).toMatchObject({ ok: true, kind: 'read' });
+    // Saved to point elsewhere since: what the list named before names nothing it may act on.
+    expect(await o.c.saveSource(settings({ dataset: 'staging' }), o.c.openingKey!, base(o.c))).toMatchObject({ ok: true });
+    env.sent = [];
+    expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-9' }, o.c.openingKey!)).toMatchObject({
+      ok: false,
+      code: 'unknown-document'
+    });
+    expect(env.sent).toEqual([]);
+  });
+
+  it('marks its editing secret when its settings are saved, never when they are only tested', async () => {
+    const o = await opened();
+    expect(await o.c.testSource(settings(), o.c.openingKey!)).toMatchObject({ ok: true });
+    expect(await o.secrets.writeNames(o.projectId)).toEqual([]);
+    await o.c.saveSource(settings(), o.c.openingKey!);
+    expect(await o.secrets.writeNames(o.projectId)).toEqual(['editor']);
+    // Marked, it never reads: not even for the source that reads with it now.
+    await expect(o.secrets.resolve(o.projectId, ['editor'])).rejects.toThrow(/only editing a draft sends/);
+  });
+
+  it('drops its approval to edit when saved to stop editing', async () => {
+    const o = await savedToEdit();
+    const { editing: _e, ...config } = settings().config;
+    void _e;
+    await o.c.saveSource(
+      { ...settings(), config: { ...config, credentials: { token: { $secret: 'reader' } } } },
+      o.c.openingKey!,
+      base(o.c)
+    );
+    expect(readFileSync(join(env.userData, 'source-approvals.json'), 'utf8')).not.toContain('write:');
+  });
+
+  it('acts on no document when its query’s records may not be their documents, asking nothing', async () => {
+    const o = await savedToEdit({ groq: '*[_type == "post"]{ "_id": other._ref, title }' });
+    expect(await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!)).toMatchObject({ ok: false, code: 'untraceable' });
+    expect(env.sent).toEqual([]);
+  });
+
+  it('refuses to publish, asking nothing, while a detail publishing needs is not edited here', async () => {
+    const o = await savedToEdit({}, { sku: { type: 'string', label: 'SKU', required: true, default: 'SKU-1' } });
+    env.draft = () => ({
+      ok: true,
+      draft: { kind: 'list', rows: [{ id: 'post-1', title: 'Draft', published: true, draft: true }], total: 1 }
+    });
+    await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!);
+    env.sent = [];
+    const r = await o.c.sanityDraft('posts', { kind: 'publish', id: 'post-1', base: { published: 'p1', draft: 'd1' } }, o.c.openingKey!);
+    expect(r).toMatchObject({ ok: false, code: 'incomplete' });
+    expect(!r.ok && r.message).toContain('SKU');
+    expect(env.sent).toEqual([]);
+  });
+
+  it('says a read stopped for a newer one was stopped, not that the project closed', async () => {
+    const o = await savedToEdit();
+    env.draft = () => ({ hold: true });
+    const first = o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!);
+    await vi.waitFor(() => expect(env.sent.length).toBe(1));
+    env.draft = () => ({ ok: true, draft: { kind: 'list', rows: [], total: 0 } });
+    const second = await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!);
+    expect(await first).toMatchObject({ ok: false, code: 'stopped' });
+    expect(second).toMatchObject({ ok: true, kind: 'list' });
+  });
+
+  it('syncs the collection after a Publish whose answer was lost, and shows the document as it is now', async () => {
+    const o = await savedToEdit();
+    env.draft = () => ({
+      ok: true,
+      draft: { kind: 'list', rows: [{ id: 'post-1', title: 'Draft', published: true, draft: true }], total: 1 }
+    });
+    await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!);
+    env.sent = [];
+    env.draft = (m) =>
+      m.action?.kind === 'publish' ? { ok: false, code: 'unknown' } : { ok: true, draft: { kind: 'read', document: doc('d2') } };
+    const r = await o.c.sanityDraft('posts', { kind: 'publish', id: 'post-1', base: { published: 'p1', draft: 'd1' } }, o.c.openingKey!);
+    expect(r).toMatchObject({ ok: false, code: 'unknown', document: { revisions: { draft: 'd2' } }, synced: { ok: true } });
+    expect(env.sent.map((m) => m.mode ?? 'sync')).toEqual(['draft', 'draft', 'sync']);
   });
 
   it('refuses settings not approved here to edit, and a source that does not edit drafts, asking nothing', async () => {
@@ -212,6 +295,42 @@ describe('editing a Sanity source’s drafts', () => {
     expect(await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!)).toMatchObject({ ok: false, code: 'invalid' });
     env.draft = () => ({ ok: false, code: 'incomplete', errors: [{ key: 'nope', message: 'x' }] });
     expect(await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!)).toMatchObject({ ok: false, code: 'invalid' });
+    // Refused detail by detail only by Publish.
+    env.draft = () => ({ ok: false, code: 'incomplete', errors: [{ key: 'title', message: 'It is needed.' }] });
+    expect(await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!)).toMatchObject({ ok: false, code: 'invalid' });
+    // A document gone only by a discard.
+    env.draft = () => ({ ok: true, draft: { kind: 'list', rows: [{ id: 'post-1', title: 'x', published: true, draft: true }], total: 1 } });
+    await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!);
+    env.draft = () => ({ ok: true, draft: { kind: 'committed', document: null, gone: true } });
+    const revisions = { published: 'p1', draft: 'd1' };
+    expect(
+      await o.c.sanityDraft('posts', { kind: 'save', id: 'post-1', base: revisions, values: { title: 'T' } }, o.c.openingKey!)
+    ).toMatchObject({
+      ok: false,
+      code: 'invalid'
+    });
+    expect(await o.c.sanityDraft('posts', { kind: 'discard', id: 'post-1', base: revisions }, o.c.openingKey!)).toMatchObject({
+      ok: true,
+      kind: 'committed',
+      gone: true
+    });
+  });
+
+  it('shows a stored value its collection would refuse, to be put right', async () => {
+    const o = await savedToEdit();
+    env.draft = () => ({
+      ok: true,
+      draft: { kind: 'list', rows: [{ id: 'post-1', title: 'x', published: true, draft: false }], total: 1 }
+    });
+    await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!);
+    env.draft = () => ({
+      ok: true,
+      draft: { kind: 'read', document: { ...doc(), draft: { title: 'Draft', slug: 'Not A Slug' } } }
+    });
+    expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-1' }, o.c.openingKey!)).toMatchObject({
+      ok: true,
+      document: { draft: { slug: 'Not A Slug' } }
+    });
   });
 });
 

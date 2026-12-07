@@ -205,7 +205,7 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
     if ('message' in made) return fail(made.message, [{ stage: 'settings', message: made.message }]);
     const base = sourceFingerprint(source);
     // Offline: no name a picture's address gives is looked up while nothing is saved.
-    const r = await sampleSource({ runner: deps.runner, secrets, approvals, signal }, made.state, made.source, { offline: true });
+    const r = await sampleSource({ runner: deps.runner, secrets, signal }, made.state, made.source, { offline: true });
     if (deps.project() !== project) return fail('The project was closed before the source was tested.', [], false);
     if (!r.ok) {
       // What can be put right by writing it again: its code, the records it gives, or how they fit the collection.
@@ -443,7 +443,7 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
     if (now !== project || sourceFingerprint(sourceOfCollection(now.state, change.collectionId) ?? null) !== base)
       return fail('The project changed while the author was asked. Nothing was read or saved: connect it again.', true, { code: 'stale' });
     // Offline: no name a picture's address gives is looked up while nothing is saved.
-    const r = await sampleSource({ runner: deps.runner, secrets, approvals, signal }, made.state, made.source, { offline: true });
+    const r = await sampleSource({ runner: deps.runner, secrets, signal }, made.state, made.source, { offline: true });
     if (deps.project() !== project) return fail('The project was closed before the source was tested.', false);
     if (!r.ok) {
       const line = /\(line (\d+)\)/.exec(r.message)?.[1];
