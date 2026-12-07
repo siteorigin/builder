@@ -1077,6 +1077,53 @@ describe('SEO and performance', () => {
     ]);
   });
 
+  // Issue #4220: Foundation's Section is code, so the walk outward stops at its slot, but an image's own pixel bound
+  // caps it wherever it sits.
+  it("keeps an image's own pixel bound in a code Section's slot, where the layout around it cannot be read", () => {
+    const s = fresh();
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    const section = addToHome(s, 'layout.section');
+    expect(s.components[section.definitionId].kind).toBe('code');
+    let r = applyOperations(s, [
+      {
+        type: 'asset.add',
+        asset: {
+          id: 'a_tall',
+          name: 'Tall',
+          file: 'static/assets/tall-1a2b3c4d.jpg',
+          mime: 'image/jpeg',
+          bytes: 10,
+          width: 1024,
+          height: 1280,
+          hash: 'h',
+          kind: 'image',
+          createdAt: 'now',
+          variants: [320, 640, 1024].map((w) => ({ width: w, file: `static/assets/tall-1a2b3c4d-${w}w.jpg` }))
+        }
+      },
+      { type: 'node.insert', owner, parentId: section.id, slot: 'content', primitive: 'image' }
+    ]);
+    const image = r.results[1].nodeId as string;
+    r = applyOperations(r.state, [
+      { type: 'node.setContent', owner, nodeId: image, field: 'image', value: { assetId: 'a_tall', alt: '' } }
+    ]);
+    const sizesOf = (styles: StyleProps) => {
+      home(r.state).nodes[image].styles = { base: styles };
+      const tag = generateProject(r.state)
+        .get('src/routes/+page.svelte')!
+        .match(/<SoImage [^\n]*tall-1a2b3c4d[^\n]*/)![0];
+      return tag.match(/ sizes="([^"]*)"/)?.[1] ?? null;
+    };
+    // Reading width, a token: never wider than 720px.
+    expect(sizesOf({ maxWidth: { token: 'container.reading' } } as StyleProps)).toBe('720px');
+    expect(sizesOf({ width: '400px' })).toBe('400px');
+    // Cropped to a wider shape than the 4:5 picture, it needs the width the crop scales it to.
+    expect(sizesOf({ maxWidth: '720px', aspectRatio: '1/2' })).toBe('1152px');
+    // With no bound of its own, the runtime default, as before.
+    expect(sizesOf({})).toBe(null);
+    expect(sizesOf({ maxWidth: '50%' })).toBe(null);
+  });
+
   it('passes the header logo its small copies, so its sizes hint can pick one', () => {
     const { s } = manualGrid(fresh());
     const header = Object.values(s.site.shell.header.nodes).find((n) => n.kind === 'instance') as InstanceNode;
