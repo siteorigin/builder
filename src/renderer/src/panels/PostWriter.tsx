@@ -1239,14 +1239,26 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const words = fields.find((f) =>
       f.matches('textarea, input:is(:not([type]), [type="text"], [type="url"], [type="email"], [type="tel"])')
     );
+    // An entry with fields of its own and text opens at the top of its form, the first field in view (#4226): what was
+    // typed still goes into its text, and the focus then comes up to the first field.
+    const first = el && fields.length ? fields[0] : null;
     const at = el ?? words ?? fields[0];
     if (!at) return !typed;
-    at.focus();
-    if (!typed) return true;
+    const up = () => {
+      first?.focus({ preventScroll: true });
+      pageRef.current?.closest<HTMLElement>('.post-scroll')?.scrollTo({ top: 0 });
+    };
+    at.focus({ preventScroll: !!first });
+    if (!typed) {
+      up();
+      return true;
+    }
     // Focus that could not come here (the writer put away, a dialog over it) types nothing anywhere else.
     if (document.activeElement !== at || (at !== el && at !== words)) return false;
     // One line, in a field of one line.
-    return document.execCommand('insertText', false, at.matches('input') ? typed.replace(/\s*\n\s*/g, ' ') : typed);
+    const done = document.execCommand('insertText', false, at.matches('input') ? typed.replace(/\s*\n\s*/g, ' ') : typed);
+    up();
+    return done;
   };
   startRef.current = start;
   // Blocks and lists change in the DOM directly: the browser's own commands can nest a list in a paragraph.
