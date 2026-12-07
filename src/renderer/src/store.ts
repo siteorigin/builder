@@ -4547,8 +4547,14 @@ export interface ConfirmRequest {
   formRouting?: FormRoutingPrompt;
   /** Names a question its asker may take back unanswered (withdrawConfirm), once it no longer needs an answer. */
   key?: string;
-  /** true = confirm, false = the cancel button, null = dismissed (Escape, ×, backdrop): stay where you were. */
-  resolve: (ok: boolean | null) => void;
+  /**
+   * A choice to keep the answer, as a checkbox under the details, unticked each time (#4623): its label. Asked with
+   * confirmRemembering, which says whether it was ticked when the question was confirmed.
+   */
+  remember?: string;
+  /** true = confirm, false = the cancel button, null = dismissed (Escape, ×, backdrop): stay where you were. With
+   *  `remember`, `remembered` says whether its box was ticked as it was confirmed. */
+  resolve: (ok: boolean | null, remembered?: boolean) => void;
 }
 /** The open question first, then the ones waiting their turn, in the order they were asked. */
 let confirmQueue: ConfirmRequest[] = [];
@@ -4569,25 +4575,37 @@ export function onConfirmChange(fn: () => void) {
 /** Ask a yes/no question in the app's own dialog (never the system's), resolving to the answer. A question
  *  asked while another is open waits its turn, so every caller hears its own answer. */
 let confirmIds = 0;
-export function confirmDialog(req: Omit<ConfirmRequest, 'resolve' | 'id'>): Promise<boolean | null> {
+function askConfirm(req: Omit<ConfirmRequest, 'resolve' | 'id'>): Promise<{ ok: boolean | null; remember: boolean }> {
   return new Promise((resolve) => {
     const entry: ConfirmRequest = {
       ...req,
       id: ++confirmIds,
-      resolve: (ok) => {
+      resolve: (ok, remembered) => {
         // Answered once: a second click or a late dismissal finds it already gone.
         if (!confirmQueue.includes(entry)) return;
         const wasOpen = confirmQueue[0] === entry;
         confirmQueue = confirmQueue.filter((q) => q !== entry);
         // The host only shows the question on screen: a waiting one that leaves changes nothing it draws.
         if (wasOpen) notifyConfirm();
-        resolve(ok);
+        resolve({ ok, remember: ok === true && !!req.remember && remembered === true });
       }
     };
     confirmQueue = [...confirmQueue, entry];
     // Only a question that takes the screen changes what the host shows.
     if (confirmQueue.length === 1) notifyConfirm();
   });
+}
+export function confirmDialog(req: Omit<ConfirmRequest, 'resolve' | 'id' | 'remember'>): Promise<boolean | null> {
+  return askConfirm(req).then((a) => a.ok);
+}
+/**
+ * confirmDialog with a box to keep the answer (`remember`, its label): the answer, and whether the box was ticked as it
+ * was confirmed (never for a cancel or a dismissal).
+ */
+export function confirmRemembering(
+  req: Omit<ConfirmRequest, 'resolve' | 'id'> & { remember: string }
+): Promise<{ ok: boolean | null; remember: boolean }> {
+  return askConfirm(req);
 }
 /**
  * Take back the questions asked with `key` that no one answered: off the screen, or out of the queue. Each resolves

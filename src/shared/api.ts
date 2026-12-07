@@ -3986,7 +3986,10 @@ export interface BuilderApi {
     gitRemotePublish(request: GitRemotePublishRequest): Promise<GitRemotePublishResult>;
     /** Bring the publications made elsewhere that the host's branch holds after the last one here into the project (#3896, `ahead`). */
     gitRemotePull(request: GitRemotePullRequest): Promise<GitRemotePullResult>;
-    /** Stop the publish to a Git repository under way, unless it was already sent: it then ends `outcome-unknown`. */
+    /**
+     * Stop the publish to a Git repository under way, unless it was already sent: it then ends `outcome-unknown`. Checks
+     * of the branch waiting or under way end `cancelled` (#4623).
+     */
     gitRemoteCancel(): Promise<void>;
     /** Who the user's publications are by (#2662): the author saved for every project, or null, and what their Git settings suggest. */
     gitPublicationAuthor(): Promise<GitPublicationAuthorResult>;

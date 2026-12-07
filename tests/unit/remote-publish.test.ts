@@ -606,6 +606,11 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
     expect(h.git(['for-each-ref', '--format=%(refname) %(objectname)']).trim()).toBe(`refs/heads/main ${published.commit}`);
     expect(await c.repository(dir).resolveRef(PUBLISH_BRANCH)).toBe(published.commit);
     expect(await c.gitRemoteCheck(bindingId)).toEqual({ ok: true, relation: 'current', tip: published.commit, local: published.commit });
+    // A check stopped as a push checking the branch first is (#4623): called off, holding nothing up after it.
+    const stoppedCheck = c.gitRemoteCheck(bindingId);
+    c.gitRemoteCancel();
+    expect(await stoppedCheck).toEqual({ ok: false, code: 'cancelled', message: 'Checking the branch was stopped.' });
+    expect(await c.gitRemoteCheck(bindingId)).toMatchObject({ ok: true, relation: 'current' });
     expect(await c.gitRemoteStatus()).toMatchObject({
       ok: true,
       remote: { bindingId, branch: 'main', acknowledged: { commit: published.commit } }
@@ -614,7 +619,7 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
     expect(c.snapshot()!.state.published?.pages).toMatchObject({ '/': c.snapshot()!.state.site.homePageId });
     // Nothing changed: nothing is sent.
     const posts = h.requests.filter((r) => r.method === 'POST').length;
-    expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId })).toEqual({
+    expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId, sharedBranchConfirmed: true })).toEqual({
       ok: true,
       commit: published.commit,
       uploaded: false,
@@ -626,7 +631,29 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
       (await c.apply({ operations: [{ type: 'page.update', pageId: c.snapshot()!.state.site.homePageId, title: 'Welcome to the shop' }] }))
         .ok
     ).toBe(true);
-    const next = await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId });
+    // `main` holds commits: pushing to it is refused until the author says yes (#4623), as plainly as `true`, before
+    // anything is prepared or sent.
+    for (const sharedBranchConfirmed of [undefined, 'yes', 1]) {
+      expect(
+        await c.gitRemotePublish({
+          opening: c.snapshot()!.workspaceKey,
+          bindingId,
+          ...(sharedBranchConfirmed ? { sharedBranchConfirmed } : {})
+        } as never)
+      ).toEqual({
+        ok: false,
+        code: 'confirm-shared',
+        message: 'The branch “main” holds commits that others may build from, so nothing was sent. Push again to confirm pushing to it.',
+        actual: published.commit
+      });
+    }
+    expect(
+      h.requests.filter((r) => r.method === 'POST'),
+      'nothing was sent'
+    ).toHaveLength(posts);
+    expect(await c.repository(dir).resolveRef(PUBLISH_BRANCH), 'nothing was prepared').toBe(published.commit);
+    expect(h.git(['rev-parse', 'refs/heads/main']).trim()).toBe(published.commit);
+    const next = await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId, sharedBranchConfirmed: true });
     expect(next).toMatchObject({ ok: true, uploaded: true });
     if (!next.ok) throw new Error(next.message);
     expect(h.git(['rev-parse', 'refs/heads/main']).trim()).toBe(next.commit);
@@ -813,7 +840,7 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('what a publish to a Git rep
     const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'main' });
     if (!connected.ok || !connected.remote) throw new Error('not connected');
     const { bindingId } = connected.remote;
-    const publish = () => c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId });
+    const publish = () => c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId, sharedBranchConfirmed: true });
     expect(status()).toMatchObject({ state: 'never', by: 'git', host: 'Git', address: h.url, branch: 'main' });
 
     const first = await publish();
@@ -884,7 +911,7 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('what a publish to a Git rep
     const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'main' });
     if (!connected.ok || !connected.remote) throw new Error('not connected');
     const { bindingId } = connected.remote;
-    const publish = () => c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId });
+    const publish = () => c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId, sharedBranchConfirmed: true });
     const first = await publish();
     if (!first.ok) throw new Error(first.message);
     // A page published with text that should not have gone out, prepared (as a publish stopped or refused at the host
@@ -935,7 +962,7 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('what a publish to a Git rep
       return connected.remote.bindingId;
     };
     const publishTo = async (bindingId: string) => {
-      const r = await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId });
+      const r = await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId, sharedBranchConfirmed: true });
       if (!r.ok) throw new Error(r.message);
       return r;
     };
@@ -967,7 +994,7 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('what a publish to a Git rep
     const opening = () => c.snapshot()!.workspaceKey;
     const retitle = async (title: string) =>
       expect((await c.apply({ operations: [{ type: 'page.update', pageId: c.snapshot()!.state.site.homePageId, title }] })).ok).toBe(true);
-    const first = await c.gitRemotePublish({ opening: opening(), bindingId });
+    const first = await c.gitRemotePublish({ opening: opening(), bindingId, sharedBranchConfirmed: true });
     if (!first.ok) throw new Error(first.message);
     const versions = await repo.resolveRef(VERSIONS_BRANCH);
 
@@ -988,6 +1015,13 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('what a publish to a Git rep
       code: 'invalid'
     });
     const posts = h.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/git-receive-pack')).length;
+    // A push to main, which holds commits, without the author's yes (#4623): refused before anything is pulled or sent.
+    expect(await c.gitRemotePublish({ opening: opening(), bindingId })).toMatchObject({
+      ok: false,
+      code: 'confirm-shared',
+      actual: elsewhere
+    });
+    expect(await repo.resolveRef(PUBLISH_BRANCH), 'nothing was pulled').toBe(first.commit);
     expect(await c.gitRemotePull({ opening: opening(), bindingId, local: first.commit, tip: elsewhere })).toEqual({
       ok: true,
       commit: elsewhere
@@ -1001,14 +1035,14 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('what a publish to a Git rep
     expect(await c.gitRemoteCheck(bindingId)).toEqual({ ok: true, relation: 'current', tip: elsewhere, local: elsewhere });
     // The next publish follows it.
     await retitle('After the pull');
-    const second = await c.gitRemotePublish({ opening: opening(), bindingId });
+    const second = await c.gitRemotePublish({ opening: opening(), bindingId, sharedBranchConfirmed: true });
     if (!second.ok) throw new Error(second.message);
     expect(h.git(['rev-list', 'refs/heads/main']).trim().split('\n')).toEqual([second.commit, elsewhere, first.commit]);
 
     // Published elsewhere again, and published here without pulling: it follows that one all the same.
     const again = commitAt(h, 'refs/heads/main', second.commit, { 'again.txt': 'again' }, 'publish@siteorigin.invalid');
     await retitle('Without pulling');
-    const third = await c.gitRemotePublish({ opening: opening(), bindingId });
+    const third = await c.gitRemotePublish({ opening: opening(), bindingId, sharedBranchConfirmed: true });
     if (!third.ok) throw new Error(third.message);
     expect(h.git(['rev-list', '--max-count=2', 'refs/heads/main']).trim().split('\n')).toEqual([third.commit, again]);
 
@@ -1016,7 +1050,11 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('what a publish to a Git rep
     const edit = commitAt(h, 'refs/heads/main', third.commit, { 'README.md': '# Edited on the host' }, 'someone@example.com');
     await retitle('Over the edit');
     expect(await c.gitRemoteCheck(bindingId)).toEqual({ ok: true, relation: 'diverged', tip: edit, local: third.commit });
-    expect(await c.gitRemotePublish({ opening: opening(), bindingId })).toMatchObject({ ok: false, code: 'diverged', actual: edit });
+    expect(await c.gitRemotePublish({ opening: opening(), bindingId, sharedBranchConfirmed: true })).toMatchObject({
+      ok: false,
+      code: 'diverged',
+      actual: edit
+    });
     expect(await c.gitRemotePublish({ opening: opening(), bindingId, over: third.commit })).toMatchObject({
       ok: false,
       code: 'conflict',
@@ -1039,7 +1077,7 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('what a publish to a Git rep
     // From then on an ordinary publish follows it.
     expect(await c.gitRemoteCheck(bindingId)).toMatchObject({ ok: true, relation: 'current', tip: over.commit });
     await retitle('Back to normal');
-    const after = await c.gitRemotePublish({ opening: opening(), bindingId });
+    const after = await c.gitRemotePublish({ opening: opening(), bindingId, sharedBranchConfirmed: true });
     if (!after.ok) throw new Error(after.message);
     expect(h.git(['rev-list', '--max-count=2', 'refs/heads/main']).trim().split('\n')).toEqual([after.commit, over.commit]);
   });

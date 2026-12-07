@@ -36,6 +36,16 @@ export function publishBranchProblem(name: unknown): string | null {
   return null;
 }
 
+/**
+ * The branches a repository's own work usually lives on, which other people and hosts build from (#4623): a push to one
+ * that already holds commits is asked about first, and the main process refuses it until the author has said yes.
+ * Matched exactly, as Git names them.
+ */
+export const SHARED_BRANCHES: readonly string[] = ['main', 'master'];
+
+/** Whether `name` is one of the SHARED_BRANCHES. */
+export const isSharedBranch = (name: string): boolean => SHARED_BRANCHES.includes(name);
+
 /** Whether `name` is a branch a publication can be pushed to (publishBranchProblem). */
 export const publishBranchOk = (name: unknown): name is string => publishBranchProblem(name) === null;
 
@@ -168,6 +178,12 @@ export interface GitRemotePublishRequest {
    * Only while the host's branch is still there; any other commit is a `conflict` to check again.
    */
   over?: string;
+  /**
+   * The author said yes to pushing to a shared branch (isSharedBranch) that holds commits (#4623), just now or once for
+   * this project and branch. Left out, a push to one that holds any is refused (`confirm-shared`) before anything is
+   * prepared, pulled or sent, so a branch that gained history after it was checked is still asked about.
+   */
+  sharedBranchConfirmed?: true;
 }
 
 /**
