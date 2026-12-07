@@ -141,6 +141,74 @@ export function diffCaption(d: LineDiff, versus?: string): string {
   return versus ? `Same as ${versus}` : 'Same as the other version';
 }
 
+/** One line of a fix as it is shown: taken out of the author's code, or put in by the AI. */
+export interface FixLine {
+  kind: 'removed' | 'added';
+  /** 1-based, in the version the line belongs to. */
+  line: number;
+  text: string;
+  /** Unchanged lines come before this one since the line shown before it. */
+  gap: boolean;
+}
+
+/** Past this many changed lines, the rest is counted rather than listed, until all are asked for. */
+export const FIX_LINES_SHOWN = 80;
+
+/**
+ * What a fix (#4118) changes, line by line, in reading order: each run of the author's lines it takes out, then what it
+ * puts in. One alignment of the two versions (their shared start and end, the rest by longest common subsequence)
+ * places both sides, so a line moved within the code shows as taken out and put back, never skipped.
+ */
+export function fixLines(from: string, to: string, shown = FIX_LINES_SHOWN): { lines: FixLine[]; more: number; approximate: boolean } {
+  const a = from.replace(/\r\n?/g, '\n').split('\n');
+  const b = to.replace(/\r\n?/g, '\n').split('\n');
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+    endA--;
+    endB--;
+  }
+  const n = endA - start;
+  const m = endB - start;
+  const lines: FixLine[] = [];
+  let total = 0;
+  let gap = start > 0;
+  const push = (kind: FixLine['kind'], index: number, text: string) => {
+    if (total++ < shown) lines.push({ kind, line: index + 1, text, gap });
+    gap = false;
+  };
+  const approximate = n * m > DIFF_LIMIT;
+  if (approximate) {
+    // Too long to match line by line: everything between the shared start and end is taken out and put back.
+    for (let i = start; i < endA; i++) push('removed', i, a[i]);
+    for (let j = start; j < endB; j++) push('added', j, b[j]);
+  } else {
+    const w = m + 1;
+    const lcs = new Uint32Array((n + 1) * w);
+    for (let i = n - 1; i >= 0; i--)
+      for (let j = m - 1; j >= 0; j--)
+        lcs[i * w + j] = a[start + i] === b[start + j] ? lcs[(i + 1) * w + j + 1] + 1 : Math.max(lcs[(i + 1) * w + j], lcs[i * w + j + 1]);
+    let i = 0;
+    let j = 0;
+    while (i < n || j < m) {
+      if (i < n && j < m && a[start + i] === b[start + j]) {
+        gap = true;
+        i++;
+        j++;
+      } else if (i < n && (j >= m || lcs[(i + 1) * w + j] >= lcs[i * w + j + 1])) {
+        push('removed', start + i, a[start + i]);
+        i++;
+      } else {
+        push('added', start + j, b[start + j]);
+        j++;
+      }
+    }
+  }
+  return { lines, more: Math.max(0, total - shown), approximate };
+}
+
 /** Which lines of `text` (by index) are not in `against`. */
 export const changedLines = (text: string, against: string): Set<number> => lineDiff(text, against).changed;
 

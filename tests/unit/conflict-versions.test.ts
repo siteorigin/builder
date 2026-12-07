@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   conflictPanes,
   diffCaption,
+  fixLines,
   lineDiff,
   sameVersions,
   savedCopyDay,
@@ -125,5 +126,47 @@ describe('the day a saved copy is listed under', () => {
   it('names an earlier day by its date, with the year only when it is not this one', () => {
     expect(savedCopyDay(new Date(2026, 9, 24, 12).getTime(), now)).not.toMatch(/2026/);
     expect(savedCopyDay(new Date(2025, 9, 24, 12).getTime(), now)).toMatch(/2025/);
+  });
+});
+
+describe('showing what a fix changes (#4118)', () => {
+  it('lists each line taken out, then each line put in, with its line number in its own version', () => {
+    const { lines, more } = fixLines('a\nb\nc\nd', 'a\nB\nc\nd\ne');
+    expect(lines.map((l) => [l.kind, l.line, l.text])).toEqual([
+      ['removed', 2, 'b'],
+      ['added', 2, 'B'],
+      ['added', 5, 'e']
+    ]);
+    expect(lines.map((l) => l.gap)).toEqual([true, false, true]);
+    expect(more).toBe(0);
+  });
+
+  it('shows a moved line as taken out and put back, never skipping it', () => {
+    const { lines } = fixLines('a\nb', 'b\na');
+    const removed = lines.filter((l) => l.kind === 'removed').map((l) => l.text);
+    const added = lines.filter((l) => l.kind === 'added').map((l) => l.text);
+    expect(removed).toHaveLength(1);
+    expect(added).toEqual(removed);
+  });
+
+  it('shows nothing for the same code, whatever its line endings', () => {
+    expect(fixLines('a\r\nb', 'a\nb').lines).toEqual([]);
+  });
+
+  it('counts the changed lines past what it lists', () => {
+    const many = Array.from({ length: 100 }, (_, i) => `x${i}`).join('\n');
+    const { lines, more } = fixLines('', many);
+    expect(lines).toHaveLength(80);
+    expect(more).toBe(21);
+    expect(fixLines('', many, Infinity)).toMatchObject({ more: 0 });
+    expect(fixLines('', many, Infinity).lines).toHaveLength(101);
+  });
+
+  it('says when the code is too long to compare line by line', () => {
+    const body = Array.from({ length: 2001 }, (_, i) => `x${i}`);
+    const { approximate, more, lines } = fixLines(['a', ...body, 'z'].join('\n'), ['A', ...body, 'Z'].join('\n'));
+    expect(approximate).toBe(true);
+    expect(lines.length + more).toBe(2 * 2003);
+    expect(fixLines('a\nb', 'a\nc').approximate).toBe(false);
   });
 });

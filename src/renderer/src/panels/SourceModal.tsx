@@ -12,7 +12,7 @@ import {
   type RefObject
 } from 'react';
 import { CircleAlert, CircleCheck, Code, FileCode2, FileText, ListPlus, Lock, Sparkles } from 'lucide-react';
-import { applyOps, api, markDraft, setState, toast, useStore, confirmDialog, warningsToast, clearWarningsToast } from '../store';
+import { applyOps, api, markDraft, setState, useStore, confirmDialog, warningsToast, clearWarningsToast } from '../store';
 import { CODE_DRAFT } from '../lib/pending';
 import { Field, Modal, Spinner, Tabs } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
@@ -44,9 +44,10 @@ import {
   writeDefaultsToCode
 } from '../lib/prop-schema';
 import { CodeWorkspace } from './CodeWorkspace';
+import { AiFixButton, AiFixOffer, useAiCodeFix } from './AiCodeFix';
 import { RecoveredCodeOffer, useCodeCopy } from '../components/RecoveredCode';
 
-/** False once the modal has closed; closing also cancels an automatic code fix still running. */
+/** False once the modal has closed; closing also cancels a fix the AI was asked for and is still working on. */
 function useAlive(): () => boolean {
   const open = useRef(true);
   useEffect(() => {
@@ -61,11 +62,9 @@ function useAlive(): () => boolean {
 
 /** Problems that say what to do next rather than what is wrong in the code. */
 const isAdvice = (p: string) =>
-  /^(Connect an AI provider|The automatic fix did not work|Your code could not be checked|The save did not finish|Creating the component did not finish)/.test(
-    p
-  );
-/** Advice about the AI repair, marked with the AI's icon. */
-const isAiAdvice = (p: string) => /^(Connect an AI provider|The automatic fix did not work)/.test(p);
+  /^(Connect an AI provider|Your code could not be checked|The save did not finish|Creating the component did not finish)/.test(p);
+/** Advice about fixing with the AI, marked with the AI's icon. */
+const isAiAdvice = (p: string) => /^Connect an AI provider/.test(p);
 const CHECK_FAILED = 'Your code could not be checked, so it was not saved. Try again.';
 const WRITE_FAILED = 'The save did not finish. Your edits are still here, so you can try again.';
 const CREATE_CHECK_FAILED = 'Your code could not be checked, so the component was not created. Try again.';
@@ -235,7 +234,7 @@ const keepDialogOnFieldEscape = (e: KeyboardEvent<HTMLDivElement>) => {
 };
 const isSaveKey = (e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'key'>) =>
   (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's';
-const busyLabel = (status: string | null, writing = 'Saving…') => (status?.includes('Fixing') ? 'Fixing…' : status ? 'Checking…' : writing);
+const busyLabel = (status: string | null, writing = 'Saving…') => (status ? 'Checking…' : writing);
 /** Progress said with a real ellipsis, whatever the checker wrote. */
 const tidy = (status: string | null) => status?.replace(/\.{3}$/, '…') ?? null;
 export const SAVE_KEYS = 'Meta+S Control+S';
@@ -410,7 +409,7 @@ export function ComponentSourceEditor({
   const discarding = useRef<Promise<boolean | null> | null>(null);
   const latest = useRef({ leave: (_then: () => void, _closing: boolean) => {}, save: () => {}, request: () => {} });
   useSaveKey(body, () => latest.current.request());
-  // Closing the editor cancels an automatic fix that is still running, and a save in progress.
+  // Closing the editor cancels a fix the AI is still working on, and a save in progress.
   const alive = useAlive();
   useFocusKeeper(body, alive, problemsList, () =>
     tabNow.current === 'source' ? editor.current?.focus() : document.getElementById('source-tab-manifest')?.focus()
@@ -495,6 +494,8 @@ export function ComponentSourceEditor({
   const code = edit ?? src?.source ?? '';
   const codeDirty = !!src && edit !== null && edit !== src.source;
   const dirty = !!src && (codeDirty || propsDirty || typing);
+  // A fix the author asked the AI for: offered to look at, never saved by itself (#4118).
+  const aiFix = useAiCodeFix(code, alive, definitionId);
   const toldCode = useRef(onCodeDirty);
   toldCode.current = onCodeDirty;
   useEffect(() => toldCode.current?.(codeDirty), [codeDirty]);
@@ -676,7 +677,7 @@ export function ComponentSourceEditor({
     reloadProps();
   };
   const save = async () => {
-    if (!src?.editable || !dirty || saving || refused) return;
+    if (!src?.editable || !dirty || saving || aiFix.busy() || refused) return;
     setErrors([]);
     setSaved(false);
     if (propsStale) return setTab('manifest');
@@ -721,8 +722,6 @@ export function ComponentSourceEditor({
         ))
       )
         return setErrors([WRITE_FAILED]);
-      // A repaired save shows the code that was stored; undo in the editor still reaches what was typed.
-      if (r.source !== code) setEdit(r.source);
       if (properties) {
         // Show the schema as the engine stored it (filled defaults, trimmed labels), even when nothing changed.
         // The write has landed. If this refresh fails, the next project update brings the stored schema.
@@ -742,10 +741,7 @@ export function ComponentSourceEditor({
       // Save disables itself once the refreshed code shows nothing left to save; the focus keeper hands focus on.
       setSaved(true);
       onSaved?.();
-      if (r.fixed) {
-        clearWarningsToast(definitionId);
-        toast(`Fixed and saved: ${r.fixed}`);
-      } else if (r.warnings?.length) warningsToast('Saved', r.warnings, definitionId);
+      if (r.warnings?.length) warningsToast('Saved', r.warnings, definitionId);
       else clearWarningsToast(definitionId);
     } catch {
       setErrors([wrote ? WRITE_FAILED : CHECK_FAILED]);
@@ -757,8 +753,9 @@ export function ComponentSourceEditor({
   };
   // The label, the note and the handler all read this one settled count.
   const settledErrors = liveChecking ? 0 : liveErrors;
-  const reviewing = dirty && settledErrors > 0 && !canFix;
-  // The check has listed errors that nothing here can repair: Save waits for an edit.
+  // Code with errors is never saved, and saving never sends it to the AI (#4118): Save shows the errors.
+  const reviewing = dirty && settledErrors > 0;
+  // The check has listed errors: Save waits for an edit (or the AI's fix, taken into the editor).
   const listed = errors.some((p) => !isAdvice(p));
   // The code on screen could not be brought up to date: what it is based on is unknown until it loads.
   const refreshFailed = loadFailed && !!src;
@@ -769,8 +766,17 @@ export function ComponentSourceEditor({
   // A newer version of the code is in the project but not yet in the editor: saving waits for it to load.
   const behind = !!src?.editable && def.kind === 'code' && src.source !== (def.source ?? '');
   const blocked = (reviewing && listed) || codeStale || refreshFailed || !!refused || behind || propIssues > 0;
+  // The AI is offered for code with errors that could be saved once fixed: its fix goes into the editor, not the file.
+  // A property conflict is no fault in the code: it never makes the code one to fix.
+  const codeListed = errors.some((p) => !isAdvice(p) && p !== STALE_PROPERTIES);
+  const fixable =
+    canFix && !!src?.editable && dirty && (settledErrors > 0 || codeListed) && !codeStale && !refreshFailed && !refused && !behind;
+  const takeFix = (fixed: string) => {
+    changeCode(fixed);
+    setTab('source');
+  };
   const reviewErrors = () => {
-    if (saving) return;
+    if (saving || aiFix.busy()) return;
     const line = firstLine(errors);
     if (line) return goToLine(line);
     void reviewCode(code, alive, manifest, {
@@ -783,7 +789,7 @@ export function ComponentSourceEditor({
   // Cmd/Ctrl+S from a Properties field saves what is typed in it. An edit the live check has not reported on yet
   // goes to the real check, which decides on the code as it is now. While Save is disabled, so is the shortcut.
   const requestSave = () => {
-    if (!src?.editable || blocked) return;
+    if (!src?.editable || blocked || aiFix.busy()) return;
     // Newer properties are waiting: Save takes you to the notice that settles it.
     if (propsStale) {
       setTab('manifest');
@@ -800,12 +806,14 @@ export function ComponentSourceEditor({
   latest.current = { leave: leaveNow, save: () => void save(), request: requestSave };
   // Saved stays on screen only while nothing new is waiting, typed-in-but-uncommitted fields included.
   const justSaved = saved && !dirty && !status && !refused;
-  const busy = !!status || writing;
-  const action = reviewing ? 'Review errors' : dirty && settledErrors && canFix ? 'Fix and save' : 'Save';
+  const busy = !!status || writing || aiFix.fixing;
+  const action = reviewing ? 'Review errors' : 'Save';
+  const orAi = fixable ? ', or choose Fix with AI to see what it would change' : '';
   // What the footer says, in order of what matters most right now.
   const footNote = () => {
     if (status) return tidy(status);
     if (writing) return 'Saving…';
+    if (aiFix.fixing) return 'The AI is working on a fix. Nothing is saved until you choose.';
     if (refused)
       return refused.severity === 'error'
         ? 'Showing the last version that loaded. Saving waits until the file on disk is fixed.'
@@ -817,20 +825,17 @@ export function ComponentSourceEditor({
     if (codeStale) return 'Choose which version of the code to keep before saving.';
     if (propsStale) return 'Reload the current properties before saving.';
     if (propIssues) return propertyNote(propIssues, tab === 'manifest', 'save');
-    if (blocked) return `Fix ${count(settledErrors, 'error')} listed above, then save.`;
-    if (listed)
-      return action === 'Fix and save'
-        ? 'Fix what is listed above, or try Fix and save again.'
-        : 'Fix what is listed above, then save again.';
+    if (aiFix.offer?.fix.ok) return 'Use the AI’s fix to review it in the editor, or keep your code. Nothing is saved yet.';
+    if (blocked) return `Fix ${count(settledErrors, 'error')} listed above${orAi}, then save.`;
+    if (listed) return `Fix what is listed above${orAi}, then save again.`;
     if (errors.length) return 'Try saving again.';
     if (checkedOk) return 'Your code passed the check. Save to update every page using this component.';
-    if (reviewing) return `Fix ${count(settledErrors, 'error')}${liveLine && settledErrors === 1 ? ` on line ${liveLine}` : ''} to save.`;
-    if (settledErrors) return 'Save repairs the errors, then updates every page using this component.';
+    if (reviewing)
+      return `Fix ${count(settledErrors, 'error')}${liveLine && settledErrors === 1 ? ` on line ${liveLine}` : ''} to save${orAi}.`;
     return 'Save checks your code, then updates every page using this component.';
   };
   const note = footNote();
-  const saveHint =
-    !dirty || blocked || propsStale ? null : reviewing ? 'reviews errors' : action === 'Fix and save' ? 'fixes and saves' : 'saves';
+  const saveHint = !dirty || blocked || propsStale || aiFix.fixing ? null : reviewing ? 'reviews errors' : 'saves';
   return frame({
     busy: writing,
     title: <CodeTitle name={def.name} file={src?.path} state={!src ? null : !src.editable ? 'readonly' : dirty ? 'unsaved' : null} />,
@@ -850,11 +855,14 @@ export function ComponentSourceEditor({
         <button className="btn" disabled={writing} onClick={requestClose}>
           Close
         </button>
+        {(fixable || aiFix.fixing) && (
+          <AiFixButton fixing={aiFix.fixing} disabled={saving || !!aiFix.offer} onClick={() => !saving && aiFix.ask()} />
+        )}
         {/* While a save runs the button keeps focus (aria-disabled), so the keyboard is never dropped mid-save. */}
         <Tooltip shortcut="save" side="top">
           <SaveButton
             className="btn btn-primary code-save"
-            disabled={!dirty || blocked}
+            disabled={!dirty || blocked || aiFix.fixing}
             aria-disabled={saving || undefined}
             onClick={requestSave}
           >
@@ -893,7 +901,7 @@ export function ComponentSourceEditor({
                   <CodeEditor
                     value={code}
                     onChange={changeCode}
-                    locked={saving}
+                    locked={saving || aiFix.fixing}
                     label={`${def.name} Svelte source`}
                     height="100%"
                     onSave={requestSave}
@@ -1001,13 +1009,14 @@ export function ComponentSourceEditor({
             rows={rows}
             taken={taken?.props && sameCode(taken.source, code) ? { source: taken.source, props: taken.props } : null}
             // A newer version of the code or the properties on its way, or one refused: settle that first.
-            disabled={saving || loading || refreshFailed || !!refused || codeStale || propsStale || behind}
+            disabled={saving || aiFix.fixing || loading || refreshFailed || !!refused || codeStale || propsStale || behind}
             onRows={syncRows}
             onCode={syncCode}
             onReview={() => setTab('manifest')}
             stored
           />
         )}
+        {aiFix.offer && src?.editable && <AiFixOffer offer={aiFix.offer} disabled={saving} onUse={takeFix} onDismiss={aiFix.dismiss} />}
         <SaveProblems problems={errors} onGoTo={goToLine} focusRef={problemsList} />
         <span className="sr-only" role="status">
           {refusal(errors)}
@@ -1248,6 +1257,8 @@ export function NewCodeComponentModal() {
   const [checkedOk, setCheckedOk] = useState(false);
   const [taken, setTaken] = useState<{ source: string; props: CodePropsTaken | null } | null>(null);
   const alive = useAlive();
+  // A fix the author asked the AI for: offered to look at, never created by itself (#4118).
+  const aiFix = useAiCodeFix(source, alive);
   const tabNow = useRef(tab);
   tabNow.current = tab;
   useFocusKeeper(body, alive, problemsList, () =>
@@ -1304,7 +1315,7 @@ export function NewCodeComponentModal() {
     setTimeout(() => editor.current?.goTo(line));
   };
   const create = async () => {
-    if (saving) return;
+    if (saving || aiFix.busy()) return;
     const title = name.trim();
     if (!title) return nameInput.current?.focus();
     setErrors([]);
@@ -1324,8 +1335,7 @@ export function NewCodeComponentModal() {
       );
       const id = r?.[0]?.definitionId as string | undefined;
       if (!id) return setErrors([CREATE_FAILED]);
-      if (checked.fixed) toast(`Fixed and created: ${checked.fixed}`);
-      else if (checked.warnings?.length) warningsToast('Created', checked.warnings, id);
+      if (checked.warnings?.length) warningsToast('Created', checked.warnings, id);
       setState({ modal: null });
       await insert({ definitionId: id }, title);
     } catch {
@@ -1337,13 +1347,22 @@ export function NewCodeComponentModal() {
     }
   };
   const settledErrors = liveChecking ? 0 : liveErrors;
-  // Reviewing needs a name too: until there is one, the action is to name the component.
-  const reviewing = !!name.trim() && settledErrors > 0 && !canFix;
+  // Reviewing needs a name too: until there is one, the action is to name the component. Code with errors is never
+  // created, and creating never sends it to the AI (#4118).
+  const reviewing = !!name.trim() && settledErrors > 0;
   const listed = errors.some((p) => !isAdvice(p));
   const propIssues = !typing ? schemaProblems(rows).length : 0;
   const blocked = (reviewing && listed) || propIssues > 0;
+  // The AI is offered for code with errors: its fix goes into the editor, to look at before creating.
+  const fixable = canFix && (settledErrors > 0 || listed);
+  const takeFix = (fixed: string) => {
+    setSource(fixed);
+    setCheckedOk(false);
+    setErrors((e) => (e.length ? [] : e));
+    setTab('source');
+  };
   const reviewErrors = () => {
-    if (saving) return;
+    if (saving || aiFix.busy()) return;
     const line = firstLine(errors);
     if (line) return goToLine(line);
     void reviewCode(source, alive, manifest, {
@@ -1354,7 +1373,7 @@ export function NewCodeComponentModal() {
     });
   };
   const requestCreate = () => {
-    if (blocked) return;
+    if (blocked || aiFix.busy()) return;
     if (reviewing && !editor.current?.checking()) return reviewErrors();
     const field = commitField();
     if (!field) return void create();
@@ -1364,24 +1383,25 @@ export function NewCodeComponentModal() {
     });
   };
   latest.current = { close, create: () => void create(), request: requestCreate };
-  const busy = !!status || writing;
+  const busy = !!status || writing || aiFix.fixing;
+  const orAi = fixable ? ', or choose Fix with AI to see what it would change' : '';
   const footNote = () => {
     if (status) return tidy(status);
     if (writing) return 'Creating…';
+    if (aiFix.fixing) return 'The AI is working on a fix. Nothing is created until you choose.';
+    if (aiFix.offer?.fix.ok) return 'Use the AI’s fix to review it in the editor, or keep your code. Nothing is created yet.';
     if (!name.trim()) return 'Name this component to create it.';
     if (propIssues) return propertyNote(propIssues, tab === 'manifest', 'create it');
-    if (blocked) return `Fix ${count(settledErrors, 'error')} listed above, then create it.`;
-    if (listed) return 'Fix what is listed above, then try again.';
+    if (blocked) return `Fix ${count(settledErrors, 'error')} listed above${orAi}, then create it.`;
+    if (listed) return `Fix what is listed above${orAi}, then try again.`;
     if (checkedOk) return 'Your code passed the check. Create it to add it to the page.';
     if (reviewing)
-      return `Fix ${count(settledErrors, 'error')}${liveLine && settledErrors === 1 ? ` on line ${liveLine}` : ''} to create it.`;
-    if (settledErrors && canFix) return 'Errors are repaired automatically before this is added to the page.';
+      return `Fix ${count(settledErrors, 'error')}${liveLine && settledErrors === 1 ? ` on line ${liveLine}` : ''} to create it${orAi}.`;
     return 'Your code is checked before it is added to the page.';
   };
   const note = footNote();
   const action = reviewing ? 'Review errors' : 'Create and insert';
-  const saveHint =
-    !name.trim() || blocked ? null : reviewing ? 'reviews errors' : settledErrors && canFix ? 'fixes errors and creates it' : 'creates it';
+  const saveHint = !name.trim() || blocked || aiFix.fixing ? null : reviewing ? 'reviews errors' : 'creates it';
   return (
     <Modal
       wide
@@ -1398,10 +1418,13 @@ export function NewCodeComponentModal() {
           <button className="btn" disabled={writing} onClick={requestClose}>
             Cancel
           </button>
+          {(fixable || aiFix.fixing) && (
+            <AiFixButton fixing={aiFix.fixing} disabled={saving || !!aiFix.offer} onClick={() => !saving && aiFix.ask()} />
+          )}
           <Tooltip shortcut="save" side="top">
             <SaveButton
               className="btn btn-primary code-save"
-              disabled={!name.trim() || blocked}
+              disabled={!name.trim() || blocked || aiFix.fixing}
               aria-disabled={saving || undefined}
               onClick={requestCreate}
             >
@@ -1447,7 +1470,7 @@ export function NewCodeComponentModal() {
                     setCheckedOk(false);
                     setErrors((e) => (e.length ? [] : e));
                   }}
-                  locked={saving}
+                  locked={saving || aiFix.fixing}
                   label="New component Svelte source"
                   height="100%"
                   onSave={requestCreate}
@@ -1484,7 +1507,7 @@ export function NewCodeComponentModal() {
         <CodePropsNote
           rows={rows}
           taken={taken?.props && sameCode(taken.source, source) ? { source: taken.source, props: taken.props } : null}
-          disabled={saving}
+          disabled={saving || aiFix.fixing}
           onCode={(next) => {
             setSource(next);
             setCheckedOk(false);
@@ -1499,6 +1522,7 @@ export function NewCodeComponentModal() {
             setTab('manifest');
           }}
         />
+        {aiFix.offer && <AiFixOffer offer={aiFix.offer} disabled={saving} onUse={takeFix} onDismiss={aiFix.dismiss} />}
         <SaveProblems problems={errors} onGoTo={goToLine} focusRef={problemsList} heading="Not created" />
         <span className="sr-only" role="status">
           {refusal(errors, 'Not created')}

@@ -365,8 +365,110 @@
       display: none;
     }
   }
+  /* The AI's fix (#4118), offered before anything is saved: its explanation, what it changes line by line, and the
+     choice to take it into the editor or keep the author's code. Marked with the AI's icon in its accent. */
+  .code-ai-fix {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 40%;
+    min-height: 0;
+    padding: 8px 10px;
+    border-radius: var(--r-md);
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .code-ai-fix.failed {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+  .code-ai-fix:focus-visible {
+    outline-offset: 2px;
+  }
+  .code-ai-fix svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--accent-text);
+  }
+  .code-ai-fix-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+  }
+  .code-ai-fix strong {
+    font-weight: 600;
+  }
+  .code-ai-diff {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow: auto;
+    margin: 0;
+    padding: 4px 0;
+    list-style: none;
+    border-radius: var(--r-sm);
+    background: var(--panel);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.5;
+    scrollbar-width: thin;
+  }
+  .code-ai-diff li {
+    display: flex;
+    gap: 8px;
+    padding: 0 8px;
+    white-space: pre;
+  }
+  .code-ai-diff li.gap {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px dashed var(--border);
+  }
+  .code-ai-diff li.removed {
+    background: var(--red-soft);
+  }
+  .code-ai-diff li.added {
+    background: color-mix(in srgb, var(--green) 14%, transparent);
+  }
+  .code-ai-diff li.more {
+    font-family: inherit;
+    color: var(--text-2);
+  }
+  .code-ai-diff-mark,
+  .code-ai-diff-line {
+    flex: none;
+    color: var(--text-2);
+    user-select: none;
+  }
+  .code-ai-diff-line {
+    min-width: 3ch;
+    text-align: right;
+  }
+  .code-ai-diff code {
+    font: inherit;
+  }
+  .code-ai-fix-actions {
+    display: flex;
+    gap: 6px;
+  }
+  .code-ai-fix-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .code-ai-fix-btn svg {
+    width: 14px;
+    height: 14px;
+    color: var(--accent-text);
+  }
   /* Not saved: one ringed panel. The head line is the announcement; each row jumps to its line; advice about the
-     AI repair carries the AI's icon. */
+     fixing with the AI carries the AI's icon. */
   .code-problems {
     flex: none;
     display: flex;

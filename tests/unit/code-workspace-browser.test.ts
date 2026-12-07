@@ -14,6 +14,9 @@ import { applyOperations, sourceHash } from '@pipeline/apply';
 // Bundled through vite below; imported too, so a change to the endpoint tools selects this test (`vitest --changed`).
 import '../../src/renderer/src/panels/WorkspaceEndpoint.tsx?raw';
 import '../../src/renderer/src/panels/EndpointTools.tsx?raw';
+import '../../src/renderer/src/panels/SourceModal.tsx?raw';
+import '../../src/renderer/src/panels/AiCodeFix.tsx?raw';
+import '../../src/renderer/src/lib/code.ts?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://workspace.test';
@@ -45,7 +48,7 @@ const ENTRY = [
   `import { useStore } from ${renderer('store')};`,
   // The Properties tab reads the theme's tokens.
   "registerPacks([{ id: 'test', tokens: [] }]);",
-  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'code-workspace' }, pageId: window.__pageId, runtime: { state: 'ready', url: window.__preview }, settings: { developerMode: window.__dev !== false, ai: {}, externalEditor: { kind: 'system' } }, providers: [], snapshot: { dir: '/projects/site', state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [] } }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'code-workspace' }, pageId: window.__pageId, runtime: { state: 'ready', url: window.__preview }, settings: { developerMode: window.__dev !== false, ai: window.__ai ? { provider: 'openai' } : {}, externalEditor: { kind: 'system' } }, providers: window.__ai ? [{ id: 'openai', configured: true }] : [], snapshot: { dir: '/projects/site', state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [] } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Fragment, null, h(CodeWorkspace, window.__start ? { start: window.__start } : {}), h(ConfirmHost, {}))));",
   // A change to the project from elsewhere (an undo, the AI): the component removed.
   // The project taken over by another window: read-only from now on.
@@ -101,7 +104,13 @@ const BRIDGE = `
       return { ok: true };
     },
     readSource: async () => window.__source,
-    validateSource: async (code) => (window.__calls.push(['validate']), { ok: true, errors: [], diagnostics: window.__diagnose ? window.__diagnose(code) : [], props: window.__taken ? window.__taken(code) : null }),
+    validateSource: async (code) => {
+      window.__calls.push(['validate']);
+      const diagnostics = window.__diagnose ? window.__diagnose(code) : [];
+      const errors = diagnostics.filter((d) => d.severity === 'error').map((d) => 'Line ' + d.line + ': ' + d.message);
+      return { ok: !errors.length, errors, diagnostics, props: window.__taken ? window.__taken(code) : null };
+    },
+    apply: async (batch) => (window.__calls.push(['apply', batch]), { ok: true, revision: 2 }),
     prepareComponentPreview: async (spec) => (window.__calls.push(['prepare', spec.definitionId, ...(spec.props ? [spec.props] : [])]), spec.props && window.__refuseProps ? { ok: false, message: 'Assumed minutes: 50 is more than 10.' } : { ok: true, key: 'k-' + spec.definitionId, path: '/__preview/' + spec.definitionId, definitionId: spec.definitionId }),
     releaseComponentPreview: async (key) => void window.__calls.push(['release', key]),
     openInEditor: async (opening, target) => (window.__calls.push(['editor', target, opening]), { ok: true }),
@@ -127,7 +136,13 @@ const BRIDGE = `
   window.__vars = [{ name: 'SEARCH_API_KEY', declared: true, local: false }];
   const project = new Proxy({}, { get: (_, key) => answers[key] ?? any('project.' + String(key)) });
   const on = (channel, cb) => ((window.__listeners[channel] = [...(window.__listeners[channel] || []), cb]), () => (window.__listeners[channel] = window.__listeners[channel].filter((c) => c !== cb)));
-  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'on' ? on : key === 'platform' ? 'darwin' : key === 'then' ? undefined : any(String(key))) });
+  // The code-fixing agent: each request recorded, answered with window.__fix.
+  const aiAnswers = {
+    fixCode: async (code, definitionId) => (window.__calls.push(['fix', code, definitionId]), window.__fix),
+    cancelFix: async () => void window.__calls.push(['cancelFix'])
+  };
+  const ai = new Proxy({}, { get: (_, key) => aiAnswers[key] ?? any('ai.' + String(key)) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'ai' ? ai : key === 'on' ? on : key === 'platform' ? 'darwin' : key === 'then' ? undefined : any(String(key))) });
 `;
 
 /** A page of the preview's server: it says it is ready as the editor's bridge does, then throws. */
@@ -204,6 +219,8 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
       project?: unknown;
       source?: string;
       taken?: string;
+      /** An AI provider set up, so code with errors can be fixed with the AI. */
+      ai?: boolean;
     } = {}
   ) => {
     const code = setup.source ?? source;
@@ -217,7 +234,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
       'src/lib/Card.svelte': { text: '<p>card</p>\n', hash: 'h-card' },
       'src/routes/api/hello/+server.js': { text: 'export function GET() {}\n', hash: 'h-server' }
     };
-    const globals = `window.__dev = ${json(setup.dev ?? true)}; window.__start = ${json(setup.start ?? null)}; window.__project = ${json(setup.project ?? state)}; window.__pageId = ${json(home.id)}; window.__preview = ${json(PREVIEW)}; window.__files = ${json(files)}; window.__source = ${json({ source: code, hash: sourceHash(code), path: def.sourcePath, editable: true })};${setup.taken ? ` window.__taken = ${setup.taken};` : ''}`;
+    const globals = `window.__dev = ${json(setup.dev ?? true)}; window.__start = ${json(setup.start ?? null)}; window.__project = ${json(setup.project ?? state)}; window.__pageId = ${json(home.id)}; window.__preview = ${json(PREVIEW)}; window.__files = ${json(files)}; window.__source = ${json({ source: code, hash: sourceHash(code), path: def.sourcePath, editable: true })}; window.__ai = ${json(!!setup.ai)};${setup.taken ? ` window.__taken = ${setup.taken};` : ''}`;
     await page.route(`${SITE}/**`, (route) => {
       if (new URL(route.request().url()).pathname === '/app.js')
         return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
@@ -748,6 +765,72 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.locator('.code-status-hint.active').waitFor();
     // The way out is still told to a screen reader.
     expect(await page.locator('.sr-only', { hasText: 'Escape, then Tab' }).count()).toBeGreaterThan(0);
+  });
+
+  /** Typed at the end of the component's code: an `{#if}` not closed yet, which the check calls an error. */
+  const OPEN_IF = '{#if x}<b>x</b>';
+  const FIXED = `${source}${OPEN_IF}{/if}`;
+  const diagnoseOpenIf = `window.__diagnose = (code) => code.includes('{#if x}') && !code.includes('{/if}') ? [{ severity: 'error', line: 2, column: 0, message: 'Block was left open' }] : []; window.__fix = ${JSON.stringify({ ok: true, source: FIXED, explanation: 'Closed the if block.' })};`;
+  const typeOpenIf = async () => {
+    await page.locator('.cm-content').click();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+End' : 'Control+End');
+    await page.keyboard.insertText(OPEN_IF);
+    await page.locator('.code-status-message').waitFor({ timeout: 15000 });
+  };
+  const sent = async (kind: 'fix' | 'apply') => (await calls()).filter((c) => c[0] === kind);
+
+  it('never sends code with errors to the AI on save, and offers the AI’s fix to look at before it is saved (#4118)', async () => {
+    await open({ ai: true, start: { kind: 'component', definitionId: def.id } });
+    await page.evaluate(diagnoseOpenIf);
+    await typeOpenIf();
+    const saveButton = page.locator('.code-save');
+    await expect.poll(() => saveButton.textContent()).toBe('Review errors');
+    expect(await page.locator('body').textContent()).not.toMatch(/Fix and save|fixes and saves|repairs the errors/);
+    // Cmd+S shows the errors: nothing goes to the AI and nothing is saved.
+    await save(page);
+    await page.locator('.code-problems', { hasText: 'Block was left open' }).waitFor();
+    await page.waitForTimeout(300);
+    expect(await sent('fix')).toEqual([]);
+    expect(await sent('apply')).toEqual([]);
+    // Fixing with the AI is its own action, marked as the AI's.
+    const fix = page.getByRole('button', { name: 'Fix with AI' });
+    await fix.click();
+    const offer = page.locator('.code-ai-fix');
+    await offer.waitFor();
+    expect(await offer.textContent()).toContain('The AI suggests a fix. Closed the if block.');
+    expect(await sent('fix')).toEqual([['fix', `${source}${OPEN_IF}`, def.id]]);
+    // What it changed shows before anything is saved.
+    expect(await offer.locator('.code-ai-diff li.removed code').allTextContents()).toEqual([OPEN_IF]);
+    expect(await offer.locator('.code-ai-diff li.added code').allTextContents()).toEqual([`${OPEN_IF}{/if}`]);
+    expect(await sent('apply')).toEqual([]);
+    // Keeping the author's code leaves it as it was.
+    await offer.getByRole('button', { name: 'Keep my code' }).click();
+    await offer.waitFor({ state: 'detached' });
+    expect(await page.locator('.cm-content').textContent()).toBe(`${source}${OPEN_IF}`.replace(/\n/g, ''));
+    // Taking the fix puts it in the editor, still unsaved: only the author's own save writes it.
+    await fix.click();
+    await offer.getByRole('button', { name: 'Use the AI’s fix' }).click();
+    await offer.waitFor({ state: 'detached' });
+    expect(await page.locator('.cm-content').textContent()).toContain(`${OPEN_IF}{/if}`);
+    expect(await sent('apply')).toEqual([]);
+    await expect.poll(() => saveButton.textContent()).toBe('Save');
+    await save(page);
+    await expect.poll(async () => JSON.stringify(await sent('apply'))).toContain('{/if}');
+    expect(await sent('fix')).toHaveLength(2);
+  });
+
+  it('shows the errors on save with no AI provider, and offers no AI fix (#4118)', async () => {
+    await open({ start: { kind: 'component', definitionId: def.id } });
+    await page.evaluate(diagnoseOpenIf);
+    await typeOpenIf();
+    await expect.poll(() => page.locator('.code-save').textContent()).toBe('Review errors');
+    await save(page);
+    const problems = page.locator('.code-problems', { hasText: 'Block was left open' });
+    await problems.waitFor();
+    expect(await problems.textContent()).toContain('Connect an AI provider');
+    expect(await page.getByRole('button', { name: 'Fix with AI' }).count()).toBe(0);
+    expect(await sent('fix')).toEqual([]);
+    expect(await sent('apply')).toEqual([]);
   });
 
   const shown = async (pane: 'Files' | 'Preview') => {
