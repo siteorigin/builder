@@ -87,10 +87,16 @@ const EMBEDS: [string, string][] = [
   ['https://OPEN.SPOTIFY.COM/intl-de/playlist/37i9dQZF1DXcBWIGoYBM5M', 'https://open.spotify.com/embed/playlist/37i9dQZF1DXcBWIGoYBM5M'],
   ['https://open.spotify.com/episode/512ojhOuo1ktJprKbVcKyQ#t=30', 'https://open.spotify.com/embed/episode/512ojhOuo1ktJprKbVcKyQ'],
   ['https://open.spotify.com/show/abc', 'https://open.spotify.com/embed/show/abc'],
-  ['https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC?utm_source=generator', 'https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC?utm_source=generator'],
+  [
+    'https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC?utm_source=generator',
+    'https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC?utm_source=generator'
+  ],
   // Spotify's own players stay as they are, an artist's and an older podcast player's included.
   ['https://open.spotify.com/embed/artist/0OdUWJ0sBjDrqHygGUXeCF', 'https://open.spotify.com/embed/artist/0OdUWJ0sBjDrqHygGUXeCF'],
-  ['https://open.spotify.com/embed-podcast/episode/512ojhOuo1ktJprKbVcKyQ', 'https://open.spotify.com/embed-podcast/episode/512ojhOuo1ktJprKbVcKyQ'],
+  [
+    'https://open.spotify.com/embed-podcast/episode/512ojhOuo1ktJprKbVcKyQ',
+    'https://open.spotify.com/embed-podcast/episode/512ojhOuo1ktJprKbVcKyQ'
+  ],
   // Spotify's other addresses are another site's.
   ['https://spotify.link/abc', 'https://spotify.link/abc']
 ];
