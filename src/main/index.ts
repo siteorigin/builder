@@ -3556,14 +3556,18 @@ function chooseCommand(cmd: MenuCommand, dir?: string) {
 let menuRecents: RecentMenuEntry[] = [];
 /** Counts readings of the list, so a slow one never puts back what a newer one has left out. */
 let recentReads = 0;
+/** The folders onRecentFound has offered again since the latest reading of the list began. */
+const foundDuringRead = new Set<string>();
 
 /** Reads the recent list again for Open Recent and the Dock menu, and builds the menu again when it has changed. */
 function refreshRecentMenu() {
   const read = ++recentReads;
+  foundDuringRead.clear();
   void recentChoices().then(
     (list) => {
       if (read !== recentReads) return;
-      const next = recentMenuEntries(list);
+      // A folder found after its wait ran out, while this read was under way, is there: the read's answer is older.
+      const next = recentMenuEntries(list.map((c) => (foundDuringRead.has(c.dir) ? { ...c, missing: false } : c)));
       if (JSON.stringify(next) === JSON.stringify(menuRecents)) return;
       menuRecents = next;
       buildMenu();
@@ -4168,6 +4172,7 @@ app.whenReady().then(async () => {
   // A folder on a slow disk, shown unavailable because its check outlasted the wait, is offered as soon as it answers,
   // with nothing asked of any folder again.
   onRecentFound((dir) => {
+    foundDuringRead.add(dir);
     if (!menuRecents.some((r) => r.dir === dir && r.missing)) return;
     menuRecents = menuRecents.map((r) => (r.dir === dir ? { ...r, missing: false } : r));
     buildMenu();
