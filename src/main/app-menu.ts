@@ -7,12 +7,15 @@ import { REPORT_URL } from '@shared/links';
 import type { GuestRole } from '@shared/live/limits';
 import { CANVAS_SHORTCUTS, DEFAULT_SHORTCUTS, shortcutAccelerator, type CanvasCommand } from '@shared/shortcuts';
 import type { EditorViewMenuState, ViewMenuAction } from '@shared/view-menu';
+import type { RecentMenuEntry } from '@shared/recent-places';
 
 /** What the application menu's own items do: hand a command to the editor, route Undo and Redo through it, open a
  *  link outside the app, show the app's name and build (Windows and Linux, which have no About panel), copy the build
  *  details, reveal the main process's log file, or open the third-party notices. */
 export interface AppMenuActions {
   command: (cmd: MenuCommand) => void;
+  /** File → Open Recent: open the listed project in `dir`, as its card on Welcome would (#4146). */
+  openRecent: (dir: string) => void;
   history: (action: 'undo' | 'redo') => NonNullable<MenuItemConstructorOptions['click']>;
   /** View menu panel and mode toggles, handled by the mounted editor (#2889). */
   view: (action: ViewMenuAction) => NonNullable<MenuItemConstructorOptions['click']>;
@@ -63,6 +66,10 @@ export interface AppMenuOptions {
   /** A dialog is open over Welcome or the editor, which acts on no menu command until it closes (#4119): the commands
    *  it would drop are shown unavailable, as are the View menu's panels and modes. */
   dialogOpen?: boolean;
+  /** The projects File → Open Recent lists, in Welcome's order (recentMenuEntries), or none. */
+  recents?: readonly RecentMenuEntry[];
+  /** The folder of the project open now, whose entry is shown but not offered: it is open already. */
+  currentDir?: string | null;
 }
 
 /**
@@ -75,8 +82,12 @@ export interface AppMenuOptions {
 export function menuCommandsOffered({
   projectOpen,
   remoteActive = false,
-  dialogOpen = false
-}: Pick<AppMenuOptions, 'projectOpen' | 'remoteActive' | 'dialogOpen'>): Record<MenuCommand, boolean> {
+  dialogOpen = false,
+  recentsListed = false
+}: Pick<AppMenuOptions, 'projectOpen' | 'remoteActive' | 'dialogOpen'> & {
+  /** Any project is on the recent list: Open Recent has something to offer. */
+  recentsListed?: boolean;
+}): Record<MenuCommand, boolean> {
   const free = !dialogOpen;
   const local = free && !remoteActive;
   const project = free && projectOpen;
@@ -88,6 +99,8 @@ export function menuCommandsOffered({
     'start-from-website-folder': local && !projectOpen,
     'open-project': local,
     'open-project-folder': local,
+    // Open Recent is Open Project's, with the project chosen (#4146).
+    'open-recent': local && recentsListed,
     'join-live': local,
     publish: project,
     'publish-changes': project,
@@ -179,6 +192,25 @@ export function offersDeveloperItems({
   return (!packaged && !automated) || developerMode;
 }
 
+/**
+ * File → Open Recent's items, one per listed project (the Dock menu offers the same on macOS). An item names its
+ * project in words Electron shows as they are: an "&" would otherwise mark the next letter as an access key (and macOS
+ * would drop it).
+ */
+export function recentMenuItems(
+  platform: NodeJS.Platform,
+  recents: readonly RecentMenuEntry[],
+  currentDir: string | null,
+  actions: Pick<AppMenuActions, 'openRecent'>
+): MenuItemConstructorOptions[] {
+  return recents.map((r, i) => ({
+    id: `open-recent:${i}`,
+    label: r.label.replace(/&/g, '&&'),
+    enabled: !r.missing && r.dir !== currentDir,
+    click: () => actions.openRecent(r.dir)
+  }));
+}
+
 /** The Help menu's link. */
 export const WEBSITE_URL = 'https://siteorigin.com';
 
@@ -202,7 +234,9 @@ export function appMenuTemplate(
     guestRole = null,
     view,
     updates = null,
-    dialogOpen = false
+    dialogOpen = false,
+    recents = [],
+    currentDir = null
   }: AppMenuOptions,
   actions: AppMenuActions
 ): MenuItemConstructorOptions[] {
@@ -211,7 +245,7 @@ export function appMenuTemplate(
   const updateItems: MenuItemConstructorOptions[] = updates
     ? [{ id: 'check-for-updates', label: updateMenuLabel(updates), click: () => actions.updates?.() }]
     : [];
-  const offered = menuCommandsOffered({ projectOpen, remoteActive, dialogOpen });
+  const offered = menuCommandsOffered({ projectOpen, remoteActive, dialogOpen, recentsListed: recents.length > 0 });
   const settings: MenuItemConstructorOptions = {
     id: 'settings',
     label: 'Settings…',
@@ -428,6 +462,14 @@ export function appMenuTemplate(
           accelerator: 'CmdOrCtrl+O',
           enabled: offered['open-project'],
           click: send('open-project')
+        },
+        // Welcome's projects, pinned and recent, in its order (#4146); a missing one, and the one open now, unavailable.
+        // No Clear Recent: this is Welcome's only list of projects too.
+        {
+          id: 'open-recent',
+          label: 'Open Recent',
+          enabled: offered['open-recent'],
+          submenu: recentMenuItems(platform, recents, currentDir, actions)
         },
         // Open Project's picker takes a file or ZIP file here; a project folder has its own.
         ...(isMac

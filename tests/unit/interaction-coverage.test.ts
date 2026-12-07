@@ -19,6 +19,7 @@ const e2e = readdirSync(join(ROOT, 'tests/e2e'))
 const areas = Object.keys(AREAS) as Area[];
 const MENU_ACTIONS = {
   command: () => undefined,
+  openRecent: () => undefined,
   history: () => () => undefined,
   view: () => () => undefined,
   pastePlain: () => undefined,

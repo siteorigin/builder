@@ -278,3 +278,120 @@ describe('a pinned project on the Recent projects list (#259)', () => {
     expect(await settings.recents()).toEqual([expect.not.objectContaining({ pinned: expect.anything() })]);
   });
 });
+
+describe('the menus that list the recent projects (#4146)', () => {
+  it('hear of every change to the list, wherever it was made, and nothing else', async () => {
+    const a = site('alpha');
+    const b = site('beta');
+    await settings.addRecent(a, 'Alpha', 'pa');
+    let heard = 0;
+    const stop = settings.onRecentsChanged(() => heard++);
+    await settings.addRecent(b, 'Beta', 'pb');
+    expect(heard).toBe(1);
+    await settings.pinRecent(a, true);
+    expect(heard).toBe(2);
+    // A rename made in the project (lifecycle's renameRecent), and the same name again, which changes nothing.
+    await settings.renameRecent(b, 'Beta Studio');
+    expect(heard).toBe(3);
+    await settings.renameRecent(b, 'Beta Studio');
+    expect(heard).toBe(3);
+    await settings.removeRecent(a);
+    expect(heard).toBe(4);
+    // Another setting saved leaves the list as it was.
+    await settings.rememberProjectParent(root);
+    expect(heard).toBe(4);
+    expect(await settings.recentChoices()).toEqual([{ dir: b, name: 'Beta Studio', missing: false }]);
+    stop();
+    await settings.addRecent(a, 'Alpha', 'pa');
+    expect(heard).toBe(4);
+  });
+
+  it('show a folder on a share that stops answering as unavailable, asking it once however often they look', async () => {
+    const a = site('alpha');
+    await settings.addRecent(a, 'Alpha', 'pa');
+    const { promises } = await import('node:fs');
+    const access = vi.spyOn(promises, 'access').mockImplementation(() => new Promise<void>(() => undefined));
+    try {
+      const [first, second] = await Promise.all([settings.recentChoices(), settings.recentUnavailable(a)]);
+      expect(first).toEqual([{ dir: a, name: 'Alpha', missing: true }]);
+      expect(second).toBe(true);
+      expect(access).toHaveBeenCalledTimes(1);
+    } finally {
+      access.mockRestore();
+    }
+  }, 10_000);
+
+  it('hear of a folder that answered too slowly once it answers that it is there, and ask it again next time', async () => {
+    const a = site('alpha');
+    await settings.addRecent(a, 'Alpha', 'pa');
+    const { promises } = await import('node:fs');
+    const answers: Array<() => void> = [];
+    const access = vi.spyOn(promises, 'access').mockImplementation(() => new Promise<void>((done) => answers.push(done)));
+    try {
+      const found: string[] = [];
+      settings.onRecentFound((dir) => found.push(dir));
+      // A slow disk: the check outlasts the wait, so the entry is shown unavailable for now, and a second look joins it.
+      const [first, second] = await Promise.all([settings.recentChoices(), settings.recentUnavailable(a)]);
+      expect(first).toEqual([{ dir: a, name: 'Alpha', missing: true }]);
+      expect(second).toBe(true);
+      expect(found).toEqual([]);
+      answers[0]();
+      // Once it answers, the menus hear of it, once, however many were waiting.
+      await vi.waitFor(() => expect(found).toEqual([a]));
+      // Nothing is kept: the next look asks the folder again, and an answer in time is not news.
+      const next = settings.recentUnavailable(a);
+      expect(access).toHaveBeenCalledTimes(2);
+      answers[1]();
+      expect(await next).toBe(false);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(found).toEqual([a]);
+    } finally {
+      access.mockRestore();
+    }
+  }, 10_000);
+
+  it('say nothing of a folder that answered too slowly that its project has gone, or that left the list meanwhile', async () => {
+    const a = site('alpha');
+    const b = site('beta');
+    await settings.addRecent(a, 'Alpha', 'pa');
+    await settings.addRecent(b, 'Beta', 'pb');
+    const { promises } = await import('node:fs');
+    const pending = new Map<string, { done: () => void; fail: (e: Error) => void }>();
+    const access = vi
+      .spyOn(promises, 'access')
+      .mockImplementation((path) => new Promise<void>((done, fail) => pending.set(String(path), { done, fail })));
+    try {
+      const found: string[] = [];
+      settings.onRecentFound((dir) => found.push(dir));
+      expect(await settings.recentChoices()).toEqual([
+        { dir: b, name: 'Beta', missing: true },
+        { dir: a, name: 'Alpha', missing: true }
+      ]);
+      pending.get(join(a, 'siteorigin.project.json'))?.fail(new Error('ENOENT'));
+      await settings.removeRecent(b);
+      pending.get(join(b, 'siteorigin.project.json'))?.done();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(found).toEqual([]);
+      // The gone folder's check has ended: the next look asks again, and finds it back.
+      access.mockImplementation(() => Promise.resolve());
+      expect(await settings.recentUnavailable(a)).toBe(false);
+    } finally {
+      access.mockRestore();
+    }
+  }, 10_000);
+
+  it('list a project whose folder has gone, or no longer holds it, as missing, with nothing a card alone reads', async () => {
+    const a = site('alpha');
+    const b = site('beta');
+    await settings.addRecent(a, 'Alpha', 'pa');
+    await settings.addRecent(b, 'Beta', 'pb');
+    await settings.pinRecent(a, true);
+    rmSync(a, { recursive: true, force: true });
+    // The folder is still there, without its project.
+    rmSync(join(b, 'siteorigin.project.json'));
+    expect(await settings.recentChoices()).toEqual([
+      { dir: b, name: 'Beta', missing: true },
+      { dir: a, name: 'Alpha', pinned: true, missing: true }
+    ]);
+  });
+});

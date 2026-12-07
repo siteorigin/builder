@@ -371,6 +371,42 @@ await answerPicker(dirB);
 await choose('Open Project…');
 await expectEditorFor('Quay Books', dirB);
 await expectOnePicker('from the editor');
+
+step('a project: File → Open Recent lists both projects, the open one unavailable, and switches to the other (#4146)');
+const recentItems = async () => (await menuItem(app, 'File', 'Open Recent')).items.map((i) => [i.label, i.enabled]);
+await eventually(async () =>
+  assert.deepEqual(
+    await recentItems(),
+    [
+      ['Quay Books', false],
+      ['Harbour Bakery', true]
+    ],
+    'Open Recent lists the newest first, the open project unavailable'
+  )
+);
+const recentMark = await desktopCursor(app);
+await chooseMenu(app, ['File', 'Open Recent', 'Harbour Bakery']);
+await expectEditorFor('Harbour Bakery', dirA);
+assert.deepEqual(await choosersShown(app, recentMark), [], 'Open Recent opens the project without a picker');
+await eventually(async () =>
+  assert.deepEqual(
+    await recentItems(),
+    [
+      ['Harbour Bakery', false],
+      ['Quay Books', true]
+    ],
+    'the switched-to project leads the list and is the one unavailable now'
+  )
+);
+await chooseMenu(app, ['File', 'Open Recent', 'Quay Books']);
+await expectEditorFor('Quay Books', dirB);
+// Asked for as Open Recent asks, a listed folder that has gone answers missing, before anything is read or asked.
+assert.deepEqual(
+  await win.evaluate((d) => window.builder.projects.open(d, { recent: true }), join(WORK, 'sites', 'gone-site')),
+  { ok: false, missing: true },
+  'a gone folder asked for from Open Recent answers missing'
+);
+await expectEditorFor('Quay Books', dirB);
 const beforeNew = await opening();
 await choose('New Project…');
 await newProjectDialog().waitFor();

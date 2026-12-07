@@ -148,7 +148,8 @@ import {
   removeRecent,
   renameRecent,
   trust,
-  untrust
+  untrust,
+  recentUnavailable
 } from '../settings';
 import { MAX_COPY_NAME, packageNameFor, projectDisplayName, projectFolder, projectFolderName } from '@shared/project-name';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
@@ -1438,7 +1439,7 @@ export class ProjectLifecycle {
    * Open a project folder, or a project ZIP file (#263). With no path, the author chooses one (`folder`: a folder).
    * `replaces` is the missing recent entry the author is finding this project for (#217): see addRecent.
    */
-  open(dirArg?: string, opts: { folder?: boolean; replaces?: string; dropped?: boolean } = {}): Promise<OpenResult> {
+  open(dirArg?: string, opts: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean } = {}): Promise<OpenResult> {
     return timed(
       'controller.open',
       () => this.openNow(dirArg, opts),
@@ -1446,7 +1447,10 @@ export class ProjectLifecycle {
     )();
   }
 
-  private async openNow(dirArg: string | undefined, opts: { folder?: boolean; replaces?: string; dropped?: boolean }): Promise<OpenResult> {
+  private async openNow(
+    dirArg: string | undefined,
+    opts: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean }
+  ): Promise<OpenResult> {
     // Called off from the start, so a window that goes while its picker is up never gets a ZIP file unpacked for it.
     const abort = new AbortController();
     this.openAborts.add(abort);
@@ -1455,7 +1459,12 @@ export class ProjectLifecycle {
     const warm = this.takeWarm(dirArg, opts);
     // Every exit is a structured result: a thrown error would reject the IPC call and leave the Welcome screen busy.
     try {
-      return await this.openChosen(dirArg, opts.folder === true, abort, opts.replaces, warm, opts.dropped === true);
+      // Chosen from Open Recent (#4146): a listed folder that no longer holds a project (moved, renamed, deleted, a file
+      // now where it was, or a share that has stopped answering) is not opened, nor read as a ZIP file; the screen looks
+      // for it as Find folder… does (#217). Nor is anything opened for a window that went while it was checked.
+      if (opts.recent && dirArg !== undefined && (await recentUnavailable(dirArg))) return { ok: false, missing: true };
+      if (abort.signal.aborted) return { ok: false };
+      return await this.openChosen(dirArg, opts.folder === true, abort, opts.replaces, warm, opts.dropped === true, opts.recent === true);
     } catch (e) {
       return { ok: false, message: openFailure(e, dirArg) ?? `Could not open the project: ${(e as Error).message}` };
     } finally {
@@ -1471,7 +1480,8 @@ export class ProjectLifecycle {
     abort: AbortController,
     replaces?: string,
     warm?: WarmRuntime | null,
-    dropped = false
+    dropped = false,
+    recent = false
   ): Promise<OpenResult> {
     let dir = dirArg;
     if (!dir) {
@@ -1482,6 +1492,8 @@ export class ProjectLifecycle {
       dir = r.filePaths[0];
       if (basename(dir) === MANIFEST_FILE) dir = join(dir, '..');
     }
+    // Open Recent's folder that became something else since openNow looked: still missing, never a ZIP file (#4146).
+    if (recent && !existsSync(join(dir, MANIFEST_FILE))) return { ok: false, missing: true };
     if (await isZipFile(dir)) {
       if (replaces !== undefined)
         return { ok: false, message: 'Choose the folder the project is in now. A ZIP file would make a new copy of it.' };

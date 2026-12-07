@@ -44,7 +44,7 @@ import {
 } from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
-import { Disclosure, openDialogs, Spinner } from './components/ui';
+import { Disclosure, openDialogs, openRecentDir, Spinner } from './components/ui';
 import { NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
 import { compactPath, recentGroups, whereLabels } from './lib/recent-places';
 import { SettingsModal } from './panels/SettingsModal';
@@ -320,11 +320,16 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repairedOpen]);
 
+  // File → Open Recent's handler (below), read through a ref so the menu's listener, added once, sees the list as it is now.
+  const openRecent = useRef<(dir: string) => void>(() => undefined);
   useEffect(() => {
     refresh(takeEarlyRecents());
     const onCmd = (e: Event) => {
       if (openDialogs.length) return;
       const cmd = (e as CustomEvent).detail;
+      // File → Open Recent (#4146): as the project's card here would.
+      const recentDir = openRecentDir(cmd);
+      if (recentDir !== null) openRecent.current(recentDir);
       // A project on its way may still ask for trust: a New project form or Settings must not be underneath that.
       if (cmd === 'new-project' && !openingRef.current) {
         perfMark('newProject.requested', { from: 'menu' });
@@ -389,7 +394,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       cardOf(moved)?.parentElement?.querySelector<HTMLElement>('.pin')?.focus();
   }, [recents]);
 
-  const open = async (dir?: string, opts?: { folder?: boolean; replaces?: string; dropped?: boolean }) => {
+  // `recent`: chosen from Open Recent (#4146), so a listed folder found to have gone is looked for with Find folder….
+  const open = async (dir?: string, opts?: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean }) => {
     // One open at a time: a second request must not clear the busy state of the first, or race it in the main process.
     // The disabled buttons show it; this also stops the Open project menu command, which no button state reaches.
     if (openingRef.current) return;
@@ -406,7 +412,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     setOpening(dir ?? opts?.replaces ?? (opts?.folder ? 'folder-dialog' : 'dialog'));
     // A recent project opened from its card goes straight to the editor's outline, in this same frame. An open that
     // starts with a chooser (Open project…, a folder, Find folder…) keeps Welcome until a project arrives.
-    const recent = dir !== undefined && !opts ? recents?.find((r) => r.dir === dir && !r.missing) : undefined;
+    const byName = dir !== undefined && !opts?.folder && opts?.replaces === undefined && !opts?.dropped;
+    const recent = byName ? recents?.find((r) => r.dir === dir && !r.missing) : undefined;
     const direct = recent ? { id: ++directOpens, name: recent.name } : null;
     // Drawn at the project's own panels and page, as its saved workspace has them (or the defaults, never the last
     // project's), so its arrival moves nothing (#1758).
@@ -416,6 +423,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     if (recent) prefetchKeptPage(recent.dir);
     // Opened: the outline stays until the project's snapshot takes its place (App), whichever of the two arrives first.
     let opened = false;
+    // Open Recent's folder had gone: looked for once this open has ended.
+    let findInstead: string | null = null;
     try {
       // A missing entry's Find folder…: the main process drops the entry once the same project has opened (#217),
       // after the trust prompt when there is one, so a cancel or another project keeps it.
@@ -434,6 +443,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       // So does a plain website's folder (#4562).
       else if (!r.ok && r.website) setCreating({ website: r.website });
       else if (!r.ok && r.damaged) sayDamaged(r.damaged);
+      else if (!r.ok && r.missing && dir !== undefined) findInstead = dir;
       // A folder beside a project offers that project (#1433), still for the missing entry it was chosen for, if any.
       else if (!r.ok && r.message)
         toast(
@@ -454,7 +464,12 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       intent.current?.resume();
       refresh();
     }
+    if (findInstead !== null) void open(undefined, { folder: true, replaces: findInstead });
   };
+
+  // File → Open Recent's project (#4146), opened as its card would. Whether its folder is still there is asked again
+  // rather than taken from the cards, which may be older than the menu: a missing one is looked for by Find folder… (#217).
+  openRecent.current = (dir: string) => void open(dir, { recent: true });
 
   const filtering = filter.trim().toLowerCase();
   // The project to come back to: the newest, in the full, unfiltered list (a missing one too, with its Find folder),

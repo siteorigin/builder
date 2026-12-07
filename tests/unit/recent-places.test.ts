@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RecentProject } from '@shared/api';
 import { compactPath, recentGroups, whereLabels } from '../../src/renderer/src/lib/recent-places';
+import { recentMenuEntries, welcomeOrder } from '../../src/shared/recent-places';
 
 const recent = (dir: string, name: string, missing = false, pinned = false): RecentProject => ({
   dir,
@@ -113,5 +114,46 @@ describe('compactPath', () => {
   it('keeps the segment that tells same-named projects apart', () => {
     const other = '/private/var/folders/aa/bb/T/workspace/SiteOrigin/cafe-studio-q4';
     expect(compactPath(dir, [other], 30)).toContain('3v');
+  });
+});
+
+describe('the recent projects File → Open Recent and the App menu offer (#4146)', () => {
+  const list = [
+    recent('/Users/ana/Sites/new', 'Newest'),
+    recent('/Users/ana/Sites/a', 'Studio'),
+    recent('/Users/ana/Sites/pinned', 'Pinned', false, true),
+    recent('/Users/bo/Sites/a', 'Studio', true),
+    recent('/Users/ana/Sites/old', 'Old')
+  ];
+
+  it('orders them as Welcome does: the newest alone, then the pinned, then the rest', () => {
+    expect(welcomeOrder(list).map((r) => r.name)).toEqual(['Newest', 'Pinned', 'Studio', 'Studio', 'Old']);
+    // A pinned project that is also the newest leads once.
+    const pinnedNewest = [
+      recent('/p', 'P', false, true),
+      recent('/q', 'Q'),
+      recent('/r', 'R', false, true),
+      recent('/s', 'S', false, true)
+    ];
+    expect(welcomeOrder(pinnedNewest).map((r) => r.name)).toEqual(['P', 'R', 'S', 'Q']);
+    expect(welcomeOrder([])).toEqual([]);
+  });
+
+  it('names each by its name, and same-named projects by where each lives, weighed before any is left out', () => {
+    // Two people's ~/Sites/a read alike shortened, so each says its whole folder.
+    expect(recentMenuEntries(list)).toEqual([
+      { dir: '/Users/ana/Sites/new', label: 'Newest', missing: false },
+      { dir: '/Users/ana/Sites/pinned', label: 'Pinned', missing: false },
+      { dir: '/Users/ana/Sites/a', label: 'Studio (/Users/ana/Sites/a)', missing: false },
+      { dir: '/Users/bo/Sites/a', label: 'Studio (/Users/bo/Sites/a)', missing: true },
+      { dir: '/Users/ana/Sites/old', label: 'Old', missing: false }
+    ]);
+    // The open project left out, and a limit taken after: its namesake still says where it lives.
+    expect(recentMenuEntries(list, { exclude: '/Users/ana/Sites/a', limit: 3 }).map((r) => r.label)).toEqual([
+      'Newest',
+      'Pinned',
+      'Studio (/Users/bo/Sites/a)'
+    ]);
+    expect(recentMenuEntries(list, { limit: 4 })).toHaveLength(4);
   });
 });

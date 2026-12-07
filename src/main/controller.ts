@@ -764,7 +764,7 @@ export class Controller {
     return this.lifecycle.websiteTools();
   }
 
-  open(dirArg?: string, opts: { folder?: boolean; replaces?: string; dropped?: boolean } = {}): Promise<OpenResult> {
+  open(dirArg?: string, opts: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean } = {}): Promise<OpenResult> {
     return this.lifecycle.open(dirArg, opts);
   }
 

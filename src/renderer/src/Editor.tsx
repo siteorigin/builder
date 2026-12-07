@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { instancesOf } from '@engine/tree';
 import { templateKindOf } from '@engine/storefront-templates';
-import { DialogHandoff, openDialogs, openMenus, useMenu, useWindowWidth, type MenuItem } from './components/ui';
+import { DialogHandoff, openDialogs, openMenus, openRecentDir, useMenu, useWindowWidth, type MenuItem } from './components/ui';
 import { RegionCapture } from './components/RegionCapture';
 import { cancelRegionCapture, startRegionCapture } from './lib/canvas-capture';
 import {
@@ -921,26 +921,43 @@ export function Editor() {
   // New project, or a project to trust, chosen from here: asked over this project, which stays open until the new
   // one has opened (#80).
   const [switching, setSwitching] = useState<
-    null | { kind: 'new'; redesign?: boolean } | { kind: 'duplicate' } | ({ kind: 'trust' } & TrustRequest)
+    null | { kind: 'new'; redesign?: boolean } | { kind: 'duplicate' } | ({ kind: 'trust'; replaces?: string } & TrustRequest)
   >(null);
   // A project being opened from here takes no second Open or New project until it has answered: its reply (a
   // trust prompt, the switch itself) must not land over a dialog started meanwhile.
   const openingProject = useRef(false);
   // Open a project from here (a chooser with no `dir`): cancelling, or a project that cannot be opened, leaves this
-  // one as it is. Duplicate's Open copy uses it too.
-  const openProject = (dir?: string, opts?: { folder?: boolean }) => {
+  // one as it is. Duplicate's Open copy uses it too. `recent`: chosen from Open Recent (#4146), so a project whose folder
+  // has gone since it was listed is looked for as Welcome's Find folder… does (#217), with no error. `replaces`: that
+  // missing entry, which the project found takes over.
+  const openProject = (dir?: string, opts?: { folder?: boolean; replaces?: string; recent?: boolean }) => {
     if (openingProject.current) return;
     openingProject.current = true;
     perfMark('open.requested', { chosen: dir === undefined ? 'dialog' : 'path' });
     // The project this was asked over: an offer in the reply belongs to it, and goes when it does.
     const askedIn = getState().snapshot?.workspaceKey;
-    const sayDamaged = damagedReply(askedIn, (d) => openProject(d));
+    // A retry (a repaired project, a project beside the folder chosen) is still for the missing entry, if any.
+    const still = opts?.replaces === undefined ? undefined : { replaces: opts.replaces };
+    const sayDamaged = damagedReply(askedIn, (d) => openProject(d, still));
+    let findInstead: (() => void) | null = null;
     void api.projects
-      .open(dir, opts)
+      .open(
+        dir,
+        opts?.folder || opts?.replaces !== undefined || opts?.recent
+          ? { folder: opts.folder, replaces: opts.replaces, recent: opts.recent }
+          : undefined
+      )
       .then(
         (r) => {
-          if (r.needsTrust) setSwitching({ kind: 'trust', ...r.needsTrust });
-          else if (!r.ok) {
+          if (r.needsTrust) setSwitching({ kind: 'trust', ...r.needsTrust, replaces: opts?.replaces });
+          else if (!r.ok && r.missing && dir !== undefined) {
+            // Answered before anything was asked of this project (no save, no question), so it holds nothing to let go.
+            // Looked for once this open has ended, and only while this project is still the one shown.
+            findInstead = () => {
+              if (!getState().leaving && getState().snapshot?.workspaceKey === askedIn)
+                openProject(undefined, { folder: true, replaces: dir });
+            };
+          } else if (!r.ok) {
             // Leaving was agreed but the switch did not happen: this project takes input again.
             endEditingHold();
             if (r.damaged) return sayDamaged(r.damaged);
@@ -951,7 +968,7 @@ export function Editor() {
               r.nearby,
               (d) => {
                 if (showsRemote()) toast('Leave the live session first: a project of your own opens once you have left.', 'info');
-                else if (!getState().leaving && getState().snapshot?.workspaceKey === askedIn) openProject(d);
+                else if (!getState().leaving && getState().snapshot?.workspaceKey === askedIn) openProject(d, still);
               },
               askedIn
             );
@@ -963,7 +980,10 @@ export function Editor() {
           toast(`Could not open the project: ${errorText(e)}`, 'error');
         }
       )
-      .finally(() => (openingProject.current = false));
+      .finally(() => {
+        openingProject.current = false;
+        findInstead?.();
+      });
   };
   // Joined, so each new snapshot (a fresh array over IPC) does not repeat the same notes.
   const recovery = useStore((s) => s.snapshot?.recoveryNotes.join('\n') ?? '');
@@ -1099,10 +1119,14 @@ export function Editor() {
     };
     const onCmd = (e: Event) => {
       if (openDialogs.length || openMenus.count || getState().leaving) return;
-      const cmd = (e as CustomEvent).detail;
+      const detail: unknown = (e as CustomEvent).detail;
+      // File → Open Recent, or the App menu's recent projects (#4146), names the project it opens.
+      const recentDir = openRecentDir(detail);
+      const cmd = recentDir !== null ? 'open-recent' : typeof detail === 'string' ? detail : '';
       if (
         openingProject.current &&
         (cmd === 'open-project' ||
+          cmd === 'open-recent' ||
           cmd === 'open-project-folder' ||
           cmd === 'new-project' ||
           cmd === 'duplicate-project' ||
@@ -1137,6 +1161,7 @@ export function Editor() {
       // this project: cancelling them, or a project that cannot be made or opened, leaves it as it is.
       if (cmd === 'open-project' || cmd === 'open-project-folder')
         openProject(undefined, cmd === 'open-project-folder' ? { folder: true } : undefined);
+      if (recentDir !== null) openProject(recentDir, { recent: true });
       if (cmd === 'new-project') {
         perfMark('newProject.requested', { from: 'menu' });
         setSwitching({ kind: 'new' });

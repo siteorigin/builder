@@ -62,6 +62,8 @@ export function nativeMenu(): Surface[] {
       if (item.role) add(`role:${item.role}`, p);
       if (Array.isArray(item.submenu)) walk(item.submenu, [...path, item.label ?? '?'], p);
       else if (item.role) continue;
+      // Open Recent's projects are made from the recent list: one key stands for them all.
+      else if (item.id?.startsWith('open-recent:')) add(`menu:${[...path, '*'].join(' > ')}`, p);
       else if (item.label) add(`menu:${[...path, item.label].join(' > ')}`, p);
       else
         throw new Error(
@@ -72,8 +74,11 @@ export function nativeMenu(): Surface[] {
   // With a project open and without, for an author and a developer: an item offered only at Welcome, or only to
   // developers, is found too. Check for Updates… is offered only in a launch that updates itself (a packaged app a
   // person launched), so the menu is read without it, and with it as it first is and once an update is downloaded.
+  // One project on the recent list, so Open Recent has an item to find.
+  const RECENTS = [{ dir: '/sites/studio', label: 'Studio', missing: false }];
   const actions = {
     command: () => undefined,
+    openRecent: () => undefined,
     history: () => () => undefined,
     view: () => () => undefined,
     pastePlain: () => undefined,
@@ -87,7 +92,7 @@ export function nativeMenu(): Surface[] {
     for (const projectOpen of [true, false])
       for (const developer of [true, false])
         for (const updates of [null, { stage: 'idle' as const }, { stage: 'ready' as const, version: '2.0.0' }])
-          walk(appMenuTemplate(p, { projectOpen, developer, updates }, actions), [], p);
+          walk(appMenuTemplate(p, { projectOpen, developer, updates, recents: RECENTS }, actions), [], p);
   return [...found].map(([key, ps]) => ({ key, file: 'src/main/app-menu.ts', platforms: PLATFORMS.filter((p) => ps.has(p)) }));
 }
 

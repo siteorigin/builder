@@ -76,7 +76,16 @@ import { createCloudProviders } from './cloud-providers';
 import { createLeaveGate, type LeaveAnswer } from './leave-gate';
 import { canvasKeyRoute, forwardsKey, historyExpectation, menuKeyCopy } from './history-keys';
 import { createMenuCommands, type MenuCommand } from './menu-commands';
-import { appMenuTemplate, menuCommandsOffered, noticesFile, offersDeveloperItems, viewMenuAiAvailable, viewMenuItems } from './app-menu';
+import {
+  appMenuTemplate,
+  menuCommandsOffered,
+  noticesFile,
+  offersDeveloperItems,
+  recentMenuItems,
+  viewMenuAiAvailable,
+  viewMenuItems
+} from './app-menu';
+import { recentMenuEntries, type RecentMenuEntry } from '@shared/recent-places';
 import { replaceAppImage, startAfterExit, startAppUpdates, type AppUpdates, type Updater } from './app-updates';
 import type { GuestRole } from '@shared/live/limits';
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts';
@@ -111,8 +120,11 @@ import {
   localCheckEpoch,
   localCheckRecorder,
   localEndpoint,
+  onRecentFound,
+  onRecentsChanged,
   pinRecent,
   providerStatuses,
+  recentChoices,
   recents,
   recordKeyCheck,
   recordSiteOriginCheck,
@@ -1591,6 +1603,7 @@ function registerIpc() {
   });
   handle('dialogs:defaultProjectsFolder', () => suggestedProjectsFolder());
   handle('projects:recents', () => recents(), { anytime: true });
+  handle('projects:recentChoices', () => recentChoices());
   handle('projects:removeRecent', (dir: string) => removeRecent(dir));
   handle('projects:pinRecent', (dir: unknown, pinned: unknown) => {
     if (typeof dir !== 'string' || typeof pinned !== 'boolean') throw new Error('A pin needs a project folder and whether to pin it.');
@@ -1607,8 +1620,13 @@ function registerIpc() {
   };
   handle('projects:open', (dir?: unknown, opts?: unknown) => {
     if (dir != null && typeof dir !== 'string') return { ok: false, message: 'Could not open the project: no folder or file was named.' };
-    const o = opts as { folder?: unknown; dropped?: unknown } | null | undefined;
-    return controller.open(dir ?? undefined, { folder: o?.folder === true, replaces: replacing(opts), dropped: o?.dropped === true });
+    const o = opts as { folder?: unknown; dropped?: unknown; recent?: unknown } | null | undefined;
+    return controller.open(dir ?? undefined, {
+      folder: o?.folder === true,
+      replaces: replacing(opts),
+      dropped: o?.dropped === true,
+      recent: o?.recent === true
+    });
   });
   // Start from a WordPress site on Welcome (#3698): a file chosen for a new project to start from.
   handle('projects:chooseWordPress', () => controller.chooseWordPress());
@@ -3359,7 +3377,11 @@ async function createWindow() {
   // every page and frame load, and a page that stops answering.
   traceWindow(self);
   // Back in front after another program: a generated file edited there is named in Project health now (#2237).
-  self.on('focus', () => controller.windowFocused());
+  self.on('focus', () => {
+    controller.windowFocused();
+    // A project folder moved or deleted while the app was in the background is shown unavailable in Open Recent.
+    refreshRecentMenu();
+  });
   self.webContents.on('render-process-gone', (_e, details) => {
     if (details.reason !== 'clean-exit') console.error(`The editor stopped working (${details.reason}, exit code ${details.exitCode}).`);
     recordingShortcut = false;
@@ -3518,8 +3540,8 @@ async function createWindow() {
   await loading;
 }
 
-/** A File menu command (chosen in the menu bar or by its shortcut), for the editor window. */
-function chooseCommand(cmd: MenuCommand) {
+/** A File menu command (chosen in the menu bar or by its shortcut), for the editor window; `dir`: Open Recent's project. */
+function chooseCommand(cmd: MenuCommand, dir?: string) {
   const w = win && !win.isDestroyed() ? win : null;
   // A crashed editor, or the recovery screen, cannot act on it: the editor is loaded again, as the person asking for it
   // (window-health.ts: the allowance starts afresh), and the command waits until the new page is ready.
@@ -3528,8 +3550,40 @@ function chooseCommand(cmd: MenuCommand) {
     if (w.isMinimized()) w.restore();
     if (w.isVisible()) w.focus();
   }
-  menuCommands.run(cmd);
+  menuCommands.run(cmd, dir);
 }
+
+/** The projects File → Open Recent lists (#4146), in Welcome's order, as last read. */
+let menuRecents: RecentMenuEntry[] = [];
+/** Counts readings of the list, so a slow one never puts back what a newer one has left out. */
+let recentReads = 0;
+/** The folders onRecentFound has offered again since the latest reading of the list began. */
+const foundDuringRead = new Set<string>();
+
+/** Reads the recent list again for Open Recent and the Dock menu, and builds the menu again when it has changed. */
+function refreshRecentMenu() {
+  const read = ++recentReads;
+  foundDuringRead.clear();
+  void recentChoices().then(
+    (list) => {
+      if (read !== recentReads) return;
+      // A folder found after its wait ran out, while this read was under way, is there: the read's answer is older.
+      const next = recentMenuEntries(list.map((c) => (foundDuringRead.has(c.dir) ? { ...c, missing: false } : c)));
+      if (JSON.stringify(next) === JSON.stringify(menuRecents)) return;
+      menuRecents = next;
+      buildMenu();
+    },
+    (e: unknown) => console.warn('The recent projects could not be read for the menu:', errorText(e))
+  );
+}
+
+/** The folder of the project open now, whose Open Recent entry is not offered, or null. */
+function openProjectDir(): string | null {
+  return controller.openingKey !== null && !controller.remote.active ? (controller.session?.dir ?? null) : null;
+}
+
+/** The Dock menu's Open Recent items (macOS), kept so their states change with the File menu's. */
+let dockMenu: Menu | null = null;
 
 /**
  * Publish, Export, Duplicate Project and Close Project act on the open project, so the menu offers them only while one is open
@@ -3542,12 +3596,22 @@ function updateProjectMenu() {
   const offered = menuCommandsOffered({
     projectOpen: controller.openingKey !== null,
     remoteActive: controller.remote.active,
-    dialogOpen: dialogOpen()
+    dialogOpen: dialogOpen(),
+    recentsListed: menuRecents.length > 0
   });
   for (const [id, enabled] of Object.entries(offered)) {
     const item = Menu.getApplicationMenu()?.getMenuItemById(id);
     if (item) item.enabled = enabled;
   }
+  // The project open now is not offered again; the Dock's items are offered only when Open Recent is.
+  const current = openProjectDir();
+  menuRecents.forEach((r, i) => {
+    const enabled = !r.missing && r.dir !== current;
+    const item = Menu.getApplicationMenu()?.getMenuItemById(`open-recent:${i}`);
+    if (item) item.enabled = enabled;
+    const dockItem = dockMenu?.getMenuItemById(`open-recent:${i}`);
+    if (dockItem) dockItem.enabled = enabled && offered['open-recent'];
+  });
   updateViewMenu();
 }
 
@@ -3838,13 +3902,17 @@ function buildMenu() {
     guestRole,
     view: currentView,
     updates: updates?.state() ?? null,
-    dialogOpen: dialogOpen()
+    dialogOpen: dialogOpen(),
+    recents: menuRecents,
+    currentDir: openProjectDir()
   };
+  const openRecent = (dir: string) => chooseCommand('open-recent', dir);
   const checkForUpdates = () => void updates?.check(true);
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
       appMenuTemplate(process.platform, options, {
         command: chooseCommand,
+        openRecent,
         history,
         view,
         pastePlain,
@@ -3858,6 +3926,17 @@ function buildMenu() {
     )
   );
   hideMenuBar();
+  // The Dock icon's menu offers the same projects on macOS (#4146), unavailable while Open Recent is.
+  if (process.platform === 'darwin' && app.dock) {
+    const offeredNow = menuCommandsOffered({ ...options, recentsListed: menuRecents.length > 0 })['open-recent'];
+    dockMenu = Menu.buildFromTemplate(
+      recentMenuItems(process.platform, menuRecents, options.currentDir, { openRecent }).map((item) => ({
+        ...item,
+        enabled: item.enabled !== false && offeredNow
+      }))
+    );
+    app.dock.setMenu(dockMenu);
+  }
 }
 
 /** Whether Settings is recording a shortcut, which takes every key, F10 too; cleared with the page that recorded it. */
@@ -4089,6 +4168,17 @@ app.whenReady().then(async () => {
   app.setAboutPanelOptions({ applicationName: app.name, applicationVersion: app.getVersion(), version: buildLabel(BUILD) });
   startUpdates();
   buildMenu();
+  // File → Open Recent follows the list wherever it changes: an opening, Pin, Remove, a rename (#4146).
+  onRecentsChanged(refreshRecentMenu);
+  // A folder on a slow disk, shown unavailable because its check outlasted the wait, is offered as soon as it answers,
+  // with nothing asked of any folder again.
+  onRecentFound((dir) => {
+    foundDuringRead.add(dir);
+    if (!menuRecents.some((r) => r.dir === dir && r.missing)) return;
+    menuRecents = menuRecents.map((r) => (r.dir === dir ? { ...r, missing: false } : r));
+    buildMenu();
+  });
+  refreshRecentMenu();
   markStarted();
   startedUp = true;
   // Saved credentials a change of their encryption left plain when the app last stopped.
