@@ -647,7 +647,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
               workspace: now.snapshot?.workspaceKey ?? '',
               path,
               selection: now.selection ? refKey(now.selection) : null,
-              now: Date.now()
+              now: Date.now(),
+              error: p.error === true
             });
             if (back !== null) post('restoreScroll', { y: back });
           }

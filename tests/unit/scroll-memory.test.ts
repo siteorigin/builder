@@ -132,6 +132,23 @@ describe('the place the canvas’s page keeps (#4511)', () => {
     expect(m.kept?.y).toBe(300);
   });
 
+  it('keeps the place through an error page a passing frame or a working page opens in place', () => {
+    const m = newScrollMemory();
+    arrived(m, at('s:a', '/post/', { navType: 'navigate' }));
+    scrolled(m, 's:a', 700, '/post/');
+    arrivedPassing(m, 't:x');
+    expect(navigatedIn(m, 't:x', { workspace: W, path: '/post/', selection: null, now: 0, error: true })).toBeNull();
+    scrolled(m, 't:x', 100, '/post/');
+    expect(m.kept?.y).toBe(700);
+    // Loaded again once it works: the place comes back.
+    expect(arrived(m, at('t:y', '/post/'))).toBe(700);
+    restoreEnded(m, 't:y');
+    // A working page that opens the error page in place reports nothing kept either.
+    navigatedIn(m, 't:y', { workspace: W, path: '/post/', selection: null, now: 0, error: true });
+    scrolled(m, 't:y', 100, '/post/');
+    expect(m.kept?.y).toBe(700);
+  });
+
   it('starts the page a passing frame moves on to at its top when it is another page', () => {
     const m = newScrollMemory();
     arrived(m, at('s:a', '/post/', { navType: 'navigate' }));

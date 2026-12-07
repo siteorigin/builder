@@ -127,9 +127,14 @@ export function arrivedPassing(memory: ScrollMemory, doc: string): void {
 export function navigatedIn(
   memory: ScrollMemory,
   doc: string | null,
-  at: { workspace: string; path: string; selection: string | null; now: number }
+  at: { workspace: string; path: string; selection: string | null; now: number; error?: boolean }
 ): number | null {
   if (!doc) return null;
+  // The site's error page, opened in place: no place the author had, as one loaded in full is not.
+  if (at.error && (memory.passing === doc || memory.current === doc)) {
+    arrivedBroken(memory, doc, at.path);
+    return null;
+  }
   if (memory.passing === doc) {
     memory.passing = null;
     memory.current = doc;

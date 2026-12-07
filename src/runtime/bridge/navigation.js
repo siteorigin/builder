@@ -21,6 +21,11 @@ function readablePath(pathname) {
 
 /** The path of the page the frame shows, as readablePath spells it. */
 export const shownPath = () => readablePath(location.pathname);
+/**
+ * Whether the page shows the site's error page (generator/not-found.ts): its Not Found, or what went wrong. A page
+ * opened in place that failed is there at its address, with no title or status of its own to say so.
+ */
+export const showsErrorPage = () => !!document.querySelector('main .so-error, main .so-not-found');
 
 let navigationSeq = 0;
 /** The address (path and query) the current navigation arrived at. */

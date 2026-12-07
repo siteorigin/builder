@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge, parentWin, PROTOCOL, sessionId } from './state.js';
-import { ASKED_KEY, askedFor, leftBehind, shownPath } from './navigation.js';
+import { ASKED_KEY, askedFor, leftBehind, shownPath, showsErrorPage } from './navigation.js';
 import {
   chainFrom,
   findAll,
@@ -285,7 +285,7 @@ export function installCommands() {
         }
         if (navRequest !== id) break;
         navRequest = null;
-        if (id !== null) send('navigated', { path: shownPath(), navId: id });
+        if (id !== null) send('navigated', { path: shownPath(), navId: id, ...(showsErrorPage() ? { error: true } : {}) });
         break;
       }
       // Back or Forward in a visitor's journey: a step to a neighbouring entry of this frame's own history, which

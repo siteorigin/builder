@@ -335,6 +335,20 @@ describe.skipIf(!browserInstalled)('a page loaded again, taken back to where the
     expect(await replies('scrollRestored')).toEqual([]);
   });
 
+  it('says when a page reached in place shows the site’s error page', async () => {
+    await frame.evaluate(`dispatchEvent(new Event('siteorigin:navigated'))`);
+    await frame.evaluate(`{
+      const main = document.createElement('main');
+      main.innerHTML = '<section class="so-error"><h1>Error 503</h1></section>';
+      document.body.append(main);
+      dispatchEvent(new Event('siteorigin:navigated'));
+    }`);
+    await expect.poll(async () => (await replies('navigated')).length).toBe(2);
+    const [fine, failed] = await replies('navigated');
+    expect(fine.payload.error).toBeUndefined();
+    expect(failed.payload.error).toBe(true);
+  });
+
   it('says the HTTP status the page came with', async () => {
     expect((await replies('ready'))[0].payload.status).toBe(200);
     await page.evaluate(`window.replies = []; frames[0].location.replace('/missing');`);
