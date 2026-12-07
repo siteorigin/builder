@@ -6,7 +6,7 @@ import { isBinding, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { findEntry } from '@shared/collections';
 import { usePanelHidden } from '../../lib/hideable';
 import { partStyleControls } from '@shared/styles';
-import { enclosingRepeatProp, itemLinkPairs, codeTakesOverrides, codeImportantProps } from '@engine/tree';
+import { enclosingRepeatProp, itemLinkPairs, codeTakesOverrides, codeImportantProps, isHeaderMenuList } from '@engine/tree';
 import { templateKindOf } from '@engine/storefront-templates';
 import { listEditLabel } from '../../lib/list-editor';
 import { subjectWords, refTo, fieldLabel, styleLabel, forLabel } from '../../lib/edit-label';
@@ -496,7 +496,7 @@ export function PartInspector({
                         }
                         refused={refused(b.prop!)}
                         read={() => readProp(instOwner, instNodeId, b.prop!)}
-                        submenus
+                        submenus={isHeaderMenuList(state, instOwner, instNodeId, b.prop)}
                         alive={propAlive(instOwner, instNodeId, b.prop!)}
                         itemAlive={(itemId, field) => rowAlive(instOwner, instNodeId, b.prop!, itemId, field)}
                         onTable={(edit) =>

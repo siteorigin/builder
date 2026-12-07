@@ -109,7 +109,7 @@ function PropFieldBody({
   fill?: ListFill;
   /** For a list: its order, when that is chosen elsewhere. */
   order?: ListOrder;
-  /** For a list: its host moves a menu link with its submenu and adds a link into one (see ListEditor). */
+  /** For a header menu's list: its host moves a link with its submenu and adds a link into one (see ListEditor). */
   submenus?: boolean;
   /**
    * Why the last edit of the property, one field of an object (`field`) or one field of a list item (`itemId` and

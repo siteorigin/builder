@@ -96,6 +96,14 @@ describe('moving a header menu link with its submenu (#4084)', () => {
     expect(down.find((x) => x.id === 'A')!.sub).toBe(false);
     const up = press(s, 'B', 'up');
     expect(shown(up).slice(0, 4)).toEqual(['B', '  b1', 'A', '  a1']);
+    // A submenu link moved above it becomes a top-level link of its own, which a full top level has no room for: the
+    // first link no longer makes room by joining its submenu.
+    const items = menuOf(s);
+    const promote = planRowMove(items, true, 1, 0)!;
+    expect(promote.top).toEqual(['A']);
+    expect(() =>
+      applyOperations(s, moveOperations(header, headerMenu(s)!.node.id, 'links', items.map((x) => x.id), promote))
+    ).toThrow(/at most 10 items at the top level/);
   });
 
   it('moves a group on a menu still showing its design’s links', () => {
@@ -138,6 +146,8 @@ describe('the moves a menu row offers', () => {
       { start: 5, end: 6 }
     ]);
     expect(moveRuns(items, false).every((r) => r.end === r.start + 1)).toBe(true);
+    // A first link marked to show under the one above is at the top level, with the links after it.
+    expect(moveRuns(rows('-X', '-x1', 'B'), true)[0]).toEqual({ start: 0, end: 2 });
   });
 
   it('is first or last by the group it moves, not by its row', () => {
@@ -148,6 +158,9 @@ describe('the moves a menu row offers', () => {
     expect(moveStep(items, true, 5, 'down')).toBeNull();
     // The last group's link is last, though rows follow it.
     expect(moveStep(rows('A', 'B', '-b1'), true, 1, 'down')).toBeNull();
+    // A menu of one group has nowhere to move it.
+    expect(moveStep(rows('A', '-a1'), true, 0, 'down')).toBeNull();
+    expect(moveStep(rows('A', '-a1'), true, 0, 'up')).toBeNull();
     // A submenu link and a flat list's row move one row, and stop only at either end.
     expect(moveStep(items, true, 1, 'up')).toBe(0);
     expect(moveStep(items, true, 4, 'down')).toBe(5);
@@ -169,12 +182,24 @@ describe('the moves a menu row offers', () => {
     // A submenu link drops anywhere.
     expect(dropSlot(items, true, 4, 1)).toEqual({ at: 1, index: 1 });
     expect(dropSlot(items, true, 1, 5)).toEqual({ at: 5, index: 4 });
+    // A row of a flat list drops anywhere too: before row 3, moving down, it lands at 2.
+    expect(dropSlot(items, false, 0, 3)).toEqual({ at: 3, index: 2 });
+    expect(dropSlot(items, false, 0, 1)).toBeNull();
   });
 
   it('plans no move that would split another link’s submenu', () => {
     expect(planRowMove(items, true, 5, 1)).toBeNull();
+    expect(planRowMove(items, true, 5, 4)).toBeNull();
+    expect(planRowMove(items, true, 0, 1)).toBeNull();
     expect(planRowMove(items, true, 5, 3)).toMatchObject({ itemId: 'C', index: 3, with: [], top: [] });
     expect(planRowMove(items, true, 0, 3)).toMatchObject({ itemId: 'A', index: 3, with: ['a1', 'a2'], top: [] });
+  });
+
+  it('moves nothing in a menu whose rows can’t be told apart by ID', () => {
+    const twins = rows('A', '-a1', 'B', '-b1').map((it) => (it.id === 'b1' ? { ...it, id: 'a1' } : it));
+    expect(planRowMove(twins, true, 2, 0)).toBeNull();
+    // A flat list moves one row by its ID, as before.
+    expect(planRowMove(twins, false, 2, 0)).toMatchObject({ itemId: 'B', index: 0 });
   });
 
   it('keeps the old first link at the top level when a submenu link moves above it', () => {
@@ -184,13 +209,16 @@ describe('the moves a menu row offers', () => {
 
   it('orders the single-row moves so each finds the rows it has not moved yet', () => {
     const order = ['A', 'a1', 'B', 'b1', 'b2'];
-    const apply = (steps: Array<{ itemId: string; index: number }>) =>
+    const apply = (steps: Array<{ itemId: string; index: number }>, from: string[] = order) =>
       steps.reduce((list, st) => {
         const next = list.filter((x) => x !== st.itemId);
         next.splice(Math.min(st.index, next.length), 0, st.itemId);
         return next;
-      }, order);
+      }, from);
     expect(apply(runMoves(order, ['A', 'a1'], 3))).toEqual(['B', 'b1', 'b2', 'A', 'a1']);
     expect(apply(runMoves(order, ['B', 'b1', 'b2'], 0))).toEqual(['B', 'b1', 'b2', 'A', 'a1']);
+    // Past a link of one row, either way.
+    expect(apply(runMoves(['A', 'a1', 'B'], ['A', 'a1'], 1), ['A', 'a1', 'B'])).toEqual(['B', 'A', 'a1']);
+    expect(apply(runMoves(['B', 'A', 'a1'], ['A', 'a1'], 0), ['B', 'A', 'a1'])).toEqual(['A', 'a1', 'B']);
   });
 });

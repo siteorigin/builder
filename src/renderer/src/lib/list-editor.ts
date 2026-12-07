@@ -176,6 +176,10 @@ export function planRowMove(
   const rest = items.filter((_, k) => k < run.start || k >= run.end);
   const next = [...rest.slice(0, index), ...rows, ...rest.slice(index)];
   if (!groups) return { itemId: items[i].id, index, with: [], top: [] };
+  // Rows that move together are named by ID: rows without one, or sharing one, can't be told apart (a project
+  // diagnostic reports them), so nothing moves.
+  const ids = new Set(items.map((it) => it?.id));
+  if (ids.size !== items.length || [...ids].some((id) => typeof id !== 'string' || !id)) return null;
   const was = shownUnder(items);
   const now = shownUnder(next);
   // A top-level link lands only between two top-level links' groups: never inside a submenu, which would split it.

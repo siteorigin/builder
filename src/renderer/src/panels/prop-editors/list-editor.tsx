@@ -132,7 +132,7 @@ export function ListEditor({
   order?: ListOrder;
   /**
    * The host moves a menu link with the links under it and adds a link into a submenu (ListOp move's `with` and `top`,
-   * and an insert's `index`, each held to its `revision`): the Inspector's edits do.
+   * and an insert's `index`, each held to its `revision`): the Inspector does, for a header menu's links.
    */
   submenus?: boolean;
   refused?: (at: { field?: string; itemId?: string }) => string | undefined;
@@ -359,6 +359,9 @@ export function ListEditor({
   // Moved as planned on the rows shown now, of the project's revision now (one that groups links): a change that
   // lands first refuses it, rather than leaving a link behind in another submenu.
   const moveTo = (it: ListItem, i: number, index: number) => {
+    // A second move planned on the same rows would be refused once the first lands: it waits for the first to show.
+    const pending = after.current;
+    if (grouped && pending?.kind === 'moved' && Date.now() - pending.at <= MOVE_PENDING_MS) return;
     const plan = locked ? null : planRowMove(items, grouped, i, index);
     if (!plan) return;
     const moved = {
@@ -706,8 +709,14 @@ export function ListEditor({
                         setAsked(ids);
                         let end = i + 1;
                         while (end < items.length && underId[end] !== null) end++;
-                        after.current = { kind: 'added', before: items.map((x) => x.id) };
-                        L({ kind: 'insert', item: { sub: true }, index: end, revision: snapshot?.revision });
+                        const added = { kind: 'added' as const, before: items.map((x) => x.id) };
+                        after.current = added;
+                        const sent = L({ kind: 'insert', item: { sub: true }, index: end, revision: snapshot?.revision });
+                        // Refused (the project moved on), it claims no link added later, by anyone.
+                        void Promise.resolve(sent).then(
+                          (r) => r === null && after.current === added && (after.current = null),
+                          () => undefined
+                        );
                       }}
                     >
                       <Plus />

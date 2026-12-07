@@ -93,8 +93,11 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-/** The business starter whose header menu is the issue's: Contact above Services, with Web under Services. */
-function project(): { s: ProjectState; nodeId: string } {
+/**
+ * The business starter whose header menu is the issue's: Contact above Services, with Web under Services, then `more`
+ * top-level links after About.
+ */
+function project(more = 0): { s: ProjectState; nodeId: string } {
   const s = createStarterState('business', 'Studio', false);
   const menu = headerMenu(s)!;
   const link = (id: string, label: string, sub = false): ListItem => ({
