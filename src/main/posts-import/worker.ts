@@ -1,7 +1,7 @@
 /**
  * Import reader (Electron utility process): reads a WordPress export, database dump or backup (Duplicator's, #3704, or
- * All-in-One WP Migration's, #3703), or a folder of Markdown posts, for the import, so the editor's main process never
- * parses a file from elsewhere. Started for each read by client.ts.
+ * All-in-One WP Migration's, #3703), a folder of Markdown posts, or a plain static website's folder (#4562), for the
+ * import, so the editor's main process never parses a file from elsewhere. Started for each read by client.ts.
  */
 import { throttledProgress, type ReadReply, type ReadRequest } from './client';
 import { readWordPress, type WordPressRead } from './wxr';
@@ -9,6 +9,7 @@ import { readWordPressDump } from './wordpress-dump';
 import { readDuplicator } from './duplicator-read';
 import { readWpressBackup } from './wpress-backup';
 import { readMarkdownFolder } from './folder';
+import { readStaticSite } from './static-site';
 import { BackupLocked, type NetworkRead, type ReportProgress, type SourcePost, type WordPressBackup } from './source';
 
 const port = (
@@ -26,24 +27,26 @@ port.on('message', async ({ data: m }) => {
     // and is ended (#3691).
     const progress = throttledProgress((p) => port.postMessage({ id: m.id, progress: p }));
     const source =
-      m.kind !== 'wordpress'
-        ? await readMarkdownFolder(m.path, m.pages, emit, progress, m.known)
-        : m.backup
-          ? await readBackup(m, m.backup, emit, progress)
-          : m.dump
-            ? await readWordPressDump(
-                m.path,
-                m.pages,
-                emit,
-                m.known,
-                !!m.withPages,
-                m.postTypes,
-                progress,
-                m.keeping,
-                undefined,
-                m.dump === true ? undefined : m.dump
-              )
-            : await readWordPress(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, m.zip);
+      m.kind === 'static-site'
+        ? await readStaticSite(m.path, m.pages, progress)
+        : m.kind !== 'wordpress'
+          ? await readMarkdownFolder(m.path, m.pages, emit, progress, m.known)
+          : m.backup
+            ? await readBackup(m, m.backup, emit, progress)
+            : m.dump
+              ? await readWordPressDump(
+                  m.path,
+                  m.pages,
+                  emit,
+                  m.known,
+                  !!m.withPages,
+                  m.postTypes,
+                  progress,
+                  m.keeping,
+                  undefined,
+                  m.dump === true ? undefined : m.dump
+                )
+              : await readWordPress(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, m.zip);
     // A network's backup or dump read for its sites (#3710, #4438): those, to choose one from.
     port.postMessage(
       'sites' in source

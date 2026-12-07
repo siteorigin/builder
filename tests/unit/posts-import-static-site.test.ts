@@ -1,0 +1,241 @@
+/**
+ * Import a plain static HTML website (#4562): a folder with its home page at its top, beside its other pages,
+ * stylesheets and pictures, read into pages (the home page as the old site's front page), their links between them, the
+ * pictures and files they use, and the stylesheets with the fonts and pictures they use; then planned into a project
+ * as one batch the engine accepts. Nothing in the folder changes, and what can't come is said.
+ */
+import { afterAll, describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { ProjectState, RichText } from '@shared/types';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
+import { validateOperation, type EditOperation } from '@shared/ops';
+import { redirectRecords } from '@shared/redirects';
+import { readStaticSite, decodePage, pageParts } from '../../src/main/posts-import/static-site';
+import { importedPageId, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
+import { postImportPreview } from '../../src/main/posts-import/preview';
+import { importedFolderId } from '../../src/main/posts-import/source';
+
+const scratch = mkdtempSync(join(tmpdir(), 'static-site-'));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+
+function write(root: string, rel: string, data: string | Buffer) {
+  mkdirSync(join(root, rel, '..'), { recursive: true });
+  writeFileSync(join(root, rel), data);
+}
+
+/** A small bakery's site, as made by hand: three pages, a stylesheet importing another, a font, pictures, a PDF. */
+function bakery(): string {
+  const root = mkdtempSync(join(scratch, 'bakery-'));
+  write(
+    root,
+    'index.html',
+    `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Riverside Bakery</title>
+<meta name="description" content="Fresh bread every morning.">
+<link rel="stylesheet" href="css/site.css"><link rel="stylesheet" href="css/gone.css"><link rel="stylesheet" href="https://fonts.example/x.css">
+<script src="js/app.js"></script></head>
+<body><nav><a href="index.html">Home</a> <a href="about.html">About</a></nav>
+<main><h1>Fresh bread</h1><p>See <a href="about.html">who we are</a>, our <a href="team/">team</a>, the <a href="menu.pdf">menu</a>,
+<a href="missing.html">old news</a>, <a href="../outside.html">elsewhere</a> and <a href="https://example.org/">friends</a>.</p>
+<img src="images/loaf.jpg" alt="A loaf"><img src="images/lost.jpg" alt="Lost"></main>
+<footer><p>Footer words</p></footer></body></html>`
+  );
+  write(
+    root,
+    'about.html',
+    `<html><head><title>About us</title></head><body><nav><a href="/">Home</a></nav><h1>About</h1><p>Back <a href="/">home</a> or to the <a href="team">team</a>.</p></body></html>`
+  );
+  write(root, 'team/index.html', `<html><body><h1>Our team</h1><p>Read our <a href="../about.html#history">history</a>.</p></body></html>`);
+  write(root, 'moved.html', `<html><head><meta http-equiv="refresh" content="0; url=about.html"></head><body></body></html>`);
+  write(
+    root,
+    'css/site.css',
+    `@import "print.css";\n@font-face { font-family: Brand; src: url("../fonts/brand.woff2") format("woff2"); }\nbody { background: url(../images/hero.jpg); }\n.x { background: url(data:image/png;base64,AAAA); }`
+  );
+  write(root, 'css/print.css', `@media print { .no { display: none } } .y { background: url('../images/missing-bg.png') }`);
+  write(root, 'fonts/brand.woff2', 'wOF2 font');
+  write(root, 'images/loaf.jpg', JPEG);
+  write(root, 'images/hero.jpg', JPEG);
+  write(root, 'menu.pdf', '%PDF-1.4');
+  write(root, 'js/app.js', 'console.log(1)');
+  write(root, 'robots.txt', 'User-agent: *');
+  return root;
+}
+
+/** Every file of a folder, with its bytes and when it was last changed. */
+const snapshot = (root: string) =>
+  readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => {
+      const p = join(e.parentPath, e.name);
+      return [p, readFileSync(p).toString('base64'), statSync(p).mtimeMs];
+    })
+    .sort();
+
+const words = (body: RichText) => body.map((b) => ('spans' in b ? b.spans.map((s) => s.text).join('') : 'assetId' in b ? `[${b.assetId}]` : ''));
+const linksOf = (body: RichText) => body.flatMap((b) => ('spans' in b ? b.spans.flatMap((s) => (s.link ? [[s.text, s.link]] : [])) : []));
+
+describe('reading a plain static website (#4562)', () => {
+  it('reads its pages, home page first, with their titles, text, links and old addresses', async () => {
+    const root = bakery();
+    const source = await readStaticSite(root, {});
+    expect(source.kind).toBe('static-site');
+    expect(source.posts).toEqual([]);
+    expect(source.siteKey).toMatch(/^folder:[0-9a-f]{24}$/);
+    const pages = source.pages!;
+    expect(pages.map((p) => [p.from, p.title, p.slug, p.oldPath, !!p.frontPage])).toEqual([
+      ['index.html', 'Riverside Bakery', 'home', '/', true],
+      ['about.html', 'About us', 'about', '/about.html', false],
+      ['team/index.html', 'Our team', 'team', '/team/', false]
+    ]);
+    const [home, about, team] = pages;
+    expect(home.seo).toEqual({ description: 'Fresh bread every morning.' });
+    // Its <main> alone: neither its navigation nor its footer.
+    expect(words(home.body)).toEqual([
+      'Fresh bread',
+      'See who we are, our team, the menu, old news, elsewhere and friends.',
+      expect.stringMatching(/^\[m\d+\]$/),
+      expect.stringMatching(/^\[m\d+\]$/)
+    ]);
+    expect(linksOf(home.body)).toEqual([
+      ['who we are', { type: 'page', target: 'page:html:about.html' }],
+      ['team', { type: 'page', target: 'page:html:team/index.html' }],
+      ['menu', { type: 'document', target: expect.stringMatching(/^m\d+$/) }],
+      ['friends', { type: 'url', target: 'https://example.org/' }]
+    ]);
+    expect(home.notes).toEqual(
+      expect.arrayContaining([
+        'The link “missing.html” was left as plain words: the folder has no page there.',
+        'The link “../outside.html” was left as plain words: it leads outside the chosen folder.'
+      ])
+    );
+    // A page without <main> is its body less its navigation; a link to the site's top, or a folder by its name, finds its page.
+    expect(words(about.body)).toEqual(['About', 'Back home or to the team.']);
+    expect(linksOf(about.body)).toEqual([
+      ['home', { type: 'page', target: 'page:html:index.html' }],
+      ['team', { type: 'page', target: 'page:html:team/index.html' }]
+    ]);
+    // Up a folder, to a section of another page: the page, opened at its top, with why.
+    expect(linksOf(team.body)).toEqual([['history', { type: 'page', target: 'page:html:about.html' }]]);
+    expect(team.notes.join(' ')).toMatch(/opens its page at the top/);
+    // The pictures and the PDF, found in the folder; the lost picture said to be missing.
+    const byRef = new Map(source.media.map((m) => [m.ref, m]));
+    expect(byRef.get('images/loaf.jpg')).toMatchObject({ path: join(root, 'images', 'loaf.jpg') });
+    expect(byRef.get('images/lost.jpg')).toMatchObject({ problem: 'it is not in the chosen folder' });
+    expect(byRef.get('/menu.pdf')).toMatchObject({ file: true, path: join(root, 'menu.pdf') });
+    // The stylesheets kept, and the font and picture they use; what is missing named.
+    expect(source.siteFiles!.stylesheets.map((s) => s.rel)).toEqual(['css/site.css', 'css/print.css']);
+    expect(source.siteFiles!.fonts.map((s) => s.rel)).toEqual(['fonts/brand.woff2']);
+    expect(source.siteFiles!.pictures.map((s) => s.rel)).toEqual(['images/hero.jpg']);
+    expect(source.siteFiles!.stylesheets[0]).toMatchObject({ path: join(root, 'css', 'site.css'), stamp: expect.any(String) });
+    const skipped = source.skipped.join('\n');
+    expect(skipped).toContain('moved.html: it only sends visitors on to about.html, so it is not a page of its own.');
+    expect(skipped).toContain('2 stylesheets (css/site.css, css/print.css): the imported pages take the theme’s design');
+    expect(skipped).toContain('1 stylesheet a page links that isn’t in the folder (css/gone.css).');
+    expect(skipped).toContain('images/missing-bg.png');
+    expect(skipped).toContain('1 script (js/app.js)');
+    expect(skipped).toContain('2 links lead to a page or file the folder doesn’t have, or outside it (missing.html, ../outside.html): their words are kept without the link.');
+    expect(skipped).toContain('1 other file that no page shows or links to (robots.txt): it stays in the folder.');
+  });
+
+  it('changes nothing in the folder, and follows no link out of it', async () => {
+    const root = bakery();
+    const outside = mkdtempSync(join(scratch, 'outside-'));
+    write(outside, 'secret.html', '<html><body><p>Secret</p></body></html>');
+    symlinkSync(join(outside, 'secret.html'), join(root, 'secret.html'));
+    symlinkSync(outside, join(root, 'elsewhere'));
+    const before = snapshot(root);
+    const source = await readStaticSite(root, {});
+    expect(source.pages!.map((p) => p.from)).not.toContain('secret.html');
+    expect(source.pages!.map((p) => p.from).join()).not.toMatch(/elsewhere/);
+    expect(source.skipped).toContain('2 links to files or folders elsewhere: links are not followed.');
+    expect(snapshot(root)).toEqual(before);
+  });
+
+  it('takes one page for a folder, says why a folder has no pages, and reads a page as it says it is written', async () => {
+    const root = mkdtempSync(join(scratch, 'two-'));
+    write(root, 'index.html', '<html><body><p>One</p></body></html>');
+    write(root, 'index.htm', '<html><body><p>Two</p></body></html>');
+    const source = await readStaticSite(root, {});
+    expect(source.pages!.map((p) => p.from)).toEqual(['index.html']);
+    expect(source.skipped).toContain('index.htm: the folder’s own page is index.html.');
+    const empty = mkdtempSync(join(scratch, 'empty-'));
+    write(empty, 'notes.txt', 'hi');
+    await expect(readStaticSite(empty, {})).rejects.toThrow(/has no web pages \(\.html files\) in it/);
+    // A page written in Latin-1 that says so, and one that doesn't.
+    const latin = Buffer.concat([Buffer.from('<meta charset="iso-8859-1"><p>Caf'), Buffer.from([0xe9]), Buffer.from('</p>')]);
+    expect(decodePage(latin)).toEqual({ text: expect.stringContaining('<p>Café</p>'), notUtf8: false });
+    expect(decodePage(Buffer.concat([Buffer.from('<p>Caf'), Buffer.from([0xe9]), Buffer.from('</p>')])).notUtf8).toBe(true);
+    // Its title from its <title>, its text from its <main>; a comment hides what it holds.
+    expect(pageParts('<title>A &amp; B</title><!-- <main>no</main> --><main><p>Yes</p></main>')).toMatchObject({
+      title: 'A & B',
+      body: '<p>Yes</p>'
+    });
+  });
+});
+
+describe('planning a plain static website into a project (#4562)', () => {
+  /** Apply a plan as the commit does, each picture and file standing in as a library file of its own. */
+  function commit(state: ProjectState, plan: ReturnType<typeof planPostImport>) {
+    expect(plan.problems).toEqual([]);
+    const assets = plan.media.map((m, i) => ({
+      id: `a_site${i}`,
+      name: m.key,
+      file: m.file ? `static/assets/menu${i}-1a2b3c4d.pdf` : `static/assets/img${i}-1a2b3c4d.jpg`,
+      mime: m.file ? 'application/pdf' : 'image/jpeg',
+      bytes: 10,
+      hash: `h${i}`,
+      kind: m.file ? ('document' as const) : ('image' as const),
+      createdAt: '2026-01-01T00:00:00.000Z'
+    }));
+    const ids = new Map(plan.media.map((m, i) => [m.key, assets[i].id]));
+    const ops = planOperations(plan, ids, assets).map((op) => {
+      const v = validateOperation(op);
+      expect(v).toMatchObject({ ok: true });
+      return (v as { op: EditOperation }).op;
+    });
+    return applyOperations(state, ops).state;
+  }
+
+  it('puts its home page into Home when asked, each other page at its address, its links to the pages they become', async () => {
+    const root = bakery();
+    const state = createStarterState('blank', 'Riverside Bakery', false);
+    const offered = planPostImport(state, await readStaticSite(root, {}), '2026-12-07');
+    // The home page is offered for Home, and goes there only when asked.
+    expect(offered.frontPage).toMatchObject({ title: 'Riverside Bakery', into: false });
+    expect(offered.collection.create).toBe(false);
+    const plan = selectPlan(planPostImport(state, await readStaticSite(root, {}), '2026-12-07', { frontPage: 'home' }), 'skip');
+    expect(plan.frontPage).toMatchObject({ into: true });
+    expect(plan.pages.map((p) => [p.from, p.route, p.redirectFrom ?? null])).toEqual([
+      ['index.html', '/', null],
+      ['about.html', '/about/', '/about.html'],
+      ['team/index.html', '/team/', null]
+    ]);
+    expect(plan.siteFiles?.stylesheets.map((s) => s.rel)).toEqual(['css/site.css', 'css/print.css']);
+    const after = commit(state, plan);
+    const realRoot = (await import('node:fs')).realpathSync(root);
+    const aboutId = importedPageId(`folder:${importedFolderId(realRoot)}`, 'about.html');
+    expect(after.pages[aboutId]).toMatchObject({ route: '/about/', title: 'About us' });
+    const home = after.pages[after.site.homePageId];
+    expect(home.importedFrom).toBe(importedPageId(`folder:${importedFolderId(realRoot)}`, 'index.html'));
+    // Home's links go to the pages made, by their IDs; the old address of a page is kept working.
+    expect(JSON.stringify(home.nodes)).toContain(`"target":"${aboutId}"`);
+    expect(redirectRecords(after).map((r) => r.from)).toContain('/about.html');
+    // The review says where it comes from and what it left out.
+    const preview = postImportPreview('p1', plan);
+    expect(preview.kind).toBe('static-site');
+    expect(preview.skipped.join('\n')).toContain('stylesheets');
+  });
+
+  it('brings the same pages again as the same pages, wherever they have moved', async () => {
+    const root = bakery();
+    const state = createStarterState('blank', 'Riverside Bakery', false);
+    const first = commit(state, selectPlan(planPostImport(state, await readStaticSite(root, {}), '2026-12-07'), 'skip'));
+    const again = selectPlan(planPostImport(first, await readStaticSite(root, {}), '2026-12-07'), 'skip');
+    expect(again.pages.every((p) => p.existing)).toBe(true);
+  });
+});

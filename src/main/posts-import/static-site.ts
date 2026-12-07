@@ -1,0 +1,538 @@
+/**
+ * A plain static HTML website (#4562): a folder whose top holds its home page (`index.html`) beside its other pages
+ * (`about.html`, `team/index.html`), stylesheets and pictures, as a site made by hand or by a tool that writes finished
+ * pages. Each page becomes a page of the project, its text read by the same HTML reader a WordPress post is (html.ts):
+ * from its `<main>` when it marks one, else its `<body>` less its navigation. Its title is its `<title>`, else its first
+ * heading, else its file's name. The home page is the old site's front page, which the author can put into Home
+ * (#2155); every other page goes at the address it had less its `.html` (`/about.html` becomes `/about/`), its old
+ * address kept working where it can be.
+ *
+ * Links between its pages go to the pages they become; pictures it shows and files it links to (a PDF menu, a
+ * recording) come from the folder into Assets, as a Markdown folder's do. Its stylesheets are not applied (the pages
+ * take the theme's design), but are kept in Assets in one ZIP file, and the fonts and pictures they use come into Assets
+ * on their own (plan.ts `siteFiles`). Scripts, forms and anything else are not converted. What was left out, and why, is
+ * said in the review and once the import is done. Nothing in the folder is changed, and nothing outside it is read.
+ */
+import { promises as fs } from 'node:fs';
+import { basename, join, posix } from 'node:path';
+import type { LinkValue, RichText } from '@shared/types';
+import { decodeEntities } from '@shared/html-entities';
+import { linkFromTarget, type RichPages } from '@shared/richtext';
+import { emptyReport, htmlToPlain, htmlToRichText } from './html';
+import { MediaTable, segmentsWithin } from './media';
+import { readContained } from './files';
+import { folderLookup, type PictureLookup } from './pictures';
+import { linkedFileFormat, pathExtension } from './file-formats';
+import {
+  MAX_EXPORT_BYTES,
+  MAX_IMPORT_PAGES,
+  MAX_PICTURE_BYTES,
+  importedFolderId,
+  overLimit,
+  type ParsedSource,
+  type ReportProgress,
+  type SiteFile,
+  type SourcePage
+} from './source';
+import { importedPageLink, linkNotes, pageLink, reportNotes, splitHref } from './notes';
+
+/** A page of the site, by its name's ending. */
+const PAGE = /\.html?$/i;
+/** A folder's own page, as a web server finds it at the folder's address. */
+const INDEX = /^index\.html?$/i;
+/** The most folders deep, below the site's top, that pages are looked for. */
+const MAX_DEPTH = 8;
+/** The most files and folders looked through: a folder with more is no hand-made site, and is read only so far. */
+const MAX_ENTRIES = 20_000;
+/** The largest page read, and the largest stylesheet. */
+const MAX_PAGE_BYTES = 2 * 1024 * 1024;
+const MAX_STYLESHEET_BYTES = 1024 * 1024;
+/** The most stylesheets kept, and fonts and pictures brought from them. */
+const MAX_SITE_FILES = 200;
+/** The most files a line of the review names. */
+const NAMED = 5;
+/** Fonts and pictures a stylesheet uses, by their names' endings: the kinds Assets takes. */
+const FONT = /\.(?:woff2?|ttf|otf)$/i;
+const CSS_PICTURE = /\.(?:jpe?g|png|webp|gif|avif|svg)$/i;
+
+/** A list of files for a line of the review: the first few, then how many more. */
+function named(files: readonly string[]): string {
+  const shown = files.slice(0, NAMED).join(', ');
+  return files.length > NAMED ? `${shown} and ${(files.length - NAMED).toLocaleString('en')} more` : shown;
+}
+
+const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
+
+/**
+ * A page's text, as its own `<meta charset>` says it is written, else UTF-8; `notUtf8` when its bytes were neither, and
+ * some of its letters may have come out wrong.
+ */
+export function decodePage(bytes: Buffer): { text: string; notUtf8: boolean } {
+  const strip = (t: string) => (t.charCodeAt(0) === 0xfeff ? t.slice(1) : t);
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return { text: strip(new TextDecoder('utf-16le').decode(bytes)), notUtf8: false };
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return { text: strip(new TextDecoder('utf-16be').decode(bytes)), notUtf8: false };
+  const head = bytes.subarray(0, 4096).toString('latin1');
+  const label = /<meta\b[^>]*?charset\s*=\s*["']?\s*([\w:.-]+)/i.exec(head)?.[1].toLowerCase();
+  if (label && !/^utf-?8$/.test(label)) {
+    try {
+      return { text: strip(new TextDecoder(label).decode(bytes)), notUtf8: false };
+    } catch {
+      // A name no decoder knows: read as UTF-8.
+    }
+  }
+  try {
+    return { text: strip(new TextDecoder('utf-8', { fatal: true }).decode(bytes)), notUtf8: false };
+  } catch {
+    return { text: strip(new TextDecoder('utf-8').decode(bytes)), notUtf8: true };
+  }
+}
+
+/** An element's attributes, as a tag writes them, by their names in lower case. */
+function attributes(tag: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const re = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  // The tag's name is no attribute.
+  const rest = tag.replace(/^<\s*[\w-]+/, '').replace(/\/?>$/, '');
+  for (let m = re.exec(rest); m; m = re.exec(rest)) {
+    const name = m[1].toLowerCase();
+    if (!Object.hasOwn(out, name)) out[name] = decodeEntities(m[2] ?? m[3] ?? m[4] ?? '');
+  }
+  return out;
+}
+
+/** The part of `html` between the first `<tag …>` and the `</tag>` after it, or null when it has none. */
+function inside(html: string, tag: string, last = false): string | null {
+  const open = new RegExp(`<${tag}\\b[^>]*>`, 'i').exec(html);
+  if (!open) return null;
+  const from = open.index + open[0].length;
+  const rest = html.slice(from);
+  const closes = [...rest.matchAll(new RegExp(`</${tag}\\s*>`, 'gi'))];
+  const close = last ? closes.at(-1) : closes[0];
+  return close ? rest.slice(0, close.index) : rest;
+}
+
+/** What a page holds for its import: its title, description, the HTML of its text, and where it sends visitors on. */
+export function pageParts(html: string): { title: string; description: string; body: string; refresh: string | null } {
+  // Comments hide what they hold: never a title, a text or a link.
+  const text = html.replace(/<!--[^]*?(?:-->|$)/g, '');
+  const head = inside(text, 'head') ?? '';
+  const title = htmlToPlain(inside(head || text, 'title') ?? '', { autop: false });
+  let description = '';
+  let refresh: string | null = null;
+  for (const m of (head || text).matchAll(/<meta\b[^>]*>/gi)) {
+    const a = attributes(m[0]);
+    if ((a.name ?? '').toLowerCase() === 'description' && !description) description = a.content?.replace(/\s+/g, ' ').trim() ?? '';
+    if ((a['http-equiv'] ?? '').toLowerCase() === 'refresh') {
+      const to = /url\s*=\s*['"]?([^'"]+)/i.exec(a.content ?? '')?.[1]?.trim();
+      if (to) refresh = to;
+    }
+  }
+  // Its own text: its <main> when it marks one; else its <body> (or all of it, less its <head>), less its navigation,
+  // which the site's menus are made of instead.
+  const main = inside(text, 'main');
+  const body =
+    main ??
+    (inside(text, 'body', true) ?? text.replace(/<head\b[^>]*>[^]*?<\/head\s*>/i, ''))
+      .replace(/<nav\b[^>]*>[^]*?<\/nav\s*>/gi, '')
+      .replace(/<(?:script|style|template|noscript)\b[^>]*>[^]*?<\/(?:script|style|template|noscript)\s*>/gi, '');
+  return { title, description: description.slice(0, 1000), body, refresh };
+}
+
+/** The local files a page names in its markup beside its text: its stylesheets and its scripts, as written. */
+function pageFiles(html: string): { stylesheets: string[]; scripts: string[] } {
+  const text = html.replace(/<!--[^]*?(?:-->|$)/g, '');
+  const stylesheets: string[] = [];
+  const scripts: string[] = [];
+  for (const m of text.matchAll(/<link\b[^>]*>/gi)) {
+    const a = attributes(m[0]);
+    if ((a.rel ?? '').toLowerCase().split(/\s+/).includes('stylesheet') && a.href) stylesheets.push(a.href.trim());
+  }
+  for (const m of text.matchAll(/<script\b[^>]*>/gi)) {
+    const src = attributes(m[0]).src?.trim();
+    if (src) scripts.push(src);
+  }
+  return { stylesheets, scripts };
+}
+
+/**
+ * The segments an address leads to from folder `dir` (segments from the top), `[]` for the top itself, or null when it
+ * leads outside it or can't be read safely (segmentsWithin, which gives null for the top too).
+ */
+function within(dir: string[], ref: string): string[] | null {
+  const segs = segmentsWithin(dir, ref);
+  if (segs) return segs;
+  // A file named in the top, from where the address leads: there only when the address is the top.
+  const probe = segmentsWithin(dir, `${ref}/x`);
+  return probe?.length === 1 && probe[0] === 'x' ? [] : null;
+}
+
+/** Whether `ref` names a file of the site rather than another site, an address of another kind, or the page itself. */
+const isLocal = (ref: string) => !!ref && !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref.trim());
+
+/** What a stylesheet uses: the stylesheets it imports, and the files its `url()`s name, as written. */
+function stylesheetRefs(css: string): { imports: string[]; urls: string[] } {
+  const text = css.replace(/\/\*[^]*?(?:\*\/|$)/g, '');
+  const imports: string[] = [];
+  for (const m of text.matchAll(/@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/gi)) imports.push(m[1]);
+  const urls: string[] = [];
+  for (const m of text.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)/gi)) {
+    const ref = (m[1] ?? m[2] ?? m[3] ?? '').trim();
+    if (ref && !imports.includes(ref)) urls.push(ref);
+  }
+  return { imports, urls };
+}
+
+/** A page found in the folder: where it is from the top, as segments and as a path. */
+interface Found {
+  rel: string;
+  dir: string[];
+  name: string;
+}
+
+/**
+ * Every page of the site under `root` (whose real path is `realRoot`), its home page first, and the other files there,
+ * looked through no deeper than MAX_DEPTH and no further than MAX_ENTRIES. Links are never followed, and nothing named
+ * with a leading dot (`.git`, `.DS_Store`) or kept by a package manager is a page or a file of the site.
+ */
+async function walk(
+  root: string,
+  skipped: string[],
+  progress?: ReportProgress
+): Promise<{ pages: Found[]; others: string[]; links: number; over: boolean }> {
+  const pages: Found[] = [];
+  const others: string[] = [];
+  let links = 0;
+  let looked = 0;
+  let over = false;
+  let deep = 0;
+  const queue: Array<{ dir: string[]; depth: number }> = [{ dir: [], depth: 0 }];
+  progress?.({ phase: 'folder', done: 0 });
+  while (queue.length && !over) {
+    const { dir, depth } = queue.shift()!;
+    let entries;
+    try {
+      entries = await fs.readdir(join(root, ...dir), { withFileTypes: true });
+    } catch (e) {
+      if (!dir.length) throw e;
+      skipped.push(`${dir.join('/')}/: it could not be looked through (${(e as NodeJS.ErrnoException).code ?? 'unreadable'}).`);
+      continue;
+    }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const e of entries) {
+      if (++looked > MAX_ENTRIES) {
+        over = true;
+        break;
+      }
+      if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+      const rel = [...dir, e.name].join('/');
+      if (e.isSymbolicLink()) links++;
+      else if (e.isDirectory()) {
+        if (depth < MAX_DEPTH) queue.push({ dir: [...dir, e.name], depth: depth + 1 });
+        else deep++;
+      } else if (e.isFile()) {
+        if (PAGE.test(e.name)) pages.push({ rel, dir, name: e.name });
+        else others.push(rel);
+      }
+    }
+    progress?.({ phase: 'folder', done: looked });
+  }
+  if (over) skipped.push(`Only the first ${MAX_ENTRIES.toLocaleString('en')} files and folders were looked through: the folder holds more.`);
+  if (deep) skipped.push(`${plural(deep, 'folder', 'folders')} more than ${MAX_DEPTH} levels deep: their pages were not looked for.`);
+  return { pages, others, links, over };
+}
+
+/**
+ * The plain static website in folder `root` (#4562), read for its import: its pages (the home page first), the pictures
+ * and files they use, its stylesheets and what they use, and what was left out. `pages` are the project's, so a link to
+ * one of them by its address stays one. Throws when the folder has no page to bring.
+ */
+export async function readStaticSite(root: string, pages: RichPages, progress?: ReportProgress): Promise<ParsedSource> {
+  const realRoot = await fs.realpath(root);
+  const label = basename(root);
+  const skipped: string[] = [];
+  const found = await walk(root, skipped, progress);
+  if (found.links) skipped.push(`${plural(found.links, 'link', 'links')} to files or folders elsewhere: links are not followed.`);
+  // The home page first (`index.html` before `index.htm`), then every other page, a folder's own page before the pages in it.
+  const order = (f: Found) => [f.dir.length === 0 && INDEX.test(f.name) ? 0 : 1, f.rel.toLowerCase()] as const;
+  const indexFirst = (a: Found, b: Found) => (a.name.toLowerCase() === 'index.html' ? -1 : b.name.toLowerCase() === 'index.html' ? 1 : 0);
+  found.pages.sort((a, b) => {
+    const [x, y] = [order(a), order(b)];
+    return x[0] - y[0] || (x[0] === 0 ? indexFirst(a, b) : 0) || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0);
+  });
+  // Only one page for each address: `index.htm` beside `index.html` is the same folder's, and the second is left out.
+  const byFile = new Map<string, string>();
+  const byFolder = new Map<string, string>();
+  const byStem = new Map<string, string>();
+  const chosen: Array<Found & { key: string }> = [];
+  for (const f of found.pages) {
+    const lower = f.rel.toLowerCase();
+    const folder = f.dir.join('/').toLowerCase();
+    if (INDEX.test(f.name) && byFolder.has(folder)) {
+      skipped.push(`${f.rel}: the folder’s own page is ${chosen.find((c) => c.key === byFolder.get(folder))!.rel}.`);
+      continue;
+    }
+    if (chosen.length >= MAX_IMPORT_PAGES) {
+      skipped.push(overLimit(found.pages.length - found.pages.indexOf(f), ['page', 'pages'], MAX_IMPORT_PAGES, null));
+      break;
+    }
+    const key = `html:${lower}`;
+    chosen.push({ ...f, key });
+    byFile.set(lower, key);
+    if (INDEX.test(f.name)) byFolder.set(folder, key);
+    else {
+      const stem = lower.replace(PAGE, '');
+      if (!byStem.has(stem)) byStem.set(stem, key);
+    }
+  }
+  if (!chosen.length) throw new Error(`${label} has no web pages (.html files) in it. Choose the folder that holds the site’s index.html.`);
+  const homeKey = byFolder.get('');
+
+  const lookup = folderLookup(root, realRoot);
+  const media = new MediaTable(lookup);
+  const out: SourcePage[] = [];
+  const stylesheetRefsOf = new Map<string, Set<string>>();
+  const scripts = new Set<string>();
+  const brokenLinks = new Set<string>();
+  let total = 0;
+
+  /** The page an address leads to from folder `dir`, by its key, or undefined when the folder has none there. */
+  const pageAt = (dir: string[], path: string): string | undefined => {
+    const segs = within(dir, path);
+    if (!segs) return undefined;
+    const rel = segs.join('/').toLowerCase();
+    // An address ending in a slash (or `.`, `..`) names a folder, whose own page it is.
+    const folder = !segs.length || /(?:^|\/)(?:\.\.?)?$/.test(path);
+    if (!folder && byFile.has(rel)) return byFile.get(rel);
+    if (byFolder.has(rel)) return byFolder.get(rel);
+    return folder ? undefined : byStem.get(rel);
+  };
+
+  for (const [i, f] of chosen.entries()) {
+    progress?.({ phase: 'files', done: i, total: chosen.length });
+    const notes: string[] = [];
+    let bytes: Buffer;
+    try {
+      bytes = await readContained(realRoot, join(root, f.rel), MAX_PAGE_BYTES);
+    } catch (e) {
+      skipped.push(`${f.rel}: ${(e as Error).message}`);
+      continue;
+    }
+    total += bytes.length;
+    if (total > MAX_EXPORT_BYTES) {
+      const rest = chosen.length - i;
+      skipped.push(`${rest === 1 ? f.rel : `${rest} pages, ${f.rel} among them`}: the site’s pages are larger than an import reads at once.`);
+      break;
+    }
+    const { text, notUtf8 } = decodePage(bytes);
+    if (notUtf8)
+      notes.push(
+        'It does not say how its text is written and is not UTF-8, so some of its letters may have come out wrong. Check its text.'
+      );
+    const parts = pageParts(text);
+    const files = pageFiles(text);
+    for (const s of files.stylesheets)
+      if (isLocal(s)) {
+        const at = splitHref(s).path;
+        const segs = segmentsWithin(f.dir, at);
+        const rel = segs ? segs.join('/') : at;
+        if (!stylesheetRefsOf.has(rel)) stylesheetRefsOf.set(rel, new Set());
+        stylesheetRefsOf.get(rel)!.add(f.rel);
+      }
+    for (const s of files.scripts)
+      if (isLocal(s)) scripts.add(segmentsWithin(f.dir, splitHref(s).path)?.join('/') ?? s);
+    const links = linkNotes();
+    /** Links named above whose words alone are kept, which the report's count then leaves out. */
+    let namedLost = 0;
+    const lost = (href: string, why: string): null => {
+      namedLost++;
+      links.add(href, `was left as plain words: ${why}`);
+      return null;
+    };
+    const link = (href: string, newTab: boolean, rel: string[] = []): LinkValue | null => {
+      const t = href.trim();
+      if (!t) return null;
+      // Another site's address, an email address or a phone number, kept as it is; a place on this page has none.
+      if (!isLocal(t)) {
+        const kept = linkFromTarget(t.startsWith('//') ? `https:${t}` : t, pages, newTab, rel);
+        if (!kept && t.startsWith('#') && t.length > 1) return lost(t, 'an imported page has no section to go to.');
+        return kept?.type === 'collection' || kept?.type === 'entry' || kept?.type === 'document' ? null : kept;
+      }
+      const { path, query, section } = splitHref(t);
+      const page = pageAt(f.dir, path);
+      if (page) return importedPageLink(page, t, query, section, newTab, links);
+      // A file the library takes (a PDF menu, a recording): it comes into Assets, and the link downloads it there.
+      const segs = within(f.dir, path);
+      if (segs?.length && linkedFileFormat(path))
+        return { type: 'document', target: media.fileKey(`/${segs.join('/')}`), ...(newTab ? { newTab: true } : {}) };
+      // One of the project's own pages, at that address (an import into a project that has it).
+      const own = path.startsWith('/') ? pageLink(path, t, query, section, pages, newTab, links) : null;
+      if (own) return own;
+      brokenLinks.add(t);
+      if (!segs) return lost(t, 'it leads outside the chosen folder.');
+      const ext = pathExtension(path);
+      return lost(t, !ext || PAGE.test(path) ? 'the folder has no page there.' : `the import doesn’t bring .${ext} files.`);
+    };
+    const report = emptyReport();
+    let body: RichText;
+    let unread = false;
+    try {
+      body = htmlToRichText(parts.body, { image: (img) => media.key(img.src, f.dir), link }, report);
+    } catch (e) {
+      body = [];
+      unread = true;
+      notes.push(`Its text could not be read: ${(e as Error).message}`);
+    }
+    // A page that only sends visitors on is no page of its own (an old address kept for another).
+    if (!unread && !body.length && parts.refresh) {
+      skipped.push(`${f.rel}: it only sends visitors on to ${parts.refresh.slice(0, 200)}, so it is not a page of its own.`);
+      continue;
+    }
+    report.droppedLinks = Math.max(0, report.droppedLinks - namedLost);
+    notes.push(...reportNotes(report), ...links.list());
+    const home = f.key === homeKey;
+    const stem = f.name.replace(PAGE, '');
+    const slug = home ? 'home' : INDEX.test(f.name) ? (f.dir.at(-1) ?? 'home') : stem;
+    // Its title, else its first heading, else its name.
+    const heading = /<h1\b[^>]*>([^]*?)<\/h1\s*>/i.exec(parts.body)?.[1];
+    const title =
+      parts.title ||
+      (heading ? htmlToPlain(heading, { autop: false }) : '') ||
+      (home ? label : slug.replace(/[-_]+/g, ' ').trim()) ||
+      'Untitled page';
+    // Where it was on the old site, as a browser asked for it: a folder's own page at the folder's address.
+    const at = INDEX.test(f.name) ? f.dir : [...f.dir, f.name];
+    const oldPath = `/${at.map(encodeURIComponent).join('/')}${INDEX.test(f.name) && f.dir.length ? '/' : ''}`;
+    out.push({
+      key: f.key,
+      postId: f.rel.toLowerCase(),
+      ...(unread ? { unread: true } : {}),
+      from: f.rel,
+      title: title.slice(0, 400),
+      slug,
+      draft: unread,
+      ...(unread ? { draftReason: 'its text could not be read' } : {}),
+      body,
+      oldPath,
+      ...(home ? { frontPage: true as const } : {}),
+      ...(parts.description ? { seo: { description: parts.description } } : {}),
+      notes
+    });
+  }
+  await media.resolve(progress);
+
+  const siteFiles = await readSiteFiles(lookup, realRoot, stylesheetRefsOf, skipped);
+  if (scripts.size)
+    skipped.push(
+      `${plural(scripts.size, 'script', 'scripts')} (${named([...scripts])}): the pages are made in SiteOrigin Builder, so the old site’s scripts don’t come with them.`
+    );
+  if (brokenLinks.size)
+    skipped.push(
+      `${plural(brokenLinks.size, 'link leads', 'links lead')} to a page or file the folder doesn’t have, or outside it (${named([...brokenLinks])}): ${brokenLinks.size === 1 ? 'its words are' : 'their words are'} kept without the link.`
+    );
+  // What no page shows or links to, and no stylesheet uses, stays in the folder: named, so nothing is lost unseen.
+  const used = new Set<string>([
+    ...media.items.flatMap((m) => (m.path ? [posix.normalize(relativeTo(root, m.path))] : [])),
+    ...siteFiles.stylesheets.map((s) => s.rel),
+    ...siteFiles.fonts.map((s) => s.rel),
+    ...siteFiles.pictures.map((s) => s.rel),
+    ...scripts
+  ]);
+  const unused = found.others.filter((o) => !used.has(o));
+  if (unused.length)
+    skipped.push(
+      `${plural(unused.length, 'other file', 'other files')} that no page shows or links to (${named(unused)}): ${unused.length === 1 ? 'it stays' : 'they stay'} in the folder.`
+    );
+  return {
+    kind: 'static-site',
+    label,
+    pictures: lookup.origin,
+    siteKey: `folder:${importedFolderId(realRoot)}`,
+    posts: [],
+    pages: out,
+    media: media.items,
+    skipped,
+    ...(siteFiles.stylesheets.length || siteFiles.fonts.length || siteFiles.pictures.length
+      ? { siteFiles: { stylesheets: siteFiles.stylesheets, fonts: siteFiles.fonts, pictures: siteFiles.pictures } }
+      : {})
+  };
+}
+
+/** `path` (inside `root`) from `root`, with forward slashes. */
+const relativeTo = (root: string, path: string) => posix.join(...path.slice(root.length).split(/[\\/]/).filter(Boolean));
+
+/**
+ * The site's own stylesheets its pages link (`linkedBy`: each by its path from the top, and the pages linking it), and
+ * those they import, kept for Assets as the review found each; and the fonts and pictures they use, brought on their
+ * own. One missing, or too large, is named in `skipped`.
+ */
+async function readSiteFiles(
+  lookup: PictureLookup,
+  realRoot: string,
+  linkedBy: Map<string, Set<string>>,
+  skipped: string[]
+): Promise<{ stylesheets: SiteFile[]; fonts: SiteFile[]; pictures: SiteFile[] }> {
+  const stylesheets: SiteFile[] = [];
+  const fonts: SiteFile[] = [];
+  const pictures: SiteFile[] = [];
+  const missing: string[] = [];
+  const missingUses: string[] = [];
+  const seen = new Set<string>();
+  const queue = [...linkedBy.keys()];
+  const find = async (rel: string, max: number): Promise<SiteFile | null> => {
+    const segs = segmentsWithin([], rel);
+    const at = segs && (await lookup.find(segs, max));
+    return at ? { rel: segs.join('/'), path: at.path, ...(at.stamp ? { stamp: at.stamp } : {}) } : null;
+  };
+  while (queue.length && stylesheets.length < MAX_SITE_FILES) {
+    const rel = queue.shift()!;
+    if (seen.has(rel.toLowerCase())) continue;
+    seen.add(rel.toLowerCase());
+    const file = await find(rel, MAX_STYLESHEET_BYTES);
+    if (!file) {
+      missing.push(rel);
+      continue;
+    }
+    stylesheets.push(file);
+    let css: string;
+    try {
+      css = decodePage(await readContained(realRoot, file.path, MAX_STYLESHEET_BYTES, file.stamp)).text;
+    } catch {
+      continue;
+    }
+    const dir = file.rel.split('/').slice(0, -1);
+    const refs = stylesheetRefs(css);
+    for (const r of refs.imports)
+      if (isLocal(r)) {
+        const segs = segmentsWithin(dir, splitHref(r).path);
+        if (segs) queue.push(segs.join('/'));
+      }
+    for (const r of refs.urls) {
+      if (!isLocal(r)) continue;
+      const path = splitHref(r).path;
+      const font = FONT.test(path);
+      if (!font && !CSS_PICTURE.test(path)) continue;
+      const segs = segmentsWithin(dir, path);
+      const into = font ? fonts : pictures;
+      const key = segs?.join('/');
+      if (!key || into.some((x) => x.rel === key)) continue;
+      if (into.length >= MAX_SITE_FILES) continue;
+      const got = await find(key, MAX_PICTURE_BYTES);
+      if (got) into.push(got);
+      else missingUses.push(key);
+    }
+  }
+  if (stylesheets.length)
+    skipped.push(
+      `${plural(stylesheets.length, 'stylesheet', 'stylesheets')} (${named(stylesheets.map((s) => s.rel))}): the imported pages take the theme’s design, so ${stylesheets.length === 1 ? 'it isn’t' : 'they aren’t'} applied. ${stylesheets.length === 1 ? 'It is' : 'They are'} kept in Assets, in ${WEBSITE_STYLESHEETS}${fonts.length || pictures.length ? `, and the ${[fonts.length ? 'fonts' : '', pictures.length ? 'pictures' : ''].filter(Boolean).join(' and ')} ${stylesheets.length === 1 ? 'it uses' : 'they use'} are added to Assets` : ''}.`
+    );
+  if (missing.length)
+    skipped.push(`${plural(missing.length, 'stylesheet', 'stylesheets')} a page links that ${missing.length === 1 ? 'isn’t' : 'aren’t'} in the folder (${named(missing)}).`);
+  if (missingUses.length)
+    skipped.push(
+      `${plural(missingUses.length, 'font or picture', 'fonts and pictures')} a stylesheet uses that ${missingUses.length === 1 ? 'isn’t' : 'aren’t'} in the folder, or ${missingUses.length === 1 ? 'is' : 'are'} too large (${named(missingUses)}).`
+    );
+  return { stylesheets, fonts, pictures };
+}
+
+/** The ZIP file in Assets that keeps a website's stylesheets (#4562), as the review and the summary name it. */
+export const WEBSITE_STYLESHEETS = 'Website stylesheets.zip';

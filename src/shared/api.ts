@@ -2214,9 +2214,10 @@ export interface SavedInsertResult extends ComponentImportResult {
 
 /**
  * Where posts are imported from (#399): a WordPress site (its export, .xml, a database dump, or a backup of it:
- * Duplicator's .zip, All-in-One WP Migration's .wpress) or a folder of Markdown posts.
+ * Duplicator's .zip, All-in-One WP Migration's .wpress), a folder of Markdown posts, or a plain static website's
+ * folder, whose pages alone are imported (#4562).
  */
-export type PostImportKind = 'wordpress' | 'markdown';
+export type PostImportKind = 'wordpress' | 'markdown' | 'static-site';
 
 /**
  * The steps of an import's read, in the order a read takes them (#3691): a reader skips those it has no use for, and
