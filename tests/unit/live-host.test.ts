@@ -2434,7 +2434,7 @@ function noteKeeper(opts: { timings?: Partial<LiveHostTimings> } = {}) {
     return result;
   };
   const notes: LiveHostNotes = {
-    list: async () => ({ ok: true, notes: { notes: [...kept], guestNotes: true, places: {} } }),
+    list: async () => ({ ok: true, notes: { notes: [...kept], guestNotes: true, places: {}, paths: {} } }),
     add: (_opening, author, draft, check) =>
       hold('add', [author, draft], check, () =>
         kept.unshift({

@@ -507,10 +507,10 @@ describe('a project too large for one frame, in parts (#3888)', () => {
       requestId: g.socket().last('rpc:request')!.requestId,
       method: 'notes.list',
       ok: true,
-      result: { notes: [], guestNotes: true, places: { n1: 'Home' } }
+      result: { notes: [], guestNotes: true, places: { n1: 'Home' }, paths: { n1: '/' } }
     });
-    // With where each note is, as the host names it: a viewer has no project to name it from.
-    expect(await notes).toEqual({ notes: [], guestNotes: true, places: { n1: 'Home' } });
+    // With where each note is, as the host names it, and its page's address (#4039): a viewer has no project to name it from.
+    expect(await notes).toEqual({ notes: [], guestNotes: true, places: { n1: 'Home' }, paths: { n1: '/' } });
   });
 
   for (const role of ['collaborator', 'copy-editor'] as const)

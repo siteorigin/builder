@@ -281,18 +281,50 @@
   // now on screen is left on that page (#1497). Where the browser has no Navigation API, a cheap look each half second
   // still catches it, without touching the site's code.
   let last = path();
+  // The page's title as last told, with its address (#4039): the viewer names the page a note is for by it. The bridge
+  // runs before the page's head is read, and a site's router sets the title after it moves, so it is looked at again.
+  // Told a moment after the last change, so a router that sets the title and moves in either order, or in steps, names
+  // the page it settled on with that page's own title.
+  let titled = '';
+  let titleTimer = 0;
+  const sendTitle = () => {
+    titleTimer = 0;
+    // Until the head is read the title is not yet the page's: DOMContentLoaded says it then.
+    if (document.readyState === 'loading') return;
+    // The viewer shows little of it: a page's title of any length is never sent whole.
+    const words = document.title.slice(0, 512);
+    const now = `${path()}\n${words}`;
+    if (now === titled) return;
+    titled = now;
+    window.parent.postMessage({ type: 'siteorigin-live:titled', path: path(), title: words }, viewer);
+  };
+  const title = () => {
+    clearTimeout(titleTimer);
+    titleTimer = setTimeout(sendTitle, 150);
+  };
   const ready = (id) => {
     last = path();
     window.parent.postMessage({ type: 'siteorigin-live:ready', path: last, ...(id === undefined ? {} : { id }) }, viewer);
+    title();
   };
   const moved = () => {
     if (path() !== last) ready();
   };
   ready();
   window.addEventListener('popstate', () => ready());
+  // The document's own title, once its head is read, is this page's: told at once.
+  document.addEventListener('DOMContentLoaded', () => {
+    clearTimeout(titleTimer);
+    sendTitle();
+  });
+  // A router sets the next page's title after it moves: a change to the head's title says so. Only the head is watched.
+  if (document.head) new MutationObserver(title).observe(document.head, { childList: true, subtree: true, characterData: true });
   // A page put back from the browser's back-forward cache runs no script again: it says it is there.
   window.addEventListener('pageshow', (event) => {
-    if (event.persisted) ready();
+    if (event.persisted) {
+      titled = '';
+      ready();
+    }
   });
   window.navigation?.addEventListener?.('currententrychange', moved);
   setInterval(moved, 500);

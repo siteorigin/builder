@@ -58,6 +58,7 @@ export const PREVIEW_ADMISSION_PATH = '/__siteorigin/admission';
 /** The messages between the viewer and the reload bridge in its preview frame (preview-bridge.js). */
 export const BRIDGE_MESSAGES = Object.freeze({
   ready: 'siteorigin-live:ready',
+  titled: 'siteorigin-live:titled',
   reload: 'siteorigin-live:reload',
   reloading: 'siteorigin-live:reloading',
   refused: 'siteorigin-live:refused',

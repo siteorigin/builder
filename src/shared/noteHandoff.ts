@@ -1,13 +1,14 @@
 import type { ProjectState } from '@shared/types';
 import { isShellPart, pagesShowing } from '@shared/page-shell';
-import { quoteNoteFeedback, type LiveNote, type NoteAuthorRole } from '@shared/live/notes';
+import { NOTE_PATH_MAX, quoteNoteFeedback, type LiveNote, type NoteAuthorRole } from '@shared/live/notes';
+import { PREVIEW_PATH_SCHEMA } from '@shared/live/messages';
 import { pageName } from '@shared/chatSuggestions';
 import { refExists, refLabel } from '@shared/model';
 import type { SeoHandoff } from '@shared/seoHandoff';
 import { entryNounLower, isReadOnlyCollection } from '@shared/content';
 import { normalizeRoute } from '@shared/routes';
 import { archivePages } from '@shared/archives';
-import { siteEntries } from '@shared/collections';
+import { isDraftEntry, siteEntries } from '@shared/collections';
 
 /**
  * Whether a note's element is still on its page as the page shows it: there, and in a header or footer it shows, in
@@ -119,4 +120,90 @@ export function placeAtPath(
   // An entry never has an address a page holds (siteEntries).
   const entry = siteEntries(state).find((e) => e.route === served);
   return entry ? { collectionId: entry.collection.settings.id, entryId: entry.entry.id, target: null } : undefined;
+}
+
+/**
+ * Where each note's page is in the preview, by the note's ID (#4039): a page the site has, a collection's entry, or the
+ * first page of a collection's index, at the address the preview serves it from, URL-encoded. A note is left out when
+ * its page, entry or collection is gone, or when what the preview shows at that address is something else (an archive
+ * page over a draft, an address another page holds), so a guest who follows it never lands on the wrong page.
+ */
+export function notePreviewPaths(
+  state: ProjectState,
+  notes: readonly Pick<LiveNote, 'id' | 'pageId' | 'collectionId' | 'entryId'>[]
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (notes.length === 0) return out;
+  const served = (route: string) => {
+    const pathname = new URL(route, 'http://preview.invalid').pathname;
+    return pathname.endsWith('/') ? pathname : `${pathname}/`;
+  };
+  // What the preview shows at an address, as placeAtPath finds it, worked out once for every note, and only when a
+  // note needs it: the archive pages and entries walk every collection's entries, on the host, each time notes are read.
+  const once = <T>(make: () => T) => {
+    let made: T | undefined;
+    return () => (made ??= make());
+  };
+  const archived = once(() => {
+    const archives = new Map<string, string>();
+    const indexes = new Map<string, string>();
+    for (const a of archivePages(state)) {
+      if (!archives.has(a.route)) archives.set(a.route, a.collectionId);
+      if (!a.term && a.page === 1 && !indexes.has(a.collectionId)) indexes.set(a.collectionId, a.route);
+    }
+    return { archives, indexes };
+  });
+  const pageAt = once(() => {
+    const at = new Map<string, string>();
+    for (const p of Object.values(state.pages)) {
+      const route = normalizeRoute(p.route);
+      if (!at.has(route)) at.set(route, p.id);
+    }
+    return at;
+  });
+  const entries = once(() => {
+    const routes = new Map<string, { route: string; draft: boolean }>();
+    const at = new Map<string, string>();
+    for (const e of siteEntries(state)) {
+      const key = `${e.collection.settings.id}\n${e.entry.id}`;
+      routes.set(key, { route: e.route, draft: isDraftEntry(e.entry) });
+      if (!at.has(e.route)) at.set(e.route, key);
+    }
+    return { routes, at };
+  });
+  const listed = new Set(state.site.pageOrder);
+  const homeId = state.site.homePageId;
+  for (const note of notes) {
+    let route: string | undefined;
+    let shows: (decoded: string, pathname: string) => boolean;
+    if (note.pageId !== undefined) {
+      const id = note.pageId;
+      const page = Object.hasOwn(state.pages, id) && listed.has(id) ? state.pages[id] : undefined;
+      route = page?.route;
+      // Only a draft (never the home page) can have an archive page written over it (archivePages).
+      const coverable = page?.draft === true && id !== homeId;
+      shows = (decoded, pathname) => !(coverable && archived().archives.has(decoded)) && pageAt().get(normalizeRoute(pathname)) === id;
+    } else if (note.collectionId !== undefined && note.entryId !== undefined) {
+      const key = `${note.collectionId}\n${note.entryId}`;
+      const entry = entries().routes.get(key);
+      route = entry?.route;
+      // An entry never has an address a page holds (siteEntries); only a draft one can have an archive page over it.
+      shows = (decoded) => !(entry?.draft && archived().archives.has(decoded)) && entries().at.get(decoded) === key;
+    } else if (note.collectionId !== undefined) {
+      const id = note.collectionId;
+      route = archived().indexes.get(id);
+      shows = (decoded) => archived().archives.get(decoded) === id;
+    } else continue;
+    if (route === undefined) continue;
+    let path: string;
+    let decoded: string;
+    try {
+      path = served(route);
+      decoded = decodeURIComponent(path);
+    } catch {
+      continue;
+    }
+    if (path.length <= NOTE_PATH_MAX && PREVIEW_PATH_SCHEMA.safeParse(path).success && shows(decoded, path)) out[note.id] = path;
+  }
+  return out;
 }

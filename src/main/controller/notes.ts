@@ -4,7 +4,7 @@
  */
 import { homedir } from 'node:os';
 import type { ElementRef } from '@shared/types';
-import { notePlaceLabel } from '@shared/noteHandoff';
+import { notePlaceLabel, notePreviewPaths } from '@shared/noteHandoff';
 import { ProjectSession } from '../project/session';
 import { MAX_MESSAGE_LENGTH } from '@shared/live/limits';
 import type { RpcError } from '@shared/live/messages';
@@ -71,7 +71,7 @@ export class PinnedNotes {
     const state = held.session.state;
     const places: Record<string, string> = {};
     for (const note of notes.notes) places[note.id] = fitNotePlace(notePlaceLabel(state, note));
-    return { ...notes, places };
+    return { ...notes, places, paths: notePreviewPaths(state, notes.notes) };
   }
 
   /** Whether the notes read for an opening are still that opening's, and it is still the one open. */

@@ -821,7 +821,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       const reopened = await s.host.next('rpc:request');
       expect(reopened.method).toBe('notes.list');
       answer(reopened.requestId, 'notes.list', { notes: [note('n1', '<b>Check</b> the price')], guestNotes: true });
-      await poll(async () => !!(await s.tab.textContent('#note-where'))?.includes('/about/'), 'the note pinned to the page shown');
+      await poll(async () => !!(await s.tab.textContent('#note-where'))?.includes('(About)'), 'the note pinned to the page shown');
       await s.tab.fill('#note-text', '  Swap   this hero photo ');
       expect(await s.tab.textContent('#note-length')).toBe('20/280');
       await s.tab.click('#note-send');
@@ -1025,13 +1025,13 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
         await s.tab.click('#notes-button');
         answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed(true));
       }
-      await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (/)', 'the note still on Home');
+      await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (Home)', 'the note still on Home');
       await s.tab.waitForSelector('#note-pin:not([disabled])');
       await s.tab.click('#note-pin');
       await frame.waitForSelector('html[data-siteorigin-pointing]', { state: 'attached' });
       await frame.click('#go');
       await poll(
-        async () => !!(await s.tab.textContent('#note-error'))?.includes('This note is for /'),
+        async () => !!(await s.tab.textContent('#note-error'))?.includes('This note is for Home.'),
         'the guest told the note is for Home'
       );
       expect(await s.tab.isVisible('#note-pinned')).toBe(false);
@@ -1041,10 +1041,313 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await frame.waitForSelector('html[data-siteorigin-pointing]', { state: 'attached' });
       await frame.click('#go');
       await s.tab.waitForSelector('#note-pinned:not([hidden])');
-      expect(await s.tab.textContent('#note-where')).toBe('Leave a note on this page (/about/)');
+      expect(await s.tab.textContent('#note-where')).toBe('Leave a note on this page (About)');
       // Removed, the pin goes and the note is on the page as a whole.
       await s.tab.click('#note-unpin');
       expect(await s.tab.isVisible('#note-pinned')).toBe(false);
+    } finally {
+      await s.done();
+    }
+  });
+
+  it('goes to a note’s page when the guest clicks it, at its width, and stops following the host there (#4039)', async () => {
+    const s = await scene({
+      site: new Map([
+        ['/', page('Home')],
+        ['/about/', page('About')],
+        ['/blog/kiln/', page('New kiln')],
+        ['/plain/', '<!doctype html><html><head></head><body><h1>Plain</h1></body></html>']
+      ])
+    });
+    try {
+      const guestId = await ask(s);
+      const answer = (requestId: string, method: string, result: unknown) =>
+        s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
+      const note = (id: string, text: string, extra: Record<string, unknown> = {}) => ({
+        id,
+        text,
+        authorName: 'Bo',
+        authorRole: 'viewer',
+        createdAt: Date.now() - 120_000,
+        pageId: 'pg_about',
+        target: null,
+        resolved: false,
+        ...extra
+      });
+      const listed = {
+        notes: [
+          note('n1', 'Too tight', { viewportWidth: 390 }),
+          note('n2', 'Swap the photo', { pageId: undefined, collectionId: 'posts', entryId: 'en_kiln', viewportWidth: 1000 }),
+          note('n3', 'Old page', { pageId: 'pg_gone' }),
+          note('n4', 'Plain words', { pageId: 'pg_plain' })
+        ],
+        guestNotes: true,
+        places: { n1: 'About', n2: 'New kiln in Blog', n3: 'A page since deleted', n4: 'Plain' },
+        paths: { n1: '/about/', n2: '/blog/kiln/', n4: '/plain/' }
+      };
+      let frame = await admit(s, guestId);
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed);
+      expect(await s.tab.isChecked('#follow')).toBe(true);
+      await s.tab.click('#notes-button');
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed);
+      await poll(async () => (await s.tab.locator('#note-list li').count()) === 4, 'the notes');
+      await poll(
+        async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (Home)',
+        'the page named by its title'
+      );
+      // A note whose page the preview shows is a button; one whose page has gone is only read.
+      expect(await s.tab.locator('#note-list .note-go').count()).toBe(3);
+      const gone = s.tab.locator('#note-list li', { hasText: 'Old page' });
+      expect(await gone.locator('button').count()).toBe(0);
+      expect(await gone.locator('.note-text').textContent()).toBe('Old page');
+
+      // By keyboard: the frame goes to About at the note's preset width, and no longer follows the host.
+      await s.tab.focus('.note-go[data-note-id="n1"]');
+      await s.tab.keyboard.press('Enter');
+      await frame.waitForFunction(`document.querySelector('h1')?.textContent === 'About'`).catch(() => null);
+      frame = await preview(s);
+      await poll(async () => (await frame.textContent('h1').catch(() => null)) === 'About', 'the frame on About');
+      expect(await s.tab.isChecked('#follow')).toBe(false);
+      await s.tab.waitForSelector('#live-session[data-frame-width="390"]', { state: 'attached' });
+      expect(await s.tab.getAttribute('[data-viewport="mobile"]', 'aria-pressed')).toBe('true');
+      await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (About)', 'the note on About');
+      // The notes stay open beside the page on a wide screen, and the guest is still on the note they clicked.
+      expect(await s.tab.isVisible('#notes')).toBe(true);
+      expect(await s.tab.evaluate(`document.activeElement?.dataset?.noteId`)).toBe('n1');
+
+      // The host moves on: the guest stays where the note took them.
+      s.host.send('host-to-relay', {
+        type: 'presence:update',
+        presence: { pageId: 'pg_home', viewportWidth: 1280, selection: null, previewPath: '/' }
+      });
+      await wait(300);
+      expect(await (await preview(s)).textContent('h1')).toBe('About');
+
+      // A width that is no preset leaves the guest's own: the frame goes to the entry at the width it was at.
+      await s.tab.click('.note-go[data-note-id="n2"]');
+      await poll(async () => (await (await preview(s)).textContent('h1').catch(() => null)) === 'New kiln', 'the frame on the entry');
+      expect(await s.tab.getAttribute('#live-session', 'data-frame-width')).toBe('390');
+
+      // A page with no title of its own is named by its address.
+      await s.tab.click('.note-go[data-note-id="n4"]');
+      await poll(async () => (await (await preview(s)).textContent('h1').catch(() => null)) === 'Plain', 'the frame on Plain');
+      await poll(
+        async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (/plain/)',
+        'the page named by its address'
+      );
+
+      // The host changes the site: with the notes open, they are read again, so a page that moved is gone where it was.
+      s.host.send('host-to-relay', { type: 'preview:reload' });
+      const reread = await s.host.next('rpc:request');
+      expect(reread.method).toBe('notes.list');
+      answer(reread.requestId, 'notes.list', { ...listed, paths: { n2: '/blog/kiln/' } });
+      await poll(async () => (await s.tab.locator('#note-list .note-go').count()) === 1, 'the moved pages no longer a way there');
+    } finally {
+      await s.done();
+    }
+  });
+
+  it('keeps the page on screen when a note is clicked while the host is away, and goes there once they are back (#4039)', async () => {
+    const s = await scene();
+    try {
+      const guestId = await ask(s);
+      const answer = (requestId: string, method: string, result: unknown) =>
+        s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
+      const listed = {
+        notes: [
+          {
+            id: 'n1',
+            text: 'Too tight',
+            authorName: 'Bo',
+            authorRole: 'viewer',
+            createdAt: Date.now(),
+            pageId: 'pg_about',
+            target: null,
+            resolved: false
+          }
+        ],
+        guestNotes: true,
+        places: { n1: 'About' },
+        paths: { n1: '/about/' }
+      };
+      const frame = await admit(s, guestId);
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed);
+      await s.tab.click('#notes-button');
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed);
+      s.host.close();
+      await s.tab.waitForSelector('#connection[data-state="host-away"]');
+      const asked = s.server.asked.length;
+      // The preview can't open a page now: the one on screen stays, and nothing is asked of the host's server.
+      await s.tab.click('.note-go[data-note-id="n1"]');
+      await wait(300);
+      expect(await frame.textContent('h1')).toBe('Home');
+      expect(s.server.asked.slice(asked)).toEqual([]);
+      expect(await s.tab.isChecked('#follow')).toBe(false);
+      // Notes closed and opened again meanwhile ask the frame where it is: the page waiting to open is kept.
+      await s.tab.click('#notes-close');
+      await s.tab.click('#notes-button');
+      await wait(300);
+      expect(await frame.textContent('h1')).toBe('Home');
+
+      s.host = (await reconnectHost(relay, s.room.roomId, s.room.keys)).host;
+      await s.tab.waitForSelector('#connection[data-state="live"]');
+      await poll(
+        async () => (await (await preview(s)).textContent('h1').catch(() => null)) === 'About',
+        'the note’s page once the host is back'
+      );
+    } finally {
+      await s.done();
+    }
+  });
+
+  it('keeps a note clicked while the host is away over the frame’s own way back to its page (#4039)', async () => {
+    const s = await scene({
+      site: new Map([
+        ['/', page('Home', '<a id="plain" href="/notes.txt">Plain</a>')],
+        ['/about/', page('About')],
+        ['/notes.txt', 'Plain notes']
+      ])
+    });
+    try {
+      const guestId = await ask(s);
+      const answer = (requestId: string, method: string, result: unknown) =>
+        s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
+      const listed = {
+        notes: [
+          {
+            id: 'n1',
+            text: 'Too tight',
+            authorName: 'Bo',
+            authorRole: 'viewer',
+            createdAt: Date.now(),
+            pageId: 'pg_about',
+            target: null,
+            resolved: false
+          }
+        ],
+        guestNotes: true,
+        places: { n1: 'About' },
+        paths: { n1: '/about/' }
+      };
+      const frame = await admit(s, guestId);
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed);
+      await s.tab.click('#notes-button');
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed);
+      await s.tab.waitForSelector('.note-go[data-note-id="n1"]');
+      // A page with no bridge to reload it: a change the host makes points the frame at its page again, after a wait.
+      await frame.click('#plain');
+      await poll(async () => frame.url() === `${s.previewOrigin}/notes.txt`, 'the plain page');
+      // A click in the site puts Notes away: they are opened again, still listing the note.
+      if (await s.tab.isHidden('#notes')) await s.tab.click('#notes-button');
+      await s.tab.waitForSelector('.note-go[data-note-id="n1"]');
+      s.host.send('host-to-relay', { type: 'preview:reload' });
+      s.host.close();
+      await s.tab.waitForSelector('#connection[data-state="host-away"]');
+      await s.tab.click('.note-go[data-note-id="n1"]');
+      // Past that wait, the page the guest chose is still the one the frame goes to once the host is back.
+      await wait(2000);
+      s.host = (await reconnectHost(relay, s.room.roomId, s.room.keys)).host;
+      await s.tab.waitForSelector('#connection[data-state="live"]');
+      await poll(async () => frame.url() === `${s.previewOrigin}/about/`, 'the note’s page once the host is back');
+      expect(await frame.textContent('h1')).toBe('About');
+    } finally {
+      await s.done();
+    }
+  });
+
+  it('opens a note’s page chosen while a new grant’s cookie is on its way only once it has come (#4039)', async () => {
+    const s = await scene();
+    try {
+      const guestId = await ask(s);
+      const answer = (requestId: string, method: string, result: unknown) =>
+        s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
+      const listed = {
+        notes: [
+          {
+            id: 'n1',
+            text: 'Too tight',
+            authorName: 'Bo',
+            authorRole: 'viewer',
+            createdAt: Date.now(),
+            pageId: 'pg_about',
+            target: null,
+            resolved: false
+          }
+        ],
+        guestNotes: true,
+        places: { n1: 'About' },
+        paths: { n1: '/about/' }
+      };
+      const frame = await admit(s, guestId);
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed);
+      await s.tab.click('#notes-button');
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed);
+      await s.tab.waitForSelector('.note-go[data-note-id="n1"]');
+      // The host makes the guest a copy editor: the new grant's cookie is held back from the page until released.
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let redeemed: number | null = null;
+      await s.tab.route(`${s.previewOrigin}/__siteorigin/admission`, async (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        const response = await route.fetch();
+        redeemed = response.status();
+        await gate;
+        await route.fulfill({ response });
+      });
+      s.host.send('host-to-relay', { type: 'guest:set-role', guestId, role: 'copy-editor' });
+      for (let i = 0; i < 200 && redeemed === null; i++) await wait(25);
+      expect(redeemed).toBe(204);
+      await s.tab.click('.note-go[data-note-id="n1"]');
+      // Notes closed and opened again ask the frame where it is, and its answer opens nothing under the old cookie.
+      await s.tab.click('#notes-close');
+      await s.tab.click('#notes-button');
+      await wait(300);
+      expect(await s.tab.getAttribute('iframe', 'src')).toBe(`${s.previewOrigin}/`);
+      expect(await frame.textContent('h1')).toBe('Home');
+      release();
+      await poll(async () => frame.url() === `${s.previewOrigin}/about/`, 'the note’s page once the cookie has come');
+      expect(await frame.textContent('h1')).toBe('About');
+    } finally {
+      await s.done();
+    }
+  });
+
+  it('closes the notes when the guest goes to a note’s page on a phone, so the page is seen (#4039)', async () => {
+    const s = await scene();
+    try {
+      await s.tab.setViewportSize({ width: 390, height: 800 });
+      const guestId = await ask(s);
+      const answer = (requestId: string, method: string, result: unknown) =>
+        s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
+      const listed = {
+        notes: [
+          {
+            id: 'n1',
+            text: 'Too tight',
+            authorName: 'Bo',
+            authorRole: 'viewer',
+            createdAt: Date.now(),
+            pageId: 'pg_about',
+            target: null,
+            resolved: false,
+            viewportWidth: 834
+          }
+        ],
+        guestNotes: true,
+        places: { n1: 'About' },
+        paths: { n1: '/about/' }
+      };
+      await admit(s, guestId);
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed);
+      // On a phone, Notes is among the view options.
+      await s.tab.click('#bar-more');
+      await s.tab.click('#notes-button');
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed);
+      await s.tab.click('.note-go[data-note-id="n1"]');
+      await poll(async () => (await (await preview(s)).textContent('h1').catch(() => null)) === 'About', 'the frame on About');
+      expect(await s.tab.isVisible('#notes')).toBe(false);
+      expect(await s.tab.getAttribute('#live-session', 'data-frame-width')).toBe('834');
+      expect(await s.tab.evaluate(`document.activeElement?.id`)).toBe('bar-more');
     } finally {
       await s.done();
     }
@@ -1069,7 +1372,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await frame.evaluate(`go('/about/')`);
       await s.tab.waitForSelector('#notes:not([hidden])[data-pinning="false"]');
       await frame.waitForSelector('html:not([data-siteorigin-pointing])', { state: 'attached' });
-      expect(await s.tab.textContent('#note-where')).toBe('Leave a note on this page (/)');
+      expect(await s.tab.textContent('#note-where')).toBe('Leave a note on this page (Home)');
       expect(await s.tab.isVisible('#note-pinned')).toBe(false);
     } finally {
       await s.done();
@@ -1087,12 +1390,12 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await s.tab.uncheck('#follow');
       await s.tab.click('#notes-button');
       answer((await s.host.next('rpc:request')).requestId, 'notes.list', { notes: [], guestNotes: true });
-      await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (/)', 'the note on the home page');
+      await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (Home)', 'the note on the home page');
 
       // The router moves to About with Notes open: the bridge's half-second look is held, so only the Navigation API
       // can tell the viewer, and it does before the guest can start writing.
       await frame.evaluate(`go('/about/')`);
-      await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (/about/)', 'the note on About');
+      await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (About)', 'the note on About');
       await s.tab.fill('#note-text', 'Shorter heading');
       await s.tab.click('#note-send');
       const add = await s.host.next('rpc:request');
@@ -1106,14 +1409,14 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await frame.evaluate(`go('/')`);
       await poll(async () => (await frame.evaluate<string>(`location.pathname`)) === '/', 'the router back home');
       await wait(100);
-      expect(await s.tab.textContent('#note-where')).toBe('Leave a note on this page (/about/)');
+      expect(await s.tab.textContent('#note-where')).toBe('Leave a note on this page (About)');
       await s.tab.click('#note-send');
       const kept = await s.host.next('rpc:request');
       expect(kept).toMatchObject({ method: 'notes.add', args: [{ text: 'Bigger logo', previewPath: '/about/' }] });
       answer(kept.requestId, 'notes.add', { kept: true });
       // The next note is for Home, where the router went meanwhile.
       await poll(
-        async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (/)',
+        async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (Home)',
         'the next note on the home page'
       );
     } finally {
@@ -1140,7 +1443,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await s.tab.click('#notes-button');
       await s.tab.fill('#note-text', 'Shorter heading');
       answer((await s.host.next('rpc:request')).requestId, 'notes.list', { notes: [], guestNotes: true });
-      await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (/about/)', 'the note on About');
+      await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (About)', 'the note on About');
       await s.tab.click('#note-send');
       expect(await s.host.next('rpc:request')).toMatchObject({
         guestId,
@@ -1185,7 +1488,10 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(await s.tab.getAttribute('#note-text', 'readonly')).not.toBeNull();
       expect(await s.tab.isDisabled('#note-send')).toBe(true);
       // A page whose bridge never answers is taken as it last said, after a moment.
-      await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (/)', 'the unanswered ask given up');
+      await poll(
+        async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (Home)',
+        'the unanswered ask given up'
+      );
       expect(await s.tab.getAttribute('#note-text', 'readonly')).toBeNull();
 
       // Asked again on opening, the frame loads About before Home answers: About is asked, answers, and the note is for it.
@@ -1196,7 +1502,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await frame.evaluate(`location.href = '/about/'`);
       const about = await preview(s);
       await poll(async () => (await about.evaluate<number>(`window.__asks?.length ?? 0`).catch(() => 0)) === 1, 'About asked');
-      await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (/about/)', 'the note on About');
+      await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (About)', 'the note on About');
       await s.tab.fill('#note-text', 'Shorter heading');
       await s.tab.click('#note-send');
       expect(await s.host.next('rpc:request')).toMatchObject({
