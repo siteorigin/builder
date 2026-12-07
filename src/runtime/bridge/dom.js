@@ -370,8 +370,18 @@ export function rectOf(el) {
   return { x: r.left, y: r.top, width: r.width, height: r.height };
 }
 
-/** Whether the page lays an element out at all: one under display:none, on itself or around it, has no box. */
-const laidOut = (el) => Element.prototype.getClientRects.call(el).length > 0;
+/** Whether the page lays an element out and paints it: one under display:none (on itself or around it) has no box, and
+ *  one under content-visibility:hidden (hidden="until-found" included) is laid out but not shown. */
+const laidOut = (el) => Element.prototype.getClientRects.call(el).length > 0 && el.checkVisibility?.() !== false;
+/** Whether `el`, laid out as its children inside `host`, is in what `host` shows: not in a closed disclosure's body, nor
+ *  in one whose content the page skips (content-visibility:hidden on `host` itself). */
+function shownIn(el, host) {
+  if (getComputedStyle(host).contentVisibility === 'hidden') return false;
+  if (host.tagName !== 'DETAILS' || host.open) return true;
+  let child = el;
+  while (child.parentElement !== host) child = child.parentElement;
+  return child.tagName === 'SUMMARY' && child === host.querySelector(':scope > summary');
+}
 /** The box an element's content is laid out in: its nearest ancestor that is not laid out as its children. */
 function boxHost(el) {
   let p = el.parentElement;
@@ -409,7 +419,7 @@ export function anchorOf(el) {
     return { x: r.left, y: r.top, width: r.width, height: r.height };
   }
   const host = boxHost(el);
-  if (!host || !laidOut(host)) return null;
+  if (!host || !laidOut(host) || !shownIn(el, host)) return null;
   // Text straight inside it shows, which the boxes of its children leave out.
   const range = document.createRange();
   range.selectNodeContents(el);

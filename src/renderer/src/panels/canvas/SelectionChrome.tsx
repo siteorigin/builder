@@ -250,6 +250,7 @@ export function SelectionChip({
   sib,
   axis,
   canMove,
+  gripless = false,
   editing,
   onMore,
   more,
@@ -276,6 +277,8 @@ export function SelectionChip({
   /** Which way the siblings sit on the page being previewed: what Move up and Move down are called. */
   axis: MoveAxis;
   canMove: boolean;
+  /** The selection shows nowhere on the page with a box of its own to drag from (#4515): it is moved with the arrows. */
+  gripless?: boolean;
   editing: boolean;
   onMore: (el: HTMLElement, focusLast?: boolean) => void;
   more: MenuTriggerProps;
@@ -376,7 +379,7 @@ export function SelectionChip({
   const fixed = !!snapState && heldByLock(snapState, t, group);
   const canReorder = structural && !fixed && !!sib && sib.count > 1;
   // A drag takes it among its siblings, or (a lone card in a column too) to another place on the page.
-  const canGrip = canReorder || (structural && !fixed && canMove);
+  const canGrip = !gripless && (canReorder || (structural && !fixed && canMove));
   const canUp = group ? group.indexes[0] > 0 : !!sib && sib.index > 0;
   const canDown = group ? group.indexes[group.indexes.length - 1] < group.list.length - 1 : !!sib && sib.index < sib.count - 1;
   const canPrev = !!item && !stepBlocked?.prev && !!stepItem(item.parts, item.n, -1);

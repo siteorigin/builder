@@ -339,7 +339,7 @@
     border-radius: 1px;
   }
   .ov-selected.hairline.dim {
-    opacity: 0.6;
+    background: color-mix(in srgb, var(--select) 50%, #fff);
   }
   .ov-selected.moving {
     box-shadow:
@@ -376,6 +376,7 @@
     .ov-selected.hairline.moving {
       forced-color-adjust: none;
       background: SelectedItem;
+      box-shadow: none;
       outline: 1px solid Canvas;
       outline-offset: 0;
     }

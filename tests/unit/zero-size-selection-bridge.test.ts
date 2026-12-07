@@ -31,6 +31,10 @@ const FRAME = `<!doctype html><html><head><style>body{margin:0}section{height:10
 <section style="height:1500px">Long</section>
 <div style="display:contents" data-so-ctx="page:home" data-so-node="far"></div>
 <section style="height:1500px">End</section>
+<details><summary>More</summary><div style="display:contents" data-so-ctx="page:home" data-so-node="indetails"></div></details>
+<div style="content-visibility:hidden"><div style="display:contents" data-so-ctx="page:home" data-so-node="skipped"></div></div>
+<div data-so-ctx="page:home" data-so-node="twin" style="height:20px">Full</div>
+<div style="display:contents" data-so-ctx="page:home" data-so-node="twin"></div>
 </main>
 <script type="module" src="/bridge.js"></script></body></html>`;
 
@@ -115,7 +119,8 @@ describe.skipIf(!browserInstalled)('a selected element with no size (#4515)', ()
   });
 
   it('reports nothing for an element hidden with display:none, on itself or around it', async () => {
-    for (const node of ['gone', 'inner', 'hiddenwrap']) {
+    // Nor for one in a closed disclosure's body, or in content the page skips, which are laid out around it but not shown.
+    for (const node of ['gone', 'inner', 'hiddenwrap', 'indetails', 'skipped']) {
       await select(node);
       await expect.poll(() => selectedFor(node)).toEqual([]);
     }
@@ -132,6 +137,16 @@ describe.skipIf(!browserInstalled)('a selected element with no size (#4515)', ()
     // Where its content goes (the end of the long section, at 2000 down the page) is in the middle of the frame.
     await expect.poll(() => selectedFor('far')).toEqual([{ x: 0, y: 250, width: 700, height: 0, anchor: true }]);
     await frame.evaluate(`window.scrollTo(0, 0)`);
+  });
+
+  it('marks an empty copy of a repeated part where it sits, after the copies with a box', async () => {
+    await select('twin');
+    await expect
+      .poll(async () => (await selectedFor('twin'))?.map((b) => ({ width: b.width, height: b.height, anchor: !!b.anchor })))
+      .toEqual([
+        { width: 700, height: 20, anchor: false },
+        { width: 700, height: 0, anchor: true }
+      ]);
   });
 
   it('reports the whole box again once the empty container is given content', async () => {

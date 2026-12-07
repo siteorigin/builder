@@ -334,8 +334,9 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await rects({ selected: [{ x: 20, y: 200, width: 500, height: 0, anchor: true }], selectedDesc: desc });
     await expect.poll(geometry).toEqual([{ hair: true, top: '199px', left: '20px', width: '500px', height: '2px' }]);
     await page.locator('.ov-chip').waitFor();
-    // Nothing is added around a place with no box.
+    // Nothing is added around a place with no box, nor dragged from it (the chip's arrows still move it).
     expect(await page.locator('[data-testid="canvas-add"]').count()).toBe(0);
+    expect(await page.locator('.ov-chip .grip').count()).toBe(0);
     await ring.first().evaluate((el) => ((el as unknown as { dataset: Record<string, string> }).dataset.probe = '1'));
     // An element with no size either way: a short tick from where it sits.
     await rects({ selected: [{ x: 60, y: 300, width: 0, height: 0, anchor: true }], selectedDesc: desc });
@@ -348,6 +349,7 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await expect.poll(geometry).toEqual([{ hair: false, top: '200px', left: '20px', width: '500px', height: '120px' }]);
     expect(await ring.first().evaluate((el) => (el as unknown as { dataset: Record<string, string> }).dataset.probe)).toBe('1');
     expect(await page.locator('.ov-chip').count()).toBe(1);
+    expect(await page.locator('.ov-chip .grip').count()).toBe(1);
   });
 
   it('tells a page loaded again in full the canvas zoom before it asks it to show the selection (#4173)', async () => {

@@ -28,6 +28,8 @@ export function scheduleRects() {
   });
 }
 let measuringMs = 0;
+/** The most selected elements with no size reported where they sit (#4515). */
+const MAX_ANCHORS = 40;
 /** Where a point given as shares of the page's whole width and height is in the frame now: a box of no size. */
 function pointBox(point) {
   const root = document.documentElement;
@@ -89,10 +91,15 @@ export function sendRects() {
   const selBoxes = selEls.map(rectOf);
   sampleSelection(selEls, selBoxes);
   const sel = selBoxes.filter(Boolean);
-  // A selection with no size anywhere (an empty container, a wrapper with nothing in it) is reported where it sits, marked
-  // as such (#4515): the editor draws a hairline and its chip there. Nothing else is measured on it: it has no box to
-  // keep in view, outline while scrolling, space or add around.
-  const anchors = sel.length ? [] : selEls.flatMap((el) => anchorOf(el) ?? []).map((b) => ({ ...b, anchor: true }));
+  // Each selected element with no size (an empty container, a wrapper with nothing in it) is reported where it sits,
+  // after those with a box, marked as such (#4515): the editor draws a hairline there, and its chip on the first when
+  // nothing selected has a box. Nothing else is measured on one: it has no box to keep in view, outline while scrolling,
+  // space or add around. At most a few dozen, since each looks around it on every frame.
+  const anchors = selEls
+    .filter((el, i) => !selBoxes[i])
+    .slice(0, MAX_ANCHORS)
+    .flatMap((el) => anchorOf(el) ?? [])
+    .map((b) => ({ ...b, anchor: true }));
   const headers = headerBoxes();
   placeGhost(sel, headers);
   // A slot's placeholder is outlined where it first shows: a copy hidden at this width (a layout's mobile copy on
@@ -163,7 +170,7 @@ export function sendRects() {
   // The marked text an Edit text from the editor's controls begins on (selectedTexts), when there is any.
   const texts = first >= 0 && bridge.selected.slot === undefined ? selectedTexts(selEls[first]) : [];
   const report = {
-    selected: sel.length ? sel : anchors,
+    selected: [...sel, ...anchors],
     selectedDesc: bridge.selected,
     ...(texts.length ? { selectedTexts: texts } : {}),
     hovered: hov,

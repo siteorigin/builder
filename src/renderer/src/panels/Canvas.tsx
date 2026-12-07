@@ -4310,8 +4310,15 @@ export function Canvas() {
             .map((b) => ({ left: b.left - selPad, top: b.top - selPad, width: b.width + selPad * 2, height: b.height + selPad * 2 }))
         : [];
     // A selected element with no height or no width (an empty container, a wrapper with nothing in it) is marked with a
-    // hairline where it sits, in place of a ring it has no room for (#4515); the ring takes over once it has both.
-    const selHair = selBoxes.length ? rects.selected.map((r) => hairlineBox(toBox(r))) : [];
+    // hairline where it sits, in place of a ring it has no room for (#4515); the ring takes over once it has both. Told
+    // apart by its size on the canvas before snapping, so a thin box never flips between the two as the page scrolls.
+    // Text being typed in keeps the ring it is typed in.
+    const selHair =
+      selBoxes.length && !editing
+        ? rects.selected.map((r) => hairlineBox(toBox(r), { width: r.width * z, height: r.height * z }, viewport * z))
+        : [];
+    // Where only some of the selection has a box of its own, the rest only marking where it sits.
+    const selAnchored = selBoxes.length > 0 && rects.selected.some((r) => r.anchor);
     // A hovered part gets the same room as a selected one, so its outline does not jump when it is clicked.
     const hovDef = !!definitionMode && inDefinition(hover, definitionMode.definitionId);
     const hovPad =
@@ -4357,6 +4364,7 @@ export function Canvas() {
     const plainInk =
       selBoxes.length > 0 &&
       !selHair.some(Boolean) &&
+      !selAnchored &&
       !!selection &&
       !(selection.itemPath?.length && selBoxes.length > 1) &&
       !insertDrop &&
@@ -4848,6 +4856,8 @@ export function Canvas() {
                 more={menu.triggerProps('chip')}
                 onGrip={onGrip}
                 canMove={canMoveSelection}
+                // Dragged from where it shows: one with no box of its own on the page has nowhere to drag from (#4515).
+                gripless={!!rects.selected[0]?.anchor}
                 editing={editing}
                 onDone={() => post('commitTextEdit')}
                 onMove={(dir) => void announcedMove(() => moveLayers(dir))}
