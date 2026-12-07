@@ -51,6 +51,7 @@ const ENTRY = [
   '  framed: (ref) => framedRatio(getOverlay(), framedKey(ref)),',
   '  framedKey: (ref) => framedKey(ref),',
   "  serve: (url) => flushSync(() => useStore.setState({ runtime: { state: 'ready', url } })),",
+  '  zoom: (zoom) => flushSync(() => useStore.setState({ zoom })),',
   '  unmount: () => flushSync(() => root.unmount())',
   '};'
 ].join('\n');
@@ -306,6 +307,21 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await page.evaluate('so.unmount()');
     const after = await listens();
     expect(after.added - after.removed).toBe(0);
+  });
+
+  it('tells a page loaded again in full the canvas zoom before it asks it to show the selection (#4173)', async () => {
+    await page.evaluate((z) => (globalThis as unknown as { so: { zoom(z: number): void } }).so.zoom(z), 0.55);
+    await select(refs[1]);
+    await expect.poll(async () => (await got()).some((m) => m.type === 'chromeScale' && m.payload.scale === 0.55)).toBe(true);
+    // A new document in the same frame (Try again, a load that could not go in place) starts at 100%: the zoom
+    // and the selection stay as they were, so nothing else tells it.
+    await frame.evaluate('window.got = []');
+    await send('ready', { path: state.pages[state.site.homePageId].route, title: 'Home' });
+    await expect.poll(async () => (await got()).map((m) => m.type)).toContain('scrollTo');
+    const told = await got();
+    const types = told.map((m) => m.type);
+    expect(told.find((m) => m.type === 'chromeScale')?.payload.scale).toBe(0.55);
+    expect(types.indexOf('chromeScale')).toBeLessThan(types.indexOf('scrollTo'));
   });
 
   it('shows the next hover’s name after Escape hid the last one’s', async () => {

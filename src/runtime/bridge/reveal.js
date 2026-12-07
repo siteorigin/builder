@@ -5,7 +5,7 @@
 import { bridge, MAX_TEXT_CHARS } from './state.js';
 import { cssEscape, findAll, rectOf } from './dom.js';
 import { isSeparator, scheduleRects } from './rects.js';
-import { scrollShown } from './scroll-to.js';
+import { clearTop, comfortable, scrollShown } from './scroll-to.js';
 
 let revealKey = '';
 /**
@@ -188,9 +188,9 @@ export function placeReveal(roots = revealRoots()) {
       if (side) bringInside(side, el);
       revealSide = side ? { list: side, at: offsetAlong(side, el) } : null;
       const target = side || el;
-      const r = target.getBoundingClientRect();
-      if (!edited && (r.top < 60 || r.bottom > innerHeight - 20))
-        scrollShown(target, r.height > innerHeight - 80 ? 'start' : 'center', instant ? 'instant' : 'smooth');
+      // Shown as one asked for from Layers is: one taller than the frame from its top, and clear of the site's header.
+      if (!edited && !comfortable(target.getBoundingClientRect(), clearTop(target)))
+        scrollShown(target, true, instant ? 'instant' : 'smooth');
     }
   } else if (bridge.reveal) {
     const el = roots.find((r) => !isSeparator(r) && rectOf(r));

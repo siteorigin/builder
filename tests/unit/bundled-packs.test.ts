@@ -5,7 +5,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BUNDLED_PACKS, BUNDLED_PACK_IDS, PACK_ID_RE, PACK_MANIFEST, type AuthoredPack, type ThemePack } from '@catalogue/pack';
+import {
+  BUNDLED_PACKS,
+  BUNDLED_PACK_IDS,
+  PACK_ID_RE,
+  PACK_MANIFEST,
+  previewFiles,
+  type AuthoredPack,
+  type ThemePack
+} from '@catalogue/pack';
 import { createPack } from '@catalogue/dsl';
 import { builtinFont } from '@catalogue/builtin-fonts';
 import { findTheme } from '@catalogue/index';
@@ -100,12 +108,10 @@ async function stage(theme: AuthoredPack, dir: string): Promise<StagedRelease> {
   const likeDir = join(ROOT, LOCKED_RELEASES.find((r) => r.id === like.id)!.dir, like.id);
   const { pack, files } = buildPack(theme);
   const own = like.id === theme.id;
-  const previewFiles = Object.values(like.previews ?? {}).flatMap((p) => [
-    p.default,
-    ...Object.values(p.variants ?? {}).flatMap((o) => Object.values(o))
-  ]);
+  // Every thumbnail, those drawn in a style variation too (#4053).
+  const thumbs = Object.values(like.previews ?? {}).flatMap(previewFiles);
   const mediaFiles = own ? (like.media ?? []).map((m) => m.file) : [];
-  const bytes = new Map([...previewFiles, ...mediaFiles].map((f) => [f, readFileSync(join(likeDir, f))]));
+  const bytes = new Map([...thumbs, ...mediaFiles].map((f) => [f, readFileSync(join(likeDir, f))]));
   const staged = join(dir, STAGING, pack.id);
   const digest = writeRelease(
     staged,
@@ -120,6 +126,7 @@ async function stage(theme: AuthoredPack, dir: string): Promise<StagedRelease> {
 const COMMIT = 'a'.repeat(40);
 
 describe('a third bundled pack', () => {
+  // Each refresh stages every release's thumbnails, those drawn in its style variations too (#4053): more than the default time.
   it('refreshes into its folder beside the others, pinned by the lock, and loads in the declared order', async () => {
     // The fixture is a pack the app does not declare.
     expect(BUNDLED_PACK_IDS).not.toContain(THIRD);
@@ -160,8 +167,9 @@ describe('a third bundled pack', () => {
     expect(existsSync(join(root, 'resources', 'packs', '.staging-1'))).toBe(true);
     expect(await committedReleaseProblems(root, RELEASES)).toEqual([]);
     expect(removeUnshipped(root, RELEASES)).toEqual([]);
-  });
+  }, 60_000);
 
+  // Each refresh stages every release's thumbnails, those drawn in its style variations too (#4053): more than the default time.
   it('is refused when builder-themes does not bundle exactly the declared packs, or disagrees on a fixture, and nothing is replaced', async () => {
     const root = tmp();
     await refreshReleases(root, COMMIT, IDS.map(authored), stage, RELEASES, ACCEPT_ALL);
@@ -249,7 +257,7 @@ describe('a third bundled pack', () => {
     await expect(escaping).rejects.toThrow(/"\.\.\/aurora" are not valid pack IDs/);
     for (const folder of ['packs', 'packs-dev']) expect(existsSync(join(root, 'resources', folder, STAGING))).toBe(false);
     expect(await committedReleaseProblems(root, RELEASES)).toEqual([]);
-  });
+  }, 60_000);
 
   it('keeps its ID from an installed pack, even when its release is missing', async () => {
     const root = tmp();

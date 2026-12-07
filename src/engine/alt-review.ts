@@ -1,6 +1,7 @@
 import type { AltReview, EntryPlace, ProjectState, ValuePlace } from '@shared/types';
 import { allTrees } from './tree';
 import { libraryAlt } from '@shared/asset-alt';
+import { headerLogoBesideName } from '@shared/header-logo';
 
 /** The value a path leads to: through objects by key, and through lists by item ID, or by position (see ValuePlace). */
 export function valueAt(root: unknown, path: ReadonlyArray<string | number>): unknown {
@@ -24,6 +25,18 @@ export function placeRoot(state: ProjectState, place: ValuePlace | EntryPlace): 
     return Object.hasOwn(state.components, place.definitionId) ? state.components[place.definitionId].properties : undefined;
   const t = allTrees(state).find((x) => x.owner.kind === place.owner.kind && x.owner.id === place.owner.id);
   return t && Object.hasOwn(t.tree.nodes, place.nodeId) ? t.tree.nodes[place.nodeId] : undefined;
+}
+
+/**
+ * Whether a place is a header's logo shown beside the site name (#4081): Foundation's header shows it decorative
+ * there, so, as a decorative picture, it has no description to check.
+ */
+export function besideNamePlace(state: ProjectState, place: ValuePlace | EntryPlace): boolean {
+  if (!('nodeId' in place) || place.path.length !== 2 || place.path[0] !== 'props' || place.path[1] !== 'logo') return false;
+  const node = placeRoot(state, place) as { kind?: unknown; definitionId?: unknown; props?: unknown } | undefined;
+  if (node?.kind !== 'instance' || typeof node.definitionId !== 'string' || !node.props || typeof node.props !== 'object') return false;
+  const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  return headerLogoBesideName(state, def, node.props as Record<string, unknown>);
 }
 
 /**
@@ -51,6 +64,7 @@ export function altStillToCheck(state: ProjectState, withId: string, review: rea
     const v = pictureAt(state, r) as { assetId?: unknown; alt?: unknown; decorative?: unknown } | undefined;
     if (!v || typeof v !== 'object' || v.assetId !== withId || v.decorative || (typeof v.alt === 'string' ? v.alt : '') !== r.alt)
       return false;
+    if (besideNamePlace(state, r)) return false;
     return !(r.reason === 'missing' && suggests && 'collectionId' in r && r.path[0] !== 'body');
   });
 }

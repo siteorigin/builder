@@ -60,6 +60,20 @@ export interface ComponentPreviews {
   default: string;
   /** Axis ID → option ID → file, each drawn with the other axes at their defaults. */
   variants?: Record<string, Record<string, string>>;
+  /**
+   * Style variation ID → the same thumbnails drawn in that variation's colours and type, only of the looks a site
+   * kit's pages show in New project (catalogue/kit-sheets.ts), so a kit chosen with a variation shows it throughout.
+   */
+  variations?: Record<string, { default?: string; variants?: Record<string, Record<string, string>> }>;
+}
+
+/** Every file a component's thumbnails name, its style variations' included. */
+export function previewFiles(p: ComponentPreviews): string[] {
+  const of = (x: { default?: string; variants?: ComponentPreviews['variants'] }) => [
+    ...(x.default ? [x.default] : []),
+    ...Object.values(x.variants ?? {}).flatMap((o) => Object.values(o))
+  ];
+  return [...of(p), ...Object.values(p.variations ?? {}).flatMap(of)];
 }
 
 /** A pack as the app uses it: what a release's `pack.json` holds, plus where it was loaded from. */
@@ -281,7 +295,10 @@ export const CORE_TOKEN_IDS: readonly string[] = [
   'shadow.lg'
 ];
 
-/** The file a preview is written to, inside the release. */
-export function previewFile(componentId: string, axis?: string, option?: string): string {
-  return `previews/${componentId}${axis ? `--${axis}-${option}` : ''}.webp`;
+/**
+ * The file a preview is written to, inside the release. One drawn in a style variation starts with the variation's ID
+ * and an underscore, which no component ID holds, so it never shares a name with one of the theme's own.
+ */
+export function previewFile(componentId: string, axis?: string, option?: string, variation?: string): string {
+  return `previews/${variation ? `${variation}_` : ''}${componentId}${axis ? `--${axis}-${option}` : ''}.webp`;
 }

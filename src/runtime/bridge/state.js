@@ -125,7 +125,8 @@ export const bridge = {
   pendingScroll: null,
   /**
    * An element the editor asked to show, kept in view while the page settles (issue #902): { desc, show, until, still,
-   * lastY, at: where on the page it last showed, or null }. A page that has just opened is still laying out (an image, a font, the site's own code moving the page), and
+   * lastY, at: where on the page it last showed, or null, clear: the most of the frame's top the site's header has
+   * covered meanwhile (clearTop) }. A page that has just opened is still laying out (an image, a font, the site's own code moving the page), and
    * a smooth scroll aimed at where the element was can end with only a sliver of it in view, or be cut short. Until
    * `until`, once the page has stopped scrolling (`still` frames without a move), an element that is not in view is put
    * there. The author scrolling, clicking or typing, a newer request, another selection, another page, Preview or an edit
