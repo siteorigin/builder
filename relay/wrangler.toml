@@ -43,6 +43,12 @@ name = "ROOM_CONNECT_LIMITER"
 namespace_id = "7611"
 simple = { limit = 30, period = 60 }
 
+# New contributor mailboxes per client IP address: an owner makes one per site, so a handful a minute is plenty.
+[[ratelimits]]
+name = "MAILBOX_CREATION_LIMITER"
+namespace_id = "7612"
+simple = { limit = 4, period = 60 }
+
 # Tunables, in milliseconds. SESSION_SIGNING_KEY is a secret: `wrangler secret put SESSION_SIGNING_KEY --env production` for the deployed relay,
 # relay/.dev.vars locally (see .dev.vars.example).
 # RELAY_ORIGIN (the viewer's public origin, e.g. "https://example.live") and the routes for the apex and
@@ -102,3 +108,8 @@ simple = { limit = 6, period = 60 }
 name = "ROOM_CONNECT_LIMITER"
 namespace_id = "7611"
 simple = { limit = 30, period = 60 }
+
+[[env.production.ratelimits]]
+name = "MAILBOX_CREATION_LIMITER"
+namespace_id = "7612"
+simple = { limit = 4, period = 60 }

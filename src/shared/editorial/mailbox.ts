@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { checkRelayUrl } from '../live/relay-url';
-import { b64Length, digest64, fromBase64Url, sha256, toBase64Url, transcript } from './bytes';
+import { b64Length, digest64, fromBase64Url, newId, sha256, toBase64Url, transcript } from './bytes';
 import { chunksFor } from './frames';
 import { CHUNK_BYTES, EDITORIAL_VERSION, GCM_TAG_BYTES, MAX_STRUCTURED_BYTES } from './limits';
 import { signBytes, signingKeyId, verifySignature, type SigningKeyPair } from './signatures';
@@ -54,7 +54,7 @@ export const RECEIPT_RETENTION_MS = 35 * DAY;
 export const CONSUMER_LEASE_MS = MINUTE;
 /** How many new messages one grant may send in any hour: submissions, and an Editor's decisions. */
 export const GRANT_MESSAGES_PER_HOUR = 10;
-/** How many new messages all of a mailbox's grants together may send in any hour. The owner's own decisions are not counted. */
+/** How many new messages a mailbox may take in any hour, from all of its grants and the owner's own decisions together. */
 export const MAILBOX_MESSAGES_PER_HOUR = 40;
 /** How long a challenge the relay issues stays open. */
 export const MAILBOX_CHALLENGE_MS = 2 * MINUTE;
@@ -216,25 +216,32 @@ export type Principal = z.infer<typeof PRINCIPAL_SCHEMA>;
  * `challenges`: a fresh challenge for one request the principal is about to make, asked for with the principal's own
  * key (signChallengeRequest), so only the owner can take the owner's challenges and only a bound device its grant's:
  * no one else who knows the mailbox's ID can use up the few a principal may hold open. It needs no clock of its own.
- * Sent again, it is answered with the challenge it was first given while that is open, so a replay holds no more.
+ * `requestId` is new for each attempt at the request: the same signed request sent again (its answer was lost, or it
+ * was replayed) is answered with the challenge it was first given for as long as that challenge lasts, so a replay
+ * holds no more, while a second attempt at the same request gets a challenge of its own and never races the first.
  */
 export const CHALLENGE_REQUEST_SCHEMA = z.strictObject({
   principal: PRINCIPAL_SCHEMA,
   requestDigest: DIGEST_SCHEMA,
+  requestId: ID_SCHEMA,
   signature: SIGNATURE_SCHEMA
 });
 export type ChallengeRequest = z.infer<typeof CHALLENGE_REQUEST_SCHEMA>;
 
-const challengeRequestTranscript = (origin: string, mailboxId: string, principal: Principal, digest: string) =>
-  transcript('challenge-request', { v: EDITORIAL_VERSION, origin, mailboxId, principal, requestDigest: digest });
+const challengeRequestTranscript = (origin: string, mailboxId: string, principal: Principal, digest: string, requestId: string) =>
+  transcript('challenge-request', { v: EDITORIAL_VERSION, origin, mailboxId, principal, requestDigest: digest, requestId });
 
-/** Ask for a challenge for one request: signed by the owner's key, or by the bound device's for a device principal. */
+/**
+ * Ask for a challenge for one attempt at a request: signed by the owner's key, or by the bound device's for a device
+ * principal. A retransmission sends the same signed request again; a new attempt signs a new one.
+ */
 export async function signChallengeRequest(
   origin: string,
   mailboxId: string,
   key: SigningKeyPair,
   principal: Principal,
-  digest: string
+  digest: string,
+  requestId: string = newId()
 ): Promise<ChallengeRequest> {
   const valid = PRINCIPAL_SCHEMA.parse(principal);
   if (valid.kind === 'device' && valid.deviceKeyId !== (await signingKeyId(key.publicKey)))
@@ -242,7 +249,8 @@ export async function signChallengeRequest(
   return {
     principal: valid,
     requestDigest: digest,
-    signature: await signBytes(key.privateKey, challengeRequestTranscript(origin, mailboxId, valid, digest))
+    requestId,
+    signature: await signBytes(key.privateKey, challengeRequestTranscript(origin, mailboxId, valid, digest, requestId))
   };
 }
 
@@ -250,13 +258,13 @@ export async function signChallengeRequest(
 export async function verifyChallengeRequest(origin: string, mailboxId: string, signingKey: string, request: unknown): Promise<boolean> {
   const parsed = CHALLENGE_REQUEST_SCHEMA.safeParse(request);
   if (!parsed.success) return false;
-  const { principal, requestDigest: digest, signature } = parsed.data;
+  const { principal, requestDigest: digest, requestId, signature } = parsed.data;
   try {
     if (principal.kind === 'device' && principal.deviceKeyId !== (await signingKeyId(signingKey))) return false;
   } catch {
     return false;
   }
-  return verifySignature(signingKey, challengeRequestTranscript(origin, mailboxId, principal, digest), signature);
+  return verifySignature(signingKey, challengeRequestTranscript(origin, mailboxId, principal, digest, requestId), signature);
 }
 export const CHALLENGE_RESPONSE_SCHEMA = z.union([
   z.strictObject({ kind: z.literal('owner'), challenge: OWNER_CHALLENGE_SCHEMA }),
@@ -427,7 +435,8 @@ export const MAILBOX_ERRORS = [
 ] as const;
 export type MailboxError = (typeof MAILBOX_ERRORS)[number];
 /** Which ceiling a refusal passed: one of the mailbox's quotas, or the grant's or the mailbox's hourly allowance. */
-export const MAILBOX_LIMITS = ['ciphertext', 'submissions', 'grants', 'grant', 'mailbox'] as const;
+/** What a 429 or quota refusal ran into; `address` is new mailboxes from one client address (the relay's guardrail). */
+export const MAILBOX_LIMITS = ['ciphertext', 'submissions', 'grants', 'grant', 'mailbox', 'address'] as const;
 export type MailboxLimit = (typeof MAILBOX_LIMITS)[number];
 export const ERROR_RESPONSE_SCHEMA = z.strictObject({ error: z.enum(MAILBOX_ERRORS), limit: z.enum(MAILBOX_LIMITS).optional() });
 export type ErrorResponse = z.infer<typeof ERROR_RESPONSE_SCHEMA>;

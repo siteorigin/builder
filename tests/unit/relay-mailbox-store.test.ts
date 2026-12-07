@@ -85,12 +85,12 @@ async function mailbox(): Promise<Mailbox> {
 /** The owner's proof for one request, from a fresh challenge. */
 const owner = (store: MailboxStore, at: number): CheckedProof => ({
   kind: 'owner',
-  challenge: body(store.ownerChallenge(digest(), nonce(), at))
+  challenge: body(store.ownerChallenge(digest(), newId(), nonce(), at))
 });
 
 /** A bound device's proof for one request, from a fresh challenge. */
 async function device(store: MailboxStore, grant: { grantId: string; generation: number }, key: string, at: number): Promise<CheckedProof> {
-  const issued = body(store.deviceChallenge({ ...grant, deviceKeyId: await signingKeyId(key) }, digest(), nonce(), at));
+  const issued = body(store.deviceChallenge({ ...grant, deviceKeyId: await signingKeyId(key) }, digest(), newId(), nonce(), at));
   return { kind: 'device', challenge: issued };
 }
 
@@ -230,9 +230,11 @@ describe('claiming a link', () => {
     );
     expect(claimed.expiresAt).toBe(T0 + HOUR + 30 * DAY);
     const deviceKeyId = await signingKeyId(m.world.writer.device.publicKey);
-    expect(m.store.deviceChallenge({ grantId, generation: 1, deviceKeyId }, digest(), nonce(), claimed.expiresAt - 1).ok).toBe(true);
+    expect(m.store.deviceChallenge({ grantId, generation: 1, deviceKeyId }, digest(), newId(), nonce(), claimed.expiresAt - 1).ok).toBe(
+      true
+    );
     m.store.expireDue(claimed.expiresAt);
-    expect(m.store.deviceChallenge({ grantId, generation: 1, deviceKeyId }, digest(), nonce(), claimed.expiresAt)).toMatchObject({
+    expect(m.store.deviceChallenge({ grantId, generation: 1, deviceKeyId }, digest(), newId(), nonce(), claimed.expiresAt)).toMatchObject({
       status: 403,
       error: 'grant_unavailable'
     });
@@ -246,7 +248,13 @@ describe('claiming a link', () => {
     expect(revoked).toMatchObject({ ok: true, status: 200, body: { state: 'revoked', generation: 1 } });
     expect(m.store.submit(pending, another(await verified(await writerSubmission(m.world, T0))), T0 + 3000)).toMatchObject({ ok: false });
     expect(
-      m.store.deviceChallenge({ grantId: claimed.grantId, generation: 1, deviceKeyId: claimed.deviceKeyId }, digest(), nonce(), T0 + 4000)
+      m.store.deviceChallenge(
+        { grantId: claimed.grantId, generation: 1, deviceKeyId: claimed.deviceKeyId },
+        digest(),
+        newId(),
+        nonce(),
+        T0 + 4000
+      )
     ).toMatchObject({ status: 403, error: 'grant_unavailable' });
     expect(body(m.store.list(owner(m.store, T0 + 4000), 'inbox', 0, undefined, T0 + 4000)).items).toEqual([queued]);
     expect(m.store.revoke(owner(m.store, T0 + 5000), claimed.grantId, 1, T0 + 5000)).toEqual({ ...revoked });
@@ -282,6 +290,7 @@ describe('claiming a link', () => {
       m.store.deviceChallenge(
         { grantId: first.claimed.grantId, generation: 1, deviceKeyId: first.claimed.deviceKeyId },
         digest(),
+        newId(),
         nonce(),
         T0 + 3
       )
@@ -471,6 +480,12 @@ describe('the owner’s consumer lease', () => {
     const later = T0 + CONSUMER_LEASE_MS + 5;
     m.store.expireDue(later);
     const b = body(m.store.acquireLease(owner(m.store, later), newId(), later)).lease;
+    // Nor can one that names B's generation without being B.
+    expect(
+      m.store.ack(owner(m.store, later), { ...b, holderId: newId() }, receipt.seq, receipt.messageId, receipt.digest, later)
+    ).toMatchObject({
+      error: 'stale_lease'
+    });
     expect(m.store.ack(owner(m.store, later), a, receipt.seq, receipt.messageId, receipt.digest, later)).toMatchObject({
       status: 409,
       error: 'stale_lease'
@@ -624,11 +639,28 @@ describe('a mailbox no one created', () => {
     const db = new DatabaseSync(':memory:');
     const store = memoryStore(db);
     expect(store.owner()).toBeNull();
-    expect(store.ownerChallenge(digest(), nonce(), T0)).toMatchObject({ ok: false, status: 404, error: 'no_mailbox' });
+    expect(store.ownerChallenge(digest(), newId(), nonce(), T0)).toMatchObject({ ok: false, status: 404, error: 'no_mailbox' });
     expect(store.openInvite(digest(), T0)).toMatchObject({ ok: false, status: 404 });
-    expect(store.claimChallenge(digest(), nonce(), T0)).toMatchObject({ ok: false, status: 404 });
+    expect(store.claimChallenge(digest(), newId(), nonce(), T0)).toMatchObject({ ok: false, status: 404 });
     expect(store.linkRegistration(digest(), T0)).toBeNull();
     expect(store.deviceGrant(newId())).toBeNull();
+    // Every other request is refused before it reads anything it was given.
+    const anything = {} as never;
+    for (const refused of [
+      store.deviceChallenge(anything, digest(), newId(), nonce(), T0),
+      store.register(anything, anything, anything, 0, T0),
+      store.revoke(anything, newId(), 1, T0),
+      store.claim(anything, digest(), T0),
+      store.submit(anything, anything, T0),
+      store.decide(anything, anything, T0),
+      store.list(anything, 'inbox', 0, undefined, T0),
+      store.fetch(anything, 'review', 1, T0),
+      store.acquireLease(anything, newId(), T0),
+      store.renewLease(anything, anything, T0),
+      store.releaseLease(anything, anything, T0),
+      store.ack(anything, anything, 1, newId(), digest(), T0)
+    ])
+      expect(refused).toMatchObject({ ok: false, status: 404, error: 'no_mailbox' });
     store.expireDue(T0);
     expect(store.nextDeadline()).toBeNull();
     expect(db.prepare('SELECT name FROM sqlite_master').all()).toEqual([]);
@@ -636,21 +668,40 @@ describe('a mailbox no one created', () => {
 });
 
 describe('challenges', () => {
-  it('give a request asked for again its open challenge, and hold at most 8 open for the owner', async () => {
+  it('answer the same attempt again with its challenge, spent or not, and hold at most 8 open for the owner', async () => {
     const m = await mailbox();
     const asked = digest();
-    const first = body(m.store.ownerChallenge(asked, nonce(), T0));
-    expect(body(m.store.ownerChallenge(asked, nonce(), T0 + 1000))).toEqual(first);
-    for (let i = 1; i < 8; i++) body(m.store.ownerChallenge(digest(), nonce(), T0));
-    expect(m.store.ownerChallenge(digest(), nonce(), T0)).toEqual({
+    const attempt = newId();
+    const first = body(m.store.ownerChallenge(asked, attempt, nonce(), T0));
+    expect(body(m.store.ownerChallenge(asked, attempt, nonce(), T0 + 1000))).toEqual(first);
+    // A second attempt at the same request gets its own challenge, so the two never race for one.
+    const second = body(m.store.ownerChallenge(asked, newId(), nonce(), T0));
+    expect(second.nonce).not.toBe(first.nonce);
+    for (let i = 2; i < 8; i++) body(m.store.ownerChallenge(digest(), newId(), nonce(), T0));
+    expect(m.store.ownerChallenge(digest(), newId(), nonce(), T0)).toEqual({
       ok: false,
       status: 429,
       error: 'challenges_full',
       retryAfter: 120
     });
-    // The open one is still answered, and the slots come back as challenges run out (two minutes).
-    expect(body(m.store.ownerChallenge(asked, nonce(), T0 + 2000))).toEqual(first);
-    expect(m.store.ownerChallenge(digest(), nonce(), T0 + 2 * 60_000).ok).toBe(true);
+    // The open one is still answered; once spent it is still the one answered, so a replay never takes a slot.
+    expect(body(m.store.ownerChallenge(asked, attempt, nonce(), T0 + 2000))).toEqual(first);
+    body(m.store.acquireLease({ kind: 'owner', challenge: first }, newId(), T0 + 2000));
+    expect(body(m.store.ownerChallenge(asked, attempt, nonce(), T0 + 3000))).toEqual(first);
+    expect(m.store.acquireLease({ kind: 'owner', challenge: first }, newId(), T0 + 3000)).toMatchObject({ status: 401 });
+    // The slots come back as challenges run out (two minutes).
+    expect(m.store.ownerChallenge(digest(), newId(), nonce(), T0 + 2 * 60_000).ok).toBe(true);
+  });
+
+  it('answer a device’s same attempt again with its challenge, and a new attempt with a new one', async () => {
+    const m = await mailbox();
+    const { claimed } = await enrol(m, 'writer');
+    const principal = { grantId: claimed.grantId, generation: 1, deviceKeyId: claimed.deviceKeyId };
+    const asked = digest();
+    const attempt = newId();
+    const first = body(m.store.deviceChallenge(principal, asked, attempt, nonce(), T0));
+    expect(body(m.store.deviceChallenge(principal, asked, attempt, nonce(), T0 + 1000))).toEqual(first);
+    expect(body(m.store.deviceChallenge(principal, asked, newId(), nonce(), T0 + 1000)).nonce).not.toBe(first.nonce);
   });
 });
 
@@ -676,7 +727,13 @@ describe('ending a grant', () => {
       error: 'conflict'
     });
     expect(
-      m.store.deviceChallenge({ grantId: grant.grantId, generation: 1, deviceKeyId: first.claimed.deviceKeyId }, digest(), nonce(), T0 + 2)
+      m.store.deviceChallenge(
+        { grantId: grant.grantId, generation: 1, deviceKeyId: first.claimed.deviceKeyId },
+        digest(),
+        newId(),
+        nonce(),
+        T0 + 2
+      )
     ).toMatchObject({
       error: 'grant_unavailable'
     });
@@ -691,13 +748,50 @@ describe('ending a grant', () => {
     expect(m.store.revoke(owner(m.store, T0 + 5), grant.grantId, 2, T0 + 5)).toMatchObject({ status: 409, error: 'generation' });
   });
 
+  it('before its registration arrives fences it off, so the registration never can', async () => {
+    const link = await newLink(m.world, m.world.writer.invitation);
+    const grantId = link.registration.header.grant.grantId;
+    expect(m.store.revoke(owner(m.store, T0), grantId, 1, T0)).toEqual({
+      ok: true,
+      status: 200,
+      body: { grantId, generation: 1, state: 'revoked', expiresAt: T0 }
+    });
+    // Once the owner's challenges have run out, the fence's year is all the mailbox has left to keep.
+    const t = T0 + 2 * 60_000;
+    m.store.expireDue(t);
+    expect(m.store.nextDeadline()).toBe(T0 + 366 * DAY);
+    const sealedBytes = inviteBytes(link.sealed);
+    expect(m.store.register(owner(m.store, t + 1), link.registration, link.sealed, sealedBytes, t + 1)).toMatchObject({
+      status: 409,
+      error: 'generation'
+    });
+    expect(m.store.openInvite(await lookupIdOf(link.fragment, m.world.mailboxId), t + 1)).toMatchObject({ status: 404 });
+    // Revoking again never lowers the fence; a later generation the owner issues is registered, and ends the fence.
+    expect(body(m.store.revoke(owner(m.store, t + 2), grantId, 3, t + 2)).generation).toBe(3);
+    expect(body(m.store.revoke(owner(m.store, t + 3), grantId, 2, t + 3)).generation).toBe(3);
+    const at = (generation: number) => ({
+      ...link.registration,
+      header: { ...link.registration.header, lookupId: digest(), grant: { ...link.registration.header.grant, generation } }
+    });
+    expect(m.store.register(owner(m.store, t + 4), at(3), link.sealed, sealedBytes, t + 4)).toMatchObject({ status: 409 });
+    expect(m.store.register(owner(m.store, t + 5), at(4), link.sealed, sealedBytes, t + 5)).toMatchObject({ status: 201 });
+    m.store.expireDue(t + 5 + 2 * 60_000);
+    expect(m.store.nextDeadline()).toBe(t + 5 + 24 * HOUR);
+    // An unknown grant's fence is forgotten after the year a registration of it could still be accepted.
+    const stray = newId();
+    const then = t + 6 + 366 * DAY;
+    body(m.store.revoke(owner(m.store, t + 6), stray, 2, t + 6));
+    m.store.expireDue(then);
+    expect(body(m.store.revoke(owner(m.store, then), stray, 1, then))).toMatchObject({ generation: 1, expiresAt: then });
+  });
+
   it('is remembered as long as a registration of it could be accepted, so a stale retry can never revive it', async () => {
-    const long = anotherGrant((await newLink(m.world, m.world.writer.invitation)).registration, T0 + 300 * DAY);
+    const long = anotherGrant((await newLink(m.world, m.world.writer.invitation)).registration, T0 + 366 * DAY);
     const sealed = { iv: toBase64Url(randomBytes(12)), ciphertext: toBase64Url(randomBytes(64)) };
     body(m.store.register(owner(m.store, T0), long, sealed, 76, T0));
     body(m.store.revoke(owner(m.store, T0 + 1), long.header.grant.grantId, 1, T0 + 1));
     // Long after every receipt has gone, the owner's client retrying the first registration is refused.
-    const later = T0 + 200 * DAY;
+    const later = T0 + 365 * DAY;
     m.store.expireDue(later);
     expect(m.store.register(owner(m.store, later), long, sealed, 76, later)).toMatchObject({ status: 409, error: 'conflict' });
     // The record goes only once no registration of it could be accepted: this one's own deadline has passed.
@@ -740,8 +834,12 @@ describe('decisions, counted and checked', () => {
   it('counts the owner’s decisions with every other new message against the mailbox’s hour', async () => {
     const d = await decision('owner', T0 + 1000);
     // The writer's submission is the hour's first; 39 decisions make 40.
-    for (let i = 0; i < 39; i++) expect(m.store.decide(owner(m.store, T0 + 1000), again(d), T0 + 1000).status).toBe(201);
+    const accepted = again(d);
+    expect(m.store.decide(owner(m.store, T0 + 1000), accepted, T0 + 1000).status).toBe(201);
+    for (let i = 1; i < 39; i++) expect(m.store.decide(owner(m.store, T0 + 1000), again(d), T0 + 1000).status).toBe(201);
     expect(m.store.decide(owner(m.store, T0 + 2000), again(d), T0 + 2000)).toMatchObject({ status: 429, limit: 'mailbox' });
+    // A retry is answered with its receipt, however full the hour.
+    expect(m.store.decide(owner(m.store, T0 + 2000), accepted, T0 + 2000).status).toBe(200);
     expect((await submit(m, another(await verified(sealed)), T0 + 2000)).status).toBe(429);
     expect(m.store.decide(owner(m.store, T0 + HOUR), again(d), T0 + HOUR).status).toBe(201);
   });
@@ -785,6 +883,9 @@ describe('decisions, counted and checked', () => {
     body(m.store.claim(signed, await signingKeyId(m.world.editor.device.publicKey), T0 + 2000));
     const proof = await device(m.store, scope, m.world.editor.device.publicKey, T0 + 3000);
     expect(m.store.decide(proof, d, T0 + 3000)).toMatchObject({ ok: false, status: 400 });
+    // The submission named the Editor's first generation to review it, not this one.
+    const reviewer = await device(m.store, scope, m.world.editor.device.publicKey, T0 + 3000);
+    expect(body(m.store.list(reviewer, 'review', 0, undefined, T0 + 3000)).items).toEqual([]);
   });
 
   it('lets a reissue through when what it lets go makes room for it', async () => {

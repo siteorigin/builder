@@ -42,8 +42,8 @@ mailbox API, under `/__siteorigin/editorial/v1/mailboxes/:mailboxId` (see Contri
 
 | Route | What it does |
 | --- | --- |
-| `PUT /` | Creates the mailbox, signed by its owner's key for this origin. Repeating it changes nothing. |
-| `POST /challenges` | A single-use challenge, two minutes long, naming the one request (its origin, path and body) it authorizes. Asked for with the owner's or the bound device's own key, so no one else can use up its few open challenges. |
+| `PUT /` | Creates the mailbox, signed by its owner's key for this origin. Repeating it changes nothing. At most 4 a minute from one client address. |
+| `POST /challenges` | A single-use challenge, two minutes long, naming the one request (its origin, path and body) it authorizes. Asked for with the owner's or the bound device's own key, so no one else can use up its few open challenges; each attempt at a request names itself, and the same attempt sent again is answered with the challenge it was given. |
 | `POST /invites/open`, `/invites/challenge`, `/invites/claim` | A link's holder fetches its sealed invitation, and binds its grant to a device. |
 | `POST /grants/register`, `/grants/revoke`, `/inbox/*`, `/lease/*`, `/decisions` | The owner's: register and revoke links, collect messages under the consumer lease, and decide. |
 | `POST /submissions`, `/decisions`, `/review/*`, `/replies/*` | A bound device's: send a submission, review what it is named to review, and read its replies. |
@@ -106,7 +106,7 @@ envelopes and their encrypted frames, and decisions.
   is bound to the grant for good, and every later request from the grant is that device signing a challenge. A link
   no one claims lapses after 24 hours; a claimed grant lasts 30 days from its claim, never past the owner's own
   deadline. Revoking a grant ends it at once, through the latest generation the owner names, so a reissue still on its
-  way cannot bring it back; a later generation replaces it.
+  way cannot bring it back, nor a first registration that has not arrived yet; a later generation replaces it.
 - **Messages.** A bound device's submission is checked against its grant and assignment, envelope, signature and
   frames before it is stored. The same submission ID with the same digest is answered with its first receipt; with
   other bytes, it is refused. Decisions come from the owner or an Editor the submission names as its reviewer, and

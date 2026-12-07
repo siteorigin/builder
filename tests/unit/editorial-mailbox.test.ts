@@ -153,6 +153,7 @@ describe('challenge requests', () => {
     expect(
       await verifyChallengeRequest(ORIGIN, mailboxId, a.signing.publicKey, { ...request, requestDigest: toBase64Url(randomBytes(32)) })
     ).toBe(false);
+    expect(await verifyChallengeRequest(ORIGIN, mailboxId, a.signing.publicKey, { ...request, requestId: newId() })).toBe(false);
     const principal = { kind: 'device' as const, grantId: newId(), generation: 1, deviceKeyId: await signingKeyId(device.publicKey) };
     expect(await verifyChallengeRequest(ORIGIN, mailboxId, a.signing.publicKey, { ...request, principal })).toBe(false);
     // A device signs for itself only, and its key must be the one the principal names.

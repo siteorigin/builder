@@ -252,6 +252,12 @@ async function mailboxRoute(request: Request, env: Env, url: URL): Promise<Respo
   } catch {
     return mailboxJson(400, { error: 'bad_request' });
   }
+  // New mailboxes per client address, as for new rooms: each is kept until its owner is done with it, so creating them
+  // is held to a human pace. An abuse guardrail, not a quota.
+  if (!operation) {
+    const { success } = await env.MAILBOX_CREATION_LIMITER.limit({ key: request.headers.get('cf-connecting-ip') || 'unknown' });
+    if (!success) return mailboxJson(429, { error: 'rate_limited', limit: 'address' }, { 'retry-after': '60' });
+  }
   // One object per mailbox per origin: an unpinned relay answering several `w.` hosts keeps each one's mailboxes apart,
   // as their creations, signed for one origin each, already are. Built from scratch, as a room's requests are: only
   // what was checked here reaches the object, and no cookie.

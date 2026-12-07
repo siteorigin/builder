@@ -111,6 +111,11 @@ CREATE TABLE IF NOT EXISTS grants (
   device_key_id TEXT
 );
 CREATE INDEX IF NOT EXISTS grants_by_state ON grants (state, expires_at);
+CREATE TABLE IF NOT EXISTS fences (
+  grant_id TEXT PRIMARY KEY,
+  generation INTEGER NOT NULL,
+  forget_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS grant_proofs (
   grant_id TEXT NOT NULL,
   generation INTEGER NOT NULL,
@@ -125,6 +130,7 @@ CREATE TABLE IF NOT EXISTS challenges (
   generation INTEGER,
   key_id TEXT,
   request_digest TEXT,
+  request_id TEXT,
   expires_at INTEGER NOT NULL,
   used INTEGER NOT NULL DEFAULT 0
 );
@@ -388,12 +394,14 @@ export class MailboxStore {
   }
 
   /** A challenge for the owner's next request, named by its digest. */
-  ownerChallenge(requestDigest: string, nonce: string, now: number): Outcome<OwnerChallenge> {
+  ownerChallenge(requestDigest: string, requestId: string, nonce: string, now: number): Outcome<OwnerChallenge> {
     return this.tx(now, () => {
       const owner = this.owner()!;
-      // The same request asked for again (its answer was lost, or it was replayed) gets the challenge it was given.
+      // The same signed request sent again (its answer was lost, or it was replayed) gets the challenge it was given,
+      // spent or not, for as long as that lasts: a replay never takes another.
       const open = this.row<ChallengeRow>(
-        "SELECT * FROM challenges WHERE purpose = 'owner' AND request_digest = ? AND used = 0 AND expires_at > ?",
+        "SELECT * FROM challenges WHERE purpose = 'owner' AND request_id = ? AND request_digest = ? AND expires_at > ?",
+        requestId,
         requestDigest,
         now
       );
@@ -410,10 +418,11 @@ export class MailboxStore {
         return refuse(429, 'challenges_full', { retryAfter: MAILBOX_CHALLENGE_MS / 1000 });
       const expiresAt = now + MAILBOX_CHALLENGE_MS;
       this.sql.exec(
-        `INSERT INTO challenges (nonce, purpose, key_id, request_digest, expires_at) VALUES (?, 'owner', ?, ?, ?)`,
+        `INSERT INTO challenges (nonce, purpose, key_id, request_digest, request_id, expires_at) VALUES (?, 'owner', ?, ?, ?, ?)`,
         nonce,
         owner.signingKeyId,
         requestDigest,
+        requestId,
         expiresAt
       );
       return done<OwnerChallenge>(200, {
@@ -431,6 +440,7 @@ export class MailboxStore {
   deviceChallenge(
     principal: { grantId: string; generation: number; deviceKeyId: string },
     requestDigest: string,
+    requestId: string,
     nonce: string,
     now: number
   ): Outcome<DeviceChallenge> {
@@ -446,10 +456,11 @@ export class MailboxStore {
       )
         return refuse(403, 'grant_unavailable');
       const open = this.row<ChallengeRow>(
-        "SELECT * FROM challenges WHERE purpose = 'device' AND grant_id = ? AND generation = ? AND key_id = ? AND request_digest = ? AND used = 0 AND expires_at > ?",
+        "SELECT * FROM challenges WHERE purpose = 'device' AND grant_id = ? AND generation = ? AND key_id = ? AND request_id = ? AND request_digest = ? AND expires_at > ?",
         grant.grant_id,
         grant.generation,
         principal.deviceKeyId,
+        requestId,
         requestDigest,
         now
       );
@@ -469,12 +480,13 @@ export class MailboxStore {
         return refuse(429, 'challenges_full', { retryAfter: MAILBOX_CHALLENGE_MS / 1000 });
       const expiresAt = now + MAILBOX_CHALLENGE_MS;
       this.sql.exec(
-        `INSERT INTO challenges (nonce, purpose, grant_id, generation, key_id, request_digest, expires_at) VALUES (?, 'device', ?, ?, ?, ?, ?)`,
+        `INSERT INTO challenges (nonce, purpose, grant_id, generation, key_id, request_digest, request_id, expires_at) VALUES (?, 'device', ?, ?, ?, ?, ?, ?)`,
         nonce,
         grant.grant_id,
         grant.generation,
         principal.deviceKeyId,
         requestDigest,
+        requestId,
         expiresAt
       );
       return reply(nonce, expiresAt);
@@ -584,6 +596,9 @@ export class MailboxStore {
       const spent = this.spend(proof, now);
       if (!spent.ok) return spent;
       const scope = registration.header.grant;
+      // A revocation that arrived before any registration of this grant ends every generation it named.
+      const fence = this.row<{ generation: number }>('SELECT generation FROM fences WHERE grant_id = ?', scope.grantId);
+      if (fence && scope.generation <= fence.generation) return refuse(409, 'generation');
       const existing = this.grantRow(scope.grantId);
       if (existing && existing.generation === scope.generation) {
         const stored = this.row<{ registration: string }>(
@@ -615,6 +630,7 @@ export class MailboxStore {
       );
       if (over) return refuse(409, 'quota_exceeded', { limit: over });
       if (existing) this.retire(existing, null, now);
+      this.sql.exec('DELETE FROM fences WHERE grant_id = ?', scope.grantId);
       this.sql.exec(
         `INSERT OR REPLACE INTO grants
            (grant_id, generation, state, scope, registered_at, claimed_at, expires_at, forget_at, lookup_id, invite, invite_bytes, device_key, device_key_id)
@@ -641,16 +657,28 @@ export class MailboxStore {
   /**
    * End a grant now, through `generation`: its current generation, or a later one the owner has issued but the mailbox
    * has not seen yet (a reissue still on its way), which can then never be registered. The owner names the latest
-   * generation it issued, so a delayed reissue cannot bring back a grant it revoked. Revoking again, under that
-   * generation or an earlier one, answers with the grant as it stands; an earlier generation of a grant still live
-   * names one already replaced, and is refused.
+   * generation it issued, so a delayed reissue cannot bring back a grant it revoked. A grant the mailbox has never seen
+   * (its first registration still on its way) is fenced off the same way. Revoking again, under that generation or an
+   * earlier one, answers with the grant as it stands; an earlier generation of a grant still live names one already
+   * replaced, and is refused.
    */
   revoke(proof: CheckedProof, grantId: string, generation: number, now: number): Outcome<GrantStatus> {
     return this.tx(now, () => {
       const spent = this.spend(proof, now);
       if (!spent.ok) return spent;
       const grant = this.grantRow(grantId);
-      if (!grant) return refuse(404, 'not_found');
+      if (!grant) {
+        // Its registration has not arrived (it may still be on its way): fence it off, so it never can.
+        this.sql.exec(
+          `INSERT INTO fences (grant_id, generation, forget_at) VALUES (?, ?, ?)
+           ON CONFLICT (grant_id) DO UPDATE SET generation = MAX(generation, excluded.generation), forget_at = excluded.forget_at`,
+          grantId,
+          generation,
+          now + RETIRED_GRANT_MS
+        );
+        const fence = this.row<{ generation: number }>('SELECT generation FROM fences WHERE grant_id = ?', grantId)!;
+        return done<GrantStatus>(200, { grantId, generation: fence.generation, state: 'revoked', expiresAt: now });
+      }
       const live = grant.state === 'unclaimed' || grant.state === 'claimed';
       if (generation < grant.generation) return live ? refuse(409, 'generation') : done(200, this.status(grant));
       if (grant.state !== 'revoked' || generation > grant.generation) this.retire(grant, 'revoked', now);
@@ -1209,6 +1237,7 @@ export class MailboxStore {
     for (const grant of this.rows<GrantRow>(`SELECT * FROM grants WHERE state IN ${ACTIVE} AND expires_at <= ?`, now))
       this.retire(grant, 'expired', now);
     this.sql.exec(`DELETE FROM grants WHERE state NOT IN ${ACTIVE} AND forget_at <= ?`, now);
+    this.sql.exec('DELETE FROM fences WHERE forget_at <= ?', now);
     this.sql.exec('DELETE FROM challenges WHERE expires_at <= ?', now);
     this.sql.exec('DELETE FROM messages WHERE expires_at <= ?', now);
     this.sql.exec('DELETE FROM receipts WHERE forget_at <= ?', now);
@@ -1228,6 +1257,7 @@ export class MailboxStore {
     const times = [
       `SELECT MIN(expires_at) AS at FROM grants WHERE state IN ${ACTIVE}`,
       `SELECT MIN(forget_at) AS at FROM grants WHERE state NOT IN ${ACTIVE}`,
+      'SELECT MIN(forget_at) AS at FROM fences',
       'SELECT MIN(expires_at) AS at FROM challenges',
       'SELECT MIN(expires_at) AS at FROM messages',
       'SELECT MIN(forget_at) AS at FROM receipts',

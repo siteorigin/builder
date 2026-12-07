@@ -24,6 +24,7 @@ import {
   ORIGIN,
   openRoom,
   previewStatus,
+  randomAddress,
   startRelay,
   type OpenedRoom,
   type Relay
@@ -50,7 +51,8 @@ async function call(
 ): Promise<Answer> {
   const response = await relay.fetch(`${init.origin ?? MAILBOX}${path}`, {
     method: init.method ?? 'POST',
-    headers: { 'content-type': 'application/json', ...init.headers },
+    // Each request from its own client address unless it names one, as the relay holds new mailboxes to a pace per address.
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': randomAddress(), ...init.headers },
     body: init.raw ?? (init.body === undefined ? undefined : JSON.stringify(init.body))
   });
   const text = await response.text();
@@ -284,7 +286,10 @@ describe('a relay without the mailboxes’ binding', () => {
 
   it('answers the mailbox origin with 503 and serves live sessions as before', async () => {
     const mailbox = new Mailbox(older, await makeWorld({ now: Date.now(), certified: true }));
-    expect(await mailbox.create()).toMatchObject({ status: 503, body: { error: 'mailbox_unavailable' } });
+    const refused = await mailbox.create();
+    expect(refused).toMatchObject({ status: 503, body: { error: 'mailbox_unavailable' } });
+    expect(refused.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(refused.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
     expect((await older.fetch('/')).status).toBe(200);
     expect((await older.fetch(`/s/${room.roomId}`)).status).toBe(200);
     const ann = await admittedGuest(older, room);
@@ -311,6 +316,35 @@ describe('creating a mailbox', () => {
       (await call(relay, mailbox.path('invites/open'), { body: { lookupId: await lookupIdOf(link.fragment, mailbox.world.mailboxId) } }))
         .status
     ).toBe(200);
+  });
+
+  it('is its own at each mailbox origin, even under the same owner keys', async () => {
+    const mailbox = await (await newMailbox(relay)).enrolled();
+    const other = 'http://w.other.test';
+    const { world } = mailbox;
+    const asked = await signChallengeRequest(other, world.mailboxId, world.owner.signing, { kind: 'owner' }, toBase64Url(randomBytes(32)));
+    expect(await call(relay, mailbox.path('challenges'), { origin: other, body: asked })).toMatchObject({
+      status: 404,
+      body: { error: 'no_mailbox' }
+    });
+    const create = await signMailboxCreate(other, world.owner.signing, world.owner.publicKey);
+    expect((await call(relay, mailbox.path(), { origin: other, method: 'PUT', body: create })).status).toBe(201);
+  });
+
+  it('holds one address to a few new mailboxes a minute', async () => {
+    const mailbox = await newMailbox(relay);
+    const create = await signMailboxCreate(MAILBOX, mailbox.world.owner.signing, mailbox.world.owner.publicKey);
+    const from = { 'cf-connecting-ip': randomAddress() };
+    const statuses = [];
+    for (let i = 0; i < 5; i++) statuses.push((await call(relay, mailbox.path(), { method: 'PUT', body: create, headers: from })).status);
+    expect(statuses).toEqual([201, 200, 200, 200, 429]);
+    expect(await call(relay, mailbox.path(), { method: 'PUT', body: create, headers: from })).toMatchObject({
+      status: 429,
+      body: { error: 'rate_limited', limit: 'address' }
+    });
+    // Another address is not held back, and nothing but creation is held to it.
+    expect((await call(relay, mailbox.path(), { method: 'PUT', body: create })).status).toBe(200);
+    expect((await mailbox.challenge('owner', toBase64Url(randomBytes(32)))).status).toBe(200);
   });
 });
 
@@ -420,11 +454,15 @@ describe('proofs', () => {
       expect((await mailbox.challenge('writer', digest(), world.editor.device)).status).toBe(401);
     const elsewhere = await signChallengeRequest('http://w.other.test', world.mailboxId, world.owner.signing, { kind: 'owner' }, digest());
     expect((await call(relay, mailbox.path('challenges'), { body: elsewhere })).status).toBe(401);
-    // The owner and the writer are answered; the same request asked for again gets the same open challenge.
-    const asked = digest();
-    const first = await mailbox.challenge('owner', asked);
+    // The owner and the writer are answered. The same signed request sent again gets the challenge it was given; a new
+    // attempt at the same request gets its own, so two attempts never race for one.
+    const asked = await signChallengeRequest(MAILBOX, world.mailboxId, world.owner.signing, { kind: 'owner' }, digest());
+    const first = await call(relay, mailbox.path('challenges'), { body: asked });
     expect(first.status).toBe(200);
-    expect((await mailbox.challenge('owner', asked)).body).toEqual(first.body);
+    expect((await call(relay, mailbox.path('challenges'), { body: asked })).body).toEqual(first.body);
+    const again = await mailbox.challenge('owner', asked.requestDigest);
+    expect(again.status).toBe(200);
+    expect(again.body.challenge.nonce).not.toBe(first.body.challenge.nonce);
     expect((await mailbox.challenge('writer', digest())).status).toBe(200);
   });
 });

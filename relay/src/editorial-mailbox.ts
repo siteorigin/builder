@@ -59,13 +59,22 @@ export class EditorialMailbox extends DurableObject<Env> {
   private readonly store: MailboxStore;
   /** The alarm as last set, or undefined when unknown (after waking, once it has fired, or after a failed write). */
   private alarmAt: number | null | undefined = undefined;
+  /** The last alarm write, which the alarm handler waits for so that a failed one fails the alarm and is retried. */
+  private alarmWrite: Promise<void> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     const sql: Sql = { exec: (query, ...bindings) => ctx.storage.sql.exec(query, ...bindings) };
+    // The next deadline is read inside the transaction, so anything that throws rolls back the whole change; the alarm
+    // is set straight after, in the same synchronous turn, so Cloudflare commits the two together.
     this.store = new MailboxStore(sql, (fn) => {
-      const result = ctx.storage.transactionSync(fn);
-      this.schedule();
+      let next: number | null = null;
+      const result = ctx.storage.transactionSync(() => {
+        const value = fn();
+        next = this.store.nextDeadline();
+        return value;
+      });
+      this.schedule(next);
       return result;
     });
   }
@@ -84,9 +93,11 @@ export class EditorialMailbox extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
-    // The alarm that woke us is spent; expiring what is due sets the next one.
+    // The alarm that woke us is spent; expiring what is due sets the next one. If that cannot be set, the alarm fails
+    // and Cloudflare runs it again.
     this.alarmAt = undefined;
     this.store.expireDue(Date.now());
+    await this.alarmWrite;
   }
 
   /**
@@ -94,11 +105,18 @@ export class EditorialMailbox extends DurableObject<Env> {
    * transaction it follows and not awaited, so the runtime coalesces the alarm with that transaction's writes and
    * commits them atomically; a failed write breaks the object before its answer is sent.
    */
-  private schedule(): void {
-    const next = this.store.nextDeadline();
+  private schedule(next: number | null): void {
     if (next === this.alarmAt) return;
+    let write: Promise<void>;
+    try {
+      write = next === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(next);
+    } catch (error) {
+      // The change is already committed: never fail its request after the fact. The next change sets the alarm.
+      console.error('Could not set the mailbox’s alarm', error);
+      return;
+    }
     this.alarmAt = next;
-    const write = next === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(next);
+    this.alarmWrite = write;
     write.catch((error: unknown) => {
       if (this.alarmAt === next) this.alarmAt = undefined;
       console.error('Could not set the mailbox’s alarm', error);
@@ -114,18 +132,18 @@ export class EditorialMailbox extends DurableObject<Env> {
         // Asked for with the principal's own key, so no one else can use up its challenges (CHALLENGE_REQUEST_SCHEMA).
         const parsed = CHALLENGE_REQUEST_SCHEMA.safeParse(body);
         if (!parsed.success) return refuse(400, 'bad_request');
-        const { principal, requestDigest: digest } = parsed.data;
+        const { principal, requestDigest: digest, requestId } = parsed.data;
         const owner = this.store.owner();
         if (!owner) return refuse(404, 'no_mailbox');
         if (principal.kind === 'owner') {
           if (!(await verifyChallengeRequest(origin, mailboxId, owner.signingKey, parsed.data))) return refuse(401, 'unauthenticated');
-          const issued = this.store.ownerChallenge(digest, nonce(), now());
+          const issued = this.store.ownerChallenge(digest, requestId, nonce(), now());
           return issued.ok ? { ...issued, body: { kind: 'owner', challenge: issued.body } } : issued;
         }
         const grant = this.store.deviceGrant(principal.grantId);
         if (!grant?.deviceKey) return refuse(403, 'grant_unavailable');
         if (!(await verifyChallengeRequest(origin, mailboxId, grant.deviceKey, parsed.data))) return refuse(401, 'unauthenticated');
-        const issued = this.store.deviceChallenge(principal, digest, nonce(), now());
+        const issued = this.store.deviceChallenge(principal, digest, requestId, nonce(), now());
         return issued.ok ? { ...issued, body: { kind: 'device', challenge: issued.body } } : issued;
       }
       case 'invites/open': {
