@@ -962,7 +962,9 @@ describe('in-app updates (#3870)', () => {
     // No project opens, and no live session is joined, while the install has the app: its quit would end the app
     // under it without asking.
     expect(index).toMatch(/if \(updates\?\.takeInstall\(\)\) \{[^}]*controller\.quitting = true;/);
-    expect(index).toMatch(/handle\('remote:join', \(opts: unknown\) => \{\n(?:.*\n){0,3}?\s*if \(controller\.quitting\) return \{ ok: false/);
+    expect(index).toMatch(
+      /handle\('remote:join', \(opts: unknown\) => \{\n(?:.*\n){0,3}?\s*if \(controller\.quitting\) return \{ ok: false/
+    );
   });
 
   it('installs nothing without a downloaded update', async () => {
