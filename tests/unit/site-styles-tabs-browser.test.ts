@@ -193,4 +193,47 @@ describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_
     await page.keyboard.press('Tab');
     expect(await page.evaluate<string | undefined>('document.activeElement?.id')).toBe('site-styles-panel-tok-custom');
   });
+
+  it('let Buttons set the secondary button’s colours and edge, drawn in its sample (#4184)', async () => {
+    const pane = page.locator('#site-styles-panel-tok-buttons');
+    const sample = () =>
+      page.evaluate<{ color: string; edge: string; width: string; ink: string }>(
+        "(() => { const b = document.querySelector('#site-styles-panel-tok-buttons .ss-btn-sample-btn.secondary'); const c = getComputedStyle(b); return { color: c.color, edge: c.borderTopColor, width: c.borderTopWidth, ink: getComputedStyle(b.parentElement).color }; })()"
+      );
+    // Untouched: it follows the text around it, as the sample shows, and the note says which colours each kind takes.
+    await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_DEFAULTS.right})`);
+    await page.locator('.ss-head [role="tab"]', { hasText: /^Buttons$/ }).click();
+    const group = pane.getByRole('group', { name: 'Secondary buttons' });
+    await expect.poll(() => group.isVisible()).toBe(true);
+    expect(await pane.locator('.ss-btn-note').textContent()).toMatch(
+      /Filled buttons take Brand, Brand \(strong\) and Text on brand color, in Colors\. Outlined ones take the colors below/
+    );
+    expect(await group.locator('.ss-follows').allTextContents()).toEqual([
+      expect.stringContaining('Same as the text around it'),
+      expect.stringContaining('Same as a shade of the text around it')
+    ]);
+    expect(await group.getByRole('textbox', { name: /Secondary button edge width/ }).inputValue()).toBe('1');
+    const plain = await sample();
+    expect(plain.color).toBe(plain.ink);
+    expect(plain.width).toBe('1px');
+    // The edge width is a button style: Layout leaves it out.
+    expect(await page.locator('#site-styles-panel-tok-layout [data-token-id="space.button-secondary-edge"]').count()).toBe(0);
+    // Colors lists both colours under their own heading.
+    expect(await page.locator('#site-styles-panel-tok-color [role="group"][aria-label="Secondary buttons"] .ss-color').count()).toBe(2);
+
+    // Coloured by the site: the sample takes its text, edge and width.
+    const s = createStarterState('business', 'Test Studio', false);
+    s.tokens.overrides = {
+      ...s.tokens.overrides,
+      'color.button-secondary': '#1f5a4c',
+      'color.button-secondary-edge': '#d98f48',
+      'space.button-secondary-edge': '3px'
+    };
+    await page.evaluate(`window.mount(${JSON.stringify(s)}, ${PANEL_DEFAULTS.right})`);
+    await expect.poll(sample).toMatchObject({ color: 'rgb(31, 90, 76)', edge: 'rgb(217, 143, 72)', width: '3px' });
+    expect(await group.locator('input.ss-hex').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).toEqual([
+      '#1f5a4c',
+      '#d98f48'
+    ]);
+  });
 });

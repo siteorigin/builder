@@ -26,6 +26,7 @@ import { healthRuleLabel, isHealthRule, ruleLevels } from '@shared/health-rules'
 import { isMotionSpeed, isPageTransition } from '@shared/motion';
 import type { Op } from '@shared/ops';
 import { normalizeColorText } from '@shared/color-names';
+import { BUTTON_SECONDARY_EDGE_WIDTH } from '@shared/button-styles';
 import {
   linkOf,
   validateStyleValue,
@@ -316,6 +317,14 @@ function tokenSetLiteral(state: ProjectState, tdef: TokenDef, v: unknown, carrie
     const font = resolveFontStack(state, s, carried);
     if ('error' in font) fail(font.error);
     state.tokens.overrides[id] = font.stack;
+  } else if (id === BUTTON_SECONDARY_EDGE_WIDTH) {
+    // The secondary button's edge: a border width, which takes no percentage and nothing negative, and no more than a
+    // button's padding can give way to.
+    const s = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
+    const m = /^(\d*\.?\d+)(px|em|rem)$/.exec(s) ?? (s === '0' ? ['0', '0', 'px'] : null);
+    if (!m || parseFloat(m[1]) * (m[2] === 'px' ? 1 : 16) > 8)
+      fail(`"${(s || String(v)).slice(0, 60)}" is not an edge width for ${tdef.label}. Use a width from 0px to 8px, such as 1px or 2px.`);
+    state.tokens.overrides[id] = s;
   } else if (tdef.group === 'space' || tdef.group === 'container' || tdef.group === 'radius') {
     const s = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
     const negative = tdef.group === 'space';

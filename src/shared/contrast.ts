@@ -115,7 +115,17 @@ function tokenGraph(tokens: TokenDef[], overrides: Record<string, string> = {}) 
   return { css, has: (id: string) => byId.has(id) };
 }
 
-/** The pairs' results for these tokens. `overrides` evaluates the pairs as if those tokens had those values. */
+/**
+ * A colour that follows the text around it (`currentColor`, or a mix of it): it has no colour of its own to measure,
+ * and the pairs of the text it follows already check that text. A theme's secondary button is drawn so until the site
+ * gives it a colour.
+ */
+const followsText = (css: string | null) => !!css && /\bcurrentcolor\b/i.test(css);
+
+/**
+ * The pairs' results for these tokens. `overrides` evaluates the pairs as if those tokens had those values. A pair whose
+ * foreground follows the text around it is left out: there is nothing of its own to check.
+ */
 export function evaluatePairs(
   tokens: TokenDef[],
   pairs: readonly ContrastPair[],
@@ -135,25 +145,27 @@ export function evaluatePairs(
     const c = css ? read(css) : null;
     return !c ? null : c.a >= 1 ? c : under ? compositeOver(c, under) : null;
   };
-  return pairs.map((pair): PairResult => {
-    const under = pair.varyingGround ? null : page;
-    const colorOf = (c: PairColor): Rgba | null => {
-      if (typeof c === 'string') return solid(c, under);
-      const [a, pa, b] = [solid(c.mix[0], under), c.mix[1] / 100, solid(c.mix[2], under)];
-      // The two ends are opaque once painted over the page, so the mix is a plain weighted average.
-      return a && b ? { r: a.r * pa + b.r * (1 - pa), g: a.g * pa + b.g * (1 - pa), b: a.b * pa + b.b * (1 - pa), a: 1 } : null;
-    };
-    const fg = graph.css(pair.fg);
-    const fgRead = fg ? read(fg) : null;
-    const bg = colorOf(pair.bg);
-    if (!fgRead || !bg) return { status: 'unknown', pair };
-    // Text with opacity, its colour's or its own, is seen as the colour it makes over its ground.
-    const shown = compositeOver(pair.opacity === undefined ? fgRead : { ...fgRead, a: fgRead.a * pair.opacity }, bg);
-    const ratio = contrastBetween(shown, bg);
-    const min = pair.min ?? TEXT_CONTRAST;
-    const measured = { pair, ratio, min, fg: toHex6(shown), bg: toHex6(bg) };
-    return ratio >= min ? { status: 'pass', ...measured } : { status: 'fail', ...measured };
-  });
+  return pairs
+    .filter((pair) => !followsText(graph.css(pair.fg)))
+    .map((pair): PairResult => {
+      const under = pair.varyingGround ? null : page;
+      const colorOf = (c: PairColor): Rgba | null => {
+        if (typeof c === 'string') return solid(c, under);
+        const [a, pa, b] = [solid(c.mix[0], under), c.mix[1] / 100, solid(c.mix[2], under)];
+        // The two ends are opaque once painted over the page, so the mix is a plain weighted average.
+        return a && b ? { r: a.r * pa + b.r * (1 - pa), g: a.g * pa + b.g * (1 - pa), b: a.b * pa + b.b * (1 - pa), a: 1 } : null;
+      };
+      const fg = graph.css(pair.fg);
+      const fgRead = fg ? read(fg) : null;
+      const bg = colorOf(pair.bg);
+      if (!fgRead || !bg) return { status: 'unknown', pair };
+      // Text with opacity, its colour's or its own, is seen as the colour it makes over its ground.
+      const shown = compositeOver(pair.opacity === undefined ? fgRead : { ...fgRead, a: fgRead.a * pair.opacity }, bg);
+      const ratio = contrastBetween(shown, bg);
+      const min = pair.min ?? TEXT_CONTRAST;
+      const measured = { pair, ratio, min, fg: toHex6(shown), bg: toHex6(bg) };
+      return ratio >= min ? { status: 'pass', ...measured } : { status: 'fail', ...measured };
+    });
 }
 
 /** A foreground the author can choose for a failing pair, and what it would leave hard to read. */

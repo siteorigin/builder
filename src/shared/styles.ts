@@ -1688,6 +1688,9 @@ export function menuTokens(
   const groups = Array.isArray(group) ? group : group ? [group] : [];
   return tokens.filter((t) => {
     if (!groups.includes(t.group) || hides?.includes(t.group) || hides?.includes(t.id)) return false;
+    // A theme's secondary button edge width (BUTTON_SECONDARY_EDGE_WIDTH, button-styles) is a length only to draw that
+    // edge: never a gap, padding or margin to offer.
+    if (t.id === 'space.button-secondary-edge') return false;
     if (t.group === 'container' && containerTokens && !containerTokens.includes(t.id)) return false;
     if (t.group !== 'shadow') return true;
     const v = followToken(tokens, t.id);

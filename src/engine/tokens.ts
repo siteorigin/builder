@@ -9,7 +9,7 @@ import { itemStyleRecords } from '@shared/item-styles';
 import { darkValue } from '@shared/color-scheme';
 import { isBackgroundImageValue } from '@shared/background-image';
 import { filterColors, isFilterValue } from '@shared/filters';
-import { buttonStyleIds } from '@shared/button-styles';
+import { buttonOnlyIds, buttonStyleIds } from '@shared/button-styles';
 import type { SiteStylesSection } from '@shared/api';
 
 export interface TokenRefSite {
@@ -333,7 +333,7 @@ export function styleSection(state: ProjectState, tokenId: string): SiteStylesSe
   const t = declaredTokens(state).find((d) => d.id === tokenId);
   if (!t) return null;
   const buttons = buttonStyleIds(theme);
-  if (t.id === buttons.radius || t.id === buttons.text) return 'tok-buttons';
+  if (buttonOnlyIds(buttons).includes(t.id)) return 'tok-buttons';
   if (t.group === 'color') return 'tok-color';
   if (t.group === 'font') return 'tok-basics';
   if (t.group === 'text') return 'tok-text';
