@@ -399,6 +399,17 @@ export async function renderPreviews(
       withFixedIds(() => previewProject(pack, { variation: v.id, only: sheets }))
     )
   ];
+  // Every look has a file of its own: two that would share one are refused rather than one drawn over the other.
+  const named = new Map<string, Case>();
+  for (const c of projects.flatMap((p) => p.cases)) {
+    const file = previewFile(c.componentId, c.axis, c.option, c.variation);
+    const other = named.get(file);
+    if (other)
+      throw new Error(
+        `${pack.id}: ${[other, c].map((x) => [x.variation, x.componentId, x.axis && `${x.axis}=${x.option}`].filter(Boolean).join(' ')).join(' and ')} would both be drawn to ${file}.`
+      );
+    named.set(file, c);
+  }
   const cases: Case[] = [];
   const rendered: string[] = [];
   for (const { state, cases: own } of projects) {
@@ -496,18 +507,20 @@ export async function renderPreviews(
     }
   }
 
+  // Own entries only, so a style or an option named like an Object property (`constructor`) is an entry like any other.
+  const slot = <T>(dict: Record<string, T>, key: string, make: () => T): T => (Object.hasOwn(dict, key) ? dict[key] : (dict[key] = make()));
   const previews: Record<string, ComponentPreviews> = {};
   const bytes = new Map<string, Buffer>();
   for (const { c, cached } of docs) {
     if (!existsSync(cached)) continue;
     const file = previewFile(c.componentId, c.axis, c.option, c.variation);
     bytes.set(file, readFileSync(cached));
-    const own = (previews[c.componentId] ??= { default: '' });
+    const entry = slot<ComponentPreviews>(previews, c.componentId, () => ({ default: '' }));
     const into: { default?: string; variants?: ComponentPreviews['variants'] } = c.variation
-      ? ((own.variations ??= {})[c.variation] ??= {})
-      : own;
+      ? slot<NonNullable<ComponentPreviews['variations']>[string]>((entry.variations ??= {}), c.variation, () => ({}))
+      : entry;
     if (!c.axis) into.default = file;
-    else ((into.variants ??= {})[c.axis] ??= {})[c.option!] = file;
+    else slot<Record<string, string>>((into.variants ??= {}), c.axis, () => ({}))[c.option!] = file;
   }
   // A variant's thumbnail, or a variation's, is only listed beside its section's own.
   for (const [id, p] of Object.entries(previews)) if (!p.default) delete previews[id];

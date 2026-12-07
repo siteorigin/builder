@@ -28,17 +28,23 @@ describe('a kit’s sheets', () => {
     const layout = media.variantAxes!.layout;
     const other = Object.keys(layout.options).find((o) => o !== layout.default)!;
     const tree: PackTree = {
-      rootIds: ['a', 'b', 'c', 'd'],
+      rootIds: ['a', 'b', 'e', 'f', 'c', 'd'],
       nodes: {
         a: { id: 'a', kind: 'instance', componentId: 'content.media', props: {}, variants: { layout: layout.default } },
         b: { id: 'b', kind: 'instance', componentId: 'content.media', props: {}, variants: { layout: other, tone: 'muted' } },
+        // The first option set is the one pictured, even when it is the default and a later one is not.
+        e: { id: 'e', kind: 'instance', componentId: 'content.media', props: {}, variants: { layout: layout.default, tone: 'muted' } },
+        // An option bound to a property is known only once placed.
+        f: { id: 'f', kind: 'instance', componentId: 'content.media', props: {}, variants: { layout: { $prop: 'side' } } },
         c: { id: 'c', kind: 'instance', componentId: 'shell.header', props: {} },
         d: { id: 'd', kind: 'text', text: 'Loose text' }
       }
     } as unknown as PackTree;
     expect(sheetSections(pack, tree)).toEqual([
       { componentId: 'content.media' },
-      { componentId: 'content.media', axis: 'layout', option: other }
+      { componentId: 'content.media', axis: 'layout', option: other },
+      { componentId: 'content.media' },
+      { componentId: 'content.media' }
     ]);
   });
 
@@ -54,10 +60,12 @@ describe('a kit’s sheets', () => {
     expect(missingPreviews(pack)).toEqual([]);
     const variations = pack.styleVariations!.map((v) => v.id);
     expect(variations.length).toBeGreaterThan(0);
-    const night = structuredClone(pack.previews!['cta.banner']);
-    delete night.variations![variations[0]].variants;
-    expect(missingPreviews({ ...pack, previews: { ...pack.previews, 'cta.banner': night } })).toEqual([
-      `cta.banner tone=inverse in ${variations[0]}`
+    // The last style's, so a check of the first style alone would pass it by.
+    const last = variations[variations.length - 1];
+    const banner = structuredClone(pack.previews!['cta.banner']);
+    delete banner.variations![last].variants;
+    expect(missingPreviews({ ...pack, previews: { ...pack.previews, 'cta.banner': banner } })).toEqual([
+      `cta.banner tone=inverse in ${last}`
     ]);
   });
 });
@@ -86,6 +94,10 @@ describe('the thumbnail a sheet shows in a style', () => {
     expect(sheetPreviewFile(previews, {}, 'bare')).toBe('previews/cta.banner.webp');
     expect(sheetPreviewFile(previews, { axis: 'tone', option: 'muted' }, 'night')).toBe('previews/night_cta.banner.webp');
     expect(sheetPreviewFile(previews, {}, 'ghost')).toBe('previews/cta.banner.webp');
+    expect(sheetPreviewFile(previews, { axis: 'tone', option: 'muted' }, 'bare')).toBe('previews/cta.banner.webp');
+    // A style or option named like an Object property is looked up as any other.
+    expect(sheetPreviewFile(previews, {}, 'constructor')).toBe('previews/cta.banner.webp');
+    expect(sheetPreviewFile(previews, { axis: 'tone', option: 'constructor' }, 'night')).toBe('previews/night_cta.banner.webp');
     expect(sheetPreviewFile(undefined, {}, 'night')).toBeUndefined();
   });
 });

@@ -7,6 +7,10 @@
 import type { ComponentPreviews, ThemePack } from './pack';
 import type { PackTree, SiteKit } from './content';
 
+/** A dictionary's own entry: a style or option named like an Object property (`constructor`) is never one. */
+export const own = <T>(dict: Record<string, T> | undefined, key: string): T | undefined =>
+  dict && Object.hasOwn(dict, key) ? dict[key] : undefined;
+
 /** How many of a kit's pages New project draws: Home and the two after it. */
 export const KIT_SHEET_PAGES = 3;
 
@@ -22,14 +26,20 @@ export interface SheetPage {
   sections: SheetSection[];
 }
 
-/** The sections a tree places at its top, as a sheet pictures them: the shared header and footer are drawn apart. */
+/**
+ * The sections a tree places at its top, as a sheet pictures them: the shared header and footer are drawn apart, and
+ * have no thumbnails, as no component of the shell does.
+ */
 export function sheetSections(pack: Pick<ThemePack, 'components'>, tree: PackTree | undefined): SheetSection[] {
   return (tree?.rootIds ?? []).flatMap((id) => {
     const n = tree!.nodes[id];
-    if (n?.kind !== 'instance' || !n.componentId || n.componentId.startsWith('shell.')) return [];
+    if (n?.kind !== 'instance' || !n.componentId) return [];
+    const def = pack.components.find((c) => c.componentId === n.componentId);
+    if (def ? def.category === 'shell' : n.componentId.startsWith('shell.')) return [];
     const [axis, option] = Object.entries(n.variants ?? {})[0] ?? [];
-    // An option the component has as its default is pictured by the default thumbnail, which is the only one drawn of it.
-    const plain = !axis || !option || pack.components.find((c) => c.componentId === n.componentId)?.variantAxes?.[axis]?.default === option;
+    // An option the component has as its default is pictured by the default thumbnail, which is the only one drawn of
+    // it; an option bound to a property is known only once placed, so the defaults stand in for it.
+    const plain = !axis || typeof option !== 'string' || !option || def?.variantAxes?.[axis]?.default === option;
     return [plain ? { componentId: n.componentId } : { componentId: n.componentId, axis, option }];
   });
 }
@@ -60,8 +70,8 @@ export function sheetPreviewFile(
   section: Pick<SheetSection, 'axis' | 'option'>,
   variation?: string
 ): string | undefined {
-  const styled = variation ? previews?.variations?.[variation] : undefined;
+  const styled = variation ? own(previews?.variations, variation) : undefined;
   const option = (p: { variants?: ComponentPreviews['variants'] } | undefined) =>
-    section.axis && section.option ? p?.variants?.[section.axis]?.[section.option] : undefined;
+    section.axis && section.option ? own(own(p?.variants, section.axis), section.option) : undefined;
   return (section.axis ? option(styled) || option(previews) : undefined) || styled?.default || previews?.default || undefined;
 }

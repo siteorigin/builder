@@ -419,14 +419,24 @@ describe('what Add page says a layout starts with (renderer/lib/theme-content.ts
     expect(intro.name).toBe('Page introduction');
     expect(layoutNote(pack(), intro)).toBe(intro.description);
     expect(layoutNote(pack(), intro)).not.toMatch(/Page introduction\.$/);
+    // However its name is spaced or capitalised.
+    expect(layoutNote(pack(), { ...intro, name: ' page  Introduction ' })).toBe(intro.description);
   });
 
   it('lists the sections of any other layout by their Insert names, as a sentence of its own', () => {
     const name = (id: string) => pack().components.find((c) => c.componentId === id)!.name;
     const about = layout('about-test');
     expect(layoutNote(pack(), about)).toBe(`Who we are. Starts with ${name('intro.page')} and ${name('content.media')}.`);
-    const three = { ...about, tree: { ...about.tree, rootIds: [...about.tree.rootIds, ...layout('cta-only').tree.rootIds] } };
-    three.tree.nodes = { ...about.tree.nodes, ...layout('cta-only').tree.nodes };
+    // A third section of its own, beside the two the layout places.
+    const cta = layout('cta-only');
+    const three = {
+      ...about,
+      tree: {
+        rootIds: [...about.tree.rootIds, 'third'],
+        nodes: { ...about.tree.nodes, third: { ...cta.tree.nodes[cta.tree.rootIds[0]], id: 'third' } }
+      }
+    };
+    expect(new Set(three.tree.rootIds).size).toBe(3);
     expect(layoutNote(pack(), three)).toBe(
       `Who we are. Starts with ${name('intro.page')}, ${name('content.media')} and ${name('content.media')}.`
     );

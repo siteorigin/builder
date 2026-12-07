@@ -173,6 +173,12 @@ function SectionShot({
   const extent = whole ? 1 : measured;
   const ready = !file || !!url;
   useEffect(() => onReady(ready), [ready, onReady]);
+  // A thumbnail taken away while it loads (the sheets of another theme, another kit's pages) is no longer waited for.
+  const report = useRef(onReady);
+  useEffect(() => {
+    report.current = onReady;
+  });
+  useEffect(() => () => report.current(true), []);
   // Another style's thumbnail is fetched when the style changes: the one shown until then stays while it comes, so
   // the sheet keeps its height rather than closing up and opening again.
   const [held, setHeld] = useState<{ url: string; extent: number } | null>(null);
@@ -188,10 +194,14 @@ function SectionShot({
   );
 }
 
-/** A page of the site: its header (with the name being typed, as the site's own header has it) and its sections. */
+/**
+ * A page of the site: its header (with the name being typed, as the site's own header has it) and its sections. `at`
+ * is its place among the starter's pages, which tells two pages of one title apart.
+ */
 function PageSheet({
   themeId,
   variation,
+  at,
   page,
   nav,
   siteName,
@@ -200,6 +210,7 @@ function PageSheet({
 }: {
   themeId: string;
   variation?: string;
+  at: number;
   page: PageSketch;
   nav: string[];
   siteName: string;
@@ -211,8 +222,8 @@ function PageSheet({
       <div className="sheet-head">
         <b className="ellipsis">{siteName}</b>
         <span className="sheet-nav">
-          {nav.map((p) => (
-            <span key={p} className={p === page.name ? 'here' : undefined}>
+          {nav.map((p, k) => (
+            <span key={`${k}:${p}`} className={p === page.name ? 'here' : undefined}>
               {p}
             </span>
           ))}
@@ -227,7 +238,7 @@ function PageSheet({
               section={s}
               variation={variation}
               whole={s.whole}
-              onReady={(r) => onReady(`${page.name}:${i}:${s.componentId}`, r)}
+              onReady={(r) => onReady(`${at}:${i}:${s.componentId}`, r)}
             />
           ))}
         </div>
@@ -265,7 +276,7 @@ function StarterArt({
 }) {
   // The showcase draws Home and the first two of its kind pages, each showing its top; the rest would be slivers.
   const pages = starter === 'showcase' ? starterPages(starter, themeId).slice(0, 3) : starterPages(starter, themeId);
-  const keys = () => pages.flatMap((p) => p.sections.map((s, i) => `${p.name}:${i}:${s.componentId}`));
+  const keys = () => pages.flatMap((p, at) => p.sections.map((s, i) => `${at}:${i}:${s.componentId}`));
   const [waiting, setWaiting] = useState<Set<string>>(() => new Set(keys()));
   const onReady = useRef((key: string, ready: boolean) =>
     setWaiting((w) => {
@@ -291,6 +302,7 @@ function StarterArt({
         key={themeId}
         themeId={themeId}
         variation={variation}
+        at={0}
         page={home}
         nav={nav}
         siteName={name}
@@ -299,11 +311,12 @@ function StarterArt({
       />
       {rest.length > 0 && (
         <div className="sheet-side">
-          {rest.map((p) => (
+          {rest.map((p, k) => (
             <PageSheet
-              key={`${themeId}:${p.name}`}
+              key={`${themeId}:${k + 1}`}
               themeId={themeId}
               variation={variation}
+              at={k + 1}
               page={p}
               nav={[p.name]}
               siteName={name}

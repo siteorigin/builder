@@ -19,7 +19,7 @@ import {
   type ThemePack
 } from '@catalogue/pack';
 import { sha256Hex } from '@shared/sha256';
-import { kitSheetCases } from '@catalogue/kit-sheets';
+import { kitSheetCases, own } from '@catalogue/kit-sheets';
 import { codeAxisProps } from '@shared/variants';
 import { loadPackDir, loadPacks } from '../../src/main/packs/loader';
 import { packManifestProblems, withoutCodeMarkers } from '../../src/main/codecheck';
@@ -317,8 +317,8 @@ export function missingPreviews(pack: ThemePack): string[] {
   }
   for (const v of pack.styleVariations ?? [])
     for (const c of kitSheetCases(pack)) {
-      const styled = pack.previews?.[c.componentId]?.variations?.[v.id];
-      if (!(c.axis ? styled?.variants?.[c.axis]?.[c.option!] : styled?.default))
+      const styled = own(pack.previews?.[c.componentId]?.variations, v.id);
+      if (!(c.axis ? own(own(styled?.variants, c.axis), c.option!) : styled?.default))
         out.push(`${c.componentId}${c.axis ? ` ${c.axis}=${c.option}` : ''} in ${v.id}`);
     }
   return out;

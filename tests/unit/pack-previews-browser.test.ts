@@ -124,6 +124,19 @@ describe('the pages a style variation’s thumbnails are drawn from (#4053)', ()
     expect(own.cases.every((c) => !c.variation)).toBe(true);
     expect(own.cases.length).toBeGreaterThan(cases.length);
   });
+
+  it('are refused when two looks would be drawn to one file, before anything is drawn', async () => {
+    const pack = findTheme('foundation')!;
+    const banner = pack.components.find((c) => c.componentId === 'cta.banner')!;
+    // A component whose ID reads like the banner's Dark option names the same file.
+    const twin = { ...banner, id: `${banner.id}--tone-inverse`, componentId: 'cta.banner--tone-inverse', name: 'Banner twin' };
+    const clash = { ...pack, components: [...pack.components.filter((c) => c.category === 'shell' || c === banner), twin] };
+    const cache = mkdtempSync(join(tmpdir(), 'so-pack-previews-test-'));
+    dirs.push(cache);
+    await expect(renderPreviews(clash, new Map(), cache)).rejects.toThrow(
+      'foundation: cta.banner tone=inverse and cta.banner--tone-inverse would both be drawn to previews/cta.banner--tone-inverse.webp.'
+    );
+  });
 });
 
 describe.skipIf(!browserInstalled)('theme thumbnails', () => {
@@ -136,13 +149,19 @@ describe.skipIf(!browserInstalled)('theme thumbnails', () => {
     const intro = previews['intro.page'];
     expect(Object.keys(intro.variations ?? {})).toEqual(pack.styleVariations!.map((v) => v.id));
     expect(intro.variations!.night.default).toBe('previews/night_intro.page.webp');
-    // The page colour in the corner: Foundation's own is light, Night's dark.
+    // The section's soft band (its tone is muted unless set) in the corner, in each style's own colour: none drawn in
+    // another's.
     const corner = async (file: string) => {
       const { data } = await sharp(bytes.get(file)!).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-      return (data[0] + data[1] + data[2]) / 3;
+      return [data[0], data[1], data[2]];
     };
-    expect(await corner(intro.default)).toBeGreaterThan(200);
-    expect(await corner(intro.variations!.night.default!)).toBeLessThan(60);
+    const rgb = (hex: string) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
+    const soft = (tokens: Record<string, unknown> = {}) =>
+      rgb(String(tokens['color.surface-alt'] ?? pack.tokens.find((t) => t.id === 'color.surface-alt')!.value));
+    const near = (a: number[], b: number[]) => a.reduce((sum, x, k) => sum + Math.abs(x - b[k]), 0);
+    expect(near(await corner(intro.default), soft()), 'Foundation’s own').toBeLessThanOrEqual(12);
+    for (const v of pack.styleVariations!)
+      expect(near(await corner(intro.variations![v.id].default!), soft(v.tokens)), v.id).toBeLessThanOrEqual(12);
     // Every file the manifest names is among the bytes, and nothing else is.
     expect([...bytes.keys()].sort()).toEqual(
       [

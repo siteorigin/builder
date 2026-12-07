@@ -68,7 +68,8 @@ export function layoutNote(pack: ThemePack, layout: Pick<PageLayout, 'name' | 'd
   const names = contentSections(pack, layout.tree);
   const said = layout.description.trim();
   const lead = said && !/[.!?…]$/.test(said) ? `${said}.` : said;
-  const own = names.length === 1 && names[0].trim().toLowerCase() === layout.name.trim().toLowerCase();
+  const fold = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+  const own = names.length === 1 && fold(names[0]) === fold(layout.name);
   if (!names.length || own) return lead;
   return `${lead ? `${lead} ` : ''}Starts with ${andList(names)}.`;
 }
