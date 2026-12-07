@@ -1,5 +1,6 @@
 import {
   DECISION_BODY_SCHEMA,
+  INVITATION_PAYLOAD_SCHEMA,
   SUBMISSION_BODY_SCHEMA,
   submissionProblem,
   type Brief,
@@ -144,7 +145,9 @@ export interface SubmissionInput {
  * does not answer the assignment's brief, or attachments that are not the body's in order, size and kind.
  */
 export async function sealSubmission(input: SubmissionInput): Promise<SealedSubmission> {
-  const { invitation, device } = input;
+  // As kept by the writer's page between visits, the invitation is checked again before anything is sealed under it.
+  const invitation = INVITATION_PAYLOAD_SCHEMA.parse(input.invitation);
+  const { device } = input;
   const index = invitation.assignments.findIndex((a) => a.brief.assignmentId === input.assignmentId);
   if (index < 0) throw new Error('The invitation has no such assignment.');
   const { brief, reviewers } = invitation.assignments[index];
