@@ -350,7 +350,8 @@ export interface PageCopyBriefRequest {
   pageId: string;
   title: string;
   instructions?: string;
-  dueAt?: string;
+  /** When it is due, in milliseconds since the epoch. */
+  dueAt?: number;
 }
 
 /** Why a brief could not be made, in the owner's words. */
@@ -384,7 +385,7 @@ export async function extractPageCopyBrief(state: ProjectState, request: PageCop
     assignmentId: request.assignmentId,
     title: request.title,
     instructions: request.instructions ?? '',
-    ...(request.dueAt ? { dueAt: request.dueAt } : {}),
+    ...(request.dueAt !== undefined ? { dueAt: request.dueAt } : {}),
     target: 'page-copy',
     pageId: request.pageId,
     pageTitle: label(page.title, 'Page'),
@@ -457,7 +458,8 @@ export interface DocumentPageBriefRequest {
   assignmentId: string;
   title: string;
   instructions?: string;
-  dueAt?: string;
+  /** When it is due, in milliseconds since the epoch. */
+  dueAt?: number;
   /** The page to revise; absent for a new one. */
   pageId?: string;
   /** The parts of its prose to revise, by their region IDs (documentPageRegions): every part when absent. */
@@ -474,11 +476,11 @@ export interface DocumentPageBriefRequest {
 /** The brief for a new prose page, or for the chosen parts of an existing page's prose. */
 export async function extractDocumentPageBrief(state: ProjectState, request: DocumentPageBriefRequest): Promise<DocumentPageBrief> {
   const base = {
-    v: EDITORIAL_VERSION,
+    v: EDITORIAL_VERSION as typeof EDITORIAL_VERSION,
     assignmentId: request.assignmentId,
     title: request.title,
     instructions: request.instructions ?? '',
-    ...(request.dueAt ? { dueAt: request.dueAt } : {}),
+    ...(request.dueAt !== undefined ? { dueAt: request.dueAt } : {}),
     target: 'document-page' as const
   };
   if (request.pageId === undefined) {
