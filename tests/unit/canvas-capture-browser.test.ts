@@ -17,7 +17,7 @@ const src = (path: string) => JSON.stringify(resolve('src', path));
 
 const ENTRY = [
   `import { useStore } from ${src('renderer/src/store')};`,
-  `import { CAPTURE_WAIT_MS, captureRegion, registerCanvasSurface, startRegionCapture } from ${src('renderer/src/lib/canvas-capture')};`,
+  `import { CAPTURE_WAIT_MS, captureRegion, isCapturingScreenshot, registerCanvasSurface, startRegionCapture } from ${src('renderer/src/lib/canvas-capture')};`,
   'window.waitMs = CAPTURE_WAIT_MS;',
   'window.openEditor = (state) => {',
   '  useStore.setState({',
@@ -40,8 +40,12 @@ const ENTRY = [
   '};',
   'window.read = () => {',
   '  const s = useStore.getState();',
-  '  return { open: !!s.regionCapture, shots: s.chatScreenshots, toasts: s.toasts.map((t) => t.text), outcome: window.outcome };',
+  '  return { open: !!s.regionCapture, shots: s.chatScreenshots, toasts: s.toasts.map((t) => t.text), outcome: window.outcome, sending: isCapturingScreenshot(), aiOpen: s.aiOpen };',
   '};',
+  // The selector over the window, which the capture looks through to the page.
+  "window.selectorOver = () => { const d = document.createElement('div'); d.className = 'region-capture'; document.body.append(d); };",
+  // The author goes on to the Inspector.
+  'window.toInspector = () => useStore.setState({ aiOpen: false });',
   // A dialog over the canvas (Settings, chosen from the application menu, say).
   "window.cover = () => { const d = document.createElement('div'); d.className = 'cover'; document.body.append(d); };",
   // A panel opening beside the canvas: the page's frame moves.
@@ -100,7 +104,15 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-type Read = { open: boolean; shots: Record<string, Array<{ id: string }>>; toasts: string[]; outcome: boolean | 'pending' };
+type Read = {
+  open: boolean;
+  shots: Record<string, Array<{ id: string }>>;
+  toasts: string[];
+  outcome: boolean | 'pending';
+  /** Whether a message sent now waits for a screenshot still being added. */
+  sending: boolean;
+  aiOpen: boolean;
+};
 
 const SHOT = {
   id: 's_abcdefgh',
@@ -148,12 +160,7 @@ describe.skipIf(!browserInstalled)('a canvas screenshot taken (#4538)', { timeou
     await page.goto(`${SITE}/`);
     const state = createStarterState('blank', 'Capture', false) as unknown;
     expect(await page.evaluate((s) => (globalThis as unknown as { openEditor(s: unknown): boolean }).openEditor(s), state)).toBe(true);
-    // The selector over the window, which the capture looks through to the page.
-    await page.evaluate(() => {
-      const d = document.createElement('div');
-      d.className = 'region-capture';
-      document.body.append(d);
-    });
+    await page.evaluate(() => (globalThis as unknown as { selectorOver(): void }).selectorOver());
   };
   const take = (during?: 'cover' | 'shift') =>
     page.evaluate(([d, w]) => (globalThis as unknown as { take(d: unknown, w?: string): void }).take(d, w), [DRAG, during] as const);
@@ -168,7 +175,7 @@ describe.skipIf(!browserInstalled)('a canvas screenshot taken (#4538)', { timeou
     await expect.poll(asked).toBe(1);
     await finish({ ok: true, screenshot: SHOT });
     await expect.poll(async () => (await read()).outcome).toBe(true);
-    expect(await read()).toMatchObject({ open: false, shots: { c_one: [{ id: SHOT.id }] } });
+    expect(await read()).toMatchObject({ open: false, shots: { c_one: [{ id: SHOT.id }] }, sending: false, aiOpen: true });
   });
 
   it('takes nothing when something opens over the region, and closes the selector for it', async () => {
@@ -195,9 +202,18 @@ describe.skipIf(!browserInstalled)('a canvas screenshot taken (#4538)', { timeou
     await expect.poll(asked).toBe(1);
     const waitMs = await page.evaluate(() => (globalThis as unknown as { waitMs: number }).waitMs);
     await page.clock.runFor(waitMs + 100);
-    expect(await read()).toMatchObject({ open: false, shots: {}, toasts: [expect.stringMatching(/taking a while/)], outcome: 'pending' });
+    // The selector goes, but a message sent now still waits for it: it can't leave without it, or take it later.
+    expect(await read()).toMatchObject({
+      open: false,
+      shots: {},
+      toasts: [expect.stringMatching(/taking a while/)],
+      outcome: 'pending',
+      sending: true
+    });
+    await page.evaluate(() => (globalThis as unknown as { toInspector(): void }).toInspector());
     await finish({ ok: true, screenshot: SHOT });
     await expect.poll(async () => (await read()).outcome).toBe(true);
-    expect((await read()).shots).toEqual({ c_one: [SHOT] });
+    // Added where it was asked, leaving the panels as the author has them now.
+    expect(await read()).toMatchObject({ shots: { c_one: [SHOT] }, sending: false, aiOpen: false });
   });
 });

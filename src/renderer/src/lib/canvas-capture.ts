@@ -166,7 +166,8 @@ function within<T, L>(p: Promise<T>, ms: number, late: () => L): Promise<T | L> 
 
 /**
  * Attach what was taken to the unsent message of the conversation it was asked in, while that project and
- * conversation are still the open ones and the AI is on; `focus` then gives the message box the keyboard.
+ * conversation are still the open ones and the AI is on. `focus` (a capture kept while the selector waited) also shows
+ * the AI and gives the message box the keyboard; one kept later leaves the panels and the keyboard where they are.
  */
 function attach(asked: Asked, r: Taken, focus: boolean): boolean {
   if (!r.ok) return (toast(r.message, 'error'), false);
@@ -178,7 +179,7 @@ function attach(asked: Asked, r: Taken, focus: boolean): boolean {
     toast(`A message can carry up to ${MAX_CHAT_SCREENSHOTS} screenshots. Remove one from the message first.`, 'info');
     return false;
   }
-  setState({ chatScreenshots: added.shots, aiOpen: true });
+  setState(focus ? { chatScreenshots: added.shots, aiOpen: true } : { chatScreenshots: added.shots });
   if (focus)
     requestAnimationFrame(() => {
       if (getState().conversation?.id === asked.conversationId)
@@ -206,6 +207,8 @@ export async function captureRegion(drag: ScreenshotRect, hide: () => void, show
   capturing++;
   let taking: Promise<Taken> | null = null;
   let r: Taken | null = null;
+  /** Still being kept when the selector stopped waiting: a message sent meanwhile still waits for it, until it is. */
+  let late = false;
   /** A dialog or menu opened over the canvas while it was taken: the selector goes, leaving it to the author. */
   let covered = false;
   try {
@@ -261,12 +264,16 @@ export async function captureRegion(drag: ScreenshotRect, hide: () => void, show
         message: e instanceof Error && e.message ? e.message : 'The screenshot couldn’t be taken.'
       }));
       r = await within(taking, CAPTURE_WAIT_MS, () => null);
+      if (!r) {
+        late = true;
+        void taking.finally(() => capturing--);
+      }
     } finally {
       showChrome();
       show();
     }
   } finally {
-    capturing--;
+    if (!late) capturing--;
     // Closed without giving the keyboard back: what opened over it has it now.
     if (covered && current()) (setState({ regionCapture: null }), (returnFocus = null));
   }
