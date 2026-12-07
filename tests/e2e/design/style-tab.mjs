@@ -97,7 +97,16 @@ async function typed(label, value) {
   await pause(400);
 }
 const sizeRadio = (name) => dock.getByRole('radiogroup', { name: 'Edit styles for' }).getByRole('radio', { name: new RegExp(`^${name}`) });
-const stateRadio = (name) => dock.locator('.style-state-picker').getByRole('radio', { name: new RegExp(`^${name}`) });
+/** A choice in one of the scope band's menus (State, Container width): opens it and picks the item. */
+async function bandMenu(trigger, name) {
+  await dock.locator(trigger).first().click();
+  await win.waitForTimeout(250);
+  await win
+    .getByRole('menuitemradio', { name: new RegExp(`^${name}`) })
+    .first()
+    .click();
+}
+const stateRadio = (name) => ({ click: () => bandMenu('.style-state-trigger', name) });
 async function clearSelection() {
   await win.mouse.click(700, 2990);
   for (let i = 0; i < 4; i++) await win.keyboard.press('Escape');
@@ -146,7 +155,8 @@ await pause(400);
 await pickToken('Vertical padding', 0);
 await openStyle('style');
 await shot('section-phone', ['.style-row.set', '.style-scope-note'], LIGHT);
-await sizeRadio('All sizes').click();
+// The toolbar's Desktop shows the desktop again and goes back to All sizes (#4139).
+await win.locator('.toolbar .segmented[aria-label="Preview width"] [role="radio"][aria-label="Desktop"]').click();
 await pause(300);
 
 // A state chosen, with a change of its own.
@@ -154,12 +164,12 @@ await stateRadio('Hover').click();
 await pause(400);
 await pickToken('Background', 2).catch(() => console.log('section: no Background in hover'));
 await openStyle('style');
-await shot('section-hover', ['.style-state-picker [aria-checked="true"][data-state="hover"]'], LIGHT);
+await shot('section-hover', ['.style-state-trigger.on[data-state="hover"]'], LIGHT);
 await stateRadio('Default').click();
 await pause(300);
 
 // A container width chosen.
-await sizeRadio('Narrow').click();
+await bandMenu('.style-container-trigger', 'Narrow container');
 await pause(400);
 await openStyle('style');
 await shot('section-container', ['.style-scope-note'], DARK);

@@ -55,6 +55,34 @@ export const sameMarks = (a, b) =>
 export function isSeparator(el) {
   return el.tagName === 'HR' || el.classList.contains('so-band') || el.classList.contains('so-band-icon');
 }
+/**
+ * How wide the nearest query container around an element is (its content box, which its container queries measure),
+ * or null with none around it: whether the Style section's container widths reach the element at this preview width
+ * (#4139). A theme's own CSS can make a box a query container as well as the element's styles can, so only the page
+ * can say.
+ */
+function queryWidthOf(el) {
+  const px = (v) => Number.parseFloat(v) || 0;
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const s = getComputedStyle(p);
+    const type = ` ${s.containerType} `;
+    // The nearest container that can answer a width query: one sized both ways, or by its inline size where that runs
+    // across the page. One in vertical writing cannot say how wide it is, and the query looks past it.
+    const answers = type.includes(' size ') || (type.includes(' inline-size ') && s.writingMode === 'horizontal-tb');
+    if (s.display === 'contents' || !answers) continue;
+    const width = Number.parseFloat(s.width);
+    if (!Number.isFinite(width)) continue;
+    // Its content box, from the used width (fractional, as the queries compare it, where clientWidth is rounded):
+    // `width` is that box already, or under border-box that box with its padding and borders; less a classic
+    // scrollbar's gutter either way, which the query does not count.
+    const borders = px(s.borderLeftWidth) + px(s.borderRightWidth);
+    const gutter = p.offsetWidth - p.clientWidth - borders;
+    const sides =
+      (s.boxSizing === 'border-box' ? px(s.paddingLeft) + px(s.paddingRight) + borders : 0) + (gutter >= 2 ? Math.round(gutter) : 0);
+    return Math.max(0, Math.round((width - sides) * 100) / 100);
+  }
+  return null;
+}
 export function sendRects() {
   const t0 = bridge.timeRects ? performance.now() : 0;
   const selEls = bridge.selected ? findAll(bridge.selected) : [];
@@ -125,6 +153,9 @@ export function sendRects() {
             .filter(Boolean)
         }
       : null;
+  // The query container around the selection, for the Style section's container widths: while editing, for an element
+  // (not a placement's empty slot).
+  const queryWidth = bridge.mode === 'edit' && first >= 0 && bridge.selected.slot === undefined ? queryWidthOf(selEls[first]) : undefined;
   // The marked text an Edit text from the editor's controls begins on (selectedTexts), when there is any.
   const texts = first >= 0 && bridge.selected.slot === undefined ? selectedTexts(selEls[first]) : [];
   const report = {
@@ -135,6 +166,7 @@ export function sendRects() {
     hoveredDesc: bridge.hovered,
     revealed: rev,
     spacing,
+    ...(queryWidth !== undefined ? { queryWidth } : {}),
     slots,
     marks,
     ...(stylePart ? { stylePart } : {}),

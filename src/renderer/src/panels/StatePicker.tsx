@@ -1,9 +1,9 @@
-import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import type { ResponsiveStyles, StyleScope, StyleState } from '@shared/types';
 import { isGroupStyleState, parseStyleScopeKey } from '@shared/types';
 import { setState } from '../store';
 import { Tooltip } from '../components/Tooltip';
-import { InfoTip } from '../components/ui';
+import { useMenu, type MenuItem } from '../components/ui';
 
 export const STATE_LABEL: Record<StyleState, string> = {
   groupHover: 'Group hover',
@@ -13,7 +13,7 @@ export const STATE_LABEL: Record<StyleState, string> = {
   focus: 'Focus',
   active: 'Active'
 };
-/** When a state's changes show, for the note under the picker and each option's tooltip. */
+/** When a state's changes show, for its item in the State menu and the scope line under the band. */
 const STATE_WHEN: Record<StyleState, string> = {
   groupHover: 'while the pointer is anywhere over its card',
   groupFocus: 'while anything in its card has focus',
@@ -22,64 +22,50 @@ const STATE_WHEN: Record<StyleState, string> = {
   focus: 'while it has keyboard focus',
   active: 'while it is pressed'
 };
-/** The one-line note under the picker, where the full sentence would wrap: the tooltip keeps it whole. */
+/** The scope line's shorter words, where the full sentence would wrap: the menu keeps it whole. */
 const STATE_NOTE: Partial<Record<StyleState, string>> = {
   groupHover: 'pointer over its card',
   groupFocus: 'focus within its card',
   selected: 'when chosen, on or open'
 };
-/** The order the picker lists states in: the element's own, then its group's. */
+/** When a state applies, in the one line under the band. */
+export const stateWhen = (state: StyleState) => STATE_NOTE[state] ?? STATE_WHEN[state];
+/** The order the menu lists states in: the element's own, then its group's. */
 const PICKER_STATES: StyleState[] = ['hover', 'selected', 'focus', 'active', 'groupHover', 'groupFocus'];
 
-/** How states work, behind the info button beside State. */
-const STATE_INFO =
-  'Default styles the element at rest. A state styles it only while that state holds, and the canvas shows the selected element in the state chosen here. Only the styles a state can change are listed while one is chosen.';
+/** How states work, at the foot of the State menu. */
+const STATE_INFO = 'A state styles the element only while it holds, and the canvas shows it in the state chosen here.';
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
- * The state control, under the size picker: whether the next change applies at rest (Default) or on hover, with
- * keyboard focus or while pressed, and which states already hold changes (a dot on the option's label, named by its
- * tooltip and to screen readers). The element's own states share the first row; its card's two states, when offered,
- * take the second, so the rows never break by accident. While a state is chosen, the canvas shows the selected
- * element in it, and one line under the picker says when it applies.
+ * The State control in the Style section's scope band: whether the next change applies at rest (Default) or on hover,
+ * with keyboard focus or while pressed. A menu button beside the sizes, as the toolbar's Zoom sits beside its sizes:
+ * it reads "State" at rest and the state's name, in the accent, while one is chosen. Each state that already holds
+ * changes (at the size or container width being edited) carries the trays' dot in the menu, and the button carries one
+ * while any state does, the chosen one's too, so the dots are never out of sight. While a state is chosen, the
+ * canvas shows the selected element in it, and the line under the band says when it applies.
  */
 export function StatePicker({
   styles,
   state,
   scope = 'base',
   part,
-  grouped = false
+  grouped = false,
+  describedBy
 }: {
   styles: ResponsiveStyles | undefined;
   state: StyleState | null;
   scope?: StyleScope;
   part?: string;
   grouped?: boolean;
+  /** The line under the band that says where changes go, while a state is chosen. */
+  describedBy?: string;
 }) {
-  const group = useRef<HTMLDivElement>(null);
-  const labelId = useId();
-  const noteId = useId();
-  const [focusAfter, setFocusAfter] = useState(false);
-
-  // After a key changes the state, keyboard focus lands on the newly chosen one.
-  useEffect(() => {
-    if (!focusAfter) return;
-    group.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
-    setFocusAfter(false);
-  }, [focusAfter, state]);
-
+  const menu = useMenu();
   // Group states only where a group encloses the element, or where it already holds such changes.
   const order: Array<StyleState | null> = [null, ...PICKER_STATES.filter((st) => grouped || !isGroupStyleState(st))];
-  const choose = (v: StyleState | null, focus = false) => {
-    setState({ styleState: v, styleStatePart: v ? (part ?? null) : null });
-    if (focus) setFocusAfter(true);
-  };
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-    const jump = e.key === 'Home' ? 0 : e.key === 'End' ? order.length - 1 : -1;
-    if (!step && jump < 0) return;
-    e.preventDefault();
-    choose(jump >= 0 ? order[jump] : order[(order.indexOf(state) + step + order.length) % order.length], true);
-  };
+  const choose = (v: StyleState | null) => setState({ styleState: v, styleStatePart: v ? (part ?? null) : null });
   // A state is marked for its changes at the size or container width being edited, as the sizes are marked for the
   // chosen state, so following a dot always lands on changes that are there.
   const marked = new Set(
@@ -93,58 +79,56 @@ export function StatePicker({
     const key = parseStyleScopeKey(k);
     return key?.scope === scope && !key.state && !!v && Object.keys(v).length > 0;
   });
+  const dotted = (v: StyleState | null) => (v === null ? resting : marked.has(v));
+  // The button carries a dot while its menu holds a state's changes here (the chosen one's too), and says which.
+  // Default's resting changes are not among them: nearly every element has some, so they would mark it always.
+  const changed = order.filter((v): v is StyleState => v !== null && dotted(v));
+  const name = (v: StyleState | null) => (v ? STATE_LABEL[v] : 'Default');
+  const items = (): MenuItem[] => [
+    { heading: 'State' },
+    ...order.map((v): MenuItem => ({
+      label: name(v),
+      description: v ? cap(STATE_WHEN[v]) : 'At rest',
+      checked: state === v,
+      marked: dotted(v),
+      ariaLabel: `${name(v)}${dotted(v) ? ', has its own changes' : ''}`,
+      onSelect: () => choose(v)
+    })),
+    { separator: true },
+    { info: true, label: STATE_INFO }
+  ];
+  // Opened over the panel, its right edge on the button's, which sits at the row's end: never over the rail beside it.
+  const open = (el: HTMLElement, focusLast = false) => menu.openAt(el, items, 'State', { focusLast, end: true });
+  const others = changed.map(name);
+  const tip = [
+    state ? `Styling ${STATE_LABEL[state].toLowerCase()} only` : 'Style hover, focus and pressed looks',
+    others.length ? `${others.join(', ')} ${others.length === 1 ? 'has' : 'have'} changes` : ''
+  ]
+    .filter(Boolean)
+    .join('. ');
   return (
-    <div className="style-state">
-      <div className="style-state-head">
-        <span className="style-scope-label" id={labelId}>
-          State
-        </span>
-        <InfoTip label="State">{STATE_INFO}</InfoTip>
-      </div>
-      <div
-        ref={group}
-        className={`style-scope-picker style-state-picker${state ? ' in-state' : ''}`}
-        role="radiogroup"
-        aria-labelledby={labelId}
-        aria-describedby={state ? noteId : undefined}
-        onKeyDown={onKeyDown}
-      >
-        {order.map((v) => {
-          const name = v ? STATE_LABEL[v] : 'Default';
-          const dot = v === null ? resting : marked.has(v);
-          // The card's states start their own row.
-          const breakBefore =
-            v !== null && isGroupStyleState(v) && order[order.indexOf(v) - 1] !== null && !isGroupStyleState(order[order.indexOf(v) - 1]!);
-          return (
-            <Fragment key={name}>
-              {breakBefore && <span className="style-state-break" aria-hidden="true" />}
-              <Tooltip state={`${v ? `Style it ${STATE_WHEN[v]}` : 'Style it at rest'}${dot ? '. Has its own changes' : ''}`}>
-                <button
-                  type="button"
-                  role="radio"
-                  className={v && isGroupStyleState(v) ? 'style-state-group' : undefined}
-                  data-state={v ?? 'default'}
-                  aria-checked={state === v}
-                  tabIndex={state === v ? 0 : -1}
-                  onClick={() => choose(v)}
-                >
-                  <span className="seg-label" data-label={name}>
-                    {name}
-                    {dot && <span className="style-scope-dot" aria-hidden="true" />}
-                  </span>
-                  {dot && <span className="sr-only">, has its own changes</span>}
-                </button>
-              </Tooltip>
-            </Fragment>
-          );
-        })}
-      </div>
-      {/* One line, in the size note's form: what the state is and when it applies. */}
-      {state && (
-        <p className="style-scope-note" id={noteId}>
-          <strong>{STATE_LABEL[state]} only</strong> · {STATE_NOTE[state] ?? STATE_WHEN[state]}
-        </p>
-      )}
-    </div>
+    <>
+      <Tooltip label="State" state={tip}>
+        <button
+          type="button"
+          className={`style-scope-menu style-state-trigger${state ? ' on' : ''}`}
+          data-state={state ?? 'default'}
+          aria-label={`State, ${name(state)}${others.length ? `, ${others.join(', ')} ${others.length === 1 ? 'has' : 'have'} changes` : ''}`}
+          aria-describedby={describedBy}
+          {...menu.triggerProps('state')}
+          onClick={(e) => open(e.currentTarget)}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+            e.preventDefault();
+            open(e.currentTarget, e.key === 'ArrowUp');
+          }}
+        >
+          <span className="style-scope-menu-label">{state ? STATE_LABEL[state] : 'State'}</span>
+          <ChevronDown className="chev" aria-hidden="true" />
+          {changed.length > 0 && <span className="style-scope-dot" aria-hidden="true" />}
+        </button>
+      </Tooltip>
+      {menu.node}
+    </>
   );
 }

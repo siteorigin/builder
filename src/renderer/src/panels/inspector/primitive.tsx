@@ -323,6 +323,7 @@ export function PrimitiveInspector({
             inherited={undefined}
             allowed={styleSetFor(node)}
             gridChild={isGridChild(state, selection, scope)}
+            measured
             grouped={inGroupAt(state, owner, node.id)}
             tokens={tokens}
             image={

@@ -43,12 +43,14 @@ import {
 } from 'lucide-react';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { VIEWPORT_PRESETS } from '@shared/styles';
+import { isContainerScope } from '@shared/types';
 import { projectDisplayName } from '@shared/project-name';
 import {
   api,
   editRunStatus,
   KEYBOARD_SHORTCUTS,
   openRunThread,
+  previewSize,
   projectHistory,
   setState,
   setViewport,
@@ -135,6 +137,8 @@ export function Toolbar() {
   const previewScheme = useStore((s) => s.previewScheme);
   const reducedMotion = useStore((s) => s.previewReducedMotion);
   const mode = useStore((s) => s.mode);
+  // Where the Inspector's Style changes go: a preview size that is also the one size styled says so (#4139).
+  const styleScope = useStore((s) => s.styleScope);
   // The Posts workspace in front: the toolbar names the post (or where its preview's visitor went), not the page under
   // the writer (#578). The SEO view names itself (#700). While either covers the canvas, the canvas's own controls
   // (width, preview colors, zoom and the Mode switch) leave the toolbar, and come back with the canvas (#2887).
@@ -399,6 +403,35 @@ export function Toolbar() {
         : viewport === VIEWPORT_PRESETS.phone
           ? 'phone'
           : null;
+  // Choosing a preview size also chooses what the Style section styles (previewSize), in Preview as in Edit: Phone and
+  // Tablet that size alone, Desktop all sizes unless Desktop alone is being styled. A container width being edited stays.
+  const containerStyled = isContainerScope(styleScope);
+  // Where changes go now, and where they would go after a click, when that differs: a preset's tooltip says both.
+  const styledNow = styleScope === 'base' ? 'all sizes' : `${styleScope}s only`;
+  const presetTip = (size: 'desktop' | 'tablet' | 'phone') => {
+    const px = `${VIEWPORT_PRESETS[size]} px`;
+    if (containerStyled) return px;
+    const after = size !== 'desktop' || styleScope === 'desktop' ? `${size}s only` : 'all sizes';
+    if (preset !== size) return `${px}. Choosing it styles ${after}`;
+    return after === styledNow
+      ? `${px}. Style changes go to ${styledNow}`
+      : `${px}. Style changes go to ${styledNow}; click to style ${after}`;
+  };
+  // At a width no preset names, while one size alone is styled, the width field carries the narrowed accent instead.
+  const widthNarrowed = mode === 'edit' && preset === null && !containerStyled && styleScope !== 'base';
+  // The preset styled alone. With the accent it carries a pencil, the cue that holds without colour and while the
+  // Style section is out of view: changes made on the canvas go to that size alone.
+  const styledPreset = mode === 'edit' && preset !== null && styleScope === preset ? preset : null;
+  const presetIcon = (size: 'desktop' | 'tablet' | 'phone', glyph: ReactNode) =>
+    styledPreset === size ? (
+      <>
+        {glyph}
+        <Pencil className="narrowed-pencil halo" aria-hidden="true" />
+        <Pencil className="narrowed-pencil" aria-hidden="true" />
+      </>
+    ) : (
+      glyph
+    );
   // Shortcut hints name the keys of this platform.
   const keys = (k: string) => shortcutLabel(k, api.platform);
   const conflicts = snap.conflicts.length > 0;
@@ -921,7 +954,12 @@ export function Toolbar() {
               radio
               label="Preview width"
               value={preset}
-              onChange={(v) => setViewport(VIEWPORT_PRESETS[v])}
+              // A size already shown can be chosen again, to style it alone (in Preview as in Edit); the one styled
+              // alone takes the accent and the pencil, and says so to a screen reader.
+              reselect
+              narrowed={styledPreset !== null}
+              describedBy={styledPreset ? 'preview-styled' : undefined}
+              onChange={(v) => previewSize(v)}
               onMouseDown={(e) => {
                 const at = document.activeElement;
                 if (
@@ -933,15 +971,19 @@ export function Toolbar() {
                   e.preventDefault();
               }}
               options={[
-                { value: 'desktop', icon: <Monitor />, name: 'Desktop', tip: '1280 px' },
-                { value: 'tablet', icon: <Tablet />, name: 'Tablet', tip: '834 px' },
-                { value: 'phone', icon: <Smartphone />, name: 'Phone', tip: '390 px' }
+                { value: 'desktop', icon: presetIcon('desktop', <Monitor />), name: 'Desktop', tip: presetTip('desktop') },
+                { value: 'tablet', icon: presetIcon('tablet', <Tablet />), name: 'Tablet', tip: presetTip('tablet') },
+                { value: 'phone', icon: presetIcon('phone', <Smartphone />), name: 'Phone', tip: presetTip('phone') }
               ]}
             />
-            <label className="width-field">
+            <label className={`width-field${widthNarrowed ? ' narrowed' : ''}`}>
               {/* On the input itself: the label never takes the keyboard's focus, so its own would never show. */}
               {/* Quiet while the field says why a width is refused: the two would open in the same place. */}
-              <Tooltip label={`Preview width, from ${VIEWPORT_LIMITS.min} to ${VIEWPORT_LIMITS.max} px`} silent={widthRefused}>
+              <Tooltip
+                label={`Preview width, from ${VIEWPORT_LIMITS.min} to ${VIEWPORT_LIMITS.max} px`}
+                state={widthNarrowed ? `Style changes go to ${styledNow}` : undefined}
+                silent={widthRefused}
+              >
                 <input
                   className="width-input"
                   aria-label="Preview width in pixels"
@@ -950,7 +992,9 @@ export function Toolbar() {
                   max={VIEWPORT_LIMITS.max}
                   value={widthDraft}
                   aria-invalid={widthRefused || undefined}
-                  aria-describedby={widthRefused ? 'width-error' : undefined}
+                  aria-describedby={
+                    [widthRefused && 'width-error', widthNarrowed && 'preview-styled'].filter(Boolean).join(' ') || undefined
+                  }
                   onChange={(e) => {
                     // Typing a width ends the hint: Escape, from here, takes the draft back (it is not the tooltip's).
                     dismissTooltip();
@@ -973,6 +1017,7 @@ export function Toolbar() {
               <span className="unit" aria-hidden="true">
                 px
               </span>
+              {widthNarrowed && <Pencil className="narrowed-pencil" aria-hidden="true" />}
               {widthRefused && (
                 <span key={widthError || 'long'} id="width-error" className="width-error" role="alert">
                   <CircleAlert aria-hidden="true" />
@@ -980,6 +1025,11 @@ export function Toolbar() {
                 </span>
               )}
             </label>
+            {(styledPreset || widthNarrowed) && (
+              <span id="preview-styled" className="sr-only">
+                Style changes go to {styledNow}
+              </span>
+            )}
             {/* The canvas's view options: its scale, and on a site with a dark palette, which palette it shows. */}
             {!moreMenu && (
               <Tooltip

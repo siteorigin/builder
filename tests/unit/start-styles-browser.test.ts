@@ -155,7 +155,7 @@ describe.skipIf(!browserInstalled)('starting styles in the Inspector (#4172)', {
       await expect.poll(() => row('layout').or(row('textStyle')).count(), { message: id }).toBeGreaterThan(0);
       expect(await count().count(), id).toBe(0);
       expect(await scopes().locator('.style-scope-dot').count(), id).toBe(0);
-      expect(await page.locator('.style-state-picker .style-scope-dot').count(), id).toBe(0);
+      expect(await page.locator('.style-state-trigger .style-scope-dot').count(), id).toBe(0);
       expect(await page.locator('.reset-dot').count(), id).toBe(0);
       // Its starting values read plainly, without the tint of a change.
       expect(await page.locator('.style-select.is-set, .style-input.is-set').count(), id).toBe(0);

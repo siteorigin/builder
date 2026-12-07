@@ -46,7 +46,16 @@ import type { FrameEmptyArea, FrameSpacing, SlotBox } from './lib/payload';
 import type { LiveAiContext } from '@shared/live/ai';
 import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { FirstStepsRecord } from '@shared/first-steps';
-import { refKey, type ElementRef, type OwnerRef, type ProjectState, type StyleScope, type StyleState } from '@shared/types';
+import {
+  isContainerScope,
+  refKey,
+  type ElementRef,
+  type OwnerRef,
+  type ProjectState,
+  type StyleScope,
+  type StyleState
+} from '@shared/types';
+import { VIEWPORT_PRESETS, scopeForWidth } from '@shared/styles';
 import type { SampleContactKind } from '@shared/sample-contact';
 import { openingInSite } from '@shared/editor-opening';
 import { keepSeoSubject, seoSubjectKey, type SeoFilter, type SeoViewSubject } from './lib/seo-view';
@@ -712,7 +721,12 @@ export interface State {
    */
   leftWidth: number;
   rightWidth: number;
-  /** Where the Style section's changes go: every size, one screen size, or one width range of the container around it. */
+  /**
+   * Where the Style section's changes go: every size, one screen size, or one width range of the container around it.
+   * One screen size is always the size the canvas shows (#4139): choosing it shows the canvas at that size, and the
+   * canvas changing size takes it along (see the subscription below). All sizes and the container widths are edited
+   * from any preview.
+   */
   styleScope: StyleScope;
   /**
    * The interactive state the Style section edits (hover, keyboard focus, pressed), or null for the resting style.
@@ -1197,17 +1211,23 @@ export interface OverlayState {
   /** Every box of the selected code placement's part its Style edits (the store's `stylePart`, #4179), under the key
    *  of what it was measured for (stylePartKey), so a report for an earlier selection or part is never drawn. */
   stylePart: { key: string; boxes: Rect[] } | null;
+  /** How wide the nearest query container around the selection is on the page (`width` null: there is none), with the
+   *  selection it was measured for (queryKey): whether the Style section's container widths reach it here (#4139). */
+  queryWidth: { key: string; width: number | null } | null;
 }
 /** What the page measures besides its outlines, as it is before the page says anything. */
-export const NO_MEASURES: Pick<OverlayState, 'spacing' | 'slots' | 'marks' | 'empty' | 'stylePart'> = {
+export const NO_MEASURES: Pick<OverlayState, 'spacing' | 'slots' | 'marks' | 'empty' | 'stylePart' | 'queryWidth'> = {
   spacing: null,
   slots: [],
   marks: {},
   empty: null,
-  stylePart: null
+  stylePart: null,
+  queryWidth: null
 };
 /** What the page measures a styled part's boxes for: the selection as the page names it, and the part. */
 export const stylePartKey = (selected: unknown, part: string) => JSON.stringify([selected ?? null, part]);
+/** What a measure of the selection is kept under: the element and the part of it, which `refKey` leaves out. */
+export const queryKey = (ref: ElementRef) => `${refKey(ref)}|${ref.partId ?? ''}`;
 const overlay = create<OverlayState>(() => ({
   hover: null,
   rects: { selected: [], hovered: [], revealed: [], headers: [] },
@@ -1808,6 +1828,34 @@ export function undoSampleKeep() {
 export function setViewport(width: number) {
   setState({ viewport: width });
   saveLocal({ viewport: width });
+}
+
+/**
+ * What the Style section styles once the canvas is `width` wide, coming from `scope` (#4139): one screen size follows
+ * the canvas into the size the width falls in, and back out to All sizes in the desktop range; one it started in stays
+ * itself. All sizes and the container widths stay at any width. A drag of the canvas's edge passes the scope it began
+ * with, so crossing a size and coming back (or Escape) returns to it.
+ */
+export function scopeAtWidth(scope: StyleScope, width: number): StyleScope {
+  if (scope === 'base' || isContainerScope(scope)) return scope;
+  const shown = scopeForWidth(width);
+  return shown === scope ? scope : shown === 'desktop' ? 'base' : shown;
+}
+
+/**
+ * A preview size chosen as a size (the toolbar's presets, the command menu): the canvas shows its preset width, and the
+ * Style section styles what is shown, chosen in Preview as in Edit, so looking at a size and styling it is one step
+ * (#4139). Phone and Tablet style that size alone, from All sizes too and when the size is already shown. Desktop goes
+ * back to All sizes, where a page is designed, unless Desktop alone is being styled: coming back to the desktop never
+ * leaves later changes on desktops alone. A container width being edited stays: it applies at every screen size.
+ */
+export function previewSize(size: 'phone' | 'tablet' | 'desktop') {
+  setViewport(VIEWPORT_PRESETS[size]);
+  const s = getState();
+  // In Preview too: the order of Preview, a size and Edit never decides what is styled.
+  if (isContainerScope(s.styleScope)) return;
+  const scope: StyleScope = size !== 'desktop' ? size : s.styleScope === 'desktop' ? 'desktop' : 'base';
+  if (scope !== s.styleScope) setState({ styleScope: scope });
 }
 
 /** Send an Undo or Redo (`start`) and follow it like an edit, so Save (and leaving) waits for it and hears if it failed.
@@ -4363,6 +4411,38 @@ useStore.subscribe((s, prev) => {
     s.templateMode?.collectionId !== prev.templateMode?.collectionId
   )
     useStore.setState({ styleState: null, styleStatePart: null });
+});
+
+// One screen size being styled is the size the canvas shows (#4139). Choosing one (in the Inspector, or a jump to a
+// style set for it) shows the canvas at its preset, unless the width shown already falls in it; the canvas changing
+// size any other way (the width field, a drag of its edge or its arrow keys, the AI's preview control, a live
+// session's viewer) takes the styling along, and back out to All sizes at a desktop width, as previewSize does. All
+// sizes and the container widths stay as they are at any width.
+useStore.subscribe((s, prev) => {
+  const scope = s.styleScope;
+  if (scope === 'base' || isContainerScope(scope)) return;
+  if (scope !== prev.styleScope) {
+    if (scopeForWidth(s.viewport) !== scope) setViewport(VIEWPORT_PRESETS[scope]);
+    return;
+  }
+  if (s.viewport === prev.viewport) return;
+  const next = scopeAtWidth(scope, s.viewport);
+  if (next !== scope) useStore.setState({ styleScope: next });
+});
+
+// Desktop alone and a container width look on the canvas just as All sizes does, so another element selected (or one
+// just added, or none), another page or another component starts back at All sizes rather than carry either over
+// unseen, in the Inspector or on the toolbar's Desktop. Phone and Tablet stay: they are the size the canvas shows.
+useStore.subscribe((s, prev) => {
+  if (s.styleScope !== 'desktop' && !isContainerScope(s.styleScope)) return;
+  const key = (r: ElementRef | null) => (r ? refKey(r) : null);
+  if (
+    key(s.selection) !== key(prev.selection) ||
+    s.pageId !== prev.pageId ||
+    s.definitionMode?.definitionId !== prev.definitionMode?.definitionId ||
+    s.templateMode?.collectionId !== prev.templateMode?.collectionId
+  )
+    useStore.setState({ styleScope: 'base' });
 });
 
 // The look Edit everywhere styles belongs to that one visit: leaving the component, or editing another, starts again
