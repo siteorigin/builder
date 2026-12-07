@@ -10,6 +10,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getTheme, type ThemePack } from '@catalogue/index';
+import { kitSheetPages, sheetPreviewFile } from '@catalogue/kit-sheets';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://new-project-themes.test';
@@ -30,12 +31,19 @@ const ENTRY = [
   "flushSync(() => createRoot(document.getElementById('root')).render(h(NewProjectModal, { onClose: () => undefined })));"
 ].join('\n');
 
-/** The preload bridge: what the form asks for on opening, answered; anything else answers nothing. */
+/**
+ * The preload bridge: what the form asks for on opening, answered; anything else answers nothing. The theme
+ * thumbnails asked for are kept in `window.__previews`, by file.
+ */
 const BRIDGE = `
   const answers = { 'dialogs.defaultProjectsFolder': '/Users/test/Sites', 'projects.websiteTools': 'local', 'app.info': { dev: false } };
+  window.__previews = [];
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
-    apply: (_, __, args) => (path === 'on' ? () => undefined : Promise.resolve(answers[path] ?? null))
+    apply: (_, __, args) => {
+      if (path === 'app.packPreview') window.__previews.push(args[1]);
+      return path === 'on' ? () => undefined : Promise.resolve(answers[path] ?? null);
+    }
   });
   window.builder = any('');
 `;
@@ -330,5 +338,29 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
   it('keeps the previews whole on a tall window', async () => {
     await open(1000);
     expect((await measure()).art).toBe(300);
+  });
+
+  it('draws a kit’s sections in the style chosen, not only the page around them (#4053)', async () => {
+    await open(700, one);
+    const foundation = getTheme('foundation');
+    const kit = foundation.siteKits!.find((k) => k.id === foundation.defaults?.siteKit) ?? foundation.siteKits![0];
+    // The thumbnails the chosen kit's sheets show in `variation`, as the pack drew them.
+    const shots = (variation?: string) =>
+      kitSheetPages(foundation, kit).flatMap((p) => p.sections.map((s) => sheetPreviewFile(foundation.previews?.[s.componentId], s, variation)!));
+    const asked = () => page.evaluate<string[]>('window.__previews.slice()');
+    const missing = async (want: string[]) => {
+      const got = new Set(await asked());
+      return want.filter((f) => !got.has(f));
+    };
+    await expect.poll(() => missing(shots())).toEqual([]);
+    // Foundation's own look asks for none drawn in a style variation.
+    expect((await asked()).filter((f) => /^previews\/[a-z0-9-]+_/.test(f))).toEqual([]);
+    for (const v of foundation.styleVariations!) {
+      const want = shots(v.id);
+      // Every one of the sheet's sections has its own thumbnail in the style.
+      expect(want.every((f) => f.startsWith(`previews/${v.id}_`)), JSON.stringify(want)).toBe(true);
+      await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: v.name, exact: true }).click();
+      await expect.poll(() => missing(want)).toEqual([]);
+    }
   });
 });
