@@ -215,7 +215,8 @@ describe.skipIf(!installed)('phone preview width (#4138)', () => {
   });
 
   it("keeps the full width when the site's own code replaces the root's style", async () => {
-    const replaced = await open('', 390, { then: "d.documentElement.style.cssText = 'color: red';" });
+    // Over the site's own important rule for the root's scrollbar too, with the editor's inline rule gone.
+    const replaced = await open('site=thin', 390, { then: "d.documentElement.style.cssText = 'color: red';" });
     expect(replaced).toMatchObject({ ...full(390), bar: 'none' });
   });
 
