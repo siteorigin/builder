@@ -2656,7 +2656,7 @@
   .ssv-card:has(> .so-redirects-fields) {
     overflow: clip;
   }
-  .so-redirects-fields:has(> :is(.so-redirects, .so-redirects-none, .so-redirect-form)) .so-redirects-bar {
+  .so-redirects-fields:has(> :is(.so-redirects-window, .so-redirects-none, .so-redirect-form, .so-trace)) .so-redirects-bar {
     padding-bottom: 11px;
     border-bottom: 1px solid var(--border);
   }
@@ -2666,6 +2666,12 @@
     justify-content: space-between;
     gap: 12px;
     min-height: 28px;
+  }
+  .so-redirects-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
   }
   .so-redirects-summary {
     display: flex;
@@ -2757,7 +2763,7 @@
     flex-direction: column;
   }
   /* Straight under the head, the first row's own padding is its space: the card's gap would double it. */
-  .so-redirects-bar + .so-redirects {
+  .so-redirects-bar + .so-redirects-window {
     margin-top: -12px;
   }
   .so-redirect {
@@ -2784,11 +2790,12 @@
     margin-bottom: 0;
   }
   /* A ringed first row stands clear of the head's rule, as the rows below stand clear of each other. */
-  .so-redirects-bar + .so-redirects > .so-redirect:first-child:is(.has-warning, .has-error, .is-editing) {
+  .so-redirects-bar + .so-redirects-window > .so-redirects > .so-redirect:first-child:is(.has-warning, .has-error, .is-editing),
+  .so-redirects-bar + .so-redirects-window > div > .so-redirects > .so-redirect:first-child:is(.has-warning, .has-error, .is-editing) {
     margin-top: 8px;
   }
   /* A control focused in the list (after a save, a removal, or from Project health) is never left under the head. */
-  .so-redirects-fields :is(.so-redirects, .so-redirect-form) :is(button, input, select, [tabindex]) {
+  .so-redirects-fields :is(.so-redirects, .so-redirect-form, .so-trace) :is(button, input, select, [tabindex]) {
     scroll-margin: 120px 0 64px;
   }
   .so-redirect.has-warning {
@@ -3017,8 +3024,158 @@
     color: var(--text-3);
     text-wrap: pretty;
   }
-  .so-redirects:not(:has(> .so-redirect:last-child:is(.has-warning, .has-error, .is-editing))) + .so-redirects-node {
+  .so-redirects-window:not(:has(.so-redirects > .so-redirect:last-child:is(.has-warning, .has-error, .is-editing))) + .so-redirects-node {
     margin-top: -10px;
+  }
+
+  /* Test an address (RedirectTools.tsx): under the head, each redirect on the way, then where visitors land. */
+  .so-trace {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .so-trace-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .so-trace-result {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .so-trace-hops {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    counter-reset: hop;
+  }
+  .so-trace-hop {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    font-size: 12.5px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .so-trace-hop code,
+  .so-trace-end code {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text);
+  }
+  .so-trace-end {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .so-trace-end svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    margin-top: 2px;
+  }
+  .so-trace-end.is-ok svg {
+    color: var(--green);
+  }
+  .so-trace-end.is-error svg {
+    color: var(--red-ink);
+  }
+  .so-trace-note {
+    margin: 0;
+  }
+
+  /* Import redirects (RedirectTools.tsx): the paste, then each line with something to know. */
+  .so-import {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .so-import > .field-hint {
+    margin: 0;
+  }
+  .so-import-text {
+    min-height: 160px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: pre;
+    resize: vertical;
+  }
+  .so-import-lines {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .so-import-line {
+    display: grid;
+    grid-template-columns: 14px auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 2px 8px;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .so-import-line svg {
+    width: 13px;
+    height: 13px;
+    align-self: center;
+  }
+  .so-import-line.is-error svg {
+    color: var(--red-ink);
+  }
+  .so-import-line.is-warning svg {
+    color: var(--amber);
+  }
+  .so-import-where {
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .so-import-text-line {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .so-import-why {
+    grid-column: 2 / -1;
+    color: var(--text-2);
+  }
+  .so-import-more {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .so-import-ok {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--text-2);
+  }
+  .so-import-ok svg {
+    width: 14px;
+    height: 14px;
+  }
+  .so-import-status {
+    font-size: 12px;
+    color: var(--text-2);
   }
 
   /* ---------- Integrations and Custom code (SiteCode.tsx) ---------- */
