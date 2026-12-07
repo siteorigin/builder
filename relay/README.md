@@ -37,8 +37,15 @@ the host's site sits at the root:
 | `GET /__siteorigin/live.js` | The reload bridge the relay adds to the preview's HTML pages in the viewer's frame. |
 | `GET`/`HEAD /*` | The host's preview, for admitted guests holding the cookie, tunnelled over the host's socket and streamed back. |
 
-On the mailbox origin, `w.<relay host>` (`mailboxOrigin` in `src/shared/editorial/mailbox.ts`), only the contributor
-mailbox API, under `/__siteorigin/editorial/v1/mailboxes/:mailboxId` (see Contributor mailboxes):
+On the mailbox origin, `w.<relay host>` (`mailboxOrigin` in `src/shared/editorial/mailbox.ts`), the browser writer
+and the contributor mailbox API:
+
+| Route | What it does |
+| --- | --- |
+| `GET /m/:mailboxId` | A contributor link (`formatWriterLink`): the browser writer's page (see The browser writer). The same page for every well-formed mailbox ID; the link's secret is in the fragment, which never reaches the relay. |
+| `GET /_writer/*` | The writer's script, styles and mark, from the Worker's static assets (`relay/viewer/`). |
+
+The API, under `/__siteorigin/editorial/v1/mailboxes/:mailboxId` (see Contributor mailboxes):
 
 | Route | What it does |
 | --- | --- |
@@ -47,8 +54,9 @@ mailbox API, under `/__siteorigin/editorial/v1/mailboxes/:mailboxId` (see Contri
 | `POST /invites/open`, `/invites/challenge`, `/invites/claim` | A link's holder fetches its sealed invitation, and binds its grant to a device. |
 | `POST /grants/register`, `/grants/revoke`, `/inbox/*`, `/lease/*`, `/decisions` | The owner's: register and revoke links, collect messages under the consumer lease, and decide. |
 | `POST /submissions`, `/decisions`, `/review/*`, `/replies/*` | A bound device's: send a submission, review what it is named to review, and read its replies. |
+| `POST /submissions/status` | A bound device's: where its own submissions are, by ID: queued (with the receipt), received once the owner's Builder acknowledged it, or unknown to it. |
 
-Every route answers JSON with `Cache-Control: no-store`, no CORS, and only to its own origin's pages or to a client
+Every API route answers JSON with `Cache-Control: no-store`, no CORS, and only to its own origin's pages or to a client
 that sends no `Origin` (the owner's Builder). The viewer's host and every preview answer these paths with 404, and a
 preview never tunnels them to its host.
 
@@ -90,6 +98,27 @@ the viewer is another, all on one registrable domain used for nothing else:
 
 An opaque-origin sandbox was the alternative and was rejected: module scripts from an opaque origin need CORS, Lax
 cookies are not sent on its subresources, and storage and `history.pushState` throw, so a SvelteKit site cannot run.
+
+### The browser writer
+
+A writer opens a contributor link in any up-to-date browser, with no account and nothing to install
+(`relay/writer/`, served by `src/writer-page.ts`). The page takes the link's secret out of the address bar before
+anything else runs, claims the link for this browser with a P-256 key Web Crypto makes non-extractable, and keeps
+that key, the opened brief, the drafts and their photos in the origin's IndexedDB. Drafts save as they are typed; the
+writer can remove everything of a link from the browser on a shared computer. Sending seals the saved draft and its
+photos (JPEG, PNG or WebP, at most 8, checked from their headers as Builder checks them) for the owner and the
+assignment's Editors, and stores the sealed message before any of it is sent, so a closed tab or a lost connection
+resumes the upload with the same bytes; the writer can download that encrypted copy too, which the page urges in the
+mailbox's last week. The page then shows each submission as queued for the owner (with the day the mailbox lets it
+go), received in Builder, or decided on (changes requested, approved, declined), from signed decisions it opens
+itself. Brief kinds other than an entry show a card saying this version cannot write them.
+
+Its page runs under a policy that allows only its own script, styles and API, `blob:` pictures and Trusted Types with
+no policy, so nothing a brief or draft holds can become markup. The script is TypeScript bundled with esbuild into
+`relay/viewer/writer.js` (`scripts/build-writer.mjs`, not committed): Wrangler's `[build]` runs it before
+`wrangler dev`, `wrangler deploy` and the relay tests' simulator, so the page always matches the code beside it.
+`relay/writer/tsconfig.json` type-checks it against the DOM, as part of `npm run typecheck`. Locally, a link opens at
+`http://w.relay.localhost:8787/m/<mailbox ID>#v1.<secret>`.
 
 ### Contributor mailboxes
 
@@ -194,7 +223,9 @@ relay.
 
 `tests/unit/relay-*.test.ts` run the relay in Cloudflare's local simulator (workerd, through wrangler) as part of
 `npm test`, its R2 bucket simulated too; `relay-mailbox-store.test.ts` runs the mailbox's state machine and its
-attachments on Node's own SQLite and an in-memory blob store, with the clock in the test's hands. They need no Cloudflare account and no network. `relay/tsconfig.json` type-checks the Worker with the
+attachments on Node's own SQLite and an in-memory blob store, with the clock in the test's hands;
+`relay-writer-browser.test.ts` drives the browser writer in headless Chromium against the simulator, playing the owner
+from Node. They need no Cloudflare account and no network. `relay/tsconfig.json` type-checks the Worker with the
 Workers types, as part of `npm run typecheck`.
 
 ## Configuration

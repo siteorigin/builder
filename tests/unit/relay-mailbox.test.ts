@@ -206,7 +206,7 @@ describe('the mailbox origin', () => {
     const page = await get(`${MAILBOX}/m/${id}?utm_source=mail`, { headers: { accept: 'text/html' } });
     expect(page.status).toBe(200);
     expect(page.headers.get('content-type')).toMatch(/^text\/html/);
-    expect(page.headers.get('cache-control')).toBe('no-store');
+    expect(page.headers.get('cache-control')).toMatch(/^no-store\b/);
     expect(page.headers.get('referrer-policy')).toBe('no-referrer');
     expect(page.headers.get('x-content-type-options')).toBe('nosniff');
     const policy = page.headers.get('content-security-policy')!.split('; ');

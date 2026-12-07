@@ -106,11 +106,13 @@ export function setLink(run: EditorialRun, start: number, end: number, link: Edi
   });
 }
 
-/** The link the text at an offset has (the character after it, or before it at the end), if any. */
+/**
+ * The link at a selection: the first character's, or at a caret the link of the character after it, else of the one
+ * before it (a caret just past a link's last word is still at that link).
+ */
 export function linkAt(run: EditorialRun, start: number, end: number): EditorialLink | null {
-  const part = sliceRun(run, start, Math.max(end, start + 1));
-  const span = part[0] ?? sliceRun(run, Math.max(start - 1, 0), start)[0];
-  return span?.link ?? null;
+  if (start !== end) return sliceRun(run, start, end)[0]?.link ?? null;
+  return sliceRun(run, start, start + 1)[0]?.link ?? sliceRun(run, Math.max(start - 1, 0), start)[0]?.link ?? null;
 }
 
 /**

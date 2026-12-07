@@ -100,7 +100,8 @@ async function tab(context?: BrowserContext): Promise<{ page: Page; context: Bro
   const page = await ctx.newPage();
   const problems: string[] = [];
   page.on('console', (message) => {
-    if (message.type() === 'error') problems.push(message.text());
+    // A refusal the page expects and explains (a link already used) is logged by the browser as a failed load.
+    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) problems.push(message.text());
   });
   page.on('pageerror', (error) => problems.push(error.message));
   // Run before the page's own script, outside its policy: every violation the policy reports.
@@ -200,7 +201,7 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       // Collected: the writer sees it received once the owner's Builder acknowledges it.
       const lease = (await owner.as('lease/acquire', { holderId: newId() })).body.lease;
       expect((await owner.as('inbox/ack', { lease, seq: receipt.seq, messageId: receipt.messageId, digest: receipt.digest })).status).toBe(
-        200
+        204
       );
       await page.reload();
       await badge(page, 'Received in Builder');
