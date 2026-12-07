@@ -24,6 +24,7 @@ import {
 import { createSiteOriginSession, type SiteOriginSession } from './siteorigin-session';
 import { PROVIDER_LABELS } from '@shared/turn-model';
 import { isFrontierProvider, type AiRouting } from '@shared/ai-routing';
+import { DEFAULT_DICTATION_SETTINGS, isDictationLanguage, isDictationTier, type DictationSettings } from '@shared/dictation';
 import { BRIEF_FILE, storedBriefDescription } from '@shared/brief';
 import { APPLE_TOUCH_ICON } from '@shared/site-icons';
 import { CredentialsLockedError, readCredentialFile, unreadableCredentials, writeCredentialFile } from './credential-protection';
@@ -66,6 +67,7 @@ const DEFAULTS: SettingsFile = {
     gitSnapshots: false,
     liveRelayUrl: null,
     shortcuts: DEFAULT_SHORTCUTS,
+    dictation: DEFAULT_DICTATION_SETTINGS,
     ai: {
       enabled: true,
       provider: 'openai',
@@ -168,6 +170,15 @@ let savedShortcuts: ShortcutSettings = DEFAULT_SHORTCUTS;
 /** The shortcuts in use now, for key presses the main process sees before the editor does. */
 export const currentShortcuts = (): ShortcutSettings => cache?.settings.shortcuts ?? DEFAULT_SHORTCUTS;
 
+/** Dictation settings as kept: a tier or language a hand-edited file names that dictation does not have is the default. */
+function storedDictation(value: unknown): DictationSettings {
+  const v = (value && typeof value === 'object' ? value : {}) as Partial<Record<keyof DictationSettings, unknown>>;
+  return {
+    tier: isDictationTier(v.tier) ? v.tier : DEFAULT_DICTATION_SETTINGS.tier,
+    language: isDictationLanguage(v.language) ? v.language : DEFAULT_DICTATION_SETTINGS.language
+  };
+}
+
 export async function loadSettings(): Promise<SettingsFile> {
   if (cache) return cache;
   try {
@@ -184,6 +195,7 @@ export async function loadSettings(): Promise<SettingsFile> {
         ...DEFAULTS.settings,
         ...raw.settings,
         shortcuts: storedShortcuts(raw.settings?.shortcuts),
+        dictation: storedDictation(raw.settings?.dictation),
         ai: withLocalModel({
           ...DEFAULTS.settings.ai,
           ...raw.settings?.ai,
@@ -269,6 +281,12 @@ export function settingsPatch(raw: unknown): SettingsPatch {
     take(raw.shortcuts, shortcuts, 'askAi', any);
     patch.shortcuts = shortcuts;
   }
+  if (isRecord(raw.dictation)) {
+    const dictation: Record<string, unknown> = {};
+    take(raw.dictation, dictation, 'tier', isDictationTier);
+    take(raw.dictation, dictation, 'language', isDictationLanguage);
+    patch.dictation = dictation;
+  }
   if (isRecord(raw.ai)) {
     const ai: Record<string, unknown> = {};
     take(raw.ai, ai, 'enabled', bool);
@@ -349,7 +367,8 @@ export async function updateSettings(raw: SettingsPatch): Promise<AppSettings> {
   // ones kept; an empty one goes back to the server's first model.
   for (const [server, id] of Object.entries(patch.ai?.local?.modelsByServer ?? {})) choose(localServerKey(server), id);
   const models = { ...prev.models, ...(patch.ai?.models ?? {}) };
-  s.settings = { ...s.settings, ...patch, shortcuts, ai: withLocalModel({ ...prev, ...(patch.ai ?? {}), models, local }) };
+  const dictation = { ...s.settings.dictation, ...(patch.dictation ?? {}) };
+  s.settings = { ...s.settings, ...patch, shortcuts, dictation, ai: withLocalModel({ ...prev, ...(patch.ai ?? {}), models, local }) };
   s.settings.ai.local.contextWindow = localContextWindow(s.settings.ai.local.contextWindow);
   if (developerModeLocked()) s.settings.developerMode = false;
   try {

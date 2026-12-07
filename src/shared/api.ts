@@ -94,6 +94,14 @@ import type {
   ProjectCheckTask
 } from './code-workspace';
 import type { ShortcutSettings } from './shortcuts';
+import type {
+  DictationEvent,
+  DictationModelChange,
+  DictationSettings,
+  DictationStart,
+  DictationStatus,
+  DictationTier
+} from './dictation';
 import type { EditorViewMenuSnapshot, ViewMenuAction } from './view-menu';
 import type { FirstStepsRecord } from './first-steps';
 import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep, PreparedComponentPreview } from './component-preview';
@@ -214,6 +222,8 @@ export interface AppSettings {
   liveRelayUrl: string | null;
   /** Shortcuts the author has reassigned, as `shared/shortcuts.ts` writes them. */
   shortcuts: ShortcutSettings;
+  /** On-device dictation (#4535): the quality tier dictation uses and the language spoken ('' detects it). */
+  dictation: DictationSettings;
   ai: {
     /**
      * AI features, app-wide (#3385): off hides every AI control (the AI column, Edit with AI, the AI commands and the
@@ -266,7 +276,9 @@ export interface GitRuntimeInfo {
  * A change to settings. Only the models named change. A local model given here is chosen for the server the patch
  * leaves saved; `local.modelsByServer` entries are added to the ones already kept.
  */
-export type SettingsPatch = Omit<Partial<AppSettings>, 'ai' | 'shortcuts'> & {
+export type SettingsPatch = Omit<Partial<AppSettings>, 'ai' | 'shortcuts' | 'dictation'> & {
+  /** A tier or language that is not one dictation has is refused, keeping the one saved. */
+  dictation?: Partial<DictationSettings>;
   ai?: Partial<Omit<AppSettings['ai'], 'local' | 'models'>> & {
     models?: Partial<AppSettings['ai']['models']>;
     local?: Partial<LocalProviderSettings>;
@@ -3107,6 +3119,38 @@ export interface BuilderApi {
     releaseMemory(): void;
   };
   /** The focused text field's own history (the browser's Undo and Redo), never the project's. */
+  /**
+   * On-device dictation (#4535): Whisper and voice activity detection run in a process of the app's own, so audio never
+   * leaves this computer. Always this computer's, whichever project is shown (lib/transport.ts).
+   */
+  dictation: {
+    /** The models on this computer, where they are kept, and the system's answer about the microphone. */
+    status(): Promise<DictationStatus>;
+    /**
+     * Download a tier's model, or carry on with what an earlier download left. Answered at once: progress, the end and
+     * any failure come as `dictation:models`.
+     */
+    download(tier: DictationTier): Promise<void>;
+    /** Cancel a tier's download, keeping what it has, to Resume. */
+    pause(tier: DictationTier): Promise<void>;
+    /** Delete a tier's model, a partial download's files too. */
+    remove(tier: DictationTier): Promise<void>;
+    /** Show the folder the models are kept in, in the system's file manager. */
+    revealFolder(): Promise<void>;
+    /** Open the system's microphone privacy settings (macOS and Windows). */
+    openMicrophoneSettings(): Promise<void>;
+    /** Whether the engine can run on this computer: its process starts and loads. */
+    check(): Promise<{ ok: true } | { ok: false; message: string }>;
+    /**
+     * Start dictating with the tier and language in Settings. With a session, open the microphone and send its audio
+     * with `audio`; the session's words and its end come as `dictation:event`.
+     */
+    start(): Promise<DictationStart>;
+    /** A batch of the session's mono 16 kHz audio, up to two seconds of it. */
+    audio(session: number, samples: Float32Array): void;
+    /** Stop the session: `finish` decodes what was said first, `discard` ends it at once. */
+    stop(session: number, mode: 'finish' | 'discard'): Promise<void>;
+  };
   edit: {
     undo(): Promise<void>;
     redo(): Promise<void>;
@@ -4211,6 +4255,10 @@ export interface BuilderApi {
   on(channel: 'ai:event', cb: (e: AiEvent) => void): () => void;
   /** The editor's Appearance, when Settings saves a new one. */
   on(channel: 'appearance', cb: (appearance: Appearance) => void): () => void;
+  /** A dictation model's status changed: a download's progress, its end, or why it stopped (#4535). */
+  on(channel: 'dictation:models', cb: (change: DictationModelChange) => void): () => void;
+  /** A dictation session's words, a slow-decode notice, or its end (#4535). */
+  on(channel: 'dictation:event', cb: (event: DictationEvent) => void): () => void;
   /** `targets`: measure only these elements of the page and what is inside them (inspect_layout with refs); `focus`: list only the findings on these elements (validate_project narrowed to them). */
   /** `revision`: the project revision the page is measured at, which the editor shows before it loads the page. */
   on(
