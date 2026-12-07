@@ -4,7 +4,7 @@
 // that order the one said; the main process taking over a file the threads refuse or fail; a cancel heard mid-flight;
 // and a file changed between its listing and its read never listed.
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
@@ -68,7 +68,7 @@ function threads(size = 2) {
  * lets it go; how many were in flight at most.
  */
 function gated(hold: (path: string) => Promise<void> = async () => undefined) {
-  const seen = { inFlight: 0, most: 0, prepared: [] as string[] };
+  const seen = { inFlight: 0, most: 0, prepared: [] as string[], ended: [] as string[] };
   const runner: DeployFileRunner = async (run) => {
     seen.most = Math.max(seen.most, ++seen.inFlight);
     try {
@@ -76,7 +76,9 @@ function gated(hold: (path: string) => Promise<void> = async () => undefined) {
       seen.prepared.push(value.path);
       await hold(value.path);
       if (run.signal?.aborted) throw run.signal.reason;
-      return deployFileWork(value);
+      const out = deployFileWork(value);
+      seen.ended.push(value.path);
+      return out;
     } finally {
       seen.inFlight--;
     }
@@ -151,14 +153,21 @@ describe('a few files at once', () => {
     const seen = gated((path) => new Promise((done) => setTimeout(done, 40 - paths.indexOf(path))));
     const files = await listing(root);
     expect(files.map((f) => f.path)).toEqual(paths);
+    expect(seen.ended).not.toEqual(paths);
     expect(seen.most).toBeGreaterThan(1);
     expect(seen.most).toBeLessThanOrEqual(8);
   });
 
   it('says the first file refused in order, though a later one is refused first', async () => {
-    const root = site({ ...WEBSITE, 'a.html': `<p>${SECRET}</p>`, 'z.html': `<p>${SECRET}</p>` });
-    gated((path) => new Promise((done) => setTimeout(done, path === 'a.html' ? 60 : 0)));
-    await expect(listing(root)).rejects.toMatchObject({
+    const root = site({ 'a.html': `<p>${SECRET}</p>`, 'b.html': '<p>fine</p>', 'z.html': `<p>${SECRET}</p>` });
+    // a.html is held until z.html has been searched and found to hold the secret.
+    let zDone!: () => void;
+    const z = new Promise<void>((done) => (zDone = done));
+    const seen = gated((path) => (path === 'a.html' ? z : Promise.resolve()));
+    const listed = listing(root);
+    while (!seen.ended.includes('z.html')) await new Promise((done) => setTimeout(done, 5));
+    zDone();
+    await expect(listed).rejects.toMatchObject({
       code: 'secret',
       message: 'a.html holds one of your secrets. Take it out, then publish again.'
     });
@@ -186,19 +195,30 @@ describe('a few files at once', () => {
     await expect(listed).rejects.toThrow(HOSTING_CANCELLED);
   });
 
-  it('never lists a file changed between being found and being read', async () => {
+  it.each([
+    ['grown', (root: string) => writeFileSync(join(root, 'about/index.html'), '<p>About us, now longer</p>')],
+    [
+      'replaced by another file of the same size',
+      (root: string) => {
+        writeFileSync(join(root, 'next.html'), String(WEBSITE['about/index.html']).replace('us', 'Us'));
+        renameSync(join(root, 'next.html'), join(root, 'about/index.html'));
+      }
+    ]
+  ])('never lists a file %s between being found and being read', async (_, change) => {
     const root = site(WEBSITE);
     let release!: () => void;
     const go = new Promise<void>((done) => (release = done));
-    // Every file's input made only once the file has been changed.
+    let asked = 0;
+    // Every file's input made only once every file has been found, and one of them changed.
     setDeployFileRunner(async (run) => {
+      asked++;
       await go;
       const { value } = await run.prepare(run.signal!);
       return deployFileWork(value);
     });
     const listed = listing(root);
-    await new Promise((done) => setTimeout(done, 20));
-    writeFileSync(join(root, 'about/index.html'), '<p>About us, now longer</p>');
+    while (asked < Object.keys(WEBSITE).length) await new Promise((done) => setTimeout(done, 5));
+    change(root);
     release();
     await expect(listed).rejects.toThrow('about/index.html changed after the website was checked, so it was not uploaded.');
   });
