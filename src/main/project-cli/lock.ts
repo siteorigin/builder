@@ -117,7 +117,7 @@ function keepFresh(held: Held): () => Promise<void> {
     const now = new Date();
     busy = Promise.all([
       fs.utimes(held.claim, now, now).catch(() => undefined),
-      stillHeld(held).then((mine) => mine && fs.utimes(held.path, now, now))
+      stillHeld(held).then((mine) => (mine ? fs.utimes(held.path, now, now) : undefined))
     ]).catch(() => undefined);
   }, FRESH_MS);
   timer.unref();

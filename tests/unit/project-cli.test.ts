@@ -635,6 +635,6 @@ describe('project CLI: review fixes', () => {
     await expect(ProjectSession.open(dir, 'test')).rejects.toThrow(CLI_CHANGE_CUT_SHORT);
     // Put back, it opens.
     expect((await cli(['undo', '--project', dir, '--apply'])).code).toBe(0);
-    expect(await ProjectSession.previewBeforeOpen(dir)).not.toMatch(/CLI/);
+    expect((await ProjectSession.previewBeforeOpen(dir)) ?? '').not.toMatch(/CLI/);
   });
 });
