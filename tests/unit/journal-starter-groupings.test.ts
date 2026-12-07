@@ -30,7 +30,7 @@ describe('the Journal starter’s groupings', () => {
     const taxonomies = new Set(
       archivePages(publishedState(state))
         .filter((p) => p.collectionId === 'journal')
-        .map((p) => p.term?.taxonomy)
+        .flatMap((p) => (p.term ? [p.term.taxonomy] : []))
     );
     expect(taxonomies).toEqual(new Set(['categories', 'tags']));
   });
