@@ -68,6 +68,13 @@
   .remote-viewer-bar .remote-pill:is(.reconnecting, .away) .remote-glyph {
     color: var(--amber);
   }
+  .remote-viewer-follow {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
   .remote-viewer-bar .remote-leave {
     height: 28px;
     gap: 5px;

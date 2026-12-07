@@ -24,6 +24,8 @@ export function RemoteViewer() {
   const modal = useStore((s) => s.modal);
   // The page the preview shows, as its bridge last said: a note left now is on it.
   const [path, setPath] = useState<string | null>(null);
+  // Whether the preview goes where the host goes, as the browser viewer's does by default.
+  const [follow, setFollow] = useState(true);
   // The memory the host's project left in this renderer, once the editor closed it, is given back while this stands.
   useEffect(() => memoryRelease.stands(), []);
   useEffect(() => {
@@ -42,9 +44,9 @@ export function RemoteViewer() {
   if (!remote) return null;
   return (
     <div className="remote-viewer">
-      <ViewerBar />
+      <ViewerBar follow={follow} onFollow={setFollow} />
       <div className="remote-viewer-body">
-        <ViewerPreview key={remote.joinId} onPath={setPath} />
+        <ViewerPreview key={remote.joinId} follow={follow} onPath={setPath} />
         <ViewerNotes key={`notes-${remote.joinId}`} joinId={remote.joinId} path={path} />
       </div>
       {modal?.kind === 'settings' && <SettingsModal />}
@@ -52,8 +54,8 @@ export function RemoteViewer() {
   );
 }
 
-/** The session's standing (as the toolbar's pill says it in the editor) and Leave session. */
-function ViewerBar() {
+/** The session's standing (as the toolbar's pill says it in the editor), whether to follow the host, and Leave session. */
+function ViewerBar({ follow, onFollow }: { follow: boolean; onFollow: (follow: boolean) => void }) {
   const remote = useStore(admittedRemote)!;
   const [, tick] = useState(0);
   const pill = remotePill(remote);
@@ -74,6 +76,10 @@ function ViewerBar() {
         <span className="sr-only" role="status">
           {pill.announce}
         </span>
+        <label className="remote-viewer-follow">
+          <input type="checkbox" checked={follow} onChange={(e) => onFollow(e.target.checked)} />
+          Follow the host
+        </label>
         <button type="button" className="btn btn-sm remote-leave" onClick={() => void confirmLeaveLive()}>
           <LogOut aria-hidden="true" />
           Leave session
@@ -109,14 +115,20 @@ export function viewerProblem(remote: {
   return null;
 }
 
-/** The host's preview, followed as the host changes it: each change loads the page shown again, as the editor does. */
-function ViewerPreview({ onPath }: { onPath: (path: string | null) => void }) {
+/**
+ * The host's preview, followed as the host changes it: each change loads the page shown again, as the editor does.
+ * While following, it goes to each page the host goes to; the viewer's own clicks take it elsewhere until the host moves.
+ */
+function ViewerPreview({ follow, onPath }: { follow: boolean; onPath: (path: string | null) => void }) {
   const remote = useStore(admittedRemote)!;
   const reloadSeq = useStore((s) => s.remoteReload.seq);
+  const hostPath = useStore((s) =>
+    s.remotePresence?.joinId === remote.joinId ? (s.remotePresence.host?.previewPath ?? null) : null
+  );
   const frame = useRef<HTMLIFrameElement>(null);
   const [session, setSession] = useState(newSession);
-  // The page the frame was last on, as its bridge said: a reload shows the same page.
-  const path = useRef<string | null>(null);
+  // The page the frame was last on, as its bridge said: a reload shows the same page. It opens where the host is.
+  const path = useRef<string | null>(follow ? hostPath : null);
   const [loaded, setLoaded] = useState(false);
   const problem = viewerProblem(remote);
   const base = problem ? null : remote.previewUrl;
@@ -130,6 +142,12 @@ function ViewerPreview({ onPath }: { onPath: (path: string | null) => void }) {
   useEffect(() => {
     if (reloadSeq) setSession(newSession());
   }, [reloadSeq]);
+  // The host moved to another page (or following was turned back on): the frame goes there.
+  useEffect(() => {
+    if (!follow || !hostPath || hostPath === path.current) return;
+    path.current = hostPath;
+    setSession(newSession());
+  }, [follow, hostPath]);
   useEffect(() => setLoaded(false), [session, base]);
   useEffect(() => {
     if (!origin) return;

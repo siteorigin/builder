@@ -229,6 +229,35 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
     await expect.poll(async () => (await previewFrame()).evaluate(() => (globalThis as unknown as { __mode: string }).__mode)).toBe('preview');
   });
 
+  it('goes where the host goes while following, and stays where the viewer is once it is not', async () => {
+    await open();
+    await page.locator('.remote-viewer-stage iframe.shown').waitFor();
+    const setHostPath = (previewPath: string) =>
+      page.evaluate(
+        (at) =>
+          (globalThis as unknown as { __store: { setState(s: unknown): void } }).__store.setState({
+            remotePresence: {
+              joinId: 'join-1',
+              host: { pageId: null, viewportWidth: 1280, selection: null, previewPath: at },
+              guests: {},
+              activity: {}
+            }
+          }),
+        previewPath
+      );
+    expect(await page.getByLabel('Follow the host').isChecked()).toBe(true);
+    await setHostPath('/services');
+    await expect.poll(() => page.locator('.remote-viewer-stage iframe').getAttribute('src')).toBe(`${PREVIEW}/services`);
+    await expect.poll(() => page.locator('.remote-viewer-note-form label').textContent()).toBe('Leave a note on this page (/services)');
+    // Not following, the host's moves leave the preview where it is; following again takes it to the host.
+    await page.getByLabel('Follow the host').uncheck();
+    await setHostPath('/contact');
+    await page.waitForTimeout(200);
+    expect(await page.locator('.remote-viewer-stage iframe').getAttribute('src')).toBe(`${PREVIEW}/services`);
+    await page.getByLabel('Follow the host').check();
+    await expect.poll(() => page.locator('.remote-viewer-stage iframe').getAttribute('src')).toBe(`${PREVIEW}/contact`);
+  });
+
   it('lists the notes with where each is, and leaves one on the page the preview shows', async () => {
     await open();
     await expect.poll(() => noteTexts(page.locator('.remote-viewer-note-list').first())).toEqual([['Swap this hero photo', 'Ann · Home']]);
