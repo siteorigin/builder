@@ -46,7 +46,9 @@ describe('a saved version’s page as its view shows it', () => {
     const view = files.get(PREVIEW_MODULE)!;
     expect(view).toContain(`import SoSavedPage from "../../../routes/+page.svelte";`);
     // In the structure the layout gives a page, so the site's styles find it: body > div > main#main, the footer after.
-    expect(view).toMatch(/<div style="display: contents">[\s\S]*shell:header[\s\S]*<main id="main">\n\t<SoSavedPage \/>\n<\/main>[\s\S]*shell:footer[\s\S]*<\/div>/);
+    expect(view).toMatch(
+      /<div style="display: contents">[\s\S]*shell:header[\s\S]*<main id="main">\n\t<SoSavedPage \/>\n<\/main>[\s\S]*shell:footer[\s\S]*<\/div>/
+    );
     for (const [path, text] of [
       [PREVIEW_MODULE, view],
       [pageFile(state.pages[home]), files.get(pageFile(state.pages[home]))!]
@@ -138,7 +140,10 @@ describe('the pages a saved version’s view offers', () => {
 describe('the media a saved page shows', () => {
   it('are the files the version holds whose addresses the view’s files name', () => {
     const files = new Map([
-      ['a.svelte', `<img src="/assets/hero-1a2b3c4d.webp" srcset="/assets/hero-1a2b3c4d-480w.webp 480w, /assets/hero-1a2b3c4d.webp 960w" />`],
+      [
+        'a.svelte',
+        `<img src="/assets/hero-1a2b3c4d.webp" srcset="/assets/hero-1a2b3c4d-480w.webp 480w, /assets/hero-1a2b3c4d.webp 960w" />`
+      ],
       ['b.css', `.x { background: url(/assets/paper-0f0f0f0f.png); } @font-face { src: url('/fonts/brand-9a9a9a9a.woff2'); }`],
       ['c.js', `const a = "/assets/caf%C3%A9-12345678.jpg"; const off = "https://example.com/assets/elsewhere-11111111.png";`]
     ]);
@@ -179,7 +184,10 @@ describe('serving a saved page’s media', () => {
     expect(savedMediaRequest('/assets/caf%C3%A9.jpg?w=1', page)).toEqual({ key, rel: `${PREVIEW_MEDIA_DIR}/static/assets/café.jpg` });
     // A stylesheet of the preview's own folder asks for its fonts.
     expect(
-      savedMediaRequest('/fonts/a.woff2', `http://127.0.0.1:5173/.siteorigin/cache/dev/isolated/${key}/src/lib/siteorigin/styles/tokens.css`)
+      savedMediaRequest(
+        '/fonts/a.woff2',
+        `http://127.0.0.1:5173/.siteorigin/cache/dev/isolated/${key}/src/lib/siteorigin/styles/tokens.css`
+      )
     ).toEqual({ key, rel: `${PREVIEW_MEDIA_DIR}/static/fonts/a.woff2` });
     // The canvas, any other page, no Referer at all, and addresses that would leave the folder are none of its own.
     expect(savedMediaRequest('/assets/hero.webp', 'http://127.0.0.1:5173/about/')).toBeNull();

@@ -639,8 +639,7 @@ export interface SavedVersionPageInfo {
  * preview is, with `releaseComponentPreview(key)`.
  */
 export type SavedVersionPage =
-  | { ok: true; key: string; path: string; pageId: string; pages: SavedVersionPageInfo[] }
-  | { ok: false; message: string };
+  { ok: true; key: string; path: string; pageId: string; pages: SavedVersionPageInfo[] } | { ok: false; message: string };
 
 export interface RestoreVersionResult {
   ok: boolean;

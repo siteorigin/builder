@@ -198,7 +198,11 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     await view().getByRole('combobox', { name: 'Page' }).selectOption('p_about');
     // While About is prepared, Home is no longer shown as the page the list names.
     expect(await frame().getAttribute('data-state')).toBe('loading');
-    expect(await frame().locator('iframe').evaluate((el) => getComputedStyle(el).visibility)).toBe('hidden');
+    expect(
+      await frame()
+        .locator('iframe')
+        .evaluate((el) => getComputedStyle(el).visibility)
+    ).toBe('hidden');
     await expect(view().locator('.version-view-state').textContent()).resolves.toContain('Preparing the page as it was saved…');
     await page.evaluate(() => (window as unknown as { release: () => void }).release());
     await expect.poll(() => frame().locator('iframe').getAttribute('src')).toBe(`${DEV}/__siteorigin/component/${key(2)}/`);
@@ -219,7 +223,14 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     await page.getByTestId('version-review').waitFor();
     expect(await view().count()).toBe(0);
     // The page shown is let go of as the review opens (in either order with the review's own call).
-    const reviewed = async () => [(await calls())[0], ...(await calls()).slice(1, 3).map((c) => JSON.stringify(c)).sort(), ...(await calls()).slice(3)];
+    const reviewed = async () => [
+      (await calls())[0],
+      ...(await calls())
+        .slice(1, 3)
+        .map((c) => JSON.stringify(c))
+        .sort(),
+      ...(await calls()).slice(3)
+    ];
     await expect
       .poll(reviewed)
       .toEqual([['prepare', 'v1', null, 'w1'], JSON.stringify(['release', key(1)]), JSON.stringify(['review', 'v1'])]);
