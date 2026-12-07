@@ -82,7 +82,16 @@ export function sizeAtWidth(value: string, width: number): number | null {
 // ---------------------------------------------------------------------------
 
 /** The text styles a type scale sets, largest first. Eyebrow and statistic styles keep their own character. */
-export const TYPE_SCALE_ROLES = ['text.display', 'text.h1', 'text.h2', 'text.h3', 'text.lead', 'text.body', 'text.small'] as const;
+export const TYPE_SCALE_ROLES = [
+  'text.display',
+  'text.h1',
+  'text.h2',
+  'text.h3',
+  'text.h4',
+  'text.lead',
+  'text.body',
+  'text.small'
+] as const;
 export type TypeScaleRole = (typeof TYPE_SCALE_ROLES)[number];
 
 export const TYPE_SCALE_IDS = ['compact', 'balanced', 'editorial', 'bold-display'] as const;
@@ -104,7 +113,8 @@ export interface TypeScale {
 /**
  * Desktop heading steps of roughly 1.2, 1.25, 1.333 and 1.5, gentler on a phone, with body text that grows a
  * little and line heights that open up as text gets smaller. Heading 3 stays modest: the theme uses it for card
- * titles, plan names and questions. Whole pixels, so the size fields show each end exactly.
+ * titles, plan names and questions. Heading 4, a subheading inside text, sits between Heading 3 and Body. Whole
+ * pixels, so the size fields show each end exactly.
  */
 export const TYPE_SCALES: TypeScale[] = [
   {
@@ -116,6 +126,7 @@ export const TYPE_SCALES: TypeScale[] = [
       'text.h1': [24, 35, '1.16', '-0.015em'],
       'text.h2': [21, 29, '1.2', '-0.01em'],
       'text.h3': [18, 20, '1.3', '-0.005em'],
+      'text.h4': [17, 18, '1.4', '0em'],
       'text.lead': [17, 19, '1.45', '0em'],
       'text.body': [16, 16, '1.5', '0em'],
       'text.small': [14, 14, '1.4', '0.005em']
@@ -130,6 +141,7 @@ export const TYPE_SCALES: TypeScale[] = [
       'text.h1': [29, 43, '1.12', '-0.02em'],
       'text.h2': [25, 34, '1.18', '-0.015em'],
       'text.h3': [19, 22, '1.3', '-0.01em'],
+      'text.h4': [17, 19, '1.42', '0em'],
       'text.lead': [18, 21, '1.5', '0em'],
       'text.body': [16, 17, '1.6', '0em'],
       'text.small': [14, 15, '1.45', '0.005em']
@@ -144,6 +156,7 @@ export const TYPE_SCALES: TypeScale[] = [
       'text.h1': [32, 54, '1.1', '-0.025em'],
       'text.h2': [26, 40, '1.16', '-0.018em'],
       'text.h3': [20, 24, '1.26', '-0.01em'],
+      'text.h4': [18, 21, '1.4', '0em'],
       'text.lead': [19, 23, '1.55', '0em'],
       'text.body': [16, 18, '1.65', '0em'],
       'text.small': [14, 15, '1.5', '0.008em']
@@ -158,6 +171,7 @@ export const TYPE_SCALES: TypeScale[] = [
       'text.h1': [34, 72, '1.06', '-0.03em'],
       'text.h2': [27, 48, '1.12', '-0.02em'],
       'text.h3': [20, 24, '1.22', '-0.012em'],
+      'text.h4': [18, 21, '1.36', '0em'],
       'text.lead': [19, 22, '1.5', '0em'],
       'text.body': [16, 17, '1.55', '0em'],
       'text.small': [14, 15, '1.45', '0.005em']

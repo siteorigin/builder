@@ -26,7 +26,16 @@ import { healthRuleLabel, isHealthRule, ruleLevels } from '@shared/health-rules'
 import { isMotionSpeed, isPageTransition } from '@shared/motion';
 import type { Op } from '@shared/ops';
 import { normalizeColorText } from '@shared/color-names';
-import { linkOf, validateStyleValue, textStyleValue, isSafeCssValue, textWeight, isTokenLength, STYLE_PROP_MAP } from '@shared/styles';
+import {
+  linkOf,
+  validateStyleValue,
+  textStyleValue,
+  isSafeCssValue,
+  textWeight,
+  isTokenLength,
+  inheritsFont,
+  STYLE_PROP_MAP
+} from '@shared/styles';
 import { slugify } from '@shared/routes';
 import { CACHE_SECONDS } from '@shared/storefront/cache';
 import { isVisitorTextKey, VISITOR_TEXT_KEYS, visitorTextLanguage, ownVisitorTextFor, ownVisitorText } from '@shared/visitor-text';
@@ -285,6 +294,9 @@ function tokenSetLiteral(state: ProjectState, tdef: TokenDef, v: unknown, carrie
       const ref = (fam as { token?: unknown }).token;
       if (typeof ref !== 'string' || !effectiveTokens(state).some((t) => t.id === ref && t.group === 'font'))
         fail('A text style font must reference an existing font token.');
+    } else if (Object.hasOwn(v, 'family') && inheritsFont(fam)) {
+      // The text around it gives the font (a theme's Heading 4 inside text): no font of its own to find.
+      merged.family = 'inherit';
     } else if (Object.hasOwn(v, 'family')) {
       // Only a family being set now is checked, so an older value never blocks an unrelated change.
       if (!/^[\p{L}\p{N}_\s'",.-]{1,200}$/u.test(String(fam)) || !isSafeCssValue(String(fam)))

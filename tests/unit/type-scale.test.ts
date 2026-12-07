@@ -27,7 +27,8 @@ import {
   scaleRoles,
   sizeAtWidth,
   typeScaleOps,
-  type TypeScaleChoice
+  type TypeScaleChoice,
+  type TypeScaleRole
 } from '@shared/type-scale';
 import { ProjectSession } from '../../src/main/project/session';
 
@@ -118,13 +119,21 @@ describe('type scale presets', () => {
     }
   });
 
-  it('keep headings above text at both a phone and a desktop width', () => {
+  it('keep each heading below the one before it, headings above the text, and Heading 4 above Body, at a phone and a desktop width', () => {
+    // Headings and text step down on their own: Lead may outsize Heading 4, a subheading inside text.
+    const runs: TypeScaleRole[][] = [
+      ['text.display', 'text.h1', 'text.h2', 'text.h3', 'text.h4'],
+      ['text.h3', 'text.lead', 'text.body', 'text.small'],
+      ['text.h4', 'text.body']
+    ];
+    expect([...new Set(runs.flat())].sort()).toEqual([...TYPE_SCALE_ROLES].sort());
     for (const id of TYPE_SCALE_IDS) {
       const m = scaleMetrics(id);
-      for (const width of [375, 1280]) {
-        const sizes = TYPE_SCALE_ROLES.map((r) => sizeAtWidth(m[r].size, width)!);
-        for (let i = 1; i < sizes.length; i++) expect(sizes[i], `${id} ${TYPE_SCALE_ROLES[i]} at ${width}px`).toBeLessThan(sizes[i - 1]);
-      }
+      for (const width of [375, 1280])
+        for (const run of runs) {
+          const sizes = run.map((r) => sizeAtWidth(m[r].size, width)!);
+          for (let i = 1; i < sizes.length; i++) expect(sizes[i], `${id} ${run[i]} at ${width}px`).toBeLessThan(sizes[i - 1]);
+        }
     }
     // Each step up the presets makes the display size more dramatic on a desktop.
     const display = TYPE_SCALE_IDS.map((id) => sizeAtWidth(scaleMetrics(id)['text.display'].size, 1280)!);
@@ -384,12 +393,38 @@ describe('applying a type scale', () => {
     }
   });
 
+  it("sets Heading 4 with the rest, and the theme's scale puts back its size in em and the text's font, leading and spacing", () => {
+    const s0 = starter();
+    const theme = metrics(s0, 'text.h4');
+    expect(theme).toMatchObject({ family: 'inherit', size: '1.05em', lineHeight: 'inherit', weight: 600, tracking: 'inherit' });
+    const scaled = apply(s0, opsFor(s0, 'balanced'));
+    expect(metrics(scaled, 'text.h4')).toEqual({ ...theme, ...scaleMetrics('balanced')['text.h4'] });
+    expect(activeTypeScale(effectiveTokens(scaled), themeTokens(scaled))).toBe('balanced');
+    const back = apply(scaled, opsFor(scaled, 'theme'));
+    expect(back.tokens.overrides['text.h4']).toBeUndefined();
+    expect(metrics(back, 'text.h4')).toEqual(theme);
+    // A font of its own is kept through a scale, and the font of the text around it can be chosen again.
+    const own = set(back, 'text.h4', { family: { token: 'font.display' } });
+    const ownScaled = apply(own, opsFor(own, 'compact'));
+    expect(metrics(ownScaled, 'text.h4')).toMatchObject({ family: { token: 'font.display' }, ...scaleMetrics('compact')['text.h4'] });
+    expect(metrics(set(ownScaled, 'text.h4', { family: 'inherit' }), 'text.h4').family).toBe('inherit');
+  });
+
   it('sets only the styles a theme has', () => {
     const s = starter();
     const fewer: TokenDef[] = themeTokens(s).filter((t) => t.id !== 'text.lead' && t.id !== 'text.small');
-    expect(scaleRoles(fewer)).toEqual(['text.display', 'text.h1', 'text.h2', 'text.h3', 'text.body']);
+    expect(scaleRoles(fewer)).toEqual(['text.display', 'text.h1', 'text.h2', 'text.h3', 'text.h4', 'text.body']);
     const ops = typeScaleOps(effectiveTokens(s), fewer, {}, 'compact').ops;
-    expect(ops.map((o) => (o as { tokenId: string }).tokenId)).toEqual(['text.display', 'text.h1', 'text.h2', 'text.h3', 'text.body']);
+    expect(ops.map((o) => (o as { tokenId: string }).tokenId)).toEqual([
+      'text.display',
+      'text.h1',
+      'text.h2',
+      'text.h3',
+      'text.h4',
+      'text.body'
+    ]);
+    // A theme without a Heading 4 has the scale set the rest.
+    expect(scaleRoles(fewer.filter((t) => t.id !== 'text.h4'))).toEqual(['text.display', 'text.h1', 'text.h2', 'text.h3', 'text.body']);
     expect(scaleRoles(themeTokens(s).filter((t) => t.group !== 'text'))).toEqual([]);
     expect(
       activeTypeScale(
@@ -401,11 +436,12 @@ describe('applying a type scale', () => {
     const odd: TokenDef[] = themeTokens(s).map((t) =>
       t.id === 'text.h3' ? { ...t, group: 'space', value: '1rem' } : t.id === 'text.lead' ? { ...t, value: { token: 'text.gone' } } : t
     );
-    expect(scaleRoles(odd)).toEqual(['text.display', 'text.h1', 'text.h2', 'text.body', 'text.small']);
+    expect(scaleRoles(odd)).toEqual(['text.display', 'text.h1', 'text.h2', 'text.h4', 'text.body', 'text.small']);
     expect(typeScaleOps(odd, odd, {}, 'compact').ops.map((o) => (o as { tokenId: string }).tokenId)).toEqual([
       'text.display',
       'text.h1',
       'text.h2',
+      'text.h4',
       'text.body',
       'text.small'
     ]);
@@ -460,7 +496,14 @@ describe('applying a type scale', () => {
     s.tokens.overrides['text.lead'] = { ...textMetrics(themeTokens(s), 'text.lead')!, family: { token: 'font.gone' } };
     const { ops, unscalable } = typeScaleOps(effectiveTokens(s), themeTokens(s), s.tokens.overrides, 'compact');
     expect(unscalable).toEqual(['text.h3', 'text.lead']);
-    expect(ops.map((o) => (o as { tokenId: string }).tokenId)).toEqual(['text.display', 'text.h1', 'text.h2', 'text.body', 'text.small']);
+    expect(ops.map((o) => (o as { tokenId: string }).tokenId)).toEqual([
+      'text.display',
+      'text.h1',
+      'text.h2',
+      'text.h4',
+      'text.body',
+      'text.small'
+    ]);
     expect(() => applyOperations(s, ops)).not.toThrow();
     // A style that already has the scale needs no change, whatever it holds.
     const done = starter();

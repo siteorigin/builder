@@ -13,7 +13,7 @@ import {
 import { Check, CircleAlert, Globe, Link2, RotateCcw, TriangleAlert } from 'lucide-react';
 import type { ProjectState, TextStyleValue, TokenDef } from '@shared/types';
 import type { PackRefusal } from '@shared/api';
-import { followToken, followedText, textMetrics, tokenVar } from '@shared/styles';
+import { followToken, followedText, inheritsFont, textMetrics, tokenVar } from '@shared/styles';
 import { buttonStyleIds, tokenFollowers } from '@shared/button-styles';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
@@ -111,12 +111,18 @@ const FOUNDATION_LAYOUT_USES: Record<string, string> = {
   'container.gutter': 'Space between the content and the window edge'
 };
 
+/** A text style's font when it takes the font of the text around it (`inherit`), as said beside its size and in a reset. */
+const INHERITED_FONT = "the surrounding text's font";
+/** The same, as a choice in its font list. */
+const INHERITED_FONT_OPTION = "Surrounding text's font";
+
 /** Where Foundation's components use each text style, checked against its component definitions. */
 const FOUNDATION_TEXT_USES: Record<string, string> = {
   'text.display': 'The centered hero heading',
   'text.h1': 'Page headings in the split hero and page introduction',
   'text.h2': 'Section headings',
   'text.h3': 'Card titles, plan names, questions and team names',
+  'text.h4': 'Heading 4 in posts and text blocks',
   'text.lead': 'Supporting text under headings',
   'text.body': 'Page text and text blocks',
   'text.small': 'Captions, labels and plan details',
@@ -239,9 +245,15 @@ function resolveColor(tokens: TokenDef[], v: unknown): string {
 
 const resolvedText = followedText;
 
+/** A fixed size in pixels. A size in em is none: it follows the text around it, so it has no size of its own. */
 const toPx = (v: string): number | null => {
-  const m = /^(-?\d*\.?\d+)(rem|em|px)$/.exec(v.trim());
+  const m = /^(-?\d*\.?\d+)(rem|px)$/.exec(v.trim());
   return m ? Math.round(parseFloat(m[1]) * (m[2] === 'px' ? 1 : 16) * 10) / 10 : null;
+};
+/** How many times the size of the text around it a size in em is ("1.05em" is 1.05), or null for any other size. */
+const emOf = (v: string): number | null => {
+  const m = /^(\d*\.?\d+)em$/.exec(v.trim());
+  return m ? parseFloat(m[1]) : null;
 };
 /** clamp(min, preferred, max) as its two ends in pixels; null for anything else. */
 const clampRange = (v: string): [number, number] | null => {
@@ -256,7 +268,9 @@ const friendlySize = (v: string) => {
   const r = clampRange(v);
   if (r) return `${r[0]}–${r[1]}px`;
   const p = toPx(v);
-  return p !== null ? `${p}px` : v;
+  if (p !== null) return `${p}px`;
+  const em = emOf(v);
+  return em !== null ? `${em}× the surrounding text` : v;
 };
 const weightName = (w: number) => WEIGHTS.find(([n]) => n === w)?.[1] ?? String(w);
 /** A weight as said beside a size: a named one by its name, any other as "Weight 480", never a bare number. */
@@ -1586,6 +1600,26 @@ export function SiteStyles() {
   /** Show and edit one palette, and preview it on the canvas. */
   const choosePalette = (p: PaletteScheme) => setState({ previewScheme: p });
   const fontStack = (id: string) => resolvedText(tokens, id);
+  /** The font a text style is drawn in here: its own, or Body's for one that takes the font of the text around it. */
+  const textStack = (v: TextStyleValue): string => {
+    if (inheritsFont(v.family)) {
+      const body = textMetrics(tokens, 'text.body', themeValue('text.body'));
+      return body && !inheritsFont(body.family) ? textStack(body) : fontStack('font.body');
+    }
+    const ref = refOf(v.family);
+    return ref ? fontStack(ref) : String(v.family);
+  };
+  /**
+   * A text style's size at a window width, in pixels. One in em follows the text around it, worked out here from Body,
+   * the text it most often sits in.
+   */
+  const sizeAt = (size: string, width: number): number | null => {
+    const em = emOf(size);
+    if (em === null) return sizeAtWidth(size, width);
+    const body = textMetrics(tokens, 'text.body', themeValue('text.body'));
+    const base = body && emOf(body.size) === null ? sizeAtWidth(body.size, width) : 16;
+    return base === null ? null : Math.round(em * base * 10) / 10;
+  };
   const colors = group('color');
   const colorIds = colors.map((t) => t.id);
   const fontIds = group('font').map((t) => t.id);
@@ -1655,7 +1689,7 @@ export function SiteStyles() {
       return k === 'family' || group === 'font'
         ? (byId(ref)?.label ?? 'a style that is no longer available')
         : `same as ${byId(ref)?.label ?? 'a style that is no longer available'}`;
-    if (k === 'family' || group === 'font') return familyName(String(v));
+    if (k === 'family' || group === 'font') return inheritsFont(v) ? INHERITED_FONT : familyName(String(v));
     if (k === 'size' || ((group === 'space' || group === 'container' || group === 'radius') && k === null)) return friendlySize(String(v));
     if (k === 'weight') return weightName(Number(v));
     if (k === 'transform') return (CASES.find(([c]) => c === (v ?? 'none'))?.[1] ?? String(v)).toLowerCase();
@@ -1946,7 +1980,8 @@ export function SiteStyles() {
     // The theme's own metrics, worked out through its links, so a field is marked changed only when it differs from them.
     const base = (textMetrics(baseTokens, t.id) ?? themeValue(t.id) ?? v) as TextStyleValue;
     const famRef = refOf(v.family);
-    const stack = famRef ? fontStack(famRef) : String(v.family);
+    const stack = textStack(v);
+    const inherits = inheritsFont(v.family);
     // The named weights, with the style's own and the theme's among them when they fall between (Foundation's buttons are 550).
     const between = [...new Set([v.weight, base.weight])].filter(
       (n) => typeof n === 'number' && Number.isFinite(n) && !WEIGHTS.some(([w]) => w === n)
@@ -1992,8 +2027,15 @@ export function SiteStyles() {
     return (
       <>
         {metric('family', (id) => (
-          <select id={id} className="select sm" value={famRef ?? ''} onChange={(e) => set(t.id, { family: { token: e.target.value } })}>
-            {!famRef && <option value="">{familyName(stack)}</option>}
+          <select
+            id={id}
+            className="select sm"
+            value={famRef ?? (inherits ? 'inherit' : '')}
+            onChange={(e) => set(t.id, { family: e.target.value === 'inherit' ? 'inherit' : { token: e.target.value } })}
+          >
+            {!famRef && !inherits && <option value="">{familyName(stack)}</option>}
+            {/* A style the theme has take the font of the text around it can go back to doing so. */}
+            {(inherits || inheritsFont(base.family)) && <option value="inherit">{INHERITED_FONT_OPTION}</option>}
             {famRef && !byId(famRef) && (
               <option value={famRef} disabled>
                 No longer available
@@ -2075,9 +2117,13 @@ export function SiteStyles() {
     const v = textMetrics(tokens, t.id, themeValue(t.id));
     if (!v) return null;
     const famRef = refOf(v.family);
-    const stack = famRef ? fontStack(famRef) : String(v.family);
-    const famLabel = famRef ? (byId(famRef)?.label ?? 'a font that is no longer available') : familyName(stack);
-    const max = clampRange(v.size)?.[1] ?? toPx(v.size) ?? 16;
+    const stack = textStack(v);
+    const famLabel = inheritsFont(v.family)
+      ? INHERITED_FONT
+      : famRef
+        ? (byId(famRef)?.label ?? 'a font that is no longer available')
+        : familyName(stack);
+    const max = clampRange(v.size)?.[1] ?? toPx(v.size) ?? sizeAt(v.size, SPECIMEN_WIDTHS[1].width) ?? 16;
     const open = openText === t.id;
     const bodyId = `${uid}-text-${t.id}`;
     const nameId = `${bodyId}-name`;
@@ -2349,8 +2395,7 @@ export function SiteStyles() {
     const r = themeButtons.radius ? byId(themeButtons.radius) : undefined;
     const label = themeButtons.text ? byId(themeButtons.text) : undefined;
     const v = label ? textMetrics(tokens, label.id, themeValue(label.id)) : null;
-    const famRef = v ? refOf(v.family) : null;
-    const stack = v ? (famRef ? fontStack(famRef) : String(v.family)) : fontStack('font.body');
+    const stack = v ? textStack(v) : fontStack('font.body');
     // At its real size, as far as the dock has room for (a size that grows with the window, at its largest); the padding
     // is in em, as the theme's is, so it scales with it. A size written some other way is drawn as written.
     const px = v ? (toPx(v.size) ?? clampRange(v.size)?.[1] ?? (Number(v.size.trim()) === 0 ? 0 : null)) : 16;
@@ -2558,18 +2603,18 @@ export function SiteStyles() {
     const t = byId(id);
     const v = textMetrics(tokens, id, themeValue(id));
     if (!t || !v) return [];
-    const famRef = refOf(v.family);
     const ends = clampRange(v.size);
     return [
       {
         id,
         label: t.label,
         v,
-        stack: famRef ? fontStack(famRef) : String(v.family),
-        // Worked out where the size allows; a size written some other way is shown as written, never guessed. A size that
-        // grows with the window is said in whole pixels, as its row's range is; a fixed one as its size field shows it.
+        stack: textStack(v),
+        // Worked out where the size allows (one in em from Body's at that width); a size written some other way is shown as
+        // written, never guessed. A size that grows with the window is said in whole pixels, as its row's range is; a
+        // fixed one as its size field shows it.
         sizes: SPECIMEN_WIDTHS.map((w, i) => {
-          const px = sizeAtWidth(v.size, w.width);
+          const px = sizeAt(v.size, w.width);
           return {
             px,
             drawn: specimenPx(px ?? ends?.[i] ?? toPx(v.size) ?? 16),
@@ -2584,7 +2629,7 @@ export function SiteStyles() {
   // words. The two runs are judged apart: Lead may outsize Heading 3, which themes keep for card titles and questions.
   const inverted = SPECIMEN_WIDTHS.flatMap((w, i) =>
     [
-      ['text.display', 'text.h1', 'text.h2', 'text.h3'],
+      ['text.display', 'text.h1', 'text.h2', 'text.h3', 'text.h4'],
       ['text.lead', 'text.body', 'text.small']
     ].flatMap((chain) => {
       const rows = chain
