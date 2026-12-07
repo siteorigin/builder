@@ -518,6 +518,7 @@ function mapChars(from: Carried, to: string, keys: Keys): Int32Array {
  * over the words still there, with their definitions; a link keeps its definition where its words are still there.
  */
 function writeBlock(u: Unit, keys: Keys, orig?: Pt, was?: Unit): Pt {
+  const key = orig ? keyOf(orig) : keys.next();
   const out: Pt = {};
   if (orig)
     for (const [k, x] of Object.entries(orig))
@@ -606,7 +607,7 @@ function writeBlock(u: Unit, keys: Keys, orig?: Pt, was?: Unit): Pt {
   ];
   return {
     _type: 'block',
-    _key: orig ? keyOf(orig) : keys.next(),
+    _key: key,
     style,
     ...out,
     markDefs,

@@ -4,7 +4,7 @@
  * and Unpublish are Sanity's own, each guarded by the revisions shown here, and a change made meanwhile in Sanity Studio
  * is shown, never written over. The collection's entries stay read-only: they follow what is published at each sync.
  */
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import type {
   DraftDocument,
   DraftField,
@@ -20,7 +20,17 @@ import { api, confirmDialog, useStore } from '../store';
 import { Field, Modal } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { sourceOfCollection } from '../lib/sources';
-import { changedKeys, draftStatus, formValue, formValues, saveValues, type FormValue } from '../lib/sanity-drafts';
+import {
+  changedKeys,
+  draftStatus,
+  formText,
+  formValue,
+  formValues,
+  isTextForm,
+  sameLayout,
+  saveValues,
+  type FormValue
+} from '../lib/sanity-drafts';
 import { dayAndTime, fullWhen } from '../lib/when';
 
 type Busy = null | 'list' | 'read' | 'save' | 'publish' | 'discard' | 'unpublish' | 'history' | 'revision';
@@ -340,20 +350,34 @@ export function SanityDraftsDialog({
       if (!ok || !still(id)) return;
     }
     const details = from.details!;
-    const back = Object.fromEntries(
-      fields
-        .filter((f) => !doc.locked.includes(f.key) && !from.locked.includes(f.key))
-        .map((f) => [f.key, formValue(f, Object.hasOwn(details, f.key) ? details[f.key] : null)])
-    );
+    const back: Record<string, FormValue> = {};
+    /** Texts whose kept blocks (pictures, code) are not the ones the draft holds now: their words are not restored here. */
+    const elsewhere: string[] = [];
+    for (const f of fields) {
+      if (doc.locked.includes(f.key) || from.locked.includes(f.key)) continue;
+      const v = formValue(f, Object.hasOwn(details, f.key) ? details[f.key] : null);
+      const now = form[f.key];
+      if (isTextForm(v) && isTextForm(now) && !sameLayout(v, now)) elsewhere.push(f.label);
+      else back[f.key] = v;
+    }
     setForm((f) => ({ ...f, ...back }));
     setViewing(null);
-    setNotice({ tone: 'info', text: 'The earlier version is in the form. Save the draft to keep it.' });
+    setNotice({
+      tone: 'info',
+      text: `The earlier version is in the form. Save the draft to keep it.${
+        elsewhere.length
+          ? ` ${elsewhere.join(', ')} is left as it is: the pictures, code or other blocks in it have changed since, so restore it in Sanity Studio.`
+          : ''
+      }`
+    });
   };
 
   const control = (f: DraftField) => {
+    if (f.kind === 'richtext') return textControl(f);
     const id = `${uid}-${f.key}`;
     const locked = doc!.locked.includes(f.key);
-    const value = form[f.key] ?? '';
+    const held = form[f.key];
+    const value = typeof held === 'string' ? held : '';
     const set = (v: FormValue) => setForm((x) => ({ ...x, [f.key]: v }));
     const error = errorOf(f.key);
     const hint = locked ? 'It holds what can only be edited in Sanity Studio.' : f.kind === 'date' ? 'Written YYYY-MM-DD.' : undefined;
@@ -405,6 +429,65 @@ export function SanityDraftsDialog({
     );
   };
 
+  /** A document's text: a box for each run of its words, and in between, each block it keeps as it is. */
+  const textControl = (f: DraftField) => {
+    const id = `${uid}-${f.key}`;
+    const locked = doc!.locked.includes(f.key);
+    const held = form[f.key];
+    const value = isTextForm(held) ? held : { runs: [''], kept: [] };
+    const error = errorOf(f.key);
+    const setRun = (i: number, text: string) =>
+      setForm((x) => {
+        const was = x[f.key];
+        return isTextForm(was) ? { ...x, [f.key]: { ...was, runs: was.runs.map((r, n) => (n === i ? text : r)) } } : x;
+      });
+    const hint = locked
+      ? 'It holds what can only be edited in Sanity Studio.'
+      : 'Written as text: **bold**, *italic*, `code`, and [words](https://example.com) for a link. Start a line with ## for a heading, > for a quote, or - or 1. for a list item, two spaces in for each level deeper. Pictures, code and blocks of other kinds stay as they are.';
+    return (
+      <div key={f.key} className="sdr-field" data-testid={`sanity-draft-field-${f.key}`}>
+        <Field label={f.label} controlId={`${id}-0`} hint={hint}>
+          {locked ? (
+            <p id={`${id}-0`} className="sdr-quiet">
+              Edited in Sanity Studio.
+            </p>
+          ) : (
+            <div className="sdr-runs">
+              {value.runs.map((run, i) => (
+                <Fragment key={i}>
+                  <textarea
+                    id={`${id}-${i}`}
+                    className="input sdr-run"
+                    rows={!run && i > 0 && i < value.runs.length - 1 ? 1 : Math.min(16, Math.max(3, run.split('\n').length + 1))}
+                    value={run}
+                    disabled={readOnly}
+                    placeholder={i > 0 ? 'Words after it' : undefined}
+                    aria-label={i > 0 ? `${f.label}, after ${value.kept[i - 1].label}` : undefined}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? `${id}-e` : undefined}
+                    onChange={(e) => setRun(i, e.target.value)}
+                    data-testid="sanity-draft-run"
+                  />
+                  {i < value.kept.length && (
+                    <div className="sdr-kept" role="note" data-testid="sanity-draft-kept">
+                      <span className="sdr-kept-label">{value.kept[i].label}</span>
+                      <span className="sdr-quiet">Kept as it is. Edit it in Sanity Studio.</span>
+                    </div>
+                  )}
+                </Fragment>
+              ))}
+            </div>
+          )}
+        </Field>
+        {error && (
+          <p className="sdr-error" id={`${id}-e`}>
+            {error}
+          </p>
+        )}
+      </div>
+    );
+  };
+
   const statusLine = notice ? (
     <p
       className={`sdr-notice${notice.tone === 'error' ? ' is-error' : ''}`}
@@ -429,7 +512,11 @@ export function SanityDraftsDialog({
    */
   const putBack = () => {
     if (!aside || !doc) return;
-    const editable = (k: string) => !doc.locked.includes(k) && fields.some((f) => f.key === k);
+    // A document's text goes back only into the same layout of kept blocks it was edited in.
+    const editable = (k: string) =>
+      !doc.locked.includes(k) &&
+      fields.some((f) => f.key === k) &&
+      (!isTextForm(aside[k]) || (isTextForm(form[k]) && sameLayout(aside[k], form[k])));
     const back = Object.fromEntries(Object.entries(aside).filter(([k]) => editable(k)));
     const left = Object.fromEntries(Object.entries(aside).filter(([k]) => !editable(k)));
     setForm((f) => ({ ...f, ...back }));
@@ -546,7 +633,7 @@ export function SanityDraftsDialog({
                         {viewing.locked.includes(f.key)
                           ? 'Not shown here'
                           : viewing.details && Object.hasOwn(viewing.details, f.key)
-                            ? formValue(f, viewing.details[f.key]) || '—'
+                            ? formText(formValue(f, viewing.details[f.key])) || '—'
                             : '—'}
                       </dd>
                     </div>

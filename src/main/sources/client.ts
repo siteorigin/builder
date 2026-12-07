@@ -26,6 +26,7 @@ import {
   type WorkerRequest
 } from './protocol';
 import {
+  draftRichTextProblem,
   isRevision,
   isSanityDocumentId,
   MAX_DETAIL_TEXT,
@@ -181,7 +182,9 @@ function checkedDetails(v: unknown, fields: readonly DraftField[]): DraftDetails
         ? typeof x === 'number' && Number.isFinite(x)
         : f?.kind === 'boolean'
           ? typeof x === 'boolean'
-          : !!f && typeof x === 'string' && x.length <= MAX_DETAIL_TEXT;
+          : f?.kind === 'richtext'
+            ? draftRichTextProblem(x) === null
+            : !!f && typeof x === 'string' && x.length <= MAX_DETAIL_TEXT;
     if (!fits) return null;
     out[k] = x as DraftDetails[string];
   }

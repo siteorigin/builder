@@ -1,26 +1,50 @@
 /**
  * The editor's side of a Sanity document's details (#4651): what each form control holds, and the values a Save sends.
  * Every control holds text: a number and a day as typed, an option's value, and a yes-or-no detail as `yes`, `no` or
- * nothing (not set, which is neither). A value sent is what Sanity stores.
+ * nothing (not set, which is neither). A value sent is what Sanity stores. A document's text (#4652) is held as the
+ * text of each of its runs, with the blocks kept between them that it was read with.
  */
+import { richTextToPlain } from '@shared/richtext';
 import {
+  draftTextForm,
+  draftTextOf,
   draftValueProblem,
+  isDraftRichText,
   type DraftDetails,
   type DraftField,
   type DraftFieldError,
   type DraftListRow,
-  type DraftValue
+  type DraftValue,
+  type KeptBlock
 } from '@shared/sanity-drafts';
 
+/** A document's text as its boxes hold it: one box a run, the blocks kept between them as they were read. */
+export interface TextForm {
+  runs: string[];
+  kept: KeptBlock[];
+}
+
 /** What a detail's control holds. */
-export type FormValue = string;
+export type FormValue = string | TextForm;
+
+export const isTextForm = (v: FormValue | undefined): v is TextForm => !!v && typeof v === 'object';
+
+/** Whether two controls hold the same. */
+export const sameFormValue = (a: FormValue | undefined, b: FormValue | undefined): boolean =>
+  isTextForm(a) || isTextForm(b) ? JSON.stringify(a ?? null) === JSON.stringify(b ?? null) : (a ?? '') === (b ?? '');
+
+/** Whether a text's two forms are read with the same blocks kept, in the same places. */
+export const sameLayout = (a: TextForm, b: TextForm): boolean =>
+  a.runs.length === b.runs.length && a.kept.length === b.kept.length && a.kept.every((k, i) => k.key === b.kept[i].key);
 
 /** A number as an author writes one: digits, an optional sign and decimal part, nothing a program reads otherwise (`0x10`, `1e3`). */
 const DECIMAL = /^-?\d+(?:\.\d+)?$/;
 
 /** A control's value for a detail's value: blank for none. */
 export function formValue(field: DraftField, v: DraftValue | undefined): FormValue {
-  if (v === null || v === undefined) return '';
+  if (field.kind === 'richtext')
+    return isDraftRichText(v) ? { runs: v.runs.map(draftTextForm), kept: v.kept.map((k) => ({ ...k })) } : { runs: [''], kept: [] };
+  if (v === null || v === undefined || isDraftRichText(v)) return '';
   if (field.kind === 'boolean') return v === true ? 'yes' : v === false ? 'no' : '';
   if (typeof v === 'number') return plainNumber(v);
   return String(v);
@@ -58,7 +82,15 @@ export function changedKeys(
   now: Readonly<Record<string, FormValue>>,
   was: Readonly<Record<string, FormValue>>
 ): string[] {
-  return fields.filter((f) => (now[f.key] ?? '') !== (was[f.key] ?? '')).map((f) => f.key);
+  return fields.filter((f) => !sameFormValue(now[f.key], was[f.key])).map((f) => f.key);
+}
+
+/** A control's value in words, as an earlier version shows it: a document's text its words, its kept blocks by name. */
+export function formText(v: FormValue): string {
+  if (!isTextForm(v)) return v;
+  const parts = v.runs.flatMap((run, i) => [richTextToPlain(draftTextOf(run)), ...(i < v.kept.length ? [`[${v.kept[i].label}]`] : [])]);
+  const words = parts.filter(Boolean).join('\n\n');
+  return words.length > 600 ? `${words.slice(0, 599)}…` : words;
 }
 
 /**
@@ -77,7 +109,17 @@ export function saveValues(
   for (const key of changedKeys(fields, now, was)) {
     if (locked.includes(key)) continue;
     const f = fields.find((x) => x.key === key)!;
-    const given = now[key] ?? '';
+    const held = now[key] ?? '';
+    if (f.kind === 'richtext') {
+      if (!isTextForm(held)) continue;
+      const v: DraftValue = { runs: held.runs.map(draftTextOf), kept: held.kept };
+      const problem = draftValueProblem(f, v);
+      if (problem) errors.push({ key, message: problem });
+      else values[key] = v;
+      continue;
+    }
+    if (isTextForm(held)) continue;
+    const given = held;
     let v: DraftValue;
     if (f.kind === 'boolean') v = given === 'yes' ? true : given === 'no' ? false : null;
     else if (f.kind === 'enum') v = given === '' ? null : given;
