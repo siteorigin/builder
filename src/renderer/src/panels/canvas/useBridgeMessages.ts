@@ -1149,6 +1149,14 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           }
           break;
         }
+        case 'surroundingsMeasured': {
+          const w = measureWaiters.current.get(String(p.requestId));
+          if (w) {
+            measureWaiters.current.delete(String(p.requestId));
+            w(unmeasured ? null : p.surround);
+          }
+          break;
+        }
         case 'pointed': {
           const w = measureWaiters.current.get(String(p.requestId));
           if (w) {

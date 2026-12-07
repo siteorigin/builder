@@ -44,6 +44,7 @@ import { setChrome } from './chrome.js';
 import { closeLinkEditor, linkChecked } from './link-editor.js';
 import { atWidth, firstScreenShown, picturesHeld, settled } from './layout.js';
 import { inspect } from './inspect.js';
+import { surroundingsOf } from './surroundings.js';
 import { FORCE_STATES, setForced } from './forced-states.js';
 import { startReplay, stopReplay } from './replay.js';
 import { reportHistory } from './reporting.js';
@@ -433,6 +434,20 @@ export function installCommands() {
         }
         const vars = Array.isArray(m.payload.vars) ? m.payload.vars.slice(0, 500) : [];
         send('spaceMeasured', { requestId: m.payload.requestId, px: measureSpace(vars, m.payload.desc, m.payload.basis) });
+        break;
+      }
+      // The surroundings of a placement, for Component Studio opened from it (#4533): taken from this page only, so one
+      // asked of a page this frame has since left (or one without the placement) is answered as unmeasured.
+      case 'measureSurroundings': {
+        let surround = null;
+        if (!leftBehind(m)) {
+          try {
+            surround = surroundingsOf(m.payload.desc);
+          } catch {
+            surround = null;
+          }
+        }
+        send('surroundingsMeasured', surround ? { requestId: m.payload.requestId, surround } : { requestId: m.payload.requestId, unmeasured: true });
         break;
       }
       // A spacing drag: shown while it moves, handed to the saved change after it, or put back.

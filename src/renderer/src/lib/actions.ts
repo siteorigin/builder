@@ -2308,9 +2308,11 @@ export function setMode(mode: 'edit' | 'preview') {
  * is selected; a node of its own already selected while editing it on a page stays selected, without the item of that
  * placement's list it was picked in. False when there is no such component of the project's own. `keepList`: opened
  * from a list that stays beside it (the Components tab, #3470), which a window too narrow for both keeps over the
- * Inspector.
+ * Inspector, and which shows it on the site's own surface. `fromPage`: opened from the placement being edited
+ * everywhere on the page the canvas shows (#4533), whose surroundings the canvas asks the page for before the studio's
+ * first preview. Opened again while it is open (a link to it), the studio keeps what it shows.
  */
-export function openComponentStudio(definitionId: string, opts: { keepList?: boolean } = {}): boolean {
+export function openComponentStudio(definitionId: string, opts: { keepList?: boolean; fromPage?: boolean } = {}): boolean {
   if (designHeld('A component’s design is part of the site’s design.')) return false;
   const s = getState();
   const st = s.snapshot?.state;
@@ -2323,7 +2325,14 @@ export function openComponentStudio(definitionId: string, opts: { keepList?: boo
   const kept = same && now.selection && inDefinition(now.selection, definitionId) ? { ...now.selection } : null;
   if (kept) delete kept.itemPath;
   const root = def.kind === 'managed' ? def.tree?.rootIds[0] : undefined;
-  const studio: StudioView = (same && now.definitionMode?.studio) || NEW_STUDIO;
+  const open = same ? now.definitionMode?.studio : undefined;
+  let studio: StudioView = open || NEW_STUDIO;
+  if (opts.fromPage && !open) studio = { ...NEW_STUDIO, surround: { capturing: true } };
+  else if (opts.keepList && open && (open.surround || open.surface)) {
+    studio = { ...open };
+    delete studio.surround;
+    delete studio.surface;
+  }
   setState({
     modal: null,
     // A theme component shown from the Components tab would cover the studio (#3470), and the card a studio was

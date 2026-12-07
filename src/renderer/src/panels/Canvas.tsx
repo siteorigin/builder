@@ -114,7 +114,17 @@ import {
   type BridgeDesc,
   type CodeTextTarget
 } from '@shared/model';
-import { NEW_STUDIO, StudioLoads, studioBoard, studioSpec, swapHold } from '@shared/studio';
+import {
+  NEW_STUDIO,
+  StudioLoads,
+  capturingSurround,
+  studioBoard,
+  studioSpec,
+  swapHold,
+  type StudioSurround
+} from '@shared/studio';
+import { previewSurround } from '@shared/component-preview';
+import { useCanvasPalette } from '../lib/appearance';
 import { StudioBoard } from './StudioBoard';
 import { ComponentPreviewPane } from './ComponentPreviewPane';
 import { componentPreviewShown } from '../lib/component-open';
@@ -724,12 +734,17 @@ export function Canvas() {
     studioView && state && Object.hasOwn(state.components, studioView.definitionId) ? state.components[studioView.definitionId] : null;
   // A placement's content is read from the project as it is now: an edit to that placement (or its removal) is a new request.
   const studioPlacementState = studioView?.studio?.placement ? state : undefined;
+  // The palette the frame shows the studio's preview in (#4533): surroundings taken from a page in another palette
+  // give way to the site's own surface until the canvas shows that one again.
+  const studioPalette = useCanvasPalette();
+  // While the page is still asked for the surroundings of the placement the studio was opened from, the frame keeps
+  // the page and nothing is prepared: the first preview is shown in them, never without them first.
   const studioRequest = useMemo(
     () =>
-      studioView?.studio && studioDef
-        ? JSON.stringify(studioSpec(studioDef, studioView.studio, variantStyle, studioPlacementState ?? undefined))
+      studioView?.studio && studioDef && !capturingSurround(studioView.studio)
+        ? JSON.stringify(studioSpec(studioDef, studioView.studio, variantStyle, studioPlacementState ?? undefined, studioPalette))
         : null,
-    [studioView, studioDef, variantStyle, studioPlacementState]
+    [studioView, studioDef, variantStyle, studioPlacementState, studioPalette]
   );
   // Component Studio's board (#3465): every option of one axis side by side, over the canvas, while editing with the
   // canvas in view. The canvas's own frame stays loaded under it, out of reach.
@@ -1390,6 +1405,46 @@ export function Canvas() {
     clearWantedVisit();
   }, [workspaceKey]);
   useEffect(() => () => endInlineEdit(), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Component Studio opened from a placement on the page (#4533): the page still in the frame is asked, once, for the
+  // surroundings of that placement (the one the last pick went through, else the one editing everywhere was entered
+  // from), and the studio's previews are shown in them. No answer (the frame not ready or on another page, the
+  // placement gone, no reply in time), or one that comes after the palette has changed, leaves the site's own surface.
+  // Only the studio that asked takes the answer: one opened again since has a request of its own, or none.
+  const surroundAsked = studioView?.studio && capturingSurround(studioView.studio) ? studioView.studio.surround! : null;
+  const studioPaletteNow = useRef(studioPalette);
+  studioPaletteNow.current = studioPalette;
+  useEffect(() => {
+    const asked = surroundAsked;
+    if (!asked) return;
+    const settle = (got: StudioSurround | null) => {
+      if (getState().definitionMode?.studio?.surround === asked) setStudioView({ surround: got ?? undefined });
+    };
+    const s = getState();
+    const st = s.snapshot?.state;
+    const placement = [placementRef.current, s.definitionMode?.returnSelection].find(shownPlacement);
+    const page = st && s.pageId && Object.hasOwn(st.pages, s.pageId) ? st.pages[s.pageId] : undefined;
+    if (!st || !placement || !page || !ready || readySession.current !== session || showsStudio()) return settle(null);
+    // Taken in the palette the page shows now: a change of palette before the answer comes makes it another's.
+    const palette = studioPaletteNow.current;
+    const requestId = Math.random().toString(36).slice(2);
+    const timer = setTimeout(() => {
+      measureWaiters.current.delete(requestId);
+      settle(null);
+    }, 1500);
+    measureWaiters.current.set(requestId, (raw) => {
+      clearTimeout(timer);
+      const styles = previewSurround(raw);
+      const now = studioPaletteNow.current;
+      settle(styles && now.choice === palette.choice && now.scheme === palette.scheme ? { label: page.title, palette, styles } : null);
+    });
+    post('measureSurroundings', { requestId, desc: descOf(st, placement) });
+    // Gone before the answer (the canvas closed): a canvas opened again asks again, as the studio is still asking.
+    return () => {
+      clearTimeout(timer);
+      measureWaiters.current.delete(requestId);
+    };
+  }, [surroundAsked]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Component Studio: a preview of what it shows, prepared again whenever that or the project changes (a quick run of
   // changes is one more preview once it pauses). While an inline text edit is open the frame is left as it is, since replacing it would
@@ -2262,22 +2317,32 @@ export function Canvas() {
     const dm = s.definitionMode;
     if (!dm || !inDefinition(ref, dm.definitionId)) return ref;
     // A remembered placement counts only while it is on the page the canvas shows.
-    const page = s.pageId ? st.pages[s.pageId] : undefined;
-    const isPlacement = (pl: ElementRef | null) => {
-      if (
-        !pl ||
-        !page ||
-        (pl.owner.kind === 'page'
-          ? pl.owner.id !== page.id
-          : pl.owner.kind !== 'shell' || !isShellPart(pl.owner.id) || !showsPart(page, pl.owner.id))
-      )
-        return false;
-      const n = resolveRef(st, pl).node;
-      return n?.kind === 'instance' && n.definitionId === dm.definitionId;
-    };
     const placement =
-      [via, placementRef.current].find(isPlacement) ?? (s.pageId ? placementsOn(st, dm.definitionId, s.pageId)[0] : undefined);
+      [via, placementRef.current].find(shownPlacement) ?? (s.pageId ? placementsOn(st, dm.definitionId, s.pageId)[0] : undefined);
     return placement ? throughPlacement(ref, placement) : null;
+  }
+
+  /**
+   * Whether `pl` is a placement of the component edited everywhere on the page the canvas shows: in the page's own
+   * tree, or in the shared header or footer the page shows.
+   */
+  function shownPlacement(pl: ElementRef | null | undefined): pl is ElementRef {
+    const s = getState();
+    const st = s.snapshot?.state;
+    const dm = s.definitionMode;
+    const page = st && s.pageId ? st.pages[s.pageId] : undefined;
+    if (
+      !pl ||
+      !st ||
+      !dm ||
+      !page ||
+      (pl.owner.kind === 'page'
+        ? pl.owner.id !== page.id
+        : pl.owner.kind !== 'shell' || !isShellPart(pl.owner.id) || !showsPart(page, pl.owner.id))
+    )
+      return false;
+    const n = resolveRef(st, pl).node;
+    return n?.kind === 'instance' && n.definitionId === dm.definitionId;
   }
 
   // The component being edited went away (its copy was undone): editing it everywhere ends. A snapshot that takes it
@@ -4849,7 +4914,9 @@ export function Canvas() {
         />
       )}
       {/* Above the canvas's foot, whose notices (the AI at work, a page problem) stay in view and in reach. */}
-      {boardShown && <StudioBoard def={studioDef!} url={url} viewport={viewport} scheme={frameScheme} bottom={foot.top} />}
+      {boardShown && (
+        <StudioBoard def={studioDef!} url={url} viewport={viewport} scheme={frameScheme} palette={studioPalette} bottom={foot.top} />
+      )}
       {themeShown && <ComponentPreviewPane url={url} viewport={viewport} scheme={frameScheme} bottom={foot.top} />}
       <div
         className="canvas-scroll"
