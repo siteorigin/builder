@@ -26,6 +26,8 @@ export interface ScrollMemory {
   reloading: string | null;
   /** The frame session of the last page that said it was ready, working or not: a page from another is a new frame. */
   session: string | null;
+  /** The error page that last arrived, and its address: a page it moves on to in place is another page. */
+  broken: { doc: string; path: string } | null;
 }
 
 /** The longest the editor waits on a page's scroll back before it keeps what the page reports again. The page's own
@@ -38,7 +40,8 @@ export const newScrollMemory = (): ScrollMemory => ({
   restoring: null,
   restored: null,
   reloading: null,
-  session: null
+  session: null,
+  broken: null
 });
 
 /** The session of a document `documentOf` named. */
@@ -68,6 +71,7 @@ export function arrived(
   const session = sessionOf(at.doc);
   const reloaded = at.navType === 'reload' || memory.reloading === session || memory.session !== session;
   memory.session = session;
+  memory.broken = null;
   memory.reloading = null;
   memory.restoring = null;
   memory.restored = null;
@@ -83,8 +87,9 @@ export function arrived(
 }
 
 /** A page that is not working arrived (an error page): nothing it reports is kept, and the place stays. */
-export function arrivedBroken(memory: ScrollMemory, doc: string | null): void {
+export function arrivedBroken(memory: ScrollMemory, doc: string | null, path: string): void {
   if (doc) memory.session = sessionOf(doc);
+  memory.broken = doc ? { doc, path } : null;
   // The canvas's reload of the frame came to this: the next page in it is the canvas's again only if it reloads it again.
   memory.reloading = null;
   memory.current = null;
@@ -92,9 +97,16 @@ export function arrivedBroken(memory: ScrollMemory, doc: string | null): void {
   memory.restored = null;
 }
 
-/** The document `doc` moved on in place to a page that works (a link out of an error page): what it reports is kept. */
-export function navigatedIn(memory: ScrollMemory, doc: string | null): void {
-  if (doc && memory.current === null) memory.current = doc;
+/**
+ * The document `doc` moved on in place to `path`. One that arrived as an error page and moved on to another address (a
+ * link out of it) shows a page that works: what it reports is kept from now. A jump within the error page (to a
+ * #section) is still the error page.
+ */
+export function navigatedIn(memory: ScrollMemory, doc: string | null, path: string): void {
+  const broken = memory.broken;
+  if (!doc || memory.current !== null || broken?.doc !== doc || samePath(path, broken.path)) return;
+  memory.current = doc;
+  memory.broken = null;
 }
 
 /** The canvas loads its frame of `session` again itself: the page that arrives is the same one, loaded again. */

@@ -77,7 +77,7 @@ describe('the place the canvas’s page keeps (#4511)', () => {
 
   it('keeps the place through an error page, for the page that works once loaded again', () => {
     const m = working();
-    arrivedBroken(m, 's:err');
+    arrivedBroken(m, 's:err', '/');
     scrolled(m, 's:err', 0);
     expect(m.kept?.y).toBe(900);
     reloadingFrame(m, 's');
@@ -85,25 +85,29 @@ describe('the place the canvas’s page keeps (#4511)', () => {
 
     // Try again after the error page: a new frame, though no working page came between.
     const n = working();
-    arrivedBroken(n, 's:err');
+    arrivedBroken(n, 's:err', '/');
     expect(arrived(n, at('t:b', '/', { navType: 'navigate' }))).toBe(900);
   });
 
   it('takes a frame that showed an error page for the frame it is: a visitor’s link in it starts at the top', () => {
     const m = working();
     // Try again opens a new frame, which shows an error page; a link in it opens the page.
-    arrivedBroken(m, 't:err');
+    arrivedBroken(m, 't:err', '/');
     expect(arrived(m, at('t:b', '/', { navType: 'navigate' }))).toBeNull();
   });
 
   it('keeps the place of a page reached in place from an error page, and gives it back', () => {
     const m = working();
-    arrivedBroken(m, 's:err');
-    navigatedIn(m, 's:err');
+    arrivedBroken(m, 's:err', '/gone/');
+    // A jump to a #section of the error page is the error page still.
+    navigatedIn(m, 's:err', '/gone');
+    scrolled(m, 's:err', 0);
+    expect(m.kept?.y).toBe(900);
+    navigatedIn(m, 's:err', '/');
     scrolled(m, 's:err', 400);
     expect(m.kept?.y).toBe(400);
     // A document that has a page that works already stays the one whose reports are kept.
-    navigatedIn(m, 's:other');
+    navigatedIn(m, 's:other', '/about/');
     scrolled(m, 's:other', 100);
     expect(m.kept?.y).toBe(400);
     expect(arrived(m, at('t:b'))).toBe(400);
@@ -112,7 +116,7 @@ describe('the place the canvas’s page keeps (#4511)', () => {
   it('forgets the canvas’s reload of a frame once it came to an error page', () => {
     const m = working();
     reloadingFrame(m, 's');
-    arrivedBroken(m, 's:err');
+    arrivedBroken(m, 's:err', '/');
     expect(arrived(m, at('s:b', '/', { navType: 'navigate' }))).toBeNull();
   });
 

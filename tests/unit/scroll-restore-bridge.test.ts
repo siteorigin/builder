@@ -290,6 +290,43 @@ describe.skipIf(!browserInstalled)('a page loaded again, taken back to where the
     }
   });
 
+  it('forgets the place when the width changes, or the editor scrolls, while a note shows', async () => {
+    const breakIt = () =>
+      frame.evaluate(`{
+        const note = document.createElement('div');
+        note.id = 'note';
+        note.setAttribute('data-so-render-error', 'Boom');
+        document.getElementById('tall').prepend(note);
+        window.grow(800);
+      }`);
+    const fixIt = () => frame.evaluate(`document.getElementById('note').remove(); window.grow(3000);`);
+    try {
+      await scrolledTo(1500);
+      await breakIt();
+      await expect.poll(scrollY).toBeLessThan(400);
+      await page.evaluate(`document.querySelector('iframe').style.width = '700px'`);
+      await frame.waitForFunction('innerWidth === 700');
+      // Its resize event dispatched.
+      await frame.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
+      const at = await scrollY();
+      await fixIt();
+      await page.waitForTimeout(300);
+      expect(await scrollY()).toBe(at);
+    } finally {
+      await page.evaluate(`document.querySelector('iframe').style.width = '900px'`);
+    }
+    await frame.waitForFunction('innerWidth === 900');
+    await scrolledTo(1500);
+    await breakIt();
+    await expect.poll(scrollY).toBeLessThan(400);
+    await post('scrollBy', { y: -100 });
+    const at = await scrollY();
+    await fixIt();
+    await page.waitForTimeout(300);
+    expect(await scrollY()).toBe(at);
+    expect(await replies('scrollRestored')).toEqual([]);
+  });
+
   it('says the HTTP status the page came with', async () => {
     expect((await replies('ready'))[0].payload.status).toBe(200);
     await page.evaluate(`window.replies = []; frames[0].location.replace('/missing');`);

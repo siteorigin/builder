@@ -413,8 +413,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const errorPage = typeof p.title === 'string' && /^Error (404|500)$/.test(p.title);
           // An error page, or any page that answered an error (a Not Found in the site's own words), is no place the
           // author had (#4511): what it reports is not kept, and the place stays for the page once it works.
-          const brokenPage = errorPage || (typeof p.status === 'number' && p.status >= 400);
-          if (brokenPage) arrivedBroken(scrollMemory.current, documentOf(session, m.navigationId));
+          // A page that is there with a placement's note in it (answered as an error for it) is the page, and goes back
+          // where the author had it: its reports say it is broken until the note goes (#1526).
+          const brokenPage = errorPage || (typeof p.status === 'number' && p.status >= 400 && p.broken !== true);
+          if (brokenPage) arrivedBroken(scrollMemory.current, documentOf(session, m.navigationId), path);
           if (intended?.route && samePath(intended.route, path) && errorPage) {
             frameLoadFailed.current = true;
             frameAt.current = null;
@@ -624,7 +626,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // drop a #section the visitor's link went to, and its scroll position).
           frameAt.current = path;
           // A page that works, reached in place from an error page: where the author scrolls it is kept (#4511).
-          navigatedIn(scrollMemory.current, documentOf(session, m.navigationId));
+          navigatedIn(scrollMemory.current, documentOf(session, m.navigationId), path);
           if (getState().mode === 'preview' && typeof p.navId !== 'number') recoverySeq.current++;
           notePostPreviewAt(path);
           // The page arrived: it counts as working once it has gone a moment without an error.

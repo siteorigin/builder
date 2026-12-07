@@ -31,7 +31,6 @@ import { stopKeeping } from './keep-in-view.js';
 import {
   clearTop,
   comfortable,
-  endRestore,
   endRevealing,
   giveWay,
   landsAt,
@@ -207,8 +206,9 @@ export function installCommands() {
         const show = !!m.payload.show;
         const after = Number.isSafeInteger(m.payload.revision) ? m.payload.revision : 0;
         stopShowing();
-        // What the editor asks to show has the last word over a scroll back still on its way (#4511).
-        endRestore();
+        // What the editor asks to show has the last word over a scroll back still on its way, and over the place kept
+        // for a placement's note going (#4511).
+        giveWay();
         const wanted = bridge.mode === 'edit' && desc && typeof desc.ctx === 'string' && typeof desc.node === 'string';
         // Where the page hides it (an inactive tab's panel, a closed disclosure, a dialog), what hides it is shown for
         // the moment first, so it is scrolled to where it shows (#4516).
@@ -246,7 +246,7 @@ export function installCommands() {
         // What was shown for the step before goes no further, a smooth scroll to it included: this one replaces it.
         if (bridge.shownHold?.change || bridge.pendingScroll?.change) stopShowing();
         endRevealing();
-        endRestore();
+        giveWay();
         // Under the selection the editor has, which may reach the page just after this (one the step let go of).
         const change = { selected: 'selected' in m.payload ? (m.payload.selected ?? null) : bridge.selected, rev };
         // One about a revision the page is known not to have yet waits for it.
@@ -390,7 +390,7 @@ export function installCommands() {
         if (!Number.isFinite(y) || !y || leftBehind(m)) break;
         stopKeeping();
         stopShowing();
-        endRestore();
+        giveWay();
         if (bridge.revealScroll) bridge.revealScroll = false;
         window.scrollBy({ top: Math.max(-4000, Math.min(4000, y)), behavior: 'instant' });
         if (bridge.selected) scheduleRects();

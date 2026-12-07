@@ -430,6 +430,17 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await expect.poll(restores).toEqual([{ y: 500 }]);
     await send('scrollRestored', { y: 500 });
 
+    // A page there with a placement's note in it, answered as an error for it, goes back too: it is the page.
+    await reload();
+    await send('ready', { path: home.route, title: 'Home', navType: 'reload', status: 500, broken: true });
+    await expect.poll(restores).toEqual([{ y: 500 }]);
+    // Where it got to, shorter for the note, is not kept.
+    await send('scrollRestored', { y: 100, broken: true });
+    await reload();
+    await send('ready', { path: home.route, title: 'Home', navType: 'reload' });
+    await expect.poll(restores).toEqual([{ y: 500 }]);
+    await send('scrollRestored', { y: 500 });
+
     // A page that came by Back or Forward is where the browser put it: scrolled to nothing, the selection shown as before.
     await reload();
     await send('ready', { path: home.route, title: 'Home', navType: 'back_forward' });

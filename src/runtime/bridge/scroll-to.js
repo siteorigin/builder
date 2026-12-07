@@ -379,6 +379,13 @@ export function giveWay() {
   endRestore();
   healthy = null;
 }
+/** The author set another width: a scroll back gives way, and the place is where the page is at this width, or none
+ *  while a note shows (where the page was at the last width is no place at this one). */
+export function widthChanged() {
+  endRestore();
+  if (bridge.renderBroken) healthy = null;
+  else noteHealthyScroll();
+}
 /**
  * Whether a code placement on the page shows its note (#1526), as the page has just been looked at. The page a note
  * shortened, scrolled up as it did, goes back to where it was once the note is gone (the change that fixed it shown),

@@ -15,7 +15,7 @@ import { closeLinkEditor } from './link-editor.js';
 import { markForced } from './forced-states.js';
 import { queueRenderErrors, RENDER_ERROR_ATTR, renderErrorsSent } from './reporting.js';
 import { reconcileMove } from './move-preview.js';
-import { endRestore, noteHealthyScroll, noteRenderBroken } from './scroll-to.js';
+import { noteHealthyScroll, noteRenderBroken, widthChanged as restoreWidthChanged } from './scroll-to.js';
 
 /** Adds this module's listeners, observers and patches. Run once, at startup (bridge.client.js). */
 export function installPageWatch() {
@@ -54,10 +54,7 @@ export function installPageWatch() {
     const widthChanged = innerWidth !== bridge.lastWidth;
     // The author set another width: a scroll back to where the page was at the last one gives way, and where the page
     // is at this one is its place from now (#4511).
-    if (widthChanged) {
-      endRestore();
-      noteHealthyScroll();
-    }
+    if (widthChanged) restoreWidthChanged();
     if (bridge.reveal && widthChanged) {
       bridge.revealScroll = 'resize';
       bridge.revealDirty = true;

@@ -227,6 +227,8 @@ if (!reloadMissingPage()) {
       // The HTTP status it came with: a page that answered an error (a Not Found in the site's own words) is no place
       // the author had.
       status: performance.getEntriesByType('navigation')[0]?.responseStatus ?? null,
+      // Whether a code placement shows its note (#1526): the page is there, though it answered an error for it.
+      ...(bridge.renderBroken ? { broken: true } : {}),
       ...(previewAtStart ? { preview: previewAtStart } : {})
     },
     liveness ? [liveness] : []
