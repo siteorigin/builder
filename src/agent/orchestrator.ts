@@ -859,7 +859,7 @@ export class Orchestrator extends ConversationStore {
     // after a turn `canCarryOn`) brings that turn's request's screenshots (#4538), as the result card's Continue sends
     // them again: the model sees them once more, and routing sends it where they can be seen. Anything else that says
     // "continue" is a request of its own, with what it attached.
-    if (!delegation && !screenshots.length && context.mode !== 'ask' && CONTINUE.test(userMsg.text)) {
+    if (!delegation && !screenshots.length && !pins && context.mode !== 'ask' && CONTINUE.test(userMsg.text)) {
       const turnAt = earlier.findLastIndex((m) => m.role === 'assistant');
       const asked = turnAt > 0 ? earlier[turnAt - 1] : undefined;
       if (asked?.role === 'user' && canCarryOn(turnState(earlier[turnAt], session.historyInfo()))) {

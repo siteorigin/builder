@@ -169,7 +169,17 @@ export const sendablePins = (state: CommentPinsState, pageId: string | null | un
 
 /** What a pin was sent as, to tell whether it changed since: what it kept, where it was, and whether Send takes it. */
 const sentKey = (p: CommentPin) =>
-  JSON.stringify([p.saved.text, p.saved.assetIds, p.saved.crop?.id ?? null, anchorKey(p), p.offset, p.viewport, p.included]);
+  JSON.stringify([p.saved.text, p.saved.assetIds, p.saved.crop?.id ?? null, anchorKey(p), p.offset, p.point, p.viewport, p.included]);
+
+/**
+ * The page's pins with what each editor holds kept, as a click outside keeps it: what Send takes, an editor left open
+ * when the project last closed (its words came back with it) included.
+ */
+export function withDraftsKept(state: CommentPinsState, pageId: string | null | undefined): CommentPinsState {
+  let next = state;
+  for (const p of pagePins(state, pageId)) if (p.draft) next = keepPin(next, p.id);
+  return next;
+}
 
 /** Whether its open editor holds something it didn't keep. */
 const editing = (p: CommentPin) => !!p.draft && !same(p.draft, p.saved);
@@ -192,7 +202,7 @@ export function afterSendPins(state: CommentPinsState, sent: ReadonlyArray<{ id:
 export function pinsStillAsSent(state: CommentPinsState, st: ProjectState, sent: ReadonlyArray<{ id: string; key: string }>): boolean {
   return sent.every((s) => {
     const p = state.pins.find((x) => x.id === s.id);
-    return !!p && sentKey(p) === s.key && refExists(st, p.target);
+    return !!p && sentKey(p) === s.key && !editing(p) && refExists(st, p.target);
   });
 }
 

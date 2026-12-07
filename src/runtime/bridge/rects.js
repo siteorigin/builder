@@ -50,8 +50,8 @@ export function marksOf(list) {
       if (!m || typeof m.key !== 'string' || m.key.length > 8192) return [];
       const desc = m.desc && typeof m.desc.ctx === 'string' && typeof m.desc.node === 'string' ? m.desc : null;
       const point = m.point && share(m.point.x) && share(m.point.y) ? { x: m.point.x, y: m.point.y } : null;
-      const nth = desc && Number.isInteger(m.nth) && m.nth > 0 && m.nth < 10000 ? m.nth : 0;
-      return desc || point ? [{ key: m.key, desc, point, ...(nth ? { nth } : {}) }] : [];
+      const nth = desc && Number.isInteger(m.nth) && m.nth >= 0 && m.nth < 10000 ? m.nth : null;
+      return desc || point ? [{ key: m.key, desc, point, ...(nth !== null ? { nth } : {}) }] : [];
     })
     .slice(0, 80);
 }
@@ -61,7 +61,7 @@ export const sameMarks = (a, b) =>
     (m, i) =>
       m.key === b[i].key &&
       sameDesc(m.desc, b[i].desc) &&
-      (m.nth ?? 0) === (b[i].nth ?? 0) &&
+      m.nth === b[i].nth &&
       m.point?.x === b[i].point?.x &&
       m.point?.y === b[i].point?.y
   );
@@ -158,13 +158,11 @@ export function sendRects() {
       : [];
   const marks = bridge.trackedMarks.flatMap((m) => {
     const els = m.desc ? findAll(m.desc) : [];
-    // The copy it names, when it is still there and shows; or the first copy that does. An element that shows nowhere
-    // at this width (a spotlight on a copy hidden here) falls back to its point.
-    const own = m.nth && els[m.nth] ? rectOf(els[m.nth]) : null;
-    const box =
-      (own && (own.width || own.height) ? own : null) ??
-      els.map(rectOf).find((r) => r && (r.width || r.height)) ??
-      (m.point ? pointBox(m.point) : null);
+    // The copy it names (a comment pin's, #4547), only while that copy is there and shows; otherwise the first copy that
+    // shows. An element that shows nowhere at this width (a spotlight on a copy hidden here) falls back to its point.
+    const shows = (r) => r && (r.width || r.height);
+    const own = m.nth !== undefined ? (els[m.nth] ? rectOf(els[m.nth]) : null) : els.map(rectOf).find(shows);
+    const box = (shows(own) ? own : null) ?? (m.point ? pointBox(m.point) : null);
     return box ? [{ key: m.key, box }] : [];
   });
   // Every element of the part the Inspector's Style edits, each copy a repeated part shows included (#4179), in every

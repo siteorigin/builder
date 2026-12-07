@@ -23,6 +23,7 @@ import {
   removePinCrop,
   sendablePins,
   sendPins,
+  withDraftsKept,
   withoutPin,
   withPinDraft,
   withPinIncluded
@@ -41,6 +42,7 @@ import {
 } from '../lib/chatMentions';
 import { attachableRef } from '../lib/chatDrafts';
 import { imageLabels } from '../lib/chatQuestions';
+import { isImeComposing } from '../lib/ime';
 import { plural } from '../lib/storage';
 import { MentionMarks, MentionMenu } from '../panels/chat/Mentions';
 import { ImageChips } from './ChatImages';
@@ -59,6 +61,16 @@ function useShownPins(): CommentPin[] {
   const pageId = useStore((s) => s.pageId);
   const here = useStore((s) => scopeForWidth(s.viewport));
   return on ? pagePins(pins, pageId).filter((p) => pinBreakpoint(p) === here) : [];
+}
+
+/**
+ * Whether `text` would make a comment longer than a pin keeps (and longer than `was`): refused whole, with a word on
+ * why, while what was pasted can still be pasted again shorter.
+ */
+function tooLong(text: string, was: string): boolean {
+  if (text.length <= MAX_PIN_TEXT || text.length <= was.length) return false;
+  toast(`A pin’s comment can be up to ${MAX_PIN_TEXT.toLocaleString('en')} characters.`, 'info');
+  return true;
 }
 
 /** A short line of what a pin says, for its marker's name and the bar's list. */
@@ -85,9 +97,11 @@ export function CommentPinLayer({ z, width, height }: { z: number; width: number
     return [{ pin: p, x, y, inView: x >= 0 && y >= 0 && x <= width && y <= height }];
   });
   const openShown = shown.find((m) => m.pin.id === open && m.inView);
-  // The open pin's marker scrolled out of the canvas: its editor closes as a click outside it would, never left open
-  // unseen. (A pin the page hasn't measured yet, just dropped, keeps it.)
-  const openAway = shown.some((m) => m.pin.id === open && !m.inView);
+  // The open pin's marker scrolled out of the canvas, or gone from it (its element hidden): its editor closes as a click
+  // outside it would, never left open unseen. A pin the page hasn't measured yet, just dropped, keeps it.
+  const measuredOpen = useRef<string | null>(null);
+  if (openShown) measuredOpen.current = openShown.pin.id;
+  const openAway = !!open && !openShown && measuredOpen.current === open;
   useEffect(() => {
     if (openAway) closePin();
   }, [openAway]);
@@ -257,12 +271,13 @@ function PinEditor({ pin, marker }: { pin: CommentPin; marker: () => HTMLElement
     const row = rows[i];
     if (!row || !typed) return;
     const next = insertMention(content.text, typed, row.mention);
+    if (tooLong(next.text, content.text)) return;
     edit({ ...content, text: next.text });
     place.current = shownOffset(shownDraft(next.text), next.caret);
   };
   const keyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // A key that composes text through an input method is that method's: Enter commits the words, Escape cancels them.
-    if (e.nativeEvent.isComposing) return;
+    if (isImeComposing(e)) return;
     if (mentionOpen && rows.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault();
       setActive((at + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length);
@@ -335,7 +350,7 @@ function PinEditor({ pin, marker }: { pin: CommentPin; marker: () => HTMLElement
       data-pin-id={pin.id}
       onKeyDown={(e) => {
         // Escape anywhere in it puts back what was kept, once a menu of its own (or an input method) has had the key.
-        if (e.key === 'Escape' && !e.defaultPrevented && !e.nativeEvent.isComposing && !menu.isOpen) {
+        if (e.key === 'Escape' && !e.defaultPrevented && !isImeComposing(e) && !menu.isOpen) {
           e.preventDefault();
           e.stopPropagation();
           closePin(true);
@@ -365,9 +380,7 @@ function PinEditor({ pin, marker }: { pin: CommentPin; marker: () => HTMLElement
           onChange={(e) => {
             const t = e.currentTarget;
             const next = editedDraft(content.text, t.value, { caret: t.selectionStart });
-            // Kept whole or not at all, while what was pasted can still be pasted again shorter.
-            if (next.draft.length > MAX_PIN_TEXT && next.draft.length > content.text.length)
-              return void toast(`A pin’s comment can be up to ${MAX_PIN_TEXT.toLocaleString('en')} characters.`, 'info');
+            if (tooLong(next.draft, content.text)) return;
             edit({ ...content, text: next.draft });
             setCaret(t.selectionStart);
             setActive(0);
@@ -464,7 +477,8 @@ export function CommentPinBar() {
   const menu = useMenu();
   if (!on) return null;
   const all = pagePins(pins, pageId);
-  const sendable = sendablePins(pins, pageId);
+  // What Send would take: the open editors' words kept, as it keeps them.
+  const sendable = sendablePins(withDraftsKept(pins, pageId), pageId);
   const elsewhere = all.filter((p) => pinBreakpoint(p) !== here).length;
   const list = (el: HTMLElement) =>
     menu.openAt(

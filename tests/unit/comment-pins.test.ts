@@ -43,6 +43,7 @@ import {
   withPinCrop,
   withPinDraft,
   withPinIncluded,
+  withDraftsKept,
   withPinMoved,
   withPinOpened
 } from '../../src/renderer/src/lib/comment-pin-state';
@@ -162,9 +163,13 @@ describe('a pin dropped and written', () => {
     expect(moved.pins[0]).toMatchObject({ number: 1, target: ref(1), viewport: 390, saved: { text: 'Tighter', crop: null } });
     expect(sendablePins(state, pageId)).toHaveLength(1);
     expect(sendablePins(withPinIncluded(state, pin.id, false), pageId)).toHaveLength(0);
-    // Never kept, it is not sent.
+    // Never kept, it is not sent; written in an editor left open (its words back after a reload), Send keeps and takes it.
     ({ state } = drop(state, pageId, ref(1), 'pin_bbbbbbbb'));
     expect(sendablePins(state, pageId).map((p) => p.id)).toEqual(['pin_aaaaaaaa']);
+    expect(sendablePins(withDraftsKept(state, pageId), pageId).map((p) => p.id)).toEqual(['pin_aaaaaaaa']);
+    state = withPinDraft(state, 'pin_bbbbbbbb', said('Written, not kept'));
+    expect(sendablePins(withDraftsKept(state, pageId), pageId).map((p) => p.id)).toEqual(['pin_aaaaaaaa', 'pin_bbbbbbbb']);
+    expect(withDraftsKept(state, 'pg_other')).toBe(state);
   });
 });
 
@@ -337,6 +342,9 @@ describe('a Send of the page’s pins', () => {
     expect(pinsStillAsSent(withoutPin(state, 'pin_bbbbbbbb'), st, batch.sent)).toBe(false);
     const rewritten = keepPin(withPinDraft(state, 'pin_aaaaaaaa', said('Other words', shot('s_cropcrop', pageId))), 'pin_aaaaaaaa');
     expect(pinsStillAsSent(rewritten, st, batch.sent)).toBe(false);
+    // Opened again with newer words not kept yet: those, not the words it waited with, are what the author means.
+    expect(pinsStillAsSent(withPinOpened(state, null, 'pin_aaaaaaaa'), st, batch.sent)).toBe(true);
+    expect(pinsStillAsSent(withPinDraft(state, 'pin_aaaaaaaa', said('Newer', shot('s_cropcrop', pageId))), st, batch.sent)).toBe(false);
     // Its element taken off the page meanwhile.
     const gone = structuredClone(st);
     const nodeId = state.pins[0].target.nodeId;
@@ -502,7 +510,10 @@ describe('a request that sends comment pins', () => {
       { ...c, pins: [pins[0], { ...pins[1], assetIds: ['a_photo001'] }] },
       { ...c, pins: [pins[0], { ...pins[1], number: 1 }] },
       { ...c, pins: [{ ...pins[0], target: { ...pins[0].target, owner: { kind: 'page' as const, id: 'pg_other' } } }] },
-      { ...c, pins: [] }
+      { ...c, pins: [] },
+      // Pins are of the page on the canvas, never of a post or a task of the AI's.
+      { ...c, post: { collectionId: 'c_posts', entryId: 'e_first', title: 'First' } },
+      { ...c, task: 'component' as const }
     ];
     for (const context of refused) expect((await env.send(context)).ok, JSON.stringify(context).slice(0, 80)).toBe(false);
     expect(env.adapter.requests).toHaveLength(0);

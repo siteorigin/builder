@@ -1205,14 +1205,14 @@ export function Toolbar() {
               >
                 <button
                   type="button"
-                  className={`icon-btn notes-btn comment-pins-btn${pinCount > 0 && roomForDetail ? ' counted' : ''}`}
+                  className={`icon-btn comment-pins-btn${pinCount > 0 && roomForDetail ? ' counted' : ''}`}
                   aria-pressed={pinsOn}
                   aria-label="Comment pins"
                   onClick={toggleCommentMode}
                 >
                   <MessageSquarePlus aria-hidden="true" />
-                  {pinCount > 0 && roomForDetail && <span className="notes-count-total">{pinCount}</span>}
-                  {pinCount > 0 && !roomForDetail && <span className="notes-dot" aria-hidden="true" />}
+                  {pinCount > 0 && roomForDetail && <span className="comment-pins-total">{pinCount}</span>}
+                  {pinCount > 0 && !roomForDetail && <span className="comment-pins-dot" aria-hidden="true" />}
                 </button>
               </Tooltip>
             )}

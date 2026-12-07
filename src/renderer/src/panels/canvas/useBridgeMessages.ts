@@ -692,7 +692,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // The others' marks: kept only when they move, as the slots' are.
           const peerBoxes: Record<string, Rect> = {};
           if (Array.isArray(p.marks))
-            for (const m of p.marks.slice(0, 40))
+            // As many as the page measures: the others' marks, then the comment pins' (#4547).
+            for (const m of p.marks.slice(0, 80))
               if (m && typeof m.key === 'string') for (const r of rectList([m.box])) peerBoxes[m.key] = r;
           const peerSeen = JSON.stringify(peerBoxes);
           if (peerSeen !== markBoxesSeen.current) {

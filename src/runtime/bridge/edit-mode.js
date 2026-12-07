@@ -228,9 +228,10 @@ export function installEditMode() {
       (e) => {
         // The link field takes focus from a press. A press on the toolbar keeps it in the text, where its command acts.
         if (bridge.linkEditor && e.target === bridge.linkEditor.host) return;
-        // In Comment pin mode (#4547) a press is the start of a pin's click: the page's own code never hears it.
-        if (bridge.comment && bridge.mode === 'edit') {
-          e.preventDefault();
+        // In Comment pin mode (#4547) a press is the start of a pin's click: the page's own code never hears it. A touch
+        // goes on to the click it makes (and may scroll the page).
+        if (bridge.comment && bridge.mode === 'edit' && !ownUi(e.target)) {
+          if (t !== 'touchstart') e.preventDefault();
           e.stopPropagation();
           return;
         }

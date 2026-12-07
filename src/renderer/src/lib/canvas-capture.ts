@@ -358,7 +358,9 @@ export async function captureCanvasRect(
       !sameRect(g, f) ||
       (frame.offsetWidth || now.viewport) !== width ||
       shownPage()?.id !== request.page?.id ||
-      !sameRect(areaNow && clipRect(want!, areaNow), clip)
+      !sameRect(areaNow && clipRect(want!, areaNow), clip) ||
+      // What it is of moved on the page meanwhile (the page scrolled under it).
+      (typeof rect === 'function' && !sameRect(rect(), want))
     )
       return { ok: false, message: 'The canvas changed while the crop was being taken, so no crop was taken. Take it again from the pin.' };
     const r = await api.ai.captureScreenshot(request, opening).catch((e: unknown) => ({
@@ -377,8 +379,10 @@ export async function captureCanvasRect(
  */
 export async function frameSettled(ready: () => boolean = () => true, frames = 30): Promise<boolean> {
   let last: ScreenshotRect | null = null;
-  for (let i = 0, held = 0; i < frames; i++) {
-    await nextFrame();
+  // A window that paints seldom (or not at all, hidden) waits a second at most.
+  const until = performance.now() + 1000;
+  for (let i = 0, held = 0; i < frames && performance.now() < until; i++) {
+    await Promise.race([nextFrame(), new Promise<void>((resolve) => setTimeout(resolve, 100))]);
     const f = surface?.frame();
     const r = frameLive(f) ? f.getBoundingClientRect() : null;
     held = r && last && sameRect(r, last) && ready() ? held + 1 : 0;

@@ -271,8 +271,10 @@ export function pinChain(target) {
   const els = [];
   const chain = chainFrom(target, true, els);
   // Which of the elements its descriptor finds each one is, in the page's order: a part a code component shows several
-  // times, with nothing in the model to tell the copies apart (a header's links), is told apart by it.
-  return { chain, rects: els.map(rectOf), nths: els.map((el, i) => Math.max(0, findAll(chain[i]).indexOf(el))) };
+  // times, with nothing in the model to tell the copies apart (a header's links), is told apart by it. Counted as the
+  // editor looks for it again (descOf): a code part among every copy of its placement, whatever list item it is in.
+  const counted = (d) => (d.part !== undefined ? { ...d, items: '' } : d);
+  return { chain, rects: els.map(rectOf), nths: els.map((el, i) => Math.max(0, findAll(counted(chain[i])).indexOf(el))) };
 }
 let plainSheet = null;
 /**

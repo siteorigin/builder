@@ -3,6 +3,41 @@
    pin was dropped; one left out of Send is drawn hollow. None of it is ever in a canvas screenshot or a pin's crop:
    RegionCapture.css hides the frame's overlays and the foot while one is taken, and the editor goes with them here. */
 @layer components {
+  /* The Comment pins button beside Edit and Preview, drawn as Notes & tasks is (NotesPopover.css): the page's pin count
+     beside its glyph while the bar has room, a dot in its corner when it has not. */
+  .toolbar .comment-pins-btn {
+    position: relative;
+  }
+  .toolbar .comment-pins-btn.counted {
+    display: inline-flex;
+    align-items: center;
+    width: auto;
+    min-width: 28px;
+    gap: 4px;
+    padding-block: 0;
+    padding-inline: 6px 8px;
+  }
+  .comment-pins-btn .comment-pins-total {
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-2);
+  }
+  .comment-pins-btn:is(:hover, [aria-pressed='true']) .comment-pins-total {
+    color: var(--text);
+  }
+  .comment-pins-btn .comment-pins-dot {
+    position: absolute;
+    top: 4px;
+    inset-inline-end: 4px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--text-2);
+    box-shadow: 0 0 0 1.5px var(--panel);
+  }
+
   .comment-pin-layer {
     position: absolute;
     inset: 0;

@@ -121,4 +121,46 @@ describe.skipIf(!browserInstalled)('the others’ marks the preview reports (#76
     await post('track', { selected: null, hovered: null, slots: [], marks: [] });
     await expect.poll(marks).toEqual({});
   });
+
+  it('measures the one copy a comment pin names, and tells a pin which copy a click landed on (#4547)', async () => {
+    // Two copies of one element the page shows with nothing to tell them apart, out of the page's flow.
+    await frame.evaluate(
+      `document.body.insertAdjacentHTML('beforeend', [10, 100].map((left) => '<span data-so-ctx="page:home" data-so-node="copy" style="position:absolute;top:10px;left:' + left + 'px;width:50px;height:20px">Link</span>').join(''))`
+    );
+    const copy = desc('copy');
+    const many = Array.from({ length: 45 }, (_, i) => ({ key: `peer${i}`, desc: desc('one'), point: null }));
+    await post('track', {
+      selected: null,
+      hovered: null,
+      slots: [],
+      comment: true,
+      marks: [
+        // Others' marks first, more than the page used to measure: every one of them, and the pins after.
+        ...many,
+        { key: 'first', desc: copy, point: null, nth: 0 },
+        { key: 'second', desc: copy, point: null, nth: 1 },
+        { key: 'third', desc: copy, point: null, nth: 2 },
+        { key: 'any', desc: copy, point: null }
+      ]
+    });
+    await expect.poll(async () => Object.keys((await marks()) ?? {}).length).toBe(48);
+    let m = (await marks())!;
+    expect([m.first, m.second, m.third, m.any]).toEqual([[10, 10, 50, 20], [100, 10, 50, 20], undefined, [10, 10, 50, 20]]);
+    // A copy that no longer shows has no box: never its sibling's in its place. A mark naming no copy takes the next.
+    await frame.evaluate(`document.querySelector('[data-so-node="copy"]').style.display = 'none'`);
+    await expect.poll(async () => (await marks())?.any).toEqual([100, 10, 50, 20]);
+    m = (await marks())!;
+    expect([m.first, m.second]).toEqual([undefined, [100, 10, 50, 20]]);
+    // A click on the second copy drops a pin there: the page says it is the second.
+    await frame.evaluate(`document.querySelector('[data-so-node="copy"]').style.display = ''`);
+    await frame.locator('[data-so-node="copy"]').nth(1).click();
+    const point = (await page.evaluate(`window.seen.filter((m) => m.type === 'commentPoint').at(-1)?.payload`)) as {
+      chain: Array<{ node: string }>;
+      nths: number[];
+    };
+    expect(point.chain[0].node).toBe('copy');
+    expect(point.nths[0]).toBe(1);
+    await post('track', { selected: null, hovered: null, slots: [], marks: [] });
+    await expect.poll(marks).toEqual({});
+  });
 });

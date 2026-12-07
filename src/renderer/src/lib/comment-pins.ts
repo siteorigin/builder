@@ -32,6 +32,7 @@ import {
   pagePins,
   sendablePins,
   afterSendPins,
+  withDraftsKept,
   pinBatch,
   pinPlace
 } from './comment-pin-state';
@@ -135,7 +136,7 @@ export function persistCommentPins(s: State, prev: State) {
 /** What the page is asked to track for the pins the canvas shows: the page's own, at the width they were dropped at. */
 export function trackedPins(
   s: Pick<State, 'commentPins' | 'pageId' | 'viewport' | 'snapshot'>
-): Array<{ key: string; desc: BridgeDesc; point: null; nth?: number }> {
+): Array<{ key: string; desc: BridgeDesc; point: null; nth: number }> {
   const st = s.snapshot?.state;
   if (!st) return [];
   const here = scopeForWidth(s.viewport);
@@ -145,7 +146,8 @@ export function trackedPins(
     .flatMap((p) => {
       try {
         return refExists(st, p.target)
-          ? [{ key: pinKey(p), desc: descOf(st, p.target), point: null, ...(p.occurrence ? { nth: p.occurrence } : {}) }]
+          ? // The copy it is on, and only that one: never another copy in its place.
+            [{ key: pinKey(p), desc: descOf(st, p.target), point: null, nth: p.occurrence ?? 0 }]
           : [];
       } catch {
         return [];
@@ -236,10 +238,18 @@ export async function cropPin(id: string, box?: PageRect | null): Promise<boolea
   cropping.set(id, token);
   setState({ pinCrops: { ...getState().pinCrops, [id]: true } });
   try {
+    // Of the pin's page, at the width it was started at: another page or width shown meanwhile is not its picture.
     const still = () => {
       const now = getState();
       const p = now.commentPins.pins.find((x) => x.id === id);
-      return cropping.get(id) === token && now.snapshot?.workspaceKey === opening && !!p && sameAnchor(p, pin);
+      return (
+        cropping.get(id) === token &&
+        now.snapshot?.workspaceKey === opening &&
+        now.pageId === pin.pageId &&
+        now.viewport === s.viewport &&
+        !!p &&
+        sameAnchor(p, pin)
+      );
     };
     // The canvas settles first (turning the mode on makes room for its bar, and the page lays out again), and the page
     // measures the pin's element as it then is: the crop is of where it shows now, not where a click found it before.
@@ -263,6 +273,8 @@ export async function cropPin(id: string, box?: PageRect | null): Promise<boolea
     const r = await captureCanvasRect(rect, still);
     if (!still()) return false;
     if (!r.ok) return (r.message && toast(r.message, 'info'), false);
+    // A picture the canvas took of another page (it was going there) is never this pin's.
+    if (r.screenshot.page?.id !== pin.pageId) return false;
     setState({ commentPins: withPinCrop(getState().commentPins, id, r.screenshot) });
     return true;
   } finally {
@@ -311,8 +323,7 @@ export function sendPins(): boolean {
   if (snap.aiBusy) return (toast('The AI is working on another request. Send the pins once it finishes.', 'info'), false);
   // An editor left open when the project last closed (its words came back with it) is kept as a click outside keeps it,
   // so what is sent is what the pin shows.
-  let pins = s.commentPins;
-  for (const p of pagePins(pins, pageId)) if (p.draft) pins = keepPin(pins, p.id);
+  const pins = withDraftsKept(s.commentPins, pageId);
   if (pins !== s.commentPins) setState({ commentPins: pins });
   const batch = pinBatch(snap.state, pageId, sendablePins(pins, pageId), s.viewport);
   if ('error' in batch) return (toast(batch.error, 'info'), false);
@@ -335,5 +346,5 @@ export function pinsSent(sent: ReadonlyArray<{ id: string; key: string }> | unde
   const s = getState();
   const next = afterSendPins(s.commentPins, sent);
   if (next !== s.commentPins)
-    setState({ commentPins: next, ...(s.openPin && sent.some((p) => p.id === s.openPin) ? { openPin: null } : {}) });
+    setState({ commentPins: next, ...(s.openPin && !next.pins.some((p) => p.id === s.openPin) ? { openPin: null } : {}) });
 }
