@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { newId, randomBytes, toBase64Url } from '@shared/editorial/bytes';
 import { sealSubmission, submissionDigest, verifySubmissionEnvelope } from '@shared/editorial/envelope';
-import { checkClaim, checkMessage, type ClaimState, type MessageState } from '@shared/editorial/replay';
+import { checkChallenge, checkClaim, checkMessage, checkReceipt, type ClaimState, type MessageState } from '@shared/editorial/replay';
 import { signingKeyId } from '@shared/editorial/signatures';
 import { DAY, entryBody, makeWorld, NOW } from './editorial-fixtures';
 
@@ -23,9 +23,16 @@ describe('checkClaim', () => {
     expect(checkClaim(state, claim, 'device-a', NOW)).toEqual({ ok: true, retry: false });
     // The mailbox commits the first: the device is bound and the challenge used up.
     const committed: ClaimState = { ...state, boundDeviceKeyId: 'device-a', challenge: { ...state.challenge!, used: true } };
-    // A second claim racing on the same challenge finds it used, whichever device sent it.
-    expect(checkClaim(committed, claim, 'device-b', NOW)).toEqual({ ok: false, reason: 'challenge' });
-    expect(checkClaim(committed, claim, 'device-a', NOW)).toEqual({ ok: false, reason: 'challenge' });
+    // Another device racing on the same challenge finds the link claimed; the bound device sending its very claim
+    // again (its answer was lost) is a retry, until the challenge it used expires.
+    expect(checkClaim(committed, claim, 'device-b', NOW)).toEqual({ ok: false, reason: 'claimed' });
+    expect(checkClaim(committed, claim, 'device-a', NOW + 1000)).toEqual({ ok: true, retry: true });
+    expect(checkClaim(committed, claim, 'device-a', NOW + 60_000)).toEqual({ ok: false, reason: 'challenge' });
+    // A used challenge never binds a first device.
+    expect(checkClaim({ ...state, challenge: { ...state.challenge!, used: true } }, claim, 'device-a', NOW)).toEqual({
+      ok: false,
+      reason: 'challenge'
+    });
     // On a fresh challenge, the bound device's lost answer is a retry, and any other device is refused.
     const n2 = nonce();
     const again: ClaimState = { ...committed, challenge: { nonce: n2, expiresAt: NOW + 60_000, used: false } };
@@ -52,20 +59,57 @@ describe('checkClaim', () => {
   });
 });
 
+describe('checkChallenge', () => {
+  it('takes the bound device’s answer to the open challenge once, and nothing else', () => {
+    const n = nonce();
+    const state: ClaimState = {
+      generation: 2,
+      expiresAt: NOW + DAY,
+      revoked: false,
+      boundDeviceKeyId: 'device',
+      challenge: { nonce: n, expiresAt: NOW + 60_000, used: false }
+    };
+    const answer = { generation: 2, deviceKeyId: 'device', nonce: n, expiresAt: NOW + 60_000 };
+    expect(checkChallenge(state, answer, NOW)).toEqual({ ok: true, retry: false });
+    // A captured answer replayed after the mailbox used it up, or after it expired.
+    expect(checkChallenge({ ...state, challenge: { ...state.challenge!, used: true } }, answer, NOW)).toEqual({
+      ok: false,
+      reason: 'challenge'
+    });
+    expect(checkChallenge(state, answer, NOW + 60_000)).toEqual({ ok: false, reason: 'challenge' });
+    expect(checkChallenge(state, { ...answer, nonce: nonce() }, NOW)).toEqual({ ok: false, reason: 'challenge' });
+    expect(checkChallenge(state, { ...answer, deviceKeyId: 'other' }, NOW)).toEqual({ ok: false, reason: 'device' });
+    expect(checkChallenge({ ...state, boundDeviceKeyId: null }, answer, NOW)).toEqual({ ok: false, reason: 'device' });
+    expect(checkChallenge(state, { ...answer, generation: 1 }, NOW)).toEqual({ ok: false, reason: 'generation' });
+    expect(checkChallenge({ ...state, revoked: true }, answer, NOW)).toEqual({ ok: false, reason: 'revoked' });
+  });
+});
+
+describe('checkReceipt', () => {
+  it('tells a new message from an exact retry and from another under the same ID, with no grant to check', () => {
+    const receipts = new Map([['m1', 'd1']]);
+    expect(checkReceipt(receipts, 'm2', 'd2')).toEqual({ ok: true, retry: false });
+    expect(checkReceipt(receipts, 'm1', 'd1')).toEqual({ ok: true, retry: true });
+    expect(checkReceipt(receipts, 'm1', 'd2')).toEqual({ ok: false, reason: 'conflict' });
+  });
+});
+
 describe('checkMessage', () => {
   it('accepts drafts written offline in any order, an exact retry again, and refuses a replay that differs', async () => {
     const world = await makeWorld();
-    const seal = () =>
+    const seal = (now: number) =>
       sealSubmission({
         invitation: world.writer.invitation,
         assignmentId: world.brief.assignmentId,
         device: world.writer.device,
         body: entryBody(world, []),
         attachments: [],
-        now: NOW
+        now
       });
-    const first = await seal();
-    const second = await seal();
+    // Written an hour apart while offline.
+    const first = await seal(NOW);
+    const second = await seal(NOW + 3_600_000);
+    expect(first.envelope.context.createdAt).toBeLessThan(second.envelope.context.createdAt);
     const deviceKeyId = await signingKeyId(world.writer.device.publicKey);
     const receipts = new Map<string, string>();
     const state = (): MessageState => ({ generation: 1, expiresAt: NOW + DAY, revoked: false, deviceKeyId, receipts });

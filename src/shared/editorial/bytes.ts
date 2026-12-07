@@ -144,9 +144,10 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 
 /**
  * `value` as RFC 8785 canonical JSON (JCS), for the values this protocol signs and seals: null, booleans, finite
- * numbers, strings with no lone surrogate, arrays and plain objects, each object's members sorted by their names'
- * UTF-16 code units. A member whose value is undefined is left out, as JSON.stringify leaves it out. Throws on
- * anything else, so two parties that hold the same value always write the same bytes.
+ * numbers, strings with no lone surrogate, arrays with no holes and plain objects, each object's members sorted by
+ * their names' UTF-16 code units. A member whose value is undefined is left out, as JSON.stringify leaves it out. A
+ * member named `__proto__` is refused: JSON.parse makes it an own member, which a schema's record would then drop
+ * unseen. Throws on anything else, so two parties that hold the same value always write the same bytes.
  */
 export function canonicalJson(value: unknown, depth = 0): string {
   if (depth > MAX_JSON_DEPTH) throw new Error('Value nests too deeply.');
@@ -159,9 +160,17 @@ export function canonicalJson(value: unknown, depth = 0): string {
     if (LONE_SURROGATE.test(value)) throw new Error('Text holds a lone surrogate.');
     return JSON.stringify(value);
   }
-  if (Array.isArray(value)) return `[${value.map((v) => canonicalJson(v, depth + 1)).join(',')}]`;
+  if (Array.isArray(value)) {
+    const items: string[] = [];
+    for (let i = 0; i < value.length; i++) {
+      if (!Object.hasOwn(value, i)) throw new Error('An array has a hole.');
+      items.push(canonicalJson(value[i], depth + 1));
+    }
+    return `[${items.join(',')}]`;
+  }
   if (typeof value === 'object' && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)) {
     const record = value as Record<string, unknown>;
+    if (Object.hasOwn(record, '__proto__')) throw new Error('A member is named __proto__.');
     const members = Object.keys(record)
       .filter((k) => record[k] !== undefined)
       .sort()

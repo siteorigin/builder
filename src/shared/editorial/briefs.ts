@@ -1,11 +1,12 @@
 import { z } from 'zod';
-import { digest64, fixedBytes, randomBytes, toBase64Url, transcript } from './bytes';
+import { canonicalJson, digest64, fixedBytes, randomBytes, toBase64Url, transcript } from './bytes';
 import {
-  attachmentRefs,
   creditKey,
   CREDIT_OPTION_SCHEMA,
   CREDIT_SCHEMA,
   FIELD_DESCRIPTOR_SCHEMA,
+  fieldEmpty,
+  fieldImages,
   fieldValueSchema,
   IMAGE_REF_SCHEMA,
   LABEL_MAX,
@@ -14,14 +15,19 @@ import {
   MAX_CHOICES,
   PROJECT_KEY_SCHEMA,
   RICH_TEXT_SCHEMA,
+  richTextImages,
   RUN_SCHEMA,
   TEXT_MAX,
-  type FieldDescriptor
+  type EditorialRichText,
+  type FieldDescriptor,
+  type ImageRef,
+  type ImageSource
 } from './content';
 import {
   ATTACHMENT_MEDIA_TYPES,
   MAX_ASSIGNMENTS_PER_GRANT,
   MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENT_TOTAL_BYTES,
   MAX_ATTACHMENTS,
   MAX_REVIEWERS_PER_ASSIGNMENT,
   REVIEW_DECISIONS,
@@ -55,11 +61,15 @@ const line = z.string().max(LINE_MAX);
 const text = z.string().max(TEXT_MAX);
 const unique = <T>(values: readonly T[]) => new Set(values).size === values.length;
 
-/** A page's address as a writer suggests it: lowercase segments after a slash. The owner chooses the real one. */
+/**
+ * A page's address as a writer suggests it: lowercase segments, each after a slash, and perhaps a closing slash. The
+ * owner chooses the real one. Every segment starts after its own slash, so the pattern matches in one pass.
+ */
+const ROUTE_SEGMENT = '[a-z0-9]+(?:-[a-z0-9]+)*';
 const ROUTE_HINT_SCHEMA = z
   .string()
   .max(LABEL_MAX)
-  .regex(/^\/(?:[a-z0-9]+(?:-[a-z0-9]+)*\/?)*$/);
+  .regex(new RegExp(`^/(?:${ROUTE_SEGMENT}(?:/${ROUTE_SEGMENT})*/?)?$`));
 const SEO_SCHEMA = z.strictObject({ title: line, description: line });
 
 const briefBase = {
@@ -236,7 +246,8 @@ export const PAGE_COPY_BRIEF_SCHEMA = z
       .max(MAX_CHOICES)
   })
   .refine((b) => unique(b.sections.map((s) => s.sectionId)), 'A section is named twice.')
-  .refine((b) => unique(b.sections.flatMap((s) => s.fields.map((f) => f.fieldId))), 'A field is named twice.');
+  .refine((b) => unique(b.sections.flatMap((s) => s.fields.map((f) => f.fieldId))), 'A field is named twice.')
+  .refine((b) => unique(b.sections.flatMap((s) => s.fields.map((f) => canonicalJson(f.locator)))), 'Two fields are the same place.');
 export type PageCopyBrief = z.infer<typeof PAGE_COPY_BRIEF_SCHEMA>;
 
 export const PAGE_COPY_DRAFT_SCHEMA = z
@@ -244,16 +255,31 @@ export const PAGE_COPY_DRAFT_SCHEMA = z
   .refine((d) => unique(d.changes.map((c) => c.fieldId)), 'A field is changed twice.');
 export type PageCopyDraft = z.infer<typeof PAGE_COPY_DRAFT_SCHEMA>;
 
-export const BRIEF_SCHEMA = z.discriminatedUnion('target', [ENTRY_BRIEF_SCHEMA, DOCUMENT_PAGE_BRIEF_SCHEMA, PAGE_COPY_BRIEF_SCHEMA]);
-export type Brief = z.infer<typeof BRIEF_SCHEMA>;
+const BRIEF_UNION = z.discriminatedUnion('target', [ENTRY_BRIEF_SCHEMA, DOCUMENT_PAGE_BRIEF_SCHEMA, PAGE_COPY_BRIEF_SCHEMA]);
+export type Brief = z.infer<typeof BRIEF_UNION>;
+/**
+ * A brief of any target, whose starting content is itself a draft the brief accepts (but for required fields a
+ * template may leave empty), with only library pictures in it: what every party parses a brief with.
+ */
+export const BRIEF_SCHEMA = BRIEF_UNION.superRefine((brief, ctx) => {
+  const problem = startProblem(brief);
+  if (problem) ctx.addIssue({ code: 'custom', message: problem });
+});
 
 /** What a brief's base digest is taken over: the content the writer starts from, never the brief's offers or wording. */
 export function briefProjection(brief: Brief): unknown {
   switch (brief.target) {
     case 'entry':
       return { mode: brief.mode, entryId: brief.entryId, snapshot: brief.snapshot };
-    case 'document-page':
-      return { mode: brief.mode, pageId: brief.pageId, snapshot: brief.snapshot };
+    case 'document-page': {
+      // A region's label is the brief's wording, not the page's content.
+      const { regions, ...page } = brief.snapshot;
+      return {
+        mode: brief.mode,
+        pageId: brief.pageId,
+        snapshot: { ...page, regions: regions.map((r) => ({ regionId: r.regionId, blocks: r.blocks })) }
+      };
+    }
     case 'page-copy':
       return {
         pageId: brief.pageId,
@@ -280,9 +306,9 @@ type Unsalted<T> = T extends unknown ? Omit<T, 'baseSalt' | 'baseDigest'> : neve
 /** A brief as the owner issues it: a fresh salt, and the base digest of what it gives the writer to start from. */
 export async function issueBrief(input: Unsalted<Brief>): Promise<Brief> {
   const baseSalt = toBase64Url(randomBytes(32));
-  const draft = { ...input, baseSalt, baseDigest: 'A'.repeat(43) } as Brief;
-  const brief = BRIEF_SCHEMA.parse({ ...draft, baseDigest: await computeBaseDigest(baseSalt, draft.target, briefProjection(draft)) });
-  return brief;
+  // Parsed first, so the digest is taken over exactly what the brief carries.
+  const brief = BRIEF_SCHEMA.parse({ ...input, baseSalt, baseDigest: 'A'.repeat(43) });
+  return { ...brief, baseDigest: await computeBaseDigest(baseSalt, brief.target, briefProjection(brief)) };
 }
 
 /** What the body says of one attached picture: never in the clear, so the relay learns no file name or kind. */
@@ -304,8 +330,12 @@ const bodyBase = {
   baseDigest: DIGEST_SCHEMA,
   /** A note to whoever reviews it. */
   note: text.optional(),
-  /** The pictures attached, in the envelope's order. */
-  attachments: z.array(ATTACHMENT_META_SCHEMA).max(MAX_ATTACHMENTS)
+  /** The pictures attached, in the envelope's order: checked whole here, before anything is sealed. */
+  attachments: z
+    .array(ATTACHMENT_META_SCHEMA)
+    .max(MAX_ATTACHMENTS)
+    .refine((a) => unique(a.map((x) => x.attachmentId)), 'An attachment is named twice.')
+    .refine((a) => a.reduce((n, x) => n + x.bytes, 0) <= MAX_ATTACHMENT_TOTAL_BYTES, 'The attachments are too large together.')
 };
 
 /** A submission's sealed body: the draft answering one brief. */
@@ -348,29 +378,26 @@ export const INVITATION_PAYLOAD_SCHEMA = z.strictObject({
 });
 export type InvitationPayload = z.infer<typeof INVITATION_PAYLOAD_SCHEMA>;
 
-/** Every asset ID a value names anywhere: the library pictures and recordings a brief shows or offers. */
-function assetIds(value: unknown, into: Set<string> = new Set()): Set<string> {
-  if (Array.isArray(value)) for (const v of value) assetIds(v, into);
-  else if (value && typeof value === 'object')
-    for (const [k, v] of Object.entries(value)) {
-      if (k === 'assetId' && typeof v === 'string') into.add(v);
-      else assetIds(v, into);
-    }
-  return into;
-}
-
 const firstIssue = (result: { success: boolean; error?: { issues: { message: string }[] } }, where: string): string | null =>
   result.success ? null : `${where}: ${result.error?.issues[0]?.message ?? 'invalid'}`;
 
-function entryProblem(brief: EntryBrief, draft: EntryDraft): string | null {
+/**
+ * Why an entry draft does not keep to its brief, or null when it does: only offered fields, each value within what its
+ * field takes, every required field filled in (unless `filled` is false: a brief's starting content may leave one
+ * empty), and only offered credits (each once, in the writer's order) and terms.
+ */
+function entryProblem(brief: EntryBrief, draft: EntryDraft, filled = true): string | null {
   const fields = new Map<string, FieldDescriptor>(brief.fields.map((f) => [f.name, f]));
   for (const [name, value] of Object.entries(draft.values)) {
     const field = fields.get(name);
     if (!field) return `The brief offers no field “${name.slice(0, 60)}”.`;
-    const problem = firstIssue(fieldValueSchema(field).safeParse(value), `Field “${name}”`);
+    const problem = firstIssue(fieldValueSchema(field, filled).safeParse(value), `Field “${name}”`);
     if (problem) return problem;
   }
-  for (const f of brief.fields) if (f.required && !Object.hasOwn(draft.values, f.name)) return `Field “${f.name}” is required.`;
+  if (filled)
+    for (const f of brief.fields)
+      if (f.required && fieldEmpty(f, Object.hasOwn(draft.values, f.name) ? draft.values[f.name] : undefined))
+        return `Field “${f.name}” is required.`;
   const offered = new Set(brief.credits.map(creditKey));
   const credits = draft.credits.map(creditKey);
   if (!unique(credits)) return 'A credit is named twice.';
@@ -391,7 +418,7 @@ function documentPageProblem(brief: DocumentPageBrief, draft: DocumentPageDraft)
 }
 
 function pageCopyProblem(brief: PageCopyBrief, draft: PageCopyDraft): string | null {
-  const fields = new Map(brief.sections.flatMap((s) => s.fields.map((f) => [f.fieldId, f] as const)));
+  const fields = copyFields(brief);
   for (const change of draft.changes) {
     const field = fields.get(change.fieldId);
     if (!field) return `The brief offers no field “${change.fieldId.slice(0, 60)}”.`;
@@ -401,11 +428,70 @@ function pageCopyProblem(brief: PageCopyBrief, draft: PageCopyDraft): string | n
   return null;
 }
 
+const copyFields = (brief: PageCopyBrief) => new Map(brief.sections.flatMap((s) => s.fields.map((f) => [f.fieldId, f] as const)));
+const sourceOf = (image: ImageRef | null): ImageSource[] => (image?.source ? [image.source] : []);
+
+/** Every picture an entry draft places, field by field as the brief describes them. */
+function entryImages(brief: EntryBrief, draft: EntryDraft): ImageSource[] {
+  const fields = new Map<string, FieldDescriptor>(brief.fields.map((f) => [f.name, f]));
+  return [
+    ...sourceOf(draft.featuredImage),
+    ...richTextImages(draft.body),
+    ...Object.entries(draft.values).flatMap(([name, value]) => {
+      const field = fields.get(name);
+      return field ? fieldImages(field, value) : [];
+    })
+  ];
+}
+
+function copyImages(field: CopyField, value: unknown): ImageSource[] {
+  if (field.kind === 'image') return sourceOf(value as ImageRef);
+  return field.kind === 'richtext' ? richTextImages(value as EditorialRichText) : [];
+}
+
+/** Every picture the content a brief starts from places: the library pictures the brief shows its writer. */
+function startImages(brief: Brief): ImageSource[] {
+  switch (brief.target) {
+    case 'entry':
+      return entryImages(brief, brief.snapshot);
+    case 'document-page':
+      return brief.snapshot.regions.flatMap((r) => richTextImages(r.blocks));
+    case 'page-copy':
+      return brief.sections.flatMap((s) => s.fields.flatMap((f) => copyImages(f, f.value)));
+  }
+}
+
+/** Every picture a draft that keeps to its brief places. */
+function draftImages(brief: Brief, body: SubmissionBody): ImageSource[] {
+  switch (body.target) {
+    case 'entry':
+      return entryImages(brief as EntryBrief, body.draft);
+    case 'document-page':
+      return body.draft.regions.flatMap((r) => richTextImages(r.blocks));
+    case 'page-copy': {
+      const fields = copyFields(brief as PageCopyBrief);
+      return body.draft.changes.flatMap((c) => {
+        const field = fields.get(c.fieldId);
+        return field ? copyImages(field, c.value) : [];
+      });
+    }
+  }
+}
+
+/** Why a brief's starting content is not a draft it accepts (required fields aside), or holds an attached picture. */
+function startProblem(brief: Brief): string | null {
+  if (brief.target === 'entry') {
+    const problem = entryProblem(brief, brief.snapshot, false);
+    if (problem) return `The entry as it starts: ${problem}`;
+  }
+  return startImages(brief).some((s) => 'attachmentId' in s) ? 'The content a brief starts from holds only library pictures.' : null;
+}
+
 /**
  * Why a submission's body does not answer the brief it names, or null when it does: the same target, assignment and
- * base, its attachments exactly the envelope's (by ID, order and size), every picture it places one it attached or one
- * the brief showed, and every value within what the brief offered. A strict schema alone cannot tell a term, a credit,
- * a field or a cell taken from another brief.
+ * base, its attachments exactly the envelope's (by ID, order and size), every value within what the brief offered,
+ * and every picture it places, read by each field's kind, one it attached or a library picture the brief showed. A
+ * strict schema alone cannot tell a term, a credit, a field or a cell taken from another brief.
  */
 export function submissionProblem(brief: Brief, body: SubmissionBody, manifest: readonly AttachmentDescriptor[]): string | null {
   if (body.target !== brief.target) return 'The submission answers another kind of brief.';
@@ -416,16 +502,19 @@ export function submissionProblem(brief: Brief, body: SubmissionBody, manifest: 
     body.attachments.some((a, i) => a.attachmentId !== manifest[i].attachmentId || a.bytes !== manifest[i].plainBytes)
   )
     return 'The attachments are not the ones the envelope carries.';
+  const problem =
+    body.target === 'entry'
+      ? entryProblem(brief as EntryBrief, body.draft)
+      : body.target === 'document-page'
+        ? documentPageProblem(brief as DocumentPageBrief, body.draft)
+        : pageCopyProblem(brief as PageCopyBrief, body.draft);
+  if (problem) return problem;
   const attached = new Set(body.attachments.map((a) => a.attachmentId));
-  for (const id of attachmentRefs(body.draft)) if (!attached.has(id)) return 'A picture names an attachment the submission does not carry.';
-  const shown = assetIds(brief);
-  for (const id of assetIds(body.draft)) if (!shown.has(id)) return 'A picture or recording is not one the brief offers.';
-  switch (body.target) {
-    case 'entry':
-      return entryProblem(brief as EntryBrief, body.draft);
-    case 'document-page':
-      return documentPageProblem(brief as DocumentPageBrief, body.draft);
-    case 'page-copy':
-      return pageCopyProblem(brief as PageCopyBrief, body.draft);
+  const shown = new Set(startImages(brief).flatMap((s) => ('assetId' in s ? [s.assetId] : [])));
+  for (const source of draftImages(brief, body)) {
+    if ('attachmentId' in source) {
+      if (!attached.has(source.attachmentId)) return 'A picture names an attachment the submission does not carry.';
+    } else if (!shown.has(source.assetId)) return 'A picture is not one the brief shows.';
   }
+  return null;
 }

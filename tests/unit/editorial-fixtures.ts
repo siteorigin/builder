@@ -48,7 +48,8 @@ export function entryBrief(assignmentId = newId()): Promise<Brief> {
     instructions: 'About 600 words, with a photo or two.',
     collection: { id: 'posts', name: 'Posts' },
     fields: [
-      { name: 'subtitle', label: 'Subtitle', kind: 'string' },
+      { name: 'subtitle', label: 'Subtitle', kind: 'string', required: true },
+      { name: 'eventDate', label: 'Date', kind: 'date' },
       { name: 'rating', label: 'Rating', kind: 'number', min: 1, max: 5, integer: true },
       {
         name: 'tone',
@@ -67,7 +68,16 @@ export function entryBrief(assignmentId = newId()): Promise<Brief> {
         multiple: true,
         choices: [{ entryId: 'en_abcd1234', label: 'Last year' }]
       },
-      { name: 'facts', label: 'Key facts', kind: 'list', itemLabel: 'Fact', fields: [{ name: 'text', label: 'Text', kind: 'string' }] },
+      {
+        name: 'facts',
+        label: 'Key facts',
+        kind: 'list',
+        itemLabel: 'Fact',
+        fields: [
+          { name: 'text', label: 'Text', kind: 'string', required: true },
+          { name: 'photo', label: 'Photo', kind: 'image' }
+        ]
+      },
       { name: 'hero', label: 'Hero', kind: 'image', required: false }
     ],
     taxonomies: [
@@ -209,6 +219,7 @@ export function entryBody(
       terms: { categories: ['news', 'events'] },
       values: {
         subtitle: 'A morning out',
+        eventDate: '2026-04-12',
         rating: 4,
         tone: 'warm',
         related: ['en_abcd1234'],

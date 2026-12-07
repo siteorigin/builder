@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isCalendarDate } from '../dates';
 import { ID_SCHEMA } from './wire';
 
 /**
@@ -35,6 +36,11 @@ export const MAX_TABLE_CELLS = 5000;
 export const MAX_GALLERY_PHOTOS = 24;
 export const MAX_LIST_ROWS = 50;
 export const MAX_LIST_CELLS = 20;
+/** As shared/gallery-field.ts bounds a photo's caption, and engine/collections.ts a reference field's entries. */
+export const GALLERY_CAPTION_MAX = 300;
+export const MAX_REFERENCES = 50;
+/** A gallery photo's or a list row's ID, as shared/gallery-field.ts and shared/list-field.ts write them. */
+const ITEM_ID_SCHEMA = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 /** How many custom fields, taxonomies, terms, credits and choices a brief offers. */
 export const MAX_BRIEF_FIELDS = 60;
 export const MAX_CHOICES = 500;
@@ -43,21 +49,41 @@ const label = z.string().min(1).max(LABEL_MAX);
 const line = z.string().max(LINE_MAX);
 const unique = <T>(values: readonly T[]) => new Set(values).size === values.length;
 
-/** A link in text or a link field, as LinkValue writes it. */
-export const LINK_SCHEMA = z.strictObject({
-  type: z.enum(['page', 'url', 'email', 'tel', 'anchor', 'document', 'entry', 'collection', 'feed', 'storefront']),
-  target: z.string().min(1).max(2048),
-  anchor: z.string().max(LABEL_MAX).optional(),
-  query: z.string().max(LINE_MAX).optional(),
-  term: z.strictObject({ taxonomy: PROJECT_KEY_SCHEMA, id: PROJECT_KEY_SCHEMA }).optional(),
-  newTab: z.boolean().optional(),
-  rel: z
-    .array(z.enum(['nofollow', 'sponsored', 'ugc']))
-    .max(3)
-    .refine(unique, 'A link relationship is named twice.')
-    .optional(),
-  count: z.strictObject({ event: z.string().max(LABEL_MAX).optional() }).optional()
-});
+function linkTargetFits(type: string, target: string): boolean {
+  switch (type) {
+    case 'url':
+      // A full web address, or one on this site (`/about/`, `#team`), which the engine reads as a page link.
+      return /^https?:\/\/[^\s<>"]+$/i.test(target) || /^\/(?!\/)\S*$/.test(target) || /^#[A-Za-z][\w-]*$/.test(target);
+    case 'email':
+      return /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(target);
+    case 'anchor':
+      return /^#?[A-Za-z][\w-]*$/.test(target);
+    default:
+      return true;
+  }
+}
+
+/**
+ * A link in text or a link field, as LinkValue writes it. Web, email and section links are held to the engine's own
+ * rules (engine/values.ts), so no other scheme (javascript:, data:, file:) is ever proposed; a link to a page, an entry
+ * or a library document is the desktop's to resolve when it applies the proposal.
+ */
+export const LINK_SCHEMA = z
+  .strictObject({
+    type: z.enum(['page', 'url', 'email', 'tel', 'anchor', 'document', 'entry', 'collection', 'feed', 'storefront']),
+    target: z.string().min(1).max(2048),
+    anchor: z.string().max(LABEL_MAX).optional(),
+    query: z.string().max(LINE_MAX).optional(),
+    term: z.strictObject({ taxonomy: PROJECT_KEY_SCHEMA, id: PROJECT_KEY_SCHEMA }).optional(),
+    newTab: z.boolean().optional(),
+    rel: z
+      .array(z.enum(['nofollow', 'sponsored', 'ugc']))
+      .max(3)
+      .refine(unique, 'A link relationship is named twice.')
+      .optional(),
+    count: z.strictObject({ event: z.string().max(LABEL_MAX).optional() }).optional()
+  })
+  .refine((l) => linkTargetFits(l.type, l.target), 'Not an address a link of its kind goes to.');
 export type EditorialLink = z.infer<typeof LINK_SCHEMA>;
 
 /** A picture: one the library already has, offered by the brief, or one the writer attached to the submission. */
@@ -79,14 +105,17 @@ export const SPAN_SCHEMA = z.strictObject({
 export const RUN_SCHEMA = z.array(SPAN_SCHEMA).max(MAX_RUN_SPANS);
 export type EditorialRun = z.infer<typeof RUN_SCHEMA>;
 
-const textBlock = z.strictObject({
-  type: z.enum(['p', 'h2', 'h3', 'h4', 'blockquote', 'pre']),
-  spans: RUN_SCHEMA,
-  lang: z
-    .string()
-    .regex(/^[\w+#.-]{1,40}$/)
-    .optional()
-});
+const textBlock = z
+  .strictObject({
+    type: z.enum(['p', 'h2', 'h3', 'h4', 'blockquote', 'pre']),
+    spans: RUN_SCHEMA,
+    lang: z
+      .string()
+      .regex(/^[\w+#.-]{1,40}$/)
+      .optional()
+  })
+  // As shared/richtext.ts has it: only a block of code names a language.
+  .refine((b) => b.lang === undefined || b.type === 'pre', 'Only a block of code names a language.');
 const listBlock = z.strictObject({
   type: z.enum(['ul', 'ol', 'check']),
   items: z.array(RUN_SCHEMA).min(1).max(MAX_RICH_BLOCKS),
@@ -99,7 +128,8 @@ const tableBlock = z
     head: z.literal(true).optional()
   })
   .refine(
-    (t) => t.rows.every((r) => r.length === t.rows[0].length) && t.rows.length * t.rows[0].length <= MAX_TABLE_CELLS,
+    // An empty table is the row minimum's to refuse; zod runs this check on it all the same.
+    (t) => !t.rows.length || (t.rows.every((r) => r.length === t.rows[0].length) && t.rows.length * t.rows[0].length <= MAX_TABLE_CELLS),
     'A table’s rows are not all as wide, or it has too many cells.'
   );
 const ruleBlock = z.strictObject({ type: z.literal('hr') });
@@ -229,12 +259,17 @@ export type FieldDescriptor = z.infer<typeof FIELD_DESCRIPTOR_SCHEMA>;
 type CellDescriptor = z.infer<typeof cellField>;
 
 const inSet = (values: readonly string[], what: string) => z.string().refine((v) => values.includes(v), `Not one of the ${what} offered.`);
+/** Text of at most `max` UTF-16 code units, as the engine counts a field's length (zod's own max counts code points). */
+const upTo = (max: number) => z.string().refine((v) => v.length <= max, `Longer than ${max} characters.`);
 
-/** The schema a value of the field `d` must meet: its kind, and the bounds and choices the brief offered with it. */
-export function fieldValueSchema(d: FieldDescriptor | CellDescriptor): z.ZodType {
+/**
+ * The schema a value of the field `d` must meet: its kind, and the bounds and choices the brief offered with it. With
+ * `filled` (a submission, not a brief's starting content), each required cell of a list's rows must be filled in.
+ */
+export function fieldValueSchema(d: FieldDescriptor | CellDescriptor, filled = true): z.ZodType {
   switch (d.kind) {
     case 'string': {
-      const s = z.string().max(d.maxLength ?? TEXT_MAX);
+      const s = upTo(d.maxLength ?? TEXT_MAX);
       return d.multiline ? s : s.refine((v) => !/[\r\n]/.test(v), 'A one-line field holds a line break.');
     }
     case 'number': {
@@ -258,16 +293,16 @@ export function fieldValueSchema(d: FieldDescriptor | CellDescriptor): z.ZodType
     case 'richtext':
       return RICH_TEXT_SCHEMA;
     case 'date':
-      return z.string().regex(/^(?:\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))?$/, 'Not a calendar day written YYYY-MM-DD.');
+      return z.string().refine((v) => v === '' || isCalendarDate(v), 'Not a calendar day written YYYY-MM-DD.');
     case 'reference': {
       const ids = d.choices.map((c) => c.entryId);
       return d.multiple
-        ? z.array(inSet(ids, 'entries')).max(ids.length).refine(unique, 'An entry is named twice.')
+        ? z.array(inSet(ids, 'entries')).max(MAX_REFERENCES).refine(unique, 'An entry is named twice.')
         : z.union([z.literal(''), inSet(ids, 'entries')]);
     }
     case 'gallery':
       return z
-        .array(z.strictObject({ id: PROJECT_KEY_SCHEMA, image: placedImage, caption: line }))
+        .array(z.strictObject({ id: ITEM_ID_SCHEMA, image: placedImage, caption: upTo(GALLERY_CAPTION_MAX) }))
         .max(d.max ?? MAX_GALLERY_PHOTOS)
         .refine((items) => unique(items.map((i) => i.id)), 'A photo is named twice.');
     case 'audio':
@@ -280,9 +315,15 @@ export function fieldValueSchema(d: FieldDescriptor | CellDescriptor): z.ZodType
         })
         .nullable();
     case 'list': {
-      const cells = Object.fromEntries(d.fields.map((f) => [f.name, fieldValueSchema(f).optional()]));
+      const cells = Object.fromEntries(d.fields.map((f) => [f.name, fieldValueSchema(f, filled).optional()]));
+      const row = z.strictObject({ id: ITEM_ID_SCHEMA, values: z.strictObject(cells) }).superRefine((r, ctx) => {
+        if (!filled) return;
+        for (const f of d.fields)
+          if (f.required && fieldEmpty(f, Object.hasOwn(r.values, f.name) ? r.values[f.name] : undefined))
+            ctx.addIssue({ code: 'custom', message: `“${f.label}” is required in every ${d.itemLabel}.` });
+      });
       return z
-        .array(z.strictObject({ id: PROJECT_KEY_SCHEMA, values: z.strictObject(cells) }))
+        .array(row)
         .min(d.min ?? 0)
         .max(d.max ?? MAX_LIST_ROWS)
         .refine((rows) => unique(rows.map((r) => r.id)), 'A row is named twice.');
@@ -290,13 +331,76 @@ export function fieldValueSchema(d: FieldDescriptor | CellDescriptor): z.ZodType
   }
 }
 
-/** Every attachment ID a value names as a picture's source, wherever it sits in the value. */
-export function attachmentRefs(value: unknown, into: Set<string> = new Set()): Set<string> {
-  if (Array.isArray(value)) for (const v of value) attachmentRefs(v, into);
-  else if (value && typeof value === 'object') {
-    const record = value as Record<string, unknown>;
-    if (typeof record.attachmentId === 'string' && Object.keys(record).length === 1) into.add(record.attachmentId);
-    else for (const v of Object.values(record)) attachmentRefs(v, into);
+const blank = (v: unknown) => typeof v !== 'string' || v.trim() === '';
+const runFilled = (run: unknown) => Array.isArray(run) && run.some((span) => !blank((span as { text?: unknown } | null)?.text));
+
+/** Whether rich text says anything: a picture, or a word in any block, as shared/required.ts reads it. */
+function richFilled(blocks: unknown): boolean {
+  if (!Array.isArray(blocks)) return false;
+  return blocks.some((b) => {
+    const block = (b ?? {}) as { type?: unknown; spans?: unknown; items?: unknown; rows?: unknown };
+    if (block.type === 'image') return true;
+    if (runFilled(block.spans)) return true;
+    if (Array.isArray(block.items) && block.items.some(runFilled)) return true;
+    return Array.isArray(block.rows) && block.rows.some((r) => Array.isArray(r) && r.some(runFilled));
+  });
+}
+
+/**
+ * Whether a value of the field `d` leaves it empty, by shared/required.ts's rules: blank text, no picture, no link, no
+ * recording, no entry, no photo, no row, rich text with nothing in it. False and zero are values.
+ */
+export function fieldEmpty(d: FieldDescriptor | CellDescriptor, v: unknown): boolean {
+  if (v === undefined || v === null) return true;
+  switch (d.kind) {
+    case 'string':
+    case 'enum':
+    case 'date':
+      return blank(v);
+    case 'number':
+      return typeof v !== 'number' || !Number.isFinite(v);
+    case 'boolean':
+      return typeof v !== 'boolean';
+    case 'image':
+      return !(v as { source?: unknown }).source;
+    case 'richtext':
+      return !richFilled(v);
+    case 'reference':
+      return d.multiple ? !Array.isArray(v) || !v.length : blank(v);
+    case 'gallery':
+    case 'list':
+      return !Array.isArray(v) || !v.length;
+    case 'link':
+    case 'audio':
+      return false;
   }
-  return into;
+}
+
+/** Every picture a piece of rich text places. */
+export function richTextImages(blocks: EditorialRichText): ImageSource[] {
+  return blocks.flatMap((b) => (b.type === 'image' && b.image.source ? [b.image.source] : []));
+}
+
+/**
+ * Every picture a value of the field `d` places, read by the field's kind from a value that met fieldValueSchema(d):
+ * never by a member's name, so a text field called `assetId` is text and a recording is never a picture.
+ */
+export function fieldImages(d: FieldDescriptor | CellDescriptor, v: unknown): ImageSource[] {
+  if (v === undefined || v === null) return [];
+  switch (d.kind) {
+    case 'image': {
+      const source = (v as ImageRef).source;
+      return source ? [source] : [];
+    }
+    case 'richtext':
+      return richTextImages(v as EditorialRichText);
+    case 'gallery':
+      return (v as Array<{ image: ImageRef }>).flatMap((p) => (p.image.source ? [p.image.source] : []));
+    case 'list':
+      return (v as Array<{ values: Record<string, unknown> }>).flatMap((row) =>
+        d.fields.flatMap((f) => (Object.hasOwn(row.values, f.name) ? fieldImages(f, row.values[f.name]) : []))
+      );
+    default:
+      return [];
+  }
 }

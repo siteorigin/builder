@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { b64Length, fixedBytes, ID_BYTES } from './bytes';
+import { b64Length, fixedBytes, fromBase64Url, ID_BYTES } from './bytes';
 import { descriptorConsistent } from './frames';
 import {
   EDITORIAL_VERSION,
@@ -125,9 +125,23 @@ export const SEALED_INVITE_SCHEMA = z.strictObject({
     .string()
     .min(b64Length(GCM_TAG_BYTES + 1))
     .max(b64Length(MAX_STRUCTURED_BYTES + GCM_TAG_BYTES))
-    .regex(/^[A-Za-z0-9_-]+$/)
+    .refine((s) => fromBase64Url(s) !== null, 'Not canonical base64url.')
 });
 export type SealedInvite = z.infer<typeof SEALED_INVITE_SCHEMA>;
+
+/**
+ * The owner's word for one grant, which any other party checks against the owner's signing key: the header its link
+ * was registered with, the digest of its sealed invitation, and the grant's X25519 public key (the one its scope's
+ * `keyId` names). An Editor learns a writer's grant from it, and with the writer's claim the writer's device; a writer
+ * learns an Editor's the same way. The relay keeps and serves it, but cannot make or change one.
+ */
+export const GRANT_REGISTRATION_SCHEMA = z.strictObject({
+  header: INVITE_HEADER_SCHEMA,
+  inviteDigest: DIGEST_SCHEMA,
+  encryptionKey: KEY32_SCHEMA,
+  signature: SIGNATURE_SCHEMA
+});
+export type GrantRegistration = z.infer<typeof GRANT_REGISTRATION_SCHEMA>;
 
 /**
  * A writer's device claiming its grant: the relay's challenge, the grant and generation it claims, which invitation it

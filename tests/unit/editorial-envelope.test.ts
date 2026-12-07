@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createCipheriv, createDecipheriv, hkdfSync } from 'node:crypto';
 import { concat, fromBase64Url, newId, randomBytes, toBase64Url, transcript, utf8 } from '@shared/editorial/bytes';
+import type { SubmissionBody } from '@shared/editorial/briefs';
 import {
   checkSubmissionFrames,
   decisionAuthorityProblem,
+  newRecipientKey,
   openDecision,
   openSubmission,
   recipientsProblem,
@@ -12,12 +14,15 @@ import {
   sniffImageType,
   submissionDigest,
   verifySubmissionEnvelope,
+  type DecisionAuthority,
+  type DecisionInput,
   type SealedSubmission,
   type SubmissionTrust
 } from '@shared/editorial/envelope';
 import { openStream, sealStream, type StreamRef } from '@shared/editorial/frames';
 import { CHUNK_BYTES } from '@shared/editorial/limits';
-import { signBytes, signingKeyId } from '@shared/editorial/signatures';
+import { generateSigningKeyPair, signBytes, signingKeyId } from '@shared/editorial/signatures';
+import type { GrantScope, SubmissionEnvelope } from '@shared/editorial/wire';
 import { DAY, entryBody, makeWorld, NOW, picture, type World } from './editorial-fixtures';
 
 const trustFor = async (world: World): Promise<SubmissionTrust> => ({
@@ -31,7 +36,7 @@ const trustFor = async (world: World): Promise<SubmissionTrust> => ({
 async function sealWith(
   world: World,
   photos: Array<{ kind: 'png' | 'jpeg' | 'webp'; bytes: number }>
-): Promise<{ sealed: SealedSubmission; bytes: Uint8Array[] }> {
+): Promise<{ sealed: SealedSubmission; bytes: Uint8Array[]; body: SubmissionBody }> {
   const attachments = photos.map((p, i) => ({
     attachmentId: newId(),
     kind: p.kind,
@@ -47,7 +52,7 @@ async function sealWith(
     attachments: attachments.map((a) => ({ attachmentId: a.attachmentId, bytes: a.data })),
     now: NOW
   });
-  return { sealed, bytes: attachments.map((a) => a.data) };
+  return { sealed, bytes: attachments.map((a) => a.data), body };
 }
 
 /** The envelope with `change` made to a copy of it, signed again by the writer's device so only the change differs. */
@@ -63,7 +68,7 @@ describe('sealed submissions', () => {
   it('open for the owner and for the Editor the owner named, with the draft and every picture intact', async () => {
     const world = await makeWorld();
     // An exact chunk, a picture over two chunks, and a small one.
-    const { sealed, bytes } = await sealWith(world, [
+    const { sealed, bytes, body } = await sealWith(world, [
       { kind: 'jpeg', bytes: CHUNK_BYTES },
       { kind: 'png', bytes: CHUNK_BYTES + 1000 },
       { kind: 'webp', bytes: 900 }
@@ -73,10 +78,12 @@ describe('sealed submissions', () => {
     for (const reader of [world.owner.reader, world.editor.reader]) {
       const opened = await openSubmission(sealed, await trustFor(world), reader);
       if (!opened.ok) throw new Error(opened.problem);
-      expect(opened.value.body.draft).toMatchObject({
-        title: 'Spring open day',
-        credits: [{ credit: 'Guest Writer' }, { authorId: 'jane' }]
-      });
+      // The whole draft as written, the byline in the writer's order.
+      expect(opened.value.body).toEqual(body);
+      expect(opened.value.body.target === 'entry' && opened.value.body.draft.credits).toEqual([
+        { credit: 'Guest Writer' },
+        { authorId: 'jane' }
+      ]);
       expect(opened.value.attachments.map((a) => a.mediaType)).toEqual(['image/jpeg', 'image/png', 'image/webp']);
       opened.value.attachments.forEach((a, i) => expect(Buffer.from(a.bytes).equals(Buffer.from(bytes[i]))).toBe(true));
       expect(opened.value.digest).toBe(await submissionDigest(sealed.envelope));
@@ -274,88 +281,127 @@ describe('frames between Web Crypto and node:crypto', () => {
 });
 
 describe('decisions', () => {
-  async function decided(world: World, signer: 'owner' | 'editor', decision: 'accept' | 'request-changes' = 'request-changes') {
-    const { sealed } = await sealWith(world, []);
-    const subject = { submissionId: sealed.envelope.context.submissionId, envelopeDigest: await submissionDigest(sealed.envelope) };
-    const writerRecipient = { recipient: world.writer.reader.recipient, publicKey: world.writer.publicKey };
-    const ownerRecipient = { recipient: world.owner.reader.recipient, publicKey: world.owner.publicKey };
-    const decisionSealed = await sealDecision({
+  const authorityFor = async (world: World): Promise<DecisionAuthority> => ({
+    ownerSigningKeyId: await signingKeyId(world.owner.signing.publicKey),
+    ownerKeyId: world.owner.reader.recipient.keyId,
+    subjectGrant: world.writer.scope,
+    signerGrant: world.editor.scope
+  });
+  const writerOf = (world: World) => ({ grantId: world.writer.scope.grantId, generation: 1, encryptionKey: world.writer.publicKey });
+  const feedback = { v: 1 as const, decision: 'request-changes' as const, feedback: 'Tighten the second paragraph.' };
+
+  async function decide(world: World, subject: SubmissionEnvelope, signer: 'owner' | 'editor', change: Partial<DecisionInput> = {}) {
+    return sealDecision({
       mailboxId: world.mailboxId,
       signer:
         signer === 'owner'
           ? { kind: 'owner', key: world.owner.signing }
           : { kind: 'grant', grantId: world.editor.scope.grantId, generation: 1, device: world.editor.device },
-      subject,
-      recipients: [ownerRecipient, writerRecipient],
-      body: { v: 1, decision, feedback: 'Tighten the second paragraph.' },
-      now: NOW + DAY
+      subject: { submissionId: subject.context.submissionId, envelopeDigest: await submissionDigest(subject) },
+      ownerKey: world.owner.publicKey,
+      writer: writerOf(world),
+      body: feedback,
+      now: NOW + DAY,
+      ...change
     });
-    return { sealed, subject, decision: decisionSealed };
   }
 
-  it('reach the writer and the owner from an Editor the submission was sealed to, about that exact submission', async () => {
+  it('reach the writer and the owner from an Editor the owner named, about that exact submission', async () => {
     const world = await makeWorld();
-    const { sealed, subject, decision } = await decided(world, 'editor');
+    const { sealed } = await sealWith(world, []);
+    const decision = await decide(world, sealed.envelope, 'editor');
+    const authority = await authorityFor(world);
+    const trust = { ...authority, mailboxId: world.mailboxId, signerKey: world.editor.device.publicKey, subject: sealed.envelope };
     for (const reader of [world.writer.reader, world.owner.reader]) {
-      const opened = await openDecision(
-        decision,
-        { mailboxId: world.mailboxId, signerKey: world.editor.device.publicKey, subject },
-        reader
-      );
+      const opened = await openDecision(decision, trust, reader);
       if (!opened.ok) throw new Error(opened.problem);
-      expect(opened.value.body).toEqual({ v: 1, decision: 'request-changes', feedback: 'Tighten the second paragraph.' });
+      expect(opened.value.body).toEqual(feedback);
     }
-    const authority = { ownerSigningKeyId: await signingKeyId(world.owner.signing.publicKey), signerGrant: world.editor.scope };
+    // The Editor is no recipient of its own decision.
+    expect(await openDecision(decision, trust, world.editor.reader)).toEqual({
+      ok: false,
+      problem: expect.stringContaining('No sealed key')
+    });
     expect(await decisionAuthorityProblem(decision.envelope, sealed.envelope, authority)).toBeNull();
-    // Not an Editor, a stale generation, or not one the submission was sealed to.
-    expect(
-      await decisionAuthorityProblem(decision.envelope, sealed.envelope, {
-        ...authority,
-        signerGrant: { ...world.editor.scope, role: 'author' }
-      })
-    ).not.toBeNull();
-    expect(
-      await decisionAuthorityProblem(decision.envelope, sealed.envelope, {
-        ...authority,
-        signerGrant: { ...world.editor.scope, generation: 2 }
-      })
-    ).not.toBeNull();
-    const other = await makeWorld();
-    const otherSubmission = (await sealWith(other, [])).sealed;
-    expect(await decisionAuthorityProblem(decision.envelope, otherSubmission.envelope, authority)).not.toBeNull();
+    // Not an Editor, a stale generation, or about another submission of the same mailbox and grant.
+    const asAuthor = { ...authority, signerGrant: { ...world.editor.scope, role: 'author' as const } };
+    expect(await decisionAuthorityProblem(decision.envelope, sealed.envelope, asAuthor)).toMatch(/Only an Editor/);
+    const stale = { ...authority, signerGrant: { ...world.editor.scope, generation: 2 } };
+    expect(await decisionAuthorityProblem(decision.envelope, sealed.envelope, stale)).toMatch(/not current/);
+    const later = (await sealWith(world, [])).sealed;
+    expect(await decisionAuthorityProblem(decision.envelope, later.envelope, authority)).toMatch(/another submission/);
+    // Checked against any key but the Editor's bound device.
+    expect(await openDecision(decision, { ...trust, signerKey: world.writer.device.publicKey }, world.owner.reader)).toEqual({
+      ok: false,
+      problem: expect.stringContaining('signer signed')
+    });
+  });
+
+  it('refuse an Editor the writer named for itself, though it is an Editor of the same mailbox and signs well', async () => {
+    const world = await makeWorld();
+    // A second Editor of this mailbox, one the owner did not name for the assignment.
+    const rogueKey = await newRecipientKey();
+    const rogue: GrantScope = { ...world.editor.scope, grantId: newId(), keyId: rogueKey.keyId };
+    const rogueDevice = await generateSigningKeyPair();
+    // The writer seals to it as well, from an invitation it changed itself.
+    const invitation = structuredClone(world.writer.invitation);
+    invitation.assignments[0].reviewers.push({ grantId: rogue.grantId, generation: 1, encryptionKey: rogueKey.publicKey });
+    const chosen = await sealSubmission({
+      invitation,
+      assignmentId: world.brief.assignmentId,
+      device: world.writer.device,
+      body: entryBody(world, []),
+      attachments: [],
+      now: NOW
+    });
+    expect(chosen.envelope.wraps.some((w) => w.recipient.kind === 'grant' && w.recipient.grantId === rogue.grantId)).toBe(true);
+    const asRogue = (subject: SubmissionEnvelope) =>
+      decide(world, subject, 'editor', { signer: { kind: 'grant', grantId: rogue.grantId, generation: 1, device: rogueDevice } });
+    const authority = { ...(await authorityFor(world)), signerGrant: rogue };
+    // Its decision about the submission sealed to it: refused, because the submission is not sealed as the owner said.
+    expect(await decisionAuthorityProblem((await asRogue(chosen.envelope)).envelope, chosen.envelope, authority)).toMatch(/recipients/);
+    // About one sealed as the owner said: refused, because the owner never named it.
+    const honest = (await sealWith(world, [])).sealed;
+    expect(await decisionAuthorityProblem((await asRogue(honest.envelope)).envelope, honest.envelope, authority)).toMatch(
+      /reviewer the owner named/
+    );
+  });
+
+  it('are sealed to the owner and, besides, to no one but the writer', async () => {
+    const world = await makeWorld();
+    const { sealed } = await sealWith(world, []);
+    const authority = await authorityFor(world);
+    const ownerOnly = await decide(world, sealed.envelope, 'editor', { writer: undefined });
+    expect(await decisionAuthorityProblem(ownerOnly.envelope, sealed.envelope, authority)).toBeNull();
+    const outsider = await newRecipientKey();
+    // Feedback sealed to another grant of the mailbox, or to a key that is not the owner's.
+    const leaked = await decide(world, sealed.envelope, 'editor', {
+      writer: { grantId: newId(), generation: 1, encryptionKey: outsider.publicKey }
+    });
+    expect(await decisionAuthorityProblem(leaked.envelope, sealed.envelope, authority)).toMatch(/sealed to/);
+    const notOwner = await decide(world, sealed.envelope, 'editor', { ownerKey: outsider.publicKey });
+    expect(await decisionAuthorityProblem(notOwner.envelope, sealed.envelope, authority)).toMatch(/sealed to/);
   });
 
   it('from the owner, are the owner’s to make about any submission, and verify against its key only', async () => {
     const world = await makeWorld();
-    const { sealed, subject, decision } = await decided(world, 'owner', 'accept');
-    const ownerSigningKeyId = await signingKeyId(world.owner.signing.publicKey);
-    expect(await decisionAuthorityProblem(decision.envelope, sealed.envelope, { ownerSigningKeyId })).toBeNull();
-    expect(
-      await decisionAuthorityProblem(decision.envelope, sealed.envelope, {
-        ownerSigningKeyId: await signingKeyId(world.editor.device.publicKey)
-      })
-    ).not.toBeNull();
-    const asEditor = await openDecision(
-      decision,
-      { mailboxId: world.mailboxId, signerKey: world.editor.device.publicKey, subject },
-      world.writer.reader
-    );
-    expect(asEditor.ok).toBe(false);
-    const wrongSubject = { ...subject, envelopeDigest: toBase64Url(randomBytes(32)) };
-    expect(
-      (
-        await openDecision(
-          decision,
-          { mailboxId: world.mailboxId, signerKey: world.owner.signing.publicKey, subject: wrongSubject },
-          world.writer.reader
-        )
-      ).ok
-    ).toBe(false);
-    // The Editor was not a recipient of the decision.
-    expect(
-      (await openDecision(decision, { mailboxId: world.mailboxId, signerKey: world.owner.signing.publicKey, subject }, world.editor.reader))
-        .ok
-    ).toBe(false);
+    const { sealed } = await sealWith(world, []);
+    const decision = await decide(world, sealed.envelope, 'owner', { body: { v: 1, decision: 'accept' } });
+    const { signerGrant: _none, ...authority } = await authorityFor(world);
+    expect(await decisionAuthorityProblem(decision.envelope, sealed.envelope, authority)).toBeNull();
+    const otherOwner = { ...authority, ownerSigningKeyId: await signingKeyId(world.editor.device.publicKey) };
+    expect(await decisionAuthorityProblem(decision.envelope, sealed.envelope, otherOwner)).toMatch(/owner’s key/);
+    const trust = { ...authority, mailboxId: world.mailboxId, signerKey: world.owner.signing.publicKey, subject: sealed.envelope };
+    const opened = await openDecision(decision, trust, world.writer.reader);
+    if (!opened.ok) throw new Error(opened.problem);
+    expect(opened.value.body).toEqual({ v: 1, decision: 'accept' });
+    expect((await openDecision(decision, { ...trust, signerKey: world.editor.device.publicKey }, world.writer.reader)).ok).toBe(false);
+    // About a submission the writer's grant, as registered, did not make.
+    const reissued = { ...trust, subjectGrant: { ...world.writer.scope, generation: 2 } };
+    expect(await openDecision(decision, reissued, world.writer.reader)).toEqual({
+      ok: false,
+      problem: expect.stringContaining('writer’s grant')
+    });
   });
 });
 

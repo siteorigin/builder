@@ -358,15 +358,27 @@ export interface DecisionInput {
   signer: { kind: 'owner'; key: SigningKeyPair } | { kind: 'grant'; grantId: string; generation: number; device: SigningKeyPair };
   /** The submission decided, by ID and envelope digest. */
   subject: { submissionId: string; envelopeDigest: string };
-  /** Who may read it: always the owner, and the writer for feedback it should see. */
-  recipients: readonly RecipientKey[];
+  /** The owner's X25519 public key: the owner always reads a decision. */
+  ownerKey: string;
+  /** The writer's grant and its X25519 public key (from the owner's registration of it), when the writer reads it too. */
+  writer?: { grantId: string; generation: number; encryptionKey: string };
   body: DecisionBody;
   now?: number;
 }
 
-/** Seal a review decision about one exact submission, signed by its reviewer. */
+/** Seal a review decision about one exact submission, signed by its reviewer, for the owner and perhaps its writer. */
 export async function sealDecision(input: DecisionInput): Promise<SealedDecision> {
   const body = DECISION_BODY_SCHEMA.parse(input.body);
+  const recipients: RecipientKey[] = [
+    { recipient: { kind: 'owner', keyId: await recipientKeyId(input.ownerKey) }, publicKey: input.ownerKey }
+  ];
+  if (input.writer) {
+    const { grantId, generation, encryptionKey } = input.writer;
+    recipients.push({
+      recipient: { kind: 'grant', grantId, generation, keyId: await recipientKeyId(encryptionKey) },
+      publicKey: encryptionKey
+    });
+  }
   const plain = canonicalBytes(body);
   if (plain.length > MAX_STRUCTURED_BYTES) throw new Error('The decision is too large.');
   const signerKey = input.signer.kind === 'owner' ? input.signer.key : input.signer.device;
@@ -390,7 +402,7 @@ export async function sealDecision(input: DecisionInput): Promise<SealedDecision
   const contentKey = randomBytes(32);
   try {
     const sealedBody = await sealStream(contentKey, context, { kind: 'body' }, plain);
-    const wraps = await sealWraps(contentKey, context, input.recipients, sealedBody.descriptor, []);
+    const wraps = await sealWraps(contentKey, context, recipients, sealedBody.descriptor, []);
     const unsigned = { context, body: sealedBody.descriptor, wraps };
     const signature = await signBytes(signerKey.privateKey, decisionTranscript(unsigned));
     return { envelope: DECISION_ENVELOPE_SCHEMA.parse({ ...unsigned, signature }), body: sealedBody.frames };
@@ -412,53 +424,84 @@ export async function verifyDecisionEnvelope(envelope: unknown, signerKey: strin
   return (await verifySignature(signerKey, decisionTranscript(parsed.data), parsed.data.signature)) ? parsed.data : null;
 }
 
+/** What a reader or the relay trusts about who may decide a submission, from the owner's word rather than the relay's. */
+export interface DecisionAuthority {
+  /** The ID of the owner's P-256 signing key. */
+  ownerSigningKeyId: string;
+  /** The ID of the owner's X25519 key. */
+  ownerKeyId: string;
+  /** The writer's grant the submission was made under, as the owner registered it (verifyRegistration). */
+  subjectGrant: GrantScope;
+  /** For an Editor's decision, the Editor's grant as the owner registered it. */
+  signerGrant?: GrantScope;
+}
+
 /**
- * Why a verified decision's signer may not decide its subject, or null when it may: the owner always may; an Editor
- * may when its grant is current and the subject submission was sealed to it, which the owner's registered reviewers
- * for the submission's assignment made sure of (recipientsProblem). The subject must be the exact submission the
- * decision names, by ID and envelope digest.
+ * Why a verified decision may not stand, or null when it may. It must be about the exact submission it names (by ID
+ * and envelope digest), a submission made under the writer's registered grant for one of its assignments and sealed
+ * to exactly the owner and the reviewers the owner named for it; it must be sealed to the owner and to no one but the
+ * submission's writer besides; and its signer must be the owner, or a current Editor grant the owner named as a
+ * reviewer of that assignment. The subject is the envelope as its reader verified it (verifySubmissionEnvelope).
  */
 export async function decisionAuthorityProblem(
   decision: DecisionEnvelope,
   subject: SubmissionEnvelope,
-  authority: { ownerSigningKeyId: string; signerGrant?: GrantScope }
+  authority: DecisionAuthority
 ): Promise<string | null> {
-  if (decision.context.mailboxId !== subject.context.mailboxId) return 'The decision is for another mailbox.';
-  if (
-    decision.context.subject.submissionId !== subject.context.submissionId ||
-    decision.context.subject.envelopeDigest !== (await submissionDigest(subject))
-  )
+  const { context } = decision;
+  if (context.mailboxId !== subject.context.mailboxId) return 'The decision is for another mailbox.';
+  if (context.subject.submissionId !== subject.context.submissionId || context.subject.envelopeDigest !== (await submissionDigest(subject)))
     return 'The decision is about another submission, or another version of it.';
-  const signer = decision.context.signer;
+  const writer = authority.subjectGrant;
+  if (subject.context.grantId !== writer.grantId || subject.context.generation !== writer.generation)
+    return 'The submission was not made under the writer’s grant as the owner registered it.';
+  const assignment = writer.assignments.find((a) => a.assignmentId === subject.context.assignmentId);
+  if (!assignment) return 'The submission answers an assignment its grant does not hold.';
+  const recipients = recipientsProblem(subject, authority.ownerKeyId, assignment);
+  if (recipients) return recipients;
+  const owner = recipientKey({ kind: 'owner', keyId: authority.ownerKeyId });
+  const audience = new Set([
+    owner,
+    recipientKey({ kind: 'grant', grantId: writer.grantId, generation: writer.generation, keyId: writer.keyId })
+  ]);
+  const readers = decision.wraps.map((w) => recipientKey(w.recipient));
+  if (!readers.includes(owner) || readers.some((r) => !audience.has(r)))
+    return 'The decision is not sealed to the owner and, besides, to no one but the writer.';
+  const signer = context.signer;
   if (signer.kind === 'owner')
     return signer.keyId === authority.ownerSigningKeyId ? null : 'The decision is not signed by the owner’s key.';
   const grant = authority.signerGrant;
   if (!grant || grant.grantId !== signer.grantId || grant.generation !== signer.generation) return 'The decision’s grant is not current.';
   if (grant.role !== 'editor') return 'Only an Editor decides on a submission.';
-  const named = subject.wraps.some(
-    (w) =>
-      w.recipient.kind === 'grant' &&
-      w.recipient.grantId === grant.grantId &&
-      w.recipient.generation === grant.generation &&
-      w.recipient.keyId === grant.keyId
+  const named = assignment.reviewers.some(
+    (r) => r.grantId === grant.grantId && r.generation === grant.generation && r.keyId === grant.keyId
   );
-  return named ? null : 'The Editor is not a reviewer of this submission.';
+  return named ? null : 'The Editor is not a reviewer the owner named for this assignment.';
+}
+
+/** What a reader trusts before opening a decision: its signer's key, the authority to decide, and the subject. */
+export interface DecisionTrust extends DecisionAuthority {
+  mailboxId: string;
+  /** The owner's signing key, or the Editor's bound device's key (verifyGrantDevice). */
+  signerKey: string;
+  /** The submission decided, as the reader verified it. */
+  subject: SubmissionEnvelope;
 }
 
 /**
- * Open a sealed decision as one of its recipients: verify its signature against the signer's trusted key, its
- * subject when the reader knows which submission it expects, its frames and its body.
+ * Open a sealed decision as one of its recipients: verify its signature against the signer's trusted key, that the
+ * signer may decide the subject and sealed it to whom it may (decisionAuthorityProblem), its frames and its body.
  */
 export async function openDecision(
   sealed: { envelope: unknown; body: readonly Uint8Array[] },
-  trust: { mailboxId: string; signerKey: string; subject?: { submissionId: string; envelopeDigest: string } },
+  trust: DecisionTrust,
   reader: ReaderKey
 ): Promise<Result<{ envelope: DecisionEnvelope; digest: string; body: DecisionBody }>> {
   const envelope = await verifyDecisionEnvelope(sealed.envelope, trust.signerKey);
   if (!envelope) return fail('The envelope is not one the signer signed.');
   if (envelope.context.mailboxId !== trust.mailboxId) return fail('The decision is for another mailbox.');
-  if (trust.subject && canonicalJson(trust.subject) !== canonicalJson(envelope.context.subject))
-    return fail('The decision is about another submission.');
+  const authority = await decisionAuthorityProblem(envelope, trust.subject, trust);
+  if (authority) return fail(authority);
   if (!(await checkStreamFrames(envelope.body, sealed.body))) return fail('The frames are not the ones the envelope describes.');
   const contentKey = await openWrap(envelope.wraps, envelope.context, reader, envelope.body, []);
   if (!contentKey) return fail('No sealed key opens for this reader.');

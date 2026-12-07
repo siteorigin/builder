@@ -21,11 +21,14 @@ import { EDITORIAL_VERSION, GCM_TAG_BYTES, MAX_STRUCTURED_BYTES } from './limits
 import { ed25519FromSeed, signBytes, signEd25519, signingKeyId, verifyEd25519, verifySignature, type SigningKeyPair } from './signatures';
 import {
   DEVICE_CHALLENGE_SCHEMA,
+  GRANT_REGISTRATION_SCHEMA,
   INVITE_HEADER_SCHEMA,
   SEALED_INVITE_SCHEMA,
   SIGNED_DEVICE_CLAIM_SCHEMA,
   type DeviceChallenge,
   type DeviceClaim,
+  type GrantRegistration,
+  type GrantScope,
   type InviteHeader,
   type SealedInvite,
   type SignedDeviceClaim
@@ -38,7 +41,9 @@ import {
  * key the invitation is sealed with. So the relay can tell a real claim from a guess and stores what the link opens,
  * but never holds the secret, cannot read the invitation, and cannot claim the grant itself: a claim is signed with the
  * link's key and with the device's own new P-256 key, binding that device to the grant. The relay lets a grant be
- * claimed once (replay.ts), and the device signs from then on.
+ * claimed once (replay.ts), and the device signs from then on. The owner also signs a registration of each grant, so
+ * every other party (an Editor reviewing a writer, a writer reading an Editor's decision) can learn that grant's scope,
+ * key and claimed device from the relay without taking the relay's word for any of it.
  */
 
 /** The fragment's version prefix: what follows is the secret, base64url. */
@@ -95,10 +100,10 @@ export function inviteDigest(sealed: SealedInvite): Promise<string> {
   return digest64(concat(fromBase64Url(sealed.iv)!, fromBase64Url(sealed.ciphertext)!));
 }
 
-/** A grant key's ID: SHA-256 of the raw X25519 public key of its private scalar. */
-async function grantKeyId(grantKey: string): Promise<string> {
+/** A grant key's raw X25519 public key, base64url, from its private scalar. */
+async function grantPublicKey(grantKey: string): Promise<string> {
   const pair = await importHpkePrivateKey(fromBase64Url(grantKey)!);
-  return digest64(pair.publicKey);
+  return toBase64Url(pair.publicKey);
 }
 
 /**
@@ -110,7 +115,8 @@ export async function invitationProblem(header: InviteHeader, payload: Invitatio
   if (payload.mailboxId !== header.mailboxId) return 'The invitation is for another mailbox.';
   const scope = payload.grant.scope;
   if (canonicalJson(scope) !== canonicalJson(header.grant)) return 'The invitation’s grant is not the one registered.';
-  if ((await grantKeyId(payload.grantKey)) !== scope.keyId) return 'The grant key is not the one its scope names.';
+  if ((await digest64(fromBase64Url(await grantPublicKey(payload.grantKey))!)) !== scope.keyId)
+    return 'The grant key is not the one its scope names.';
   if (payload.assignments.length !== scope.assignments.length) return 'The invitation’s briefs are not its assignments.';
   for (const [i, { brief, reviewers }] of payload.assignments.entries()) {
     const expected = scope.assignments[i];
@@ -131,14 +137,20 @@ export async function invitationProblem(header: InviteHeader, payload: Invitatio
 /** AAD binding an invitation to every field of its header, so the relay can change none of them unnoticed. */
 const inviteAad = (header: InviteHeader) => transcript('invite', header);
 
+const registrationTranscript = (r: Omit<GrantRegistration, 'signature'>) =>
+  transcript('grant-registration', { header: r.header, inviteDigest: r.inviteDigest, encryptionKey: r.encryptionKey });
+
 /**
  * A new link for an invitation: its fragment (the secret, for the owner to hand the writer and never send anywhere
- * else), the header to register with the relay, and the sealed invitation to store beside it.
+ * else), the header to register with the relay, the sealed invitation to store beside it, and the owner's signed
+ * registration of the grant for other parties to check. `owner` is the signing key the invitation names.
  */
 export async function createInvitation(
-  payload: InvitationPayload
-): Promise<{ fragment: string; header: InviteHeader; sealed: SealedInvite }> {
+  payload: InvitationPayload,
+  owner: SigningKeyPair
+): Promise<{ fragment: string; header: InviteHeader; sealed: SealedInvite; registration: GrantRegistration }> {
   const valid = INVITATION_PAYLOAD_SCHEMA.parse(payload);
+  if (owner.publicKey !== valid.owner.signingKey) throw new Error('The invitation names another owner signing key.');
   const secret = newBootstrapSecret();
   const keys = await deriveBootstrapKeys(secret, valid.mailboxId);
   const header = INVITE_HEADER_SCHEMA.parse({
@@ -155,7 +167,25 @@ export async function createInvitation(
   const iv = randomBytes(INVITE_IV_BYTES);
   const params = { name: 'AES-GCM', iv, additionalData: inviteAad(header), tagLength: 8 * GCM_TAG_BYTES };
   const ciphertext = new Uint8Array(await crypto.subtle.encrypt(params, keys.inviteKey, plain));
-  return { fragment: formatFragment(secret), header, sealed: { iv: toBase64Url(iv), ciphertext: toBase64Url(ciphertext) } };
+  const sealed = { iv: toBase64Url(iv), ciphertext: toBase64Url(ciphertext) };
+  const unsigned = { header, inviteDigest: await inviteDigest(sealed), encryptionKey: await grantPublicKey(valid.grantKey) };
+  const registration = GRANT_REGISTRATION_SCHEMA.parse({
+    ...unsigned,
+    signature: await signBytes(owner.privateKey, registrationTranscript(unsigned))
+  });
+  return { fragment: formatFragment(secret), header, sealed, registration };
+}
+
+/**
+ * The registration, when it is well formed, signed by the owner's key `ownerSigningKey`, and its encryption key is the
+ * one its grant's scope names; otherwise null. Never throws.
+ */
+export async function verifyRegistration(ownerSigningKey: string, registration: unknown): Promise<GrantRegistration | null> {
+  const parsed = GRANT_REGISTRATION_SCHEMA.safeParse(registration);
+  if (!parsed.success) return null;
+  const r = parsed.data;
+  if ((await digest64(fromBase64Url(r.encryptionKey)!)) !== r.header.grant.keyId) return null;
+  return (await verifySignature(ownerSigningKey, registrationTranscript(r), r.signature)) ? r : null;
 }
 
 /**
@@ -200,16 +230,46 @@ export async function signDeviceClaim(keys: BootstrapKeys, device: SigningKeyPai
 }
 
 /**
- * The claim, when it is well formed, signed with the link whose verifier is `claimVerifier`, and signed by the device
- * key it binds; otherwise null. Whether its challenge, grant and generation are current is replay.ts's to check.
+ * The claim, when it is well formed, claims exactly the registered link (its mailbox, grant, generation, lookup ID and
+ * sealed invitation), is signed with that link's key, and is signed by the device key it binds; otherwise null. The
+ * relay passes the header and the digest of the sealed invitation it holds; another party passes a registration it
+ * verified. Whether its challenge is the open one and the grant still unclaimed is replay.ts's to check.
  */
-export async function verifyDeviceClaim(claimVerifier: string, signed: unknown): Promise<SignedDeviceClaim | null> {
+export async function verifyDeviceClaim(
+  registered: { header: InviteHeader; inviteDigest: string },
+  signed: unknown
+): Promise<SignedDeviceClaim | null> {
   const parsed = SIGNED_DEVICE_CLAIM_SCHEMA.safeParse(signed);
   if (!parsed.success) return null;
   const { claim, bootstrapSignature, deviceSignature } = parsed.data;
-  if (!(await verifyEd25519(claimVerifier, transcript('bootstrap-claim', claim), bootstrapSignature))) return null;
+  const { header } = registered;
+  if (
+    claim.mailboxId !== header.mailboxId ||
+    claim.grantId !== header.grant.grantId ||
+    claim.generation !== header.grant.generation ||
+    claim.lookupId !== header.lookupId ||
+    claim.inviteDigest !== registered.inviteDigest
+  )
+    return null;
+  if (!(await verifyEd25519(header.claimVerifier, transcript('bootstrap-claim', claim), bootstrapSignature))) return null;
   if (!(await verifySignature(claim.deviceKey, transcript('device-claim', claim), deviceSignature))) return null;
   return parsed.data;
+}
+
+/**
+ * Another grant as the owner registered it and its link claimed it: its scope, its X25519 public key and its bound
+ * device's P-256 key, or null unless the owner's key signed the registration and the claim verifies against it. How
+ * an Editor learns the writer whose submission it opens, and a writer the Editor whose decision it reads, from what
+ * the relay serves. The grant's live state (revoked, reissued) is still the relay's and the owner's to know.
+ */
+export async function verifyGrantDevice(
+  ownerSigningKey: string,
+  registration: unknown,
+  claim: unknown
+): Promise<{ scope: GrantScope; encryptionKey: string; deviceKey: string } | null> {
+  const r = await verifyRegistration(ownerSigningKey, registration);
+  const c = r && (await verifyDeviceClaim(r, claim));
+  return r && c ? { scope: r.header.grant, encryptionKey: r.encryptionKey, deviceKey: c.claim.deviceKey } : null;
 }
 
 /** A bound device's answer to a relay's challenge. */
@@ -219,7 +279,10 @@ export async function signDeviceChallenge(device: SigningKeyPair, challenge: Dev
   return signBytes(device.privateKey, transcript('device-challenge', valid));
 }
 
-/** Whether `signature` is the device `deviceKey` answering exactly this challenge. Never throws. */
+/**
+ * Whether `signature` is the device `deviceKey` answering exactly this challenge. Never throws. That the challenge is
+ * the open one the mailbox issued, unused and unexpired, is checkChallenge's (replay.ts).
+ */
 export async function verifyDeviceChallenge(deviceKey: string, challenge: unknown, signature: string): Promise<boolean> {
   const parsed = DEVICE_CHALLENGE_SCHEMA.safeParse(challenge);
   if (!parsed.success) return false;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canonicalJson, fixedBytes, newId, readCanonicalJson, toBase64Url, transcript, utf8 } from '@shared/editorial/bytes';
-import { chunksFor, descriptorConsistent, frameBytes } from '@shared/editorial/frames';
+import { checkStreamFrames, chunksFor, descriptorConsistent, frameBytes, sealStream } from '@shared/editorial/frames';
 import {
   CHUNK_BYTES,
   MAX_ATTACHMENT_BYTES,
@@ -10,7 +10,14 @@ import {
   MAX_PENDING_SUBMISSIONS,
   MAX_STRUCTURED_BYTES
 } from '@shared/editorial/limits';
-import { GRANT_SCOPE_SCHEMA, ID_SCHEMA, quotaExceeded, SUBMISSION_ENVELOPE_SCHEMA } from '@shared/editorial/wire';
+import {
+  BODY_DESCRIPTOR_SCHEMA,
+  GRANT_SCOPE_SCHEMA,
+  ID_SCHEMA,
+  quotaExceeded,
+  SEALED_INVITE_SCHEMA,
+  SUBMISSION_ENVELOPE_SCHEMA
+} from '@shared/editorial/wire';
 import { sealSubmission } from '@shared/editorial/envelope';
 import { entryBody, makeWorld, NOW } from './editorial-fixtures';
 
@@ -33,6 +40,9 @@ describe('canonical JSON', () => {
     let deep: unknown = 1;
     for (let i = 0; i < 40; i++) deep = [deep];
     expect(() => canonicalJson(deep)).toThrow();
+    // An array with a hole has no JSON spelling: JSON.stringify would write null, a join would write nothing.
+    expect(() => canonicalJson(Array(2))).toThrow();
+    expect(() => canonicalJson([1, , 3])).toThrow();
   });
 
   it('reads back only bytes written canonically, within the limit', () => {
@@ -45,6 +55,8 @@ describe('canonical JSON', () => {
     expect(readCanonicalJson(utf8('"\\ud800"'), 100)).toBeNull();
     expect(readCanonicalJson(utf8(`"${'é'.repeat(50)}"`), 101)).toBeNull();
     expect(readCanonicalJson(utf8(`"${'é'.repeat(50)}"`), 102)).toBe('é'.repeat(50));
+    // A byte-order mark is a byte the sender never wrote: it is kept, and so refused.
+    expect(readCanonicalJson(utf8('\uFEFF{"a":1}'), 100)).toBeNull();
   });
 
   it('labels every transcript so none is valid for another purpose', () => {
@@ -91,6 +103,9 @@ describe('ceilings', () => {
     expect(quotaExceeded(usage, { cipherBytes: 11 })).toBe('ciphertext');
     expect(quotaExceeded(usage, { pendingSubmissions: 2 })).toBe('submissions');
     expect(quotaExceeded(usage, { grants: 2 })).toBe('grants');
+    // Adding nothing to a mailbox already over a limit still says so.
+    expect(quotaExceeded({ ...usage, pendingSubmissions: MAX_PENDING_SUBMISSIONS + 1 }, {})).toBe('submissions');
+    expect(quotaExceeded({ ...usage, cipherBytes: MAX_MAILBOX_CIPHERTEXT_BYTES + 1 }, {})).toBe('ciphertext');
   });
 
   it('frame a stream in full chunks and one last, the size of what is left', () => {
@@ -102,7 +117,23 @@ describe('ceilings', () => {
     ]);
     expect(descriptorConsistent({ plainBytes: CHUNK_BYTES, totalChunks: 1, cipherBytes: CHUNK_BYTES + 16 })).toBe(true);
     expect(descriptorConsistent({ plainBytes: CHUNK_BYTES, totalChunks: 2, cipherBytes: CHUNK_BYTES + 32 })).toBe(false);
+    // The right number of chunks, the wrong sealed size.
+    expect(descriptorConsistent({ plainBytes: CHUNK_BYTES, totalChunks: 1, cipherBytes: CHUNK_BYTES + 17 })).toBe(false);
     expect(descriptorConsistent({ plainBytes: 0, totalChunks: 0, cipherBytes: 0 })).toBe(false);
+  });
+
+  it('count a chunk still missing from a sparse list as missing', async () => {
+    const { descriptor, frames } = await sealStream(
+      new Uint8Array(32).fill(7),
+      { m: 1 },
+      { kind: 'body' },
+      new Uint8Array(CHUNK_BYTES + 5)
+    );
+    expect(await checkStreamFrames(descriptor, frames)).toBe(true);
+    const sparse: Uint8Array[] = [];
+    sparse[1] = frames[1];
+    sparse.length = 2;
+    expect(await checkStreamFrames(descriptor, sparse)).toBe(false);
   });
 
   it('hold a submission envelope to eight pictures, 8 MiB each and 24 MiB together', async () => {
@@ -136,10 +167,23 @@ describe('ceilings', () => {
     expect(
       SUBMISSION_ENVELOPE_SCHEMA.safeParse({ ...sealed.envelope, wraps: wraps.filter((w) => w.recipient.kind !== 'owner') }).success
     ).toBe(false);
-    expect(
-      SUBMISSION_ENVELOPE_SCHEMA.safeParse({ ...sealed.envelope, body: { ...sealed.envelope.body, plainBytes: MAX_STRUCTURED_BYTES + 1 } })
-        .success
-    ).toBe(false);
+    // A body's sizes all agreeing, at the ceiling and one byte past it.
+    const body = (plainBytes: number) => ({
+      ...sealed.envelope.body,
+      plainBytes,
+      totalChunks: chunksFor(plainBytes),
+      cipherBytes: plainBytes + 16 * chunksFor(plainBytes)
+    });
+    expect(BODY_DESCRIPTOR_SCHEMA.safeParse(body(MAX_STRUCTURED_BYTES)).success).toBe(true);
+    expect(BODY_DESCRIPTOR_SCHEMA.safeParse(body(MAX_STRUCTURED_BYTES + 1)).success).toBe(false);
+    expect(SUBMISSION_ENVELOPE_SCHEMA.safeParse({ ...sealed.envelope, body: body(MAX_STRUCTURED_BYTES + 1) }).success).toBe(false);
+  });
+
+  it('take a sealed invitation only as bytes that decode', () => {
+    const iv = toBase64Url(new Uint8Array(12));
+    expect(SEALED_INVITE_SCHEMA.safeParse({ iv, ciphertext: toBase64Url(new Uint8Array(40)) }).success).toBe(true);
+    // 25 characters of the alphabet spell no whole number of bytes.
+    expect(SEALED_INVITE_SCHEMA.safeParse({ iv, ciphertext: 'A'.repeat(25) }).success).toBe(false);
   });
 });
 
@@ -151,6 +195,13 @@ describe('grant scopes', () => {
     const self = { kind: 'grant' as const, grantId: scope.grantId, generation: 1, keyId: scope.keyId };
     expect(GRANT_SCOPE_SCHEMA.safeParse({ ...scope, assignments: [{ ...scope.assignments[0], reviewers: [self] }] }).success).toBe(false);
     expect(GRANT_SCOPE_SCHEMA.safeParse({ ...scope, assignments: [scope.assignments[0], scope.assignments[0]] }).success).toBe(false);
+    // One reviewer named twice, by grant or by key.
+    const reviewer = scope.assignments[0].reviewers[0];
+    const twice = (second: typeof reviewer) =>
+      GRANT_SCOPE_SCHEMA.safeParse({ ...scope, assignments: [{ ...scope.assignments[0], reviewers: [reviewer, second] }] }).success;
+    expect(twice({ ...reviewer, keyId: toBase64Url(new Uint8Array(32).fill(1)) })).toBe(false);
+    expect(twice({ ...reviewer, grantId: newId() })).toBe(false);
+    expect(twice({ ...reviewer, grantId: newId(), keyId: toBase64Url(new Uint8Array(32).fill(1)) })).toBe(true);
     expect(GRANT_SCOPE_SCHEMA.safeParse({ ...scope, role: 'owner' }).success).toBe(false);
     expect(GRANT_SCOPE_SCHEMA.safeParse({ ...scope, authorId: 'jane' }).success).toBe(false);
   });

@@ -112,7 +112,11 @@ export async function sealStream(
  */
 export async function checkStreamFrames(descriptor: StreamDescriptor, frames: readonly Uint8Array[]): Promise<boolean> {
   if (!descriptorConsistent(descriptor) || !Array.isArray(frames) || frames.length !== descriptor.totalChunks) return false;
-  if (!frames.every((f, i) => f instanceof Uint8Array && f.length === frameBytes(descriptor.plainBytes, i))) return false;
+  // By index, so a chunk still missing from a sparse array counts as missing rather than being skipped.
+  for (let i = 0; i < frames.length; i++) {
+    const frame: unknown = frames[i];
+    if (!(frame instanceof Uint8Array) || frame.length !== frameBytes(descriptor.plainBytes, i)) return false;
+  }
   return (await framesDigest(frames)) === descriptor.cipherDigest;
 }
 

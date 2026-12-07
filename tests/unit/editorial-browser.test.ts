@@ -71,7 +71,7 @@ describe.skipIf(!browserInstalled)('the editorial protocol in Chromium', { timeo
 
   it('opens a link Node made, claims it, and seals a draft with a photo that Node opens as the owner and the Editor', async () => {
     const world = await makeWorld();
-    const invite = await createInvitation(world.writer.invitation);
+    const invite = await createInvitation(world.writer.invitation, world.owner.signing);
     const attachmentId = newId();
     const photo = picture('png', 300_000, 3);
     const body = entryBody(world, [{ attachmentId, kind: 'png', bytes: photo.length }]);
@@ -112,7 +112,7 @@ describe.skipIf(!browserInstalled)('the editorial protocol in Chromium', { timeo
       },
       { invite, body, attachmentId, photo: toBase64Url(photo), challenge, now: NOW }
     );
-    expect(await verifyDeviceClaim(invite.header.claimVerifier, out.signed)).not.toBeNull();
+    expect(await verifyDeviceClaim(invite.registration, out.signed)).not.toBeNull();
     const trust: SubmissionTrust = {
       mailboxId: world.mailboxId,
       grant: world.writer.scope,
@@ -163,7 +163,7 @@ describe.skipIf(!browserInstalled)('the editorial protocol in Chromium', { timeo
           { recipient, keyPair }
         );
         return opened.ok
-          ? { ok: true, title: opened.value.body.draft.title, photo: bytes.toBase64Url(opened.value.attachments[0].bytes) }
+          ? { ok: true, body: opened.value.body, photo: bytes.toBase64Url(opened.value.attachments[0].bytes) }
           : { ok: false, problem: opened.problem };
       },
       {
@@ -173,6 +173,6 @@ describe.skipIf(!browserInstalled)('the editorial protocol in Chromium', { timeo
         recipient: world.editor.reader.recipient
       }
     );
-    expect(result).toEqual({ ok: true, title: 'Spring open day', photo: toBase64Url(photo) });
+    expect(result).toEqual({ ok: true, body, photo: toBase64Url(photo) });
   });
 });

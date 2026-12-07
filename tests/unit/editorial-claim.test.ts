@@ -12,11 +12,20 @@ import {
   signDeviceChallenge,
   signDeviceClaim,
   verifyDeviceChallenge,
-  verifyDeviceClaim
+  verifyDeviceClaim,
+  verifyGrantDevice,
+  verifyRegistration
 } from '@shared/editorial/bootstrap';
 import { concat, fromBase64Url, fromHex, newId, randomBytes, toBase64Url, transcript, utf8 } from '@shared/editorial/bytes';
-import { generateSigningKeyPair, signBytes, signingKeyId, verifySignature } from '@shared/editorial/signatures';
-import type { DeviceClaim } from '@shared/editorial/wire';
+import {
+  ed25519FromSeed,
+  generateSigningKeyPair,
+  signBytes,
+  signEd25519,
+  signingKeyId,
+  verifySignature
+} from '@shared/editorial/signatures';
+import type { DeviceClaim, GrantRegistration } from '@shared/editorial/wire';
 import { makeWorld, NOW } from './editorial-fixtures';
 
 const ED25519_PKCS8_PREFIX = fromHex('302e020100300506032b657004220420')!;
@@ -74,7 +83,7 @@ describe('link fragments', () => {
 describe('invitations', () => {
   it('open with their link into exactly the payload sealed, and with nothing else', async () => {
     const world = await makeWorld();
-    const { fragment, header, sealed } = await createInvitation(world.writer.invitation);
+    const { fragment, header, sealed } = await createInvitation(world.writer.invitation, world.owner.signing);
     const opened = await openInvitation(fragment, header, sealed);
     expect(opened?.payload).toEqual(world.writer.invitation);
     // The registered header holds no brief, name or author.
@@ -97,19 +106,22 @@ describe('invitations', () => {
   it('refuse to be made from a payload that does not belong together', async () => {
     const world = await makeWorld();
     const p = world.writer.invitation;
-    await expect(createInvitation({ ...p, grantKey: world.editor.invitation.grantKey })).rejects.toThrow(/grant key/);
+    const owner = world.owner.signing;
+    await expect(createInvitation({ ...p, grantKey: world.editor.invitation.grantKey }, owner)).rejects.toThrow(/grant key/);
     const wrongReviewer = structuredClone(p);
     wrongReviewer.assignments[0].reviewers[0].encryptionKey = world.writer.publicKey;
-    await expect(createInvitation(wrongReviewer)).rejects.toThrow(/reviewers/);
+    await expect(createInvitation(wrongReviewer, owner)).rejects.toThrow(/reviewers/);
     const staleBrief = structuredClone(p);
     staleBrief.assignments[0].brief.instructions = 'changed, which the base does not cover';
-    expect(await createInvitation(staleBrief)).toBeTruthy();
+    expect(await createInvitation(staleBrief, owner)).toBeTruthy();
     const staleBase = structuredClone(p);
     if (staleBase.assignments[0].brief.target === 'entry') staleBase.assignments[0].brief.snapshot.title = 'Changed after issue';
-    await expect(createInvitation(staleBase)).rejects.toThrow(/base digest/);
+    await expect(createInvitation(staleBase, owner)).rejects.toThrow(/base digest/);
     const reviewing = { ...p, reviewing: [world.brief] };
-    await expect(createInvitation(reviewing)).rejects.toThrow(/Editor/);
-    const { header } = await createInvitation(world.editor.invitation);
+    await expect(createInvitation(reviewing, owner)).rejects.toThrow(/Editor/);
+    // Only the owner the invitation names registers it.
+    await expect(createInvitation(p, world.editor.device)).rejects.toThrow(/owner/);
+    const { header } = await createInvitation(world.editor.invitation, world.owner.signing);
     expect(await invitationProblem(header, world.editor.invitation)).toBeNull();
   });
 });
@@ -117,7 +129,7 @@ describe('invitations', () => {
 describe('device claims', () => {
   async function claimed() {
     const world = await makeWorld();
-    const { fragment, header, sealed } = await createInvitation(world.writer.invitation);
+    const { fragment, header, sealed, registration } = await createInvitation(world.writer.invitation, world.owner.signing);
     const { keys } = (await openInvitation(fragment, header, sealed))!;
     const claim: DeviceClaim = {
       v: 1,
@@ -130,12 +142,12 @@ describe('device claims', () => {
       challengeExpiresAt: NOW + 60_000,
       deviceKey: world.writer.device.publicKey
     };
-    return { world, header, keys, claim, signed: await signDeviceClaim(keys, world.writer.device, claim) };
+    return { world, header, keys, claim, registration, signed: await signDeviceClaim(keys, world.writer.device, claim) };
   }
 
   it('verify against the registered verifier and the device key they bind, in Web Crypto and in node:crypto', async () => {
-    const { header, claim, signed } = await claimed();
-    expect(await verifyDeviceClaim(header.claimVerifier, signed)).toEqual(signed);
+    const { header, claim, signed, registration } = await claimed();
+    expect(await verifyDeviceClaim(registration, signed)).toEqual(signed);
     const ed = nodeVerify(
       null,
       transcript('bootstrap-claim', claim),
@@ -153,7 +165,7 @@ describe('device claims', () => {
   });
 
   it('refuse every field changed, either signature swapped, and another link’s verifier', async () => {
-    const { world, header, claim, signed } = await claimed();
+    const { world, claim, signed, registration } = await claimed();
     const other = await generateSigningKeyPair();
     const changed: Array<[keyof DeviceClaim, unknown]> = [
       ['mailboxId', newId()],
@@ -166,8 +178,8 @@ describe('device claims', () => {
       ['deviceKey', other.publicKey]
     ];
     for (const [field, value] of changed)
-      expect(await verifyDeviceClaim(header.claimVerifier, { ...signed, claim: { ...claim, [field]: value } }), field).toBeNull();
-    expect(await verifyDeviceClaim(header.claimVerifier, { ...signed, bootstrapSignature: signed.deviceSignature })).toBeNull();
+      expect(await verifyDeviceClaim(registration, { ...signed, claim: { ...claim, [field]: value } }), field).toBeNull();
+    expect(await verifyDeviceClaim(registration, { ...signed, bootstrapSignature: signed.deviceSignature })).toBeNull();
     // A device key swapped in with its own good signature still lacks the link's.
     const swapped = { ...claim, deviceKey: other.publicKey };
     const resigned = {
@@ -175,13 +187,54 @@ describe('device claims', () => {
       bootstrapSignature: signed.bootstrapSignature,
       deviceSignature: await signBytes(other.privateKey, transcript('device-claim', swapped))
     };
-    expect(await verifyDeviceClaim(header.claimVerifier, resigned)).toBeNull();
-    const elsewhere = await createInvitation(world.editor.invitation);
-    expect(await verifyDeviceClaim(elsewhere.header.claimVerifier, signed)).toBeNull();
-    expect(await verifyDeviceClaim(header.claimVerifier, { ...signed, extra: 1 })).toBeNull();
+    expect(await verifyDeviceClaim(registration, resigned)).toBeNull();
+    const elsewhere = await createInvitation(world.editor.invitation, world.owner.signing);
+    expect(await verifyDeviceClaim(elsewhere.registration, signed)).toBeNull();
+    expect(await verifyDeviceClaim(registration, { ...signed, extra: 1 })).toBeNull();
   });
 
-  it('a stored verifier alone cannot make: it signs nothing', async () => {
+  it('refuse a claim, however well signed, that names anything but the link registered', async () => {
+    const { world, keys, claim, registration } = await claimed();
+    // Both signatures good, over a claim naming another mailbox, grant, generation, link or invitation.
+    const changed: Array<[keyof DeviceClaim, unknown]> = [
+      ['mailboxId', newId()],
+      ['grantId', newId()],
+      ['generation', 2],
+      ['lookupId', toBase64Url(randomBytes(32))],
+      ['inviteDigest', toBase64Url(randomBytes(32))]
+    ];
+    for (const [field, value] of changed) {
+      const other = { ...claim, [field]: value } as DeviceClaim;
+      const signed = await signDeviceClaim(keys, world.writer.device, other);
+      expect(await verifyDeviceClaim(registration, signed), field).toBeNull();
+    }
+    // And each signature alone: the link's good over a changed claim with the device's over the first, and the reverse.
+    const nonce = { ...claim, nonce: toBase64Url(randomBytes(32)) };
+    const good = await signDeviceClaim(keys, world.writer.device, claim);
+    const linkOnly = {
+      claim: nonce,
+      bootstrapSignature: await signEd25519(keys.claimKey, transcript('bootstrap-claim', nonce)),
+      deviceSignature: good.deviceSignature
+    };
+    const deviceOnly = {
+      claim: nonce,
+      bootstrapSignature: good.bootstrapSignature,
+      deviceSignature: await signBytes(world.writer.device.privateKey, transcript('device-claim', nonce))
+    };
+    expect(await verifyDeviceClaim(registration, linkOnly)).toBeNull();
+    expect(await verifyDeviceClaim(registration, deviceOnly)).toBeNull();
+    expect(await verifyDeviceClaim(registration, await signDeviceClaim(keys, world.writer.device, nonce))).not.toBeNull();
+    // Signed with another link's key for this very claim.
+    const stranger = await ed25519FromSeed(randomBytes(32));
+    expect(
+      await verifyDeviceClaim(registration, {
+        ...good,
+        bootstrapSignature: await signEd25519(stranger.privateKey, transcript('bootstrap-claim', claim))
+      })
+    ).toBeNull();
+  });
+
+  it('a stored verifier alone cannot make one: it signs nothing', async () => {
     const { header } = await claimed();
     await expect(crypto.subtle.importKey('raw', fromBase64Url(header.claimVerifier)!, 'Ed25519', false, ['sign'])).rejects.toThrow();
   });
@@ -204,6 +257,49 @@ describe('device claims', () => {
     ).toBe(false);
     expect(await verifyDeviceChallenge(world.editor.device.publicKey, challenge, signature)).toBe(false);
     await expect(signDeviceChallenge(world.editor.device, challenge)).rejects.toThrow(/another device/);
+  });
+});
+
+describe('grant registrations', () => {
+  it('give another party a grant’s scope, key and claimed device on the owner’s word alone', async () => {
+    const world = await makeWorld();
+    const { fragment, header, sealed, registration } = await createInvitation(world.writer.invitation, world.owner.signing);
+    const { keys } = (await openInvitation(fragment, header, sealed))!;
+    const signed = await signDeviceClaim(keys, world.writer.device, {
+      v: 1,
+      mailboxId: world.mailboxId,
+      grantId: world.writer.scope.grantId,
+      generation: 1,
+      lookupId: keys.lookupId,
+      inviteDigest: await inviteDigest(sealed),
+      nonce: toBase64Url(randomBytes(32)),
+      challengeExpiresAt: NOW + 60_000,
+      deviceKey: world.writer.device.publicKey
+    });
+    const owner = world.owner.signing.publicKey;
+    expect(await verifyGrantDevice(owner, registration, signed)).toEqual({
+      scope: world.writer.scope,
+      encryptionKey: world.writer.publicKey,
+      deviceKey: world.writer.device.publicKey
+    });
+    // Signed by anyone but the owner, or changed after: refused.
+    expect(await verifyRegistration(world.editor.device.publicKey, registration)).toBeNull();
+    const resign = async (r: Omit<GrantRegistration, 'signature'>, key = world.owner.signing) => ({
+      ...r,
+      signature: await signBytes(key.privateKey, transcript('grant-registration', r))
+    });
+    const { signature: _drop, ...unsigned } = registration;
+    expect(await verifyRegistration(owner, await resign(unsigned))).not.toBeNull();
+    const widened = structuredClone(registration);
+    widened.header.grant.role = 'editor';
+    expect(await verifyRegistration(owner, widened)).toBeNull();
+    expect(await verifyRegistration(owner, await resign(unsigned, world.editor.device))).toBeNull();
+    // Even the owner's own signature never pairs a scope with a key other than the one it names.
+    expect(await verifyRegistration(owner, await resign({ ...unsigned, encryptionKey: world.editor.publicKey }))).toBeNull();
+    // Another grant's claim, or one for another sealed invitation, is not this grant's device.
+    const editorInvite = await createInvitation(world.editor.invitation, world.owner.signing);
+    expect(await verifyGrantDevice(owner, editorInvite.registration, signed)).toBeNull();
+    expect(await verifyGrantDevice(owner, { ...registration, inviteDigest: editorInvite.registration.inviteDigest }, signed)).toBeNull();
   });
 });
 
