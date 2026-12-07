@@ -1028,6 +1028,28 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await inReach()).toEqual([true, true]);
   });
 
+  it('says the website also publishes a collection’s index with nothing on it, until an entry is published (#4213)', async () => {
+    const state = applyOperations(createStarterState('business', 'Test Studio', false), [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring01', title: 'Spring kilns', publishedAt: '2026-01-12', draft: true }
+    ] as EditOperation[]).state;
+    await open(1480, 920, { quiet: true, state });
+    const line = page.getByTestId('export-pages');
+    expect(await line.innerText()).toBe(
+      'The website publishes 3 pages: Home, About and Contact. It also publishes an empty index for Posts at /blog/.'
+    );
+    expect(await page.getByTestId('export-drafts').innerText()).toBe(
+      '1 draft entry from Posts is left out. Drafts stay in the editable project.'
+    );
+    // Published, the entry is what the index lists.
+    await page.evaluate(
+      `(() => { const p = structuredClone(window.__getProject()); p.collections.posts.entries.en_spring01.draft = false; window.__setProject(p); })()`
+    );
+    await expect
+      .poll(() => line.innerText())
+      .toBe('The website publishes 3 pages: Home, About and Contact. It also publishes 1 entry from Posts.');
+  });
+
   it('says what the editable project carries beyond the website, and exports published content only when asked (#2140)', async () => {
     const start = createStarterState('blank', 'Test Studio', false);
     const { state } = applyOperations(start, [

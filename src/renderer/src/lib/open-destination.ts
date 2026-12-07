@@ -126,10 +126,11 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
   }
   if (dest.kind === 'collection') {
     if (!Object.hasOwn(snap.state.collections ?? {}, dest.collectionId)) return toast('That collection is no longer in the site.', 'info');
-    // Its entries in Content, with focus on its options, which hold its settings (#4213), not back on what opened the dialog.
-    claimDialogFocus();
+    // Its entries in Content, with focus on its options, which hold its settings (#4213), not back on what opened the
+    // dialog: claimed only as the dialog closes on the way, so a jump that can't go leaves the dialog and its focus be.
+    const from = document.activeElement;
     const options = `.posts-panel [data-testid="collection-options-${CSS.escape(dest.collectionId)}"]`;
-    return void openCollectionFromDialog(dest.collectionId).then((opened) => opened && focusWhenShown(options));
+    return void openCollectionFromDialog(dest.collectionId, claimDialogFocus).then((opened) => opened && focusWhenShown(options, from));
   }
   if (dest.kind === 'element') return void showElement(snap.state, dest, sidebar);
   if (dest.kind === 'prop') return showField(snap.state, snap.workspaceKey, dest, sidebar);
@@ -448,10 +449,15 @@ const POST_FIELDS: Record<string, string> = {
 };
 
 /** Focus a field of the open post once the writer shows it, its details opened first when it is one of them. */
-/** Focus a control once it shows, within REVEAL_FRAMES frames; nothing when it never does. */
-function focusWhenShown(selector: string) {
+/**
+ * Focus a control once it shows, within REVEAL_FRAMES frames; nothing when it never does, or once the author has put
+ * focus somewhere other than where it was (`from`, gone with its dialog).
+ */
+function focusWhenShown(selector: string, from: Element | null) {
   let frames = 0;
   const step = () => {
+    const now = document.activeElement;
+    if (now && now !== document.body && now !== from) return;
     const el = document.querySelector<HTMLElement>(selector);
     if (!el) return void (++frames < REVEAL_FRAMES && requestAnimationFrame(step));
     el.focus();

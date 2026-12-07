@@ -500,6 +500,9 @@ describe('a collection’s index published with nothing on it (#4213)', () => {
     expect(emptyIndexesText([at('Posts'), at('News')])).toBe('empty indexes for Posts at /posts/ and News at /news/');
     expect(emptyIndexesText([at('Posts'), at('News'), at('Events'), at('Jobs')])).toBe('4 empty collection indexes');
     expect(emptyIndexesText([at(`Posts ${'x'.repeat(60)}`), at(`News ${'y'.repeat(60)}`)])).toBe('2 empty collection indexes');
+    // Short names at long addresses run long too: the addresses are said with them.
+    const long = (name: string) => ({ name, route: `/${name.toLowerCase().repeat(60)}/` });
+    expect(emptyIndexesText([long('A'), long('B')])).toBe('2 empty collection indexes');
     // One is always named, whatever its length.
     expect(emptyIndexesText([at('z'.repeat(150))])).toBe(`an empty index for ${'z'.repeat(150)} at /${'z'.repeat(150)}/`);
   });

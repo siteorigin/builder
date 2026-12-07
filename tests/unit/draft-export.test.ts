@@ -174,7 +174,9 @@ describe('exporting a project with a draft', () => {
     // The index goes out with nothing on it, in the sitemap, and the result says so.
     expect(r).toMatchObject({ ok: true, message: 'Exported 3 pages and an empty index for Posts at /blog/.' });
     expect(filesIn(r.path!)).toContain('blog/index.html');
-    expect(readFileSync(join(r.path!, 'sitemap.xml'), 'utf8')).toContain('https://books.example/blog/');
+    const sitemap = readFileSync(join(r.path!, 'sitemap.xml'), 'utf8');
+    expect(sitemap).toContain('<loc>https://books.example/blog/</loc>');
+    expect(sitemap).not.toContain('spring-stock');
     // Published, the entry is what the index lists.
     expect(
       (await c.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring01', draft: false }] })).ok
