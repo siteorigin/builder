@@ -1,7 +1,7 @@
 import './SavedVersions.css';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArchiveRestore, ArrowLeft, Bookmark, BookmarkPlus, Check, CircleAlert, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import { ArchiveRestore, ArrowLeft, Bookmark, BookmarkPlus, Check, CircleAlert, Eye, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import type { RestoreVersionResult, SavedVersionInfo, VersionReview } from '@shared/api';
 import { contentModeOn, CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { api, confirmDialog, getState, setState, toast, undoAction, useStore } from '../store';
@@ -12,6 +12,7 @@ import { settleEdits } from '../lib/leave';
 import { formatBytes, plural } from '../lib/storage';
 import { describeReview, fileName, othersOnly, restoredNotice, savedAt, twinsOf } from '../lib/versions';
 import { fullWhen, lowerDay } from '../lib/when';
+import { SavedVersionView } from './SavedVersionView';
 
 /** The longest version name the project accepts (src/main/project/versions.ts). */
 const NAME_MAX = 80;
@@ -47,8 +48,9 @@ export function HistoryNote({ id, tone, icon, children }: { id?: string; tone: '
 }
 
 /**
- * History's saved versions (issue 260): save the site under a name, see when each was saved and rename it, review
- * what restoring one would change, restore it, and delete the ones no longer needed. A panel of the History dialog:
+ * History's saved versions (issue 260): save the site under a name, see when each was saved and rename it, look at
+ * its pages as they were saved (#4062), review what restoring one would change, restore it, and delete the ones no
+ * longer needed. A panel of the History dialog:
  * its footer actions are put in the dialog's footer (`foot`) while it is the tab shown.
  */
 export function SavedVersionsPanel({
@@ -75,6 +77,8 @@ export function SavedVersionsPanel({
   const setBusy = (b: boolean) => (setBusyState(b), onBusy(b));
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<{ version: SavedVersionInfo; review: VersionReview | null } | null>(null);
+  // A version whose pages are being looked at as they were saved (#4062), in place of the list and of any review.
+  const [viewing, setViewing] = useState<SavedVersionInfo | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const renamingNow = useRef(renaming);
   renamingNow.current = renaming;
@@ -100,8 +104,8 @@ export function SavedVersionsPanel({
   // Where the list was scrolled when a review replaced it, so coming back finds the same place.
   const listTop = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
-  // A review replaces the list, and the button that opened it: its heading takes focus, so it is read out.
-  const reviewing = open?.version.id;
+  // A review, or a version's pages, replace the list and the button that opened them: the heading takes focus, so it is read out.
+  const reviewing = open?.version.id ?? (viewing ? `view:${viewing.id}` : undefined);
   useEffect(() => {
     if (reviewing) heading.current?.focus();
   }, [reviewing]);
@@ -152,7 +156,8 @@ export function SavedVersionsPanel({
     const shown = open?.review;
     if (!quiet) {
       setRenaming(null);
-      if (!open) listTop.current = scrollRef.current?.scrollTop ?? 0;
+      if (!open && !viewing) listTop.current = scrollRef.current?.scrollTop ?? 0;
+      setViewing(null);
       setOpen({ version, review: null });
       setReviewSaid('Checking what restoring it changes.');
       setError(note);
@@ -238,21 +243,34 @@ export function SavedVersionsPanel({
   };
 
   /** Focus a row's control again once the list has settled (after a rename, or a cancelled one). Back where the person was: its tooltip has nothing new to say. */
-  const focusRow = (id: string, which: 'rename' | 'restore' | 'pin') =>
+  const focusRow = (id: string, which: 'rename' | 'restore' | 'pin' | 'view') =>
     requestAnimationFrame(() => {
       const control = listRef.current?.querySelector<HTMLElement>(`li[data-version="${CSS.escape(id)}"] [data-row-action="${which}"]`);
       if (control) quietFocus(control);
     });
 
-  /** Back from a review to the list, scrolled where it was, with focus on the Restore… that opened it. */
-  const back = (id: string) => {
+  /** Back from a review, or a version's pages, to the list, scrolled where it was, with focus on the button that opened it. */
+  const back = (id: string, from: 'restore' | 'view' = 'restore') => {
     asked.current++;
     setReviewSaid('');
     setOpen(null);
+    setViewing(null);
     requestAnimationFrame(() => {
       if (scrollRef.current) scrollRef.current.scrollTop = listTop.current;
-      focusRow(id, 'restore');
+      focusRow(id, from);
     });
+  };
+
+  /** Look at `version`'s pages as they were saved (#4062), from its row or its review: nothing is restored or changed. */
+  const view = (version: SavedVersionInfo) => {
+    // A review on its way is no longer wanted.
+    asked.current++;
+    setRenaming(null);
+    setReviewSaid('');
+    setError(null);
+    if (!open && !viewing) listTop.current = scrollRef.current?.scrollTop ?? 0;
+    setOpen(null);
+    setViewing(version);
   };
 
   /** Save a new name. `refocus`: Enter or the Save name button, so focus goes back to the row; a blur leaves it where it went. */
@@ -372,12 +390,26 @@ export function SavedVersionsPanel({
     </>
   );
 
-  const footer = open ? (
+  const footer = viewing ? (
+    <>
+      <button className="btn" onClick={() => back(viewing.id, 'view')} disabled={busy}>
+        <ArrowLeft /> All saved versions
+      </button>
+      <span className="spacer" />
+      {/* What restoring it would change comes first, as from its row: the review has the Restore. */}
+      <button className="btn btn-primary" data-testid="view-restore" onClick={() => void review(viewing)} disabled={busy}>
+        <ArchiveRestore /> {blocked ? 'Review…' : 'Restore…'}
+      </button>
+    </>
+  ) : open ? (
     <>
       <button className="btn" onClick={() => (setError(null), back(open.version.id))} disabled={busy}>
         <ArrowLeft /> All saved versions
       </button>
       <span className="spacer" />
+      <button className="btn" data-testid="review-view" onClick={() => view(open.version)} disabled={busy}>
+        <Eye /> View pages
+      </button>
       <button className="btn btn-primary" data-testid="restore-version" onClick={() => void restore()} disabled={!canRestore}>
         {busy ? <Spinner decorative /> : <ArchiveRestore />} Restore this version
       </button>
@@ -414,7 +446,15 @@ export function SavedVersionsPanel({
       <span className="sr-only" role="status">
         {active ? reviewSaid : ''}
       </span>
-      {open ? (
+      {viewing ? (
+        <SavedVersionView
+          version={list.find((v) => v.id === viewing.id) ?? viewing}
+          twin={list.find((v) => v.id === viewing.id) ? twins.get(viewing.id) : undefined}
+          active={active}
+          heading={heading}
+          note={note}
+        />
+      ) : open ? (
         <div className="history-scroll version-review" data-testid="version-review">
           <h3 ref={heading} tabIndex={-1} aria-describedby="version-review-when">
             {open.version.auto ? <ArchiveRestore aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
@@ -597,6 +637,15 @@ export function SavedVersionsPanel({
                           </small>
                         </Tooltip>
                       </span>
+                      <button
+                        className="btn btn-sm"
+                        data-row-action="view"
+                        aria-label={`View ${who} as it was saved`}
+                        onClick={() => view(v)}
+                        disabled={busy}
+                      >
+                        View
+                      </button>
                       {/* While restoring is held, what the button opens is a review: it says so. */}
                       <button
                         className="btn btn-sm"
