@@ -308,7 +308,13 @@ function SharePopover({
           </button>
         </Tooltip>
       </div>
-      {live.phase === 'idle' ? <StartView /> : hasRoom(live) ? <RoomView live={live} at={at} /> : <BusyView live={live} />}
+      {live.phase === 'idle' ? (
+        <StartView trigger={trigger} />
+      ) : hasRoom(live) ? (
+        <RoomView live={live} at={at} />
+      ) : (
+        <BusyView live={live} />
+      )}
     </div>,
     document.body
   );
@@ -330,7 +336,7 @@ async function askFrom(button: HTMLElement | null, ask: () => Promise<boolean | 
   return ok;
 }
 
-function StartView() {
+function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | null> }) {
   const [duration, setDuration] = useState<SessionDuration>('2h');
   const [starting, setStarting] = useState(false);
   const labelId = useId();
@@ -384,7 +390,11 @@ function StartView() {
         <button
           type="button"
           className="btn btn-sm btn-ghost share-review-link"
-          onClick={() => setState({ shareOpen: false, modal: { kind: 'export', section: 'review' } })}
+          onClick={() => {
+            // Focus goes back to Share first, so the dialog it opens returns there when it closes, not to a link that is gone.
+            if (trigger.current) quietFocus(trigger.current, { preventScroll: true });
+            setState({ shareOpen: false, modal: { kind: 'export', section: 'review' } });
+          }}
         >
           Client review pages…
         </button>

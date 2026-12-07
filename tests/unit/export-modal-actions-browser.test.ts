@@ -6570,6 +6570,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await toggle.scrollIntoViewIfNeeded();
       await toggle.click();
       await expect.poll(inView).toBe(true);
+      expect(await page.evaluate('document.activeElement?.classList.contains("client-review-toggle")')).toBe(true);
       await page.context().close();
     }
   });

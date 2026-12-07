@@ -194,6 +194,8 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
     await p.getByRole('button', { name: 'Client review pages…' }).click();
     expect(await p.evaluate('window.__store.getState().modal')).toEqual({ kind: 'export', section: 'review' });
     expect(await p.evaluate('window.__store.getState().shareOpen')).toBe(false);
+    // Focus waits on the Share button, where the dialog it opens returns it.
+    expect(await p.evaluate('document.activeElement?.classList.contains("share-btn")')).toBe(true);
   });
 
   it('draws Copy link as tall as the invite link (#3389)', async () => {
