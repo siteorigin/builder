@@ -159,7 +159,7 @@ const sentOf = <T extends FrameOf<'host-to-relay'>['type']>(socket: FakeSocket, 
 type ReadyExtra = Partial<{ expiresAt: number; locked: boolean; hostGraceMs: number }>;
 const ready = (roomId: string, now = Date.now(), extra: ReadyExtra = {}): FrameOf<'relay-to-host'> => ({
   type: 'room:ready',
-  version: 3,
+  version: LIVE_PROTOCOL_VERSION,
   roomId,
   startedAt: now,
   expiresAt: extra.expiresAt ?? now + 2 * 3600_000,
@@ -189,7 +189,7 @@ async function opened(h: ReturnType<typeof host>, participants: Participant[] = 
 /** Prove the host on a reconnect socket, as the relay would, checking its signature against the room's key. */
 async function reclaimed(socket: FakeSocket, roomId: string, publicKey: string, extra: ReadyExtra = {}) {
   socket.open();
-  expect(sentOf(socket, 'host:reconnect')).toEqual({ type: 'host:reconnect', version: 3, roomId });
+  expect(sentOf(socket, 'host:reconnect')).toEqual({ type: 'host:reconnect', version: LIVE_PROTOCOL_VERSION, roomId });
   const nonce = newNonce();
   socket.receive({ type: 'host:challenge', roomId, nonce });
   const proof = await until(() => sentOf(socket, 'host:proof'), 'the proof');

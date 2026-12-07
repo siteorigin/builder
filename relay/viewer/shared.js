@@ -37,7 +37,19 @@ export const CLOSE_CODES = Object.freeze({
   REMOVED: 4004,
   REFUSED: 4005,
   HANDSHAKE_TIMEOUT: 4006,
-  NO_ROOM: 4007
+  NO_ROOM: 4007,
+  UNRESPONSIVE: 4008
+});
+
+/**
+ * The keepalive (src/shared/live/keepalive.ts): the exact ping the relay answers without waking, its pong, how often
+ * the viewer pings, and how long it hears nothing before it takes its socket for dead and takes its place back.
+ */
+export const KEEPALIVE = Object.freeze({
+  ping: '{"type":"keepalive:ping"}',
+  pong: '{"type":"keepalive:pong"}',
+  intervalMs: 30_000,
+  timeoutMs: 70_000
 });
 
 /** Where, on the room's preview origin, a preview ticket is redeemed (PREVIEW_ADMISSION_PATH in src/shared/live/relay-url.ts). */

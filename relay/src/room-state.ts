@@ -91,6 +91,8 @@ export interface SocketAttachment {
   nonce?: string;
   /** Whose socket a `guest` socket is. */
   guestId?: string;
+  /** When the socket was established (`host` or `guest`): its silence is counted from here until it says anything. */
+  since?: number;
 }
 
 /** The storage key the room is kept under (see RoomSnapshot). */

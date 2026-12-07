@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { LiveHostState, LiveJoinRequest, LiveRun } from '../../src/shared/api';
 import { parseInviteLink, resolveRelayUrl } from '../../src/shared/live/relay-url';
-import { MAX_FRAME_BYTES, MAX_SNAPSHOT_BYTES, type GuestRole } from '../../src/shared/live/limits';
+import { LIVE_PROTOCOL_VERSION, MAX_FRAME_BYTES, MAX_SNAPSHOT_BYTES, type GuestRole } from '../../src/shared/live/limits';
 import type { LiveProjectSnapshot } from '../../src/shared/live/snapshot';
 import { LiveHostManager, type LiveHostTimings } from '../../src/main/live/host';
 import { SnapshotAssembly } from '../../src/main/live/snapshot-chunks';
@@ -288,7 +288,7 @@ describe('the waiting room and guests', () => {
     expect(h.manager.setLocked(run, true)).toEqual({ ok: true });
     await until(() => active(h.manager)?.locked, 'the room locked');
     const carol = await relay.socket<'relay-to-guest', 'guest-to-relay'>(`/s/${state.roomId}/ws`);
-    carol.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Carol' });
+    carol.send('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Carol' });
     expect(await carol.next('guest:status')).toEqual({ type: 'guest:status', status: 'locked' });
     // Unlocked again, the next guest waits as usual.
     expect(h.manager.setLocked(run, false)).toEqual({ ok: true });

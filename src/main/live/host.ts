@@ -35,6 +35,7 @@ import {
 import { checkRpcRequest, type LiveCall, type LiveEditBatch } from '@shared/live/capabilities';
 import { readsProject } from '@shared/live/roles';
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
+import { Keepalive, KEEPALIVE_INTERVAL_MS, KEEPALIVE_PING, KEEPALIVE_PONG, KEEPALIVE_TIMEOUT_MS } from '@shared/live/keepalive';
 import { protocolErrorMessage } from '@shared/live/protocol-error';
 import { generateHostKeyPair, signHostChallenge, type HostKeyPair } from '@shared/live/crypto';
 import {
@@ -232,6 +233,10 @@ export interface LiveHostTimings {
    * taken for stopped, given up, and the room taken back on another.
    */
   stalledMs: number;
+  /** How often the host pings the relay once it holds the room (keepalive.ts). */
+  keepaliveMs: number;
+  /** How long the connection may go without a word from the relay before it is taken for dead and the room taken back. */
+  silenceMs: number;
 }
 
 export const LIVE_HOST_TIMINGS: LiveHostTimings = {
@@ -245,7 +250,9 @@ export const LIVE_HOST_TIMINGS: LiveHostTimings = {
   spotlightMs: 8_000,
   activityMs: 3_000,
   cursorMs: CURSOR_IDLE_MS,
-  stalledMs: 60_000
+  stalledMs: 60_000,
+  keepaliveMs: KEEPALIVE_INTERVAL_MS,
+  silenceMs: KEEPALIVE_TIMEOUT_MS
 };
 
 /** A guest's edits waiting their turn at once: one guest cannot fill the project's write queue. */
@@ -359,6 +366,8 @@ interface Connection {
   /** Answers this connection's preview requests, once it is the host. */
   proxy: PreviewProxy | null;
   timer: ReturnType<typeof setTimeout> | null;
+  /** Pings the relay while the connection holds the room, and gives the connection up once the relay falls silent. */
+  keepalive: Keepalive | null;
   closed: boolean;
   /** room:end has been sent on it. */
   ending: boolean;
@@ -751,6 +760,8 @@ export class LiveHostManager {
     if (run.stopping) return run.stopping;
     run.phase = 'stopping';
     this.clearTimers(run);
+    // Ending has its own deadline: the connection is not watched for silence while the relay confirms.
+    run.conn?.keepalive?.stop();
     // A collaborator's AI request ends with the session.
     this.endDelegated(run, 'The live session ended, so this request was stopped.');
     // Nothing more reaches guests from here, whatever the relay says.
@@ -871,6 +882,7 @@ export class LiveHostManager {
       stage: 'opening',
       proxy: null,
       timer: null,
+      keepalive: null,
       closed: false,
       ending: false,
       held: null,
@@ -911,6 +923,9 @@ export class LiveHostManager {
 
   private async onMessage(conn: Connection, data: unknown): Promise<void> {
     if (conn.closed || conn.run.conn !== conn) return;
+    // Anything at all from the relay says the connection is alive; the pong says nothing more.
+    conn.keepalive?.heard();
+    if (data === KEEPALIVE_PONG) return;
     const parsed = parseFrame('relay-to-host', data);
     // The relay never sends a frame this side cannot read; one that does not parse is dropped.
     if (!parsed.ok) return;
@@ -1065,6 +1080,16 @@ export class LiveHostManager {
     }
     if (conn.timer) clearTimeout(conn.timer);
     conn.timer = null;
+    // A connection that holds the room is watched from here: one that goes silent (a NAT that dropped it, a computer
+    // that slept) is given up as if it had closed, and the room taken back on another.
+    conn.keepalive = new Keepalive({
+      ping: () => void this.write(conn, KEEPALIVE_PING),
+      dead: () => this.lost(conn, null),
+      buffered: () => conn.socket.bufferedAmount,
+      intervalMs: this.timings.keepaliveMs,
+      timeoutMs: this.timings.silenceMs
+    });
+    conn.keepalive.start();
     conn.proxy = new PreviewProxy({
       send: (frame) => this.sendOn(conn, frame),
       preview: () => this.servingPreview(run),
@@ -1128,12 +1153,9 @@ export class LiveHostManager {
       // Away from the relay, the host cannot hear a guest leave or be timed out: nothing a guest asked its AI for goes on
       // meanwhile. The guest is told once the room is taken back.
       this.endDelegated(run, 'The host’s connection to the live session dropped, so this request was stopped.');
-      // Nor can it hear a pointer move or leave: none is shown again until its guest moves it once the room is back.
-      if (run.cursors.size) {
-        run.cursors.clear();
-        this.publishPresence(run);
-        this.armMarks(run);
-      }
+      // Nor can it hear where a guest is, or a pointer move or leave: none is shown again until its guest says where it
+      // is once the room is back.
+      this.clearPresence(run);
       this.publish();
     }
     this.reconnectLater(run);
@@ -1145,6 +1167,8 @@ export class LiveHostManager {
     conn.closed = true;
     if (conn.timer) clearTimeout(conn.timer);
     conn.timer = null;
+    conn.keepalive?.stop();
+    conn.keepalive = null;
     conn.proxy?.dispose();
     conn.proxy = null;
     try {
@@ -1892,6 +1916,21 @@ export class LiveHostManager {
       },
       Math.max(0, due - performance.now())
     );
+  }
+
+  /**
+   * Stop showing every guest: the connection to the relay dropped, so nothing shown of them is known to be true now.
+   * Each says where it is again once the room is taken back and it hears the host is there.
+   */
+  private clearPresence(run: Run): void {
+    if (run.marksTimer) clearTimeout(run.marksTimer);
+    run.marksTimer = null;
+    if (!run.presence.size && !run.spotlights.size && !run.activity.size && !run.cursors.size) return;
+    run.presence.clear();
+    run.spotlights.clear();
+    run.activity.clear();
+    run.cursors.clear();
+    this.publishPresence(run);
   }
 
   /** Stop showing a guest: where it is, its edits and pointer, and (unless it may still point) its spotlight. */

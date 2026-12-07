@@ -21,6 +21,7 @@
  */
 import { generateHostKeyPair, signHostChallenge } from '../src/shared/live/crypto';
 import { LIVE_CLOSE_CODES } from '../src/shared/live/close-codes';
+import { LIVE_PROTOCOL_VERSION } from '../src/shared/live/limits';
 import { encodeFrame, type Direction, type Frame, type FrameOf } from '../src/shared/live/messages';
 import {
   checkRelayUrl,
@@ -45,7 +46,7 @@ const request = (url: string, init: RequestInit = {}) => fetch(url, { ...init, s
 /** Take a room back as its host: host:reconnect, then the relay's challenge signed with the room's key. */
 async function reconnectHost(relay: string, roomId: string, privateKey: Parameters<typeof signHostChallenge>[0]): Promise<HostPeer> {
   const host = await Peer.open<'relay-to-host', 'host-to-relay'>(relaySocketUrl(relay, roomSocketPath(roomId)), 'host-to-relay');
-  host.send({ type: 'host:reconnect', version: 3, roomId });
+  host.send({ type: 'host:reconnect', version: LIVE_PROTOCOL_VERSION, roomId });
   const challenge = await host.next('host:challenge');
   host.send({ type: 'host:proof', roomId, nonce: challenge.nonce, signature: await signHostChallenge(privateKey, challenge) });
   const back = await host.next('room:ready');
@@ -178,7 +179,13 @@ async function main(): Promise<void> {
   try {
     host = await check('host opens a room', async () => {
       const peer = await Peer.open<'relay-to-host', 'host-to-relay'>(relaySocketUrl(relay, HOST_SOCKET_PATH), 'host-to-relay');
-      peer.send({ type: 'room:create', version: 3, publicKey: keys.publicKey, duration: '30m', projectName: 'Relay smoke test' });
+      peer.send({
+        type: 'room:create',
+        version: LIVE_PROTOCOL_VERSION,
+        publicKey: keys.publicKey,
+        duration: '30m',
+        projectName: 'Relay smoke test'
+      });
       return peer;
     });
     const room = await check('relay answers room:ready', async () => {
@@ -217,7 +224,7 @@ async function main(): Promise<void> {
       'guest-to-relay'
     );
     const joined = await check('guest joins and waits', async () => {
-      guest.send({ type: 'guest:join', version: 3, displayName: 'Smoke test' });
+      guest.send({ type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Smoke test' });
       const status = await guest.next('guest:status');
       if (status.status !== 'pending') throw new Error(`expected pending, got ${status.status}`);
       await host!.next('room:roster', (r) => r.participants.some((p) => p.guestId === status.guestId && p.status === 'pending'));

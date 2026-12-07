@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import { generateHostKeyPair } from '../../src/shared/live/crypto';
-import { MAX_FRAME_BYTES, MAX_GUESTS } from '../../src/shared/live/limits';
+import { LIVE_PROTOCOL_VERSION, MAX_FRAME_BYTES, MAX_GUESTS } from '../../src/shared/live/limits';
 import { admittedGuest, joinGuest, openRoom, previewStatus, reconnectHost, startRelay, wait, type Relay } from './relay-harness';
 
 /**
@@ -151,7 +151,7 @@ describe('a restart that drops every socket', () => {
     // The guest takes its place back, and is told the host is away: the restart is how the room learns it.
     const back = await relay.socket(`/s/${room.roomId}/ws`);
     const backAt = Date.now();
-    back.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Ann', resumeToken: ann.resumeToken });
+    back.send('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Ann', resumeToken: ann.resumeToken });
     expect(await back.next('guest:status')).toMatchObject({ status: 'admitted', guestId: ann.guestId });
     expect(await back.next('host:availability')).toEqual({ type: 'host:availability', connected: false });
 
@@ -176,7 +176,12 @@ describe('a restart that drops every socket', () => {
     ]);
     // Bea comes back; Ann does not, and after the guest grace (1 s) her place is given up.
     const beaBack = await relay.socket(`/s/${room.roomId}/ws`);
-    beaBack.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Bea', resumeToken: bea.resumeToken });
+    beaBack.send('guest-to-relay', {
+      type: 'guest:join',
+      version: LIVE_PROTOCOL_VERSION,
+      displayName: 'Bea',
+      resumeToken: bea.resumeToken
+    });
     expect((await beaBack.next('guest:status')).status).toBe('admitted');
     for (let at = Date.now(); ;) {
       const roster = await host.next('room:roster', 5000);
@@ -218,7 +223,7 @@ describe('a guest that drops', () => {
     ]);
     expect((await room.host.next('room:roster', 5000)).participants).toEqual([]);
     const back = await relay.socket(`/s/${room.roomId}/ws`);
-    back.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Ann', resumeToken: ann.resumeToken });
+    back.send('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Ann', resumeToken: ann.resumeToken });
     expect((await back.next('protocol:error')).code).toBe('AUTH_FAILED');
     room.host.close();
   }, 15_000);
@@ -236,9 +241,15 @@ describe('handshakes', () => {
     expect((await silentGuest.next('protocol:error', 5000)).code).toBe('WRONG_STATE');
     expect((await silentHost.next('protocol:error', 5000)).code).toBe('WRONG_STATE');
 
-    silentGuest.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Late' });
+    silentGuest.send('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Late' });
     const keys = await generateHostKeyPair();
-    silentHost.send('host-to-relay', { type: 'room:create', version: 3, publicKey: keys.publicKey, duration: '2h', projectName: 'Late' });
+    silentHost.send('host-to-relay', {
+      type: 'room:create',
+      version: LIVE_PROTOCOL_VERSION,
+      publicKey: keys.publicKey,
+      duration: '2h',
+      projectName: 'Late'
+    });
     await wait(300);
     expect(silentGuest.has('guest:status')).toBe(false);
     expect(silentHost.has('room:ready')).toBe(false);

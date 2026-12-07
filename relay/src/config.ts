@@ -1,3 +1,4 @@
+import { KEEPALIVE_TIMEOUT_MS } from '../../src/shared/live/keepalive';
 import { MAX_HOST_GRACE_MS } from '../../src/shared/live/limits';
 import type { EditorialMailbox } from './editorial-mailbox';
 import type { SessionRoom } from './session-room';
@@ -28,6 +29,7 @@ export interface Env {
   HANDSHAKE_TIMEOUT_MS?: string;
   PREVIEW_HEAD_TIMEOUT_MS?: string;
   PREVIEW_IDLE_TIMEOUT_MS?: string;
+  KEEPALIVE_TIMEOUT_MS?: string;
   /**
    * The relay's public origin, such as `https://siteorigin.live`, set in production. The viewer's routes are served
    * only there and preview origins only directly under it. Unset (local development, tests), any host serves them.
@@ -49,6 +51,11 @@ export interface RelayConfig {
   previewHeadTimeoutMs: number;
   /** How long a preview response may go without a frame from the host before it is stopped. */
   previewIdleTimeoutMs: number;
+  /**
+   * How long an established socket may go without a word (a frame, or a keepalive ping the relay answered) before it is
+   * taken for dead and its place released, as if it had closed (keepalive.ts).
+   */
+  keepaliveTimeoutMs: number;
 }
 
 const SECOND = 1000;
@@ -67,7 +74,8 @@ export function relayConfig(env: Env): RelayConfig {
     guestGraceMs: millis(env.GUEST_RECONNECT_GRACE_MS, 2 * MINUTE, 15 * MINUTE),
     handshakeTimeoutMs: millis(env.HANDSHAKE_TIMEOUT_MS, 30 * SECOND, 5 * MINUTE),
     previewHeadTimeoutMs: millis(env.PREVIEW_HEAD_TIMEOUT_MS, 30 * SECOND, 5 * MINUTE),
-    previewIdleTimeoutMs: millis(env.PREVIEW_IDLE_TIMEOUT_MS, 30 * SECOND, 5 * MINUTE)
+    previewIdleTimeoutMs: millis(env.PREVIEW_IDLE_TIMEOUT_MS, 30 * SECOND, 5 * MINUTE),
+    keepaliveTimeoutMs: millis(env.KEEPALIVE_TIMEOUT_MS, KEEPALIVE_TIMEOUT_MS, 10 * MINUTE)
   };
 }
 

@@ -204,7 +204,7 @@ describe('joining', () => {
     await until(() => g.sockets.length, 'the socket');
     expect(g.socket().url).toBe(`ws://relay.localhost:8787/s/${ROOM}/ws`);
     g.socket().open();
-    expect(g.socket().sent[0]).toEqual({ type: 'guest:join', version: 3, displayName: 'Sarah Lee' });
+    expect(g.socket().sent[0]).toEqual({ type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Sarah Lee' });
     g.socket().receive(pending);
     const result = await joined;
     expect(result.ok && result.state.phase).toBe('waiting');
@@ -892,7 +892,7 @@ describe('keeping its place', () => {
     g.sockets[1].open();
     expect(g.sockets[1].sent[0]).toEqual({
       type: 'guest:join',
-      version: 3,
+      version: LIVE_PROTOCOL_VERSION,
       displayName: 'Sarah Lee',
       resumeToken: 'resume-token-0123456789abcd'
     });

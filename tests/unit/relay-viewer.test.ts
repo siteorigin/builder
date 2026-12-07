@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
-import { DISPLAY_NAME_MAX, MAX_ID_LENGTH, MAX_SELECTION_DEPTH } from '../../src/shared/live/limits';
+import { DISPLAY_NAME_MAX, LIVE_PROTOCOL_VERSION, MAX_ID_LENGTH, MAX_SELECTION_DEPTH } from '../../src/shared/live/limits';
 import { normalizeDisplayName, parseFrame } from '../../src/shared/live/messages';
 import { PREVIEW_CACHE_CONTROL } from '../../src/shared/live/preview';
 import { PREVIEW_ADMISSION_PATH, roomPreviewOrigin } from '../../src/shared/live/relay-url';
@@ -40,7 +40,7 @@ describe('the invite link’s page', () => {
     expect(html).toContain(`data-preview-origin="${preview}"`);
     expect(html).toContain(`data-invite-link="${ORIGIN}/s/${ROOM}"`);
     expect(html).toContain(`data-name-max="${DISPLAY_NAME_MAX}"`);
-    expect(html).toContain('data-protocol-version="3"');
+    expect(html).toContain(`data-protocol-version="${LIVE_PROTOCOL_VERSION}"`);
     expect(html).toContain('<form id="join"');
     // Nothing of the site is in the page until the guest is let in: the frame is made by the script only then.
     expect(html).not.toContain('<iframe');
@@ -325,7 +325,7 @@ describe('what guests are told about the host', () => {
     ann.guest.close();
     await wait(100);
     const back = await relay.socket(`/s/${room.roomId}/ws`);
-    back.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Ann', resumeToken: ann.resumeToken });
+    back.send('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Ann', resumeToken: ann.resumeToken });
     expect((await back.next('guest:status')).status).toBe('admitted');
     expect(await back.next('host:availability')).toEqual({ type: 'host:availability', connected: true });
     expect(await back.next('presence:changed')).toEqual({

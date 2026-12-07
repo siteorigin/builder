@@ -17,6 +17,7 @@ import {
   CLOSE_CODES,
   isFramePath,
   isSpotlightPath,
+  KEEPALIVE,
   MAX_ID_LENGTH,
   MAX_SELECTION_DEPTH,
   normalizeDisplayName,
@@ -369,6 +370,9 @@ function connect() {
   });
   ws.addEventListener('message', (event) => {
     if (id !== socketId || typeof event.data !== 'string') return;
+    // Anything at all from the relay says the socket is alive; the pong says nothing more.
+    heardAt = performance.now();
+    if (event.data === KEEPALIVE.pong) return;
     let frame;
     try {
       frame = JSON.parse(event.data);
@@ -380,22 +384,72 @@ function connect() {
   ws.addEventListener('close', (event) => {
     if (id !== socketId) return;
     socket = null;
+    stopWatching();
     onClose(event.code);
   });
 }
 
 /** Close the current socket, if any, without treating it as a drop. */
-function closeSocket() {
+function closeSocket(code = 1000) {
   const ws = socket;
   socket = null;
   socketId++;
+  stopWatching();
   if (ws && ws.readyState <= WebSocket.OPEN) {
     try {
-      ws.close(1000);
+      ws.close(code);
     } catch {
       // Already closing.
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// The keepalive (#4649): a socket can stay open long after the connection under it has gone (a network that changed, a
+// computer that slept). Once the relay has given the guest its place, the viewer pings it now and then, and a socket
+// that hears nothing at all for the keepalive's timeout is given up as if it had dropped, and the place taken back.
+// Silence is measured in elapsed time, so a timer a background tab runs late checks once against how long it has been.
+
+/** The code a socket the viewer gives up on is closed with (one a client may send). */
+const ABANDONED = 4000;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let keepaliveTimer;
+/** The socket being watched (its socketId), or 0 for none. */
+let watching = 0;
+let heardAt = 0;
+let pingedAt = 0;
+
+/** Watch the current socket, once it has its place. */
+function watch() {
+  if (!socket || watching === socketId) return;
+  stopWatching();
+  watching = socketId;
+  heardAt = pingedAt = performance.now();
+  armKeepalive();
+}
+
+function stopWatching() {
+  clearTimeout(keepaliveTimer);
+  watching = 0;
+}
+
+function armKeepalive() {
+  const due = Math.min(pingedAt + KEEPALIVE.intervalMs, heardAt + KEEPALIVE.timeoutMs);
+  keepaliveTimer = setTimeout(checkKeepalive, Math.max(0, due - performance.now()));
+}
+
+function checkKeepalive() {
+  if (!socket || watching !== socketId) return stopWatching();
+  const now = performance.now();
+  if (now - heardAt >= KEEPALIVE.timeoutMs) {
+    closeSocket(ABANDONED);
+    return onClose(ABANDONED);
+  }
+  if (now - pingedAt >= KEEPALIVE.intervalMs) {
+    pingedAt = now;
+    if (socket.readyState === WebSocket.OPEN) socket.send(KEEPALIVE.ping);
+  }
+  armKeepalive();
 }
 
 /** @param {object} frame */
@@ -466,11 +520,13 @@ function onStatus(frame) {
       place = { displayName: place?.displayName ?? '', resumeToken: frame.resumeToken };
       savePlace();
       settle();
+      watch();
       guest = null;
       return setPhase('pending');
     case 'admitted': {
       const back = reconnecting;
       settle();
+      watch();
       pastDeadline = false;
       const before = guest?.role;
       guest = {

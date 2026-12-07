@@ -12,6 +12,7 @@ import { createProject, eventually, launch, scratch, step, withTimeout } from '.
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 import { joinGuest, redeemTicket, startRelay } from '../unit/relay-harness.ts';
 import { parseInviteLink } from '../../src/shared/live/relay-url.ts';
+import { LIVE_PROTOCOL_VERSION } from '../../src/shared/live/limits.ts';
 
 const { WORK, SHOTS, cleanup } = scratch('live-share');
 const guests = [];
@@ -197,7 +198,7 @@ try {
   );
   const late = await relay.socket(`/s/${roomId}/ws`);
   guests.push(late);
-  late.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Dee' });
+  late.send('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Dee' });
   assert.equal((await late.next('guest:status')).status, 'locked', 'a locked room turns a new guest away');
   await dialog.getByRole('switch', { name: 'Lock session' }).click();
   assert.equal((await ann.guest.next('room:state')).locked, false);
