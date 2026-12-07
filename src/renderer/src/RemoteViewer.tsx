@@ -148,9 +148,14 @@ function ViewerPreview({ follow, onPath }: { follow: boolean; onPath: (path: str
   // The page the frame was last on, as its bridge said: a reload shows the same page. It opens where the host is.
   const path = useRef<string | null>(follow ? hostPath : null);
   const [loaded, setLoaded] = useState(false);
-  // A page that never says it is ready (one the preview could not serve, with no bridge on it) is shown anyway.
+  // A page that never says it is ready (one the preview could not serve, with no bridge on it) is shown anyway: by a
+  // timer for that frame's load alone, given up once it says so or another frame takes its place.
   const reveal = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => void (reveal.current && clearTimeout(reveal.current)), []);
+  const unreveal = () => {
+    if (reveal.current) clearTimeout(reveal.current);
+    reveal.current = null;
+  };
+  useEffect(() => unreveal, []);
   const problem = viewerProblem(remote);
   const base = problem ? null : remote.previewUrl;
   const origin = useMemo(() => {
@@ -173,7 +178,13 @@ function ViewerPreview({ follow, onPath }: { follow: boolean; onPath: (path: str
     path.current = hostPath;
     setSession(newSession());
   }, [follow, hostPath]);
-  useEffect(() => setLoaded(false), [session, base]);
+  // A frame taking another's place is loading the page it is sent to: a note left before it says so is on that one.
+  useEffect(() => {
+    setLoaded(false);
+    unreveal();
+    onPath(path.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, base]);
   useEffect(() => {
     if (!origin) return;
     const onMessage = (e: MessageEvent) => {
@@ -184,6 +195,7 @@ function ViewerPreview({ follow, onPath }: { follow: boolean; onPath: (path: str
         case 'ready':
           // The page is the visitor's: links are followed and nothing is selected (the bridge's preview mode).
           postToFrame(frame.current, origin, session, 'mode', { mode: 'preview' });
+          unreveal();
           setLoaded(true);
           if (typeof p.path === 'string') path.current = p.path.slice(0, 2000);
           onPath(path.current);
@@ -229,7 +241,7 @@ function ViewerPreview({ follow, onPath }: { follow: boolean; onPath: (path: str
             src={src}
             sandbox="allow-scripts allow-same-origin allow-forms"
             onLoad={() => {
-              if (reveal.current) clearTimeout(reveal.current);
+              unreveal();
               reveal.current = setTimeout(() => setLoaded(true), REVEAL_MS);
             }}
           />
@@ -259,20 +271,21 @@ function ViewerNotes({ joinId, projectName, path }: { joinId: string; projectNam
   // The page a note is on is the one it was begun on, wherever the preview (following the host) goes meanwhile.
   const [begunOn, setBegunOn] = useState<string | null>(null);
   const notePath = begunOn ?? path;
-  // A note not sent when the window gives way (the editor opening, the session ending) is kept to copy.
-  const unsent = useRef({ text: '', projectName });
-  unsent.current = { text, projectName };
+  const [sending, setSending] = useState(false);
+  // A note not sent when the window gives way (the editor opening, the session ending) is kept to copy; one on its way
+  // then may have reached the host, and is said to.
+  const unsent = useRef({ text: '', projectName, sending: false });
+  unsent.current = { text, projectName, sending };
   useEffect(
     () => () => {
-      const { text: left, projectName: name } = unsent.current;
+      const { text: left, projectName: name, sending: onItsWay } = unsent.current;
       const r = getState().remote;
       if (!left.trim() || (r.phase === 'idle' && r.ended?.reason === 'left')) return;
       const why = r.phase === 'idle' ? (r.ended?.message ?? 'The live session ended.') : 'The host let you edit, so this note wasn’t sent.';
-      keepUnsent([{ label: 'Note', text: left.trim() }], why, name);
+      keepUnsent([{ label: 'Note', text: left.trim(), ...(onItsWay ? { uncertain: true } : {}) }], why, name);
     },
     []
   );
-  const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [said, setSaid] = useState('');
   const fieldId = useId();

@@ -799,11 +799,65 @@ describe('guests’ editor calls', () => {
     const told = () => socket.sent.filter((f) => f.type === 'rpc:event' && f.event === 'runtime:status');
     // The collaborator reads it with the project it asks for.
     expect(told()).toEqual([{ type: 'rpc:event', event: 'runtime:status', payload: { state: 'starting' }, guestId: 'g1' }]);
+    // A roster that changes nothing for it tells it nothing again.
+    socket.receive(both());
+    expect(told()).toHaveLength(1);
     // The viewer's connection drops and comes back: it heard nothing meanwhile, so it is told again, as things are now.
     socket.receive(both(false));
     h.env.snapshot = { ...SNAPSHOT, runtime: { state: 'ready' } };
     socket.receive(both());
     expect(told().slice(1)).toEqual([{ type: 'rpc:event', event: 'runtime:status', payload: { state: 'ready' }, guestId: 'g1' }]);
+    // The collaborator made a viewer, on the same connection, is told too: what it read with the project is gone.
+    h.env.snapshot = { ...SNAPSHOT, runtime: { state: 'error' } };
+    h.manager.setRole(run, 'g2', 'viewer');
+    socket.receive({
+      type: 'room:roster',
+      participants: [admittedAs('g1', 'Ann', 'viewer'), admittedAs('g2', 'Bea', 'viewer')]
+    });
+    expect(told().slice(2)).toEqual([{ type: 'rpc:event', event: 'runtime:status', payload: { state: 'error' }, guestId: 'g2' }]);
+  });
+
+  it('tells a viewer that was away while the host took the room back what the preview is doing now (#4324)', async () => {
+    const h = editor();
+    h.env.snapshot = { ...SNAPSHOT, runtime: { state: 'error' } };
+    const { socket, roomId, run } = await letIn(h, 'viewer');
+    const told = (s: FakeSocket) =>
+      s.sent.filter((f) => f.type === 'rpc:event' && f.event === 'runtime:status' && 'guestId' in f && f.guestId === 'g1');
+    expect(told(socket)).toHaveLength(1);
+    // Both drop; the host fixes the preview and takes the room back while the viewer is still away.
+    socket.drop(1006);
+    h.env.snapshot = { ...SNAPSHOT, runtime: { state: 'ready' } };
+    const next = await until(() => h.sockets[1], 'the reconnect');
+    next.open();
+    next.receive({ type: 'host:challenge', roomId, nonce: newNonce() });
+    await until(() => sentOf(next, 'host:proof'), 'the proof');
+    next.receive(ready(roomId));
+    next.receive({ type: 'room:roster', participants: [admittedAs('g1', 'Ann', 'viewer', null, false)] });
+    expect(told(next)).toEqual([]);
+    // Back, it is told, though it was told before the drop.
+    next.receive(roster('viewer'));
+    expect(told(next)).toEqual([{ type: 'rpc:event', event: 'runtime:status', payload: { state: 'ready' }, guestId: 'g1' }]);
+    void run;
+  });
+
+  it('lets in again, on taking the room back, a guest whose admission the relay never had', async () => {
+    const h = editor();
+    const o = await opened(h, [{ guestId: 'g1', displayName: 'Ann', status: 'pending' }]);
+    expect(h.manager.admit(o.run, 'g1', 'copy-editor')).toEqual({ ok: true });
+    o.socket.drop(1006);
+    const next = await until(() => h.sockets[1], 'the reconnect');
+    next.open();
+    next.receive({ type: 'host:challenge', roomId: o.roomId, nonce: newNonce() });
+    await until(() => sentOf(next, 'host:proof'), 'the proof');
+    next.receive(ready(o.roomId));
+    // The relay still has her waiting.
+    next.receive({ type: 'room:roster', participants: [{ guestId: 'g1', displayName: 'Ann', status: 'pending' }] });
+    expect(next.sent.filter((f) => f.type === 'guest:admit')).toEqual([
+      { type: 'guest:admit', guestId: 'g1', role: 'copy-editor', guestExpiresAt: null }
+    ]);
+    next.receive(roster('copy-editor'));
+    call(next, 'q1', 'project.snapshot');
+    expect(await answerTo(next, 'q1')).toMatchObject({ ok: true });
   });
 
   it('lets a guest in once: a second admission before the relay answers the first is refused', async () => {

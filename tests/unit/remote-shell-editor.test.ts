@@ -1160,20 +1160,50 @@ describe('text the guest typed when the session ends without them (#1462)', () =
     emit('remote:state', admitted({ role: 'viewer' }));
     expect(kept()).toEqual([{ label: 'Rename Home', text: 'Repairs while you wait', project: 'Acme', why, uncertain: true }]);
     // Made an editor and a viewer again before the host answers: the edit is kept once, not again.
-    remoteSnapshot = live(9);
-    emit('remote:state', admitted({ role: 'collaborator' }));
-    await flush();
-    store.setState({ snapshot: events.changed.at(-1) });
+    const reopen = async (revision: number) => {
+      remoteSnapshot = live(revision);
+      emit('remote:state', admitted({ role: 'collaborator' }));
+      await flush();
+      store.setState({ snapshot: events.changed.at(-1) });
+    };
+    await reopen(9);
     emit('remote:state', admitted({ role: 'viewer' }));
     expect(kept()).toHaveLength(1);
-    // Its answer, coming now, belongs to a time gone: said already, and nothing of it reaches the editor.
+    // An editor once more, with the project open again, when the answer comes: it is of a time gone, so it says it was
+    // said already, and nothing of it reaches the editor or asks the host for the project again.
+    await reopen(10);
     const changes = events.changed.length;
-    answer(APPLIED);
+    const asked = calls.snapshots.length;
+    answer({ ...APPLIED, revision: 12 });
     expect(await applying).toMatchObject({
       ok: false,
       error: { code: 'CANCELLED', message: expect.stringMatching(/made you a viewer/), details: store.SAID_ELSEWHERE }
     });
+    await flush();
     expect(events.changed).toHaveLength(changes);
+    expect(calls.snapshots).toHaveLength(asked);
+  });
+
+  it('goes on showing the host’s preview to a viewer made an editor until the project comes (#4324)', async () => {
+    const events = listen();
+    // A viewer is answered nothing, as the main process answers it (it never asks the host).
+    remoteSnapshot = null;
+    session.applyRemoteState(admitted({ role: 'viewer' }));
+    await flush();
+    expect(events.changed).toEqual([]);
+    expect(session.showsRemotePreview(store.getState())).toBe(true);
+    // Made a collaborator, the project is asked for again, and takes its time.
+    let send: (live: LiveProjectSnapshot) => void = () => undefined;
+    remoteSnapshot = new Promise<LiveProjectSnapshot>((r) => (send = r)) as never;
+    session.applyRemoteState(admitted({ role: 'collaborator' }));
+    await flush();
+    expect(calls.snapshots).toEqual(['join-1', 'join-1']);
+    expect(session.showsRemotePreview(store.getState())).toBe(true);
+    send(live(7));
+    await flush();
+    store.setState({ snapshot: events.changed.at(-1) });
+    expect(session.showsRemotePreview(store.getState())).toBe(false);
+    expect(session.isRemoteShell(store.getState())).toBe(true);
   });
 
   it('says an edit on its way may have reached the host, and says it only once', async () => {

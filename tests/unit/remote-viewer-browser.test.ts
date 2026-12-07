@@ -59,13 +59,21 @@ const BRIDGE = `
  */
 const PREVIEW_PAGE = (path: string) => `<!doctype html><meta charset="utf-8"><title>${path}</title>
 <body><h1>Page ${path}</h1><a id="about" href="/about">About</a>
+<button id="tab" type="button">Team</button>
 <script>
+  const say = (type, payload) =>
+    parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: 'd1.0', revision: 0, type, payload }, '*');
+  // A page that moves without loading again (a tab, a filter) says where it is now.
+  document.getElementById('tab').addEventListener('click', () => {
+    history.pushState(null, '', '/team-tab');
+    say('navigated', { path: location.pathname });
+  });
   window.__mode = null;
   window.addEventListener('message', (e) => {
     const m = e.data;
     if (m && m.sessionId === window.name && m.type === 'mode') window.__mode = m.payload.mode;
   });
-  if (window.name) parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: 'd1.0', revision: 0, type: 'ready', payload: { path: location.pathname, title: document.title } }, '*');
+  if (window.name) say('ready', { path: location.pathname, title: document.title });
 </script>`;
 
 async function bundle(): Promise<{ script: string; styles: string }> {
@@ -172,9 +180,11 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
     previewLoads = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-    await page.route(`${PREVIEW}/**`, (route) => {
+    await page.route(`${PREVIEW}/**`, async (route) => {
       const path = new URL(route.request().url()).pathname;
       previewLoads.push(path);
+      // A page the preview takes its time over.
+      if (path.startsWith('/slow')) await new Promise((r) => setTimeout(r, 3000));
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: PREVIEW_PAGE(path) });
     });
     await page.route(`${SITE}/**`, (route) => {
@@ -186,7 +196,7 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
         body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__remote = ${JSON.stringify(remote)}; window.__presence = ${JSON.stringify(presence)}; window.__notes = ${JSON.stringify(NOTES)};
           window.__answer = (path, args) => {
             if (path === 'remote.notes') return window.__notes;
-            if (path === 'remote.addNote') return { ok: true };
+            if (path === 'remote.addNote') return window.__holdNote ? new Promise(() => {}) : { ok: true };
             return null;
           };</script><script src="/app.js"></script>`
       });
@@ -204,6 +214,21 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
         )
       );
   const frameName = () => page.locator('.remote-viewer-stage iframe').getAttribute('name');
+  /** The host goes to `previewPath`, as its presence says. */
+  const hostMoves = (previewPath: string) =>
+    page.evaluate(
+      (at) =>
+        (globalThis as unknown as { __store: { setState(s: unknown): void } }).__store.setState({
+          remotePresence: {
+            joinId: 'join-1',
+            host: { pageId: null, viewportWidth: 1280, selection: null, previewPath: at },
+            guests: {},
+            activity: {}
+          }
+        }),
+      previewPath
+    );
+  const noteLabel = () => page.locator('.remote-viewer-note-form label').textContent();
   const previewFrame = async () => page.frame({ name: (await frameName())! })!;
 
   it('shows the host’s preview in the visitor’s mode, follows the viewer’s navigation and loads it again on each change', async () => {
@@ -211,6 +236,8 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
     expect(await page.getByRole('heading', { name: 'Harbour Lane Studio', level: 1 }).count()).toBe(1);
     expect(await page.textContent('.remote-viewer-bar .remote-pill')).toMatch(/^Viewer · /);
     expect(await page.getByRole('button', { name: 'Leave session' }).count()).toBe(1);
+    // A viewer has no project on its way.
+    expect(await page.locator('.remote-viewer-banner').count()).toBe(0);
     // The frame is the canvas's own kind: named for its bridge, and as sandboxed.
     const frame = page.locator('.remote-viewer-stage iframe');
     expect(await frame.getAttribute('src')).toBe(`${PREVIEW}/`);
@@ -231,6 +258,11 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
     await page.waitForTimeout(300);
     expect(previewLoads).toEqual(['/', '/about']);
     expect(await frame.getAttribute('src')).toBe(`${PREVIEW}/`);
+    // The page moves without loading again: it is there now, and nothing is loaded.
+    await (await previewFrame()).click('#tab');
+    await expect.poll(noteLabel).toBe('Leave a note on this page (/team-tab)');
+    await page.waitForTimeout(300);
+    expect(previewLoads).toEqual(['/', '/about']);
     const before = await frameName();
     await page.evaluate(() => {
       const store = (globalThis as unknown as { __store: { getState(): { remoteReload: { seq: number } }; setState(s: unknown): void } })
@@ -238,8 +270,8 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
       store.setState({ remoteReload: { seq: store.getState().remoteReload.seq + 1, revision: 9 } });
     });
     await expect.poll(frameName).not.toBe(before);
-    expect(await frame.getAttribute('src')).toBe(`${PREVIEW}/about`);
-    await expect.poll(() => previewLoads).toEqual(['/', '/about', '/about']);
+    expect(await frame.getAttribute('src')).toBe(`${PREVIEW}/team-tab`);
+    await expect.poll(() => previewLoads).toEqual(['/', '/about', '/team-tab']);
     await expect
       .poll(async () => (await previewFrame()).evaluate(() => (globalThis as unknown as { __mode: string }).__mode))
       .toBe('preview');
@@ -320,6 +352,39 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
         kept ? [{ label: 'Note', text: 'The map pin is in the wrong street', why: ending.message, project: 'Harbour Lane Studio' }] : []
       );
     });
+
+  it('keeps a note on its way when the session ends as one that may have reached the host', async () => {
+    await open();
+    await page.evaluate(() => ((globalThis as unknown as { __holdNote: boolean }).__holdNote = true));
+    await expect.poll(noteLabel).toBe('Leave a note on this page (/)');
+    await page.locator('.remote-viewer-note-form textarea').fill('The phone number is out of date');
+    await page.getByRole('button', { name: 'Send note' }).click();
+    await page.evaluate(() =>
+      (globalThis as unknown as { __store: { setState(s: unknown): void } }).__store.setState({
+        remote: { phase: 'idle', ended: { reason: 'ended', message: 'The host ended the live session.' } }
+      })
+    );
+    await expect.poll(() => page.locator('.remote-viewer').count()).toBe(0);
+    const unsent = await page.evaluate(
+      () =>
+        (globalThis as unknown as { __store: { getState(): { unsentTexts: Array<Record<string, unknown>> } } }).__store.getState()
+          .unsentTexts
+    );
+    expect(unsent).toMatchObject([{ label: 'Note', text: 'The phone number is out of date', uncertain: true }]);
+  });
+
+  it('keeps the spinner over a page still on its way, and a note left meanwhile is on it', async () => {
+    await open();
+    await page.locator('.remote-viewer-stage iframe.shown').waitFor();
+    // The host goes to a page the preview takes its time over, just after the first one loaded.
+    await hostMoves('/slow');
+    await expect.poll(() => page.locator('.remote-viewer-loading').count()).toBe(1);
+    expect(await noteLabel()).toBe('Leave a note on this page (/slow)');
+    // Past the time the page before it had to say it was ready: the one still loading is not shown for it.
+    await page.waitForTimeout(1800);
+    expect(await page.locator('.remote-viewer-loading').count()).toBe(1);
+    await page.locator('.remote-viewer-stage iframe.shown').waitFor({ timeout: 5000 });
+  });
 
   it('says the project is on its way to a guest made more than a viewer, or too large to come, over the preview', async () => {
     await open(admitted({ role: 'copy-editor' }));

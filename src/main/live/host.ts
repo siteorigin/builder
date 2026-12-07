@@ -460,6 +460,11 @@ interface Run {
   /** The admitted guests the host's presence was last sent with them listed, so a newcomer is sent it once. */
   presentedTo: Set<string>;
   /**
+   * The viewers, there now, told what the preview is doing since they arrived, were made viewers or the room was taken
+   * back (#4324): a viewer has no project to read it from, and a change of it is sent only once, to those there then.
+   */
+  viewersTold: Set<string>;
+  /**
    * The latest end asked for that the relay has not confirmed yet (and when, monotonic), so a second extension is
    * never earlier than the first: the relay applies them in order.
    */
@@ -646,6 +651,7 @@ export class LiveHostManager {
       reloadDue: false,
       publishedRevision: null,
       presentedTo: new Set(),
+      viewersTold: new Set(),
       asked: null,
       announced: new Set(),
       hostPresence: null,
@@ -1024,6 +1030,9 @@ export class LiveHostManager {
     }
     // Ending: nobody is let in or told about any more.
     if (run.phase === 'stopping') return;
+    // Whatever changed while the room was away reached no viewer.
+    if (first && conn.kind === 'reclaim') run.viewersTold.clear();
+    this.tellViewers(run, conn);
     if (!first) {
       this.publish();
       this.presentToNewcomers(run, conn);
@@ -1249,16 +1258,26 @@ export class LiveHostManager {
     const fresh = admitted.filter((id) => !run.presentedTo.has(id));
     run.presentedTo = new Set(admitted);
     if (fresh.length && run.hostPresence?.selection) this.sendOn(conn, { type: 'presence:update', presence: run.hostPresence });
-    // What the preview is doing now, which a change of it tells only those already in. Anyone else reads it with the
-    // project it asks for on arriving; a viewer has no project to read it from (#4324), and one let in while the preview
-    // had a problem, or back after it was fixed, would show the wrong one.
-    const runtime = fresh.length ? this.ctx.guestSnapshot?.(run.workspaceKey)?.runtime : undefined;
-    if (runtime)
-      for (const guestId of fresh) {
-        const grant = this.grantOf(run, guestId);
-        if (!('code' in grant) && !readsProject(grant.role))
-          this.sendOn(conn, { type: 'rpc:event', event: 'runtime:status', payload: runtime, guestId });
-      }
+  }
+
+  /**
+   * Each viewer the roster shows there, and not told since it arrived or was made a viewer, hears what the preview is
+   * doing now (#4324). Anyone else reads it with the project it asks for; a viewer has none to read it from, and one let
+   * in while the preview had a problem, or back after it was fixed, would show the wrong one. One away is told again
+   * once back: it heard nothing meanwhile.
+   */
+  private tellViewers(run: Run, conn: Connection): void {
+    const viewers: string[] = [];
+    for (const p of run.room!.participants) {
+      if (p.status !== 'admitted' || !p.connected) continue;
+      const grant = this.grantOf(run, p.guestId);
+      if (!('code' in grant) && !readsProject(grant.role)) viewers.push(p.guestId);
+    }
+    const untold = viewers.filter((id) => !run.viewersTold.has(id));
+    const runtime = untold.length ? this.ctx.guestSnapshot?.(run.workspaceKey)?.runtime : undefined;
+    for (const guestId of runtime ? untold : [])
+      this.sendOn(conn, { type: 'rpc:event', event: 'runtime:status', payload: runtime, guestId });
+    run.viewersTold = new Set(runtime ? viewers : viewers.filter((id) => run.viewersTold.has(id)));
   }
 
   /** The latest revision the preview is known to serve: what it last published, as the editor or this session heard it. */
@@ -1363,7 +1382,15 @@ export class LiveHostManager {
           resend({ type: 'guest:kick', guestId: p.guestId });
           continue;
         }
-        if (p.status !== 'admitted') continue;
+        if (p.status !== 'admitted') {
+          // Let in by a command the relay never had: let in again, as the host decided, or not at all once too late.
+          const grant = p.status === 'pending' ? run.grants.get(p.guestId) : undefined;
+          if (!grant) continue;
+          const until = checkGuestExpiry(grant.guestExpiresAt, room.expiresAt, now);
+          if (until.ok) resend({ type: 'guest:admit', guestId: p.guestId, role: grant.role, guestExpiresAt: until.expiresAt });
+          else run.grants.delete(p.guestId);
+          continue;
+        }
         const grant = run.grants.get(p.guestId);
         // In the room with nothing the host let it in with: let go.
         if (!grant) {

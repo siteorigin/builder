@@ -849,9 +849,9 @@ export function remoteApi(joinId: string): RemoteApi {
           // project that does not come in time, or an edit refused as out of date, is read from the host as it is now.
           // Tried a few times over: a change event lost and a read that failed should not leave the caller without it.
           if (result.ok)
-            for (let tries = 0; tries < 3 && !gone() && !(await arrival(entry, result.revision)); tries++)
+            for (let tries = 0; tries < 3 && !gone() && !(await arrival(entry, result.revision)) && !gone(); tries++)
               if (await refreshFrom(entry)) break;
-          if (!result.ok && result.error.code === 'STALE_REVISION') await refreshFrom(entry);
+          if (!result.ok && result.error.code === 'STALE_REVISION' && !gone()) await refreshFrom(entry);
           if (gone()) return endedFirst(entry, sending);
           return remoteApplyResult(result, revision());
         } finally {
