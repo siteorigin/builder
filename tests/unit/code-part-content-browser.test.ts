@@ -349,7 +349,11 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
   it('has the canvas mark the part chosen in Style → Part, follow the menu, and let go of it (#4179)', async () => {
     const marked = () =>
       page.evaluate(() =>
-        (globalThis as unknown as { marked: () => { stylePart: { selection: ElementRef; part: string } | null; selection: ElementRef | null } }).marked()
+        (
+          globalThis as unknown as {
+            marked: () => { stylePart: { selection: ElementRef; part: string } | null; selection: ElementRef | null };
+          }
+        ).marked()
       );
     await show(section, state, 'style');
     await open('style');

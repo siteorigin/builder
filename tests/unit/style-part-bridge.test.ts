@@ -74,7 +74,13 @@ describe.skipIf(!browserInstalled)('the part a placement’s Style edits, in the
   it('reports every element of the part shown, while the selection stays the whole placement', async () => {
     await post('track', { selected: pricing, part: 'card', hovered: null, slots: [], marks: [] });
     // The copy hidden at this width has no box; the other placement's card is not this one's.
-    await expect.poll(partReported).toEqual({ part: 'card', boxes: [[200, 100], [210, 100]] });
+    await expect.poll(partReported).toEqual({
+      part: 'card',
+      boxes: [
+        [200, 100],
+        [210, 100]
+      ]
+    });
     expect(sizes((await last())!.selected)).toEqual([[700, 500]]);
   });
 
@@ -94,7 +100,13 @@ describe.skipIf(!browserInstalled)('the part a placement’s Style edits, in the
 
   it('reports no part in Preview', async () => {
     await post('track', { selected: pricing, part: 'card', hovered: null, slots: [], marks: [] });
-    await expect.poll(partReported).toEqual({ part: 'card', boxes: [[200, 100], [210, 100]] });
+    await expect.poll(partReported).toEqual({
+      part: 'card',
+      boxes: [
+        [200, 100],
+        [210, 100]
+      ]
+    });
     await post('mode', { mode: 'preview' });
     await expect.poll(async () => (await last())?.stylePart ?? null).toBeNull();
     await post('mode', { mode: 'edit' });

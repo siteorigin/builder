@@ -118,7 +118,12 @@ export function sendRects() {
   // hidden at this width has no box.
   const stylePart =
     bridge.mode === 'edit' && bridge.selected && bridge.selectedPart
-      ? { part: bridge.selectedPart, boxes: findAll({ ...bridge.selected, part: bridge.selectedPart, partItem: '' }).map(rectOf).filter(Boolean) }
+      ? {
+          part: bridge.selectedPart,
+          boxes: findAll({ ...bridge.selected, part: bridge.selectedPart, partItem: '' })
+            .map(rectOf)
+            .filter(Boolean)
+        }
       : null;
   // The marked text an Edit text from the editor's controls begins on (selectedTexts), when there is any.
   const texts = first >= 0 && bridge.selected.slot === undefined ? selectedTexts(selEls[first]) : [];

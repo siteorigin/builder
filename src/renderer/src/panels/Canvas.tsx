@@ -3998,7 +3998,12 @@ export function Canvas() {
     // The part the Inspector's Style edits, each element of it: drawn only from a report measured for this selection
     // and this part, so a late one for the last never marks the wrong thing (#4179).
     const partBoxes =
-      mode === 'edit' && !stylesOpen && !staleFrame && stylePartShown && stylePart && stylePart.key === stylePartKey(descFor(selection), stylePartShown)
+      mode === 'edit' &&
+      !stylesOpen &&
+      !staleFrame &&
+      stylePartShown &&
+      stylePart &&
+      stylePart.key === stylePartKey(descFor(selection), stylePartShown)
         ? stylePart.boxes.map(toBox)
         : [];
     const hovering = hover && !sameRef(hover, selection) && !reorder && !dragging && !menu.isOpen;
