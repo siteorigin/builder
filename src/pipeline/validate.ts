@@ -2853,6 +2853,8 @@ const GRAMMAR_PROPS = new Set([
   'backdropBlur',
   'gridAutoFlow',
   'gridAutoRows',
+  'gridTemplateAreas',
+  'gridArea',
   'mixBlendMode',
   'outlineStyle',
   'outlineWidth',

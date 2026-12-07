@@ -24,9 +24,10 @@ import { findParent } from '@engine/tree';
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { isCardLink, isCarouselTrack } from '@engine/card-links';
 import { treeFor } from '@shared/model';
+import { gridAreaNames } from '@shared/grid-areas';
 
 /** The styles that place an item in its parent grid. */
-export const GRID_CHILD_PROPS: readonly string[] = ['columnStart', 'columnSpan', 'rowSpan'];
+export const GRID_CHILD_PROPS: readonly string[] = ['columnStart', 'columnSpan', 'rowSpan', 'gridArea'];
 
 /** The layouts whose items `order` moves: a grid, and a vertical or horizontal stack. */
 const ORDERED_LAYOUTS: readonly string[] = ['grid', 'stack', 'row'];
@@ -176,6 +177,39 @@ function inQueryContainer(walk: Walk, frame: Frame, nodeId: string, depth = 0): 
   return inQueryContainer(walk, frame, node.id, depth + 1);
 }
 
+/**
+ * Calls `visit` with the rules of each element that renders directly around a node (a slot can show in more than one
+ * place of a design), until one returns true. Repeats and slot outlets render no element of their own, so the walk goes
+ * on past them; a design's root renders where its placement sits.
+ */
+function someParentBox(
+  walk: Walk,
+  frame: Frame,
+  nodeId: string,
+  visit: (layers: StyleLayer[], frame: Frame, node: GraphNode) => boolean,
+  depth = 0
+): boolean {
+  if (depth > MAX_DEPTH) return false;
+  const parent = findParent(frame.tree, nodeId);
+  if (!parent) return false;
+  if (parent.parentId === null)
+    return !!frame.outer && !!frame.placement && someParentBox(walk, frame.outer, frame.placement.id, visit, depth + 1);
+  const node = nodeOf(frame.tree, parent.parentId);
+  if (!node) return false;
+  const section = node.kind === 'instance' ? sectionContent(walk, node, parent.slot) : null;
+  if (node.kind === 'element' || section) return visit(section ?? boxLayers(walk, frame, node), frame, node);
+  if (node.kind === 'repeat' || node.kind === 'slot') return someParentBox(walk, frame, node.id, visit, depth + 1);
+  if (node.kind !== 'instance') return false;
+  // Content in a placement's slot renders where the placement's design shows that slot.
+  const design = inside(walk, frame, node);
+  return (
+    !!design &&
+    Object.values(design.tree.nodes).some(
+      (n) => n.kind === 'slot' && n.slot === parent.slot && someParentBox(walk, design, n.id, visit, depth + 1)
+    )
+  );
+}
+
 /** Whether the element that renders directly around a node has one of `wanted` layouts at any of `sizes`. */
 function parentLayoutIs(
   walk: Walk,
@@ -183,21 +217,9 @@ function parentLayoutIs(
   nodeId: string,
   wanted: readonly string[],
   sizes: ReadonlyArray<'phone' | 'tablet' | 'desktop'>,
-  depth = 0,
   ranged = false
 ): boolean {
-  if (depth > MAX_DEPTH) return false;
-  const parent = findParent(frame.tree, nodeId);
-  if (!parent) return false;
-  if (parent.parentId === null) {
-    // A design's root renders where its placement sits.
-    return !!frame.outer && !!frame.placement && parentLayoutIs(walk, frame.outer, frame.placement.id, wanted, sizes, depth + 1, ranged);
-  }
-  const node = nodeOf(frame.tree, parent.parentId);
-  if (!node) return false;
-  const section = node.kind === 'instance' ? sectionContent(walk, node, parent.slot) : null;
-  if (node.kind === 'element' || section) {
-    const layers = section ?? boxLayers(walk, frame, node);
+  return someParentBox(walk, frame, nodeId, (layers, at, node) => {
     const styles = cascadeStyles(layers);
     const is = (layout: unknown) => typeof layout === 'string' && wanted.includes(layout);
     if (sizes.some((size) => is(styles[size]?.layout))) return true;
@@ -206,20 +228,9 @@ function parentLayoutIs(
     // nothing until the parent stacks, and which widths a screen size reaches cannot be told here.
     return (
       sizes.some((size) => CONTAINER_SCOPES.some((c) => is(styleWinnerInRange(layers, size, c, 'layout')?.value))) &&
-      (wanted === ORDERED_LAYOUTS || (ranged && inQueryContainer(walk, frame, node.id)))
+      (wanted === ORDERED_LAYOUTS || (ranged && inQueryContainer(walk, at, node.id)))
     );
-  }
-  // Repeats and slot outlets render no element of their own.
-  if (node.kind === 'repeat' || node.kind === 'slot') return parentLayoutIs(walk, frame, node.id, wanted, sizes, depth + 1, ranged);
-  if (node.kind !== 'instance') return false;
-  // Content in a placement's slot renders where the placement's design shows that slot.
-  const design = inside(walk, frame, node);
-  return (
-    !!design &&
-    Object.values(design.tree.nodes).some(
-      (n) => n.kind === 'slot' && n.slot === parent.slot && parentLayoutIs(walk, design, n.id, wanted, sizes, depth + 1, ranged)
-    )
-  );
+  });
 }
 
 /** Whether an element holds a picture its own action could open: one of its images, outside lists and components. */
@@ -253,8 +264,25 @@ function wrapped(state: ProjectState, tree: NodeTree, node: GraphNode, depth = 0
  * a code component.
  */
 function isChildOf(wanted: readonly string[], state: ProjectState, ref: ElementRef, scope: StyleScope, look?: EditedLook): boolean {
+  const at = styledNode(state, ref, look);
+  // A container width applies at whichever screen size the element sits in a container that wide, so any counts.
+  return (
+    !!at &&
+    parentLayoutIs(
+      at.walk,
+      at.frame,
+      at.node.id,
+      wanted,
+      scope === 'base' || isContainerScope(scope) ? ['phone', 'tablet', 'desktop'] : [scope],
+      isContainerScope(scope)
+    )
+  );
+}
+
+/** The node `ref` styles, in the tree that holds it; null where it renders no box of its own or cannot be told. */
+function styledNode(state: ProjectState, ref: ElementRef, look?: EditedLook): { walk: Walk; frame: Frame; node: GraphNode } | null {
   const tree = treeFor(state, ref.owner);
-  if (!tree) return false;
+  if (!tree) return null;
   const walk: Walk = { state, look, itemId: ref.itemPath?.[ref.itemPath.length - 1] };
   const owner =
     ref.owner.kind === 'component' && Object.hasOwn(state.components, ref.owner.id) ? state.components[ref.owner.id] : undefined;
@@ -262,22 +290,34 @@ function isChildOf(wanted: readonly string[], state: ProjectState, ref: ElementR
   for (const id of ref.instancePath) {
     const placement = nodeOf(frame.tree, id);
     const next = placement?.kind === 'instance' ? inside(walk, frame, placement) : null;
-    if (!next) return false;
+    if (!next) return null;
     frame = next;
   }
   const node = nodeOf(frame.tree, ref.nodeId);
-  if (!node || node.kind === 'repeat' || node.kind === 'slot' || wrapped(state, frame.tree, node)) return false;
-  // A container width applies at whichever screen size the element sits in a container that wide, so any counts.
-  return parentLayoutIs(
-    walk,
-    frame,
-    node.id,
-    wanted,
-    scope === 'base' || isContainerScope(scope) ? ['phone', 'tablet', 'desktop'] : [scope],
-    0,
-    isContainerScope(scope)
-  );
+  if (!node || node.kind === 'repeat' || node.kind === 'slot' || wrapped(state, frame.tree, node)) return null;
+  return { walk, frame, node };
 }
+
+/**
+ * The named areas of the grid the element `ref` styles sits directly in, at the sizes an edit at `scope` reaches: All
+ * sizes reaches tablet and desktop only, as a Grid area set there applies from tablet up (and so do areas). Names come
+ * in the order the grid first gives them, each once.
+ */
+export function gridAreasAround(state: ProjectState, ref: ElementRef, scope: StyleScope, look?: EditedLook): string[] {
+  const at = styledNode(state, ref, look);
+  if (!at) return [];
+  const sizes = scope === 'base' ? (['tablet', 'desktop'] as const) : isContainerScope(scope) ? SIZES : ([scope] as const);
+  const names = new Set<string>();
+  someParentBox(at.walk, at.frame, at.node.id, (layers) => {
+    const styles = cascadeStyles(layers);
+    for (const size of sizes)
+      if (styles[size]?.layout === 'grid') for (const name of gridAreaNames(styles[size]?.gridTemplateAreas)) names.add(name);
+    return false;
+  });
+  return [...names];
+}
+
+const SIZES = ['phone', 'tablet', 'desktop'] as const;
 
 /** Whether the element `ref` styles is a direct item of a grid, so its column and row placement does something. */
 export function isGridChild(state: ProjectState, ref: ElementRef, scope: StyleScope, look?: EditedLook): boolean {

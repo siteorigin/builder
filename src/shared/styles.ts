@@ -2,6 +2,7 @@ import { isFocusValue } from './focus';
 import { HEX_COLOR_RE, isNamedColor } from './color-names';
 import { backgroundImageError, canonicalBackgroundImage, isBackgroundImageValue } from './background-image';
 import { canonicalFilter, filterCss, filterError, isFilterLength, isFilterValue } from './filters';
+import { areaNameError, canonicalGridAreas, parseGridAreas } from './grid-areas';
 import type {
   ComponentDefinition,
   ContainerScope,
@@ -41,7 +42,9 @@ export type StyleValueKind =
   | 'css'
   | 'tracks'
   | 'media'
-  | 'filter';
+  | 'filter'
+  | 'areas'
+  | 'area';
 
 export interface StylePropDef {
   id: string;
@@ -115,6 +118,10 @@ const GRID_TEMPLATE_HELP =
   'Overrides Columns. A preset, or your own list of up to 12 column widths: fr shares, lengths, auto, minmax(min, max) and repeat(count, …), ' +
   'such as "16rem 1fr 14rem" or "2fr repeat(2, 1fr)". For as many columns as fit, give the narrowest a column may get: ' +
   '"repeat(auto-fit, minmax(18rem, 1fr))", or auto-fill to keep empty columns. Applies from tablet up unless a phone value is set.';
+
+const GRID_AREAS_HELP =
+  'Named regions of this grid, each a rectangle of cells, that its items take by name with Grid area whatever their order in the page. ' +
+  'Columns the areas reach past the column sizes are sized to fit their content. Applies from tablet up unless a phone value is set.';
 
 const GRID_AUTO_ROWS_HELP =
   'How tall the rows a grid makes for its items are. A preset, or one row size: a length, auto, min-content, max-content, 1fr or minmax(min, max) with a min that is not fr, ' +
@@ -277,6 +284,14 @@ export const STYLE_PROPS: StylePropDef[] = [
     ]
   },
   {
+    id: 'gridTemplateAreas',
+    label: 'Named areas',
+    group: 'layout',
+    kind: 'areas',
+    placeholder: '"hero hero" "side main"',
+    description: GRID_AREAS_HELP
+  },
+  {
     id: 'containerType',
     label: 'Query container',
     group: 'layout',
@@ -322,6 +337,16 @@ export const STYLE_PROPS: StylePropDef[] = [
     advanced: true,
     description: 'Rows this takes up inside a grid, for a tall featured card. Applies from tablet up unless a phone value is set.',
     options: Array.from({ length: MAX_ROW_SPAN }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))
+  },
+  {
+    id: 'gridArea',
+    label: 'Grid area',
+    group: 'layout',
+    kind: 'area',
+    advanced: true,
+    placeholder: 'main',
+    description:
+      'The named area of its grid this fills, wherever it comes in the page; Auto places it by its order again. Reading and keyboard order do not change. Column start, Column span and Row span set alongside it still move its edges. Applies from tablet up unless a phone value is set.'
   },
   {
     id: 'alignSelf',
@@ -917,7 +942,7 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
   // A box that holds content can show a picture behind it.
   const boxAppearance = ['color', 'background', 'backgroundImage', ...borders, ...RADII, 'shadow', 'opacity', 'backdropBlur', ...effects];
   // How an item sits inside a grid or stack parent.
-  const child = ['columnStart', 'columnSpan', 'rowSpan', 'alignSelf', 'flexGrow', 'flexShrink', 'order'];
+  const child = ['columnStart', 'columnSpan', 'rowSpan', 'gridArea', 'alignSelf', 'flexGrow', 'flexShrink', 'order'];
   const placed = ['position', 'inset', 'zIndex'];
   const motion = ['translateX', 'translateY', 'scale', 'rotate', 'transformOrigin', 'transition', 'transitionDuration', 'transitionEasing'];
   const end = [...motion, 'hidden', 'customCss'];
@@ -995,6 +1020,7 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
         'gridTemplate',
         'gridAutoFlow',
         'gridAutoRows',
+        'gridTemplateAreas',
         'containerType',
         'align',
         'justify',
@@ -1107,6 +1133,7 @@ const COLUMN_CONTROLS = [
   'gridTemplate',
   'gridAutoFlow',
   'gridAutoRows',
+  'gridTemplateAreas',
   'gap',
   'rowGap',
   'columnGap',
@@ -2178,6 +2205,15 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
     return linkShapeError(propId, value);
   }
   const s = String(value).trim();
+  // A matrix of areas is quoted, which no other style value is: read by its own grammar.
+  if (def.kind === 'areas') {
+    if (typeof value !== 'string') return `${def.label} must be text, such as ${def.placeholder}.`;
+    const rows = parseGridAreas(s);
+    return typeof rows === 'string' ? rows : null;
+  }
+  // Auto places the item as its order says, over an area set elsewhere.
+  if (def.kind === 'area')
+    return typeof value !== 'string' ? `${def.label} must be an area's name.` : s === 'auto' ? null : areaNameError(s);
   if (def.kind === 'css') return typeof value === 'string' ? parseCustomCss(s).error : `${def.label} must be text.`;
   if (def.kind === 'color' && typeof value === 'string') {
     // A picture is never a colour: a background has a picture of its own.
@@ -2281,9 +2317,11 @@ const CHECKED_AT_OUTPUT = new Set([
   'gridTemplate',
   'gridAutoFlow',
   'gridAutoRows',
+  'gridTemplateAreas',
   'columnStart',
   'columnSpan',
   'rowSpan',
+  'gridArea',
   'alignSelf',
   'flexGrow',
   'flexShrink',
@@ -2375,6 +2413,12 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
       const size = parseRowSize(v);
       return size ? [`grid-auto-rows: ${size}`] : [];
     }
+    case 'gridTemplateAreas': {
+      const areas = canonicalGridAreas(v);
+      return areas ? [`grid-template-areas: ${areas}`] : [];
+    }
+    case 'gridArea':
+      return [`grid-area: ${v}`];
     case 'columnStart':
       return [`${COLUMN_LINE_VAR}: ${value === 'auto' ? 'auto' : Number(value)}`, COLUMN_START_DECL];
     case 'columnSpan':
@@ -2700,6 +2744,8 @@ export function wideOnlyStyle(prop: string, value: unknown, wideColumns = false)
   if (prop === 'rowSpan') return n > 1;
   // Column sizes for all sizes are uneven or as-many-as-fit tracks: a phone keeps its own column count.
   if (prop === 'gridTemplate') return true;
+  // Areas for all sizes are a wide layout too, and so is an item placed in one: a phone keeps its own grid.
+  if (prop === 'gridTemplateAreas' || prop === 'gridArea') return true;
   if (!wideColumns) return false;
   return prop === 'columns' && n > 1;
 }
@@ -2807,7 +2853,7 @@ export function winningRival(prop: string, scope: string, styles: ResponsiveStyl
  * win, custom CSS after the named properties, and visibility last so it can override the display a layout sets.
  */
 export function styleDeclOrder(prop: string): number {
-  return prop === 'textStyle' || prop === 'gap' ? 0 : prop === 'customCss' ? 2 : prop === 'hidden' ? 3 : 1;
+  return prop === 'textStyle' || prop === 'gap' || prop === 'gridArea' ? 0 : prop === 'customCss' ? 2 : prop === 'hidden' ? 3 : 1;
 }
 
 /**
@@ -2980,7 +3026,8 @@ const SHORTHANDS: Record<string, string[]> = {
   paddingInline: ['paddingInlineStart', 'paddingInlineEnd'],
   marginInline: ['marginInlineStart', 'marginInlineEnd'],
   border: ['borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd'],
-  radius: RADIUS_CORNERS
+  radius: RADIUS_CORNERS,
+  gridArea: ['columnStart', 'columnSpan', 'rowSpan']
 };
 
 /** The CSS properties one style property's declarations set (custom properties left out). */
@@ -3010,6 +3057,7 @@ const SHORTHAND_SETS: Record<string, string[]> = {
   'place-content': ['align-content', 'justify-content'],
   'place-self': ['align-self', 'justify-self'],
   'flex-flow': ['flex-direction', 'flex-wrap'],
+  'grid-area': ['grid-row', 'grid-column', 'grid-row-start', 'grid-row-end', 'grid-column-start', 'grid-column-end'],
   columns: ['column-count', 'column-width']
 };
 

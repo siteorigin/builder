@@ -1177,4 +1177,111 @@
   .style-footer .style-footer-every:hover {
     color: var(--text);
   }
+
+  /* A grid's named areas (#4599): a count with Add, then each area's name and cells, its editor opening beneath it. */
+  .style-areas {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+  }
+  .style-areas-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .style-areas-count {
+    flex: 1;
+    min-width: 0;
+    color: var(--text-2);
+  }
+  .style-areas > ul {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .style-areas > .style-custom-hint {
+    flex: none;
+  }
+  .style-area-open {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: baseline;
+    gap: 8px;
+    padding: 2px 4px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+  .style-area-open:hover,
+  .style-area-open[aria-expanded='true'] {
+    background: var(--panel-2);
+  }
+  .style-area-name {
+    font-family: var(--mono);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .style-area-cells {
+    flex: 1;
+    min-width: 0;
+    color: var(--text-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .style-area-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 2px 0 4px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+  }
+  .style-area-edges {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .style-area-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .style-area-field > .input {
+    width: 100%;
+  }
+  .style-area-editor > .style-custom-error {
+    flex: none;
+  }
+  .style-area-editor > .btn {
+    align-self: flex-end;
+  }
+  .style-area-pick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+  }
+  .style-area-pick > .input {
+    flex: 1 0 100%;
+  }
 }
