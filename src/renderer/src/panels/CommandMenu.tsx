@@ -585,13 +585,11 @@ export function CommandMenu() {
           icon: e.icon ? <LucideIcon name={e.icon} /> : e.kind === 'Code component' ? <Code /> : <Component />,
           inserts: true,
           ...('where' in at ? { action: `Insert ${at.where}` } : { refused: at.refused }),
-          // Resolved once the insert has landed, to what it made when it selected that (a live session's guest gets
-          // no history entry back, so the selection says).
+          // Resolved once the insert has landed, to what it made when it selected that.
           selects: async () => {
-            const before = useStore.getState().selection;
-            await insert(e.spec, e.name);
-            const after = useStore.getState().selection;
-            return after !== before ? after : null;
+            let made: ElementRef | null = null;
+            await insert(e.spec, e.name, undefined, false, (ref) => (made = ref));
+            return made;
           }
         };
       }),

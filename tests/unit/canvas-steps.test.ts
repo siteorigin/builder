@@ -10,6 +10,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { canvasStep } from '../../src/renderer/src/lib/canvas-steps';
 import { layerLists } from '../../src/renderer/src/lib/layer-rows';
+import { repeatedPartList } from '@shared/item-styles';
 
 /** A page of `sections` stacks, each holding a stack of two paragraphs: Stack > Stack > Text, Text. */
 function stacks(sections: number) {
@@ -142,6 +143,35 @@ describe('moving the selection from the canvas', () => {
     expect(go(inItem('n_name'), 'out')).toEqual(at(items, 'n_loop'));
     // Picked in no one item (from Layers), it stays every item's.
     expect(go(at(items, 'n_name'), 'next')).toEqual(at(items, 'n_role'));
+  });
+
+  it('keeps the repeated item a part was picked in, stepping to a part repeated over the same list', () => {
+    const home = createStarterState('business', 'Test Studio', false);
+    const homeId = home.site.homePageId;
+    const homeOwner: OwnerRef = { kind: 'page', id: homeId };
+    const homeLists = layerLists(home, homeId, homeOwner, null, null, null);
+    const go = (sel: ElementRef, how: Parameters<typeof canvasStep>[3]) => canvasStep(home, homeLists, sel, how);
+    // A placement whose parts, in Layers' order, have two in a row repeated over one list (a grid's cards).
+    const found = home.pages[homeId].rootIds.flatMap((id) => {
+      const n = home.pages[homeId].nodes[id];
+      if (n?.kind !== 'instance') return [];
+      const def = home.components[n.definitionId];
+      const parts: ElementRef[] = [];
+      for (let p = go(at(homeOwner, id), 'in'); p && p.instancePath[0] === id; p = go(p, 'next')) parts.push(p);
+      const list = (r: ElementRef) => (r.partId ? repeatedPartList(def, r.partId) : undefined);
+      const i = parts.findIndex((r, k) => !!list(r) && list(r) === list(parts[k + 1] ?? r) && k + 1 < parts.length);
+      return i >= 0 ? [{ id, parts, i, list }] : [];
+    });
+    expect(found.length).toBeGreaterThan(0);
+    const { id, parts, i, list } = found[0];
+    const inCard = (r: ElementRef): ElementRef => ({ ...r, itemPath: ['item-2'] });
+    // One card's part to the next, in the same card, both ways.
+    expect(go(inCard(parts[i]), 'next')).toEqual(inCard(parts[i + 1]));
+    expect(go(inCard(parts[i + 1]), 'previous')).toEqual(inCard(parts[i]));
+    // To a part not repeated over that list, every item's; out to the placement, which is the whole grid.
+    const other = parts.findIndex((r, k) => k > 0 && list(r) !== list(parts[i]));
+    if (other >= 0) expect(go(inCard(parts[other - 1]), 'next')).toEqual(parts[other]);
+    expect(go(inCard(parts[i]), 'out')).toEqual(at(homeOwner, id));
   });
 
   it('steps from the placement holding a selection no row stands for', () => {

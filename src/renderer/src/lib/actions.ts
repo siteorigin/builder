@@ -962,9 +962,16 @@ export function insertPlan(
  * change made, for an Undo beside it, once it has landed. `tile`: the Insert tile it was added from, which then takes
  * Delete and Copy for it (see claimForInsert). `checked`: the place was said beside the button (the Components tab's
  * preview, #3470), so the insert is refused if the project has moved on since, and what it made is selected only
- * while the author is still where it went and has chosen nothing else meanwhile.
+ * while the author is still where it went and has chosen nothing else meanwhile. `selected`: told what it selected, when
+ * it does (also for a live session's guest, which gets no history entry back).
  */
-export async function insert(spec: InsertSpec, label: string, tile?: unknown, checked = false): Promise<string | undefined> {
+export async function insert(
+  spec: InsertSpec,
+  label: string,
+  tile?: unknown,
+  checked = false,
+  selected?: (ref: ElementRef) => void
+): Promise<string | undefined> {
   const planned = getState().snapshot;
   const { role, at } = insertPlan(spec, planned);
   const st = planned?.state;
@@ -998,6 +1005,7 @@ export async function insert(spec: InsertSpec, label: string, tile?: unknown, ch
   if (checked && (view(now) !== view(from) || !sameRef(now.selection, from.selection))) return done?.entryId;
   if (now.mode === 'edit') markArrival(ref);
   setState({ selection: ref, ...placedPanel(getState()) });
+  selected?.(ref);
   if (now.pageId === from.pageId && now.templateMode === from.templateMode && now.definitionMode === from.definitionMode)
     claimForInsert(tile, ref);
   return done?.entryId;

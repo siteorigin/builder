@@ -53,7 +53,8 @@ const BRIDGE = `
     key === 'apply' ? async (batch) => {
       window.__applies.push(batch);
       await window.__gate;
-      return { ok: true, revision: 2, entryId: 'e' + window.__applies.length, results: batch.operations.map((op) => (op.newNodeId ? { nodeId: op.newNodeId } : {})) };
+      // A live session's guest gets no history entry back.
+      return { ok: true, revision: 2, ...(window.__guest ? {} : { entryId: 'e' + window.__applies.length }), results: batch.operations.map((op) => (op.newNodeId ? { nodeId: op.newNodeId } : {})) };
     }
     : any('project.' + String(key)) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
@@ -190,6 +191,20 @@ describe.skipIf(!browserInstalled)('focus after the command menu selects somethi
         'window.__applies[0].operations.find((op) => op.newNodeId === window.__store.getState().selection?.nodeId)?.primitive'
       )
     ).toBe('heading');
+    await expect.poll(focused).toBe('canvas');
+    await drawToolbar();
+    await expect.poll(focused).toBe('chip-edit');
+    expect(errors).toEqual([]);
+  });
+
+  it('gives the keyboard to what a guest inserts too, which no history entry comes back for', async () => {
+    await page.evaluate('window.__guest = true');
+    await openAt('insert heading', (p) =>
+      p.getByRole('group', { name: 'Insert', exact: true }).getByRole('option', { name: /^Insert Heading\b/ })
+    );
+    await page.keyboard.press('Enter');
+    await page.evaluate('window.__release()');
+    await expect.poll(modal).toBeNull();
     await expect.poll(focused).toBe('canvas');
     await drawToolbar();
     await expect.poll(focused).toBe('chip-edit');

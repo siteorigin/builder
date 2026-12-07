@@ -36,15 +36,22 @@ export function focusSelection(ref: ElementRef, ms = 3000): () => void {
   pending?.();
   const key = refKey(ref);
   const until = performance.now() + ms;
-  // Where focus was left: put on the canvas here, or put back by the dialog that closed. Anywhere else is the author's.
-  // What has gone with the dialog (its search field, focused until it unmounts) no longer counts.
+  // Where focus was left: put on the canvas here, or where it first lands outside a dialog once the hand-off has begun
+  // (the closing dialog putting it back where it was opened). Moved anywhere else after that, it is the author's.
   let held: Element | null = null;
+  const landed = (e: FocusEvent) => {
+    const t = e.target;
+    if (!(t instanceof Element) || openDialogs.some((d) => d.contains(t)) || t.closest('.toast-dismiss')) return;
+    held ??= t;
+    document.removeEventListener('focusin', landed, true);
+  };
+  document.addEventListener('focusin', landed, true);
   const moved = () => {
     const a = document.activeElement;
-    if (!a || a === document.body) return false;
-    if (held?.isConnected && a !== held) return true;
-    held = a;
-    return false;
+    if (!held || !a || a === document.body) return false;
+    // What has gone from the page (the opener, say) no longer counts: where focus is now does.
+    if (!held.isConnected) held = a;
+    return a !== held;
   };
   const still = () => {
     const s = getState();
@@ -55,6 +62,7 @@ export function focusSelection(ref: ElementRef, ms = 3000): () => void {
   let inspector: (() => void) | null = null;
   const cancel = () => {
     cancelAnimationFrame(frame);
+    document.removeEventListener('focusin', landed, true);
     inspector?.();
     if (pending === cancel) pending = null;
   };
@@ -62,11 +70,11 @@ export function focusSelection(ref: ElementRef, ms = 3000): () => void {
     if (!still()) return cancel();
     const canvas = document.querySelector<HTMLElement>(CANVAS_KEYS);
     const stop = canvas && selectionToolbarStop(canvas, key);
-    if (stop) return void (stop.focus({ preventScroll: true }), cancel());
+    if (stop) return void (cancel(), stop.focus({ preventScroll: true }));
     if (canvas && !put && canFocus(canvas)) {
-      canvas.focus({ preventScroll: true });
-      put = true;
       held = canvas;
+      put = true;
+      canvas.focus({ preventScroll: true });
     }
     // Nothing on the canvas takes it: the Inspector does.
     if (!put && (getState().mode !== 'edit' || performance.now() >= until)) {

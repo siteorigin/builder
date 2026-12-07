@@ -7,6 +7,7 @@
 import type { ElementRef, NodeTree, ProjectState } from '@shared/types';
 import { refKey } from '@shared/types';
 import { resolveRef } from '@shared/model';
+import { repeatedPartList } from '@shared/item-styles';
 import { isSelectedRow, parentOf, selectionKeysOf } from '@shared/layers';
 import { flattenLayers, isItem, parentKeyOf, type ItemRow, type LayerList } from './layer-rows';
 
@@ -45,7 +46,8 @@ function repeatsAbove(tree: NodeTree, id: string): string[] {
 
 /**
  * `to`, in the repeated item `from` was picked in as far as `to` is inside it (a card's title to its text, in the same
- * card), as the breadcrumb keeps it. Inside a repeat `from` is not in, it is every item's, as Layers selects it.
+ * card), as the breadcrumb and the Inspector's steps between parts keep it. Inside a repeat `from` is not in, it is
+ * every item's, as Layers selects it.
  */
 function inItem(st: ProjectState, from: ElementRef, to: ElementRef | null): ElementRef | null {
   const sameTree =
@@ -55,6 +57,12 @@ function inItem(st: ProjectState, from: ElementRef, to: ElementRef | null): Elem
     from.instancePath.length === to.instancePath.length &&
     from.instancePath.every((id, i) => id === to.instancePath[i]);
   if (!to || !sameTree || !from.itemPath?.length) return to;
+  // Parts of a placed component (a code component's too, which has no tree): repeated over the same list.
+  if (from.partId !== undefined && to.partId !== undefined) {
+    const def = resolveRef(st, to).def;
+    const list = def && from.itemPath.length === 1 ? repeatedPartList(def, from.partId) : undefined;
+    return list && repeatedPartList(def!, to.partId) === list ? { ...to, itemPath: from.itemPath } : to;
+  }
   const tree = resolveRef(st, to).tree;
   if (!tree) return to;
   const a = repeatsAbove(tree, from.nodeId);
