@@ -3,7 +3,15 @@
  * locale, tagged runs) and the translator that reads English until another locale's namespace has loaded.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { formatDate, formatMessage, formatNumber, formatRich, pluralCategories, stringShape, translationProblems } from '@shared/i18n/message';
+import {
+  formatDate,
+  formatMessage,
+  formatNumber,
+  formatRich,
+  pluralCategories,
+  stringShape,
+  translationProblems
+} from '@shared/i18n/message';
 import { createTranslator, type NamespaceLoader } from '@shared/i18n/translator';
 import type { Catalog, KeyOf, ParamsOf, Translation } from '@shared/i18n/types';
 
@@ -33,9 +41,14 @@ describe('the message format', () => {
   });
 
   it('draws tagged runs with the caller’s renderers, values inside them written in', () => {
-    const parts = formatRich('en', 'Set {what} in <link>Site styles for {site}</link>.', { what: 'colors', site: 'Bakery' }, {
-      link: (children) => ({ link: children })
-    });
+    const parts = formatRich(
+      'en',
+      'Set {what} in <link>Site styles for {site}</link>.',
+      { what: 'colors', site: 'Bakery' },
+      {
+        link: (children) => ({ link: children })
+      }
+    );
     expect(parts).toEqual(['Set colors in ', { link: ['Site styles for Bakery'] }, '.']);
     // Nested runs, and a tag with no renderer keeps its text.
     expect(formatRich('en', '<b>Bold <i>both</i></b> <u>plain</u>', {}, { b: (c) => ({ b: c }), i: (c) => ({ i: c }) })).toEqual([
@@ -61,7 +74,11 @@ describe('the message format', () => {
   it('reads the names, tags and malformed tags of a string as the formatter does', () => {
     expect(stringShape('{a} and {b}, {a} again <link>x</link>')).toEqual({ placeholders: ['a', 'b'], tags: ['link'], problems: [] });
     // Crossed tags: only the inner one closes in order.
-    expect(stringShape('<b><i>x</b></i>')).toEqual({ placeholders: [], tags: ['i'], problems: ['</b> closes no open tag', '<b> is never closed'] });
+    expect(stringShape('<b><i>x</b></i>')).toEqual({
+      placeholders: [],
+      tags: ['i'],
+      problems: ['</b> closes no open tag', '<b> is never closed']
+    });
   });
 
   it('finds where a translation fails its English', () => {
@@ -76,7 +93,14 @@ describe('the message format', () => {
     const pages = { one: '{count} page in {site}', other: '{count} pages in {site}' };
     expect(translationProblems(pages, 'pages')).toEqual(['should give plural forms, as the English does']);
     // A form may say its number in words, but not lose another value.
-    const ar = { zero: 'لا صفحات في {site}', one: 'صفحة واحدة في {site}', two: 'صفحتان في {site}', few: '{count} صفحات في {site}', many: '{count} صفحة في {site}', other: '{count} صفحة في {site}' };
+    const ar = {
+      zero: 'لا صفحات في {site}',
+      one: 'صفحة واحدة في {site}',
+      two: 'صفحتان في {site}',
+      few: '{count} صفحات في {site}',
+      many: '{count} صفحة في {site}',
+      other: '{count} صفحة في {site}'
+    };
     expect(translationProblems(pages, ar, 'ar')).toEqual([]);
     expect(translationProblems(pages, { ...ar, two: 'صفحتان' }, 'ar')).toEqual(['form "two" names {none} where the English names {site}']);
     expect(translationProblems(pages, { one: '{count} page in {site}', other: '{count} pages in {site}' }, 'ar')).toEqual([
@@ -133,7 +157,9 @@ describe('the translator', () => {
     const t = createTranslator({ english: EN, load, locale: 'de' });
     expect(t.translate('app.opening', { name: 'Bakery' })).toBe('Opening Bakery…');
     expect(t.translate('app.pages', { count: 3 })).toBe('3 pages');
-    expect(t.translateRich('settings.note', undefined, { link: (c) => `[${c.join('')}]` }).join('')).toBe('Colors are set in [Site styles].');
+    expect(t.translateRich('settings.note', undefined, { link: (c) => `[${c.join('')}]` }).join('')).toBe(
+      'Colors are set in [Site styles].'
+    );
     expect(load).not.toHaveBeenCalled();
   });
 

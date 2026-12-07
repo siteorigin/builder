@@ -59,6 +59,7 @@ import { MyThemes } from './MyThemes';
 import { AskAiShortcut, SendKeyChoice, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
 import { ENDPOINT_CODE_DRAFT, hasDraft } from '../lib/pending';
+import { useI18n } from '../lib/i18n';
 
 /** A connection test's outcome, shown only while what it tested is still what is on screen. */
 type TestResult = ProviderTestResult & { signature: string; provider: ProviderId; edits: number; draft: boolean };
@@ -103,6 +104,7 @@ const openPicker = (id: string) => {
  * chosen here with the system's chooser (the main process checks it can be started).
  */
 function CodeEditorRow({ editor, onDefault }: { editor: AppSettings['externalEditor']; onDefault: () => void }) {
+  const { t } = useI18n('settings');
   const [problem, setProblem] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
   const choose = async () => {
@@ -113,7 +115,7 @@ function CodeEditorRow({ editor, onDefault }: { editor: AppSettings['externalEdi
       if (r && r.ok) setState({ settings: r.settings });
       else if (r) setProblem(r.message);
     } catch {
-      setProblem('Your code editor could not be chosen. Try again.');
+      setProblem(t('general.codeEditorFailed'));
     } finally {
       setChoosing(false);
     }
@@ -122,24 +124,20 @@ function CodeEditorRow({ editor, onDefault }: { editor: AppSettings['externalEdi
   return (
     <InlineRow
       id="settings-code-editor"
-      label="Code editor"
-      hint={
-        app
-          ? `The code workspace opens files and the project’s folder in ${app.name}.`
-          : 'The code workspace opens each file in the app your computer uses for it. Choose an editor, such as Visual Studio Code or Cursor, to open files and the project’s folder there.'
-      }
+      label={t('general.codeEditor')}
+      hint={app ? t('general.codeEditorHintApp', { app: app.name }) : t('general.codeEditorHintSystem')}
       error={problem}
     >
       <div className="settings-code-editor">
         <Tooltip label={app?.path}>
-          <span className="settings-code-editor-name">{app ? app.name : 'System default'}</span>
+          <span className="settings-code-editor-name">{app ? app.name : t('general.codeEditorSystem')}</span>
         </Tooltip>
         <button type="button" className="btn btn-sm" disabled={choosing} onClick={() => void choose()}>
-          {app ? 'Change…' : 'Choose…'}
+          {app ? t('general.codeEditorChange') : t('general.codeEditorChoose')}
         </button>
         {app && (
           <button type="button" className="btn btn-sm btn-ghost" onClick={onDefault}>
-            Use system default
+            {t('general.codeEditorUseSystem')}
           </button>
         )}
       </div>
@@ -153,6 +151,7 @@ function revealProvider(p: ProviderId) {
 }
 
 export function SettingsModal() {
+  const { t } = useI18n('settings');
   const settings = useStore((s) => s.settings);
   const providers = useStore((s) => s.providers);
   const modal = useStore((s) => s.modal);
@@ -1896,18 +1895,18 @@ export function SettingsModal() {
 
   return (
     <Modal
-      title="App settings"
+      title={t('title')}
       icon={<Settings />}
       onClose={close}
       // A key being checked is saved the moment it passes: Settings stays open until it has said how that went.
       busy={!!connecting}
       footer={
         <>
-          <span className="settings-foot-note">Changes apply as you make them.</span>
+          <span className="settings-foot-note">{t('foot.note')}</span>
           <span className="spacer" />
-          <Tooltip state={connecting ? 'Available once the key check finishes.' : undefined}>
+          <Tooltip state={connecting ? t('foot.closeWaits') : undefined}>
             <button className="btn" aria-disabled={!!connecting || undefined} onClick={connecting ? undefined : close}>
-              Close
+              {t('foot.close')}
             </button>
           </Tooltip>
         </>
@@ -1922,22 +1921,18 @@ export function SettingsModal() {
         <Tabs
           value={tab}
           onChange={setTab}
-          label="App settings sections"
+          label={t('sections')}
           idBase="settings"
           panelClassName="settings-panel"
           options={[
             {
               value: 'general',
-              label: 'General',
+              label: t('tabs.general'),
               icon: <SlidersHorizontal aria-hidden="true" />,
               panel: () => (
                 <>
                   <div className="settings-group">
-                    <InlineRow
-                      id="settings-appearance"
-                      label="Appearance"
-                      hint="How SiteOrigin Builder looks. Your website’s colors are set in Site styles."
-                    >
+                    <InlineRow id="settings-appearance" label={t('general.appearance')} hint={t('general.appearanceHint')}>
                       <Segmented<AppSettings['appearance']>
                         radio
                         labelledBy="settings-appearance-label"
@@ -1945,9 +1940,9 @@ export function SettingsModal() {
                         value={settings.appearance}
                         onChange={(appearance) => void update({ appearance })}
                         options={[
-                          { value: 'system', label: 'System', icon: <Monitor /> },
-                          { value: 'light', label: 'Light', icon: <Sun /> },
-                          { value: 'dark', label: 'Dark', icon: <Moon /> }
+                          { value: 'system', label: t('general.appearanceSystem'), icon: <Monitor /> },
+                          { value: 'light', label: t('general.appearanceLight'), icon: <Sun /> },
+                          { value: 'dark', label: t('general.appearanceDark'), icon: <Moon /> }
                         ]}
                       />
                     </InlineRow>
@@ -1956,8 +1951,8 @@ export function SettingsModal() {
                         id={DEVELOPER_MODE_SWITCH}
                         checked={settings.developerMode}
                         onChange={(v) => void setDeveloperMode(v)}
-                        label="Developer mode"
-                        hint="Shows code components and source views, for people comfortable editing Svelte. Code is checked before it’s saved."
+                        label={t('general.developerMode')}
+                        hint={t('general.developerModeHint')}
                       />
                     </div>
                     {settings.developerMode && (
@@ -1971,25 +1966,22 @@ export function SettingsModal() {
                         id={GIT_SNAPSHOTS_SWITCH}
                         checked={settings.gitSnapshots}
                         onChange={(v) => void update({ gitSnapshots: v })}
-                        label="Git snapshots"
-                        hint="Saved versions also keep a snapshot of the whole site in a Git repository inside the project, using the Git built into SiteOrigin Builder. Restoring one brings back its pages, settings and media."
+                        label={t('general.gitSnapshots')}
+                        hint={t('general.gitSnapshotsHint')}
                       />
                       {settings.gitSnapshots && <GitStatus />}
                     </div>
                   </div>
                   <div className="settings-aside">
                     <History aria-hidden="true" />
-                    <span>
-                      Each project keeps its last 100 changes, so Undo works even after you reopen it. This history stays on your computer
-                      and is never exported.
-                    </span>
+                    <span>{t('general.history')}</span>
                   </div>
-                  <h3 className="settings-group-title">Saved keys and passwords</h3>
+                  <h3 className="settings-group-title">{t('general.credentials')}</h3>
                   <div className="settings-group">
                     <CredentialProtectionRow />
                   </div>
                   <h3 className="settings-group-title" id={SHORTCUT_REFERENCE_HEADING} tabIndex={-1}>
-                    Keyboard shortcuts
+                    {t('general.shortcuts')}
                   </h3>
                   {/* Edit with AI's key and how the chat sends are kept while AI features are off, but neither offered nor listed (#3385). */}
                   {aiFeaturesOn({ settings }) && (
@@ -2007,13 +1999,13 @@ export function SettingsModal() {
             },
             {
               value: 'themes',
-              label: 'Themes',
+              label: t('tabs.themes'),
               icon: <Palette aria-hidden="true" />,
               panel: () => <MyThemes />
             },
             {
               value: 'ai',
-              label: 'AI assistant',
+              label: t('tabs.ai'),
               icon: <Sparkles aria-hidden="true" />,
               panel: () => (
                 <>
@@ -2161,6 +2153,7 @@ function CredentialProtectionRow() {
  * the computer's own Git when it has one. Asked only while shown: asking starts the built-in Git.
  */
 function GitStatus() {
+  const { t } = useI18n('settings');
   const [status, setStatus] = useState<GitRuntimeInfo | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -2173,11 +2166,11 @@ function GitStatus() {
       live = false;
     };
   }, []);
-  if (failed) return <span className="field-error">SiteOrigin Builder couldn’t check its built-in Git.</span>;
+  if (failed) return <span className="field-error">{t('general.gitCheckFailed')}</span>;
   if (!status)
     return (
       <span className="field-hint settings-git-status" role="status">
-        <Spinner decorative /> Checking Git…
+        <Spinner decorative /> {t('general.gitChecking')}
       </span>
     );
   const system = status.system;
@@ -2186,13 +2179,13 @@ function GitStatus() {
       {status.bundled.ready ? <Check aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
       <span>
         {status.bundled.ready
-          ? `Built-in Git ${status.bundled.version} is ready. `
-          : `The built-in Git couldn’t start, so versions can’t be saved until it can: ${status.bundled.reason} `}
+          ? t('general.gitBundledReady', { version: status.bundled.version })
+          : t('general.gitBundledFailed', { reason: status.bundled.reason })}{' '}
         {system.status === 'present'
-          ? `Git ${system.version} is also installed on this computer.`
+          ? t('general.gitSystemPresent', { version: system.version })
           : system.status === 'unusable'
-            ? 'A Git found on this computer couldn’t be used.'
-            : 'No other Git is needed.'}
+            ? t('general.gitSystemUnusable')
+            : t('general.gitSystemNone')}
       </span>
     </span>
   );

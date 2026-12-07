@@ -6,6 +6,7 @@ import { App, abandonLeaves } from './App';
 import { registerPacks } from '@catalogue/index';
 import { api, setState } from './store';
 import { followAppearance } from './lib/appearance';
+import { followEditorLocale } from './lib/i18n';
 import { RenderFailure } from './components/RenderFailure';
 import { CatalogueFailed, NoThemes } from './components/StartupFailure';
 import { WindowChrome } from './components/WindowMenuButton';
@@ -17,6 +18,8 @@ perfMark('launch.scriptEvaluated');
 
 // For the app's lifetime: the editor follows its Appearance from before anything renders.
 followAppearance();
+// And its language: the window's root says it and which way it reads, for both roots and every dialog (#4564).
+followEditorLocale();
 // Every screen keeps the window's own chrome free from its first paint (#1355).
 markWindowChrome();
 const root = createRoot(document.getElementById('root')!);

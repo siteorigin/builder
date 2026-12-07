@@ -64,6 +64,7 @@ import { editorModule, loadEditor } from './lib/editor-module';
 import { askRecentsEarly, takeEarlyRecents } from './lib/early-recents';
 import { followForTrace, reasonOf, traceEditor } from './lib/trace';
 import { followDialogsForMenu, refusedUnderDialog } from './lib/menu-dialogs';
+import { useI18n } from './lib/i18n';
 
 /** What Undo and Redo, and keys forwarded from the preview frame, act on right now. */
 function historyContext(): HistoryContext {
@@ -119,6 +120,7 @@ export function App() {
   const openingName = useStore(
     (s) => s.openingProject?.name ?? (s.screen === 'editor' && s.snapshot ? projectDisplayName(s.snapshot.state) : null)
   );
+  const { t } = useI18n('app');
   // Said once for each opening, when its wait shows: the project's arrival (which ends the click's outline and starts the
   // editor's), or a card shown between (setting up the website tools), does not say it again.
   const [openingSaid, setOpeningSaid] = useState('');
@@ -134,8 +136,9 @@ export function App() {
     if (!opening) return;
     if (openingSince === null || saidFor === openingSince) return;
     setSaidFor(openingSince);
-    setOpeningSaid(openingName ? `Opening ${openingName}…` : 'Opening a project…');
-  }, [opening, openingName, openingSince, saidFor]);
+    // Said in the language of the moment: a translation that lands later doesn't say it again.
+    setOpeningSaid(openingName ? t('opening.named', { name: openingName }) : t('opening.unnamed'));
+  }, [opening, openingName, openingSince, saidFor, t]);
   // Which screen shows, and why, for the app's trace (lib/trace.ts).
   useEffect(() => {
     if (booted)

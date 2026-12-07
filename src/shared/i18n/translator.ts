@@ -1,4 +1,13 @@
-import { formatDate, formatMessage, formatNumber, formatRich, translationProblems, type Message, type MessageValue, type TagRenderer } from './message';
+import {
+  formatDate,
+  formatMessage,
+  formatNumber,
+  formatRich,
+  translationProblems,
+  type Message,
+  type MessageValue,
+  type TagRenderer
+} from './message';
 import type { Catalog, KeyOf, MessageAt, ParamsArg, TagsOf } from './types';
 
 /**
@@ -138,7 +147,12 @@ export function createTranslator<Catalogs extends Record<string, Catalog>>(optio
     translateRich(key, params, tags) {
       const found = lookup(key);
       return found
-        ? formatRich(found.in, found.message, (params ?? {}) as Record<string, MessageValue>, tags as Record<string, TagRenderer<never>>)
+        ? formatRich(
+            found.in,
+            found.message,
+            (params ?? {}) as Record<string, MessageValue>,
+            tags as unknown as Record<string, TagRenderer<never>>
+          )
         : [];
     },
     formatNumber: (value, numberOptions) => formatNumber(locale, value, numberOptions),
