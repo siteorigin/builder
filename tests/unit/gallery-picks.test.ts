@@ -24,6 +24,8 @@ import {
   sampleRows,
   startingSamples,
   togglePick,
+  joinPicks,
+  leftOutNote,
   type PickStep
 } from '../../src/renderer/src/lib/gallery-picks';
 
@@ -439,5 +441,23 @@ describe('one undo step', () => {
     expect(rows(session.state)).toEqual(filled);
     // Planned again against the project as it is now, the filled row is no longer a sample and stays.
     expect(sampleRows(images, filled)).toEqual(filled.slice(1).map((x) => x.id));
+  });
+});
+
+describe('Imported images joining the choice (#4090)', () => {
+  it('go after the images chosen already, in file order, while there is room', () => {
+    expect(joinPicks(['a'], ['c', 'b'], 24)).toEqual({ next: ['a', 'c', 'b'], left: 0 });
+    expect(joinPicks([], ['a', 'b'], Number.POSITIVE_INFINITY)).toEqual({ next: ['a', 'b'], left: 0 });
+  });
+  it('leaves those past the room unchosen and counts them', () => {
+    expect(joinPicks(['a'], ['b', 'c', 'd'], 2)).toEqual({ next: ['a', 'b'], left: 2 });
+    expect(joinPicks(['a', 'b'], ['c'], 1)).toEqual({ next: ['a', 'b'], left: 1 });
+  });
+  it('counts a picture given twice, or chosen already, once and in its place', () => {
+    expect(joinPicks(['a', 'b'], ['a', 'c', 'c'], 3)).toEqual({ next: ['a', 'b', 'c'], left: 0 });
+  });
+  it('says how many found no room', () => {
+    expect(leftOutNote(1)).toContain('one imported image');
+    expect(leftOutNote(3)).toContain('3 imported images');
   });
 });

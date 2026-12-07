@@ -2047,7 +2047,14 @@ export const INTERACTIONS: Interaction[] = [
     area: 'inspector',
     intent: 'Style a section on phones only, or one card without the others',
     start: 'Business site, a section or a pricing plan selected',
-    routes: ['inspector:Style › Phone', 'toolbar:Phone', 'inspector:Style', 'item:StyleControls:Any width', 'item:StyleControls:Style by container width', 'item:StyleControls:<data>'],
+    routes: [
+      'inspector:Style › Phone',
+      'toolbar:Phone',
+      'inspector:Style',
+      'item:StyleControls:Any width',
+      'item:StyleControls:Style by container width',
+      'item:StyleControls:<data>'
+    ],
     outcome:
       'The phone-only padding override is saved on the section and leaves other sizes alone; an Alt drag while Phone is previewed writes exact pixels to the Phone override only; a style given to one pricing plan leaves its siblings as they were; a container width chosen from its menu saves to that width alone, and Any width goes back to All sizes',
     scenario: 'Business starter · none',
@@ -3319,6 +3326,24 @@ export const INTERACTIONS: Interaction[] = [
         step: 'the inspector image picker: Choose image → Import reviews the photo and places it at once'
       },
       { test: 'tests/unit/image-placement.test.ts', kind: 'unit' }
+    ]
+  },
+  {
+    id: 'assets.gallery-import',
+    area: 'assets',
+    intent: 'Build a gallery from pictures still on disk',
+    start: 'Business site, a Gallery selected',
+    routes: ['inspector:Choose images… › Import…', 'drop:Image files on Choose images'],
+    outcome:
+      'Pictures imported or dropped on the picker join Assets and come in chosen, within the gallery’s limit; nothing is added until Add images',
+    scenario: 'Business starter · none',
+    proof: [
+      {
+        test: 'tests/unit/asset-pickers-browser.test.ts',
+        kind: 'unit',
+        step: 'imports from the chooser into an empty library and chooses what arrives'
+      },
+      { test: 'tests/unit/gallery-picks.test.ts', kind: 'unit' }
     ]
   },
   {

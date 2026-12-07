@@ -1,9 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
-import { ArrowDown, ArrowUp, ImageOff, TriangleAlert, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ImageOff, Plus, TriangleAlert, Upload, X } from 'lucide-react';
 import type { ListItem, ListProp, ProjectState } from '@shared/types';
 import { copiesWrong } from '@shared/api';
-import { setState, useStore } from '../store';
-import { SwitchRow } from '../components/ui';
+import { api, getState, setState, toast, useStore } from '../store';
+import { SwitchRow, useLockedFields } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { AssetImage } from '../components/AssetImage';
 import { WindowedGrid, type WindowedGridApi } from '../components/WindowedGrid';
@@ -11,7 +11,19 @@ import { fitFor } from '../components/AssetPicture';
 import { AssetOrderControls, shortName, useAssetSeries } from '../components/AssetOrder';
 import { assetLabels, inSeries, sortAssets } from '@shared/asset-order';
 import { isImeComposing } from '../lib/ime';
-import { mergeChoice, movePick, overNote, pickRoom, sampleRows, startingSamples, togglePick } from '../lib/gallery-picks';
+import {
+  joinPicks,
+  leftOutNote,
+  mergeChoice,
+  movePick,
+  overNote,
+  pickRoom,
+  sampleRows,
+  startingSamples,
+  togglePick
+} from '../lib/gallery-picks';
+import { importImages } from '../lib/import-images';
+import { isRemoteShell } from '../lib/remote-session';
 
 /**
  * Changes when a picture's files go missing, are damaged or come back, so a preview that gave up on a file tries it
@@ -79,6 +91,10 @@ export function windowedPickKeys(
  * the images replace them (the author can keep them instead); `onAdd` gets the sample rows shown as replaced. It
  * resolves to whether the change was made; the picker stays open with the choice when it was not. While it is being
  * made, the choice can't be changed or dismissed, so what lands is what the picker shows.
+ *
+ * Pictures can be imported from disk here too (Import…, or files dropped on the picker, #4090). They join Assets as any
+ * import does and come in chosen, after what was chosen before, while the list has room; Add waits for them. Cancel
+ * doesn't: the files are kept in Assets either way.
  */
 export function ImagesPicker({
   schema,
@@ -119,9 +135,22 @@ export function ImagesPicker({
   const [replace, setReplace] = useState(() => startingSamples(schema, items));
   const replacing = replace ? samples.length : 0;
   const room = pickRoom(schema, items.length, replacing);
-  const over = overNote(chosen.length, room);
+  const tooMany = overNote(chosen.length, room);
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
+  const [importing, setImporting] = useState(false);
+  // Held at once, so a second drop or click before the next draw starts nothing.
+  const importRun = useRef(false);
+  // What an import left unchosen, and why, until the choice is next changed.
+  const [unchosen, setUnchosen] = useState('');
+  const [over, setOver] = useState(false);
+  const locked = useLockedFields();
+  // A live session's guest has no files of the project's computer to add, and a read-only project takes none.
+  const guest = useStore(isRemoteShell);
+  const canImport = !guest && !locked && !snapshot?.readOnly;
+  // As this draw has them, for an import that finishes later: the author may have changed either meanwhile.
+  const latest = useRef({ raw: chosenRaw, room });
+  latest.current = { raw: chosenRaw, room };
   // What the last change to the order did, said to screen readers.
   const [said, setSaid] = useState('');
   // Where focus goes once the order is drawn again: the same control on the row moved, or the next row's.
@@ -141,7 +170,9 @@ export function ImagesPicker({
     root.current?.scrollIntoView({ block: 'start' });
     // Focus starts on the search, else the first image, else the way to Assets: once, when the picker opens, so a
     // grid drawn again later never takes focus from what the author is typing in.
-    root.current?.querySelector<HTMLElement>('input[type="search"], .insp-pick-tile, .btn')?.focus({ preventScroll: true });
+    (
+      root.current?.querySelector<HTMLElement>('input[type="search"], .insp-pick-tile') ?? root.current?.querySelector<HTMLElement>('.btn')
+    )?.focus({ preventScroll: true });
     return () => {
       alive.current = false;
     };
@@ -176,13 +207,14 @@ export function ImagesPicker({
   const choose = (next: string[]) => {
     if (busy) return;
     setNotice('');
+    setUnchosen('');
     setChosen(mergeChoice(chosenRaw, chosen, next));
   };
   const close = () => {
     if (!busy) onClose(true);
   };
   const add = async () => {
-    if (busy || !chosen.length || over || broken.length) return;
+    if (busy || importRun.current || !chosen.length || tooMany || broken.length) return;
     if (gone) {
       setChosen(chosen);
       setNotice(
@@ -196,6 +228,72 @@ export function ImagesPicker({
       if (ok && alive.current) onClose(false);
     } finally {
       if (alive.current) setBusy(false);
+    }
+  };
+  const importFiles = async (paths?: string[]) => {
+    if (!canImport || busy || importRun.current) return;
+    importRun.current = true;
+    setImporting(true);
+    setNotice('');
+    setUnchosen('');
+    try {
+      const added = await importImages(paths, () => alive.current);
+      if (!added) return;
+      // Closed or moved on from meanwhile: the pictures stay in Assets.
+      if (!alive.current) {
+        toast(added.length === 1 ? '1 image was added to Assets.' : `${added.length} images were added to Assets.`, 'info');
+        return;
+      }
+      const snap = getState().snapshot;
+      const library = snap?.state.assets.assets ?? {};
+      // A file matching one already in Assets whose own files are gone can't go into a gallery until it is repaired.
+      const usable = added.filter((id) => !snap?.missingAssets.some((m) => m.assetId === id));
+      const { raw, room: space } = latest.current;
+      const live = raw.filter((id) => Object.hasOwn(library, id) && library[id].kind === 'image');
+      const { next, left } = joinPicks(live, usable, space);
+      setChosen(mergeChoice(raw, live, next));
+      const hurt = added.length - usable.length;
+      setUnchosen(
+        [
+          left ? leftOutNote(left) : '',
+          hurt
+            ? hurt === 1
+              ? 'One imported image has missing files, so it wasn’t chosen. Repair it in Assets.'
+              : `${hurt} imported images have missing files, so they weren’t chosen. Repair them in Assets.`
+            : ''
+        ]
+          .filter(Boolean)
+          .join(' ')
+      );
+      const joined = next.length - live.length;
+      if (joined) setSaid(`${joined} ${joined === 1 ? 'image' : 'images'} imported and chosen.`);
+      // A search or series chosen before would hide what just arrived.
+      setQ('');
+      series.choose('');
+    } finally {
+      importRun.current = false;
+      if (alive.current) setImporting(false);
+    }
+  };
+  const isFileDrag = (e: React.DragEvent) => canImport && [...e.dataTransfer.types].includes('Files');
+  const dropProps = {
+    onDragOver: (e: React.DragEvent) => {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = busy || importing ? 'none' : 'copy';
+      setOver(!busy && !importing);
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+    },
+    onDrop: (e: React.DragEvent) => {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOver(false);
+      const paths = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
+      if (paths.length) void importFiles(paths);
     }
   };
   // Another image with the same name is told apart by its ID.
@@ -252,7 +350,8 @@ export function ImagesPicker({
   return (
     <div
       ref={root}
-      className={`insp-pick insp-pick-many${chosen.length ? ' has-choice' : ''}${broken.length ? ' has-broken' : ''}`}
+      className={`insp-pick insp-pick-many${chosen.length ? ' has-choice' : ''}${broken.length ? ' has-broken' : ''}${over ? ' drop-over' : ''}`}
+      {...dropProps}
       role="group"
       aria-labelledby={titleId}
       onKeyDown={(e) => {
@@ -272,37 +371,57 @@ export function ImagesPicker({
       <div className="insp-group-title" id={titleId}>
         Choose images
       </div>
-      {images.length === 0 ? (
-        <>
-          <p className="faint insp-note">No images in Assets yet. Import them there, then choose them here.</p>
-          <div className="insp-pick-tools">
-            <button className="btn btn-sm" onClick={() => setState({ leftTab: 'assets' })}>
-              Open Assets
-            </button>
+      <p className="faint insp-note">
+        {images.length === 0
+          ? canImport
+            ? 'No images in Assets yet. Import some to choose them here.'
+            : 'No images in Assets yet. Import them there, then choose them here.'
+          : Number.isFinite(room) && room > 0
+            ? `Choose up to ${room} ${room === 1 ? 'image' : 'images'} in the order you want them, then check the order below.`
+            : 'Choose images in the order you want them, then check the order below.'}
+      </p>
+      {/* One row whether the library is empty or not, so Import… keeps focus as the first pictures arrive. */}
+      <div className="insp-pick-tools">
+        {(images.length > 6 || !!q) && (
+          <input
+            type="search"
+            className="input sm grow"
+            placeholder="Search images"
+            aria-label="Search images"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        )}
+        {canImport && (
+          <button
+            type="button"
+            className="btn btn-sm insp-pick-import"
+            aria-disabled={busy || importing ? true : undefined}
+            onClick={() => void importFiles()}
+          >
+            <Plus /> {importing ? 'Adding…' : 'Import…'}
+          </button>
+        )}
+        {images.length === 0 && (
+          <>
+            {!canImport && (
+              <button className="btn btn-sm" onClick={() => setState({ leftTab: 'assets' })}>
+                Open Assets
+              </button>
+            )}
             <button className="btn btn-sm" onClick={close}>
               Close
             </button>
-          </div>
-        </>
-      ) : (
+          </>
+        )}
+      </div>
+      {canImport && (
+        <p className="insp-pick-drop-hint">
+          <Upload aria-hidden="true" /> Or drop image files here to choose them.
+        </p>
+      )}
+      {images.length > 0 && (
         <>
-          <p className="faint insp-note">
-            {Number.isFinite(room) && room > 0
-              ? `Choose up to ${room} ${room === 1 ? 'image' : 'images'} in the order you want them, then check the order below.`
-              : 'Choose images in the order you want them, then check the order below.'}
-          </p>
-          {(images.length > 6 || q) && (
-            <div className="insp-pick-tools">
-              <input
-                type="search"
-                className="input sm grow"
-                placeholder="Search images"
-                aria-label="Search images"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-              />
-            </div>
-          )}
           {/* Kept while a series is chosen, so it can always be cleared. */}
           {(images.length > 6 || !!series.key) && <AssetOrderControls series={series.list} value={series.key} onSeries={series.choose} />}
           {shown.length > 0 ? (
@@ -314,7 +433,7 @@ export function ImagesPicker({
               role="listbox"
               aria-multiselectable="true"
               aria-label="Your images"
-              aria-describedby={over ? overId : undefined}
+              aria-describedby={tooMany ? overId : undefined}
               // A listbox moves one option at a time, Up and Left back, Down and Right on, in the order the names are read.
               onKeyDown={(e) => windowedPickKeys(e, shown.length, 1, gridApi, (to) => setActiveTile(shown[to]?.id ?? null), true)}
               count={shown.length}
@@ -419,7 +538,11 @@ export function ImagesPicker({
           {samples.length > 0 && (
             <SwitchRow
               checked={replace}
-              onChange={(v) => !busy && setReplace(v)}
+              onChange={(v) => {
+                if (busy) return;
+                setUnchosen('');
+                setReplace(v);
+              }}
               label={samples.length === 1 ? 'Replace the sample image' : `Replace the ${samples.length} sample images`}
               hint={replace ? 'Rows you have changed are kept.' : 'The samples stay, and your images go after them.'}
             />
@@ -534,9 +657,9 @@ export function ImagesPicker({
           </p>
           {/* The foot stays in view however long the choice gets: what stops Add, then Add, Cancel and the room left. */}
           <div className="insp-pick-foot">
-            {over && (
+            {tooMany && (
               <p className="field-error" id={overId}>
-                {over}
+                {tooMany}
               </p>
             )}
             {/* What stops Add, with the way past it right there: the rows it names may be scrolled under this foot. */}
@@ -556,12 +679,15 @@ export function ImagesPicker({
             <p className={gone || notice ? 'field-error' : 'sr-only'} role="status">
               {gone ? `${gone === 1 ? 'An image you chose was' : `${gone} images you chose were`} removed from Assets.` : notice}
             </p>
+            <p className={unchosen ? 'faint insp-note insp-pick-unchosen' : 'sr-only'} role="status">
+              {unchosen}
+            </p>
             <div className="insp-pick-tools">
               <button
                 ref={addBtn}
                 className="btn btn-sm btn-primary"
-                aria-disabled={!chosen.length || !!over || broken.length > 0 || busy ? true : undefined}
-                aria-describedby={[over ? overId : '', broken.length ? brokenId : ''].filter(Boolean).join(' ') || undefined}
+                aria-disabled={!chosen.length || !!tooMany || broken.length > 0 || busy || importing ? true : undefined}
+                aria-describedby={[tooMany ? overId : '', broken.length ? brokenId : ''].filter(Boolean).join(' ') || undefined}
                 onClick={() => void add()}
               >
                 {busy ? 'Adding…' : chosen.length ? `Add ${chosen.length} ${chosen.length === 1 ? 'image' : 'images'}` : 'Add images'}
