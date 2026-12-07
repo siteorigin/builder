@@ -456,6 +456,7 @@
     }
     .toolbar .version-reminder.due {
       background: Highlight;
+      box-shadow: 0 0 0 1.5px Canvas;
     }
   }
   button:is(.toolbar-project, .toolbar-page):hover {

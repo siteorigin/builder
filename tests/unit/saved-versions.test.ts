@@ -2760,6 +2760,8 @@ describe('the reminder to save a version (#4621)', () => {
 
   it('counts every step Redo puts back after Undo went back to a saved version, from when it was first made', async () => {
     const { s } = await make();
+    // A step before the version, so the match is at a step and only those after it count.
+    await describe1(s, 'Saved.', 'Describe site');
     await ok(s.saveVersion('Start'));
     for (let i = 1; i <= 3; i++) await describe1(s, `Draft ${i}.`, `Edit ${i}`);
     const first = s.historyInfo().entries.find((e) => e.label === 'Edit 1')!.time;
@@ -2775,6 +2777,7 @@ describe('the reminder to save a version (#4621)', () => {
     await ok(s.saveVersion('Saved'));
     const checkpoint = new Map((s as unknown as { docs: Map<string, string> }).docs);
     await describe1(s, 'Unsaved.', 'Describe site again');
+    expect(s.unversionedWork()).toMatchObject({ edits: 1 });
     const session = s as unknown as { activeRun: { before: Map<string, string> } | null };
     // The run's checkpoint is the saved site: the provisional work in the documents is not the author's yet.
     session.activeRun = { before: checkpoint } as never;
@@ -2793,6 +2796,16 @@ describe('the reminder to save a version (#4621)', () => {
     await s.close();
     const again = await reopen(dir);
     expect(again.unversionedWork()).toEqual({ since: oldest, edits: 3 });
+  });
+
+  it('reads past a History step with no documents recorded', async () => {
+    const { s } = await make();
+    await ok(s.saveVersion('Start'));
+    await describe1(s, 'One.', 'Edit 1');
+    await describe1(s, 'Two.', 'Edit 2');
+    const history = (s as unknown as { history: { entries: Array<{ docs?: unknown }> } }).history;
+    delete history.entries[0].docs;
+    expect(s.unversionedWork()).toMatchObject({ edits: 1 });
   });
 
   it('says nothing of a project whose saved versions cannot be read', async () => {

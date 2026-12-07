@@ -445,13 +445,16 @@ interface UnversionedMemo {
   prints: Map<SavedVersion, string>;
   /** The revision the newest listed version was saved at: History's steps after it are work it doesn't hold. */
   newest: number;
+  /** The newest revision any version listed in this opening was saved at: a version past it is a new starting point. */
+  highest: number;
   /** Each document's text as it was last hashed, and that hash: a document left alone is not hashed again. */
   texts: Map<string, { text: string; hash: string }>;
   /**
-   * Where the site last matched a saved version in this opening: the last step applied then (null: none was), and when.
-   * The steps applied after that one are the work since, Redo's included; once it is gone from History, those made since.
+   * Where the site last matched a saved version in this opening: the last step applied then (null: none was), and the
+   * revision. The work since is the steps applied after that one (Redo's, which keep the revisions they were made at,
+   * included) and the steps changed after that revision (that one itself, when an edit joins it).
    */
-  clean: { marker: string | null; at: number } | null;
+  clean: { marker: string | null; revision: number } | null;
   /** When this opening first saw the work no saved version holds: the oldest it knows of where History can't say. */
   seen: string | null;
   result: UnversionedWork | null;
@@ -485,6 +488,7 @@ export function unversionedWork(session: SavedVersionsHost): UnversionedWork | n
       versions: null,
       prints: new Map(),
       newest: -1,
+      highest: -1,
       texts: new Map(),
       clean: null,
       seen: null,
@@ -502,10 +506,14 @@ export function unversionedWork(session: SavedVersionsHost): UnversionedWork | n
     for (const v of store.versions) prints.set(v, memo.prints.get(v) ?? fingerprint(Object.entries(v.docs)));
     memo.prints = prints;
     memo.versions = store.versions;
-    const newest = Math.max(-1, ...store.versions.map((v) => v.revision));
-    // A version newer than any before holds the work this opening saw first: its age is no longer the oldest.
-    if (newest > memo.newest) memo.seen = null;
-    memo.newest = newest;
+    memo.newest = Math.max(-1, ...store.versions.map((v) => v.revision));
+    // A version newer than any before (one an export or publish captured, listed once it was delivered) is where the
+    // work starts from now: what this opening saw first, and where it last matched, may be in it.
+    if (memo.newest > memo.highest) {
+      memo.highest = memo.newest;
+      memo.seen = null;
+      memo.clean = null;
+    }
   }
   memo.docs = docs;
   memo.history = history;
@@ -521,18 +529,18 @@ export function unversionedWork(session: SavedVersionsHost): UnversionedWork | n
   memo.texts = texts;
   const applied = h.entries.slice(0, h.cursor);
   if ([...memo.prints.values()].includes(fingerprint(hashes))) {
-    memo.clean = { marker: applied[applied.length - 1]?.id ?? null, at: Date.now() };
+    memo.clean = { marker: applied[applied.length - 1]?.id ?? null, revision: session.revision };
     memo.seen = null;
     return (memo.result = null);
   }
   const clean = memo.clean;
-  const at = clean && clean.marker !== null ? applied.findIndex((e) => e.id === clean.marker) : -1;
-  const since = clean
-    ? clean.marker === null || at >= 0
-      ? applied.slice(at + 1)
-      : applied.filter((e) => Date.parse(e.time) > clean.at)
-    : applied.filter((e) => e.revision > memo.newest);
-  const steps = since.filter((e) => !e.restore && Object.keys(e.docs).some((p) => !UNCOMPARED.has(p)));
+  // The place of the step last applied at the match: every step applied now came after it when none was (-1); when it
+  // is no longer applied (undone, or gone from History), only the revisions tell (Infinity).
+  const at = !clean || clean.marker === null ? -1 : applied.findIndex((e) => e.id === clean.marker);
+  const place = at < 0 && clean?.marker ? Infinity : at;
+  const newer = (e: HistoryEntry, i: number) => (clean ? i > place || e.revision > clean.revision : e.revision > memo.newest);
+  // A step with no documents recorded (a History file from elsewhere) changes nothing compared.
+  const steps = applied.filter((e, i) => newer(e, i) && !e.restore && Object.keys(e.docs ?? {}).some((p) => !UNCOMPARED.has(p)));
   // A project with no saved version yet that no step has changed is as it was made: there is nothing to keep.
   if (!store.versions.length && !steps.length) return (memo.result = null);
   memo.seen ??= new Date().toISOString();
