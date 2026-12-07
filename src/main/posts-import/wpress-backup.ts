@@ -80,10 +80,17 @@ interface Package {
   /** The site's addresses, for a site whose database names none. */
   home?: string;
   siteurl?: string;
+  /** The active theme's stylesheet and the active plugins, which its database leaves blank (#4104). */
+  stylesheet?: string;
+  plugins: string[];
 }
 
 /** PHP's empty(): false, 0, '', '0', null, an empty array (a JSON object, decoded as one, too). */
 const phpEmpty = (v: unknown) => !v || v === '0' || (typeof v === 'object' && Object.keys(v).length === 0);
+
+/** The plugin files a `Plugins` list names, a list or an object of them. */
+const pluginList = (v: unknown): string[] =>
+  (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []).filter((a): a is string => typeof a === 'string');
 
 function readPackage(bytes: Buffer, label: string): Package {
   let json: unknown;
@@ -99,12 +106,14 @@ function readPackage(bytes: Buffer, label: string): Package {
   // As the plugin reads it: compressed only when it is on and names a type (neither is empty(), as PHP says).
   const type = compression.Type;
   const on = !phpEmpty(compression.Enabled) && !phpEmpty(type);
-  const plugins = Array.isArray(p.Plugins) ? p.Plugins : p.Plugins && typeof p.Plugins === 'object' ? Object.values(p.Plugins) : [];
+  const plugins = pluginList(p.Plugins);
   return {
     encrypted: !!p.Encrypted,
     signature: p.EncryptedSignature,
     compression: !on ? null : type === 'gzip' || type === 'bzip2' ? type : 'unknown',
     sqlite: plugins.some((name) => name === SQLITE_PLUGIN),
+    plugins,
+    stylesheet: typeof p.Stylesheet === 'string' ? p.Stylesheet.trim() : undefined,
     noDatabase: !!p.NoDatabase,
     home: siteAddress(p.HomeURL),
     siteurl: siteAddress(p.SiteURL)
@@ -157,6 +166,8 @@ interface ListedSite {
   id: string;
   home?: string;
   siteurl?: string;
+  stylesheet?: string;
+  plugins: string[];
 }
 
 /**
@@ -183,7 +194,14 @@ function readMultisite(bytes: Buffer, label: string): { network: boolean; sites:
     ids.add(id);
     const home = siteAddress(site.HomeURL);
     const siteurl = siteAddress(site.SiteURL);
-    return { id, ...(home ? { home } : {}), ...(siteurl ? { siteurl } : {}) };
+    const stylesheet = typeof site.Stylesheet === 'string' ? site.Stylesheet.trim() : '';
+    return {
+      id,
+      ...(home ? { home } : {}),
+      ...(siteurl ? { siteurl } : {}),
+      ...(stylesheet ? { stylesheet } : {}),
+      plugins: pluginList(site.Plugins)
+    };
   });
   return { network: !!network, sites };
 }
@@ -382,9 +400,14 @@ export async function readWpressBackup(
             ? {
                 prefix: blogPrefix(SERVMASK_PREFIX, chosen.id),
                 addresses: { home: chosen.home, siteurl: chosen.siteurl },
+                active: { stylesheet: chosen.stylesheet, plugins: chosen.plugins },
                 network: { id: chosen.id, main: chosen.id === '1', base: SERVMASK_PREFIX }
               }
-            : { prefix: SERVMASK_PREFIX, addresses: { home: walked.pkg?.home, siteurl: walked.pkg?.siteurl } };
+            : {
+                prefix: SERVMASK_PREFIX,
+                addresses: { home: walked.pkg?.home, siteurl: walked.pkg?.siteurl },
+                active: { stylesheet: walked.pkg?.stylesheet, plugins: walked.pkg?.plugins }
+              };
           read = await readDumpSite(bytes, { ...at, ...(signal ? { signal } : {}) });
         }
       }

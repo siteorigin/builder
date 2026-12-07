@@ -175,6 +175,10 @@ export interface SiteShape {
   postedUploads?: string;
   /** Leave its users out, as a network's site past the first shares the network's (#3710). */
   noUsers?: boolean;
+  /** Options added to the site's, or replacing its own of that name (`stylesheet` blank, as the plugin writes it, #4104). */
+  options?: Record<string, string>;
+  /** File the first post under Uncategorized as well as News, News marked as its primary category by Yoast (#4104). */
+  primaryCategory?: boolean;
 }
 
 interface Post {
@@ -199,7 +203,7 @@ const TERMS: Array<[number, string, string, string]> = [
 ];
 
 /** The site's database tables, with something private in each a database has. */
-export function siteTables({ home = 'https://riverside.example', uploadPath = '', uploadUrl = '', winterTitle = 'Winter workshop', teamText = 'Sam and Alex.', name = 'Riverside Bakery', postedUploads, noUsers = false }: SiteShape = {}): Table[] {
+export function siteTables({ home = 'https://riverside.example', uploadPath = '', uploadUrl = '', winterTitle = 'Winter workshop', teamText = 'Sam and Alex.', name = 'Riverside Bakery', postedUploads, noUsers = false, options: extra = {}, primaryCategory = false }: SiteShape = {}): Table[] {
   const uploads = postedUploads ?? (uploadUrl || (uploadPath ? `${home}/${uploadPath}` : `${home}/wp-content/uploads`));
   const posts: Post[] = [
     {
@@ -237,8 +241,9 @@ export function siteTables({ home = 'https://riverside.example', uploadPath = ''
       date: '2019-03-01 10:00:00',
       // A resized copy of a picture, at the site's uploads address.
       content: `<!-- wp:paragraph -->\n<p>Join us for the workshop.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:image {"id":5} -->\n<figure class="wp-block-image"><img src="${uploads}/2019/03/loaf-300x200.jpg" alt="A loaf" class="wp-image-5"/></figure>\n<!-- /wp:image -->`,
-      terms: [3, 2],
+      terms: primaryCategory ? [3, 2, 1] : [3, 2],
       meta: [
+        ...(primaryCategory ? [['_yoast_wpseo_primary_category', '2'] as [string, string]] : []),
         ['_thumbnail_id', '6'],
         ['_yoast_wpseo_title', 'Bread workshop'],
         ['_yoast_wpseo_metadesc', 'Learn to bake bread with us.'],
@@ -250,7 +255,7 @@ export function siteTables({ home = 'https://riverside.example', uploadPath = ''
     { id: 21, type: 'page', status: 'publish', slug: 'team', title: 'Team', date: '2019-01-02 00:00:00', content: `<p>${teamText}</p>`, parent: 20 },
     { id: 50, type: 'revision', status: 'inherit', slug: '10-revision-v1', title: 'Winter', date: '2019-03-01 10:00:00', content: PRIVATE.option, parent: 10 }
   ];
-  const options: Array<[string, string]> = [
+  const base: Array<[string, string]> = [
     ['siteurl', home],
     ['home', home],
     ['blogname', name],
@@ -264,6 +269,7 @@ export function siteTables({ home = 'https://riverside.example', uploadPath = ''
     ['SERVMASK_PREFIX_user_roles', ser({ administrator: { name: 'Administrator' } })],
     ['mailserver_pass', PRIVATE.option]
   ];
+  const options: Array<[string, string]> = [...base.filter(([name]) => !(name in extra)), ...Object.entries(extra)];
   return [
     {
       name: 'posts',

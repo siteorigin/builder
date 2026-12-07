@@ -715,6 +715,34 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     expect(gap).toBe('https://riverside.example/news/events/winter-workshop/');
   });
 
+  it('takes the active theme and plugins from what holds the dump when its options leave them blank (#4104)', async () => {
+    const blank: Array<[string, string]> = [
+      ['stylesheet', ''],
+      ['active_plugins', ser([])]
+    ];
+    const withoutRecord = await readDumpSite(chunks(dumpOf(SITES[5], 'wp_', blank)));
+    expect(withoutRecord.options!.get('custom_logo')).toBeUndefined();
+    expect(withoutRecord.menus!.map((m) => m.locations)).toEqual([[]]);
+    const site = await readDumpSite(chunks(dumpOf(SITES[5], 'wp_', blank)), { active: { stylesheet: ' bakery ' } });
+    expect(site.options!.get('custom_logo')).toBe('5');
+    expect(site.menus!.map((m) => m.locations)).toEqual([['primary']]);
+    // The dump's own theme still comes first.
+    const own = await readDumpSite(chunks(dumpOf(SITES[5], 'wp_', [['stylesheet', 'oldtheme']])), { active: { stylesheet: 'bakery' } });
+    expect(own.options!.get('custom_logo')).toBe('99');
+  });
+
+  it('knows the SEO plugin of the primary category from what holds the dump when its active plugins are blank (#4104)', async () => {
+    const link = async (options: Array<[string, string]>, plugins?: string[]) =>
+      (await readDumpSite(chunks(dumpOf(SITES[4], 'wp_', options)), { active: { plugins } })).items.find((i) => i.id === '10')!.link;
+    const blank: Array<[string, string]> = [['active_plugins', ser([])]];
+    expect(await link(blank)).toBe('https://riverside.example/news/winter-workshop/');
+    expect(await link(blank, ['wordpress-seo/wp-seo.php'])).toBe('https://riverside.example/news/events/winter-workshop/');
+    // A list the dump does hold is the site's, whatever the record says.
+    expect(await link([['active_plugins', ser(['woocommerce/woocommerce.php'])]], ['wordpress-seo/wp-seo.php'])).toBe(
+      'https://riverside.example/news/winter-workshop/'
+    );
+  });
+
   it('addresses what WordPress addresses differently: a product, a numbered attachment, attachments of each other, a file by its place on the server', async () => {
     const at = { home: 'https://riverside.example', siteurl: 'https://riverside.example', structure: '/blog/%postname%/' };
     const extra: Post[] = [
