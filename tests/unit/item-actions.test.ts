@@ -4,6 +4,7 @@ import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { itemActionHidden, itemActionHiddenFields, itemActionLinks } from '@engine/item-actions';
 import { locateField } from '@engine/locate';
+import { contentFieldsHolding } from '@engine/content-field';
 
 /** #4093: a list item's destination that only its click action follows is out of the way unless that action is Follow link. */
 
@@ -102,6 +103,14 @@ describe('item action links (#4093)', () => {
     const { def } = gallery();
     const changed = { ...structuredClone(def), source: `${def.source}\n<!-- mine -->` };
     expect(itemActionLinks(changed, 'images').size).toBe(0);
+  });
+
+  it('holds a shown link only in the items that follow it', () => {
+    const { state, node } = gallery();
+    const same = { type: 'url', target: 'https://example.com/shared' };
+    for (const it of node.props.images as ListItem[]) it.link = same;
+    const holding = contentFieldsHolding(state, node, (x) => x === same);
+    expect(holding).toEqual([{ prop: 'images', itemId: 'follow', field: 'link' }]);
   });
 
   it('finds no Link field in an item that doesn’t follow it, and the one it had in one that does', () => {

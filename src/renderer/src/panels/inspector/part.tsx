@@ -528,7 +528,7 @@ export function PartInspector({
                 const item = listItems.find((x) => x.id === itemId);
                 if (!field || !item) return null;
                 // A link the item's click action doesn't follow changes nothing; its action, beside it, brings it back (#4093).
-                if (itemActionHidden(def, listProp, item).includes(b.item!)) return null;
+                if (itemActionHidden(def, listProp, item as ListItem).includes(b.item!)) return null;
                 const edit = (v: unknown, pending?: PendingEdit) =>
                   void claim(listProp, { itemId, field: b.item! }, () =>
                     applyWith(
