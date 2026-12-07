@@ -702,6 +702,8 @@ function SeoOverview({
               {rows.map((r, i) => {
                 const listed = listing(r, siteNoindex(state.site));
                 const imageMissing = r.image === 'none' || r.image === 'gone';
+                // A lost sharing image is the audit's warning (#4109) whether or not search engines list the document.
+                const imageWarn = r.listed || r.findings.some((f) => f.code === 'SEO_SOCIAL_IMAGE_MISSING');
                 const summary = rowSummary(r);
                 const leadId = `${uid}-lead-${i}`;
                 const whyId = `${uid}-why-${i}`;
@@ -774,7 +776,7 @@ function SeoOverview({
                               here, in the lead's description: only one of the two counts above shows at a time. */}
                           {imageUnder && (
                             <span className="seo-ov-image-note">
-                              <Status tone={r.listed ? 'warn' : 'note'} muted={r.listed}>
+                              <Status tone={imageWarn ? 'warn' : 'note'} muted={r.listed}>
                                 {imageWords}
                               </Status>
                             </span>
@@ -783,7 +785,7 @@ function SeoOverview({
                       )}
                       {imageAlone && (
                         <span className="seo-ov-image-note" id={imageNoteId}>
-                          <Status tone={r.listed ? 'warn' : 'note'}>{imageWords}</Status>
+                          <Status tone={imageWarn ? 'warn' : 'note'}>{imageWords}</Status>
                         </span>
                       )}
                     </th>
@@ -793,7 +795,7 @@ function SeoOverview({
                         the lead is it. */}
                     <td className="seo-ov-image">
                       {imageMissing && summary?.cell !== 'image' ? (
-                        <Status tone={r.listed ? 'warn' : 'note'} muted={!!summary}>
+                        <Status tone={imageWarn ? 'warn' : 'note'} muted={!!summary}>
                           {IMAGE_LABELS[r.image]}
                         </Status>
                       ) : (
@@ -1104,7 +1106,10 @@ function SeoViewDocument({
   // The page type's own details, as its field checks them and in its words (the overview counts the audit's warning
   // about them as `structured-data`), so the all-clear never stands over a Service or Product the page can't describe
   // yet. Warnings first, then notes, each in its own order.
-  const structured = page && row?.listed ? structuredFinding(seen, page) : [];
+  // Without a page title to name it by, the audit's warning says so as well as what the facts lack, so it is said in its
+  // words in place of the view's check of the facts alone.
+  const unnamed = !!row?.findings.some((f) => f.destination?.kind === 'pageSeo' && f.destination.field === 'pageTitle');
+  const structured = page && row?.listed && !unnamed ? structuredFinding(seen, page) : [];
   const findings = [...(row ? docFindings(row, docWords(seen), structured.length > 0) : []), ...structured]
     .map((f, i) => ({ f, i }))
     .sort((a, b) => (a.f.tone === b.f.tone ? a.i - b.i : a.f.tone === 'warn' ? -1 : 1))
@@ -1643,7 +1648,15 @@ function docFindings(
  */
 function auditFinding(p: SeoOverviewProblem, f: SeoFinding): { tone: 'warn'; label: string; field?: FindingField } {
   const field: FindingField | undefined =
-    p === 'canonical' ? 'canonical' : p === 'structured-data' ? 'structured' : f.code === 'SEO_SOCIAL_IMAGE_MISSING' ? 'image' : undefined;
+    p === 'canonical'
+      ? 'canonical'
+      : p === 'structured-data'
+        ? f.destination?.kind === 'pageSeo' && f.destination.field === 'structuredData'
+          ? 'structured'
+          : undefined
+        : f.code === 'SEO_SOCIAL_IMAGE_MISSING'
+          ? 'image'
+          : undefined;
   return { tone: 'warn', label: field || f.destination || !f.explanation ? f.message : `${f.message} ${f.explanation}`, field };
 }
 

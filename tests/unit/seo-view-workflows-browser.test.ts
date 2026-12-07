@@ -352,7 +352,7 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
       expect(await findings.locator('li', { hasText: 'as its canonical URL' }).locator('.seo-ov-status.warn').count()).toBe(1);
       expect(await doc.locator('.seo-clear').count()).toBe(0);
       await findings.getByRole('button', { name: 'Edit the canonical URL' }).click();
-      expect(await page.evaluate(() => document.activeElement?.id)).toBe('seo-view-canonical');
+      expect(await page.locator(':focus').getAttribute('id')).toBe('seo-view-canonical');
     }
     await page.context().close();
   });
@@ -372,7 +372,9 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     const items = doc.locator('.seo-findings > li');
     await items.first().waitFor();
     const texts = await items.allTextContents();
-    expect(texts[0]).toMatch(/is marked as a Product/);
+    expect(texts[0]).toMatch(/is marked as a Product, but its structured data can’t name it until the page has a title/);
+    // It is the page's title that is missing, not a page type setting: no button leads to the page type for it.
+    expect(await items.first().getByRole('button', { name: 'Edit the page type' }).count()).toBe(0);
     expect(await items.first().locator('.seo-ov-status.warn').count()).toBe(1);
     expect(await items.last().locator('.seo-ov-status.note').count()).toBe(1);
     expect(texts.some((t) => /Its search title is short/.test(t))).toBe(true);
