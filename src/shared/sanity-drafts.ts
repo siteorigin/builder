@@ -277,6 +277,11 @@ export interface DraftField {
   min?: number;
   max?: number;
   maxLength?: number;
+  /**
+   * A document's text: whether one may be started where a document has none (or an empty one), as only a source that
+   * says its text is Portable Text says what the field holds. Without it, a text is edited only where one is there.
+   */
+  startable?: boolean;
 }
 
 /** A detail the collection reads that is not edited here, and why. */
@@ -338,7 +343,7 @@ export function sanityDraftFields(
     kind: DraftFieldKind,
     read: string | undefined,
     required: boolean,
-    more: Pick<DraftField, 'options' | 'min' | 'max' | 'maxLength'> = {}
+    more: Pick<DraftField, 'options' | 'min' | 'max' | 'maxLength' | 'startable'> = {}
   ) => {
     if (read === undefined) {
       if (required) unchecked.push(label);
@@ -400,7 +405,8 @@ export function sanityDraftFields(
   }
   // Its text, when it is Portable Text: text the source reads as HTML, Markdown or plain words is another kind of value.
   if (mapping.body !== undefined) {
-    if (mapping.bodyFormat === undefined || mapping.bodyFormat === 'portabletext') add('body', 'Text', 'richtext', mapping.body, false);
+    if (mapping.bodyFormat === undefined || mapping.bodyFormat === 'portabletext')
+      add('body', 'Text', 'richtext', mapping.body, false, mapping.bodyFormat === 'portabletext' ? { startable: true } : {});
     else skipped.push({ label: 'Text', why: 'Its kind of value is edited in Sanity Studio.' });
   }
   if (mapping.featuredImageUrl !== undefined) skipped.push({ label: 'Featured image', why: 'Edited in Sanity Studio.' });
@@ -475,7 +481,18 @@ export const isDraftRichText = (v: unknown): v is DraftRichText =>
   !!v && typeof v === 'object' && !Array.isArray(v) && Array.isArray((v as DraftRichText).runs) && Array.isArray((v as DraftRichText).kept);
 
 /** The kinds of link a document's text keeps: a web address, an email address or a phone number. */
-const isTextLink = (l: LinkValue | null | undefined): l is LinkValue => !!l && (l.type === 'url' || l.type === 'email' || l.type === 'tel');
+const isTextLink = (l: LinkValue | null | undefined): l is LinkValue =>
+  !!l &&
+  typeof l === 'object' &&
+  (l.type === 'url' || l.type === 'email' || l.type === 'tel') &&
+  typeof l.target === 'string' &&
+  Object.values(l).every((v) => typeof v === 'boolean' || (typeof v === 'string' && v.length <= MAX_LINK_TEXT));
+
+/** The longest a link's address (or any other words of it) is, in a document's text. */
+const MAX_LINK_TEXT = 8192;
+/** What a span of an edited run holds: its words, bold, italic, code and its link, nothing else. */
+const SPAN_KEYS = new Set(['text', 'strong', 'em', 'code', 'link']);
+const isFlag = (v: unknown) => v === undefined || typeof v === 'boolean';
 
 /** Why one block of an edited run is not one Portable Text's words hold, or null. */
 function blockProblem(b: RichBlock): string | null {
@@ -536,6 +553,9 @@ export function draftRichTextProblem(value: unknown): string | null {
       if (b.type === 'ul' || b.type === 'ol') {
         blocks += lines.length - 1;
         if (blocks > MAX_PT_BLOCKS) return tooLong;
+        const depth = (b as { depth?: unknown }).depth;
+        if (depth !== undefined && !(typeof depth === 'number' && Number.isInteger(depth) && depth >= 0 && depth <= MAX_LIST_DEPTH))
+          return damaged;
       }
       for (const spans of lines) {
         if (!Array.isArray(spans)) return damaged;
@@ -543,7 +563,8 @@ export function draftRichTextProblem(value: unknown): string | null {
         if (nodes > MAX_PT_NODES) return tooLong;
         for (const s of spans as RichSpan[]) {
           if (!s || typeof s !== 'object' || typeof s.text !== 'string') return damaged;
-          chars += s.text.length;
+          if (Object.keys(s).some((k) => !SPAN_KEYS.has(k)) || !isFlag(s.strong) || !isFlag(s.em) || !isFlag(s.code)) return damaged;
+          chars += s.text.length + (typeof s.link?.target === 'string' ? s.link.target.length : 0);
           if (chars > MAX_PT_TEXT) return tooLong;
           if (s.link !== undefined && !isTextLink(s.link))
             return 'A link in Sanity’s text goes to a web address, an email address or a phone number.';
@@ -687,7 +708,10 @@ export interface DraftDocument {
   /** The details of each version that has them, by key: a version that is not there has none. */
   published: DraftDetails | null;
   draft: DraftDetails | null;
-  /** Details this document holds in a shape this cannot edit (a list where text is expected), by key: shown, not edited. */
+  /**
+   * Details the version an edit is made to (the draft, or without one the published document) holds in a shape this
+   * cannot edit (a list where text is expected), by key: shown, not edited.
+   */
   locked: string[];
 }
 

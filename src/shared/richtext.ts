@@ -1059,7 +1059,9 @@ export function escapeLineStart(line: string): string {
 
 /** Code within a line as the text form writes it: between runs of backticks longer than any it holds. */
 function codeToMarkdown(text: string, cell: boolean): string {
-  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((r) => r.length));
+  // Counted one run at a time: spread into Math.max, a long run of code would pass more arguments than a call takes.
+  let longest = 0;
+  for (const r of text.match(/`+/g) ?? []) longest = Math.max(longest, r.length);
   const fence = '`'.repeat(longest + 1);
   const pad = text.startsWith('`') || text.endsWith('`') || (text.startsWith(' ') && text.endsWith(' ') && text.trim()) ? ' ' : '';
   return `${fence}${pad}${cell ? text.replace(/\|/g, '\\|') : text}${pad}${fence}`;

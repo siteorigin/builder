@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { readPortableText, writePortableText } from '../../src/main/sources/portable-text';
 import { draftRichTextProblem, draftTextForm, draftTextOf, MAX_PT_BLOCKS, type DraftRichText } from '@shared/sanity-drafts';
+import type { LinkValue } from '@shared/types';
 
 type Pt = Record<string, unknown>;
 
@@ -108,8 +109,46 @@ describe('reading a document’s text to edit', () => {
 
   it('keeps as it is a block of words the editor’s text form would not give back exactly', () => {
     const read = readPortableText([para('a', 'Plain'), para('nb', ' x ')]);
-    expect(read?.kept).toEqual([{ key: 'nb', label: 'Words with something inline: x' }]);
+    expect(read?.kept).toEqual([{ key: 'nb', label: 'Words formatted in a way only Sanity Studio edits: x' }]);
     expect(read?.runs).toEqual([[{ type: 'p', spans: [{ text: 'Plain' }] }], []]);
+  });
+
+  it('writes the words beside a block kept for its formatting without touching it', () => {
+    const orig = [para('a', 'Plain'), para('nb', '\u00a0x\u00a0'), para('c', 'After')];
+    const before = structuredClone(orig);
+    const out = roundTrip(orig, ([one, two]) => [`${one}, edited`, `${two}, edited`])!;
+    expect(out.map((b) => b._key)).toEqual(['a', 'nb', 'c']);
+    expect(out[1]).toEqual(before[1]);
+    expect(out[0].children).toEqual([expect.objectContaining({ text: 'Plain, edited' })]);
+    expect(out[2].children).toEqual([expect.objectContaining({ text: 'After, edited' })]);
+  });
+
+  it('reads code holding a long run of backticks', () => {
+    const code = 'a`'.repeat(130_000);
+    const read = readPortableText([para('a', 'Plain'), block('c', [span('c1', code, ['code'])])]);
+    expect(read).toEqual({
+      runs: [
+        [
+          { type: 'p', spans: [{ text: 'Plain' }] },
+          { type: 'p', spans: [{ text: code, code: true }] }
+        ]
+      ],
+      kept: []
+    });
+  });
+
+  it('does not edit a text that, as the editor holds it, is beyond the bounds a reply is checked with', () => {
+    // Each space moved out of the bold or italic before it doubles the spans.
+    const wide = block(
+      'w',
+      Array.from({ length: 25_002 }, (_, i) => span(`s${i}`, 'x ', [i % 2 ? 'em' : 'strong']))
+    );
+    expect(readPortableText([wide])).toBeNull();
+  });
+
+  it('reads a list item whose level is not a number at the top level', () => {
+    const odd = JSON.parse(JSON.stringify([para('a', 'Item', { listItem: 'bullet', level: { toString: null } })])) as Pt[];
+    expect(readPortableText(odd)?.runs).toEqual([[{ type: 'ul', items: [[{ text: 'Item' }]] }]]);
   });
 
   it('reads an absent text as one empty run', () => {
@@ -126,15 +165,34 @@ describe('reading a document’s text to edit', () => {
       [para('a', 'One'), para('a', 'Same key')],
       [block('a', [span('s', 'x'), span('s', 'y')])],
       [block('a', [span('s', 'x', ['m'])], { markDefs: [{ _key: 'm', href: 'https://example.com' }] })],
+      [block('a', [span('s', 'x')], { markDefs: [{ _type: 'link', href: 'https://example.com' }] })],
+      [
+        block('a', [span('s', 'x', ['m'])], {
+          markDefs: [
+            { _type: 'link', _key: 'm', href: 'https://a.example' },
+            { _type: 'link', _key: 'm', href: 'https://b.example' }
+          ]
+        })
+      ],
       [block('a', [{ _type: 'span', _key: 's', text: 7 }])],
       [block('a', [{ _type: 'span', _key: 's', text: 'x', marks: [1] }])]
     ])
       expect(readPortableText(bad)).toBeNull();
   });
 
-  it('refuses a text beyond its bounds without walking it', () => {
+  it('refuses a text beyond its bounds without walking it, and reads one at them', () => {
     const many = Array.from({ length: MAX_PT_BLOCKS + 1 }, (_, i) => para(`k${i}`, `Line ${i}`));
+    expect(readPortableText(many.slice(0, MAX_PT_BLOCKS))).not.toBeNull();
     expect(readPortableText(many)).toBeNull();
+    const atNodes = [
+      block(
+        'w',
+        Array.from({ length: 49_999 }, (_, i) => span(`s${i}`, 'x'))
+      )
+    ];
+    expect(readPortableText(atNodes)).not.toBeNull();
+    // Each run of words within reach, together beyond it.
+    expect(readPortableText([para('a', 'x'.repeat(500_000)), para('b', 'y'.repeat(500_001))])).toBeNull();
     const wide = [
       block(
         'w',
@@ -205,6 +263,78 @@ describe('writing an edited text back', () => {
     ]);
   });
 
+  it('keeps a mark over its words when words are put in among them', () => {
+    const orig = [
+      block('a', [span('a1', 'Before '), span('a2', 'red blue', ['u', 'r']), span('a3', ' after')], {
+        markDefs: [{ _type: 'reference', _key: 'r', _ref: 'doc-1' }]
+      })
+    ];
+    const out = roundTrip(orig, () => ['Changed red green blue ending'])!;
+    const children = out[0].children as Pt[];
+    expect(children.filter((c) => (c.marks as string[]).includes('r')).map((c) => c.text)).toEqual([
+      expect.stringContaining('red'),
+      expect.stringContaining('blue')
+    ]);
+    expect(children.filter((c) => (c.marks as string[]).includes('u')).every((c) => !(c.text as string).includes('green'))).toBe(true);
+    expect(out[0].markDefs).toEqual([{ _type: 'reference', _key: 'r', _ref: 'doc-1' }]);
+  });
+
+  it('keeps every marked word of a paragraph when a long passage is put in before them and the last is changed', () => {
+    const words = Array.from({ length: 30 }, (_, i) => span(`w${i}`, `word${i} `, ['u']));
+    const out = roundTrip([block('a', words)], ([box]) => [`Intro${' and more'.repeat(2000)} ${box.replace('word29', 'word29!')}`])!;
+    const marked = (out[0].children as Pt[])
+      .filter((c) => (c.marks as string[]).includes('u'))
+      .map((c) => c.text)
+      .join(' ');
+    expect(marked.match(/word\d+/g)).toEqual(Array.from({ length: 30 }, (_, i) => `word${i}`));
+  });
+
+  it('keeps a span’s marks in their order, and each link definition over its own words', () => {
+    const orig = [
+      block('a', [span('a1', 'Two links', ['l1', 'l2']), span('a2', ' and '), span('a3', 'one', ['l3']), span('a4', ' more', ['l4'])], {
+        markDefs: [
+          { _type: 'link', _key: 'l1', href: 'https://example.com/a' },
+          { _type: 'link', _key: 'l2', href: 'https://example.com/b' },
+          { _type: 'link', _key: 'l3', href: 'https://example.com/c' },
+          { _type: 'link', _key: 'l4', href: 'https://example.com/c', blank: true }
+        ]
+      })
+    ];
+    const read = readPortableText(orig)!;
+    const out = writePortableText(
+      orig,
+      edit(read, ([box]) => [`Now: ${box}`]),
+      keysFrom()
+    )!;
+    expect(readPortableText(out)?.runs).toEqual(edit(read, ([box]) => [`Now: ${box}`]).runs);
+    expect((out[0].children as Pt[]).map((c) => [c.text, c.marks])).toEqual([
+      ['Now: ', []],
+      ['Two links', ['l1', 'l2']],
+      [' and ', []],
+      ['one', ['l3']],
+      [' more', ['l4']]
+    ]);
+    expect((out[0].markDefs as Pt[]).map((d) => d._key)).toEqual(['l1', 'l2', 'l3', 'l4']);
+  });
+
+  it('keeps a paragraph moved to another place as it is', () => {
+    const orig = [
+      para('a', 'First'),
+      block('b', [span('b1', 'Second, noted', ['n'])], { markDefs: [{ _type: 'note', _key: 'n' }] }),
+      para('c', 'Third')
+    ];
+    const out = roundTrip(orig, () => ['First\n\nThird\n\nSecond, noted'])!;
+    expect(out.map((b) => b._key)).toEqual(['a', 'c', 'b']);
+    expect(out[2]).toBe(orig[1]);
+  });
+
+  it('pairs each block of a long changed stretch with its own when one is put in before them', () => {
+    const orig = Array.from({ length: 250 }, (_, i) => para(`k${i}`, `Paragraph ${i} says something of its own.`));
+    const out = roundTrip(orig, ([box]) => [`A new start\n\n${box.replace(/ says /g, ' now says ')}`])!;
+    expect(out[0]._key).toBe('new1');
+    expect(out.slice(1).map((b) => b._key)).toEqual(orig.map((b) => b._key));
+  });
+
   it('drops an annotation’s definition when the words it marked are gone', () => {
     const orig = [
       block('a', [span('a1', 'Keep this. '), span('a2', 'Drop this.', ['h1'])], { markDefs: [{ _type: 'highlight', _key: 'h1' }] })
@@ -241,8 +371,16 @@ describe('writing an edited text back', () => {
       block('b', [span('b1', 'Read more', ['y'])], { markDefs: [{ _type: 'note', _key: 'y' }] })
     ];
     const out = roundTrip(orig, () => ['Read the guide\n\nRead more'])!;
+    const words = (b: Pt) => (b.children as Pt[]).map((c) => c.text).join('');
     expect(out[0]._key).toBe('a');
+    expect(words(out[0])).toBe('Read the guide');
+    expect(out[0].markDefs).toEqual([{ _type: 'note', _key: 'x' }]);
     expect(out[1]).toBe(orig[1]);
+    const mirrored = roundTrip(orig, () => ['Read more\n\nRead the guide'])!;
+    expect(mirrored[0]).toBe(orig[0]);
+    expect(mirrored[1]._key).toBe('b');
+    expect(words(mirrored[1])).toBe('Read the guide');
+    expect(mirrored[1].markDefs).toEqual([{ _type: 'note', _key: 'y' }]);
   });
 
   it('writes new blocks with keys of their own, and links as their definitions', () => {
@@ -302,12 +440,12 @@ describe('writing an edited text back', () => {
         markDefs: [{ _type: 'link', _key: 'l1', href: 'https://example.com/map', blank: true }]
       })
     ];
-    const out = roundTrip(orig, ([box]) => [box.replace('See', 'Please see')])!;
+    const out = roundTrip(orig, ([box]) => [box.replace('See', 'Please see').replace('here', 'today')])!;
     expect(out[0].markDefs).toEqual([{ _type: 'link', _key: 'l1', href: 'https://example.com/map', blank: true }]);
     expect(out[0].children).toEqual([
       { _key: 'new1', _type: 'span', marks: [], text: 'Please see ' },
       { _key: 'a2', _type: 'span', marks: ['l1'], text: 'the map' },
-      { _key: 'a3', _type: 'span', marks: [], text: ' here' }
+      { _key: 'new2', _type: 'span', marks: [], text: ' today' }
     ]);
   });
 
@@ -344,10 +482,31 @@ describe('writing an edited text back', () => {
 
   it('keeps the blocks it does not edit as they are, where they are, while the words around them change', () => {
     const orig = [para('a', 'Intro'), image, para('b', 'Middle'), callout, para('c', 'End')];
+    const before = structuredClone(orig);
     const out = roundTrip(orig, () => ['Intro, longer', '', 'End\n\nMore'])!;
     expect(out.map((b) => b._key)).toEqual(['a', 'img', 'call', 'c', 'new2']);
     expect(out[1]).toBe(image);
     expect(out[2]).toBe(callout);
+    expect(orig).toEqual(before);
+    expect(readPortableText(out)?.runs).toEqual([
+      [{ type: 'p', spans: [{ text: 'Intro, longer' }] }],
+      [],
+      [
+        { type: 'p', spans: [{ text: 'End' }] },
+        { type: 'p', spans: [{ text: 'More' }] }
+      ]
+    ]);
+  });
+
+  it('writes a rewritten list item’s level within 1 to 8, whatever it held', () => {
+    const odd = [para('a', 'No level', { listItem: 'bullet' }), item('b', 'Far', 999)];
+    const out = roundTrip(odd, ([box]) => [box.replace('No level', 'Some level').replace('Far', 'Far off')])!;
+    expect(out.map((b) => b.level)).toEqual([1, 2]);
+  });
+
+  it('writes a list item moved to the other kind of list as that kind, keeping its key', () => {
+    const out = roundTrip([item('i', 'Step', 1)], () => ['1. Step'])!;
+    expect(out.map((b) => [b._key, b.listItem, b.level])).toEqual([['i', 'number', 1]]);
   });
 
   it('writes a text into a document that has none', () => {
@@ -370,6 +529,11 @@ describe('writing an edited text back', () => {
   it('refuses a result beyond the bounds', () => {
     const lines = Array.from({ length: MAX_PT_BLOCKS + 1 }, (_, i) => `Line ${i}`).join('\n\n');
     expect(writePortableText([], { runs: [draftTextOf(lines)], kept: [] })).toBeNull();
+    // Words the editor does not show count too: a line of spaces it keeps.
+    const blank = [para('sp', ' '.repeat(10))];
+    expect(readPortableText(blank)).toEqual({ runs: [[]], kept: [] });
+    expect(writePortableText(blank, { runs: [draftTextOf('x'.repeat(999_995))], kept: [] })).toBeNull();
+    expect(writePortableText(blank, { runs: [draftTextOf('x'.repeat(999_990))], kept: [] })).not.toBeNull();
   });
 
   it('writes a large text with one change quickly', () => {
@@ -379,6 +543,7 @@ describe('writing an edited text back', () => {
     expect(performance.now() - started).toBeLessThan(5000);
     expect(out).toHaveLength(MAX_PT_BLOCKS);
     expect(out[1000]._key).toBe('k1000');
+    expect((out[1000].children as Pt[]).map((c) => c.text).join('')).toBe('Paragraph one thousand of the long text.');
     expect(out.filter((b, i) => b !== orig[i])).toHaveLength(1);
   });
 });
@@ -396,5 +561,23 @@ describe('checking an edited text', () => {
     ).toMatch(/web address/);
     const many = Array.from({ length: MAX_PT_BLOCKS + 1 }, () => ({ type: 'p' as const, spans: [{ text: 'x' }] }));
     expect(draftRichTextProblem({ runs: [many], kept: [] })).toMatch(/too long/);
+    expect(draftRichTextProblem({ runs: [many.slice(1)], kept: [] })).toBeNull();
+    const items = Array.from({ length: MAX_PT_BLOCKS + 1 }, () => [{ text: 'x' }]);
+    expect(draftRichTextProblem({ runs: [[{ type: 'ul', items }]], kept: [] })).toMatch(/too long/);
+    expect(
+      draftRichTextProblem({ runs: [[{ type: 'p', spans: Array.from({ length: 50_000 }, () => ({ text: 'x' })) }]], kept: [] })
+    ).toMatch(/too long/);
+    const half = { type: 'p' as const, spans: [{ text: 'x'.repeat(500_001) }] };
+    expect(draftRichTextProblem({ runs: [[half, half]], kept: [] })).toMatch(/too long/);
+    // A link's address is words: anything else is not a text this wrote.
+    const odd = { type: 'url', target: { toString: null } } as unknown as LinkValue;
+    expect(draftRichTextProblem({ runs: [[{ type: 'p', spans: [{ text: 'x', link: odd }] }]], kept: [] })).toMatch(/web address/);
+    const spanOf = (s: Record<string, unknown>) => draftRichTextProblem({ runs: [[{ type: 'p', spans: [s as never] }]], kept: [] });
+    expect(spanOf({ text: 'x', strong: {} })).toMatch(/could not be read/);
+    expect(spanOf({ text: 'x', underline: true })).toMatch(/could not be read/);
+    expect(spanOf({ text: 'x', link: { type: 'url', target: `https://example.com/${'a'.repeat(9000)}` } })).toMatch(/web address/);
+    const far = { type: 'url', target: `https://example.com/${'a'.repeat(8000)}` };
+    expect(spanOf({ text: 'x'.repeat(999_000), link: far })).toMatch(/too long/);
+    expect(draftRichTextProblem({ runs: [[{ type: 'ul', items: [[{ text: 'x' }]], depth: 8 }]], kept: [] })).toMatch(/could not be read/);
   });
 });

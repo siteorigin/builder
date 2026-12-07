@@ -19,6 +19,7 @@ import { randomBytes } from 'node:crypto';
 import type { LinkValue, RichBlock, RichSpan, RichText } from '@shared/types';
 import { cleanBlocks, cleanSpans, MAX_LIST_DEPTH } from '@shared/richtext';
 import {
+  draftRichTextProblem,
   draftTextForm,
   draftTextOf,
   MAX_PT_BLOCKS,
@@ -47,10 +48,13 @@ interface Entry {
   unit: Unit | null;
 }
 
-/** A text split into its runs of words and the blocks kept between them: always one run more than kept blocks. */
+/**
+ * A text split into its runs of words and the blocks kept between them: always one run more than kept blocks. A kept
+ * block is words (`formatting`) when it is kept for formatting the editor's text form would change.
+ */
 interface Split {
   runs: Entry[][];
-  kept: Pt[];
+  kept: Array<{ pt: Pt; formatting: boolean }>;
 }
 
 const isRecord = (v: unknown): v is Pt => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -147,7 +151,7 @@ function readMarks(marks: readonly string[], defs: Map<string, Pt>): { span: Omi
 }
 
 /** The level a list item is at, as Portable Text writes it (1 at the top), clamped to MAX_PT_LEVEL. */
-const levelOf = (v: unknown) => Math.min(MAX_PT_LEVEL, Math.max(1, Math.floor(Number(v) || 1)));
+const levelOf = (v: unknown) => Math.min(MAX_PT_LEVEL, Math.max(1, Math.floor(typeof v === 'number' && Number.isFinite(v) ? v : 1)));
 
 /** A block of words as an entry's text reads it, its depth as given (made to follow the item before it in `normalize`); null when it has no words. */
 function unitOf(b: Pt): Unit | null {
@@ -213,40 +217,83 @@ function unitsOfRich(run: RichText): Unit[] | null {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Whether the editor's text form gives `rich` back exactly: what it does not, the author could not leave as it is. */
-const roundTrips = (rich: RichText) => same(draftTextOf(draftTextForm(rich)), rich);
+/**
+ * Whether the editor's text form gives `rich` back exactly: what it does not, the author could not leave as it is. One
+ * the text form cannot write at all (it throws) does not.
+ */
+function roundTrips(rich: RichText): boolean {
+  try {
+    return same(draftTextOf(draftTextForm(rich)), rich);
+  } catch {
+    return false;
+  }
+}
 
 /** A unit alone as an entry's text, at the top: what its own words and marks are, wherever it is. */
 const alone = (u: Unit): RichText =>
   isList(u.type) ? [{ type: u.type, items: [u.spans] }] : [{ type: u.type as TextType, spans: u.spans }];
 
 /**
- * `v` split into runs of blocks of words and the blocks kept between them, or null when it is not a text this edits
- * (damaged, too large, or one whose words the text form would not give back). Absent, it is one empty run.
+ * Whether a block of words reads back as it is wherever it stands: alone, and with a block of the kind the text form
+ * most often sets beside it (another item of its list, or a paragraph) before and after it. A line break at its end,
+ * say, would take the next item of its list into it.
  */
-function split(v: unknown): Split | null {
-  if (v === undefined || v === null) return { runs: [[]], kept: [] };
-  if (!checked(v)) return null;
+function readsBack(u: Unit): boolean {
+  const top: Unit = isList(u.type) ? { ...u, depth: 0 } : u;
+  const other: Unit = { type: isList(u.type) ? u.type : 'p', depth: 0, spans: [{ text: 'x' }] };
+  return roundTrips(alone(top)) && roundTrips(richOf([top, other])) && roundTrips(richOf([other, top]));
+}
+
+/** A block of the text as split: its words as read (null for none), and whether it is kept as it is, and why. */
+interface Read {
+  pt: Pt;
+  raw: Unit | null;
+  keep: false | 'kind' | 'formatting';
+}
+
+/** The blocks as runs of words between the blocks kept: each run's list items made to follow one another. */
+function form(blocks: readonly Read[]): Split {
   const runs: Entry[][] = [[]];
-  const kept: Pt[] = [];
-  for (const b of v) {
-    const words = b._type === 'block' && (b.children as Pt[]).every((c) => c._type === 'span');
-    const unit = words ? unitOf(b) : null;
-    // Words whose formatting the text form would change are kept, as a picture is: shown, never rewritten.
-    if (words && (!unit || roundTrips(alone(unit)))) runs[runs.length - 1].push({ pt: b, unit });
-    else {
-      kept.push(b);
+  const kept: Split['kept'] = [];
+  for (const b of blocks) {
+    if (b.keep) {
+      kept.push({ pt: b.pt, formatting: b.keep === 'formatting' });
       runs.push([]);
-    }
+    } else runs[runs.length - 1].push({ pt: b.pt, unit: b.raw });
   }
-  // Each run's items follow one another as an entry's text holds them; and the run as a whole reads back as it is.
   for (const run of runs) {
     const visible = run.filter((e) => e.unit);
     const units = normalize(visible.map((e) => e.unit!));
     visible.forEach((e, i) => (e.unit = units[i]));
-    if (!roundTrips(richOf(units))) return null;
   }
   return { runs, kept };
+}
+
+/**
+ * `v` split into runs of blocks of words and the blocks kept between them, or null when it is not a text this edits
+ * (damaged or too large). Absent, it is one empty run. Words whose formatting the text form would change are kept, as a
+ * picture is: shown, never rewritten; and where a run as a whole would not read back as it is, its words are all kept.
+ */
+function split(v: unknown): Split | null {
+  if (v === undefined || v === null) return { runs: [[]], kept: [] };
+  if (!checked(v)) return null;
+  const blocks: Read[] = v.map((pt) => {
+    if (pt._type !== 'block' || !(pt.children as Pt[]).every((c) => c._type === 'span')) return { pt, raw: null, keep: 'kind' };
+    const raw = unitOf(pt);
+    return { pt, raw, keep: raw && !readsBack(raw) ? 'formatting' : false };
+  });
+  let s = form(blocks);
+  let again = false;
+  s.runs.forEach((run) => {
+    if (roundTrips(richOf(run.flatMap((e) => (e.unit ? [e.unit] : []))))) return;
+    for (const e of run) {
+      const b = blocks.find((x) => x.pt === e.pt)!;
+      if (b.raw) b.keep = 'formatting';
+    }
+    again = true;
+  });
+  if (again) s = form(blocks);
+  return s.runs.every((run) => roundTrips(richOf(run.flatMap((e) => (e.unit ? [e.unit] : []))))) ? s : null;
 }
 
 const keyOf = (b: Pt) => (typeof b._key === 'string' ? b._key : '');
@@ -262,7 +309,7 @@ function firstWords(b: Pt): string {
 }
 
 /** What the author is shown for a kept block: its kind, and a picture's description, code's language or a block's first words. */
-function labelOf(b: Pt): string {
+function labelOf(b: Pt, formatting: boolean): string {
   const oneLine = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 120) : '');
   const kind = String(b._type).slice(0, 60);
   if (kind === 'image') {
@@ -275,7 +322,8 @@ function labelOf(b: Pt): string {
   }
   if (kind === 'block') {
     const words = firstWords(b);
-    return words ? `Words with something inline: ${words}` : 'Words with something inline';
+    const what = formatting ? 'Words formatted in a way only Sanity Studio edits' : 'Words with something inline';
+    return words ? `${what}: ${words}` : what;
   }
   return `A “${kind}” block`;
 }
@@ -287,8 +335,10 @@ function labelOf(b: Pt): string {
 export function readPortableText(v: unknown): DraftRichText | null {
   const s = split(v);
   if (!s) return null;
-  const kept: KeptBlock[] = s.kept.map((b) => ({ key: keyOf(b), label: labelOf(b) }));
-  return { runs: s.runs.map((run) => richOf(run.flatMap((e) => (e.unit ? [e.unit] : [])))), kept };
+  const kept: KeptBlock[] = s.kept.map((b) => ({ key: keyOf(b.pt), label: labelOf(b.pt, b.formatting) }));
+  const out: DraftRichText = { runs: s.runs.map((run) => richOf(run.flatMap((e) => (e.unit ? [e.unit] : [])))), kept };
+  // As the editor holds it, it can take more (spaces moved out of bold, say): what the reply's check refuses is not edited here.
+  return draftRichTextProblem(out) ? null : out;
 }
 
 // ---------------------------------------------------------------------------
@@ -306,37 +356,38 @@ const signature = (u: Unit) =>
 /** How the original blocks of a run go to the edited ones: kept as they were, rewritten as one, deleted, or new. */
 type Step = { kind: 'same' | 'pair'; o: number; e: number } | { kind: 'del'; o: number } | { kind: 'add'; e: number };
 
-/** The most pairs of blocks pairUp weighs in one stretch: past it, the blocks taken out pair with those put in by place. */
+/**
+ * The most pairs of blocks pairUp weighs in one stretch: past it, only those near the same place in the stretch (a band
+ * about its diagonal), so an insertion at its start still pairs each block with its own.
+ */
 const MAX_PAIRINGS = 40_000;
 
 /**
  * The blocks taken out of a stretch (`dels`) paired with those put in (`adds`), in order: each pair as alike as can be
  * (`likeness`, the words they share at their start and end), so a block edited beside a new one keeps its own key and
- * marks rather than handing them to the new one. Any two may pair, so a stretch keeps as many keys as it can.
+ * marks rather than handing them to the new one. Any two may pair (in a long stretch, any two near each other), so a
+ * stretch keeps as many keys as it can.
  */
 function pairUp(dels: readonly number[], adds: readonly number[], likeness: (o: number, e: number) => number): Step[] {
   const n = dels.length;
   const m = adds.length;
-  if (!n || !m || n * m > MAX_PAIRINGS) {
-    const out: Step[] = [];
-    for (let x = 0; x < Math.max(n, m); x++)
-      out.push(
-        x < n && x < m ? { kind: 'pair', o: dels[x], e: adds[x] } : x < n ? { kind: 'del', o: dels[x] } : { kind: 'add', e: adds[x] }
-      );
-    return out;
-  }
-  // Best total from (i, j) on: a pair is worth its likeness twice over, plus one for the key it keeps.
+  const half = n * m <= MAX_PAIRINGS ? Infinity : Math.max(1, Math.floor(MAX_PAIRINGS / (2 * Math.max(n, m))));
+  const near = (i: number, j: number) => Math.abs(j - (i * m) / n) <= half;
+  // Best total from (i, j) on: a pair is worth its likeness twice over, plus one for the key it keeps. Both stretches are
+  // at most MAX_PT_BLOCKS long, and every total fits: at most MAX_PT_BLOCKS pairs of at most 4,001 each.
   const w = m + 1;
-  const best = new Float64Array((n + 1) * w);
+  const best = new Int32Array((n + 1) * w);
   const like = (i: number, j: number) => 2 * likeness(dels[i], adds[j]) + 1;
   for (let i = n - 1; i >= 0; i--)
-    for (let j = m - 1; j >= 0; j--)
-      best[i * w + j] = Math.max(best[(i + 1) * w + j + 1] + like(i, j), best[(i + 1) * w + j], best[i * w + j + 1]);
+    for (let j = m - 1; j >= 0; j--) {
+      const skip = Math.max(best[(i + 1) * w + j], best[i * w + j + 1]);
+      best[i * w + j] = near(i, j) ? Math.max(skip, best[(i + 1) * w + j + 1] + like(i, j)) : skip;
+    }
   const out: Step[] = [];
   let i = 0;
   let j = 0;
   while (i < n && j < m) {
-    if (best[i * w + j] === best[(i + 1) * w + j + 1] + like(i, j)) out.push({ kind: 'pair', o: dels[i++], e: adds[j++] });
+    if (near(i, j) && best[i * w + j] === best[(i + 1) * w + j + 1] + like(i, j)) out.push({ kind: 'pair', o: dels[i++], e: adds[j++] });
     else if (best[i * w + j] === best[(i + 1) * w + j]) out.push({ kind: 'del', o: dels[i++] });
     else out.push({ kind: 'add', e: adds[j++] });
   }
@@ -386,18 +437,34 @@ function align(a: readonly string[], b: readonly string[], likeness: (o: number,
     } else if (j < m && (i >= n || table[i * w + j + 1] >= table[(i + 1) * w + j])) middle.push({ kind: 'add', e: p + j++ });
     else middle.push({ kind: 'del', o: p + i++ });
   }
-  // Each stretch of deletions and additions between kept blocks: the first ones taken out paired with the first put in.
+  // A block moved: taken out in one place and put in, exactly as it was, in another. It is written back as it was.
+  const taken = new Map<string, number[]>();
+  for (const st of middle) if (st.kind === 'del') (taken.get(a[st.o]) ?? taken.set(a[st.o], []).get(a[st.o])!).push(st.o);
+  const movedFrom = new Map<number, number>();
+  const moved = new Set<number>();
+  for (const st of middle)
+    if (st.kind === 'add') {
+      const o = taken.get(b[st.e])?.shift();
+      if (o !== undefined) {
+        movedFrom.set(st.e, o);
+        moved.add(o);
+      }
+    }
+  const kept = (st: Step) => st.kind === 'same' || (st.kind === 'add' && movedFrom.has(st.e));
+  // Each stretch of deletions and additions between blocks kept: each taken out paired with the one put in most like it.
   const paired: Step[] = [];
   for (let k = 0; k < middle.length;) {
-    if (middle[k].kind === 'same') {
-      paired.push(middle[k++]);
+    const at = middle[k];
+    if (kept(at)) {
+      paired.push(at.kind === 'add' ? { kind: 'same', o: movedFrom.get(at.e)!, e: at.e } : at);
+      k++;
       continue;
     }
     const dels: number[] = [];
     const adds: number[] = [];
-    for (; k < middle.length && middle[k].kind !== 'same'; k++) {
+    for (; k < middle.length && !kept(middle[k]); k++) {
       const st = middle[k];
-      if (st.kind === 'del') dels.push(st.o);
+      if (st.kind === 'del' && !moved.has(st.o)) dels.push(st.o);
       else if (st.kind === 'add') adds.push(st.e);
     }
     paired.push(...pairUp(dels, adds, likeness));
@@ -409,7 +476,7 @@ function align(a: readonly string[], b: readonly string[], likeness: (o: number,
   ];
 }
 
-/** How much text the search for words that moved within a changed block reads, at most, across a whole text. */
+/** How much work mapChars does, at most, across a whole text: cells of its tables, or characters searched. */
 const SEARCH_BUDGET = 20_000_000;
 
 /** New keys, none the text already uses or one already made. */
@@ -439,13 +506,16 @@ class Keys {
   }
 }
 
-/** What the original block's words carried, char by char: the marks this keeps as they are, and the link it showed. */
+/** What the original block's words carried, child by child: its marks in order, those this keeps as they are, and the link it showed. */
 interface Carried {
   text: string;
   /** Per original character, the child it is in. */
   child: Int32Array;
+  marks: string[][];
   kept: string[][];
   link: Array<{ mark: string; id: string } | null>;
+  /** The marks that are links an entry's text shows (a web address, an email address or a phone number). */
+  links: Set<string>;
 }
 
 function carriedOf(b: Pt): Carried {
@@ -453,24 +523,32 @@ function carriedOf(b: Pt): Carried {
   const children = b.children as Pt[];
   const text = children.map((c) => c.text as string).join('');
   const child = new Int32Array(text.length);
+  const marks: string[][] = [];
   const kept: string[][] = [];
   const link: Carried['link'] = [];
+  const links = new Set([...defs].filter(([, d]) => defLink(d)).map(([k]) => k));
   let at = 0;
   children.forEach((c, n) => {
-    const read = readMarks((c.marks as string[] | undefined) ?? [], defs);
+    const own = (c.marks as string[] | undefined) ?? [];
+    const read = readMarks(own, defs);
+    marks.push(own);
     kept.push(read.kept);
     link.push(read.linkMark && read.span.link ? { mark: read.linkMark, id: linkId(read.span.link) } : null);
     child.fill(n, at, at + (c.text as string).length);
     at += (c.text as string).length;
   });
-  return { text, child, kept, link };
+  return { text, child, marks, kept, link, links };
 }
 
+/** A word, a run of spaces or one other character: what mapChars sets against each other. */
+const TOKEN = /[\p{L}\p{N}_]+|\s+|[^\p{L}\p{N}_\s]/gu;
+/** The most cells mapChars' table holds for one block: past it, each marked stretch is looked for whole. */
+const MAX_TOKEN_CELLS = 4_000_000;
+
 /**
- * Where each of the original block's characters is in the edited words, or -1 where it is not: the words both start
- * and end with stay where they are, and each stretch of marked words between them (an underline, a link) is looked for
- * whole, in order, so a mark goes with its words when the words around them change. Words a mark was on that are gone,
- * or changed, take it with them.
+ * Where each of the original block's characters is in the edited words, or -1 where it is not: the words both start and
+ * end with stay where they are, and between them, the longest run of words both keep in order, so a mark goes with its
+ * words when words around them, or among them, change. Words a mark was on that are gone, or changed, take it with them.
  */
 function mapChars(from: Carried, to: string, keys: Keys): Int32Array {
   const a = from.text;
@@ -483,13 +561,39 @@ function mapChars(from: Carried, to: string, keys: Keys): Int32Array {
   while (s < n - p && s < m - p && a[n - 1 - s] === to[m - 1 - s]) s++;
   for (let i = 0; i < p; i++) map[i] = i;
   for (let i = n - s; i < n; i++) map[i] = i - n + m;
-  // The marked stretches of the middle, each a run of characters in children with the same marks.
+  const x = a.slice(p, n - s).match(TOKEN) ?? [];
+  const y = to.slice(p, m - s).match(TOKEN) ?? [];
+  const cells = (x.length + 1) * (y.length + 1);
+  if (cells <= MAX_TOKEN_CELLS && cells <= keys.budget) {
+    keys.budget -= cells;
+    // Longest common subsequence of the words: within MAX_TOKEN_CELLS, the shorter side is at most 2,000 words long.
+    const w = y.length + 1;
+    const table = new Uint16Array(cells);
+    for (let i = x.length - 1; i >= 0; i--)
+      for (let j = y.length - 1; j >= 0; j--)
+        table[i * w + j] = x[i] === y[j] ? table[(i + 1) * w + j + 1] + 1 : Math.max(table[(i + 1) * w + j], table[i * w + j + 1]);
+    let i = 0;
+    let j = 0;
+    let ai = p;
+    let bj = p;
+    while (i < x.length && j < y.length) {
+      if (x[i] === y[j] && table[i * w + j] === table[(i + 1) * w + j + 1] + 1) {
+        for (let k = 0; k < x[i].length; k++) map[ai + k] = bj + k;
+        ai += x[i++].length;
+        bj += y[j++].length;
+      } else if (table[(i + 1) * w + j] >= table[i * w + j + 1]) ai += x[i++].length;
+      else bj += y[j++].length;
+    }
+    return map;
+  }
+  // Too long to set word against word: each stretch of marked words between the ends is looked for whole, in order.
   const marked = (i: number) => from.kept[from.child[i]].length > 0 || from.link[from.child[i]] !== null;
   const markKey = (i: number) => {
     const c = from.child[i];
     return `${from.kept[c].join('\u0000')}\u0001${from.link[c]?.mark ?? ''}`;
   };
   let cursor = p;
+  const within = to.slice(0, m - s);
   for (let i = p; i < n - s;) {
     if (!marked(i)) {
       i++;
@@ -498,11 +602,10 @@ function mapChars(from: Carried, to: string, keys: Keys): Int32Array {
     let j = i + 1;
     while (j < n - s && marked(j) && markKey(j) === markKey(i)) j++;
     const words = a.slice(i, j);
-    const end = m - s;
     if (keys.budget > 0 && words.trim()) {
-      keys.budget -= Math.max(1, end - cursor);
-      const q = to.indexOf(words, cursor);
-      if (q >= 0 && q + words.length <= end) {
+      keys.budget -= Math.max(1, within.length - cursor);
+      const q = within.indexOf(words, cursor);
+      if (q >= 0) {
         for (let k = i; k < j; k++) map[k] = q + (k - i);
         cursor = q + words.length;
       }
@@ -528,40 +631,36 @@ function writeBlock(u: Unit, keys: Keys, orig?: Pt, was?: Unit): Pt {
   if (isList(u.type)) {
     style = origList && typeof orig!.style === 'string' ? orig!.style : 'normal';
     out.listItem = origList && was?.type === u.type ? orig!.listItem : u.type === 'ol' ? 'number' : 'bullet';
-    out.level = origList && was?.depth === u.depth ? orig!.level : u.depth + 1;
+    const level = orig?.level;
+    const own =
+      origList && was?.depth === u.depth && typeof level === 'number' && Number.isInteger(level) && level >= 1 && level <= MAX_PT_LEVEL;
+    out.level = own ? level : u.depth + 1;
   } else
     style = orig && !origList && was?.type === u.type && typeof orig.style === 'string' ? orig.style : u.type === 'p' ? 'normal' : u.type;
   const text = u.spans.map((x) => x.text).join('');
   const carried = orig ? carriedOf(orig) : null;
-  const map = carried ? mapChars(carried, text, keys) : null;
   // Per edited character, the original character there.
   const back = new Int32Array(text.length).fill(-1);
-  if (map) map.forEach((j, i) => j >= 0 && (back[j] = i));
+  if (carried) mapChars(carried, text, keys).forEach((j, i) => j >= 0 && (back[j] = i));
+  /** The original child an edited character is in, or -1 for a new one. */
+  const childAt = (j: number) => (back[j] >= 0 ? carried!.child[back[j]] : -1);
   const defs = orig ? defsOf(orig) : new Map<string, Pt>();
   const used = new Set<string>();
   const made = new Map<string, Pt>();
-  const children: Pt[] = [];
-  const childKeys = new Map<string, string[]>();
-  if (orig)
-    for (const c of orig.children as Pt[]) {
-      const id = `${c.text as string}\u0000${JSON.stringify(c.marks ?? [])}`;
-      childKeys.set(id, [...(childKeys.get(id) ?? []), keyOf(c)]);
-    }
+  const children: Array<{ text: string; marks: string[] }> = [];
   let at = 0;
   for (const span of u.spans) {
     const start = at;
     at += span.text.length;
+    const id = span.link ? linkId(span.link) : null;
+    /** Whether original child `c` showed the link this span has: its definition, and any other link on it, go on. */
+    const sameLink = (c: number) => c >= 0 && id !== null && carried!.link[c]?.id === id;
+    // Words that did not show it: the definition it had where its words still are, or a new one.
     let linkMark: string | undefined;
     if (span.link) {
-      const id = linkId(span.link);
-      // The definition the link had where its words still are, or a new one.
-      for (let j = start; j < at && !linkMark; j++) {
-        const i = back[j];
-        const l = i >= 0 ? carried!.link[carried!.child[i]] : null;
-        if (l && l.id === id) linkMark = l.mark;
-      }
+      for (let j = start; j < at && !linkMark; j++) if (sameLink(childAt(j))) linkMark = carried!.link[childAt(j)]!.mark;
       if (!linkMark) {
-        const found = made.get(id);
+        const found = made.get(id!);
         if (found) linkMark = found._key as string;
         else {
           const href =
@@ -571,48 +670,55 @@ function writeBlock(u: Unit, keys: Keys, orig?: Pt, was?: Unit): Pt {
                 ? `tel:${span.link.target}`
                 : span.link.target;
           const def = { _type: 'link', _key: keys.next(), href };
-          made.set(id, def);
+          made.set(id!, def);
           linkMark = def._key;
         }
       }
     }
-    const own = [
-      ...(span.strong ? ['strong'] : []),
-      ...(span.em ? ['em'] : []),
-      ...(span.code ? ['code'] : []),
-      ...(linkMark ? [linkMark] : [])
-    ];
-    // Split where the marks carried over change.
+    /** The marks of words from original child `c` (-1 for new words): its own, in its order, less what the edit took off. */
+    const marksOf = (c: number): string[] => {
+      const marks: string[] = [];
+      for (const k of c >= 0 ? carried!.marks[c] : []) {
+        const keep = k === 'strong' ? span.strong : k === 'em' ? span.em : k === 'code' ? span.code : !carried!.links.has(k) || sameLink(c);
+        if (keep && !marks.includes(k)) marks.push(k);
+      }
+      for (const d of ['strong', 'em', 'code'] as const) if (span[d] && !marks.includes(d)) marks.push(d);
+      if (linkMark && !sameLink(c)) marks.push(linkMark);
+      return marks;
+    };
+    // Split where the original child changes: the marks carried over change there.
     let from = start;
-    const keptAt = (j: number) => (back[j] >= 0 ? carried!.kept[carried!.child[back[j]]] : []);
     for (let j = start + 1; j <= at; j++) {
-      if (j < at && keptAt(j).join('\u0000') === keptAt(from).join('\u0000')) continue;
-      const marks = [...own, ...keptAt(from).filter((k) => !own.includes(k))];
+      if (j < at && childAt(j) === childAt(from)) continue;
+      const marks = marksOf(childAt(from));
       const piece = text.slice(from, j);
       const last = children[children.length - 1];
-      if (last && JSON.stringify(last.marks) === JSON.stringify(marks)) last.text = (last.text as string) + piece;
-      else children.push({ _type: 'span', text: piece, marks });
+      if (last && same(last.marks, marks)) last.text += piece;
+      else children.push({ text: piece, marks });
       for (const k of marks) used.add(k);
       from = j;
     }
   }
-  for (const c of children) {
-    const id = `${c.text as string}\u0000${JSON.stringify(c.marks)}`;
-    const reuse = childKeys.get(id)?.shift();
-    c._key = reuse ?? keys.next();
+  // An unchanged child keeps its key: the first of the original's with its words and marks.
+  const childKeys = new Map<string, string[]>();
+  for (const c of orig ? (orig.children as Pt[]) : []) {
+    const id = `${c.text as string}\u0000${JSON.stringify(c.marks ?? [])}`;
+    const list = childKeys.get(id);
+    if (list) list.push(keyOf(c));
+    else childKeys.set(id, [keyOf(c)]);
   }
+  const taken = new Map<string, number>();
+  const written = children.map((c) => {
+    const id = `${c.text}\u0000${JSON.stringify(c.marks)}`;
+    const n = taken.get(id) ?? 0;
+    taken.set(id, n + 1);
+    return { _key: childKeys.get(id)?.[n] ?? keys.next(), _type: 'span', marks: c.marks, text: c.text };
+  });
   const markDefs = [
     ...[...defs.values()].filter((d) => used.has(d._key as string)),
     ...[...made.values()].filter((d) => used.has(d._key as string))
   ];
-  return {
-    _type: 'block',
-    _key: key,
-    style,
-    ...out,
-    markDefs,
-    children: children.map((c) => ({ _key: c._key, _type: 'span', marks: c.marks, text: c.text }))
-  };
+  return { _type: 'block', _key: key, style, ...out, markDefs, children: written };
 }
 
 /**
@@ -670,17 +776,6 @@ function writeRun(run: readonly Entry[], edited: readonly Unit[], keys: Keys): P
   return out;
 }
 
-/** Whether a written text is within the bounds it is read with. */
-function fits(blocks: readonly Pt[]): boolean {
-  if (blocks.length > MAX_PT_BLOCKS) return false;
-  let nodes = 0;
-  for (const b of blocks) {
-    nodes += 1 + (b._type === 'block' ? (b.children as unknown[]).length + ((b.markDefs as unknown[] | undefined)?.length ?? 0) : 0);
-    if (nodes > MAX_PT_NODES) return false;
-  }
-  return true;
-}
-
 /**
  * `orig` (the text as Sanity holds it now, absent as undefined) with `value`'s runs written in: the blocks kept stay as
  * they are, where they are. Null when it cannot be: `orig` is not a text edited here, `value` is not one of its edits
@@ -692,7 +787,7 @@ export function writePortableText(orig: unknown, value: DraftRichText, newKey: K
   if (
     value.runs.length !== s.runs.length ||
     value.kept.length !== s.kept.length ||
-    value.kept.some((k, i) => !k || k.key !== keyOf(s.kept[i]))
+    value.kept.some((k, i) => !k || k.key !== keyOf(s.kept[i].pt))
   )
     return null;
   const edited: Unit[][] = [];
@@ -705,7 +800,8 @@ export function writePortableText(orig: unknown, value: DraftRichText, newKey: K
   const out: Pt[] = [];
   s.runs.forEach((run, i) => {
     out.push(...writeRun(run, edited[i], keys));
-    if (i < s.kept.length) out.push(s.kept[i]);
+    if (i < s.kept.length) out.push(s.kept[i].pt);
   });
-  return fits(out) ? out : null;
+  // Within the bounds it is read with, and as Portable Text has it (keys, spans): what is sent reads back.
+  return checked(out) ? out : null;
 }

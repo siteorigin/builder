@@ -206,8 +206,13 @@ function detailsOf(doc: Record<string, unknown>, fields: readonly DraftField[]):
   const locked: string[] = [];
   for (const f of fields) {
     const found = at(doc, f.path);
-    if (found === 'absent') continue;
-    if (found === 'blocked') {
+    // A text is started here only where the source says its text is Portable Text: nothing else says what the field holds.
+    const unknown = (v: unknown) => f.kind === 'richtext' && !f.startable && (v === null || (Array.isArray(v) && !v.length));
+    if (found === 'absent') {
+      if (unknown(null)) locked.push(f.key);
+      continue;
+    }
+    if (found === 'blocked' || unknown(found.value)) {
       locked.push(f.key);
       continue;
     }
@@ -227,7 +232,8 @@ function shown(ctx: DraftContext, id: string, pair: Awaited<ReturnType<typeof re
     revisions: { published: (pair.published?._rev as string | undefined) ?? null, draft: (pair.draft?._rev as string | undefined) ?? null },
     published: published?.details ?? null,
     draft: draft?.details ?? null,
-    locked: [...new Set([...(published?.locked ?? []), ...(draft?.locked ?? [])])]
+    // What an edit is made to: a detail the other version holds in another shape does not stop it.
+    locked: (draft ?? published)?.locked ?? []
   };
 }
 

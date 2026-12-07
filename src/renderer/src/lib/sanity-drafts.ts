@@ -10,6 +10,7 @@ import {
   draftTextOf,
   draftValueProblem,
   isDraftRichText,
+  MAX_PT_TEXT,
   type DraftDetails,
   type DraftField,
   type DraftFieldError,
@@ -36,6 +37,38 @@ const sameFormValue = (a: FormValue | undefined, b: FormValue | undefined): bool
 /** Whether a text's two forms are read with the same blocks kept, in the same places. */
 export const sameLayout = (a: TextForm, b: TextForm): boolean =>
   a.runs.length === b.runs.length && a.kept.length === b.kept.length && a.kept.every((k, i) => k.key === b.kept[i].key);
+
+/**
+ * A detail's own changes, set aside when the document changed in Sanity meanwhile: a control's value, or for a document's
+ * text, each run the author changed (null for one left as it was read), in the layout it was edited in.
+ */
+export type AsideValue = string | { runs: (string | null)[]; kept: KeptBlock[] };
+
+/**
+ * What of `now` is the author's own, against `was` (what the form was read with), merged over what was set aside for it
+ * before (`before`): a text's runs left as read stay null, so putting it back never brings back words Sanity changed since.
+ */
+export function asideOf(now: FormValue, was: FormValue | undefined, before?: AsideValue): AsideValue {
+  if (!isTextForm(now)) return now;
+  const mine = now.runs.map((r, i) => (isTextForm(was) && sameLayout(now, was) && r === was.runs[i] ? null : r));
+  const earlier =
+    before && typeof before === 'object' && sameLayout({ runs: before.runs as string[], kept: before.kept }, now) ? before : null;
+  return { runs: mine.map((r, i) => r ?? earlier?.runs[i] ?? null), kept: now.kept };
+}
+
+/**
+ * A detail's set-aside change as its control would now hold it, over what it holds now (`now`): a text's own runs into
+ * the same layout of kept blocks, and the rest of it as it is now. Null when it cannot go back (its kept blocks changed).
+ */
+export function putBackValue(aside: AsideValue, now: FormValue | undefined): FormValue | null {
+  if (typeof aside === 'string') return isTextForm(now) ? null : aside;
+  if (!isTextForm(now) || !sameLayout({ runs: aside.runs as string[], kept: aside.kept }, now)) return null;
+  return { runs: now.runs.map((r, i) => aside.runs[i] ?? r), kept: now.kept };
+}
+
+/** The words of a set-aside text the author changed, to copy when they cannot go back. */
+export const asideWords = (aside: AsideValue): string =>
+  typeof aside === 'string' ? aside : aside.runs.filter((r): r is string => r !== null).join('\n\n');
 
 /** A number as an author writes one: digits, an optional sign and decimal part, nothing a program reads otherwise (`0x10`, `1e3`). */
 const DECIMAL = /^-?\d+(?:\.\d+)?$/;
@@ -112,6 +145,11 @@ export function saveValues(
     const held = now[key] ?? '';
     if (f.kind === 'richtext') {
       if (!isTextForm(held)) continue;
+      // Far past what a text holds, it is not read at all: reading it would hold the editor up.
+      if (held.runs.reduce((n, r) => n + r.length, 0) > 2 * MAX_PT_TEXT) {
+        errors.push({ key, message: 'The text is too long to save here: edit it in Sanity Studio.' });
+        continue;
+      }
       const v: DraftValue = { runs: held.runs.map(draftTextOf), kept: held.kept };
       const problem = draftValueProblem(f, v);
       if (problem) errors.push({ key, message: problem });

@@ -519,7 +519,36 @@ describe('a document’s text (#4652)', () => {
     ]);
     const r = await run(api.origin, { kind: 'read', id: 'post-1' }, WITH_TEXT);
     expect(r.ok && r.draft.kind === 'read' && r.draft.document.published?.body).toEqual(shown);
+    expect(r.ok && r.draft.kind === 'read' && r.draft.document.draft && 'body' in r.draft.document.draft).toBe(false);
     expect(r.ok && r.draft.kind === 'read' && r.draft.document.locked).toEqual(['body']);
+    const fine = await sanity([
+      { ...published, body: text },
+      { ...draft, body: text }
+    ]);
+    const ok = await run(fine.origin, { kind: 'read', id: 'post-1' }, WITH_TEXT);
+    expect(ok.ok && ok.draft.kind === 'read' && ok.draft.document.draft?.body).toEqual(shown);
+    expect(ok.ok && ok.draft.kind === 'read' && ok.draft.document.locked).toEqual([]);
+    // A text the draft holds is edited, whatever the published document holds there.
+    const older = await sanity([
+      { ...published, body: 'Old words' },
+      { ...draft, body: text }
+    ]);
+    const mixed = await run(older.origin, { kind: 'read', id: 'post-1' }, WITH_TEXT);
+    expect(mixed.ok && mixed.draft.kind === 'read' && mixed.draft.document.locked).toEqual([]);
+  });
+
+  it('starts a text where there is none only when the source says its text is Portable Text', async () => {
+    const none = await sanity([published, { ...draft, body: [] }]);
+    const absent = await run(none.origin, { kind: 'read', id: 'post-1' }, WITH_TEXT);
+    expect(absent.ok && absent.draft.kind === 'read' && absent.draft.document.locked).toEqual(['body']);
+    const started = { body: { runs: [[{ type: 'p' as const, spans: [{ text: 'New words' }] }]], kept: [] } };
+    expect(() => detailsPatch(draft, WITH_TEXT, started)).toThrow('invalid');
+    const said = [...FIELDS, { ...TEXT, startable: true }];
+    const open = await run(none.origin, { kind: 'read', id: 'post-1' }, said);
+    expect(open.ok && open.draft.kind === 'read' && open.draft.document.locked).toEqual([]);
+    expect(detailsPatch(draft, said, started)).toEqual({
+      set: { body: [expect.objectContaining({ _type: 'block', children: [expect.objectContaining({ text: 'New words' })] })] }
+    });
   });
 
   it('saves an edit into the draft as Portable Text, keeping the picture and the marks it does not edit', async () => {
@@ -546,6 +575,7 @@ describe('a document’s text (#4652)', () => {
       WITH_TEXT
     );
     expect(r.ok).toBe(true);
+    expect(api.posts()).toHaveLength(1);
     const sent = body(api.posts()[0]) as {
       mutations: Array<{ patch: { id: string; ifRevisionID: string; set: { body: Array<Record<string, unknown>> } } }>;
     };
@@ -564,7 +594,14 @@ describe('a document’s text (#4652)', () => {
     });
     expect(written[1]).toEqual(picture);
     expect(written[2]).toEqual(text[2]);
-    expect(written[3]).toMatchObject({ _type: 'block', style: 'normal', listItem: 'bullet', level: 1 });
+    expect(written[3]).toMatchObject({
+      _type: 'block',
+      style: 'normal',
+      listItem: 'bullet',
+      level: 1,
+      markDefs: [],
+      children: [{ _type: 'span', marks: [], text: 'A new item' }]
+    });
   });
 
   it('makes the draft from the published document with its text written in, in one transaction', async () => {
@@ -614,9 +651,12 @@ describe('a document’s text (#4652)', () => {
     expect(() => detailsPatch({ ...draft, body: text }, WITH_TEXT, { body: 'words' })).toThrow('invalid');
   });
 
-  it('clears the text when every word is taken out and it keeps no block', () => {
+  it('clears the text when every word is taken out and it keeps no block, and keeps the blocks it does', () => {
     expect(detailsPatch({ ...draft, body: [words('a', 'Only')] }, WITH_TEXT, { body: { runs: [[]], kept: [] } })).toEqual({
       unset: ['body']
+    });
+    expect(detailsPatch({ ...draft, body: text }, WITH_TEXT, { body: { runs: [[], []], kept: shown.kept } })).toEqual({
+      set: { body: [picture] }
     });
   });
 });

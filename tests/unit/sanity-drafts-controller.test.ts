@@ -517,10 +517,16 @@ describe('a document’s text (#4652)', () => {
       ok: true,
       document: { draft: { body: text } }
     });
+    const most = { runs: [Array.from({ length: 2000 }, () => ({ type: 'p', spans: [{ text: 'x' }] }))], kept: [] };
+    env.draft = () => ({ ok: true, draft: { kind: 'read', document: { ...doc(), draft: { title: 'Draft', body: most } } } });
+    expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-1' }, o.c.openingKey!)).toMatchObject({ ok: true });
     for (const bad of [
       'words',
       { runs: [[{ type: 'table', rows: [[[{ text: 'x' }]]] }]], kept: [] },
-      { runs: [[]], kept: [{ key: 'img', label: 'Picture' }] }
+      { runs: [[]], kept: [{ key: 'img', label: 'Picture' }] },
+      // Beyond the bounds a text is read within, and a link whose address is not words.
+      { runs: [Array.from({ length: 2001 }, () => ({ type: 'p', spans: [{ text: 'x' }] }))], kept: [] },
+      { runs: [[{ type: 'p', spans: [{ text: 'x', link: { type: 'url', target: { toString: null } } }] }]], kept: [] }
     ]) {
       env.draft = () => ({ ok: true, draft: { kind: 'read', document: { ...doc(), draft: { title: 'Draft', body: bad } } } });
       expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-1' }, o.c.openingKey!)).toMatchObject({ ok: false, code: 'invalid' });
