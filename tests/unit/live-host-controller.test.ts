@@ -1174,6 +1174,8 @@ describe('pinned notes (#770)', () => {
     expect(read.result.places[whole.id]).toBe(title);
     expect(read.result.places[pinned.id]).toMatch(new RegExp(` on ${title}$`));
     expect(read.result.places[pinned.id]).toBe(notePlaceLabel(c.session!.state, pinned));
+    // And where each note's page is in the preview, for a guest in the browser to go to (#4039).
+    expect(read.result.paths).toEqual({ [whole.id]: '/', [pinned.id]: '/' });
 
     // Renamed, the page is named anew on the next read; an element removed since says so.
     expect(

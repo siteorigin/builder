@@ -1411,6 +1411,37 @@ label[for='name'] {
   overflow-wrap: anywhere;
 }
 
+/* A note whose page the preview shows goes there (#4039): the whole note is the button, its lines laid out as text. */
+.note-list li.note-link {
+  padding: 0;
+}
+
+.note-go {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.note-go:hover {
+  background: var(--hover);
+}
+
+.note-go:active {
+  background: var(--active);
+}
+
+.note-go > span {
+  display: block;
+}
+
 /* While the guest picks what to pin a note to (#2188), the notes step aside so the whole page can be clicked. */
 .notes[data-pinning='true'] {
   display: none;

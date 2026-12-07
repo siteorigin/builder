@@ -254,6 +254,16 @@ let shownPath = null;
 let notesList = null;
 /** Where each note is, in words, by its ID, as the host's project names it (#2188): the guest has none of it to name. */
 let notePlaces = /** @type {Record<string, string>} */ ({});
+/** Where each note's page is in the preview, by its ID (#4039): only a note with one is a way there. */
+let notePaths = /** @type {Record<string, string>} */ ({});
+/**
+ * The titles of the pages the frame has shown, as each page's own document says (#4039), by page: the note being
+ * written is named by its page's title, also once the guest has moved on. Kept to the last PAGE_TITLES_MAX.
+ */
+const pageTitles = /** @type {Map<string, string>} */ (new Map());
+const PAGE_TITLES_MAX = 50;
+/** The most of a page's title the composer says, in characters, ellipsis included (as NOTE_PLACE_MAX). */
+const NOTE_TITLE_MAX = 128;
 let guestNotes = true;
 /** The notes are kept read while the guest is in: set on coming in, so a change told of during the first read counts. */
 let notesWanted = false;
@@ -529,6 +539,8 @@ function onFrame(frame) {
       anchorClock(frame.now);
       return render();
     case 'preview:reload':
+      // The host changed the site: a page a note leads to may have moved, so the notes shown are read again.
+      if (notesWanted && !ui.notes.hidden) void loadNotes();
       return reloadPreview();
     case 'presence:changed':
       if (frame.participant?.kind !== 'host' || !frame.presence) return;
@@ -746,6 +758,8 @@ function endAccess() {
   notesRetries = 0;
   notesList = null;
   notePlaces = {};
+  notePaths = {};
+  pageTitles.clear();
   notesAgain = false;
   guestNotes = true;
   setNotePath(null);
@@ -968,6 +982,9 @@ window.addEventListener('message', (event) => {
     previewReady = false;
     unmountFrame();
     render();
+  } else if (data.type === BRIDGE_MESSAGES.titled && isFramePath(data.path)) {
+    takeTitle(data.path, data.title);
+    if (!ui.notes.hidden) renderNotes();
   } else if (data.type === BRIDGE_MESSAGES.ready && isFramePath(data.path)) {
     // Another page, not only another query on this one (a tab or filter the site keeps in its address).
     const moved = !shownPath || !samePage(shownPath, data.path);
@@ -1749,6 +1766,11 @@ function loadNotes() {
         if (places && typeof places === 'object')
           for (const note of notesList)
             if (Object.hasOwn(places, note.id) && typeof places[note.id] === 'string') notePlaces[note.id] = places[note.id];
+        const paths = answer.result.paths;
+        notePaths = {};
+        if (paths && typeof paths === 'object')
+          for (const note of notesList)
+            if (Object.hasOwn(paths, note.id) && isFramePath(paths[note.id])) notePaths[note.id] = paths[note.id];
         guestNotes = answer.result.guestNotes !== false;
         notesRetries = 0;
         renderNotes();
@@ -1810,6 +1832,32 @@ function samePage(/** @type {string} */ a, /** @type {string} */ b) {
   }
 }
 
+/** A page as titles are kept for it: its address alone, whatever its query, with a trailing slash. */
+function pageKey(/** @type {string} */ path) {
+  try {
+    return new URL(path, 'http://preview.invalid').pathname.replace(/\/?$/, '/');
+  } catch {
+    return path;
+  }
+}
+
+/** A page named for the guest: its title, when its document gave one, else its address. */
+function pageName(/** @type {string} */ path) {
+  return pageTitles.get(pageKey(path)) ?? path;
+}
+
+/** Keep the title the frame's page says it has, as text, cut to fit; an empty one names nothing. */
+function takeTitle(/** @type {string} */ path, /** @type {unknown} */ title) {
+  if (typeof title !== 'string') return;
+  const words = title.replace(/\s+/gu, ' ').trim();
+  const key = pageKey(path);
+  pageTitles.delete(key);
+  if (!words) return;
+  const chars = [...words];
+  pageTitles.set(key, chars.length > NOTE_TITLE_MAX ? `${chars.slice(0, NOTE_TITLE_MAX - 1).join('')}…` : words);
+  if (pageTitles.size > PAGE_TITLES_MAX) pageTitles.delete(/** @type {string} */ (pageTitles.keys().next().value));
+}
+
 /** The note being written is for `path` (null: for none yet), begun at the frame's width now if it was not begun already. */
 function setNotePath(/** @type {string | null} */ path) {
   notePath = path;
@@ -1827,7 +1875,7 @@ function takePin(/** @type {any} */ data) {
     !path || !target || (target.owner.kind !== 'page' && target.owner.kind !== 'shell')
       ? 'That can’t be pinned. Click a section or another part of the page the host made.'
       : notePath && !samePage(notePath, path)
-        ? `This note is for ${notePath}. Go back to that page to pin it to something there.`
+        ? `This note is for ${pageName(notePath)}. Go back to that page to pin it to something there.`
         : '';
   if (!ui.notes.hidden) {
     ui.noteError.textContent = error;
@@ -1845,14 +1893,33 @@ function takePin(/** @type {any} */ data) {
   if (!ui.notes.hidden) ui.noteText.focus({ preventScroll: true });
 }
 
-/** One note in the list: its words, where it is and the width it was written at, and who left it when. */
+/**
+ * One note in the list: its words, where it is and the width it was written at, and who left it when. A note whose page
+ * the preview still shows is a button that goes there (#4039); one whose page has gone is only read.
+ */
 function noteItem(/** @type {NonNullable<typeof notesList>[number]} */ note) {
   const li = document.createElement('li');
-  const text = document.createElement('p');
+  const path = Object.hasOwn(notePaths, note.id) ? notePaths[note.id] : null;
+  // A button holds phrasing content only: its lines are spans, laid out as the paragraphs are.
+  const tag = path ? 'span' : 'p';
+  /** @type {HTMLElement} */
+  let box = li;
+  if (path) {
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'note-go';
+    go.dataset.noteId = note.id;
+    go.title = 'Show this note’s page';
+    go.addEventListener('click', () => goToNote(note.id));
+    li.className = 'note-link';
+    li.append(go);
+    box = go;
+  }
+  const text = document.createElement(tag);
   text.className = 'note-text';
   // Notes are other people's words, and places are named by the host's project: always text, never markup.
   text.textContent = note.text;
-  li.append(text);
+  box.append(text);
   const where = [
     Object.hasOwn(notePlaces, note.id) ? `On ${notePlaces[note.id]}` : '',
     note.viewportWidth ? widthLabel(note.viewportWidth) : ''
@@ -1860,16 +1927,37 @@ function noteItem(/** @type {NonNullable<typeof notesList>[number]} */ note) {
     .filter(Boolean)
     .join(' · ');
   if (where) {
-    const place = document.createElement('p');
+    const place = document.createElement(tag);
     place.className = 'note-place';
     place.textContent = where;
-    li.append(place);
+    box.append(place);
   }
-  const meta = document.createElement('p');
+  const meta = document.createElement(tag);
   meta.className = 'note-meta';
   meta.textContent = `${note.authorName} · ${noteAge(note.createdAt)}`;
-  li.append(meta);
+  box.append(meta);
   return li;
+}
+
+/**
+ * Go to a note's page (#4039), as following a link there would, at the width it was written at when that is one of
+ * the presets. The guest chose to be there, so the frame no longer follows the host away from it.
+ */
+function goToNote(/** @type {string} */ id) {
+  const path = Object.hasOwn(notePaths, id) ? notePaths[id] : null;
+  if (!path || !isFramePath(path)) return;
+  const note = notesList?.find((n) => n.id === id);
+  follow = false;
+  const preset = /** @type {Array<keyof typeof VIEWPORTS>} */ (Object.keys(VIEWPORTS)).find((k) => VIEWPORTS[k] === note?.viewportWidth);
+  if (preset) {
+    width = preset;
+    widthChosen = true;
+  }
+  if (!iframe) framePath = path;
+  else if (!shownPath || !samePage(shownPath, path)) navigate(path);
+  render();
+  // On a phone the notes cover the page: they step aside so it is seen.
+  if (narrow.matches && !ui.notes.hidden) closeNotes();
 }
 
 /** Ask the frame's bridge which page it shows, for a note not yet pinned to one. */
@@ -1909,7 +1997,7 @@ function renderNotes() {
   ui.noteForm.hidden = !guestNotes;
   ui.notesOff.hidden = guestNotes;
   const page = notePage();
-  ui.noteWhere.textContent = page ? `Leave a note on this page (${page})` : 'Leave a note on this page';
+  ui.noteWhere.textContent = page ? `Leave a note on this page (${pageName(page)})` : 'Leave a note on this page';
   const length = noteLength(ui.noteText.value);
   ui.noteLength.textContent = `${length}/${config.noteMax}`;
   ui.noteLength.dataset.over = String(length > config.noteMax);
@@ -1923,6 +2011,9 @@ function renderNotes() {
   // frame confirms its page could be pinned to one the guest had not yet seen.
   ui.noteText.readOnly = noteSending || !!pageAsk;
   ui.noteSend.textContent = noteSending ? 'Sending…' : 'Send note';
+  // The list is drawn anew each time: a note's button the guest is on keeps the focus (#4039).
+  const active = document.activeElement;
+  const focused = active instanceof HTMLElement && active.classList.contains('note-go') ? active.dataset.noteId : undefined;
   const items = open.map(noteItem);
   if (!items.length) {
     const li = document.createElement('li');
@@ -1936,6 +2027,8 @@ function renderNotes() {
   ui.notesDone.hidden = done.length === 0;
   ui.notesDoneSummary.textContent = `Resolved (${done.length})`;
   ui.noteDoneList.replaceChildren(...done.map(noteItem));
+  if (focused !== undefined)
+    [...ui.notes.querySelectorAll('.note-go')].find((b) => b instanceof HTMLElement && b.dataset.noteId === focused)?.focus({ preventScroll: true });
 }
 
 function showNotes() {

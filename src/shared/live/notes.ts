@@ -107,13 +107,22 @@ export const NOTE_PLACE_MAX = 128;
  */
 export interface GuestNotes extends LiveNotes {
   places: Record<string, string>;
+  /**
+   * Where each note's page is in the preview (#4039), by its ID, for a note whose page, entry or collection index the
+   * preview still shows: a guest in the browser goes there when it clicks the note. A note with none stays readable.
+   */
+  paths: Record<string, string>;
 }
+
+/** The longest address a note's page is given to guests at (GuestNotes `paths`): a longer one is left out. */
+export const NOTE_PATH_MAX = 256;
 
 export const GUEST_NOTES_SCHEMA = z
   .object({
     notes: z.array(NOTE_SCHEMA).max(MAX_NOTES),
     guestNotes: z.boolean(),
-    places: z.record(z.string().regex(NOTE_ID_RE), z.string().min(1).max(NOTE_PLACE_MAX))
+    places: z.record(z.string().regex(NOTE_ID_RE), z.string().min(1).max(NOTE_PLACE_MAX)),
+    paths: z.record(z.string().regex(NOTE_ID_RE), PREVIEW_PATH_SCHEMA.refine((path) => path.length <= NOTE_PATH_MAX))
   })
   .strict();
 

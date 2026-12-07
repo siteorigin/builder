@@ -276,7 +276,7 @@ try {
   assert.ok(notedWidth > 0 && notedWidth < 768, 'the viewer is at a mobile width');
   await tab.click('#notes-button');
   await tab.waitForSelector('#notes:not([hidden])');
-  await poll(async () => !!(await tab.textContent('#note-where'))?.includes('/about/'), 'the note pinned to About');
+  await poll(async () => !!(await tab.textContent('#note-where'))?.includes('About'), 'the note pinned to About');
   const noteText = 'Could the hero photo be brighter?';
   await tab.fill('#note-text', noteText);
   await tab.click('#note-send');

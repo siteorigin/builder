@@ -1,6 +1,7 @@
 import type { ProjectState } from '@shared/types';
 import { isShellPart, pagesShowing } from '@shared/page-shell';
-import { quoteNoteFeedback, type LiveNote, type NoteAuthorRole } from '@shared/live/notes';
+import { NOTE_PATH_MAX, quoteNoteFeedback, type LiveNote, type NoteAuthorRole } from '@shared/live/notes';
+import { PREVIEW_PATH_SCHEMA } from '@shared/live/messages';
 import { pageName } from '@shared/chatSuggestions';
 import { refExists, refLabel } from '@shared/model';
 import type { SeoHandoff } from '@shared/seoHandoff';
@@ -119,4 +120,70 @@ export function placeAtPath(
   // An entry never has an address a page holds (siteEntries).
   const entry = siteEntries(state).find((e) => e.route === served);
   return entry ? { collectionId: entry.collection.settings.id, entryId: entry.entry.id, target: null } : undefined;
+}
+
+/**
+ * Where each note's page is in the preview, by the note's ID (#4039): a page the site has, a collection's entry, or the
+ * first page of a collection's index, at the address the preview serves it from, URL-encoded. A note is left out when
+ * its page, entry or collection is gone, or when what the preview shows at that address is something else (an archive
+ * page over a draft, an address another page holds), so a guest who follows it never lands on the wrong page.
+ */
+export function notePreviewPaths(
+  state: ProjectState,
+  notes: readonly Pick<LiveNote, 'id' | 'pageId' | 'collectionId' | 'entryId'>[]
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (notes.length === 0) return out;
+  const served = (route: string) => {
+    const pathname = new URL(route, 'http://preview.invalid').pathname;
+    return pathname.endsWith('/') ? pathname : `${pathname}/`;
+  };
+  // What the preview shows at an address, as placeAtPath finds it, worked out once for every note.
+  const archives = new Map<string, string>();
+  const indexes = new Map<string, string>();
+  for (const a of archivePages(state)) {
+    if (!archives.has(a.route)) archives.set(a.route, a.collectionId);
+    if (!a.term && a.page === 1 && !indexes.has(a.collectionId)) indexes.set(a.collectionId, a.route);
+  }
+  const pageAt = new Map<string, string>();
+  for (const p of Object.values(state.pages)) {
+    const route = normalizeRoute(p.route);
+    if (!pageAt.has(route)) pageAt.set(route, p.id);
+  }
+  const entries = new Map<string, string>();
+  const entryAt = new Map<string, string>();
+  for (const e of siteEntries(state)) {
+    const key = `${e.collection.settings.id}\n${e.entry.id}`;
+    entries.set(key, e.route);
+    if (!entryAt.has(e.route)) entryAt.set(e.route, key);
+  }
+  const listed = new Set(state.site.pageOrder);
+  for (const note of notes) {
+    let route: string | undefined;
+    let shows: (decoded: string, pathname: string) => boolean;
+    if (note.pageId !== undefined) {
+      const id = note.pageId;
+      route = Object.hasOwn(state.pages, id) && listed.has(id) ? state.pages[id].route : undefined;
+      shows = (decoded, pathname) => !archives.has(decoded) && pageAt.get(normalizeRoute(pathname)) === id;
+    } else if (note.collectionId !== undefined && note.entryId !== undefined) {
+      const key = `${note.collectionId}\n${note.entryId}`;
+      route = entries.get(key);
+      shows = (decoded, pathname) => !archives.has(decoded) && !pageAt.has(normalizeRoute(pathname)) && entryAt.get(decoded) === key;
+    } else if (note.collectionId !== undefined) {
+      const id = note.collectionId;
+      route = indexes.get(id);
+      shows = (decoded) => archives.get(decoded) === id;
+    } else continue;
+    if (route === undefined) continue;
+    let path: string;
+    let decoded: string;
+    try {
+      path = served(route);
+      decoded = decodeURIComponent(path);
+    } catch {
+      continue;
+    }
+    if (path.length <= NOTE_PATH_MAX && PREVIEW_PATH_SCHEMA.safeParse(path).success && shows(decoded, path)) out[note.id] = path;
+  }
+  return out;
 }

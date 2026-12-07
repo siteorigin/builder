@@ -281,18 +281,36 @@
   // now on screen is left on that page (#1497). Where the browser has no Navigation API, a cheap look each half second
   // still catches it, without touching the site's code.
   let last = path();
+  // The page's title as last told, with its address (#4039): the viewer names the page a note is for by it. The bridge
+  // runs before the page's head is read, and a site's router sets the title after it moves, so it is looked at again.
+  let titled = '';
+  const title = () => {
+    // Until the head is read the title is not yet the page's: DOMContentLoaded says it then.
+    if (document.readyState === 'loading') return;
+    const now = `${path()}\n${document.title}`;
+    if (now === titled) return;
+    titled = now;
+    window.parent.postMessage({ type: 'siteorigin-live:titled', path: path(), title: document.title }, viewer);
+  };
   const ready = (id) => {
     last = path();
     window.parent.postMessage({ type: 'siteorigin-live:ready', path: last, ...(id === undefined ? {} : { id }) }, viewer);
+    title();
   };
   const moved = () => {
     if (path() !== last) ready();
   };
   ready();
   window.addEventListener('popstate', () => ready());
+  document.addEventListener('DOMContentLoaded', title);
+  // A router sets the next page's title after it moves: a change to the head's title says so. Only the head is watched.
+  if (document.head) new MutationObserver(title).observe(document.head, { childList: true, subtree: true, characterData: true });
   // A page put back from the browser's back-forward cache runs no script again: it says it is there.
   window.addEventListener('pageshow', (event) => {
-    if (event.persisted) ready();
+    if (event.persisted) {
+      titled = '';
+      ready();
+    }
   });
   window.navigation?.addEventListener?.('currententrychange', moved);
   setInterval(moved, 500);

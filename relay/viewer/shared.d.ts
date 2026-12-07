@@ -31,6 +31,7 @@ export const BRIDGE_MESSAGES: Readonly<{
   where: string;
   hold: string;
   held: string;
+  titled: string;
 }>;
 export const MAX_ID_LENGTH: number;
 export const MAX_SELECTION_DEPTH: number;
