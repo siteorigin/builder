@@ -307,7 +307,7 @@ describe('a basic element straight from Insert', () => {
     ]);
   });
 
-  it('saves a starting rule naming a site style the site has lost, and its reset leaves that rule out', () => {
+  it('saves a starting rule naming a site style the site has lost, and its reset leaves that rule out for good', () => {
     const { s: start, owner } = blank();
     const { s: inserted, id } = insertBasic(start, owner, 'container');
     const s = structuredClone(inserted);
@@ -316,6 +316,20 @@ describe('a basic element straight from Insert', () => {
     const reset = applyOperations(s, [{ type: 'node.resetStyles', owner, nodeId: id }]).state;
     expect(node(reset, id).styles?.base).not.toHaveProperty('gap');
     expect(node(reset, id).styles?.base).toMatchObject({ layout: 'stack' });
+    // Gone from how it started too, so nothing is left counting as a change.
+    expect(node(reset, id).startStyles?.base).not.toHaveProperty('gap');
+    expect(changesOf(node(reset, id))).toBe(0);
+    // A text style written as its bare ID, as a theme's own layouts write it, is read the same way.
+    const { s: withHeading, id: h } = insertBasic(start, owner, 'heading');
+    const bare = structuredClone(withHeading);
+    nodes(bare)[h].startStyles = { base: { textStyle: 'text.gone' } };
+    let r = applyOperations(bare, [{ type: 'node.resetStyles', owner, nodeId: h }]).state;
+    expect(node(r, h).styles).toBeUndefined();
+    expect(node(r, h).startStyles).toBeUndefined();
+    nodes(bare)[h].startStyles = { base: { textStyle: 'text.h3' } };
+    r = applyOperations(bare, [{ type: 'node.resetStyles', owner, nodeId: h }]).state;
+    expect(node(r, h).styles).toEqual({ base: { textStyle: 'text.h3' } });
+    expect(changesOf(node(r, h))).toBe(0);
   });
 });
 
@@ -367,6 +381,23 @@ describe('site styles an element started with', () => {
     expect(removed.tokens.custom.some((t) => t.id === broken)).toBe(false);
     expect(node(removed, id).startStyles?.base).not.toHaveProperty('gap');
     expect(node(removed, id).startStyles?.base).toMatchObject({ layout: 'stack' });
+  });
+});
+
+describe('a page width replacing a site style an element started with', () => {
+  it('leaves that starting rule its value, since padding of a page width would push the page sideways', () => {
+    const { s: start, owner } = blank();
+    let r = applyOperations(start, [{ type: 'token.create', group: 'container', label: 'Roomy gutter', value: '3rem' }]);
+    const gutter = r.results[0].tokenId as string;
+    const { s: inserted, id } = insertBasic(r.state, owner, 'container');
+    let s = structuredClone(inserted);
+    nodes(s)[id].startStyles!.base!.paddingInline = { token: gutter };
+    r = applyOperations(s, [{ type: 'token.remove', tokenId: gutter, replacementTokenId: 'container.content' }]);
+    s = r.state;
+    expect(node(s, id).startStyles?.base?.paddingInline).toBe('3rem');
+    expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
+    s = applyOperations(s, [{ type: 'node.resetStyles', owner, nodeId: id }]).state;
+    expect(node(s, id).styles?.base?.paddingInline).toBe('3rem');
   });
 });
 

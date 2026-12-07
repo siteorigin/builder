@@ -65,7 +65,7 @@ import {
 } from '@shared/styles';
 import { shellLanguage } from '@shared/shell-languages';
 import { newId } from '@shared/ids';
-import { withStartStyles } from '@shared/start-styles';
+import { ruleToken, withStartStyles } from '@shared/start-styles';
 import { ELEMENT_STUBS } from '@shared/element-stubs';
 import { isWebMcpForm, WEBMCP_TYPED_NAME_MAX, webMcpToolName, WEBMCP_DESCRIPTION_MAX, toolOverrides } from '@shared/webmcp';
 import { findEntry } from '@shared/collections';
@@ -1210,14 +1210,10 @@ export function nodePaste(state: ProjectState, op: Op<'node.paste'>, clip: Clipb
     // counts as a change here (#4172).
     if (n.kind !== 'instance' && n.startStyles) {
       for (const [key, sc] of Object.entries(n.startStyles)) {
-        for (const [prop, v] of Object.entries(sc ?? {}))
-          if (
-            v &&
-            typeof v === 'object' &&
-            typeof (v as { token?: unknown }).token === 'string' &&
-            !tokens.has((v as { token: string }).token)
-          )
-            delete sc![prop];
+        for (const [prop, v] of Object.entries(sc ?? {})) {
+          const token = ruleToken(prop, v);
+          if (token !== undefined && !tokens.has(token)) delete sc![prop];
+        }
         if (!Object.keys(sc ?? {}).length) delete n.startStyles[key as StyleScopeKey];
       }
       if (!Object.keys(n.startStyles).length) delete n.startStyles;
@@ -1615,21 +1611,28 @@ export function nodeResetStyles(state: ProjectState, op: Op<'node.resetStyles'>)
   } else if (node.styles || node.startStyles) {
     if (node.styles) clearStyles(node.styles, op);
     // Back to how it started (#4172): the rules it was inserted with, or arrived with, come back where the reset reaches.
-    // One naming a site style the site no longer has can't come back, so it goes like any other change.
+    // One naming a site style the site no longer has can't come back: it goes from how the element started too, so
+    // nothing is left counting as a change.
     const start = node.startStyles;
     let known: Set<string> | undefined;
-    const restorable = (v: unknown) => {
-      const token = v && typeof v === 'object' ? (v as { token?: unknown }).token : undefined;
-      if (typeof token !== 'string') return true;
+    const restorable = ([prop, v]: [string, unknown]) => {
+      const token = ruleToken(prop, v);
+      if (token === undefined) return true;
       known ??= new Set(effectiveTokens(state).map((t) => t.id));
       return known.has(token);
     };
-    if (start && typeof start === 'object')
+    if (start && typeof start === 'object') {
       for (const [key, rules] of Object.entries(start) as Array<[StyleScopeKey, ResponsiveStyles[StyleScopeKey]]>) {
         if (!rules || typeof rules !== 'object' || !resetNames(op, key)) continue;
-        const kept = Object.entries(rules).filter(([, v]) => restorable(v));
+        const kept = Object.entries(rules).filter(restorable);
+        if (kept.length < Object.keys(rules).length) {
+          if (kept.length) start[key] = Object.fromEntries(kept);
+          else delete start[key];
+        }
         if (kept.length) (node.styles ??= {})[key] = structuredClone(Object.fromEntries(kept));
       }
+      if (!Object.keys(start).length) delete node.startStyles;
+    }
     if (node.styles && !Object.keys(node.styles).length) delete node.styles;
   }
   return {};

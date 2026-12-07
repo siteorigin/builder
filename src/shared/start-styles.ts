@@ -3,7 +3,7 @@
  * theme content as placed, keep a copy of their first styles in `startStyles`; `styles` stays every rule in effect.
  * A change is a rule set, changed or taken away since: one equal to its starting value is none.
  */
-import { canonicalStyleValue } from './styles';
+import { TEXT_TOKEN_RE, canonicalStyleValue } from './styles';
 import type { GraphNode, ResponsiveStyles, StyleScopeKey, StyleValue } from './types';
 
 /** One rule: the size-and-state key it is stored under, and its property. */
@@ -57,6 +57,15 @@ export function changedStyles(
 /** How many rules changed since the element started. */
 export function countStyleChanges(styles: ResponsiveStyles | undefined, start: ResponsiveStyles | undefined): number {
   return styleChanges(styles, start).length;
+}
+
+/** The site style a rule names, if any: a reference, or a text style written as its bare ID ("text.h2"). */
+export function ruleToken(prop: string, value: unknown): string | undefined {
+  if (value && typeof value === 'object') {
+    const token = (value as { token?: unknown }).token;
+    return typeof token === 'string' ? token : undefined;
+  }
+  return prop === 'textStyle' && typeof value === 'string' && TEXT_TOKEN_RE.test(value.trim()) ? value.trim() : undefined;
 }
 
 /** A node's starting styles, if it keeps any. */
