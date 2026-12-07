@@ -220,8 +220,12 @@ function useHealthAnnouncement(quietConflicts: () => boolean, quietSamples?: (co
         conflicts +
         (broken ? 1 : 0) +
         (s.snapshot?.saveFailure ? 1 : 0),
-      (tallies ? tallies.warnings : d.filter((x) => x.severity === 'warning' && !isSampleFinding(x)).length) +
-        (s.snapshot?.cloudCopies?.length ?? 0),
+      (tallies
+        ? tallies.warnings
+        : splitWarnings(
+            d.filter((x) => !isSampleFinding(x)),
+            s.snapshot
+          ).warnings.length) + (s.snapshot?.cloudCopies?.length ?? 0),
       conflicts,
       phase,
       d.filter(isSampleFinding).length,
@@ -1969,13 +1973,14 @@ export function HealthModal() {
   const seoLine = seoDue.length ? ` Search & AI readiness has ${seoCountsText(seoDue)} worth fixing before you publish.` : '';
   // So is the sample content the website still shows, which is the author's to replace or keep rather than a fault.
   const sampleLine = samples.length ? ` The website still shows ${plural(samples.length, 'sample item')} to replace or keep.` : '';
+  const reviewLine = reviewItems.length ? ` ${plural(reviewItems.length, 'item')} to review before you publish.` : '';
   const headline = problems
     ? `${plural(problems, 'problem')}${warned ? ` and ${plural(warned, 'warning')}` : ''}`
     : warned
       ? plural(warned, 'warning')
       : starting
         ? 'No problems so far'
-        : seoDue.length || samples.length
+        : seoDue.length || samples.length || reviewItems.length
           ? 'No problems in the project'
           : 'No problems found';
   const guidance = problems
@@ -1991,11 +1996,11 @@ export function HealthModal() {
       : starting
         ? 'The preview is still starting. This list updates once it’s running.'
         : phase === 'unavailable'
-          ? `Nothing in the project needs fixing, but the preview can’t run here: ${runtime.state === 'unavailable' ? runtime.message : ''}${seoLine}${sampleLine}`
+          ? `Nothing in the project needs fixing, but the preview can’t run here: ${runtime.state === 'unavailable' ? runtime.message : ''}${seoLine}${sampleLine}${reviewLine}`
           : phase === 'stopped'
-            ? `Nothing in the project needs fixing. The preview is paused; it starts again when you edit a page.${seoLine}${sampleLine}`
-            : seoLine || sampleLine
-              ? `Every page, component and style in this project checks out.${seoLine}${sampleLine}`
+            ? `Nothing in the project needs fixing. The preview is paused; it starts again when you edit a page.${seoLine}${sampleLine}${reviewLine}`
+            : seoLine || sampleLine || reviewLine
+              ? `Every page, component and style in this project checks out.${seoLine}${sampleLine}${reviewLine}`
               : updates.length || saved.length
                 ? `Nothing needs fixing. Everything below is optional${notes.length ? ', or for your information' : ''}.`
                 : notes.length
@@ -2305,7 +2310,7 @@ export function HealthModal() {
                 {status && ` ${status}`}
               </span>
             </p>
-            {(jumps.length > 1 || jumps[0]?.key === 'seo' || jumps[0]?.key === 'samples') && (
+            {(jumps.length > 1 || jumps[0]?.key === 'seo' || jumps[0]?.key === 'samples' || jumps[0]?.key === 'review') && (
               <div className="health-jumps" role="group" aria-label="Go to">
                 {jumps.map((j) => (
                   <button key={j.key} className={`health-jump ${j.tone}`} onClick={() => jumpTo(j.key)}>

@@ -115,10 +115,12 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
       });
     });
     await page.goto(`${SITE}/`);
-    await page.locator('[data-group="warnings"] .health-row').first().waitFor();
+    await page.locator('[data-group="review"] .health-row').first().waitFor();
   };
 
   const warnings = () => page.locator('[data-group="warnings"] .health-row');
+  // An unpublished starter's sample contact details are review before publishing, as the status bar counts them (#4080).
+  const review = () => page.locator('[data-group="review"] .health-row');
   // Sample content is listed apart from the warnings, by place and section (#1782).
   const panel = () => page.locator('[data-group="samples"]');
   const items = () => panel().locator('.health-row');
@@ -128,8 +130,8 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
   it('lists each finding apart from the warnings, with the way to its field and a way to keep it, and remembers the one kept', async () => {
     await open();
     expect(contacts.map((d) => d.code)).toEqual(['SAMPLE_CONTACT', 'SAMPLE_CONTACT', 'SAMPLE_CONTACT']);
-    // The starter's contact details stay warnings; its sample content is counted under its own heading.
-    expect(await warnings().count()).toBe(contacts.length);
+    // The starter's contact details are review before publishing, not warnings; its sample content is counted under its own heading.
+    expect(await review().count()).toBe(contacts.length);
     expect(await items().count()).toBe(found.length);
     expect(await panel().locator('h3').textContent()).toBe(`Sample content ${found.length}`);
     // So many places are folded to their names and counts, each item still offering a way to keep it.
