@@ -120,7 +120,7 @@ describe('the details edited', () => {
       editing(
         { groq: '*[_type == "post"]{ _id, title, "slug": slug.current, "author": author->name, rating, live, kind, tags }' },
         {
-          mapping: { author: 'author', values: { rating: 'rating', live: 'live', kind: 'kind', tags: 'tags' } }
+          mapping: { slug: 'slug', author: 'author', values: { rating: 'rating', live: 'live', kind: 'kind', tags: 'tags' } }
         }
       ),
       collection({

@@ -252,7 +252,9 @@ export class SourceCoordinator {
     const source = Object.hasOwn(s.state.sources ?? {}, sourceId) ? s.state.sources![sourceId] : undefined;
     const collection =
       source && Object.hasOwn(s.state.collections, source.collectionId) ? s.state.collections[source.collectionId] : undefined;
-    if (!source || !collection || !editsDrafts(source) || collection.settings.sourceId !== sourceId)
+    // A collection is bound to its source by its first sync: until then, its source is the one that names it.
+    const bound = collection?.settings.sourceId;
+    if (!source || !collection || !editsDrafts(source) || (bound !== undefined && bound !== sourceId))
       return { ok: false, code: 'unavailable', message: 'That source’s drafts are not edited here. Turn it on in its Source settings.' };
     const secret = writeSecretName(source);
     const projectId = s.state.manifest.projectId;
