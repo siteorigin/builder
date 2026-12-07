@@ -1687,10 +1687,10 @@ export function CommandMenu() {
   const cur = onlyAi && !chosen ? -1 : Math.min(active, filtered.length - 1);
   // A result that selects (see Cmd.selects) is on its way: another pick waits for it.
   const selecting = useRef(false);
-  const shown = useRef(true);
+  const open = useRef(true);
   useEffect(
     () => () => {
-      shown.current = false;
+      open.current = false;
     },
     []
   );
@@ -1704,7 +1704,7 @@ export function CommandMenu() {
         .then((ref) => {
           selecting.current = false;
           // Closed meanwhile (Escape): what it selected stays selected, and focus where the menu put it back.
-          if (!shown.current || useStore.getState().modal?.kind !== 'cmdk') return;
+          if (!open.current || useStore.getState().modal?.kind !== 'cmdk') return;
           // Focus goes to the selection, not back to where the menu was opened (see useDialogFocus).
           if (ref) claimDialogFocus();
           setState({ modal: null });

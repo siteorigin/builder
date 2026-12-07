@@ -4770,8 +4770,9 @@ export function Canvas() {
       if (stop) (e.preventDefault(), stop.focus());
       return;
     }
+    // Not while the page's text is being edited: the selection stays on what is being written in.
     const how: CanvasStep | null =
-      e.shiftKey || openMenus.count
+      e.shiftKey || openMenus.count || inlineEdit.active
         ? null
         : e.key === 'ArrowDown'
           ? 'next'

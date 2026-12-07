@@ -186,6 +186,21 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     expect(await walk('F6', 1)).toEqual(['ai-notes']);
   });
 
+  it('comes back to the Edit canvas itself, whatever in it had focus, so one Tab reaches the selection’s toolbar (#4151)', async () => {
+    // A control of the canvas's own (the selection's toolbar) had focus last.
+    await page.evaluate(
+      `document.getElementById('canvas').insertAdjacentHTML('afterbegin', '<div class="ov-chip"><button id="chip-edit">Edit text</button></div>')`
+    );
+    await page.locator('#chip-edit').focus();
+    expect(await walk('F6', 1)).toEqual(['insp-more']);
+    // Elsewhere (Preview, a view over it) it is come back to as any pane is.
+    expect(await walk('Shift+F6', 1)).toEqual(['chip-edit']);
+    // While editing, the canvas carries its keys: F6 lands on it, not on the control remembered.
+    await page.evaluate(`document.getElementById('canvas').dataset.keys = 'selection'`);
+    expect(await walk('F6', 1)).toEqual(['insp-more']);
+    expect(await walk('Shift+F6', 1)).toEqual(['canvas']);
+  });
+
   it('passes over a closed right panel, a hidden AI column and a hidden sidebar, keeping the rails', async () => {
     await page.evaluate(
       `document.getElementById('editor-dock').style.display = 'none'; document.getElementById('editor-ai').style.display = 'none'; document.getElementById('editor-sidebar').style.display = 'none'`
