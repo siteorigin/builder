@@ -8,10 +8,12 @@ import type * as OneByte from './build/one-byte.cjs';
 import { readBuildStamp } from './src/main/build-info';
 import { browserBundlePlugin } from './scripts/browser-bundle';
 import { editorCspPlugin } from './src/shared/editor-csp';
+import { editorWorkerBuild } from './src/shared/editor-workers';
 
 // Each build records the packages compiled into it, for the app's third-party notices (build/notices.cjs).
 const { bundledPackagesPlugin } = createRequire(import.meta.url)('./build/notices.cjs') as typeof Notices;
 const notices = (target: 'main' | 'preload' | 'renderer') => bundledPackagesPlugin(target, resolve('.tmp/notices', `${target}.json`));
+const rendererNotices = notices('renderer');
 // Every script is written in characters V8 holds one byte each, or the build fails (build/one-byte.cjs): a single wide
 // character makes V8 hold the whole script's source two bytes per character for as long as it runs (#1043).
 const { oneByteScriptsPlugin } = createRequire(import.meta.url)('./build/one-byte.cjs') as typeof OneByte;
@@ -93,7 +95,10 @@ export default defineConfig({
   renderer: {
     root: resolve('src/renderer'),
     resolve: { alias: { ...alias, '@renderer': resolve('src/renderer/src') } },
-    plugins: [react(), editorCspPlugin(), notices('renderer'), oneByteScriptsPlugin('renderer')],
+    plugins: [react(), editorCspPlugin(), rendererNotices, oneByteScriptsPlugin('renderer')],
+    // The editor's workers (the project worker, #4277): module workers from its own origin, their packages among the
+    // editor's notices, and held to one byte a character as its other scripts are.
+    worker: editorWorkerBuild(() => [rendererNotices.worker(), oneByteScriptsPlugin('renderer')]),
     build: {
       // The editor's scripts are minified (#958), keeping every function's and class's name, so a stack trace from a
       // packaged build still names what failed. Its stylesheets are minified by Lightning CSS for the Chromium this

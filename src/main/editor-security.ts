@@ -6,6 +6,7 @@
  */
 import type { Session, WebContents } from 'electron';
 import { editorCsp } from '@shared/editor-csp';
+import { isEditorWorkerScript } from '@shared/editor-workers';
 
 /** What asks for a permission: the page's address, and whether it is a window's own page rather than a frame in it. */
 export interface PermissionAsker {
@@ -43,10 +44,11 @@ export function blockWebviews(contents: Pick<WebContents, 'on'>): void {
 
 /**
  * `res`, a file of the built editor at `path`, with the built editor's content security policy as a header when it is
- * a page; any other file is left exactly as it was fetched.
+ * a page or a worker's script (a worker runs under the policy its own script comes with, not its page's: #4277); any
+ * other file is left exactly as it was fetched.
  */
 export function withEditorHeaders(res: Response, path: string): Response {
-  if (!/\.html?$/i.test(path)) return res;
+  if (!/\.html?$/i.test(path) && !isEditorWorkerScript(path)) return res;
   const headers = new Headers(res.headers);
   headers.set('Content-Security-Policy', editorCsp(false));
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
