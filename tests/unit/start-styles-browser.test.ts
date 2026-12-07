@@ -10,12 +10,13 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
-import type { ElementNode, OwnerRef, ProjectState } from '@shared/types';
+import { CONTAINER_SCOPES, type ElementNode, type InstanceNode, type OwnerRef, type ProjectState } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { BASICS, basicSpec } from '@shared/insert-search';
 import { insertOps } from '@shared/insert-at';
+import { isGridChild, isOrderedChild } from '../../src/renderer/src/lib/grid-child';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://start-styles.test';
@@ -101,6 +102,47 @@ function fixture() {
   s = applyOperations(s, insertOps({ owner, parentId: column }, basicSpec(heading), 'element', 'n_heading01')).state;
   return { s, owner, column };
 }
+
+describe('Order on content placed straight in Foundation’s code Section (#4134)', () => {
+  const { s, owner } = fixture();
+  const ref = { owner, instancePath: [], nodeId: 'n_columns01' };
+  const container = (state: ProjectState, scope: 'phone' | 'desktop', value: string) =>
+    applyOperations(state, [{ type: 'node.setStyle', owner, nodeId: 'n_section01', partId: 'container', scope, property: 'layout', value }])
+      .state;
+
+  it('follows the stack the Section ships and what its Container is set to at each size', () => {
+    expect(isOrderedChild(s, ref, 'phone')).toBe(true);
+    expect(isGridChild(s, ref, 'phone')).toBe(false);
+    const set = container(container(s, 'desktop', 'grid'), 'phone', 'block');
+    expect(isOrderedChild(set, ref, 'phone')).toBe(false);
+    expect(isOrderedChild(set, ref, 'tablet')).toBe(true);
+    expect(isGridChild(set, ref, 'desktop')).toBe(true);
+  });
+
+  it('counts a Container that only a container width stacks', () => {
+    const flow = container(s, 'phone', 'block');
+    expect(isOrderedChild(flow, ref, 'phone')).toBe(false);
+    const set = applyOperations(flow, [
+      {
+        type: 'node.setStyle',
+        owner,
+        nodeId: 'n_section01',
+        partId: 'container',
+        scope: CONTAINER_SCOPES[0],
+        property: 'layout',
+        value: 'stack'
+      }
+    ]).state;
+    expect(isOrderedChild(set, ref, 'phone')).toBe(true);
+  });
+
+  it('is not guessed for a Section whose code is not the one the app ships', () => {
+    const changed = structuredClone(s);
+    const section = changed.pages[owner.id].nodes.n_section01 as InstanceNode;
+    changed.components[section.definitionId].source += '<!-- changed -->';
+    expect(isOrderedChild(changed, ref, 'phone')).toBe(false);
+  });
+});
 
 describe.skipIf(!browserInstalled)('starting styles in the Inspector (#4172)', { timeout: 30_000 }, () => {
   let browser: Browser;
