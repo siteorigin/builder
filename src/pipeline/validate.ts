@@ -1,4 +1,5 @@
 import type { ExportNote } from '@shared/api';
+import { filterColors } from '@shared/filters';
 import { healthRulesOf, withoutTurnedOff } from '@shared/health-rules';
 import { ASSET_ALT_UNCHECKED, altUnchecked } from '@shared/asset-alt';
 import { isLinkedFileKind } from '@shared/document-files';
@@ -2847,6 +2848,18 @@ function startStylesShape(n: GraphNode): boolean {
   );
 }
 
+/** Style properties whose value outside their grammar writes nothing, so it is reported. */
+const GRAMMAR_PROPS = new Set([
+  'backdropBlur',
+  'gridAutoFlow',
+  'gridAutoRows',
+  'mixBlendMode',
+  'outlineStyle',
+  'outlineWidth',
+  'outlineOffset',
+  'outlineColor'
+]);
+
 /**
  * A check of style rules, adding what it finds to `out`. `design`: the managed design whose own node the rules belong
  * to, whose site style properties they may follow (see styleBindingProblem); without it no rule may follow one.
@@ -2957,6 +2970,27 @@ function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnosti
           }
           continue;
         }
+        if (prop === 'filter' && !isStylePropRef(v)) {
+          const site = `${nodeId ?? ''}|${layer}|${scopeId}|${prop}`;
+          const invalid = validateStyleValue(prop, v as StyleValue);
+          const missing = invalid
+            ? undefined
+            : filterColors(v)
+                .map((color) => missingScrimColor(state, color))
+                .find(Boolean);
+          if (invalid || missing)
+            out.push({
+              severity: invalid ? 'error' : 'warning',
+              code: 'STYLE_VALUE_INVALID',
+              message: invalid
+                ? `${label}: ${invalid} Nothing is written for it until it is fixed.`
+                : `${label}: a drop shadow names ${missing}, which is not one of the site's colors, so the filter shows nothing until it is changed.`,
+              owner,
+              nodeId,
+              site
+            });
+          continue;
+        }
         if (isStylePropRef(v)) {
           const site = `${nodeId ?? ''}|${layer}|${scopeId}|${prop}`;
           // Only a design's own element has a component's properties to follow; the stylesheet writes nothing for it anywhere else.
@@ -2986,13 +3020,13 @@ function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnosti
         const token =
           v && typeof v === 'object' && typeof (v as { token?: unknown }).token === 'string' ? (v as { token: string }).token : undefined;
         // What the stylesheet writes nothing for, from a document edited or imported outside the editor: a link holding
-        // more than its token that the property cannot take, or a backdrop blur or grid packing or row size outside its grammar.
+        // more than its token that the property cannot take, or a value outside the grammar of a property that has one.
         const unwritten =
           v && typeof v === 'object' && token === undefined
             ? 'A token reference must name its site style in "token".'
             : token !== undefined && Object.keys(v as object).length > 1 && Object.hasOwn(STYLE_PROP_MAP, prop)
               ? linkShapeError(prop, v as StyleTokenRef)
-              : (prop === 'backdropBlur' || prop === 'gridAutoFlow' || prop === 'gridAutoRows') && token === undefined
+              : GRAMMAR_PROPS.has(prop) && token === undefined
                 ? validateStyleValue(prop, v as StyleValue)
                 : null;
         if (unwritten)

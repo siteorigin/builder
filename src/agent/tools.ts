@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FILTER_KINDS, MAX_FILTER_LAYERS } from '@shared/filters';
 import type { AssetRecord, ComponentDefinition, ElementRef, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import {
   CHOICE_DESCRIPTION_MAX,
@@ -39,7 +40,15 @@ import {
   propertiesHash,
   type OperationType
 } from '@shared/ops';
-import { BLUR_LIMITS, MAX_GRID_TRACKS, STYLE_PROPS, TRANSLATE_LIMITS, VIEWPORT_PRESETS, type StylePropDef } from '@shared/styles';
+import {
+  BLUR_LIMITS,
+  OUTLINE_LIMITS,
+  MAX_GRID_TRACKS,
+  STYLE_PROPS,
+  TRANSLATE_LIMITS,
+  VIEWPORT_PRESETS,
+  type StylePropDef
+} from '@shared/styles';
 import { addressSlug, normalizeRoute } from '@shared/routes';
 import { COMPACT_PAGE_TOOL_WINDOW_TOKENS, FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -4026,6 +4035,10 @@ function valueHint(p: StylePropDef): string {
     return ' (a grid child; above 1 for all sizes it applies from tablet up, set it at scope phone to span there)';
   if (p.id === 'backdropBlur')
     return ` or one length in px, rem or em up to ${BLUR_LIMITS.px}px or ${BLUR_LIMITS.rem}rem, 0 for none: blurs what shows through a background at less than full strength, for frosted glass`;
+  if (p.kind === 'filter')
+    return `: {"layers": up to ${MAX_FILTER_LAYERS}, applied in order}, each {"kind": ${FILTER_KINDS.join(', ')}, "amount"}: blur a length, hue-rotate degrees, the rest a number where 1 is 100%; drop-shadow takes "x", "y", "blur" and "color" (a color or a site color's var(--so-color-...)) instead; "hidden": true keeps a layer unapplied, and {"layers": []} turns off a filter set elsewhere`;
+  if (p.id === 'outlineWidth' || p.id === 'outlineOffset')
+    return ` (0 or one length in px, rem or em up to ${OUTLINE_LIMITS.px}px${p.id === 'outlineOffset' ? ' either way, negative draws inside' : ''})`;
   if (p.kind === 'color')
     return ' (a color token at part strength is {"token": "color.surface", "alpha": 0.7} for 70%, a see-through surface)';
   if (p.kind === 'media')

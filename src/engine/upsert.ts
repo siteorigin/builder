@@ -8,6 +8,7 @@
  */
 import { framed, settleZoomFrame } from './hover-presets';
 import { isBackgroundImageValue } from '@shared/background-image';
+import { isFilterValue } from '@shared/filters';
 import type {
   AppearDelay,
   AppearFrom,
@@ -1070,7 +1071,7 @@ function applyStyles(
       fail(`${at}: the rules for "${key}" are not a set of style properties.`);
     for (const [property, value] of Object.entries(props as Record<string, unknown>)) {
       // A link names its token, and for a colour may give a strength ({"token", "alpha"}); a background image names a
-      // library image ({"assetId", ...}); a rule may follow one of the component's site style properties ({"$prop"}):
+      // library image ({"assetId", ...}); a filter holds its layers ({"layers"}); a rule may follow one of the component's site style properties ({"$prop"}):
       // node.setStyle checks the rest.
       const token =
         !!value &&
@@ -1078,7 +1079,13 @@ function applyStyles(
         !Array.isArray(value) &&
         Object.keys(value).every((k) => k === 'token' || k === 'alpha') &&
         typeof (value as { token?: unknown }).token === 'string';
-      if (!token && !isStylePropRef(value) && !isBackgroundImageValue(value) && !['string', 'number', 'boolean'].includes(typeof value))
+      if (
+        !token &&
+        !isStylePropRef(value) &&
+        !isBackgroundImageValue(value) &&
+        !isFilterValue(value) &&
+        !['string', 'number', 'boolean'].includes(typeof value)
+      )
         fail(`${at}: "${property}" needs a value, {"token": "..."} or {"$prop": "..."}.`);
       try {
         helpers.setStyle(state, {

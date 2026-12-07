@@ -116,54 +116,22 @@ export function StyleParts({
     />
   );
 
-  const color = () => {
-    const written = parts!.color!;
-    const variable = siteColorVar(written);
-    const site = variable ? colors.find((c) => tokenVar(c.id) === variable) : undefined;
-    const own = !variable && written.toLowerCase() !== 'currentcolor';
-    return (
-      <div className="style-piece style-piece-color">
-        <span>
-          <ColorPick
-            className="md"
-            value={site ? paint(site.id) : written}
-            label={`${label} custom color`}
-            propId="color"
-            onPreview={(next) => {
-              picked.current = next;
-            }}
-            // False for a pick another change has already taken along, or replaced.
-            onPick={(next) => (picked.current === next ? edit({ color: next }) : false)}
-          />
-        </span>
-        <select
-          className={`select sm grow style-select${value ? ' is-set' : ' is-inherited'}`}
-          value={own ? 'own' : site ? tokenVar(site.id) : (variable ?? 'currentcolor')}
-          aria-label={`${label} color`}
-          aria-describedby={describedBy}
-          onChange={(e) => {
-            const v = e.target.value;
-            edit({ color: v === 'currentcolor' ? v : `var(${v})` });
-          }}
-        >
-          <option value="currentcolor">Text color</option>
-          <optgroup label="Site styles">
-            {colors.map((c) => (
-              <option key={c.id} value={tokenVar(c.id)}>
-                {c.label}
-              </option>
-            ))}
-          </optgroup>
-          {variable && !site && <option value={variable}>{`${variable} (not in Site styles)`}</option>}
-          {own && (
-            <option value="own" disabled>
-              Custom color
-            </option>
-          )}
-        </select>
-      </div>
-    );
-  };
+  const color = () => (
+    <PartColor
+      label={label}
+      written={parts!.color!}
+      colors={colors}
+      paint={paint}
+      draft={!value}
+      describedBy={describedBy}
+      onPreview={(next) => {
+        picked.current = next;
+      }}
+      // False for a pick another change has already taken along, or replaced.
+      onPick={(next) => (picked.current === next ? edit({ color: next }) : false)}
+      onChoose={(next) => edit({ color: next })}
+    />
+  );
 
   // The value in effect is one the fields cannot show: changing one starts afresh, which is said before it happens.
   const startsAfresh = !current && !!seed && seed !== 'none' && !read(seed);
@@ -216,8 +184,74 @@ export function StyleParts({
   );
 }
 
+/** The colour of a border or shadow: picked, the text's own, or a site colour followed by its variable. */
+export function PartColor({
+  label,
+  written,
+  colors,
+  paint,
+  draft,
+  describedBy,
+  onPreview,
+  onPick,
+  onChoose
+}: {
+  label: string;
+  written: string;
+  colors: TokenDef[];
+  paint: (tokenId: string) => string;
+  draft: boolean;
+  describedBy?: string;
+  onPreview: (v: string) => void;
+  onPick: (v: string) => unknown;
+  onChoose: (v: string) => unknown;
+}) {
+  const variable = siteColorVar(written);
+  const site = variable ? colors.find((c) => tokenVar(c.id) === variable) : undefined;
+  const own = !variable && written.toLowerCase() !== 'currentcolor';
+  return (
+    <div className="style-piece style-piece-color">
+      <span>
+        <ColorPick
+          className="md"
+          value={site ? paint(site.id) : written}
+          label={`${label} custom color`}
+          propId="color"
+          onPreview={onPreview}
+          onPick={onPick}
+        />
+      </span>
+      <select
+        className={`select sm grow style-select${draft ? ' is-inherited' : ' is-set'}`}
+        value={own ? 'own' : site ? tokenVar(site.id) : (variable ?? 'currentcolor')}
+        aria-label={`${label} color`}
+        aria-describedby={describedBy}
+        onChange={(e) => {
+          const v = e.target.value;
+          onChoose(v === 'currentcolor' ? v : `var(${v})`);
+        }}
+      >
+        <option value="currentcolor">Text color</option>
+        <optgroup label="Site styles">
+          {colors.map((c) => (
+            <option key={c.id} value={tokenVar(c.id)}>
+              {c.label}
+            </option>
+          ))}
+        </optgroup>
+        {variable && !site && <option value={variable}>{`${variable} (not in Site styles)`}</option>}
+        {own && (
+          <option value="own" disabled>
+            Custom color
+          </option>
+        )}
+      </select>
+    </div>
+  );
+}
+
 /** One length of a border or shadow: a bare number is pixels, and text it cannot take stays, with the reason. */
-function PartLength({
+export function PartLength({
   name,
   ariaLabel,
   value,

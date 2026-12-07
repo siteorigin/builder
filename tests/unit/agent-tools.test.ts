@@ -3183,7 +3183,7 @@ describe('selection tools', () => {
       'transitionEasing'
     ])
       expect(schema, id).toContain(`"${id}"`);
-    expect(tool?.description).toContain('(none, colors, shadow, transform, opacity, common)');
+    expect(tool?.description).toContain('(none, colors, shadow, transform, opacity, filter, common)');
     expect(nodeAt(session.state, 0).overrides?.root?.base).toEqual({
       translateY: '-4px',
       scale: 1.03,

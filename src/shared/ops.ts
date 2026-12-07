@@ -249,10 +249,29 @@ export const BACKGROUND_IMAGE = z
     scrim: z.string().optional()
   })
   .strict();
+const hidden = z.boolean().optional();
+/** filter's value: its layers in order (ranges and colours are checked by validateStyleValue). */
+export const FILTER_VALUE = z
+  .object({
+    layers: z.array(
+      z.discriminatedUnion('kind', [
+        z.object({ kind: z.literal('blur'), amount: z.string(), hidden }).strict(),
+        z
+          .object({
+            kind: z.enum(['brightness', 'contrast', 'grayscale', 'saturate', 'sepia', 'hue-rotate']),
+            amount: z.number(),
+            hidden
+          })
+          .strict(),
+        z.object({ kind: z.literal('drop-shadow'), x: z.string(), y: z.string(), blur: z.string(), color: z.string(), hidden }).strict()
+      ])
+    )
+  })
+  .strict();
 /** A managed design's rule following one of its component's site style properties (checked by styleBindingProblem). */
 export const STYLE_PROP_REF = z.object({ $prop: z.string() }).strict();
-/** Any style property's value: a literal, a token link, (backgroundImage only) a library image, or (a design's elements) a site style property. */
-export const STYLE_VALUE = z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, STYLE_PROP_REF]);
+/** Any style property's value: a literal, a token link, (backgroundImage only) a library image, (filter only) a filter list, or (a design's elements) a site style property. */
+export const STYLE_VALUE = z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, FILTER_VALUE, STYLE_PROP_REF]);
 const styleValue = STYLE_VALUE;
 // Strict, so a value naming two sources ({ $prop, $state }) is refused rather than read as whichever comes first.
 const contentBinding = [
@@ -1457,7 +1476,7 @@ export const OPERATION_SCHEMAS = {
     value: styleValue
       .nullable()
       .describe(
-        'Literal value or {"token": "space.lg"}. color and background also take a color token at part strength, {"token": "color.surface", "alpha": 0.7} for 70%, for a see-through surface (with backdropBlur, frosted glass); a plain {"token"} sets it back to full strength. objectPosition also takes a focal point "X% Y%" (each 0 to 100). backgroundImage (containers and sections) takes a library image: {"assetId": "...", "size": "cover", "contain" or "tile" (repeat it, for a pattern or grain), "tileSize": 24, "position": "50% 30%", "scrim": "rgba(0, 0, 0, 0.55)" or one linear-gradient(), or "color-mix(in srgb, var(--so-color-background) 75%, transparent)" to follow a site color in both palettes}; size, tileSize (one tile\'s width in whole CSS pixels, only used by "tile"; without it the picture keeps its own size), position and scrim are optional, and a scrim keeps text over the picture readable. gridTemplate takes a preset or column sizes such as "16rem 1fr 14rem" or "repeat(auto-fit, minmax(18rem, 1fr))"; rowSpan 1 to 6. On a grid, gridAutoFlow "dense" fills holes with later items, and gridAutoRows takes one row size such as "minmax(12rem, auto)" or "1fr". In a managed component\'s design (owner kind "component"), an element\'s own or option rule may follow one of the component\'s site style properties (type "token") instead: {"$prop": name}, where the property picks a group the style takes (color for color and background, space for padding, margins and gaps, radius, shadow, border, font), so each placement\'s choice paints it. null removes the override.'
+        'Literal value or {"token": "space.lg"}. color and background also take a color token at part strength, {"token": "color.surface", "alpha": 0.7} for 70%, for a see-through surface (with backdropBlur, frosted glass); a plain {"token"} sets it back to full strength. filter takes {"layers": [...]} applied in order, each {"kind", "amount"}: blur a length ("4px"); brightness, contrast, saturate, grayscale and sepia a number where 1 is 100%; hue-rotate degrees; or {"kind": "drop-shadow", "x", "y", "blur", "color"}, whose color may be a site color\'s variable such as "var(--so-color-text)". "hidden": true keeps a layer without applying it, and {"layers": []} turns off a filter set elsewhere; a state\'s list replaces the resting one. mixBlendMode takes a CSS blend mode. An outline is outlineStyle, outlineWidth, outlineOffset and outlineColor; it draws once it has a style. objectPosition also takes a focal point "X% Y%" (each 0 to 100). backgroundImage (containers and sections) takes a library image: {"assetId": "...", "size": "cover", "contain" or "tile" (repeat it, for a pattern or grain), "tileSize": 24, "position": "50% 30%", "scrim": "rgba(0, 0, 0, 0.55)" or one linear-gradient(), or "color-mix(in srgb, var(--so-color-background) 75%, transparent)" to follow a site color in both palettes}; size, tileSize (one tile\'s width in whole CSS pixels, only used by "tile"; without it the picture keeps its own size), position and scrim are optional, and a scrim keeps text over the picture readable. gridTemplate takes a preset or column sizes such as "16rem 1fr 14rem" or "repeat(auto-fit, minmax(18rem, 1fr))"; rowSpan 1 to 6. On a grid, gridAutoFlow "dense" fills holes with later items, and gridAutoRows takes one row size such as "minmax(12rem, auto)" or "1fr". In a managed component\'s design (owner kind "component"), an element\'s own or option rule may follow one of the component\'s site style properties (type "token") instead: {"$prop": name}, where the property picks a group the style takes (color for color and background, space for padding, margins and gaps, radius, shadow, border, font), so each placement\'s choice paints it. null removes the override.'
       )
   }),
   'node.resetStyles': z.object({

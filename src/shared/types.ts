@@ -104,10 +104,20 @@ export type BackgroundImageValue = {
  */
 export type StylePropRef = { $prop: string; token?: never };
 /**
- * A literal style value, a reference to a site token, a background image (`backgroundImage` only), or (in a managed
- * design) a component's site style property.
+ * One CSS filter function in a `filter` list: `amount` is a length for blur, degrees for hue-rotate and a factor (1 is
+ * 100%) for the rest. A drop shadow's colour may follow a site colour by its variable. A hidden layer is kept, unwritten.
  */
-export type StyleValue = string | number | boolean | StyleTokenRef | BackgroundImageValue | StylePropRef;
+export type FilterLayer =
+  | { kind: 'blur'; amount: string; hidden?: boolean }
+  | { kind: 'brightness' | 'contrast' | 'grayscale' | 'saturate' | 'sepia' | 'hue-rotate'; amount: number; hidden?: boolean }
+  | { kind: 'drop-shadow'; x: string; y: string; blur: string; color: string; hidden?: boolean };
+/** The `filter` style value: its layers in the order they apply (see shared/filters.ts). Only `filter` holds one. */
+export type FilterValue = { layers: FilterLayer[]; token?: never };
+/**
+ * A literal style value, a reference to a site token, a background image (`backgroundImage` only), a filter list
+ * (`filter` only), or (in a managed design) a component's site style property.
+ */
+export type StyleValue = string | number | boolean | StyleTokenRef | BackgroundImageValue | FilterValue | StylePropRef;
 export type StyleProps = Record<string, StyleValue>;
 /**
  * Style rules by where they apply: each size range's resting rules, and the rules for its interactive states, side by
