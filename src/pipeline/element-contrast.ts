@@ -595,7 +595,13 @@ function pageRules(css: string): { doc: PageRules; main: PageRules } {
   return { doc, main };
 }
 
-/** Text an element's colours make hard to read, in every page and the shared header and footer. */
+/**
+ * Text an element's colours make hard to read, in every page and the shared header and footer. A session's validation
+ * keeps what it worked out while what that read is the same (#4292): the stylesheets and palettes while the theme, the
+ * author's stylesheet and the site styles are, and each tree's findings while the tree, its name, those, the components
+ * and the library are, unless the tree places a managed design, whose placement may read any other document (its
+ * connected lists, feeds and conditions).
+ */
 export function elementContrastDiagnostics(state: ProjectState, keep?: Keeper): Diagnostic[] {
   const shared = (): Context | null => {
     const css = getTheme(state.site.themeId).baseCss ?? '';
@@ -639,8 +645,10 @@ export function elementContrastDiagnostics(state: ProjectState, keep?: Keeper): 
   };
   const out: Diagnostic[] = [];
   try {
-    const context = keep ? keep.shared('elementContrast', shared) : shared();
+    const styles = [state.site.themeId, state.site.globalCss, state.tokens];
+    const context = keep ? keep.sharedReading('elementContrast', styles, shared) : shared();
     if (!context) return out;
+    const reads = [...styles, state.components, state.assets.assets];
     // The shared header and footer, while a page or a collection's pages show them.
     const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]);
     const shown = (part: 'header' | 'footer') => Object.keys(state.collections ?? {}).length > 0 || pages.some((p) => showsPart(p, part));
@@ -650,20 +658,30 @@ export function elementContrastDiagnostics(state: ProjectState, keep?: Keeper): 
     for (const id of state.site.pageOrder)
       if (Object.hasOwn(state.pages, id)) trees.push({ owner: { kind: 'page', id }, tree: state.pages[id], label: state.pages[id].title });
     for (const t of trees) {
-      const run = () => {
+      const run = (): TreeContrast => {
         try {
           return treeContrast(state, t.owner, t.tree, t.label, context);
         } catch {
           /* a document damaged by hand: the structural checks say what is wrong with it */
-          return [];
+          return { found: [], local: false };
         }
       };
-      for (const d of keep ? keep.tree(t, 'elementContrast', run) : run()) out.push(d);
+      const { found } = keep ? keep.treeReading(t, 'elementContrast', reads, run, (r) => r.local) : run();
+      for (const d of found) out.push(d);
     }
   } catch {
     /* a project damaged by hand (its page order, say): the structural checks say what is wrong with it */
   }
   return out;
+}
+
+/**
+ * One tree's findings, and whether they read nothing of the state but the tree, the stylesheets and palettes, the
+ * components and the library: false once a managed design placed in it is read as its placement renders it.
+ */
+interface TreeContrast {
+  found: Diagnostic[];
+  local: boolean;
 }
 
 function treeContrast(
@@ -672,8 +690,9 @@ function treeContrast(
   tree: NodeTree,
   label: string,
   { theme, sitePaint, fonts, schemes, palettes, page: pageStart, shell: shellStart }: Context
-): Diagnostic[] {
-  if (!tree || typeof tree !== 'object' || !tree.nodes || !Array.isArray(tree.rootIds)) return [];
+): TreeContrast {
+  if (!tree || typeof tree !== 'object' || !tree.nodes || !Array.isArray(tree.rootIds)) return { found: [], local: true };
+  let local = true;
   const found = new Map<string, Finding>();
   const record = (f: Omit<Finding, 'keys' | 'worst' | 'best'>, key: Key, worst?: Finding['worst'], p?: Paint) => {
     const id = `${f.code}|${f.site}`;
@@ -926,6 +945,8 @@ function treeContrast(
     // Each placement on the page gets its own share of the work, so a long one leaves the rest of the page read; those
     // placed in its slots share it.
     if (depth === 0) work = 0;
+    // A managed design's placement reads its values as the site renders them, which may come from any document.
+    if (!shipped) local = false;
     depth++;
     try {
       return shipped ? walkShipped(inst, def, shipped, outside, pagePath) : walkPlacement(inst, def, design!, outside, pagePath);
@@ -1238,7 +1259,7 @@ function treeContrast(
       ...(control ? { prop: control.prop } : {})
     });
   }
-  return out;
+  return { found: out, local };
 }
 
 /**

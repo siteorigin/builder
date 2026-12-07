@@ -277,12 +277,14 @@ export function layoutGuardrailDiagnostics(state: ProjectState, themeCss?: strin
     theme = { page: true, reaches: () => true };
   }
   const shared: Shared = { theme, parents: new Map(), slotPaths: new Map() };
+  // All a document's own read beyond its tree, its owner and its name (#4292).
+  const reads = [state.site.themeId, state.components];
   for (const { owner, tree, label } of allTrees(state)) {
     const def = owner.kind === 'component' ? state.components[owner.id] : undefined;
     // Theme components are fixed theme data, though their styles count where they are placed; a code component
     // renders its source, whatever tree it was saved with.
     if (def && (def.owner === 'theme' || def.kind !== 'managed')) continue;
-    // A session's validation keeps each document's own (its stylesheet is the theme's, which the keeper's context holds).
+    // A session's validation keeps each document's own while its tree, the theme and the components are the same.
     const guardrails = () => {
       try {
         return treeGuardrails(state, owner, tree, label, def, shared);
@@ -291,7 +293,7 @@ export function layoutGuardrailDiagnostics(state: ProjectState, themeCss?: strin
         return [];
       }
     };
-    for (const d of keep && themeCss === undefined ? keep.tree({ owner, tree, label }, 'guardrails', guardrails) : guardrails())
+    for (const d of keep && themeCss === undefined ? keep.treeReading({ owner, tree, label }, 'guardrails', reads, guardrails) : guardrails())
       out.push(d);
   }
   return out;

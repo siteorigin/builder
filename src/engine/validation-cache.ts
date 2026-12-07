@@ -19,6 +19,18 @@ export interface CheckedTree {
 export interface Keeper {
   shared<T>(key: string, compute: () => T): T;
   tree<T>(t: CheckedTree, key: string, compute: () => T, keeps?: (value: T) => boolean): T;
+  /**
+   * A part that reads no page's tree and nothing of the state but `reads`, each compared by identity: kept from one
+   * state to the next while every one of them is the same and the same theme packs are loaded, whatever else changed.
+   */
+  sharedReading<T>(key: string, reads: readonly unknown[], compute: () => T): T;
+  /**
+   * One document's part that reads its tree, its owner and name, and nothing of the state but `reads`: kept from one
+   * state to the next while the tree is the very same object and every one of `reads` is the same, under the same
+   * theme packs, whatever else changed (another page renamed, a collection entry edited, #4292). A value `local` says
+   * read more than that is kept only as `tree` keeps it. A collection's layout is never kept.
+   */
+  treeReading<T>(t: CheckedTree, key: string, reads: readonly unknown[], compute: () => T, local?: (value: T) => boolean): T;
   readonly cards: CardProblem[];
 }
 
@@ -28,6 +40,8 @@ export function freshKeeper(state: ProjectState): Keeper {
   return {
     shared: (_key, compute) => compute(),
     tree: (_t, _key, compute) => compute(),
+    sharedReading: (_key, _reads, compute) => compute(),
+    treeReading: (_t, _key, _reads, compute) => compute(),
     get cards() {
       return (cards ??= cardLinkProblems(state));
     }
@@ -38,6 +52,15 @@ export function freshKeeper(state: ProjectState): Keeper {
 interface Context {
   kept: Map<string, unknown>;
 }
+
+/** A part kept by what it reads (Keeper.sharedReading, Keeper.treeReading), under the theme packs it was worked out with. */
+interface Reading {
+  themes: unknown;
+  reads: readonly unknown[];
+  value: unknown;
+}
+
+const sameReads = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
 
 const TREE_FIELDS = new Set(['nodes', 'rootIds']);
 
@@ -77,13 +100,18 @@ function sameContext(a: ProjectState, b: ProjectState): boolean {
  * state's context is the one it was worked out in: every part of the project but the pages' trees the same
  * (sameContext), the same theme packs loaded, and the same cards rendering as their plain containers (a placement on
  * one page can break the card of a design other pages show). A collection's layout is never kept: the generator marks a
- * stored layout as it reads it, so a later check of one may read it otherwise. Only states that are never changed after
- * they are made come here, as the session's are.
+ * stored layout as it reads it, so a later check of one may read it otherwise. A part that says what it reads
+ * (sharedReading, treeReading) is kept apart from the context, while what it reads is the same. Only states that are
+ * never changed after they are made come here, as the session's are.
  */
 export class ValidationCache {
   private keepers = new WeakMap<ProjectState, { keeper: Keeper; themes: unknown }>();
   private last?: { state: ProjectState; themes: unknown; cards: string; context: Context };
   private trees = new WeakMap<NodeTree, { context: Context; kept: Map<string, unknown> }>();
+  /** The parts kept by what they read (Keeper.sharedReading): one each, the last worked out. */
+  private readings = new Map<string, Reading>();
+  /** Each tree's parts kept by what they read (Keeper.treeReading), under their owner and name. */
+  private treeReadings = new WeakMap<NodeTree, Map<string, Reading>>();
   /** Each tree's card link problems, which read only that tree and the components. */
   private cardTrees = new WeakMap<NodeTree, { components: ProjectState['components']; key: string; problems: CardProblem[] }>();
 
@@ -106,6 +134,34 @@ export class ValidationCache {
         let entry = this.trees.get(t.tree);
         if (!entry || entry.context !== context) this.trees.set(t.tree, (entry = { context, kept: new Map() }));
         return kept(entry.kept, `${key}|${t.owner.kind}:${t.owner.id}|${t.label}`, compute, keeps);
+      },
+      sharedReading: (key, reads, compute) => {
+        const known = this.readings.get(key);
+        if (known && known.themes === themes && sameReads(known.reads, reads)) return known.value as ReturnType<typeof compute>;
+        const value = compute();
+        this.readings.set(key, { themes, reads, value });
+        return value;
+      },
+      treeReading: (t, key, reads, compute, local) => {
+        if (t.owner.kind === 'template' || t.owner.kind === 'archive') return compute();
+        const at = `${key}|${t.owner.kind}:${t.owner.id}|${t.label}`;
+        const known = this.treeReadings.get(t.tree)?.get(at);
+        if (known && known.themes === themes && sameReads(known.reads, reads)) return known.value as ReturnType<typeof compute>;
+        // A value that read more than `reads` is kept with the context, as `tree` keeps it.
+        return keeper.tree(
+          t,
+          key,
+          () => {
+            const value = compute();
+            if (!local || local(value)) {
+              let parts = this.treeReadings.get(t.tree);
+              if (!parts) this.treeReadings.set(t.tree, (parts = new Map()));
+              parts.set(at, { themes, reads, value });
+            }
+            return value;
+          },
+          (value) => !!local && !local(value)
+        );
       }
     };
     this.keepers.set(state, { keeper, themes });
