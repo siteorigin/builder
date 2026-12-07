@@ -26,6 +26,7 @@ import {
   spacingOp,
   spacingTarget,
   storedSpacing,
+  spacingUnchanged,
   type DragValue,
   type SpaceStop,
   type SpacingHandle,
@@ -115,7 +116,7 @@ interface Grip {
   decls: (value: StyleValue) => Array<[string, string]>;
   media: string | null;
   /** Whether a value is what the selection already has, so saving it changes nothing. */
-  unchanged: (value: StyleValue) => boolean;
+  unchanged: (value: StyleValue, px: number) => boolean;
   text: (v: DragValue) => string;
   /** A column divider's columns as they were when it was drawn. */
   split?: SplitPlan;
@@ -253,7 +254,9 @@ export function SpacingHandles({
   /** The handles this selection has now, with where each sits on screen. */
   const gripsFor = (t: SpacingTarget): Grip[] => {
     const out: Grip[] = [];
-    const stored = (property: string) => (v: StyleValue) => sameStyleValue(storedSpacing(t, scope, property), v);
+    // `start` is the size the handle's own side showed; it stands for the edit only when every side the edit sets showed it.
+    const stored = (property: string, start: number, alike: boolean) => (v: StyleValue, px: number) =>
+      spacingUnchanged(storedSpacing(t, scope, property), v, px, alike ? start : null);
     const st = getState().snapshot?.state;
     /** A value in words: its site style (as measured, or by name until it is) and size. */
     const said = (properties: string[], px: number, scale: Scale) =>
@@ -379,7 +382,11 @@ export function SpacingHandles({
             dragValue(draggedSize(h.box === 'padding' ? pd[h.side] : mg[h.side], travel, zm, h.grow, signed), stops, exact, signed),
           decls: (v) => previewDecls(plan, v, rtl),
           media: previewMedia(scope),
-          unchanged: stored(plan.property),
+          unchanged: stored(
+            plan.property,
+            start,
+            plan.sides.every((side) => (h.box === 'padding' ? pd[side] : mg[side]) === start)
+          ),
           text: dragLabel
         });
       }
@@ -508,7 +515,11 @@ export function SpacingHandles({
             reach: (travel, zm, stops, exact) => dragValue(draggedSize(start, travel, zm, 1), stops, exact),
             decls: (v) => gapDecls(plan, v),
             media: previewMedia(scope),
-            unchanged: stored(plan.property),
+            unchanged: stored(
+              plan.property,
+              start,
+              plan.axes.every((a) => (a === 'x' ? layout.columnGap : layout.rowGap) === start)
+            ),
             text: dragLabel
           },
           { x: r.left + r.width / 2, y: r.top + r.height / 2 },
@@ -562,7 +573,7 @@ export function SpacingHandles({
             reach: (travel, zm, stops, exact) => widthDragValue(draggedSize(wr.start, travel * 2, zm, grow), stops, exact, wr),
             decls: widthDecls,
             media: previewMedia(scope),
-            unchanged: stored(width.property),
+            unchanged: (v) => sameStyleValue(storedSpacing(t, scope, width.property), v),
             text: dragLabel
           },
           // On its edge, kept on the page so the whole target can be reached.
@@ -706,7 +717,7 @@ export function SpacingHandles({
     const { property } = d.grip;
     const v = d.value;
     // A click, or a drag that ends on what is saved already, changes nothing.
-    if (!d.moved || !v || v.keep || d.grip.unchanged(v.value) || getState().snapshot?.workspaceKey !== d.opening) return clear();
+    if (!d.moved || !v || v.keep || d.grip.unchanged(v.value, v.px) || getState().snapshot?.workspaceKey !== d.opening) return clear();
     // Dragged from spacing the page measured before a save it had not shown yet: the value was read from the old page.
     if (d.behind || pageBehind()) return clear();
     try {
@@ -937,7 +948,8 @@ export function SpacingHandles({
     const ended = ends && target !== null ? g.reach(g.travelFor(target), d.zoom, stops, endExact) : null;
     const same =
       !!ended &&
-      (ended.keep || (d.value ? sameStyleValue(d.value.value, ended.value) && !!d.value.keep === !!ended.keep : g.unchanged(ended.value)));
+      (ended.keep ||
+        (d.value ? sameStyleValue(d.value.value, ended.value) && !!d.value.keep === !!ended.keep : g.unchanged(ended.value, ended.px)));
     // Nowhere to go: a session this key began is let go at once, so the pointer can still take the handle.
     if (target === null || same) {
       if (!d.moved) release();

@@ -18,6 +18,7 @@ import {
   spaceScale,
   spaceSignature,
   spaceTokens,
+  spacingUnchanged,
   spacingOp,
   spacingTarget,
   storedSpacing,
@@ -341,6 +342,25 @@ describe('spacingTarget: the styles a drag writes', () => {
     const inner = Object.keys(def.tree!.nodes).find((id) => !named.has(id) && id !== def.tree!.rootIds[0])!;
     expect(inner).toBeDefined();
     expect(spacingTarget(s, { owner: owner(s), instancePath: [n.id], nodeId: inner })).toBeNull();
+  });
+
+  it('a drag that returns a default side to the size it showed saves nothing', () => {
+    // Margin handle dragged toward less space on a side whose default is 0: it lands on 0 where it began.
+    const toZero = dragValue(draggedSize(0, 20, 1, -1, true), SCALE, false, true);
+    expect(toZero.value).toBe('0');
+    expect(spacingUnchanged(undefined, toZero.value, toZero.px, 0)).toBe(true);
+    // Landing on the token the default already resolves to is the same size.
+    const onToken = dragValue(16, SCALE, false);
+    expect(spacingUnchanged(undefined, onToken.value, onToken.px, 16)).toBe(true);
+    // A drag down to 0 on a side whose default is larger still saves.
+    const down = dragValue(0, SCALE, false);
+    expect(spacingUnchanged(undefined, down.value, down.px, 16)).toBe(false);
+    // Sides that showed other sizes, or a fraction of a pixel dropped to zero, still save.
+    expect(spacingUnchanged(undefined, '0', 0, null)).toBe(false);
+    expect(spacingUnchanged(undefined, '0', 0, 0.25)).toBe(false);
+    // A side with a value stored compares with that value.
+    expect(spacingUnchanged({ token: 'space.md' }, { token: 'space.md' }, 16, 24)).toBe(true);
+    expect(spacingUnchanged({ token: 'space.md' }, '0', 0, 0)).toBe(false);
   });
 
   it('builds one valid node.setStyle edit for a section', () => {
