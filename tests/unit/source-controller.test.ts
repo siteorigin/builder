@@ -75,6 +75,7 @@ const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
 const { createSecretStore } = await import('../../src/main/sources/secrets');
 const { createApprovalStore } = await import('../../src/main/sources/approvals');
+const { sourceDraftState } = await import('../../src/main/sources/sync');
 import type { EditOperation } from '@shared/ops';
 import type { SourceSettingsDraft } from '@shared/api';
 import { sourceFingerprint } from '@shared/sources';
@@ -171,11 +172,11 @@ describe('saving a source’s settings in the editor', () => {
   });
 
   it('says a Test refused before it asks anything could not be tested, not that it could not be saved (#4202)', async () => {
-    const { c, dir } = await opened();
+    const { c, dir, state } = await opened();
     const forks = env.forks;
     expect(await c.testSource(draft({ config: { url: 'not-a-url' } }), c.openingKey!)).toEqual({
       ok: false,
-      message: 'The source “Team API” could not be tested: its address cannot be read.'
+      message: 'The source could not be tested: its address cannot be read.'
     });
     const header = await c.testSource(
       draft({ config: { url: 'https://api.example/team', headers: { Authorization: 'Bearer abc123def456' } } }),
@@ -183,15 +184,23 @@ describe('saving a source’s settings in the editor', () => {
     );
     expect(header).toMatchObject({
       ok: false,
-      message: expect.stringMatching(/^The source “Team API” could not be tested: Authorization carries/)
+      message: expect.stringMatching(/^The source could not be tested: Authorization carries/)
     });
-    // Refused by the operation's own shape, too, before its name is read.
+    // Refused by the operation's own shape, too.
     const shapeless = await c.testSource(draft({ removal: 'shred' as SourceSettingsDraft['removal'] }), c.openingKey!);
     expect(shapeless).toMatchObject({ ok: false, message: expect.stringMatching(/^The source could not be tested: /) });
     // Save tests first, so it says the same.
     expect(await c.saveSource(draft({ config: { url: 'not-a-url' } }), c.openingKey!)).toEqual({
       ok: false,
-      message: 'The source “Team API” could not be tested: its address cannot be read.'
+      message: 'The source could not be tested: its address cannot be read.'
+    });
+    // Asked to save without a Test (the assistant's way), the settings are what cannot be saved.
+    const store = { values: async () => [] };
+    expect(await sourceDraftState(state, draft({ config: { url: 'not-a-url' } }), store)).toEqual({
+      message: 'The source “Team API” cannot be saved: its address cannot be read.'
+    });
+    expect(await sourceDraftState(state, draft({ removal: 'shred' as SourceSettingsDraft['removal'] }), store)).toMatchObject({
+      message: expect.stringMatching(/^The source cannot be saved: /)
     });
     expect(env.forks).toBe(forks);
     expect(existsSync(join(dir, 'siteorigin/sources'))).toBe(false);

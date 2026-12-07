@@ -11,6 +11,7 @@
  * is seen wherever the form is scrolled to.
  */
 import { useEffect, useId, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import {
   EditorView,
@@ -1271,7 +1272,8 @@ export function SourceDialog({
         type="button"
         className="link-btn"
         onClick={() => {
-          setAddressLeft(true);
+          // Marked and described before it is focused, so what is wrong is said as the field is reached.
+          flushSync(() => setAddressLeft(true));
           goTo(`${uid}-url`);
         }}
       >

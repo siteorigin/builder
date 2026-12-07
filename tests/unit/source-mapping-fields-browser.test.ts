@@ -198,18 +198,22 @@ describe.skipIf(!browserInstalled)(
       await page.close();
     });
 
-    it('shows a REST source saved as plain text as Plain text, and tests it as saved (#4202)', async () => {
+    it('shows a REST source saved as plain text as Plain text, tests it as saved, and tests another format chosen (#4202)', async () => {
       const { page, errors } = await open(project({ title: 'name', bodyFormat: 'text' }));
       const format = page.getByLabel('Text is written in');
       expect(await format.locator('option:checked').textContent()).toBe('Plain text');
-      await page.evaluate((r) => ((globalThis as unknown as { __results: unknown[] }).__results = [r]), {
-        ok: false,
-        message: '“Projects source” could not be tested: the source could not be read.'
-      });
-      await page.getByTestId('source-test').click();
+      const failed = { ok: false, message: '“Projects source” could not be tested: the source could not be read.' };
+      await page.evaluate((r) => ((globalThis as unknown as { __results: unknown[] }).__results = [r, r]), failed);
+      const test = page.getByTestId('source-test');
+      await test.click();
       await expect.poll(() => page.evaluate('window.__tested.length')).toBe(1);
+      // Chosen, another format shows as itself and is what the next Test reads.
+      await format.selectOption({ label: 'Markdown' });
+      expect(await format.locator('option:checked').textContent()).toBe('Markdown');
+      await test.click();
+      await expect.poll(() => page.evaluate('window.__tested.length')).toBe(2);
       const tested = (await page.evaluate('window.__tested')) as Array<{ mapping?: Record<string, unknown> }>;
-      expect(tested[0].mapping).toMatchObject({ bodyFormat: 'text' });
+      expect(tested.map((d) => d.mapping?.bodyFormat)).toEqual(['text', 'markdown']);
       expect(errors).toEqual([]);
       await page.close();
     });
@@ -225,11 +229,17 @@ describe.skipIf(!browserInstalled)(
       expect(await status.textContent()).toBe('Correct the site address to test the settings.');
       expect(await test.isDisabled()).toBe(true);
       expect(await address.getAttribute('aria-invalid')).toBeNull();
-      // Left, it is marked and described with what a usable one looks like.
-      await address.press('Tab');
+      // The footer's link marks it, though it was never left.
+      await page.getByRole('button', { name: 'Correct the site address' }).dispatchEvent('click');
       expect(await address.getAttribute('aria-invalid')).toBe('true');
       const said = async () => page.locator(`[id="${(await address.getAttribute('aria-describedby'))!.split(' ')[0]}"]`).textContent();
       expect(await said()).toBe('This address cannot be read. A usable one is a full web address, such as https://blog.example.com.');
+      // Left with another problem, it says that one.
+      await address.fill('https://blog.example.com/#top');
+      await address.press('Tab');
+      expect(await said()).toBe(
+        'This address has a # part, which a server never reads. A usable one is a full web address, such as https://blog.example.com.'
+      );
       // The footer's link takes the person to it.
       await page.getByRole('button', { name: 'Correct the site address' }).click();
       expect(

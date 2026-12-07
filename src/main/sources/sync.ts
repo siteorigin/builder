@@ -508,10 +508,8 @@ export async function sourceDraftState(
     const next = applyOperations(state, [op]).state;
     return { state: next, source: next.sources![draft.sourceId] };
   } catch (e) {
-    // Its name holds none of the user's secrets: that was refused above.
     const problem = e instanceof EngineError ? (e.details as { sourceProblem?: unknown } | undefined)?.sourceProblem : undefined;
-    if (doing === 'test' && typeof problem === 'string')
-      return { message: `The source ${draft.name.trim() ? `“${draft.name.trim()}”` : draft.sourceId} could not be tested: ${problem}` };
+    if (doing === 'test' && typeof problem === 'string') return { message: `The source could not be tested: ${problem}` };
     return { message: (e as Error).message };
   }
 }

@@ -662,14 +662,18 @@ const wordpress: SourceAdapter = {
     let expected: number | null = null;
     for (let page = 1; ; page++) {
       const u = under(config.url!, `wp-json/wp/v2/${encodeURIComponent(config.resource ?? 'posts')}`);
-      const asked = new URL(u);
-      for (const [k, v] of Object.entries({ per_page: '100', page: String(page), _embed: '1' })) u.searchParams.set(k, v);
+      const paging = { per_page: '100', page: String(page), _embed: '1' };
+      for (const [k, v] of Object.entries(paging)) u.searchParams.set(k, v);
       let r: JsonReply;
       try {
         r = await transport.json(u.href);
       } catch (e) {
         // Nothing where the first page is asked: no WordPress posts there. A later page missing is a read cut short.
-        if (page === 1 && e instanceof AdapterError && (e as { status?: unknown }).status === 404) throw noPostsAt(asked, config.resource);
+        if (page === 1 && e instanceof AdapterError && (e as { status?: unknown }).status === 404) {
+          const asked = new URL(u);
+          for (const k of Object.keys(paging)) asked.searchParams.delete(k);
+          throw noPostsAt(asked, config.resource);
+        }
         throw e;
       }
       const items = listAt(r.body, undefined, 'the reply').map(wordpressView);

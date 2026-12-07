@@ -1284,6 +1284,20 @@ describe('Sanity, Strapi and WordPress sources', () => {
     expect(cut).toMatch(
       /^nothing was found at http:\/\/127\.0\.0\.1:\d+\/a+…, so the site may not be a WordPress site, or may not offer the type of post “event” through its REST API$/
     );
+    // The address as asked: parentheses written as an address may write them, and a page of the site's own never shown,
+    // since the first page was what was asked.
+    const odd = await run({ adapter: 'wordpress', config: { url: `${none.origin}/blog(v2)?page=8&lang=fr` } });
+    expect(odd).toMatchObject({
+      ok: false,
+      detail: expect.stringMatching(/^nothing was found at http:\/\/127\.0\.0\.1:\d+\/blog%28v2%29\/wp-json\/wp\/v2\/posts\?lang=fr, so /)
+    });
+    // Refused for another reason, the first page is not said to be missing.
+    const locked = await server((_req, res) => send(res, {}, {}, 401));
+    expect(await run({ adapter: 'wordpress', config: { url: locked.origin } })).toMatchObject({
+      ok: false,
+      code: 'auth',
+      detail: 'the server answered 401'
+    });
     // A site whose first page was there, and whose next is not, is a read cut short, not a site without WordPress.
     const short = await server((req, res) =>
       req.url.searchParams.get('page') === '1'

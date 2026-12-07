@@ -278,6 +278,9 @@ describe('what the Connect dialog says of its address and text format (#4202)', 
     expect(addressProblem({ ...form, adapter: 'rest', url: 'ftp://files.example.com/team' })).toBe(
       'This address is not a web address. A usable one is a full web address, such as https://api.example.com/team.'
     );
+    expect(addressProblem({ ...form, adapter: 'graphql', url: 'api.example.com/graphql' })).toBe(
+      'This address cannot be read. A usable one is a full web address, such as https://api.example.com/graphql.'
+    );
     expect(addressProblem({ ...form, adapter: 'strapi', url: 'https://cms.example.com/#top' })).toMatch(
       /^This address has a # part, which a server never reads\. A usable one is a full web address, such as https:\/\/cms\.example\.com\.$/
     );
@@ -307,6 +310,8 @@ describe('what the Connect dialog says of its address and text format (#4202)', 
       'Sanity Portable Text',
       'Strapi Blocks'
     ]);
+    expect(bodyFormatChoices('html')[0]).toEqual({ value: '', label: 'As the source writes it (HTML)' });
+    expect(bodyFormatChoices('html')[1]).toEqual({ value: 'text', label: 'Plain text' });
     expect(labels('contentful')[0]).toBe('As the source writes it (Contentful Rich Text)');
     for (const f of [undefined, 'text', 'html', 'markdown', 'contentful', 'portabletext', 'strapi-blocks'] as const)
       expect(new Set(labels(f)).size, String(f)).toBe(labels(f).length);
