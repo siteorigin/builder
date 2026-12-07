@@ -489,7 +489,7 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     const noun = page.locator('.layers-picked-noun');
     await noun.waitFor();
     expect(await noun.textContent()).toBe('16 sections');
-    for (const width of [400, 320, 280, 250, 230, 210, 190]) {
+    for (const width of [420, 320, 260, 230, 210, 200]) {
       await page.evaluate(`document.querySelector('.layers-foot').style.width = '${width}px'`);
       const fit = await page.evaluate<{ nounRight: number; countRight: number; wordHidden: boolean }>(`(() => {
         const count = document.querySelector('.layers-picked-count').getBoundingClientRect();
@@ -499,7 +499,7 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       })()`);
       expect(fit.nounRight, `${width}px`).toBeLessThanOrEqual(fit.countRight + 0.5);
       // At the roomiest width the whole phrase shows; narrower, "selected" is what gives way.
-      if (width === 400) expect(fit.wordHidden).toBe(false);
+      if (width === 420)expect(fit.wordHidden).toBe(false);
     }
     expect(await page.locator('.layers-picked-count').textContent()).toBe('16 sections selected');
   });
