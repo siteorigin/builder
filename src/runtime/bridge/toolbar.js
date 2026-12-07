@@ -190,9 +190,17 @@ function coveredBlocks(r) {
   };
   if (!r) return [];
   if (r.collapsed) {
-    // A caret between the text's own children (at its end, as Edit text puts it) is in the block beside it.
+    // A caret between the text's own children (at its end, as Edit text puts it) is in the block beside it, past the
+    // page's own comments and spacing there.
     let n = r.startContainer;
-    if (n.nodeType === 1 && n.childNodes.length) n = n.childNodes[r.startOffset - 1] || n.childNodes[r.startOffset] || n;
+    if (n.nodeType === 1 && n.childNodes.length) {
+      const kids = n.childNodes;
+      const shows = (c) => c.nodeType === 1 || (c.nodeType === 3 && c.nodeValue.trim());
+      let near = null;
+      for (let i = r.startOffset - 1; i >= 0 && !near; i--) if (shows(kids[i])) near = kids[i];
+      for (let i = r.startOffset; i < kids.length && !near; i++) if (shows(kids[i])) near = kids[i];
+      n = near || n;
+    }
     return [blockOf(n)];
   }
   const out = [];
@@ -392,46 +400,73 @@ function onToolbarKey(e) {
 }
 const BLOCK_CHILD = /^(P|DIV|H[1-6]|BLOCKQUOTE|UL|OL|PRE|FIGURE|TABLE)$/;
 /**
- * The block the caret is in becomes a subheading or quote of `cmd`, or a paragraph again (`on`), with the browser's own
- * command. A quote around paragraphs is one formatBlock leaves in place, changing only the paragraph inside: Outdent
- * takes it off instead. Quotes inside quotes are taken off one by one, until the words are no longer quoted.
+ * The block the selection is in, its lines included, becomes a subheading or quote of `cmd`, or a paragraph again (`on`),
+ * with the browser's own command: one Undo step. A quote around paragraphs is one formatBlock leaves in place, changing
+ * only the paragraph inside: Outdent takes it off instead. Quotes inside quotes are taken off one by one, until the
+ * words are no longer quoted.
  */
-function formatCaretBlock(cmd, on) {
-  for (let i = 0; i < 4; i++) {
+function formatBlockHere(cmd, on) {
+  const el = bridge.editing.el;
+  for (let i = 0; i < 8; i++) {
     const s = getSelection();
     const b = s.rangeCount ? coveredBlocks(s.getRangeAt(0))[0] : null;
     if (!b || b.kind === 'li' || (on ? b.kind !== cmd : b.kind === cmd)) return;
+    // The whole block: from a caret the browser would change only its line, a line break ending the rest.
+    if (b.block.nodeType === 1) {
+      const whole = document.createRange();
+      whole.selectNodeContents(b.block);
+      s.removeAllRanges();
+      s.addRange(whole);
+    }
+    const before = el.innerHTML;
     const h = b.holder;
     if (on && h && h.tagName === 'BLOCKQUOTE' && [...h.children].some((c) => BLOCK_CHILD.test(c.tagName))) document.execCommand('outdent');
     else document.execCommand('formatBlock', false, on ? 'p' : cmd);
-    if (!on || cmd !== 'blockquote') return;
+    if (!on || cmd !== 'blockquote' || el.innerHTML === before) return;
   }
+}
+/** A point `n` characters into `el` (a line break counting as one), on the side of a boundary `after` says. */
+function pointAt(el, n, after) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+    acceptNode: (x) => (x.nodeType === 3 || x.tagName === 'BR' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP)
+  });
+  for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+    if (t.nodeType === 1) {
+      if (n === 0) return [t.parentNode, [...t.parentNode.childNodes].indexOf(t)];
+      n--;
+    } else if (after ? n < t.nodeValue.length : n <= t.nodeValue.length) return [t, n];
+    else n -= t.nodeValue.length;
+  }
+  return [el, el.childNodes.length];
 }
 /**
  * The blocks the selection covers become subheadings or quotes of `cmd`, or paragraphs again when they already are (`on`).
- * The browser's command joins several paragraphs into one block (lines of one heading), so each block is changed on
- * its own, from a caret in it: one Undo step for each block that changes. The selection is then put back on the same words.
+ * The browser's command joins several blocks into one (lines of one heading), so each block is changed on its own: one
+ * Undo step for each block that changes. The selection is then put back on the same words.
  */
 function toggleBlock(cmd, on) {
   const el = bridge.editing.el;
   const r = bridge.toolbar.range;
-  const blocks = r && !r.collapsed ? coveredBlocks(r) : [];
-  if (blocks.length < 2) return formatCaretBlock(cmd, on);
-  const from = offsetIn(el, r.startContainer, r.startOffset);
-  const to = offsetIn(el, r.endContainer, r.endOffset);
+  if (!r) return;
+  // Where the selection's ends are, in characters, and on which side of a boundary between two blocks' words.
+  const ends = [
+    [r.startContainer, r.startOffset],
+    [r.endContainer, r.endOffset]
+  ].map(([node, offset]) => ({ n: offsetIn(el, node, offset), after: !(node.nodeType === 3 && offset > 0) }));
   const backward = bridge.toolbar.backward;
-  // Characters before a point one character into each block's first covered words: blocks change, the words don't.
-  for (const at of blocks.map((b) => offsetIn(el, b.node, 1))) {
-    caretAt(el, at);
-    formatCaretBlock(cmd, on);
+  if (r.collapsed) formatBlockHere(cmd, on);
+  else {
+    // A point one character into each block's first covered words: the blocks change, their words don't.
+    for (const at of coveredBlocks(r).map((b) => (b.kind === 'li' ? null : offsetIn(el, b.node, 1)))) {
+      if (at === null) continue;
+      caretAt(el, at);
+      formatBlockHere(cmd, on);
+    }
   }
+  const [a, b] = ends.map((e) => pointAt(el, e.n, e.after));
   const s = getSelection();
-  caretAt(el, from);
-  const start = s.getRangeAt(0);
-  caretAt(el, to);
-  const end = s.getRangeAt(0);
-  if (backward) s.setBaseAndExtent(end.startContainer, end.startOffset, start.startContainer, start.startOffset);
-  else s.setBaseAndExtent(start.startContainer, start.startOffset, end.startContainer, end.startOffset);
+  if (backward) s.setBaseAndExtent(b[0], b[1], a[0], a[1]);
+  else s.setBaseAndExtent(a[0], a[1], b[0], b[1]);
 }
 /** Each command is one step of the text's own Undo while editing; the whole edit is one step once it is done. */
 function runToolbarCommand(cmd) {

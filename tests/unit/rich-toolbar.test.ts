@@ -489,7 +489,9 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await expect.poll(rich).toMatch(/^<h3>Intro words here<\/h3><ul /);
     expect(await button('Heading 3').getAttribute('aria-pressed')).toBe('true');
     // The caret stays in the words, so the next command acts on the same block.
-    expect(await frame.evaluate(`[getSelection().anchorNode.textContent, getSelection().isCollapsed]`)).toEqual(['Intro words here', true]);
+    expect(
+      await frame.evaluate(`[getSelection().anchorNode.textContent, getSelection().anchorOffset, getSelection().isCollapsed]`)
+    ).toEqual(['Intro words here', 8, true]);
     // The pressed state follows the caret.
     await select('Outro', 1);
     await expect.poll(() => button('Heading 3').getAttribute('aria-pressed')).toBe('false');
@@ -605,12 +607,40 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     ]);
   });
 
+  it('changes a block with line breaks whole, and puts a selection back on the same words, either way round', async () => {
+    await setRich('<ul class="so-rich--bullet"><li>Keep</li></ul><p>One<br>Two</p><p>Three</p>');
+    await beginEdit('r');
+    await select('One', 1);
+    await button('Heading 3').click();
+    await expect.poll(rich).toBe('<ul class="so-rich--bullet"><li>Keep</li></ul><h3>One<br>Two</h3><p>Three</p>');
+    expect(
+      await frame.evaluate(`[getSelection().anchorNode.textContent, getSelection().anchorOffset, getSelection().isCollapsed]`)
+    ).toEqual(['One', 1, true]);
+    // From the start of a block after a list, backwards: the selection stays out of the list, and keeps its direction.
+    await frame.evaluate(`(() => {
+      const el = document.querySelector('[data-so-node="r"]');
+      const ps = el.querySelectorAll('h3, p');
+      getSelection().setBaseAndExtent(ps[1].firstChild, 2, ps[0].firstChild, 0);
+    })()`);
+    await button('Quote').click();
+    await expect
+      .poll(rich)
+      .toBe('<ul class="so-rich--bullet"><li>Keep</li></ul><blockquote>One<br>Two</blockquote><blockquote>Three</blockquote>');
+    expect(
+      await frame.evaluate(
+        `[getSelection().anchorNode.textContent, getSelection().anchorOffset, getSelection().focusNode.textContent, getSelection().focusOffset]`
+      )
+    ).toEqual(['Three', 2, 'One', 0]);
+    expect(await button('Remove item').isHidden()).toBe(true);
+  });
+
   it('shows the block the caret is in as Edit text leaves it, at the end of the text', async () => {
-    await setRich('<p>First</p><h3>Last heading</h3>');
+    // The page's own markup ends with a comment where Svelte renders a list of blocks.
+    await setRich('<p>First</p><h3>Last heading</h3><!---->');
     await beginEdit('r');
     await expect.poll(() => button('Heading 3').getAttribute('aria-pressed')).toBe('true');
     await button('Heading 3').click();
-    await expect.poll(rich).toBe('<p>First</p><p>Last heading</p>');
+    await expect.poll(rich).toBe('<p>First</p><p>Last heading</p><!---->');
   });
 
   it('takes a quote inside a quote off until the words are no longer quoted', async () => {
