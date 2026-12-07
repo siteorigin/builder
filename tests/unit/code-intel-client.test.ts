@@ -128,6 +128,24 @@ describe('code intelligence client', () => {
     ]);
   });
 
+  it('asks for the details of the completion picked before the background check (#4628)', async () => {
+    const c = client();
+    void c.ask('o1', project, q('diagnostics', 'src/lib/first.ts'));
+    void c.ask('o1', project, q('diagnostics', 'src/lib/d.ts'));
+    void c.ask('o1', project, { ...q('completionDetails', 'src/lib/c.ts'), entry: { name: 'add' } });
+    const w = workers[0];
+    for (let i = 0; i < 2; i++) {
+      w.answer();
+      await flush();
+    }
+    expect(w.sent.map((m) => `${m.query.kind}:${m.query.file}`)).toEqual([
+      'diagnostics:src/lib/first.ts',
+      'completionDetails:src/lib/c.ts',
+      'diagnostics:src/lib/d.ts'
+    ]);
+    expect(w.sent[1].query.entry).toEqual({ name: 'add' });
+  });
+
   it('lets a newer question of the same kind about the same file take a waiting one’s place', async () => {
     const c = client();
     const inFlight = track(c.ask('o1', project, q('completions')));

@@ -104,6 +104,15 @@ const BRIDGE = `
       return { ok: true };
     },
     readSource: async () => window.__source,
+    // TypeScript's code intelligence (#4628): each question recorded, held while window.__holdIntel says so (released
+    // by window.__releaseIntel), answered by window.__intel, or with nothing to say.
+    codeIntel: async (opening, query) => {
+      window.__calls.push(['intel', query.kind, query.file, opening, ...(query.entry ? [query.entry] : [])]);
+      if (window.__holdIntel && window.__holdIntel(query)) await new Promise((done) => window.__held.push(done));
+      if (window.__intel) return window.__intel(query);
+      const none = { completions: { completions: null }, completionDetails: { details: null }, hover: { hover: null }, signature: { signature: null }, diagnostics: { diagnostics: [] } };
+      return { ok: true, answer: { kind: query.kind, ...none[query.kind] } };
+    },
     validateSource: async (code) => {
       window.__calls.push(['validate']);
       const diagnostics = window.__diagnose ? window.__diagnose(code) : [];
@@ -134,6 +143,8 @@ const BRIDGE = `
     }
   };
   window.__vars = [{ name: 'SEARCH_API_KEY', declared: true, local: false }];
+  window.__held = [];
+  window.__releaseIntel = () => window.__held.splice(0).forEach((done) => done());
   const project = new Proxy({}, { get: (_, key) => answers[key] ?? any('project.' + String(key)) });
   const on = (channel, cb) => ((window.__listeners[channel] = [...(window.__listeners[channel] || []), cb]), () => (window.__listeners[channel] = window.__listeners[channel].filter((c) => c !== cb)));
   // The code-fixing agent: each request recorded, answered with window.__fix.
@@ -262,18 +273,382 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(await list.getByRole('group', { name: 'src/lib/' }).textContent()).toContain('util.js');
     expect(await list.getByRole('group', { name: 'src/routes/api/hello/' }).textContent()).toContain('+server.js');
     await openFile('util.js');
-    // Highlighted, not checked as a component would be: the strip says what the file is.
-    expect(await page.locator('.code-status').textContent()).toContain('JavaScript');
+    // Checked by TypeScript as it is typed (#4628), not as a component would be.
+    await page.locator('.code-status', { hasText: 'No problems' }).waitFor({ timeout: 15000 });
+    expect((await calls()).filter((c) => c[0] === 'intel')).toContainEqual(['intel', 'diagnostics', 'src/lib/util.js', 'w1']);
     await page.locator('.cm-content').click();
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+End' : 'Control+End');
     await page.keyboard.type('export const b = 2;');
     await page.locator('.code-chip.unsaved').waitFor();
+    // Checked again with the edit, before it is saved.
+    await page.waitForFunction(
+      `window.__calls.filter((c) => c[0] === 'intel' && c[1] === 'diagnostics' && c[2] === 'src/lib/util.js').length >= 2`,
+      undefined,
+      { timeout: 15000 }
+    );
     await save(page);
     await page.getByText('Saved to the file.', { exact: true }).waitFor();
     expect((await calls()).filter((c) => c[0] === 'save')).toEqual([
       ['save', 'src/lib/util.js', 'export const a = 1;\nexport const b = 2;', 'h-util']
     ]);
     expect((await calls()).some((c) => c[0] === 'validate')).toBe(false);
+  });
+
+  /**
+   * TypeScript as the language service would answer about the text asked (#4628): `total` and its documentation, a member
+   * that needs brackets, `add(a, b)`, a type error on `bad`, a deprecation warning on the `old` of `oldThing`, a suggestion (never a
+   * problem), and an error on `lateLine` until `Done` is typed after it. `window.__intelDown` makes the checks unavailable.
+   */
+  const INTEL = `window.__intel = (q) => {
+    const text = q.text;
+    const ok = (answer) => ({ ok: true, answer: { kind: q.kind, ...answer } });
+    const before = text.slice(0, q.offset);
+    if (q.kind === 'diagnostics') {
+      if (window.__intelDown) return { ok: false, reason: 'unavailable', message: 'Code intelligence could not answer in time.' };
+      const d = [{ span: { start: 0, length: 6 }, message: 'Could be shorter.', severity: 'suggestion', code: 80001 }];
+      const bad = text.indexOf('bad: number');
+      if (bad >= 0) d.push({ span: { start: bad, length: 3 }, message: "Type 'string' is not assignable to type 'number'.", severity: 'error', code: 2322 });
+      const old = text.indexOf('oldThing');
+      if (old >= 0) d.push({ span: { start: old, length: 3 }, message: "'oldThing' is deprecated.", severity: 'warning', code: 6385 });
+      const late = text.indexOf('lateLine');
+      if (late >= 0 && !text.includes('lateLineDone')) d.push({ span: { start: late, length: 8 }, message: 'Too late.', severity: 'error', code: 1 });
+      return ok({ diagnostics: d });
+    }
+    if (q.kind === 'completions') {
+      if (before.endsWith('obj.')) return ok({ completions: { entries: [{ name: 'a-b', kind: 'property', sortText: '11', insertText: '["a-b"]', replacement: { start: q.offset - 1, length: 1 } }] } });
+      return ok({ completions: { entries: [{ name: 'total', kind: 'const', sortText: '11' }, { name: 'toString', kind: 'method', sortText: '15', kindModifiers: 'deprecated', source: 'lib' }] } });
+    }
+    if (q.kind === 'completionDetails') return ok({ details: q.entry.name === 'total' ? { display: 'const total: 1', documentation: 'The total so far.' } : null });
+    if (q.kind === 'hover') {
+      const at = text.indexOf('total');
+      return ok({ hover: q.offset >= at && q.offset < at + 5 ? { display: 'const total: 1', documentation: 'The total so far.', span: { start: at, length: 5 }, kind: 'const' } : null });
+    }
+    const open = before.lastIndexOf('add(');
+    if (open < 0 || before.slice(open).includes(')')) return ok({ signature: null });
+    const args = before.slice(open + 4);
+    return ok({ signature: { selectedItem: 0, argumentIndex: args.split(',').length - 1, span: { start: open + 4, length: args.length }, items: [{ label: 'add(a: number, b: number): ' + (args.includes('2') ? 'three' : 'number'), isVariadic: false, documentation: 'Adds two numbers.', parameters: [{ label: 'a: number', labelSpan: { start: 4, length: 9 } }, { label: 'b: number', labelSpan: { start: 15, length: 9 }, documentation: 'The second number.' }] }] } });
+  };`;
+
+  /** Where the second letter of the first `word` in the editor is on screen, and the top of that line of text. */
+  const wordBox = async (word: string) =>
+    (await page.evaluate(`(() => {
+      const walker = document.createTreeWalker(document.querySelector('.cm-content'), NodeFilter.SHOW_TEXT);
+      for (let node; (node = walker.nextNode()); ) {
+        const i = node.data.indexOf(${JSON.stringify(word)});
+        if (i < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, i + 1);
+        range.setEnd(node, i + 2);
+        const box = range.getBoundingClientRect();
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2, top: box.top };
+      }
+      return null;
+    })()`)) as { x: number; y: number; top: number };
+
+  it('completes, explains and checks the project’s TypeScript as it is typed, never waiting on it (#4628)', async () => {
+    await open({
+      files: {
+        'src/lib/math.ts': { text: 'export const total = 1;\n', hash: 'h-math' },
+        'src/lib/Card.svelte': { text: '<p>card</p>\n', hash: 'h-card' }
+      }
+    });
+    await page.evaluate(INTEL);
+    const asked = async (kind: string) => (await calls()).filter((c) => c[0] === 'intel' && c[1] === kind);
+    const lines = async () => (await page.locator('.cm-line').allTextContents()).map((l) => l.replace(/​/g, ''));
+    const leaving = () => page.locator('.code-status-hint.active').count();
+    // Enter accepts an entry only once the list has been on screen a moment (CodeMirror's interaction delay).
+    const accept = async () => {
+      await page.waitForTimeout(150);
+      await page.keyboard.press('Enter');
+    };
+    const details = async () => (await asked('completionDetails')).map((c) => c[4]);
+    // What the editor says to a screen reader, as it says it (CodeMirror clears its live region soon after).
+    await page.evaluate(`(() => {
+      window.__said = [];
+      new MutationObserver((records) => {
+        for (const r of records)
+          for (const n of r.addedNodes)
+            // Each announcement is an element of its own; the space CodeMirror clears the region with is not one.
+            if (n.nodeType === 1 && n.parentElement?.classList.contains('cm-announced')) window.__said.push(n.textContent);
+      }).observe(document.body, { childList: true, subtree: true });
+    })()`);
+    const said = (test: string) => page.waitForFunction(`window.__said.some((t) => ${test})`, undefined, { timeout: 15000 });
+    await openFile('math.ts');
+    // Checked by TypeScript: nothing wrong, and a suggestion is not a problem.
+    await page.locator('.code-status', { hasText: 'No problems' }).waitFor({ timeout: 15000 });
+    expect((await asked('diagnostics'))[0]).toEqual(['intel', 'diagnostics', 'src/lib/math.ts', 'w1']);
+    await page.locator('.cm-content').click();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+End' : 'Control+End');
+
+    // Completions say what each entry is, and the one picked has its signature and documentation beside the list.
+    await page.keyboard.type('tot');
+    const list = page.locator('.cm-tooltip-autocomplete');
+    await list.waitFor();
+    expect(await list.locator('li').first().textContent()).toBe('totalconst');
+    expect(await list.textContent()).toContain('method, deprecated');
+    await page.locator('.cm-completionInfo', { hasText: 'The total so far.' }).waitFor();
+    expect(await page.locator('.cm-completionInfo').textContent()).toContain('const total: 1');
+    // Asked for only for the entry picked, by the name and source the list gave it.
+    expect((await details()).length).toBeGreaterThan(0);
+    expect((await details()).every((e) => JSON.stringify(e) === JSON.stringify({ name: 'total' }))).toBe(true);
+    await page.waitForTimeout(150);
+    await page.keyboard.press('ArrowDown');
+    await page.waitForFunction(`window.__calls.some((c) => c[1] === 'completionDetails' && c[4].name === 'toString')`);
+    expect((await details()).at(-1)).toEqual({ name: 'toString', source: 'lib' });
+    await page.keyboard.press('ArrowUp');
+    // Escape closes the list, and is spent on that, not on the way out of the editor: Tab still indents after it.
+    await page.keyboard.press('Escape');
+    await list.waitFor({ state: 'detached' });
+    expect(await leaving()).toBe(0);
+    await page.keyboard.press('Tab');
+    expect((await lines()).at(-1)).toMatch(/^\s+tot$/);
+    expect(await page.evaluate(`!!document.activeElement?.closest('.cm-editor')`)).toBe(true);
+    await page.keyboard.press('Shift+Tab');
+    expect((await lines()).at(-1)).toBe('tot');
+    // A list being asked for again (shown dimmed meanwhile) is closed by Escape just the same.
+    await page.keyboard.type('a');
+    await list.waitFor();
+    await page.evaluate(`window.__holdIntel = (q) => q.kind === 'completions'`);
+    await page.keyboard.type('.');
+    await page.waitForFunction('window.__held.length > 0', undefined, { timeout: 15000 });
+    await page.locator('.cm-tooltip-autocomplete-disabled').waitFor();
+    await page.keyboard.press('Escape');
+    await list.waitFor({ state: 'detached' });
+    expect(await leaving()).toBe(0);
+    await page.evaluate('window.__holdIntel = null; window.__releaseIntel()');
+    await page.keyboard.press('Backspace');
+    // Asked for from the keyboard, then picked with Enter.
+    await page.keyboard.press('Control+Space');
+    await list.waitFor();
+    await accept();
+    await list.waitFor({ state: 'detached' });
+    expect((await lines()).at(-1)).toBe('total');
+    // A member TypeScript writes differently: the `.` it replaces goes too.
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('obj.');
+    await list.locator('li', { hasText: 'a-b' }).waitFor();
+    await accept();
+    await list.waitFor({ state: 'detached' });
+    expect((await lines()).at(-1)).toBe('obj["a-b"]');
+
+    // Signature help from `(`, the parameter being written picked out, moving on with `,`.
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('add(');
+    const sig = page.locator('.cm-intel-signature');
+    await sig.locator('.cm-intel-param', { hasText: 'a: number' }).waitFor();
+    expect(await sig.textContent()).toContain('Adds two numbers.');
+    await said(`t === 'add(a: number, b: number): number. Parameter 1 of 2: a: number.'`);
+    await page.keyboard.type('1,');
+    await sig.locator('.cm-intel-param', { hasText: 'b: number' }).waitFor();
+    expect(await sig.textContent()).toContain('The second number.');
+    await said(`t === 'Parameter 2 of 2: b: number.'`);
+    // Escape puts it away, spent on that; the next comma brings it back, and closing the call puts it away again.
+    await page.keyboard.press('Escape');
+    await sig.waitFor({ state: 'detached' });
+    expect(await leaving()).toBe(0);
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type(',');
+    await sig.locator('.cm-intel-param', { hasText: 'b: number' }).waitFor();
+    // The same call, its line changing as it is written (a generic one's types filled in): nothing more is said.
+    await page.evaluate('window.__said = []');
+    await page.keyboard.type(' 2');
+    await sig.filter({ hasText: 'three' }).waitFor();
+    expect(await page.evaluate('window.__said')).toEqual([]);
+    await page.keyboard.type(')');
+    await sig.waitFor({ state: 'detached' });
+    expect((await lines()).at(-1)).toBe('add(1, 2)');
+    // Asked for from the keyboard inside a call.
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Control+Shift+Space');
+    await sig.locator('.cm-intel-param', { hasText: 'b: number' }).waitFor();
+    // Asked for again while it shows: said again in full.
+    await page.evaluate('window.__said = []');
+    await page.keyboard.press('Control+Shift+Space');
+    await said(`t === 'add(a: number, b: number): number. Parameter 2 of 2: b: number.'`);
+    await page.keyboard.press('Escape');
+    await sig.waitFor({ state: 'detached' });
+    await page.keyboard.press('End');
+    // The caret moved off to another call before the first answer came: no help opens there.
+    await page.evaluate(`window.__holdIntel = (q) => q.kind === 'signature'`);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('add(');
+    await page.waitForFunction('window.__held.length > 0', undefined, { timeout: 15000 });
+    await page.keyboard.press('ArrowUp');
+    await page.waitForTimeout(300);
+    await page.evaluate('window.__holdIntel = null; window.__releaseIntel()');
+    await page.waitForTimeout(400);
+    expect(await sig.count()).toBe(0);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Shift+Home');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    expect((await lines()).at(-1)).toBe('add(1, 2)');
+    // Into another call while help shows: that call is read out in full, as the first was.
+    const full = `t === 'add(a: number, b: number): number. Parameter 1 of 2: a: number.'`;
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('add(');
+    await said(full);
+    await page.evaluate('window.__said = []');
+    await page.keyboard.type('add(');
+    await said(full);
+    await page.keyboard.press('Escape');
+    await sig.waitFor({ state: 'detached' });
+    await page.keyboard.press('Shift+Home');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    expect((await lines()).at(-1)).toBe('add(1, 2)');
+
+    // Hover: the type and documentation of `total`, above it.
+    const at = await wordBox('total');
+    await page.mouse.move(at.x, at.y);
+    const tip = page.locator('.cm-intel-hover');
+    await tip.waitFor();
+    expect(await tip.textContent()).toBe('const total: 1The total so far.');
+    // Placed (CodeMirror holds a tooltip off screen until it has measured it), and above the word.
+    await page.waitForFunction(
+      `(() => { const r = document.querySelector('.cm-intel-hover').getBoundingClientRect(); return r.top >= 0 && r.bottom <= ${at.top + 1}; })()`
+    );
+    // Escape puts it away, spent on that, and it stays away while the pointer rests there.
+    await page.keyboard.press('Escape');
+    await tip.waitFor({ state: 'detached' });
+    await page.waitForTimeout(800);
+    expect(await tip.count()).toBe(0);
+    expect(await leaving()).toBe(0);
+    // An edit puts it away too.
+    await page.mouse.move(at.x + 1, at.y);
+    await tip.waitFor();
+    await page.keyboard.type(';');
+    await tip.waitFor({ state: 'detached' });
+    // A hover still on its way opens neither after an edit (CodeMirror asks again for it then) nor once the pointer has
+    // left the editor.
+    await page.evaluate(`window.__holdIntel = (q) => q.kind === 'hover'`);
+    await page.mouse.move(at.x, at.y);
+    await page.waitForFunction('window.__held.length > 0', undefined, { timeout: 15000 });
+    await page.keyboard.type(' ');
+    await page.waitForTimeout(300);
+    await page.evaluate('window.__releaseIntel()');
+    await page.waitForTimeout(500);
+    expect(await tip.count()).toBe(0);
+    await page.keyboard.press('Backspace');
+    await page.mouse.move(at.x + 1, at.y);
+    await page.waitForFunction('window.__held.length > 0', undefined, { timeout: 15000 });
+    await page.mouse.move(2, 2);
+    await page.evaluate('window.__holdIntel = null; window.__releaseIntel()');
+    await page.waitForTimeout(500);
+    expect(await tip.count()).toBe(0);
+    // The same from the keyboard: F1 shows and says the type at the caret, and Escape puts it away.
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Home' : 'Control+Home');
+    for (let i = 0; i < 14; i++) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('F1');
+    await tip.waitFor();
+    expect(await tip.textContent()).toBe('const total: 1The total so far.');
+    await said(`t === 'const total: 1. The total so far.'`);
+    await page.keyboard.press('Escape');
+    await tip.waitFor({ state: 'detached' });
+    expect(await leaving()).toBe(0);
+    // An answer still on its way when Escape is pressed opens nothing.
+    await page.evaluate(`window.__holdIntel = (q) => q.kind === 'hover'`);
+    await page.keyboard.press('F1');
+    await page.waitForFunction('window.__held.length > 0', undefined, { timeout: 15000 });
+    await page.keyboard.press('Escape');
+    await page.evaluate('window.__holdIntel = null; window.__releaseIntel()');
+    await page.waitForTimeout(400);
+    expect(await tip.count()).toBe(0);
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+End' : 'Control+End');
+
+    // A type error and a warning, each marked over exactly what it is about, counted, and walked with F8 and Shift+F8.
+    await page.keyboard.press('Enter');
+    await page.keyboard.type("const bad: number = 'x';");
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('oldThing;');
+    const counted = page.locator('.code-status-count', { hasText: '1 error, 1 warning' });
+    await counted.waitFor({ timeout: 15000 });
+    expect(await page.locator('.cm-lintRange-error').allTextContents()).toEqual(['bad']);
+    expect(await page.locator('.cm-lintRange-warning').allTextContents()).toEqual(['old']);
+    const badLine = (await lines()).findIndex((l) => l.startsWith('const bad')) + 1;
+    const pos = page.locator('.code-status-pos');
+    await page.keyboard.press('F8');
+    await pos.filter({ hasText: `Ln ${badLine}, Col 7` }).waitFor();
+    await page.keyboard.press('F8');
+    await pos.filter({ hasText: `Ln ${badLine + 1}, Col 1` }).waitFor();
+    await page.keyboard.press('Shift+F8');
+    await pos.filter({ hasText: `Ln ${badLine}, Col 7` }).waitFor();
+
+    // A check that answers late, after more typing, changes nothing: the newer check's answer stands.
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+End' : 'Control+End');
+    await page.evaluate(`window.__holdIntel = (q) => q.kind === 'diagnostics' && q.text.includes('lateLine')`);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('lateLine');
+    await page.waitForFunction('window.__held.length > 0', undefined, { timeout: 15000 });
+    await page.evaluate('window.__holdIntel = null');
+    // Typing goes on while the check is held.
+    await page.keyboard.type('Done');
+    expect((await lines()).at(-1)).toBe('lateLineDone');
+    await counted.waitFor({ timeout: 15000 });
+    await page.evaluate('window.__releaseIntel()');
+    await page.waitForTimeout(400);
+    expect(await page.locator('.code-status-count').textContent()).toBe('1 error, 1 warning');
+    expect(await page.locator('.cm-lintRange-error').allTextContents()).toEqual(['bad']);
+
+    // Completions held up (a worker starting) never hold up typing.
+    await page.evaluate(`window.__holdIntel = (q) => q.kind === 'completions'`);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('tot');
+    await page.waitForFunction('window.__held.length > 0', undefined, { timeout: 15000 });
+    await page.keyboard.type('alSum');
+    expect((await lines()).at(-1)).toBe('totalSum');
+    await page.evaluate('window.__holdIntel = null; window.__releaseIntel()');
+
+    // Unavailable: the strip says so, with no marks left from before; the next edit asks again.
+    await page.evaluate('window.__intelDown = true');
+    await page.keyboard.type(';');
+    await page.locator('.code-status', { hasText: 'Type checks unavailable' }).waitFor({ timeout: 15000 });
+    expect(await page.locator('.cm-lintRange-error').count()).toBe(0);
+    expect(await page.locator('.cm-lintRange-warning').count()).toBe(0);
+    await page.evaluate('window.__intelDown = false');
+    await page.keyboard.press('Backspace');
+    await counted.waitFor({ timeout: 15000 });
+
+    // The project's Svelte files ask TypeScript nothing. (The text put back as it was saved, so nothing asks first.)
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('export const total = 1;\n');
+    await page.locator('.code-chip.unsaved').waitFor({ state: 'detached' });
+    await openFile('Card.svelte');
+    await page.locator('.cm-content').click();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+End' : 'Control+End');
+    await page.keyboard.type('add(');
+    await page.keyboard.press('Control+Space');
+    await page.keyboard.press('F1');
+    await page.waitForTimeout(1000);
+    expect((await calls()).filter((c) => c[0] === 'intel' && c[2] === 'src/lib/Card.svelte')).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it('asks TypeScript nothing about a file that cannot be edited (#4628)', async () => {
+    await open({ files: { 'src/lib/math.ts': { text: 'export const total = 1;\n', hash: 'h-math' } } });
+    await page.evaluate(INTEL);
+    await openFile('math.ts');
+    await page.locator('.code-status', { hasText: 'No problems' }).waitFor({ timeout: 15000 });
+    // While it can be edited, the pointer over `total` shows its type.
+    const at = await wordBox('total');
+    await page.mouse.move(at.x, at.y);
+    await page.locator('.cm-intel-hover').waitFor();
+    await page.mouse.move(2, 2);
+    await page.locator('.cm-intel-hover').waitFor({ state: 'detached' });
+    await page.evaluate(`window.__readOnly('Another window has this project open.')`);
+    await page.locator('.code-status', { hasText: 'Read only' }).waitFor();
+    const before = (await calls()).filter((c) => c[0] === 'intel').length;
+    // Locked, the same word, a completion and the type at the caret ask nothing.
+    await page.mouse.move(at.x, at.y);
+    await page.locator('.cm-content').click({ position: { x: 4, y: 4 } });
+    await page.keyboard.press('Control+Space');
+    await page.keyboard.press('F1');
+    await page.waitForTimeout(1000);
+    expect((await calls()).filter((c) => c[0] === 'intel').length).toBe(before);
+    expect(await page.locator('.cm-intel-hover').count()).toBe(0);
   });
 
   it('makes a new file from the list, renames it and moves it to the Trash, without leaving the app (#1873)', async () => {

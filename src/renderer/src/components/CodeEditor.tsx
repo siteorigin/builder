@@ -23,12 +23,15 @@ import { javascript } from '@codemirror/lang-javascript';
 import { css } from '@codemirror/lang-css';
 import type { Extension, Text as DocText } from '@codemirror/state';
 import type { CodeLanguage } from '@shared/code-workspace';
+import { MAX_CODE_INTEL_TEXT } from '@shared/code-intel';
 import { tags as t } from '@lezer/highlight';
 import { CircleAlert, CircleCheck, Lock, TriangleAlert, WrapText } from 'lucide-react';
 import type { CodePropsTaken, SourceManifest } from '@shared/api';
 import { api } from '../store';
 import { Spinner } from './ui';
 import { Tooltip } from './Tooltip';
+import { codeIntel, dismissCodeIntel, dismissCompletion, quietHover, type CodeIntelAsker } from './code-intel';
+import { intelFindings } from '../lib/code-intel';
 
 const highlight = HighlightStyle.define([
   { tag: [t.tagName, t.angleBracket], color: 'var(--cm-tag)' },
@@ -133,7 +136,25 @@ const theme = EditorView.theme({
     backgroundColor: 'currentColor'
   },
   '.code-diag-kind.error::before': mark(ERROR_GLYPH),
-  '.code-diag-kind.warning::before': mark(WARNING_GLYPH)
+  '.code-diag-kind.warning::before': mark(WARNING_GLYPH),
+  // Completions (#4628): the list in the code's own type, the details of the entry picked in a pane beside it, which
+  // the tooltip's clipping would cut off.
+  '.cm-tooltip.cm-tooltip-autocomplete': { overflow: 'visible' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--mono)', maxHeight: '16em', borderRadius: 'inherit' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: '2px 10px 2px 6px', lineHeight: '1.5' },
+  '&.cm-editor .cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'var(--accent-soft)', color: 'var(--text)' },
+  // Shown dimmed while it is asked for again: Enter and Tab do nothing until the new list comes.
+  '&.cm-editor .cm-tooltip-autocomplete-disabled > ul > li[aria-selected]': { backgroundColor: 'var(--hover)' },
+  '.cm-completionIcon': { width: '1.2em', paddingRight: '4px', opacity: '0.75' },
+  '.cm-completionMatchedText': { textDecoration: 'none', fontWeight: '600' },
+  '.cm-completionDetail': { marginLeft: '12px', fontStyle: 'normal', fontFamily: 'var(--font)', fontSize: '11px', color: 'var(--text-3)' },
+  '.cm-tooltip.cm-completionInfo': { padding: '0', maxWidth: '420px' },
+  // A type or signature, with its documentation below it: in a hover, beside a completion, and in signature help.
+  '.cm-intel': { padding: '8px 12px', maxWidth: '520px', maxHeight: '40vh', overflowY: 'auto', fontSize: '12px', lineHeight: '1.45' },
+  '.cm-intel-sig': { fontFamily: 'var(--mono)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' },
+  '.cm-intel-doc': { marginTop: '6px', fontFamily: 'var(--font)', color: 'var(--text-2)', whiteSpace: 'pre-wrap' },
+  '.cm-intel-param': { fontWeight: '700', color: 'var(--accent)' },
+  '.cm-intel-count': { marginLeft: '10px', fontFamily: 'var(--font)', color: 'var(--text-3)' }
 });
 
 /** Each visible line carries its own hanging indent (its leading whitespace plus 4ch), read by the wrapping rule. */
@@ -217,6 +238,16 @@ function diagnosticMessage(severity: 'error' | 'warning', line: number, message:
   };
 }
 
+/** A check's finding placed in the text: its mark covers the whole word or token at its line and column, so it can be
+ *  seen and hovered. */
+function place(doc: DocText, d: CheckFinding): Placed {
+  const line = doc.line(Math.min(Math.max(1, d.line ?? 1), doc.lines));
+  const from = Math.min(line.from + (d.column ?? 0), line.to);
+  const token = /^[\w$-]+|^\S/.exec(doc.sliceString(from, line.to))?.[0].length ?? 1;
+  const severity = d.severity === 'warning' ? 'warning' : 'error';
+  return { from, to: Math.min(line.to, from + token), line: d.line ?? 1, column: d.column ?? 0, message: d.message, severity };
+}
+
 /** Marks a change that came from outside the editor (revert, reload), so it is not reported back as an edit. */
 const external = Annotation.define<boolean>();
 
@@ -248,8 +279,19 @@ interface Lint {
   warnings: number;
   /** Every finding in document order: errors and warnings both, so each one can be reached. */
   items: Problem[];
-  /** The check itself could not run, so nothing is known about this code. */
-  failed?: boolean;
+  /** The check itself could not run, so nothing is known about this code: what the strip says, and what is announced. */
+  failed?: { label: string; said: string };
+}
+
+/** The ways a check can fail to say anything about the code. */
+const COULD_NOT_CHECK = { label: 'Could not check this code', said: 'This code could not be checked.' };
+const CHECKS_UNAVAILABLE = { label: 'Type checks unavailable', said: 'Type checks are unavailable right now.' };
+const TOO_LARGE = { label: 'Too large to check', said: 'This file is too large to check as you type.' };
+
+/** A finding placed in the text: where its mark goes, and the line and column the strip and F8 take it to. */
+interface Placed extends Problem {
+  from: number;
+  to: number;
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -311,7 +353,8 @@ export function CodeEditor({
   checkKey = '',
   checked = language === 'svelte' || !!check,
   inDialog = true,
-  wrapScope
+  wrapScope,
+  intel
 }: {
   value: string;
   onChange?: (v: string) => void;
@@ -354,9 +397,17 @@ export function CodeEditor({
    * shares: for an editor in a narrow column, where unwrapped lines run off the edge (#4123).
    */
   wrapScope?: string;
+  /**
+   * Asks TypeScript about the text (#4628), for the project's own JavaScript and TypeScript in the code workspace: the
+   * editor completes names, shows types and signatures, and checks the text as it is typed with it, in place of `check`.
+   */
+  intel?: CodeIntelAsker;
 }) {
   // Text nobody checks as it is typed has nothing to wait for.
-  const live = !readOnly && checked;
+  const smart = !readOnly && !!intel;
+  const live = !readOnly && (checked || smart);
+  const asker = useRef(intel);
+  asker.current = intel;
   const held = useRef(manifest);
   held.current = manifest;
   const checker = useRef(check);
@@ -431,58 +482,71 @@ export function CodeEditor({
   };
 
   useEffect(() => {
+    /** Set when this view is put away (read-only switched, code intelligence turned on or off): its late runs say nothing. */
+    let retired = false;
     /** What a run that reported late returns: the marks already found for this text as things stand, if any. */
     const keep = (doc: DocText) =>
       marked.current.doc?.eq(doc) && marked.current.key === heldKey.current ? marked.current.diagnostics : [];
     const svelteLint = linter(
       async (v) => {
         const doc = v.state.doc;
-        let found: CheckFinding[] = [];
+        let found: Placed[] = [];
         let taken: CodePropsTaken | null = null;
+        let failed: Lint['failed'] | null = null;
         const asked = heldKey.current;
+        const own = checker.current;
+        const ask = own ? undefined : asker.current;
         try {
-          const own = checker.current;
-          if (own) found = (await own(doc.toString())).diagnostics;
-          else {
+          if (own) found = (await own(doc.toString())).diagnostics.map((d) => place(doc, d));
+          else if (ask) {
+            // TypeScript's own check of the project's code (#4628), each finding marked over exactly what it is about.
+            if (doc.length > MAX_CODE_INTEL_TEXT) failed = TOO_LARGE;
+            else {
+              const reply = await ask({ kind: 'diagnostics', text: doc.toString() });
+              // A newer check of this file took this one's place: it reports, and the marks stay until it does.
+              if (reply?.ok === false && reply.reason === 'superseded') return keep(doc);
+              if (reply?.ok === true && reply.answer?.kind === 'diagnostics')
+                found = intelFindings(doc, reply.answer.diagnostics).map((f) => {
+                  const line = doc.lineAt(f.from);
+                  return { ...f, line: line.number, column: f.from - line.from };
+                });
+              // Starting, timed out, stopped after failing, or waiting on a package change: the next edit asks again.
+              else failed = CHECKS_UNAVAILABLE;
+            }
+          } else {
             const checked = await api.project.validateSource(doc.toString(), held.current);
-            found = checked.diagnostics;
+            found = checked.diagnostics.map((d) => place(doc, d));
             taken = checked.props ?? null;
           }
         } catch {
+          failed = COULD_NOT_CHECK;
+        }
+        // The view that asked is gone; the one that replaced it checks for itself.
+        if (retired) return [];
+        if (failed) {
           if (asked !== heldKey.current) return keep(doc);
           // The check itself failed: say nothing about the code rather than leave "Checking" on screen.
-          if (doc.eq(v.state.doc)) {
+          if (doc === v.state.doc) {
             marked.current = { doc, key: asked, diagnostics: [] };
-            setLint({ errors: 0, warnings: 0, items: [], failed: true });
+            setLint({ errors: 0, warnings: 0, items: [], failed });
             callbacks.current.onErrorCount?.(0);
             callbacks.current.onProps?.(null, doc.toString());
             setChecking(false);
           }
           return [];
         }
-        // The text or the manifest moved on while this ran; the next run reports on it.
-        if (!doc.eq(v.state.doc) || asked !== heldKey.current) return keep(doc);
-        const diagnostics = found.map((d): Diagnostic => {
-          const line = doc.line(Math.min(Math.max(1, d.line ?? 1), doc.lines));
-          const from = Math.min(line.from + (d.column ?? 0), line.to);
-          // Underline the whole word or token, so the mark can be seen and hovered.
-          const token = /^[\w$-]+|^\S/.exec(doc.sliceString(from, line.to))?.[0].length ?? 1;
-          const severity = d.severity === 'warning' ? 'warning' : 'error';
-          return {
-            from,
-            to: Math.min(line.to, from + token),
-            severity,
-            message: d.message,
-            renderMessage: diagnosticMessage(severity, line.number, d.message)
-          };
-        });
+        // The text or the manifest moved on while this ran; the next run reports on it. (The same text typed back is
+        // another document: CodeMirror would not mark this run's findings in it, so the strip does not count them.)
+        if (doc !== v.state.doc || asked !== heldKey.current) return keep(doc);
+        const diagnostics = found.map((d): Diagnostic => ({
+          from: d.from,
+          to: d.to,
+          severity: d.severity,
+          message: d.message,
+          renderMessage: diagnosticMessage(d.severity, doc.lineAt(d.from).number, d.message)
+        }));
         const items = found
-          .map((d): Problem => ({
-            line: d.line ?? 1,
-            column: d.column ?? 0,
-            message: d.message,
-            severity: d.severity === 'warning' ? 'warning' : 'error'
-          }))
+          .map((d): Problem => ({ line: d.line, column: d.column, message: d.message, severity: d.severity }))
           .sort((a, b) => a.line - b.line || a.column - b.column);
         const errors = items.filter((p) => p.severity === 'error');
         setLint({ errors: errors.length, warnings: items.length - errors.length, items });
@@ -505,11 +569,15 @@ export function CodeEditor({
           {
             key: 'Escape',
             run: (v: EditorView) => {
-              // An open diagnostic is dismissed first, so Escape never acts on code it is covering.
+              // What code intelligence has open is put away first (#4628), the completion list before anything, so
+              // Escape never acts on code it is covering; then an open diagnostic or type.
+              if (dismissCompletion(v)) return true;
               if (hasHoverTooltips(v.state)) {
-                v.dispatch({ effects: closeHoverTooltips });
+                v.dispatch({ effects: [closeHoverTooltips, quietHover] });
                 return true;
               }
+              // Then signature help (#4628).
+              if (dismissCodeIntel(v)) return true;
               if (simplifySelection(v)) return true;
               // The second Escape is the dialog's: it runs the same guarded close as every other way out. The way
               // out is put away once CodeMirror is done with this key: while it is still on, CodeMirror's own
@@ -576,6 +644,7 @@ export function CodeEditor({
         // The gutter is there in read-only code too, so code starts at the same column in every view.
         lintGutter(),
         ...(live ? [svelteLint] : []),
+        ...(smart ? [codeIntel(() => asker.current)] : []),
         EditorView.updateListener.of((u) => {
           if (u.focusChanged) {
             setFocused(u.view.hasFocus);
@@ -609,10 +678,11 @@ export function CodeEditor({
     });
     resize.observe(host.current!);
     return () => {
+      retired = true;
       resize.disconnect();
       view.current?.destroy();
     };
-  }, [readOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [readOnly, smart]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Replace the document when the value changes from outside (revert, reload, a repaired save).
   useEffect(() => {
@@ -659,8 +729,7 @@ export function CodeEditor({
       : 'No problems';
   // Holds its last result while a check runs, so a pause in typing does not repeat it to a screen reader.
   const first = lint.items[0];
-  if (!checking)
-    said.current = lint.failed ? 'This code could not be checked.' : first ? `${summary}. Line ${first.line}: ${first.message}` : summary;
+  if (!checking) said.current = lint.failed ? lint.failed.said : first ? `${summary}. Line ${first.line}: ${first.message}` : summary;
   // The strip names the next finding from the caret, wrapping round, so pressing it again walks through them all.
   // Its icon is that finding's own severity; the count beside it covers the whole file.
   const nextAt = nextIndex(lint.items, pos, lastJump.current);
@@ -696,7 +765,7 @@ export function CodeEditor({
           </span>
         ) : lint.failed ? (
           <span className="code-status-item unavailable">
-            <TriangleAlert aria-hidden="true" /> Could not check this code
+            <TriangleAlert aria-hidden="true" /> {lint.failed.label}
           </span>
         ) : next && problemsShown ? (
           // The list below has every problem and its line; the strip keeps to the count, and still walks them.
