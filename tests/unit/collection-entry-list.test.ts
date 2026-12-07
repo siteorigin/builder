@@ -197,6 +197,8 @@ describe('the collection entry list (Content’s main pane)', () => {
     // No fields yet: its entries are made of them, so the note says so (#4129); with one, the button says it all.
     expect(emptyCollectionNote(s.collections.faqs)).toBe(NO_FIELDS_NOTE);
     expect(emptyNeedsFields(s.collections.faqs, true, false)).toBe(true);
+    // A guest can't open Collection settings, so is never sent there.
+    expect(emptyCollectionNote(s.collections.faqs, true, false, undefined, false)).toBeNull();
     expect(emptyNeedsFields(s.collections.faqs, false, false)).toBe(false);
     expect(emptyNeedsFields(s.collections.faqs, true, true)).toBe(false);
     expect(emptyNeedsFields(s.collections.posts, true, false)).toBe(false);

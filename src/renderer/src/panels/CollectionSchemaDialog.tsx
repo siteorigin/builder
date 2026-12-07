@@ -131,7 +131,6 @@ export function CollectionSchemaDialog({
     const raf = requestAnimationFrame(() => {
       const add = document.getElementById(`${uid}-add-field`);
       add?.scrollIntoView({ block: 'center' });
-      add?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(raf);
   }, [at, ready, uid]);
@@ -517,6 +516,7 @@ export function CollectionSchemaDialog({
           )}
           <button
             id={`${uid}-add-field`}
+            data-autofocus={at === 'fields' ? '' : undefined}
             className="btn btn-sm cs-add"
             {...addMenu.triggerProps()}
             onClick={(e) =>

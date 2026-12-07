@@ -95,6 +95,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     return b;
   });
   const [query, setQuery] = useState(back?.query ?? '');
+  const [schema, setSchema] = useState(false);
   const [status, setStatus] = useState<PostStatus>(back?.status ?? 'all');
   const uid = useId();
   const findInput = useRef<HTMLInputElement>(null);
@@ -316,8 +317,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
       onCancel={cancelAdd}
     />
   );
+  // Collection settings are the host's: a guest who can add entries is not sent there.
   const needsFields = role === null && emptyNeedsFields(collection, canAdd, fromSource);
-  const [schema, setSchema] = useState(false);
   const sourceName = source?.name;
   // A failure is old news while a sync is trying again.
   const shownFailure = syncingHere ? undefined : failure;
@@ -327,7 +328,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
       ? `Synced from a source no longer in the project. Detach it in Collection settings to add ${plural} here.`
       : synced && sourceName
         ? `${sourceName} sent no ${plural} at its last sync; they are added and changed there.`
-        : emptyCollectionNote(collection, canAdd, fromSource, sourceName);
+        : emptyCollectionNote(collection, canAdd, fromSource, sourceName, role === null);
   // Syncing stays a button through the sync, so focus on it is never dropped; it only says what it is doing. The
   // first sync is an empty collection's one action; over a synced list it is a quiet one at the toolbar's end.
   const syncButton = (primary: boolean) =>
