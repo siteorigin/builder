@@ -59,8 +59,24 @@ function project(): ProjectState {
   const tour = getTheme('foundation').components.find((d) => d.componentId === 'content.steps-media')!;
   const stepsWithPictures = (tour.properties.steps.default as Array<Record<string, unknown>>).map((step, i) => ({
     ...step,
-    image: { assetId: null, alt: PICTURES[i] }
+    image: { assetId: `step-${i}`, alt: PICTURES[i] }
   }));
+  // Chosen pictures, so each is described by its own words: an empty slot is never described.
+  PICTURES.forEach((_, i) => {
+    s.assets.assets[`step-${i}`] = {
+      id: `step-${i}`,
+      name: `step-${i}`,
+      file: `static/assets/step-${i}.png`,
+      mime: 'image/png',
+      bytes: 1,
+      width: 900,
+      height: 500,
+      hash: `step-${i}`,
+      kind: 'image',
+      variants: [],
+      createdAt: '2026-01-01T00:00:00.000Z'
+    };
+  });
   const after = home.rootIds.slice(-1);
   // A second pinned grid whose heading group was cleared, which then has nothing to pin.
   const cleared = add('features.grid', { items: cards.slice(0, 3), eyebrow: '', heading: '', lead: '' }, { layout: 'sticky-split' });
