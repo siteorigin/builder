@@ -64,6 +64,23 @@ const isName = (name: unknown): name is string => typeof name === 'string' && na
 /** How long a reader that was ended is waited for to exit before its folder is removed anyway. */
 const EXIT_WAIT_MS = 2_000;
 
+/**
+ * Remove the picture read back at `file`, true once it is gone (or never was): tried again for a while, since a file
+ * another program has open a moment (a virus scanner on Windows) can't be removed until it lets go.
+ */
+async function removeStaged(file: string): Promise<boolean> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await fs.unlink(file);
+      return true;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return true;
+      if (attempt >= 5) return false;
+    }
+    await new Promise((done) => setTimeout(done, 100 * (attempt + 1)));
+  }
+}
+
 export function createArchivePictures(spawn: () => PictureHandle, opts: { requestMs?: number } = {}): ArchivePictures {
   const requestMs = opts.requestMs ?? PICTURE_REQUEST_MS;
   const live = new Set<() => void>();
@@ -198,14 +215,9 @@ export function createArchivePictures(spawn: () => PictureHandle, opts: { reques
             } finally {
               // Whatever was written for it, a part of it included, goes before the next is asked for. One that can't
               // be removed (held by another program) ends the reading, so a second picture never lies beside it.
-              const removed = await Promise.race([
-                fs.rm(file, { force: true, maxRetries: 5, retryDelay: 100 }).then(
-                  () => true,
-                  () => false
-                ),
-                halted.catch(() => true)
-              ]);
-              if (!removed) await end(new Error(`${origin.place} could not be read: a picture read from it could not be removed.`));
+              const removed = await Promise.race([removeStaged(file), halted.catch(() => true)]);
+              // Not waited on: its folder is removed once the reader is gone, however long that takes.
+              if (!removed) void end(new Error(`${origin.place} could not be read: a picture read from it could not be removed.`));
             }
             // Stopped or closed while it was read back: nothing more of it is taken.
             if (ended) throw ended;

@@ -7,7 +7,7 @@
 // Import can't read is named in the dialog. The static website has the imported blog, its redirects and its sitemap. A ZIP
 // file of the export with its uploads, imported into a second project, brings its pictures from inside it (#4283).
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -318,35 +318,38 @@ assert.ok(
 assert.ok(!sitemap.includes('summer-plans'), 'and never a draft');
 
 step('a ZIP file of the export and its uploads brings its pictures, read from inside it by the import reader (#4283)');
-const zipped = join(WORK, 'riverside-export.zip');
-execFileSync('zip', ['-r', '-q', zipped, '.'], { cwd: wp });
-await createProject(win, { name: 'Archive Bakery', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
-await win.locator('.rail [aria-label="Content"]').click();
-await chooseImport({ dialog: 'open', selection: 'file', paths: [zipped] });
-await modal.getByRole('heading', { name: 'Import 3 posts and 1 page' }).waitFor({ timeout: 30000 });
-assert.match(await modal.locator('.import-summary').innerText(), /Pictures\s+3 found, 1 missing/);
-await modal.getByTestId('post-import-confirm').click();
-await modal.getByTestId('post-import-result-lead').waitFor({ timeout: 60000 });
-await modal.getByRole('button', { name: 'Close' }).last().click();
-await modal.waitFor({ state: 'detached' });
-await eventually(async () =>
-  assert.deepEqual(
-    Object.values((await snapshot()).state.assets.assets)
-      .map((a) => a.originalName)
-      .sort(),
-    ['loaf.jpg', 'snow.jpg', 'tart.png'],
-    'each picture comes from inside the ZIP file'
-  )
-);
-// Its reader's private folder for the pictures is gone with it.
-const reviews = join(await app.evaluate(({ app: electron }) => electron.getPath('userData')), 'post-reviews');
-await eventually(async () =>
-  assert.deepEqual(
-    (existsSync(reviews) ? readdirSync(reviews) : []).filter((n) => n.startsWith('pictures-')),
-    [],
-    'nothing of the pictures is left behind'
-  )
-);
+// Made with the system's zip, which a computer without one (Windows) skips.
+if (spawnSync('zip', ['-v'], { encoding: 'utf8' }).status === 0) {
+  const zipped = join(WORK, 'riverside-export.zip');
+  assert.equal(spawnSync('zip', ['-rq', zipped, '.'], { cwd: wp }).status, 0, 'the ZIP file is made');
+  await createProject(win, { name: 'Archive Bakery', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+  await win.locator('.rail [aria-label="Content"]').click();
+  await chooseImport({ dialog: 'open', selection: 'file', paths: [zipped] });
+  await modal.getByRole('heading', { name: 'Import 3 posts and 1 page' }).waitFor({ timeout: 30000 });
+  assert.match(await modal.locator('.import-summary').innerText(), /Pictures\s+3 found, 1 missing/);
+  await modal.getByTestId('post-import-confirm').click();
+  await modal.getByTestId('post-import-result-lead').waitFor({ timeout: 60000 });
+  await modal.getByRole('button', { name: 'Close' }).last().click();
+  await modal.waitFor({ state: 'detached' });
+  await eventually(async () =>
+    assert.deepEqual(
+      Object.values((await snapshot()).state.assets.assets)
+        .map((a) => a.originalName)
+        .sort(),
+      ['loaf.jpg', 'snow.jpg', 'tart.png'],
+      'each picture comes from inside the ZIP file'
+    )
+  );
+  // Its reader's private folder for the pictures is gone with it.
+  const reviews = join(await app.evaluate(({ app: electron }) => electron.getPath('userData')), 'post-reviews');
+  await eventually(async () =>
+    assert.deepEqual(
+      (existsSync(reviews) ? readdirSync(reviews) : []).filter((n) => n.startsWith('pictures-')),
+      [],
+      'nothing of the pictures is left behind'
+    )
+  );
+} else console.log('no zip tool here: the ZIP file step is skipped');
 
 assert.deepEqual(errors, [], `no errors in the editor: ${errors.join('\n')}`);
 await app.close();

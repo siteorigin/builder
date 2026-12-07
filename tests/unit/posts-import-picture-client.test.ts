@@ -3,7 +3,7 @@
  * password checked, and each picture written to a private folder a picture at a time, read back and removed there,
  * behaving as reading it in place did, and ended when it is closed, stopped, stuck or gone.
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, promises, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -302,6 +302,26 @@ describe('the archive pictures client (#4283)', () => {
       'the backup could not be read: a picture read from it could not be removed.'
     );
     await vi.waitFor(() => expect(existsSync(state.staging)).toBe(false));
+  });
+
+  it('keeps reading when a picture read back is held a moment before it can be removed', async () => {
+    const { spawn, state } = fake((m, w) => {
+      if ('open' in m) return w.send({ id: m.id, ok: true });
+      writeFileSync(join(w.staging!, String(m.read.n)), 'abc');
+      w.send({ id: m.id, ok: true, name: 'a.jpg' });
+    });
+    const reader = await createArchivePictures(spawn).open(ORIGIN, undefined, ROOT);
+    const busy = Object.assign(new Error('resource busy or locked'), { code: 'EBUSY' });
+    const unlink = vi.spyOn(promises, 'unlink').mockRejectedValueOnce(busy).mockRejectedValueOnce(busy);
+    try {
+      expect(await reader.read('uploads/a.jpg', undefined, 10)).toEqual({ bytes: Buffer.from('abc'), name: 'a.jpg' });
+      expect(unlink).toHaveBeenCalledTimes(3);
+      expect(readdirSync(state.staging)).toEqual([]);
+      expect(await reader.read('uploads/a.jpg', undefined, 10)).toEqual({ bytes: Buffer.from('abc'), name: 'a.jpg' });
+    } finally {
+      unlink.mockRestore();
+      await reader.close();
+    }
   });
 
   it('takes nothing read back once the import is stopped', async () => {
