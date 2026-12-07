@@ -50,7 +50,7 @@ const ENTRY = [
   '  window.value = () => value;',
   '  window.replace = setValue;',
   '  window.lock = setLocked;',
-  '  const editor = h(LockedFields, { value: locked }, h(ImageEditor, { value, state, onChange: (v, edit) => { window.writes.push(v); window.edits.push(edit ?? null); setValue(v); } }));',
+  '  const editor = h(LockedFields, { value: locked }, h(ImageEditor, { value, state, onChange: (v, edit) => { window.writes.push(v); window.edits.push(edit ?? null); if (!window.slow) return setValue(v); setValue((was) => ({ ...was })); setTimeout(() => setValue(v), 300); } }));',
   '  const [inherits, setInherits] = useState(false);',
   '  window.inherit = setInherits;',
   `  return placed ? h(ImagePlaceContext.Provider, { value: { request: () => (${JSON.stringify(PLACE)}), inheritsLibraryAlt: inherits } }, editor) : editor;`,
@@ -198,7 +198,7 @@ describe.skipIf(!browserInstalled)('Write with AI on an image placement’s desc
     await expect.poll(writes).toEqual([{ assetId: 'team', alt: 'Five bakers in aprons outside the shop' }]);
     // Its own undo step, never joined to what was typed in the field a moment before.
     // Refused if the project moved on meanwhile (a change of picture still on its way).
-    expect(await page.evaluate('window.edits')).toEqual([{ operations: [], separate: true, expectedRevision: 1 }]);
+    expect(await page.evaluate('window.edits')).toEqual([{ operations: [], separate: true }]);
     expect(await description().inputValue()).toBe('Five bakers in aprons outside the shop');
     expect(await page.getByRole('button', { name: 'Cancel' }).count()).toBe(0);
     expect((await said()).join(' ')).toContain('Description written.');
@@ -244,6 +244,20 @@ describe.skipIf(!browserInstalled)('Write with AI on an image placement’s desc
     await answer({ ok: true, description: { kind: 'alt', text: 'Five bakers in aprons' }, by });
     await expect.poll(() => page.getByRole('group', { name: 'Written with AI' }).count()).toBe(1);
     expect(await writes()).toEqual([]);
+  });
+
+  it('never writes a description onto the picture a change still on its way replaces', async () => {
+    await mount({ assetId: 'team', alt: '' });
+    await write().click();
+    await expect.poll(requests).toHaveLength(1);
+    // The project applies changes a while after they are made, as an edit comes back from the main process.
+    await page.evaluate('window.slow = true');
+    await page.getByRole('button', { name: 'Remove image' }).click();
+    await answer({ ok: true, description: { kind: 'alt', text: 'Five bakers in aprons' }, by });
+    await expect.poll(() => page.evaluate<ImageValue>('window.value()')).toMatchObject({ assetId: null });
+    await page.waitForTimeout(400);
+    expect((await writes()).map((w) => w.assetId)).toEqual([null]);
+    expect(await page.evaluate<ImageValue>('window.value()')).toMatchObject({ assetId: null, alt: '' });
   });
 
   it('drops a description of a picture whose file changed under the same ID (cropped, or another file located)', async () => {
@@ -308,7 +322,7 @@ describe.skipIf(!browserInstalled)('Write with AI on an image placement’s desc
     expect(await writes()).toEqual([]);
     await page.getByRole('button', { name: 'Mark decorative' }).click();
     await expect.poll(writes).toEqual([{ assetId: 'team', alt: '', decorative: true }]);
-    expect(await page.evaluate('window.edits')).toEqual([{ operations: [], separate: true, expectedRevision: 1 }]);
+    expect(await page.evaluate('window.edits')).toEqual([{ operations: [], separate: true }]);
     // A decorative picture offers no description to write.
     expect(await write().count()).toBe(0);
   });

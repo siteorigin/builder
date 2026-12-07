@@ -8,13 +8,6 @@ import type { ListPlace } from '../../lib/reveal';
 import { Tooltip } from '../../components/Tooltip';
 import { RequiredMark, missingNote, DisclosureMark, FieldHome } from '../../components/ui';
 import { ImagePlaceItem } from '../../components/AltWriter';
-
-/** The words a list row shows beside the field `key` (a Gallery photo's caption), for a description of its picture. */
-const rowWords = (it: Record<string, unknown>, key: string) =>
-  Object.entries(it)
-    .filter(([k, v]) => k !== 'id' && k !== key && typeof v === 'string' && v.trim() && !/^(https?:|mailto:|tel:|\/|#)/i.test(v.trim()))
-    .map(([, v]) => (v as string).replace(/\s+/g, ' ').trim())
-    .join('\n');
 import { refusedWithin } from '../../lib/pending';
 import { announcementText } from '../../lib/announce';
 import {
@@ -57,6 +50,13 @@ import { FieldGroups } from './field-groups';
 import { ScalarField } from './scalar-field';
 import { ContactMismatch } from './contact-mismatch';
 import { PagePicker } from './link-editor';
+
+/** The words a list row shows beside the field `key` (a Gallery photo's caption), for a description of its picture. */
+const rowWords = (it: Record<string, unknown>, key: string) =>
+  Object.entries(it)
+    .filter(([k, v]) => k !== 'id' && k !== key && typeof v === 'string' && v.trim() && !/^(https?:|mailto:|tel:|[/#]\S*$)/i.test(v.trim()))
+    .map(([, v]) => (v as string).replace(/\s+/g, ' ').trim())
+    .join('\n');
 
 /** One field of one list item, from a list read as the project holds it now. */
 function readItemField(list: ReadValue | undefined, itemId: string, field: string): ReadValue | undefined {

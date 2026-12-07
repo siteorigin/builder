@@ -53,11 +53,7 @@ export function SiteImageField({
 }
 
 /** A description written with AI is its own undo step, whatever was typed in the field a moment before. */
-const ownStep = (expectedRevision: number | undefined): PendingEdit => ({
-  operations: [],
-  separate: true,
-  ...(expectedRevision === undefined ? {} : { expectedRevision })
-});
+const OWN_STEP: PendingEdit = { operations: [], separate: true };
 
 /** Images whose description was kept from the picture they replaced and not yet checked, by field, image and
  *  description: the flag outlives the editor (a list item closed and opened again) until the description is checked or
@@ -134,6 +130,15 @@ export function ImageEditor({
   // the value shown moves on (the save came back, or something else changed the image), changes build on it.
   const saving = useRef<{ alt: string; from: ImageValue; field?: string } | null>(null);
   if (saving.current && (!sameImage(saving.current.from, v) || saving.current.field !== home?.key)) saving.current = null;
+  // A change of picture sent from here (another chosen, imported or removed, marked decorative or not) and the value
+  // shown then: until the value shown moves on, a description written with AI reads it, so one that comes back while
+  // the change is on its way is never written onto the picture it replaced.
+  const sent = useRef<{ value: ImageValue; from: ImageValue } | null>(null);
+  if (sent.current && !sameImage(sent.current.from, v)) sent.current = null;
+  const send = (next: ImageValue, edit?: PendingEdit) => {
+    sent.current = { value: next, from: v };
+    onChange(next, edit);
+  };
   // The value as it is now, for work that finishes later (an import) and for each change made from here.
   const latest = useRef(v);
   latest.current = saving.current ? { ...v, alt: saving.current.alt } : v;
@@ -174,7 +179,7 @@ export function ImageEditor({
     if (picture) return onChange({ assetId: id, alt: '' });
     const next = chosen(state, cur, id, suggestion);
     setCarried(next.carried, next.value);
-    onChange(next.value);
+    send(next.value);
   };
   const [browsing, setBrowsing] = useState(false);
   // Locked meanwhile (editing paused): the library closes, and stays closed when editing resumes.
@@ -208,7 +213,7 @@ export function ImageEditor({
     if (importing) return;
     setImporting(true);
     const start = latest.current;
-    const write = onChange;
+    const write = send;
     let carry: { on: boolean; value: ImageValue } | null = null;
     // Where focus may come back to the chooser from: the image browser this closes, the chooser, or nowhere.
     const fromChooser = () => {
@@ -321,7 +326,7 @@ export function ImageEditor({
   const item = useContext(ImagePlaceItem);
   const altAi = useAltWriter({
     now: () => {
-      const cur = latest.current;
+      const cur = sent.current?.value ?? latest.current;
       const assets = useStore.getState().snapshot?.state.assets.assets ?? state.assets.assets;
       const a = cur.assetId && Object.hasOwn(assets, cur.assetId) ? assets[cur.assetId] : undefined;
       return {
@@ -333,11 +338,11 @@ export function ImageEditor({
         typing: !!typedOn.current
       };
     },
-    write: (alt, revision) => {
+    write: (alt) => {
       setCarried(false);
-      onChange({ ...latest.current, alt }, ownStep(revision));
+      send({ ...latest.current, alt }, OWN_STEP);
     },
-    decorate: (revision) => onChange({ ...latest.current, decorative: true }, ownStep(revision)),
+    decorate: () => send({ ...latest.current, decorative: true }, OWN_STEP),
     request: () => place?.request(item) ?? null,
     field: `${field}\u0000${v.assetId ?? ''}\u0000${asset?.hash ?? ''}`,
     name: title ? `${title} description` : 'Image description',
@@ -468,7 +473,7 @@ export function ImageEditor({
                   onClick={() => {
                     if (!picture) setCarried(false);
                     removedAt.current = Date.now();
-                    onChange({ assetId: null, alt: latest.current.alt, decorative: latest.current.decorative });
+                    send({ assetId: null, alt: latest.current.alt, decorative: latest.current.decorative });
                   }}
                 >
                   {picture ? picture.back : 'Remove'}
@@ -568,7 +573,7 @@ export function ImageEditor({
       {details && !copyOnly && !why && (
         <SwitchRow
           checked={!!v.decorative}
-          onChange={(d) => onChange({ ...latest.current, decorative: d })}
+          onChange={(d) => send({ ...latest.current, decorative: d })}
           label="Decorative image"
           hint={v.decorative ? 'Screen readers skip it, so it needs no alt text.' : undefined}
         />

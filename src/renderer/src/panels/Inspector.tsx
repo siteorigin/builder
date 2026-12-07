@@ -124,11 +124,15 @@ function InspectorBody() {
     return (
       <div className="panel-body insp" key={selection ? JSON.stringify(selection) : `def-overview:${editingDef.id}`}>
         <ImagePlaceContext.Provider
-          value={placeFor({
-            owner: { kind: 'component', id: editingDef.id },
-            instancePath: [],
-            nodeId: view.kind === 'node' ? view.node.id : ''
-          })}
+          value={
+            view.kind === 'nested-part'
+              ? placeFor(selection!)
+              : placeFor({
+                  owner: { kind: 'component', id: editingDef.id },
+                  instancePath: [],
+                  nodeId: view.kind === 'node' ? view.node.id : ''
+                })
+          }
         >
           {view.kind === 'node' ? (
             <DefinitionNodeInspector state={st} def={editingDef} node={view.node} tokens={tokens} />

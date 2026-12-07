@@ -69,12 +69,12 @@ export function useAltWriter({
 }: {
   now: () => AltNow;
   /**
-   * Write the text as the field's description, as one edit of its own; with `revision`, refused if the project has
-   * moved on from it (a change of picture still on its way would otherwise be overwritten with the old one).
+   * Write the text as the field's description, as one edit of its own, onto the value the field last sent (a change
+   * of picture still on its way included: `now` reads the same).
    */
-  write: (alt: string, revision: number | undefined) => void;
-  /** Mark the picture decorative, when the field can, on the same terms. */
-  decorate?: (revision: number | undefined) => void;
+  write: (alt: string) => void;
+  /** Mark the picture decorative, when the field can. */
+  decorate?: () => void;
   request: () => PlacementRequest | null;
   /** The field's identity: a new one (another field, another picture) drops anything under way. */
   field: string;
@@ -94,7 +94,6 @@ export function useAltWriter({
   const latest = useRef({ now, write, decorate });
   latest.current = { now, write, decorate };
 
-  const revision = () => useStore.getState().snapshot?.revision;
   const stop = () => {
     const id = running.current;
     running.current = null;
@@ -156,7 +155,7 @@ export function useAltWriter({
       say('A description was written. Choose whether to use it.');
       return setPhase({ kind: 'offer', text, assetId: at.assetId, hash: at.hash });
     }
-    latest.current.write(text, revision());
+    latest.current.write(text);
     say('Description written.');
     setPhase({ kind: 'idle' });
   };
@@ -214,8 +213,7 @@ export function useAltWriter({
                   setPhase({ kind: 'idle' });
                   return say('The picture changed meanwhile, so the description wasn’t used.');
                 }
-                // Chosen now, on the picture shown now: pressing it saves what was typed first, which this follows.
-                latest.current.write(phase.text, undefined);
+                latest.current.write(phase.text);
                 setPhase({ kind: 'idle' });
                 say('Description replaced.');
               }}
@@ -240,7 +238,7 @@ export function useAltWriter({
                 className="btn btn-sm"
                 disabled={aiBusy}
                 onClick={() => {
-                  if (sameAsset(phase)) latest.current.decorate?.(revision());
+                  if (sameAsset(phase)) latest.current.decorate?.();
                   setPhase({ kind: 'idle' });
                 }}
               >

@@ -2396,6 +2396,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       const asset = e?.featuredImage && Object.hasOwn(assets, e.featuredImage) ? assets[e.featuredImage] : undefined;
       return {
         assetId: e?.featuredImage ?? null,
+        hash: asset?.hash,
         alt: (typeof e?.featuredImageAlt === 'string' && e.featuredImageAlt.trim()) || libraryAlt(asset) || '',
         decorative: e?.featuredImageDecorative === true,
         typing: featuredTyping.current
@@ -2422,7 +2423,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           autosave
           wrap
           value={entry.featuredImageAlt ?? ''}
-          onDirty={(dirty) => (featuredTyping.current = dirty)}
+          onDirty={(dirty) => {
+            featuredTyping.current = dirty;
+          }}
           limit={TEXT_LIMITS.imageAlt}
           placeholder={
             libraryAlt(Object.hasOwn(state.assets.assets, entry.featuredImage) ? state.assets.assets[entry.featuredImage] : undefined) ||
