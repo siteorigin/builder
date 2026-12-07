@@ -24,6 +24,13 @@ export function paneOf(el: Element | null): Pane | null {
   return null;
 }
 
+/** For a resize handle between the editor's panes, the index of the pane it follows (the sidebar's for the left one, the canvas's for the right one); null for anything else. */
+function seamGap(el: Element | null): number | null {
+  const seam = el?.closest('.editor .seam');
+  if (!seam) return null;
+  return PANES.indexOf(seam.classList.contains('left') ? 'sidebar' : 'main');
+}
+
 /** Whether focus can be put on this element now: shown, enabled, and not inside anything hidden or inert. */
 export function canFocus(el: Element | null | undefined): el is HTMLElement {
   if (!(el instanceof HTMLElement) || !el.isConnected) return false;
@@ -121,7 +128,17 @@ export function paneTarget(pane: Pane, doc: Document = document): HTMLElement | 
  */
 export function cyclePane(dir: 1 | -1, doc: Document = document): boolean {
   const from = paneOf(doc.activeElement);
-  const start = from ? PANES.indexOf(from) : dir === 1 ? -1 : PANES.length;
+  const gap = from ? null : seamGap(doc.activeElement);
+  // A resize handle sits between two panes: forward goes to the one after it, back to the one before.
+  const start = from
+    ? PANES.indexOf(from)
+    : gap !== null
+      ? dir === 1
+        ? gap
+        : gap + 1
+      : dir === 1
+        ? -1
+        : PANES.length;
   for (let step = 1; step <= PANES.length; step++) {
     const pane = PANES[(((start + dir * step) % PANES.length) + PANES.length) % PANES.length];
     // The pane focus is already in is only come back to when no other can take it.
