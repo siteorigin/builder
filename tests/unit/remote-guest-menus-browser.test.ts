@@ -284,6 +284,8 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
       expect(seen.keeps).toBe(0);
       // A site setting opens in Site styles, which a copy editor does not have.
       expect(seen.siteRow).toEqual(role === 'copy-editor' ? [] : ['Go to Default search description']);
+      // Site details, where an empty publisher detail is entered (#4114), is offered where the role reaches it.
+      expect(seen.buttons.has('Go to Site details')).toBe(role !== 'copy-editor');
       // A sample contact detail is replaced by a collaborator; a guest that cannot edit finds it on the pages.
       const replaces = role === 'collaborator';
       expect(seen.buttons.has('Find on pages…')).toBe(!replaces);

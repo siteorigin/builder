@@ -50,7 +50,7 @@ import {
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { featuredPicture, storedPicture } from '@shared/entry-fields';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
-import { patchIdentity, type IdentityPatch } from '@shared/site-identity';
+import { patchIdentity, sitePublisher, type IdentityPatch } from '@shared/site-identity';
 import { walkCount } from '@shared/perf-walks';
 import { generationDay } from '@generator/collection-query';
 
@@ -1257,6 +1257,11 @@ export interface SampleContactGroup {
    * structured data): changed there, not by Find and Replace.
    */
   identity?: SampleIdentityField;
+  /**
+   * The publisher's field for this detail when it has no value of its own: entering the detail there changes the places
+   * still showing the sample (#1368) and puts it in the structured data, which replacing the words does not.
+   */
+  unset?: SampleIdentityField;
 }
 
 /** The fields of the site's publisher (Site settings, Published by) a sample detail can be in. */
@@ -1314,7 +1319,11 @@ export function sampleContactMatches(state: ProjectState, scan?: SampleScan): Sa
   SAMPLE_CONTACT_VALUES.forEach((sample, i) => {
     const matches = found.flatMap((m) => m[i]);
     const identity = identityHolds(live, sample.kind);
-    if (matches.length || identity) groups.push({ ...sample, matches, ...(identity ? { identity: IDENTITY_FIELD[sample.kind] } : {}) });
+    const field = IDENTITY_FIELD[sample.kind];
+    // As the website reads it: a value it can't use is none.
+    const unset = !sitePublisher(live.site, () => true)[field];
+    if (matches.length || identity)
+      groups.push({ ...sample, matches, ...(identity ? { identity: field } : unset ? { unset: field } : {}) });
   });
   return groups;
 }

@@ -190,6 +190,28 @@ try {
   assert.equal((contact.match(/tel:\+27215550199/g) ?? []).length, 2, 'the details and the footer dial the new number');
   await closeDialog(exportDialog);
 
+  step('Go to Site details focuses the publisher’s empty field, and entering the detail there clears its row (#4114)');
+  await win.evaluate(() => window.builder.projects.close());
+  await win.waitForSelector('.welcome');
+  await createProject(win, { name: 'Kloof Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+  await openExport();
+  await openSamples();
+  await phone.waitFor();
+  await win.screenshot({ path: join(SHOTS, 'publish-sample-rows.png') });
+  await phone.getByRole('button', { name: 'Go to Site details' }).click();
+  await exportDialog.waitFor({ state: 'detached' });
+  await eventually(async () =>
+    assert.equal(await win.evaluate(() => document.activeElement?.id), 'site-identity-telephone', 'the Telephone field is focused')
+  );
+  await win.locator('#site-identity-telephone').fill('+27 21 555 0199');
+  await win.keyboard.press('Tab');
+  await eventually(async () => assert.equal((await snapshot()).state.site.identity?.telephone, '+27 21 555 0199'));
+  await openExport();
+  await openSamples();
+  await email.waitFor();
+  assert.equal(await phone.count(), 0, 'the number is no longer reviewed');
+  await closeDialog(exportDialog);
+
   step('Blank: Home starts empty, and only the editor says how to begin');
   await win.evaluate(() => window.builder.projects.close());
   await win.waitForSelector('.welcome');
