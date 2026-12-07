@@ -46,6 +46,7 @@ import {
 import { CodeWorkspace } from './CodeWorkspace';
 import { AiFixButton, AiFixOffer, useAiCodeFix } from './AiCodeFix';
 import { RecoveredCodeOffer, useCodeCopy } from '../components/RecoveredCode';
+import { CodeReference } from './CodeReference';
 
 /** False once the modal has closed; closing also cancels a fix the AI was asked for and is still working on. */
 function useAlive(): () => boolean {
@@ -305,9 +306,16 @@ export function useFocusKeeper(
   });
 }
 
+/** The views of a code component's editor: its Svelte source, its Properties, and the Reference (Developer mode). */
+type EditorTab = 'source' | 'manifest' | 'reference';
+
+/** The Reference tab (#4121), when it is shown: what the Builder's conventions are, and the site's variables. */
+const referenceTab = (shown: boolean) =>
+  shown ? [{ value: 'reference' as const, label: 'Reference', panel: () => <CodeReference /> }] : [];
+
 /** Property problems live in the Properties table, row by row, with its own count: a save refused on them opens
  *  that tab and puts focus on the count, rather than listing the same problems again below. */
-function showPropertyProblems(setTab: (t: 'source' | 'manifest') => void) {
+function showPropertyProblems(setTab: (t: EditorTab) => void) {
   setTab('manifest');
   setTimeout(() => document.querySelector<HTMLElement>('.code-dialog .schema-problems')?.focus());
 }
@@ -371,6 +379,7 @@ export function ComponentSourceEditor({
   reveal?: { line: number; at: number } | null;
 }) {
   const def = useStore((s) => s.snapshot?.state.components[definitionId]);
+  const developer = useStore((s) => !!s.settings?.developerMode);
   // Fixed by the AI only while AI features are on (#3385) and its provider is set up.
   const canFix = useStore(
     (s) => s.settings?.ai?.enabled !== false && !!s.providers.find((p) => p.id === s.settings?.ai.provider)?.configured
@@ -390,9 +399,12 @@ export function ComponentSourceEditor({
   const [baseHash, setBaseHash] = useState<string | null>(null);
   // An explicit check found nothing wrong: say so, and leave saving to the person.
   const [checkedOk, setCheckedOk] = useState(false);
-  const [tab, setTab] = useState<'source' | 'manifest'>('source');
-  const tabNow = useRef(tab);
-  tabNow.current = tab;
+  const [tab, setTab] = useState<EditorTab>('source');
+  // The Reference tab is a code component's, in Developer mode: turned off while it is open, the source shows instead.
+  const withReference = developer && def?.kind === 'code';
+  const shownTab = tab === 'reference' && !withReference ? 'source' : tab;
+  const tabNow = useRef(shownTab);
+  tabNow.current = shownTab;
   const [errors, setErrors] = useState<string[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   // One save at a time: its code and properties are held still from the check through the write.
@@ -415,7 +427,7 @@ export function ComponentSourceEditor({
   // Closing the editor cancels a fix the AI is still working on, and a save in progress.
   const alive = useAlive();
   useFocusKeeper(body, alive, problemsList, () =>
-    tabNow.current === 'source' ? editor.current?.focus() : document.getElementById('source-tab-manifest')?.focus()
+    tabNow.current === 'source' ? editor.current?.focus() : document.getElementById(`source-tab-${tabNow.current}`)?.focus()
   );
   const [rows, setRows] = useState<SchemaRow[]>(() => rowsFromProperties(def?.properties ?? {}));
   // The stored properties the rows were made from: what their edits are measured, and saved, against.
@@ -888,7 +900,7 @@ export function ComponentSourceEditor({
     body: (
       <div className="code-dialog" ref={body}>
         <Tabs
-          value={tab}
+          value={shownTab}
           onChange={setTab}
           label="Source views"
           idBase="source"
@@ -946,7 +958,8 @@ export function ComponentSourceEditor({
                     )}
                   </pre>
                 )
-            }
+            },
+            ...referenceTab(withReference)
           ]}
         />
         {refreshFailed && (
@@ -1233,9 +1246,10 @@ export function PageSourceModal({ pageId }: { pageId: string }) {
 }
 
 export function NewCodeComponentModal() {
+  const developer = useStore((s) => !!s.settings?.developerMode);
   const [name, setName] = useState('');
   const [source, setSource] = useState(CODE_STARTER);
-  const [tab, setTab] = useState<'source' | 'manifest'>('source');
+  const [tab, setTab] = useState<EditorTab>('source');
   // Never saved, so a changed name is a new name, not a rename.
   const [rows, setRows] = useState<SchemaRow[]>(() => rowsFromProperties(structuredClone(CODE_STARTER_PROPERTIES), false));
   const [initialProps] = useState(() => JSON.stringify(CODE_STARTER_PROPERTIES));
@@ -1262,10 +1276,11 @@ export function NewCodeComponentModal() {
   const alive = useAlive();
   // A fix the author asked the AI for: offered to look at, never created by itself (#4118).
   const aiFix = useAiCodeFix(source, alive);
-  const tabNow = useRef(tab);
-  tabNow.current = tab;
+  const shownTab = tab === 'reference' && !developer ? 'source' : tab;
+  const tabNow = useRef(shownTab);
+  tabNow.current = shownTab;
   useFocusKeeper(body, alive, problemsList, () =>
-    tabNow.current === 'source' ? editor.current?.focus() : document.getElementById('new-code-tab-manifest')?.focus()
+    tabNow.current === 'source' ? editor.current?.focus() : document.getElementById(`new-code-tab-${tabNow.current}`)?.focus()
   );
   const sourceChanged = source !== CODE_STARTER;
   // The code being written kept for a crash (#3838), and taken back as this form opens again after one; never created.
@@ -1454,7 +1469,7 @@ export function NewCodeComponentModal() {
         </div>
         {kept.offer && <RecoveredCodeOffer offer={kept.offer} onUse={kept.use} onDiscard={kept.discard} busy={saving} />}
         <Tabs
-          value={tab}
+          value={shownTab}
           onChange={setTab}
           label="New component views"
           idBase="new-code"
@@ -1504,7 +1519,8 @@ export function NewCodeComponentModal() {
                   />
                 </div>
               )
-            }
+            },
+            ...referenceTab(developer)
           ]}
         />
         <CodePropsNote

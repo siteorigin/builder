@@ -71,6 +71,70 @@
     scrollbar-width: thin;
     scrollbar-color: var(--border-control) transparent;
   }
+  /* The Reference tab (CodeReference.tsx): the conventions in reading width, each with its example, then the site's
+     variables as wrapped chips of code. It scrolls on its own, as the Properties table does. */
+  .code-ref {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 4px 4px 16px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-control) transparent;
+    line-height: 1.5;
+  }
+  .code-ref > p,
+  .code-ref-entry > p {
+    max-width: 68ch;
+    margin: 0 0 8px;
+  }
+  .code-ref-lead,
+  .code-ref-muted {
+    color: var(--text-2);
+  }
+  .code-ref-entry {
+    margin-top: 18px;
+  }
+  .code-ref-entry h3 {
+    margin: 0 0 4px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .code-ref-group h4 {
+    margin: 12px 0 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .code-ref code {
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .code-ref-example {
+    max-width: 68ch;
+    margin: 0;
+    padding: 8px 10px;
+    overflow-x: auto;
+    border-radius: var(--r-md);
+    border: 1px solid var(--border-strong);
+    background: var(--panel-2);
+    tab-size: 2;
+    user-select: text;
+  }
+  .code-ref-vars {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .code-ref-vars code {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    user-select: text;
+  }
   .code-name {
     max-width: 420px;
   }
