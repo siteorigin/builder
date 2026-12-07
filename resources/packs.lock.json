@@ -1,9 +1,9 @@
 {
-	"builderThemesCommit": "8b00fd8f18a2fad4b083191c5c290766f27e25b0",
+	"builderThemesCommit": "0f62637d8fe113957f6690699e483b7c18079426",
 	"packs": {
 		"foundation": {
 			"version": "0.1.0",
-			"digest": "0654e2226e74a6bbe46241b547989ca0e37801c423e759213b0e8b193d3166d7",
+			"digest": "d73a5950855858a148cca8e77befa327519884c73d14c4b884b44c399e00e65b",
 			"staticHtml": {
 				"hero.centered": {
 					"check": "static",
@@ -189,7 +189,7 @@
 		},
 		"foundation-alt": {
 			"version": "0.1.0",
-			"digest": "0c9bd12cd0a88a7b07bda4a36a0961fd1ab769306200cba8d10e026a6640e740",
+			"digest": "f00294823d8d9987bbcb8d1470d7ade9250cec721859a67440c7b6459cbc0b7f",
 			"staticHtml": {
 				"hero.centered": {
 					"check": "static",

@@ -55,6 +55,8 @@ import { rendersAsShipped } from '@engine/shipped-copy';
 import { bundledOutline, itemHeadingTag } from './shipped-outlines';
 import { publishesTable } from './table-content';
 import { mapDirectionsUrl, readMap } from '@shared/map';
+import { checkVideoValue } from '@shared/video';
+import { parseEmbedUrl } from '@shared/embed';
 import { visitorTextFor } from '@shared/visitor-text';
 import { pageLanguage } from '@shared/languages';
 
@@ -585,8 +587,8 @@ export function pageMarkdown(
     }
     if (def.componentId === 'pricing.compare' && rendersAsShipped(def)) return compare(def, props, n, scope);
     if (isMenuSection(def)) return menu(def, props, n);
-    // The compact video's only words are its caption.
-    if (which === 'block.video') return void addPlain(props.caption);
+    // The compact video's only words are its caption, and it shows nothing while it has no video to play (#4676).
+    if (which === 'block.video') return void (checkVideoValue(props.url, state.assets.assets).status === 'ok' && addPlain(props.caption));
     // A map's place: its address and a link to directions, which work without the map. An embed's content is
     // another site's, so only the words around it.
     const place = () => {
@@ -597,8 +599,8 @@ export function pageMarkdown(
       add(`[${inline(visitorTextFor(state.site, pageLanguage(state.site, page)).mapDirections)}](${mapDirectionsUrl(at)})`);
     };
     // As the compact map shows them: the map's address and link, then its caption.
-    if (which === 'block.map') return void (place(), addPlain(props.caption));
-    if (which === 'block.embed') return void addPlain(props.caption);
+    if (which === 'block.map') return void (readMap(props) && (place(), addPlain(props.caption)));
+    if (which === 'block.embed') return void (parseEmbedUrl(props.url) && addPlain(props.caption));
     // A product grid's own words; its products are the store's, read as the page opens.
     if (which === 'shop.product-grid') {
       if (!codePartsHidden(def, n, ['root', 'heading']))

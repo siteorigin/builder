@@ -2577,15 +2577,17 @@ function shippedCodeShows(state: ProjectState, which: string, props: Record<stri
     return check.status === 'ok' && check.source.provider !== 'file' ? ['title'] : [];
   };
   if (which === 'media.video') return new Set(['eyebrow', 'heading', 'lead', ...titled()]);
-  // The compact video's caption under it, and the same title on its Play button.
-  if (which === 'block.video') return new Set(['caption', ...titled()]);
+  // The compact video's caption under it, and the same title on its Play button, while it has a video to play: with
+  // none, the block shows nothing (#4676).
+  if (which === 'block.video')
+    return new Set(checkVideoValue(props.url, state.assets.assets).status === 'ok' ? ['caption', ...titled()] : []);
   // A map's words around it, and its title and address, which show only for a place it can show. The provider and
   // coordinates are settings.
   if (which === 'media.map') return new Set(['eyebrow', 'heading', 'lead', ...(readMap(props) ? ['title', 'address'] : [])]);
-  if (which === 'block.map') return new Set(['caption', ...(readMap(props) ? ['title', 'address'] : [])]);
+  if (which === 'block.map') return new Set(readMap(props) ? ['caption', 'title', 'address'] : []);
   // An embed's words around it, and its title on its Show button, which shows only for content it can show.
   if (which === 'media.embed') return new Set(['eyebrow', 'heading', 'lead', ...(parseEmbedUrl(props.url) ? ['title'] : [])]);
-  if (which === 'block.embed') return new Set(['caption', ...(parseEmbedUrl(props.url) ? ['title'] : [])]);
+  if (which === 'block.embed') return new Set(parseEmbedUrl(props.url) ? ['caption', 'title'] : []);
   // A recording's title and who made it (#1945), its transcript with the button that opens it, and the download link's
   // words while a library recording is offered. The recording itself is a setting.
   if (isAudioContract(which)) {

@@ -547,6 +547,21 @@ describe('the Map and Embed components', () => {
     expect(md.indexOf('Itinéraire')).toBeLessThan(md.indexOf('Parking behind the building'));
   });
 
+  it('leaves the caption of a compact map or embed that shows nothing out of the markdown mirror (#4676)', () => {
+    for (const id of ['block.map', 'block.embed']) {
+      const block = placed(id, { caption: 'Hidden words' });
+      const md = generateProject(applyOperations(block.s, [{ type: 'site.update', markdownMirrors: true }]).state).get(
+        'static/contact/index.html.md'
+      )!;
+      expect(md, id).not.toContain('Hidden words');
+    }
+    const shown = placed('block.map', { ...GOOGLE, caption: 'Shown words' });
+    const md = generateProject(applyOperations(shown.s, [{ type: 'site.update', markdownMirrors: true }]).state).get(
+      'static/contact/index.html.md'
+    )!;
+    expect(md).toContain('Shown words');
+  });
+
   it('has worked examples that ask the author for their own place and booking page', () => {
     const examples = getTheme('foundation').aiProfile!.examples!;
     for (const id of ['media.map', 'media.embed']) {
