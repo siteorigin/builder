@@ -289,7 +289,39 @@ describe('styleProvenance, rules that take part together', () => {
     const entries = trace('gap', [
       { styles: { base: { gap: 'md', customCss: 'row-gap: 24px;' }, desktop: { customCss: 'column-gap: 8px;' } }, strength: OWN }
     ]);
-    expect(summary(entries)).toEqual(['0 desktop customCss wins side', '0 base customCss wins side', '0 base gap wins current']);
+    // Between them they set both of Gap's axes, so Gap itself sets nothing the element shows.
+    expect(summary(entries)).toEqual(['0 desktop customCss wins side', '0 base customCss wins side', '0 base gap beaten:rival current']);
+    // A Custom CSS rule beaten on one property still sets the other it writes.
+    const weight = trace(
+      'textStyle',
+      [
+        {
+          styles: { base: { textStyle: 'text.body', customCss: 'font-size: 22px; font-weight: 700;' }, desktop: { fontSize: '28px' } },
+          strength: OWN
+        }
+      ],
+      { scope: 'desktop' }
+    );
+    expect(weight.find((e) => e.prop === 'customCss')).toMatchObject({ winsSide: true });
+    expect(weight.find((e) => e.prop === 'customCss')?.loss).toBeUndefined();
+  });
+
+  it('keeps the trace to the inspected property’s own CSS', () => {
+    const own: ResponsiveStyles = {
+      base: { gap: 'md', rowGap: 'lg', customCss: 'row-gap: 24px;' },
+      desktop: { customCss: 'column-gap: 8px;' }
+    };
+    expect(summary(trace('rowGap', [{ styles: own, strength: OWN }], { scope: 'desktop' }))).toEqual([
+      '0 base customCss wins',
+      '0 base rowGap beaten:rival',
+      '0 base gap beaten:rival'
+    ]);
+  });
+
+  it('lists a rule for another size that sets this CSS there, even where the rule in effect here does not write it', () => {
+    const own: ResponsiveStyles = { base: { layout: 'grid' }, phone: { layout: 'row', customCss: 'flex-direction: column;' } };
+    const entries = summary(trace('layout', [{ styles: own, strength: OWN }], { preview: 'desktop' }));
+    expect(entries).toContain('0 phone customCss size');
   });
 
   it('orders rules for other states the same way whatever order they were stored in', () => {

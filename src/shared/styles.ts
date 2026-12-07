@@ -3106,6 +3106,12 @@ const overlap = (a: string[], b: string[]) => a.some((x) => b.some((y) => x === 
 export const cssNamesOverlap = overlap;
 /** Whether a CSS property sets all of another: the same property, or a shorthand of it. */
 export const cssCovers = (a: string, b: string) => a === b || covers(a, b);
+/** The longhands a CSS shorthand sets, where they are all it sets and each can be told apart (`gap`, `padding-block`). */
+export function cssParts(short: string): readonly string[] | null {
+  if (Object.hasOwn(SHORTHAND_SETS, short)) return SHORTHAND_SETS[short];
+  if (/^(padding|margin|inset|border)-(block|inline)$/.test(short)) return [`${short}-start`, `${short}-end`];
+  return null;
+}
 /** The style properties a composite one also sets (Gap its row and column gaps), so inside one rule each beats it. */
 export const STYLE_SHORTHANDS: Readonly<Record<string, readonly string[]>> = SHORTHANDS;
 

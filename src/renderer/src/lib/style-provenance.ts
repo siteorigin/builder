@@ -6,7 +6,7 @@ import {
   STYLE_SHORTHANDS,
   cssCovers,
   cssNames,
-  cssNamesOverlap,
+  cssParts,
   cssRivals,
   isStateStyleProp,
   styleDeclOrder,
@@ -113,7 +113,7 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
   if (prop !== 'customCss') channel.add('customCss');
   const written = [...channel, ...parts].sort(inRule);
   // `css`: the CSS properties a rule's declarations set, for Custom CSS and the parts it can compete with.
-  type Ranked = ProvenanceEntry & { rank: number[]; partial?: boolean; css?: string[] };
+  type Ranked = ProvenanceEntry & { rank: number[]; css?: string[] };
   const all: Ranked[] = [];
   layers.forEach((layer, index) => {
     const raw = layer.styles;
@@ -125,7 +125,6 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
       for (const p of [...channel, ...parts]) {
         const value = (rules as Record<string, StyleValue | undefined>)[p];
         if (value === undefined) continue;
-        const isCustom = p === 'customCss' && prop !== 'customCss';
         if (at.state && !isStateStyleProp(p, at.state)) continue;
         // A multi-column value for all sizes is written for tablet and up, after the rules for every size.
         const bucket = isContainerScope(at.scope)
@@ -162,30 +161,44 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
           wins: false,
           current: index === ownLayer && at.scope === scope && (at.state ?? null) === state && p === prop,
           ...(loss ? { loss } : {}),
-          rank,
-          ...(isCustom ? { css: cssNames(p, value) } : {})
+          rank
         });
       }
     }
   });
-  // Custom CSS against the CSS this property writes where it applies (any of its rules, when none applies): one that
-  // sets none of it takes no part, one that sets all of it competes whole, and one that sets some of it (a row gap,
-  // beside Gap) takes that part, as a composite's parts do.
-  const ownCss = (list: Ranked[]) => [...new Set(list.filter((e) => e.prop !== 'customCss').flatMap((e) => cssNames(e.prop, e.value)))];
-  const applying = ownCss(all.filter((e) => !e.loss && channel.has(e.prop)));
-  const names = applying.length ? applying : ownCss(all.filter((e) => channel.has(e.prop)));
-  for (let i = all.length - 1; i >= 0; i--) {
-    const e = all[i];
-    if (e.prop !== 'customCss' || prop === 'customCss') continue;
-    const css = e.css ?? [];
-    if (!names.length || !cssNamesOverlap(css, names)) all.splice(i, 1);
-    else if (!names.every((n) => css.some((c) => cssCovers(c, n)))) e.partial = true;
+  // The trace is resolved one CSS property at a time (an atom): the longhands of what this property writes, with each
+  // shorthand split into the parts other rules set on their own. Each rule holds the atoms where it is the strongest rule
+  // that writes them; a rule that writes none of them (Custom CSS for something else) takes no part.
+  const cssOf = (e: Ranked) => (e.css ??= cssNames(e.prop, e.value));
+  const kebab = prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+  const ownProps = new Set([prop, ...cssRivals(prop), ...parts]);
+  let own = [...new Set(all.filter((e) => ownProps.has(e.prop)).flatMap(cssOf))];
+  // With no value of its own, a property's CSS is read from what covers it (Row gap under Gap).
+  if (!own.length && prop !== 'customCss') {
+    const written = all.filter((e) => e.prop !== 'customCss').flatMap(cssOf);
+    own = written.some((c) => cssCovers(c, kebab)) ? [kebab] : [...new Set(written)];
   }
+  type Atom = { name: string; rest?: boolean };
+  const atoms: Atom[] = [];
+  for (const t of own) {
+    const named = cssParts(t);
+    if (named) {
+      atoms.push(...named.map((name) => ({ name })));
+      continue;
+    }
+    const subs = [...new Set(all.flatMap(cssOf).filter((c) => c !== t && cssCovers(t, c)))];
+    atoms.push(...subs.map((name) => ({ name })), { name: t, ...(subs.length ? { rest: true } : {}) });
+  }
+  // A rule touches an atom where it writes that CSS property or a shorthand of it; what of a shorthand its separately set
+  // parts leave (`rest`) only the shorthand itself, or a wider one, writes.
+  const touches = (e: Ranked, a: Atom) => cssOf(e).some((c) => cssCovers(c, a.name));
+  const touched = (e: Ranked) => atoms.filter((a) => touches(e, a));
+  for (let i = all.length - 1; i >= 0; i--) if (!touched(all[i]).length) all.splice(i, 1);
   const applies = all.filter((e) => !e.loss);
   const strongest = (list: Ranked[]) =>
     list.reduce<Ranked | undefined>((best, e) => (!best || rankAfter(e.rank, best.rank) ? e : best), undefined);
-  const whole = (e: Ranked) => channel.has(e.prop) && !e.partial;
-  const winner = strongest(applies.filter(whole));
+  const holder = new Map(atoms.map((a) => [a, strongest(applies.filter((e) => touches(e, a)))]));
+  const held = atoms.filter((a) => holder.get(a));
   // How one rule beats another that applies here too.
   const how = (e: Ranked, by: Ranked): Extract<ProvenanceLoss, { kind: 'beaten' }>['how'] => {
     if (by.prop !== e.prop) return Object.hasOwn(SIDE_OF, by.prop) || Object.hasOwn(SIDE_OF, e.prop) ? 'side' : 'rival';
@@ -196,36 +209,21 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
     if (by.rank[4] !== e.rank[4]) return 'narrower';
     return 'later';
   };
-  for (const e of applies) if (e !== winner && whole(e) && winner) e.loss = { kind: 'beaten', by: winner, how: how(e, winner) };
-  // Each part of a composite, and each rule of Custom CSS that sets only part of the property: a rule takes its part
-  // where it outranks the composite and every other part-rule that sets the same CSS; otherwise it loses to the
-  // strongest of those.
-  const pieces = applies.filter((e) => parts.includes(e.prop) || e.partial);
-  const cssOf = (e: Ranked) => e.css ?? cssNames(e.prop, e.value);
-  for (const e of pieces) {
-    const over = strongest(pieces.filter((o) => o !== e && cssNamesOverlap(cssOf(o), cssOf(e)) && rankAfter(o.rank, e.rank)));
-    if (over) e.loss = { kind: 'beaten', by: over, how: how(e, over) };
-    else if (winner && !rankAfter(e.rank, winner.rank)) e.loss = { kind: 'beaten', by: winner, how: how(e, winner) };
-    else {
-      e.winsSide = true;
-      if (winner) winner.losesSides = [...new Set([...(winner.losesSides ?? []), e.prop])];
+  for (const e of applies) {
+    const mine = touched(e);
+    const won = mine.filter((a) => holder.get(a) === e);
+    const takers = [...new Set(mine.filter((a) => holder.get(a) !== e).map((a) => holder.get(a)!))];
+    if (!won.length) {
+      const by = strongest(takers)!;
+      e.loss = { kind: 'beaten', by, how: how(e, by) };
+      continue;
     }
+    // The rule that accounts for all of it is in effect; one that holds only part of it is in effect on that part.
+    if (held.every((a) => mine.includes(a))) e.wins = true;
+    else e.winsSide = true;
+    if (takers.length) e.losesSides = [...new Set(takers.map((t) => t.prop))];
   }
-  // A part-rule beaten by one that is itself beaten names who holds the part in the end.
-  for (const e of pieces) {
-    let by = e.loss?.kind === 'beaten' ? (e.loss.by as Ranked) : undefined;
-    for (let n = 0; by && !by.winsSide && by !== winner && by.loss?.kind === 'beaten' && n < 8; n++) by = by.loss.by as Ranked;
-    if (by && e.loss?.kind === 'beaten' && by !== e.loss.by) e.loss = { kind: 'beaten', by, how: how(e, by) };
-  }
-  if (winner) {
-    // A composite every part of which is taken by its own rule sets nothing the element shows.
-    const taken = new Set(winner.losesSides);
-    const allTaken = parts.length > 0 && winner.prop === prop && parts.every((p) => taken.has(p));
-    if (allTaken) {
-      const by = strongest(applies.filter((e) => e.winsSide && parts.includes(e.prop)))!;
-      winner.loss = { kind: 'beaten', by, how: 'side' };
-      delete winner.losesSides;
-    } else winner.wins = true;
-  }
-  return all.sort((a, b) => (rankAfter(a.rank, b.rank) ? -1 : rankAfter(b.rank, a.rank) ? 1 : 0)).map(({ rank: _rank, ...e }) => e);
+  return all
+    .sort((a, b) => (rankAfter(a.rank, b.rank) ? -1 : rankAfter(b.rank, a.rank) ? 1 : 0))
+    .map(({ rank: _rank, css: _css, ...e }) => e);
 }

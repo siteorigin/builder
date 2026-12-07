@@ -9,10 +9,13 @@ const MAX_NAMES = 12;
 const MAX_VALUE = 400;
 const NAME = /^[a-z][a-z-]{0,62}$/;
 
-/** The first element inside `box` that lays out a box of its own, through any that are display: contents. */
+/** The first element inside `box` that lays out a box of its own (positioned or not), through any that are display: contents. */
 function boxInside(box) {
   for (const c of Object.getOwnPropertyDescriptor(Element.prototype, 'children').get.call(box)) {
-    if (getComputedStyle(c).display !== 'contents') return c;
+    const display = getComputedStyle(c).display;
+    // A hidden sibling (a portal's anchor, a template) is not the component's box.
+    if (display === 'none') continue;
+    if (display !== 'contents') return c;
     const inner = boxInside(c);
     if (inner) return inner;
   }
