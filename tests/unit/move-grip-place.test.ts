@@ -133,7 +133,7 @@ describe('the grip on the selection’s outline', () => {
     // so the drop targets, refusals, Escape and the one undo step are the toolbar's own.
     const canvas = readFileSync('src/renderer/src/panels/Canvas.tsx', 'utf8');
     const chrome = readFileSync('src/renderer/src/panels/canvas/SelectionChrome.tsx', 'utf8');
-    expect(chrome).toMatch(/\{gripOffered\(structure, snapState, selection, sib, canMove, group\) && \(/);
+    expect(chrome).toMatch(/\{!gripless && gripOffered\(structure, snapState, selection, sib, canMove, group\) && \(/);
     expect(canvas).toMatch(
       /gripOffered\(\s*structure,\s*state,\s*selection,\s*siblings\(state, structuralTarget\(selection\)\),\s*canMoveSelection,/
     );
