@@ -41,7 +41,6 @@ import {
 } from '@pipeline/validate';
 import { overPixelLimit } from '@shared/picture-formats';
 import { assetUsages } from '@pipeline/apply';
-import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { displayName, pageShell, shellFor, templateTrees } from '@engine/tree';
 import {
   describeDraftLink,
@@ -99,6 +98,7 @@ import {
   VERCEL_CONFIG_FILE
 } from '@generator/host-redirects';
 import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
+import { PRECOMPRESSED, precompress, unpackWithin } from './precompressed';
 import { isPrivateFileName } from './project/private-files';
 import { readDeclaredEnvNames } from './project/endpoint-env';
 import { converterDocPath, MANIFEST_FILE, sourceDocPath, storedSourceDoc } from './project/documents';
@@ -1626,17 +1626,12 @@ export async function shipFeedSizes(dir: string, state: ProjectState): Promise<v
 
 /** Whether a precompressed copy beside `path` (.br or .gz) holds anything other than `bytes`. */
 async function staleCompressed(path: string, bytes: Buffer): Promise<boolean> {
-  for (const [ext, unzip] of [
-    ['.br', brotliDecompressSync],
-    ['.gz', gunzipSync]
-  ] as const) {
+  for (const ext of PRECOMPRESSED) {
     const zipped = await readExportFile(path + ext).catch(() => null);
     if (!zipped) continue;
-    try {
-      if (!unzip(zipped).equals(bytes)) return true;
-    } catch {
-      return true;
-    }
+    // Unpacked no further than the file itself: a copy that would hold more holds something else (#4278).
+    const unzipped = await unpackWithin(ext, zipped, bytes.length).catch(() => null);
+    if (!unzipped?.equals(bytes)) return true;
   }
   return false;
 }
@@ -1658,11 +1653,14 @@ const INLINE_MEDIA =
 /** Rewrite a built file, and any precompressed copy beside it, so no copy keeps the old bytes. */
 async function rewriteBuilt(path: string, bytes: Buffer) {
   await atomicWrite(path, bytes);
-  for (const [ext, zip] of [
-    ['.br', brotliCompressSync],
-    ['.gz', gzipSync]
-  ] as const)
-    if (existsSync(path + ext)) await atomicWrite(path + ext, zip(bytes));
+  for (const ext of PRECOMPRESSED) {
+    // Followed through a link on every system, as existsSync was: a link to nothing is no copy.
+    const there = await fs.stat(path + ext).then(
+      () => true,
+      () => false
+    );
+    if (there) await atomicWrite(path + ext, await precompress(ext, bytes));
+  }
 }
 
 /** The bytes of a data: URL's payload: percent-decoded, then base64-decoded when it says so. */

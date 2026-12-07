@@ -1019,6 +1019,29 @@ describe('website photo privacy', () => {
     expect(gunzipSync(readFileSync(join(dir, 'index.html.gz'))).equals(cleaned)).toBe(true);
   });
 
+  it('replaces a page and its precompressed copies linked from elsewhere, each copy exactly what Brotli and gzip make of it', async () => {
+    const dir = temp();
+    const outside = temp();
+    const page = Buffer.from(`<p>Hi</p><img src="data:image/jpeg;base64,${geotaggedJpeg().toString('base64')}">`);
+    const originals: Array<[string, Buffer]> = [
+      ['index.html', page],
+      ['index.html.br', brotliCompressSync(page)],
+      ['index.html.gz', gzipSync(page)]
+    ];
+    for (const [name, bytes] of originals) {
+      writeFileSync(join(outside, name), bytes);
+      linkSync(join(outside, name), join(dir, name));
+    }
+    expect(await cleanBuiltSite(dir)).toEqual([]);
+    // Each staged file is a new one renamed into place: the linked originals still hold the build's bytes.
+    for (const [name, bytes] of originals) expect(readFileSync(join(outside, name)).equals(bytes), name).toBe(true);
+    const cleaned = readFileSync(join(dir, 'index.html'));
+    expect(cleaned.equals(page)).toBe(false);
+    // The same bytes on every export: Brotli at its default quality and gzip at its default level.
+    expect(readFileSync(join(dir, 'index.html.br')).equals(brotliCompressSync(cleaned))).toBe(true);
+    expect(readFileSync(join(dir, 'index.html.gz')).equals(gzipSync(cleaned))).toBe(true);
+  });
+
   it('reads each built file once, showing every page and script as the build wrote it, and cleans a picture named as a page', async () => {
     const dir = temp();
     const page = `<html lang="en"><img src="data:image/jpeg;base64,${geotaggedJpeg().toString('base64')}"></html>`;
