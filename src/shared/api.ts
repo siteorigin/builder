@@ -2,6 +2,7 @@ import type { ChatScreenshot, ScreenshotCaptureRequest } from './chat-screenshot
 import type { AiRouting, FrontierProvider } from './ai-routing';
 import type { PaletteScheme } from './color-scheme';
 import type { DraftCopy } from './draft-copies';
+import type { RecentChoice } from './recent-places';
 import type { EndpointDelete, EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse, EndpointWrite } from './endpoints';
 import type { EndpointEnvironment, EndpointVariableChange, PublicEnvResult } from './endpoint-env';
 import type { ShopifyChange, ShopifyDraft, ShopifyEndpointsChange, ShopifySaved, ShopifyStatus, ShopifyTestOutcome } from './shopify-setup';
@@ -3331,6 +3332,8 @@ export interface BuilderApi {
   };
   projects: {
     recents(): Promise<RecentProject[]>;
+    /** The recent projects as the App menu offers them (#4146): names, pins and whether each is still there, nothing more. */
+    recentChoices(): Promise<RecentChoice[]>;
     removeRecent(dir: string): Promise<void>;
     /** Pin a listed project so it stays on the list and above the rest, or unpin it (#259); false if it is not listed. */
     pinRecent(dir: string, pinned: boolean): Promise<boolean>;
@@ -3369,6 +3372,8 @@ export interface BuilderApi {
       damaged?: DamagedProject;
       wordpress?: WordPressStart;
       website?: WebsiteStart;
+      /** `dir` holds no project any more: moved, renamed or deleted since it was listed. */
+      missing?: true;
     }>;
     /**
      * Start from a WordPress site (#3698): the author chooses a file, which comes back when Import reads it as a WordPress
@@ -4556,8 +4561,9 @@ export interface BuilderApi {
   on(channel: 'preview-control:request', cb: (req: PreviewControlRequest) => void): () => void;
   /** The main process no longer waits for this batch: start no more of its steps. */
   on(channel: 'component-preview:cancel', cb: (req: { requestId: string }) => void): () => void;
-  /** A File menu command: confirm it with menuReceived(id); the same id may be offered again until then. */
-  on(channel: 'menu:command', cb: (command: { cmd: string; id: number }) => void): () => void;
+  /** A File menu command: confirm it with menuReceived(id); the same id may be offered again until then. `dir`: the
+   *  project File → Open Recent opens (#4146). */
+  on(channel: 'menu:command', cb: (command: { cmd: string; id: number; dir?: string }) => void): () => void;
   /** A View menu panel or mode choice, tagged with the project opening it was chosen for (#2889). */
   on(channel: 'menu:view-command', cb: (command: { action: ViewMenuAction; target: string }) => void): () => void;
   /** The app is about to leave the project (close, switch, close the window, quit): settle edits, then answer with leaveResult. */

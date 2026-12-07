@@ -1489,7 +1489,7 @@ export class ProjectLifecycle {
       // A chosen folder that is not a project is most often one beside it: the project is named and offered (#1433).
       // A folder or file dropped on Welcome (#2406) was chosen too, by hand rather than in the picker.
       if (dirArg === undefined || dropped) return { ok: false, ...(await notAProject(dir)) };
-      return { ok: false, message: projectNotFound(dir) };
+      return { ok: false, message: projectNotFound(dir), missing: true };
     }
     // A project reached through a link (macOS: /var is /private/var) is opened by its real path. Trust is never
     // carried over from the linked name: that link could since have been pointed at a different folder.

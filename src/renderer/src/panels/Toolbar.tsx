@@ -60,6 +60,7 @@ import {
   useStore
 } from '../store';
 import { Segmented, TOOLBAR_MOVED, useMenu, sendCommand, useWindowWidth, type MenuItem } from '../components/ui';
+import { recentMenuEntries, type RecentChoice } from '@shared/recent-places';
 import { AppMark } from '../components/AppMark';
 import { WideMonitor } from '../components/WideMonitor';
 import { dismissTooltip, Tooltip } from '../components/Tooltip';
@@ -132,6 +133,9 @@ function leaveHiddenCrumb(bar: HTMLElement | null, was: HTMLElement | null) {
   if (hidden(at) || (hidden(was) && (!at || at === document.body))) crumbTarget(bar)?.focus();
 }
 
+/** How many recent projects the App menu offers (#4146): File → Open Recent lists them all. */
+const APP_MENU_RECENTS = 5;
+
 export function Toolbar() {
   const snap = useStore((s) => s.snapshot);
   // The form-routing review open over the editor (#1322): the waiting state stays, but says where the answer goes.
@@ -197,6 +201,8 @@ export function Toolbar() {
   const menu = useMenu();
   const appRows = useRef<MenuItem[]>([]);
   const appMenuRows = useRef<MenuItem[]>([]);
+  // The recent projects the App menu offers (#4146), read again each time it opens, so Pin, Remove and renames show.
+  const [recentChoices, setRecentChoices] = useState<RecentChoice[]>([]);
   const projectRows = useRef<MenuItem[]>([]);
   const pageRows = useRef<MenuItem[]>([]);
   const moreRows = useRef<MenuItem[]>([]);
@@ -766,11 +772,22 @@ export function Toolbar() {
     { label: 'App settings…', icon: <Settings />, shortcut: keys('⌘,'), onSelect: openSettings },
     { label: 'Keyboard shortcuts', icon: <Keyboard />, shortcut: keys('⌘/'), onSelect: () => setState({ modal: KEYBOARD_SHORTCUTS }) }
   ];
+  // The few most recent projects in Welcome's order, this one left out, to switch to as File → Open Recent does (#4146).
+  // A missing one is shown unavailable, as Open Recent shows it.
+  const recentRows: MenuItem[] = recentMenuEntries(recentChoices, { exclude: snap.dir, limit: APP_MENU_RECENTS }).map((r) => ({
+    id: `recent:${r.dir}`,
+    label: r.label,
+    icon: <FolderOpen />,
+    disabled: r.missing,
+    hint: r.missing ? 'Not found' : undefined,
+    onSelect: () => sendCommand({ cmd: 'open-recent', dir: r.dir })
+  }));
   appRows.current = remoteShell
     ? [{ label: 'Leave live session…', icon: <LogOut />, onSelect: () => void confirmLeaveLive() }, { separator: true }, ...appSettings]
     : [
         // Back to Welcome by the same route as Close project, so edits are saved or the author is asked first.
         { label: 'All projects', icon: <LayoutGrid />, onSelect: () => void closeProject() },
+        ...(recentRows.length ? [{ separator: true as const }, { heading: 'Open recent' }, ...recentRows] : []),
         { separator: true },
         { label: 'New project…', icon: <Plus />, shortcut: keys('⇧⌘N'), onSelect: () => sendCommand('new-project') },
         { label: 'Open project…', icon: <FolderOpen />, shortcut: keys('⌘O'), onSelect: () => sendCommand('open-project') },
@@ -896,7 +913,15 @@ export function Toolbar() {
             className="toolbar-mark"
             {...menu.triggerProps('app')}
             aria-label="App"
-            onClick={(e) => menu.openAt(e.currentTarget, () => appMenuRows.current, 'App')}
+            onClick={(e) => {
+              menu.openAt(e.currentTarget, () => appMenuRows.current, 'App');
+              // A guest in another computer's live session is offered none of this computer's projects.
+              if (!remoteShell)
+                void api.projects.recentChoices().then(
+                  (list) => setRecentChoices(list),
+                  () => undefined
+                );
+            }}
           >
             {/* Addo on the button's own face, 2px clear of its edge. */}
             <AppMark size={24} tile={false} />

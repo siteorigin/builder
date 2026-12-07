@@ -435,6 +435,7 @@ export const IPC = {
   'dialogs:chooseTableFile': ch('dialogs.chooseTableFile'),
   'dialogs:defaultProjectsFolder': ch('dialogs.defaultProjectsFolder'),
   'projects:recents': ch('projects.recents'),
+  'projects:recentChoices': ch('projects.recentChoices'),
   'projects:removeRecent': ch('projects.removeRecent', str),
   'projects:pinRecent': ch('projects.pinRecent', str, bool),
   'projects:create': ch('projects.create', createProject),

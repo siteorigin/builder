@@ -46,6 +46,7 @@ import { checkRelayUrl } from '@shared/live/relay-url';
 import type { ExternalEditor } from '@shared/code-workspace';
 import { storedEditor } from './external-editor';
 import { checkedAuthor, type GitPublicationAuthor } from '@shared/git-publish';
+import type { RecentChoice } from '@shared/recent-places';
 
 interface SettingsFile {
   settings: AppSettings;
@@ -244,12 +245,38 @@ export function saveSettings(): Promise<void> {
     if (!cache) return;
     const upTo = renames;
     const shortcuts = cache.settings.shortcuts;
-    await atomicWrite(file(), JSON.stringify(cache, null, 2));
+    try {
+      await atomicWrite(file(), JSON.stringify(cache, null, 2));
+    } finally {
+      // Every change to the list (an opening, Pin, Remove, a rename) is made and then saved: the menus that list the
+      // projects read it again, whether or not the write reached the disk, since the list in memory is what Welcome shows.
+      recentsChanged();
+    }
     savedShortcuts = shortcuts;
     renamesSaved = Math.max(renamesSaved, upTo);
   });
   writes = run.catch(() => undefined);
   return run;
+}
+
+/** The recent list the listeners last heard about (by identity: every change replaces the list). */
+let notifiedRecents: RecentEntry[] | undefined;
+const recentsListeners = new Set<() => void>();
+
+/** Tells the listeners when the recent list is not the one they last heard about. */
+function recentsChanged() {
+  if (!cache || cache.recents === notifiedRecents) return;
+  notifiedRecents = cache.recents;
+  for (const listener of [...recentsListeners]) listener();
+}
+
+/**
+ * Calls `listener` after each save that changed the recent projects (#4146): File → Open Recent follows Pin, Remove
+ * and renames, wherever they were made. Returns the call that stops it.
+ */
+export function onRecentsChanged(listener: () => void): () => void {
+  recentsListeners.add(listener);
+  return () => void recentsListeners.delete(listener);
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -567,6 +594,7 @@ export async function pinRecent(dir: string, pinned: boolean): Promise<boolean> 
     // Not saved: the entry goes back as it was (unless a later pin or unpin has changed it since), so the list never
     // shows a pin a restart would lose, and the same request can be made again.
     if (was !== pinned) s.recents = s.recents.map((r) => (r.dir === dir && (r.pinned === true) === pinned ? withPin(r, was) : r));
+    recentsChanged();
     throw e;
   }
   return true;
@@ -591,16 +619,36 @@ export async function renameRecent(dir: string, name: string) {
   await saveSettings();
 }
 
+/** Whether a listed project's folder no longer holds it, checked without blocking: a folder on a share that has stopped
+ *  answering holds up its own entry, never every request. */
+const listedMissing = (dir: string) =>
+  fs.access(join(dir, MANIFEST)).then(
+    () => false,
+    () => true
+  );
+
+/**
+ * The recent projects as File → Open Recent and the App menu offer them (#4146): only what names and orders them, and
+ * whether each is still there, with none of the brief, icon or layout a Welcome card reads.
+ */
+export async function recentChoices(): Promise<RecentChoice[]> {
+  const s = await loadSettings();
+  return Promise.all(
+    s.recents.map(async (r) => ({
+      dir: r.dir,
+      name: r.name,
+      ...(r.pinned === true ? { pinned: true } : {}),
+      missing: await listedMissing(r.dir)
+    }))
+  );
+}
+
 export async function recents(): Promise<RecentProject[]> {
   const s = await loadSettings();
   // Only a pin given as one counts: a hand-edited file can hold anything.
   return Promise.all(
     s.recents.map(async ({ folderId: _kept, ...r }) => {
-      // Checked without blocking: a folder on a share that has stopped answering holds up this card, never every request.
-      const missing = !(await fs.access(join(r.dir, MANIFEST)).then(
-        () => true,
-        () => false
-      ));
+      const missing = await listedMissing(r.dir);
       // Read from the folder each time, so a card says what the project's brief says now, however it was changed.
       const [description, icon, layout] = missing
         ? ['', '', null]

@@ -44,7 +44,7 @@ import {
 } from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
-import { Disclosure, openDialogs, Spinner } from './components/ui';
+import { Disclosure, openDialogs, openRecentDir, Spinner } from './components/ui';
 import { NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
 import { compactPath, recentGroups, whereLabels } from './lib/recent-places';
 import { SettingsModal } from './panels/SettingsModal';
@@ -325,6 +325,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     const onCmd = (e: Event) => {
       if (openDialogs.length) return;
       const cmd = (e as CustomEvent).detail;
+      // File → Open Recent (#4146): as the project's card here would.
+      const recentDir = openRecentDir(cmd);
+      if (recentDir !== null) openRecent.current(recentDir);
       // A project on its way may still ask for trust: a New project form or Settings must not be underneath that.
       if (cmd === 'new-project' && !openingRef.current) {
         perfMark('newProject.requested', { from: 'menu' });
@@ -454,6 +457,14 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       intent.current?.resume();
       refresh();
     }
+  };
+
+  // File → Open Recent's project (#4146), opened as its card would: a missing one by Find folder… (#217). Read through a
+  // ref, so the menu's listener, added once, sees the list as it is now.
+  const openRecent = useRef<(dir: string) => void>(() => undefined);
+  openRecent.current = (dir: string) => {
+    const listed = recents?.find((r) => r.dir === dir);
+    void (listed?.missing ? open(undefined, { folder: true, replaces: dir }) : open(dir));
   };
 
   const filtering = filter.trim().toLowerCase();

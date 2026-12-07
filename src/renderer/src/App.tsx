@@ -324,7 +324,7 @@ export function App() {
             () => undefined
           )
       ),
-      api.on('menu:command', ({ cmd, id }) => {
+      api.on('menu:command', ({ cmd, id, dir }) => {
         // A screen that failed cannot act on it: it waits, unconfirmed, for the screen that comes back (RenderFailure).
         if (renderFailed()) return;
         // Nor can the outline that shows while a project opens: the screen that follows it, the editor or Welcome come
@@ -341,7 +341,9 @@ export function App() {
         lastMenuCommand = id;
         // A dialog open over the screen takes no command (#4119): it is said, not dropped without a word.
         if (refusedUnderDialog()) return;
-        window.dispatchEvent(new CustomEvent('builder-command', { detail: cmd }));
+        // Open Recent carries the project it opens (#4146); one with none has nothing to open.
+        if (cmd === 'open-recent' && typeof dir !== 'string') return;
+        window.dispatchEvent(new CustomEvent('builder-command', { detail: cmd === 'open-recent' ? { cmd, dir } : cmd }));
       }),
       api.on('menu:paste-plain', () => pasteAndMatchStyle()),
       // Edit → Undo and Redo, and their keys when nothing on the page took them: a text field (a dialog's too,

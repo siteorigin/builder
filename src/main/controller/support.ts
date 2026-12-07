@@ -53,6 +53,9 @@ export type OpenResult = {
   damaged?: DamagedProject;
   wordpress?: WordPressStart;
   website?: WebsiteStart;
+  /** The folder asked for by name holds no project any more (projectNotFound): a recent entry's folder was moved,
+   *  renamed or deleted since it was listed. */
+  missing?: true;
 };
 
 /** The AI request a package lands for (#1970): its run, and its signal, aborted when it is stopped. */

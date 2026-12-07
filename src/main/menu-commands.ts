@@ -23,6 +23,7 @@ export type MenuCommand =
   | 'start-from-website-folder'
   | 'open-project'
   | 'open-project-folder'
+  | 'open-recent'
   | 'join-live'
   | 'publish'
   | 'publish-changes'
@@ -42,8 +43,8 @@ export interface MenuCommandOptions<W> {
   openWindow: () => void;
   /** Names the current opening of the open project, or null while none is open or it is closing. */
   opening: () => string | null;
-  /** Hand the command to the window's editor, which confirms it with `received(id)`. */
-  send: (w: W, command: { cmd: MenuCommand; id: number }) => void;
+  /** Hand the command to the window's editor, which confirms it with `received(id)`. `dir`: Open Recent's project. */
+  send: (w: W, command: { cmd: MenuCommand; id: number; dir?: string }) => void;
 }
 
 /** The commands that act on the open project rather than start or choose one. */
@@ -59,7 +60,7 @@ const PROJECT_COMMANDS: ReadonlySet<MenuCommand> = new Set([
 ]);
 
 export function createMenuCommands<W>(opts: MenuCommandOptions<W>) {
-  let pending: { cmd: MenuCommand; opening: string | null; id: number } | null = null;
+  let pending: { cmd: MenuCommand; opening: string | null; id: number; dir?: string } | null = null;
   /** The window whose editor last said it is ready, until a new page replaces it, it crashes or it goes. */
   let ready: W | null = null;
   let ids = 0;
@@ -71,17 +72,17 @@ export function createMenuCommands<W>(opts: MenuCommandOptions<W>) {
       return;
     }
     const w = opts.window();
-    if (w && w === ready) opts.send(w, { cmd: pending.cmd, id: pending.id });
+    if (w && w === ready) opts.send(w, { cmd: pending.cmd, id: pending.id, ...(pending.dir !== undefined ? { dir: pending.dir } : {}) });
   };
 
   return {
-    /** The author chose a File menu command. */
-    run(cmd: MenuCommand) {
+    /** The author chose a File menu command; `dir` is the project Open Recent opens (#4146). */
+    run(cmd: MenuCommand, dir?: string) {
       const project = PROJECT_COMMANDS.has(cmd);
       const opening = project ? opts.opening() : null;
       // No project to export or close (the menu offers neither then, but it may have just closed).
       if (project && opening === null) return;
-      pending = { cmd, opening, id: ++ids };
+      pending = { cmd, opening, id: ++ids, ...(dir !== undefined ? { dir } : {}) };
       if (!opts.window()) opts.openWindow();
       flush();
     },
