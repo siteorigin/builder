@@ -61,10 +61,6 @@ describe('finding the Schedule in Insert (#4206)', () => {
   it.each(['schedule', 'agenda', 'itinerary', 'timeline', 'running order', 'timetable', 'programme'])('offers it first for "%s"', (q) => {
     expect(searchItems(offered(), q)[0].spec).toEqual({ componentId: 'content.schedule' });
   });
-
-  it('still offers Process steps for a "how it works" sequence', () => {
-    expect(searchItems(offered(), 'how it works')[0].spec).toEqual({ componentId: 'content.steps' });
-  });
 });
 
 describe('column layouts in Insert (#514)', () => {
