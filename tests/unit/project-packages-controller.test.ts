@@ -5,7 +5,18 @@
  * again for them before the preview starts again. A change is refused outside Developer mode, for build settings
  * changed outside the app, for a package code still imports, and once the project it was asked in has closed.
  */
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -750,13 +761,21 @@ describe('looking packages up on the npm registry (#4631)', () => {
       release();
       expect(await late).toMatchObject({ ok: false, message: expect.stringMatching(/isn’t turned on/) });
       // An answer that comes once the project has closed is for no one.
+      const projectId = c.snapshot()!.state.manifest.projectId;
       await c.setPackageRegistryConsent(opening, true);
       const closing = c.searchPackages(opening, 'zod');
       await until(() => fetches.length === 5);
       await c.closeProject();
       release();
-      expect(await closing).toMatchObject({ ok: false, message: expect.stringMatching(/was closed/) });
-      expect(aborted).toBe(2);
+      expect(await closing).toMatchObject({ ok: false });
+      // Closing stops what was asked, never left to run on for a project no longer open.
+      expect(aborted).toBe(3);
+      // A copy of the project elsewhere (the same ID, another folder) is asked again.
+      const copy = temp('copy');
+      cpSync(dir, copy, { recursive: true });
+      expect((await c.trustAndOpen(copy)).ok).toBe(true);
+      expect(c.snapshot()?.state.manifest.projectId).toBe(projectId);
+      expect((await c.projectPackages()).registryAllowed).toBe(false);
     } finally {
       vi.unstubAllGlobals();
       writeFileSync(join(tmpdir(), 'npm-registry-consent.json'), JSON.stringify({ projects: [] }));

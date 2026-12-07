@@ -1,7 +1,8 @@
 /**
  * The projects whose Packages may ask the public npm registry about packages (#4631), as the author allowed it for
- * each: by project ID, in the app's own settings folder, never in the project, so a project handed on or opened from
- * a shared folder never brings the permission with it. A file that is missing or can't be read allows none.
+ * each: by a key naming the project (its ID and its folder), in the app's own settings folder, never in the project,
+ * so a project handed on, copied or opened from a shared folder never brings the permission with it. A file that is
+ * missing or can't be read allows none.
  */
 import { promises as fs } from 'node:fs';
 import { atomicWrite } from '../project/fsutil';
@@ -9,8 +10,8 @@ import { atomicWrite } from '../project/fsutil';
 export const REGISTRY_CONSENT_FILE = 'npm-registry-consent.json';
 
 export interface RegistryConsentStore {
-  allowed(projectId: string): Promise<boolean>;
-  set(projectId: string, allowed: boolean): Promise<void>;
+  allowed(project: string): Promise<boolean>;
+  set(project: string, allowed: boolean): Promise<void>;
 }
 
 /** The consent kept in the file at `file()` (read each time, so a second window sees a change). */

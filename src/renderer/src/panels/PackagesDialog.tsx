@@ -462,8 +462,8 @@ export function PackagesDialog() {
   const [working, setWorking] = useState<string | null>(null);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
   const asked = useRef(0);
-  // Turnings off still being saved: a list read meanwhile never turns the registry back on.
-  const revoking = useRef(0);
+  // Turned off here: nothing is asked again until the author allows it again, even when saving that failed.
+  const turnedOff = useRef(false);
   const filterRef = useRef<HTMLInputElement>(null);
   const close = () => setState({ modal: null });
 
@@ -473,7 +473,7 @@ export function PackagesDialog() {
       (r) => {
         if (ask !== asked.current) return;
         setList(r);
-        setRegistryAllowed(r.registryAllowed && !revoking.current);
+        setRegistryAllowed(r.registryAllowed && !turnedOff.current);
         setUnread(null);
       },
       (e: Error) => {
@@ -522,8 +522,8 @@ export function PackagesDialog() {
     return ok;
   };
   const consent = async (allowed: boolean) => {
+    turnedOff.current = !allowed;
     if (!allowed) {
-      revoking.current++;
       setRegistryAllowed(false);
       stopLookups(opening);
     }
@@ -532,8 +532,6 @@ export function PackagesDialog() {
       if (!r.ok) setResult({ ok: false, message: r.message ?? 'Nothing was changed.' });
     } catch (e) {
       setResult({ ok: false, message: (e as Error).message || String(e) });
-    } finally {
-      if (!allowed) revoking.current--;
     }
     await load();
     // The control that was clicked may have gone with the change: focus goes to the filter, never nowhere.

@@ -406,12 +406,21 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     await page.evaluate('window.__consentFails = true');
     await page.getByRole('button', { name: 'Stop looking packages up on npm' }).click();
     await page.locator('.packages-result-line.failed', { hasText: 'couldn’t be saved' }).waitFor();
-    // Still allowed, as saved, but the search is forgotten: nothing is asked until the author asks again.
-    const box = page.getByRole('searchbox', { name: 'Search npm' });
-    await box.waitFor();
-    expect(await box.inputValue()).toBe('');
+    // Turned off here though saving failed: nothing is asked until the author allows it again, and the search is forgotten.
+    await page.getByRole('button', { name: 'Allow searching npm for this project' }).waitFor();
     await page.waitForTimeout(500);
     expect((await calls()).filter((c) => c[0] === 'search')).toEqual([['search', 'w1', 'date']]);
+    // Nor is the package shown looked up again.
+    await page.getByRole('list', { name: 'Project packages' }).getByRole('button', { name: /^zod/ }).click();
+    await page.locator('.packages-details').getByRole('heading', { name: 'zod' }).waitFor();
+    await page.waitForTimeout(300);
+    expect((await calls()).filter((c) => c[0] === 'details' && c[2] === 'zod')).toEqual([]);
+    expect(await page.locator('.packages-details').getByText('Downloads').count()).toBe(0);
+    // Allowed again: the search box comes back empty.
+    await page.evaluate('window.__consentFails = false');
+    await page.getByRole('button', { name: 'Add package' }).click();
+    await page.getByRole('button', { name: 'Allow searching npm for this project' }).click();
+    expect(await page.getByRole('searchbox', { name: 'Search npm' }).inputValue()).toBe('');
     // Focus never left nowhere.
     expect(await page.evaluate('document.activeElement === document.body')).toBe(false);
   });

@@ -242,6 +242,11 @@ async function writeChangedDocs(dir: string, prev: ProjectState, next: ProjectSt
 const PACKAGES_CLOSED = 'The project was closed before its packages could be changed.';
 const REGISTRY_CLOSED = 'The project was closed, so its packages weren’t looked up.';
 const REGISTRY_OFF = 'Looking packages up on the npm registry isn’t turned on for this project.';
+/**
+ * Whose consent to ask the registry is (#4631): the project, by its ID, in its folder. A copy of the project elsewhere
+ * (same ID, another folder) is asked again.
+ */
+const consentKey = (s: ProjectSession) => `${s.state.manifest.projectId}\n${s.dir}`;
 /** A line of npm settings naming a registry (`registry=`, or a scope's `@scope:registry=`). */
 const OWN_REGISTRY = /^\s*(?:@[^:\s]+:)?registry\s*=/m;
 /** A host's build tools (#3820) asked for in an opening that has since closed, or by a build since called off. */
@@ -3749,7 +3754,7 @@ export class ProjectLifecycle {
     return {
       packages,
       locked: await this.packagesLocked(s),
-      registryAllowed: await this.registryConsent.allowed(s.state.manifest.projectId),
+      registryAllowed: await this.registryConsent.allowed(consentKey(s)),
       ownRegistry: !!npmrc && OWN_REGISTRY.test(npmrc)
     };
   }
@@ -3767,7 +3772,7 @@ export class ProjectLifecycle {
     const s = this.context.session;
     if (!s || typeof opening !== 'string' || opening !== this.workspaceKey) return { message: REGISTRY_CLOSED };
     if (!(await loadSettings()).settings.developerMode) return { message: 'Turn on Developer mode in Settings to look packages up.' };
-    if (asking && !(await this.registryConsent.allowed(s.state.manifest.projectId))) return { message: REGISTRY_OFF };
+    if (asking && !(await this.registryConsent.allowed(consentKey(s)))) return { message: REGISTRY_OFF };
     return this.context.session === s && this.workspaceKey === opening ? { s } : { message: REGISTRY_CLOSED };
   }
 
@@ -3781,7 +3786,7 @@ export class ProjectLifecycle {
     if (allowed !== true) this.cancelPackageLookups(opening);
     const at = await this.registryOpening(opening, false);
     if ('message' in at) return { ok: false, allowed: false, message: at.message };
-    const id = at.s.state.manifest.projectId;
+    const id = consentKey(at.s);
     await this.registryConsent.set(id, allowed === true);
     return { ok: true, allowed: await this.registryConsent.allowed(id) };
   }
@@ -3811,7 +3816,7 @@ export class ProjectLifecycle {
       const at = await this.registryOpening(opening, true);
       if ('message' in at) return { ok: false, message: at.message, retry: false };
       const r = ask.abort.signal.aborted ? null : await registryResult(() => run(ask.abort.signal));
-      const still = !!r && (await this.registryConsent.allowed(at.s.state.manifest.projectId));
+      const still = !!r && (await this.registryConsent.allowed(consentKey(at.s)));
       // Everything checked after the last wait: closed, stopped or taken back meanwhile, the answer is for no one now.
       if (this.context.session !== at.s || this.workspaceKey !== opening) return { ok: false, message: REGISTRY_CLOSED, retry: false };
       if (!r || ask.abort.signal.aborted) return { ok: false, message: 'The lookup was stopped.', retry: true };
@@ -4374,6 +4379,8 @@ export class ProjectLifecycle {
   /** Close the project. A close already under way is joined, so quitting waits for its preview copy to go too. */
   close(): Promise<void> {
     const [key, session] = [this.workspaceKey, this.context.session];
+    // Nothing Packages asked the registry for the project goes on once it closes (#4631).
+    for (const ask of this.registryAsks) ask.abort.abort();
     // A close that fails leaves the project open and editable under the same opening, and tells the editor.
     this.closing ??= timed('controller.close', () => this.closeNow())()
       .catch((e) => {
