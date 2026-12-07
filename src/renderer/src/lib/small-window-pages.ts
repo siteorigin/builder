@@ -20,8 +20,9 @@ export function keepingPages(move: () => void) {
 export function followSmallWindowEdits(): () => void {
   let userReopened = false;
   return useStore.subscribe((s, prev) => {
-    // The list site Preview gives back as it ends (#4051) is not one reopened.
-    if (s.leftTab && !prev.leftTab && !(prev.previewPanels && !s.previewPanels)) userReopened = true;
+    // Site Preview ending (#4051) gives back the list and the selection Edit had: neither is a reopen or an edit begun.
+    if (prev.previewPanels && !s.previewPanels) return;
+    if (s.leftTab && !prev.leftTab) userReopened = true;
     if (!held && !userReopened && s.selection && !prev.selection && s.leftTab === 'pages' && window.innerWidth < 1360)
       setState({ leftTab: null });
   });

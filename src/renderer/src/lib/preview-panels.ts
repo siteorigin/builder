@@ -99,8 +99,10 @@ export function previewPutsPanelsAway<P extends Partial<PreviewPanelState>>(
   if (shown) {
     const record = chose.left === was.chose.left && chose.right === was.chose.right ? p : { ...p, previewPanels: { ...was, chose } };
     // A request starting (or a collaborator's reaching this window) while the AI column it was asked in is put away
-    // brings the column back, for as long as Preview lasts: it is not the author's choice.
-    if (!chose.right && was.right === 'ai' && !after.aiOpen && aiBusy(after) && !aiBusy(before)) return { ...record, aiOpen: true };
+    // brings the column back, for as long as Preview lasts: it is not the author's choice. In a one-panel window a list
+    // the author has open keeps the room: the rail's AI button carries the request's state meanwhile.
+    const room = !(o.compact && after.leftTab);
+    if (!chose.right && was.right === 'ai' && !after.aiOpen && room && aiBusy(after) && !aiBusy(before)) return { ...record, aiOpen: true };
     return record;
   }
   // Leaving: each side the author left alone comes back as it was. In a one-panel window (#3008), a side the author

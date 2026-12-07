@@ -28,6 +28,7 @@ const actions = (await load('../../src/renderer/src/lib/actions')) as {
   openComponentStudio: (id: string) => boolean;
   setMode: (mode: 'edit' | 'preview') => void;
 };
+const smallWindow = (await load('../../src/renderer/src/lib/small-window-pages')) as { followSmallWindowEdits: () => () => void };
 const { chosenLeftTab } = (await load('../../src/renderer/src/lib/preview-panels')) as {
   chosenLeftTab: (s: Record<string, unknown>) => string | null;
 };
@@ -163,6 +164,37 @@ describe('site Preview and the editor panels', () => {
     store.setState({ runStatus: null });
     actions.setMode('edit');
     expect(panels()).toEqual({ leftTab: 'layers', dockOpen: false, aiOpen: false });
+  });
+
+  it('keeps the list the author opened in a one-panel window when a request starts during Preview', () => {
+    win.innerWidth = 900;
+    store.setState({ leftTab: null, aiOpen: true, dockOpen: false });
+    actions.setMode('preview');
+    store.setState({ leftTab: 'layers' });
+    store.setState({ runStatus: 'preparing' });
+    expect(panels()).toEqual({ leftTab: 'layers', dockOpen: false, aiOpen: false });
+  });
+
+  it('does not take the selection Edit gives back in a small window for an edit begun', () => {
+    win.innerWidth = 1200;
+    const st = store.getState().snapshot.state;
+    const page = st.pages[store.getState().pageId];
+    const ref = { owner: { kind: 'page', id: store.getState().pageId }, instancePath: [], nodeId: page.rootIds[0] };
+    store.setState({ leftTab: 'pages', selection: ref });
+    const stop = smallWindow.followSmallWindowEdits();
+    try {
+      actions.setMode('preview');
+      expect(store.getState().leftTab).toBe(null);
+      actions.setMode('edit');
+      expect(store.getState().selection).toEqual(ref);
+      expect(store.getState().leftTab).toBe('pages');
+      // Nor is the list given back one the author reopened: an edit begun still gives its room to the canvas.
+      store.setState({ selection: null });
+      store.setState({ selection: ref });
+      expect(store.getState().leftTab).toBe(null);
+    } finally {
+      stop();
+    }
   });
 
   it('takes the AI column chosen on its rail while previewing as the right side’s choice', () => {
