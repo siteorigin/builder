@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, GraphNode, InstanceNode, OwnerRef, ProjectState, StyleScope, StyleValue } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { defFile, generateProject, generateSiteCss } from '@generator/index';
+import { generateProject, generateSiteCss } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 import { CODE_ROOT_CLASS, overrideClass, pageNodeClass } from '@shared/component-names';
 import { repeatedPartList } from '@shared/item-styles';
 import { pickGate, sendHeldPicks } from '../../src/renderer/src/lib/pick-gate';
@@ -233,8 +234,14 @@ function withBox() {
   const page = state.pages[owner.id];
   page.nodes.box = { id: 'box', kind: 'element', tag: 'div', children: [] } as unknown as GraphNode;
   page.nodes.pic = { id: 'pic', kind: 'image', image: { assetId: null, alt: '' } } as unknown as GraphNode;
-  // A picture drawn in a clipping box of its own, which the stylesheet lays out as a frame.
-  page.nodes.zoomed = { id: 'zoomed', kind: 'image', image: { assetId: null, alt: '' }, zoomFrame: true } as unknown as GraphNode;
+  // A picture drawn in a clipping box of its own, which the stylesheet lays out as a frame (kept while a state scales it).
+  page.nodes.zoomed = {
+    id: 'zoomed',
+    kind: 'image',
+    image: { assetId: null, alt: '' },
+    zoomFrame: true,
+    styles: { 'base:hover': { scale: 1.1 } }
+  } as unknown as GraphNode;
   page.rootIds.push('box', 'pic', 'zoomed');
   return { state, owner, hero };
 }
@@ -301,7 +308,11 @@ describe('style preview: the box’s layout, spacing, size and resting transform
       const saved = applyOperations(st, [
         { type: 'node.setStyle', owner: own, nodeId, ...(partId ? { partId } : {}), scope, property, value }
       ]).state;
-      const written = ruleDecls(saved, `.${show!.cls}`.repeat(show!.times), at(scope));
+      // What the save adds to the rule (the element may have other styles there already).
+      const before = ruleDecls(st, `.${show!.cls}`.repeat(show!.times), at(scope));
+      const written = ruleDecls(saved, `.${show!.cls}`.repeat(show!.times), at(scope)).filter(
+        ([k, v]) => !before.some(([l, w]) => l === k && w === v)
+      );
       expect(written.length, `${label}: the saved stylesheet writes ${property}`).toBeGreaterThan(0);
       expect(
         written.map(([k, v]) => [k, v]),
@@ -355,16 +366,20 @@ describe('style preview: the box’s layout, spacing, size and resting transform
   });
 
   it('marks the root of a code placement inside a design beside the design’s own class, in the editor alone', () => {
-    const state = managedStarter();
-    const nested = Object.values(state.components).find(
-      (d) =>
-        d.kind === 'managed' &&
-        Object.values(d.tree?.nodes ?? {}).some((n) => n.kind === 'instance' && state.components[n.definitionId]?.kind === 'code')
-    )!;
-    expect(nested).toBeDefined();
-    const dev = generateProject(state, { instrument: true }).get(defFile(nested))!;
-    expect(dev).toContain(JSON.stringify(CODE_ROOT_CLASS));
-    expect(generateProject(state, { instrument: false }).get(defFile(nested))!).not.toContain(CODE_ROOT_CLASS);
+    const { state, hero } = heroPage();
+    // A design with the hero's code placed in it.
+    const made = applyOperations(state, [
+      { type: 'component.upsert', name: 'Wrapper', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'section', children: [] }] }
+    ] as never);
+    const wrapper = made.results[0].definitionId as string;
+    const root = made.state.components[wrapper].tree!.rootIds[0];
+    const s = applyOperations(made.state, [
+      { type: 'node.insert', owner: { kind: 'component', id: wrapper }, parentId: root, definitionId: hero.definitionId } as never
+    ]).state;
+    const file = (instrument: boolean) => generateProject(s, { instrument }).get(defFile(s.components[wrapper]))!;
+    expect(file(true)).toContain(JSON.stringify(CODE_ROOT_CLASS));
+    expect(file(false)).toBeDefined();
+    expect(file(false)).not.toContain(CODE_ROOT_CLASS);
   });
 
   it('starts a shift’s other axis at zero beneath every rule, and lets the two axes of one size compose', () => {
