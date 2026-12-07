@@ -29,7 +29,7 @@ const ENTRY = [
   'const { state, role, paused } = window.project;',
   "const readOnly = role === 'copy-editor' ? { reason: paused ? 'The host is reconnecting.' : COPY_ONLY_REASON, canUnlock: false, copyOnly: { props: window.grant, paused } } : undefined;",
   "flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase: 'admitted', joinId: 'j1', role }, snapshot: { workspaceKey: remoteOpening('j1'), revision: 1, state, ...(readOnly ? { readOnly } : {}) }, modal: { kind: 'find' } }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(FindReplaceModal, { initial: 'Acme' })));"
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(FindReplaceModal, window.project.props ?? { initial: 'Acme' })));"
 ].join('\n');
 
 /** The preload bridge: every call answers nothing. */
@@ -100,9 +100,9 @@ describe.skipIf(!browserInstalled)('Find and replace for a live session’s gues
     await browser?.close();
   }, 60_000);
 
-  const open = async (role: GuestRole, paused = false) => {
+  const open = async (role: GuestRole, paused = false, props?: object) => {
     const state = site();
-    const data = JSON.stringify({ state, role, paused }).replace(/</g, '\\u003c');
+    const data = JSON.stringify({ state, role, paused, props }).replace(/</g, '\\u003c');
     const grant = JSON.stringify(copyEditableProps(state));
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
@@ -132,6 +132,18 @@ describe.skipIf(!browserInstalled)('Find and replace for a live session’s gues
   afterEach(async () => {
     await context?.close();
     expect(errors).toEqual([]);
+  });
+
+  it('opens a sample contact’s Replace everywhere ready to type the replacement, and its Find on pages in find mode (#4113)', async () => {
+    await open('collaborator', false, { initial: 'hello@example.com', sample: 'email', replace: true });
+    await expect.poll(() => page.getByLabel('Replace with').count()).toBe(1);
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('placeholder'))).toBe('The new words');
+    await page.close();
+    page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    await open('collaborator', false, { initial: 'hello@example.com', sample: 'email' });
+    expect(await page.getByLabel('Replace with').count()).toBe(0);
+    await expect(page.getByLabel('Find', { exact: true })).toBeFocused();
   });
 
   it('lets a copy editor replace the words of a page’s own text, and holds the rest for the host', async () => {

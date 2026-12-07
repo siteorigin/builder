@@ -631,7 +631,7 @@ function VisitorReview({
                                 className="btn btn-sm"
                                 disabled={disabled}
                                 aria-describedby={nameId}
-                                onClick={() => setState({ modal: { kind: 'find', query: g.value, sample: g.kind } })}
+                                onClick={() => setState({ modal: { kind: 'find', query: g.value, sample: g.kind, replace: true } })}
                               >
                                 {g.identity ? 'Replace on pages…' : 'Replace everywhere…'}
                               </button>

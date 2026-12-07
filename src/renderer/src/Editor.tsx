@@ -1691,7 +1691,7 @@ export function Editor() {
       {modal?.kind === 'export' && <ExportModal />}
       {modal?.kind === 'handover' && modal.opening === opening && <HandoverCard />}
       {modal?.kind === 'cmdk' && <CommandMenu />}
-      {modal?.kind === 'find' && <FindReplaceModal initial={modal.query} sample={modal.sample} />}
+      {modal?.kind === 'find' && <FindReplaceModal initial={modal.query} sample={modal.sample} replace={modal.replace} />}
       {modal?.kind === 'source' && <SourceModal definitionId={modal.definitionId} />}
       {modal?.kind === 'code-workspace' && <CodeWorkspace start={modal.file ? { kind: 'file', path: modal.file } : undefined} />}
       {modal?.kind === 'page-source' && <PageSourceModal pageId={modal.pageId} />}
