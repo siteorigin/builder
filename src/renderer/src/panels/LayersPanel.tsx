@@ -1069,8 +1069,11 @@ export function LayersPanel() {
     el instanceof HTMLElement ? (el.closest<HTMLElement>('[role="treeitem"]') ?? el) : (el.returnTo ?? rowFor(fallback));
   /** A follow-on menu (Move within…, Move into…, Move to page…, Wrap in…) opens where the menu it came from did: beside
    *  the sidebar level with the row or the selection bar, or at the pointer. */
-  const anchorFor = (el: HTMLElement | { x: number; y: number; returnTo?: HTMLElement }) => (): Anchor =>
-    el instanceof HTMLElement ? besideRow(el) : el;
+  const anchorFor = (el: HTMLElement | { x: number; y: number; returnTo?: HTMLElement }) => {
+    // A row an AI run or a change on disk took away while its menu was open keeps where the menu opened.
+    const first = el instanceof HTMLElement ? besideRow(el) : el;
+    return (): Anchor => (el instanceof HTMLElement && el.isConnected ? besideRow(el) : first);
+  };
 
   /** "Move … to the end of": every container and slot it can go into, each with its kind's icon. */
   const destinationMenu = (
