@@ -5,6 +5,16 @@ import type { DraftCopy } from './draft-copies';
 import type { EndpointDelete, EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse, EndpointWrite } from './endpoints';
 import type { EndpointEnvironment, EndpointVariableChange, PublicEnvResult } from './endpoint-env';
 import type { ShopifyChange, ShopifyDraft, ShopifyEndpointsChange, ShopifySaved, ShopifyStatus, ShopifyTestOutcome } from './shopify-setup';
+import type {
+  MediaHostChange,
+  MediaHostDiscovered,
+  MediaHostDiscoverRequest,
+  MediaHostDraft,
+  MediaHostList,
+  MediaHostListing,
+  MediaHostSaved,
+  MediaHostUploaded
+} from './media-hosts';
 import type { ShopifyBinding } from './shopify/connection';
 import type { KeptFrame, KeptPageInfo, KeptPlace } from './kept-page';
 import type { PerformanceStatus } from './performance';
@@ -3721,6 +3731,28 @@ export interface BuilderApi {
     shopifyTest(request: { draft?: ShopifyDraft }, opening: string): Promise<ShopifyTestOutcome>;
     /** End the test under way. */
     shopifyCancel(): Promise<void>;
+    /** The project's external media hosts (#4643): R2, Bunny and S3 buckets, never with a secret. */
+    mediaHosts(opening: string): Promise<MediaHostList>;
+    /** The buckets (R2) or zones (Bunny) a token reaches, each by a candidate ID to connect with: the token is not kept. */
+    mediaHostDiscover(request: MediaHostDiscoverRequest, opening: string): Promise<MediaHostDiscovered>;
+    /** Call off the media host calls of `kind` under way, or all of them. */
+    mediaHostCancel(kind?: 'discover' | 'save' | 'transfer'): Promise<void>;
+    /** Connect the project to a bucket or zone, once it has listed its top with the credentials. The keys never come back. */
+    mediaHostSave(request: { draft: MediaHostDraft }, opening: string): Promise<MediaHostSaved>;
+    /** Disconnect a media host: nothing at the host changes. */
+    mediaHostRemove(request: { id: string }, opening: string): Promise<{ ok: true } | { ok: false; message: string }>;
+    /** The folders and files in a folder of a media host ("" for the top), and whether the list was cut short. */
+    mediaHostList(request: { id: string; folder: string }, opening: string): Promise<MediaHostListing>;
+    /** Make a folder named `name` in `folder`. */
+    mediaHostCreateFolder(request: { id: string; folder: string; name: string }, opening: string): Promise<MediaHostChange>;
+    /** Upload files (at most 100) into `folder`: the ones at `paths` (pathForFile), or those chosen in a chooser without them. */
+    mediaHostUpload(request: { id: string; folder: string; paths?: string[] }, opening: string): Promise<MediaHostUploaded>;
+    /** Replace the file at `key` with one of the same type: the one at `path`, or one chosen without it. */
+    mediaHostReplace(request: { id: string; key: string; path?: string }, opening: string): Promise<MediaHostChange>;
+    /** Rename the file at `key` to `name`, in its folder. */
+    mediaHostRename(request: { id: string; key: string; name: string }, opening: string): Promise<MediaHostChange>;
+    /** Remove the file at `key`. */
+    mediaHostDelete(request: { id: string; key: string }, opening: string): Promise<MediaHostChange>;
     /** Connect the site to the store `draft` names once a test of it passes; another store gets a new connection ID. */
     shopifySave(request: { draft: ShopifyDraft }, opening: string): Promise<ShopifySaved>;
     /** Disconnect the site from its store, with the endpoints installed for it while they are unchanged. */

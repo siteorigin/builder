@@ -64,6 +64,7 @@ const { createSecretStore } = await import('../../src/main/sources/secrets');
 const { createHostingCredentialStore } = await import('../../src/main/hosting/credentials');
 const { createWebServerCredentialStore } = await import('../../src/main/hosting/web-server-credentials');
 const { createRemoteCredentialStore } = await import('../../src/main/remote/credentials');
+const { createMediaHostStore } = await import('../../src/main/media-hosts/store');
 const { CREDENTIAL_STEMS, isPrivateFileName } = await import('../../src/main/project/private-files');
 const { createSiteOriginSession } = await import('../../src/main/siteorigin-session');
 const { createEditorialKeyStore, newOwnerKeys } = await import('../../src/main/editorial/keys');
@@ -79,7 +80,8 @@ const SID = `sid_${'Q7'.repeat(21)}x`;
 const ADMIN = 'mbx_admin_7Hq2Lw9Zp4Rt6Ux8Kd3';
 const OWNER = await newOwnerKeys();
 const MAILBOX = newId();
-const SECRETS = [KEY, SOURCE, HOST, PASSWORD, GIT, SID, ADMIN, OWNER.encryption.privateKey, OWNER.signing.privateKey];
+const MEDIA = 'bunny-zone-password-5e1f';
+const SECRETS = [KEY, SOURCE, HOST, PASSWORD, GIT, SID, MEDIA, ADMIN, OWNER.encryption.privateKey, OWNER.signing.privateKey];
 const BINDING = `hb_${'0'.repeat(24)}`;
 const REMOTE = `rb_${'0'.repeat(24)}`;
 
@@ -112,6 +114,9 @@ const hosting = (renew?: Parameters<typeof createHostingCredentialStore>[1]) =>
   createHostingCredentialStore(() => at('hosting-credentials.json'), renew);
 const web = () => createWebServerCredentialStore(() => at('web-server-credentials.json'));
 const remote = () => createRemoteCredentialStore(() => at('remote-credentials.json'));
+const media = () => createMediaHostStore(() => at('media-host-credentials.json'));
+const mediaOwner = { projectId: 'p1', dir: '/site' };
+const mediaPlace = { provider: 'bunny', label: 'z', publicBaseUrl: null, zone: 'z', storageHost: 'storage.bunnycdn.com' } as const;
 // The free SiteOrigin AI tier's session (#3865): its installation secret, read and written as the session does.
 const free = () =>
   createSiteOriginSession({
@@ -132,6 +137,7 @@ async function saveAll() {
   await hosting().connect('vercel', 'Me', { kind: 'token', token: HOST });
   await web().set(BINDING, webOwner, { password: PASSWORD });
   await remote().set(REMOTE, remoteOwner, { username: 'me', token: GIT });
+  await media().save(mediaOwner, mediaPlace, { password: MEDIA });
   await writeCredentialFile(at('siteorigin-ai-session.json'), JSON.stringify({ installations: { 'https://ai.siteorigin.com': SID } }));
   await editorial().enroll(workingCopy(), { mailboxId: MAILBOX, relay: 'https://siteorigin.link', admin: ADMIN, owner: OWNER });
 }
@@ -143,6 +149,7 @@ async function readAll() {
     host: (await hosting().values())[0],
     web: (await web().resolve(BINDING, webOwner))?.password,
     git: (await remote().resolve(REMOTE, remoteOwner))?.token,
+    media: (await media().values())[0],
     free: (await free().secrets())[0],
     editorial: (await editorial().authority(workingCopy()))?.admin
   };

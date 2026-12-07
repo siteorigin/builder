@@ -189,6 +189,7 @@ import { AssetCoordinator } from './controller/assets';
 import { LibraryCoordinator } from './controller/library';
 import { PostsImport } from './controller/posts-import';
 import { SourceCoordinator } from './controller/sources';
+import { MediaHostCoordinator } from './controller/media-hosts';
 export { resourcesDir, isInside } from './controller/shared';
 export { BAD_SOURCE_EXPORT_OPTIONS, sourceExportOptions, publicEnvMissingNote, unredirectedAddress } from './controller/export';
 export type { SourceExportOptions } from './controller/export';
@@ -453,6 +454,8 @@ export class Controller {
   private readonly posts: PostsImport;
   /** The project's external sources and their syncs (controller/sources.ts). */
   private readonly sources: SourceCoordinator;
+  /** The project's external media hosts: R2, Bunny and S3 buckets (controller/media-hosts.ts). */
+  private readonly media: MediaHostCoordinator;
 
   constructor(private getWindow: () => BrowserWindow | null) {
     const context = this.coordinatorContext();
@@ -473,6 +476,7 @@ export class Controller {
     this.library = peers.library = new LibraryCoordinator(context, peers);
     this.posts = peers.posts = new PostsImport(context, peers);
     this.sources = peers.sources = new SourceCoordinator(context, peers);
+    this.media = peers.media = new MediaHostCoordinator(context, peers);
   }
 
   /** What the coordinators see of this controller (controller/context.ts), read live. */
@@ -1372,6 +1376,54 @@ export class Controller {
   // ---------------------------------------------------------------------------
   // The site's Shopify connection (controller/shopify.ts)
   // ---------------------------------------------------------------------------
+
+  // ---------------------------------------------------------------------------
+  // External media hosts (controller/media-hosts.ts, #4643)
+  // ---------------------------------------------------------------------------
+
+  mediaHosts(opening: unknown) {
+    return this.media.mediaHosts(opening);
+  }
+
+  mediaHostDiscover(request: unknown, opening: unknown) {
+    return this.media.mediaHostDiscover(request, opening);
+  }
+
+  mediaHostCancel(kind: unknown) {
+    return this.media.mediaHostCancel(kind);
+  }
+
+  mediaHostSave(request: unknown, opening: unknown) {
+    return this.media.mediaHostSave(request, opening);
+  }
+
+  mediaHostRemove(request: unknown, opening: unknown) {
+    return this.media.mediaHostRemove(request, opening);
+  }
+
+  mediaHostList(request: unknown, opening: unknown) {
+    return this.media.mediaHostList(request, opening);
+  }
+
+  mediaHostCreateFolder(request: unknown, opening: unknown) {
+    return this.media.mediaHostCreateFolder(request, opening);
+  }
+
+  mediaHostUpload(request: unknown, opening: unknown) {
+    return this.media.mediaHostUpload(request, opening);
+  }
+
+  mediaHostReplace(request: unknown, opening: unknown) {
+    return this.media.mediaHostReplace(request, opening);
+  }
+
+  mediaHostRename(request: unknown, opening: unknown) {
+    return this.media.mediaHostRename(request, opening);
+  }
+
+  mediaHostDelete(request: unknown, opening: unknown) {
+    return this.media.mediaHostDelete(request, opening);
+  }
 
   shopifyStatus(opening: unknown): Promise<{ ok: true; status: ShopifyStatus } | { ok: false; message: string }> {
     return this.shopify.shopifyStatus(opening);

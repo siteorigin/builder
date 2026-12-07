@@ -196,6 +196,7 @@ const LABELS: Record<string, string> = {
   'remote-credentials': 'Your saved publishing credentials',
   'hosting-credentials': 'Your saved hosting connections',
   'web-server-credentials': 'Your saved web server passwords',
+  'media-host-credentials': 'Your saved media host connections',
   'siteorigin-ai-session': 'Your SiteOrigin AI session',
   'editorial-keys': 'Your contributor link keys'
 };

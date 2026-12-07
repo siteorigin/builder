@@ -26,6 +26,7 @@ import type { AssetCoordinator } from './assets';
 import type { LibraryCoordinator } from './library';
 import type { PostsImport } from './posts-import';
 import type { SourceCoordinator } from './sources';
+import type { MediaHostCoordinator } from './media-hosts';
 import type { ComponentThumbs } from '../runtime/component-thumbs';
 import type { TurnCaptures } from '../runtime/ai-turn-captures';
 import type { LiveHostManager } from '../live/host';
@@ -149,4 +150,5 @@ export interface Coordinators {
   library: LibraryCoordinator;
   posts: PostsImport;
   sources: SourceCoordinator;
+  media: MediaHostCoordinator;
 }

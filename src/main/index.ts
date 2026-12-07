@@ -2124,6 +2124,18 @@ function registerIpc() {
   handle('project:endpointEnvironment', (opening: unknown) => controller.endpointEnvironment(opening));
   handle('project:changeEndpointVariable', (change: unknown, opening: unknown) => controller.changeEndpointVariable(change, opening));
   handle('project:reloadEndpointEnvironment', (opening: unknown) => controller.reloadEndpointEnvironment(opening));
+  // External media hosts (#4643): every argument is checked in the controller, and no secret is ever sent back.
+  handle('project:mediaHosts', (opening: unknown) => controller.mediaHosts(opening));
+  handle('project:mediaHostDiscover', (request: unknown, opening: unknown) => controller.mediaHostDiscover(request, opening));
+  handle('project:mediaHostCancel', (kind: unknown) => controller.mediaHostCancel(kind));
+  handle('project:mediaHostSave', (request: unknown, opening: unknown) => controller.mediaHostSave(request, opening));
+  handle('project:mediaHostRemove', (request: unknown, opening: unknown) => controller.mediaHostRemove(request, opening));
+  handle('project:mediaHostList', (request: unknown, opening: unknown) => controller.mediaHostList(request, opening));
+  handle('project:mediaHostCreateFolder', (request: unknown, opening: unknown) => controller.mediaHostCreateFolder(request, opening));
+  handle('project:mediaHostUpload', (request: unknown, opening: unknown) => controller.mediaHostUpload(request, opening));
+  handle('project:mediaHostReplace', (request: unknown, opening: unknown) => controller.mediaHostReplace(request, opening));
+  handle('project:mediaHostRename', (request: unknown, opening: unknown) => controller.mediaHostRename(request, opening));
+  handle('project:mediaHostDelete', (request: unknown, opening: unknown) => controller.mediaHostDelete(request, opening));
   // Site settings > Shopify (#3218): every argument is checked in the controller, which tests a store in this process.
   handle('project:shopifyStatus', (opening: unknown) => controller.shopifyStatus(opening));
   handle('project:shopifyTest', (request: unknown, opening: unknown) => controller.shopifyTest(request, opening));
