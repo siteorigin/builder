@@ -41,15 +41,18 @@ const OUT_OF_DATE = new Set(['CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID']);
 const WRONG_NAME = 'ERR_TLS_CERT_ALTNAME_INVALID';
 
 /** A hostname the certificate names, if one can be read from it and is not a wildcard, for the author to try instead. */
-export function certificateHostName(cert: Pick<PeerCertificate, 'subjectaltname' | 'subject'>): string | undefined {
+export function certificateHostName(cert: Pick<PeerCertificate, 'subjectaltname' | 'subject'>, entered = ''): string | undefined {
   const names = (cert.subjectaltname ?? '')
     .split(',')
     .map((n) => n.trim())
     .filter((n) => n.startsWith('DNS:'))
     .map((n) => n.slice(4));
-  const cn = cert.subject?.CN;
-  if (typeof cn === 'string') names.push(cn);
-  return names.find((n) => /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i.test(n) && n.includes('.'));
+  // The common name only counts for a certificate with no alternative names, as in Node's own check.
+  if (!names.length) {
+    const cn: unknown = cert.subject?.CN;
+    for (const n of Array.isArray(cn) ? cn : [cn]) if (typeof n === 'string') names.push(n);
+  }
+  return names.find((n) => n.toLowerCase() !== entered.toLowerCase() && /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i.test(n) && n.includes('.'));
 }
 
 /** The message for a certificate that does not verify, which for one issued to another name says what to enter instead. */
@@ -60,7 +63,7 @@ export function untrustedCertificateMessage(
   cert: Pick<PeerCertificate, 'subjectaltname' | 'subject'>
 ): string {
   if (reason !== WRONG_NAME) return `The certificate of the server at ${where} does not verify (${reason}).`;
-  const name = certificateHostName(cert);
+  const name = certificateHostName(cert, host);
   return (
     `The certificate of the server at ${where} was not issued for ${host}, so it does not verify (${reason}). ` +
     `On shared hosting the certificate is usually issued for the hosting server's own hostname, which your host gives you or cPanel shows, so enter that as the FTPS host instead of your domain.` +

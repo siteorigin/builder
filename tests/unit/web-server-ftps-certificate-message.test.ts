@@ -23,6 +23,11 @@ describe('FTPS certificate messages', () => {
   it('falls back to the common name', () => {
     expect(certificateHostName(cert(undefined, 'server1.host.net'))).toBe('server1.host.net');
   });
+  it('never suggests the host that was entered, and reads a common name array only without alternative names', () => {
+    expect(certificateHostName(cert('DNS:example.com, DNS:*.example.com'), 'example.com')).toBeUndefined();
+    expect(certificateHostName(cert('DNS:a.host.net', 'b.host.net'))).toBe('a.host.net');
+    expect(certificateHostName({ subject: { CN: ['x', 'srv.host.net'] } } as never)).toBe('srv.host.net');
+  });
   it('keeps other failures worded as before', () => {
     expect(untrustedCertificateMessage('h:21', 'h', 'SELF_SIGNED_CERT_IN_CHAIN', cert())).toBe(
       'The certificate of the server at h:21 does not verify (SELF_SIGNED_CERT_IN_CHAIN).'
