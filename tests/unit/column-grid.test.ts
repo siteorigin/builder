@@ -3,7 +3,7 @@
  * preview width (its widest content, its margin to the window's edge as the gutter too), 12, 8 or 4 of them by the
  * width; every size can be set instead, and settings read back from storage keep only what is valid.
  */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   autoColumns,
   COLUMN_GRID_DEFAULTS,
@@ -13,6 +13,7 @@ import {
   type ColumnGridSettings
 } from '../../src/renderer/src/lib/column-grid';
 import { VIEWPORT_PRESETS } from '@shared/styles';
+import { gridFill } from '../../src/renderer/src/panels/canvas/ColumnGridOverlay';
 
 const settings = (over: Partial<ColumnGridSettings> = {}): ColumnGridSettings => ({ ...COLUMN_GRID_DEFAULTS, ...over });
 const site = { content: 1200, gutter: 40 };
@@ -89,5 +90,48 @@ describe('the column grid', () => {
       opacity: COLUMN_GRID_DEFAULTS.opacity,
       numbers: false
     });
+  });
+});
+
+describe('the column grid’s colour', () => {
+  it('tints each column with the colour at the opacity set', () => {
+    expect(gridFill('#ff4d6d', 0.12)).toBe('rgb(255 77 109 / 0.12)');
+    expect(gridFill('#000000', 1)).toBe('rgb(0 0 0 / 1)');
+    expect(gridFill('#0a0b0c', 1 / 3)).toBe('rgb(10 11 12 / 0.333)');
+  });
+});
+
+describe('the column grid’s settings on this computer', () => {
+  const kept = new Map<string, string>();
+  let store: typeof import('../../src/renderer/src/store');
+  beforeAll(async () => {
+    // The renderer's store reads the preload bridge, and its saved settings, as it loads.
+    vi.stubGlobal('window', {
+      builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } },
+      addEventListener: () => {},
+      removeEventListener: () => {}
+    });
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => void kept.set(k, v),
+      removeItem: (k: string) => void kept.delete(k)
+    });
+    kept.set('siteorigin.columnGrid', JSON.stringify({ columns: 6, color: 'not a colour' }));
+    store = await import(/* @vite-ignore */ '../../src/renderer/src/store');
+  });
+
+  it('start from what was kept, valid parts only, with the grid itself off', () => {
+    expect(store.getState().columnGrid).toEqual({ ...COLUMN_GRID_DEFAULTS, columns: 6 });
+    expect(store.getState().columnGridShown).toBe(false);
+  });
+
+  it('are kept as they change, cleaned of anything out of range', () => {
+    store.setColumnGrid({ gutter: 16, opacity: 400, numbers: true });
+    const now = { ...COLUMN_GRID_DEFAULTS, columns: 6, gutter: 16, opacity: 100, numbers: true };
+    expect(store.getState().columnGrid).toEqual(now);
+    expect(JSON.parse(kept.get('siteorigin.columnGrid')!)).toEqual(now);
+    // Emptied back to the site's own.
+    store.setColumnGrid({ columns: null, gutter: null });
+    expect(store.getState().columnGrid).toMatchObject({ columns: null, gutter: null });
   });
 });

@@ -222,6 +222,36 @@
     overflow: hidden;
     border-radius: 6px;
   }
+  /* The column grid (#4514), under everything else drawn on the page: tinted bands the height of the frame, in the
+     author's colour whatever the system's colours, and a number at the top of each when asked for. */
+  .ov-grid {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    forced-color-adjust: none;
+  }
+  .ov-grid-col {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+  }
+  .ov-grid-num {
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    translate: -50% 0;
+    min-width: 16px;
+    height: 16px;
+    padding-inline: 4px;
+    border-radius: var(--r-xs);
+    font-size: 10px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 16px;
+    text-align: center;
+    color: #fff;
+    background: var(--grid-ink);
+  }
   .ov-box {
     position: absolute;
     pointer-events: none;

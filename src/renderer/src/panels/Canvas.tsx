@@ -232,6 +232,8 @@ import { editDescKey, frameTextFocus, inlineEdit, type PendingTextEdit } from '.
 import { hairlineBox } from './canvas/hairline';
 import { canvasDraftBase, canvasView, releaseCanvasDrafts, restoreSeen, setLiveCanvasDrafts } from '../lib/canvas-drafts';
 import { SelectionChip } from './canvas/SelectionChrome';
+import { ColumnGridOverlay } from './canvas/ColumnGridOverlay';
+import { columnGridLayout, type SiteContainer } from '../lib/column-grid';
 import { moveAxis, type MoveAxis } from './canvas/move-direction';
 import { CanvasChrome } from './canvas/CanvasChrome';
 import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
@@ -1062,6 +1064,31 @@ export function Canvas() {
     // Said again to every page the frame loads or arrives at (formsView counts those), and after every change it shows.
   }, [emptyPage, emptyRoom, frameReady, pageId, formsView, snapshot?.revision, applied]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The column grid (#4514): drawn over the page in Edit from the site's container sizes, as the page works them out at
+  // its width. The page watches them while the grid is wanted and says them again whenever they change. Each watch is
+  // numbered, the page answering with the number it was last given, so sizes from an earlier watch (a page since left,
+  // a frame since restarted) are never drawn. A watch is started again for each page the frame loads or arrives at.
+  const gridShown = useStore((s) => s.columnGridShown);
+  const gridSettings = useStore((s) => s.columnGrid);
+  const gridWanted = gridShown && mode === 'edit' && frameReady && !!url && !studioView;
+  const gridWatch = useRef(0);
+  const gridAsked = useRef(false);
+  const [gridSizes, setGridSizes] = useState<(SiteContainer & { width: number }) | null>(null);
+  useEffect(() => {
+    setGridSizes(null);
+    if (!gridWanted) {
+      if (gridAsked.current) post('columnGrid', { on: false });
+      gridAsked.current = false;
+      return;
+    }
+    gridAsked.current = true;
+    post('columnGrid', { on: true, watch: ++gridWatch.current });
+  }, [gridWanted, formsView, session]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Said when it is turned on or off in Edit, where it shows (its key and Zoom's menu work there only).
+  const gridSaid = useTransitionAnnouncement(gridShown, (_, now) =>
+    getState().mode !== 'edit' ? null : now ? 'Column grid shown.' : 'Column grid hidden.'
+  );
+
   /** What the frame of the current session shows, as it last reported (null before it reported a page). */
   const viewNow = () => (frameView.current.session === session ? frameView.current.view : null);
   const post = (type: string, payload: unknown = {}) => postToFrame(frameRef.current, origin, session, type, payload, viewNow());
@@ -1850,8 +1877,18 @@ export function Canvas() {
     viewNow,
     visit,
     visitorAt,
-    shareCursorAt
+    shareCursorAt,
+    columnGridMeasured
   });
+
+  /** The page's sizes for the column grid (#4514): kept only for the watch asked for last, and only as sizes. */
+  function columnGridMeasured(p: Record<string, unknown>) {
+    if (!gridAsked.current || p.watch !== gridWatch.current) return;
+    const size = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100_000 ? v : null);
+    const width = size(p.width);
+    if (width === null || width === 0) return;
+    setGridSizes({ width, content: size(p.content), gutter: size(p.gutter) });
+  }
 
   /**
    * The page reported where the pointer is (#4645): told to the others in the live session as a place on the page the
@@ -4448,6 +4485,13 @@ export function Canvas() {
    * again for each change without the rest of the canvas (#3885). Bound again on each render of the canvas, so it
    * reads that render's state.
    */
+  // The column grid as the page's sizes lay it out at the frame's width (#4514). Sizes the page measured at another width
+  // (it has not caught up with a new preview width yet) are not drawn, except while the frame is being dragged wider or
+  // narrower, when they are a frame behind at most. Never over a page that is opening or the picture standing in for one.
+  const gridLayout =
+    gridWanted && gridSizes && !staleFrame && !keptShown && !outlined && (!!resizing || Math.round(gridSizes.width) === viewport)
+      ? columnGridLayout(viewport, gridSettings, gridSizes)
+      : null;
   const chrome = ({ hover, rects, spacing, slots: slotRects, marks: markBoxes, empty: emptyArea, stylePart }: OverlayState) => {
     // The page's report must be for this selection: one from before it changed measured something else.
     // A code component's marked part has no spacing handles: a report for its placement is never one for the part.
@@ -4780,6 +4824,17 @@ export function Canvas() {
               the canvas without passing through every link on the page. Drawn over it all the same (its z-index). */}
           <div className={`overlay-layer${inkPaged ? ' paged' : ''}`}>
             <div className="overlay-clip">
+              {/* The column grid (#4514), under everything else: the page's chrome is drawn over it. */}
+              {gridLayout && (
+                <ColumnGridOverlay
+                  layout={gridLayout}
+                  color={gridSettings.color}
+                  opacity={gridSettings.opacity}
+                  numbers={gridSettings.numbers}
+                  scale={z}
+                  snap={snap}
+                />
+              )}
               {/* The others in a live session, under everything of the editor's own. */}
               {!staleFrame && peerMarks.marks.length > 0 && marksOnFrame() && (
                 <PeerMarks marks={peerMarks.marks} boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />
@@ -5368,6 +5423,9 @@ export function Canvas() {
         )}
         <p className="sr-only" role="status">
           {layoutSaid}
+        </p>
+        <p className="sr-only" role="status">
+          {gridSaid}
         </p>
         {/* Said once when a page with forms opens, for an author whose focus stays in the page and never meets the panel. */}
         <p className="sr-only" role="status">

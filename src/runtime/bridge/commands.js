@@ -52,6 +52,7 @@ import { surroundingsOf } from './surroundings.js';
 import { FORCE_STATES, setForced } from './forced-states.js';
 import { startReplay, stopReplay } from './replay.js';
 import { reportHistory } from './reporting.js';
+import { columnGridMessage } from './column-grid.js';
 
 /** The id of the editor's page request on its way, if any (see the navigate message). */
 let navRequest = null;
@@ -463,6 +464,10 @@ export function installCommands() {
         );
         break;
       }
+      // The editor's column grid (#4514): the site's container sizes, sent while it draws the grid.
+      case 'columnGrid':
+        columnGridMessage(m.payload);
+        break;
       // A spacing drag: shown while it moves, handed to the saved change after it, or put back.
       case 'spacingPreview': {
         const drag = String(m.payload.drag || '');

@@ -218,6 +218,8 @@ export interface BridgeContext {
   visitorAt: (at: FrameEntry) => void;
   /** The page reported where the pointer is, or that it left (#4645): for the others in a live session. */
   shareCursorAt: (p: Record<string, unknown>) => void;
+  /** The page reported the site's container sizes at its width, for the column grid (#4514). */
+  columnGridMeasured: (p: Record<string, unknown>) => void;
 }
 
 /**
@@ -328,7 +330,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       viewNow,
       visit,
       visitorAt,
-      shareCursorAt
+      shareCursorAt,
+      columnGridMeasured
     } = ctx;
     const handle = (m: BridgeMessage, unmeasured: boolean, held?: HeldPick) => {
       const s = getState();
@@ -636,6 +639,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         }
         case 'cursor':
           shareCursorAt(p);
+          break;
+        // Matched to the watch that asked for it, whatever the page's revision: sizes are sent only when they change.
+        case 'columnGridMeasured':
+          columnGridMeasured(p);
           break;
         case 'rects': {
           if (perfOn) {
