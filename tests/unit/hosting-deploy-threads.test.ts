@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { HOSTING_CANCELLED } from '@shared/hosting';
-import { DeployMemo, deployManifest, setDeployFileRunner, type DeployFileRunner } from '../../src/main/hosting/publish';
+import { DeployMemo, deployManifest, onMainProcess, setDeployFileRunner, type DeployFileRunner } from '../../src/main/hosting/publish';
 import { deployFileWork, type DeployFileOutput } from '../../src/main/hosting/deploy-scan';
 import { createThreadPool, spawnThread, ThreadTaskError, type ThreadPool } from '../../src/main/thread-pool';
 import type deployFile from '../../src/main/thread-tasks/deploy-file';
@@ -221,5 +221,36 @@ describe('a few files at once', () => {
     change(root);
     release();
     await expect(listed).rejects.toThrow('about/index.html changed after the website was checked, so it was not uploaded.');
+  });
+
+  it('does one file at a time on the main process, though one waiting its turn is called off', async () => {
+    const started: string[] = [];
+    let releaseA!: () => void;
+    const a = new Promise<void>((done) => (releaseA = done));
+    const job = (name: string, signal: AbortSignal, hold?: Promise<void>) =>
+      onMainProcess({
+        bytes: 1,
+        signal,
+        prepare: async () => {
+          started.push(name);
+          await hold;
+          const bytes = new Uint8Array(new TextEncoder().encode(name));
+          return { value: { bytes, length: bytes.length, path: `${name}.txt`, values: [], limit: 1, sha1: false, hint: null } };
+        }
+      });
+    const b = new AbortController();
+    const first = job('a', new AbortController().signal, a);
+    const second = job('b', b.signal);
+    const third = job('c', new AbortController().signal);
+    second.catch(() => undefined);
+    while (!started.includes('a')) await new Promise((done) => setTimeout(done, 5));
+    b.abort();
+    await new Promise((done) => setTimeout(done, 30));
+    expect(started).toEqual(['a']);
+    releaseA();
+    await first;
+    await third;
+    await expect(second).rejects.toBeDefined();
+    expect(started).toEqual(['a', 'c']);
   });
 });

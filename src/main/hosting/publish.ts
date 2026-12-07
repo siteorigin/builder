@@ -175,7 +175,7 @@ let mainLane: Promise<unknown> = Promise.resolve();
  * much for their memory, or a thread that failed). One file at a time, whatever asks, as the listing always read them
  * here, so a few large files never sit in memory together.
  */
-const onMainProcess: DeployFileRunner = (run) => {
+export const onMainProcess: DeployFileRunner = (run) => {
   const signal = run.signal ?? new AbortController().signal;
   const work = async () => {
     if (signal.aborted) throw signal.reason;
@@ -183,16 +183,22 @@ const onMainProcess: DeployFileRunner = (run) => {
     if (signal.aborted) throw signal.reason;
     return deployFileWork(value);
   };
-  const done = mainLane.then(work, work);
-  // The next file waits for this one to end, or to be called off: a read that hangs never holds up a later publish.
-  mainLane = new Promise<void>((free) => {
-    done.then(
-      () => free(),
-      () => free()
-    );
-    if (signal.aborted) free();
-    else signal.addEventListener('abort', () => free(), { once: true });
-  });
+  const before = mainLane;
+  const done = before.then(work, work);
+  // The next file waits for those before it, then for this one to end or be called off: a read that hangs never holds
+  // up a later publish, and a file called off while it waits never lets the next past one still being read.
+  mainLane = before.then(
+    () =>
+      new Promise<void>((free) => {
+        if (signal.aborted) return free();
+        const listening = addAbortListener(signal, () => free());
+        const end = () => {
+          listening[Symbol.dispose]();
+          free();
+        };
+        done.then(end, end);
+      })
+  );
   return done;
 };
 
