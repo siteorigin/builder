@@ -76,10 +76,9 @@ import { AssetsPanel } from './panels/AssetsPanel';
 import { ComponentsPanel } from './panels/ComponentsPanel';
 import { cardToReturnTo, closeComponentPreview, componentPreviewShown } from './lib/component-open';
 import { Inspector } from './panels/Inspector';
-import { focusName } from './panels/inspector/reveal';
 import { SiteStyles } from './panels/SiteStyles';
 import { HandoverCard, useHandoverWelcome } from './components/HandoverCard';
-import { dismissTooltip, Tooltip } from './components/Tooltip';
+import { dismissTooltip, quietFocus, Tooltip } from './components/Tooltip';
 import { usePublishingRecovery } from './lib/publishing-recovery';
 import { Chat } from './panels/Chat';
 import { SettingsModal } from './panels/SettingsModal';
@@ -216,8 +215,15 @@ function leaveDefinitionMode() {
   const card = d.studio ? cardToReturnTo(d.definitionId) : null;
   if (d.studio) leaveStudioToEdit();
   else setState({ definitionMode: null, pageId: d.returnPageId, selection: placementToReturnTo(d) });
-  // A placement selected again is named in the Inspector, where focus goes.
-  if (!card && getState().selection) return void focusName();
+  // A placement selected again is named in the Inspector, where focus goes; with the Inspector hidden, to the page switcher.
+  if (!card && getState().selection)
+    return void requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const name = document.querySelector<HTMLElement>('#dock-panel-inspect .insp-name h3');
+        if (name) quietFocus(name);
+        else document.querySelector<HTMLElement>('.toolbar button.toolbar-page')?.focus();
+      })
+    );
   requestAnimationFrame(() =>
     ((card?.isConnected ? card : null) ?? document.querySelector<HTMLElement>('.toolbar button.toolbar-page'))?.focus()
   );
