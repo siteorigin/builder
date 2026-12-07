@@ -6544,6 +6544,31 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await tab('Export files').getAttribute('aria-selected')).toBe('true');
   });
 
+  it('brings Client review pages’ first contents into view when it opens, asked for or toggled (#4210)', async () => {
+    const inView = () =>
+      page.evaluate(`(() => {
+        const box = document.querySelector('.client-review-pages legend')?.getBoundingClientRect();
+        const body = document.querySelector('.client-review-intro')?.getBoundingClientRect();
+        return !!box && !!body && body.top >= 0 && box.bottom <= innerHeight;
+      })()`);
+    for (const [width, height] of [
+      [1280, 800],
+      [1100, 900]
+    ]) {
+      await open(width, height, { ask: { kind: 'export', section: 'review' } });
+      await expect.poll(inView).toBe(true);
+      expect(await page.evaluate('document.activeElement?.classList.contains("client-review-toggle")')).toBe(true);
+      await page.context().close();
+      // Opened by its toggle, from the end of the dialog.
+      await open(width, height, { ask: { kind: 'export', tab: 'files' } });
+      const toggle = page.getByRole('button', { name: 'Client review pages' });
+      await toggle.scrollIntoViewIfNeeded();
+      await toggle.click();
+      await expect.poll(inView).toBe(true);
+      await page.context().close();
+    }
+  });
+
   it('never publishes to a target chosen for a full site, and says why', async () => {
     await open({ setup: "window.__binding = { ...window.__binding, mode: 'full' };" });
     await expect

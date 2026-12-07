@@ -379,6 +379,16 @@ function StartView() {
       >
         <Radio aria-hidden="true" /> Start live session
       </button>
+      <p className="share-hint share-review-hint">
+        No live session needed to show a client the site: save pictures of chosen pages as one file they can open on their own.{' '}
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost share-review-link"
+          onClick={() => setState({ shareOpen: false, modal: { kind: 'export', section: 'review' } })}
+        >
+          Client review pages…
+        </button>
+      </p>
     </div>
   );
 }
