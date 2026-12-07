@@ -7,8 +7,10 @@
  *
  * Only a file whose size and digest matched ever has its real name, which starts with the digest it was checked against
  * (storedName), so a tier is ready when every one of its files is there at its exact size, and a model pinned again to
- * other bytes of the same name and size is never taken for the one on disk. One download runs at a time: starting
- * another tier's pauses the one running.
+ * other bytes of the same name and size is never taken for the one on disk. Before a model is loaded its files are
+ * hashed again, once a run for each file as it is on disk (verified), so bytes damaged since never reach the engine:
+ * a file that no longer matches is deleted, for the next download to fetch again. One download runs at a time:
+ * starting another tier's pauses the one running.
  *
  * No electron import: the caller passes the fetch to use (Electron's net.fetch in the app, which follows the system's
  * proxy settings), so this is tested against a local server.
@@ -49,6 +51,8 @@ class Stopped extends Error {}
 export class DownloadProblem extends Error {}
 
 const PART = '.part';
+/** A file this code names in a tier's folder: a stored model file, or one being fetched. */
+const OWN_FILE = /^[0-9a-f]{16}-[^/\\]+$/;
 
 /** The name a checked file is kept under in its tier's folder: the start of its digest, then its own name. */
 export const storedName = (f: DictationFile): string => `${f.sha256.slice(0, 16)}-${f.name}`;
@@ -92,6 +96,8 @@ export class DictationModels {
   private active: { tier: DictationTier; abort: AbortController; done: Promise<DownloadOutcome> } | null = null;
   /** Bytes the running download has on disk, for its progress. */
   private received = 0;
+  /** Files hashed again this run and found to match, by path, with the size and time they had then. */
+  private checked = new Map<string, string>();
 
   constructor(opts: DictationModelsOptions) {
     this.root = opts.root;
@@ -141,13 +147,43 @@ export class DictationModels {
     return Object.fromEntries(DICTATION_TIERS.map((t, i) => [t, all[i]])) as Record<DictationTier, DictationModelStatus>;
   }
 
-  /** One ready tier's files by role, or null while it is not ready. */
+  /**
+   * One ready tier's files by role, or null while it is not ready. Each file is hashed again the first time it is asked
+   * for as it is on disk; one that no longer matches is deleted, leaving the tier to be downloaded again.
+   */
   async paths(tier: DictationTier): Promise<Record<DictationFile['role'], string> | null> {
     if ((await this.status(tier)).state !== 'ready') return null;
+    let damaged = false;
+    for (const f of this.files[tier]) if (!(await this.verified(f, join(this.folder(tier), storedName(f))))) damaged = true;
+    if (damaged) {
+      this.onChange(tier, await this.status(tier));
+      return null;
+    }
     return Object.fromEntries(this.files[tier].map((f) => [f.role, join(this.folder(tier), storedName(f))])) as Record<
       DictationFile['role'],
       string
     >;
+  }
+
+  /** Whether the file at `path` is still the bytes `f` pins: hashed once for each size and time it has. */
+  private async verified(f: DictationFile, path: string): Promise<boolean> {
+    let stamp: string;
+    try {
+      const s = await stat(path);
+      stamp = `${s.size}:${s.mtimeMs}:${s.ino}`;
+    } catch {
+      return false;
+    }
+    if (this.checked.get(path) === stamp) return true;
+    const hash = createHash('sha256');
+    await hashFile(path, hash, f.bytes);
+    if (hash.digest('hex') === f.sha256) {
+      this.checked.set(path, stamp);
+      return true;
+    }
+    this.checked.delete(path);
+    await rm(path, { force: true });
+    return false;
   }
 
   /** Whether `tier` is being downloaded now. */
@@ -212,9 +248,9 @@ export class DictationModels {
       this.received = (await this.onDisk(tier)).received;
       this.onChange(tier, { state: 'downloading', received: this.received, total });
       await mkdir(dir, { recursive: true });
-      // Anything else in the folder is from another version of the model: it is never used, so it goes.
+      // A model file of another version is never used, so it goes; anything this code never names is left alone.
       const keep = new Set(files.flatMap((f) => [storedName(f), storedName(f) + PART]));
-      for (const name of await readdir(dir)) if (!keep.has(name)) await rm(join(dir, name), { recursive: true, force: true });
+      for (const name of await readdir(dir)) if (OWN_FILE.test(name) && !keep.has(name)) await rm(join(dir, name), { force: true });
       for (const f of files) {
         await this.fetchFile(f, dir, signal, progress);
         done += f.bytes;
@@ -254,6 +290,8 @@ export class DictationModels {
       const start = /^bytes (\d+)-/.exec(res.headers.get('content-range') ?? '')?.[1];
       if (Number(start) !== have) {
         await res.body?.cancel().catch(() => {});
+        // The same request would be answered the same way: Retry starts this file again from nothing.
+        await rm(part, { force: true });
         throw new DownloadProblem('The download server sent the model in a way that can’t be resumed. Try again.');
       }
     } else if (res.status === 200) {
@@ -276,7 +314,8 @@ export class DictationModels {
         const { done, value } = await reader.read();
         if (done) break;
         if (have + value.byteLength > f.bytes) throw new DownloadProblem('The download server sent more than the model holds. Try again.');
-        await handle.write(value);
+        // A write can store less than it was given: what is counted and hashed is only ever what is on disk.
+        for (let at = 0; at < value.byteLength;) at += (await handle.write(value, at, value.byteLength - at)).bytesWritten;
         hash.update(value);
         have += value.byteLength;
         progress(have);
@@ -294,10 +333,13 @@ export class DictationModels {
 
   /** Check a complete partial file's digest, and give it its real name, or delete it when it is not the model. */
   private async finish(f: DictationFile, part: string, final: string, hash: Hash, have: number): Promise<void> {
-    if (have !== f.bytes || hash.digest('hex') !== f.sha256) {
+    if (have !== f.bytes || (await sizeOf(part)) !== f.bytes || hash.digest('hex') !== f.sha256) {
       await rm(part, { force: true });
       throw new DownloadProblem('A downloaded model file didn’t match the one expected, so it was deleted. Try again.');
     }
     await rename(part, final);
+    // Just checked: the first load needn't hash it again.
+    const s = await stat(final);
+    this.checked.set(final, `${s.size}:${s.mtimeMs}:${s.ino}`);
   }
 }

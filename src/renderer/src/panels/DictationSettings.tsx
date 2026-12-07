@@ -11,6 +11,7 @@ import {
   DICTATION_TIERS,
   DEFAULT_DICTATION_SETTINGS,
   tierBytes,
+  type DictationModelChange,
   type DictationModelStatus,
   type DictationSettings as Settings,
   type DictationStatus,
@@ -45,20 +46,29 @@ export function DictationSettings() {
   const dictation = useStore((s) => s.settings?.dictation) ?? DEFAULT_DICTATION_SETTINGS;
   const [status, setStatus] = useState<DictationStatus | null>(null);
   const [failed, setFailed] = useState<Partial<Record<DictationTier, string>>>({});
+  const refresh = useRef<() => void>(() => {});
 
   useEffect(() => {
     let live = true;
-    const refresh = () =>
+    /** Changes heard since the last status was asked for: a reply sampled before them never undoes them. */
+    let since: Partial<Record<DictationTier, DictationModelChange>> = {};
+    refresh.current = () => {
+      since = {};
       void api.dictation.status().then((s) => {
-        if (live) setStatus(s);
+        if (!live) return;
+        const newer = Object.values(since);
+        setStatus({ ...s, models: { ...s.models, ...Object.fromEntries(newer.map((c) => [c.tier, c.status])) } });
+        setFailed({ ...s.failed, ...Object.fromEntries(newer.map((c) => [c.tier, c.failed])) });
       });
-    refresh();
+    };
+    refresh.current();
     const off = api.on('dictation:models', (change) => {
+      since[change.tier] = change;
       setStatus((s) => (s ? { ...s, models: { ...s.models, [change.tier]: change.status } } : s));
       setFailed((f) => ({ ...f, [change.tier]: change.failed }));
     });
     // Coming back to the app (from the system's privacy settings, say) reads the microphone's answer again.
-    const onFocus = () => refresh();
+    const onFocus = () => refresh.current();
     window.addEventListener('focus', onFocus);
     return () => {
       live = false;
@@ -157,7 +167,12 @@ export function DictationSettings() {
         </InlineRow>
       </div>
 
-      <TryDictation ready={chosen?.state === 'ready'} tier={dictation.tier} status={status} onTier={(tier) => save({ tier })} />
+      <TryDictation
+        ready={chosen?.state === 'ready'}
+        status={status}
+        onTier={(tier) => save({ tier })}
+        onSettled={() => refresh.current()}
+      />
 
       {status && (
         <Disclosure summary="Model folder" className="dictation-folder">
@@ -193,7 +208,8 @@ export function TierRow({
   const id = `settings-dictation-${tier}`;
   const size = formatBytes(tierBytes(tier));
   const state = status?.state ?? 'none';
-  const note = failed ? null : state === 'ready' ? null : modelWords(status);
+  // While it downloads or is paused, how far it has got, in bytes; a failure says why instead.
+  const progress = status && 'received' in status ? modelWords(status) : null;
   return (
     <div className="settings-row dictation-tier" data-tier={tier}>
       <div className="dictation-tier-head">
@@ -245,7 +261,7 @@ export function TierRow({
       </div>
       <div className="settings-row-text">
         <div className="field-hint" id={`${id}-note`}>
-          {info.hint} Whisper {info.model}.
+          {info.hint} Whisper {info.model}, {tierBytes(tier).toLocaleString('en-US')} bytes.
         </div>
         {(state === 'downloading' || state === 'paused') && status && 'received' in status && (
           <div
@@ -260,8 +276,9 @@ export function TierRow({
             <span style={{ width: `${percent(status.received, status.total)}%` }} />
           </div>
         )}
+        {/* Always there, so a screen reader hears a pause or a failure as it happens; the bar's value says the bytes. */}
         <div role="status" aria-atomic="true" className={failed ? 'field-error' : 'field-hint dictation-tier-progress'}>
-          {failed ? `The download stopped: ${failed}` : state === 'downloading' ? null : note === 'Not downloaded' ? null : note}
+          {failed ? `The download stopped: ${failed}` : state === 'downloading' ? <span aria-hidden="true">{progress}</span> : progress}
         </div>
       </div>
     </div>
@@ -269,33 +286,37 @@ export function TierRow({
 }
 
 /**
- * Try dictation: the chosen model hears the microphone until Stop, and what it heard is shown. The first decode that
- * runs slower than speech offers the Fast model.
+ * Try dictation: the chosen model hears the microphone until Stop, and what it heard is shown. A first decode slower
+ * than speech offers the Fast model: to switch to once it is downloaded, or to download first.
  */
 function TryDictation({
   ready,
-  tier,
   status,
-  onTier
+  onTier,
+  onSettled
 }: {
   ready: boolean;
-  tier: DictationTier;
   status: DictationStatus | null;
   onTier: (tier: DictationTier) => void;
+  /** A start has been answered: the system may have been asked about the microphone. */
+  onSettled: () => void;
 }) {
   const [phase, setPhase] = useState<'idle' | 'starting' | 'listening' | 'finishing'>('idle');
   const [text, setText] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
-  const [slow, setSlow] = useState<number | null>(null);
+  const [slow, setSlow] = useState<{ tier: DictationTier; realTimeFactor: number } | null>(null);
   const [level, setLevel] = useState(0);
-  const session = useRef<DictationSession | null>(null);
-  const abort = useRef<AbortController | null>(null);
+  const chosen = useStore((s) => s.settings?.dictation.tier);
+  /** The attempt in front of the author: anything an earlier one says or answers late is ignored. */
+  const attempt = useRef<{ abort: AbortController; session: DictationSession | null } | null>(null);
 
   // Leaving Settings ends a dictation, saying nothing more.
   useEffect(
     () => () => {
-      abort.current?.abort();
-      void session.current?.stop('discard');
+      const a = attempt.current;
+      attempt.current = null;
+      a?.abort.abort();
+      void a?.session?.stop('discard');
     },
     []
   );
@@ -305,36 +326,51 @@ function TryDictation({
     setSlow(null);
     setText('');
     setPhase('starting');
-    const controller = (abort.current = new AbortController());
+    const mine = { abort: new AbortController(), session: null as DictationSession | null };
+    attempt.current = mine;
+    const current = () => attempt.current === mine;
     const r = await startDictation(
       {
         onEvent: (e) => {
+          if (!current()) return;
           if (e.type === 'listening') setPhase('listening');
           else if (e.type === 'text') setText((t) => (t ? `${t} ${e.text}` : e.text));
-          else if (e.type === 'slow') setSlow(e.realTimeFactor);
+          else if (e.type === 'slow') setSlow({ tier: e.tier, realTimeFactor: e.realTimeFactor });
           else if (e.type === 'ended') {
-            session.current = null;
+            attempt.current = null;
             setPhase('idle');
             setLevel(0);
             if (e.error) setProblem(e.error);
           }
         },
-        onLevel: setLevel
+        onLevel: (l) => current() && setLevel(l)
       },
-      controller.signal
+      mine.abort.signal
     );
-    if (abort.current === controller) abort.current = null;
-    if (r.ok) session.current = r.session;
+    onSettled();
+    if (!current()) {
+      // Stopped or replaced while it started: a session it got is let go.
+      if (r.ok) void r.session.stop('discard');
+      return;
+    }
+    if (r.ok) mine.session = r.session;
     else {
+      attempt.current = null;
       setPhase('idle');
       if (r.reason !== 'stopped') setProblem(r.message);
     }
   };
   const stop = () => {
-    abort.current?.abort();
-    if (!session.current) return setPhase('idle');
+    const a = attempt.current;
+    if (!a?.session) {
+      // Still starting: it is given up on.
+      attempt.current = null;
+      a?.abort.abort();
+      setPhase('idle');
+      return;
+    }
     setPhase('finishing');
-    void session.current.stop('finish');
+    void a.session.stop('finish');
   };
 
   const fast = status?.models.fast;
@@ -361,7 +397,7 @@ function TryDictation({
             </span>
           </div>
           <div className="field-hint" id="settings-dictation-try-note" role="status" aria-atomic="true">
-            {!ready
+            {!ready && !busy
               ? 'Download the chosen model to try it.'
               : phase === 'starting'
                 ? 'Starting…'
@@ -375,28 +411,22 @@ function TryDictation({
             {text || <span className="dictation-transcript-empty">{busy ? '' : 'Nothing yet.'}</span>}
           </div>
           {problem && <div className="field-error">{problem}</div>}
-          {slow !== null && tier !== 'fast' && (
+          {slow && chosen !== 'fast' && (
             <div className="dictation-slow" role="alert">
               <span>
-                The {DICTATION_TIER_INFO[tier].label} model took {slow.toFixed(1)}× as long as the speech to understand it. The Fast model
-                keeps up on more computers.
+                The {DICTATION_TIER_INFO[slow.tier].label} model took {slow.realTimeFactor.toFixed(1)}× as long as the speech to understand
+                it. The Fast model keeps up on more computers.
               </span>
               {fast?.state === 'ready' ? (
                 <button className="btn" onClick={() => onTier('fast')}>
                   Switch to Fast
                 </button>
+              ) : fast?.state === 'downloading' ? (
+                <span className="dictation-slow-progress">Downloading Fast… {percent(fast.received, fast.total)}%</span>
               ) : (
-                fast?.state !== 'downloading' && (
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      onTier('fast');
-                      void api.dictation.download('fast');
-                    }}
-                  >
-                    Download Fast ({formatBytes(tierBytes('fast'))})
-                  </button>
-                )
+                <button className="btn" onClick={() => void api.dictation.download('fast')}>
+                  Download Fast ({formatBytes(tierBytes('fast'))})
+                </button>
               )}
             </div>
           )}

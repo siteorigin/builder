@@ -3105,6 +3105,8 @@ async function createWindow() {
     void controller.stopProjectChecks();
     controller.cancelSiteExports();
     controller.dropBackupPasswords();
+    // A dictation it started ends, and the microphone is no longer granted (#4535).
+    dictationService?.release();
     if (!self.webContents.isDestroyed()) self.webContents.setIgnoreMenuShortcuts(false);
     desktop?.windows.gone(selfId, { closed: false });
     committed = false;
@@ -3151,7 +3153,10 @@ async function createWindow() {
   self.on('unresponsive', () => leaveGate.editorUnresponsive());
   self.on('responsive', () => leaveGate.editorResponsive());
   self.webContents.on('did-start-navigation', (details) => {
-    if (details.isMainFrame && !details.isSameDocument) leaveGate.editorReplaced();
+    if (!details.isMainFrame || details.isSameDocument) return;
+    leaveGate.editorReplaced();
+    // The page leaving takes its dictation with it: the next page is never granted the microphone it held (#4535).
+    dictationService?.release();
   });
   // A new page has replaced the editor (it committed): only it may say it is ready for menu commands from here on.
   // A navigation the editor refuses never commits, so it leaves the editor ready.
@@ -3174,6 +3179,8 @@ async function createWindow() {
   });
   self.on('closed', () => {
     recovery.settle();
+    // A dictation the closed editor started ends with it (#4535).
+    dictationService?.release();
     // Nobody is left to release the images it pasted or was downloading.
     pastedImages.releaseAll();
     if (win === self) win = null;

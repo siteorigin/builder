@@ -120,6 +120,8 @@ export interface DictationStatus {
   /** The folder the models are kept in. */
   folder: string;
   models: Record<DictationTier, DictationModelStatus>;
+  /** Why a tier's last download failed, until it is tried again or removed: a window that opens later still says so. */
+  failed: Partial<Record<DictationTier, string>>;
   microphone: MicrophoneAccess;
 }
 

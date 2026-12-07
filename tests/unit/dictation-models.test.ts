@@ -21,6 +21,8 @@ interface Served {
   /** Send these bytes instead (same length): a corrupted copy. */
   wrong?: Buffer;
   status?: number;
+  /** Answer a Range request with a Content-Range that starts somewhere else. */
+  badRange?: boolean;
 }
 
 let server: Server;
@@ -44,7 +46,7 @@ beforeEach(async () => {
     const slice = body.subarray(start);
     res.writeHead(start ? 206 : 200, {
       'content-length': String(slice.length),
-      ...(start ? { 'content-range': `bytes ${start}-${body.length - 1}/${body.length}` } : {})
+      ...(start ? { 'content-range': `bytes ${start + (s.badRange ? 1 : 0)}-${body.length - 1}/${body.length}` } : {})
     });
     if (s.cutAt !== undefined) {
       res.write(slice.subarray(0, s.cutAt));
@@ -184,11 +186,49 @@ describe('downloading a tier', () => {
     mkdirSync(join(root, 'fast'), { recursive: true });
     writeFileSync(`${A}.part`, Buffer.concat([a, Buffer.alloc(10)]));
     writeFileSync(B, b.subarray(0, 10));
-    writeFileSync(join(root, 'fast', 'old-model.onnx'), 'from another version');
+    // A model file of an earlier pin, and its partial: they go. Something the author put there is left alone.
+    writeFileSync(join(root, 'fast', '0123456789abcdef-a.onnx'), 'from another version');
+    writeFileSync(join(root, 'fast', '0123456789abcdef-b.txt.part'), 'from another version');
+    writeFileSync(join(root, 'fast', 'notes.txt'), 'mine');
+    mkdirSync(join(root, 'fast', 'backup'));
     const m = models(files);
     expect(await m.download('fast')).toEqual({ ok: true });
     expect(ranges).toEqual([undefined, undefined]);
-    expect(readdirSync(join(root, 'fast')).sort()).toEqual([A, B].map((p) => p.split(/[\\/]/).pop()).sort());
+    expect(readdirSync(join(root, 'fast')).sort()).toEqual([...[A, B].map((p) => p.split(/[\\/]/).pop()), 'backup', 'notes.txt'].sort());
+    expect(readFileSync(A).equals(a)).toBe(true);
+  });
+
+  it('hashes a model again before it is first loaded, deleting a file damaged since, for the next download to replace', async () => {
+    const { files, a, A, B } = twoFiles();
+    const changes: Array<[string, DictationModelStatus]> = [];
+    const m = models(files, changes);
+    expect(await m.download('fast')).toEqual({ ok: true });
+    expect(await m.paths('fast')).toEqual({ encoder: A, tokens: B });
+    // One byte changed, the size the same: still "ready" by size alone.
+    const damaged = Buffer.from(a);
+    damaged[5000] ^= 0x01;
+    writeFileSync(A, damaged);
+    expect(await m.status('fast')).toEqual({ state: 'ready' });
+    expect(await m.paths('fast')).toBeNull();
+    expect(existsSync(A)).toBe(false);
+    expect(changes.at(-1)).toEqual(['fast', { state: 'paused', received: files[1]!.bytes, total: files[0]!.bytes + files[1]!.bytes }]);
+    ranges.length = 0;
+    expect(await m.download('fast')).toEqual({ ok: true });
+    expect(ranges).toEqual([undefined]);
+    expect(await m.paths('fast')).toEqual({ encoder: A, tokens: B });
+  });
+
+  it('starts a file again on the next try when the server resumes it from the wrong place', async () => {
+    const { files, a, A } = twoFiles();
+    mkdirSync(join(root, 'fast'), { recursive: true });
+    writeFileSync(`${A}.part`, a.subarray(0, 50_000));
+    served.set('/a.onnx', { body: a, badRange: true });
+    const m = models(files);
+    expect(await m.download('fast')).toEqual({ ok: false, message: expect.stringMatching(/can’t be resumed/) });
+    expect(existsSync(`${A}.part`)).toBe(false);
+    ranges.length = 0;
+    expect(await m.download('fast')).toEqual({ ok: true });
+    expect(ranges[0]).toBeUndefined();
     expect(readFileSync(A).equals(a)).toBe(true);
   });
 

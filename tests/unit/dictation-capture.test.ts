@@ -21,7 +21,9 @@ const h = vi.hoisted(() => ({
   downloads: [] as string[],
   listeners: new Map<string, Set<(payload: unknown) => void>>(),
   toasts: [] as Array<{ id: number; text: string; kind: string; action?: { label: string; run: () => void } }>,
-  dismissed: [] as number[]
+  dismissed: [] as number[],
+  /** What the main process kept of downloads that failed before the window started. */
+  keptFailures: {} as Record<string, string>
 }));
 
 vi.mock('../../src/renderer/src/lib/dictation/capture-worklet.ts?worker&url', () => ({ default: 'capture-worklet.js' }));
@@ -39,7 +41,8 @@ vi.mock('../../src/renderer/src/store', () => {
         start: () => h.start!(),
         stop: async (session: number, mode: string) => void h.stops.push([session, mode]),
         audio: (session: number, samples: Float32Array) => void h.audio.push([session, samples.length]),
-        download: async (tier: string) => void h.downloads.push(tier)
+        download: async (tier: string) => void h.downloads.push(tier),
+        status: async () => ({ failed: h.keptFailures })
       }
     },
     toastWithId: (text: string, kind: string, action?: { label: string; run: () => void }) => {
@@ -57,10 +60,11 @@ const emit = (channel: string, payload: unknown) => {
 const listening = (channel: string) => h.listeners.get(channel)?.size ?? 0;
 
 /** A microphone, an audio context and a worklet node as the browser gives them, recording what is done with them. */
-function fakeAudio(opts: { refuse?: string; hold?: boolean } = {}) {
+function fakeAudio(opts: { refuse?: string; hold?: boolean; holdModule?: boolean } = {}) {
   const tracks = [
     {
       stopped: false,
+      onended: null as null | (() => void),
       stop() {
         this.stopped = true;
       }
@@ -68,7 +72,14 @@ function fakeAudio(opts: { refuse?: string; hold?: boolean } = {}) {
   ];
   const asked: Constraints[] = [];
   let release: (() => void) | null = null;
-  const nodes: Array<{ port: { onmessage: ((ev: MessageEvent) => void) | null; posted: unknown[]; postMessage(m: unknown): void } }> = [];
+  type Port = {
+    onmessage: ((ev: MessageEvent) => void) | null;
+    posted: unknown[];
+    closed: boolean;
+    postMessage(m: unknown): void;
+    close(): void;
+  };
+  const nodes: Array<{ port: Port; onprocessorerror: null | (() => void); connected: boolean }> = [];
   const contexts: Array<{ rate: number; closed: boolean; modules: string[] }> = [];
   vi.stubGlobal('navigator', {
     mediaDevices: {
@@ -84,13 +95,18 @@ function fakeAudio(opts: { refuse?: string; hold?: boolean } = {}) {
     'AudioContext',
     class {
       state = { rate: 0, closed: false, modules: [] as string[] };
-      audioWorklet = { addModule: async (url: string) => void this.state.modules.push(url) };
+      audioWorklet = {
+        addModule: async (url: string) => {
+          if (opts.holdModule) await new Promise<void>((r) => (release = r));
+          this.state.modules.push(url);
+        }
+      };
       constructor(o: { sampleRate: number }) {
         this.state.rate = o.sampleRate;
         contexts.push(this.state);
       }
       createMediaStreamSource() {
-        return { connect: () => {} };
+        return { connect: (n: { connected: boolean }) => void (n.connected = true) };
       }
       async close() {
         this.state.closed = true;
@@ -100,11 +116,17 @@ function fakeAudio(opts: { refuse?: string; hold?: boolean } = {}) {
   vi.stubGlobal(
     'AudioWorkletNode',
     class {
-      port = {
-        onmessage: null as ((ev: MessageEvent) => void) | null,
-        posted: [] as unknown[],
+      connected = false;
+      onprocessorerror: null | (() => void) = null;
+      port: Port = {
+        onmessage: null,
+        posted: [],
+        closed: false,
         postMessage(m: unknown) {
           this.posted.push(m);
+        },
+        close() {
+          this.closed = true;
         }
       };
       constructor() {
@@ -115,6 +137,9 @@ function fakeAudio(opts: { refuse?: string; hold?: boolean } = {}) {
   return { tracks, asked, nodes, contexts, release: () => release?.() };
 }
 
+/** Let the session hand the engine's held events to its caller. */
+const settle = () => new Promise((r) => setTimeout(r, 5));
+
 beforeEach(() => {
   h.start = async () => ({ ok: true, session: 7 });
   h.stops = [];
@@ -123,6 +148,7 @@ beforeEach(() => {
   h.listeners.clear();
   h.toasts = [];
   h.dismissed = [];
+  h.keptFailures = {};
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -196,56 +222,57 @@ describe('a dictation from the editor', () => {
     vi.resetModules();
     return (await import(/* @vite-ignore */ SESSION)) as SessionModule;
   };
+  const batch = (port: { onmessage: ((ev: MessageEvent) => void) | null }, data: { samples: Float32Array; level: number; last: boolean }) =>
+    port.onmessage!({ data } as MessageEvent);
 
   it('opens the microphone alone once the main process has a session, sends its audio, and lets it go when finished', async () => {
     const audio = fakeAudio();
     const { startDictation } = await load();
     const events: DictationEvent[] = [];
     const levels: number[] = [];
+    // The engine says it is listening at once, before the microphone is connected.
+    h.start = async () => {
+      queueMicrotask(() => emit('dictation:event', { session: 7, type: 'listening' }));
+      return { ok: true, session: 7 };
+    };
     const r = await startDictation({ onEvent: (e) => events.push(e), onLevel: (l) => levels.push(l) });
-    expect(r).toMatchObject({ ok: true, session: { id: 7 } });
+    if (!r.ok) throw new Error('not started');
+    expect(r.session.id).toBe(7);
     expect(audio.asked).toEqual([{ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }]);
     expect(audio.contexts).toEqual([{ rate: 16_000, closed: false, modules: ['capture-worklet.js'] }]);
+    expect(audio.nodes[0]!.connected).toBe(true);
+    // Heard only once the caller holds the session.
+    expect(events).toEqual([]);
+    await settle();
+    expect(events).toEqual([{ session: 7, type: 'listening' }]);
     const port = audio.nodes[0]!.port;
-    port.onmessage!({ data: { samples: new Float32Array(2048), level: 0.2, last: false } } as MessageEvent);
-    expect(h.audio).toEqual([[7, 2048]]);
+    batch(port, { samples: Float32Array.of(0.1, 0.2), level: 0.2, last: false });
+    expect(h.audio).toEqual([[7, 2]]);
     expect(levels).toEqual([0.2]);
-    emit('dictation:event', { session: 7, type: 'listening' });
     emit('dictation:event', { session: 8, type: 'text', text: 'not ours' });
     emit('dictation:event', { session: 7, type: 'text', text: 'hello there' });
     // Stop sends what the worklet holds first, then finishes the session.
-    if (!r.ok) throw new Error('not started');
     const stopping = r.session.stop();
     expect(port.posted).toEqual(['flush']);
-    port.onmessage!({ data: { samples: new Float32Array(300), level: 0, last: true } } as MessageEvent);
+    expect(h.stops).toEqual([]);
+    batch(port, { samples: new Float32Array(300), level: 0, last: true });
     await stopping;
     expect(h.audio).toEqual([
-      [7, 2048],
+      [7, 2],
       [7, 300]
     ]);
     expect(h.stops).toEqual([[7, 'finish']]);
     expect(audio.tracks[0]!.stopped).toBe(true);
-    expect(audio.contexts[0]!.closed).toBe(true);
     emit('dictation:event', { session: 7, type: 'text', text: 'the last words' });
     emit('dictation:event', { session: 7, type: 'ended' });
     emit('dictation:event', { session: 7, type: 'text', text: 'after the end' });
     expect(events.map((e) => (e.type === 'text' ? e.text : e.type))).toEqual(['listening', 'hello there', 'the last words', 'ended']);
+    expect(audio.contexts[0]!.closed).toBe(true);
+    expect(port.closed).toBe(true);
     expect(listening('dictation:event')).toBe(0);
   });
 
-  it('hears an event that comes before the start is answered', async () => {
-    fakeAudio();
-    h.start = async () => {
-      emit('dictation:event', { session: 7, type: 'listening' });
-      return { ok: true, session: 7 };
-    };
-    const { startDictation } = await load();
-    const events: DictationEvent[] = [];
-    await startDictation({ onEvent: (e) => events.push(e) });
-    expect(events).toEqual([{ session: 7, type: 'listening' }]);
-  });
-
-  it('never asks for the microphone when the main process refuses, and says why', async () => {
+  it('never asks for the microphone when the main process refuses, or its answer fails, and says why', async () => {
     const audio = fakeAudio();
     h.start = async () => ({ ok: false, reason: 'model', message: 'The Balanced dictation model isn’t downloaded yet.' });
     const { startDictation } = await load();
@@ -254,6 +281,14 @@ describe('a dictation from the editor', () => {
       reason: 'model',
       message: expect.stringMatching(/isn’t downloaded/)
     });
+    h.start = async () => {
+      throw new Error('IPC gone');
+    };
+    expect(await startDictation({ onEvent: () => {} })).toEqual({
+      ok: false,
+      reason: 'engine',
+      message: expect.stringMatching(/IPC gone/)
+    });
     expect(audio.asked).toEqual([]);
     expect(listening('dictation:event')).toBe(0);
   });
@@ -261,25 +296,35 @@ describe('a dictation from the editor', () => {
   it('gives back the session when the microphone can’t be opened, saying why in words', async () => {
     fakeAudio({ refuse: 'NotFoundError' });
     const { startDictation } = await load();
-    expect(await startDictation({ onEvent: () => {} })).toEqual({
+    const events: DictationEvent[] = [];
+    expect(await startDictation({ onEvent: (e) => events.push(e) })).toEqual({
       ok: false,
       reason: 'microphone',
       message: expect.stringMatching(/^No microphone was found/)
     });
     expect(h.stops).toEqual([[7, 'discard']]);
+    expect(events).toEqual([]);
     expect(listening('dictation:event')).toBe(0);
   });
 
-  it('lets go of the microphone it is given after the session ended while it opened', async () => {
-    const audio = fakeAudio({ hold: true });
-    const { startDictation } = await load();
-    const starting = startDictation({ onEvent: () => {} });
-    await vi.waitFor(() => expect(audio.asked).toHaveLength(1));
-    emit('dictation:event', { session: 7, type: 'ended', error: 'Dictation stopped unexpectedly. Try again.' });
-    audio.release();
-    expect(await starting).toMatchObject({ ok: false, reason: 'stopped' });
-    expect(audio.tracks[0]!.stopped).toBe(true);
-    expect(audio.contexts).toEqual([]);
+  it('answers with the engine’s reason when it ends the session while the microphone opens, letting the microphone go', async () => {
+    for (const held of ['hold', 'holdModule'] as const) {
+      h.stops = [];
+      const audio = fakeAudio({ [held]: true });
+      const { startDictation } = await load();
+      const events: DictationEvent[] = [];
+      const starting = startDictation({ onEvent: (e) => events.push(e) });
+      await vi.waitFor(() => expect(audio.asked).toHaveLength(1));
+      if (held === 'holdModule') await vi.waitFor(() => expect(audio.contexts).toHaveLength(1));
+      emit('dictation:event', { session: 7, type: 'ended', error: 'Dictation stopped unexpectedly. Try again.' });
+      audio.release();
+      expect(await starting, held).toEqual({ ok: false, reason: 'engine', message: 'Dictation stopped unexpectedly. Try again.' });
+      expect(audio.tracks[0]!.stopped, held).toBe(true);
+      expect(audio.nodes, held).toEqual([]);
+      expect(events, held).toEqual([]);
+      expect(h.stops, held).toEqual([]);
+      expect(listening('dictation:event'), held).toBe(0);
+    }
   });
 
   it('gives up a start its surface has left: the session goes, and a microphone that opens late is let go', async () => {
@@ -295,6 +340,13 @@ describe('a dictation from the editor', () => {
     expect(await starting).toMatchObject({ ok: false, reason: 'stopped' });
     expect(audio.tracks[0]!.stopped).toBe(true);
     expect(events).toEqual([]);
+    // Given up before it began: nothing asked of the main process.
+    const before = new AbortController();
+    before.abort();
+    h.start = async () => {
+      throw new Error('never asked');
+    };
+    expect(await startDictation({ onEvent: () => {} }, before.signal)).toMatchObject({ ok: false, reason: 'stopped' });
   });
 
   it('gives back a session that was reserved after its start was given up', async () => {
@@ -311,20 +363,43 @@ describe('a dictation from the editor', () => {
     expect(audio.asked).toEqual([]);
   });
 
-  it('ends at once on discard, saying so once, and sends nothing more', async () => {
+  it('ends at once on discard, a finishing session too, saying so once, and sends nothing more', async () => {
     const audio = fakeAudio();
     const { startDictation } = await load();
     const events: DictationEvent[] = [];
     const r = await startDictation({ onEvent: (e) => events.push(e) });
     if (!r.ok) throw new Error('not started');
+    const port = audio.nodes[0]!.port;
+    // Stop pressed, then the surface goes before the worklet answers: discard wins.
+    const finishing = r.session.stop('finish');
     await r.session.stop('discard');
+    await finishing;
     await r.session.stop('finish');
     expect(h.stops).toEqual([[7, 'discard']]);
     expect(events).toEqual([{ session: 7, type: 'ended' }]);
-    audio.nodes[0]!.port.onmessage!({ data: { samples: new Float32Array(10), level: 0, last: false } } as MessageEvent);
+    expect(audio.tracks[0]!.stopped).toBe(true);
+    expect(audio.contexts[0]!.closed).toBe(true);
+    expect(port.closed).toBe(true);
+    expect(port.onmessage).toBeNull();
     emit('dictation:event', { session: 7, type: 'ended' });
     expect(h.audio).toEqual([]);
     expect(events).toHaveLength(1);
+  });
+
+  it('ends when the microphone goes away, saying why, and gives the session back', async () => {
+    const audio = fakeAudio();
+    const { startDictation } = await load();
+    const events: DictationEvent[] = [];
+    const r = await startDictation({ onEvent: (e) => events.push(e) });
+    if (!r.ok) throw new Error('not started');
+    emit('dictation:event', { session: 7, type: 'listening' });
+    audio.tracks[0]!.onended!();
+    expect(events).toEqual([
+      { session: 7, type: 'listening' },
+      { session: 7, type: 'ended', error: expect.stringMatching(/microphone was disconnected/) }
+    ]);
+    expect(h.stops).toEqual([[7, 'discard']]);
+    expect(listening('dictation:event')).toBe(0);
   });
 });
 
@@ -339,7 +414,7 @@ describe('a dictation model’s failed download', () => {
     change({ tier: 'best', status: { state: 'paused', received: 10, total: 100 }, failed: 'This computer is out of disk space.' });
     expect(h.toasts).toEqual([
       {
-        id: 1,
+        id: expect.any(Number),
         text: 'The Best dictation model couldn’t be downloaded. This computer is out of disk space.',
         kind: 'error',
         action: { label: 'Retry', run: expect.any(Function) }
@@ -352,11 +427,28 @@ describe('a dictation model’s failed download', () => {
     h.toasts[0]!.action!.run();
     expect(h.downloads).toEqual(['best']);
     change({ tier: 'best', status: { state: 'downloading', received: 11, total: 100 } });
-    expect(h.dismissed).toEqual([1]);
+    expect(h.dismissed).toEqual([h.toasts[0]!.id]);
     // Failing again replaces the fast one's toast, not stacking a second.
     change({ tier: 'fast', status: { state: 'paused', received: 1, total: 9 }, failed: 'The server answered 503.' });
-    expect(h.dismissed).toEqual([1, 2]);
+    expect(h.dismissed).toEqual([h.toasts[0]!.id, h.toasts[1]!.id]);
     off();
     expect(listening('dictation:models')).toBe(0);
+  });
+
+  it('says a failure the main process kept while no window was open, once', async () => {
+    h.keptFailures = { balanced: 'The server answered 503.' };
+    vi.resetModules();
+    const { followDictationFailures } = (await import(/* @vite-ignore */ FAILURES)) as { followDictationFailures(): () => void };
+    const off = followDictationFailures();
+    await vi.waitFor(() => expect(h.toasts).toHaveLength(1));
+    expect(h.toasts[0]).toMatchObject({
+      text: 'The Balanced dictation model couldn’t be downloaded. The server answered 503.',
+      kind: 'error'
+    });
+    h.toasts[0]!.action!.run();
+    expect(h.downloads).toEqual(['balanced']);
+    emit('dictation:models', { tier: 'balanced', status: { state: 'downloading', received: 1, total: 9 } });
+    expect(h.dismissed).toEqual([h.toasts[0]!.id]);
+    off();
   });
 });

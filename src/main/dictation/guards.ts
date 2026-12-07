@@ -6,8 +6,8 @@
  *
  * 1. Silero's voice activity detection (VAD_CONFIG) finds a stretch of speech at least SPEECH_MIN_MS long.
  * 2. That stretch has enough loud, steady audio (speechGate): 32 ms frames above an absolute level and clearly above the
- *    room's own noise (measured from the frames around speech, NoiseFloor), some of them one after another, leaving out
- *    a key click's sharp spike.
+ *    room's own noise (the quietest of the last few seconds, NoiseFloor), some of them one after another, leaving out a
+ *    key click's sharp spike.
  * 3. What Whisper wrote passes cleanTranscript: no captions, credits, loops, or a stock phrase without the speech to
  *    back it, and no more text than the audio could hold.
  *
@@ -19,11 +19,13 @@ import { DICTATION_SAMPLE_RATE } from '@shared/dictation';
 export const FRAME = 512;
 export const FRAME_MS = (FRAME / DICTATION_SAMPLE_RATE) * 1000;
 
-/** The shortest stretch the VAD calls speech, and the pause that ends one. */
-export const SPEECH_MIN_MS = 384;
+/** The shortest stretch the VAD calls speech (a short "yes" or "no"), and the pause that ends one. */
+export const SPEECH_MIN_MS = 256;
 const SILENCE_MIN_MS = 448;
-/** The longest stretch decoded as one: Whisper hears 30 s at most, and a shorter one gives text back sooner. */
+/** Past this, Silero listens for a shorter pause to end a stretch of speech, which gives text back sooner. */
 const SPEECH_MAX_S = 12;
+/** A stretch still going after this long is ended where it is (engine.ts): Whisper hears 30 s at most. */
+export const SEGMENT_MAX_FRAMES = Math.round((20 * DICTATION_SAMPLE_RATE) / 512);
 
 /** Silero's settings: a speech probability over 0.6, held for SPEECH_MIN_MS, ending after SILENCE_MIN_MS of quiet. */
 export const VAD_CONFIG = {
@@ -35,17 +37,17 @@ export const VAD_CONFIG = {
 };
 
 /** A frame below this level is never speech, however quiet the room. */
-const ABSOLUTE_FLOOR_DB = -45;
+const ABSOLUTE_FLOOR_DB = -50;
 /** How far above the room's noise a frame of speech must be. */
 const ABOVE_NOISE_DB = 8;
 /** A frame whose peak is more than this many times its RMS is a click or a knock, not a voice. */
 const MAX_CREST = 10;
-/** The loud, steady frames a stretch needs to be decoded: SPEECH_MIN_MS of them. */
+/** The loud, steady frames a stretch needs to be decoded: SPEECH_MIN_MS of them (8). */
 const MIN_QUALIFYING_FRAMES = Math.ceil(SPEECH_MIN_MS / FRAME_MS);
 /** And some of them one after another, as a syllable is (128 ms): key clicks, however many, come one frame at a time. */
 const MIN_RUN_FRAMES = 4;
 /** A stock phrase ("Thank you.") is believed only with this much loud, steady speech under it. */
-const STOCK_PHRASE_MIN_MS = 640;
+const STOCK_PHRASE_MIN_MS = 384;
 /** More characters than this for each second of audio is text nobody could have said in it. */
 const MAX_CHARS_PER_SECOND = 25;
 /** A mean token log-probability under this (when the model gives them) is a guess, not a transcript. */
@@ -68,12 +70,15 @@ export function frameLevel(samples: Float32Array, from = 0, to = samples.length)
 }
 
 /**
- * The room's noise: the median level of the last 2 s of frames heard outside speech, starting from a quiet room's
- * -55 dBFS. A fan's steady hum raises it, so the hum alone never counts as loud.
+ * The room's noise: the quietest tenth of the last 4 s of frames, all of them, starting from a quiet room's -55 dBFS.
+ * Every frame counts, speech too, because the VAD says a stretch is speech only some way into it: frames held out
+ * until then would leave the floor learning the first words of whoever speaks at once. Speech has pauses between its
+ * words and syllables, so its quietest tenth stays well under it; a fan that runs throughout is its own quietest tenth,
+ * so its hum alone never counts as loud.
  */
 export class NoiseFloor {
   private readonly levels: number[] = [];
-  constructor(private readonly keep = Math.round(2000 / FRAME_MS)) {}
+  constructor(private readonly keep = Math.round(4000 / FRAME_MS)) {}
 
   add(db: number): void {
     this.levels.push(db);
@@ -83,7 +88,7 @@ export class NoiseFloor {
   get db(): number {
     if (!this.levels.length) return -55;
     const sorted = [...this.levels].sort((a, b) => a - b);
-    return sorted[Math.floor(sorted.length / 2)]!;
+    return sorted[Math.floor((sorted.length - 1) / 10)]!;
   }
 }
 
@@ -105,19 +110,30 @@ export function speechGate(samples: Float32Array, floorDb: number): { qualifying
 
 /**
  * What Whisper writes for audio with nobody in it, as a whole utterance: a caption credit or a video's sign-off. Matched
- * on the whole of it only, so "add a subscribe button" or "link to example.com" is kept.
+ * on the whole of it only, so "add a subscribe button", "subtitles by default" or "link to Amara.org" is kept.
  */
 const CREDITS = [
-  /^(subtitles?|captions?|transcri\w*|translat\w*|sub(?:title)?s) by\b/,
-  /\bamara org\b/,
-  /^thanks? (?:you )?(?:so much |very much )?for watching\b/,
+  /^(?:subtitles?|captions?|transcri\w*|translat\w*|subs) (?:by|from) (?:the )?(?:[\w']+ ){0,3}(?:community|team|org|com)$/,
+  /^(?:(?:subtitles?|captions?|transcri\w*|translat\w*|subs) (?:by|from) )?(?:the )?amara org(?: community)?$/,
+  /^thanks? (?:you )?(?:so much |very much )?for watching(?: (?:the|this|my|our) video)?$/,
   /^(?:please )?(?:like and )?subscribe(?: to (?:my|our|the) channel)?$/
 ];
 /** Short phrases Whisper also makes up from noise, but a person could say: kept only over real speech. */
 const STOCK_PHRASES = new Set(['you', 'thank you', 'thanks', 'thank you so much', 'thank you very much', 'bye', 'bye bye', 'goodbye']);
 
-/** Captions for sounds rather than words: [Music], (keyboard clicking), *sighs*, ♪. */
-const SOUND_CAPTIONS = /\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|[♪♫♬]+/g;
+/**
+ * Captions for sounds rather than words: anything in square brackets ([Music], [BLANK_AUDIO]), which Whisper uses for
+ * nothing said, music notes, and a sound in parentheses or asterisks ((keyboard clicking), *sighs*). Parentheses round
+ * words ("red (only on mobile)") are kept.
+ */
+const SOUND_WORDS = [
+  'music|applause|laughs?|laughing|laughter|chuckles?|chuckling|giggles?|giggling|sighs?|sighing|coughs?|coughing',
+  'sneezes?|sneezing|breathing|breathes|gasps?|gasping|groans?|silence|noise|static|inaudible|indistinct',
+  'unintelligible|blank_audio|keyboard|typing|clicks?|clicking|taps?|tapping|beeps?|beeping|buzzing|hum|humming',
+  'whirring|footsteps|knocks?|knocking|ringing|foreign'
+].join('|');
+const SOUND_LABEL = `(?:[\\w']+ ){0,3}(?:${SOUND_WORDS})(?: [\\w']+){0,3}`;
+const SOUND_CAPTIONS = new RegExp(`\\[[^\\]]*\\]|[♪♫♬]+|\\(\\s*${SOUND_LABEL}\\s*\\)|\\*\\s*${SOUND_LABEL}\\s*\\*`, 'giu');
 
 const normal = (text: string) =>
   text

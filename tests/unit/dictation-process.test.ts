@@ -177,6 +177,96 @@ describe('the engine’s process', () => {
     expect(s.capturing()).toBe(false);
   });
 
+  it('says a replaced session’s end at once, once, and nothing its process says of it afterwards', async () => {
+    const s = service();
+    await s.start({ tier: 'fast', language: '', paths: PATHS });
+    await s.start({ tier: 'fast', language: '', paths: PATHS });
+    expect(events).toEqual([{ session: 1, type: 'ended' }]);
+    expect(workers[0]!.sent.map((m) => [m.type, 'session' in m ? m.session : null])).toEqual([
+      ['start', 1],
+      ['discard', 1],
+      ['start', 2]
+    ]);
+    // The engine's own word on the first comes late: dropped. Its process then dies: only the second hears it.
+    workers[0]!.reply({ type: 'event', event: { session: 1, type: 'text', text: 'late' } });
+    workers[0]!.reply({ type: 'event', event: { session: 1, type: 'ended' } });
+    workers[0]!.exit(1);
+    expect(events).toEqual([
+      { session: 1, type: 'ended' },
+      { session: 2, type: 'ended', error: expect.stringMatching(/stopped unexpectedly/) }
+    ]);
+  });
+
+  it('ends every session when the editor goes: one listening, one finishing, and one still starting', async () => {
+    const s = service();
+    await s.start({ tier: 'fast', language: '', paths: PATHS });
+    s.stop(1, 'finish');
+    // A start replaces the finishing one, which ends at once.
+    await s.start({ tier: 'fast', language: '', paths: PATHS });
+    s.release();
+    expect(s.capturing()).toBe(false);
+    expect(events).toEqual([
+      { session: 1, type: 'ended' },
+      { session: 2, type: 'ended' }
+    ]);
+    workers[0]!.reply({ type: 'event', event: { session: 2, type: 'ended' } });
+    expect(events).toHaveLength(2);
+    // The process is left to its idle time.
+    await vi.advanceTimersByTimeAsync(DICTATION_IDLE_MS);
+    expect(s.loaded()).toBe(false);
+
+    autoReady = false;
+    const starting = s.start({ tier: 'fast', language: '', paths: PATHS });
+    expect(s.capturing()).toBe(true);
+    s.release();
+    expect(s.capturing()).toBe(false);
+    workers[1]!.reply({ type: 'ready' });
+    expect(await starting).toEqual({ ok: false, message: 'Dictation was stopped.' });
+    expect(workers[1]!.sent.filter((m) => m.type === 'start')).toEqual([]);
+  });
+
+  it('ends a dictation still starting with a tier’s files before they are removed', async () => {
+    autoReady = false;
+    const s = service();
+    const starting = s.start({ tier: 'best', language: '', paths: PATHS });
+    const releasing = s.releaseTier('best');
+    expect(s.capturing()).toBe(false);
+    workers[0]!.reply({ type: 'ready' });
+    await releasing;
+    expect(await starting).toEqual({ ok: false, message: 'Dictation was stopped.' });
+    expect(workers[0]!.sent).toEqual([]);
+    // Another tier's start is left alone.
+    autoReady = true;
+    await s.start({ tier: 'fast', language: '', paths: PATHS });
+    await s.releaseTier('best');
+    expect(s.capturing()).toBe(true);
+  });
+
+  it('gives the microphone back when its process can’t even be started', async () => {
+    const s = new DictationService({
+      spawn: () => {
+        throw new Error('spawn EACCES');
+      },
+      emit: (e) => events.push(e),
+      threads: 1
+    });
+    expect(await s.start({ tier: 'fast', language: '', paths: PATHS })).toEqual({
+      ok: false,
+      message: expect.stringMatching(/spawn EACCES/)
+    });
+    expect(s.capturing()).toBe(false);
+    expect(await s.check()).toEqual({ ok: false, message: expect.stringMatching(/spawn EACCES/) });
+  });
+
+  it('says a session’s end once when its process reports an error and then exits', async () => {
+    const s = service();
+    await s.start({ tier: 'fast', language: '', paths: PATHS });
+    const w = workers[0]!;
+    (w as unknown as { listeners: Record<string, Array<() => void>> }).listeners.error!.forEach((cb) => cb());
+    w.exit(1);
+    expect(events).toEqual([{ session: 1, type: 'ended', error: expect.stringMatching(/stopped unexpectedly/) }]);
+  });
+
   it('drops events of a process it has replaced', async () => {
     const s = service();
     await s.start({ tier: 'best', language: '', paths: PATHS });

@@ -6,11 +6,14 @@
  * Nothing is kept: the audio goes to the engine's process and nowhere else, and is gone once decoded.
  */
 import workletUrl from './capture-worklet.ts?worker&url';
-import { DICTATION_SAMPLE_RATE, type DictationEvent } from '@shared/dictation';
+import { DICTATION_SAMPLE_RATE, type DictationEvent, type DictationStart } from '@shared/dictation';
 import { api } from '../../store';
 
 export interface DictationHandlers {
-  /** The session's events: listening, words, a slow-decode notice, and its end (always last, once). */
+  /**
+   * The session's events, once it is listening to the microphone: `listening`, words, a slow-decode notice, and its
+   * end, always last and exactly once.
+   */
   onEvent: (event: DictationEvent) => void;
   /** The microphone's level, about eight times a second (0 to 1, RMS). */
   onLevel?: (level: number) => void;
@@ -18,13 +21,16 @@ export interface DictationHandlers {
 
 export interface DictationSession {
   readonly id: number;
-  /** Stop listening: `finish` (the default) decodes what was said first; `discard` ends at once, saying nothing more. */
+  /**
+   * Stop listening: `finish` (the default) decodes what was said first; `discard` ends at once, saying nothing more,
+   * a session already finishing too.
+   */
   stop(mode?: 'finish' | 'discard'): Promise<void>;
 }
 
 export type DictationStarted =
   | { ok: true; session: DictationSession }
-  /** `stopped`: ended before it was listening, by `signal` or by the engine (whose `ended` event has been heard). */
+  /** `stopped`: given up through `signal` before it was listening. Nothing of it is heard by `handlers`. */
   | { ok: false; reason: 'model' | 'microphone' | 'engine' | 'stopped'; message: string };
 
 /** Why the microphone could not be opened, in words for the author. */
@@ -35,123 +41,180 @@ function microphoneProblem(e: unknown): string {
   return 'SiteOrigin Builder isn’t allowed to use the microphone. Allow it in your system’s privacy settings, then try again.';
 }
 
-const STOPPED: DictationStarted = { ok: false, reason: 'stopped', message: 'Dictation was stopped.' };
+const STOPPED = { ok: false, reason: 'stopped', message: 'Dictation was stopped.' } as const;
+/** How long a finish waits for the worklet to send what it holds. */
+const FLUSH_MS = 250;
+
+type Capture = { samples: Float32Array; level: number; last: boolean };
 
 /**
- * Start dictating with the tier and language in Settings. `signal` gives up a start still under way (the surface that
- * asked has gone): its session ends at once, and the microphone, if asked for late, is refused.
+ * Start dictating with the tier and language in Settings. The session is the caller's once this answers `ok`: its
+ * events come only from then, starting with `listening` once the microphone is connected. Every ending (Stop, the
+ * engine's, the microphone going away, `signal` while starting) lets go of the microphone and the session in the main
+ * process. `signal` gives up a start still under way (the surface that asked has gone).
  */
 export async function startDictation(handlers: DictationHandlers, signal?: AbortSignal): Promise<DictationStarted> {
+  if (signal?.aborted) return STOPPED;
   let id: number | null = null;
+  /** The caller holds the session (start answered `ok`): it hears its `ended`, whatever happens next. */
+  let handedOut = false;
+  /** Events go straight to the caller: those held have been given to it, in order. */
+  let flowing = false;
   let ended = false;
-  const early: DictationEvent[] = [];
+  /** The engine's events before the caller holds the session, given to it once it does. */
+  const held: DictationEvent[] = [];
+  /** The engine ended the session before it was listening, with why. */
+  let endedEarly: string | null = null;
   let stream: MediaStream | null = null;
   let context: AudioContext | null = null;
+  let node: AudioWorkletNode | null = null;
+  let flushed: (() => void) | null = null;
+
   const teardown = () => {
-    for (const t of stream?.getTracks() ?? []) t.stop();
+    signal?.removeEventListener('abort', giveUp);
+    off();
+    flushed?.();
+    flushed = null;
+    if (node) {
+      node.port.onmessage = null;
+      node.onprocessorerror = null;
+      node.port.close();
+    }
+    for (const t of stream?.getTracks() ?? []) {
+      t.onended = null;
+      t.stop();
+    }
     void context?.close().catch(() => {});
+    node = null;
     stream = null;
     context = null;
   };
-  // Listening first, so no event of the session can come before it is heard.
-  const off = api.on('dictation:event', (e) => {
-    if (id === null) early.push(e);
-    else if (e.session === id) deliver(e);
-  });
-  const deliver = (e: DictationEvent) => {
-    if (ended) return;
-    if (e.type === 'ended') {
-      ended = true;
-      off();
-      teardown();
-    }
-    handlers.onEvent(e);
-  };
-  /**
-   * End the session here and in the main process at once, saying nothing more. A session its caller holds (`tell`)
-   * hears its `ended` now, as the last event; a start that is given up on never had one to hear.
-   */
-  const abandon = (tell = false) => {
+  /** The one way a session ends here: everything let go, and a session the caller holds hears its `ended`, last. */
+  const end = (event: Extract<DictationEvent, { type: 'ended' }> | null, tellMain: 'discard' | null) => {
     if (ended) return;
     ended = true;
-    off();
     teardown();
-    if (id === null) return;
-    void api.dictation.stop(id, 'discard');
-    if (tell) handlers.onEvent({ session: id, type: 'ended' });
+    if (id !== null && tellMain) void api.dictation.stop(id, tellMain).catch(() => {});
+    if (!handedOut || id === null) return;
+    // What the engine said before it, then the end.
+    if (!flowing) for (const e of held.splice(0)) if (e.session === id && e.type !== 'ended') handlers.onEvent(e);
+    handlers.onEvent(event ?? { session: id, type: 'ended' });
   };
-  const giveUp = () => abandon();
-  if (signal?.aborted) {
-    off();
-    return STOPPED;
-  }
+  const off = api.on('dictation:event', (e) => {
+    if (ended || id === null || e.session !== id) {
+      if (id === null && !ended) held.push(e);
+      return;
+    }
+    receive(e);
+  });
+  const receive = (e: DictationEvent) => {
+    if (e.type === 'ended') {
+      if (!handedOut) endedEarly = e.error ?? 'Dictation was stopped.';
+      return end(e, null);
+    }
+    if (flowing) handlers.onEvent(e);
+    else held.push(e);
+  };
+  const giveUp = () => end(null, 'discard');
   signal?.addEventListener('abort', giveUp, { once: true });
 
-  const started = await api.dictation.start();
+  let started: DictationStart;
+  try {
+    started = await api.dictation.start();
+  } catch (e) {
+    teardown();
+    return { ok: false, reason: 'engine', message: `Dictation couldn’t start: ${(e as Error)?.message ?? e}` };
+  }
   if (!started.ok) {
-    off();
-    signal?.removeEventListener('abort', giveUp);
+    teardown();
     return started;
   }
   const session = started.session;
+  id = session;
   // Given up on while it started: the session the main process reserved for it goes too.
   if (ended) {
-    void api.dictation.stop(session, 'discard');
+    void api.dictation.stop(session, 'discard').catch(() => {});
     return STOPPED;
   }
-  id = session;
-  for (const e of early.splice(0)) if (e.session === session) deliver(e);
-  if (ended) return STOPPED;
+  for (const e of held.splice(0)) if (e.session === session) receive(e);
 
+  const notListening = (): DictationStarted => (endedEarly !== null ? { ok: false, reason: 'engine', message: endedEarly } : STOPPED);
+  if (ended) return notListening();
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
     });
   } catch (e) {
-    if (ended) return STOPPED;
-    abandon();
+    if (ended) return notListening();
+    end(null, 'discard');
     return { ok: false, reason: 'microphone', message: microphoneProblem(e) };
   }
-  // Stopped, or ended by the engine, while the microphone opened.
+  // Stopped, or ended by the engine, while the microphone opened: what was opened goes.
   if (ended) {
-    teardown();
-    return STOPPED;
+    for (const t of stream.getTracks()) t.stop();
+    stream = null;
+    return notListening();
   }
-  let stopping: Promise<void> | null = null;
-  let flushed: (() => void) | null = null;
   try {
     const ctx = (context = new AudioContext({ sampleRate: DICTATION_SAMPLE_RATE }));
     await ctx.audioWorklet.addModule(workletUrl);
-    if (ended) return STOPPED;
-    const node = new AudioWorkletNode(ctx, 'dictation-capture', { numberOfInputs: 1, numberOfOutputs: 0 });
-    node.port.onmessage = (ev: MessageEvent<{ samples: Float32Array; level: number; last: boolean }>) => {
+    if (ended) return notListening();
+    const n = (node = new AudioWorkletNode(ctx, 'dictation-capture', { numberOfInputs: 1, numberOfOutputs: 0 }));
+    n.port.onmessage = (ev: MessageEvent<Capture>) => {
       const { samples, level, last } = ev.data;
       if (samples.length && !ended) api.dictation.audio(session, samples);
       handlers.onLevel?.(level);
       if (last) flushed?.();
     };
-    ctx.createMediaStreamSource(stream).connect(node);
-    const stop = (mode: 'finish' | 'discard' = 'finish'): Promise<void> => {
-      if (stopping) return stopping;
-      stopping = (async () => {
-        if (ended) return;
-        if (mode === 'discard') return abandon(true);
-        // The last part of a batch the worklet holds goes before the session is told to finish.
-        await new Promise<void>((resolve) => {
-          flushed = resolve;
-          node.port.postMessage('flush');
-          setTimeout(resolve, 250);
-        });
-        teardown();
-        if (!ended) await api.dictation.stop(session, 'finish');
-      })();
-      return stopping;
-    };
-    signal?.removeEventListener('abort', giveUp);
-    return { ok: true, session: { id: session, stop } };
+    const lost = (error: string) => () => end({ session, type: 'ended', error }, 'discard');
+    n.onprocessorerror = lost('The microphone’s audio stopped. Try again.');
+    for (const t of stream.getTracks()) t.onended = lost('The microphone was disconnected. Connect it again, then try again.');
+    ctx.createMediaStreamSource(stream).connect(n);
   } catch (e) {
-    if (ended) return STOPPED;
-    abandon();
+    if (ended) return notListening();
+    end(null, 'discard');
     return { ok: false, reason: 'engine', message: `The microphone’s audio couldn’t be read: ${(e as Error)?.message ?? e}` };
   }
+
+  let finishing: Promise<void> | null = null;
+  const stop = (mode: 'finish' | 'discard' = 'finish'): Promise<void> => {
+    if (ended) return Promise.resolve();
+    // Discard wins over a finish under way: nothing more is said.
+    if (mode === 'discard') {
+      end(null, 'discard');
+      return Promise.resolve();
+    }
+    finishing ??= (async () => {
+      // The last part of a batch the worklet holds goes before the session is told to finish.
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, FLUSH_MS);
+        flushed = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        node?.port.postMessage('flush');
+      });
+      flushed = null;
+      if (ended) return;
+      // The microphone goes now; the session ends when the engine has decoded the rest (its `ended`).
+      for (const t of stream?.getTracks() ?? []) {
+        t.onended = null;
+        t.stop();
+      }
+      if (node) node.onprocessorerror = null;
+      await api.dictation
+        .stop(session, 'finish')
+        .catch(() => end({ session, type: 'ended', error: 'Dictation stopped unexpectedly.' }, null));
+    })();
+    return finishing;
+  };
+  // Listening: the session is the caller's, and once it has it, it hears what the engine said meanwhile.
+  handedOut = true;
+  signal?.removeEventListener('abort', giveUp);
+  setTimeout(() => {
+    if (ended) return;
+    flowing = true;
+    for (const e of held.splice(0)) if (e.session === session) handlers.onEvent(e);
+  });
+  return { ok: true, session: { id: session, stop } };
 }

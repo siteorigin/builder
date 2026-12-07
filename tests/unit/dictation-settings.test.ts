@@ -151,15 +151,53 @@ describe('a dictation in the main process', () => {
       expect(await t.d.start(), mic).toEqual({ ok: false, reason: 'microphone', message: expect.stringMatching(/microphone/) });
       expect(t.workers, mic).toEqual([]);
       expect(t.d.capturing()).toBe(false);
+      // The system is asked only when it has never been.
+      expect(t.asked, mic).toEqual(mic === 'not-determined' ? ['microphone'] : []);
     }
   });
 
-  it('answers a download at once and says its failure as a model change, for the editor’s Retry', async () => {
+  it('answers a download at once and says its failure once, keeping it for a window that opens later, until tried again', async () => {
     const t = setUp('granted');
     expect(t.d.download('fast')).toBeUndefined();
+    // Asked again while it runs: the same download, and still one failure said.
+    t.d.download('fast');
     await vi.waitFor(() => expect(t.changes.some((c) => c.failed)).toBe(true));
-    expect(t.changes.find((c) => c.failed)).toMatchObject({ tier: 'fast', failed: expect.stringMatching(/503/) });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(t.changes.filter((c) => c.failed)).toEqual([{ tier: 'fast', status: { state: 'none' }, failed: expect.stringMatching(/503/) }]);
+    expect((await t.d.status()).failed).toEqual({ fast: expect.stringMatching(/503/) });
+    t.d.download('fast');
+    expect((await t.d.status()).failed).toEqual({});
+    await vi.waitFor(() => expect(t.changes.filter((c) => c.failed)).toHaveLength(2));
+    await t.d.remove('fast');
+    expect((await t.d.status()).failed).toEqual({});
     expect(() => t.d.download('huge')).toThrow(/not a dictation model/);
+  });
+
+  it('never starts a dictation with a tier being removed', async () => {
+    const t = setUp('not-determined');
+    t.install();
+    let answer: (ok: boolean) => void = () => {};
+    const asking = new Promise<boolean>((r) => (answer = r));
+    const d = createDictation({
+      root: t.root,
+      fetch: async () => new Response(null, { status: 503 }),
+      spawn: () => new FakeWorker(),
+      threads: 1,
+      settings: async () => ({ tier: 'fast', language: '' }),
+      microphone: { status: () => 'not-determined', ask: () => asking },
+      reveal: () => {},
+      send: () => {},
+      sendEvent: () => {}
+    });
+    vi.spyOn(d.models, 'paths').mockResolvedValue({ encoder: 'e', decoder: 'd', tokens: 't', vad: 'v' });
+    // The system asks about the microphone; meanwhile the model is removed.
+    const starting = d.start();
+    await new Promise((r) => setTimeout(r, 20));
+    const removing = d.remove('fast');
+    answer(true);
+    expect(await starting).toEqual({ ok: false, reason: 'model', message: expect.stringMatching(/being removed/) });
+    await removing;
+    expect(d.capturing()).toBe(false);
   });
 
   it('removes a tier’s files, and shows the models’ folder, made if it isn’t there yet', async () => {

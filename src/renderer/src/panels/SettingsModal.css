@@ -850,9 +850,6 @@
   .dictation-tier-progress {
     font-variant-numeric: tabular-nums;
   }
-  .dictation-tier-progress:empty {
-    display: none;
-  }
   .dictation-try {
     gap: 10px;
   }
@@ -900,9 +897,13 @@
     background: var(--amber-soft);
     font-size: 12px;
   }
-  .dictation-slow > span {
+  .dictation-slow > span:first-child {
     flex: 1;
     min-width: 200px;
+  }
+  .dictation-slow-progress {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-2);
   }
   .dictation-folder {
     margin: 4px 2px 0;

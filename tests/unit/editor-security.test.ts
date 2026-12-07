@@ -139,6 +139,18 @@ describe("the editor's session", () => {
     dictating = false;
     (f.request() as Request)(null, 'media', (g) => (granted = g), audio);
     expect(granted).toBe(false);
+    expect((f.check() as Check)(null, 'media', '', audioCheck)).toBe(false);
+    // Both handlers, while dictating: never a page that is not the editor's, even its main frame, nor one naming none.
+    dictating = true;
+    for (const asker of [
+      { requestingUrl: 'https://example.com/', isMainFrame: true, mediaTypes: ['audio'] },
+      { requestingUrl: 'http://127.0.0.1:5173/', isMainFrame: true, mediaType: 'audio' },
+      { isMainFrame: true, mediaTypes: ['audio'] }
+    ]) {
+      (f.request() as Request)(null, 'media', (g) => (granted = g), asker);
+      expect(granted, JSON.stringify(asker)).toBe(false);
+      expect((f.check() as Check)(null, 'media', '', asker), JSON.stringify(asker)).toBe(false);
+    }
   });
 
   it('answers a check and a request for the same permission alike', () => {

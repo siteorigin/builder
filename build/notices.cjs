@@ -151,11 +151,12 @@ const BINDING_SOURCES = [[/^@rolldown\/binding-/, 'rolldown']];
 /**
  * Packages published with no licence text whose licences are kept here instead, by package name: sherpa-onnx's
  * JavaScript and its native builds (the dictation engine, #4535), Apache-2.0, and in each native build the ONNX
- * Runtime libraries it ships beside its module, MIT.
+ * Runtime libraries it ships beside its module: MIT, with the notices of what ONNX Runtime itself is built from
+ * (Protocol Buffers among them), as its 1.28 release ships them.
  */
 const KEPT_LICENCES = [
   [/^sherpa-onnx-node$/, ['sherpa-onnx.LICENSE']],
-  [/^sherpa-onnx-(darwin|linux|win)-[\w-]+$/, ['sherpa-onnx.LICENSE', 'onnxruntime.LICENSE']]
+  [/^sherpa-onnx-(darwin|linux|win)-[\w-]+$/, ['sherpa-onnx.LICENSE', 'onnxruntime.LICENSE', 'onnxruntime-ThirdPartyNotices.txt']]
 ];
 
 /** The licence texts kept in build/licences for package `name` (KEPT_LICENCES), or none. */

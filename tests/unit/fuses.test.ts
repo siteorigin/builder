@@ -149,6 +149,10 @@ describe('the macOS entitlements', () => {
       'com.apple.security.cs.disable-library-validation',
       'com.apple.security.device.audio-input'
     ]);
+    // Each is granted: a key set to false would quietly refuse the microphone.
+    expect(readFileSync('build/entitlements.mac.plist', 'utf8')).toMatch(
+      /<key>com\.apple\.security\.device\.audio-input<\/key>\s*<true\/>/
+    );
     const config = load(readFileSync('electron-builder.yml', 'utf8')) as { mac: Record<string, unknown> };
     expect(config.mac).toMatchObject({
       hardenedRuntime: true,

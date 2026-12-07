@@ -16,7 +16,7 @@ import {
   type DictationFile,
   type DictationTier
 } from '@shared/dictation';
-import { cleanTranscript, FRAME, frameLevel, NoiseFloor, speechGate, VAD_CONFIG } from './guards';
+import { cleanTranscript, FRAME, frameLevel, NoiseFloor, SEGMENT_MAX_FRAMES, speechGate, VAD_CONFIG } from './guards';
 
 /** The parts of sherpa-onnx-node used here. */
 export interface VadLike {
@@ -70,6 +70,8 @@ interface Session {
   /** Samples short of a whole frame, kept for the next audio. */
   pending: Float32Array;
   floor: NoiseFloor;
+  /** Frames of the stretch of speech the VAD is in now, to end one that runs on at SEGMENT_MAX_FRAMES. */
+  speaking: number;
   decoded: boolean;
   queue: Promise<void>;
   live: boolean;
@@ -79,6 +81,8 @@ export class DictationEngine {
   private recognizer: { key: string; r: RecognizerLike } | null = null;
   private vad: { model: string; v: VadLike } | null = null;
   private session: Session | null = null;
+  /** Sessions finishing: what they said is still being decoded, and a discard stops it. */
+  private finishing = new Map<number, Session>();
 
   constructor(
     private readonly sherpa: SherpaLike,
@@ -134,6 +138,7 @@ export class DictationEngine {
       recognizer: this.recognizer.r,
       pending: new Float32Array(0),
       floor: new NoiseFloor(),
+      speaking: 0,
       decoded: false,
       queue: Promise.resolve(),
       live: true
@@ -154,9 +159,15 @@ export class DictationEngine {
     let at = 0;
     for (; at + FRAME <= all.length; at += FRAME) {
       const frame = all.subarray(at, at + FRAME);
-      // The room's own noise is measured outside speech.
-      if (!vad.isDetected()) s.floor.add(frameLevel(frame).db);
+      // Every frame, speech too: the floor is the quietest of the last few seconds (NoiseFloor).
+      s.floor.add(frameLevel(frame).db);
       vad.acceptWaveform(frame.slice());
+      // Whisper hears 30 s at most, and Silero alone never ends a stretch that runs on: it is ended here.
+      s.speaking = vad.isDetected() ? s.speaking + 1 : 0;
+      if (s.speaking >= SEGMENT_MAX_FRAMES) {
+        vad.flush();
+        s.speaking = 0;
+      }
       this.drain(s, vad);
     }
     s.pending = all.slice(at);
@@ -177,20 +188,26 @@ export class DictationEngine {
     vad.flush();
     this.drain(s, vad);
     this.session = null;
+    this.finishing.set(session, s);
     // The detector is reset by the next start, never here: by the time this queue ends, that start may have come.
     return s.queue.then(() => {
+      this.finishing.delete(session);
       if (s.live) this.emit({ session, type: 'ended' });
       s.live = false;
     });
   }
 
-  /** End the session at once: nothing it still holds is decoded or said. */
+  /** End the session at once, a finishing one too: nothing it still holds is decoded or said. */
   discard(session: number): void {
-    const s = this.session;
-    if (!s || s.id !== session) return;
+    const current = this.session?.id === session ? this.session : null;
+    const s = current ?? this.finishing.get(session);
+    if (!s || !s.live) return;
     s.live = false;
-    this.session = null;
-    this.vad?.v.reset();
+    this.finishing.delete(session);
+    if (current) {
+      this.session = null;
+      this.vad?.v.reset();
+    }
     this.emit({ session, type: 'ended' });
   }
 
@@ -200,14 +217,16 @@ export class DictationEngine {
       const { samples } = vad.front(false);
       vad.pop();
       const speech = Float32Array.from(samples);
-      s.queue = s.queue.then(() => this.decode(s, speech));
+      // The room as it was when the stretch ended, not when its turn to be decoded comes.
+      const floorDb = s.floor.db;
+      s.queue = s.queue.then(() => this.decode(s, speech, floorDb));
     }
   }
 
-  private async decode(s: Session, speech: Float32Array): Promise<void> {
+  private async decode(s: Session, speech: Float32Array, floorDb: number): Promise<void> {
     const recognizer = s.recognizer;
     if (!s.live) return;
-    const gate = speechGate(speech, s.floor.db);
+    const gate = speechGate(speech, floorDb);
     if (!gate.pass) return;
     const durationMs = (speech.length / DICTATION_SAMPLE_RATE) * 1000;
     let result: { text: string; ys_log_probs?: number[] };

@@ -49,7 +49,14 @@ export class DictationService {
   private running: Running | null = null;
   /** Why the engine cannot run on this computer, once its process has said so: never tried again this run. */
   private broken: string | null = null;
-  private session: { id: number; capturing: boolean } | null = null;
+  /** The session reserved now: listening (`capturing`), loading, or finishing what was said. */
+  private session: { id: number; tier: DictationTier; capturing: boolean } | null = null;
+  /**
+   * Sessions started in the engine whose `ended` has not been said. Each is said once, here: by the engine when a
+   * session finishes, or at once when one is discarded, replaced, unloaded or lost with its process. Anything the
+   * engine says of a session after that is dropped.
+   */
+  private open = new Set<number>();
   private sessions = 0;
   private idle: ReturnType<typeof setTimeout> | null = null;
   private readonly idleMs: number;
@@ -73,7 +80,12 @@ export class DictationService {
   /** Whether the engine can run on this computer: its process starts and loads sherpa-onnx. */
   async check(): Promise<EngineCheck> {
     if (this.broken) return { ok: false, message: this.broken };
-    const r = this.ensure();
+    let r: Running;
+    try {
+      r = this.ensure();
+    } catch (e) {
+      return { ok: false, message: `Dictation couldn’t start: ${(e as Error)?.message ?? e}` };
+    }
     const result = await r.ready;
     if (!this.session) this.arm();
     return result;
@@ -87,16 +99,22 @@ export class DictationService {
   }): Promise<{ ok: true; session: number } | { ok: false; message: string }> {
     if (this.session) this.stop(this.session.id, 'discard');
     const id = ++this.sessions;
-    this.session = { id, capturing: true };
+    this.session = { id, tier: s.tier, capturing: true };
     this.disarm();
     if (this.broken) return this.refuse(id, this.broken);
-    const r = this.ensure();
+    let r: Running;
+    try {
+      r = this.ensure();
+    } catch (e) {
+      return this.refuse(id, `Dictation couldn’t start: ${(e as Error)?.message ?? e}`);
+    }
     const ready = await r.ready;
-    // Stopped, or replaced by another, while the engine loaded.
-    if (this.session?.id !== id) return { ok: false, message: 'Dictation was stopped.' };
+    // Stopped, replaced by another, or lost with its process, while the engine loaded.
+    if (this.session?.id !== id) return { ok: false, message: ready.ok ? 'Dictation was stopped.' : ready.message };
     if (!ready.ok) return this.refuse(id, ready.message);
     if (this.running !== r) return this.refuse(id, 'Dictation stopped unexpectedly. Try again.');
     r.tier = s.tier;
+    this.open.add(id);
     r.w.postMessage({ type: 'start', session: id, tier: s.tier, language: s.language, paths: s.paths, threads: this.opts.threads });
     return { ok: true, session: id };
   }
@@ -109,27 +127,43 @@ export class DictationService {
 
   /** A batch of the session's 16 kHz audio. Anything else, or for another session, is dropped. */
   audio(session: number, samples: unknown): void {
-    if (this.session?.id !== session || !this.session.capturing || !this.running) return;
+    if (this.session?.id !== session || !this.session.capturing || !this.running || !this.open.has(session)) return;
     if (!(samples instanceof Float32Array) || !samples.length || samples.length > MAX_BATCH) return;
     this.running.w.postMessage({ type: 'audio', session, samples });
   }
 
   /**
-   * Stop the session: `finish` decodes what was said and then ends it, `discard` ends it at once. Its `ended` event
-   * comes either way, and the microphone is no longer granted from now.
+   * Stop a session: `finish` decodes what was said and then ends it, `discard` ends it at once, a finishing one too.
+   * Its `ended` event comes either way, and the microphone is no longer granted from now.
    */
   stop(session: number, mode: 'finish' | 'discard'): void {
-    if (this.session?.id !== session) return;
-    this.session.capturing = false;
-    if (!this.running) {
-      this.session = null;
+    const current = this.session?.id === session ? this.session : null;
+    if (!current && !this.open.has(session)) return;
+    if (current) current.capturing = false;
+    if (mode === 'finish' && current && this.open.has(session)) {
+      this.running?.w.postMessage({ type: 'finish', session });
       return;
     }
-    this.running.w.postMessage({ type: mode, session });
-    if (mode === 'discard') {
-      this.session = null;
-      this.arm();
-    }
+    // Discarded, or stopped before the engine had started it.
+    if (current) this.session = null;
+    if (this.open.has(session)) this.running?.w.postMessage({ type: 'discard', session });
+    this.said(session);
+    this.arm();
+  }
+
+  /** End every session, any start still loading too: the editor that started them has gone. */
+  release(): void {
+    if (this.session) this.stop(this.session.id, 'discard');
+    for (const id of [...this.open]) this.stop(id, 'discard');
+  }
+
+  /**
+   * Before `tier`'s files are removed: end a session using them, a start still loading included, and the engine's
+   * process when it has that tier's model loaded, resolved once it has gone.
+   */
+  async releaseTier(tier: DictationTier): Promise<void> {
+    if (this.session?.tier === tier) this.stop(this.session.id, 'discard');
+    await this.unload(tier);
   }
 
   /**
@@ -139,11 +173,16 @@ export class DictationService {
   async unload(tier?: DictationTier): Promise<void> {
     const r = this.running;
     if (!r || (tier && r.tier !== tier)) return;
-    const session = this.session;
     this.session = null;
     const killed = this.end(r);
-    if (session) this.opts.emit({ session: session.id, type: 'ended' });
+    for (const id of [...this.open]) this.said(id);
     if (killed) await r.exited;
+  }
+
+  /** Say a session's `ended`, once. */
+  private said(session: number, error?: string): void {
+    if (!this.open.delete(session)) return;
+    this.opts.emit(error ? { session, type: 'ended', error } : { session, type: 'ended' });
   }
 
   /** End `r`'s process, if it is still the one running: whether it was running to be ended. */
@@ -181,13 +220,12 @@ export class DictationService {
         this.broken = `Dictation can’t run on this computer: ${m.message}`;
         settle({ ok: false, message: this.broken });
         this.end(r);
-      } else if (m.type === 'event' && this.running === r) {
+      } else if (m.type === 'event' && this.running === r && this.open.has(m.event.session)) {
         const e = m.event;
-        if (e.type === 'ended' && this.session?.id === e.session) {
-          this.session = null;
-          this.arm();
-        }
-        this.opts.emit(e);
+        if (e.type !== 'ended') return this.opts.emit(e);
+        if (this.session?.id === e.session) this.session = null;
+        this.said(e.session, e.error);
+        this.arm();
       }
     });
     const gone = () => {
@@ -197,9 +235,8 @@ export class DictationService {
       if (this.running !== r) return;
       this.running = null;
       this.disarm();
-      const session = this.session;
       this.session = null;
-      if (session) this.opts.emit({ session: session.id, type: 'ended', error: 'Dictation stopped unexpectedly. Try again.' });
+      for (const id of [...this.open]) this.said(id, 'Dictation stopped unexpectedly. Try again.');
     };
     w.on('exit', gone);
     // Unhandled, an 'error' event would be thrown in the main process.

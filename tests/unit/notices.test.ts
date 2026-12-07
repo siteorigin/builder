@@ -346,7 +346,14 @@ describe('the licence text a package carries', () => {
     for (const name of builds) {
       const build = notices.readPackage(join(modules, name));
       const files = build.texts.map((t: { file: string }) => t.file);
-      expect(files, name).toEqual(expect.arrayContaining(['sherpa-onnx.LICENSE', 'onnxruntime.LICENSE']));
+      expect(files, name).toEqual(
+        expect.arrayContaining(['sherpa-onnx.LICENSE', 'onnxruntime.LICENSE', 'onnxruntime-ThirdPartyNotices.txt'])
+      );
+      // What ONNX Runtime is built from, Protocol Buffers' binary-redistribution notice among it.
+      const thirdParty = build.texts.find((t: { file: string }) => t.file === 'onnxruntime-ThirdPartyNotices.txt')?.text ?? '';
+      expect(thirdParty).toMatch(/^THIRD PARTY SOFTWARE NOTICES AND INFORMATION/);
+      expect(thirdParty).toContain('protocolbuffers/protobuf');
+      expect(thirdParty.length).toBeGreaterThan(300_000);
       expect(build.texts.find((t: { file: string }) => t.file === 'onnxruntime.LICENSE')?.text).toMatch(
         /^MIT License\n\nCopyright \(c\) Microsoft Corporation/
       );
