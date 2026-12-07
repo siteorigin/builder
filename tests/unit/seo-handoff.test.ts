@@ -72,6 +72,10 @@ describe('the request for a finding', () => {
     expect(findingHandoff(base, finding('SEO_DESCRIPTION_DUPLICATE', pageSeo(about, 'description')))).toEqual(
       page('Give the “About” page a meta description of its own that no other page shares')
     );
+    // A page showing the site's description is given one of its own (#4212).
+    expect(findingHandoff(base, finding('SEO_DESCRIPTION_INHERITED', pageSeo(about, 'description')))).toEqual(
+      page('Give the “About” page a meta description of its own that no other page shares')
+    );
     // A listing setting this knows no request for gets none.
     expect(findingHandoff(base, finding('SEO_SOMETHING_ELSE', pageSeo(home, 'noindex')))).toBeNull();
   });
@@ -269,6 +273,20 @@ describe('the request for a finding', () => {
       hostOnly: true,
       text: `Write a meta description of 50 to 160 characters for the “${name}” index`
     });
+    // The index showing the site's description, as the starter's Home does, asks for one of its own (#4212); a post
+    // showing it is given its own search description.
+    const inherited = runSeoAudit(s).filter((f) => f.code === 'SEO_DESCRIPTION_INHERITED');
+    expect(inherited.map((f) => f.owner)).toEqual([
+      { kind: 'entry', id: 'en_spring' },
+      { kind: 'collection', id: 'posts' }
+    ]);
+    expect(findingHandoff(s, inherited[1])).toEqual(archiveHandoff(s, 'posts', undefined));
+    expect(findingHandoff(s, inherited[0])?.text).toBe('Give the post “Spring” a meta description of its own that no other page shares');
+    // A synced collection's index is written at its source.
+    const synced = structuredClone(s);
+    (synced.collections.posts.settings as { sourceId?: string }).sourceId = 'src_posts';
+    expect(runSeoAudit(synced).find((f) => f.code === 'SEO_DESCRIPTION_INHERITED' && f.owner?.kind === 'collection')?.aiFixable).toBe(false);
+    expect(findingHandoff(synced, { ...inherited[1], aiFixable: true })).toBeNull();
     // A published category has one of its own to write.
     const filed = applyOperations(s, [
       { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'News', termId: 'news' },

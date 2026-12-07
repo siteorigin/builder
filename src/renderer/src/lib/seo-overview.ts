@@ -271,8 +271,8 @@ export const seoOverviewProblems = (rows: readonly SeoOverviewRow[]): SeoOvervie
 
 /** A description as the overview says it: its words, where they come from, and how many listed documents they repeat. */
 function describedText(meta: Pick<EffectiveSeo, 'description' | 'descriptionSource'>, duplicates: number): SeoOverviewText {
-  const own = meta.descriptionSource === 'own';
-  return { ...seoTextStatus(meta.description, 'description'), fallback: !own, from: own ? undefined : meta.descriptionSource, duplicates, peers: [] };
+  const from = meta.descriptionSource === 'own' ? undefined : meta.descriptionSource;
+  return { ...seoTextStatus(meta.description, 'description'), fallback: !!from, from, duplicates, peers: [] };
 }
 
 /**
