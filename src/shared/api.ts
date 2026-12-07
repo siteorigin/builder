@@ -94,6 +94,7 @@ import type {
   ProjectCheckRun,
   ProjectCheckTask
 } from './code-workspace';
+import type { CodeIntelQuery, CodeIntelReply } from './code-intel';
 import type { ShortcutSettings } from './shortcuts';
 import type { DictationEvent, DictationModelChange, DictationSettings, DictationStart, DictationStatus, DictationTier } from './dictation';
 import type { EditorViewMenuSnapshot, ViewMenuAction } from './view-menu';
@@ -4116,6 +4117,12 @@ export interface BuilderApi {
     checks(opening: string): Promise<ProjectCheckRun[]>;
     /** What the preview's server logged after line `since` (PreviewLogLine.seq; 0 for all it keeps), secrets masked. */
     previewLog(opening: string, since: number): Promise<PreviewLogLine[]>;
+    /**
+     * Ask code intelligence (#4627, @shared/code-intel) about one of the project's own JavaScript or TypeScript files, in
+     * Developer mode: completions, hover, signature help or diagnostics, from a TypeScript language service the app runs
+     * in a process of its own. Never rejects: a question it cannot answer in time is answered `unavailable`.
+     */
+    codeIntel(opening: string, query: CodeIntelQuery): Promise<CodeIntelReply>;
   };
   ai: {
     providers(): Promise<ProviderStatus[]>;

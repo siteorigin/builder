@@ -126,6 +126,8 @@ import type { FontsourceListing, LibraryFontRef } from '@catalogue/font-library'
 import { DevServer } from './runtime/manager';
 import { runProjectTests } from './runtime/project-tests';
 import type { CompiledBatch } from './compile-client';
+import type { CodeIntelClient } from './code-intel/client';
+import type { CodeIntelReply } from '@shared/code-intel';
 import type {
   CodeFileChange,
   CodeFileList,
@@ -407,6 +409,8 @@ export class Controller {
   aiRunId = (): string | null => null;
   /** Compiles Svelte files in the app's compile workers (index.ts sets it); the code workspace's Svelte check uses it. */
   compileSvelte: ((files: Array<[string, string]>) => Promise<CompiledBatch>) | null = null;
+  /** The code workspace's code intelligence (code-intel/process.ts; index.ts sets it, a stand-in in tests). */
+  codeIntelClient: CodeIntelClient | null = null;
   /** Runs a project's own tests (runtime/project-tests.ts; a stand-in in tests). */
   projectTestRunner: typeof runProjectTests = runProjectTests;
   /**
@@ -557,6 +561,9 @@ export class Controller {
       },
       get projectTestRunner() {
         return (...args: Parameters<typeof runProjectTests>) => controller.projectTestRunner(...args);
+      },
+      get codeIntelClient() {
+        return controller.codeIntelClient;
       },
       syncStage: (s) => this.lifecycle.syncStage(s),
       notifyPreview: (revision) => this.lifecycle.notifyPreview(revision),
@@ -1629,6 +1636,10 @@ export class Controller {
 
   previewLog(opening: unknown, since: unknown): Promise<PreviewLogLine[]> {
     return this.code.previewLog(opening, since);
+  }
+
+  codeIntel(opening: unknown, query: unknown): Promise<CodeIntelReply> {
+    return this.code.codeIntel(opening, query);
   }
 
   // -------------------------------------------------------------------------

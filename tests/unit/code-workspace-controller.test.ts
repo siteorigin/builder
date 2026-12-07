@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectCheckRun } from '@shared/code-workspace';
+import type { CodeIntelQuery } from '@shared/code-intel';
 import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '', trusted: true, toolsReady: true, trashed: [] as string[] }));
@@ -98,6 +99,48 @@ async function ended(sent: Array<[string, unknown]>, runId: string): Promise<Pro
 }
 
 describe('the code workspace in the controller', () => {
+  it('asks code intelligence only about the project’s own scripts, in Developer mode and the opening that asked, and ends it with the checks (#4627)', async () => {
+    const { c, dir, opening } = await opened({ 'src/lib/util.ts': 'export const a = 1;\n' });
+    const asked: Array<{ opening: string; project: unknown; query: unknown }> = [];
+    let stops = 0;
+    c.codeIntelClient = {
+      ask: async (at, project, query) => (asked.push({ opening: at, project, query }), { ok: true, answer: { kind: 'hover', hover: null } }),
+      stop: () => void stops++
+    };
+    const q: CodeIntelQuery = { kind: 'hover', file: 'src/lib/util.ts', text: 'export const a = 1;\n', offset: 13 };
+    expect(await c.codeIntel(opening, q)).toEqual({ ok: true, answer: { kind: 'hover', hover: null } });
+    expect(asked).toEqual([{ opening, project: { dir }, query: q }]);
+    // Diagnostics carry no place; the editor's text is optional.
+    await c.codeIntel(opening, { kind: 'diagnostics', file: 'src/lib/util.ts' });
+    expect(asked[1].query).toEqual({ kind: 'diagnostics', file: 'src/lib/util.ts' });
+    // Refused before anything is asked: another opening, a file that is not there, a Svelte file, one the app writes,
+    // one outside src/, a place outside the text, a kind there is none of.
+    for (const [at, query] of [
+      ['another-opening', q],
+      [opening, { ...q, file: 'src/lib/missing.ts' }],
+      [opening, { ...q, file: 'src/routes/+page.svelte' }],
+      [opening, { ...q, file: 'src/hooks.server.js' }],
+      [opening, { ...q, file: '../outside.ts' }],
+      [opening, { ...q, offset: 999 }],
+      [opening, { ...q, kind: 'rename' }]
+    ] as const)
+      expect(await c.codeIntel(at, query)).toMatchObject({ ok: false, reason: 'refused' });
+    expect(asked).toHaveLength(2);
+    // Stopped while the question is being looked at: refused, and the worker is ended.
+    const racing = c.codeIntel(opening, q);
+    await c.stopProjectChecks();
+    expect(await racing).toMatchObject({ ok: false, reason: 'refused' });
+    expect(asked).toHaveLength(2);
+    expect(stops).toBe(1);
+    // Developer mode off: refused.
+    await updateSettings({ developerMode: false });
+    expect(await c.codeIntel(opening, q)).toMatchObject({ ok: false, reason: 'refused', message: expect.stringContaining('Developer mode') });
+    await updateSettings({ developerMode: true });
+    // Closing the project ends it too.
+    await c.close();
+    expect(stops).toBeGreaterThan(1);
+  });
+
   it('lists, reads and saves the project’s own code in Developer mode, in the opening that asked, outside History', async () => {
     const { c, dir, session, opening } = await opened({ 'src/lib/util.js': 'export const a = 1;\n' });
     const listed = await c.codeFiles(opening);
