@@ -123,7 +123,8 @@ import { openContentMatch } from './FindReplace';
 import { contentFields, entryTextAt, findContent, placedSections, sectionMatches } from '@shared/find-content';
 import { insertChoices, insertLanding } from '../lib/command-inserts';
 import { contentTargets, findContentTargets, strength } from '../lib/command-content';
-import { useAskAiKeys } from '../lib/ask-ai-key';
+import { controlShortcut, type ShortcutId } from '../lib/shortcut-reference';
+import { DEFAULT_SHORTCUTS } from '@shared/shortcuts';
 import { LEFT_TABS } from './LeftTabs';
 import { perfMark, perfMarkAtCommit, perfOn, perfWork } from '../lib/perf';
 import { contentMode, setContentMode } from '../lib/content-mode';
@@ -161,8 +162,9 @@ interface Cmd {
   detail?: string;
   group: string;
   icon: React.ReactNode;
-  /** The keyboard shortcut, shown so the menu teaches it. */
-  kbd?: string;
+  /** The row of Settings' Keyboard shortcuts that is this command's: its keys are shown, so the menu teaches them and the
+   *  two never disagree (#4154). */
+  shortcut?: ShortcutId;
   /** Something already on the site, listed under On the site. */
   onSite?: boolean;
   /** Where it is: the page (or header or footer), then the section and field, on a line of their own under the label. */
@@ -538,7 +540,7 @@ export function CommandMenu() {
   // With nothing typed: whether the full page list and the full insert list have been opened up.
   const [allPages, setAllPages] = useState(false);
   const [allInserts, setAllInserts] = useState(false);
-  const askKey = useAskAiKeys().hint;
+  const askAi = useStore((s) => s.settings?.shortcuts?.askAi ?? DEFAULT_SHORTCUTS.askAi);
   // With an element selected and in sight, that key edits it (see handleShortcut), which Open AI chat does not do.
   const keyEdits = useStore((s) => !!s.selection && !canvasCovered(activeWorkspace(s)));
   // The SEO view or the post writer in the canvas's place.
@@ -614,7 +616,7 @@ export function CommandMenu() {
       // Not "Open AI chat", which reads as the provider OpenAI's.
       {
         id: 'ai',
-        kbd: keyEdits ? undefined : askKey,
+        shortcut: keyEdits ? undefined : 'askAi',
         label: 'AI chat',
         keywords: 'open show ask edit ai assistant',
         action: `Open the AI chat${noAi}`,
@@ -782,7 +784,7 @@ export function CommandMenu() {
         : [
             {
               id: 'add-task',
-              kbd: platformKeys('⇧⌘T'),
+              shortcut: 'addTask' as const,
               label: 'Add a project task…',
               keywords: 'to-do todo new task checklist follow-up reminder',
               action: 'Type a new task in Notes & tasks',
@@ -793,7 +795,7 @@ export function CommandMenu() {
           ]),
       {
         id: 'find',
-        kbd: '⇧⌘F',
+        shortcut: 'findReplace',
         label: 'Find and replace…',
         keywords: 'search words site content',
         action: 'Open Find and replace',
@@ -803,7 +805,7 @@ export function CommandMenu() {
       },
       {
         id: 'copy',
-        kbd: platformKeys('⌘C'),
+        shortcut: 'copy',
         label: 'Copy the selected section or element',
         group: 'Edit',
         icon: <ClipboardCopy />,
@@ -811,17 +813,17 @@ export function CommandMenu() {
       },
       {
         id: 'paste',
-        kbd: platformKeys('⌘V'),
+        shortcut: 'paste',
         label: 'Paste the copied section or element',
         group: 'Edit',
         icon: <ClipboardPaste />,
         run: () => void pasteFromMenu()
       },
-      { id: 'undo', kbd: '⌘Z', label: 'Undo', group: 'Edit', icon: <Undo2 />, run: () => projectHistory('undo') },
-      { id: 'redo', kbd: '⇧⌘Z', label: 'Redo', group: 'Edit', icon: <Redo2 />, run: () => projectHistory('redo') },
+      { id: 'undo', shortcut: 'undo', label: 'Undo', group: 'Edit', icon: <Undo2 />, run: () => projectHistory('undo') },
+      { id: 'redo', shortcut: 'redo', label: 'Redo', group: 'Edit', icon: <Redo2 />, run: () => projectHistory('redo') },
       {
         id: 'newproject',
-        kbd: '⇧⌘N',
+        shortcut: 'newProject',
         label: 'New project…',
         action: 'Start a new project',
         group: 'App',
@@ -840,7 +842,7 @@ export function CommandMenu() {
       },
       {
         id: 'openproject',
-        kbd: '⌘O',
+        shortcut: 'openProject',
         label: 'Open project…',
         action: 'Choose a project to open',
         group: 'App',
@@ -872,7 +874,7 @@ export function CommandMenu() {
       { id: 'phone', label: 'Preview at phone width', group: 'View', icon: <Smartphone />, run: () => setViewport(VIEWPORT_PRESETS.phone) },
       {
         id: 'export',
-        kbd: '⌘E',
+        shortcut: 'publish',
         label: 'Publish or export your website…',
         keywords: 'export publish deploy host upload download zip folder',
         action: 'Open Publish',
@@ -900,7 +902,7 @@ export function CommandMenu() {
               ? [
                   {
                     id: 'publish-changes',
-                    kbd: '⇧⌘E',
+                    shortcut: 'publishChanges' as const,
                     label: 'Publish changes',
                     keywords: 'publish deploy host upload live update',
                     action: 'Publish to the host',
@@ -932,7 +934,7 @@ export function CommandMenu() {
           ]),
       {
         id: 'keyboard-shortcuts',
-        kbd: platformKeys('⌘/'),
+        shortcut: 'keyboardShortcuts',
         label: 'Keyboard shortcuts',
         keywords: 'keys keybindings hotkeys reference cheat sheet help',
         action: 'Show every keyboard shortcut in App settings',
@@ -942,6 +944,7 @@ export function CommandMenu() {
       },
       {
         id: 'settings',
+        shortcut: 'appSettings',
         label: 'App settings…',
         keywords: 'settings preferences keybindings dark mode light mode appearance theme developer mode external editor',
         action: 'Open App settings',
@@ -1022,7 +1025,7 @@ export function CommandMenu() {
       // Found by what it will do now, so "hide the sidebar" never offers to show it.
       {
         id: 'sidebar',
-        kbd: '⌘\\',
+        shortcut: 'toggleSidebar',
         label: leftTab ? 'Hide the sidebar' : 'Show the sidebar',
         keywords: leftTab ? 'hide close left sidebar panels' : 'show open left sidebar panels',
         group: 'View',
@@ -1031,18 +1034,18 @@ export function CommandMenu() {
       },
       {
         id: 'dock',
-        kbd: '⇧⌘\\',
+        shortcut: 'toggleRightPanel',
         label: dockOpen ? 'Hide the right panel' : 'Show the right panel',
         keywords: 'show hide right panel inspector',
         group: 'View',
         icon: <PanelRight />,
         run: toggleRightPanel
       },
-      // Closing the host's project is leaving its live session, as the toolbar's App menu says it.
+      // Closing the host's project is leaving its live session, as the toolbar's App menu says it. Close project's key
+      // is no way out of it (the menu's Close Project is this computer's own project's), so the row shows none.
       role
         ? {
             id: 'close',
-            kbd: '⇧⌘W',
             label: 'Leave live session…',
             keywords: 'close project exit',
             action: 'Leave the live session',
@@ -1050,7 +1053,14 @@ export function CommandMenu() {
             icon: <LogOut />,
             run: () => void confirmLeaveLive()
           }
-        : { id: 'close', kbd: '⇧⌘W', label: 'Close project', group: 'Project', icon: <LogOut />, run: () => void closeProject() }
+        : {
+            id: 'close',
+            shortcut: 'closeProject',
+            label: 'Close project',
+            group: 'Project',
+            icon: <LogOut />,
+            run: () => void closeProject()
+          }
     ];
     // AI features off (#3385) take every AI command with them.
     const offered = aiOn ? all : all.filter((c) => !AI_COMMANDS.has(c.id));
@@ -1095,7 +1105,6 @@ export function CommandMenu() {
     pageId,
     definitionId,
     templateId,
-    askKey,
     keyEdits,
     covered,
     aiOn,
@@ -1788,6 +1797,7 @@ export function CommandMenu() {
               {g.items.map((c) => {
                 const i = ++index;
                 const reason = unavailable(c);
+                const keys = c.shortcut && controlShortcut(c.shortcut, api.platform, askAi);
                 const current = c.id === `page:${pageShown}`;
                 // A long title takes the whole first line and its address goes under it, so neither is cut short twice.
                 const stacked = !c.place && !!c.detail && c.label.length - (c.verb?.length ?? 0) + c.detail.length > LONG_ROW;
@@ -1871,8 +1881,8 @@ export function CommandMenu() {
                     {c.draft && <span className="badge cmdk-badge">Draft</span>}
                     {reason ? (
                       <span className="hint">{reason}</span>
-                    ) : c.kbd ? (
-                      <kbd className="kbd">{platformKeys(c.kbd)}</kbd>
+                    ) : keys ? (
+                      <kbd className="kbd">{keys.keys.join(keys.join === 'then' ? ' then ' : ' or ')}</kbd>
                     ) : (
                       c.kind && <span className="hint">{c.kind}</span>
                     )}

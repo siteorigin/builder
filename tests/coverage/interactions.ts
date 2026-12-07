@@ -5697,6 +5697,7 @@ export const INTERACTIONS: Interaction[] = [
       'key:/',
       'command:keyboard-shortcuts',
       'item:Toolbar:Keyboard shortcuts',
+      'menu:Help > Keyboard Shortcuts',
       'dialog:App settings › General › Keyboard shortcuts'
     ],
     outcome:

@@ -45,6 +45,8 @@ export function forwardsKey(k: ShortcutChord, askAi: string, mac: boolean): bool
     (mod && !k.alt && !k.shift && key === ',') ||
     // The keyboard shortcuts reference (#2267), which the page would otherwise keep.
     (mod && !k.alt && key === '/') ||
+    // Add a project task (#2890), from anywhere in the editor (#4154). Cmd/Ctrl+T alone stays the page's.
+    (mod && k.shift && !k.alt && key === 't') ||
     (!mod && ['delete', 'backspace', 'escape'].includes(key)) ||
     // F6 and Shift+F6 move between the editor's panes, out of the page too (#2267).
     (!mod && !k.alt && key === 'f6') ||

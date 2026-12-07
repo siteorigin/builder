@@ -97,6 +97,8 @@ describe('the application menu (#810)', () => {
       const labels = help.map((i) => i.label ?? i.type);
       const after = p === 'darwin' ? [] : ['separator', 'About SiteOrigin Builder'];
       expect(labels, p).toEqual([
+        'Keyboard Shortcuts',
+        'separator',
         'SiteOrigin Website',
         'separator',
         'Report a Problem…',
@@ -114,6 +116,44 @@ describe('the application menu (#810)', () => {
       click(help.find((i) => i.label === 'Show Log File'));
       expect(a.showLog).toHaveBeenCalledOnce();
     }
+  });
+
+  it('opens the keyboard shortcuts reference from Help on every platform, showing Cmd/Ctrl+/ without taking the key (#4154)', () => {
+    for (const p of PLATFORMS)
+      for (const projectOpen of [true, false]) {
+        const a = actions();
+        const item = menu(p, 'Help', false, a, { projectOpen })?.find((i) => i.label === 'Keyboard Shortcuts');
+        expect(item?.id, p).toBe('keyboard-shortcuts');
+        expect(item?.accelerator, p).toBe('CmdOrCtrl+/');
+        // The editor hears the key itself, and the code editor keeps it for commenting lines.
+        expect(item?.registerAccelerator, p).toBe(false);
+        expect(item?.enabled, p).toBe(true);
+        // macOS still runs the item for Cmd+/ when the page left the key alone (the code editor with nothing to comment):
+        // that press is the page's. Choosing the item, with the pointer or Return, opens the reference.
+        const fire = (event?: object) => (item!.click as (i: unknown, w: unknown, e: unknown) => void)(undefined, undefined, event);
+        const sent = (event?: object) => {
+          a.command.mockClear();
+          fire(event);
+          return a.command.mock.calls;
+        };
+        // The key itself: Cmd on macOS, Ctrl elsewhere.
+        const key = p === 'darwin' ? 'metaKey' : 'ctrlKey';
+        const other = p === 'darwin' ? 'ctrlKey' : 'metaKey';
+        expect(sent({ triggeredByAccelerator: true, [key]: true }), p).toEqual([]);
+        // Return in the open menu, a click, and a click with a modifier held all choose it.
+        for (const event of [
+          { triggeredByAccelerator: true },
+          { triggeredByAccelerator: true, [other]: true },
+          { triggeredByAccelerator: false },
+          { triggeredByAccelerator: false, [key]: true },
+          undefined
+        ])
+          expect(sent(event), `${p} ${JSON.stringify(event)}`).toEqual([['keyboard-shortcuts']]);
+        // Settings opens over a dialog no more than Settings… does (#4119).
+        expect(menu(p, 'Help', false, a, { projectOpen, dialogOpen: true })?.find((i) => i.label === 'Keyboard Shortcuts')?.enabled).toBe(
+          false
+        );
+      }
   });
 
   it('offers Check for Updates… beside About only in a launch that updates itself, showing each stage (#3870)', () => {
@@ -450,7 +490,8 @@ describe('the menu while a dialog is open (#4119)', () => {
     'import',
     'duplicate-project',
     'close-project',
-    'settings'
+    'settings',
+    'keyboard-shortcuts'
   ];
   const VIEW_ITEMS = ['view-sidebar', 'view-right-panel', 'view-ai', 'view-edit', 'view-preview', 'view-open-in-browser'];
   const shown = { sidebar: true, rightPanel: false, ai: true, mode: 'edit' as const };
@@ -471,7 +512,7 @@ describe('the menu while a dialog is open (#4119)', () => {
           expect(byId(covered, id)?.enabled, `${where} ${id} under a dialog`).toBe(false);
         }
         // With no dialog, as before: starting or choosing a project, joining and Settings always; the rest with a project.
-        for (const id of ['new-project', 'open-project', 'join-live', 'settings'])
+        for (const id of ['new-project', 'open-project', 'join-live', 'settings', 'keyboard-shortcuts'])
           expect(byId(free, id)?.enabled, `${where} ${id}`).toBe(true);
         for (const id of ['publish', 'publish-changes', 'export', 'import', 'duplicate-project', 'close-project'])
           expect(byId(free, id)?.enabled, `${where} ${id}`).toBe(projectOpen);

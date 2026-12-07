@@ -22,6 +22,7 @@ export type ShortcutId =
   | 'appSettings'
   | 'askAi'
   | 'findReplace'
+  | 'addTask'
   | 'toggleSidebar'
   | 'toggleRightPanel'
   | 'appMenu'
@@ -96,6 +97,8 @@ function referenceSource(platform: string, askAi: string): { title: string; rows
         // The same key, pressed inside the AI column, hides it (#2895).
         { ...row('Hide AI, from inside it', [shortcutHint(askAi)]), ai: true },
         named('findReplace', 'Find and replace', ['⇧⌘F']),
+        // Notes & tasks, open at a new task (#2890, #4154).
+        named('addTask', 'Add a project task', ['⇧⌘T']),
         row('Move to the next pane or waiting notice', ['F6']),
         row('Move to the previous pane or waiting notice', ['⇧F6']),
         named('toggleSidebar', 'Show or hide the sidebar', ['⌘\\']),

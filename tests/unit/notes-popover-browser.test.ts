@@ -596,6 +596,8 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
       `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: ${JSON.stringify(withTasks).replace(/</g, '\\u003c')} } }))`
     );
     expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks, 2 tasks to do, 1 note open');
+    // Its key comes from Settings' Keyboard shortcuts (#4154); the bridge names no platform, so it is Control's.
+    expect(await page.getAttribute('.notes-btn', 'aria-keyshortcuts')).toBe('Control+Shift+T');
     expect(await page.textContent('.notes-btn .notes-count-total')).toBe('3');
     // Host button stays available even when notes have not loaded yet and no tasks exist.
     await page.evaluate(
@@ -718,6 +720,8 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
         notes: { ...window.__notes, guestNotes: true, opening: 'remote:j1' }
       })`);
       expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes, 1 note open');
+      // A guest adds no tasks, so the button names no key for it.
+      expect(await page.getAttribute('.notes-btn', 'aria-keyshortcuts')).toBeNull();
       expect(await page.textContent('.notes-btn .notes-count-total')).toBe('1');
       // showProjectTasks is a no-op for guests.
       await page.evaluate('window.__showProjectTasks(true)');
