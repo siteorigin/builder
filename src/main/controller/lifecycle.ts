@@ -27,6 +27,9 @@ import type {
   RuntimeState,
   WebsiteTools,
   ProjectPackages,
+  PackageRegistryDetails,
+  PackageSearchHit,
+  RegistryResult,
   DamagedProject,
   RepairProjectResult,
   SavedCopy,
@@ -102,6 +105,8 @@ import {
   type StagedDependencies
 } from '../runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from '../runtime/packages';
+import { registryDetails, registryResult, searchRegistry } from '../runtime/package-registry';
+import { REGISTRY_CONSENT_FILE, registryConsentStore } from '../runtime/registry-consent';
 import {
   hostToolSpecs,
   hostToolsFailure,
@@ -235,6 +240,7 @@ async function writeChangedDocs(dir: string, prev: ProjectState, next: ProjectSt
 
 /** A change to the project's packages asked for in an opening that has since closed (#1480). */
 const PACKAGES_CLOSED = 'The project was closed before its packages could be changed.';
+const REGISTRY_CLOSED = 'The project was closed, so its packages weren’t looked up.';
 /** A host's build tools (#3820) asked for in an opening that has since closed, or by a build since called off. */
 const HOST_TOOLS_CLOSED = 'The project was closed before its build tools were added.';
 const HOST_TOOLS_CANCELLED = 'Adding the build tools was called off.';
@@ -3736,7 +3742,52 @@ export class ProjectLifecycle {
         e.code === 'ENOENT' ? null : Promise.reject(new Error(`package.json can’t be read: ${e.message}`))
       );
     const packages = await listPackages(s.dir, pkg);
-    return { packages, locked: await this.packagesLocked(s) };
+    return { packages, locked: await this.packagesLocked(s), registryAllowed: await this.registryConsent.allowed(s.state.manifest.projectId) };
+  }
+
+  /** Which projects' Packages may ask the public npm registry (#4631): kept in the app's settings folder, never the project. */
+  private readonly registryConsent = registryConsentStore(() => join(app.getPath('userData'), REGISTRY_CONSENT_FILE));
+
+  /**
+   * The project open as `opening`, while Developer mode is on, when Packages may ask the registry for it (`asking`:
+   * consent given), or why not. The session is the one asked in: a reply is never given to a project opened since.
+   */
+  private async registryOpening(opening: unknown, asking: boolean): Promise<{ s: ProjectSession } | { message: string }> {
+    const s = this.context.session;
+    if (!s || typeof opening !== 'string' || opening !== this.workspaceKey) return { message: REGISTRY_CLOSED };
+    if (!(await loadSettings()).settings.developerMode) return { message: 'Turn on Developer mode in Settings to look packages up.' };
+    if (asking && !(await this.registryConsent.allowed(s.state.manifest.projectId)))
+      return { message: 'Looking packages up on the npm registry isn’t turned on for this project.' };
+    return this.context.session === s && this.workspaceKey === opening ? { s } : { message: REGISTRY_CLOSED };
+  }
+
+  /** Let Packages ask the public npm registry for the project open as `opening`, or stop it (#4631). */
+  async setPackageRegistryConsent(opening: unknown, allowed: unknown): Promise<{ ok: boolean; allowed: boolean; message?: string }> {
+    const at = await this.registryOpening(opening, false);
+    if ('message' in at) return { ok: false, allowed: false, message: at.message };
+    const id = at.s.state.manifest.projectId;
+    await this.registryConsent.set(id, allowed === true);
+    return { ok: true, allowed: await this.registryConsent.allowed(id) };
+  }
+
+  /** Packages the public npm registry finds for `query`, for the project open as `opening` once it is allowed (#4631). */
+  async searchPackages(opening: unknown, query: unknown): Promise<RegistryResult<PackageSearchHit[]>> {
+    return this.askRegistry(opening, () => searchRegistry(typeof query === 'string' ? query : ''));
+  }
+
+  /** What the public npm registry says of `name` (at `version`, else its latest), for the project open as `opening` (#4631). */
+  async packageDetails(opening: unknown, name: unknown, version: unknown): Promise<RegistryResult<PackageRegistryDetails>> {
+    return this.askRegistry(opening, () =>
+      registryDetails(typeof name === 'string' ? name : '', typeof version === 'string' && version.length <= 100 ? version : null)
+    );
+  }
+
+  private async askRegistry<T>(opening: unknown, run: () => Promise<T>): Promise<RegistryResult<T>> {
+    const at = await this.registryOpening(opening, true);
+    if ('message' in at) return { ok: false, message: at.message, retry: false };
+    const r = await registryResult(run);
+    // Closed (or another project opened) while the registry answered: the answer is for no one now.
+    return this.context.session === at.s && this.workspaceKey === opening ? r : { ok: false, message: REGISTRY_CLOSED, retry: false };
   }
 
   /**

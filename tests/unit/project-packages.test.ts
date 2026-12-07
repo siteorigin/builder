@@ -305,11 +305,12 @@ describe('the Packages list (#1480)', () => {
     mkdirSync(join(dir, 'node_modules', 'svelte'), { recursive: true });
     writeFileSync(join(dir, 'node_modules', 'svelte', 'package.json'), JSON.stringify({ version: '5.59.1' }));
     const list = await listPackages(dir, pkg);
+    const none = { description: null, license: null, homepage: null, repository: null, installScripts: false, warnings: [] };
     expect(list.slice(0, 4)).toEqual([
-      { name: '@scope/charts', wanted: '^2.0.0', section: 'dependencies', installed: '2.3.1', tool: false },
-      { name: 'fsevents', wanted: '2.3.3', section: 'optionalDependencies', installed: null, tool: false },
-      { name: 'leaflet', wanted: '1.9.4', section: 'peerDependencies', installed: null, tool: false },
-      { name: 'zod', wanted: '4.1.0', section: 'dependencies', installed: null, tool: false }
+      { name: '@scope/charts', wanted: '^2.0.0', section: 'dependencies', installed: '2.3.1', tool: false, ...none },
+      { name: 'fsevents', wanted: '2.3.3', section: 'optionalDependencies', installed: null, tool: false, ...none },
+      { name: 'leaflet', wanted: '1.9.4', section: 'peerDependencies', installed: null, tool: false, ...none },
+      { name: 'zod', wanted: '4.1.0', section: 'dependencies', installed: null, tool: false, ...none }
     ]);
     expect(list.slice(4).map((p) => [p.name, p.tool, p.installed])).toEqual([
       ['@sveltejs/adapter-node', true, null],
@@ -324,6 +325,69 @@ describe('the Packages list (#1480)', () => {
     expect(await listPackages(dir, pkgWith({ dependencies: { '../../etc': '1' } }))).toHaveLength(STARTER_PACKAGES.size);
     expect(declaredVersion(pkg, 'leaflet')).toBe('1.9.4');
     expect(declaredVersion(pkg, 'lodash')).toBeNull();
+  });
+
+  /** Set up `name` in the project's tools in `dir`, with `manifest` as its package.json. */
+  const setUp = (dir: string, name: string, manifest: Record<string, unknown>) => {
+    mkdirSync(join(dir, 'node_modules', name), { recursive: true });
+    writeFileSync(join(dir, 'node_modules', name, 'package.json'), JSON.stringify(manifest));
+  };
+
+  it('says what each package set up says of itself: its description, licence, website, source and install scripts (#4631)', async () => {
+    const dir = join(root, 'project');
+    setUp(dir, '@scope/charts', {
+      version: '2.3.1',
+      description: '  Charts for Svelte.  ',
+      license: { type: 'MIT' },
+      homepage: 'https://charts.example/docs',
+      repository: { type: 'git', url: 'git+https://github.com/scope/charts.git' },
+      scripts: { postinstall: 'node build.js', test: 'vitest' }
+    });
+    setUp(dir, 'zod', { version: '4.1.0', license: 'MIT', homepage: 'javascript:alert(1)', repository: 'colinhacks/zod', scripts: { test: 'x' } });
+    setUp(dir, 'leaflet', { version: '1.9.4', homepage: 'http://leafletjs.com', repository: 'git@github.com:Leaflet/Leaflet.git' });
+    const list = await listPackages(dir, pkgWith({ dependencies: { zod: '4.1.0', '@scope/charts': '^2.0.0', leaflet: '1.9.4' } }));
+    const of = (name: string) => list.find((p) => p.name === name)!;
+    expect(of('@scope/charts')).toMatchObject({
+      description: 'Charts for Svelte.',
+      license: 'MIT',
+      homepage: 'https://charts.example/docs',
+      repository: 'https://github.com/scope/charts',
+      installScripts: true
+    });
+    // Never a link that isn't a web page over HTTPS.
+    expect(of('zod')).toMatchObject({ description: null, license: 'MIT', homepage: null, repository: 'https://github.com/colinhacks/zod', installScripts: false });
+    expect(of('leaflet')).toMatchObject({ homepage: null, repository: 'https://github.com/Leaflet/Leaflet' });
+  });
+
+  it('warns of a missing or mismatched peer and of a Node.js the package doesn’t take, from the tools alone (#4631)', async () => {
+    const dir = join(root, 'project');
+    setUp(dir, 'svelte', { version: '5.59.1' });
+    // Hoisted beside the package that needs it, though the project doesn't declare it.
+    setUp(dir, '@floating-ui/dom', { version: '1.6.0' });
+    setUp(dir, 'svelte-charts', {
+      version: '1.0.0',
+      peerDependencies: { svelte: '^4.0.0', '@floating-ui/dom': '^1.5.0', d3: '^7.0.0', 'chart.js': '^4.0.0', tippy: '^6.0.0' },
+      peerDependenciesMeta: { 'chart.js': { optional: true }, tippy: { optional: true } },
+      engines: { node: '>=99' }
+    });
+    setUp(dir, 'tippy', { version: '5.0.0' });
+    setUp(dir, 'fine', { version: '1.0.0', peerDependencies: { svelte: '^5.0.0 || ^5.60.0-next.1', odd: 'not a range!' }, engines: { node: '>=18' } });
+    setUp(dir, 'odd', { version: '1.0.0' });
+    // Not set up: nothing of it can be checked.
+    const pkg = pkgWith({ dependencies: { 'svelte-charts': '1.0.0', fine: '1.0.0', 'not-there': '1.0.0' } });
+    const list = await listPackages(dir, pkg, '24.11.0');
+    const of = (name: string) => list.find((p) => p.name === name)!;
+    expect(of('svelte-charts').warnings).toEqual([
+      { kind: 'peer', peer: 'svelte', wants: '^4.0.0', installed: '5.59.1' },
+      { kind: 'peer', peer: 'd3', wants: '^7.0.0', installed: null },
+      // An optional peer that is there must still fit; one that isn't, needn't be.
+      { kind: 'peer', peer: 'tippy', wants: '^6.0.0', installed: '5.0.0' },
+      { kind: 'engines', wants: '>=99', node: '24.11.0' }
+    ]);
+    expect(of('fine').warnings).toEqual([]);
+    expect(of('not-there').warnings).toEqual([]);
+    // The Node.js checked is the one the website tools run on (this app's), when not named.
+    expect((await listPackages(dir, pkg)).find((p) => p.name === 'fine')!.warnings).toEqual([]);
   });
 });
 

@@ -6,7 +6,7 @@
  */
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import type { ProjectPackage } from '@shared/api';
+import type { PackageWarning, ProjectPackage } from '@shared/api';
 import { PACKAGE_SECTIONS, packageOf } from '../codecheck';
 import { NETWORK_CODES } from './availability';
 import { NPM_STALLED } from './npm-run';
@@ -41,28 +41,148 @@ const SECTION_ORDER: readonly Section[] = ['devDependencies', 'optionalDependenc
 const sectionOf = (deps: ReturnType<typeof sections>, name: string): Section | null =>
   SECTION_ORDER.find((s) => !!deps[s] && Object.hasOwn(deps[s]!, name)) ?? null;
 
+/** What a package's own package.json says, as far as Packages reads it (#4631). */
+interface Manifest {
+  version?: unknown;
+  description?: unknown;
+  license?: unknown;
+  homepage?: unknown;
+  repository?: unknown;
+  scripts?: unknown;
+  engines?: unknown;
+  peerDependencies?: unknown;
+  peerDependenciesMeta?: unknown;
+}
+
+interface Semver {
+  satisfies(version: string, range: string, opts?: { includePrerelease?: boolean }): boolean;
+  validRange(range: string): string | null;
+  valid(version: string): string | null;
+}
+
+/** The scripts npm runs as a package is installed, which SiteOrigin Builder never lets it run (`--ignore-scripts`). */
+export const INSTALL_SCRIPTS = ['preinstall', 'install', 'postinstall'] as const;
+
+const text = (v: unknown, max = 500): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+
+/** `v` as an `https:` web address, or null: never anything a link should not open. */
+export function webAddress(v: unknown): string | null {
+  const t = text(v, 2000);
+  if (!t) return null;
+  try {
+    const u = new URL(t);
+    return u.protocol === 'https:' && !u.username && !u.password ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Where a package's source is, from its `repository` (`git+https://github.com/a/b.git`, `github:a/b`, `a/b`, or an
+ * object with a `url`), as an `https:` web address, or null.
+ */
+export function sourceAddress(repository: unknown): string | null {
+  const raw = text(typeof repository === 'object' && repository ? (repository as { url?: unknown }).url : repository, 2000);
+  if (!raw) return null;
+  const shorthand = /^(?:(github|gitlab|bitbucket):)?([\w.-]+)\/([\w.-]+?)(?:\.git)?$/.exec(raw);
+  if (shorthand) {
+    const host = { github: 'github.com', gitlab: 'gitlab.com', bitbucket: 'bitbucket.org' }[shorthand[1] ?? 'github']!;
+    return `https://${host}/${shorthand[2]}/${shorthand[3]}`;
+  }
+  const url = raw
+    .replace(/^git\+/, '')
+    .replace(/^git:\/\//, 'https://')
+    .replace(/^ssh:\/\/git@/, 'https://')
+    .replace(/^git@([^:/]+):/, 'https://$1/')
+    .replace(/\.git$/, '');
+  return webAddress(url);
+}
+
+/** A package's licence, from `license` (a string, or the older `{ type }`). */
+export const licenseOf = (license: unknown): string | null =>
+  text(typeof license === 'object' && license ? (license as { type?: unknown }).type : license, 200);
+
+/** Whether a package's `scripts` asks npm to run any install script. */
+export const hasInstallScripts = (scripts: unknown): boolean =>
+  !!scripts && typeof scripts === 'object' && INSTALL_SCRIPTS.some((k) => text((scripts as Record<string, unknown>)[k]) !== null);
+
+const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+/**
+ * What may stop `manifest` (a package set up in the project) working (#4631): each package it needs alongside it (its
+ * required peers, and its optional ones that are there) missing or at a version its range doesn't take, as `installed`
+ * finds them set up, and a Node.js (`node`, the one the website tools run on) its `engines.node` doesn't take. A range
+ * semver can't read is passed over, never warned of.
+ */
+export function packageWarnings(
+  manifest: Manifest,
+  installed: (name: string) => string | null,
+  node: string,
+  semver: Semver
+): PackageWarning[] {
+  const warnings: PackageWarning[] = [];
+  const meta = record(manifest.peerDependenciesMeta);
+  for (const [peer, range] of Object.entries(record(manifest.peerDependencies))) {
+    if (typeof range !== 'string' || packageOf(peer) !== peer) continue;
+    const have = installed(peer);
+    if (have === null) {
+      if (record(meta[peer]).optional !== true) warnings.push({ kind: 'peer', peer, wants: range, installed: null });
+      continue;
+    }
+    if (!semver.validRange(range) || !semver.valid(have)) continue;
+    if (!semver.satisfies(have, range, { includePrerelease: true })) warnings.push({ kind: 'peer', peer, wants: range, installed: have });
+  }
+  const engine = record(manifest.engines).node;
+  if (typeof engine === 'string' && semver.validRange(engine) && !semver.satisfies(node, engine, { includePrerelease: true }))
+    warnings.push({ kind: 'engines', wants: engine, node });
+  return warnings;
+}
+
 /**
  * The packages `packageJson` (the project's in `dir`) declares, each with the version set up in its website tools, or
- * null when it is not set up there. The project's own come first, by name, then the website's tools.
+ * null when it is not set up there, and what that version says of itself and may need (#4631), read from the tools
+ * alone. The project's own come first, by name, then the website's tools.
  */
-export async function listPackages(dir: string, packageJson: string | null): Promise<ProjectPackage[]> {
+export async function listPackages(dir: string, packageJson: string | null, node = process.versions.node): Promise<ProjectPackage[]> {
   const deps = sections(packageJson);
   const list: ProjectPackage[] = [];
   const { modules } = toolsLocation(dir);
+  // Each package's manifest is read once, a peer's too (hoisted beside the packages that need it).
+  const read = new Map<string, Promise<Manifest | null>>();
+  const manifest = (name: string) => {
+    let got = read.get(name);
+    if (!got) {
+      got = fs
+        .readFile(join(modules, name, 'package.json'), 'utf8')
+        .then((t) => record(JSON.parse(t)) as Manifest)
+        .catch(() => null);
+      read.set(name, got);
+    }
+    return got;
+  };
+  const versionOf = (m: Manifest | null) => (typeof m?.version === 'string' ? m.version : null);
+  const semver = npmModule<Semver>('semver');
   for (const section of PACKAGE_SECTIONS)
     for (const [name, wanted] of Object.entries(deps[section] ?? {})) {
       // A name npm would never install (one that climbs out of node_modules, say) is not looked for there.
       if (packageOf(name) !== name || list.some((p) => p.name === name)) continue;
-      const installed = await fs
-        .readFile(join(modules, name, 'package.json'), 'utf8')
-        .then((t) => (JSON.parse(t) as { version?: unknown }).version)
-        .catch(() => null);
+      const m = await manifest(name);
+      const installed = versionOf(m);
+      const peers = new Map<string, string | null>();
+      for (const peer of Object.keys(record(m?.peerDependencies)))
+        if (packageOf(peer) === peer) peers.set(peer, versionOf(await manifest(peer)));
       list.push({
         name,
         wanted: typeof wanted === 'string' ? wanted : '',
         section,
-        installed: typeof installed === 'string' ? installed : null,
-        tool: WEBSITE_TOOL_PACKAGES.has(name)
+        installed,
+        tool: WEBSITE_TOOL_PACKAGES.has(name),
+        description: m ? text(m.description) : null,
+        license: m ? licenseOf(m.license) : null,
+        homepage: m ? webAddress(m.homepage) : null,
+        repository: m ? sourceAddress(m.repository) : null,
+        installScripts: !!m && hasInstallScripts(m.scripts),
+        warnings: m && installed ? packageWarnings(m, (peer) => peers.get(peer) ?? null, node, semver) : []
       });
     }
   return list.sort((a, b) => Number(a.tool) - Number(b.tool) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));

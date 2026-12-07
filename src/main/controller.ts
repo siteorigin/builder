@@ -949,6 +949,15 @@ export class Controller {
   changeProjectPackage(change: unknown, opening: unknown): Promise<{ ok: boolean; message?: string }> {
     return this.lifecycle.changeProjectPackage(change, opening);
   }
+  setPackageRegistryConsent(opening: unknown, allowed: unknown) {
+    return this.lifecycle.setPackageRegistryConsent(opening, allowed);
+  }
+  searchPackages(opening: unknown, query: unknown) {
+    return this.lifecycle.searchPackages(opening, query);
+  }
+  packageDetails(opening: unknown, name: unknown, version: unknown) {
+    return this.lifecycle.packageDetails(opening, name, version);
+  }
 
   mayLeave(): Promise<boolean> {
     return this.lifecycle.mayLeave();
