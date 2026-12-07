@@ -16,6 +16,21 @@ const own = <T>(record: Record<string, T> | undefined, id: string): T | undefine
   record && Object.hasOwn(record, id) ? record[id] : undefined;
 
 /**
+ * A colour's dark palette as read_project tells it: its value there (a colour, or a link followed within the dark
+ * palette), what a link comes to, and whether the site sets its own dark colour for it.
+ */
+function darkOf(state: ProjectState, tokenId: string): Record<string, unknown> {
+  const dark = effectiveTokens(state, 'dark');
+  const value = dark.find((x) => x.id === tokenId)?.value;
+  const linked = !!value && typeof value === 'object' && 'token' in value;
+  return {
+    darkValue: value ?? null,
+    ...(linked ? { darkResolvedValue: followToken(dark, tokenId) ?? null } : {}),
+    darkOverridden: Object.hasOwn(state.tokens.darkOverrides ?? {}, tokenId)
+  };
+}
+
+/**
  * The items a request names, as the AI is told them in <editor_context>: each by its IDs, with its name, address or
  * page as the project has them now, or `removed` with the name it had when the author named it.
  */
@@ -100,9 +115,7 @@ export function mentionedNow(state: ProjectState, mentions: ChatMention[]): Arra
           // A text style is written out as one variable per metric; any other token as one.
           ...(t.group === 'text' ? { cssVariables: [...tokenVarNames([t])] } : { cssVariable: tokenVar(t.id) }),
           ...(Object.hasOwn(state.tokens.overrides, t.id) ? { overridden: true } : {}),
-          ...(t.group === 'color' && hasDarkPalette(state.tokens)
-            ? { darkValue: followToken(effectiveTokens(state, 'dark'), t.id) ?? null }
-            : {})
+          ...(t.group === 'color' && hasDarkPalette(state.tokens) ? darkOf(state, t.id) : {})
         };
       }
     }

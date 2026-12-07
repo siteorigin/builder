@@ -589,13 +589,34 @@ describe('design token mentions and the composer’s chip popovers (#4544)', () 
     const s = structuredClone(state);
     s.tokens.custom.push(
       { id: 'color.mixed', label: 'Mixed', group: 'color', value: 'color-mix(in srgb, var(--so-color-brand) 50%, white)' },
+      { id: 'color.spaced', label: 'Spaced', group: 'color', value: 'color-mix(in srgb, var( --so-color-mixed , red) 50%, black)' },
+      { id: 'x'.repeat(201), label: 'Too long to carry', group: 'color', value: '#111111' },
+      {
+        id: 'text.numeric',
+        label: 'Numeric',
+        group: 'text',
+        value: { family: 'Inter', size: 18 as unknown as string, lineHeight: '1', weight: 400, tracking: '0' }
+      },
       { id: 'color.brand-2', label: brand.label, group: 'color', value: '#000000' }
     );
     expect(mentionOptions(s, 'mixed').find((o) => o.key === 'token:color.mixed')?.swatch).toBe(
       `color-mix(in srgb, ${brand.value} 50%, white)`
     );
+    // Through a variable with spaces and a fallback, and through one that is itself a mix of another.
+    expect(mentionOptions(s, 'spaced').find((o) => o.key === 'token:color.spaced')?.swatch).toBe(
+      `color-mix(in srgb, color-mix(in srgb, ${brand.value} 50%, white) 50%, black)`
+    );
+    expect(mentionOptions(s, 'numeric').find((o) => o.key === 'token:text.numeric')?.detail).toBe('Text style · Inter · 18');
+    // An ID no token can carry is never offered.
+    expect(mentionOptions(s, 'too long to carry')).toEqual([]);
     const twins = mentionOptions(s, brand.label).filter((o) => o.label === brand.label && o.group === 'Design tokens');
     expect(twins.map((o) => o.detail)).toEqual([`Color · ${brand.value} · color.brand`, 'Color · #000000 · color.brand-2']);
+    // And in a chip's list of its group.
+    expect(
+      tokenSiblings(s, 'color.accent')!
+        .rows.filter((r) => r.label === brand.label)
+        .map((r) => r.detail)
+    ).toEqual([`${brand.value} · color.brand`, '#000000 · color.brand-2']);
   });
 
   it('lists a token’s siblings of its group for its chip, each by its value, and nothing for a token gone from the site', () => {

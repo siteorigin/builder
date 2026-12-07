@@ -2194,9 +2194,6 @@ export function Chat() {
     chip && !asking && conversation && chip.conversationId === conversation.id && chip.draft === draft
       ? (mentionBox.shown.mentions.find((m) => m.start === chip.start && chipOpens(m.mention)) ?? null)
       : null;
-  useEffect(() => {
-    if (chip && !chipAt) setChip(null);
-  }, [chip, chipAt]);
   /**
    * Open the popover of the chip at `caret` of the box: the one under `point` when a click put the caret there, else
    * the one the caret is at (Alt+Down). True when one opened.
@@ -2234,6 +2231,8 @@ export function Chat() {
       return false;
     const { left, top, width, height } = found.r;
     setChip({ conversationId: conversation.id, draft, start: found.m.start, anchor: { left, top, width, height } });
+    // An `@` being typed beside the chip stays put away when the cursor comes back, so Enter never writes it in.
+    if (typedMention) setMentionShut(typedMention.start);
     return true;
   };
   /** Put the chip's popover away: with the cursor back in the message (`back`), or wherever a press outside put focus. */
@@ -2243,8 +2242,12 @@ export function Chat() {
   };
   /** Make a chip's edit as the box's own, so one Undo takes it out, with the cursor back in the message after it. */
   const chipEdit = (at: ShownMention, make: (m: ShownMention) => ChipEdit) => {
+    const opened = chip;
     setChip(null);
-    if (!conversation || selectChatDraft(getState()) !== draft) return;
+    // Only the draft the popover was opened over, in its own conversation: never one shown since, however it reads.
+    const now = getState();
+    if (!conversation || !opened || now.conversation?.id !== opened.conversationId || conversation.id !== opened.conversationId) return;
+    if (selectChatDraft(now) !== opened.draft || taRef.current?.readOnly) return;
     const ce = make(at);
     answeredAt.current = 0;
     const ta = taRef.current;
@@ -2271,6 +2274,7 @@ export function Chat() {
         <ChipList
           key={`token:${chip.start}`}
           anchor={chip.anchor}
+          box={taRef.current}
           label={`${kind} tokens`}
           rows={siblings.rows.map((r) => ({ ...r, current: r.mention.kind === 'token' && r.mention.tokenId === m.tokenId }))}
           empty="No tokens match"
@@ -2287,8 +2291,9 @@ export function Chat() {
     const details = componentDetails(st, m.definitionId);
     if (!details) return null;
     const attach = (words: string) => chipEdit(chipAt, (at) => attachEdit(draft, mentionBox.shown, at, words));
-    if (chip.prop) {
-      const prop = chip.prop;
+    // A prop the component no longer has is not offered: its list is, as it is now.
+    const prop = chip.prop && details.props.find((p) => p.key === chip.prop?.key);
+    if (prop) {
       return (
         <ChipValue
           key={`prop:${chip.start}:${prop.key}`}
@@ -2296,6 +2301,7 @@ export function Chat() {
           label={`${prop.label} value`}
           onClose={closeChip}
           onBack={() => setChip({ ...chip, prop: undefined })}
+          box={taRef.current}
           onAttach={(value) => attach(attachmentWords({ kind: 'prop', key: prop.key, value }))}
         />
       );
@@ -2314,6 +2320,7 @@ export function Chat() {
       <ChipList
         key={`component:${chip.start}`}
         anchor={chip.anchor}
+        box={taRef.current}
         label={`${details.name}: attach a prop, variant or slot`}
         rows={rows}
         empty={rows.length ? 'Nothing matches' : `${details.name} has no props, variants or slots`}
@@ -2329,6 +2336,11 @@ export function Chat() {
       />
     );
   })();
+  // A popover with nothing to show (its chip, token or component gone) is put away for good, never shown again when it comes back.
+  const chipShows = !!chipPopover;
+  useEffect(() => {
+    if (chip && !chipShows) setChip(null);
+  }, [chip, chipShows]);
 
   // One send at a time, whoever starts it (the composer, a handed request, a queued follow-up): two started in the same
   // render would both see `sending` unset.

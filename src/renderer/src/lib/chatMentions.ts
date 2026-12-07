@@ -111,7 +111,12 @@ export function tokenValueText(tokens: TokenDef[], token: TokenDef): string {
   if (!v || typeof v !== 'object' || !('size' in v)) return '';
   const f = v.family;
   const stack = typeof f === 'string' ? f : f && typeof f === 'object' && 'token' in f ? followToken(tokens, String(f.token)) : '';
-  return [typeof stack === 'string' ? firstFamily(stack) : '', typeof v.size === 'string' ? v.size : ''].filter(Boolean).join(' · ');
+  return [
+    typeof stack === 'string' ? firstFamily(stack) : '',
+    typeof v.size === 'string' ? v.size : typeof v.size === 'number' && Number.isFinite(v.size) ? String(v.size) : ''
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /** A design token as a mention row: its name, its kind and value, and for a colour, its swatch. */
@@ -130,8 +135,8 @@ function tokenRow(tokens: TokenDef[], t: TokenDef): Omit<MentionOption, 'group'>
 /** A colour with the site's own colour variables in it (a color-mix() of var(--so-color-accent)) filled in, as Site styles reads it. */
 function withSiteColors(tokens: TokenDef[], value: string): string {
   let out = value;
-  for (let i = 0; i < 4 && /var\(--so-/i.test(out); i++)
-    out = out.replace(/var\((--so-[a-z0-9-]+)\)/gi, (m, name: string) => {
+  for (let i = 0; i < 4 && /var\(\s*--so-/i.test(out); i++)
+    out = out.replace(/var\(\s*(--so-[a-z0-9-]+)\s*(?:,[^()]*)?\)/gi, (m, name: string) => {
       const t = tokens.find((x) => x.group === 'color' && tokenVar(x.id) === name);
       const v = t ? followToken(tokens, t.id) : undefined;
       return typeof v === 'string' ? v : m;
@@ -143,7 +148,10 @@ function withSiteColors(tokens: TokenDef[], value: string): string {
 function siteTokens(state: ProjectState): TokenDef[] {
   try {
     const seen = new Set<string>();
-    return effectiveTokens(state).filter((t) => t && typeof t.id === 'string' && !seen.has(t.id) && (seen.add(t.id), true));
+    // Only an ID a mention's token can carry (MAX_ID in shared/chat-mentions): a longer one could never be sent with its item.
+    return effectiveTokens(state).filter(
+      (t) => t && typeof t.id === 'string' && t.id.length > 0 && t.id.length <= 200 && !seen.has(t.id) && (seen.add(t.id), true)
+    );
   } catch {
     // A theme that is not installed has no tokens to name.
     return [];
@@ -164,7 +172,11 @@ export function tokenSiblings(
   // Every row is of the one group, so each says only its value.
   return {
     group: own.group,
-    rows: tokens.filter((t) => t.group === own.group).map((t) => ({ ...tokenRow(tokens, t), detail: tokenValueText(tokens, t) }))
+    // Same-named tokens of the group are told apart by their IDs, as the `@` menu tells them.
+    rows: withTwinIds(
+      tokens.filter((t) => t.group === own.group).map((t) => ({ ...tokenRow(tokens, t), detail: tokenValueText(tokens, t) })),
+      'tokenId'
+    )
   };
 }
 

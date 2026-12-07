@@ -36,11 +36,14 @@ const GAP = 4;
 /** The shell: placed over its chip (else under it), kept inside the window, and put away as described above. */
 function ChipShell({
   anchor,
+  box: chipBox,
   label,
   onClose,
   children
 }: {
   anchor: ChipAnchor;
+  /** The message box the chip is in: only a scroll that moves it moves the chip. */
+  box: HTMLElement | null;
   label: string;
   /** `back`: the cursor goes back into the message (Escape, Tab); otherwise focus stays where it went. */
   onClose: (back: boolean) => void;
@@ -64,8 +67,12 @@ function ChipShell({
     openMenus.count++;
     const inside = (t: EventTarget | null) => t instanceof Node && !!box.current?.contains(t);
     const press = (e: PointerEvent) => !inside(e.target) && close.current(false);
-    // Whatever scrolls under it moves its chip: it is put away rather than left pointing at nothing. Its own list scrolls freely.
-    const scroll = (e: Event) => !inside(e.target) && close.current(false);
+    // A scroll that moves its chip (the message box's own, or anything holding it) puts it away rather than leaving it
+    // pointing at nothing. Others, such as the conversation following a reply, and its own list, leave it be.
+    const scroll = (e: Event) =>
+      !inside(e.target) &&
+      (e.target === document || (e.target instanceof Node && !!chipBox && e.target.contains(chipBox))) &&
+      close.current(false);
     const away = () => close.current(false);
     window.addEventListener('pointerdown', press, true);
     window.addEventListener('scroll', scroll, true);
@@ -78,7 +85,7 @@ function ChipShell({
       window.removeEventListener('resize', away);
       window.removeEventListener('blur', away);
     };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return createPortal(
     <div
       ref={box}
@@ -109,6 +116,7 @@ function ChipShell({
  */
 export function ChipList({
   anchor,
+  box,
   label,
   rows,
   empty,
@@ -117,6 +125,7 @@ export function ChipList({
   footer
 }: {
   anchor: ChipAnchor;
+  box: HTMLElement | null;
   label: string;
   rows: ChipRow[];
   empty: string;
@@ -179,7 +188,7 @@ export function ChipList({
   });
   const activeId = shown.length ? optionId(at) : undefined;
   return (
-    <ChipShell anchor={anchor} label={label} onClose={onClose}>
+    <ChipShell anchor={anchor} box={box} label={label} onClose={onClose}>
       {searchable && (
         <input
           ref={search}
@@ -232,16 +241,14 @@ export function ChipList({
                     key={r.key}
                     id={optionId(i)}
                     role="option"
-                    aria-selected={i === at}
+                    // Selected is the item the chip names now; the row the keys are on is the active descendant.
+                    aria-selected={!!r.current}
                     className={`menu-item chip-row${i === at ? ' focused' : ''}${r.current ? ' current' : ''}`}
                     onMouseMove={() => i !== at && setActive(i)}
                     onClick={() => onPick(r)}
                   >
                     {r.swatch !== undefined && <TokenSwatch color={r.swatch} />}
-                    <span className="grow">
-                      {r.label}
-                      {r.current && <span className="sr-only"> (current)</span>}
-                    </span>
+                    <span className="grow">{r.label}</span>
                     {r.detail && <span className="hint">{r.detail}</span>}
                     <span className="chip-check" aria-hidden="true">
                       {r.current && <Check />}
@@ -264,12 +271,14 @@ export function ChipList({
  */
 export function ChipValue({
   anchor,
+  box,
   label,
   onAttach,
   onBack,
   onClose
 }: {
   anchor: ChipAnchor;
+  box: HTMLElement | null;
   label: string;
   onAttach: (value: string) => void;
   onBack: () => void;
@@ -280,9 +289,19 @@ export function ChipValue({
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus({ preventScroll: true }), []);
   return (
-    <ChipShell anchor={anchor} label={label} onClose={onClose}>
+    <ChipShell anchor={anchor} box={box} label={label} onClose={onClose}>
       <form
         className="chip-value"
+        // Tab moves between the value and its buttons, round within the form, rather than putting it away.
+        onKeyDown={(e) => {
+          if (e.key !== 'Tab' || e.altKey || e.metaKey || e.ctrlKey) return;
+          e.stopPropagation();
+          const stops = [...e.currentTarget.querySelectorAll<HTMLElement>('input, button:not(:disabled)')];
+          const i = stops.indexOf(document.activeElement as HTMLElement);
+          const to = e.shiftKey ? (i <= 0 ? stops.length - 1 : i - 1) : i >= stops.length - 1 ? 0 : i + 1;
+          e.preventDefault();
+          stops[to]?.focus();
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           if (value.trim()) onAttach(value.trim());

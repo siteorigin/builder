@@ -267,7 +267,11 @@ describe('a design token named with @ (#4544)', () => {
       overridden: true
     });
     expect(told[1]).toMatchObject({ tokenId: 'color.mine', value: { token: 'color.brand' }, resolvedValue: '#123456' });
-    expect(told[2]).toMatchObject({ tokenId: 'text.h3', group: 'text', cssVariables: expect.arrayContaining(['--so-text-h3-size']) });
+    expect(told[2]).toMatchObject({
+      tokenId: 'text.h3',
+      group: 'text',
+      cssVariables: ['family', 'size', 'line-height', 'weight', 'tracking', 'transform'].map((k) => `--so-text-h3-${k}`)
+    });
     expect(told[2]).not.toHaveProperty('cssVariable');
     expect(told[3]).toEqual({ kind: 'token', tokenId: 'color.gone', name: 'Gone', removed: true });
     expect(MENTION_GUIDANCE).toMatch(/\{ token: tokenId \}/);
@@ -277,8 +281,17 @@ describe('a design token named with @ (#4544)', () => {
   it('gives a colour its dark palette value too when the site has one', () => {
     const s = state();
     s.tokens.colorSchemeMode = 'system';
-    s.tokens.darkOverrides = { 'color.brand': '#abcdef' };
-    expect(mentionedNow(s, [{ kind: 'token', tokenId: 'color.brand', label: 'Brand' }])[0]).toMatchObject({ darkValue: '#abcdef' });
+    s.tokens.darkOverrides = { 'color.brand': '#abcdef', 'color.accent': '#fedcba', 'color.muted': { token: 'color.accent' } };
+    expect(mentionedNow(s, [{ kind: 'token', tokenId: 'color.brand', label: 'Brand' }])[0]).toMatchObject({
+      darkValue: '#abcdef',
+      darkOverridden: true
+    });
+    // A dark colour that follows another: the link, what it comes to in the dark palette, and that the site set it.
+    const muted = mentionedNow(s, [{ kind: 'token', tokenId: 'color.muted', label: 'Muted text' }])[0];
+    expect(muted).toMatchObject({ darkValue: { token: 'color.accent' }, darkResolvedValue: '#fedcba', darkOverridden: true });
+    expect(muted.value).not.toEqual({ token: 'color.accent' });
+    // One the site leaves to its light value.
+    expect(mentionedNow(s, [{ kind: 'token', tokenId: 'color.text', label: 'Primary text' }])[0]).toMatchObject({ darkOverridden: false });
     expect(mentionedNow(s, [{ kind: 'token', tokenId: 'space.md', label: 'Medium' }])[0]).not.toHaveProperty('darkValue');
   });
 });

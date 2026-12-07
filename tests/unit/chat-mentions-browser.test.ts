@@ -101,6 +101,8 @@ function project(): ProjectState {
     }) as AssetRecord;
   state.assets.assets.a_roof1 = img('a_roof1');
   state.assets.assets.a_roof2 = img('a_roof2');
+  // A colour of the project's own named as the theme's Brand is, for a swap that leaves the box's words as they were.
+  state.tokens.custom.push({ id: 'color.brand-2', label: 'Brand', group: 'color', value: '#000000' });
   // A component of the project's own with a prop, a variant axis and a slot, for its chip's popover (#4544).
   state.components.def_calc = {
     schemaVersion: 1,
@@ -742,6 +744,14 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
   };
   const focusedIsBox = () => page.evaluate<boolean>("document.activeElement === document.querySelector('textarea')");
   const caret = () => page.evaluate<number>("document.querySelector('textarea').selectionStart");
+  /** Whether focus is on the chip popover's element matching `selector`. */
+  const focusedIn = (selector: string) =>
+    page.evaluate<boolean>(`document.activeElement === document.querySelector(${JSON.stringify(`.chip-popover ${selector}`)})`);
+  /** The words of the chip popover's row the keys are on: its active descendant. */
+  const activeRow = () =>
+    page.evaluate<string>(
+      "(() => { const f = document.querySelector('.chip-popover [aria-activedescendant]'); return document.getElementById(f.getAttribute('aria-activedescendant')).innerText; })()"
+    );
 
   describe('design tokens and the popovers of chips (#4544)', () => {
     const brand = mentionToken({ kind: 'token', tokenId: 'color.brand', label: 'Brand' });
@@ -773,10 +783,12 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
       await clickChip(1);
       const pop = page.getByRole('dialog', { name: 'Color tokens' });
       await pop.waitFor();
-      // Fifteen colours: a search, which has the keys, and the current one checked.
+      // Fifteen colours: a search, which has the keys, starting at the current one, which is selected and checked.
       const search = pop.getByRole('combobox');
-      expect(await search.evaluate((el) => el === document.activeElement)).toBe(true);
-      expect(await pop.getByRole('option', { selected: true }).innerText()).toMatch(/^Brand\s*\(current\)/);
+      expect(await focusedIn('[role="combobox"]')).toBe(true);
+      expect(await activeRow()).toMatch(/^Brand/);
+      expect(await pop.getByRole('option', { selected: true }).innerText()).toMatch(/^Brand/);
+      expect(await pop.getByRole('option', { selected: true }).locator('.chip-check svg').count()).toBe(1);
       await search.pressSequentially('accent');
       expect(await pop.getByRole('option').allInnerTexts()).toEqual([expect.stringMatching(/^Accent/)]);
       await search.press('Enter');
@@ -801,9 +813,8 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
       await pop.waitFor();
       // Five corners: no search, the list has the keys, starting at the current one.
       expect(await pop.getByRole('combobox').count()).toBe(0);
-      const list = pop.getByRole('listbox');
-      expect(await list.evaluate((el) => el === document.activeElement)).toBe(true);
-      expect(await pop.getByRole('option', { selected: true }).innerText()).toMatch(/^Medium/);
+      expect(await focusedIn('[role="listbox"]')).toBe(true);
+      expect(await activeRow()).toMatch(/^Medium/);
       await page.keyboard.press('Escape');
       expect(await pop.count()).toBe(0);
       expect(await focusedIsBox()).toBe(true);
@@ -811,7 +822,9 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
       await box().press('Alt+ArrowDown');
       await pop.waitFor();
       await page.keyboard.press('ArrowDown');
-      expect(await pop.getByRole('option', { selected: true }).innerText()).toMatch(/^Large/);
+      expect(await activeRow()).toMatch(/^Large/);
+      // Selected stays the item the chip names until another is chosen.
+      expect(await pop.getByRole('option', { selected: true }).innerText()).toMatch(/^Medium/);
       await page.keyboard.press('Enter');
       await expect.poll(draft).toBe(`Round it ${mentionToken({ kind: 'token', tokenId: 'radius.lg', label: 'Large' })}`);
       expect(await focusedIsBox()).toBe(true);
@@ -826,9 +839,37 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
       expect(await page.getByRole('dialog').count()).toBe(0);
       await clickChip(1);
       await page.getByRole('dialog', { name: 'Color tokens' }).waitFor();
+      // A scroll elsewhere (the conversation following a reply) leaves it open; one of the message box puts it away.
+      await page.evaluate(
+        "(() => { const d = document.createElement('div'); document.body.append(d); d.dispatchEvent(new Event('scroll')); })()"
+      );
+      await page.getByRole('dialog', { name: 'Color tokens' }).waitFor();
+      await page.evaluate("document.querySelector('textarea').dispatchEvent(new Event('scroll'))");
+      expect(await page.getByRole('dialog').count()).toBe(0);
+      await clickChip(1);
+      await page.getByRole('dialog', { name: 'Color tokens' }).waitFor();
       await page.mouse.click(5, 5);
       expect(await page.getByRole('dialog').count()).toBe(0);
       expect(await draft()).toBe(`Fix ${page1} with ${brand} now`);
+    });
+
+    it('swaps a chip for another token of the same name, one Undo and Redo step though the words stay the same', async () => {
+      const twin = mentionToken({ kind: 'token', tokenId: 'color.brand-2', label: 'Brand' });
+      await mount(`Use ${brand} here`);
+      await styled();
+      await box().click();
+      await clickChip(0);
+      const pop = page.getByRole('dialog', { name: 'Color tokens' });
+      await pop.waitFor();
+      await pop.getByRole('combobox').pressSequentially('color.brand-2');
+      await pop.getByRole('combobox').press('Enter');
+      await expect.poll(draft).toBe(`Use ${twin} here`);
+      expect(await shownBox()).toBe('Use @Brand here');
+      expect(await focusedIsBox()).toBe(true);
+      await undo();
+      await expect.poll(draft).toBe(`Use ${brand} here`);
+      await redo();
+      await expect.poll(draft).toBe(`Use ${twin} here`);
     });
 
     it('attaches a component’s variant, slot and prop value after its chip, each one Undo step', async () => {
@@ -856,11 +897,20 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
       const value = page.getByRole('textbox', { name: 'Heading value' });
       await value.waitFor();
       await value.pressSequentially('Summer offers');
+      // Tab goes round the form's controls, keeping the value.
+      await value.press('Tab');
+      expect(await focusedIn('button[type="button"]')).toBe(true);
+      await page.keyboard.press('Tab');
+      expect(await focusedIn('button[type="submit"]')).toBe(true);
+      await page.keyboard.press('Tab');
+      expect(await focusedIn('input')).toBe(true);
       await value.press('Enter');
       await expect.poll(draft).toBe(`Add ${calc} (variant "tone" = "dark") (slot "actions") (prop "heading" = "Summer offers") here`);
       expect(await focusedIsBox()).toBe(true);
       await undo();
       await expect.poll(draft).toBe(`Add ${calc} (variant "tone" = "dark") (slot "actions") here`);
+      await undo();
+      await expect.poll(draft).toBe(`Add ${calc} (variant "tone" = "dark") here`);
     });
   });
 });
