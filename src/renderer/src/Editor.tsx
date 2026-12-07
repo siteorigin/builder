@@ -61,7 +61,7 @@ import { focusWritingShown } from './lib/focus-writing';
 import { holdingWriterPlace } from './lib/writer-place';
 import { waitingPreview } from './lib/posts';
 import { followSmallWindowEdits, keepingPages } from './lib/small-window-pages';
-import { entryNounLower, inSentence } from '@shared/content';
+import { entriesInSentence, entryNounLower } from '@shared/content';
 import { withoutSlot } from '@shared/model';
 import { HealthModal, StatusBar } from './panels/StatusBar';
 import { PagesPanel } from './panels/PagesPanel';
