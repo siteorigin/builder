@@ -7,8 +7,10 @@
  *
  * The page's bridge answers its frame's parent, as it answers the editor. The parent passes each message from the frame
  * (checked to come from it, from the preview's origin) on to this process through a DevTools binding, and the commands
- * go to the frame through the same session. With reduced motion on in the editor (#3491), the frame is told so before
- * any of its scripts run, as the editor's own frames are (main/reduced-motion-preview).
+ * go to the frame through the same session. The palette the page is shown in, and reduced motion when the editor has it
+ * on (#3491), are told to the frame before any of its scripts run, as the editor's own frames are told reduced motion
+ * (main/reduced-motion-preview): what the page reads of the device is then the palette asked for, however the frame's
+ * own colour scheme reaches it.
  */
 import type { CdpPage } from './review-shot';
 import { acceptMessage, PROTOCOL, viewAfter, type FrameView } from '@shared/bridge';
@@ -20,9 +22,16 @@ export const LOAD_MS = 12000;
 export const MEASURE_MS = 8000;
 /** The binding the window's page passes the frame's messages on through. */
 const RELAY = '__siteoriginMeasured';
-const REDUCE = { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] };
-/** Every frame in a process of its own is held at its start until it is told about reduced motion. */
+/** Every frame in a process of its own is held at its start until it is told what the page is to read of the device. */
 const FOLLOW = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
+
+/** What the page reads of the device: the palette asked for, and reduced motion when asked. */
+function mediaOf(load: LayoutPageLoad): Array<{ name: string; value: string }> {
+  return [
+    ...(load.scheme ? [{ name: 'prefers-color-scheme', value: load.scheme }] : []),
+    ...(load.reduceMotion ? [{ name: 'prefers-reduced-motion', value: 'reduce' }] : [])
+  ];
+}
 
 export interface LayoutPageLoad {
   /** The empty page on the editor's origin that holds the frame. */
@@ -92,6 +101,7 @@ function hostScript(load: LayoutPageLoad, origin: string): string {
  */
 export async function measureLayoutPage(page: CdpPage, load: LayoutPageLoad, signal: AbortSignal): Promise<LayoutPageResult> {
   const origin = new URL(load.url).origin;
+  const media = { features: mediaOf(load) };
   let view: FrameView | null = null;
   let finished = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -131,7 +141,7 @@ export async function measureLayoutPage(page: CdpPage, load: LayoutPageLoad, sig
       if (typeof child !== 'string') return;
       const type = (params.targetInfo as { type?: unknown } | undefined)?.type;
       // Each frame of another process is told before it runs anything, then let go whatever became of that.
-      void (type === 'iframe' ? page.send('Emulation.setEmulatedMedia', REDUCE, child) : Promise.resolve())
+      void (type === 'iframe' ? page.send('Emulation.setEmulatedMedia', media, child) : Promise.resolve())
         .catch(() => undefined)
         .then(() => page.send('Runtime.runIfWaitingForDebugger', {}, child))
         .catch(() => undefined);
@@ -168,9 +178,11 @@ export async function measureLayoutPage(page: CdpPage, load: LayoutPageLoad, sig
     if (!finished) {
       await page.send('Page.enable');
       await page.send('Runtime.enable');
-      // The window's own page too, for a frame that shares its process.
-      if (load.reduceMotion) await page.send('Emulation.setEmulatedMedia', REDUCE);
-      if (load.reduceMotion) await page.send('Target.setAutoAttach', FOLLOW);
+      if (media.features.length) {
+        // The window's own page too, for a frame that shares its process.
+        await page.send('Emulation.setEmulatedMedia', media);
+        await page.send('Target.setAutoAttach', FOLLOW);
+      }
       const opened = new Promise<void>((resolve) => (hostLoaded = resolve));
       const nav = (await page.send('Page.navigate', { url: load.host })) as { errorText?: string };
       if (nav.errorText) throw new Error(`its window could not open its page (${nav.errorText})`);
