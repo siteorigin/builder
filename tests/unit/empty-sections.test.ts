@@ -399,6 +399,45 @@ describe('shipped Foundation sections with an empty list (#1780)', () => {
     expect(emptySections(s, home(s))).toEqual([]);
   });
 
+  it('does not count a caption as content for a Compact video, map or embed with nothing to load, and counts one that loads (#4676)', () => {
+    const s = createStarterState('blank', 'Test Studio', false);
+    const holder = projectDesign(s, {
+      componentId: 'project.holder',
+      name: 'Holder',
+      properties: { notes: P.list('Notes', 'Note', { text: P.str('Text', '') }, []) },
+      parts: {},
+      slots: { content: { label: 'Content' } },
+      build: (b) =>
+        b.el('root', 'section', {}, [
+          b.el('list', 'ul', { collapseEmpty: true }, [
+            b.repeat('rows', 'notes', [b.el('row', 'li', {}, [b.text('rowText', 'span', item('text'))])])
+          ]),
+          b.slot('slot', 'content')
+        ])
+    });
+    const held = (componentId: string, props: Record<string, unknown>) => {
+      const def = s.components[installComponent(s, componentId)];
+      const holderNode = makeInstance(holder, {}) as InstanceNode;
+      const inner = makeInstance(def, props) as InstanceNode;
+      holderNode.slots = { content: [inner.id] };
+      s.pages[s.site.homePageId] = {
+        ...home(s),
+        nodes: { ...home(s).nodes, [holderNode.id]: holderNode, [inner.id]: inner },
+        rootIds: [holderNode.id]
+      };
+      return holderNode.id;
+    };
+    for (const id of ['block.video', 'block.map', 'block.embed']) {
+      const holderId = held(id, { caption: 'Visit us' });
+      expect(
+        emptySections(s, home(s)).map((e) => e.nodeId),
+        id
+      ).toEqual([holderId]);
+    }
+    held('block.map', { caption: 'Visit us', provider: 'openstreetmap', latitude: '51.5', longitude: '-0.1' });
+    expect(emptySections(s, home(s))).toEqual([]);
+  });
+
   it('leaves out a shipped section visitors never see', () => {
     const { s, placed } = emptied('team.grid', 'people');
     placed[0].styles = { base: { hidden: true } };
