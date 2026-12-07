@@ -281,13 +281,13 @@ describe.skipIf(!browserInstalled)(
       await page.keyboard.press('Enter');
       await page.locator('.asset-detail .asset-back').waitFor();
       const seen = () =>
-        page.evaluate<{ scrolled: number; gap: number; name: string }>(`(() => {
+        page.evaluate<{ scrolled: number; gap: number; name: string; nameShown: boolean }>(`(() => {
           const body = document.querySelector('.asset-host .panel-body');
           const top = document.querySelector('.asset-detail-top');
           return {
             scrolled: body.scrollTop,
             gap: Math.abs(top.getBoundingClientRect().top - body.getBoundingClientRect().top),
-            name: top.textContent ?? ''
+            name: top.querySelector('.asset-detail-name').textContent ?? '', nameShown: top.querySelector('.asset-detail-name').getBoundingClientRect().width > 0
           };
         })()`);
       // Make the details long enough to scroll, whatever the viewport, and scroll to the end.
@@ -301,7 +301,8 @@ describe.skipIf(!browserInstalled)(
       const after = await seen();
       expect(after.scrolled).toBeGreaterThan(100);
       expect(after.gap).toBeLessThan(2);
-      expect(after.name.length).toBeGreaterThan('All images'.length);
+      expect(after.name).toMatch(/Picture \d+/);
+      expect(after.nameShown).toBe(true);
       await page.locator('.asset-detail .asset-back').click();
       expect(await page.locator('[data-asset]').count()).toBeGreaterThan(0);
     });

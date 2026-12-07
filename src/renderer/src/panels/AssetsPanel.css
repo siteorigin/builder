@@ -1829,6 +1829,10 @@
   .asset-detail-top .asset-back {
     flex: none;
   }
+  /* What scrolls or takes focus under the pinned bar (the Used in jump, a Shift+Tab to a disclosure) stops below it. */
+  .panel-body:has(> .asset-detail) {
+    scroll-padding-top: 48px;
+  }
   .asset-detail-name {
     min-width: 0;
     overflow: hidden;
@@ -2178,8 +2182,9 @@
   }
   .asset-replace-top .asset-detail-top {
     position: static;
-    margin: 0 0 4px;
-    padding: 0 0 0 5px;
+    margin: 0 0 8px 1px;
+    padding: 0;
+    background: none;
     box-shadow: none;
   }
   .asset-replace-head {
