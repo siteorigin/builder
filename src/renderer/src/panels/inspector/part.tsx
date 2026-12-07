@@ -698,6 +698,7 @@ export function PartInspector({
           ) : oneItem ? (
             <>
               <StyleControls
+                spacingHints
                 key={`item:${itemId}`}
                 styles={ownItemStyles}
                 inherited={sharedPartStyles(def, part.nodeId, inst, partId!)}
@@ -775,6 +776,7 @@ export function PartInspector({
                 </p>
               )}
               <StyleControls
+                spacingHints
                 key="all"
                 styles={inst.overrides?.[partId!]}
                 inherited={shownDesign(def, part.nodeId, designStyles(def, part.nodeId, inst.variants))}

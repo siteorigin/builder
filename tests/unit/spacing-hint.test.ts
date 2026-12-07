@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest';
+import {
+  clipBand,
+  hintBand,
+  hintSides,
+  hintText,
+  isSpacingRow,
+  showSpacingHint,
+  spacingHint,
+  spacingHintVersion,
+  subscribeSpacingHint,
+  tagAt
+} from '../../src/renderer/src/lib/spacing-hint';
+
+const sides = (top: number, right: number, bottom: number, left: number) => ({ top, right, bottom, left });
+const spacing = {
+  padding: sides(10, 20, 30, 40),
+  border: sides(1, 2, 3, 4),
+  margin: sides(5, 6, -7, 8)
+};
+const box = { left: 100, top: 200, width: 300, height: 150 };
+
+describe('Style panel spacing hints (#4512)', () => {
+  it('names the physical sides each padding and margin row sets, flipped on a right-to-left box', () => {
+    const at = (prop: string, rtl = false) => hintSides(prop, rtl).map((s) => `${s.box}-${s.side}`);
+    expect(at('paddingBlock')).toEqual(['padding-top', 'padding-bottom']);
+    expect(at('paddingInline')).toEqual(['padding-left', 'padding-right']);
+    expect(at('paddingInlineStart')).toEqual(['padding-left']);
+    expect(at('paddingInlineStart', true)).toEqual(['padding-right']);
+    expect(at('marginInlineEnd')).toEqual(['margin-right']);
+    expect(at('marginInlineEnd', true)).toEqual(['margin-left']);
+    expect(at('marginBlockStart')).toEqual(['margin-top']);
+    // A side shows its own value before its pair's.
+    expect(hintSides('paddingBlock', false)[1].properties).toEqual(['paddingBlockEnd', 'paddingBlock']);
+    expect(hintSides('marginBlockEnd', false)[0].properties).toEqual(['marginBlockEnd']);
+    // Placement is margin-inline: auto, not a size.
+    expect(isSpacingRow('marginInline')).toBe(false);
+    expect(hintSides('marginInline', false)).toEqual([]);
+    expect(isSpacingRow('gap')).toBe(false);
+    expect(isSpacingRow('paddingBlockEnd')).toBe(true);
+  });
+
+  it('draws padding inside the border and margin outside the box, at the zoom shown', () => {
+    const band = (prop: string, z = 1) => hintSides(prop, false).map((s) => hintBand(box, spacing, z, s));
+    expect(band('paddingBlockStart')).toEqual([{ left: 104, top: 201, width: 294, height: 10 }]);
+    expect(band('paddingBlockEnd')).toEqual([{ left: 104, top: 200 + 150 - 3 - 30, width: 294, height: 30 }]);
+    expect(band('paddingInlineStart')).toEqual([{ left: 104, top: 201, width: 40, height: 146 }]);
+    expect(band('paddingInlineEnd')).toEqual([{ left: 100 + 300 - 2 - 20, top: 201, width: 20, height: 146 }]);
+    expect(band('marginBlockStart')).toEqual([{ left: 100, top: 195, width: 300, height: 5 }]);
+    expect(band('marginInlineStart')).toEqual([{ left: 92, top: 200, width: 8, height: 150 }]);
+    expect(band('marginInlineEnd')).toEqual([{ left: 400, top: 200, width: 6, height: 150 }]);
+    // A negative margin pulls in over the box's own edge.
+    expect(band('marginBlockEnd')).toEqual([{ left: 100, top: 343, width: 300, height: 7 }]);
+    // Sizes are the page's pixels, drawn at the canvas's zoom.
+    expect(band('paddingInlineStart', 0.5)).toEqual([{ left: 102, top: 200.5, width: 20, height: 148 }]);
+  });
+
+  it('keeps bands and their tags on what the canvas shows of the page', () => {
+    const clip = { left: 0, top: 0, right: 800, bottom: 600 };
+    // Running off the top: only what is on screen is drawn, and the tag stays on the page.
+    const off = clipBand({ left: 100, top: -500, width: 300, height: 520 }, clip)!;
+    expect(off).toEqual({ left: 100, top: 0, width: 300, height: 20 });
+    expect(tagAt(off, clip, { width: 60, height: 20 })).toEqual({ left: 220, top: 4 });
+    // A tag on a band at the page's corner moves in to be read whole.
+    expect(tagAt({ left: 790, top: 590, width: 10, height: 10 }, clip, { width: 80, height: 20 })).toEqual({ left: 716, top: 576 });
+    // Nothing on screen, nothing drawn; a side with no size keeps its edge.
+    expect(clipBand({ left: 100, top: 700, width: 300, height: 20 }, clip)).toBeNull();
+    expect(clipBand({ left: 900, top: 10, width: 20, height: 20 }, clip)).toBeNull();
+    expect(clipBand({ left: 100, top: 50, width: 300, height: 0 }, clip)).toEqual({ left: 100, top: 50, width: 300, height: 0 });
+    // The canvas scrolled within a zoomed page: its own view is the limit.
+    const view = { left: 50, top: 100, right: 400, bottom: 300 };
+    expect(clipBand({ left: 0, top: 0, width: 800, height: 150 }, view)).toEqual({ left: 50, top: 100, width: 350, height: 50 });
+  });
+
+  it('says the size the page computed, after the site style it is linked to', () => {
+    const names = [{ token: 'space.lg', label: 'Large' }];
+    expect(hintText({ token: 'space.lg' }, 23.6, names)).toBe('Large · 24px');
+    // A size written in pixels says what the page shows, not what was written for another width.
+    expect(hintText('48px', 16, names)).toBe('16px');
+    expect(hintText(undefined, 0, names)).toBe('0px');
+    expect(hintText(undefined, -7, names)).toBe('-7px');
+    expect(hintText({ token: 'space.gone' }, 12, names)).toBe('12px');
+  });
+
+  it('marks the row the pointer is on over the one with focus, and each leaving takes back only its own', () => {
+    let calls = 0;
+    const stop = subscribeSpacingHint(() => calls++);
+    const v = spacingHintVersion();
+    const focus = showSpacingHint('paddingBlock', 'focus');
+    expect(spacingHint()).toBe('paddingBlock');
+    const a = showSpacingHint('marginBlockStart', 'pointer');
+    const b = showSpacingHint('paddingInline', 'pointer');
+    expect(spacingHint()).toBe('paddingInline');
+    // The older row leaving late never clears the newer one.
+    a();
+    expect(spacingHint()).toBe('paddingInline');
+    b();
+    expect(spacingHint()).toBe('paddingBlock');
+    b();
+    focus();
+    expect(spacingHint()).toBeNull();
+    expect(spacingHintVersion()).toBeGreaterThan(v);
+    expect(calls).toBe(6);
+    stop();
+  });
+});

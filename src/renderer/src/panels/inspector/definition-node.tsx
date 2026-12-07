@@ -494,6 +494,7 @@ export function DefinitionNodeInspector({
                 </div>
               )}
               <StyleControls
+                spacingHints
                 key={`${look.axis}:${look.variant}`}
                 styles={lookOption!.styles?.[node.id]}
                 inherited={lookInherited}
@@ -542,6 +543,7 @@ export function DefinitionNodeInspector({
             </>
           ) : node.kind === 'instance' ? (
             <StyleControls
+              spacingHints
               styles={node.overrides?.root}
               inherited={
                 placedDef?.kind === 'managed' && placedDef.tree
@@ -585,6 +587,7 @@ export function DefinitionNodeInspector({
             />
           ) : (
             <StyleControls
+              spacingHints
               styles={changed}
               inherited={original}
               start={original ? undefined : node.startStyles}

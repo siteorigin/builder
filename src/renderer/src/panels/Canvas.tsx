@@ -170,6 +170,7 @@ import { FormPractice } from './FormPractice';
 import { aiChatOffered, editWithAiOffered, isRemoteShell, loadedRevision, structureOffered } from '../lib/remote-session';
 import { clickPickPanel } from '../lib/right-rail';
 import { SpacingHandles } from './SpacingHandles';
+import { SpacingHints } from './SpacingHints';
 import { QuickInsert } from './QuickInsert';
 import { addPoints, offeredAt, pointLabel, resolvePoint, type AddPoint, type QuickItem } from '../lib/inline-insert';
 import { placeAdds, underHeader, type AddBox } from '../lib/add-place';
@@ -4226,6 +4227,15 @@ export function Canvas() {
       !snapshot?.readOnly &&
       !isContainerScope(styleScope) &&
       !selectionLock(state, selection);
+    /** What the canvas shows of the page, from the overlay's origin: the frame, less what the canvas has scrolled away. */
+    const hintClip = () => {
+      const c = shownFrame()?.clip;
+      const w = viewport * z;
+      const h = frameH * z;
+      return c
+        ? { left: Math.max(0, c.left), top: Math.max(0, c.top), right: Math.min(w, c.right), bottom: Math.min(h, c.bottom) }
+        : { left: 0, top: 0, right: w, bottom: h };
+    };
     /** Where a selected placement's Add button is drawn: on the selection's box, or on its own slot's (onSlot), once the
      *  page has measured that slot for it. */
     const selectedBox = (p: AddPoint): AddBox | null => {
@@ -4529,6 +4539,17 @@ export function Canvas() {
                   focusCanvas={() => canvasRef.current?.focus({ preventScroll: true })}
                   pageBehind={pageBehind}
                   applied={applied}
+                />
+              )}
+              {selBoxes.length > 0 && spaceFor && !!state && !reorder && !dragging && (
+                <SpacingHints
+                  state={state}
+                  selection={selection!}
+                  box={toBox(rects.selected[0])}
+                  clip={hintClip()}
+                  spacing={spacing!}
+                  zoom={z}
+                  viewport={viewport}
                 />
               )}
               {reorder?.refused &&

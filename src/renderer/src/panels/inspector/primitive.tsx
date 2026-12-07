@@ -318,6 +318,7 @@ export function PrimitiveInspector({
           scope={countStyleChanges(node.styles, node.startStyles) ? changes(countStyleChanges(node.styles, node.startStyles)) : undefined}
         >
           <StyleControls
+            spacingHints
             styles={node.styles}
             start={node.startStyles}
             inherited={undefined}
