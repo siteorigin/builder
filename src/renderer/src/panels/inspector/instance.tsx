@@ -1265,6 +1265,7 @@ export function InstanceInspector({
             </div>
           )}
           <StyleControls
+            spacingHints
             styles={node.overrides?.root}
             inherited={shownDesign(
               def,
