@@ -165,13 +165,14 @@ export async function listPackages(dir: string, packageJson: string | null, node
     return got;
   };
   const versionOf = (m: Manifest | null) => (typeof m?.version === 'string' ? m.version : null);
-  // npm runs `node-gyp rebuild` for a package with a binding.gyp and no install script of its own.
+  // npm runs `node-gyp rebuild` for a package with a binding.gyp and no install script of its own, unless it opts out.
   const nativeBuild = (name: string, m: Manifest) =>
     m.gypfile === true ||
-    fs.access(join(modules, name, 'binding.gyp')).then(
-      () => true,
-      () => false
-    );
+    (m.gypfile !== false &&
+      fs.access(join(modules, name, 'binding.gyp')).then(
+        () => true,
+        () => false
+      ));
   const semver = npmModule<Semver>('semver');
   for (const section of PACKAGE_SECTIONS)
     for (const [name, wanted] of Object.entries(deps[section] ?? {})) {

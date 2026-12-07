@@ -52,6 +52,7 @@ const BRIDGE = `
     cancelPackageLookups: async (opening) => void window.__calls.push(['cancel', opening]),
     setPackageRegistryConsent: async (opening, allowed) => {
       window.__calls.push(['consent', opening, allowed]);
+      if (window.__consentFails) return { ok: false, allowed: window.__allowed, message: 'The setting couldn’t be saved.' };
       window.__allowed = allowed;
       return { ok: true, allowed };
     },
@@ -391,5 +392,27 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     await flaky.getByRole('button', { name: 'Try again' }).click();
     await flaky.getByText('Few downloads.', { exact: false }).waitFor();
     expect(await page.locator('[data-result="big"] .packages-missing').textContent()).toContain('larger than Packages reads');
+  });
+
+  it('never asks again by itself when turning the registry off fails', async () => {
+    const registry = `{
+      search: (q) => ({ ok: true, value: [{ name: q + '-pkg', version: '1.0.0', description: null }] }),
+      details: () => ({ ok: true, value: ${JSON.stringify(details({ name: 'x' }))} })
+    }`;
+    await open({ allowed: true, registry });
+    await page.getByRole('button', { name: 'Add package' }).click();
+    await page.getByRole('searchbox', { name: 'Search npm' }).fill('date');
+    await page.locator('[data-result="date-pkg"]').waitFor();
+    await page.evaluate('window.__consentFails = true');
+    await page.getByRole('button', { name: 'Stop looking packages up on npm' }).click();
+    await page.locator('.packages-result-line.failed', { hasText: 'couldn’t be saved' }).waitFor();
+    // Still allowed, as saved, but the search is forgotten: nothing is asked until the author asks again.
+    const box = page.getByRole('searchbox', { name: 'Search npm' });
+    await box.waitFor();
+    expect(await box.inputValue()).toBe('');
+    await page.waitForTimeout(500);
+    expect((await calls()).filter((c) => c[0] === 'search')).toEqual([['search', 'w1', 'date']]);
+    // Focus never left nowhere.
+    expect(await page.evaluate('document.activeElement === document.body')).toBe(false);
   });
 });

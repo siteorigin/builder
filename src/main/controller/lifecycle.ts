@@ -3811,10 +3811,11 @@ export class ProjectLifecycle {
       const at = await this.registryOpening(opening, true);
       if ('message' in at) return { ok: false, message: at.message, retry: false };
       const r = ask.abort.signal.aborted ? null : await registryResult(() => run(ask.abort.signal));
-      // Closed (or another project opened) while the registry answered: the answer is for no one now.
+      const still = !!r && (await this.registryConsent.allowed(at.s.state.manifest.projectId));
+      // Everything checked after the last wait: closed, stopped or taken back meanwhile, the answer is for no one now.
       if (this.context.session !== at.s || this.workspaceKey !== opening) return { ok: false, message: REGISTRY_CLOSED, retry: false };
       if (!r || ask.abort.signal.aborted) return { ok: false, message: 'The lookup was stopped.', retry: true };
-      if (!(await this.registryConsent.allowed(at.s.state.manifest.projectId))) return { ok: false, message: REGISTRY_OFF, retry: false };
+      if (!still) return { ok: false, message: REGISTRY_OFF, retry: false };
       return r;
     } finally {
       this.registryAsks.delete(ask);

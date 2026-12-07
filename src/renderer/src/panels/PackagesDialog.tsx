@@ -231,6 +231,10 @@ function AddPackage({
   const specId = useId();
   // Each search is numbered: an answer to one since replaced is never shown.
   const asked = useRef(0);
+  // Turned off, the search is forgotten: turned on again (or a turning off that failed), nothing is asked unasked.
+  useEffect(() => {
+    if (!registryAllowed) setQuery('');
+  }, [registryAllowed]);
 
   useEffect(() => {
     const q = query.trim();
@@ -458,6 +462,8 @@ export function PackagesDialog() {
   const [working, setWorking] = useState<string | null>(null);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
   const asked = useRef(0);
+  // Turnings off still being saved: a list read meanwhile never turns the registry back on.
+  const revoking = useRef(0);
   const filterRef = useRef<HTMLInputElement>(null);
   const close = () => setState({ modal: null });
 
@@ -467,7 +473,7 @@ export function PackagesDialog() {
       (r) => {
         if (ask !== asked.current) return;
         setList(r);
-        setRegistryAllowed(r.registryAllowed);
+        setRegistryAllowed(r.registryAllowed && !revoking.current);
         setUnread(null);
       },
       (e: Error) => {
@@ -517,6 +523,7 @@ export function PackagesDialog() {
   };
   const consent = async (allowed: boolean) => {
     if (!allowed) {
+      revoking.current++;
       setRegistryAllowed(false);
       stopLookups(opening);
     }
@@ -525,8 +532,15 @@ export function PackagesDialog() {
       if (!r.ok) setResult({ ok: false, message: r.message ?? 'Nothing was changed.' });
     } catch (e) {
       setResult({ ok: false, message: (e as Error).message || String(e) });
+    } finally {
+      if (!allowed) revoking.current--;
     }
     await load();
+    // The control that was clicked may have gone with the change: focus goes to the filter, never nowhere.
+    requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (!at || at === document.body || !at.isConnected) filterRef.current?.focus();
+    });
   };
 
   const f = filter.trim().toLowerCase();

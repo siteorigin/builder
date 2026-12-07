@@ -355,9 +355,14 @@ describe('the Packages list (#1480)', () => {
     setUp(dir, 'native', { version: '1.0.0' });
     writeFileSync(join(dir, 'node_modules', 'native', 'binding.gyp'), '{}');
     setUp(dir, 'gyp', { version: '1.0.0', gypfile: true, scripts: { preinstall: '' } });
+    // One that opts out of the native build npm would otherwise run.
+    setUp(dir, 'no-gyp', { version: '1.0.0', gypfile: false });
+    writeFileSync(join(dir, 'node_modules', 'no-gyp', 'binding.gyp'), '{}');
     const list = await listPackages(
       dir,
-      pkgWith({ dependencies: { zod: '4.1.0', '@scope/charts': '^2.0.0', leaflet: '1.9.4', native: '1.0.0', gyp: '1.0.0' } })
+      pkgWith({
+        dependencies: { zod: '4.1.0', '@scope/charts': '^2.0.0', leaflet: '1.9.4', native: '1.0.0', gyp: '1.0.0', 'no-gyp': '1.0.0' }
+      })
     );
     const of = (name: string) => list.find((p) => p.name === name)!;
     expect(of('@scope/charts')).toMatchObject({
@@ -378,6 +383,7 @@ describe('the Packages list (#1480)', () => {
     expect(of('leaflet')).toMatchObject({ homepage: null, repository: 'https://github.com/Leaflet/Leaflet', installScripts: false });
     expect(of('native').installScripts).toBe(true);
     expect(of('gyp').installScripts).toBe(true);
+    expect(of('no-gyp').installScripts).toBe(false);
   });
 
   it('warns of a missing or mismatched peer and of a Node.js the package doesn’t take, from the tools alone (#4631)', async () => {

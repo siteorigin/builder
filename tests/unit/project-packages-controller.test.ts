@@ -763,6 +763,32 @@ describe('looking packages up on the npm registry (#4631)', () => {
     }
   });
 
+  it('gives no answer stopped while its consent was read the last time (#4631)', async () => {
+    const { c, opening } = await opened();
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ objects: [{ package: { name: 'zod', version: '4.1.0' } }] })));
+    const consent = (c as unknown as { lifecycle: { registryConsent: { allowed: (id: string) => Promise<boolean> } } }).lifecycle
+      .registryConsent;
+    const allowed = consent.allowed;
+    try {
+      let reads = 0;
+      // The read after the answer: the lookup is stopped while it reads, and the consent read still says yes.
+      consent.allowed = async () => {
+        if (++reads === 2) c.cancelPackageLookups(opening);
+        return true;
+      };
+      expect(await c.searchPackages(opening, 'zod')).toMatchObject({ ok: false, message: 'The lookup was stopped.' });
+      reads = 0;
+      consent.allowed = async () => {
+        if (++reads === 2) await c.closeProject();
+        return true;
+      };
+      expect(await c.searchPackages(opening, 'zod')).toMatchObject({ ok: false, message: expect.stringMatching(/was closed/) });
+    } finally {
+      consent.allowed = allowed;
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('says when the project’s npm settings name a registry of their own, which adds its packages (#4631)', async () => {
     const { c, dir } = await opened();
     expect((await c.projectPackages()).ownRegistry).toBe(false);
