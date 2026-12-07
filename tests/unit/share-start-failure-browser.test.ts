@@ -130,12 +130,14 @@ describe.skipIf(!browserInstalled)('a live session that fails to start (#4207)',
     const p = await open();
     await start(p).click();
     await expect.poll(() => starts(p)).toBe(1);
+    expect(await start(p).isDisabled()).toBe(true);
     // The main process says the run is starting, then that it ended, then answers the start.
     await setLive(p, starting);
     await p.getByRole('button', { name: 'Cancel' }).waitFor();
     await setLive(p, idle);
     await answer(p, { ok: false, message: MISMATCH });
-    const alert = p.locator('.share-popover [role="alert"]');
+    // Said in Share's start view, just below the button that was pressed.
+    const alert = p.locator('.share-popover .share-body > .share-start + .share-error[role="alert"]');
     await expect.poll(() => alert.innerText()).toBe(MISMATCH);
     expect(await start(p).isEnabled()).toBe(true);
     expect(await toasts(p)).toEqual([]);

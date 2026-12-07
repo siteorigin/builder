@@ -136,12 +136,12 @@ export async function startLive(duration: SessionDuration): Promise<boolean> {
     result = await api.live.start({ opening, duration });
   } catch (e) {
     if (getState().snapshot?.workspaceKey === opening)
-      startFailed(`The live session could not start: ${e instanceof Error ? e.message : String(e)}`);
+      startFailed(attempt, `The live session could not start: ${e instanceof Error ? e.message : String(e)}`);
     return false;
   }
   if (!result.ok) {
     // A start the host called off (Cancel), or one its project closed under, is not a failure to report.
-    if (cancelled !== attempt && getState().snapshot?.workspaceKey === opening) startFailed(result.message);
+    if (cancelled !== attempt && getState().snapshot?.workspaceKey === opening) startFailed(attempt, result.message);
     return false;
   }
   const started = liveRun(result.state);
@@ -160,9 +160,11 @@ let cancelled = 0;
 
 /**
  * Say why a start failed (#4207): in Share, where Start was pressed, while it is still open; as a toast once it has
- * closed, so the failure is never missed.
+ * closed, so the failure is never missed. A start that a later one has overtaken (its run ended, Start was pressed
+ * again, and then it answered) says nothing: the later start's outcome is the one shown.
  */
-function startFailed(message: string): void {
+function startFailed(attempt: number, message: string): void {
+  if (attempt !== starts) return;
   if (getState().shareOpen) setState({ shareStartFailure: message });
   else toast(message, 'error');
 }

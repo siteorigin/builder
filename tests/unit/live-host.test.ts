@@ -263,6 +263,8 @@ describe('starting', () => {
       const socket = await until(() => h.sockets[0], 'the host socket');
       socket.open();
       expect(sentOf(socket, 'room:create')).toMatchObject({ version: LIVE_PROTOCOL_VERSION });
+      // An earlier refusal gives way to the mismatch, which is what the author can act on.
+      socket.receive({ type: 'protocol:error', code: 'WRONG_STATE', message: 'Open the room with room:create first.' });
       // The relay refuses the handshake, and the start ends then, whether or not its close follows.
       socket.receive({ type: 'protocol:error', code: 'UNSUPPORTED_VERSION', message: `version: Invalid input: expected ${relay}` });
       const result = await starting;
@@ -502,16 +504,22 @@ describe('taking the room back', () => {
   });
 
   it('ends the session when the relay it reconnects to has moved to another protocol version', async () => {
-    const h = host();
-    const { socket } = await opened(h);
-    socket.drop(1006);
-    const again = await until(() => h.sockets[1], 'a reconnect');
-    again.open();
-    expect(sentOf(again, 'host:reconnect')).toBeTruthy();
-    again.receive({ type: 'protocol:error', code: 'UNSUPPORTED_VERSION', message: unsupportedVersionMessage(LIVE_PROTOCOL_VERSION + 1) });
-    expect(h.manager.state).toEqual({ phase: 'idle', lastError: expect.stringContaining('Update SiteOrigin Builder') });
-    await wait(40);
-    expect(h.sockets.length).toBe(2);
+    for (const [relay, says] of [
+      [LIVE_PROTOCOL_VERSION + 1, 'Update SiteOrigin Builder, then try again.'],
+      [LIVE_PROTOCOL_VERSION - 1, 'Try again later, once the relay has been updated.']
+    ] as const) {
+      const h = host();
+      const { socket } = await opened(h);
+      socket.drop(1006);
+      const again = await until(() => h.sockets[1], 'a reconnect');
+      again.open();
+      expect(sentOf(again, 'host:reconnect')).toBeTruthy();
+      again.receive({ type: 'protocol:error', code: 'UNSUPPORTED_VERSION', message: unsupportedVersionMessage(relay) });
+      expect(h.manager.state).toEqual({ phase: 'idle', lastError: expect.stringContaining(says) });
+      expect(again.closedWith).not.toBeNull();
+      await wait(40);
+      expect(h.sockets.length).toBe(2);
+    }
   });
 
   it('keeps trying for as long as the relay keeps the room for it, and stops then, even part way through a reconnect', async () => {
