@@ -287,7 +287,8 @@ function coreNodes(state: ProjectState, resolver: SeoResolver, meta: GraphDocume
   const webpage: GraphNode = {
     '@type': 'WebPage',
     '@id': ids.webpage,
-    url: meta.url!,
+    // The canonical link and og:url name the canonical address, so the structured data does too.
+    url: meta.canonical ?? meta.url!,
     ...opt('name', seoText(meta.title)),
     ...opt('description', seoText(meta.description)),
     // A page in the site's language says it as the site does, however the page spells it ("EN" on an "en" site).

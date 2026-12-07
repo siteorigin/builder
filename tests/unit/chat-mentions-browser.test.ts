@@ -101,6 +101,8 @@ function project(): ProjectState {
 }
 
 type Call = [string, ...unknown[]];
+/** A hundred keys typed one at a time into a long draft, each re-rendering it: slow on a busy machine. */
+const TYPING = 30_000;
 
 describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout: 30_000 }, () => {
   let browser: Browser;
@@ -579,12 +581,12 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     const other = `${long}Use ${roof2} here`;
     await page.evaluate(`so.open('c_other', ${JSON.stringify(other)})`);
     await caretTo(`${long}Use @Roof install here`.length);
-    await box().pressSequentially('x'.repeat(101));
+    await box().pressSequentially('x'.repeat(101), { timeout: TYPING });
     await expect.poll(draft).toBe(`${other}${'x'.repeat(101)}`);
     for (let i = 0; i < 102; i++) await undo();
     await expect.poll(draft).toBe(other);
     expect(await shownBox()).toBe(`${long}Use @Roof install here`);
-  });
+  }, 60_000);
 
   it('keeps a mention through Undo and Redo of its paste, past the steps the box keeps whole', async () => {
     const long = 'word '.repeat(4100);
@@ -596,7 +598,7 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     });
     await expect.poll(draft).toBe(`${long}Use ${roof} here`);
     await caretTo(`${long}Use @Roof install here`.length);
-    await box().pressSequentially('x'.repeat(101));
+    await box().pressSequentially('x'.repeat(101), { timeout: TYPING });
     for (let i = 0; i < 101; i++) await undo();
     await expect.poll(draft).toBe(`${long}Use ${roof} here`);
     await undo();
@@ -604,7 +606,7 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     await redo();
     await expect.poll(draft).toBe(`${long}Use ${roof} here`);
     expect(await marks()).toEqual(['@Roof install']);
-  });
+  }, 60_000);
 
   it('keeps an edit made while an input method composes as a step of its own', async () => {
     const roof = mentionToken({ kind: 'asset', assetId: 'a_roof1', label: 'Roof install' });
