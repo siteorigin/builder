@@ -23,7 +23,7 @@ const ENTRY = [
   'window.commits = [];',
   'function App() {',
   "  const [value, setValue] = useState('Saved heading');",
-  "  const onChange = (v) => { window.commits.push(v); if (v.length > 2000) return false; setValue(v); };",
+  '  const onChange = (v) => { window.commits.push(v); if (v.length > 2000) return false; setValue(v); };',
   "  return h('div', { style: { width: '320px', padding: '16px' } }, h('button', null, 'Elsewhere'), h(ScalarEditor, { schema: { type: 'string', label: 'Heading' }, value, onChange, state: {}, label: 'Heading' }));",
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));"

@@ -398,7 +398,7 @@
     font-size: 12px;
     color: var(--text-2);
   }
-  .switch-rows {
+  .placement-rows {
     list-style: none;
     margin: 0;
     padding: 0;
@@ -408,49 +408,49 @@
     border-radius: var(--r-sm);
     background: var(--raised);
   }
-  .switch-row + .switch-row {
+  .placement-row + .placement-row {
     border-top: 1px solid var(--border);
   }
-  .switch-row label {
+  .placement-row label {
     display: flex;
     align-items: flex-start;
     gap: 10px;
     padding: 7px 10px;
     cursor: pointer;
   }
-  .switch-row input {
+  .placement-row input {
     margin-top: 2px;
     flex: none;
   }
-  .switch-row[data-fit='unfit'] label {
+  .placement-row[data-fit='unfit'] label {
     cursor: default;
   }
-  .switch-row-text {
+  .placement-row-text {
     display: flex;
     flex-direction: column;
     gap: 1px;
     min-width: 0;
   }
-  .switch-row-where {
+  .placement-row-where {
     font-weight: 500;
     color: var(--text);
     overflow-wrap: anywhere;
   }
-  .switch-row[data-fit='unfit'] .switch-row-where {
+  .placement-row[data-fit='unfit'] .placement-row-where {
     color: var(--text-2);
   }
-  .switch-row-name {
+  .placement-row-name {
     font-size: 12px;
     color: var(--text-2);
     overflow-wrap: anywhere;
   }
-  .switch-row-fit {
+  .placement-row-fit {
     font-size: 12px;
     line-height: 1.4;
     color: var(--text-2);
     text-wrap: pretty;
   }
-  .switch-row[data-fit='lose'] .switch-row-fit {
+  .placement-row[data-fit='lose'] .placement-row-fit {
     color: var(--text);
   }
   .authoring-details li:is([data-kind='lose'], [data-kind='keep']) > span {
