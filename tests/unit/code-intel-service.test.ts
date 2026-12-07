@@ -1,7 +1,7 @@
 // The code intelligence worker's language service (#4627), run on the checkout's own TypeScript against a project
 // folder on disk: what it answers, what it reads the project's options from, and when it builds the graph again.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ts from 'typescript';
@@ -107,16 +107,23 @@ describe('code intelligence service', () => {
 
   it('sees a file the project gains after the list was read', () => {
     let clock = 1_000;
+    let notices = 0;
     write('tsconfig.json', TSCONFIG);
     write('src/lib/main.ts', 'export {};\n');
-    const svc = createCodeIntelService(ts, { now: () => clock });
+    const svc = createCodeIntelService(ts, { now: () => clock, onBuild: () => notices++ });
     const text = 'helperFromLater();\n';
     const first = svc.answer({ dir }, { kind: 'diagnostics', file: 'src/lib/main.ts', text });
     expect(first.kind === 'diagnostics' && first.diagnostics.map((d) => d.code)).toContain(2304);
     write('src/lib/later.d.ts', 'declare function helperFromLater(): void;\n');
-    clock += RESCAN_MS;
+    // Within the rescan time the list stands, and nothing is said.
+    clock += RESCAN_MS - 1;
+    svc.answer({ dir }, { kind: 'diagnostics', file: 'src/lib/main.ts', text });
+    expect(notices).toBe(1);
+    clock += 1;
     const second = svc.answer({ dir }, { kind: 'diagnostics', file: 'src/lib/main.ts', text });
     expect(second.kind === 'diagnostics' && second.diagnostics).toEqual([]);
+    // Listing a large project's files again takes a while too: whoever waits is told.
+    expect(notices).toBe(2);
   });
 
   it('resolves an import once the file it names is made', () => {
@@ -251,7 +258,7 @@ describe('code intelligence service', () => {
       writeFileSync(join(outside, 'globals.d.ts'), 'declare function fromOutside(): void;\n');
       write('tsconfig.json', TSCONFIG);
       mkdirSync(join(dir, 'src'), { recursive: true });
-      symlinkSync(outside, join(dir, 'src', 'linked'), 'dir');
+      symlinkSync(outside, join(dir, 'src', 'linked'), 'junction');
       write('src/lib/main.ts', 'fromOutside();\n');
       const svc = createCodeIntelService(ts);
       const d = svc.answer({ dir }, { kind: 'diagnostics', file: 'src/lib/main.ts' });
@@ -282,5 +289,41 @@ describe('code intelligence service', () => {
     } finally {
       rmSync(sibling, { recursive: true, force: true });
     }
+  });
+
+  it('never asks the disk about a path outside its folders, not even to look', () => {
+    // Looking can be enough to reach a place: a network share, an automounted folder. A config, a reference and an
+    // import naming one are answered from the names alone.
+    const elsewhere = join(tmpdir(), `so-code-intel-elsewhere-${process.pid}`);
+    write('tsconfig.json', JSON.stringify({ extends: `${elsewhere}/base.json`, include: ['src/**/*'] }));
+    write('src/lib/main.ts', `/// <reference path="${elsewhere}/types.d.ts" />\nimport '${elsewhere}/mod';\nexport {};\n`);
+    const looked: string[] = [];
+    const native = realpathSync.native;
+    const spy = vi.spyOn(realpathSync, 'native').mockImplementation(((p: string) => {
+      looked.push(String(p));
+      return native(p);
+    }) as typeof native);
+    try {
+      const svc = createCodeIntelService(ts);
+      const d = svc.answer({ dir }, { kind: 'diagnostics', file: 'src/lib/main.ts' });
+      expect(d.kind).toBe('diagnostics');
+      expect(looked.length).toBeGreaterThan(0);
+      expect(looked.filter((p) => p.includes('so-code-intel-elsewhere'))).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('names a config extended with backslashes as TypeScript does, and builds again once it is written', () => {
+    write('tsconfig.json', JSON.stringify({ extends: '.\\later', compilerOptions: { strict: false }, include: ['src/**/*'] }));
+    write('src/lib/x.ts', 'export function f(a) { return a; }\n');
+    const svc = createCodeIntelService(ts);
+    const codes = () => {
+      const d = svc.answer({ dir }, { kind: 'diagnostics', file: 'src/lib/x.ts' });
+      return d.kind === 'diagnostics' ? d.diagnostics.map((x) => x.code) : [];
+    };
+    expect(codes()).not.toContain(7006);
+    write('later.json', JSON.stringify({ compilerOptions: { noImplicitAny: true } }));
+    expect(codes()).toContain(7006);
   });
 });

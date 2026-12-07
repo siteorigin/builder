@@ -495,7 +495,8 @@ describe('code intelligence client', () => {
     expect(d1.reply).toMatchObject({ reason: 'unavailable', message: expect.stringMatching(/busy/) });
     expect([h1, d2, h2, h3].map((t) => t.reply)).toEqual([null, null, null, null]);
     await vi.advanceTimersByTimeAsync(3000);
-    expect([h1, d2, h2, h3].map((t) => t.reply?.ok)).toEqual([false, false, false, false]);
+    for (const t of [h1, d2, h2, h3])
+      expect(t.reply).toMatchObject({ ok: false, reason: 'unavailable', message: expect.stringMatching(/busy/) });
   });
 
   it('turns a background question away rather than push out a person’s when only theirs are waiting', async () => {
@@ -543,7 +544,8 @@ describe('the worker the app starts', () => {
     process.env.NODE_OPTIONS = '--require /project/evil.js';
     process.env.OPENAI_API_KEY = 'secret';
     process.env.TMPDIR = '/tmp/x';
-    for (const k of ['SystemRoot', 'TEMP', 'TMP']) delete process.env[k];
+    for (const k of ['TEMP', 'TMP']) delete process.env[k];
+    process.env.SystemRoot = 'C:\\Windows';
     forked.packaged = true;
     (process as { resourcesPath?: string }).resourcesPath = '/App/Resources';
     try {
@@ -555,6 +557,7 @@ describe('the worker the app starts', () => {
       expect(forked.calls[0].options.serviceName).toBe('SiteOrigin code intelligence');
       expect(forked.calls[0].options.env).toEqual({
         SITEORIGIN_CODE_INTEL_WORKER: '1',
+        SystemRoot: 'C:\\Windows',
         TMPDIR: '/tmp/x',
         SITEORIGIN_TS_LIB: join('/App/Resources', 'typescript', 'lib')
       });

@@ -122,6 +122,7 @@ describe('the code workspace in the controller', () => {
       ['another-opening', q],
       [opening, { ...q, file: 'src/lib/missing.ts' }],
       [opening, { ...q, file: 'src/lib/Card.svelte' }],
+      [opening, { ...q, file: 'src/app.css' }],
       [opening, { ...q, file: 'src/routes/+page.svelte' }],
       [opening, { ...q, file: 'src/hooks.server.js' }],
       [opening, { ...q, file: '../outside.ts' }],
@@ -151,9 +152,11 @@ describe('the code workspace in the controller', () => {
 
   it('asks code intelligence nothing while the website tools are set up, and gives no answer begun before they were (#4627)', async () => {
     const { c, dir, opening } = await opened({ 'src/lib/util.ts': 'export const a = 1;\n' });
-    const toolsWork = (c as unknown as { lifecycle: { toolsWork: { running: number; begun: number } } }).lifecycle.toolsWork;
+    const lifecycle = (c as unknown as { lifecycle: { toolsWork: { running: number; begun: number }; changingTools(): () => void } })
+      .lifecycle;
     const ok: CodeIntelReply = { ok: true, answer: { kind: 'diagnostics', diagnostics: [] } };
     let during: (() => void) | null = null;
+    let stops = 0;
     const asked: Array<{ project: unknown; text?: string; order?: number }> = [];
     c.codeIntelClient = {
       ask: async (_at, project, query, order) => {
@@ -161,20 +164,20 @@ describe('the code workspace in the controller', () => {
         during?.();
         return ok;
       },
-      stop: () => undefined
+      stop: () => void stops++
     };
     const q: CodeIntelQuery = { kind: 'diagnostics', file: 'src/lib/util.ts' };
-    // Set up now: nothing is asked.
-    toolsWork.running = 1;
-    toolsWork.begun = 7;
+    // Being set up: what code intelligence was answering is stopped, and nothing is asked.
+    const done = lifecycle.changingTools();
+    expect(stops).toBe(1);
     expect(await c.codeIntel(opening, q)).toMatchObject({ ok: false, reason: 'unavailable', message: expect.stringMatching(/set up/) });
     expect(asked).toHaveLength(0);
     // Done: asked, with the setup it follows, so the worker builds again after each.
-    toolsWork.running = 0;
+    done();
     expect(await c.codeIntel(opening, q)).toEqual(ok);
-    expect(asked.at(-1)!.project).toEqual({ dir, tools: 7 });
-    // Begun again while the question was being answered: what was read meanwhile is not given.
-    during = () => void toolsWork.begun++;
+    expect(asked.at(-1)!.project).toEqual({ dir, tools: lifecycle.toolsWork.begun });
+    // Begun (and done) again while the question was being answered: what was read meanwhile is not given.
+    during = () => lifecycle.changingTools()();
     expect(await c.codeIntel(opening, q)).toMatchObject({ ok: false, reason: 'unavailable', message: expect.stringMatching(/set up/) });
     during = null;
     // The order is when the editor asked, counted before anything is checked.
@@ -182,9 +185,13 @@ describe('the code workspace in the controller', () => {
     expect(replies).toEqual([ok, ok]);
     const order = (text: string) => asked.find((a) => a.text === text)!.order!;
     expect(order('second')).toBe(order('first') + 1);
-    // Stopped while the worker answers: the answer is not given.
+    // Stopped while the worker answers: the answer is not given, to a person's question as to the background check.
     during = () => void c.stopProjectChecks();
     expect(await c.codeIntel(opening, q)).toMatchObject({ ok: false, reason: 'refused' });
+    expect(await c.codeIntel(opening, { kind: 'hover', file: 'src/lib/util.ts', offset: 0 })).toMatchObject({
+      ok: false,
+      reason: 'refused'
+    });
   });
 
   it('lists, reads and saves the project’s own code in Developer mode, in the opening that asked, outside History', async () => {

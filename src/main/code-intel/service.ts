@@ -86,7 +86,8 @@ function canonical(p: string): string | null {
 /** Text as TypeScript's own reader decodes it: UTF-8, or UTF-16 when the file says so with its byte order mark. */
 function decode(buf: Buffer): string {
   if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
-    const swapped = Buffer.from(buf.subarray(2));
+    // A trailing half of a character is left out, as TypeScript's own reader does.
+    const swapped = Buffer.from(buf.subarray(2, buf.length - (buf.length % 2)));
     swapped.swap16();
     return swapped.toString('utf16le');
   }
@@ -174,12 +175,21 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
     // The folders files may be read from, as the disk resolves them: a project opened through a link, and packages
     // reached through the project's view of them, are read where they really are, and every path is compared the same
     // way, so neither a link nor another spelling of a name leads outside.
-    const roots = [project.dir, project.modules, libDir].flatMap((p) => (p ? [canonical(p)] : [])).filter((p): p is string => !!p);
-    const within = (real: string) => roots.some((r) => real === r || real.startsWith(r.endsWith('/') ? r : `${r}/`));
+    const given = [project.dir, project.modules, libDir].filter((p): p is string => !!p);
+    const roots = given.map(canonical).filter((p): p is string => !!p);
+    const under = (path: string, rs: string[]) => rs.some((r) => path === r || path.startsWith(r.endsWith('/') ? r : `${r}/`));
+    // Before the disk is asked anything about a path, its name has to be in one of the folders, as given or as the disk
+    // resolves them: a path elsewhere (a network share, an automounted folder, a device) is never even looked at, since
+    // looking can be enough to reach it. Names are compared as loosely as the system compares them; the disk decides.
+    const fold = (p: string) => (caseSensitive ? p : p.toLowerCase());
+    const named = [...given.map((p) => slashes(resolve(p))), ...roots].map(fold);
+    /** Whether `p` is named as inside the folders above: the disk has not been asked. */
+    const namedInside = (p: string) => under(fold(slashes(resolve(p))), named);
     /** `p` as the disk resolves it, when that is inside the folders above. */
     const inside = (p: string): string | null => {
+      if (!namedInside(p)) return null;
       const real = canonical(p);
-      return real !== null && within(real) ? real : null;
+      return real !== null && under(real, roots) ? real : null;
     };
     const kind = (p: string): 'file' | 'dir' | null => {
       const real = inside(p);
@@ -193,6 +203,7 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
     };
     /** A plain file's text, read from the handle that was checked: what is read is what was found inside. */
     const readFile = (p: string): string | undefined => {
+      if (!inside(p)) return undefined;
       let fd: number | undefined;
       try {
         fd = openSync(p, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
@@ -265,13 +276,17 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
       extended.push(...chain.slice(1));
       // A config that one in the chain extends but that is not there yet (SvelteKit writes its own when it first runs) is
       // looked at too, so the graph is made again once it is. One in a package is seen through the packages' records.
+      // Each is named as TypeScript names it, a backslash being a separator there on every system, and only one named
+      // inside the folders (the only kind that could be read) is looked at.
       for (const file of chain) {
         const raw = (ts.parseConfigFileTextToJson(file, readFile(file) ?? '').config ?? {}) as { extends?: unknown };
-        for (const e of [raw.extends].flat())
-          if (typeof e === 'string' && (e.startsWith('.') || isAbsolute(e))) {
-            const at = slashes(resolve(dirname(file), e));
-            extended.push(at, `${at}.json`);
+        for (const e of [raw.extends].flat()) {
+          const target = typeof e === 'string' ? e.replace(/\\/g, '/') : '';
+          if (target.startsWith('.') || isAbsolute(target)) {
+            const at = slashes(resolve(dirname(file), target));
+            extended.push(...[at, `${at}.json`].filter(namedInside));
           }
+        }
       }
       // Options a config leaves to TypeScript's defaults, or to a file it extends that could not be read, are a module
       // project's: what SvelteKit's own config sets.
@@ -348,7 +363,9 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
       opts.onBuild?.();
       graph = build(project, key);
     } else if (now() - graph.scannedAt >= RESCAN_MS) {
-      // A file made or removed since: the list is read again, and the language service sees the new list.
+      // A file made or removed since: the list is read again, and the language service sees the new list. In a large
+      // project that is a while too.
+      opts.onBuild?.();
       graph.roots = graph.rescan();
       graph.scannedAt = now();
     }

@@ -4208,6 +4208,9 @@ export class ProjectLifecycle {
   private changingTools(): () => void {
     this.toolsWork.running++;
     this.toolsWork.begun++;
+    // Code intelligence reads the packages being changed: what it is answering, or has waiting, is answered as stopped
+    // now rather than from a half-installed set, and nothing is asked until the change is done (CodeWorkspace.codeIntel).
+    this.context.codeIntelClient?.stop();
     let ended = false;
     return () => {
       if (!ended) this.toolsWork.running--;
