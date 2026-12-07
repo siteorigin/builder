@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { brotliCompressSync, brotliDecompressSync, constants, gunzipSync, gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
@@ -105,6 +105,26 @@ describe('website videos and recordings', () => {
     put(dir, 'static/clean.mp4.gz', gzipSync(phoneClip().file));
     await cleanWebsiteMedia(dir, state);
     expect(gunzipSync(readFileSync(join(dir, 'static/clean.mp4.gz'))).equals(clean)).toBe(true);
+  });
+
+  it('makes again a precompressed copy that would unpack to more than the clean file, by either codec', async () => {
+    const state = createStarterState('blank', 'Test', false);
+    const clean = cleanMedia(phoneClip().file)!.data;
+    // The clean file followed by 16 MB more: each copy is small, and is never unpacked past the file's own size.
+    const longer = Buffer.concat([clean, Buffer.alloc(16 * 1024 * 1024)]);
+    const fast = { params: { [constants.BROTLI_PARAM_QUALITY]: 1 } };
+    for (const [siblings, rebuilt] of [
+      [{ '.br': brotliCompressSync(longer, fast) }, '.br'],
+      [{ '.br': brotliCompressSync(clean), '.gz': gzipSync(longer, { level: 1 }) }, '.gz']
+    ] as const) {
+      const dir = temp();
+      put(dir, 'static/clean.mp4', clean);
+      for (const [ext, bytes] of Object.entries(siblings)) put(dir, `static/clean.mp4${ext}`, bytes);
+      expect(await cleanWebsiteMedia(dir, state)).toEqual({ located: [], failed: [] });
+      expect(readFileSync(join(dir, 'static/clean.mp4')).equals(clean)).toBe(true);
+      expect(brotliDecompressSync(readFileSync(join(dir, 'static/clean.mp4.br'))).equals(clean), rebuilt).toBe(true);
+      if (rebuilt === '.gz') expect(gunzipSync(readFileSync(join(dir, 'static/clean.mp4.gz'))).equals(clean)).toBe(true);
+    }
   });
 
   it('names every video or recording it could not clean, and the export stops on photos first', async () => {
