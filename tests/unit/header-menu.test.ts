@@ -996,8 +996,11 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
         }
         // Turned to landscape, the full row of links shows and the menu closes, so turning back leaves it closed.
         await resize(page, 820);
-        expect(((await page.evaluate(ARRANGEMENT)) as Arrangement).compact, `${name}: the full row shows`).toBe(false);
-        await expect.poll(() => expanded(page), `${name}: closed once the row shows`).toBe(false);
+        expect((await page.evaluate(ARRANGEMENT)) as Arrangement, `${name}: the full row shows`).toMatchObject({
+          compact: false,
+          navShown: true
+        });
+        await expect.poll(() => expanded(page), { message: `${name}: closed once the row shows` }).toBe(false);
         await resize(page, 390);
         expect(await expanded(page), `${name} back at a phone width`).toBe(false);
         expect(await menuOpen(page)).toBe(false);
@@ -1033,9 +1036,22 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
         await expect.poll(() => expanded(page)).toBe(true);
         await page.locator('#so-site-nav ul a').nth(1).focus();
         const link = await focus(page);
+        expect(link?.href, `${name}: focus on a menu link`).toBeTruthy();
         await resize(page, 820);
         await expect.poll(() => expanded(page)).toBe(false);
         expect(await focus(page), `${name}: focus stays on the link`).toEqual(link);
+        await resize(page, 390);
+        expect(await expanded(page)).toBe(false);
+
+        // Where the page has no focus (the editor's toolbar resizing its preview), the menu closes and focus is left
+        // where it is, never moved into the page.
+        await openFromButton();
+        await page.evaluate(
+          'document.hasFocus = () => false; window.moved = []; const focus = HTMLElement.prototype.focus; HTMLElement.prototype.focus = function (options) { moved.push(this.className); return focus.call(this, options); }'
+        );
+        await resize(page, 820);
+        await expect.poll(() => expanded(page)).toBe(false);
+        expect(await page.evaluate('window.moved'), `${name}: no focus moved`).toEqual([]);
         await resize(page, 390);
         expect(await expanded(page)).toBe(false);
       });
@@ -1049,6 +1065,22 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
       await resize(page, 900, 800);
       expect(((await page.evaluate(ARRANGEMENT)) as Arrangement).compact, 'the row does not fit at 900px').toBe(true);
       expect(await menuOpen(page), 'still open in the compact header').toBe(true);
+      await resize(page, 390);
+      expect(await menuOpen(page), 'still open back at a phone width').toBe(true);
+    });
+    // A link in the menu with focus: the compact header takes over all the same, and the link keeps focus in it.
+    await withSite('medium', { width: 390, height: 844 }, 'now', async (page) => {
+      await page.locator('.so-header__toggle').tap();
+      await expect.poll(() => expanded(page)).toBe(true);
+      await page.locator('#so-site-nav ul a').nth(2).focus();
+      const link = await focus(page);
+      expect(link?.text).toBe(MEDIUM_LABELS[2]);
+      await resize(page, 900, 800);
+      expect(await page.evaluate(ROW_FITS), 'the row does not fit at 900px').toBe(false);
+      expect(((await page.evaluate(ARRANGEMENT)) as Arrangement).compact, 'the compact header').toBe(true);
+      expect(await expanded(page), 'still open in the compact header').toBe(true);
+      expect(await menuOpen(page)).toBe(true);
+      expect(await focus(page), 'focus stays on the link').toEqual(link);
       await resize(page, 390);
       expect(await menuOpen(page), 'still open back at a phone width').toBe(true);
     });
@@ -1068,15 +1100,18 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
     await withSite('subs', { width: 390, height: 844 }, 'now', async (page) => {
       await page.locator('.so-header__toggle').tap();
       await expect.poll(() => expanded(page)).toBe(true);
-      await page.locator('.so-header__sub-toggle').first().tap();
-      const child = page.locator('.so-header__sub a', { hasText: 'Our team' });
+      // Contact's submenu, the second one.
+      await page.locator('.so-header__sub-toggle').nth(1).tap();
+      const child = page.locator('.so-header__sub a', { hasText: 'Visit us' });
       await expect.poll(() => child.isVisible()).toBe(true);
       await child.focus();
+      expect((await focus(page))?.text).toBe('Visit us');
       await resize(page, 1280, 800);
       await expect.poll(() => expanded(page)).toBe(false);
+      expect((await page.evaluate(ARRANGEMENT)) as Arrangement).toMatchObject({ compact: false, navShown: true });
       expect(await child.isVisible(), 'the submenu folds away with the menu').toBe(false);
       expect(
-        await page.evaluate("document.activeElement === document.querySelector('.so-header__sub-toggle')"),
+        await page.evaluate("document.activeElement === document.querySelectorAll('.so-header__sub-toggle')[1]"),
         'focus on its button'
       ).toBe(true);
     });
