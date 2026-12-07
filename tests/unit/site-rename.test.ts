@@ -7,7 +7,15 @@ import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { makeInstance } from '@engine/install';
-import { followNote, followsSiteName, keptCopyrightYear, shownCopyright, siteNameNote } from '@shared/site-name';
+import {
+  fillSiteName,
+  renamedCopyright,
+  followNote,
+  followsSiteName,
+  keptCopyrightYear,
+  shownCopyright,
+  siteNameNote
+} from '@shared/site-name';
 
 const apply = (s: ProjectState, ...ops: Parameters<typeof applyOperations>[1]) => applyOperations(s, ops).state;
 const shell = (s: ProjectState, part: 'header' | 'footer') => s.site.shell[part].nodes[s.site.shell[part].rootIds[0]] as InstanceNode;
@@ -234,5 +242,48 @@ describe('a copyright line that shows the year it is built in (#828)', () => {
     expect(keptCopyrightYear(current, 'Words by Acme.', 2031)).toBe('Words by Acme.');
     const rich = [{ type: 'p' as const, spans: [{ text: '© 2031 Acme' }] }];
     expect(keptCopyrightYear(current, rich, 2031)).toBe(rich);
+  });
+});
+
+describe('a site name ending in a full stop (#4061)', () => {
+  it('fills the name without doubling a full stop the template puts after it', () => {
+    expect(fillSiteName('© {year} {siteName}. All rights reserved.', 'Crumb & Co.')).toBe('© {year} Crumb & Co. All rights reserved.');
+    expect(fillSiteName('Contact {siteName}.', 'Crumb & Co.')).toBe('Contact Crumb & Co.');
+    expect(fillSiteName('Contact {siteName}.', 'Crumb & Co')).toBe('Contact Crumb & Co.');
+    expect(fillSiteName('{siteName} and {siteName}, again', 'Acme Inc.')).toBe('Acme Inc. and Acme Inc., again');
+    expect(fillSiteName('About {siteName}', '$& Co.')).toBe('About $& Co.');
+  });
+
+  for (const starter of ['business', 'blank', 'showcase'] as const) {
+    it(`gives the ${starter} starter no doubled full stop`, () => {
+      const s = createStarterState(starter, 'Crumb & Co.', false);
+      expect(JSON.stringify(s)).not.toContain('Co..');
+      expect(shell(s, 'footer').props.copyright).toBe(
+        starter === 'business' ? '© {year} Crumb & Co. All rights reserved.' : '© {year} Crumb & Co.'
+      );
+    });
+  }
+
+  it('keeps one full stop through a rename to or from such a name', () => {
+    expect(renamedCopyright('© {year} Crumb & Co. All rights reserved.', 'Crumb & Co', 'Crumb & Co.')).toBe(
+      '© {year} Crumb & Co. All rights reserved.'
+    );
+    expect(renamedCopyright('© {year} Crumb & Co.', 'Crumb & Co', 'Crumb & Co.')).toBe('© {year} Crumb & Co.');
+    expect(renamedCopyright('© {year} Crumb & Co. All rights reserved.', 'Crumb & Co.', 'Acme')).toBe(
+      '© {year} Acme. All rights reserved.'
+    );
+    expect(renamedCopyright('© {year} Crumb & Co.', 'Crumb & Co.', 'Acme')).toBe('© {year} Acme.');
+    expect(renamedCopyright('© {year} Crumb & Co. All rights reserved.', 'Crumb & Co.', 'Acme Inc.')).toBe(
+      '© {year} Acme Inc. All rights reserved.'
+    );
+    expect(renamedCopyright('© {year} Crumb & Co. Bakery', 'Crumb & Co', 'Acme')).toBeNull();
+  });
+
+  it('renames a copyright line the author fixed by hand', () => {
+    const s0 = createStarterState('business', 'Crumb & Co.', false);
+    const s = apply(s0, { type: 'site.update', name: 'Acme' });
+    expect(shell(s, 'footer').props.copyright).toBe('© {year} Acme. All rights reserved.');
+    const back = apply(s, { type: 'site.update', name: 'Crumb & Co.' });
+    expect(shell(back, 'footer').props.copyright).toBe('© {year} Crumb & Co. All rights reserved.');
   });
 });

@@ -2,6 +2,7 @@ import type { ComponentDefinition, GraphNode, ImageValue, InstanceNode, LinkValu
 import { SCHEMA_VERSION, GENERATOR_VERSION } from '@shared/types';
 import { installComponent, makeInstance } from '@engine/install';
 import { newId } from '@shared/ids';
+import { fillSiteName } from '@shared/site-name';
 import { sha256Hex } from '@shared/sha256';
 import { defaultTheme, findTheme, getTheme, themeLockEntry } from './index';
 import { startersFor, type StarterId } from './starter-options';
@@ -180,7 +181,7 @@ export function createStarterState(
           tagline: '',
           links: [{ id: 'i1', label: 'Home', link: pageLink(home) }],
           contact: [],
-          copyright: `© {year} ${siteName}.`
+          copyright: fillSiteName('© {year} {siteName}.', siteName)
         })
       );
     if (variation) applyVariation(s, pack, variation);
@@ -215,7 +216,7 @@ export function createStarterState(
       return site.nav.map((n, i) => ({ id: `i${i + 1}`, label: n.label, link: pageLink(n.pageId) }));
     };
     if (header) s.site.shell.header = tree(inst(s, 'shell.header', { siteName, links: links(header) }));
-    if (footer) s.site.shell.footer = tree(inst(s, 'shell.footer', { siteName, links: links(footer), copyright: `© {year} ${siteName}.` }));
+    if (footer) s.site.shell.footer = tree(inst(s, 'shell.footer', { siteName, links: links(footer), copyright: fillSiteName('© {year} {siteName}.', siteName) }));
     markStarterPages(s);
     s.manifest.starterSite = starterSiteMark(s);
     return s;
