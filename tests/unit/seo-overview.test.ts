@@ -27,17 +27,25 @@ const SPRING = 'entry:posts:en_spring';
 const BLOG = 'archive:posts';
 
 /** The text findings the audit makes, as `{key} {code}`, and the ones the overview's listed rows make. */
-const TEXT_CODES = /^SEO_(TITLE|DESCRIPTION)_(MISSING|DUPLICATE|LENGTH)$/;
+const TEXT_CODES = /^SEO_(TITLE|DESCRIPTION)_(MISSING|DUPLICATE|INHERITED|LENGTH)$/;
 function auditText(s: ProjectState): string[] {
   return runSeoAudit(s)
     .filter((f) => TEXT_CODES.test(f.code))
     .map((f) => {
-      const key = f.owner!.kind === 'page' ? `page:${f.owner!.id}` : `entry:posts:${f.owner!.id}`;
+      const key =
+        f.owner!.kind === 'page'
+          ? `page:${f.owner!.id}`
+          : f.owner!.kind === 'collection'
+            ? `archive:${f.owner!.id}`
+            : `entry:posts:${f.owner!.id}`;
       return `${key} ${f.code}`;
     })
     .sort();
 }
-/** The overview's text findings on pages and entries: the audit judges no archive's words. */
+/**
+ * The overview's text findings on pages and entries, and whether a collection's index repeats another's description
+ * (#4212): the audit judges no other archive words.
+ */
 function overviewText(s: ProjectState): string[] {
   const code = {
     'title-missing': 'SEO_TITLE_MISSING',
@@ -45,11 +53,17 @@ function overviewText(s: ProjectState): string[] {
     'title-length': 'SEO_TITLE_LENGTH',
     'description-missing': 'SEO_DESCRIPTION_MISSING',
     'description-duplicate': 'SEO_DESCRIPTION_DUPLICATE',
+    'description-inherited': 'SEO_DESCRIPTION_INHERITED',
     'description-length': 'SEO_DESCRIPTION_LENGTH'
   } as Record<string, string>;
+  const archiveCode = new Set(['description-duplicate', 'description-inherited']);
   return seoOverview(s)
-    .filter((r) => r.listed && r.subject.kind !== 'archive')
-    .flatMap((r) => r.problems.filter((p) => code[p]).map((p) => `${r.key} ${code[p]}`))
+    .filter((r) => r.listed)
+    .flatMap((r) =>
+      r.problems
+        .filter((p) => code[p] && (r.subject.kind !== 'archive' || (!r.subject.term && archiveCode.has(p))))
+        .map((p) => `${r.key} ${code[p]}`)
+    )
     .sort();
 }
 
@@ -107,7 +121,14 @@ describe('seoOverview', () => {
     expect(blog.title).toMatchObject({ text: 'Posts · Riverside Studio', fallback: true, from: 'name', duplicates: 0 });
     expect(blog.description).toMatchObject({ fallback: true, from: 'site' });
     // An empty collection's index is published, and the audit warns of it: the overview counts it among those to fix.
-    const empty = run(state, { type: 'collection.create', collectionId: 'events', name: 'Events', route: '/events/' });
+    // Given words of its own, it doesn't show the site's description, as the posts index does (#4212).
+    const empty = run(state, {
+      type: 'collection.create',
+      collectionId: 'events',
+      name: 'Events',
+      route: '/events/',
+      description: 'Open days, firing nights and markets at the studio by the river.'
+    });
     const audit = runSeoAudit(empty).filter((f) => f.owner?.kind === 'collection' && f.owner.id === 'events');
     expect(audit.map((f) => f.code)).toEqual(['SEO_ARCHIVE_EMPTY']);
     const rows = seoOverview(empty);
@@ -201,6 +222,9 @@ describe('seoOverview', () => {
         entryId: 'en_spring',
         seoTitle: 'Classes and commissions · Riverside Studio'
       }),
+      // A collection's index showing the site's description, as Home does (#4212), and one written like a page.
+      run(state, { type: 'page.update', pageId: home, description: '' }),
+      run(state, { type: 'collection.update', collectionId: 'posts', description: state.pages[services].seo.description! }),
       // Hidden from search engines: the audit judges neither its words nor its repeats.
       run(state, { type: 'page.update', pageId: services, noindex: true, seoTitle: state.pages[home].seo.title!, description: '' })
     ];
@@ -223,7 +247,8 @@ describe('seoOverview', () => {
     expect(row(rows, SERVICES).level).toBe('warning');
     // Problems first, then the rest in the view's order.
     expect(rows.map((r) => r.key)).toEqual([HOME(dup), SERVICES, BLOG, SPRING]);
-    // Two pages left to the site's description share it, and a draft with the same words repeats both.
+    // Two pages left to the site's description share it, as the posts index does, and a draft with the same words would
+    // too. Home's is the site's: the others are the ones with no description of their own (#4212).
     const inherited = run(
       state,
       { type: 'page.update', pageId: home, description: '' },
@@ -233,16 +258,46 @@ describe('seoOverview', () => {
     );
     const shared = seoOverview(inherited);
     expect(
-      [HOME(inherited), SERVICES].map((k) => [
+      [HOME(inherited), SERVICES, BLOG].map((k) => [
         row(shared, k).description.duplicates,
         row(shared, k).description.fallback,
+        row(shared, k).description.from,
+        row(shared, k).description.peers,
         row(shared, k).problems
       ])
     ).toEqual([
-      [1, true, ['description-duplicate']],
-      [1, true, ['description-duplicate']]
+      [0, true, 'site', [], []],
+      [2, true, 'site', ['Home', 'Posts'], ['description-inherited']],
+      [2, true, 'site', ['Home', 'Services'], ['description-inherited']]
     ]);
-    expect(row(shared, 'page:pg_draft').description.duplicates).toBe(2);
+    expect(row(shared, HOME(inherited)).level).toBe('ok');
+    expect(row(shared, BLOG).level).toBe('warning');
+    expect(row(shared, 'page:pg_draft')).toMatchObject({ level: 'excluded', problems: ['description-inherited'] });
+    expect(row(shared, 'page:pg_draft').description.duplicates).toBe(3);
+    // Words written alike are a repeat on both, and words written to match what Home shows repeat Home alone.
+    const written = 'Wheel classes, glazing workshops and commissioned tableware, all by the river.';
+    const twins = seoOverview(
+      run(
+        state,
+        { type: 'page.update', pageId: home, description: written },
+        { type: 'page.update', pageId: services, description: written }
+      )
+    );
+    expect([HOME(state), SERVICES].map((k) => [row(twins, k).description.peers, row(twins, k).problems])).toEqual([
+      [['Services'], ['description-duplicate']],
+      [['Home'], ['description-duplicate']]
+    ]);
+    const matched = run(
+      state,
+      { type: 'collection.update', collectionId: 'posts', description: 'Notes from the studio: classes, firings and new work for sale.' },
+      { type: 'page.update', pageId: home, description: '' },
+      { type: 'page.update', pageId: services, description: state.site.description }
+    );
+    const matchedRows = seoOverview(matched);
+    expect(row(matchedRows, HOME(matched)).problems).toEqual([]);
+    expect(row(matchedRows, SERVICES)).toMatchObject({ problems: ['description-duplicate'] });
+    expect(row(matchedRows, SERVICES).description).toMatchObject({ from: undefined, peers: ['Home'] });
+    expect(overviewText(matched)).toEqual(auditText(matched));
   });
 
   it('keeps documents in different languages apart', () => {

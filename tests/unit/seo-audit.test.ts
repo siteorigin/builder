@@ -13,7 +13,7 @@ import { diagnosticKey, validateState } from '@pipeline/validate';
 import { treeFor } from '@shared/model';
 import { destinationLabel, noteState } from '../../src/renderer/src/lib/destinations';
 import { needsFixing } from '../../src/renderer/src/lib/seo-health';
-import { auditSite, copy, POST_BODY, run } from './fixtures/seo-site';
+import { AUDIT_SITE_URL, auditSite, copy, POST_BODY, run } from './fixtures/seo-site';
 import { withPublished } from '@shared/published';
 import { createStarterState } from '@catalogue/starters';
 
@@ -111,9 +111,16 @@ describe('runSeoAudit on a well set-up site', () => {
         ]
       }
     );
+    // The page has no description of its own, nor the post one or an excerpt, so both show the site's, as the posts
+    // index does: all three are the ones to fix.
     expect(new Set(codes(live))).toEqual(
-      new Set(['SEO_PAGE_UNLINKED', 'SEO_DESCRIPTION_DUPLICATE', 'SEO_ENTRY_HEADING_SKIP', 'ALT_MISSING'])
+      new Set(['SEO_PAGE_UNLINKED', 'SEO_DESCRIPTION_INHERITED', 'SEO_ENTRY_HEADING_SKIP', 'ALT_MISSING'])
     );
+    expect(only(live, 'SEO_DESCRIPTION_INHERITED').map((f) => [f.owner, f.severity])).toEqual([
+      [{ kind: 'page', id: 'pg_secret' }, 'warning'],
+      [{ kind: 'entry', id: 'en_draft' }, 'warning'],
+      [{ kind: 'collection', id: 'posts' }, 'warning']
+    ]);
   });
 });
 
@@ -257,13 +264,18 @@ describe('baseline rules', () => {
       description: state.pages[home].seo.description!.toUpperCase().replace(/ /g, '  ')
     });
     expect(only(cased, 'SEO_DESCRIPTION_DUPLICATE').map((f) => f.owner?.id)).toEqual([home, services]);
-    // Two pages left to the site's description share it.
+    // Two pages left to the site's description share it: Home's is the site's, so the other page (and the posts index,
+    // which shows it too) is the one with no description of its own (#4212).
     const inherited = run(
       state,
       { type: 'page.update', pageId: home, description: '' },
       { type: 'page.update', pageId: services, description: '' }
     );
-    expect(only(inherited, 'SEO_DESCRIPTION_DUPLICATE').map((f) => f.owner?.id)).toEqual([home, services]);
+    expect(only(inherited, 'SEO_DESCRIPTION_DUPLICATE')).toEqual([]);
+    expect(only(inherited, 'SEO_DESCRIPTION_INHERITED').map((f) => f.owner)).toEqual([
+      { kind: 'page', id: services },
+      { kind: 'collection', id: 'posts' }
+    ]);
     // Quoted, the shared words end the sentence: one full stop, never a second after the closing quote.
     const sentence = 'We make pots by hand in a small riverside studio.';
     const stopped = only(
@@ -301,6 +313,188 @@ describe('baseline rules', () => {
     expect(only(run(state, { type: 'page.update', pageId: services, description: x(10) }), 'SEO_DESCRIPTION_LENGTH')).toEqual([
       expect.objectContaining({ owner: { kind: 'page', id: services }, aiFixable: true })
     ]);
+  });
+
+  it('issue 4212: a page added without a description is the one flagged, never Home showing the site’s', () => {
+    const fresh = run(createStarterState('business', 'Riverside Studio', false), { type: 'site.update', baseUrl: AUDIT_SITE_URL });
+    const home = fresh.site.homePageId;
+    // The starter's Home shows the site's description, and its other pages have their own: nothing repeats.
+    const repeats = (s: ProjectState) => codes(s).filter((c) => c === 'SEO_DESCRIPTION_DUPLICATE' || c === 'SEO_DESCRIPTION_INHERITED');
+    expect(repeats(fresh)).toEqual([]);
+    const s = run(fresh, { type: 'page.create', pageId: 'pg_pricing', title: 'Pricing', route: '/pricing/' });
+    const described = runSeoAudit(s).filter((f) => f.code === 'SEO_DESCRIPTION_DUPLICATE' || f.code === 'SEO_DESCRIPTION_INHERITED');
+    expect(described.filter((f) => f.owner?.kind === 'page' && f.owner.id === home)).toEqual([]);
+    expect(described).toEqual([
+      expect.objectContaining({
+        code: 'SEO_DESCRIPTION_INHERITED',
+        severity: 'warning',
+        owner: { kind: 'page', id: 'pg_pricing' },
+        message: `“Pricing” has no description of its own, so it shows the site’s, the same words as 1 other page: “${s.site.description}”`,
+        destination: { kind: 'pageSeo', pageId: 'pg_pricing', field: 'description' },
+        aiFixable: true
+      })
+    ]);
+    // It says what this page lacks, not whose words it repeats.
+    expect(described[0].message).not.toMatch(/Home/);
+    // Each further page without one is flagged on its own; Home's count never grows.
+    const more = run(s, { type: 'page.create', pageId: 'pg_faq', title: 'FAQ', route: '/faq/' });
+    expect(only(more, 'SEO_DESCRIPTION_INHERITED').map((f) => [f.owner?.id, f.message.match(/, the same words as (.+?): “/)?.[1]])).toEqual(
+      [
+        ['pg_pricing', '2 other pages'],
+        ['pg_faq', '2 other pages']
+      ]
+    );
+    expect(only(more, 'SEO_DESCRIPTION_DUPLICATE')).toEqual([]);
+    // Its own words fix it.
+    const fixed = run(s, {
+      type: 'page.update',
+      pageId: 'pg_pricing',
+      description: 'Fixed fees for rooms, whole homes and small workplaces, with what each includes.'
+    });
+    expect(repeats(fixed)).toEqual([]);
+  });
+
+  it('issue 4212: a page alone in showing the site’s description repeats nothing, and gets no notice of its own', () => {
+    const { state, services } = auditSite();
+    // The posts index shows the site's description too: given words of its own, the page is alone in showing it.
+    const alone = run(
+      state,
+      { type: 'collection.update', collectionId: 'posts', description: 'Notes from the studio: classes, firings and new work for sale.' },
+      { type: 'page.update', pageId: services, description: '' }
+    );
+    expect(codes(alone).filter((c) => c.startsWith('SEO_DESCRIPTION_'))).toEqual([]);
+  });
+
+  it('issue 4212: words written for a page repeat words written for another, or what Home shows, never a page left to the site’s', () => {
+    const { state, home, services } = auditSite();
+    const site = state.site.description;
+    const own = (s: ProjectState) =>
+      runSeoAudit(s)
+        .filter((f) => f.code.startsWith('SEO_DESCRIPTION_') && f.code !== 'SEO_DESCRIPTION_LENGTH')
+        .map((f) => `${f.owner?.kind}:${f.owner?.id} ${f.code}`);
+    // Two pages written alike are both flagged, as before.
+    const sentence = 'Wheel classes, glazing workshops and commissioned tableware, all by the river.';
+    expect(
+      own(
+        run(
+          state,
+          { type: 'page.update', pageId: home, description: sentence },
+          { type: 'page.update', pageId: services, description: sentence }
+        )
+      )
+    ).toEqual([`page:${home} SEO_DESCRIPTION_DUPLICATE`, `page:${services} SEO_DESCRIPTION_DUPLICATE`]);
+    // Words written to match what Home shows (the site's) repeat Home, which is not at fault.
+    const matched = run(
+      state,
+      { type: 'collection.update', collectionId: 'posts', description: 'Notes from the studio: classes, firings and new work for sale.' },
+      { type: 'page.update', pageId: home, description: '' },
+      { type: 'page.update', pageId: services, description: site }
+    );
+    expect(own(matched)).toEqual([`page:${services} SEO_DESCRIPTION_DUPLICATE`]);
+    expect(only(matched, 'SEO_DESCRIPTION_DUPLICATE')[0].message).toMatch(/^“Services” has the same description as “Home”: /);
+    // Home's own words matching the site's, shown by a page with none of its own: that page is the one to fix.
+    const borrowed = run(
+      state,
+      { type: 'collection.update', collectionId: 'posts', description: 'Notes from the studio: classes, firings and new work for sale.' },
+      { type: 'page.update', pageId: home, description: site },
+      { type: 'page.update', pageId: services, description: '' }
+    );
+    expect(own(borrowed)).toEqual([`page:${services} SEO_DESCRIPTION_INHERITED`]);
+    // A post's excerpt is words of its own: the same as Home's written ones, both are a repeat.
+    const post = run(borrowed, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: site });
+    expect(own(post)).toEqual([
+      `page:${home} SEO_DESCRIPTION_DUPLICATE`,
+      `page:${services} SEO_DESCRIPTION_INHERITED`,
+      'entry:en_spring SEO_DESCRIPTION_DUPLICATE'
+    ]);
+    // A post with no excerpt shows the site's description, as the page does.
+    const bare = run(borrowed, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: '' });
+    expect(own(bare)).toEqual([`page:${services} SEO_DESCRIPTION_INHERITED`, 'entry:en_spring SEO_DESCRIPTION_INHERITED']);
+    expect(only(bare, 'SEO_DESCRIPTION_INHERITED')[1].destination).toEqual({
+      kind: 'entry',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      field: 'excerpt'
+    });
+  });
+
+  it('issue 4212: Home in another language showing the site’s description is never at fault either', () => {
+    const { state, home } = auditSite();
+    const s = run(
+      state,
+      { type: 'page.update', pageId: home, description: '' },
+      { type: 'page.create', pageId: 'pg_fr_home', title: 'Accueil', route: '/fr/' },
+      { type: 'page.update', pageId: 'pg_fr_home', language: 'fr', linkTranslationTo: home },
+      { type: 'page.create', pageId: 'pg_fr_about', title: 'À propos', route: '/fr/a-propos/' },
+      { type: 'page.update', pageId: 'pg_fr_about', language: 'fr' }
+    );
+    // Each language's words are told apart: the French page repeats the French Home alone, the index the English one.
+    expect(only(s, 'SEO_DESCRIPTION_INHERITED').map((f) => [f.owner, f.message.match(/, the same words as (.+?): “/)?.[1]])).toEqual([
+      [{ kind: 'page', id: 'pg_fr_about' }, '1 other page'],
+      [{ kind: 'collection', id: 'posts' }, '1 other page']
+    ]);
+    expect(only(s, 'SEO_DESCRIPTION_DUPLICATE')).toEqual([]);
+  });
+
+  it('issue 4212: a collection’s index showing the site’s description is judged as a page is', () => {
+    const { state, home } = auditSite();
+    // Alone in showing it (Home has words of its own), the index repeats nothing.
+    expect(codes(state).filter((c) => c.startsWith('SEO_DESCRIPTION_'))).toEqual([]);
+    // With Home showing it too, the index is the one with no description of its own.
+    const s = run(state, { type: 'page.update', pageId: home, description: '' });
+    expect(only(s, 'SEO_DESCRIPTION_INHERITED')).toEqual([
+      expect.objectContaining({
+        severity: 'warning',
+        owner: { kind: 'collection', id: 'posts' },
+        site: 'description',
+        message: `“Posts” (index) has no description of its own, so it shows the site’s, the same words as 1 other page: “${state.site.description}”`,
+        aiFixable: true
+      })
+    ]);
+    expect(runSeoAudit(s).filter((f) => f.owner?.kind === 'page' && f.owner.id === home && f.code.startsWith('SEO_DESCRIPTION_'))).toEqual(
+      []
+    );
+    // Words of its own fix it; the same words as a page's are a repeat on both, as two pages' are.
+    const words = 'Notes from the studio: classes, firings and new work for sale.';
+    const described = run(s, { type: 'collection.update', collectionId: 'posts', description: words });
+    expect(codes(described).filter((c) => c.startsWith('SEO_DESCRIPTION_'))).toEqual([]);
+    const twin = run(described, { type: 'page.update', pageId: 'pg_services', description: words });
+    expect(only(twin, 'SEO_DESCRIPTION_DUPLICATE').map((f) => [f.owner, f.message.replace(/: “.*$/su, '')])).toEqual([
+      [{ kind: 'page', id: 'pg_services' }, '“Services” has the same description as “Posts” (index)'],
+      [{ kind: 'collection', id: 'posts' }, '“Posts” (index) has the same description as “Services”']
+    ]);
+    // Only its first page is judged: the rest of its series says the same. A term's archive never shows the site's.
+    const paged = run(
+      s,
+      {
+        type: 'collection.update',
+        collectionId: 'posts',
+        pageSize: 1,
+        taxonomies: { categories: { label: 'Categories', terms: { classes: { label: 'Classes' } } } }
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_autumn',
+        title: 'Autumn',
+        publishedAt: '2027-09-01',
+        draft: false,
+        excerpt: 'Autumn classes: glazing, trimming and a firing night with the whole studio.'
+      },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', terms: { categories: ['classes'] } }
+    );
+    expect(only(paged, 'SEO_DESCRIPTION_INHERITED').map((f) => f.owner)).toEqual([{ kind: 'collection', id: 'posts' }]);
+    const counted = run(paged, { type: 'page.update', pageId: 'pg_services', description: '' });
+    expect(
+      only(counted, 'SEO_DESCRIPTION_INHERITED').map((f) => [f.owner?.id, f.message.match(/, the same words as (.+?): “/)?.[1]])
+    ).toEqual([
+      ['pg_services', '2 other pages'],
+      ['posts', '2 other pages']
+    ]);
+    // A synced collection's index is written at its source: the AI can't fix it here.
+    const synced = copy(s);
+    (synced.collections.posts.settings as { sourceId?: string }).sourceId = 'src_posts';
+    expect(only(synced, 'SEO_DESCRIPTION_INHERITED').find((f) => f.owner?.kind === 'collection')?.aiFixable).toBe(false);
   });
 
   it('says once when pages are shared without a picture, and on its own for a page whose picture has gone', () => {
@@ -833,7 +1027,7 @@ describe('baseline rules', () => {
         'ALT_MISSING',
         'SEO_AI_SEARCH_CRAWLERS_BLOCKED',
         'SEO_TITLE_LENGTH',
-        'SEO_DESCRIPTION_DUPLICATE',
+        'SEO_DESCRIPTION_INHERITED',
         'SEO_PAGE_UNLINKED',
         'SEO_LINK_TEXT_GENERIC',
         'SEO_SOCIAL_IMAGE_MISSING',
@@ -842,8 +1036,23 @@ describe('baseline rules', () => {
     );
     for (const f of found) expect(f.explanation.length, f.code).toBeGreaterThan(20);
     expect(JSON.stringify(runSeoAudit(structuredClone(s)))).toBe(JSON.stringify(found));
-    // Findings that say where they are fixed do.
-    for (const f of found) if (!['SEO_PAGE_UNLINKED'].includes(f.code)) expect(f.destination, f.code).toBeTruthy();
+    // Findings that say where they are fixed do. A collection's index is written in the SEO view, which its finding names.
+    for (const f of found)
+      if (!['SEO_PAGE_UNLINKED'].includes(f.code) && f.owner?.kind !== 'collection') expect(f.destination, f.code).toBeTruthy();
+    expect(found.filter((f) => f.owner?.kind === 'collection')).toEqual([
+      expect.objectContaining({
+        code: 'SEO_DESCRIPTION_INHERITED',
+        owner: { kind: 'collection', id: 'posts' },
+        aiFixable: true,
+        explanation: expect.stringMatching(/written in the SEO view/)
+      })
+    ]);
+    expect(found.find((f) => f.owner?.kind === 'collection')?.destination).toBeUndefined();
+    expect(found.filter((f) => f.code === 'SEO_DESCRIPTION_INHERITED').map((f) => f.owner)).toEqual([
+      { kind: 'page', id: services },
+      { kind: 'page', id: 'pg_lost' },
+      { kind: 'collection', id: 'posts' }
+    ]);
     expect(found.find((f) => f.code === 'SEO_AI_SEARCH_CRAWLERS_BLOCKED')?.destination).toEqual({ kind: 'site', field: 'crawlerPolicy' });
     expect(found.find((f) => f.code === 'SEO_SITE_NOINDEX')?.destination).toEqual({ kind: 'site', field: 'noindex' });
   });

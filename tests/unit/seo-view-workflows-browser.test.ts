@@ -277,6 +277,43 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(await live.textContent()).toBe(`All ${all.length} listed`);
   });
 
+  it('flags the page added without a description, never Home showing the site’s (#4212)', async () => {
+    const base = seoSite().state;
+    const home = base.site.homePageId;
+    const added = run(
+      base,
+      { type: 'page.update', pageId: home, description: '' } as EditOperation,
+      {
+        type: 'collection.update',
+        collectionId: 'posts',
+        description: 'Notes from the studio: classes, firings and new work for sale.'
+      } as EditOperation,
+      { type: 'page.create', pageId: 'pg_pricing', title: 'Pricing', route: '/pricing/' } as EditOperation
+    );
+    const page = await open(null, added);
+    const homeRow = page.locator(`.seo-ov-row[data-seo-row="page:${home}"]`);
+    const pricingRow = page.locator('.seo-ov-row[data-seo-row="page:pg_pricing"]');
+    await pricingRow.waitFor();
+    expect(await homeRow.getAttribute('data-level')).toBe('ok');
+    expect(await homeRow.textContent()).not.toMatch(/Same as|repeated/);
+    expect(await homeRow.textContent()).toContain('From the site’s description');
+    expect(await pricingRow.getAttribute('data-level')).toBe('warning');
+    expect(await pricingRow.textContent()).toContain('No description of its own · shows the site’s, the same as 1 other');
+    // In the sidebar, Pricing is marked and Home isn't.
+    const mark = (key: string) => page.locator(`aside .seo-list [data-seo="${key}"] .seo-mark.warn`);
+    expect(await mark(`page:${home}`).count()).toBe(0);
+    expect(await mark('page:pg_pricing').count()).toBe(1);
+    // Pricing's own findings say what it lacks, and lead to its description.
+    await page.evaluate((s) => (globalThis as unknown as Win).choose(s), { kind: 'page', pageId: 'pg_pricing' });
+    const findings = page.locator('[data-seo-doc="page:pg_pricing"] .seo-findings');
+    await findings.waitFor();
+    expect(await findings.textContent()).toContain(
+      'It has no description of its own, so it shows the site’s: the same words as 1 other page or post. Write one of its own.'
+    );
+    expect(await findings.getByRole('button', { name: 'Edit the description' }).count()).toBe(1);
+    await page.context().close();
+  });
+
   it('lets the overview read each name, title and description in its own direction (#3123)', async () => {
     const arabic = run(seoSite().state, {
       type: 'entry.update',
