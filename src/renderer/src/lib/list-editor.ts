@@ -2,7 +2,9 @@ import { listItemImage, listRowTitle } from '@shared/fields';
 import { effectiveItem } from '@shared/page-teasers';
 import { placedItemIndex } from '@engine/install';
 import { treeFor } from '@shared/model';
+import { shownUnder } from '@engine/tree';
 import type { ListItem, OwnerRef, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 
 // What a repeatable list says about its limits and about an item that was just moved. Plain functions, so the
 // wording and the focus rule are tested without a renderer.
@@ -67,18 +69,156 @@ export function removeLimitNote(count: number, itemLabel: string, min?: number, 
 export type MoveDirection = 'up' | 'down';
 
 /**
- * Where focus goes after an item moved. It stays on the button that was used while that button still works. When the
- * move put the item at the end it was heading for, the button is now disabled and would drop focus to the page, so
- * focus goes to the item's own disclosure instead.
+ * Where focus goes after an item moved. It stays on the button that was used while that button still works (`again`:
+ * where the item would go next that way, moveStep). When the move put the item at the end it was heading for, the
+ * button is now disabled and would drop focus to the page, so focus goes to the item's own disclosure instead.
  */
-export function moveFocusTarget(direction: MoveDirection, newIndex: number, count: number): 'up' | 'down' | 'head' {
-  if (direction === 'up') return newIndex > 0 ? 'up' : 'head';
-  return newIndex < count - 1 ? 'down' : 'head';
+export function moveFocusTarget(direction: MoveDirection, again: number | null): 'up' | 'down' | 'head' {
+  return again === null ? 'head' : direction;
 }
 
-/** What a screen reader hears after a move: the item and its new place in the list. */
-export function moveAnnouncement(title: string, newIndex: number, count: number): string {
-  return `${title} moved to position ${newIndex + 1} of ${count}`;
+/**
+ * What a screen reader hears after a move: the item and its new place in the list, and the rows that went with it (a
+ * menu link's submenu, `under` of them, each an `itemLabel`).
+ */
+export function moveAnnouncement(title: string, newIndex: number, count: number, under = 0, itemLabel = 'Item'): string {
+  const went = under ? `, with the ${under === 1 ? itemLabel.toLowerCase() : `${under} ${itemLabel.toLowerCase()}s`} under it` : '';
+  return `${title} moved to position ${newIndex + 1} of ${count}${went}`;
+}
+
+// ---------------------------------------------------------------------------
+// Moving a row of a menu that groups links (#4084)
+// ---------------------------------------------------------------------------
+
+/**
+ * The rows that move with each row, by index (`start` is the row itself, `end` is past the last): in a menu that groups
+ * links (`groups`), a link shown at the top level takes every link shown under it, as Pages moves a page with its
+ * subpages and following the page order moves a link with its submenu. A link in a submenu, and each row of any other
+ * list, moves alone.
+ */
+export function moveRuns(items: ReadonlyArray<unknown>, groups: boolean): Array<{ start: number; end: number }> {
+  const under = groups ? shownUnder(items) : items.map(() => false);
+  return items.map((_, i) => {
+    let end = i + 1;
+    if (!under[i]) while (end < items.length && under[end]) end++;
+    return { start: i, end };
+  });
+}
+
+/**
+ * Where row `i` lands moving one place up or down, or null at that end of the list. A top-level link of a menu that
+ * groups links passes the whole top-level link beside it, with that link's submenu; a submenu link moves one row, into
+ * or out of a submenu as the rows around it say.
+ */
+export function moveStep(items: ReadonlyArray<unknown>, groups: boolean, i: number, direction: MoveDirection): number | null {
+  if (i < 0 || i >= items.length) return null;
+  const under = groups ? shownUnder(items) : items.map(() => false);
+  const runs = moveRuns(items, groups);
+  const { end } = runs[i];
+  if (direction === 'up') {
+    if (i === 0) return null;
+    if (!groups || under[i]) return i - 1;
+    // Above the top-level link before it: the nearest row above that is not under another.
+    let p = i - 1;
+    while (under[p]) p--;
+    return p;
+  }
+  if (end >= items.length) return null;
+  if (!groups || under[i]) return i + 1;
+  // Below the next top-level link and its submenu.
+  return i + (runs[end].end - end);
+}
+
+/**
+ * Where a held row lands, dropped before the row at `at` (items.length: at the end): `at` is where the line shows,
+ * `index` is the row's new place. A link that takes a submenu along (moveRuns) lands only between two top-level links'
+ * groups, so it never splits another link's submenu: dropped inside one, at its nearer edge. Null for no move.
+ */
+export function dropSlot(
+  items: ReadonlyArray<unknown>,
+  groups: boolean,
+  from: number,
+  at: number
+): { at: number; index: number } | null {
+  const runs = moveRuns(items, groups);
+  const run = runs[from];
+  if (!run || at < 0 || at > items.length) return null;
+  const under = groups ? shownUnder(items) : items.map(() => false);
+  // A row of a flat list, and a submenu link, goes anywhere, as before.
+  if (groups && !under[from]) {
+    const edge = (b: number) => b === items.length || !under[b];
+    if (!edge(at)) {
+      let before = at;
+      while (!edge(before)) before--;
+      let after = at;
+      while (!edge(after)) after++;
+      at = at - before < after - at ? before : after;
+    }
+  }
+  if (at >= run.start && at <= run.end) return null;
+  return { at, index: at > run.start ? at - (run.end - run.start) : at };
+}
+
+/**
+ * Moving row `i` (with the rows that go with it, moveRuns) so it lands at `index`: the row, the rows that go with it,
+ * and the rows whose "show under the link above" switch goes off so they stay at the top level. A menu's first link
+ * shows at the top level even when that switch is on; once a move puts a link above it, or takes it below another, it
+ * would join that link's submenu. Null when nothing moves.
+ */
+export function planRowMove(
+  items: ReadonlyArray<ListItem>,
+  groups: boolean,
+  i: number,
+  index: number
+): { itemId: string; index: number; with: string[]; top: string[] } | null {
+  const run = moveRuns(items, groups)[i];
+  const size = run ? run.end - run.start : 0;
+  if (!run || index === i || index < 0 || index > items.length - size) return null;
+  const rows = items.slice(run.start, run.end);
+  const rest = items.filter((_, k) => k < run.start || k >= run.end);
+  const next = [...rest.slice(0, index), ...rows, ...rest.slice(index)];
+  if (!groups) return { itemId: items[i].id, index, with: [], top: [] };
+  const was = shownUnder(items);
+  const now = shownUnder(next);
+  // A top-level link lands only between two top-level links' groups: never inside a submenu, which would split it.
+  const after = index + size;
+  if (!was[i] && after < next.length && was[items.indexOf(next[after])]) return null;
+  const top = next.filter((it, k) => now[k] && !was[items.indexOf(it)]).map((it) => it.id);
+  return { itemId: items[i].id, index, with: rows.slice(1).map((r) => r.id), top };
+}
+
+/**
+ * The single-row moves (each a row and the place it lands) that move `rows` (in order, as one run) so the first lands
+ * at `index`, in the list whose rows are `order` now: moving up the first row goes first, moving down the last, so each
+ * move finds the rows it has not moved yet where they were.
+ */
+export function runMoves(order: ReadonlyArray<string>, rows: ReadonlyArray<string>, index: number): Array<{ itemId: string; index: number }> {
+  const steps = rows.map((itemId, k) => ({ itemId, index: index + k }));
+  const from = order.indexOf(rows[0]);
+  return from >= 0 && index > from ? steps.reverse() : steps;
+}
+
+/**
+ * A list move as the engine's operations, in one step, for a list whose rows are `order` (by ID) now: a menu link with
+ * the links under it (`with`) goes as a whole (#4084). Rows that would otherwise join a submenu (`top`) have their `sub`
+ * switch turned off first, while the first of them is still first; then each row goes to its place (runMoves), so no
+ * operation in between shows more links at the top level than the menu does before and after.
+ */
+export function moveOperations(
+  owner: OwnerRef,
+  nodeId: string,
+  prop: string,
+  order: ReadonlyArray<string>,
+  move: { itemId: string; index: number; with?: readonly string[]; top?: readonly string[] }
+): EditOperation[] {
+  return [
+    ...(move.top ?? []).map(
+      (itemId): EditOperation => ({ type: 'instance.setProp', owner, nodeId, prop, itemId, field: 'sub', value: false })
+    ),
+    ...runMoves(order, [move.itemId, ...(move.with ?? [])], move.index).map(
+      (m): EditOperation => ({ type: 'instance.listMove', owner, nodeId, prop, itemId: m.itemId, index: m.index })
+    )
+  ];
 }
 
 // ---------------------------------------------------------------------------
@@ -89,7 +229,7 @@ export function moveAnnouncement(title: string, newIndex: number, count: number)
 export type ListEdit =
   | { kind: 'insert'; item?: Record<string, unknown> }
   | { kind: 'remove'; itemId: string }
-  | { kind: 'move'; itemId: string; index: number }
+  | { kind: 'move'; itemId: string; index: number; /** The rows under it that went with it (a menu link's submenu). */ with?: string[] }
   | { kind: 'field'; itemId: string; field: string }
   /** One field emptied, its part (`name`) deleted from the page (lib/part-delete). */
   | { kind: 'clear'; itemId: string; field: string; name: string };
@@ -145,7 +285,10 @@ export function listEditLabel(
       break;
     case 'move': {
       const to = Math.min(op.index, items.length - 1);
-      what = to === at ? `Move ${nameAt(at)} in ${list}` : `Move ${nameAt(at)} from ${at + 1} to ${to + 1} in ${list}`;
+      // A menu link moved with its submenu says so: "Move “Services” and the link under it".
+      const n = op.with?.length ?? 0;
+      const moved = n ? `${nameAt(at)} and the ${n === 1 ? noun : `${n} ${noun}s`} under it` : nameAt(at);
+      what = to === at ? `Move ${moved} in ${list}` : `Move ${moved} from ${at + 1} to ${to + 1} in ${list}`;
       break;
     }
     case 'field':

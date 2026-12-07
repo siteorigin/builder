@@ -496,6 +496,7 @@ export function PartInspector({
                         }
                         refused={refused(b.prop!)}
                         read={() => readProp(instOwner, instNodeId, b.prop!)}
+                        submenus
                         alive={propAlive(instOwner, instNodeId, b.prop!)}
                         itemAlive={(itemId, field) => rowAlive(instOwner, instNodeId, b.prop!, itemId, field)}
                         onTable={(edit) =>

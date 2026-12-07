@@ -931,6 +931,7 @@ export function InstanceInspector({
                       )
                     }
                     read={() => readProp(owner, node.id, key)}
+                    submenus
                     alive={propAlive(owner, node.id, key)}
                     itemAlive={(itemId, field) => rowAlive(owner, node.id, key, itemId, field)}
                     onTable={(edit) =>
