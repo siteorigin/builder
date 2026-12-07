@@ -1,4 +1,4 @@
-import type { BuilderApi, EditorDestination, ProjectSnapshot, RemoteState, RunStatus } from '@shared/api';
+import type { BuilderApi, EditorDestination, KeptDraft, ProjectSnapshot, RemoteState, RunStatus } from '@shared/api';
 import type { GuestRole } from '@shared/live/limits';
 import type { ApplyResult, EditBatch } from '@shared/ops';
 import type { LibraryFontRef } from '@catalogue/font-library';
@@ -17,16 +17,27 @@ import {
   getState,
   keepUnsent,
   memoryRelease,
+  offlineHeld,
+  replayOfflineHeld,
+  restoreOfflineHeld,
   SAID_ELSEWHERE,
   setState,
   toast,
   transport,
   useStore,
+  type HeldEdit,
   type State
 } from '../store';
 import { IDLE_LIVE, sharedSelection } from './live-session';
 import { presenceOf } from './live-host';
-import { remoteApplyResult, remoteOpening, remoteSnapshot, VIEWER_REASON, type AdmittedRemote } from '@shared/remote-snapshot';
+import {
+  remoteApplyResult,
+  remoteOffline,
+  remoteOpening,
+  remoteSnapshot,
+  VIEWER_REASON,
+  type AdmittedRemote
+} from '@shared/remote-snapshot';
 import { copyBatchProblem, copyEditing, copyGrant } from './copy-only';
 import { HOST_PUBLISHED_ENTRY, publishedEntryEdit } from '@engine/guest-edits';
 import { endEditingHold, prepareToLeave } from './leave';
@@ -79,6 +90,18 @@ interface Shown {
   sending: Set<Sending>;
   /** Of those, the ones the ending kept to copy: their answer, when it comes, has already been said. */
   keptSending: Set<Sending>;
+  /**
+   * Edits typed while the connection was down (#4650), as the main process keeps them for the join: by held edit, the
+   * draft each is kept as and what was kept, so only a change is sent again and a held edit gone is let go there too.
+   */
+  offline: Map<number, { draft: KeptDraft; data: string }>;
+  /** The editing period whose kept edits have been asked for, once the editor holds the host's project in it. */
+  restored: number | null;
+  /** Sending the edits typed while the connection was down, and whether more came to send meanwhile. */
+  replaying: boolean;
+  replayAgain: boolean;
+  /** Stops following the editor for those edits, as the join ends. */
+  unfollow: () => void;
 }
 
 /** Typed text on its way to the host, and whether the host has refused it yet. */
@@ -474,9 +497,15 @@ async function show(admitted: AdmittedRemote): Promise<void> {
     snapshot: null,
     waiters: [],
     sending: new Set(),
-    keptSending: new Set()
+    keptSending: new Set(),
+    offline: new Map(),
+    restored: null,
+    replaying: false,
+    replayAgain: false,
+    unfollow: () => undefined
   };
   shown = entry;
+  entry.unfollow = useStore.subscribe((s, prev) => followOffline(entry, s, prev));
   transport.use(entry.remote);
   // Nothing of this computer's own live session is shown over the host's project (none runs: no project is open),
   // and no dialog or mode of another opening is left open over it.
@@ -642,7 +671,7 @@ function unsentIn(entry: Shown): UnsentText[] {
     // A held edit being written is the send above while the host has not answered; once it has, the host has it.
     ...s.heldEdits
       .filter((h) => h.workspace === opening && h.text !== null && !(h.writing && ![...entry.sending].some((t) => t.key === h.key)))
-      .map((h) => ({ key: h.key, label: h.label, text: h.text! })),
+      .map((h) => ({ key: h.key, label: h.label, text: h.text!, ...(h.uncertain ? { uncertain: true } : {}) })),
     ...readUnsent(),
     // The request to the host's AI on its way, and the one being written, held for the join whether or not the guest's
     // role has the AI panel (#1841).
@@ -679,6 +708,7 @@ function end(ended: { reason: string; message: string } | null, projectName: str
   const unsent = forced ? unsentIn(entry) : [];
   for (const t of entry.sending) if (unsent.some((u) => sameUnsent(u, t))) entry.keptSending.add(t);
   shown = null;
+  entry.unfollow();
   for (const w of entry.waiters.splice(0)) w.resolve();
   if (entry.snapshot) transport.emit(entry.remote, 'project:closed', undefined);
   // Never shown, so never closed as a project: nothing it held may keep the next editor from taking input.
@@ -690,6 +720,174 @@ function end(ended: { reason: string; message: string } | null, projectName: str
   // The text says why it was not sent, so it stands in for the notice; with nothing typed, the notice alone.
   if (unsent.length) keepUnsent(unsent, ended.message, projectName ?? entry.live?.state.site.name ?? 'the host’s project');
   else toast(ended.message, 'info');
+}
+
+// ---------------------------------------------------------------------------
+// Edits typed while the connection was down (#4650)
+
+/** The kind an edit typed while the connection was down is kept as, for the join. */
+export const OFFLINE_EDIT_KIND = 'live-offline-edit';
+/** How many times sending them waits for the host's project to be read, and how long between. */
+const REPLAY_READS = 3;
+export const REPLAY_READ_WAIT_MS = 1000;
+
+/** How many edits typed in the host's project wait for the connection to come back. */
+export const offlineUnsent = (s: Pick<State, 'remote' | 'heldEdits'>): number => {
+  const remote = admittedRemote(s);
+  return remote ? offlineHeld(s, remoteOpening(remote.joinId)).length : 0;
+};
+
+/** What the main process keeps for the join, read; none when it could not be. */
+async function draftsOf(joinId: string): Promise<KeptDraft[]> {
+  const read = await Promise.resolve()
+    .then(() => api.remote.drafts(joinId))
+    .catch(() => []);
+  return Array.isArray(read) ? read : [];
+}
+
+/**
+ * Keep a draft for the join in the main process; whether it was kept. Asked at once, so it reaches the main process
+ * before a send made just after it (an edit being sent is kept as maybe arrived first).
+ */
+function keepKept(joinId: string, draft: KeptDraft): Promise<boolean> {
+  try {
+    return api.remote.keepDraft(joinId, draft).catch(() => false);
+  } catch {
+    return Promise.resolve(false);
+  }
+}
+
+/** Let a draft kept for the join go, up to version `upTo`. */
+const dropKept = (joinId: string, id: string, upTo?: number): Promise<void> =>
+  Promise.resolve()
+    .then(() => api.remote.dropDraft(joinId, id, upTo))
+    .catch(() => undefined);
+
+/** A held edit as it is kept for the join: by its fields and the revision typing began at, without this editor's own ids. */
+function offlineDraft(h: HeldEdit): { draft: KeptDraft; data: string } {
+  const kept: Partial<HeldEdit> = { ...h };
+  for (const own of ['id', 'workspace', 'attempt', 'stopping', 'writing', 'kept'] as const) delete kept[own];
+  // On its way to the host: put back after the editor is loaded again, it may have arrived, so it is never sent again.
+  if (h.writing) kept.uncertain = true;
+  return {
+    // By its fields, the revision typing began at, and its place among this editor's commits: two edits of one field
+    // (one being sent, a newer one held meanwhile) are kept apart.
+    draft: { id: `offline:${h.key}@${h.revision ?? 0}#${h.seq}`, kind: OFFLINE_EDIT_KIND, seq: h.seq, at: Date.now(), data: kept },
+    data: JSON.stringify(kept)
+  };
+}
+
+/** A kept edit read back, when it is one. */
+function keptOffline(d: KeptDraft): Omit<HeldEdit, 'id' | 'workspace'> | null {
+  const e = d.kind === OFFLINE_EDIT_KIND ? (d.data as Partial<HeldEdit> | null) : null;
+  if (!e || typeof e !== 'object' || typeof e.key !== 'string' || !Array.isArray(e.operations) || !Array.isArray(e.base)) return null;
+  if (typeof e.label !== 'string' || typeof e.place !== 'string' || typeof e.seq !== 'number' || typeof e.phase !== 'string') return null;
+  return e as Omit<HeldEdit, 'id' | 'workspace'>;
+}
+
+/** Whether the edits typed while the connection was down can be sent now: it is back, and the guest can edit. */
+function canReplay(entry: Shown, s: State): boolean {
+  const remote = admittedRemote(s);
+  const opening = remoteOpening(entry.joinId);
+  return (
+    !!remote &&
+    remote.joinId === entry.joinId &&
+    !remoteOffline(remote) &&
+    s.snapshot?.workspaceKey === opening &&
+    !guestHeld(s) &&
+    offlineHeld(s, opening).length > 0
+  );
+}
+
+/**
+ * Follow the editor for the edits typed while the connection was down: each is kept for the join as it changes and let
+ * go there as it goes; those kept before the editor was loaded again are put back; and they are sent once the
+ * connection is back, or once one is held while it is.
+ */
+function followOffline(entry: Shown, s: State, prev: State): void {
+  const opening = remoteOpening(entry.joinId);
+  if (shown !== entry || !entry.reads || s.snapshot?.workspaceKey !== opening) return;
+  if (entry.restored !== entry.period) restoreOffline(entry);
+  if (s.heldEdits !== prev.heldEdits) keepOffline(entry, s);
+  if (!canReplay(entry, s)) return;
+  // Once it can, and again whenever one more is held or the host's project moves on (a read that failed before may
+  // not now).
+  const was = new Set(offlineHeld(prev, opening).map((h) => h.id));
+  if (!canReplay(entry, prev) || s.snapshot?.revision !== prev.snapshot?.revision || offlineHeld(s, opening).some((h) => !was.has(h.id)))
+    void replayOffline(entry);
+}
+
+/** Keep each edit typed while the connection was down for the join as it changes, and let each go as it goes. */
+function keepOffline(entry: Shown, s: State): void {
+  const opening = remoteOpening(entry.joinId);
+  const now = new Map(s.heldEdits.filter((h) => h.workspace === opening && h.cause === 'offline').map((h) => [h.id, h]));
+  for (const [id, was] of entry.offline)
+    if (!now.has(id)) {
+      entry.offline.delete(id);
+      void dropKept(entry.joinId, was.draft.id, was.draft.seq);
+    }
+  for (const [id, h] of now) {
+    const next = offlineDraft(h);
+    const was = entry.offline.get(id);
+    if (was?.data === next.data) continue;
+    entry.offline.set(id, next);
+    if (was && was.draft.id !== next.draft.id) void dropKept(entry.joinId, was.draft.id, was.draft.seq);
+    void keepKept(entry.joinId, next.draft);
+  }
+}
+
+/** Put back the edits the main process kept for the join (the editor was loaded again), once per editing period. */
+function restoreOffline(entry: Shown): void {
+  const period = entry.period;
+  entry.restored = period;
+  const opening = remoteOpening(entry.joinId);
+  void draftsOf(entry.joinId).then((drafts) => {
+    if (!current(entry, period) || getState().snapshot?.workspaceKey !== opening) return;
+    // The latest kept of each field's, should two revisions of it have been kept.
+    const kept = drafts
+      .flatMap((d) => {
+        const e = keptOffline(d);
+        return e ? [{ d, e }] : [];
+      })
+      .sort((a, b) => b.d.at - a.d.at)
+      .filter((k, i, all) => all.findIndex((o) => o.e.key === k.e.key) === i);
+    restoreOfflineHeld(
+      opening,
+      kept.map((k) => k.e)
+    );
+    // Any the editor holds a newer edit of the same fields for, or kept twice, is let go.
+    const held = new Set(getState().heldEdits.map((h) => (h.cause === 'offline' ? offlineDraft(h).draft.id : '')));
+    for (const d of drafts) if (d.kind === OFFLINE_EDIT_KIND && !held.has(d.id)) void dropKept(entry.joinId, d.id, d.seq);
+  });
+}
+
+/**
+ * Send the edits typed while the connection was down, one at a time, against the host's project as read now: never the
+ * copy kept while the connection was down, which may not have the host's changes made meanwhile. More held meanwhile
+ * are sent after.
+ */
+async function replayOffline(entry: Shown): Promise<void> {
+  if (entry.replaying) {
+    entry.replayAgain = true;
+    return;
+  }
+  entry.replaying = true;
+  const period = entry.period;
+  try {
+    do {
+      entry.replayAgain = false;
+      let read = false;
+      for (let tries = 0; tries < REPLAY_READS && !read && current(entry, period) && canReplay(entry, getState()); tries++) {
+        if (tries) await new Promise((r) => setTimeout(r, REPLAY_READ_WAIT_MS));
+        read = current(entry, period) && (await refreshFrom(entry));
+      }
+      // Not now: unless something asked again meanwhile, the next change of the connection or the host's project does.
+      if (!read || !current(entry, period) || !canReplay(entry, getState())) continue;
+      await replayOfflineHeld(remoteOpening(entry.joinId), () => current(entry, period) && canReplay(entry, getState()));
+    } while (entry.replayAgain && current(entry, period));
+  } finally {
+    entry.replaying = false;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -819,6 +1017,10 @@ export function remoteApi(joinId: string): RemoteApi {
           (grant ? copyBatchProblem(entry.snapshot.state, grant, batch.operations) : null) ??
           (published >= 0 ? { message: HOST_PUBLISHED_ENTRY, operationIndex: published } : null);
         const held = readOnly && !grant ? { message: readOnly.reason } : refused;
+        // Paused for the connection (the host away, this computer reconnecting): never sent, so it can be sent once the
+        // connection is back (#4650).
+        const at = admittedRemote(getState());
+        const offline = readOnly && !grant && at?.joinId === joinId && remoteOffline(at);
         if (held)
           return {
             ok: false,
@@ -827,7 +1029,11 @@ export function remoteApi(joinId: string): RemoteApi {
               code: 'CANCELLED',
               message: held.message,
               recoverable: false,
-              ...('operationIndex' in held && batch.operations.length > 1 ? { details: { operationIndex: held.operationIndex } } : {})
+              ...(offline
+                ? { details: { delivery: 'unsent' } }
+                : 'operationIndex' in held && batch.operations.length > 1
+                  ? { details: { operationIndex: held.operationIndex } }
+                  : {})
             }
           };
         const label = opts?.label?.slice(0, LIVE_BATCH_LABEL_MAX);
@@ -872,10 +1078,13 @@ export function remoteApi(joinId: string): RemoteApi {
       // Nothing of the host's project is saved on this computer: there is nothing to wait for.
       flush: async () => true,
       saveLocalState: async () => undefined,
-      // Text typed for the host's project is the host's: none of it is kept on this computer (#3839).
-      keptDrafts: async () => [],
-      keepDraft: async () => false,
-      dropDraft: async () => undefined,
+      // Text typed for the host's project is kept for the join alone, in the main process's memory, never on this
+      // computer's disk (#3839), and only until the join ends (#4650).
+      keptDrafts: async (key: string) => (key === opening ? draftsOf(joinId) : []),
+      keepDraft: async (key: string, draft: KeptDraft) => key === opening && !!mine() && keepKept(joinId, draft),
+      dropDraft: async (key: string, id: string, upTo?: number) => {
+        if (key === opening) await dropKept(joinId, id, upTo);
+      },
       // An edit refused as out of date reads the host's project again, as the host has it now.
       reloadFromDisk: async () => {
         const entry = mine();

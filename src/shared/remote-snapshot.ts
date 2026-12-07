@@ -1,7 +1,7 @@
 import type { ProjectSnapshot, RemoteState, RuntimeState } from '@shared/api';
 import type { ApplyResult, ToolErrorCode } from '@shared/ops';
 import type { RpcError } from '@shared/live/messages';
-import type { LiveApplyResult, LiveProjectSnapshot } from '@shared/live/snapshot';
+import type { LiveApplyResult, LiveDelivery, LiveProjectSnapshot } from '@shared/live/snapshot';
 import type { ProjectState } from '@shared/types';
 import { packsGeneration } from '@catalogue/index';
 import { withShippedCode } from '@engine/shipped-copy';
@@ -160,5 +160,19 @@ export function remoteToolError(error: RpcError): NonNullable<ApplyResult['error
 /** The host's answer to an edit, as the editor reads an edit's result. A refusal keeps the revision the editor holds. */
 export function remoteApplyResult(result: LiveApplyResult, revision: number): ApplyResult {
   if (result.ok) return { ok: true, revision: result.revision, results: result.results };
-  return { ok: false, revision, error: remoteToolError(result.error) };
+  const error = remoteToolError(result.error);
+  return { ok: false, revision, error: result.delivery ? { ...error, details: { delivery: result.delivery } } : error };
 }
+
+/**
+ * Whether an edit was refused because the live session's connection let it down (#4650), and whether it left this
+ * computer: `unsent` it never did, `uncertain` the host may have it. Null for any other refusal.
+ */
+export function liveDelivery(error: { details?: unknown } | undefined): LiveDelivery | null {
+  const delivery = (error?.details as { delivery?: unknown } | undefined)?.delivery;
+  return delivery === 'unsent' || delivery === 'uncertain' ? delivery : null;
+}
+
+/** Whether the guest's editing waits on the live session's connection now: the host away, or this computer reconnecting. */
+export const remoteOffline = (remote: Pick<AdmittedRemote, 'hostConnected' | 'reconnecting'>): boolean =>
+  !remote.hostConnected || remote.reconnecting;

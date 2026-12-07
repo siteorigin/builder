@@ -8,6 +8,7 @@ import type {
   RemoteJoinResult,
   RemoteParticipant,
   RemotePresence,
+  KeptDraft,
   RemoteState,
   RuntimeState
 } from '@shared/api';
@@ -36,7 +37,13 @@ import {
   type Presence,
   type RpcError
 } from '@shared/live/messages';
-import { withFontNotices, type LiveApplyResult, type LiveProjectChanged, type LiveProjectSnapshot } from '@shared/live/snapshot';
+import {
+  withFontNotices,
+  type LiveApplyResult,
+  type LiveDelivery,
+  type LiveProjectChanged,
+  type LiveProjectSnapshot
+} from '@shared/live/snapshot';
 import { isGuestNotes, type GuestNotes, type LiveNoteResult } from '@shared/live/notes';
 import { parseInviteLink, relaySocketUrl, roomPreviewOrigin, roomSocketPath } from '@shared/live/relay-url';
 import { canCall, readsProject, type LiveMethod } from '@shared/live/roles';
@@ -175,9 +182,12 @@ export const ENDING_MESSAGES: Readonly<Record<RemoteEnding, string>> = {
   refused: 'The relay refused this connection to the live session.'
 };
 
+/** A call's answer; a call the connection let down says whether it left this computer (LiveDelivery, #4650). */
+type CallAnswer = { ok: true; result: unknown } | { ok: false; error: RpcError; delivery?: LiveDelivery };
+
 type PendingCall = {
   method: string;
-  resolve: (answer: { ok: true; result: unknown } | { ok: false; error: RpcError }) => void;
+  resolve: (answer: CallAnswer) => void;
   timer: ReturnType<typeof setTimeout>;
   /** The snapshot this call is being answered with in parts (#3888), from the first part to the last. */
   parts?: SnapshotAssembly;
@@ -280,6 +290,12 @@ interface Join {
   notesRetries: number;
   /** The last read of the notes failed: what is kept may be behind the host's. */
   notesStale: boolean;
+  /**
+   * What this guest typed for the host's project that the host does not have yet (#4650), kept for the editor while the
+   * connection is down, by the id the editor gives it (the field and the revision typing began at). Only in this
+   * process's memory, never on disk, and gone with the join or the guest's editing: made a viewer, it is let go.
+   */
+  drafts: Map<string, KeptDraft>;
   tooLarge: boolean;
   hostRuntime: RuntimeState['state'] | null;
   /** The latest project revision the host said its preview serves (preview:reload), or null before it said one. */
@@ -319,6 +335,26 @@ function asSent(args: unknown[]): unknown[] | null {
   } catch {
     return null;
   }
+}
+
+/** The most drafts one join keeps for the editor (#4650), and the most one of them may hold, as JSON. */
+export const GUEST_DRAFTS_MAX = 200;
+export const GUEST_DRAFT_BYTES_MAX = 512 * 1024;
+
+/** A draft the editor asked to keep, when it is one: a copy of it, cut loose from the editor's own. */
+function readGuestDraft(value: unknown): KeptDraft | null {
+  if (!isRecord(value)) return null;
+  const { id, kind, seq, at, data } = value;
+  if (typeof id !== 'string' || !id || id.length > 512 || typeof kind !== 'string' || !kind || kind.length > 64) return null;
+  if (!Number.isSafeInteger(seq) || (seq as number) < 0 || typeof at !== 'number' || !Number.isFinite(at)) return null;
+  let json: string | undefined;
+  try {
+    json = JSON.stringify(data);
+  } catch {
+    return null;
+  }
+  if (json === undefined || json.length > GUEST_DRAFT_BYTES_MAX) return null;
+  return { id, kind, seq: seq as number, at, data: JSON.parse(json) as unknown };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -513,6 +549,7 @@ export class LiveGuestManager {
       notesTimer: null,
       notesRetries: 0,
       notesStale: false,
+      drafts: new Map(),
       tooLarge: false,
       hostRuntime: null,
       previewRevision: null,
@@ -974,6 +1011,7 @@ export class LiveGuestManager {
    */
   private forgetProject(join: Join): void {
     join.readings++;
+    join.drafts.clear();
     this.dropPush(join);
     for (const [requestId, call] of join.calls) {
       if (call.method !== 'project.snapshot') continue;
@@ -1122,9 +1160,9 @@ export class LiveGuestManager {
   // -------------------------------------------------------------------------
   // Calls into the host's editor
 
-  private call(join: Join, method: LiveMethod, args: unknown[]): Promise<{ ok: true; result: unknown } | { ok: false; error: RpcError }> {
+  private call(join: Join, method: LiveMethod, args: unknown[]): Promise<CallAnswer> {
     if (join.ended || join.phase !== 'admitted')
-      return Promise.resolve({ ok: false, error: unavailable('You are not in the live session.') });
+      return Promise.resolve({ ok: false, error: unavailable('You are not in the live session.'), delivery: 'unsent' });
     // Arguments the host would refuse are refused here, with its words, and nothing is sent (#4566): as they will
     // arrive, written as JSON. A method this guest's role may not call is still asked of the host, which may have
     // changed the role since this guest heard.
@@ -1149,20 +1187,24 @@ export class LiveGuestManager {
                 ? 'The host did not answer in time. Your edit may still be made: check the page before trying again.'
                 : 'The host did not answer in time.',
             recoverable: true
-          }
+          },
+          delivery: 'uncertain'
         });
       }, this.timings.callMs);
       join.calls.set(requestId, { method, resolve, timer });
       if (!this.sendFrame(join, { type: 'rpc:request', requestId, method, args })) {
         join.calls.delete(requestId);
         clearTimeout(timer);
+        // Only a socket that is down is the connection's doing: a frame that could not be encoded never will be.
+        const down = !join.socket || join.socket.readyState !== OPEN;
         resolve({
           ok: false,
           error: unavailable(
             join.reconnecting
               ? 'The connection to the live session dropped. Try again once it is back.'
               : 'The live session’s connection is down.'
-          )
+          ),
+          ...(down ? { delivery: 'unsent' as const } : {})
         });
       }
     });
@@ -1187,7 +1229,8 @@ export class LiveGuestManager {
               ? `${message} Your edit may still have been made: check the page before trying again.`
               : message,
           recoverable: true
-        }
+        },
+        delivery: 'uncertain'
       });
     }
   }
@@ -1216,7 +1259,8 @@ export class LiveGuestManager {
         ok: false,
         error: { code: 'PERMISSION_DENIED', message: 'The host has made you a viewer: you can watch, but not edit.', recoverable: false }
       };
-    if (!join.hostConnected) return { ok: false, error: unavailable('The host is reconnecting. Try again in a moment.') };
+    if (!join.hostConnected)
+      return { ok: false, error: unavailable('The host is reconnecting. Try again in a moment.'), delivery: 'unsent' };
     // An edit to a project this guest cannot see as it is now would land blind.
     if (join.tooLarge)
       return {
@@ -1228,7 +1272,7 @@ export class LiveGuestManager {
         }
       };
     const answer = await this.call(join, 'project.apply', [batch]);
-    if (!answer.ok) return { ok: false, error: answer.error };
+    if (!answer.ok) return { ok: false, error: answer.error, ...(answer.delivery ? { delivery: answer.delivery } : {}) };
     const result = answer.result as { revision?: unknown; results?: unknown } | null;
     if (!result || !Number.isSafeInteger(result.revision))
       return {
@@ -1240,6 +1284,44 @@ export class LiveGuestManager {
       revision: result.revision as number,
       results: Array.isArray(result.results) ? (result.results as Array<Record<string, string | string[]>>) : []
     };
+  }
+
+  // -------------------------------------------------------------------------
+  // What the guest typed that the host does not have yet (#4650)
+
+  /** The join named, while this guest may edit the host's project in it; null otherwise. */
+  private editingJoin(joinId: unknown): Join | null {
+    const join = this.current;
+    return join && join.joinId === joinId && join.phase === 'admitted' && !join.ended && canCall(join.role, 'project.apply') ? join : null;
+  }
+
+  /** The drafts kept for the join named, oldest first; none once the join or the guest's editing has ended. */
+  drafts(joinId: unknown): KeptDraft[] {
+    const join = this.editingJoin(joinId);
+    return join ? [...join.drafts.values()] : [];
+  }
+
+  /**
+   * Keep a draft for the join named, in place of the one kept under its ID: the editor's calls arrive in the order it
+   * made them, and its versions count again from the start once it is loaded again, so the latest always wins. Kept in
+   * memory only, and only while the guest may edit: whether it was kept.
+   */
+  keepDraft(joinId: unknown, draft: unknown): boolean {
+    const join = this.editingJoin(joinId);
+    const kept = join ? readGuestDraft(draft) : null;
+    if (!join || !kept) return false;
+    if (!join.drafts.has(kept.id) && join.drafts.size >= GUEST_DRAFTS_MAX) return false;
+    join.drafts.set(kept.id, kept);
+    return true;
+  }
+
+  /** Let a kept draft go, up to version `upTo` (whichever version when not given): a newer version kept since stays. */
+  dropDraft(joinId: unknown, id: unknown, upTo?: unknown): void {
+    const join = this.current;
+    if (!join || join.joinId !== joinId || typeof id !== 'string') return;
+    if (upTo !== undefined && !Number.isSafeInteger(upTo)) return;
+    const was = join.drafts.get(id);
+    if (was && (upTo === undefined || was.seq <= (upTo as number))) join.drafts.delete(id);
   }
 
   // -------------------------------------------------------------------------
@@ -1712,6 +1794,7 @@ export class LiveGuestManager {
   private end(join: Join, reason: RemoteEnding, publish = true, message = ENDING_MESSAGES[reason]): void {
     if (join.ended) return;
     join.ended = true;
+    join.drafts.clear();
     this.closeSocket(join);
     for (const timer of [
       join.retryTimer,

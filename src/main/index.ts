@@ -1677,6 +1677,9 @@ function registerIpc() {
   handle('remote:state', () => controller.remote.state);
   handle('remote:snapshot', (joinId: unknown, fresh?: unknown) => controller.remote.snapshot(joinId, fresh === true));
   handle('remote:apply', (joinId: unknown, batch: unknown) => controller.remote.apply(joinId, batch));
+  handle('remote:drafts', (joinId: unknown) => controller.remote.drafts(joinId));
+  handle('remote:keepDraft', (joinId: unknown, draft: unknown) => controller.remote.keepDraft(joinId, draft));
+  handle('remote:dropDraft', (joinId: unknown, id: unknown, upTo?: unknown) => controller.remote.dropDraft(joinId, id, upTo));
   handle('remote:presence', (joinId: unknown, presence: unknown) => controller.remote.presence(joinId, presence));
   handle('remote:cursor', (joinId: unknown, cursor: unknown) => controller.remote.cursor(joinId, cursor));
   handle('remote:ai', (joinId: unknown) => controller.remote.ai(joinId));

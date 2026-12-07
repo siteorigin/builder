@@ -32,25 +32,33 @@ export interface RemotePill {
   announce: string;
 }
 
-/** The pill: how this guest is connected, and how long it has left. */
-export function remotePill(remote: AdmittedRemote, now = Date.now()): RemotePill {
+/**
+ * The pill: how this guest is connected, and how long it has left. `unsent` counts the edits typed while the connection
+ * is down (#4650): while it is, the pill says they wait, so nobody takes them for sent.
+ */
+export function remotePill(remote: AdmittedRemote, now = Date.now(), unsent = 0): RemotePill {
   const role = ROLE_LABELS[remote.role];
   const left = remoteLeftMs(remote, now);
+  const waiting = unsent > 0 ? `${unsent === 1 ? 'One change' : `${unsent} changes`} not sent yet: sent once the connection is back.` : '';
   if (remote.reconnecting)
     return {
       kind: 'reconnecting',
-      text: 'Reconnecting…',
-      label: `Live session: reconnecting to ${remote.projectName}`,
-      detail: 'Your connection dropped. Reconnecting…',
-      announce: `Reconnecting to the live session of ${remote.projectName}.`
+      text: unsent ? 'Offline with unsent changes' : 'Reconnecting…',
+      label: `Live session: reconnecting to ${remote.projectName}${unsent ? ', with changes not sent yet' : ''}`,
+      detail: `Your connection dropped. Reconnecting…${waiting ? ` ${waiting}` : ''}`,
+      announce: `Reconnecting to the live session of ${remote.projectName}.${waiting ? ` ${waiting}` : ''}`
     };
   if (!remote.hostConnected)
     return {
       kind: 'away',
-      text: 'Host away',
-      label: `Live session: the host of ${remote.projectName} is reconnecting`,
-      detail: remote.role === 'collaborator' ? 'The host is reconnecting. Your editing waits for them.' : 'The host is reconnecting.',
-      announce: `The host of ${remote.projectName} is reconnecting.`
+      text: unsent ? 'Offline with unsent changes' : 'Host away',
+      label: `Live session: the host of ${remote.projectName} is reconnecting${unsent ? ', with changes not sent yet' : ''}`,
+      detail: waiting
+        ? `The host is reconnecting. ${waiting}`
+        : remote.role === 'collaborator'
+          ? 'The host is reconnecting. Your editing waits for them.'
+          : 'The host is reconnecting.',
+      announce: `The host of ${remote.projectName} is reconnecting.${waiting ? ` ${waiting}` : ''}`
     };
   return {
     kind: 'live',

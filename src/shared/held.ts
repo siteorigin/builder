@@ -1127,7 +1127,8 @@ export function heldPrompt(
     note?: string;
     stopping?: boolean;
     writing?: boolean;
-    cause?: 'elsewhere';
+    cause?: 'elsewhere' | 'offline';
+    uncertain?: boolean;
     waitsForEnd?: boolean;
     save?: 'failed' | 'unfinished' | 'blocked';
   },
@@ -1164,6 +1165,29 @@ export function heldPrompt(
       message: `Not saved: this changed somewhere else while you were typing${now ? ` and now holds ${now}` : ''}. Replace it with your edit, or keep it and discard yours?`,
       actions: ['replace', ...copy, 'discard']
     };
+  }
+  // Typed in a live session's host's project while the connection was down (#4650): sent once it is back, unless the
+  // host changed what it writes meanwhile, which is never written over. Its words can be copied or let go throughout.
+  if (h.cause === 'offline' && h.phase !== 'applying') {
+    const copy: HeldAction[] = h.text ? ['copy'] : [];
+    if (h.phase === 'waiting')
+      return {
+        message: h.uncertain
+          ? 'Not confirmed: the connection dropped as this was sent. It is checked against the host’s project once the connection is back.'
+          : 'Not sent yet: you’re offline from the live session. It is sent once the connection is back, unless the host changes this first.',
+        actions: [...copy, 'discard']
+      };
+    if (h.phase === 'changed') {
+      const now = quote(h.currentText);
+      return {
+        message: h.uncertain
+          ? `Not confirmed: the connection dropped as this was sent, so the host may have it${now ? `. This now holds ${now}` : ''}. Copy your text to keep it.`
+          : `Not sent: the host changed this while you were offline${now ? ` and it now holds ${now}` : ''}. Copy your text to keep it.`,
+        actions: [...copy, 'discard']
+      };
+    }
+    if (h.phase === 'failed')
+      return { message: `Not sent: ${h.note ?? 'the change could not be made.'}`, actions: ['retry', ...copy, 'discard'] };
   }
   switch (h.phase) {
     case 'applying':
