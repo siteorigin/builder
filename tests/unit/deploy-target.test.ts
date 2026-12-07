@@ -527,7 +527,9 @@ describe('what a Node.js server goes out with', () => {
     expect(shop).toContain('build/_shop/');
     expect(isGeneratedReadme(none)).toBe(true);
     expect(isGeneratedReadme(shop)).toBe(true);
-    expect(projectReadme('Harbour Lane', false, undefined, false, false, null, true, false, '', true)).not.toContain('### Shopify storefront');
+    expect(projectReadme('Harbour Lane', false, undefined, false, false, null, true, false, '', true)).not.toContain(
+      '### Shopify storefront'
+    );
   });
 
   it('a project README that says it is a Node.js server, which the app still knows as its own', () => {
