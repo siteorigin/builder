@@ -1794,13 +1794,6 @@ export function Canvas() {
     };
   }, []);
 
-  // The page draws the editor's own controls (the formatting toolbar) at the editor's size: it is told the zoom as it
-  // changes, a window resized at Fit included. Told before anything is scrolled to on a page that has just arrived,
-  // which keeps the room under the site's header at the editor's size too (#4173).
-  useEffect(() => {
-    if (ready) post('chromeScale', { scale: zoom });
-  }, [zoom, ready]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // A new selection is scrolled to once the frame shows its page (not one picked on the page: selectOnPage), and so
   // is one a Layers row asks to show again (showLayer). Asked from Layers, one taller than the page shows from its top. One made with a page change (a page
   // opened at its remembered place, a usage on another page) is scrolled to when the page says it has arrived
@@ -1883,6 +1876,12 @@ export function Canvas() {
   useEffect(() => {
     if (ready) post('mode', { mode: studioPending.current ? 'edit' : mode, canvas: true });
   }, [mode, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The page draws the editor's own controls (the formatting toolbar) at the editor's size: it is told the zoom as it
+  // changes, a window resized at Fit included.
+  useEffect(() => {
+    if (ready) post('chromeScale', { scale: zoom });
+  }, [zoom, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * The hover, focus or pressed state the Inspector edits, shown on the selected element (or the part of it being

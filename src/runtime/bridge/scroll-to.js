@@ -32,41 +32,64 @@ export function clearTop(el) {
 export function comfortable(r, clear) {
   return r.top >= Math.max(60, clear) && r.bottom <= innerHeight - 20;
 }
-/**
- * Whether box `r` shows from its top, too tall to show whole below `clear`: one asked for in so many words (`show`),
- * and under the site's header any one, whose top centring it would leave under the header.
- */
+/** Whether box `r` shows from its top: one asked for in so many words (`show`) too tall to show whole below `clear`. */
 function fromTop(r, show, clear) {
-  return (show || clear > 0) && r.height > innerHeight - 20 - Math.max(60, clear);
-}
-/** A length of the page's own scroll padding in pixels: a percentage of the frame's height; `auto`, or one not read, 0. */
-function paddingPx(value) {
-  const n = parseFloat(value);
-  if (!Number.isFinite(n) || n < 0) return 0;
-  if (value.endsWith('%')) return (n * document.documentElement.clientHeight) / 100;
-  return value.endsWith('px') ? n : 0;
+  return show && r.height > innerHeight - 20 - Math.max(60, clear);
 }
 /**
- * Where `target` (box `r`) is shown (scrollShown): `top`, how far down the frame its top lands, and `pad`, the page's
- * scroll padding at its top that has the browser land it there. On a page without a header (`clear` 0), its middle
- * at the frame's middle, or its top at the frame's top (`start`), as the browser puts it by itself. Under a header,
- * where the browser puts it with that padding raised just enough to keep it below `clear`: its top there, or centred
- * below it. The site's own scroll padding and the scroll margin round the element (the room a jump link leaves under
- * the header) still count, and only ever add room.
+ * The page's own scroll padding at its top or bottom (`side`), in pixels, as the browser works it out: a percentage
+ * is of the frame's height, and a calculation of lengths and percentages is worked through. `auto`, or a value this
+ * cannot read, is 0.
  */
-function landing(target, r, start, clear) {
-  if (!clear) return { top: start ? 0 : innerHeight / 2 - r.height / 2, pad: 0 };
-  const page = getComputedStyle(document.documentElement);
+function pagePadding(side) {
+  const tall = Math.min(innerHeight, document.documentElement.clientHeight);
+  const px = (v) => {
+    if (v instanceof CSSUnitValue)
+      return v.unit === 'px' || v.unit === 'number' ? v.value : v.unit === 'percent' ? (v.value * tall) / 100 : NaN;
+    const of = (vs) => [...vs].map(px);
+    if (v instanceof CSSMathSum) return of(v.values).reduce((a, b) => a + b, 0);
+    if (v instanceof CSSMathProduct) return of(v.values).reduce((a, b) => a * b, 1);
+    if (v instanceof CSSMathNegate) return -px(v.value);
+    if (v instanceof CSSMathInvert) return 1 / px(v.value);
+    if (v instanceof CSSMathMax) return Math.max(...of(v.values));
+    if (v instanceof CSSMathMin) return Math.min(...of(v.values));
+    return NaN;
+  };
+  let value = NaN;
+  try {
+    value = px(document.documentElement.computedStyleMap().get(`scroll-padding-${side}`));
+  } catch {
+    // No typed reading of it here: taken as none.
+  }
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+/**
+ * Where `target` (box `r`) is shown (scrollShown): whether from its top (`start`), how far down the frame its top
+ * lands (`top`), and the page's scroll padding at its top that has the browser land it there (`pad`). On a page
+ * without a header (`clear` 0), its middle at the frame's middle, or its top at the frame's top, as the browser puts
+ * it by itself. Under a header, where the browser puts it with that padding raised just enough to keep it below
+ * `clear`: centred below it, or from its top there when centring would leave its top under the header (it is too tall
+ * for the room below). The site's own scroll padding and the scroll margin round the element (the room a jump link
+ * leaves under the header) still count, and only ever add room.
+ */
+function placement(target, r, show, clear) {
+  const start = fromTop(r, show, clear);
+  if (!clear) return { start, top: start ? 0 : innerHeight / 2 - r.height / 2, pad: 0 };
   const own = getComputedStyle(target);
   const above = parseFloat(own.scrollMarginTop) || 0;
-  const below = start ? 0 : parseFloat(own.scrollMarginBottom) || 0;
-  const pad = Math.max(paddingPx(page.scrollPaddingTop), clear - above + below);
-  const foot = start ? 0 : paddingPx(page.scrollPaddingBottom);
-  return { top: start ? pad + above : (pad + above - below + innerHeight - foot - r.height) / 2, pad };
+  const below = parseFloat(own.scrollMarginBottom) || 0;
+  const head = pagePadding('top');
+  if (!start) {
+    const pad = Math.max(head, clear - above + below);
+    const top = (pad + above - below + innerHeight - pagePadding('bottom') - r.height) / 2;
+    if (top >= clear - 0.5) return { start, top, pad };
+  }
+  const pad = Math.max(head, clear - above);
+  return { start: true, top: pad + above, pad };
 }
 /** How far down the frame the top of `target` (box `r`) lands when it is shown, wherever the page can scroll. */
 export function landsAt(target, r, show, clear = clearTop(target)) {
-  return landing(target, r, fromTop(r, show, clear), clear).top;
+  return placement(target, r, show, clear).top;
 }
 /** The element `desc` names that shows on the page, through any wrapper laid out as its content, or null. */
 export function shownTarget(desc) {
@@ -105,8 +128,9 @@ export function settleShown() {
     return;
   }
   if (h.still < STILL_FRAMES || !r) return;
-  // The header measured again: one that changes as the page scrolls is cleared as it is now.
-  const clear = clearTop(target);
+  // The header measured again, and the most it has covered kept: one that grows as the page scrolls is cleared as it
+  // is now, and one that goes away there (or shows only there) is not chased back and forth.
+  const clear = (h.clear = Math.max(h.clear, clearTop(target)));
   const top = shownTop(target, r, h.show, clear);
   // In view, or already where the page can show it best (the end of the page, or one taller than the frame).
   if (comfortable(r, clear) || Math.abs(top - scrollY) <= 2) {
@@ -140,15 +164,13 @@ let padSheet = null;
  */
 export function scrollShown(target, show, behavior) {
   if (behavior !== 'instant') smoothUntil = performance.now() + SHOWN_SETTLE_MS;
-  const r = target.getBoundingClientRect();
   const clear = clearTop(target);
-  const start = fromTop(r, show, clear);
+  const { start, pad } = placement(target, target.getBoundingClientRect(), show, clear);
   const block = start ? 'start' : 'center';
   if (!clear) {
     target.scrollIntoView({ block, behavior });
     return;
   }
-  const { pad } = landing(target, r, start, clear);
   if (!padSheet) padSheet = new CSSStyleSheet();
   padSheet.replaceSync(`:root{scroll-padding-top:${pad}px!important}`);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, padSheet];
@@ -204,7 +226,8 @@ export function scrollToDesc(desc, show, waiting = false, moved = false) {
   // Shown from Layers (`show`), one taller than the frame shows from its top (scrollShown), as does any one too tall
   // for the frame below the site's header. A pick on the page itself keeps its place on the page. Either is in view
   // only clear of that header.
-  const fits = comfortable(r, clearTop(target));
+  const clear = clearTop(target);
+  const fits = comfortable(r, clear);
   // Asked for in so many words (`show`: the command menu, Layers) or just moved, one in view already is still kept
   // there while the page settles: from where it shows now, so the author's own scrolling ends that at once.
   if (shows && (!fits || show || moved)) {
@@ -214,7 +237,8 @@ export function scrollToDesc(desc, show, waiting = false, moved = false) {
       until: performance.now() + SHOWN_SETTLE_MS,
       still: 0,
       lastY: scrollY,
-      at: fits ? r.top + scrollY : null
+      at: fits ? r.top + scrollY : null,
+      clear
     };
     scheduleRects();
   }

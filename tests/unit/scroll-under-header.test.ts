@@ -13,13 +13,16 @@ import { bridge } from './bridge-script';
 const browserInstalled = existsSync(chromium.executablePath());
 
 const HEADER = 72;
+type Kind = 'published' | 'sticky' | 'fixed' | 'none';
+/** How far down the frame each kind of header reaches: one published past its own box (a shadow under it), one only
+ *  styled sticky at the top, and one fixed a little below the frame's top edge. */
+const REACH: Record<Kind, number> = { published: 84, sticky: HEADER, fixed: HEADER + 6, none: 0 };
 const FRAME_H = 600;
 /** The Add button on an edge keeps its centre this far from a header, in the editor's pixels (lib/add-place's CLEAR). */
 const ADD_CLEAR = 19;
 /** "A little space": no more than this past the header, in the editor's pixels, so the element's top stays near it. */
 const ROOM = 48;
 
-type Kind = 'published' | 'sticky' | 'fixed' | 'none';
 // `story` fits the frame but not the part of it below the header.
 const HEIGHTS: Record<string, number> = { hero: 500, about: 450, clients: 900, faq: 500, story: 580, contact: 450, footer: 300 };
 const section = (node: string) =>
@@ -28,12 +31,12 @@ const section = (node: string) =>
       `<article id="card" data-so-ctx="page:p|clients" data-so-node="card" data-so-items="c1" style="height:520px;margin-top:200px">Card</article></section>`
     : `<section id="${node}" data-so-ctx="page:p" data-so-node="${node}" style="height:${HEIGHTS[node]}px">${node}</section>`;
 const frameFor = (kind: Kind) => {
-  const published = kind === 'published' ? ` style="--so-header-offset:${HEADER}px"` : '';
-  const position = kind === 'fixed' ? 'position:fixed;top:0;left:0;right:0' : 'position:sticky;top:0';
+  const published = kind === 'published' ? ` style="--so-header-offset:${REACH.published}px"` : '';
+  const position = kind === 'fixed' ? 'position:fixed;top:6px;left:0;right:0' : 'position:sticky;top:0';
   const header = kind === 'none' ? '' : `<header id="bar" style="${position};z-index:5;height:${HEADER}px;background:#fff">Studio</header>`;
   // The browser's own scroll anchoring is off, so what moves the page is the bridge (or the test) alone.
   return `<!doctype html><html${published}><head><style>
-html{overflow-anchor:none}body{margin:0;font:16px/20px sans-serif${kind === 'fixed' ? `;padding-top:${HEADER}px` : ''}}
+html{overflow-anchor:none}body{margin:0;font:16px/20px sans-serif${kind === 'fixed' ? `;padding-top:${REACH.fixed}px` : ''}}
 section,article{box-sizing:border-box;margin:0;display:block}
 </style></head><body>${header}<main id="main">${Object.keys(HEIGHTS).map(section).join('')}</main>
 <script type="module" src="/bridge.js"></script></body></html>`;
@@ -104,9 +107,12 @@ describe.skipIf(!browserInstalled)('showing an element clear of the header that 
   /** The element's top is past the header, by room for the Add button on its edge and not much more, at zoom `scale`. */
   const clearOfHeader = async (id: string, scale = 1) => {
     const { top } = await box(id);
-    expect(top).toBeGreaterThanOrEqual(HEADER + ADD_CLEAR / scale);
-    expect(top).toBeLessThanOrEqual(HEADER + ROOM / scale);
+    expect(top).toBeGreaterThanOrEqual(REACH[kind] + ADD_CLEAR / scale);
+    expect(top).toBeLessThanOrEqual(REACH[kind] + ROOM / scale);
   };
+  /** Notes where the page is each time it scrolls, until `scrolls` reads them back. */
+  const noteScrolls = () => inFrame(`win.__ys = []; win.onscroll = () => win.__ys.push(win.scrollY);`);
+  const scrolls = () => inFrame<number[]>(`win.onscroll = null; return win.__ys;`);
 
   const use = async (next: Kind) => {
     if (kind !== next) await load(next);
@@ -125,6 +131,7 @@ describe.skipIf(!browserInstalled)('showing an element clear of the header that 
   it('shows a section taller than the frame from Layers with its top below a published header', async () => {
     await use('published');
     await send('track', { selected: sel('clients'), hovered: null });
+    await noteScrolls();
     await send('scrollTo', { desc: sel('clients'), show: true });
     await scrolled();
     await clearOfHeader('clients');
@@ -132,6 +139,57 @@ describe.skipIf(!browserInstalled)('showing an element clear of the header that 
     const at = await scrollY();
     await page.waitForTimeout(600);
     expect(await scrollY()).toBe(at);
+    // The browser's own smooth scroll took it there, never put right afterwards, and the padding it scrolled with is gone.
+    const ys = await scrolls();
+    expect(ys.length).toBeGreaterThan(3);
+    expect(ys.every((y, i) => i === 0 || y >= ys[i - 1])).toBe(true);
+    expect(await inFrame<number>(`return doc.adoptedStyleSheets.length;`)).toBe(0);
+  });
+
+  it('puts a shown section back clear of the header when the page above it changes', async () => {
+    await use('published');
+    await send('track', { selected: sel('clients'), hovered: null });
+    await send('scrollTo', { desc: sel('clients'), show: true });
+    await scrolled();
+    // An image above it turns out smaller than its space: the section rises under the header.
+    await inFrame(`doc.getElementById('about').style.height = '250px';`);
+    await expect.poll(async () => (await box('clients')).top, { timeout: 2000 }).toBeGreaterThanOrEqual(REACH.published + ADD_CLEAR);
+    await clearOfHeader('clients');
+    await inFrame(`doc.getElementById('about').style.height = '${HEIGHTS.about}px';`);
+  });
+
+  it('settles on one place under a header that shows only once the page is scrolled down', async () => {
+    await use('published');
+    // The site's header publishes what it covers only past 1000px down the page, as one that slides in might.
+    await inFrame(
+      `win.__offset = () => doc.documentElement.style.setProperty('--so-header-offset', win.scrollY >= 1000 ? '${REACH.published}px' : '0px');
+       win.addEventListener('scroll', win.__offset); win.__offset();`
+    );
+    try {
+      await send('track', { selected: sel('clients'), hovered: null });
+      await send('scrollTo', { desc: sel('clients'), show: true });
+      await scrolled();
+      const at = await scrollY();
+      for (let i = 0; i < 3; i++) {
+        await page.waitForTimeout(200);
+        expect(await scrollY()).toBe(at);
+      }
+      expect((await box('clients')).top).toBeGreaterThanOrEqual(REACH.published + ADD_CLEAR);
+    } finally {
+      await inFrame(
+        `win.removeEventListener('scroll', win.__offset); doc.documentElement.style.setProperty('--so-header-offset', '${REACH.published}px');`
+      );
+    }
+  });
+
+  it('says a section right under the header shows on the first screen, and one further down does not', async () => {
+    await use('published');
+    await inFrame(`win.scrollTo({ top: 400, behavior: 'instant' });`);
+    for (const node of ['hero', 'clients']) await send('placeAtTop', { key: node, desc: sel(node) });
+    const fits = (key: string) =>
+      page.evaluate<boolean | undefined>(`window.replies.find((m) => m.type === 'placeAtTop' && m.payload.key === '${key}')?.payload.fits`);
+    await expect.poll(() => fits('hero')).toBe(true);
+    await expect.poll(() => fits('clients')).toBe(false);
   });
 
   it('keeps the room below the header at the editor’s size when the canvas is zoomed out', async () => {
@@ -149,10 +207,11 @@ describe.skipIf(!browserInstalled)('showing an element clear of the header that 
     await send('scrollTo', { desc: sel('about') });
     await scrolled();
     const { top, bottom } = await box('about');
-    expect(top).toBeGreaterThanOrEqual(HEADER + ADD_CLEAR);
     expect(bottom).toBeLessThanOrEqual(FRAME_H);
-    // Centred there: as much room under it as over it, past the header.
-    expect(Math.abs(FRAME_H - bottom - (top - HEADER))).toBeLessThanOrEqual(ADD_CLEAR + 8);
+    // Centred there: as much room under it as over it, past the header and the room kept under the header.
+    const over = top - REACH.published - (FRAME_H - bottom);
+    expect(over).toBeGreaterThanOrEqual(ADD_CLEAR - 1);
+    expect(over).toBeLessThanOrEqual(ROOM + 1);
   });
 
   it('scrolls a section whose top is under the header, though the rest of it shows', async () => {
@@ -162,7 +221,7 @@ describe.skipIf(!browserInstalled)('showing an element clear of the header that 
     await send('track', { selected: sel('about'), hovered: null });
     await send('scrollTo', { desc: sel('about') });
     await scrolled();
-    expect((await box('about')).top).toBeGreaterThanOrEqual(HEADER + ADD_CLEAR);
+    expect((await box('about')).top).toBeGreaterThanOrEqual(REACH.published + ADD_CLEAR);
   });
 
   it('leaves a section that shows clear of the header where it is', async () => {
@@ -176,8 +235,9 @@ describe.skipIf(!browserInstalled)('showing an element clear of the header that 
     expect(await scrollY()).toBe(before);
   });
 
-  it('leaves the page at its top for its first section, right under the header', async () => {
+  it('takes the page to its top for its first section, right under the header', async () => {
     await use('published');
+    await inFrame(`win.scrollTo({ top: 300, behavior: 'instant' });`);
     await send('track', { selected: sel('hero'), hovered: null });
     await send('scrollTo', { desc: sel('hero'), show: true });
     await scrolled();
@@ -213,7 +273,7 @@ describe.skipIf(!browserInstalled)('showing an element clear of the header that 
       await send('track', { selected: sel('clients'), hovered: null });
       await send('scrollTo', { desc: sel('clients'), show: true });
       await scrolled();
-      expect(Math.round((await box('clients')).top)).toBe(30 + HEADER + 40);
+      expect(Math.round((await box('clients')).top)).toBe(30 + REACH.published + 40);
       const at = await scrollY();
       await page.waitForTimeout(600);
       expect(await scrollY()).toBe(at);
@@ -236,6 +296,26 @@ describe.skipIf(!browserInstalled)('showing an element clear of the header that 
       await scrolled();
       expect(Math.round((await box('card')).top)).toBe(152);
       expect(await paddingTop()).toBe('152px');
+    });
+  });
+
+  it('works out a site’s own scroll padding given as a calculation', async () => {
+    await use('published');
+    await withCss('html{scroll-padding-top:calc(25% + 12px)}', async () => {
+      await send('track', { selected: sel('clients'), hovered: null });
+      await send('scrollTo', { desc: sel('clients'), show: true });
+      await scrolled();
+      expect(Math.round((await box('clients')).top)).toBe(FRAME_H / 4 + 12);
+    });
+  });
+
+  it('shows from its top a section the site’s own padding at the foot leaves too little room to centre', async () => {
+    await use('published');
+    await withCss('html{scroll-padding-bottom:120px}', async () => {
+      await send('track', { selected: sel('about'), hovered: null });
+      await send('scrollTo', { desc: sel('about'), show: true });
+      await scrolled();
+      await clearOfHeader('about');
     });
   });
 
@@ -274,7 +354,7 @@ describe.skipIf(!browserInstalled)('showing an element clear of the header that 
       await send('scrollTo', { desc: sel('slide'), show: true });
       await scrolled();
       expect(await inFrame<number>(`return doc.getElementById('track').scrollLeft;`)).toBe(400);
-      expect((await box('slide')).top).toBeGreaterThanOrEqual(HEADER + ADD_CLEAR);
+      expect((await box('slide')).top).toBeGreaterThanOrEqual(REACH.published + ADD_CLEAR);
     } finally {
       await inFrame(`doc.getElementById('track').remove();`);
     }
