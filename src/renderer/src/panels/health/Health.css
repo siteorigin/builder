@@ -773,7 +773,7 @@
     margin-bottom: 2px;
   }
   /* A choice with no version to show (removing a deleted component) puts its button level with the other's. */
-  .health-choices.compared > .health-choice:not(:has(> .version-pane)) > :first-child {
+  .health-choices.compared > .health-choice:not(:has(> .version-pane)) > .btn:first-child {
     grid-row: 3;
   }
   /* A refusal beside a choice takes a fifth row, in both cards. */
@@ -794,7 +794,7 @@
   .health-choices.compared:has(.version-fields):has(.code-view) > .health-choice.view-only > span {
     grid-row: 4 / 6;
   }
-  .health-choices.compared:has(.version-fields):has(.code-view) > .health-choice:not(:has(> .version-pane)) > :first-child {
+  .health-choices.compared:has(.version-fields):has(.code-view) > .health-choice:not(:has(> .version-pane)) > .btn:first-child {
     grid-row: 4;
   }
   .health-choice.view-only {
