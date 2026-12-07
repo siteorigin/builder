@@ -1117,10 +1117,20 @@ export class ProjectLifecycle {
       const seed = !!starterOption?.kit || starterOption?.id === 'blank';
       const hidden = seed && !!(await loadSettings().catch(() => null))?.getStartedHidden;
       const colorIds = (findTheme(staged.state.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
+      // The kit may have gone from an updated catalogue meanwhile: the site as made is then the measure.
+      const baseTokens = seed
+        ? (() => {
+            try {
+              return starterBaseTokens(staged.state, opts.starter);
+            } catch {
+              return staged.state.tokens;
+            }
+          })()
+        : staged.state.tokens;
       const firstSteps = seed
         ? {
             firstSteps: {
-              start: firstStepsStart(staged.state, colorIds, starterBaseTokens(staged.state, opts.starter)),
+              start: firstStepsStart(staged.state, colorIds, baseTokens),
               ...(hidden ? { hidden: true } : {})
             }
           }
