@@ -43,6 +43,9 @@ export type ShortcutId =
   | 'copy'
   | 'paste'
   | 'duplicate'
+  | 'wrap'
+  | 'ungroup'
+  | 'delete'
   | 'moveUp'
   | 'moveDown'
   | 'stepOut'
@@ -149,10 +152,10 @@ function referenceSource(platform: string, askAi: string): { title: string; rows
         named('copy', 'Copy', ['⌘C']),
         named('paste', 'Paste', ['⌘V']),
         named('duplicate', 'Duplicate', ['⌘D']),
-        row('Wrap in a Stack', ['⌘G']),
-        row('Ungroup', ['⇧⌘G']),
+        named('wrap', 'Wrap in a Stack', ['⌘G']),
+        named('ungroup', 'Ungroup', ['⇧⌘G']),
         each('Move up or down', ['⇧⌘↑', '⇧⌘↓'], ['moveUp', 'moveDown']),
-        row('Delete', ['⌫']),
+        named('delete', 'Delete', ['⌫']),
         named('stepOut', 'Step out of the selection', ['Esc'])
       ]
     },
