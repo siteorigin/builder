@@ -172,6 +172,11 @@ export interface HostingEnvState {
   problem: string;
   /** Read again at the author's word (Try again), and not answered yet. */
   reading?: boolean;
+  /**
+   * A read of them under way, whatever asked for it (#4729): the window coming back into focus, a change made here, a
+   * publish's own check. What the rows say is the last read's until it answers, so they say it is being checked.
+   */
+  checking?: boolean;
   /** What a browser sign-in lacks to read them (#2637), when that is why. */
   need: HostingPermissionNeed | null;
   /** The variable being set on, or removed from (`removing`), the host now. */
@@ -274,6 +279,11 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   latest.current = variables;
   const [problem, setProblem] = useState('');
   const [reading, setReading] = useState(false);
+  // The number of the read under way, or 0: each read clears only its own, so one overtaken by a later read leaves that
+  // one's mark (#4729).
+  const [checking, setChecking] = useState(0);
+  const startChecking = useCallback((n: number) => setChecking(n), []);
+  const doneChecking = useCallback((n: number) => setChecking((c) => (c === n ? 0 : c)), []);
   const [need, setNeed] = useState<HostingPermissionNeed | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -342,11 +352,23 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
       setSetup({ at: r.setup, names: r.names });
       setProblem('');
       setNeed(null);
+      // No app of the site's there to hold them (a web server's deleted in cPanel, #4729): nothing set or removed from
+      // here is said to stay so. Where the host can't be asked at all (cPanel), nothing was found either way.
+      if (r.setup === 'publish-first') setChanged((c) => (c.key === at ? { key: at, names: [], removed: [] } : c));
     } else if (r?.ok === true && 'variables' in r && Array.isArray(r.variables)) {
-      setVariables(r.variables);
+      const read = r.variables;
+      setVariables(read);
       setSetup(null);
       setProblem('');
       setNeed(null);
+      // What was set or removed from here and the host has otherwise now (changed outside SiteOrigin Builder, #4729)
+      // is no longer said to stay so. One the read doesn't list is left as it is.
+      const has = (name: string, host: boolean) => read.some((v) => v.name === name && v.host === host);
+      setChanged((c) =>
+        c.key === at && (c.names.some((name) => has(name, false)) || c.removed.some((name) => has(name, true)))
+          ? { key: at, names: c.names.filter((name) => !has(name, false)), removed: c.removed.filter((name) => !has(name, true)) }
+          : c
+      );
     } else {
       setProblem(
         (r && !r.ok && typeof r.message === 'string' && r.message) ||
@@ -375,17 +397,20 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
       const mine = { sig, n, at: Date.now() };
       flight.current = mine;
       if (!joining) setReading(true);
+      startChecking(n);
       void readEnv(kind, at).then((r) => {
         if (flight.current === mine) flight.current = null;
         if (n === reads.current) setReading(false);
+        doneChecking(n);
         return apply(at, n, r);
       });
     },
-    [apply]
+    [apply, startChecking, doneChecking]
   );
 
   // A new target or project starts again: nothing it said of another is kept.
   useEffect(() => {
+    setChecking(0);
     setVariables(null);
     setSetup(null);
     setProblem('');
@@ -405,6 +430,16 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
     window.addEventListener('focus', again);
     return () => window.removeEventListener('focus', again);
   }, [key, refresh]);
+
+  // Asked for again while open (#4729), as a dialog opened afresh reads them: afresh, never joining a read that may
+  // have been asked before. A change being made or a publish reads them itself once it is done.
+  const askedAgain = useStore((s) => s.publishAskedAgain);
+  const askedSeen = useRef(askedAgain);
+  useEffect(() => {
+    if (askedAgain === askedSeen.current) return;
+    askedSeen.current = askedAgain;
+    if (key && !savingNow.current && !busy.current) refresh();
+  }, [askedAgain, key, refresh]);
 
   const set = useCallback(
     async (request: { name: string } & ({ source: 'entered'; value: string } | { source: 'local' })): Promise<EnvSetOutcome> => {
@@ -584,7 +619,9 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
       let r: EnvRead | null = null;
       for (let tries = 0; tries < 2; tries++) {
         const n = ++reads.current;
+        startChecking(n);
         r = await readEnv(kind, at);
+        doneChecking(n);
         if (apply(at, n, r)) break;
         r = null;
         if (!mounted.current || stopping.current || live.current !== at) break;
@@ -649,7 +686,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
       });
       return answer === true && live.current === at;
     },
-    [apply, host]
+    [apply, host, startChecking, doneChecking]
   );
 
   // A question still open when the dialog goes, or the target changes, is taken back unanswered.
@@ -674,6 +711,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   const ours = !!scope && changed.key === scope;
   return {
     reading: active && reading,
+    checking: active && checking !== 0,
     active,
     review,
     host,
@@ -737,8 +775,18 @@ async function confirmLocal(r: EnvRead | null, key: string, still: () => boolean
 export const localMissingTitle = (names: readonly string[]): string =>
   names.length === 1 ? `${names[0]} has no value on this computer` : `${names.length} public variables have no value on this computer`;
 
-/** Where a variable is set, in words with their mark: a value the host lacks is what to look for, so it is drawn louder. */
-function EnvPlaceLine({ place, host, also }: { place: EnvPlace; host: string; also?: string }) {
+/**
+ * Where a variable is set, in words with their mark: a value the host lacks is what to look for, so it is drawn louder.
+ * While the host is being read again (`checking`, #4729), the last read's answer may be gone, so it says that instead.
+ */
+function EnvPlaceLine({ place, host, also, checking }: { place: EnvPlace; host: string; also?: string; checking?: boolean }) {
+  if (checking)
+    return (
+      <span className="publish-env-place is-checking" data-testid="publish-env-place">
+        <Spinner decorative />
+        <span>Checking…</span>
+      </span>
+    );
   return (
     <span className={`publish-env-place is-${place}`} data-testid="publish-env-place">
       {place === 'host' ? <CircleCheck aria-hidden /> : <TriangleAlert aria-hidden />}
@@ -935,6 +983,7 @@ function EnvRow({
       data-testid="publish-env-row"
       data-name={variable.name}
       data-place={place}
+      data-checking={env.checking || undefined}
       data-missing={envMissing('host', variable) || undefined}
     >
       <div className="publish-env-head">
@@ -948,6 +997,7 @@ function EnvRow({
           <EnvPlaceLine
             place={place}
             host={env.host}
+            checking={env.checking}
             also={place === 'host' && variable.local ? 'in .env' : place === 'local' ? 'in .env' : undefined}
           />
         </div>
@@ -1251,29 +1301,36 @@ export function PublishEnvSection({ env, disabled }: { env: HostingEnvState; dis
           !env.problem &&
           !!variables?.length && (
             <>
-              <p className="publish-env-intro">
-                {variables.length === 1 ? 'The site’s code reads this one' : 'The site’s code reads these'}
-                {lacking > 0 ? (
-                  <>
-                    :{' '}
-                    <strong>
-                      {variables.length === 1
-                        ? 'it isn’t'
-                        : lacking === variables.length
-                          ? 'none are'
-                          : lacking === 1
-                            ? 'one isn’t'
-                            : `${lacking} aren’t`}
-                    </strong>{' '}
-                    on {host} yet
-                  </>
-                ) : (
-                  <>
-                    : <strong>{variables.length === 1 ? 'it is set' : 'all are set'}</strong> on {host}
-                  </>
-                )}
-                . Values stay hidden once entered.
-              </p>
+              {/* What the last read found may be gone (#4729): while the host is read again, that is what is said. */}
+              {env.checking ? (
+                <p className="publish-env-intro" data-testid="publish-env-checking">
+                  <HostStatus busy={`Checking ${host}…`} />
+                </p>
+              ) : (
+                <p className="publish-env-intro">
+                  {variables.length === 1 ? 'The site’s code reads this one' : 'The site’s code reads these'}
+                  {lacking > 0 ? (
+                    <>
+                      :{' '}
+                      <strong>
+                        {variables.length === 1
+                          ? 'it isn’t'
+                          : lacking === variables.length
+                            ? 'none are'
+                            : lacking === 1
+                              ? 'one isn’t'
+                              : `${lacking} aren’t`}
+                      </strong>{' '}
+                      on {host} yet
+                    </>
+                  ) : (
+                    <>
+                      : <strong>{variables.length === 1 ? 'it is set' : 'all are set'}</strong> on {host}
+                    </>
+                  )}
+                  . Values stay hidden once entered.
+                </p>
+              )}
               <Disclosure className="publish-env-how" summary="How variables work" testId="publish-env-how">
                 <p className="publish-env-intro">
                   SiteOrigin Builder only says where each one is set

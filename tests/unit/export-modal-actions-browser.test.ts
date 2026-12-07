@@ -78,9 +78,9 @@ const ENTRY = [
   'window.__holdEdits = () => { let release; const held = new Promise((r) => (release = r)); const gone = registerFlush(() => held); return () => (release(), gone()); };',
   // The project changed meanwhile (by a collaborator, say), for a test to send.
   // Publish changes from the toolbar (#2650), the dialog opened at what it found, and Open details' kept outcome.
-  `import { publishChanges } from ${renderer('lib/publish-changes')};`,
+  `import { openPublishDialog, publishChanges } from ${renderer('lib/publish-changes')};`,
   `import { keepOutcome } from ${renderer('lib/hosting-run')};`,
-  'window.__publishChanges = publishChanges; window.__keepOutcome = keepOutcome; window.__store = useStore;',
+  'window.__publishChanges = publishChanges; window.__openPublishDialog = openPublishDialog; window.__keepOutcome = keepOutcome; window.__store = useStore;',
   'window.__reopenAt = (focus) => { draw(false); flushSync(() => useStore.setState({ modal: { kind: "export", focus } })); draw(true); };',
   'window.__setOpening = (workspaceKey) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, workspaceKey } })));',
   'window.__setProject = (state) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state, revision: s.snapshot.revision + 1 } })));',
@@ -6530,6 +6530,84 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await row('API_KEY').getByRole('button', { name: 'Save on your web server' }).click();
       await expect.poll(() => row('API_KEY').getAttribute('data-place')).toBe('host');
       await expect.poll(() => row('MAIL_KEY').getByTestId('publish-env-notice').count()).toBe(0);
+    });
+
+    it('says the app’s variables are being checked while it is read again, and stops saying one set here stays set once the app is gone (#4729)', async () => {
+      await open({ state: full(), setup: `${APP} window.__env = [{ name: 'API_KEY', host: false, local: false }];` });
+      await expect.poll(() => row('API_KEY').getAttribute('data-place')).toBe('none');
+      await row('API_KEY').getByRole('button', { name: 'Set value API_KEY' }).click();
+      await row('API_KEY').getByLabel('Value for API_KEY on your web server').fill('api-secret');
+      await row('API_KEY').getByRole('button', { name: 'Save on your web server' }).click();
+      await expect
+        .poll(() => page.getByTestId('publish-env-changed').innerText())
+        .toBe('API_KEY was set on your web server from this dialog, and stays as set.');
+      await expect.poll(() => row('API_KEY').getAttribute('data-checking')).toBeNull();
+      expect(await row('API_KEY').getByTestId('publish-env-place').innerText()).toBe('Set on your web server');
+
+      // The app deleted in cPanel meanwhile: coming back to the window reads it again, and until the server answers the
+      // row says it is being checked rather than what the last read found. A second focus joins the read under way.
+      const reads = await page.evaluate("window.__calls.filter((c) => c[0] === 'env').length");
+      await page.evaluate('window.__envHold = true; window.dispatchEvent(new Event("focus")); window.dispatchEvent(new Event("focus"))');
+      await expect.poll(() => page.evaluate('(window.__envReads ?? []).length')).toBe(1);
+      expect(await page.evaluate("window.__calls.filter((c) => c[0] === 'env').length")).toBe(reads + 1);
+      await expect.poll(() => row('API_KEY').getAttribute('data-checking')).toBe('true');
+      expect(await row('API_KEY').getByTestId('publish-env-place').innerText()).toBe('Checking…');
+      expect(await section().getByTestId('publish-env-checking').innerText()).toBe('Checking your web server…');
+      expect(await section().getByText('it is set').count()).toBe(0);
+
+      // It finds no app of the site's there: the names alone, with where to set them, and nothing said to stay set.
+      await page.evaluate(
+        "window.__envAnswer = { ok: true, setup: 'publish-first', names: ['API_KEY'] }; window.__envHold = false; window.__envReads.shift()()"
+      );
+      await expect.poll(() => section().getAttribute('data-setup')).toBe('publish-first');
+      expect(await page.getByTestId('publish-env-changed').count()).toBe(0);
+      expect(await row('API_KEY').getAttribute('data-place')).toBeNull();
+    });
+
+    it('stops saying one set or removed here stays so once a read finds the app has it otherwise (#4729)', async () => {
+      await open({
+        state: full(),
+        setup: `${APP} window.__env = [{ name: 'API_KEY', host: true, local: false }, { name: 'MAIL_KEY', host: false, local: false }];`
+      });
+      await expect.poll(() => row('API_KEY').getAttribute('data-place')).toBe('host');
+      await row('API_KEY').getByRole('button', { name: 'Change API_KEY on your web server' }).click();
+      await page.getByRole('menuitem', { name: 'Remove API_KEY from your web server' }).click();
+      await page
+        .getByRole('dialog', { name: 'Remove API_KEY from your web server?' })
+        .getByRole('button', { name: 'Remove variable' })
+        .click();
+      await expect.poll(() => row('API_KEY').getAttribute('data-place')).toBe('none');
+      await row('MAIL_KEY').getByRole('button', { name: 'Set value MAIL_KEY' }).click();
+      await row('MAIL_KEY').getByLabel('Value for MAIL_KEY on your web server').fill('mail-secret');
+      await row('MAIL_KEY').getByRole('button', { name: 'Save on your web server' }).click();
+      await expect
+        .poll(() => page.getByTestId('publish-env-changed').innerText())
+        .toBe(
+          'MAIL_KEY was set on your web server from this dialog, and stays as set. API_KEY was removed from your web server from this dialog, and stays removed.'
+        );
+      // Changed in cPanel since: MAIL_KEY gone, API_KEY back. A read that says so takes back both claims.
+      await expect.poll(() => row('MAIL_KEY').getAttribute('data-checking')).toBeNull();
+      await page.evaluate('window.__env[0].host = true; window.__env[1].host = false; window.dispatchEvent(new Event("focus"))');
+      await expect.poll(() => row('MAIL_KEY').getAttribute('data-place')).toBe('none');
+      expect(await row('API_KEY').getAttribute('data-place')).toBe('host');
+      expect(await page.getByTestId('publish-env-changed').count()).toBe(0);
+    });
+
+    it('reads the app’s variables again when Publish asks for the dialog while it is open (#4729)', async () => {
+      await open({ state: full(), setup: `${APP} window.__env = [{ name: 'API_KEY', host: true, local: false }];` });
+      await expect.poll(() => row('API_KEY').getAttribute('data-place')).toBe('host');
+      await expect.poll(() => row('API_KEY').getAttribute('data-checking')).toBeNull();
+      const envReads = () => page.evaluate("window.__calls.filter((c) => c[0] === 'env').length");
+      const before = await envReads();
+      // A focus read already on its way may have asked before the app went: asking again doesn't join it.
+      await page.evaluate('window.__envHold = true; window.dispatchEvent(new Event("focus"))');
+      await expect.poll(envReads).toBe(before + 1);
+      await page.evaluate("window.__env[0].host = false; window.__openPublishDialog('env')");
+      await expect.poll(envReads).toBe(before + 2);
+      expect(await page.evaluate('window.__store.getState().modal')).toEqual({ kind: 'export', focus: 'env' });
+      await page.evaluate('window.__envHold = false; window.__envReads.splice(0).forEach((r) => r())');
+      await expect.poll(() => row('API_KEY').getAttribute('data-place')).toBe('none');
+      await expect.poll(() => row('API_KEY').getAttribute('data-checking')).toBeNull();
     });
   });
 

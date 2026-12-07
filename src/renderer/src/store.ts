@@ -829,6 +829,11 @@ export interface State {
    */
   publishOpen: false | 'focus' | 'quiet' | 'inspect';
   /**
+   * Counts the times the Publish dialog was asked for while already open (#4729): its variables section reads the host
+   * again each time, as a dialog opened afresh does.
+   */
+  publishAskedAgain: number;
+  /**
    * The post writer in front with a filled action of its own for the author to take first (#3261 follow-up): Add to next
    * publish on a draft, or the review of text saved elsewhere. The toolbar's Publish then shows outlined, so one action
    * is filled at a time and the order reads: the post first, then the site.
@@ -1178,6 +1183,7 @@ const live = create<State>((set) => ({
   sourceSyncing: null,
   postRead: null,
   publishOpen: false,
+  publishAskedAgain: 0,
   writerPrimary: false,
   notes: null,
   notesOpen: false,
