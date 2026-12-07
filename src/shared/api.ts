@@ -279,6 +279,9 @@ export type SettingsPatch = Omit<Partial<AppSettings>, 'ai' | 'shortcuts'> & {
  * A request to describe a library image for its alt text (#4262). Only a small copy of the picture, the language and
  * the context given here are sent to the model; nothing else from the project is. The project is never changed.
  */
+/** The most characters of the text around a placement the describer's model is given. */
+export const NEARBY_TEXT_LIMIT = 1000;
+
 export interface DescribeImageRequest {
   /** The caller's own ID for the request, which cancelDescribeImage names. */
   requestId: string;
@@ -288,6 +291,12 @@ export interface DescribeImageRequest {
   assetId: string;
   /** The page the picture is placed on: the description is written in its language (otherwise the site's), and its title is context. */
   pageId?: string;
+  /**
+   * Instead of a page, the collection the picture is placed in (an entry's image, a collection's layout): the description
+   * is written in the collection's language, and the entry's title, when `entryId` names one, is context.
+   */
+  collectionId?: string;
+  entryId?: string;
   /** Context for the model: the title of what the picture is placed in (the page's own when omitted), and the text around it. */
   context?: { pageTitle?: string; nearbyText?: string };
 }

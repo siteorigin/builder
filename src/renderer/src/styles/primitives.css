@@ -2715,4 +2715,75 @@
     resize: none;
     outline: none;
   }
+  /* Write with AI on an image's alt text (#4268): as small as the label it sits beside, and its notes under the field. */
+  .alt-ai-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .alt-ai-btn svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+  }
+  .alt-ai-btn:disabled {
+    color: var(--text-3);
+    text-decoration: none;
+    cursor: default;
+  }
+  .alt-ai-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    font-size: 12px;
+    color: var(--text-2);
+    min-width: 0;
+  }
+  .alt-ai-note > span:first-child:not(.alt-ai-progress, .alt-ai-label) {
+    flex: 1 1 100%;
+    overflow-wrap: anywhere;
+  }
+  .alt-ai-progress {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 2px solid var(--border-strong);
+    border-top-color: var(--accent);
+    animation: spin 700ms linear infinite;
+    flex: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .alt-ai-progress {
+      animation-duration: 2s;
+    }
+  }
+  .alt-ai-offer {
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+  }
+  .alt-ai-label {
+    flex: 1 1 100%;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .alt-ai-text {
+    flex: 1 1 100%;
+    margin: 0;
+    color: var(--text);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .alt-ai-acts {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .alt-ai-problem > span:first-child {
+    color: var(--text);
+  }
 }

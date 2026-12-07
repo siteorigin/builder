@@ -20,6 +20,8 @@ import { CodePartInspector } from './inspector/code-part';
 import { SlotInspector } from './inspector/slot';
 import { InstanceInspector } from './inspector/instance';
 import { PrimitiveInspector } from './inspector/primitive';
+import { ImagePlaceContext } from '../components/AltWriter';
+import { placementRequest } from '../lib/image-placement';
 
 export function Inspector() {
   useFocusRecovery();
@@ -169,20 +171,29 @@ function InspectorBody() {
         <DefinitionOverview state={st} def={editingDef} nested />
       </div>
     );
+  // An image field's description is written for the placement the selection is in, on the page shown (#4268).
+  const at = selection;
+  const place = (itemId?: string) => {
+    const s = useStore.getState();
+    const now = s.snapshot?.state;
+    return now ? placementRequest(now, at.owner, at.instancePath[0] ?? at.nodeId, itemId, s.pageId) : null;
+  };
   return (
     <div className="panel-body insp" key={JSON.stringify(selection)}>
       {lock && <LockNotice state={st} selection={selection} lock={lock} />}
-      <div className={lock ? 'insp-locked' : 'insp-open'} inert={!!lock || undefined}>
-        {definitionMode && selection.instancePath.length === 1 && r.def?.id === definitionMode.definitionId ? (
-          <DefinitionNodeInspector state={st} def={r.def} node={r.node} tokens={tokens} />
-        ) : !selection.instancePath.length && r.node.kind === 'instance' ? (
-          <InstanceInspector state={st} owner={selection.owner} node={r.node} tokens={tokens} selection={selection} />
-        ) : selection.instancePath.length ? (
-          <PartInspector state={st} selection={selection} tokens={tokens} />
-        ) : (
-          <PrimitiveInspector state={st} owner={selection.owner} node={r.node} tokens={tokens} selection={selection} />
-        )}
-      </div>
+      <ImagePlaceContext.Provider value={place}>
+        <div className={lock ? 'insp-locked' : 'insp-open'} inert={!!lock || undefined}>
+          {definitionMode && selection.instancePath.length === 1 && r.def?.id === definitionMode.definitionId ? (
+            <DefinitionNodeInspector state={st} def={r.def} node={r.node} tokens={tokens} />
+          ) : !selection.instancePath.length && r.node.kind === 'instance' ? (
+            <InstanceInspector state={st} owner={selection.owner} node={r.node} tokens={tokens} selection={selection} />
+          ) : selection.instancePath.length ? (
+            <PartInspector state={st} selection={selection} tokens={tokens} />
+          ) : (
+            <PrimitiveInspector state={st} owner={selection.owner} node={r.node} tokens={tokens} selection={selection} />
+          )}
+        </div>
+      </ImagePlaceContext.Provider>
     </div>
   );
 }

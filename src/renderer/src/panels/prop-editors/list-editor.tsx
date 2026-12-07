@@ -7,6 +7,7 @@ import { getState, useStore, toast } from '../../store';
 import type { ListPlace } from '../../lib/reveal';
 import { Tooltip } from '../../components/Tooltip';
 import { RequiredMark, missingNote, DisclosureMark, FieldHome } from '../../components/ui';
+import { ImagePlaceItem } from '../../components/AltWriter';
 import { refusedWithin } from '../../lib/pending';
 import { announcementText } from '../../lib/announce';
 import {
@@ -815,35 +816,37 @@ export function ListEditor({
                         const note = noteOf(key);
                         const editor = (
                           <FieldHome key={key} part={`item:${it.id}:${key}`} alive={itemAlive?.(it.id, key)}>
-                            <ScalarField
-                              schema={fs as ScalarPropSchema}
-                              label={label}
-                              value={Object.hasOwn(it, key) ? it[key] : (fs as { default?: unknown }).default}
-                              onChange={(v, edit) => L({ kind: 'field', itemId: it.id, field: key, value: v, edit })}
-                              read={read && (() => readItemField(read(), it.id, key))}
-                              state={state}
-                              hint={
-                                // A page card's picture says where it comes from, and then that it has a focus point of its own.
-                                note?.hint && teaser?.hint ? (
-                                  <>
-                                    {teaser.hint} {note.hint}
-                                  </>
-                                ) : (
-                                  (note?.hint ?? teaser?.hint)
-                                )
-                              }
-                              placeholder={teaser?.placeholder}
-                              error={refused?.({ itemId: it.id, field: key }) ?? note?.error}
-                              action={note?.action}
-                              onLive={fs.type === 'string' ? reveal.typed(key) : undefined}
-                              onRevert={fs.type === 'string' ? reveal.reverted(key) : undefined}
-                              notedBy={
-                                linkPairs?.some((p) => p.link === key && contactMismatch(it[p.text], it[p.link]))
-                                  ? `contact-${it.id}-${key}`
-                                  : undefined
-                              }
-                              everywhere={everywhere}
-                            />
+                            <ImagePlaceItem.Provider value={it.id}>
+                              <ScalarField
+                                schema={fs as ScalarPropSchema}
+                                label={label}
+                                value={Object.hasOwn(it, key) ? it[key] : (fs as { default?: unknown }).default}
+                                onChange={(v, edit) => L({ kind: 'field', itemId: it.id, field: key, value: v, edit })}
+                                read={read && (() => readItemField(read(), it.id, key))}
+                                state={state}
+                                hint={
+                                  // A page card's picture says where it comes from, and then that it has a focus point of its own.
+                                  note?.hint && teaser?.hint ? (
+                                    <>
+                                      {teaser.hint} {note.hint}
+                                    </>
+                                  ) : (
+                                    (note?.hint ?? teaser?.hint)
+                                  )
+                                }
+                                placeholder={teaser?.placeholder}
+                                error={refused?.({ itemId: it.id, field: key }) ?? note?.error}
+                                action={note?.action}
+                                onLive={fs.type === 'string' ? reveal.typed(key) : undefined}
+                                onRevert={fs.type === 'string' ? reveal.reverted(key) : undefined}
+                                notedBy={
+                                  linkPairs?.some((p) => p.link === key && contactMismatch(it[p.text], it[p.link]))
+                                    ? `contact-${it.id}-${key}`
+                                    : undefined
+                                }
+                                everywhere={everywhere}
+                              />
+                            </ImagePlaceItem.Provider>
                           </FieldHome>
                         );
                         return itemField ? <Fragment key={key}>{itemField(it, key, editor)}</Fragment> : editor;

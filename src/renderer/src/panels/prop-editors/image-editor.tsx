@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useRef, useState, useEffect } from 'react';
+import { type ReactNode, useContext, useId, useRef, useState, useEffect } from 'react';
 import { ImageOff, Image as ImageIcon, TriangleAlert, ImagePlus, Upload } from 'lucide-react';
 import type { ProjectState, ImageValue } from '@shared/types';
 import { copiesWrong } from '@shared/api';
@@ -15,6 +15,7 @@ import { missingKey } from '../ImagesPicker';
 import { chosen, labels } from './asset-labels';
 import { MOVE_PENDING_MS, type FieldAction } from './shared';
 import { ImageBrowser } from './image-browser';
+import { ImagePlaceContext, ImagePlaceItem, useAltWriter } from '../../components/AltWriter';
 
 /**
  * A site-level image that carries no description: the browser tab icon (shown square) or the picture shown when
@@ -305,6 +306,27 @@ export function ImageEditor({
           ? 'Some of its smaller copies are damaged in the project folder.'
           : 'Some of its smaller copies are not in the project folder.'
       : null;
+  // Write with AI beside the description (#4268), where the field knows its placement: not for a decorative picture,
+  // one whose description says nothing here, or a field that can't be changed (locked, a live session's copy editor).
+  const place = useContext(ImagePlaceContext);
+  const itemId = useContext(ImagePlaceItem);
+  const altAi = useAltWriter({
+    now: () => ({
+      assetId: latest.current.assetId,
+      alt: latest.current.alt,
+      decorative: !!latest.current.decorative,
+      typing: !!typedOn.current
+    }),
+    write: (alt) => {
+      setCarried(false);
+      onChange({ ...latest.current, alt });
+    },
+    decorate: () => onChange({ ...latest.current, decorative: true }),
+    request: () => place?.(itemId) ?? null,
+    field: `${field}\u0000${v.assetId ?? ''}`,
+    name: title ? `${title} description` : 'Image description',
+    hidden: !place || !details || !asset || !!why || !!v.decorative || locked || !!copyOnly
+  });
   // Remove takes its own button away: focus that was on it goes to the chooser once the image is gone.
   const removedAt = useRef(0);
   useEffect(() => {
@@ -472,6 +494,7 @@ export function ImageEditor({
       {details && !why && !v.decorative && (
         <Field
           label="Alt text"
+          action={altAi.action}
           hint={
             carried ? (
               // The problem under the field, and its one repair under that: not a box of its own inside the card.
@@ -513,6 +536,7 @@ export function ImageEditor({
           />
         </Field>
       )}
+      {details && !why && !v.decorative && altAi.panel}
       {details && !why && !v.decorative && carried && (
         <button
           type="button"
