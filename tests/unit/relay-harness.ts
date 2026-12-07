@@ -8,8 +8,9 @@ import { request as httpRequest } from 'node:http';
 import { Readable } from 'node:stream';
 import { generateHostKeyPair, previewHostLabel, signHostChallenge, toBase64Url, type HostKeyPair } from '../../src/shared/live/crypto';
 import type { SessionDuration } from '../../src/shared/live/expiry';
-import { PREVIEW_CHUNK_BYTES, type GuestRole } from '../../src/shared/live/limits';
+import { LIVE_PROTOCOL_VERSION, PREVIEW_CHUNK_BYTES, type GuestRole } from '../../src/shared/live/limits';
 import { encodeFrame, type Direction, type Frame, type FrameOf } from '../../src/shared/live/messages';
+import { KEEPALIVE_INTERVAL_MS, KEEPALIVE_PING } from '../../src/shared/live/keepalive';
 import { previewChunkCost } from '../../src/shared/live/preview';
 import { PREVIEW_ADMISSION_PATH, roomPreviewOrigin } from '../../src/shared/live/relay-url';
 
@@ -80,6 +81,7 @@ export type RelayVars = Partial<
     | 'HANDSHAKE_TIMEOUT_MS'
     | 'PREVIEW_HEAD_TIMEOUT_MS'
     | 'PREVIEW_IDLE_TIMEOUT_MS'
+    | 'KEEPALIVE_TIMEOUT_MS'
     | 'SESSION_SIGNING_KEY'
     | 'RELAY_ORIGIN',
     string
@@ -327,6 +329,22 @@ export class Peer<In extends Incoming, Out extends Outgoing> {
     this.ws.send(encoded.frame);
   }
 
+  /**
+   * Ping on an interval, as a live host or guest does once it has its place (keepalive.ts), until the socket closes:
+   * a peer a long script keeps open is otherwise taken for dead by the relay.
+   */
+  keepAlive(intervalMs = KEEPALIVE_INTERVAL_MS): void {
+    const timer = setInterval(() => {
+      if (this.closeEvent) return clearInterval(timer);
+      try {
+        this.ws.send(KEEPALIVE_PING);
+      } catch {
+        clearInterval(timer);
+      }
+    }, intervalMs);
+    timer.unref?.();
+  }
+
   /** Send raw text or bytes, as a misbehaving peer would. */
   sendRaw(data: string | Uint8Array<ArrayBuffer>): void {
     this.ws.send(data);
@@ -407,7 +425,7 @@ export async function openRoom(
   const host = await relay.socket<'relay-to-host', 'host-to-relay'>('/ws/host', { 'cf-connecting-ip': options.ip ?? randomAddress() });
   host.send('host-to-relay', {
     type: 'room:create',
-    version: 3,
+    version: LIVE_PROTOCOL_VERSION,
     publicKey: keys.publicKey,
     duration: options.duration ?? '2h',
     projectName: options.projectName ?? 'Test site'
@@ -425,7 +443,7 @@ export async function reconnectHost(
   headers: Record<string, string> = {}
 ): Promise<{ host: HostPeer; ready: Frame<'relay-to-host', 'room:ready'> }> {
   const host = await relay.socket<'relay-to-host', 'host-to-relay'>(`/s/${roomId}/ws`, headers);
-  host.send('host-to-relay', { type: 'host:reconnect', version: 3, roomId });
+  host.send('host-to-relay', { type: 'host:reconnect', version: LIVE_PROTOCOL_VERSION, roomId });
   const challenge = await host.next('host:challenge');
   host.send('host-to-relay', {
     type: 'host:proof',
@@ -445,7 +463,7 @@ export interface JoinedGuest {
 /** Ask to join a room as a guest; resolves once the relay says the guest is waiting. */
 export async function joinGuest(relay: Relay, roomId: string, displayName = 'Ann'): Promise<JoinedGuest> {
   const guest = await relay.socket(`/s/${roomId}/ws`);
-  guest.send('guest-to-relay', { type: 'guest:join', version: 3, displayName });
+  guest.send('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName });
   const status = await guest.next('guest:status');
   if (status.status !== 'pending') throw new Error(`Expected to wait in the room, got ${status.status}`);
   return { guest, guestId: status.guestId, resumeToken: status.resumeToken };

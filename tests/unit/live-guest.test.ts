@@ -204,7 +204,7 @@ describe('joining', () => {
     await until(() => g.sockets.length, 'the socket');
     expect(g.socket().url).toBe(`ws://relay.localhost:8787/s/${ROOM}/ws`);
     g.socket().open();
-    expect(g.socket().sent[0]).toEqual({ type: 'guest:join', version: 3, displayName: 'Sarah Lee' });
+    expect(g.socket().sent[0]).toEqual({ type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Sarah Lee' });
     g.socket().receive(pending);
     const result = await joined;
     expect(result.ok && result.state.phase).toBe('waiting');
@@ -892,7 +892,7 @@ describe('keeping its place', () => {
     g.sockets[1].open();
     expect(g.sockets[1].sent[0]).toEqual({
       type: 'guest:join',
-      version: 3,
+      version: LIVE_PROTOCOL_VERSION,
       displayName: 'Sarah Lee',
       resumeToken: 'resume-token-0123456789abcd'
     });
@@ -1699,5 +1699,83 @@ describe('pointers (#4645)', () => {
       { type: 'cursor:update', cursor: null },
       { type: 'cursor:update', cursor: null }
     ]);
+  });
+});
+
+describe('keepalive (#4649)', () => {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const eventually = async (check: () => unknown, what: string) => {
+    for (const end = Date.now() + 5000; Date.now() < end; await wait(5)) if (check()) return;
+    throw new Error(`Timed out waiting for ${what}`);
+  };
+  const presence = { pageId: state.site.homePageId, viewportWidth: 1280, selection: null, previewPath: '/' };
+  const pinged = (socket: FakeSocket) => socket.sent.filter((f) => f.type === 'keepalive:ping').length;
+
+  it('gives up a socket the relay has fallen silent on and takes its place back with its token', async () => {
+    const g = guest({ keepaliveMs: 50, silenceMs: 600 });
+    const joinId = await inRoom(g);
+    const first = g.socket();
+    first.receive({ type: 'presence:changed', participant: { kind: 'host' }, presence });
+    first.receive({ type: 'presence:changed', participant: { kind: 'guest', guestId: 'g-2' }, presence });
+    await eventually(() => pinged(first), 'a ping');
+    // A pong says the socket is alive: well past the silence allowed, it still holds the place.
+    for (let i = 0; i < 14; i++) {
+      await wait(50);
+      first.receive({ type: 'keepalive:pong' });
+    }
+    expect(g.sockets).toHaveLength(1);
+    expect(g.manager.state).toMatchObject({ phase: 'admitted', reconnecting: false });
+    // Then nothing, on a socket that stays open: it is given up, and where the others were is no longer shown.
+    await eventually(() => g.sockets.length === 2, 'the reconnect');
+    expect(first.closedWith).toBe(4000);
+    expect(g.manager.state).toMatchObject({ phase: 'admitted', reconnecting: true, joinId });
+    expect(g.presence.at(-1)).toEqual({ joinId, host: null, guests: {}, activity: {}, hostCursor: null, cursors: {} });
+    g.sockets[1].open();
+    expect(g.sockets[1].sent[0]).toEqual({
+      type: 'guest:join',
+      version: LIVE_PROTOCOL_VERSION,
+      displayName: 'Sarah Lee',
+      resumeToken: 'resume-token-0123456789abcd'
+    });
+    g.sockets[1].receive(admitted());
+    expect(g.manager.state).toMatchObject({ phase: 'admitted', reconnecting: false, joinId });
+    // What the old socket still says changes nothing.
+    first.receive({ type: 'guest:status', status: 'kicked' });
+    first.drop(LIVE_CLOSE_CODES.REPLACED);
+    expect(g.manager.state).toMatchObject({ phase: 'admitted', reconnecting: false, joinId });
+  });
+
+  it('watches a guest still waiting to be let in, each socket of its own, and stops once it leaves', async () => {
+    const g = guest({ keepaliveMs: 20, silenceMs: 120 });
+    const joined = g.manager.join({ inviteLink: INVITE, displayName: 'Sarah' });
+    await until(() => g.sockets.length, 'the socket');
+    g.socket().open();
+    g.socket().receive(pending);
+    expect((await joined).ok).toBe(true);
+    await eventually(() => g.sockets.length === 2, 'the reconnect');
+    expect(g.sockets[0].closedWith).toBe(4000);
+    expect(g.manager.state.phase).toBe('waiting');
+    // The new socket is watched once it has its place again.
+    g.sockets[1].open();
+    g.sockets[1].receive(pending);
+    await eventually(() => pinged(g.sockets[1]), 'a ping on the new socket');
+    g.manager.leave();
+    const sent = g.sockets[1].sent.length;
+    await wait(200);
+    expect(g.sockets).toHaveLength(2);
+    expect(g.sockets[1].sent.length).toBe(sent);
+  });
+
+  it('forgets where the host was once the relay says it is away, or on a connection that replaced its old one', async () => {
+    const g = guest();
+    const joinId = await inRoom(g);
+    g.socket().receive({ type: 'host:availability', connected: true });
+    for (const next of [false, true]) {
+      g.socket().receive({ type: 'presence:changed', participant: { kind: 'host' }, presence });
+      expect(g.presence.at(-1)).toMatchObject({ host: presence });
+      g.socket().receive({ type: 'host:availability', connected: next });
+      expect(g.presence.at(-1)).toEqual({ joinId, host: null, guests: {}, activity: {}, hostCursor: null, cursors: {} });
+      if (!next) g.socket().receive({ type: 'host:availability', connected: true });
+    }
   });
 });

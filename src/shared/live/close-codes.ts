@@ -26,7 +26,9 @@ export const LIVE_CLOSE_CODES = {
    * There is no room at this address: it never existed, or it has ended. Said by closing the socket rather than by
    * refusing it, as a WebSocket client is never told why its upgrade was refused (#4209).
    */
-  NO_ROOM: 4007
+  NO_ROOM: 4007,
+  /** The socket went silent past the keepalive timeout (keepalive.ts): taken for dead, its place kept for its grace. */
+  UNRESPONSIVE: 4008
 } as const;
 
 export type LiveCloseCode = (typeof LIVE_CLOSE_CODES)[keyof typeof LIVE_CLOSE_CODES];

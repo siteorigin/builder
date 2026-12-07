@@ -91,6 +91,10 @@ export interface SocketAttachment {
   nonce?: string;
   /** Whose socket a `guest` socket is. */
   guestId?: string;
+  /** When the socket was established (`host` or `guest`): its silence is counted from here until it says anything. */
+  since?: number;
+  /** When it last sent a frame, as last written (session-room.ts heard): what it said is known after hibernation. */
+  heard?: number;
 }
 
 /** The storage key the room is kept under (see RoomSnapshot). */

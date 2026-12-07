@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { LIVE_CLOSE_CODES, type LiveCloseCode } from '../../src/shared/live/close-codes';
 import { newNonce, verifyHostChallenge } from '../../src/shared/live/crypto';
 import { checkGuestExpiry, checkSessionExpiry, isExpired, sessionExpiresAt, type ExpiryProblem } from '../../src/shared/live/expiry';
+import { KEEPALIVE_PING, KEEPALIVE_PONG } from '../../src/shared/live/keepalive';
 import {
   CURSOR_BACKLOG_BYTES,
   LIVE_PROTOCOL_VERSION,
@@ -116,6 +117,8 @@ const takesCursor = (ws: WebSocket, cursor: unknown) => (cursor ? ws.bufferedAmo
 /** Whether a pointer's position is larger than the relay passes on (MAX_CURSOR_BYTES). */
 const oversizedCursor = (cursor: unknown) => cursor !== null && utf8Length(JSON.stringify(cursor)) > MAX_CURSOR_BYTES;
 const expiryCode = (problem: ExpiryProblem): ProtocolErrorCode => (problem.code === 'ENDED' ? 'WRONG_STATE' : 'INVALID_FRAME');
+/** How often a socket's last frame is written to its attachment (see heard): at most this far behind after hibernation. */
+const HEARD_CHECKPOINT_MS = 10_000;
 const frameErrorCode = (error: FrameError): ProtocolErrorCode =>
   error.code === 'TOO_LARGE' ? 'TOO_LARGE' : error.code === 'INVALID' && error.path === 'version' ? 'UNSUPPORTED_VERSION' : 'INVALID_FRAME';
 /** What a refused frame is told: a version it cannot speak names the one this relay does (#4207), whatever the schema says. */
@@ -150,6 +153,12 @@ export class SessionRoom extends DurableObject<Env> {
   private alarmWrite: Promise<void> = Promise.resolve();
   /** Whether this instance has squared the stored room with its open sockets yet (see wake). */
   private woken = false;
+  /**
+   * When each established socket last sent a frame, by connection ID, since this instance started. Memory only: an
+   * object hibernates only once its sockets are quiet, and their pings, answered without waking it, are counted by the
+   * runtime (lastHeard).
+   */
+  private readonly heardAt = new Map<string, number>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -163,6 +172,8 @@ export class SessionRoom extends DurableObject<Env> {
       idleTimeoutMs: this.config.previewIdleTimeoutMs
     });
     this.room = ctx.storage.kv.get<RoomSnapshot>(ROOM_KEY) ?? null;
+    // Hosts and guests ping while connected (keepalive.ts): answered here without waking the object, and counted.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(KEEPALIVE_PING, KEEPALIVE_PONG));
   }
 
   /**
@@ -216,13 +227,16 @@ export class SessionRoom extends DurableObject<Env> {
     const now = Date.now();
     this.wake(now);
     this.expireDue(now);
+    this.retireSilent(now);
     // A failed write throws here, so the runtime retries the alarm rather than leaving the room with none.
     await this.writeAlarm();
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     this.wake(Date.now());
-    if (!this.live(ws)) return;
+    const heard = this.live(ws);
+    if (!heard) return;
+    this.heard(ws, heard, Date.now());
     this.expireDue(Date.now());
     const attachment = this.live(ws);
     if (!attachment) return;
@@ -940,8 +954,13 @@ export class SessionRoom extends DurableObject<Env> {
       const deadline = readAttachment(ws)?.deadline;
       if (typeof deadline === 'number') handshakes.push(deadline);
     }
-    const next = nextDeadline(this.room, handshakes);
-    if (next !== this.alarmAt) {
+    const due = nextDeadline(this.room, handshakes);
+    const silence = this.nextSilence();
+    const next = silence === null ? due : Math.min(due ?? Infinity, silence);
+    // While sockets are watched the alarm is never put later: an earlier one only checks them a little early, and is
+    // not written again for every frame that moves a deadline on.
+    const keep = silence !== null && next !== null && typeof this.alarmAt === 'number' && this.alarmAt < next;
+    if (next !== this.alarmAt && !keep) {
       this.alarmAt = next;
       const write = next === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(next);
       this.alarmWrite = write.catch((error: unknown) => {
@@ -957,6 +976,7 @@ export class SessionRoom extends DurableObject<Env> {
 
   private socketGone(ws: WebSocket): void {
     const attachment = readAttachment(ws);
+    if (attachment) this.heardAt.delete(attachment.connectionId);
     if (attachment && attachment.phase !== 'retired') {
       writeAttachment(ws, { ...attachment, phase: 'retired' });
       this.release(attachment);
@@ -1056,7 +1076,63 @@ export class SessionRoom extends DurableObject<Env> {
   }
 
   private setPhase(ws: WebSocket, attachment: SocketAttachment, patch: Partial<Omit<SocketAttachment, 'connectionId' | 'roomId'>>): void {
-    writeAttachment(ws, { ...attachment, ...patch });
+    // A socket's silence is counted from when it is established: it has not had the chance to ping before.
+    const established = (patch.phase === 'host' || patch.phase === 'guest') && attachment.phase !== patch.phase;
+    writeAttachment(ws, { ...attachment, ...patch, ...(established ? { since: Date.now() } : {}) });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Keepalive
+
+  /** The host's and guests' sockets, each with its attachment: the ones watched for silence. */
+  private established(): Array<{ ws: WebSocket; attachment: SocketAttachment }> {
+    return this.ctx.getWebSockets().flatMap((ws) => {
+      const attachment = this.live(ws);
+      return attachment && (attachment.phase === 'host' || attachment.phase === 'guest') ? [{ ws, attachment }] : [];
+    });
+  }
+
+  /** When a socket last said anything: a frame, a ping the runtime answered, or being established. */
+  /**
+   * A socket sent a frame: kept in memory, and written to its attachment once every HEARD_CHECKPOINT_MS, so the room
+   * still knows roughly when after it hibernates (a socket busy sending frames may have its pings queued behind them).
+   */
+  private heard(ws: WebSocket, attachment: SocketAttachment, now: number): void {
+    this.heardAt.set(attachment.connectionId, now);
+    if (
+      (attachment.phase === 'host' || attachment.phase === 'guest') &&
+      now - (attachment.heard ?? attachment.since ?? 0) >= HEARD_CHECKPOINT_MS
+    )
+      writeAttachment(ws, { ...attachment, heard: now });
+  }
+
+  private lastHeard(ws: WebSocket, attachment: SocketAttachment): number {
+    return Math.max(
+      attachment.since ?? 0,
+      attachment.heard ?? 0,
+      this.heardAt.get(attachment.connectionId) ?? 0,
+      this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0
+    );
+  }
+
+  /** When the socket that has been quiet longest is due to be taken for dead, or null when none is watched. */
+  private nextSilence(): number | null {
+    let next = Infinity;
+    for (const { ws, attachment } of this.established())
+      next = Math.min(next, this.lastHeard(ws, attachment) + this.config.keepaliveTimeoutMs);
+    return Number.isFinite(next) ? next : null;
+  }
+
+  /**
+   * Close every socket that has said nothing, not even a ping, for the keepalive timeout: the connection under it has
+   * gone without a close (a NAT that dropped it, a peer that slept). Its place is released as if it had closed, with the
+   * grace to come back, so the others stop showing it at once and a host or guest that is still there takes it back.
+   */
+  private retireSilent(now: number): void {
+    if (!this.room) return;
+    for (const { ws, attachment } of this.established())
+      if (now - this.lastHeard(ws, attachment) >= this.config.keepaliveTimeoutMs)
+        this.retire(ws, LIVE_CLOSE_CODES.UNRESPONSIVE, 'Nothing was heard from this connection in time.');
   }
 
   private socket(connectionId: string): WebSocket | null {
@@ -1105,6 +1181,7 @@ export class SessionRoom extends DurableObject<Env> {
    */
   private retire(ws: WebSocket, code: LiveCloseCode, reason: string): void {
     const attachment = readAttachment(ws);
+    if (attachment) this.heardAt.delete(attachment.connectionId);
     if (attachment && attachment.phase !== 'retired') {
       writeAttachment(ws, { ...attachment, phase: 'retired', nonce: undefined });
       this.release(attachment);

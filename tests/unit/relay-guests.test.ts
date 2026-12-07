@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import { createHmac } from 'node:crypto';
 import { fromBase64Url } from '../../src/shared/live/crypto';
+import { LIVE_PROTOCOL_VERSION } from '../../src/shared/live/limits';
 import { PREVIEW_ADMISSION_PATH } from '../../src/shared/live/relay-url';
 import {
   admitGuest,
@@ -205,7 +206,7 @@ describe('the waiting room', () => {
     expect((await guest.closed()).code).toBe(LIVE_CLOSE_CODES.REMOVED);
     expect((await room.host.next('room:roster')).participants).toEqual([]);
     const back = await relay.socket(`/s/${room.roomId}/ws`);
-    back.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Ann', resumeToken });
+    back.send('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Ann', resumeToken });
     expect((await back.next('protocol:error')).code).toBe('AUTH_FAILED');
     room.host.close();
   });
@@ -499,7 +500,7 @@ describe('admitted guests', () => {
     expect((await ann.guest.next('room:state')).locked).toBe(true);
 
     const late = await relay.socket(`/s/${room.roomId}/ws`);
-    late.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Late' });
+    late.send('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Late' });
     expect((await late.next('guest:status')).status).toBe('locked');
     expect((await late.closed()).code).toBe(LIVE_CLOSE_CODES.REFUSED);
 
@@ -537,7 +538,7 @@ describe('a guest that leaves', () => {
     // Its cookie no longer opens the preview, and its place cannot be taken back.
     expect(await previewStatus(relay, room, ann.cookie)).toBe(403);
     const back = await relay.socket(`/s/${room.roomId}/ws`);
-    back.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Ann', resumeToken: ann.resumeToken });
+    back.send('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Ann', resumeToken: ann.resumeToken });
     expect((await back.next('protocol:error')).code).toBe('AUTH_FAILED');
     room.host.close();
   });
@@ -563,7 +564,7 @@ describe('a guest whose socket drops', () => {
     await wait(50);
 
     const back = await relay.socket(`/s/${room.roomId}/ws`);
-    back.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Ann', resumeToken: ann.resumeToken });
+    back.send('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Ann', resumeToken: ann.resumeToken });
     const status = await back.next('guest:status');
     expect(status).toMatchObject({ status: 'admitted', guestId: ann.guestId, role: 'collaborator' });
     // The new socket speaks as the same guest.
@@ -574,7 +575,12 @@ describe('a guest whose socket drops', () => {
     expect(await previewStatus(relay, room, ann.cookie)).toBe(204);
 
     const impostor = await relay.socket(`/s/${room.roomId}/ws`);
-    impostor.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Ann', resumeToken: 'x'.repeat(43) });
+    impostor.send('guest-to-relay', {
+      type: 'guest:join',
+      version: LIVE_PROTOCOL_VERSION,
+      displayName: 'Ann',
+      resumeToken: 'x'.repeat(43)
+    });
     expect((await impostor.next('protocol:error')).code).toBe('AUTH_FAILED');
     await impostor.closed();
     room.host.close();
@@ -593,7 +599,7 @@ describe('a guest whose socket drops', () => {
     ]);
 
     const back = await relay.socket(`/s/${room.roomId}/ws`);
-    back.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Ann', resumeToken: ann.resumeToken });
+    back.send('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Ann', resumeToken: ann.resumeToken });
     expect(await back.next('guest:status')).toMatchObject({ status: 'admitted', guestId: ann.guestId });
     // The same seat, back: the host is never asked to let anyone in again.
     expect((await room.host.next('room:roster')).participants).toEqual([
@@ -618,7 +624,7 @@ describe('a guest whose socket drops', () => {
     const room = await openRoom(relay);
     const ann = await admittedGuest(relay, room, 'Ann');
     const second = await relay.socket(`/s/${room.roomId}/ws`);
-    second.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Ann', resumeToken: ann.resumeToken });
+    second.send('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Ann', resumeToken: ann.resumeToken });
     expect((await second.next('guest:status')).status).toBe('admitted');
     expect((await ann.guest.closed()).code).toBe(LIVE_CLOSE_CODES.REPLACED);
     second.send('guest-to-relay', { type: 'rpc:request', requestId: 'second', method: 'notes.list', args: [] });
@@ -659,7 +665,7 @@ describe('who is where, in color (#768)', () => {
     await room.host.next('room:roster');
     const bea = await admittedGuest(relay, room, 'Bea');
     const back = await relay.socket(`/s/${room.roomId}/ws`);
-    back.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Ann', resumeToken: ann.resumeToken });
+    back.send('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Ann', resumeToken: ann.resumeToken });
     await back.next('guest:status');
     expect((await back.next('room:roster')).participants.map((p) => [p.displayName, p.colorSlot, p.connected])).toEqual([
       ['Ann', 0, true],
@@ -677,7 +683,7 @@ describe('who is where, in color (#768)', () => {
     bea.guest.discard('room:roster');
     // Ann's old socket is still open as far as the relay knows.
     const second = await relay.socket(`/s/${room.roomId}/ws`);
-    second.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Ann', resumeToken: ann.resumeToken });
+    second.send('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Ann', resumeToken: ann.resumeToken });
     expect((await room.host.next('room:roster')).participants[0]).toMatchObject({ guestId: ann.guestId, connected: false });
     expect((await room.host.next('room:roster')).participants[0]).toMatchObject({ guestId: ann.guestId, connected: true });
     expect((await bea.guest.next('room:roster')).participants[0]).toMatchObject({ guestId: ann.guestId, connected: false });
@@ -709,7 +715,7 @@ describe('who is where, in color (#768)', () => {
     ]);
     expect((await bea.guest.next('room:roster')).participants[0]).toMatchObject({ guestId: ann.guestId, connected: false });
     const back = await relay.socket(`/s/${room.roomId}/ws`);
-    back.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Ann', resumeToken: ann.resumeToken });
+    back.send('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Ann', resumeToken: ann.resumeToken });
     expect((await room.host.next('room:roster')).participants[0]).toMatchObject({ guestId: ann.guestId, connected: true, colorSlot: 0 });
     expect((await bea.guest.next('room:roster')).participants[0]).toMatchObject({ guestId: ann.guestId, connected: true });
     expect((await back.next('room:roster')).participants[0]).toMatchObject({ guestId: ann.guestId, connected: true });

@@ -16,6 +16,7 @@ import { toBase64Url } from '@shared/live/crypto';
 import { canCall } from '@shared/live/roles';
 import {
   GUEST_FRAME_HEADROOM_BYTES,
+  LIVE_PROTOCOL_VERSION,
   MAX_CURSOR_BYTES,
   MAX_FRAME_BYTES,
   MAX_HOST_GRACE_MS,
@@ -45,8 +46,8 @@ const spotlight = { previewPath: '/about/?ref=nav', target, x: 0.25, y: 1 };
 const cursor = { previewPath: '/about/?ref=nav', page: { x: 0.5, y: 0.125 }, target: { ref: target, x: 0, y: 1 } };
 const VALID: { [D in Direction]: FrameOf<D>[] } = {
   'host-to-relay': [
-    { type: 'room:create', version: 3, publicKey, duration: '2h', projectName: 'Acme Bakery' },
-    { type: 'host:reconnect', version: 3, roomId },
+    { type: 'room:create', version: LIVE_PROTOCOL_VERSION, publicKey, duration: '2h', projectName: 'Acme Bakery' },
+    { type: 'host:reconnect', version: LIVE_PROTOCOL_VERSION, roomId },
     { type: 'host:proof', roomId, nonce, signature },
     { type: 'guest:admit', guestId, role: 'viewer', guestExpiresAt: null },
     { type: 'guest:admit', guestId, role: 'collaborator', guestExpiresAt: T + HOUR },
@@ -86,7 +87,16 @@ const VALID: { [D in Direction]: FrameOf<D>[] } = {
     { type: 'cursor:update', cursor: null }
   ],
   'relay-to-host': [
-    { type: 'room:ready', version: 3, roomId, startedAt: T, expiresAt: T + 2 * HOUR, locked: false, hostGraceMs: 120_000, now: T },
+    {
+      type: 'room:ready',
+      version: LIVE_PROTOCOL_VERSION,
+      roomId,
+      startedAt: T,
+      expiresAt: T + 2 * HOUR,
+      locked: false,
+      hostGraceMs: 120_000,
+      now: T
+    },
     { type: 'host:challenge', roomId, nonce },
     { type: 'room:state', startedAt: T, expiresAt: T + 4 * HOUR, locked: true, now: T + HOUR },
     {
@@ -129,8 +139,8 @@ const VALID: { [D in Direction]: FrameOf<D>[] } = {
     { type: 'protocol:error', code: 'INVALID_FRAME', message: 'Bad frame.', requestId }
   ],
   'guest-to-relay': [
-    { type: 'guest:join', version: 3, displayName: 'Sam Lee' },
-    { type: 'guest:join', version: 3, displayName: 'Sam Lee', resumeToken: 'rsm_0123456789abcdefghijk' },
+    { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Sam Lee' },
+    { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Sam Lee', resumeToken: 'rsm_0123456789abcdefghijk' },
     { type: 'guest:leave' },
     { type: 'rpc:request', requestId, method: 'project.snapshot', args: [] },
     { type: 'presence:update', presence },
@@ -302,7 +312,7 @@ describe('refused frames', () => {
 
   it('name a type this direction carries', () => {
     expect(refused('guest-to-relay', { type: 'guest:explode' })).toMatchObject({ code: 'UNKNOWN_TYPE', path: 'type' });
-    expect(refused('guest-to-relay', { version: 3, displayName: 'Sam' })).toMatchObject({ code: 'UNKNOWN_TYPE' });
+    expect(refused('guest-to-relay', { version: LIVE_PROTOCOL_VERSION, displayName: 'Sam' })).toMatchObject({ code: 'UNKNOWN_TYPE' });
     expect(refused('guest-to-relay', { type: 'toString' })).toMatchObject({ code: 'UNKNOWN_TYPE' });
     // Host commands from a guest, and relay frames sent the wrong way, are refused by type.
     expect(refused('guest-to-relay', { type: 'guest:admit', guestId, role: 'collaborator', guestExpiresAt: null })).toMatchObject({
@@ -322,10 +332,14 @@ describe('refused frames', () => {
     expect(
       refused('guest-to-relay', { type: 'rpc:request', guestId: 'g_other', requestId, method: 'project.apply', args: [] })
     ).toMatchObject({ code: 'INVALID' });
-    expect(refused('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Sam', role: 'collaborator' })).toMatchObject({
+    expect(
+      refused('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Sam', role: 'collaborator' })
+    ).toMatchObject({
       code: 'INVALID'
     });
-    expect(refused('host-to-relay', { type: 'room:create', version: 3, duration: '2h', projectName: 'Acme' })).toMatchObject({
+    expect(
+      refused('host-to-relay', { type: 'room:create', version: LIVE_PROTOCOL_VERSION, duration: '2h', projectName: 'Acme' })
+    ).toMatchObject({
       code: 'INVALID',
       path: 'publicKey'
     });
@@ -354,7 +368,15 @@ describe('refused frames', () => {
       path: 'guestId'
     });
     // The relay's grace for its host, which the host tries for: always said, a whole number of milliseconds, never past the bound.
-    const roomReady = { type: 'room:ready', version: 3, roomId, startedAt: T, expiresAt: T + HOUR, locked: false, now: T };
+    const roomReady = {
+      type: 'room:ready',
+      version: LIVE_PROTOCOL_VERSION,
+      roomId,
+      startedAt: T,
+      expiresAt: T + HOUR,
+      locked: false,
+      now: T
+    };
     expect(refused('relay-to-host', roomReady)).toMatchObject({ code: 'INVALID', path: 'hostGraceMs' });
     for (const hostGraceMs of [0, 1.5, MAX_HOST_GRACE_MS + 1, '120000'])
       expect(refused('relay-to-host', { ...roomReady, hostGraceMs }), String(hostGraceMs)).toMatchObject({
@@ -381,7 +403,9 @@ describe('refused frames', () => {
       path: 'participants'
     });
     expect(parseFrame('relay-to-guest', json({ type: 'room:roster', participants: admitted.slice(0, 8) }))).toMatchObject({ ok: true });
-    expect(refused('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Sam', resumeToken: 'short' })).toMatchObject({
+    expect(
+      refused('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: 'Sam', resumeToken: 'short' })
+    ).toMatchObject({
       code: 'INVALID',
       path: 'resumeToken'
     });
@@ -506,7 +530,13 @@ describe('refused frames', () => {
   it('take a usable Ed25519 key only', () => {
     const identity = toBase64Url(new Uint8Array(32).map((_, i) => (i === 0 ? 1 : 0)));
     expect(
-      refused('host-to-relay', { type: 'room:create', version: 3, publicKey: identity, duration: '2h', projectName: 'Acme' })
+      refused('host-to-relay', {
+        type: 'room:create',
+        version: LIVE_PROTOCOL_VERSION,
+        publicKey: identity,
+        duration: '2h',
+        projectName: 'Acme'
+      })
     ).toMatchObject({ path: 'publicKey' });
   });
 
@@ -530,12 +560,14 @@ describe('refused frames', () => {
   });
 
   it('use the current protocol version, valid IDs and real times', () => {
-    for (const version of [2, 4])
+    for (const version of [LIVE_PROTOCOL_VERSION - 1, LIVE_PROTOCOL_VERSION + 1])
       expect(refused('guest-to-relay', { type: 'guest:join', version, displayName: 'Sam' })).toMatchObject({
         code: 'INVALID',
         path: 'version'
       });
-    expect(refused('host-to-relay', { type: 'host:reconnect', version: 3, roomId: roomId.toUpperCase() })).toMatchObject({
+    expect(
+      refused('host-to-relay', { type: 'host:reconnect', version: LIVE_PROTOCOL_VERSION, roomId: roomId.toUpperCase() })
+    ).toMatchObject({
       path: 'roomId'
     });
     expect(refused('host-to-relay', { type: 'guest:kick', guestId: 'g 1' })).toMatchObject({ path: 'guestId' });
@@ -547,7 +579,9 @@ describe('refused frames', () => {
       { path: 'args' }
     );
     expect(refused('host-to-relay', { type: 'room:set-expiry', expiresAt: T + 0.5 })).toMatchObject({ path: 'expiresAt' });
-    expect(refused('host-to-relay', { type: 'room:create', version: 3, publicKey, duration: '24h', projectName: 'Acme' })).toMatchObject({
+    expect(
+      refused('host-to-relay', { type: 'room:create', version: LIVE_PROTOCOL_VERSION, publicKey, duration: '24h', projectName: 'Acme' })
+    ).toMatchObject({
       path: 'duration'
     });
     expect(refused('host-to-relay', { type: 'guest:admit', guestId, role: 'host', guestExpiresAt: null })).toMatchObject({ path: 'role' });
@@ -557,7 +591,13 @@ describe('refused frames', () => {
     const last = publicKey.at(-1)!;
     const sameBytesOtherSpelling = publicKey.slice(0, -1) + String.fromCharCode(last.charCodeAt(0) + 1);
     expect(
-      refused('host-to-relay', { type: 'room:create', version: 3, publicKey: sameBytesOtherSpelling, duration: '2h', projectName: 'Acme' })
+      refused('host-to-relay', {
+        type: 'room:create',
+        version: LIVE_PROTOCOL_VERSION,
+        publicKey: sameBytesOtherSpelling,
+        duration: '2h',
+        projectName: 'Acme'
+      })
     ).toMatchObject({ path: 'publicKey' });
     expect(refused('host-to-relay', { type: 'host:proof', roomId, nonce, signature: signature.slice(2) })).toMatchObject({
       path: 'signature'
@@ -582,7 +622,7 @@ describe('refused frames', () => {
       '\u200d',
       '\u0301'
     ])
-      expect(refused('guest-to-relay', { type: 'guest:join', version: 3, displayName })).toMatchObject({
+      expect(refused('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName })).toMatchObject({
         code: 'INVALID',
         path: 'displayName'
       });
@@ -590,7 +630,7 @@ describe('refused frames', () => {
 
   it('are refused by their size in UTF-8 bytes, before any parsing', () => {
     // Fits in JavaScript string length, but not in bytes.
-    const euros = json({ type: 'guest:join', version: 3, displayName: '€'.repeat(300_000) });
+    const euros = json({ type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: '€'.repeat(300_000) });
     expect(euros.length).toBeLessThan(MAX_FRAME_BYTES);
     expect(refused('guest-to-relay', euros)).toMatchObject({ code: 'TOO_LARGE' });
     expect(refused('host-to-relay', `{${' '.repeat(MAX_FRAME_BYTES)}`)).toMatchObject({ code: 'TOO_LARGE' });
@@ -600,7 +640,7 @@ describe('refused frames', () => {
   });
 
   it('are never encoded: an invalid frame, or one too large to send', () => {
-    expect(encodeFrame('guest-to-relay', { type: 'guest:join', version: 3, displayName: ' x ' })).toMatchObject({
+    expect(encodeFrame('guest-to-relay', { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: ' x ' })).toMatchObject({
       ok: false,
       error: { code: 'INVALID' }
     });

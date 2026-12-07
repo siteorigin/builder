@@ -13,6 +13,7 @@ import type {
 } from '@shared/api';
 import { NO_AI_ACCESS, readAiAccess, readAiTurnEvent, type LiveAiAccess, type LiveAiTurn } from '@shared/live/ai';
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
+import { Keepalive, KEEPALIVE_INTERVAL_MS, KEEPALIVE_PING, KEEPALIVE_PONG, KEEPALIVE_TIMEOUT_MS } from '@shared/live/keepalive';
 import { protocolErrorMessage } from '@shared/live/protocol-error';
 import {
   CURSOR_BACKLOG_BYTES,
@@ -102,6 +103,10 @@ export interface LiveGuestTimings {
    * up, and the project asked for again. A request answered in parts has its call's deadline instead.
    */
   partsMs: number;
+  /** How often the guest pings the relay once it has its place (keepalive.ts). */
+  keepaliveMs: number;
+  /** How long the socket may go without a word from the relay before it is taken for dead and the place taken back. */
+  silenceMs: number;
 }
 
 export const LIVE_GUEST_TIMINGS: LiveGuestTimings = {
@@ -114,7 +119,9 @@ export const LIVE_GUEST_TIMINGS: LiveGuestTimings = {
   busyRetryMs: 1_000,
   activityMs: 3_000,
   cursorMs: CURSOR_IDLE_MS,
-  partsMs: 30_000
+  partsMs: 30_000,
+  keepaliveMs: KEEPALIVE_INTERVAL_MS,
+  silenceMs: KEEPALIVE_TIMEOUT_MS
 };
 
 /** What the guest manager needs that tests replace: the socket, the preview server and ticket redemption. */
@@ -204,6 +211,8 @@ interface Join {
   retries: number;
   retryTimer: ReturnType<typeof setTimeout> | null;
   handshakeTimer: ReturnType<typeof setTimeout> | null;
+  /** Pings the relay while the current socket holds the place, and gives the socket up once the relay falls silent. */
+  keepalive: Keepalive | null;
   /** What the last join on the current socket ran into, for the close that follows. */
   refusal: 'resume' | 'full' | null;
   /** This guest's requests to the host's AI (#769): what the host allows, the requests made, and the one running. */
@@ -469,6 +478,7 @@ export class LiveGuestManager {
       retries: 0,
       retryTimer: null,
       handshakeTimer: null,
+      keepalive: null,
       refusal: null,
       ai: { access: NO_AI_ACCESS, turns: [], activeRunId: null },
       calls: new Map(),
@@ -578,6 +588,9 @@ export class LiveGuestManager {
     });
     socket.addEventListener('message', (event: MessageEvent) => {
       if (join.socketSeq !== seq || join.ended) return;
+      // Anything at all from the relay says the socket is alive; the pong says nothing more.
+      join.keepalive?.heard();
+      if (event.data === KEEPALIVE_PONG) return;
       const read = parseFrame('relay-to-guest', event.data);
       // A frame this guest cannot read is the relay's to have refused; there is nothing to answer it with.
       if (read.ok) this.onFrame(join, read.frame);
@@ -585,6 +598,7 @@ export class LiveGuestManager {
     socket.addEventListener('close', (event: CloseEvent) => {
       if (join.socketSeq !== seq) return;
       join.socket = null;
+      this.stopKeepalive(join);
       this.onClose(join, event.code);
     });
     // A socket that fails also closes; the close says what happened.
@@ -595,6 +609,7 @@ export class LiveGuestManager {
   private closeSocket(join: Join, code = 1000): void {
     if (join.handshakeTimer) clearTimeout(join.handshakeTimer);
     join.handshakeTimer = null;
+    this.stopKeepalive(join);
     const socket = join.socket;
     join.socket = null;
     join.socketSeq++;
@@ -642,8 +657,12 @@ export class LiveGuestManager {
         // The host answers nothing asked of the connection it lost: what was waiting is answered now, not at its deadline.
         if (gone || replaced) this.failCalls(join, 'The host’s connection to the live session dropped.');
         // Its pointer goes with it (a connection that replaced its old one too), and shows again only once it moves on
-        // the connection it is on now.
-        if ((!frame.connected || replaced) && join.cursors.delete(HOST_CURSOR)) {
+        // the connection it is on now. Where it was is no longer known either: it says again once it holds the room
+        // (onRoster in host.ts).
+        const pointer = (!frame.connected || replaced) && join.cursors.delete(HOST_CURSOR);
+        const place = (gone || replaced) && join.hostPresence !== null;
+        if (place) join.hostPresence = null;
+        if (pointer || place) {
           this.publishPresence(join);
           this.armActivity(join);
         }
@@ -860,7 +879,37 @@ export class LiveGuestManager {
     join.lostSince = null;
     join.retries = 0;
     join.presenceSent = null;
+    this.watch(join);
     if (was) this.reload(join);
+  }
+
+  /**
+   * Watch the socket that holds the place, once per socket: one that goes silent (a NAT that dropped it, a computer that
+   * slept) is given up as if it had dropped, and the place taken back on another with the resume token.
+   */
+  private watch(join: Join): void {
+    const socket = join.socket;
+    if (join.keepalive || !socket) return;
+    const seq = join.socketSeq;
+    join.keepalive = new Keepalive({
+      ping: () => {
+        if (join.socketSeq === seq && socket.readyState === OPEN) socket.send(KEEPALIVE_PING);
+      },
+      dead: () => {
+        if (join.socketSeq !== seq || join.ended) return;
+        this.closeSocket(join, ABANDONED);
+        this.onClose(join, null);
+      },
+      buffered: () => socket.bufferedAmount ?? 0,
+      intervalMs: this.timings.keepaliveMs,
+      timeoutMs: this.timings.silenceMs
+    });
+    join.keepalive.start();
+  }
+
+  private stopKeepalive(join: Join): void {
+    join.keepalive?.stop();
+    join.keepalive = null;
   }
 
   private answerJoin(join: Join): void {
@@ -1471,6 +1520,21 @@ export class LiveGuestManager {
     }, wait);
   }
 
+  /**
+   * Stop showing where the others are: the connection dropped, so nothing shown of them, their pointers included, is
+   * known to be true now. The relay tells the socket that takes the place back where the host is, and the others say
+   * again once it is back.
+   */
+  private clearPresence(join: Join): void {
+    if (!join.hostPresence && !join.guestPresence.size && !join.activity.size && !join.cursors.size) return;
+    join.hostPresence = null;
+    join.guestPresence.clear();
+    join.activity.clear();
+    join.cursors.clear();
+    this.publishPresence(join);
+    this.armActivity(join);
+  }
+
   private publishPresence(join: Join): void {
     if (this.current !== join) return;
     // Everything as it is now, every pointer's last move included.
@@ -1616,12 +1680,9 @@ export class LiveGuestManager {
       join.reconnecting = true;
       join.lostSince = now;
       this.failCalls(join, 'The connection to the live session dropped.');
-      // Away from the relay, no pointer is heard moving or leaving: none shows again until it moves once this app is back.
-      if (join.cursors.size) {
-        join.cursors.clear();
-        this.publishPresence(join);
-        this.armActivity(join);
-      }
+      // Away from the relay, nothing is heard of the others, nor a pointer moving or leaving: none shows again until it
+      // says where it is once this app is back.
+      this.clearPresence(join);
     }
     if (now - (join.lostSince ?? now) > this.timings.reconnectForMs) return this.end(join, 'lost');
     if (this.endIfExpired(join)) return;

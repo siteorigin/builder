@@ -17,6 +17,7 @@ import {
   CLOSE_CODES,
   isFramePath,
   isSpotlightPath,
+  KEEPALIVE,
   MAX_ID_LENGTH,
   MAX_SELECTION_DEPTH,
   normalizeDisplayName,
@@ -369,6 +370,9 @@ function connect() {
   });
   ws.addEventListener('message', (event) => {
     if (id !== socketId || typeof event.data !== 'string') return;
+    // Anything at all from the relay says the socket is alive; the pong says nothing more.
+    heard();
+    if (event.data === KEEPALIVE.pong) return;
     let frame;
     try {
       frame = JSON.parse(event.data);
@@ -380,23 +384,125 @@ function connect() {
   ws.addEventListener('close', (event) => {
     if (id !== socketId) return;
     socket = null;
+    stopWatching();
     onClose(event.code);
   });
 }
 
 /** Close the current socket, if any, without treating it as a drop. */
-function closeSocket() {
+function closeSocket(code = 1000) {
   const ws = socket;
   socket = null;
   socketId++;
+  stopWatching();
   if (ws && ws.readyState <= WebSocket.OPEN) {
     try {
-      ws.close(1000);
+      ws.close(code);
     } catch {
       // Already closing.
     }
   }
 }
+
+// ---------------------------------------------------------------------------
+// The keepalive (#4649): a socket can stay open long after the connection under it has gone (a network that changed, a
+// computer that slept). Once the relay has given the guest its place, the viewer pings it now and then, and a socket
+// that hears nothing at all for the keepalive's timeout is given up as if it had dropped, and the place taken back.
+// Silence is measured in elapsed time, so a timer a background tab runs late checks once against how long it has been.
+
+/** The code a socket the viewer gives up on is closed with (one a client may send). */
+const ABANDONED = 4000;
+/** How long a ping sent once the socket has been quiet past the timeout has to be answered. */
+const ANSWER_MS = KEEPALIVE.timeoutMs - 2 * KEEPALIVE.intervalMs;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let keepaliveTimer;
+/** The socket being watched (its socketId), or 0 for none. */
+let watching = 0;
+let heardAt = 0;
+let heardWall = 0;
+let pingedAt = 0;
+/** The first ping sent since anything was heard, until something is. */
+/** @type {number | null} */
+let probeAt = null;
+/** When the timer last set was due, and both clocks when it was set: a check can tell it ran late, or slept. */
+let dueAt = 0;
+let armedAt = 0;
+let armedWall = 0;
+const LATE_MS = 1000;
+
+/** Something arrived on the socket: it is alive. */
+function heard() {
+  heardAt = performance.now();
+  heardWall = Date.now();
+  probeAt = null;
+}
+
+/** Watch the current socket, once it has its place. */
+function watch() {
+  if (!socket || watching === socketId) return;
+  stopWatching();
+  watching = socketId;
+  heard();
+  pingedAt = heardAt;
+  armKeepalive();
+}
+
+function stopWatching() {
+  clearTimeout(keepaliveTimer);
+  watching = 0;
+}
+
+/** How long the socket has said nothing, on whichever clock says longer (one may stop while the computer sleeps). */
+function quiet(/** @type {number} */ now) {
+  return Math.max(now - heardAt, Date.now() - heardWall);
+}
+
+function armKeepalive() {
+  const now = performance.now();
+  const silent = quiet(now);
+  const due =
+    silent < KEEPALIVE.timeoutMs
+      ? Math.min(pingedAt + KEEPALIVE.intervalMs, now + KEEPALIVE.timeoutMs - silent)
+      : (probeAt ?? now) + ANSWER_MS;
+  dueAt = due;
+  armedAt = now;
+  armedWall = Date.now();
+  keepaliveTimer = setTimeout(checkKeepalive, Math.max(0, due - now));
+}
+
+function ping(/** @type {number} */ now) {
+  pingedAt = now;
+  probeAt ??= now;
+  if (socket?.readyState === WebSocket.OPEN) socket.send(KEEPALIVE.ping);
+}
+
+// A timer that ran late (a tab in the background, a computer that slept) never gives the socket up at once: it pings,
+// and gives the ping its time to be answered.
+function checkKeepalive() {
+  if (!socket || watching !== socketId) return stopWatching();
+  const now = performance.now();
+  // Run late (a tab in the background) or slept: a ping sent now decides, not one sent before.
+  const late = now - dueAt > LATE_MS || Date.now() - armedWall - (now - armedAt) > LATE_MS;
+  if (quiet(now) >= KEEPALIVE.timeoutMs) {
+    if (probeAt !== null && !late && now - probeAt >= ANSWER_MS) {
+      closeSocket(ABANDONED);
+      return onClose(ABANDONED);
+    }
+    if (late) probeAt = null;
+    if (probeAt === null) ping(now);
+  } else if (now - pingedAt >= KEEPALIVE.intervalMs) ping(now);
+  armKeepalive();
+}
+
+// Back in view: the relay hears from this tab now, whatever its timers did while it was in the background.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !socket || watching !== socketId) return;
+  // A fresh ping, given its own time to be answered.
+  probeAt = null;
+  ping(performance.now());
+  clearTimeout(keepaliveTimer);
+  armKeepalive();
+});
 
 /** @param {object} frame */
 function send(frame) {
@@ -466,11 +572,13 @@ function onStatus(frame) {
       place = { displayName: place?.displayName ?? '', resumeToken: frame.resumeToken };
       savePlace();
       settle();
+      watch();
       guest = null;
       return setPhase('pending');
     case 'admitted': {
       const back = reconnecting;
       settle();
+      watch();
       pastDeadline = false;
       const before = guest?.role;
       guest = {

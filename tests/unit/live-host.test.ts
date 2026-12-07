@@ -3,6 +3,7 @@ import type { AiEvent, ChatMessage, LiveHostState, LiveJoinRequest, LivePresence
 import type { RunDelegation } from '../../src/agent/orchestrator';
 import { LIVE_AI_SETUP_PROBLEM, type LiveAiAnswerValue, type LiveAiContext } from '../../src/shared/live/ai';
 import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
+import { KEEPALIVE_PONG } from '../../src/shared/live/keepalive';
 import { newNonce, newRoomId, verifyHostChallenge } from '../../src/shared/live/crypto';
 import { LIVE_PROTOCOL_VERSION, MAX_CURSOR_BYTES, MAX_FRAME_BYTES, MAX_SNAPSHOT_BYTES, type GuestRole } from '../../src/shared/live/limits';
 import { protocolErrorMessage, unsupportedVersionMessage } from '../../src/shared/live/protocol-error';
@@ -159,7 +160,7 @@ const sentOf = <T extends FrameOf<'host-to-relay'>['type']>(socket: FakeSocket, 
 type ReadyExtra = Partial<{ expiresAt: number; locked: boolean; hostGraceMs: number }>;
 const ready = (roomId: string, now = Date.now(), extra: ReadyExtra = {}): FrameOf<'relay-to-host'> => ({
   type: 'room:ready',
-  version: 3,
+  version: LIVE_PROTOCOL_VERSION,
   roomId,
   startedAt: now,
   expiresAt: extra.expiresAt ?? now + 2 * 3600_000,
@@ -189,7 +190,7 @@ async function opened(h: ReturnType<typeof host>, participants: Participant[] = 
 /** Prove the host on a reconnect socket, as the relay would, checking its signature against the room's key. */
 async function reclaimed(socket: FakeSocket, roomId: string, publicKey: string, extra: ReadyExtra = {}) {
   socket.open();
-  expect(sentOf(socket, 'host:reconnect')).toEqual({ type: 'host:reconnect', version: 3, roomId });
+  expect(sentOf(socket, 'host:reconnect')).toEqual({ type: 'host:reconnect', version: LIVE_PROTOCOL_VERSION, roomId });
   const nonce = newNonce();
   socket.receive({ type: 'host:challenge', roomId, nonce });
   const proof = await until(() => sentOf(socket, 'host:proof'), 'the proof');
@@ -2780,5 +2781,79 @@ describe('collaborators’ pointers in the editor (#4645)', () => {
     // Away from the relay nothing is kept to send later: the next move says where it is.
     socket.drop(1006);
     expect(h.manager.setCursor(run, cursor)).toBe(false);
+  });
+});
+
+describe('keepalive (#4649)', () => {
+  const PONG = JSON.parse(KEEPALIVE_PONG) as FrameOf<'relay-to-host'>;
+  const ref = { owner: { kind: 'page' as const, id: 'pg_home' }, instancePath: [], nodeId: 'n_title' };
+  const cursor: Cursor = { previewPath: '/', page: { x: 0.5, y: 0.25 }, target: { ref, x: 0.1, y: 0.9 } };
+  const pinged = (socket: FakeSocket) => socket.sent.filter((f) => (f.type as string) === 'keepalive:ping').length;
+
+  it('pings while it holds the room and takes the room back once the relay falls silent, socket still open', async () => {
+    const h = editor({ timings: { keepaliveMs: 50, silenceMs: 600 } });
+    const { socket, roomId, publicKey, run } = await letIn(h);
+    socket.receive({ type: 'presence:changed', participant: { kind: 'guest', guestId: 'g1' }, presence: HERE });
+    socket.receive({ type: 'cursor:changed', participant: { kind: 'guest', guestId: 'g1' }, cursor });
+    await until(() => h.presence.at(-1)?.cursors.g1, 'the pointer');
+    await until(() => pinged(socket), 'a ping');
+    // Pongs alone, then frames alone, say the connection is alive: well past the silence allowed, it still holds the room.
+    for (const frame of [PONG, roster('collaborator')])
+      for (let i = 0; i < 14; i++) {
+        await wait(50);
+        socket.receive(frame);
+      }
+    expect(h.sockets).toHaveLength(1);
+    expect(h.manager.state.phase).toBe('active');
+    // Then nothing: the socket is never closed by the relay or the network, and is given up all the same.
+    const next = await until(() => h.sockets[1], 'the reconnect');
+    expect(socket.closedWith).toBe(4000);
+    expect(h.manager.state.phase).toBe('reconnecting');
+    // Where the guest was, and its pointer, are no longer known.
+    expect(h.presence.at(-1)).toEqual({
+      workspaceKey: run.workspaceKey,
+      runId: run.runId,
+      guests: {},
+      spotlights: {},
+      activity: {},
+      cursors: {}
+    });
+    await reclaimed(next, roomId, publicKey);
+    expect(h.manager.state).toMatchObject({ phase: 'active', roomId, participants: [{ guestId: 'g1', status: 'admitted' }] });
+    // What the old socket still says changes nothing.
+    socket.receive(PONG);
+    socket.drop(LIVE_CLOSE_CODES.REPLACED);
+    await wait(20);
+    expect(h.manager.state.phase).toBe('active');
+    expect(h.sockets).toHaveLength(2);
+  });
+
+  it('keeps a connection that is busy sending while what it sends is still leaving, and gives it up once that stops', async () => {
+    const h = host({ timings: { keepaliveMs: 50, silenceMs: 500 } });
+    const { socket } = await opened(h);
+    socket.bufferedAmount = 1_000_000;
+    for (let i = 0; i < 14; i++) {
+      await wait(50);
+      socket.bufferedAmount -= 50_000;
+    }
+    expect(h.sockets).toHaveLength(1);
+    expect(h.manager.state.phase).toBe('active');
+    // Stuck: given up.
+    await until(() => h.sockets[1], 'the reconnect');
+    expect(socket.closedWith).toBe(4000);
+  });
+
+  it('stops watching a connection once the session ends', async () => {
+    const h = host({ timings: { keepaliveMs: 10, silenceMs: 40 } });
+    const { socket, run } = await opened(h);
+    const stopping = h.manager.stop(run);
+    await wait(80);
+    // Still waiting for the relay to confirm the end: the silence is not taken for a drop.
+    expect(h.sockets).toHaveLength(1);
+    socket.drop(LIVE_CLOSE_CODES.ENDED);
+    await stopping;
+    const sent = socket.sent.length;
+    await wait(60);
+    expect(socket.sent.length).toBe(sent);
   });
 });
