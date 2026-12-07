@@ -400,15 +400,16 @@ export function GitPublish({
     attempt.current = mine;
     const waiting = new Promise<'stopped'>((resolve) => (mine.end = () => resolve('stopped')));
     // Whether this attempt is still the one the author is looking at.
-    const current = () =>
-      !mine.stopped && attempt.current === mine && key.current === opening && getState().modal === dialog && !!opening;
+    const current = () => !mine.stopped && attempt.current === mine && key.current === opening && getState().modal === dialog && !!opening;
     /** Check the branch again and ask about it (#4623): nothing is prepared or sent before a yes. */
     const consent = async (): Promise<Consent> => {
       let r: GitRemoteCheckResult;
       try {
         r = await api.project.gitRemoteCheck(shown.bindingId);
       } catch {
-        return current() ? { kind: 'said', outcome: { tone: 'danger', message: 'The repository could not be checked.' } } : { kind: 'cancel' };
+        return current()
+          ? { kind: 'said', outcome: { tone: 'danger', message: 'The repository could not be checked.' } }
+          : { kind: 'cancel' };
       }
       if (!current()) return { kind: 'cancel' };
       if (!r.ok) {
@@ -663,8 +664,8 @@ export function GitPublish({
             ? asking
               ? 'Asking the host what the branch holds…'
               : importing && server
-              ? `Adding the build tools for ${importing.name} if the project lacks them, then pushing…`
-              : 'Preparing the push and sending it…'
+                ? `Adding the build tools for ${importing.name} if the project lacks them, then pushing…`
+                : 'Preparing the push and sending it…'
             : busy === 'pull'
               ? 'Bringing the branch’s pushes here…'
               : busy === 'disconnect'

@@ -3071,7 +3071,9 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await sharedQuestion.getByRole('button', { name: 'Push to “main”' }).click();
     await expect.poll(async () => (await calls('publish')).length).toBe(2);
     expect(
-      await page.evaluate(`Object.keys(localStorage).filter((k) => k.startsWith('git-shared-branch-ok:') && k.includes('https://git.example/team/site.git') && k.includes('"main"'))`)
+      await page.evaluate(
+        `Object.keys(localStorage).filter((k) => k.startsWith('git-shared-branch-ok:') && k.includes('https://git.example/team/site.git') && k.includes('"main"'))`
+      )
     ).toHaveLength(1);
     await expect.poll(() => push.getAttribute('aria-disabled')).toBeNull();
     const checked = (await calls('check')).length;
@@ -3150,7 +3152,10 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Pushed to “gh-pages”');
     const calls = await page.evaluate<unknown[][]>('window.__calls');
     expect(calls.filter((c) => c[0] === 'publish')).toEqual([['publish', { bindingId: SHOWN, opening: 'w1' }]]);
-    expect(calls.filter((c) => c[0] === 'check'), 'a branch that is not shared is not checked first').toEqual([]);
+    expect(
+      calls.filter((c) => c[0] === 'check'),
+      'a branch that is not shared is not checked first'
+    ).toEqual([]);
 
     // main, empty so far: checked, and pushed without a question.
     await page.context().close();
