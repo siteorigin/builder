@@ -229,7 +229,7 @@ describe('canonical conflicts (spec 18.5)', () => {
   });
 
   it.skipIf(process.platform === 'win32')(
-    'holds a document an interrupted save may not replace now (read-only), and still opens the project (#4571)',
+    'refuses to open with a plain reason while an interrupted save may not replace a document, and finishes it once it can (#4571)',
     async () => {
       const { dir, s } = await make();
       await s.close();
@@ -246,15 +246,17 @@ describe('canonical conflicts (spec 18.5)', () => {
       );
       chmodSync(join(dir, SITE), 0o444);
       try {
-        const again = await reopen(dir);
-        expect(again.conflicts).toEqual([expect.objectContaining({ path: SITE, reason: expect.stringMatching(/is read-only/) })]);
-        // The documents in use are the interrupted save's, held until the user chooses; the file on disk is as it was.
-        expect(again.state.site.description).toBe('From the interrupted save');
+        await expect(reopen(dir)).rejects.toThrow(/“site\.json” is read-only/);
+        // Nothing of it was lost: the file is as it was, and the journal waits for an opening that can finish it.
         expect(readFileSync(join(dir, SITE), 'utf8')).toBe(siteBefore);
-        expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
+        expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(true);
       } finally {
         chmodSync(join(dir, SITE), 0o644);
       }
+      const again = await reopen(dir);
+      expect(again.state.site.description).toBe('From the interrupted save');
+      expect(read(dir, SITE).description).toBe('From the interrupted save');
+      expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
     }
   );
 

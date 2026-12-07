@@ -1170,7 +1170,8 @@ export async function publishGeneratedNow(
     }
     // One it may not replace as it is (read-only, or a file with other names) is kept as a conflict now, before the
     // pages this publication serves are planned, rather than found by its write (WriteRefused) once they are.
-    const refusal = initial ? null : refusalOf(st);
+    // Only for a file still there as it was read (`diskHash`): one gone since it was looked at is simply written.
+    const refusal = initial || diskHash === null ? null : refusalOf(st);
     if (refusal) {
       if (known(path)) nextFiles[path] = prev[path] ?? inflight[path];
       else delete nextFiles[path];

@@ -40,8 +40,7 @@ import {
   stageWrites,
   syncDir,
   syncStaged,
-  toJson,
-  WriteRefused
+  toJson
 } from './fsutil';
 import { designAt, relocateSource, textOfBytes } from './edited-design';
 import { isAuthorShaped, isRunFile, putRunFile, readRunFile, RUN_FILE_REFUSED, runFileHash, runFileOrder } from './run-files';
@@ -1358,16 +1357,9 @@ export async function recoverJournal(
       session.holdConflict(w.path, contents.get(w.path)!, 'Changed outside SiteOrigin Builder while a save was interrupted.');
       continue;
     }
-    // One it may not replace as it is now (read-only, say) is held as a changed one is, so the project still opens.
-    const refused = await atomicWrite(safeJoin(session.dir, w.path), contents.get(w.path)!, { within: session.dir }).then(
-      () => null,
-      (e: unknown) => (e instanceof WriteRefused ? e : Promise.reject(e))
-    );
-    if (refused) {
-      conflicts++;
-      session.holdConflict(w.path, contents.get(w.path)!, `${refused.message} An interrupted save could not be finished there.`);
-      continue;
-    }
+    // One it may not replace as it is now (read-only, say) stops the opening with that refusal, the journal kept, so
+    // reopening once it can be replaced finishes the save (and an AI run's rollback after it) as it was.
+    await atomicWrite(safeJoin(session.dir, w.path), contents.get(w.path)!, { within: session.dir });
     replayed?.add(w.path);
   }
   // Sources are deleted before the definitions that name them, so a definition already gone while its source is
