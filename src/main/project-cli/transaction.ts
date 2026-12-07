@@ -35,7 +35,7 @@ interface JournalFile {
   afterSha256: string | null;
 }
 
-export interface JournalEntry {
+interface JournalEntry {
   id: string;
   command: string;
   operations: string[];
@@ -282,7 +282,7 @@ export const pushEntry = (entry: Omit<JournalEntry, 'id' | 'files'>, files: read
 });
 
 /** What `undo` would do: put back the newest change, or finish putting back one cut short. */
-export type UndoPlan =
+type UndoPlan =
   | { kind: 'nothing' }
   | { kind: 'recover'; files: FileChange[]; pending: Pending }
   | { kind: 'undo'; entry: JournalEntry; files: FileChange[] };

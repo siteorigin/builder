@@ -26,7 +26,7 @@ import { CliError } from './envelope';
 /** The project's own local folder (LOCAL_DIR in session-shared.ts, which this light module does not import). */
 export const LOCAL_DIR = '.siteorigin';
 
-export const lockPathOf = (dir: string) => join(dir, LOCAL_DIR, 'lock.json');
+const lockPathOf = (dir: string) => join(dir, LOCAL_DIR, 'lock.json');
 
 const lockedMessage = (host: string) =>
   `The project is open in SiteOrigin Builder or being changed by another command on ${host}, so nothing was changed. Close it there, then try again.`;
@@ -79,7 +79,7 @@ async function acquire(dir: string): Promise<Held> {
 }
 
 /** Is the lock still this process's own? */
-export async function stillHeld(held: Pick<Held, 'path' | 'token'>): Promise<boolean> {
+async function stillHeld(held: Pick<Held, 'path' | 'token'>): Promise<boolean> {
   const seen = await readLock(held.path).catch(() => null);
   return !!seen && parseLock(seen.text)?.token === held.token;
 }

@@ -21,7 +21,7 @@ const apply = z.boolean().default(false).describe('Write the change. Without it,
 const yes = z.boolean().default(false).describe('Confirm a change that removes something.');
 const writeArgs = { project, apply, yes };
 
-export interface CommandSpec<S extends z.ZodObject = z.ZodObject> {
+interface CommandSpec<S extends z.ZodObject = z.ZodObject> {
   /** Dotted, as the envelope names it: `pages.create`. Typed at the terminal with a space: `pages create`. */
   name: string;
   summary: string;
@@ -35,7 +35,7 @@ export interface CommandSpec<S extends z.ZodObject = z.ZodObject> {
 const command = <S extends z.ZodObject>(spec: CommandSpec<S>): CommandSpec => spec as unknown as CommandSpec;
 
 /** A value as typed: JSON when it reads as JSON (`null`, `12`, `{"token":"color.primary"}`), otherwise the words as they are. */
-export function looseJson(text: string): unknown {
+function looseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {

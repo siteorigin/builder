@@ -80,7 +80,7 @@ export async function diskBytes(dir: string, rel: string): Promise<Buffer | null
  * The files that take `snapshot` to `next`: each document whose text the change alters, paired with what is on disk
  * now. A document the change leaves alone is never written, so a file formatted by hand stays exactly as it is.
  */
-export async function changedFiles(snapshot: Snapshot, next: ProjectState): Promise<FileChange[]> {
+async function changedFiles(snapshot: Snapshot, next: ProjectState): Promise<FileChange[]> {
   const before = stateToDocs(snapshot.state);
   const after = stateToDocs(next);
   const out: FileChange[] = [];

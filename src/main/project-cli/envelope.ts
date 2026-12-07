@@ -105,7 +105,7 @@ export interface Envelope {
 }
 
 /** Diagnostics in a fixed order, so the same project always reads the same. */
-export function sortDiagnostics(list: readonly Diagnostic[]): Diagnostic[] {
+function sortDiagnostics(list: readonly Diagnostic[]): Diagnostic[] {
   const rank = { error: 0, warning: 1, info: 2 } as const;
   const key = (d: Diagnostic) => `${d.owner?.kind ?? ''}\0${d.owner?.id ?? ''}\0${d.nodeId ?? ''}\0${d.code}\0${d.message}`;
   return [...list].sort((a, b) => rank[a.severity] - rank[b.severity] || (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
