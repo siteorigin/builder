@@ -27,7 +27,23 @@ const ENTRY = [
   `import { showProjectTasks } from ${renderer('lib/project-tasks')};`,
   `import { openChangeView } from ${renderer('lib/open-destination')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { applyOperations } from ${JSON.stringify(resolve('src/pipeline/apply'))};`,
   'window.__store = useStore;',
+  // Main's side of an edit: the batch applied to the project, sent back as its new snapshot. A task made from a note that
+  // the batch ticks off resolves the note there (#4040), which the editor is then sent.
+  'window.__apply = async (batch, opts) => {',
+  '  window.__calls.push(["project.apply", batch.operations, opts?.label]);',
+  '  const snap = useStore.getState().snapshot;',
+  '  const next = applyOperations(snap.state, batch.operations).state;',
+  '  const was = new Map((snap.state.tasks?.items ?? []).map((t) => [t.id, t.done]));',
+  '  const ticked = (next.tasks?.items ?? []).filter((t) => t.sourceNoteId && t.done && was.get(t.id) === false).map((t) => t.sourceNoteId);',
+  '  useStore.setState({ snapshot: { ...snap, state: next, revision: snap.revision + 1 } });',
+  '  if (ticked.length) {',
+  '    window.__notes = { ...window.__notes, notes: window.__notes.notes.map((n) => (ticked.includes(n.id) ? { ...n, resolved: true } : n)) };',
+  "    useStore.setState({ notes: { ...window.__notes, opening: 'w1' } });",
+  '  }',
+  '  return { ok: true, revision: snap.revision + 1, results: [] };',
+  '};',
   'window.__openMenus = openMenus;',
   'window.__showProjectTasks = showProjectTasks;',
   'window.__openChangeView = openChangeView;',
@@ -43,6 +59,7 @@ const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
+      if (path === 'project.apply') return window.__apply(...args);
       if (path.startsWith('notes.')) {
         window.__calls.push([path, ...args]);
         return Promise.resolve(window.__answer(path, args));
@@ -543,6 +560,55 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await page.mouse.click(800, 400);
     await expect.poll(() => page.locator('.notes-popover').count()).toBe(0);
     expect(await page.evaluate('window.__openMenus.count')).toBe(0);
+  });
+
+  it('makes a note a task once, leaving it open and counted once, and resolves it when its task is ticked off (#4040)', async () => {
+    for (const [action, queued] of [
+      ['Make a task', false],
+      ['Make a task for AI', true]
+    ] as const) {
+      await open();
+      // The AI is offered (a conversation is open), so the note can be made a task for it.
+      await page.evaluate(`window.__store.setState({ conversation: { id: 'c1', title: '', messages: [] } })`);
+      const badge = () => page.textContent('.notes-btn .notes-count-total');
+      const label = () => page.getAttribute('.notes-btn', 'aria-label');
+      expect(await badge(), action).toBe('1');
+      await openNotes();
+      expect(await noteMenu('Swap this hero photo'), action).toEqual(['Fix with AI', 'Make a task', 'Make a task for AI', 'Delete note']);
+      await page.locator('.notes-row:has-text("Swap this hero photo") .note-more').click();
+      await page.getByRole('menu', { name: 'Note actions' }).getByRole('menuitem', { name: action, exact: true }).click();
+      await expect.poll(() => page.evaluate('window.__store.getState().snapshot.state.tasks?.items.length ?? 0'), action).toBe(1);
+      const [task] = await page.evaluate<Array<Record<string, unknown>>>('window.__store.getState().snapshot.state.tasks.items');
+      expect(task, action).toMatchObject({ title: 'Swap this hero photo', done: false, sourceNoteId: 'n1' });
+      expect(task.queued, action).toBe(queued ? true : undefined);
+      // The note stays open, so no guest is told it was dealt with yet; nothing resolved it.
+      expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-row:has-text("Swap this hero photo")').count(), action).toBe(1);
+      expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'notes.resolve'), action).toEqual([]);
+      // The note and its task are one piece of work: the toolbar counts them once, as the task; each tab counts its own.
+      expect(await badge(), action).toBe('1');
+      expect(await label(), action).toBe('Notes & tasks, 1 task to do');
+      expect(await page.getByRole('tab', { name: 'Tasks, 1 to do', exact: true }).count(), action).toBe(1);
+      expect(await page.getByRole('tab', { name: 'Notes, 1 open', exact: true }).count(), action).toBe(1);
+      // It can't be made a task again.
+      expect(await noteMenu('Swap this hero photo'), action).toEqual(['Fix with AI', 'Delete note']);
+      // Ticking the task off resolves the note: it moves to Resolved, and nothing is left open.
+      await page.getByRole('tab', { name: /^Tasks/ }).click();
+      const check = page.locator(`[data-task="${String(task.id)}"] .task-check`);
+      await check.focus();
+      await page.keyboard.press('Space');
+      await expect
+        .poll(() => page.evaluate<unknown[][]>('window.__calls').then((c) => c.filter((x) => x[0] === 'project.apply').at(-1)?.[1]), action)
+        .toEqual([{ type: 'task.setDone', taskId: task.id, done: true }]);
+      await expect.poll(() => page.locator('.notes-btn .notes-count-total').count(), action).toBe(0);
+      expect(await label(), action).toBe('Notes & tasks, nothing open');
+      await page.getByRole('tab', { name: /^Notes/ }).click();
+      expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-row').count(), action).toBe(0);
+      expect(await page.locator('.notes-row.resolved:has-text("Swap this hero photo")').count(), action).toBe(1);
+      await page.context().close();
+      expect(errors, action).toEqual([]);
+    }
+    // afterEach closes the last page's context again, and finds it closed.
+    await open();
   });
 
   it('shows only Notes for live-session guests and never exposes tasks even if present in state (#2890)', async () => {
