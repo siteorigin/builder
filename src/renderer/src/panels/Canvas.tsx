@@ -1875,6 +1875,7 @@ export function Canvas() {
       (s.selection ? refKey(s.selection) : null) !== (picked.selection ? refKey(picked.selection) : null) ||
       s.layerSet !== picked.layerSet ||
       s.slotTarget !== picked.slotTarget ||
+      s.showSelection !== picked.showSelection ||
       s.snapshot?.workspaceKey !== showChange.workspaceKey ||
       s.snapshot.revision !== showChange.revision ||
       !pageInSight(s, showChange.pageId) ||

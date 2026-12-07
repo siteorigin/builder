@@ -52,7 +52,7 @@ interface ShowChange {
   revision: number;
   refs: ElementRef[];
   asked: number;
-  picked: { selection: ElementRef | null; layerSet: unknown; slotTarget: unknown };
+  picked: { selection: ElementRef | null; layerSet: unknown; slotTarget: unknown; showSelection: number };
 }
 interface EditorState {
   toasts: Array<{ text: string }>;
@@ -61,6 +61,7 @@ interface EditorState {
   selection: ElementRef | null;
   layerSet: unknown;
   slotTarget: unknown;
+  showSelection: number;
   pageId: string | null;
   definitionMode: unknown;
   templateMode: unknown;
@@ -173,7 +174,7 @@ describe('an Undo or Redo of a change on the page shown', () => {
       revision: session.revision,
       refs: [ref(top)],
       asked: expect.any(Number),
-      picked: { selection: ref(last), layerSet: null, slotTarget: null }
+      picked: { selection: ref(last), layerSet: null, slotTarget: null, showSelection: getState().showSelection }
     });
     expect(getState().selection).toEqual(ref(last));
     // The page shows the change itself: no notice says so.
@@ -188,7 +189,7 @@ describe('an Undo or Redo of a change on the page shown', () => {
       revision: session.revision,
       refs: [ref(top)],
       asked: expect.any(Number),
-      picked: { selection: ref(last), layerSet: null, slotTarget: null }
+      picked: { selection: ref(last), layerSet: null, slotTarget: null, showSelection: getState().showSelection }
     });
     expect(getState().selection).toEqual(ref(last));
   });
@@ -238,6 +239,20 @@ describe('an Undo or Redo of a change on the page shown', () => {
     replyGate = new Promise<void>((r) => (reply = r));
     await stepShown();
     setState({ selection: ref(last), layerSet: null });
+    reply();
+    await settle();
+    expect(getState().showChange).toBeNull();
+  });
+
+  it('asks nothing once the author has asked Layers to show the selection again while the step was on its way', async () => {
+    const [top] = home().rootIds;
+    const last = home().rootIds.at(-1)!;
+    await reword(top, 'Reworded');
+    setState({ selection: ref(last) });
+    let reply!: () => void;
+    replyGate = new Promise<void>((r) => (reply = r));
+    await stepShown();
+    setState({ selection: ref(last), showSelection: getState().showSelection + 1 });
     reply();
     await settle();
     expect(getState().showChange).toBeNull();

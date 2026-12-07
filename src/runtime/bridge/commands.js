@@ -26,7 +26,7 @@ import { stopKeeping } from './keep-in-view.js';
 import {
   clearTop,
   comfortable,
-  endScrolling,
+  endRevealing,
   landsAt,
   REVISION_WAIT_MS,
   SCROLL_WAIT_MS,
@@ -203,10 +203,8 @@ export function installCommands() {
         if (bridge.mode !== 'edit' || bridge.editing || bridge.reveal || !descs.length) break;
         if ((rev && bridge.revision > rev) || (asked && tookOverSince(asked))) break;
         // What was shown for the step before goes no further, a smooth scroll to it included: this one replaces it.
-        if (bridge.shownHold?.change || bridge.pendingScroll?.change) {
-          stopShowing();
-          endScrolling();
-        }
+        if (bridge.shownHold?.change || bridge.pendingScroll?.change) stopShowing();
+        endRevealing();
         // Under the selection the editor has, which may reach the page just after this (one the step let go of).
         const change = { selected: 'selected' in m.payload ? (m.payload.selected ?? null) : bridge.selected, rev };
         // One about a revision the page is known not to have yet waits for it.

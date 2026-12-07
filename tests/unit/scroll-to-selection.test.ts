@@ -332,6 +332,39 @@ describe.skipIf(!browserInstalled)('showing the section the editor asks for once
       expect(await inView('contact')).toBe(true);
     });
 
+    it('stops the reveal of the step before, still scrolling, for a change that shows where the page is', async () => {
+      await atContact();
+      revision += 1;
+      await inFrame(`win.applyRevision(${revision});`);
+      // The first reveal sets off for the hero; the next step reaches the page on the way, and its own change shows
+      // where the page is then.
+      const shown = await page.evaluate<string>(`(async () => {
+        const win = frames[0];
+        const frame = () => new Promise((r) => win.requestAnimationFrame(() => r()));
+        window.post('showChange', { descs: [${JSON.stringify(sel('hero'))}], revision: ${revision} });
+        await new Promise((r) => setTimeout(r, 120));
+        win.applyRevision(${revision + 1});
+        await frame();
+        await frame();
+        await frame();
+        const seen = (id) => {
+          const r = win.document.getElementById(id).getBoundingClientRect();
+          return Math.min(r.bottom, win.innerHeight) - Math.max(r.top, 0);
+        };
+        const id = ${JSON.stringify(SECTIONS)}.reduce((a, b) => (seen(b) > seen(a) ? b : a));
+        window.post('showChange', { descs: [{ ctx: 'page:p', node: id, items: '' }], revision: ${revision + 1} });
+        return id;
+      })()`);
+      revision += 1;
+      expect(shown).not.toBe('hero');
+      await scrolled();
+      expect(
+        await inFrame<number>(
+          `const r = doc.getElementById('${shown}').getBoundingClientRect(); return Math.min(r.bottom, win.innerHeight) - Math.max(r.top, 0);`
+        )
+      ).toBeGreaterThanOrEqual(299);
+    });
+
     it('shows the first change the page shows, past one it does not', async () => {
       await send('track', { selected: null, hovered: null });
       await send('showChange', { descs: [sel('gone'), sel('faq'), sel('footer')] });

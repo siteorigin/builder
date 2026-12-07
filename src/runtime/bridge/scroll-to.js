@@ -286,6 +286,16 @@ function inSight(target) {
 const passed = (change) => !!change && change.rev > 0 && bridge.revision > change.rev;
 /** When the author last scrolled or clicked in the page (Date.now()). */
 let tookOverAt = 0;
+/** smoothUntil as the last reveal of what an Undo or Redo changed set it: the smooth scroll on its way is that one's. */
+let revealUntil = 0;
+/**
+ * Ends a smooth scroll the reveal of the step before started, still on its way: the page may have moved past that step
+ * (its hold let go) before this one is asked. A scroll anything else started since goes on.
+ */
+export function endRevealing() {
+  if (revealUntil && revealUntil === smoothUntil) endScrolling();
+  revealUntil = 0;
+}
 /** Whether the author has scrolled or clicked in the page since `at` (Date.now()), or in the same millisecond. */
 export const tookOverSince = (at) => tookOverAt >= at;
 /**
@@ -312,6 +322,7 @@ export function showChange(descs, change, waiting = false) {
     bridge.shownHold = { desc, show: true, until: performance.now() + SHOWN_SETTLE_MS, still: 0, lastY: scrollY, at: null, clear, change };
     scheduleRects();
     scrollShown(target, true, matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+    revealUntil = smoothUntil;
     return true;
   }
   return !waiting && !missing;

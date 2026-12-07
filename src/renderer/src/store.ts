@@ -733,7 +733,7 @@ export interface State {
     revision: number;
     refs: ElementRef[];
     asked: number;
-    picked: Pick<State, 'selection' | 'layerSet' | 'slotTarget'>;
+    picked: Pick<State, 'selection' | 'layerSet' | 'slotTarget' | 'showSelection'>;
   } | null;
   /** Bumped when the personal component library changes (#372), so Insert lists it again. */
   libraryVersion: number;
@@ -2133,12 +2133,20 @@ interface SentFrom {
   selection: ElementRef | null;
   layerSet: LayerSet | null;
   slotTarget: SlotTarget | null;
+  showSelection: number;
   /** Date.now(): the page's own scrolling since then has the last word (the bridge's showChange). */
   at: number;
 }
 const placeSent = (): SentFrom => {
   const s = getState();
-  return { pageId: s.pageId, selection: s.selection, layerSet: s.layerSet, slotTarget: s.slotTarget, at: Date.now() };
+  return {
+    pageId: s.pageId,
+    selection: s.selection,
+    layerSet: s.layerSet,
+    slotTarget: s.slotTarget,
+    showSelection: s.showSelection,
+    at: Date.now()
+  };
 };
 
 /**
@@ -2146,6 +2154,8 @@ const placeSent = (): SentFrom => {
  * an element still there. One the step itself took away (its selection let go as the change showed) is no pick.
  */
 function pickedSince(s: State, sent: SentFrom, state: ProjectState): boolean {
+  // Layers asked to show the selection, also the one selected already.
+  if (s.showSelection !== sent.showSelection) return true;
   // The same element leading other layers picked with it, or alone now, is another pick too.
   if (s.selection) return !sent.selection || refKey(s.selection) !== refKey(sent.selection) || s.layerSet !== sent.layerSet;
   if (sent.selection && refExists(state, sent.selection)) return true;
@@ -2172,7 +2182,7 @@ async function showHistoryChange(r: ApplyResult, before: ProjectSnapshot, sent: 
   if (s.pageId !== pageId || !pageInSight(s, pageId) || pickedSince(s, sent, snap.state)) return;
   const refs = historyChangeRefs(before.state, snap.state, pageId, r.changed);
   if (!refs.length) return;
-  const picked = { selection: s.selection, layerSet: s.layerSet, slotTarget: s.slotTarget };
+  const picked = { selection: s.selection, layerSet: s.layerSet, slotTarget: s.slotTarget, showSelection: s.showSelection };
   setState({ showChange: { workspaceKey: opening, pageId, revision: r.revision, refs, asked: sent.at, picked } });
 }
 
