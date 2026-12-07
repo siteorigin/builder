@@ -205,8 +205,12 @@ describe('finding alt text on pages', () => {
           type: 'list',
           label: 'Cards',
           itemLabel: 'Card',
-          fields: { pageLink: { type: 'link', label: 'Page' }, image: { type: 'image', label: 'Picture' } },
-          pageTeaser: { link: 'pageLink', image: 'image' },
+          fields: {
+            pageLink: { type: 'link', label: 'Page', default: { type: 'none', target: '' } },
+            title: { type: 'string', label: 'Title', default: '' },
+            image: { type: 'image', label: 'Picture', default: { assetId: null, alt: '' } }
+          },
+          pageTeaser: { link: 'pageLink', title: 'title', image: 'image' },
           default: []
         } as PropSchema
       },
