@@ -5,10 +5,22 @@ import { findParent } from './tree';
 import { bundledClippedPictures } from './shipped-copy';
 
 /** Whether the element around `nodeId` in `tree` is a box that clips what spills out of it, at every size. */
-function framed(tree: NodeTree, nodeId: string): boolean {
+export function framed(tree: NodeTree, nodeId: string): boolean {
   const at = findParent(tree, nodeId);
   const frame = at?.parentId ? tree.nodes[at.parentId] : undefined;
   return frame?.kind === 'element' && clipsOverflow(frame.styles);
+}
+
+/**
+ * An image's own clipping box (#4096) lasts while some state of it scales the picture inside: a scale set by hand over
+ * Zoom image's keeps it, and once no state scales it any more (the scale cleared or reset) it goes.
+ */
+export function settleZoomFrame(node: GraphNode) {
+  if (node.kind !== 'image' || !node.zoomFrame) return;
+  const scales = Object.entries(node.styles ?? {}).some(
+    ([key, rules]) => key.includes(':') && !!rules && typeof rules === 'object' && Object.hasOwn(rules, 'scale')
+  );
+  if (!scales) delete node.zoomFrame;
 }
 
 /**
@@ -26,7 +38,9 @@ export function hoverPresetTarget(
       kind: node.kind,
       controls: styleSetFor(node),
       appearance: node.kind === 'link' ? node.appearance : undefined,
-      framed: framed(tree, node.id)
+      framed: (node.kind === 'image' && node.zoomFrame === true) || framed(tree, node.id),
+      // An image element can be given its own clipping box (#4096); a design's picture part, styled per placement, can't.
+      framesItself: node.kind === 'image'
     };
   const def = Object.hasOwn(components, node.definitionId) ? components[node.definitionId] : undefined;
   const id = partId ?? 'root';
@@ -39,6 +53,9 @@ export function hoverPresetTarget(
     kind: design?.kind,
     controls: partStyleControls(def, id),
     appearance: design?.kind === 'link' ? design.appearance : undefined,
-    framed: design && def.tree ? framed(def.tree, nodeId) : def.kind === 'code' && bundledClippedPictures(def).includes(id)
+    framed:
+      design && def.tree
+        ? (design.kind === 'image' && design.zoomFrame === true) || framed(def.tree, nodeId)
+        : def.kind === 'code' && bundledClippedPictures(def).includes(id)
   };
 }

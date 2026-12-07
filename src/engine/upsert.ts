@@ -6,6 +6,7 @@
  * code the single-step edits use, and refuses (leaving everything as it was) where a placement holds what the new
  * contract can no longer take.
  */
+import { framed, settleZoomFrame } from './hover-presets';
 import { isBackgroundImageValue } from '@shared/background-image';
 import type {
   AppearDelay,
@@ -215,6 +216,13 @@ export function componentUpsert(state: ProjectState, given: UpsertOp, helpers: U
     for (const [option, o] of Object.entries(a.options))
       for (const [nodeId, styles] of Object.entries(o.styles ?? {}))
         applyStyles(state, id, nodeId, styles, helpers, { variant: option, axis });
+  // A picture the rebuild keeps keeps its own clipping box (#4096) while it still zooms and nothing around clips it.
+  for (const n of Object.values(tree.nodes)) {
+    const prior = before?.tree && Object.hasOwn(before.tree.nodes, n.id) ? before.tree.nodes[n.id] : undefined;
+    if (n.kind !== 'image' || prior?.kind !== 'image' || !prior.zoomFrame || framed(tree, n.id)) continue;
+    n.zoomFrame = true;
+    settleZoomFrame(n);
+  }
   if (before) settlePlacements(state, before, def, shownBefore);
   return { definitionId: id, rootNodeId: rootId };
 }

@@ -862,6 +862,12 @@ export interface ImageNode extends NodeBase {
   appear?: ImageAppearPreset;
   /** How many steps its entrance waits (see `AppearDelay`). */
   appearDelay?: AppearDelay;
+  /**
+   * Drawn in a clipping box of its own, the image's place, size and corners, which its picture scales inside (#4096):
+   * what Zoom image gives a picture nothing around it clips, and takes away again with the preset. Absent: the image
+   * is its own box.
+   */
+  zoomFrame?: true;
 }
 export type ButtonAppearance = 'primary' | 'secondary' | 'text' | 'light' | 'link' | 'plain';
 export interface LinkNode extends NodeBase {

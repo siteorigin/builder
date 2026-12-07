@@ -3652,9 +3652,10 @@ const SIZES_TEXT = /^(?=.*\S)[\w\s().,:%+-]+$/;
 
 /**
  * The attributes the runtime image reads or passes on without changing which picture loads, or how: any other is
- * declined. `frame` (a picture that drifts, see generator/parallax.ts) only wraps the same <img> in a box.
+ * declined. `frame` (a picture that drifts, see generator/parallax.ts) and `zoom` (a picture that zooms in a box of
+ * its own, #4096) only wrap the same <img> in a box.
  */
-const PLAIN_IMAGE_ATTR = /^(?:image|eager|sizes|class|fallbackAlt|frame|style|id|title|(?:data|aria)-[\w-]+|class:[\w-]+)$/;
+const PLAIN_IMAGE_ATTR = /^(?:image|eager|sizes|class|fallbackAlt|frame|zoom|style|id|title|(?:data|aria)-[\w-]+|class:[\w-]+)$/;
 
 /**
  * Whether the component's instance script takes `name` as a property under its own name (`let { name } = $props()`,

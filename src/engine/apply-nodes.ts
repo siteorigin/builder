@@ -83,7 +83,7 @@ import { insertsInline, tagKindProblem } from './semantic-tags';
 import { loopNode, pruneChoiceSources, loopMembers } from './collection-sources';
 import { takesChoiceSources } from '@shared/form-choice-sources';
 import { hoverPresetRules, HOVER_PRESET_LABELS, hoverPresetProblem, hoverPresetHeld } from '@shared/hover-presets';
-import { hoverPresetTarget } from './hover-presets';
+import { framed, hoverPresetTarget, settleZoomFrame } from './hover-presets';
 import {
   fail,
   getNode,
@@ -1505,6 +1505,7 @@ export function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpRe
     node.styles ??= {};
     setStyle(node.styles as Record<string, Record<string, StyleValue>>, scope, op.property, op.value);
     if (!Object.keys(node.styles).length) delete node.styles;
+    settleZoomFrame(node);
   }
   return {};
 }
@@ -1534,12 +1535,17 @@ export function nodeSetHoverPreset(state: ProjectState, op: Op<'node.setHoverPre
     if (problem) fail(problem);
     for (const r of rules)
       nodeSetStyle(state, { type: 'node.setStyle', ...at, ...(r.state ? { state: r.state } : {}), property: r.property, value: r.value });
+    // A picture nothing around clips gets a clipping box of its own, at every size, so it zooms inside its edges (#4096).
+    if (op.preset === 'zoom-image' && node.kind === 'image' && !framed(tree, node.id)) node.zoomFrame = true;
     return {};
   }
   // Only what still holds the preset's values: a rule changed since keeps its new value.
   const held = hoverPresetHeld(presetStylesOf(state, op, node), op.preset, scope);
   for (const r of held)
     nodeSetStyle(state, { type: 'node.setStyle', ...at, ...(r.state ? { state: r.state } : {}), property: r.property, value: null });
+  // Its box goes with the last of it: while some state still scales the picture (another size's zoom, or one the author
+  // changed), the box stays, so nothing left zooming spills.
+  settleZoomFrame(node);
   return {};
 }
 
@@ -1634,6 +1640,7 @@ export function nodeResetStyles(state: ProjectState, op: Op<'node.resetStyles'>)
       if (!Object.keys(start).length) delete node.startStyles;
     }
     if (node.styles && !Object.keys(node.styles).length) delete node.styles;
+    settleZoomFrame(node);
   }
   return {};
 }

@@ -2269,7 +2269,9 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
       const fallback = node.fallbackAlt !== undefined ? ` fallbackAlt={${bindExpr(ctx, node.fallbackAlt)}}` : '';
       // A picture that drifts in its frame sits in one, which takes the image's classes and attributes.
       const frame = parallaxFrame(ctx.state, ctx.def, node) === 'image' ? ' frame' : '';
-      return `${p}<SoImage image={${val}}${eager}${sizes ? ` sizes=${js(sizes)}` : ''}${fallback}${frame} class=${classExpr(ctx, node)}${anchorAttr(ctx, node)}${ids} />`;
+      // So does one that zooms with nothing around it to clip it, so the picture scales inside its own edges (#4096).
+      const zoom = node.zoomFrame === true ? ' zoom' : '';
+      return `${p}<SoImage image={${val}}${eager}${sizes ? ` sizes=${js(sizes)}` : ''}${fallback}${frame}${zoom} class=${classExpr(ctx, node)}${anchorAttr(ctx, node)}${ids} />`;
     }
     case 'link': {
       useImport(ctx, 'SoLink', `${RUNTIME_DIR}/Link.svelte`);

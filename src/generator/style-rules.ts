@@ -226,6 +226,12 @@ interface RuleOpts {
    */
   frame?: ParallaxFrame;
   /**
+   * Set for an image drawn in a clipping box of its own (`zoomFrame`, #4096): its styles land on that box, as for a
+   * drifting picture, except its scale, which zooms the picture inside it, and the timing that eases it, which the
+   * picture takes too.
+   */
+  zoom?: boolean;
+  /**
    * Overrides of what a code component renders: its own scoped styles can be more specific than any number of
    * classes (an id, a long descendant chain), so every declaration is important. Only its own important ones win.
    */
@@ -405,8 +411,46 @@ const oneTranslate = (decls: string[]) => decls.filter((d, i) => d !== TRANSLATE
 /** A rule that sets both a column start and a span composes the start line once. */
 const oneStartLine = (decls: string[]) => decls.filter((d, i) => d !== COLUMN_START_DECL || decls.lastIndexOf(d) === i);
 
+/**
+ * What an image in its own clipping box moves inside it (see RuleOpts.zoom): its scale in a state (hover), and the
+ * timing that eases it. A resting scale stays the box's, so the image is drawn at that size with its corners.
+ */
+const zoomsPicture = (prop: string, key: string) => (prop === 'scale' && key.includes(':')) || prop.startsWith('transition');
+
+/** Each bucket of `input` with only the properties `keep` takes; empty buckets go. */
+function pickStyles(input: ResponsiveStyles, keep: (prop: string, key: string) => boolean): ResponsiveStyles {
+  const out: Record<string, Record<string, StyleValue>> = {};
+  for (const [key, props] of Object.entries(input)) {
+    if (!props || typeof props !== 'object') continue;
+    const kept = Object.entries(props).filter(([k]) => keep(k, key));
+    if (kept.length) out[key] = Object.fromEntries(kept);
+  }
+  return out as ResponsiveStyles;
+}
+
 function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefined, opts: RuleOpts = {}) {
   if (!input) return;
+  if (opts.zoom) {
+    // The box takes everything but the scale; the picture inside it scales, eased as the box is (#4096).
+    const wrap = opts.wrap ?? ((sel: string) => sel);
+    addRules(
+      rules,
+      raw,
+      pickStyles(input, (k, key) => !(k === 'scale' && key.includes(':'))),
+      {
+        ...opts,
+        zoom: false,
+        frame: opts.frame ?? 'image'
+      }
+    );
+    addRules(rules, raw, pickStyles(input, zoomsPicture), {
+      wrap: (sel) => wrap(`${sel} > picture > img`),
+      important: opts.important,
+      stateSelector: opts.stateSelector,
+      grouped: opts.grouped
+    });
+    return;
+  }
   if (opts.frame === 'image' && opts.unhide) opts = { ...opts, unhide: framedUnhide(opts.unhide) };
   const wrap = opts.wrap ?? ((sel: string) => sel);
   const selector = wrap(raw);
@@ -785,6 +829,18 @@ function designMedia(state: ProjectState, def: ComponentDefinition | undefined, 
 /** How a node's picture is framed for parallax: an image inside a frame, or a box with a moving layer. */
 type ParallaxFrame = 'image' | 'box';
 
+/** Whether an image is drawn in a clipping box of its own, which Zoom image gives it (#4096). */
+export const zoomFramed = (node: GraphNode | undefined): boolean => node?.kind === 'image' && node.zoomFrame === true;
+
+/** Whether some image anywhere in the project is drawn in a clipping box of its own (see zoomFramed). */
+export function hasZoomFrames(state: ProjectState): boolean {
+  const some = (tree: NodeTree | undefined) => !!tree && Object.values(tree.nodes ?? {}).some(zoomFramed);
+  // Code converted from a design keeps the frame it asked its images for.
+  // Read loosely (an attribute's value may hold a ">"): a helper that frames for nothing frames nothing.
+  const asks = (def: ComponentDefinition) => def.kind === 'code' && /<SoImage\b[\s\S]*?\szoom(?=[\s/>])/.test(def.source ?? '');
+  return treeOwners(state).some(({ tree }) => some(tree)) || Object.values(state.components).some((def) => some(def.tree) || asks(def));
+}
+
 /**
  * Where some style anywhere in the project turns parallax on (see generator/parallax.ts): a design's node, as
  * "{definition ID}/{node ID}", from its own rules, a variant option's, or any placement's override or item styles for
@@ -997,6 +1053,7 @@ export function definitionRules(state: ProjectState, def: ComponentDefinition, s
       gateHides: standalone ? shownMark(def) : undefined,
       media: mediaFor(state, designMedia(state, def, id), files),
       frame: parallaxFrame(state, def, n),
+      zoom: zoomFramed(n),
       grouped: group(id) !== null
     });
     if (n.kind === 'instance' && n.overrides)
@@ -1027,6 +1084,7 @@ export function definitionRules(state: ProjectState, def: ComponentDefinition, s
           gateHides: standalone ? shownMark(def) : undefined,
           media: mediaFor(state, designMedia(state, def, nid), files),
           frame: parallaxFrame(state, def, def.tree!.nodes[nid]),
+          zoom: zoomFramed(def.tree!.nodes[nid]),
           grouped: group(nid) !== null
         };
         const styles = boundStyles(def, def.tree!.nodes[nid], v.styles![nid]);
@@ -1328,7 +1386,8 @@ function overrideOpts(
     under: [def.tree?.nodes[nodeId]?.styles, ...selectedVariantStyles(def, inst.variants, nodeId)].filter(Boolean) as ResponsiveStyles[],
     important: stylesCode(state, def, partId),
     media: mediaFor(state, designMedia(state, def, nodeId) || hasBackgroundImage(inst.overrides?.[partId]), files),
-    frame: parallaxFrame(state, def, def.tree?.nodes[nodeId]) ?? codeParallaxFrame(def, partId, inst.overrides?.[partId])
+    frame: parallaxFrame(state, def, def.tree?.nodes[nodeId]) ?? codeParallaxFrame(def, partId, inst.overrides?.[partId]),
+    zoom: zoomFramed(def.tree?.nodes[nodeId])
   };
 }
 
@@ -1354,7 +1413,8 @@ function itemOverrideOpts(
     ) as ResponsiveStyles[],
     important: stylesCode(state, def, partId),
     media: mediaFor(state, designMedia(state, def, nodeId) || hasBackgroundImage(inst.overrides?.[partId]) || hasBackgroundImage(own)),
-    frame: parallaxFrame(state, def, def.tree?.nodes[nodeId])
+    frame: parallaxFrame(state, def, def.tree?.nodes[nodeId]),
+    zoom: zoomFramed(def.tree?.nodes[nodeId])
   };
 }
 
@@ -1446,6 +1506,7 @@ export function generateSiteCss(state: ProjectState): string {
           link: n.kind === 'link',
           media: mediaFor(state, hasBackgroundImage(n.styles)),
           frame: parallaxFrame(state, undefined, n),
+          zoom: zoomFramed(n),
           grouped: group(id) !== null
         });
       }
