@@ -9,7 +9,13 @@ const shown = async (tree: Tree) => {
   const m = (await import(/* @vite-ignore */ PANEL)) as { patternShownComponent: (t: Tree) => string | undefined };
   return m.patternShownComponent(tree);
 };
-const inst = (id: string, componentId: string, slots?: Record<string, string[]>) => ({ id, kind: 'instance', componentId, props: {}, ...(slots ? { slots } : {}) });
+const inst = (id: string, componentId: string, slots?: Record<string, string[]>) => ({
+  id,
+  kind: 'instance',
+  componentId,
+  props: {},
+  ...(slots ? { slots } : {})
+});
 
 describe('pattern tile component', () => {
   it('looks through a section wrapping one component', async () => {
