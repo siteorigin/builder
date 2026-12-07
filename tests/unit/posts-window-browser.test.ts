@@ -177,6 +177,12 @@ describe.skipIf(!browserInstalled)('the Posts list of a large blog (#4302)', { t
       const b = el as unknown as { scrollTop: number; scrollHeight: number };
       b.scrollTop = to === 'half' ? b.scrollHeight / 2 : to === 'end' ? b.scrollHeight : to;
     }, to);
+  /** Two frames of the page's, so what a frame does has been drawn. */
+  const frames = () =>
+    page.evaluate(() => {
+      const page = globalThis as unknown as { requestAnimationFrame(f: () => void): number };
+      return new Promise<void>((r) => page.requestAnimationFrame(() => page.requestAnimationFrame(r)));
+    });
   const scrolled = () => body().evaluate((el) => (el as unknown as { scrollTop: number }).scrollTop);
   /** The rows drawn, in the page's order: each one's post, its place in the list and the list's size as it says them,
    *  and whether it is in the list's view. */
@@ -347,7 +353,7 @@ describe.skipIf(!browserInstalled)('the Posts list of a large blog (#4302)', { t
     const shown = await firstShown();
     expect(shown).not.toBe(null);
     await page.evaluate(() => (globalThis as unknown as { setHidden(v: boolean): void }).setHidden(true));
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await frames();
     await page.evaluate(() => (globalThis as unknown as { setHidden(v: boolean): void }).setHidden(false));
     await expect.poll(scrolled).toBe(top);
     await expect.poll(firstShown).toBe(shown);
@@ -356,7 +362,7 @@ describe.skipIf(!browserInstalled)('the Posts list of a large blog (#4302)', { t
     // A post opened while the panel is hidden is brought into view once it shows again.
     await page.evaluate(() => (globalThis as unknown as { setHidden(v: boolean): void }).setHidden(true));
     await so('setPost', { collectionId: 'posts', entryId: id(300) });
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await frames();
     await page.evaluate(() => (globalThis as unknown as { setHidden(v: boolean): void }).setHidden(false));
     await expect.poll(() => inView(id(300))).toBe(true);
   });
