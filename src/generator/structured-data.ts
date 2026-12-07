@@ -39,7 +39,14 @@ import { archiveMetadata, createSeoResolver, type SeoResolver } from './seo-meta
 import { siteArchives } from './archive';
 import { archiveNoindex, type ArchivePage } from '@shared/archives';
 import { publicUrl } from '@shared/public-url';
-import { archiveLayout, codeReaches, entryArticle as entryPageTree, shellStructuredContent, structuredContent } from './checks';
+import {
+  archiveLayout,
+  codePartsHidden,
+  codeReaches,
+  entryArticle as entryPageTree,
+  shellStructuredContent,
+  structuredContent
+} from './checks';
 import { searchesFromAddress } from './search';
 import { inspectPageStructuredData } from '@shared/page-structured-data';
 
@@ -347,7 +354,10 @@ function placesCode(
  * inside it, or the code of a design converted to code.
  */
 function treeSearches(state: ProjectState, tree: NodeTree | undefined, reached = new Map<string, boolean>()): boolean {
-  return placesCode(state, tree, (def) => searchesFromAddress(def), searchesFromAddress, reached);
+  // A search the tree's own placement hides at every size runs for no visitor (#4177): nothing shows it again. One
+  // inside a design may be shown again by the design's placement, so it still counts.
+  const hidden = (def: ComponentDefinition, n: InstanceNode) => tree?.nodes[n.id] === n && codePartsHidden(def, n, ['root']);
+  return placesCode(state, tree, (def, n) => searchesFromAddress(def) && !hidden(def, n), searchesFromAddress, reached);
 }
 
 /**
