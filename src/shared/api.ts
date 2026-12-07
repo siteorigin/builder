@@ -275,6 +275,44 @@ export type SettingsPatch = Omit<Partial<AppSettings>, 'ai' | 'shortcuts'> & {
   shortcuts?: Partial<ShortcutSettings>;
 };
 
+/**
+ * A request to describe a library image for its alt text (#4262). Only a small copy of the picture, the language and
+ * the context given here are sent to the model; nothing else from the project is. The project is never changed.
+ */
+export interface DescribeImageRequest {
+  /** The caller's own ID for the request, which cancelDescribeImage names. */
+  requestId: string;
+  /** The opening of the project the image is in (its snapshot's workspaceKey); main refuses any other. */
+  opening: string;
+  /** The library image to describe. */
+  assetId: string;
+  /** The page the picture is placed on: the description is written in its language (otherwise the site's), and its title is context. */
+  pageId?: string;
+  /** Context for the model: the title of what the picture is placed in (the page's own when omitted), and the text around it. */
+  context?: { pageTitle?: string; nearbyText?: string };
+}
+
+/** What a model made of a picture: alt text, or the verdict that it looks purely decorative, which a caller only ever offers. */
+export type ImageDescription = { kind: 'alt'; text: string } | { kind: 'decorative' };
+
+/**
+ * Why no model can describe images now (#4262): AI features are off; nothing set up can see pictures (the free tier
+ * alone, or automatic routing with no frontier provider); the provider's model is a custom ID not known to see pictures;
+ * the provider has no key, or the saved keys can't be read; the local model can't be reached, or can't see pictures.
+ */
+export type DescribeImageUnavailable =
+  'ai-off' | 'no-vision-model' | 'custom-model' | 'no-key' | 'keys-unreadable' | 'local-unavailable' | 'local-no-vision';
+
+/**
+ * A description, with the model that wrote it, or why there is none: `unavailable` (nothing was sent; `message` says
+ * what would make it available), `cancelled`, `image` (the picture could not be read, or its file has changed since it
+ * was added), or `failed` (the model failed, or its answer could not be used).
+ */
+export type DescribeImageResult =
+  | { ok: true; description: ImageDescription; by: { provider: ProviderId; model: string } }
+  | { ok: false; reason: 'unavailable'; unavailable: DescribeImageUnavailable; message: string }
+  | { ok: false; reason: 'cancelled' | 'image' | 'failed'; message: string };
+
 export interface ProviderStatus {
   id: ProviderId;
   label: string;
@@ -4041,6 +4079,13 @@ export interface BuilderApi {
     ): Promise<{ ok: boolean; source?: string; explanation?: string; message?: string; cancelled?: boolean }>;
     /** Cancel an in-flight fixCode request. */
     cancelFix(): Promise<void>;
+    /**
+     * Describe a library image for its alt text with a lightweight vision model (#4262), changing nothing: the caller
+     * writes what it keeps through the usual edits, and only offers a decorative verdict.
+     */
+    describeImage(request: DescribeImageRequest): Promise<DescribeImageResult>;
+    /** Cancel the describeImage request with this ID; false when it is not under way. */
+    cancelDescribeImage(requestId: string): Promise<boolean>;
   };
   /**
    * The open project's pinned notes (#770): short feedback left on a page or an element, kept in the project's local
