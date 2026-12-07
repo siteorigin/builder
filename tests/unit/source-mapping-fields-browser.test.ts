@@ -211,7 +211,7 @@ describe.skipIf(!browserInstalled)(
       expect(await opened()).toBe(false);
       for (const name of ['ID', 'Title', 'Published', 'Text', 'Text is written in']) expect(await seen(name)).toBe(false);
       expect(await page.getByTestId('source-defaults-used').textContent()).toBe(
-        'WordPress’s defaults are used for ID, Title, Address (slug), Published, Updated, Draft, Author, Excerpt, Featured image address, Featured image alt text, Text and the format of the text, until a box below names another place to read one from.'
+        'WordPress’s defaults are used for ID, Title, Address (slug), Published, Updated, Draft, Author, Excerpt, Featured image address, Featured image alt text, Text and the format of the text, unless changed below.'
       );
       // What has no default stays in view: search settings, groupings and the collection's own fields.
       for (const name of ['Search title', 'Sector', 'Client']) expect(await seen(name)).toBe(true);
@@ -264,6 +264,49 @@ describe.skipIf(!browserInstalled)(
       expect(await fold.evaluate((el) => (el as unknown as { open: boolean }).open)).toBe(true);
       expect(await page.getByLabel('Excerpt', { exact: true }).inputValue()).toBe('summary');
       expect(await page.getByLabel('Published', { exact: true }).isVisible()).toBe(true);
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
+    it('folds only what each kind has a default for, and keeps the author’s opening for its kind (#4203)', async () => {
+      const { page, errors } = await open(project());
+      const fold = page.getByTestId('source-defaults');
+      const opened = () => fold.evaluate((el) => (el as unknown as { open: boolean }).open);
+      const seen = (name: string) => page.getByLabel(name, { exact: true }).isVisible();
+      const kind = (label: string) => page.getByLabel('Kind of source').selectOption({ label });
+      await kind('GraphQL API');
+      expect(await fold.count()).toBe(0);
+      expect(await seen('Published')).toBe(true);
+      // Contentful has a text format of its own; Strapi has none, so its format stays in view.
+      await kind('Contentful');
+      expect([await seen('Published'), await seen('Text is written in'), await seen('Author')]).toEqual([false, false, true]);
+      await kind('Strapi');
+      expect([await seen('Published'), await seen('Text is written in'), await seen('Author')]).toEqual([false, true, true]);
+      // Opened for WordPress, it opens again for WordPress, not for another kind.
+      await kind('WordPress');
+      await fold.locator('summary').click();
+      expect(await opened()).toBe(true);
+      await kind('Sanity');
+      await expect.poll(opened).toBe(false);
+      await kind('WordPress');
+      await expect.poll(opened).toBe(true);
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
+    it('opens the folded boxes when a Test fails on the records it read (#4203)', async () => {
+      const { page, errors } = await open(project());
+      await page.getByLabel('Kind of source').selectOption({ label: 'WordPress' });
+      const fold = page.getByTestId('source-defaults');
+      expect(await fold.evaluate((el) => (el as unknown as { open: boolean }).open)).toBe(false);
+      await page.getByLabel('Site address', { exact: true }).fill('https://blog.example.com');
+      await page.evaluate((r) => ((globalThis as unknown as { __results: unknown[] }).__results = [r]), {
+        ok: false,
+        message: '“Projects source” could not be tested: record 1 has no title at title.',
+        raw: [{ id: 1, name: 'Library' }]
+      });
+      await page.getByTestId('source-test').click();
+      await expect.poll(() => fold.evaluate((el) => (el as unknown as { open: boolean }).open)).toBe(true);
       expect(errors).toEqual([]);
       await page.close();
     });

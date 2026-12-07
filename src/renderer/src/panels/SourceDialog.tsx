@@ -1444,7 +1444,11 @@ export function SourceDialog({
   /** The author's own opening or closing of the details a kind reads by default, for that kind; until then it follows `defaultsOpen`. */
   const [defaultsFold, setDefaultsFold] = useState<{ adapter: string; open: boolean }>();
   /** What last opened those details by itself (an own value, the sample shown), so a new reason opens them again. */
-  const [defaultsSeen, setDefaultsSeen] = useState<{ own: boolean; view: SampleShown | null }>({ own: false, view: null });
+  const [defaultsSeen, setDefaultsSeen] = useState<{ adapter: string; own: string; sample: SampleShown | null }>({
+    adapter: '',
+    own: '',
+    sample: null
+  });
   const testButton = useRef<HTMLButtonElement>(null);
   /** The secrets the settings named when they last made sense: a slip elsewhere in the form never takes away a secret's row (and what is typed in it). */
   const lastSecrets = useRef<string[]>([]);
@@ -1980,15 +1984,31 @@ export function SourceDialog({
   const formatDefaulted = foldsDefaults && !!defaults.bodyFormat && collection.settings.hasBody !== false;
   /**
    * Shown open while one of the folded boxes holds the author's own value, or the Test of the settings as they are found
-   * nothing where one of them reads. Either, newly so, opens them again though the author closed them since.
+   * nothing where one of them reads, or failed on the records it read (a detail it needs may be read where they have
+   * none). A new value of the author's, or a new such Test, opens them again though the author closed them since; a
+   * change of kind alone doesn't.
    */
-  const ownDefaulted = defaulted.some((d) => (form.mapping[d.key] ?? '').trim()) || (formatDefaulted && !!form.bodyFormat);
-  const gapDefaulted = viewCurrent && emptyDetails.some((e) => defaulted.some((d) => d.key === e.from));
-  if (ownDefaulted !== defaultsSeen.own || (view ?? null) !== defaultsSeen.view) {
-    if ((ownDefaulted && !defaultsSeen.own) || ((view ?? null) !== defaultsSeen.view && gapDefaulted)) setDefaultsFold(undefined);
-    setDefaultsSeen({ own: ownDefaulted, view: view ?? null });
+  const ownValues = [
+    ...defaulted.filter((d) => (form.mapping[d.key] ?? '').trim()).map((d) => `${d.key}=${form.mapping[d.key]}`),
+    ...(formatDefaulted && form.bodyFormat ? [`bodyFormat=${form.bodyFormat}`] : [])
+  ];
+  const ownDefaulted = ownValues.join('\n');
+  const testedDefaulted =
+    defaulted.length > 0 &&
+    !!sample &&
+    current &&
+    sample.shape === 'mapping' &&
+    form.shape === 'mapping' &&
+    (sample.result.ok ? viewCurrent && emptyDetails.some((e) => defaulted.some((d) => d.key === e.from)) : !!sample.result.raw?.length);
+  if (form.adapter !== defaultsSeen.adapter || ownDefaulted !== defaultsSeen.own || (sample ?? null) !== defaultsSeen.sample) {
+    if (
+      form.adapter === defaultsSeen.adapter &&
+      ((ownValues.length > 0 && ownDefaulted !== defaultsSeen.own) || ((sample ?? null) !== defaultsSeen.sample && testedDefaulted))
+    )
+      setDefaultsFold(undefined);
+    setDefaultsSeen({ adapter: form.adapter, own: ownDefaulted, sample: sample ?? null });
   }
-  const defaultsOpen = defaultsFold?.adapter === form.adapter ? defaultsFold.open : ownDefaulted || gapDefaulted;
+  const defaultsOpen = defaultsFold?.adapter === form.adapter ? defaultsFold.open : ownValues.length > 0 || testedDefaulted;
   const detailBox = (d: (typeof MAPPED_DETAILS)[number]) => (
     <Field key={d.key} label={d.label} controlId={`${uid}-map-${d.key}`}>
       <input
@@ -2545,8 +2565,8 @@ export function SourceDialog({
               {(defaulted.length > 0 || formatDefaulted) && (
                 <p className="sd-part-hint" data-testid="source-defaults-used">
                   {spec.label}’s defaults are used for{' '}
-                  {listOf([...defaulted.map((d) => d.label), ...(formatDefaulted ? ['the format of the text'] : [])])}, until a box below
-                  names another place to read one from.
+                  {listOf([...defaulted.map((d) => d.label), ...(formatDefaulted ? ['the format of the text'] : [])])}, unless changed
+                  below.
                 </p>
               )}
               {(defaulted.length > 0 || formatDefaulted) && (
@@ -2554,7 +2574,10 @@ export function SourceDialog({
                   className="sd-defaults"
                   testId="source-defaults"
                   open={defaultsOpen}
-                  onToggle={(e) => setDefaultsFold({ adapter: form.adapter, open: e.currentTarget.open })}
+                  // Only the author's own opening or closing (or a way to a box in it) is kept, never the open it was rendered with.
+                  onToggle={(e) =>
+                    e.currentTarget.open !== defaultsOpen && setDefaultsFold({ adapter: form.adapter, open: e.currentTarget.open })
+                  }
                   summary={`Details ${spec.label} reads by default`}
                 >
                   <div className="sd-map" role="group" aria-label={`Where each detail ${spec.label} has a default for is read from`}>
