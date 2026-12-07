@@ -804,7 +804,7 @@ function brandLeft(model: ContrastModel, s: ForegroundSuggestion): string | unde
   // "Brand-colored links on the page", "Brand-colored icons and eyebrows in callout boxes": what, without where.
   const things = uses.map((u) => /^Brand-colou?red (.+?) (?:on|in) /i.exec(u)?.[1]);
   if (things.every(Boolean)) {
-    const words = [...new Set(things.flatMap((t) => t!.split(/,\s*|\s+and\s+/)))];
+    const words = [...new Set(things.flatMap((t) => t!.split(/,\s*(?:and\s+)?|\s+and\s+/)))];
     return `Brand-colored ${list(words)} stay hard to read.`;
   }
   return `${list(uses.map((u, i) => (i ? lowerFirst(u) : u)))} stay hard to read.`;
@@ -845,8 +845,12 @@ export function BrandContrast({ model, onUse, onJump }: { model: ContrastModel; 
   ];
   const offers = offersFor(model, rows);
   const advice = rows.filter(isFailing);
-  // Beside the darker brand: the text colour that makes a failing button readable while the brand keeps its value.
-  const keep = shade ? offers.filter((s) => s.after.some((r) => r.status === 'pass' && advice.some((a) => a.pair.id === r.pair.id))) : [];
+  // Beside the darker brand: the text colour that makes the failing button readable while the brand keeps its value.
+  // Only an offer that leaves the brand alone and fixes the button at rest, the one thing this route promises.
+  const keep =
+    shade && advice.some((r) => r.pair.id === 'button')
+      ? offers.filter((s) => rootOf(model, s.token) !== 'color.brand' && s.after.some((r) => r.pair.id === 'button' && r.status === 'pass'))
+      : [];
   const brandAlso = brandText ? alsoFixed(way, brandText.pair.fg, advice) : [];
   // Brand-coloured text on a ground that cannot be measured: said here too, so three passing previews are not read as all clear.
   const unchecked = brandText ? model.results.filter((r) => r.status === 'unknown' && r.pair.group === brandText.pair.group) : [];

@@ -60,7 +60,7 @@ describe('the Brand shortcut in Basics', () => {
     expect(t).toContain('10.92:1Readable');
   });
 
-  it('offers one fix, the nearest brand shade that makes every button and link readable', () => {
+  it('offers the nearest brand shade that makes every button and link readable first', () => {
     const html = yellow();
     const t = text(html);
     expect(t).toContain('A darker brand color makes buttons and links readable.');
@@ -100,18 +100,36 @@ describe('the Brand shortcut in Basics', () => {
   });
 
   it('offers nothing beside the darker brand once the button already reads', () => {
-    // Dark text on the terracotta: the button reads, so only links are left for the darker brand to fix.
+    // Links on the beige alternate sections want a darker brand; white text on the brand reads.
     const t = text(
       renderToStaticMarkup(
         createElement(BrandContrast, {
-          model: model({ 'color.brand': '#E07A5F', 'color.on-brand': '#14181a' }),
+          model: model({ 'color.brand': '#8f1d3f', 'color.surface-alt': '#c0b498' }),
           onUse: noop,
           onJump: noop
         })
       )
     );
-    expect(t).not.toContain('To keep the brand color as it is: dark text');
-    expect(t).toContain('Button text6.05:1Readable');
+    expect(t).toContain('Darken brand color#88153a');
+    expect(t).not.toContain('To keep the brand color as it is');
+  });
+
+  it('offers to keep the brand only with a fix for the button that leaves the brand alone', () => {
+    // A theme whose page links take Accent, which a suggestion could change: that offer fixes no button.
+    const foundation = getTheme('foundation');
+    const pairs = (foundation.contrastPairs ?? []).map((p) =>
+      p.id === 'brand-text-background' ? { ...p, fg: 'color.accent', fixable: true } : p
+    );
+    const m = buildContrastModel(
+      foundation.tokens.map((t) =>
+        t.id === 'color.brand' ? { ...t, value: '#E07A5F' } : t.id === 'color.accent' ? { ...t, value: '#f4d35e' } : t
+      ),
+      pairs
+    );
+    const t = text(renderToStaticMarkup(createElement(BrandContrast, { model: m, onUse: noop, onJump: noop })));
+    expect(t).toContain('Darken brand color');
+    expect(t.match(/To keep the brand color as it is/g)).toHaveLength(1);
+    expect(t).toContain('To keep the brand color as it is: dark text fixes button text');
   });
 
   it('keeps its word: the shade it offers leaves Basics readable', () => {

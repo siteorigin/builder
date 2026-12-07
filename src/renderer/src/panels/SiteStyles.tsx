@@ -2351,8 +2351,9 @@ export function SiteStyles() {
     let candidate = strongShade(toHex6(rest), on);
     for (let i = 0; i < 6; i++) {
       const after = evaluatePairs(contrast.tokens, contrast.pairs, resolveCssColor, { 'color.brand-strong': candidate });
-      // The hover itself must read: with the text on it following Brand (strong), both would move together.
-      const readable = after.find((r) => r.pair.id === 'button-hover')?.status !== 'fail';
+      // The hover itself must read, measured: with the text on it following Brand (strong), both would move together.
+      const hover = after.find((r) => r.pair.id === 'button-hover');
+      const readable = !hover || hover.status === 'pass';
       if (readable && after.every((r) => !(passing.has(r.pair.id) && r.status === 'fail'))) return candidate;
       candidate = strongShade(candidate, on);
     }

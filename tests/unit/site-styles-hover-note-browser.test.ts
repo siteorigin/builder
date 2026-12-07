@@ -209,6 +209,13 @@ describe.skipIf(!browserInstalled)('Site styles’ hover-colour notice (#2753)',
     expect(await match().count()).toBe(0);
   });
 
+  it('offers no hover whose text cannot be measured on it', async () => {
+    // The text is worked out from Brand (strong), so neither state can be checked, and a match could put it at 1:1.
+    await call('mount', colors({ brand: '#8f1d3f', 'on-brand': 'color-mix(in srgb, var(--so-color-brand-strong) 100%, #ffffff)' }));
+    await expect.poll(() => note().count()).toBe(1);
+    expect(await match().count()).toBe(0);
+  });
+
   it('still names the theme’s Brand (strong) when it was never changed', async () => {
     await call('mount', colors({ brand: '#8f1d3f' }));
     await expect.poll(() => words().textContent()).toBe('On hover, buttons turn the theme’s Brand (strong), a different hue.');
