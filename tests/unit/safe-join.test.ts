@@ -11,6 +11,9 @@ import { FolderPass, safeJoin, safeJoinLooking } from '../../src/main/project/fs
 import { stampOf } from '../../src/main/project/stable-read';
 
 /** The check as it was before the parts were looked at: real paths, always. */
+/** Where a path really is, as the system resolves it when a file there is opened (fsutil's realPath). */
+const realOf = (p: string) => (process.platform === 'win32' ? realpathSync(p) : realpathSync.native(p));
+
 function byRealPaths(root: string, rel: string): string {
   if (rel.includes('\0')) throw new Error('Invalid path.');
   const abs = resolve(root, rel);
@@ -18,8 +21,8 @@ function byRealPaths(root: string, rel: string): string {
   if (!r || r === '..' || r.startsWith(`..${sep}`) || isAbsolute(r)) throw new Error(`Path escapes the project: ${rel}`);
   let probe = abs;
   while (!existsSync(probe) && probe !== root) probe = dirname(probe);
-  const realRoot = realpathSync(root);
-  const realProbe = realpathSync(probe);
+  const realRoot = realOf(root);
+  const realProbe = realOf(probe);
   if (realProbe !== realRoot && !realProbe.startsWith(realRoot + sep)) throw new Error(`Path escapes the project through a link: ${rel}`);
   return abs;
 }
@@ -182,4 +185,21 @@ describe('safeJoin (#959)', () => {
       expect(outcome(() => safeJoin(gone, rel))).toEqual(outcome(() => byRealPaths(gone, rel)));
     }
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'refuses a link that climbs out through a linked folder, as the system follows it, not as its text reads (#4571)',
+    () => {
+      const base = realOf(mkdtempSync(join(tmpdir(), 'so-safejoin-')));
+      dirs.push(base);
+      const project = join(base, 'project');
+      mkdirSync(project);
+      mkdirSync(join(base, 'outside', 'deep'), { recursive: true });
+      writeFileSync(join(base, 'outside', 'inner.json'), 'someone else’s');
+      writeFileSync(join(project, 'inner.json'), 'the project’s own');
+      symlinkSync(join(base, 'outside', 'deep'), join(project, 'portal'));
+      // Read as text, this is the project's own inner.json; the system follows portal first and leaves the project.
+      symlinkSync('portal/../inner.json', join(project, 'esc.json'));
+      expect(() => safeJoin(project, 'esc.json')).toThrow(/escapes the project through a link/);
+    }
+  );
 });
