@@ -359,11 +359,19 @@ try {
               height: r.height,
               copy: !!el.closest('[data-so-move-copy]')
             }));
+        // The page's own hero the move hides, and whether the page still has it above the logo strip (its old order).
+        const hiddenHeroes = [...document.querySelectorAll(heroSel)].filter((el) => el.closest('[data-so-move-hidden]'));
+        const logoEl = [...document.querySelectorAll(logoSel)].find((el) => !el.closest('[data-so-move-copy]'));
         return {
           heroes: shown(heroSel),
           logos: shown(logoSel),
           copies: document.querySelectorAll('[data-so-move-copy]').length,
           hidden: document.querySelectorAll('[data-so-move-hidden]').length,
+          hiddenHeroes: hiddenHeroes.length,
+          hiddenAboveLogo:
+            hiddenHeroes.length === 1 && !!logoEl && !!(hiddenHeroes[0].compareDocumentPosition(logoEl) & Node.DOCUMENT_POSITION_FOLLOWING),
+          // Set while the update is held: still there after it, the page took the update in place rather than reloading.
+          sameDocument: window.__heldMoveDocument === true,
           innerWidth
         };
       },
@@ -380,6 +388,50 @@ try {
       Math.abs(dragged.destination.point.x - windowDrop.x) < 1 && Math.abs(dragged.destination.point.y - windowDrop.y) < 1,
       'the drag reached the point measured in the preview'
     );
+    // Checked as soon as the update is caught, well inside the 15 s a move shows at most (MOVE_SHOW_MS), with reads that
+    // never wait on an element.
+    await withTimeout(routeCaught, 8000, 'holding the page’s update for the move');
+    // While the update is held: one hero, the move's copy, below the logo strip, with the selection outline on it; the
+    // page's own hero still hidden above the logo strip, where the page has not yet rendered the move.
+    await eventually(async () => {
+      const s = await shownSections();
+      assert.equal(s.hiddenHeroes, 1, 'the page’s own hero is hidden');
+      assert.equal(s.hiddenAboveLogo, true, 'where the page still has it, above the logo strip');
+      assert.equal(s.heroes.length, 1, 'exactly one hero shows while the update is held');
+      assert.equal(s.heroes[0].copy, true, 'the move’s copy, the page not having rendered the move');
+      assert.equal(s.logos.length, 1, 'one logo strip');
+      assert.ok(s.heroes[0].top >= s.logos[0].bottom - 1, 'the hero shows below the logo strip');
+      const boxOf = (el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      };
+      const frameBox = await session.page.$eval('.frame-box iframe', boxOf);
+      const outlines = await session.page.$$eval('.ov-selected', (els) =>
+        els.map((el) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height };
+        })
+      );
+      assert.equal(outlines.length, 1, 'one selection outline');
+      const scale = frameBox.width / s.innerWidth;
+      const h = s.heroes[0];
+      const want = { x: frameBox.x + h.left * scale, y: frameBox.y + h.top * scale, width: h.width * scale, height: h.height * scale };
+      const [outline] = outlines;
+      assert.ok(
+        ['x', 'y', 'width', 'height'].every((k) => Math.abs(outline[k] - want[k]) < 4),
+        `the selection outline is on the moved hero: ${JSON.stringify({ outline, want })}`
+      );
+    }, 4000);
+    await previewFrame.evaluate(() => (window.__heldMoveDocument = true));
+    // The canvas frame's own word that it shows a revision (a measuring frame may take the update first).
+    await session.page.evaluate(() => {
+      const canvas = document.querySelector('.frame-box iframe')?.contentWindow;
+      window.__canvasRevisions = [];
+      window.addEventListener('message', (event) => {
+        if (event.source === canvas && event.data?.type === 'revisionApplied' && Number.isSafeInteger(event.data.payload?.revision))
+          window.__canvasRevisions.push(event.data.payload.revision);
+      });
+    });
     await eventually(async () =>
       assert.deepEqual(
         (await pageOrder()).slice(0, 3),
@@ -387,44 +439,29 @@ try {
         'the hero moved below the logo strip'
       )
     );
-    await withTimeout(routeCaught, 10000, 'holding the page’s update for the move');
-    // While the update is held: one hero, the move's copy, below the logo strip, with the selection outline on it.
-    await eventually(async () => {
-      const s = await shownSections();
-      assert.equal(s.heroes.length, 1, 'exactly one hero shows while the update is held');
-      assert.equal(s.heroes[0].copy, true, 'the move’s copy, the page not having rendered the move');
-      assert.equal(s.logos.length, 1, 'one logo strip');
-      assert.ok(s.heroes[0].top >= s.logos[0].bottom - 1, 'the hero shows below the logo strip');
-      const frameBox = await session.page.locator('.frame-box iframe').boundingBox();
-      const scale = frameBox.width / s.innerWidth;
-      const outline = await session.page.locator('.ov-selected').first().boundingBox();
-      assert.ok(outline, 'the selection outline shows');
-      const want = { x: frameBox.x + s.heroes[0].left * scale, y: frameBox.y + s.heroes[0].top * scale };
-      assert.ok(
-        Math.abs(outline.x - want.x) < 4 && Math.abs(outline.y - want.y) < 4 && Math.abs(outline.height - s.heroes[0].height * scale) < 4,
-        `the selection outline is on the moved hero: ${JSON.stringify({ outline, want, height: s.heroes[0].height * scale })}`
-      );
-    }, 8000);
   } finally {
     releaseRoute();
     await session.app.context().unroute(heldRoute);
   }
-  // Let go, the page renders the move itself: the copy gives way to the page's own hero, still once, below the logo strip.
+  // Let go, the page renders the move itself: by the time the canvas says it shows the move's revision, the copy has
+  // given way to the page's own hero (not to the 1 s timer a page that never showed it would wait for), still once,
+  // below the logo strip, in the same document.
+  const moveRevision = (await saved()).revision;
   await eventually(
     async () =>
       assert.ok(
-        await session.page.evaluate((revision) => window.__appliedRevisions.includes(revision), (await saved()).revision),
-        'the preview has applied the move'
+        await session.page.evaluate((revision) => window.__canvasRevisions.includes(revision), moveRevision),
+        'the canvas has applied the move'
       ),
-    30000
+    30000,
+    20
   );
-  await eventually(async () => {
-    const s = await shownSections();
-    assert.equal(s.copies + s.hidden, 0, 'the copy and what it hid are gone');
-    assert.equal(s.heroes.length, 1, 'exactly one hero shows once the page has the move');
-    assert.equal(s.heroes[0].copy, false, 'the page’s own');
-    assert.ok(s.heroes[0].top >= s.logos[0].bottom - 1, 'below the logo strip');
-  });
+  const settledMove = await shownSections();
+  assert.equal(settledMove.sameDocument, true, 'the page took the update in place');
+  assert.equal(settledMove.copies + settledMove.hidden, 0, 'the copy and what it hid are gone');
+  assert.equal(settledMove.heroes.length, 1, 'exactly one hero shows once the page has the move');
+  assert.equal(settledMove.heroes[0].copy, false, 'the page’s own');
+  assert.ok(settledMove.heroes[0].top >= settledMove.logos[0].bottom - 1, 'below the logo strip');
   assert.equal(await applied(), reorderSteps + 1, 'one step of history');
   const used = failed(
     await call('ui.click', { target: { observation: shot.screenshots.observation, surface: 'editor', x: grip.x + 2, y: grip.y + 2 } }),
