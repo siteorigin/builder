@@ -1290,7 +1290,9 @@ export function CommandMenu() {
     keyEdits,
     covered,
     aiOn,
-    noAi
+    noAi,
+    gridShown,
+    studio
   ]);
   // What is already on the site comes before what can be added: the sections placed on each page, and a few of the
   // words and destinations the search finds (the full list is in Find and replace).

@@ -27,7 +27,8 @@ const draftOf = (s: ColumnGridSettings) => ({
 
 /**
  * How the canvas's column grid is drawn (#4514), from Zoom's menu and the Command menu. Each size left empty follows
- * the site at the width the page is previewed at. Apply keeps the settings on this computer and shows the grid.
+ * the site at the width the page is previewed at. Apply keeps the settings on this computer and shows the grid (outside
+ * Component Studio, which draws none).
  */
 export function ColumnGridDialog() {
   const saved = useStore((s) => s.columnGrid);
@@ -69,7 +70,8 @@ export function ColumnGridDialog() {
       color,
       numbers
     });
-    setState({ modal: null, columnGridShown: true });
+    // The grid set is shown, except in Component Studio, which draws none: it is left as it was there.
+    setState({ modal: null, ...(useStore.getState().definitionMode?.studio ? {} : { columnGridShown: true }) });
   };
   const reset = () => {
     setDraft(draftOf(COLUMN_GRID_DEFAULTS));
