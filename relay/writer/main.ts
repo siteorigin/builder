@@ -8,7 +8,10 @@ import { claimLink, finishClaim, pendingClaims, type ClaimFailure } from './clai
 import { all, askToPersist, claimState, forgetClaim, forgetGrant, get, type GrantRecord } from './db';
 import { confirmDialog, dismissDialogs } from './dialogs';
 import { h, icon, ICONS } from './dom';
-import { entryWriter, type WriterView } from './editor';
+import { pageCopyWriter } from './copy-writer';
+import { entryWriter } from './editor';
+import { documentPageWriter } from './page-writer';
+import type { WriterView } from './session';
 import { refreshDecisions, refreshDelivery, send } from './outbox';
 import { formatDate } from './status';
 
@@ -283,20 +286,7 @@ async function openGrant(grant: GrantRecord, assignmentId?: string): Promise<voi
     assignments.length > 1
       ? h('button', { type: 'button', class: 'button small', on: { click: () => void openGrant(grant) } }, 'All assignments')
       : null;
-  const brief: Brief = chosen.brief;
-  if (brief.target !== 'entry') {
-    show(
-      back,
-      card(
-        brief.title,
-        'This assignment asks for changes to a page, which this version of the writer cannot make yet. Ask the site owner to send it another way, or to assign an entry instead.'
-      ),
-      footer
-    );
-    shown = grant.key;
-    return;
-  }
-  const writer = await entryWriter(client, grant, brief);
+  const writer = await writerFor(grant, chosen.brief);
   if (!current(nav)) {
     writer.dispose();
     return;
@@ -304,6 +294,18 @@ async function openGrant(grant: GrantRecord, assignmentId?: string): Promise<voi
   show(back, banner, writer.element, footer);
   view = writer;
   shown = grant.key;
+}
+
+/** The writer an assignment asks for: an entry's, a prose page's, or a page's copy worksheet. */
+function writerFor(grant: GrantRecord, brief: Brief): Promise<WriterView> {
+  switch (brief.target) {
+    case 'entry':
+      return entryWriter(client, grant, brief);
+    case 'document-page':
+      return documentPageWriter(client, grant, brief);
+    case 'page-copy':
+      return pageCopyWriter(client, grant, brief);
+  }
 }
 
 async function removeGrant(grant: GrantRecord): Promise<void> {

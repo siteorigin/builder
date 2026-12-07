@@ -225,17 +225,22 @@ export function copyValueSchema(field: { kind: CopyKind; maxLength?: number }): 
   }
 }
 
-/** One field of a page-copy worksheet: its stable ID, what it holds, its label, its current value and where it lives. */
+/**
+ * One field of a page-copy worksheet: its stable ID, what it holds, its label, its current value and where it lives. A
+ * text field may say it takes line breaks (the page keeps them; elsewhere they become spaces).
+ */
 export const COPY_FIELD_SCHEMA = z
   .strictObject({
     fieldId: PROJECT_KEY_SCHEMA,
     kind: z.enum(COPY_KINDS),
     label,
     maxLength: z.number().int().min(1).max(TEXT_MAX).optional(),
+    multiline: z.literal(true).optional(),
     value: z.unknown(),
     locator: COPY_LOCATOR_SCHEMA
   })
   .refine((f) => KINDS_AT[f.locator.at].includes(f.kind), 'The field’s kind is not one its place holds.')
+  .refine((f) => !f.multiline || f.kind === 'text', 'Only a text field takes line breaks.')
   .refine((f) => copyValueSchema(f).safeParse(f.value).success, 'The field’s current value is not of its kind.');
 export type CopyField = z.infer<typeof COPY_FIELD_SCHEMA>;
 

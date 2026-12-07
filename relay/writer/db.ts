@@ -1,4 +1,4 @@
-import type { EntryDraft, InvitationPayload } from '../../src/shared/editorial/briefs';
+import type { DocumentPageDraft, EntryDraft, InvitationPayload, PageCopyDraft } from '../../src/shared/editorial/briefs';
 import type { ClaimResponse } from '../../src/shared/editorial/mailbox';
 import type { SigningKeyPair } from '../../src/shared/editorial/signatures';
 import type { AttachmentMediaType } from '../../src/shared/editorial/limits';
@@ -74,12 +74,15 @@ export interface PhotoRecord {
   blob: Blob;
 }
 
-export interface DraftRecord {
+/** A draft of an assignment of any kind: an entry, a prose page, or a page's copy, as its brief's target has it. */
+export type WriterDraft = EntryDraft | DocumentPageDraft | PageCopyDraft;
+
+export interface DraftRecord<D extends WriterDraft = WriterDraft> {
   /** `<grant key>/<assignmentId>`. */
   key: string;
   grantKey: string;
   assignmentId: string;
-  draft: EntryDraft;
+  draft: D;
   note: string;
   attachments: DraftAttachment[];
   /** One more with every save, so a submission names the draft it sealed and a stale tab cannot save over a newer one. */
@@ -97,7 +100,7 @@ export interface SubmissionRecord extends StatusInput {
   /** The signed envelope, which a decision names and the mailbox's receipt digests. */
   envelope: SubmissionEnvelope;
   /** What the writer sent, to show it again: the draft as it was. */
-  draft: EntryDraft;
+  draft: WriterDraft;
   note: string;
   /** The revision of the draft it sealed. */
   revision: number;

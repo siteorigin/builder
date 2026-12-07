@@ -690,6 +690,41 @@ details.form-section > summary {
   background: var(--panel);
 }
 
+/* ---- Pages ---- */
+
+.page-address {
+  margin: -8px 0 20px;
+}
+
+/* A page's copy is short: a component's text, an item's, a cell's. */
+.copy-field .rt-body {
+  min-height: 96px;
+}
+
+.copy-grid .input {
+  min-width: 120px;
+  font-weight: 600;
+}
+
+.copy-cell {
+  min-width: 120px;
+}
+
+.copy-cell:focus-visible,
+.copy-cell-alone:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.copy-grid td.invalid,
+.copy-grid th.invalid {
+  background: var(--red-soft);
+}
+
+.copy-grid .copy-fixed {
+  background: var(--panel-2);
+}
+
 .rt-hr hr {
   border: 0;
   border-top: 2px solid var(--border-strong);

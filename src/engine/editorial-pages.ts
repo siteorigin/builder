@@ -72,7 +72,7 @@ import { placedItemIndex } from './install';
 import { lockedAt, parentMap } from './locks';
 import { shownOnceIn } from './slots';
 import { readTable, TABLE_LIMITS } from './table';
-import { MAX_RICH_BLOCKS as PAGE_RICH_BLOCKS, MAX_RICH_CHARS as PAGE_RICH_CHARS } from './values';
+import { DEFAULT_TEXT_MAX, MAX_RICH_BLOCKS as PAGE_RICH_BLOCKS, MAX_RICH_CHARS as PAGE_RICH_CHARS } from './values';
 import { childLists } from './tree';
 
 const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined =>
@@ -181,6 +181,8 @@ export interface CopySlot {
   kind: CopyKind;
   label: string;
   maxLength?: number;
+  /** A text property that keeps its line breaks. */
+  multiline?: true;
   value: unknown;
   /** The top-level section it sits in; null for the page's own search text. */
   section: { id: string; label: string } | null;
@@ -278,7 +280,7 @@ export function pageCopySlots(state: ProjectState, pageId: string, editable: Cop
               locator: { at: 'list-item', nodeId: node.id, prop, itemId: row.id, field },
               kind,
               label: label(`${label(schema.itemLabel, name)} ${i + 1}: ${label(fieldSchema.label, field)}`, field),
-              ...(fieldSchema.type === 'string' && fieldSchema.maxLength ? { maxLength: fieldSchema.maxLength } : {}),
+              ...textBounds(fieldSchema),
               value: copyValue(kind, v)
             });
           }
@@ -313,7 +315,7 @@ export function pageCopySlots(state: ProjectState, pageId: string, editable: Cop
         locator: { at: 'prop', nodeId: node.id, prop },
         kind,
         label: name,
-        ...(schema.type === 'string' && schema.maxLength ? { maxLength: schema.maxLength } : {}),
+        ...textBounds(schema),
         value: copyValue(kind, effective(node, prop, schema))
       });
     }
@@ -331,6 +333,15 @@ export function pageCopySlots(state: ProjectState, pageId: string, editable: Cop
       section: null
     });
   return out;
+}
+
+/**
+ * How long a text property's copy may be and whether it keeps line breaks, as the engine stores it (values.ts
+ * scalarValue): its own limit or the default one, so the writer holds a field to the length the owner's Builder takes.
+ */
+function textBounds(schema: PropSchema | undefined): Pick<CopySlot, 'maxLength' | 'multiline'> {
+  if (schema?.type !== 'string') return {};
+  return { maxLength: schema.maxLength ?? DEFAULT_TEXT_MAX, ...(schema.multiline ? { multiline: true as const } : {}) };
 }
 
 /** What a property of this kind holds for a worksheet, or null when it is no copy. */
@@ -391,6 +402,7 @@ export async function extractPageCopyBrief(state: ProjectState, request: PageCop
       kind: slot.kind,
       label: slot.label,
       ...(slot.maxLength ? { maxLength: slot.maxLength } : {}),
+      ...(slot.multiline ? { multiline: true } : {}),
       value: slot.value,
       locator: slot.locator
     } as CopyField);
