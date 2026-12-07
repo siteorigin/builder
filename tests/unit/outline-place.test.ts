@@ -132,7 +132,10 @@ describe('selectionPlace in designs and slots', () => {
         }
       },
       nodes: [
-        box('root', ['overview', 'details', 'list']),
+        box('root', ['overview', 'details', 'list', 'again']),
+        // The same list shown a second time, below.
+        { kind: 'repeat', id: 'again', list: 'items', children: ['echo'] },
+        { ...text('echo', 'h4', ''), text: { $item: 'title' }, when: { $item: 'title' } },
         text('overview', 'h2', 'Overview'),
         box('details', ['more']),
         text('more', 'h3', 'Details'),
@@ -156,6 +159,29 @@ describe('selectionPlace in designs and slots', () => {
     expect(find(s, inDesign('list'))).toEqual(['First step', 'inside']);
     expect(find(s, inDesign('body', [second.id]))).toEqual(['Second step', 'before']);
     expect(find(s, inDesign('body', [third.id]))).toEqual(['Second step', 'before']);
+  });
+
+  it('orders a design’s slots by where it shows them, not how it declares them', () => {
+    let { s, owner } = blank();
+    const made = apply(s, {
+      type: 'component.upsert',
+      name: 'Turned',
+      insertAs: 'element',
+      properties: {},
+      nodes: [box('root', ['lead', 'trail']), { kind: 'slot', id: 'lead', slot: 'lead' }, { kind: 'slot', id: 'trail', slot: 'trail' }],
+      slots: { trail: { label: 'Trail' }, lead: { label: 'Lead' } }
+    });
+    const placed = apply(made.s, { type: 'node.insert', owner, definitionId: made.result.definitionId });
+    s = placed.s;
+    const add = (slot: string, primitive: string, words: string) => {
+      const r = apply(s, { type: 'node.insert', owner, parentId: placed.result.nodeId, slot, primitive, text: words });
+      s = r.s;
+      return r.result.nodeId;
+    };
+    const note = add('lead', 'paragraph', 'A note');
+    add('trail', 'heading', 'Below');
+    expect(find(s, { owner, instancePath: [], nodeId: note })).toBeNull();
+    expect(find(s, { owner, instancePath: [], nodeId: placed.result.nodeId, slot: 'trail' })).toEqual(['Below', 'inside']);
   });
 
   it('takes a text block holding subheadings as holding them, not as one of them', () => {

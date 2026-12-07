@@ -156,10 +156,18 @@ function placedBy(state: ProjectState, node: GraphNode | undefined): ComponentDe
   return node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
 }
 
-/** A placement's slots in the order its component declares them, whichever was filled first. */
-const slotNames = (state: ProjectState, node: InstanceNode) => [
-  ...new Set([...Object.keys(placedBy(state, node)?.slots ?? {}), ...Object.keys(node.slots ?? {})])
-];
+/** A placement's slots in the order its design shows them (code: as it declares them), whichever was filled first. */
+function slotNames(state: ProjectState, node: InstanceNode): string[] {
+  const def = placedBy(state, node);
+  const design = def?.kind === 'managed' ? def.tree : undefined;
+  const shown = design
+    ? [...spans(state, design).keys()].flatMap((id) => {
+        const n = design.nodes[id];
+        return n.kind === 'slot' ? [n.slot] : [];
+      })
+    : [];
+  return [...new Set([...shown, ...Object.keys(def?.slots ?? {}), ...Object.keys(node.slots ?? {})])];
+}
 
 /** Each node of a tree in the order it is shown, with where its subtree ends. */
 function spans(state: ProjectState, tree: NodeTree): Map<string, { at: number; end: number }> {
@@ -253,13 +261,6 @@ export function selectionPlace(state: ProjectState, of: OwnerRef, rows: OutlineR
   let narrowed = mine;
   if (selection.instancePath.length > 1) narrowed = narrowed.filter((r) => startsWith(r.heading.instancePath, selection.instancePath));
   if (selection.itemPath?.length) narrowed = narrowed.filter((r) => startsWith(r.heading.itemPath, selection.itemPath!));
-  if (!narrowed.length) {
-    // An item with no heading: the last one in an item above it.
-    const itemId = selection.itemPath?.[0];
-    const above = itemId === undefined ? new Set<string>() : itemsBefore(state, tree.nodes[placement], itemId);
-    const earlier = mine.findLast((r) => above.has(r.heading.itemPath?.[0] ?? ''));
-    return place(earlier, 'before') ?? place(mine[0], 'near');
-  }
   // The design the selection is in, down the placements entered: a design's own tree, or the one a Foundation
   // section's headings are read through, whose parts have its names.
   let def: ComponentDefinition | undefined;
@@ -276,22 +277,32 @@ export function selectionPlace(state: ProjectState, of: OwnerRef, rows: OutlineR
       : selection.partId && read && Object.hasOwn(read.parts, selection.partId)
         ? read.parts[selection.partId].nodeId
         : undefined;
-  if (read?.tree && partNode !== undefined) {
-    const design = spans(state, read.tree);
-    const part = design.get(partNode);
-    const depth = selection.instancePath.length;
-    // A heading of a component placed in the design is where that placement is.
-    const inDesign = ({ heading: h }: OutlineRow) => {
-      if (!h.direct && !h.instancePath) return -1;
-      const trail = h.instancePath ?? [h.nodeId];
-      return design.get((trail.length > depth ? trail[depth] : h.defNodeId) ?? '')?.at ?? -1;
-    };
-    if (part && narrowed.some((r) => inDesign(r) >= 0)) {
-      const hit = narrowed.find((r) => inDesign(r) >= part.at && inDesign(r) < part.end);
-      if (hit) return place(hit, 'inside');
-      const earlier = narrowed.findLast((r) => inDesign(r) >= 0 && inDesign(r) < part.at);
-      return place(earlier ?? rows[rows.indexOf(narrowed[0]) - 1], 'before');
-    }
+  const design = read?.tree && partNode !== undefined ? spans(state, read.tree) : undefined;
+  const part = design?.get(partNode ?? '');
+  const depth = selection.instancePath.length;
+  // A heading of a component placed in the design is where that placement is.
+  const inDesign = ({ heading: h }: OutlineRow) => {
+    if (!h.direct && !h.instancePath) return -1;
+    const trail = h.instancePath ?? [h.nodeId];
+    return design?.get((trail.length > depth ? trail[depth] : h.defNodeId) ?? '')?.at ?? -1;
+  };
+  if (!narrowed.length) {
+    // An item with no heading: the last one in an item above it, in the same list where the design shows it twice.
+    const itemId = selection.itemPath?.[0];
+    const above = itemId === undefined ? new Set<string>() : itemsBefore(state, tree.nodes[placement], itemId);
+    const list = [...(design ?? [])].find(
+      ([id, s]) => read!.tree!.nodes[id].kind === 'repeat' && part && s.at <= part.at && part.at < s.end
+    )?.[1];
+    const earlier = mine.findLast(
+      (r) => above.has(r.heading.itemPath?.[0] ?? '') && (!list || (inDesign(r) >= list.at && inDesign(r) < list.end))
+    );
+    return place(earlier, 'before') ?? place(mine[0], 'near');
+  }
+  if (part && narrowed.some((r) => inDesign(r) >= 0)) {
+    const hit = narrowed.find((r) => inDesign(r) >= part.at && inDesign(r) < part.end);
+    if (hit) return place(hit, 'inside');
+    const earlier = narrowed.findLast((r) => inDesign(r) >= 0 && inDesign(r) < part.at);
+    return place(earlier ?? rows[rows.indexOf(narrowed[0]) - 1], 'before');
   }
   return place(narrowed[0], 'near');
 }
