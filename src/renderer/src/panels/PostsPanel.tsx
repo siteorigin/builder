@@ -30,7 +30,8 @@ import {
 } from 'lucide-react';
 import { api, commitOps, confirmDialog, getState, setState, toast, undoAction, useStore } from '../store';
 import { aiHandoffOffered, guestHeld, shellRole } from '../lib/remote-session';
-import { Field, Modal, Segmented, dialogOpener, rovingKeys, useMenu, type MenuItem } from '../components/ui';
+import { Field, Modal, Segmented, dialogOpener, useMenu, type MenuItem } from '../components/ui';
+import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText';
 import { Picture } from '../components/AssetPicture';
@@ -58,7 +59,7 @@ import {
   postCounts,
   postShown,
   postRows,
-  postSummaries,
+  postSummarizer,
   listedCollection,
   deleteAsksWhere,
   deleteFingerprint,
@@ -603,8 +604,20 @@ interface RowActions {
   menu: (at: HTMLElement | { x: number; y: number; row: HTMLElement }, r: PostRow) => void;
 }
 
+/** A post as the windowed list lays it out: its row, and its place in the list. */
+interface PostShape {
+  key: string;
+  kind: string;
+  size: string;
+  r: PostRow;
+  i: number;
+}
+
 interface PostListRowProps {
   r: PostRow;
+  /** Its place in the list, from 1, and how many the list holds: the list draws only the rows near its view. */
+  pos: number;
+  count: number;
   /** The entry, for an article's byline and opening words in the row's description. */
   entry: EntryDoc | undefined;
   /** Its byline as visitors read it (entryByline), '' for none: an author's new name draws the row again. */
@@ -709,6 +722,8 @@ const RowGlyph = memo(function RowGlyph({
 /** One post in the list, drawn again only when what it shows changes (a list of hundreds is drawn for every change). */
 const PostListRow = memo(function PostListRow({
   r,
+  pos,
+  count,
   entry,
   byline,
   current,
@@ -746,6 +761,9 @@ const PostListRow = memo(function PostListRow({
       className={cls}
       role="option"
       data-post={r.id}
+      data-row={r.id}
+      aria-posinset={pos}
+      aria-setsize={count}
       // Picked rows are the selection once one is picked; until then the open entry is.
       aria-selected={picking ? isPicked : current}
       aria-current={current || undefined}
@@ -873,7 +891,11 @@ export function PostsPanel() {
   const filingNow = useRef(false);
   /** The row keyboard focus last sat on, which keeps the list's one tab stop. */
   const [focusedRow, setFocusedRow] = useState<string | null>(null);
+  /** What holds the list (its rows, and the card beside them). */
   const listRef = useRef<HTMLDivElement>(null);
+  /** The panel's body, which scrolls the list with what sits above it. */
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const rowsApi = useRef<WindowedRowsApi | null>(null);
   const formRef = useRef<HTMLDivElement>(null);
   const collectionFormRef = useRef<HTMLDivElement>(null);
   const headOptions = useRef<HTMLButtonElement>(null);
@@ -1030,25 +1052,38 @@ export function PostsPanel() {
         : [],
     [collection, projectCollections, projectAuthors, query, sort, status, groupKey]
   );
+  /** Each listed post's place in the list. */
+  const rowIndex = useMemo(() => new Map(rows.map((r, i) => [r.id, i])), [rows]);
   // With timing marks on (scripts/perf), each list of rows as it is committed, with the find it was made for.
   useLayoutEffect(() => {
     if (perfOn) perfMark('posts.listed', { chars: query.length, rows: rows.length, sort });
   }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A record's facts under its title (#2869), read once for every entry, so a find or sort only looks them up; an
-  // article's line is its date.
-  const summaries = useMemo(
-    () => (state && collection ? postSummaries(state, collection, Object.keys(collection.entries)) : new Map<string, PostSummary>()),
-    [state, collection]
-  );
-  // Each entry's picture, read again only when the library or the collection changes (entryPicture reads nothing else).
+  // A record's facts under its title (#2869), read for the rows the list draws (and the card), each once while the
+  // project is the same, so a find, sort or scroll only looks them up; an article's line is its date.
+  const summaryOf = useMemo(() => {
+    if (!state || !collection) return (): PostSummary | undefined => undefined;
+    const summary = postSummarizer(state, collection);
+    const seen = new Map<string, PostSummary | undefined>();
+    return (id: string) => {
+      if (!seen.has(id)) seen.set(id, summary(id));
+      return seen.get(id);
+    };
+  }, [state, collection]);
+  // Each entry's picture, read for the rows drawn and kept until the library or the collection changes (entryPicture
+  // reads nothing else).
   const assets = state?.assets;
-  const pictures = useMemo(
-    () =>
-      state && collection
-        ? new Map(Object.keys(collection.entries).map((id) => [id, entryPicture(state, collection, id)] as const))
-        : new Map<string, AssetRecord | null>(),
-    [assets, collection]
-  ); // eslint-disable-line react-hooks/exhaustive-deps
+  const pictureOf = useMemo(() => {
+    const seen = new Map<string, AssetRecord | null>();
+    return (id: string): AssetRecord | null => {
+      if (!state || !collection) return null;
+      if (!seen.has(id)) seen.set(id, entryPicture(state, collection, id));
+      return seen.get(id) ?? null;
+    };
+  }, [assets, collection]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Entries shown by their pictures: once any entry has one, every row keeps a picture's room, so titles share one edge,
+  // and keep it while a find or filter narrows the list (the column never moves under the eye). Looked for until one
+  // is found.
+  const pictured = useMemo(() => !!collection && Object.keys(collection.entries).some((id) => !!pictureOf(id)), [pictureOf, collection]);
   // A pick is of the posts shown: another collection or project starts again, and a post a filter or find hides (or
   // one deleted, or undone away) is let go of, so nothing hidden is ever changed with the rest.
   const pickScope = `${snap?.workspaceKey ?? ''}:${collection?.settings.id ?? ''}`;
@@ -1094,8 +1129,8 @@ export function PostsPanel() {
       setQuery('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [post?.entryId, shownId]);
-  // Its row is then brought into view without taking focus from the writer, once it is drawn; scrolling the list by
-  // hand in between is left alone.
+  // Its row is then brought into view without taking focus from the writer, once it is drawn (the windowed list always
+  // draws the open entry's row); scrolling the list by hand in between is left alone.
   useEffect(() => {
     const id = reveal.current;
     const row = id && listRef.current?.offsetParent ? listRef.current.querySelector<HTMLElement>(`[data-post="${id}"]`) : null;
@@ -1184,6 +1219,18 @@ export function PostsPanel() {
       ? state.collections[draft.collectionId]
       : undefined;
   const dated = collectionKind(collection?.settings) === 'editorial';
+  /** The list's rows as the windowed list lays them out: rows of one size are about one height until drawn. */
+  const shapes = useMemo(
+    () =>
+      rows.map((r, i): PostShape => ({
+        key: r.id,
+        kind: 'post',
+        size: `${fullTitles ? 'full' : 'cut'}:${r.draft || (dated && r.date) ? 'meta' : 'plain'}:${r.matched ? 'found' : ''}`,
+        r,
+        i
+      })),
+    [rows, dated, fullTitles]
+  );
   const groupings = collection ? postTaxonomies(collection) : [];
   // Import (#3695) takes into any collection that is the project's to write, or that can still take an export's pages
   // (Posts): posts from WordPress or a Markdown folder into one of articles, records into one of records. With none, the
@@ -1842,13 +1889,16 @@ export function PostsPanel() {
   const needle = fold(query.trim());
   const words = needle ? [needle] : [];
   const finding = words.length > 0;
-  const tabStop =
-    focusedRow && rows.some((r) => r.id === focusedRow)
-      ? focusedRow
-      : post && rows.some((r) => r.id === post.entryId)
-        ? post.entryId
-        : rows[0]?.id;
-  const rowEl = (id: string) => listRef.current?.querySelector<HTMLElement>(`[data-post="${id}"]`);
+  const tabStop = focusedRow && rowIndex.has(focusedRow) ? focusedRow : post && rowIndex.has(post.entryId) ? post.entryId : rows[0]?.id;
+  /** A row, only if it is drawn now. */
+  const rowEl = (id: string) => listRef.current?.querySelector<HTMLElement>(`[data-post="${CSS.escape(id)}"]`);
+  /** A row, put in the page first if the list has left it out (not while React renders or runs effects). */
+  const rowAt = (id: string) => rowsApi.current?.reveal(id) ?? rowEl(id) ?? null;
+  /** The post whose row has the focus, by its place in the list (-1 for none). */
+  const focusedIndex = () => {
+    const id = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[role="option"]')?.dataset.post;
+    return id ? (rowIndex.get(id) ?? -1) : -1;
+  };
   /** Keyboard focus on a row: its card beside the list shows while its title is cut short (past its two lines). */
   const showPeek = (row: HTMLElement | null) =>
     setPeek(row?.matches(':focus-visible') && hasCard.current(row.dataset.post!, row) ? { id: row.dataset.post! } : null);
@@ -2036,17 +2086,17 @@ export function PostsPanel() {
     const now = Date.now();
     ta.text = now - ta.at > 700 ? e.key.toLowerCase() : ta.text + e.key.toLowerCase();
     ta.at = now;
-    const els = [...(listRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
-    const cur = els.indexOf((document.activeElement as HTMLElement)?.closest('[role="option"]') as HTMLElement);
+    // Over every post the list holds, drawn or not.
+    const cur = focusedIndex();
     const repeat = ta.text.length > 1 && [...ta.text].every((c) => c === ta.text[0]);
     const needle = fold(repeat ? ta.text[0] : ta.text);
     const start = needle.length > 1 ? Math.max(0, cur) : cur + 1;
-    for (let k = 0; k < els.length; k++) {
-      const el = els[(start + k) % els.length];
-      if (fold(rows.find((r) => r.id === el.dataset.post)?.title ?? '').startsWith(needle)) {
+    for (let k = 0; k < rows.length; k++) {
+      const i = (start + k) % rows.length;
+      if (fold(rows[i].title).startsWith(needle)) {
         e.preventDefault();
         // Focus only: opening is Enter or Space, so typing never saves and swaps the post being written.
-        if (el !== els[cur]) el.focus();
+        if (i !== cur) rowAt(rows[i].id)?.focus();
         return true;
       }
     }
@@ -2057,7 +2107,7 @@ export function PostsPanel() {
     if (isImeComposing(e)) return;
     if (e.key === 'ArrowDown' && rows.length) {
       e.preventDefault();
-      rowEl(finding || !tabStop ? rows[0].id : tabStop)?.focus();
+      rowAt(finding || !tabStop ? rows[0].id : tabStop)?.focus();
     } else if (e.key === 'Enter' && finding && rows.length) {
       e.preventDefault();
       void open(rows[0].id);
@@ -2189,15 +2239,12 @@ export function PostsPanel() {
   // Find, and the filters, once the list is long enough to need them, or while one is in use: a short list is read
   // whole, and its Draft badges say its state. By the collection's whole count, so finding never hides its own field.
   const totals = postCounts(collection);
-  // Entries shown by their pictures: once any entry has one, every row keeps a picture's room, so titles share one edge,
-  // and keep it while a find or filter narrows the list (the column never moves under the eye).
-  const pictured = [...pictures.values()].some(Boolean);
   /** The entry open in the writer, when it is this collection's: its row never shows a card. */
   const openId = post?.collectionId === collection.settings.id ? post.entryId : null;
   hasCard.current = (id, row) => {
     if (id === openId) return false;
     const e = collection.entries[id];
-    return !!pictures.get(id) || !!(dated ? e?.excerpt?.trim() : summaries.get(id)?.text) || titleCut(row);
+    return !!pictureOf(id) || !!(dated ? e?.excerpt?.trim() : summaryOf(id)?.text) || titleCut(row);
   };
   // A row's handlers, as the panel has them now: the rows (PostListRow, memoized) call them through rowActions, which
   // never changes, so a row is drawn again only when what it shows changes.
@@ -2226,7 +2273,11 @@ export function PostsPanel() {
         e.stopPropagation();
         setPeek(null);
         setQuery('');
-        requestAnimationFrame(() => (rowEl(r.id)?.scrollIntoView({ block: 'nearest' }), rowEl(r.id)?.focus({ preventScroll: true })));
+        requestAnimationFrame(() => {
+          const row = rowAt(r.id);
+          row?.scrollIntoView({ block: 'nearest' });
+          row?.focus({ preventScroll: true });
+        });
       } else if (e.key === 'Escape' && peek && peek.id !== openId) (e.stopPropagation(), setPeek(null));
       else if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') {
         e.preventDefault();
@@ -2236,6 +2287,126 @@ export function PostsPanel() {
       }
     },
     menu: (at, r) => postMenu(at, r)
+  };
+  /** ↑/↓ to the post before or after, Home/End to the list's first or last, over every post it holds, drawn or not.
+   *  Focus only: opening is Enter or Space. Modified arrows belong to picking. */
+  const stepKeys = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    const t = e.target as HTMLElement;
+    if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return;
+    const i = focusedIndex();
+    const n =
+      e.key === 'Home'
+        ? 0
+        : e.key === 'End'
+          ? rows.length - 1
+          : e.key === 'ArrowDown'
+            ? Math.min(rows.length - 1, i + 1)
+            : Math.max(0, i - 1);
+    if (!rows[n] || n === i) return;
+    e.preventDefault();
+    rowAt(rows[n].id)?.focus();
+  };
+  const listBlocks: Array<RowBlock<PostShape>> = [
+    {
+      key: 'posts',
+      rows: shapes,
+      props: {
+        id: `${uid}-list`,
+        className: `list posts-list${finding ? ' finding' : ''}${fullTitles ? ' full-titles' : ''}${pictured ? ' pictured' : ''}`,
+        role: 'listbox',
+        'aria-multiselectable': readOnly ? undefined : true,
+        'aria-label': finding ? `${heading} matching “${query.trim()}”` : heading,
+        'aria-description': `Type a title to jump to it. Enter opens it; Shift+F10 opens its options.${readOnly ? '' : ` Shift+Up or Down picks a range, ${isMac ? '⌘' : 'Ctrl+'}Space picks one more, ${isMac ? '⌘' : 'Ctrl+'}A picks every one shown.`}`,
+        hidden: !rows.length,
+        onFocus: (e) => {
+          const row = (e.target as HTMLElement).closest<HTMLElement>('[role="option"]');
+          setFocusedRow(row?.dataset.post ?? null);
+          showPeek(row);
+        },
+        onBlur: (e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPeek((p) => (p?.hover ? p : null));
+        },
+        // An entry's preview shows beside the sidebar when the pointer rests on its row, as it does for keyboard focus;
+        // once one shows, the next row's replaces it at once. The row's … is a control of its own, with its tooltip.
+        onPointerMove: (e) => {
+          if (e.pointerType !== 'mouse') return;
+          const target = e.target as HTMLElement;
+          const row = target.closest<HTMLElement>('[role="option"]');
+          const id = row?.dataset.post;
+          const over = target.closest('.actions');
+          const at = !row || !id ? '' : over ? `${id} …` : id;
+          if (hoverOn.current === at) return;
+          hoverOn.current = at;
+          window.clearTimeout(hoverPeek.current);
+          // Between rows, or crossing the list's edge on the way to the card: the same moment's grace as leaving it.
+          if (!row || !id) return leavePeek();
+          window.clearTimeout(peekGrace.current);
+          // Over the row's … (its own tooltip): no card from either source. The open entry (its writer is beside it)
+          // and a row with nothing to add show none, and leave a keyboard row's card be.
+          if (over) return setPeek(null);
+          if (id === openId || !hasCard.current(id, row)) return setPeek((p) => (p?.hover ? null : p));
+          if (peek?.hover && peek.id === id) return;
+          const warm = !!peek?.hover && peek.id !== openId;
+          const show = () => row.isConnected && row.matches(':hover') && setPeek({ id, hover: true });
+          if (warm) show();
+          else hoverPeek.current = window.setTimeout(show, 450);
+        },
+        onPointerLeave: () => {
+          hoverOn.current = null;
+          leavePeek();
+        },
+        onKeyDown: (e) => {
+          const t = e.target as HTMLElement;
+          const onRow = t.getAttribute('role') === 'option';
+          if (onRow && !readOnly && pickKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a')
+            return void (e.preventDefault(), pickAll());
+          if (onRow && !readOnly && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            // Focus moves on, and the range runs from the anchor (the row it started on) to the row it reaches: over
+            // every post the list holds, drawn or not.
+            e.preventDefault();
+            const i = rowIndex.get(t.dataset.post ?? '') ?? -1;
+            const next = i < 0 ? undefined : rows[e.key === 'ArrowDown' ? Math.min(rows.length - 1, i + 1) : Math.max(0, i - 1)];
+            if (!next) return;
+            if (!anchor.current || !rowIndex.has(anchor.current)) anchor.current = t.dataset.post ?? null;
+            rowAt(next.id)?.focus();
+            pick(next.id, 'range');
+            return;
+          }
+          if (!typeAhead(e)) stepKeys(e);
+        }
+      }
+    }
+  ];
+  const year = new Date().getFullYear();
+  const optionsLabel = `${entryNoun(collection)} options`;
+  /** One post's row, as the windowed list draws it: what it shows is worked out only for the rows drawn. */
+  const drawRow = ({ r, i }: PostShape) => {
+    const entry = Object.hasOwn(collection.entries, r.id) ? collection.entries[r.id] : undefined;
+    return (
+      <PostListRow
+        r={r}
+        pos={i + 1}
+        count={rows.length}
+        entry={entry}
+        byline={dated ? entryByline(state ?? {}, entry) : ''}
+        current={post?.entryId === r.id && post.collectionId === collection.settings.id}
+        picking={!!picked}
+        isPicked={!!picked?.has(r.id)}
+        menuOpen={rowMenu.isOpen && rowMenuFor === r.id}
+        tabbable={r.id === tabStop}
+        dated={dated}
+        language={language}
+        year={year}
+        summary={dated ? undefined : summaryOf(r.id)}
+        pic={pictureOf(r.id)}
+        devUrl={devUrl}
+        words={words}
+        readOnly={readOnly}
+        optionsLabel={optionsLabel}
+        actions={rowActions}
+      />
+    );
   };
   const showFind = all >= 6 || !!query;
   const showStatus = (all >= 4 && totals.published > 0 && totals.drafts > 0) || status !== 'all';
@@ -2427,7 +2598,11 @@ export function PostsPanel() {
           onClose={() => setFiling(null)}
         />
       )}
-      <div className={`panel-body${scrolled ? ' scrolled' : ''}`} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
+      <div
+        ref={bodyRef}
+        className={`panel-body${scrolled ? ' scrolled' : ''}`}
+        onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
+      >
         {adding && draft && (
           <div ref={formRef}>
             <NewEntryForm
@@ -2553,114 +2728,20 @@ export function PostsPanel() {
             </Tooltip>
           </div>
         )}
-        <div className="posts-list-wrap">
-          <div
-            id={`${uid}-list`}
-            className={`list posts-list${finding ? ' finding' : ''}${fullTitles ? ' full-titles' : ''}${pictured ? ' pictured' : ''}`}
-            role="listbox"
-            aria-multiselectable={readOnly ? undefined : true}
-            aria-label={finding ? `${heading} matching “${query.trim()}”` : heading}
-            aria-description={`Type a title to jump to it. Enter opens it; Shift+F10 opens its options.${readOnly ? '' : ` Shift+Up or Down picks a range, ${isMac ? '⌘' : 'Ctrl+'}Space picks one more, ${isMac ? '⌘' : 'Ctrl+'}A picks every one shown.`}`}
-            ref={listRef}
-            hidden={!rows.length}
-            onFocus={(e) => {
-              const row = e.target.closest<HTMLElement>('[role="option"]');
-              setFocusedRow(row?.dataset.post ?? null);
-              showPeek(row);
-            }}
-            onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPeek((p) => (p?.hover ? p : null));
-            }}
-            // An entry's preview shows beside the sidebar when the pointer rests on its row, as it does for keyboard focus;
-            // once one shows, the next row's replaces it at once. The row's … is a control of its own, with its tooltip.
-            onPointerMove={(e) => {
-              if (e.pointerType !== 'mouse') return;
-              const target = e.target as HTMLElement;
-              const row = target.closest<HTMLElement>('[role="option"]');
-              const id = row?.dataset.post;
-              const over = target.closest('.actions');
-              const at = !row || !id ? '' : over ? `${id} …` : id;
-              if (hoverOn.current === at) return;
-              hoverOn.current = at;
-              window.clearTimeout(hoverPeek.current);
-              // Between rows, or crossing the list's edge on the way to the card: the same moment's grace as leaving it.
-              if (!row || !id) return leavePeek();
-              window.clearTimeout(peekGrace.current);
-              // Over the row's … (its own tooltip): no card from either source. The open entry (its writer is beside it)
-              // and a row with nothing to add show none, and leave a keyboard row's card be.
-              if (over) return setPeek(null);
-              if (id === openId || !hasCard.current(id, row)) return setPeek((p) => (p?.hover ? null : p));
-              if (peek?.hover && peek.id === id) return;
-              const warm = !!peek?.hover && peek.id !== openId;
-              const show = () => row.isConnected && row.matches(':hover') && setPeek({ id, hover: true });
-              if (warm) show();
-              else hoverPeek.current = window.setTimeout(show, 450);
-            }}
-            onPointerLeave={() => {
-              hoverOn.current = null;
-              leavePeek();
-            }}
-            onKeyDown={(e) => {
-              const t = e.target as HTMLElement;
-              const onRow = t.getAttribute('role') === 'option';
-              if (onRow && !readOnly && pickKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a')
-                return void (e.preventDefault(), pickAll());
-              if (
-                onRow &&
-                !readOnly &&
-                e.shiftKey &&
-                !e.metaKey &&
-                !e.ctrlKey &&
-                !e.altKey &&
-                (e.key === 'ArrowDown' || e.key === 'ArrowUp')
-              ) {
-                // Focus moves on, and the range runs from the anchor (the row it started on) to the row it reaches.
-                e.preventDefault();
-                const els = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="option"]')];
-                const i = els.indexOf(t);
-                const next = els[e.key === 'ArrowDown' ? Math.min(els.length - 1, i + 1) : Math.max(0, i - 1)];
-                if (!next) return;
-                if (!anchor.current || !rows.some((r) => r.id === anchor.current)) anchor.current = t.dataset.post ?? null;
-                next.focus();
-                pick(next.dataset.post!, 'range');
-                return;
-              }
-              if (!typeAhead(e)) rovingKeys(e, 'option', { follow: false });
-            }}
-          >
-            {rows.map((r) => {
-              const current = post?.entryId === r.id && post.collectionId === collection.settings.id;
-              return (
-                <PostListRow
-                  key={r.id}
-                  r={r}
-                  entry={Object.hasOwn(collection.entries, r.id) ? collection.entries[r.id] : undefined}
-                  byline={entryByline(state ?? {}, Object.hasOwn(collection.entries, r.id) ? collection.entries[r.id] : undefined)}
-                  current={current}
-                  picking={!!picked}
-                  isPicked={!!picked?.has(r.id)}
-                  menuOpen={rowMenu.isOpen && rowMenuFor === r.id}
-                  tabbable={r.id === tabStop}
-                  dated={dated}
-                  language={language}
-                  year={new Date().getFullYear()}
-                  summary={dated ? undefined : summaries.get(r.id)}
-                  pic={pictures.get(r.id) ?? null}
-                  devUrl={devUrl}
-                  words={words}
-                  readOnly={readOnly}
-                  optionsLabel={`${entryNoun(collection)} options`}
-                  actions={rowActions}
-                />
-              );
-            })}
-          </div>
+        <div className="posts-list-wrap" ref={listRef}>
+          <WindowedRows
+            scroller={bodyRef}
+            blocks={listBlocks}
+            row={drawRow}
+            keep={[tabStop, openId, rowMenu.isOpen ? rowMenuFor : null, peek?.id]}
+            api={rowsApi}
+          />
           {(() => {
             // The open entry is in the writer beside it already: its row shows no preview.
-            const r = peek && !rowMenu.isOpen && peek.id !== openId ? rows.find((x) => x.id === peek.id) : undefined;
+            const r = peek && !rowMenu.isOpen && peek.id !== openId ? rows[rowIndex.get(peek.id) ?? -1] : undefined;
             if (!r) return null;
             const entry = collection.entries[r.id];
-            const pic = pictures.get(r.id) ?? null;
+            const pic = pictureOf(r.id);
             const when = dated && r.date ? shortDate(r.date, language, { withYear: true }) : null;
             const credits = entryByline(state ?? {}, entry);
             const byline = [when, dated && credits && `By ${credits}`].filter(Boolean).join(' · ');
@@ -2670,7 +2751,7 @@ export function PostsPanel() {
                 {byline && <span>{byline}</span>}
               </>
             );
-            const text = (dated ? entry?.excerpt?.trim() : summaries.get(r.id)?.text) || undefined;
+            const text = (dated ? entry?.excerpt?.trim() : summaryOf(r.id)?.text) || undefined;
             // A portrait (taller than wide) is framed taller and from its top, so a face is never cut at the brow.
             const tall = !!pic?.width && !!pic.height && pic.height > pic.width;
             return (
