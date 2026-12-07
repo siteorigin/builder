@@ -52,9 +52,16 @@ beforeEach(async () => {
   writeFileSync(join(site.dir, 'siteorigin', 'pages', 'home.json'), '{}');
   const keys = createEditorialKeyStore(() => join(root, 'userData', 'editorial-keys.json'));
   mkdirSync(join(root, 'userData'));
-  await keys.enroll(site, { mailboxId: world.mailboxId, relay: 'https://siteorigin.link', admin: 'mbx_admin_1', owner: await newOwnerKeys() });
+  await keys.enroll(site, {
+    mailboxId: world.mailboxId,
+    relay: 'https://siteorigin.link',
+    admin: 'mbx_admin_1',
+    owner: await newOwnerKeys()
+  });
   deps = { keys, spoolRoot: join(root, 'userData', 'editorial-spool'), sanitize: sanitizeContributorPicture };
-  const plain = await sharp({ create: { width: 96, height: 64, channels: 3, background: '#c08040' } }).jpeg().toBuffer();
+  const plain = await sharp({ create: { width: 96, height: 64, channels: 3, background: '#c08040' } })
+    .jpeg()
+    .toBuffer();
   // A phone's photo: where it was taken and the camera that took it.
   photo = Buffer.concat([SOI, exifSeg(cameraExif(true, 1)), plain.subarray(2)]);
 });
@@ -90,7 +97,11 @@ async function submission(
     attachments: attached.map((a, i) => ({ attachmentId: a.attachmentId, chunks: pieces(pictures[i].bytes) }))
   };
 }
-const refOf = (s: IncomingSubmission) => ({ mailboxId: s.context.mailboxId, submissionId: s.context.submissionId, payloadDigest: s.payloadDigest });
+const refOf = (s: IncomingSubmission) => ({
+  mailboxId: s.context.mailboxId,
+  submissionId: s.context.submissionId,
+  payloadDigest: s.payloadDigest
+});
 
 describe('staging a submission', () => {
   it('keeps the cleaned picture, then the proposal, then the receipt, and nothing in the website', async () => {
@@ -101,7 +112,11 @@ describe('staging a submission', () => {
     // The website, the library and the public files are as they were.
     const after = files(site.dir);
     for (const p of Object.keys(after).filter((p) => !p.startsWith(`${EDITORIAL_DIR}/`))) expect(after[p], p).toBe(before[p]);
-    expect(Object.keys(after).filter((p) => !p.startsWith(`${EDITORIAL_DIR}/`)).sort()).toEqual(Object.keys(before).sort());
+    expect(
+      Object.keys(after)
+        .filter((p) => !p.startsWith(`${EDITORIAL_DIR}/`))
+        .sort()
+    ).toEqual(Object.keys(before).sort());
 
     // One slot each, named by a hash, holding one file: no shared file anything else writes.
     const kept = staged(site.dir);
@@ -136,7 +151,13 @@ describe('staging a submission', () => {
     again.attachments[0].chunks = (async function* () {
       throw new Error('read');
     })();
-    expect(await stageSubmission(deps, site, { ...again, body: s.body, attachments: [{ ...again.attachments[0], attachmentId: s.body.attachments[0].attachmentId }] })).toEqual({
+    expect(
+      await stageSubmission(deps, site, {
+        ...again,
+        body: s.body,
+        attachments: [{ ...again.attachments[0], attachmentId: s.body.attachments[0].attachmentId }]
+      })
+    ).toEqual({
       status: 'already',
       receipt: refOf(s)
     });
@@ -213,7 +234,9 @@ describe('what is refused', () => {
   it('refuses a picture that does not arrive whole, or is not one to stage, and stages nothing of it', async () => {
     const long = await submission([{ bytes: photo, declared: photo.length - 10 }]);
     expect(await stageSubmission(deps, site, long)).toEqual({ status: 'refused', reason: 'photo-0.jpeg did not arrive whole.' });
-    const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } }).png().toBuffer();
+    const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } })
+      .png()
+      .toBuffer();
     const spoofed = await submission([{ bytes: png, kind: 'jpeg' }]);
     expect(await stageSubmission(deps, site, spoofed)).toEqual({
       status: 'refused',
@@ -246,7 +269,10 @@ describe('what is refused', () => {
     let asked = 0;
     const moving: IntakeDeps = {
       ...deps,
-      keys: { binding: async (copy) => (++asked > 1 ? { state: 'copied', mailboxId: world.mailboxId, boundDir: '/elsewhere' } : deps.keys.binding(copy)) }
+      keys: {
+        binding: async (copy) =>
+          ++asked > 1 ? { state: 'copied', mailboxId: world.mailboxId, boundDir: '/elsewhere' } : deps.keys.binding(copy)
+      }
     };
     expect(await stageSubmission(moving, site, s)).toMatchObject({ status: 'paused', binding: { state: 'copied' } });
     expect(staged(site.dir).filter((p) => !p.startsWith('media/'))).toEqual([]);

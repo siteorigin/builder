@@ -93,7 +93,8 @@ export async function stageSubmission(deps: IntakeDeps, copy: WorkingCopy, incom
       if (!arrived) return { status: 'refused', reason: `${meta.name} did not arrive whole.` };
       const made = await deps.sanitize(await spool.read(i, meta.bytes), meta.mediaType);
       if (!made.ok) return { status: 'refused', reason: `${meta.name}: ${made.reason}` };
-      if (made.picture.mediaType !== meta.mediaType) return { status: 'refused', reason: `${meta.name} is not the kind of picture it says.` };
+      if (made.picture.mediaType !== meta.mediaType)
+        return { status: 'refused', reason: `${meta.name} is not the kind of picture it says.` };
       const hash = await staging.putMedia(made.picture.data);
       attachments.push({
         attachmentId: meta.attachmentId,

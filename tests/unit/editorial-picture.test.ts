@@ -30,7 +30,9 @@ const riffChunk = (type: string, data: Buffer) => {
 };
 /** An animated WebP of `frames` frames of one lossless picture, put together by hand: this build of the encoder writes one frame. */
 async function animatedWebp(width: number, height: number, frames: number): Promise<Buffer> {
-  const still = await sharp({ create: { width, height, channels: 4, background: '#336699ff' } }).webp({ lossless: true, effort: 0 }).toBuffer();
+  const still = await sharp({ create: { width, height, channels: 4, background: '#336699ff' } })
+    .webp({ lossless: true, effort: 0 })
+    .toBuffer();
   const image = still.subarray(12);
   const vp8x = riffChunk('VP8X', Buffer.concat([Buffer.from([0x12, 0, 0, 0]), u24(width - 1), u24(height - 1)]));
   const anim = riffChunk('ANIM', Buffer.alloc(6));
@@ -68,9 +70,15 @@ describe('a contributor’s picture', () => {
 
   it('refuses a picture of another kind, or one that is not the kind it says', async () => {
     const gif = await solid(8, 8).gif().toBuffer();
-    expect(await sanitizeContributorPicture(gif, 'image/gif')).toEqual({ ok: false, reason: expect.stringMatching(/Only JPEG, PNG and WebP/) });
+    expect(await sanitizeContributorPicture(gif, 'image/gif')).toEqual({
+      ok: false,
+      reason: expect.stringMatching(/Only JPEG, PNG and WebP/)
+    });
     expect(await sanitizeContributorPicture(gif, 'image/png')).toEqual({ ok: false, reason: expect.stringMatching(/not the kind/) });
-    expect(await sanitizeContributorPicture(await png(), 'image/jpeg')).toEqual({ ok: false, reason: expect.stringMatching(/not the kind/) });
+    expect(await sanitizeContributorPicture(await png(), 'image/jpeg')).toEqual({
+      ok: false,
+      reason: expect.stringMatching(/not the kind/)
+    });
     const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
     expect((await sanitizeContributorPicture(svg, 'image/png')).ok).toBe(false);
   });

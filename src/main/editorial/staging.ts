@@ -81,7 +81,9 @@ const PROPOSAL_SCHEMA = z
   .refine(
     (p) =>
       p.attachments.length === p.body.attachments.length &&
-      p.attachments.every((a, i) => a.attachmentId === p.body.attachments[i].attachmentId && a.mediaType === p.body.attachments[i].mediaType),
+      p.attachments.every(
+        (a, i) => a.attachmentId === p.body.attachments[i].attachmentId && a.mediaType === p.body.attachments[i].mediaType
+      ),
     'The proposal’s pictures are not the ones its body names.'
   );
 /** A staged submission: everything a review needs, and nothing that lets anyone act on the mailbox. */
@@ -169,7 +171,8 @@ export function createEditorialStaging(dir: string): EditorialStaging {
         await fs.mkdir(at).catch((e: unknown) => ((e as NodeJS.ErrnoException).code === 'EEXIST' ? undefined : Promise.reject(e as Error)));
         st = await fs.lstat(at);
       }
-      if (st.isSymbolicLink() || !st.isDirectory()) throw new EditorialStagingError(`${EDITORIAL_DIR} is not a folder of the project’s own.`);
+      if (st.isSymbolicLink() || !st.isDirectory())
+        throw new EditorialStagingError(`${EDITORIAL_DIR} is not a folder of the project’s own.`);
     }
     return true;
   };
@@ -279,7 +282,9 @@ export function createEditorialStaging(dir: string): EditorialStaging {
         const hash = sha(data);
         const kept = await claim('media', hash, data, MAX_MEDIA_BYTES);
         if (kept !== 'stored' && !kept.equals(data))
-          throw new EditorialStagingError('A staged picture has changed since it was kept. Remove it from .siteorigin/editorial to stage it again.');
+          throw new EditorialStagingError(
+            'A staged picture has changed since it was kept. Remove it from .siteorigin/editorial to stage it again.'
+          );
         return hash;
       });
     },
@@ -309,7 +314,12 @@ export function createEditorialStaging(dir: string): EditorialStaging {
           throw new EditorialStagingError('The submission’s proposal is not staged.');
         for (const a of kept.proposal.attachments)
           if (!(await readMedia(a.hash, a.bytes))) throw new EditorialStagingError('A picture the proposal names is not staged.');
-        const receipt = { mailboxId: ref.mailboxId, submissionId: ref.submissionId, payloadDigest: ref.payloadDigest, proposal: sha(kept.bytes) };
+        const receipt = {
+          mailboxId: ref.mailboxId,
+          submissionId: ref.submissionId,
+          payloadDigest: ref.payloadDigest,
+          proposal: sha(kept.bytes)
+        };
         const data = Buffer.from(canonicalJson(receipt), 'utf8');
         const now = await claim('receipts', receiptSlot(ref), data, MAX_RECEIPT_BYTES);
         if (now !== 'stored' && !now.equals(data)) throw new EditorialStagingError('The receipt for this submission is damaged.');

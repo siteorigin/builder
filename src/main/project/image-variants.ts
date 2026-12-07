@@ -760,7 +760,12 @@ async function handle(m: VariantRequest, tally?: Tally, post?: (early: VariantRe
       const r = await sanitizeContributorPicture(Buffer.from(m.data.buffer, m.data.byteOffset, m.data.byteLength), m.mime);
       if (!r.ok) return { id: m.id, ok: false, error: r.reason, unreadable: true };
       const p = r.picture;
-      return { id: m.id, ok: true, variants: [], editorial: { ...p, data: new Uint8Array(p.data.buffer, p.data.byteOffset, p.data.byteLength) } };
+      return {
+        id: m.id,
+        ok: true,
+        variants: [],
+        editorial: { ...p, data: new Uint8Array(p.data.buffer, p.data.byteOffset, p.data.byteLength) }
+      };
     }
     const buf = m.path ? await readFile(m.path) : Buffer.from(m.data.buffer, m.data.byteOffset, m.data.byteLength);
     if (tally && m.path) tally.readBytes += buf.length;

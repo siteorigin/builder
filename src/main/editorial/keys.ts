@@ -100,9 +100,7 @@ type EditorialKeysFile = z.infer<typeof FILE_SCHEMA>;
  * Only `bound` takes anything from the relay; the others read what the folder carries, and take nothing in.
  */
 export type EditorialBinding =
-  | { state: 'unenrolled' }
-  | { state: 'bound'; mailboxId: string }
-  | { state: 'moved' | 'copied'; mailboxId: string; boundDir: string };
+  { state: 'unenrolled' } | { state: 'bound'; mailboxId: string } | { state: 'moved' | 'copied'; mailboxId: string; boundDir: string };
 
 /** Whether a project in this binding takes submissions from its mailbox. */
 export const intakeOpen = (b: EditorialBinding): b is { state: 'bound'; mailboxId: string } => b.state === 'bound';
@@ -310,7 +308,8 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
       if (!checked.success) return Promise.reject(new EditorialKeyError('That is not a grant the app can keep.'));
       return change(async (all) => {
         const m = await boundRecord(all, copy);
-        if (checked.data.registration.header.mailboxId !== m.mailboxId) throw new EditorialKeyError('That grant belongs to another mailbox.');
+        if (checked.data.registration.header.mailboxId !== m.mailboxId)
+          throw new EditorialKeyError('That grant belongs to another mailbox.');
         const id = grantIdOf(checked.data);
         const at = m.grants.findIndex((g) => grantIdOf(g) === id);
         if (at < 0 && m.grants.length >= MAX_GRANTS) throw new EditorialKeyError('This mailbox has as many grants as it can hold.');

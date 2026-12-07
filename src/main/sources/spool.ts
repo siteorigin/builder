@@ -103,8 +103,7 @@ export async function openSpool(root: string): Promise<Spool> {
         for await (const chunk of chunks) {
           if (written + chunk.byteLength > size) throw new Error('it is larger than it said.');
           // Each piece is on its way to the disk before the next is asked for.
-          for (let off = 0; off < chunk.byteLength; )
-            off += (await handle.write(chunk, off, chunk.byteLength - off)).bytesWritten;
+          for (let off = 0; off < chunk.byteLength;) off += (await handle.write(chunk, off, chunk.byteLength - off)).bytesWritten;
           written += chunk.byteLength;
         }
         if (written !== size) throw new Error('it is smaller than it said.');

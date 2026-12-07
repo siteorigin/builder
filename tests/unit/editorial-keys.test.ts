@@ -65,7 +65,9 @@ describe('keeping a mailbox', () => {
     expect(authority).toMatchObject({ mailboxId: box.mailboxId, relay: RELAY, admin: ADMIN, grants: [] });
     // The keys work: a key sealed to the owner's public key opens with the kept private one, and its signature verifies.
     const sealed = await sealBase(fromBase64Url(owner.encryption.publicKey)!, utf8('info'), utf8('aad'), utf8('content key'));
-    expect(await openBase(sealed.enc, authority.owner.encryption, utf8('info'), utf8('aad'), sealed.ciphertext)).toEqual(utf8('content key'));
+    expect(await openBase(sealed.enc, authority.owner.encryption, utf8('info'), utf8('aad'), sealed.ciphertext)).toEqual(
+      utf8('content key')
+    );
     expect(authority.owner.encryptionKeyId).toBe(owner.encryption.keyId);
     const signature = await signBytes(authority.owner.signing.privateKey, utf8('decision'));
     expect(await verifySignature(owner.signing.publicKey, utf8('decision'), signature)).toBe(true);
@@ -192,7 +194,11 @@ describe('grants', () => {
     // The fixtures' invitations name the fixtures' owner key: registrations signed by it, kept as the owner keeps them.
     const writer = (await createInvitation(world.writer.invitation, world.owner.signing)).registration;
     const editor = (await createInvitation(world.editor.invitation, world.owner.signing)).registration;
-    const grant = (registration: typeof writer, deviceKey: string | null = null): StoredGrant => ({ registration, deviceKey, revoked: false });
+    const grant = (registration: typeof writer, deviceKey: string | null = null): StoredGrant => ({
+      registration,
+      deviceKey,
+      revoked: false
+    });
 
     // Two changes at once both land: the store makes one after the other.
     const keys = store();
