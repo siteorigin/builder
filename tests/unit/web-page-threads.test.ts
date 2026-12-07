@@ -3,7 +3,7 @@
  * threads (the app's pool and memory limits, running the app's own tasks from source) exactly as on the main process,
  * even a hostile page as large as a fetch reads; a run or map stopped while one is being read stops waiting for it,
  * and a map out of time while reading a sitemap says so rather than calling it failed; a thread that fails fails only
- * that page; and a gzip sitemap is unpacked on zlib's own threads, within the same limit.
+ * that page; and a gzip sitemap is unpacked within the same limit, by safeFetch.
  */
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -27,20 +27,8 @@ import { createWebPageHost } from '../../src/main/web-page/host';
 import { threadParser, type WebPageParser } from '../../src/main/web-page/parse';
 import { mapSite } from '../../src/main/web-page/sitemap';
 import { MAX_SITEMAP_LOCS, parseSitemap } from '../../src/main/web-page/sitemap-parse';
+import { testNetwork } from './safe-fetch-harness';
 import { inProcessParser } from './web-page-parser';
-
-/** zlib's gunzip, held before it answers while `hold` is set, counting the times it is asked; `onStart` runs as it starts. */
-const gate = vi.hoisted(() => ({ started: 0, hold: null as Promise<void> | null, onStart: null as (() => void) | null }));
-vi.mock('node:zlib', async (importOriginal) => {
-  const real = await importOriginal<typeof import('node:zlib')>();
-  const gunzip = (bytes: Buffer, opts: object, done: (e: Error | null, out: Buffer) => void) => {
-    gate.started++;
-    gate.onStart?.();
-    const held = gate.hold;
-    real.gunzip(bytes, opts, (e, out) => void (held ?? Promise.resolve()).then(() => done(e, out)));
-  };
-  return { ...real, gunzip };
-});
 
 const FIXTURE = resolve('tests/unit/fixtures/thread-tasks-worker.ts');
 
@@ -55,9 +43,6 @@ afterEach(async () => {
     s.closeAllConnections();
     await new Promise((r) => s.close(r));
   }
-  gate.started = 0;
-  gate.hold = null;
-  gate.onStart = null;
 });
 
 /** A parser on real task threads with the app's own options, its memory limit included, and the tasks it sent. */
@@ -186,8 +171,7 @@ async function site(routes: Record<string, Reply>) {
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   return {
     port: (server.address() as AddressInfo).port,
-    lookup: async () => [{ address: '127.0.0.1', family: 4 }],
-    isPublic: () => true
+    safeFetch: testNetwork({ port: (server.address() as AddressInfo).port }).fetch
   };
 }
 
@@ -355,42 +339,13 @@ describe('a gzip sitemap', () => {
     const over = await sitemapAt(gzipSync(' '.repeat(5001)));
     await expect(over({ maxBytes: 5000 })).rejects.toMatchObject({ kind: 'failed', message: expect.stringMatching(/larger than/) });
     const damaged = await sitemapAt(Buffer.from([0x1f, 0x8b, 8, 0, 1, 2, 3, 4, 5, 6]));
-    await expect(damaged()).rejects.toEqual(new WebPageError('failed', 'The site sent a gzip file that could not be unpacked.'));
-    expect(gate.started).toBe(3);
+    await expect(damaged()).rejects.toMatchObject({ kind: 'failed', message: expect.stringMatching(/could not be unpacked/) });
   });
 
-  it('is unpacked off the main thread, and no longer waited for once its run stops', async () => {
-    let release!: () => void;
-    gate.hold = new Promise((r) => (release = r));
+  it('is no longer waited for once its run stops', async () => {
     const fetch = await sitemapAt(gzipSync('<urlset><url><loc>http://acme.com/a</loc></url></urlset>'));
     const stop = new AbortController();
-    const reading = fetch({ signal: stop.signal });
-    let settled = false;
-    reading.catch(() => undefined).finally(() => (settled = true));
-    // Still unpacking, on zlib's threads, while this one goes on.
-    await vi.waitFor(() => expect(gate.started).toBe(1));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(settled).toBe(false);
     stop.abort();
-    await expect(reading).rejects.toEqual(new WebPageError('cancelled', 'Canceled'));
-    release();
-  });
-
-  it('leaves no failure unheard when its run stops just as unpacking starts', async () => {
-    const unheard: unknown[] = [];
-    const hear = (e: unknown) => unheard.push(e);
-    process.on('unhandledRejection', hear);
-    try {
-      const fetch = await sitemapAt(Buffer.from([0x1f, 0x8b, 8, 0, 1, 2, 3, 4, 5, 6]));
-      const stop = new AbortController();
-      gate.onStart = () => stop.abort();
-      await expect(fetch({ signal: stop.signal })).rejects.toEqual(new WebPageError('cancelled', 'Canceled'));
-      expect(gate.started).toBe(1);
-      // The damaged file's own failure comes after, and is heard.
-      await new Promise((r) => setTimeout(r, 50));
-      expect(unheard).toEqual([]);
-    } finally {
-      process.off('unhandledRejection', hear);
-    }
+    await expect(fetch({ signal: stop.signal })).rejects.toEqual(new WebPageError('cancelled', 'Canceled'));
   });
 });

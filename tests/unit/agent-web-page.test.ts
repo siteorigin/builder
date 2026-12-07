@@ -20,6 +20,7 @@ import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapa
 import { ProjectSession } from '../../src/main/project/session';
 import { createWebPageHost } from '../../src/main/web-page/host';
 import { inProcessParser } from './web-page-parser';
+import { PUBLIC, testNetwork } from './safe-fetch-harness';
 
 type Turn = (req: CanonicalModelRequest) => ModelEvent[];
 const call = (id: string, name: string, args: unknown): ModelEvent[] => [
@@ -117,10 +118,8 @@ async function setup(turns: Turn[], caps: Partial<ModelCapabilities> = {}, conte
   const webPages = (signal: AbortSignal): WebPageHost => {
     hosts++;
     return createWebPageHost(signal, {
-      port,
       parser: inProcessParser,
-      isPublic: () => true,
-      lookup: async (host) => (host === 'nowhere.com' ? [] : [{ address: '127.0.0.1', family: 4 }])
+      safeFetch: testNetwork({ port, resolve: (host) => (host === 'nowhere.com' ? [] : [PUBLIC]) }).fetch
     });
   };
   const answers: Array<string | { assetId: string }> = [];

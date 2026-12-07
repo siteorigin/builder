@@ -21,6 +21,7 @@ import {
 } from '../../src/main/posts-import/download';
 import { AdapterError } from '../../src/main/sources/registry';
 import { createFetchImage } from '../../src/main/sources/fetch-image';
+import { cannedWeb, closeCannedWebs } from './safe-fetch-harness';
 import type { ImageFetcher } from '../../src/main/sources/run';
 import type { SourceMedia } from '../../src/main/posts-import/source';
 
@@ -30,7 +31,10 @@ const temp = () => {
   dirs.push(d);
   return d;
 };
-afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+afterEach(async () => {
+  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+  await closeCannedWebs();
+});
 
 const jpeg = async () =>
   new Uint8Array(
@@ -293,17 +297,14 @@ describe('downloading the pictures the author asked for', () => {
 
   it('refuses a redirect to an address that is not secure, before asking it', async () => {
     const s = await store();
-    const requests: string[] = [];
-    const fetchImage = createFetchImage(
-      async () => [{ address: '93.184.216.34' }],
-      async (input) => {
-        requests.push(String(input));
-        return new Response(null, { status: 301, headers: { location: 'http://riverside.example/a.jpg' } });
-      }
-    );
-    await downloadPictures(s, ['https://riverside.example/a.jpg'], { signal: new AbortController().signal, fetchImage });
-    expect(requests).toEqual(['https://riverside.example/a.jpg']);
-    expect(s.outcomes.get('https://riverside.example/a.jpg')).toEqual({ problem: 'it is not at a secure (HTTPS) address' });
+    const web = await cannedWeb({
+      'https://riverside.example.com/a.jpg': () =>
+        new Response(null, { status: 301, headers: { location: 'http://riverside.example.com/a.jpg' } })
+    });
+    const fetchImage = createFetchImage(web.fetch);
+    await downloadPictures(s, ['https://riverside.example.com/a.jpg'], { signal: new AbortController().signal, fetchImage });
+    expect(web.asked).toEqual(['https://riverside.example.com/a.jpg']);
+    expect(s.outcomes.get('https://riverside.example.com/a.jpg')).toEqual({ problem: 'it is not at a secure (HTTPS) address' });
   });
 
   it('says why each picture could not be downloaded: an error answer, the wrong type, damaged bytes, an address refused', async () => {

@@ -96,6 +96,7 @@ function failure(url: string, e: unknown, timedOut: boolean): { problem: string;
   if (!(e instanceof AdapterError)) return { problem: `${host} could not be reached`, stalled: true };
   const detail = e.detail ?? '';
   if (e.code === 'too-large') return { problem: `it is larger than ${MAX_PICTURE_BYTES / (1024 * 1024)} MB`, stalled: false };
+  if (/took too long/.test(detail)) return { problem: `${host} took too long to send it`, stalled: true };
   if (e.code === 'network') return { problem: `${host} could not be reached`, stalled: true };
   const status = /\((\d{3})\)/.exec(detail)?.[1];
   if (status) return { problem: `${host} answered ${status}`, stalled: false };

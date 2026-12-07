@@ -14,9 +14,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { MAX_URL_IMAGES } from '@shared/api';
 import { MAX_PASTED_BATCHES, PastedImages } from '../../src/main/pasted-images';
 import { createFetchImage } from '../../src/main/sources/fetch-image';
-import { createGuardedFetch } from '../../src/main/remote-image';
 import type { ImageFetcher } from '../../src/main/sources/run';
-import { downloadUrlImages, throughTranslator, urlImageProblem } from '../../src/main/url-images';
+import { downloadUrlImages, urlImageProblem } from '../../src/main/url-images';
+import { cannedWeb, closeCannedWebs, PUBLIC, testNetwork } from './safe-fetch-harness';
 
 const dirs: string[] = [];
 const temp = () => {
@@ -24,7 +24,10 @@ const temp = () => {
   dirs.push(d);
   return d;
 };
-afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+afterEach(async () => {
+  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+  await closeCannedWebs();
+});
 
 const raster = async (format: 'jpeg' | 'png' | 'webp') =>
   new Uint8Array(
@@ -36,36 +39,34 @@ const text = (s: string) => new TextEncoder().encode(s);
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><path d="M0 0h10v10z"/></svg>';
 
 type Answer = { status?: number; type?: string; body?: Uint8Array; to?: string; length?: number };
-/** The real fetcher over made-up servers: `hosts` says where each name leads (a public address unless given). */
-function web(answers: Record<string, Answer>, hosts: Record<string, string | null> = {}) {
-  const asked: string[] = [];
-  const fetchImage = createFetchImage(
-    async (host) => {
-      const at = hosts[host] === undefined ? '93.184.216.34' : hosts[host];
-      if (!at) throw new Error('ENOTFOUND');
-      return [{ address: at }];
-    },
-    (async (input: string) => {
-      asked.push(input);
-      const a = answers[input];
-      if (!a) throw new TypeError('fetch failed');
-      const headers: Record<string, string> = {
-        ...(a.type ? { 'content-type': a.type } : {}),
-        ...(a.to ? { location: a.to } : {}),
-        ...(a.length ? { 'content-length': String(a.length) } : {})
-      };
-      return new Response(a.to ? null : ((a.body ?? text('')) as Uint8Array<ArrayBuffer>), {
-        status: a.status ?? (a.to ? 302 : 200),
-        headers
-      });
-    }) as unknown as typeof fetch
+/** The real fetcher over made-up servers: `hosts` says where each name leads (a public address unless given; null, nowhere). */
+async function web(answers: Record<string, Answer>, hosts: Record<string, string | null> = {}) {
+  const replies = Object.fromEntries(
+    Object.entries(answers).map(([url, a]) => [
+      new URL(url).href,
+      () =>
+        new Response(a.to ? null : ((a.body ?? text('')) as Uint8Array<ArrayBuffer>), {
+          status: a.status ?? (a.to ? 302 : 200),
+          headers: {
+            ...(a.type ? { 'content-type': a.type } : {}),
+            ...(a.to ? { location: a.to } : {}),
+            ...(a.length ? { 'content-length': String(a.length) } : {})
+          }
+        })
+    ])
   );
-  return { asked, fetchImage };
+  const net = await cannedWeb(replies, {
+    resolve: (host) => {
+      const at = hosts[host] === undefined ? PUBLIC : hosts[host];
+      return at ? [at] : [];
+    }
+  });
+  return { asked: net.asked, fetchImage: createFetchImage(net.fetch) };
 }
 const get = (urls: unknown, fetchImage: ImageFetcher, dir = temp(), signal = new AbortController().signal, timeoutMs?: number) =>
   downloadUrlImages(urls, dir, signal, { fetchImage, ...(timeoutMs ? { timeoutMs } : {}) });
 const problemOf = async (url: string, answers: Record<string, Answer>, hosts?: Record<string, string | null>) => {
-  const { fetchImage } = web(answers, hosts);
+  const { fetchImage } = await web(answers, hosts);
   const [r] = await get([url], fetchImage);
   return 'problem' in r ? r.problem : `kept ${basename(r.path)}`;
 };
@@ -92,18 +93,18 @@ describe('the addresses an image may be imported from', () => {
 
   it('asks nothing of this computer or the local network, by name or by redirect', async () => {
     const body = await raster('png');
-    const { asked, fetchImage } = web(
+    const { asked, fetchImage } = await web(
       {
         'https://example.com/a.png': { to: 'http://127.0.0.1/a.png' },
-        'http://example.com/b.png': { to: 'http://inside.example/b.png' },
-        'http://inside.example/b.png': { type: 'image/png', body },
+        'http://example.com/b.png': { to: 'http://inside.example.com/b.png' },
+        'http://inside.example.com/b.png': { type: 'image/png', body },
         'https://example.com/c.png': { to: 'http://example.com/c.png' },
         'http://example.com/c.png': { type: 'image/png', body }
       },
-      { 'inside.example': '10.0.0.5' }
+      { 'inside.example.com': '10.0.0.5' }
     );
     const got = await get(
-      ['http://inside.example/b.png', 'https://example.com/a.png', 'http://example.com/b.png', 'https://example.com/c.png'],
+      ['http://inside.example.com/b.png', 'https://example.com/a.png', 'http://example.com/b.png', 'https://example.com/c.png'],
       fetchImage
     );
     expect(got.map((r) => ('problem' in r ? r.problem : r.path))).toEqual([
@@ -124,7 +125,7 @@ describe('the addresses an image may be imported from', () => {
       /Only addresses starting with/
     );
     // A bad address never reaches the fetcher.
-    const none = web({});
+    const none = await web({});
     const never: ImageFetcher = async (url) => (none.asked.push(url), { bytes: body, size: body.length, mime: 'image/png' });
     const bad = await get(['nonsense', `https://example.com/${'a'.repeat(9000)}.png`], never);
     expect(bad.map((r) => 'problem' in r && r.problem)).toEqual([
@@ -145,30 +146,31 @@ describe('the addresses an image may be imported from', () => {
     server.on('connection', () => reached++);
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     const { port } = server.address() as AddressInfo;
-    const here = async () => [{ address: '127.0.0.1' }];
     try {
-      // The fetcher's own look at the name found a public address; the connection finds this computer.
-      const rebound = createFetchImage(async () => [{ address: '93.184.216.34' }], createGuardedFetch(here));
-      expect(await get([`http://example.com:${port}/logo`], rebound)).toEqual([
-        {
-          url: `http://example.com:${port}/logo`,
-          problem: `example.com:${port} could not be reached. Check your connection and try again.`
-        }
+      // The fetch's look at the name found a public address: the connection goes there, and the name is not asked again.
+      let looked = 0;
+      const rebinding = testNetwork({ port, resolve: () => [looked++ ? '127.0.0.1' : PUBLIC] });
+      expect(await get([`http://example.com:${port}/logo`], createFetchImage(rebinding.fetch))).toMatchObject([
+        { path: expect.any(String) }
+      ]);
+      expect([looked, rebinding.dialled.map((d) => d.address)]).toEqual([1, [PUBLIC]]);
+      reached = 0;
+      // A translator of this network's own makes a public-looking IPv6 address lead to a private IPv4 one.
+      const nat64 = testNetwork({
+        port,
+        resolve: (host) => [host === 'ipv4only.arpa' ? '2a00:1:2:3:4:5:c000:aa' : '2a00:1:2:3:4:5:c0a8:101']
+      });
+      expect(await get([`http://example.com:${port}/logo`], createFetchImage(nat64.fetch))).toEqual([
+        { url: `http://example.com:${port}/logo`, problem: expect.stringMatching(/local network/) }
+      ]);
+      // A private answer is not hidden by a public one of the other family.
+      const mixed = testNetwork({ port, resolve: () => ['fd00::1', PUBLIC] });
+      expect(await get([`http://example.com:${port}/logo`], createFetchImage(mixed.fetch))).toEqual([
+        { url: `http://example.com:${port}/logo`, problem: expect.stringMatching(/local network/) }
       ]);
       expect(reached).toBe(0);
-      // A translator of this network's own makes a public-looking IPv6 address lead to a private IPv4 one.
-      const nat64 = throughTranslator(async (host) => [
-        { address: host === 'ipv4only.arpa' ? '2a00:1:2:3:4:5:c000:aa' : '2a00:1:2:3:4:5:c0a8:101' }
-      ]);
-      expect((await nat64('example.com')).map((a) => a.address)).toContain('192.168.1.1');
-      await expect(createGuardedFetch(nat64)(`http://example.com:${port}/`)).rejects.toThrow('not one to connect to');
-      const both = throughTranslator(async () => [{ address: '2a00:1:2::1' }, { address: '93.184.216.34' }]);
-      expect(await both('example.com')).toEqual([{ address: '93.184.216.34' }]);
-      // Allowed there, a relative redirect is followed and a compressed SVG unpacked.
-      const open = createFetchImage(
-        async () => [{ address: '93.184.216.34' }],
-        createGuardedFetch(here, () => true)
-      );
+      // A relative redirect is followed and a compressed SVG unpacked.
+      const open = createFetchImage(testNetwork({ port }).fetch);
       const before = Date.now();
       const [got, none, up, mail] = await get(
         [
@@ -195,9 +197,9 @@ describe('the images downloaded', () => {
   it('keeps each as a file of its own, named by its address and typed by its bytes', async () => {
     const dir = temp();
     const [jpeg, png, webp] = [await raster('jpeg'), await raster('png'), await raster('webp')];
-    const { asked, fetchImage } = web({
+    const { asked, fetchImage } = await web({
       'https://example.com/uploads/Our%20logo.png?w=200': { type: 'image/png', body: png },
-      'https://cdn.example/Our%20logo.png': { type: 'image/png', body: png },
+      'https://cdn.example.com/Our%20logo.png': { type: 'image/png', body: png },
       // A CDN that answers with a lighter format under the old name, and a server that does not know its own types.
       'https://example.com/hero.jpg': { type: 'image/jpeg', body: webp },
       'https://example.com/photo': { type: 'application/octet-stream', body: jpeg },
@@ -205,7 +207,7 @@ describe('the images downloaded', () => {
     });
     const urls = [
       'https://example.com/uploads/Our%20logo.png?w=200',
-      'https://cdn.example/Our%20logo.png',
+      'https://cdn.example.com/Our%20logo.png',
       'https://example.com/hero.jpg',
       'https://example.com/photo',
       'https://example.com/mark.svg'
@@ -230,8 +232,8 @@ describe('the images downloaded', () => {
     expect(await problemOf(url, { [url]: { type: 'text/html', body: text(`<!doctype html><html>${SVG}</html>`) } })).toMatch(
       /not a JPEG, PNG/
     );
-    expect(await problemOf(url, { [url]: { to: 'https://cdn.example/a' }, 'https://cdn.example/a': { status: 404 } })).toMatch(
-      /cdn\.example answered 404/
+    expect(await problemOf(url, { [url]: { to: 'https://cdn.example.com/a' }, 'https://cdn.example.com/a': { status: 404 } })).toMatch(
+      /cdn\.example\.com answered 404/
     );
     // Files made to be slow to read are refused at once: doctypes never closed, and a HEIF box that claims millions of brands.
     const started = Date.now();
@@ -308,7 +310,7 @@ describe('the images downloaded', () => {
     expect(await get(['https://example.com/a.png'], stalled, temp(), undefined, 20)).toEqual([
       { url: 'https://example.com/a.png', problem: 'example.com took too long to send the image. Try again.' }
     ]);
-    const { fetchImage } = web({});
+    const { fetchImage } = await web({});
     expect(
       await get(
         Array.from({ length: MAX_URL_IMAGES + 5 }, (_, i) => `https://example.com/${i}.png`),
@@ -324,7 +326,7 @@ describe('the folder downloaded images are kept in', () => {
     const root = temp();
     const pasted = new PastedImages(() => root);
     const body = await raster('png');
-    const { fetchImage } = web({ 'https://example.com/a.png': { type: 'image/png', body } });
+    const { fetchImage } = await web({ 'https://example.com/a.png': { type: 'image/png', body } });
     const got = await pasted.fill('one', (dir, signal) => downloadUrlImages(['https://example.com/a.png'], dir, signal, { fetchImage }));
     const path = got && 'path' in got[0] ? got[0].path : '';
     expect(existsSync(path)).toBe(true);

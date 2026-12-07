@@ -11,6 +11,7 @@ import { fetchPage } from '../../src/main/web-page/fetch';
 import { createWebPageHost } from '../../src/main/web-page/host';
 import { MAX_SITEMAPS } from '../../src/main/web-page/sitemap';
 import { inProcessParser } from './web-page-parser';
+import { PUBLIC, testNetwork } from './safe-fetch-harness';
 
 const servers: Server[] = [];
 afterEach(async () => {
@@ -37,19 +38,15 @@ async function sites(routes: Record<string, Reply | ((path: string) => Reply)>) 
   });
   servers.push(server);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const lookup = vi.fn(async (host: string) => [{ address: host === 'private.com' ? '10.0.0.8' : '127.0.0.1', family: 4 }]);
+  const lookup = vi.fn(async (host: string) => [host === 'private.com' ? '10.0.0.8' : PUBLIC]);
   const port = (server.address() as AddressInfo).port;
+  const safeFetch = testNetwork({ resolve: (h) => lookup(h), port }).fetch;
   const host = (named: string) => {
-    const h = createWebPageHost(new AbortController().signal, {
-      port,
-      lookup,
-      isPublic: (ip) => ip === '127.0.0.1',
-      parser: inProcessParser
-    });
+    const h = createWebPageHost(new AbortController().signal, { safeFetch, parser: inProcessParser });
     h.name(named);
     return h;
   };
-  return { asked, lookup, host };
+  return { asked, lookup, host, safeFetch, port };
 }
 
 const xml = (body: string): Reply => ({ type: 'application/xml', body: `<?xml version="1.0" encoding="UTF-8"?>${body}` });
@@ -216,13 +213,7 @@ describe('mapping a site', () => {
       'acme.com/bomb.xml.gz': { type: 'application/gzip', body: gzipSync(huge) },
       'acme.com/ok.xml': urlset('http://acme.com/fine')
     });
-    const host = createWebPageHost(new AbortController().signal, {
-      port: Number(new URL(`http://x:${(servers[0].address() as AddressInfo).port}`).port),
-      lookup: env.lookup,
-      isPublic: () => true,
-      parser: inProcessParser,
-      maxBytes: 2000
-    });
+    const host = createWebPageHost(new AbortController().signal, { safeFetch: env.safeFetch, parser: inProcessParser, maxBytes: 2000 });
     host.name('http://acme.com');
     const site = mapped(await host.map('http://acme.com/'));
     expect(site.failed.map((f) => [f.url, f.reason])).toEqual([
@@ -287,10 +278,8 @@ describe('a map that falls short', () => {
   it('gives the map’s own deadline on its home page as a failure, not a stop', async () => {
     const env = await sites({ 'acme.com/': () => ({ body: '' }) });
     const slow = createWebPageHost(new AbortController().signal, {
-      port: (servers[0].address() as AddressInfo).port,
-      lookup: async () => new Promise(() => undefined),
-      isPublic: () => true,
       parser: inProcessParser,
+      safeFetch: testNetwork({ resolve: () => new Promise(() => undefined), port: env.port }).fetch,
       mapMs: 50
     });
     slow.name('http://acme.com');
@@ -305,7 +294,7 @@ describe('reading a sitemap', () => {
       'acme.com/s.xml': urlset('http://acme.com/a'),
       'acme.com/s.gz': { type: 'application/octet-stream', body: gzipSync('<urlset><url><loc>http://acme.com/b</loc></url></urlset>') }
     });
-    const opts = { port: Number((servers[0].address() as AddressInfo).port), lookup: env.lookup, isPublic: () => true };
+    const opts = { safeFetch: env.safeFetch };
     await expect(fetchPage('http://acme.com/s.xml', opts)).rejects.toThrow(/not a web page/);
     expect((await fetchPage('http://acme.com/s.xml', { ...opts, kind: 'sitemap' })).body).toMatch(/<loc>http:\/\/acme.com\/a<\/loc>/);
     expect((await fetchPage('http://acme.com/s.gz', { ...opts, kind: 'sitemap' })).body).toMatch(/<loc>http:\/\/acme.com\/b<\/loc>/);

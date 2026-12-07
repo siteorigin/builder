@@ -8,6 +8,7 @@ import { extractWebPage } from '../../src/main/web-page/extract';
 import { fetchPage } from '../../src/main/web-page/fetch';
 import { addressesIn, createWebPageHost } from '../../src/main/web-page/host';
 import { inProcessParser } from './web-page-parser';
+import { PUBLIC, testNetwork } from './safe-fetch-harness';
 
 const servers: Server[] = [];
 afterEach(async () => {
@@ -17,14 +18,20 @@ afterEach(async () => {
   }
 });
 
-/** A site on this computer, read as though it were public: every name leads to it. */
+/** A site on this computer, read as though it were public: every name leads to a public address, and that to it. */
 async function serve(handler: RequestListener) {
   const server = createServer(handler);
   servers.push(server);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const lookup = vi.fn(async (_host: string) => [{ address: '127.0.0.1', family: 4 }]);
-  return { port: (server.address() as AddressInfo).port, isPublic: () => true, lookup };
+  const port = (server.address() as AddressInfo).port;
+  const lookup = vi.fn(async (_host: string) => [PUBLIC]);
+  const net = testNetwork({ resolve: (host) => lookup(host), port });
+  return { port, lookup, net, safeFetch: net.fetch };
 }
+/** The site at `port`, with names resolving as `resolve` says. */
+const resolving = (port: number, resolve: (host: string) => string[] | Promise<string[]>, probeMs?: number) => ({
+  safeFetch: testNetwork({ resolve, port, probeMs }).fetch
+});
 const html =
   (body: string, headers: Record<string, string> = {}): RequestListener =>
   (_req, res) =>
@@ -202,12 +209,14 @@ describe('which addresses are read', () => {
   it('refuses a name that leads anywhere private, whatever else it leads to, and asks nothing there', async () => {
     const asked = vi.fn();
     const site = await serve((_q, res) => (asked(), res.end('secret')));
-    const found = [
-      { address: '93.184.216.34', family: 4 },
-      { address: '127.0.0.1', family: 4 }
-    ];
+    const found = ['93.184.216.34', '127.0.0.1'];
     for (const all of [found, [...found].reverse()])
-      await expect(fetchPage('http://rebind.test.com/', { port: site.port, lookup: async () => all })).rejects.toMatchObject({
+      await expect(
+        fetchPage(
+          'http://rebind.test.com/',
+          resolving(site.port, () => all)
+        )
+      ).rejects.toMatchObject({
         kind: 'refused'
       });
     expect(asked).not.toHaveBeenCalled();
@@ -222,25 +231,20 @@ describe('which addresses are read', () => {
       expect(translatedBy(inside, [probe])).toEqual(['10.0.0.1']);
       expect(translatedBy(outside, [probe])).toEqual(['8.8.8.8']);
       expect(translatedBy('2606:4700:99::a00:1', [probe])).toEqual([]);
-      const lookup = vi.fn(async (host: string) => [{ address: host === 'ipv4only.arpa' ? probe : inside, family: 6 }]);
-      await expect(
-        fetchPage('http://nat.test.com/', { lookup, isPublic: (ip) => isPublicAddress(ip), timeoutMs: 3000 })
-      ).rejects.toMatchObject({ kind: 'refused' });
-      expect(lookup).toHaveBeenCalledWith('ipv4only.arpa');
+      const net = testNetwork({ resolve: (host) => [host === 'ipv4only.arpa' ? probe : inside] });
+      await expect(fetchPage('http://nat.test.com/', { safeFetch: net.fetch, timeoutMs: 3000 })).rejects.toMatchObject({ kind: 'refused' });
+      expect(net.lookups).toContain('ipv4only.arpa');
     }
   });
 
   it('dials IPv4 alone while the network’s translator is unknown, and nothing where there is none', async () => {
     const site = await serve(html('<p>Hi</p>'));
-    const v6 = { address: '2606:4700:64::a00:1', family: 6 };
+    const v6 = '2606:4700:64::a00:1';
     for (const probe of [async () => [], () => Promise.reject(new Error('SERVFAIL')), () => new Promise<never>(() => undefined)]) {
-      const answering = (found: Array<{ address: string; family: number }>) => ({
-        ...site,
-        probeMs: 50,
-        isPublic: () => true,
-        lookup: async (host: string) => (host === 'ipv4only.arpa' ? probe() : found)
-      });
-      expect((await fetchPage('http://acme.com/', answering([v6, { address: '127.0.0.1', family: 4 }]))).body).toContain('Hi');
+      const net = testNetwork({ port: site.port, probeMs: 50, resolve: (host) => (host === 'ipv4only.arpa' ? probe() : [v6, PUBLIC]) });
+      expect((await fetchPage('http://acme.com/', { safeFetch: net.fetch })).body).toContain('Hi');
+      expect(net.dialled.map((d) => d.address)).toEqual([PUBLIC]);
+      const answering = (found: string[]) => resolving(site.port, (host) => (host === 'ipv4only.arpa' ? probe() : found), 50);
       await expect(fetchPage('http://acme.com/', answering([v6]))).rejects.toMatchObject({
         kind: 'failed',
         message: expect.stringContaining('could not be checked')
@@ -262,8 +266,8 @@ describe('which addresses are read', () => {
     const site = await serve(
       (req, res) => (hosts.push(req.headers.host!), res.writeHead(302, { location: 'http://inside.acme.com/' }).end())
     );
-    const lookup = async (host: string) => [{ address: host === 'acme.com' ? '127.0.0.1' : '10.0.0.8', family: 4 }];
-    await expect(fetchPage('http://acme.com/', { port: site.port, lookup, isPublic: (ip) => ip !== '10.0.0.8' })).rejects.toMatchObject({
+    const resolve = (host: string) => [host === 'acme.com' ? PUBLIC : '10.0.0.8'];
+    await expect(fetchPage('http://acme.com/', resolving(site.port, resolve))).rejects.toMatchObject({
       kind: 'refused'
     });
     expect(hosts).toEqual(['acme.com']);
@@ -385,7 +389,7 @@ describe('fetching', () => {
       message: expect.stringMatching(/too long/)
     });
     await expect(
-      fetchPage('http://acme.com/', { ...site, timeoutMs: 100, lookup: () => new Promise(() => undefined) })
+      fetchPage('http://acme.com/', { ...resolving(site.port, () => new Promise(() => undefined)), timeoutMs: 100 })
     ).rejects.toMatchObject({ message: expect.stringMatching(/too long/) });
   });
 
@@ -400,9 +404,14 @@ describe('fetching', () => {
       kind: 'failed',
       message: expect.stringMatching(/connection failed/)
     });
-    await expect(fetchPage('http://nowhere.com/', { ...site, lookup: () => Promise.reject(new Error('ENOTFOUND')) })).rejects.toMatchObject(
-      { message: expect.stringMatching(/could not be found/) }
-    );
+    await expect(
+      fetchPage(
+        'http://nowhere.com/',
+        resolving(site.port, () => Promise.reject(new Error('ENOTFOUND')))
+      )
+    ).rejects.toMatchObject({
+      message: expect.stringMatching(/could not be found/)
+    });
   });
 });
 
@@ -543,11 +552,15 @@ describe("a run's reads", () => {
 
   it('asks over https for an address written without its scheme, whatever the model writes', async () => {
     const paths: string[] = [];
-    const { host } = await start((req, res) => (paths.push(req.url!), res.end()));
+    const { host, site } = await start((req, res) => (paths.push(req.url!), res.end()));
     host.name('See acme.com/about?preview=abc');
-    // The stand-in answers no TLS, so the read fails: what matters is that nothing was asked in the clear.
-    expect(await host.read('http://acme.com/about?preview=abc')).toMatchObject({ ok: false, kind: 'failed' });
-    expect(paths).toEqual([]);
+    // Nothing is asked in the clear: the one connection is to the web's secure port.
+    expect(await host.read('http://acme.com/about?preview=abc')).toMatchObject({
+      ok: true,
+      page: { url: 'https://acme.com/about?preview=abc' }
+    });
+    expect(site.net.dialled.map((d) => d.port)).toEqual([443]);
+    expect(paths).toEqual(['/about?preview=abc']);
   });
 
   it('never sends a query from an earlier request again unless the author repeats it', async () => {

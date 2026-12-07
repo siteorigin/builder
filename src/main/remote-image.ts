@@ -1,17 +1,11 @@
 /**
  * A picture the assistant imports from the web (#3272), downloaded with the checks an external source's pictures have
- * (sources/fetch-image.ts): only over http or https at every hop, never from this computer or the local network, and no
- * more bytes than the library takes. The file made of it is the importer's to check, clean and store (project/assets.ts).
+ * (sources/fetch-image.ts, through safeFetch): only over http or https at every hop, never from this computer or the
+ * local network, and no more bytes than the library takes. The file made of it is the importer's to check, clean and store (project/assets.ts).
  */
-import http from 'node:http';
-import https from 'node:https';
-import { BlockList, isIP, type LookupFunction } from 'node:net';
-import os from 'node:os';
-import { pipeline, Readable } from 'node:stream';
-import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { AdapterError } from './sources/registry';
-import { imageAddressProblem, isLocalAddress } from './sources/protocol';
-import { createFetchImage, systemLookup, type Lookup } from './sources/fetch-image';
+import { imageAddressProblem } from './sources/protocol';
+import { createFetchImage } from './sources/fetch-image';
 import type { ImageFetcher } from './sources/run';
 import { sniffImageType } from './project/photo-metadata';
 import { MAX_IMAGE_BYTES } from './project/assets';
@@ -80,101 +74,7 @@ function stemOf(name: string): string {
   return stem.trim();
 }
 
-/**
- * Where proxy apps resolve every public name to ("fake IP"), to send the connection on themselves: 198.18.0.0/15, kept
- * for testing networks and used by no real ones. Refused, no image would reach anyone who runs one.
- */
-const isProxied = (address: string): boolean => /^198\.1[89]\./.test(address);
-
-/** Whether a connection may go to `address`: never to the local network, this computer or one on a network it is joined to by a public address. */
-const isElsewhere = (address: string): boolean => {
-  if (isLocalAddress(address)) return false;
-  const near = new BlockList();
-  for (const i of Object.values(os.networkInterfaces()).flatMap((list) => list ?? [])) {
-    if (i.address === address) return false;
-    const family = isIP(i.address) === 6 ? 'ipv6' : 'ipv4';
-    const prefix = Number(i.cidr?.split('/')[1]);
-    near.addAddress(i.address, family);
-    // A route to everything (a VPN's) is no network of its own.
-    if (prefix >= (family === 'ipv6' ? 48 : 8)) near.addSubnet(i.address, prefix, family);
-  }
-  // A proxy app's own network is the one its names resolve to.
-  return isProxied(address) || !near.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4');
-};
-
-const DECODERS: Readonly<Record<string, () => NodeJS.ReadWriteStream>> = {
-  gzip: createGunzip,
-  'x-gzip': createGunzip,
-  deflate: createInflate,
-  br: createBrotliDecompress
-};
-
-/**
- * A `fetch` of one address, following no redirect, that looks its name up as it connects and connects only where every
- * answer is `allowed`. The fetcher checks a name before it asks for it, but a name can lead somewhere else a moment
- * later: what is connected to here is what was checked. Nothing of the app's is sent: no cookies, no credentials.
- */
-export const createGuardedFetch =
-  (resolve: Lookup = systemLookup, allowed: (address: string) => boolean = isElsewhere): typeof fetch =>
-  (input, init) =>
-    new Promise<Response>((done, fail) => {
-      const url = new URL(String(input));
-      // An address written as numbers is connected to without a lookup.
-      const literal = url.hostname.replace(/^\[|\]$/g, '');
-      if (isIP(literal) && (isProxied(literal) || !allowed(literal))) return fail(new Error('its address is not one to connect to'));
-      const lookup: LookupFunction = (host, opts, cb) => {
-        resolve(host).then(
-          (found) => {
-            const all = found.map((a) => ({ address: a.address, family: isIP(a.address) }));
-            const usable = opts.family === 4 || opts.family === 6 ? all.filter((a) => a.family === opts.family) : all;
-            if (!usable.length || !all.every((a) => a.family && allowed(a.address)))
-              return cb(new Error('its address is not one to connect to'), '', 4);
-            if (opts.all) cb(null, usable);
-            else cb(null, usable[0].address, usable[0].family);
-          },
-          (e: NodeJS.ErrnoException) => cb(e, '', 4)
-        );
-      };
-      const req = (url.protocol === 'https:' ? https : http).request(url, {
-        agent: false,
-        lookup,
-        signal: init?.signal ?? undefined,
-        headers: {
-          accept: 'image/avif,image/webp,image/svg+xml,image/*;q=0.9,*/*;q=0.5',
-          'accept-encoding': 'identity',
-          'user-agent': 'Mozilla/5.0 (compatible; SiteOriginBuilder)'
-        }
-      });
-      req.on('error', fail);
-      // A server that answers by changing the protocol sends no picture, and no reply either.
-      req.on('upgrade', (_res, socket) => {
-        socket.destroy();
-        fail(new Error('the connection was upgraded'));
-      });
-      req.on('response', (res) => {
-        const headers = new Headers();
-        for (const [k, v] of Object.entries(res.headers)) if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(', ') : v);
-        const status = res.statusCode ?? 0;
-        // A reply with no body to read is no picture, whatever it says.
-        if (status < 200 || status > 599 || status === 204 || status === 205 || status === 304) {
-          res.destroy();
-          return done(new Response(null, { status: status === 204 || status === 205 || status === 304 ? status : 502 }));
-        }
-        const encoding = (res.headers['content-encoding'] ?? '').trim().toLowerCase();
-        const decoder = Object.hasOwn(DECODERS, encoding) ? DECODERS[encoding]() : null;
-        // Asked for as it is, but some servers compress an SVG all the same: its length is then not the picture's.
-        if (decoder) headers.delete('content-length');
-        // A failure on the way reaches whoever reads the body, through the last stream of the pipeline.
-        const body = decoder ? (pipeline(res, decoder, () => undefined) as unknown as Readable) : res;
-        done(new Response(Readable.toWeb(body) as unknown as ReadableStream<Uint8Array>, { status, headers }));
-      });
-      req.end();
-    });
-
-/** The fetcher a picture is downloaded with: its names checked before they are asked for, and again as each connection is made. */
-export const createRemoteFetch = (resolve: Lookup = systemLookup): ImageFetcher => createFetchImage(resolve, createGuardedFetch(resolve));
-
-const platformFetchImage = createRemoteFetch();
+const platformFetchImage = createFetchImage();
 
 /** Why `url` could not be downloaded, from what the fetcher said. */
 function failure(url: string, e: unknown): string {
@@ -185,6 +85,7 @@ function failure(url: string, e: unknown): string {
   const status = /\((\d{3})\)/.exec(detail)?.[1];
   if (status) return `${host} answered ${status}`;
   if (/could not be found/.test(detail)) return `${host} could not be found`;
+  if (/took too long/.test(detail)) return `${host} took too long to send it`;
   if (e.code === 'network') return `${host} could not be reached`;
   if (/local network/.test(detail)) return LOCAL;
   if (/redirects too often/.test(detail)) return `${host} redirects it too often`;

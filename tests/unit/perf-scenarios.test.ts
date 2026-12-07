@@ -124,7 +124,7 @@ import {
   fixturePages
 } from '../../scripts/perf/scenarios';
 import { posts, POSTS_COUNT, POSTS_FIND, POSTS_TYPED, postsFound } from '../../scripts/perf/scenarios';
-import { SOURCE_SYNC_READINGS, sourceSync, SYNC_PICTURE_HOST, syncPictureName } from '../../scripts/perf/scenarios';
+import { SOURCE_SYNC_READINGS, sourceSync, syncPictureName } from '../../scripts/perf/scenarios';
 import { studioEdit } from '../../scripts/perf/scenarios';
 import { pageSwitch } from '../../scripts/perf/scenarios';
 import {
@@ -4027,7 +4027,7 @@ describe('memory', () => {
     expect(SOURCE_SYNC_READINGS.map(([label, kind]) => `${label}:${kind}`)).toEqual(['ready:rest', 'sync:peak', 'synced:rest']);
     // The name the scenario expects each library image to have is the one a sync gives a picture its source names none for.
     for (const i of [1, 9, 40])
-      expect(syncPictureName(i)).toBe(pictureName(undefined, `http://${SYNC_PICTURE_HOST}/photos/${syncPhotoName(i)}`));
+      expect(syncPictureName(i)).toBe(pictureName(undefined, `http://127.0.0.1:41234/photos/${syncPhotoName(i)}`));
     expect(syncPictureName(7)).toBe('sync photo 07');
   });
 
