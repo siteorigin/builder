@@ -256,7 +256,10 @@ export function publishedDocProblem(doc: unknown): string | null {
     if (Object.hasOwn(pages, address)) return `records ${JSON.stringify(address)} as both a page’s address and a post’s`;
   }
   const archives = (doc as { archives?: unknown }).archives;
-  if (archives === undefined) return null;
+  if (archives === undefined)
+    return (doc as { archiveAuthors?: unknown }).archiveAuthors === undefined
+      ? null
+      : 'names authors of archive addresses it never exported';
   if (!archives || typeof archives !== 'object' || Array.isArray(archives))
     return 'has a list of exported archive addresses that is not one';
   for (const [address, id] of Object.entries(archives)) {

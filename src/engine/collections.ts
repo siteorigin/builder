@@ -69,7 +69,7 @@ import {
 } from '@shared/collections';
 import { isCalendarDate, todayDate } from '@shared/dates';
 import { archivePages, archivePathTail, archiveRoute, authorArchiveRoute, authorArchiveTail, type ArchivePage } from '@shared/archives';
-import { publishedArchiveAt, publishedArchiveAuthorAt, publishedOwnerAt } from '@shared/published';
+import { publishedArchiveAt, publishedOwnerAt } from '@shared/published';
 import { customFieldName, entryFieldLabel, entryFieldSchema, linkedTermsGrouping } from '@shared/entry-fields';
 import { cellFills, cellFitProblem, entryListField, listBindingMap } from '@shared/entry-list-binding';
 import { browseFilterKind, browseProblem, browseSortKind, storedBrowse } from '@shared/collection-browse';
@@ -78,7 +78,7 @@ import { archivePresetProblem, type ArchivePreset } from '@shared/archive-preset
 import { archiveSortOf, archiveSortProblem } from '@shared/archive-sort';
 import { checkCollectionStructuredData, isEntryStructuredType, prunedStructuredData } from '@shared/entry-structured-data';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
-import { AUTHOR_ID_RE, entryAuthorIds, entryCreditsProblem, storedCredits } from '@shared/authors';
+import { AUTHOR_ID_RE, entryCreditsProblem, projectAuthors, storedCredits } from '@shared/authors';
 import { addressSlug, isDeviceName, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
 import { articleOnly, isImageBlock, isRichBlock, type RichImageBlock } from '@shared/richtext';
 import { newId } from '@shared/ids';
@@ -527,32 +527,50 @@ function keepArchiveAddresses(
   const holder = routeIndex({ ...state, site: { ...state.site, redirects: list } });
   const visited = before.length ? atStart?.get() : undefined;
   for (const p of before) {
-    // An author's archive keeps its slug as it moves (#4333).
-    const to = p.authorId ? `${prefix}${p.route.slice(from.length)}` : archiveRoute(prefix, p.term, p.page);
+    if (p.authorId) continue;
+    const to = archiveRoute(prefix, p.term, p.page);
     if (!after.has(to.toLowerCase()) || (visited && !visited.has(archiveAddressKey(collectionId, p.route)))) continue;
     // Only an address an export delivered for this collection's archive (#3093): one it only had in the editor, before
     // the website was ever exported with it there, was never given to anyone.
     if (publishedArchiveAt(state, p.route) !== collectionId) continue;
     if (after.has(p.route.toLowerCase()) || underArchiveFolder(prefix, p.route, folders) || archiveRouteOwner(state, p.route, collectionId))
       continue;
-    const held = holder(p.route);
-    // An author's page was what the website had at its address when an export delivered it there for them: an old
-    // address kept there for another author who had it before gives way (#4333).
-    const dormant =
-      !!p.authorId &&
-      publishedArchiveAuthorAt(state, p.route) === p.authorId &&
-      held?.kind === 'redirect' &&
-      'archiveOf' in held &&
-      held.archiveOf === collectionId &&
-      typeof held.to === 'string';
-    if (held && !dormant) continue;
-    if (dormant) {
-      const i = list.findIndex(
-        (r) => r?.archiveOf === collectionId && typeof r.to === 'string' && r.from?.toLowerCase() === p.route.toLowerCase()
-      );
-      if (i >= 0) list.splice(i, 1);
-    }
+    if (holder(p.route)) continue;
     list.push({ from: p.route, to, archiveOf: collectionId });
+  }
+  // Each address an export delivered for an author's archive page (#4333) follows that author, by the author the
+  // record names, to the same page at the new address: where it is, or, while the author has no archive here (author
+  // pages off, their entries drafts), where it will be. Whoever else has the slug since is not who visitors had there,
+  // and an old address kept at the delivered one gives way.
+  const directory = projectAuthors(state);
+  const series = new Set(
+    archivePages(state)
+      .filter((p) => p.collectionId === collectionId && p.authorId)
+      .map((p) => p.authorId!)
+  );
+  const moves: SiteRedirect[] = [];
+  const delivered = state.published?.archiveAuthors;
+  for (const [route, authorId] of Object.entries(delivered && typeof delivered === 'object' ? delivered : {})) {
+    const at = publishedArchiveAt(state, route) === collectionId ? authorArchiveTail(from, route) : null;
+    const author = at && Object.hasOwn(directory, authorId) ? directory[authorId] : undefined;
+    if (!at || typeof author?.slug !== 'string' || validateSegment(author.slug)) continue;
+    const to = authorArchiveRoute(prefix, author.slug, at.page);
+    if (series.has(authorId) && !after.has(to.toLowerCase())) continue;
+    if (after.has(route) || underArchiveFolder(prefix, route, folders) || archiveRouteOwner(state, route, collectionId)) continue;
+    moves.push({ from: route, to, archiveOf: collectionId });
+  }
+  const replaced = new Set(moves.map((m) => m.from));
+  const rest = list.filter((r) => !(r?.archiveOf === collectionId && typeof r.to === 'string' && replaced.has(r.from?.toLowerCase())));
+  const owner = routeIndex({ ...state, site: { ...state.site, redirects: rest } });
+  const taken = moves.filter((m) => !owner(m.from));
+  if (taken.length) {
+    const freed = new Set(taken.map((m) => m.from));
+    list.splice(
+      0,
+      list.length,
+      ...list.filter((r) => !(r?.archiveOf === collectionId && typeof r.to === 'string' && freed.has(r.from?.toLowerCase()))),
+      ...taken
+    );
   }
   if (list.length !== keptAddresses(state).length || list.some((r, i) => r !== keptAddresses(state)[i])) setKeptAddresses(state, list);
 }
@@ -574,7 +592,7 @@ export function keepAuthorArchiveAddresses(state: ProjectState, authorId: string
   const prefixOf = (collectionId: string) => {
     const c = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
     const prefix = c?.settings.route;
-    return typeof prefix === 'string' && prefix !== '/' && hasArchivePages(c!.settings) ? prefix : undefined;
+    return typeof prefix === 'string' && prefix !== '/' ? prefix : undefined;
   };
   const alias = (r: SiteRedirect | undefined): r is SiteRedirect & { from: string; to: string; archiveOf: string } =>
     typeof r?.archiveOf === 'string' && typeof r.to === 'string' && typeof r.from === 'string';
@@ -590,8 +608,6 @@ export function keepAuthorArchiveAddresses(state: ProjectState, authorId: string
   });
   // The author's delivered addresses, and where each now leads.
   const listed = new Set(all.filter((p) => p.authorId === authorId).map((p) => p.collectionId));
-  const credited = (collectionId: string) =>
-    Object.values(state.collections[collectionId]?.entries ?? {}).some((e) => entryAuthorIds(e).includes(authorId));
   const moves: SiteRedirect[] = [];
   const delivered = state.published?.archiveAuthors;
   for (const [route, id] of Object.entries(delivered && typeof delivered === 'object' ? delivered : {})) {
@@ -600,27 +616,40 @@ export function keepAuthorArchiveAddresses(state: ProjectState, authorId: string
     const at = prefix === undefined ? null : authorArchiveTail(prefix, route);
     if (!at || pages.has(route)) continue;
     const to = authorArchiveRoute(prefix!, now, at.page);
-    if (to.toLowerCase() === route || (listed.has(collectionId!) ? !pages.has(to.toLowerCase()) : !credited(collectionId!))) continue;
+    if (to.toLowerCase() === route || (listed.has(collectionId!) && !pages.has(to.toLowerCase()))) continue;
     moves.push({ from: route, to, archiveOf: collectionId! });
   }
   const replaced = new Set(moves.map((m) => `${m.archiveOf}\n${m.from}`));
   list = list.filter((r) => !(alias(r) && replaced.has(`${r.archiveOf}\n${r.from.toLowerCase()}`)));
   const owner = routeIndex({ ...state, site: { ...state.site, redirects: list } });
   for (const m of moves) if (!owner(m.from!)) list.push(m);
-  // An old address at one of the author's new ones that now leads round into itself gives way to the archive.
-  const next = new Map(list.filter(alias).map((r) => [r.from.toLowerCase(), splitRedirectTarget(r.to).path.toLowerCase()] as const));
-  const loops = (from: string) => {
-    let at = next.get(from);
-    for (let hops = 0; at !== undefined && hops < 64; hops++, at = next.get(at)) if (at === from) return true;
-    return false;
-  };
-  const drop = new Set(
-    list.filter(alias).filter((r) => {
-      const prefix = prefixOf(r.archiveOf);
-      return prefix !== undefined && authorArchiveTail(prefix, r.from)?.slug === now.toLowerCase() && loops(r.from.toLowerCase());
-    })
-  );
-  if (drop.size) list = list.filter((r) => !drop.has(r));
+  // Old addresses that now lead round into each other through one at the author's new address (two authors who
+  // swapped slugs): one an archive page has now gives way first, since visitors never reach it while the page is
+  // there, else the one at the author's new address.
+  const next = new Map<string, string>();
+  for (const r of list)
+    if (typeof r?.from === 'string' && typeof r.to === 'string')
+      next.set(r.from.toLowerCase(), splitRedirectTarget(r.to).path.toLowerCase());
+  const drop = new Set<string>();
+  for (const r of list) {
+    if (!alias(r) || drop.has(`${r.archiveOf}\n${r.from.toLowerCase()}`)) continue;
+    const prefix = prefixOf(r.archiveOf);
+    if (prefix === undefined || authorArchiveTail(prefix, r.from)?.slug !== now.toLowerCase()) continue;
+    const start = r.from.toLowerCase();
+    const seen: string[] = [];
+    let at: string | undefined = start;
+    while (at !== undefined && !seen.includes(at)) {
+      seen.push(at);
+      at = next.get(at);
+    }
+    if (at !== start) continue;
+    const ours = (key: string) => list.find((o) => alias(o) && o.from.toLowerCase() === key);
+    const shadowed = seen.find((key) => pages.has(key) && ours(key));
+    const gone = ours(shadowed ?? start)!;
+    drop.add(`${gone.archiveOf}\n${gone.from.toLowerCase()}`);
+    next.delete(gone.from.toLowerCase());
+  }
+  if (drop.size) list = list.filter((r) => !(alias(r) && drop.has(`${r.archiveOf}\n${r.from.toLowerCase()}`)));
   const kept = keptAddresses(state);
   if (list.length !== kept.length || list.some((r, i) => r !== kept[i])) setKeptAddresses(state, list);
 }

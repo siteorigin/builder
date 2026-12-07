@@ -147,7 +147,11 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
     const c = own(state.collections, op.archiveOf) ?? fail('The collection whose archive the old address leads to does not exist.');
     if (target.to === undefined || !isArchiveAddressOf(c, splitRedirectTarget(target.to).path))
       fail(`${target.to ?? 'That'} is not an address of the ${c.settings.name} collection's archive pages.`);
-    if (authorAlias && authorArchiveTail(c.settings.route, splitRedirectTarget(target.to).path) !== null)
+    if (
+      authorAlias &&
+      typeof c.settings.route === 'string' &&
+      authorArchiveTail(c.settings.route, splitRedirectTarget(target.to).path) !== null
+    )
       fail(`${from} can lead to the ${c.settings.name} collection's index or a category's or tag's archive, not an author's.`);
     archiveOf = { archiveOf: c.settings.id };
   }
@@ -202,6 +206,15 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   ) {
     fail(`${was.from} is inside the collection's archive folders. Choose an address in that archive, or remove the redirect.`);
   }
+  // One in the author folder leads out of it, as redirect.add has it (#4333).
+  const ownPrefix = ownFolder ? state.collections[owner.collectionId].settings.route : undefined;
+  if (
+    typeof ownPrefix === 'string' &&
+    target.to !== undefined &&
+    authorArchiveTail(ownPrefix, was.from) !== null &&
+    authorArchiveTail(ownPrefix, splitRedirectTarget(target.to).path) !== null
+  )
+    fail(`${was.from} can lead to the collection's index or a category's or tag's archive, not an author's.`);
   const sameArchivePage = target.to !== undefined && was.to !== undefined && redirectTargetKey(target.to) === redirectTargetKey(was.to);
   const archiveOf =
     was.archiveOf !== undefined && target.to !== undefined && (sameArchivePage || ownFolder) ? { archiveOf: was.archiveOf } : {};

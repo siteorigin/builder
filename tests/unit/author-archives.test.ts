@@ -483,6 +483,41 @@ describe("an author's archive's old addresses", () => {
     expect(sent(credited)).toMatchObject({ '/blog/author/ana/': '/journal/author/ana-ruiz/' });
   });
 
+  it('break a loop at the address an archive page has, keeping the one visitors still reach', () => {
+    const draft = (entryId: string) => ({ type: 'entry.update', collectionId: 'posts', entryId, draft: true }) as EditOperation;
+    // Ana's entries are drafts when she takes Sam's old slug: Sam's archive answers at hers, and his old address is free.
+    const s = run(exported(blog()), rename('spare'), rename('ana', 'au_sam1'), draft('en_ana'), draft('en_both'), rename('sam'));
+    expect(authorPages(s).map((p) => p.route)).toEqual(['/blog/author/ana/']);
+    expect(sent(s)['/blog/author/sam/']).toBe('/blog/author/ana/');
+    expect(validateState(s).filter((d) => d.code === 'REDIRECT_LOOP')).toEqual([]);
+  });
+
+  it('follow each author through a swap and a move, and through a move made while author pages were off', () => {
+    const swapped = run(exported(blog()), rename('spare'), rename('ana', 'au_sam1'), rename('sam'));
+    const moved = run(swapped, { type: 'collection.update', collectionId: 'posts', route: '/journal/' } as EditOperation);
+    expect(sent(moved)).toMatchObject({ '/blog/author/ana/': '/journal/author/sam/', '/blog/author/sam/': '/journal/author/ana/' });
+    const off = (on: boolean) => ({ type: 'collection.update', collectionId: 'posts', authorArchives: on }) as EditOperation;
+    const away = run(exported(blog()), off(false), {
+      type: 'collection.update',
+      collectionId: 'posts',
+      route: '/journal/'
+    } as EditOperation);
+    expect(sent(run(away, off(true), rename('ana-ruiz')))).toMatchObject({ '/blog/author/ana/': '/journal/author/ana-ruiz/' });
+  });
+
+  it('are kept for an author renamed while no entry credits them', () => {
+    const only = (entryId: string, authors: unknown) =>
+      ({ type: 'entry.update', collectionId: 'posts', entryId, authors }) as EditOperation;
+    const cleared = run(
+      exported(blog()),
+      only('en_ana', [{ credit: 'A guest' }]),
+      only('en_both', [{ authorId: 'au_sam1' }]),
+      rename('ana-ruiz')
+    );
+    const back = run(cleared, only('en_ana', [{ authorId: 'au_ana1' }]));
+    expect(sent(back)).toMatchObject({ '/blog/author/ana/': '/blog/author/ana-ruiz/' });
+  });
+
   it("keep an imported author's fallback at a slug an author passes through", () => {
     const imported = run(exported(blog()), {
       type: 'redirect.add',
@@ -500,6 +535,7 @@ describe("an author's archive's old addresses", () => {
     expect(Object.keys(record.archiveAuthors!).every((k) => k.includes('/author/'))).toBe(true);
     expect(publishedDocProblem(record)).toBeNull();
     expect(publishedDocProblem({ ...record, archiveAuthors: { '/nowhere/': 'au_ana1' } })).toMatch(/not an exported archive address/);
+    expect(publishedDocProblem({ pages: {}, entries: {}, archiveAuthors: { '/nowhere/': 'au_ana1' } })).toMatch(/never exported/);
     // Delivered again for another author, the address is theirs.
     const again = exported(run(exported(blog()), rename('ana-ruiz'), rename('ana', 'au_sam1'))).published!;
     expect(again.archiveAuthors!['/blog/author/ana/']).toBe('au_sam1');
@@ -556,6 +592,18 @@ describe("an author's archive's old addresses", () => {
     // Nor one leading on to another author's address, which could loop once author pages are off.
     expect(() =>
       run(blog(), { type: 'redirect.add', from: '/blog/author/jane/', to: '/blog/author/ana/', archiveOf: 'posts' } as EditOperation)
+    ).toThrow(/not an author's/);
+    expect(() =>
+      run(blog(), {
+        type: 'redirect.add',
+        from: '/blog/author/jane/',
+        to: '/blog/author/ana/page/2/',
+        archiveOf: 'posts'
+      } as EditOperation)
+    ).toThrow(/not an author's/);
+    // Nor changed to lead to one later.
+    expect(() =>
+      run(s, rename('jane'), { type: 'redirect.update', from: '/blog/author/jane/', to: '/blog/author/sam/' } as EditOperation)
     ).toThrow(/not an author's/);
   });
 });
