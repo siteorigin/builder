@@ -2344,8 +2344,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             ? 'Screen readers skip it.'
             : ownFeaturedAlt
               ? `Described in this ${nounLower}’s own words.`
-              : 'Described as it is in Assets.'
-          : 'Its description comes from Assets.'}
+              : 'Alt text as it is in Assets.'
+          : 'Its alt text comes from Assets.'}
       </p>
       {/* Wherever the post shows it, a decorative picture is described as nothing, never with the library's words (#2786). */}
       {entry.featuredImage && (
@@ -3687,7 +3687,7 @@ function PicturePicker({
       {/* What the picture shows belongs to a chosen picture: the fields wait for one. */}
       {chosen && !value.decorative && (
         <Field
-          label="Description"
+          label="Alt text"
           controlId={`${uid}-alt`}
           error={altError ? 'Describe what the picture shows, or turn on Decorative image.' : undefined}
           hint={
@@ -3714,7 +3714,7 @@ function PicturePicker({
           label="Decorative image"
           hint={
             value.decorative
-              ? 'Screen readers skip it. Turn this off to use its description again.'
+              ? 'Screen readers skip it. Turn this off to use its alt text again.'
               : 'Turn on if the picture is just decoration, or only repeats what the text says.'
           }
         />

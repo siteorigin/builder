@@ -150,7 +150,7 @@ export function ImageEditor({
     // A picture is chosen whenever a description is carried, so a field whose picture needs none says nothing of it.
     if (on && !of.decorative && !whyFor.current && !carriedDescriptions.has(k))
       setCarriedSaid(
-        (s) => announcementText('The description was kept from the previous image. Check it still describes this one.', s.count) ?? s
+        (s) => announcementText('The alt text was kept from the previous image. Check it still describes this one.', s.count) ?? s
       );
     if (!k) return;
     if (on) carriedDescriptions.add(k);
@@ -471,7 +471,7 @@ export function ImageEditor({
       )}
       {details && !why && !v.decorative && (
         <Field
-          label="Image description"
+          label="Alt text"
           hint={
             carried ? (
               // The problem under the field, and its one repair under that: not a box of its own inside the card.
@@ -530,7 +530,7 @@ export function ImageEditor({
           checked={!!v.decorative}
           onChange={(d) => onChange({ ...latest.current, decorative: d })}
           label="Decorative image"
-          hint={v.decorative ? 'Screen readers skip it, so it needs no description.' : undefined}
+          hint={v.decorative ? 'Screen readers skip it, so it needs no alt text.' : undefined}
         />
       )}
       {action && (

@@ -86,4 +86,4 @@ export function missingAltNudge(found: readonly Diagnostic[]): string {
 /** The result card's row for a picture the run left without alt text. */
 // The node image's warning says only what is missing; the others already say what to do.
 export const missingAltCheck = (d: Diagnostic): string =>
-  /has no alternative text\.$/.test(d.message) ? `${d.message} Add a few words saying what it shows.` : d.message;
+  /has no alt text\.$/.test(d.message) ? `${d.message} Add a few words saying what it shows.` : d.message;

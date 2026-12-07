@@ -198,7 +198,7 @@ function forFinding(state: ProjectState, f: SeoFinding): SeoHandoff | null {
 /** The page-wide warnings about elements, by code: what the request asks of the element named. */
 const ELEMENT_REQUESTS: Record<string, (where: string) => string> = {
   ALT_MISSING: (where) =>
-    `Add alternative text to each image without it in ${where}, saying what the picture shows. Ask me about any picture you can’t tell from its name and description`,
+    `Add alternative text to each image without it in ${where}, saying what the picture shows. Ask me about any picture you can’t tell from its name and private note`,
   EMPTY_HEADING: (where) => `Give the empty heading in ${where} words that describe what follows it`,
   LINK_NAME_MISSING: (where) => `Give the link with no name in ${where} words, or an accessible name, that say where it goes`,
   BUTTON_NAME_MISSING: (where) => `Give the button with no name in ${where} a label, or an accessible name, that says what it does`,

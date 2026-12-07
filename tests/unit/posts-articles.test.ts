@@ -445,7 +445,7 @@ describe('pictures in posts as uses of the library', () => {
       validateState(t)
         .filter((d) => /in its text/.test(d.message))
         .map((d) => [d.code, d.message]);
-    expect(body(s)).toEqual([['ALT_MISSING', 'Posts: “Spring open studio”: picture 2 in its text has no description.']]);
+    expect(body(s)).toEqual([['ALT_MISSING', 'Posts: “Spring open studio”: picture 2 in its text has no alt text.']]);
     delete s.assets.assets.img_a;
     s.assets.assets.img_b = { ...s.assets.assets.img_b, kind: 'document', mime: 'application/pdf' };
     expect(body(s)).toEqual([

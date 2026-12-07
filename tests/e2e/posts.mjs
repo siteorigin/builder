@@ -220,7 +220,7 @@ step('a library picture with its description and caption');
 await win.locator('.post-tools [aria-label="Picture"]').click();
 const picture = win.getByRole('dialog', { name: 'Add picture' });
 await picture.getByRole('listbox', { name: 'Library pictures' }).getByRole('option', { name: /kiln/i }).click();
-await picture.getByLabel('Description').fill('The kiln, glowing orange');
+await picture.getByLabel('Alt text').fill('The kiln, glowing orange');
 await picture.getByLabel('Caption').fill('First firing of the year.');
 await picture.getByRole('button', { name: 'Add picture' }).click();
 await eventually(async () => assert.equal(await body.locator('figure.post-figure img').count(), 1, 'the picture shows in the text'), 20000);
@@ -538,7 +538,7 @@ await addToPublish.click();
 // The undescribed image makes this a warning; the missing excerpt is still listed as optional (#3032).
 const review = win.getByRole('dialog', { name: 'Add this post as it is?', exact: true });
 await eventually(async () => assert.equal(await review.isVisible(), true, 'the review reports what is missing'), 20000);
-assert.match(await review.innerText(), /the featured image has no description/);
+assert.match(await review.innerText(), /the featured image has no alt text/);
 assert.match(await review.innerText(), /Optional: add an excerpt/);
 await review.getByRole('button', { name: 'Add anyway', exact: true }).click();
 await eventually(() => assert.equal(entryFile(entryId).draft, false, 'the post is out of drafts'), 20000);

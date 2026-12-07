@@ -48,7 +48,7 @@ describe('placed image descriptions', () => {
   it('refuses a description over the limit instead of keeping only its start', () => {
     const s = fresh();
     const before = heroImage(s).alt;
-    expect(() => setAlt(s, sentence(328))).toThrow(/image description: 328 characters is longer than the 300 allowed/);
+    expect(() => setAlt(s, sentence(328))).toThrow(/alt text: 328 characters is longer than the 300 allowed/);
     expect(heroImage(s).alt).toBe(before);
   });
 

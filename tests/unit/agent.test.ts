@@ -6822,7 +6822,7 @@ describe('library images in the chat (#12)', () => {
       const { result } = await pending;
       const home = env.session.state.pages[env.session.state.site.homePageId];
       expect(nudge).toContain('Pictures this request placed have no alt text');
-      expect(nudge).toContain(`Home: an image has no alternative text. (page ${home.id}, node ${home.rootIds[0]}, prop image)`);
+      expect(nudge).toContain(`Home: an image has no alt text. (page ${home.id}, node ${home.rootIds[0]}, prop image)`);
       expect(nudge).toContain('Otherwise ask the author with request_clarification what each shows');
       // The first answer is not shown as final while the model is sent back.
       expect(shown).toBe('');
@@ -6846,7 +6846,7 @@ describe('library images in the chat (#12)', () => {
       expect(result?.canUndo).toBe(true);
       expect(result?.summary).toBe('Set the hero photo; its alt text still needs writing.');
       expect(heroAlt(env.session.state)).toBe('');
-      expect(issues(result)).toEqual(['Home: an image has no alternative text. Add a few words saying what it shows.']);
+      expect(issues(result)).toEqual(['Home: an image has no alt text. Add a few words saying what it shows.']);
     });
 
     it('asks about a blank photo put in place of another blank one', async () => {
@@ -6878,7 +6878,7 @@ describe('library images in the chat (#12)', () => {
       expect(env.adapter.requests).toHaveLength(3);
       expect(lastSaid(env.adapter.requests[2])).toContain('Pictures this request placed have no alt text');
       expect(heroImage(env.session.state)?.assetId).toBe(second.id);
-      expect(issues(result)).toEqual(['Home: an image has no alternative text. Add a few words saying what it shows.']);
+      expect(issues(result)).toEqual(['Home: an image has no alt text. Add a few words saying what it shows.']);
     });
 
     it('leaves alone a photo that was already blank, and one placed with words', async () => {

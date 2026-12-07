@@ -662,11 +662,11 @@ function treeFindings(
     const alt = String(v.alt);
     found(
       'SAMPLE_STARTER_ALT',
-      `${where} still has the description of the sample photo “${sample.name}”, ${quoted(alt)}. Describe your own picture, or keep it as it is.`,
+      `${where} still has the alt text of the sample photo “${sample.name}”, ${quoted(alt)}. Write alt text for your own picture, or keep it as it is.`,
       nodeId,
       at,
       [assetId, alt.trim()],
-      naming(`${what} description`, alt)
+      naming(`${what} alt text`, alt)
     );
   }
 

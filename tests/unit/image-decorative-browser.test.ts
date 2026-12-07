@@ -155,7 +155,7 @@ describe.skipIf(!browserInstalled)(
 
     const writes = () => page.evaluate<ImageValue[]>('window.writes');
     const settled = () => page.evaluate<ImageValue>('window.value()');
-    const description = () => page.getByRole('textbox', { name: 'Image description' });
+    const description = () => page.getByRole('textbox', { name: 'Alt text' });
     const decorative = () => page.getByRole('switch', { name: 'Decorative image' });
 
     it('keeps the new description when Decorative is clicked straight from the field, and shows it again when cleared', async () => {
@@ -323,7 +323,7 @@ describe.skipIf(!browserInstalled)(
       await mount({ assetId: null, alt: 'Our waiting room' });
       const why = 'Beside the site name, it needs no description.';
       await page.evaluate(`window.give({ undescribed: ${JSON.stringify(why)} })`);
-      expect(await page.getByRole('textbox', { name: 'Image description' }).inputValue()).toBe('Our waiting room');
+      expect(await page.getByRole('textbox', { name: 'Alt text' }).inputValue()).toBe('Our waiting room');
       await page.getByRole('button', { name: 'Choose image…', exact: true }).click();
       await page
         .locator('.insp-image-pop [role="option"]', { hasText: 'Our clinic' })

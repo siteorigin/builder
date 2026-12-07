@@ -768,7 +768,7 @@ const entryImages: SeoAuditRule = {
           finding('agentic', {
             ...d,
             explanation:
-              'Search engines, screen readers and AI agents know a picture only by its description. Mark it decorative if it adds nothing to the text.',
+              'Search engines, screen readers and AI agents know a picture only by its alt text. Mark it decorative if it adds nothing to the text.',
             aiFixable: false,
             destination: {
               kind: 'entry',

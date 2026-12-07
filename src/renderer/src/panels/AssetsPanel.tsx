@@ -2060,7 +2060,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             placeholder={narrow ? 'Search' : 'Search images'}
             value={query}
             onChange={(e) => (replacing ? setPickQ : setQ)(e.target.value)}
-            aria-label="Search images by name or description"
+            aria-label="Search images by name or private note"
           />
           {query && (
             <Tooltip label="Clear">
@@ -2834,7 +2834,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             />
           </Field>
           <Field
-            label="Description"
+            label="Private note"
             hint="What’s in it and where it fits. It helps you and the AI pick images; the AI never sees the picture."
           >
             <DraftInput
@@ -2845,7 +2845,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               keepWhile={assetAlive(sel.id)}
               placeholder="For example: team photo outside the studio, summer"
               value={sel.description ?? ''}
-              onCommit={(v) => void applyOps([{ type: 'asset.update', assetId: sel.id, description: v }], 'Describe image')}
+              onCommit={(v) => void applyOps([{ type: 'asset.update', assetId: sel.id, description: v }], 'Edit image note')}
             />
           </Field>
           <Field

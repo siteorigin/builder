@@ -54,7 +54,7 @@ export const MAPPED_DETAILS: ReadonlyArray<{
   { key: 'author', label: 'Author' },
   { key: 'excerpt', label: 'Excerpt' },
   { key: 'featuredImageUrl', label: 'Featured image address' },
-  { key: 'featuredImageAlt', label: 'Featured image description' },
+  { key: 'featuredImageAlt', label: 'Featured image alt text' },
   { key: 'body', label: 'Text' },
   { key: 'seoTitle', label: 'Search title', seo: true },
   { key: 'description', label: 'Search description', seo: true },

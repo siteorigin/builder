@@ -972,12 +972,12 @@ describe('a sample photo’s description left on a picture of the author’s (#2
     const { s, hero } = swapped();
     const found = samples(s, 'SAMPLE_STARTER_ALT');
     expect(found.map((d) => d.message)).toEqual([
-      'Home: Split hero’s Image still has the description of the sample photo “Hero interior”, “A bright living room with oak furniture and linen curtains”. Describe your own picture, or keep it as it is.'
+      'Home: Split hero’s Image still has the alt text of the sample photo “Hero interior”, “A bright living room with oak furniture and linen curtains”. Write alt text for your own picture, or keep it as it is.'
     ]);
     expect(found[0].nodeId).toBe(hero.nodeId);
     expect(placeOf(found[0])).toEqual({ kind: 'prop', nodeId: hero.nodeId, prop: 'image' });
     expect(found[0].severity).toBe('warning');
-    expect(found[0].sample).toEqual({ what: 'Image description', words: HERO.alt });
+    expect(found[0].sample).toEqual({ what: 'Image alt text', words: HERO.alt });
     expect(destinationForDiagnostic(s, found[0])).toMatchObject({ kind: 'prop', owner: home(s), nodeId: hero.nodeId, prop: 'image' });
     // The words with space around them are still the sample's.
     expect(samples(swapped(`  ${HERO.alt} `).s, 'SAMPLE_STARTER_ALT')).toHaveLength(1);
@@ -992,7 +992,7 @@ describe('a sample photo’s description left on a picture of the author’s (#2
     const relinked = business();
     relinked.assets.assets[ID.hero] = { ...relinked.assets.assets[ID.hero], originalName: 'clinic.jpg' } as AssetRecord;
     expect(samples(relinked, 'SAMPLE_STARTER_ALT').map((d) => d.message)).toEqual([
-      expect.stringContaining('Split hero’s Image still has the description of the sample photo “Hero interior”')
+      expect.stringContaining('Split hero’s Image still has the alt text of the sample photo “Hero interior”')
     ]);
   });
 
@@ -1014,7 +1014,7 @@ describe('a sample photo’s description left on a picture of the author’s (#2
     const found = samples(next, 'SAMPLE_STARTER_ALT');
     expect(found).toHaveLength(1);
     expect(found[0].message).toMatch(
-      /^About: Person 1 of Team’s People still has the description of the sample photo “Portrait 1”, “Portrait of Hannah Wells”/
+      /^About: Person 1 of Team’s People still has the alt text of the sample photo “Portrait 1”, “Portrait of Hannah Wells”/
     );
     expect(placeOf(found[0])).toMatchObject({
       kind: 'prop',

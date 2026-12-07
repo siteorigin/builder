@@ -474,7 +474,7 @@ function ImagePreview({
           {!devUrl && <p className="image-preview-wait">The picture appears once the site preview is running.</p>}
         </div>
         <p className="image-preview-meta">
-          {[sizeOf(live), live.description?.trim()].filter(Boolean).join(' · ') || 'No description yet.'}
+          {[sizeOf(live), live.description?.trim()].filter(Boolean).join(' · ') || 'No private note yet.'}
         </p>
       </div>
     </Modal>

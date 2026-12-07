@@ -52,7 +52,7 @@ const openPage = async (title, route) => {
   await showRightPanel(win, 'inspect');
 };
 const description = () => inspector().getByRole('textbox', { name: 'Description', exact: true });
-const imageDescription = () => inspector().getByRole('textbox', { name: 'Image description', exact: true });
+const imageDescription = () => inspector().getByRole('textbox', { name: 'Alt text', exact: true });
 const selectHero = async () => {
   await openRail('Layers');
   await win.locator('.list-item', { hasText: 'Split hero' }).first().click();
