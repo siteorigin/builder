@@ -49,6 +49,8 @@ export interface StylePropDef {
   tokenGroup?: TokenGroup | TokenGroup[];
   /** Of the container tokens, only these may be linked: padding takes the page gutter, never a page width. */
   containerTokens?: string[];
+  /** Token groups or ids the property's menu does not list, though a style may still link them. */
+  menuHides?: string[];
   options?: Array<{ value: string; label: string }>;
   min?: number;
   max?: number;
@@ -339,7 +341,16 @@ export const STYLE_PROPS: StylePropDef[] = [
     ],
     placeholder: 'fill'
   },
-  { id: 'maxWidth', label: 'Max width', group: 'size', kind: 'length', tokenGroup: ['container', 'space'], placeholder: '1200px' },
+  {
+    id: 'maxWidth',
+    label: 'Max width',
+    group: 'size',
+    kind: 'length',
+    tokenGroup: ['container', 'space'],
+    // The menu offers the page widths only: the spacing sizes and the gutter are for padding and gaps.
+    menuHides: ['space', 'container.gutter'],
+    placeholder: '1200px'
+  },
   { id: 'minWidth', label: 'Min width', group: 'size', kind: 'length', placeholder: '0', advanced: true },
   { id: 'height', label: 'Height', group: 'size', kind: 'length', placeholder: 'auto', advanced: true },
   { id: 'minHeight', label: 'Min height', group: 'size', kind: 'length', placeholder: '0' },
@@ -1465,11 +1476,19 @@ export function gridTemplateShares(value: unknown): number[] | null {
  * A style's value with its links to other styles followed to the end, for showing it or copying it out.
  * Undefined when a link names a style that does not exist, or the links loop.
  */
-/** The Site styles a style menu lists: the property's token groups, leaving out any shadow that resolves to none (the menu's own None covers it). */
-export function menuTokens(tokens: TokenDef[], group: StylePropDef['tokenGroup'], containerTokens?: string[]): TokenDef[] {
+/**
+ * The Site styles a style menu lists: the property's token groups, leaving out what the menu hides (a group or a style)
+ * and any shadow that resolves to none (the menu's own None covers it).
+ */
+export function menuTokens(
+  tokens: TokenDef[],
+  group: StylePropDef['tokenGroup'],
+  containerTokens?: string[],
+  hides?: string[]
+): TokenDef[] {
   const groups = Array.isArray(group) ? group : group ? [group] : [];
   return tokens.filter((t) => {
-    if (!groups.includes(t.group)) return false;
+    if (!groups.includes(t.group) || hides?.includes(t.group) || hides?.includes(t.id)) return false;
     if (t.group === 'container' && containerTokens && !containerTokens.includes(t.id)) return false;
     if (t.group !== 'shadow') return true;
     const v = followToken(tokens, t.id);

@@ -24,9 +24,13 @@ describe('side padding tokens', () => {
     expect(validateStyleValue(p, { token: 'container.gutter' })).toBeNull();
     expect(validateStyleValue(p, { token: 'space.md' })).toBeNull();
   });
-  it('Max width still lists the page widths', () => {
+  it('Max width lists the page widths only, and still takes a spacing size', () => {
     const def = STYLE_PROP_MAP.maxWidth;
-    expect(menuTokens(tokens, def.tokenGroup, def.containerTokens).map((t) => t.id)).toContain('container.reading');
+    expect(menuTokens(tokens, def.tokenGroup, def.containerTokens, def.menuHides).map((t) => t.id)).toEqual([
+      'container.reading',
+      'container.content'
+    ]);
+    expect(validateStyleValue('maxWidth', { token: 'space.md' })).toBeNull();
     expect(validateStyleValue('maxWidth', { token: 'container.content' })).toBeNull();
   });
 });
