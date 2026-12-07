@@ -175,7 +175,8 @@
   /* With the project's name out, the crumbs' floor is the page and chevron (padding 10, a 4px gap, the page's 48, the
      chevron's 14). These rules name the group so they outrank the crumbs' own floors further down. */
   @container chrome-start (max-width: 258px) {
-    .toolbar-group .toolbar-crumbs {
+    .toolbar-group .toolbar-crumbs,
+    .toolbar-group .toolbar-crumbs:has(.split):has(.brand) {
       min-width: 76px;
     }
     .toolbar-crumbs > :is(.toolbar-project, .sep) {
@@ -185,7 +186,8 @@
   /* The tightest column (a guest's long session controls at the smallest window): a quiet status keeps its glyph alone,
      its words in its tooltip and the live announcement, and the page may shorten past its usual floor. */
   @container chrome-start (max-width: 166px) {
-    .toolbar-group .toolbar-crumbs {
+    .toolbar-group .toolbar-crumbs,
+    .toolbar-group .toolbar-crumbs:has(.split):has(.brand) {
       min-width: 60px;
     }
     .toolbar-page .page {
