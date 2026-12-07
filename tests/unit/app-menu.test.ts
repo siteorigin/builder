@@ -440,6 +440,7 @@ describe('the menu while a dialog is open (#4119)', () => {
   const byId = (items: MenuItemConstructorOptions[], id: string) => items.find((i) => i.id === id);
   const COMMANDS = [
     'new-project',
+    'start-from-wordpress',
     'open-project',
     'open-project-folder',
     'join-live',
