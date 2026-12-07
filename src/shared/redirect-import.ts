@@ -64,7 +64,8 @@ function fieldsOf(line: string, raw: string): string[] {
   // Addresses parted by spaces whose every comma sits in a query or section ("/old/ about?tags=one,two") are read by
   // their spaces: a CSV row's commas part its cells.
   const spaced = line.split(/\s+/);
-  if (spaced.length >= 2 && spaced.length <= 3 && spaced.every((f) => !f.includes(',') || /[?#][^,]*,/.test(f))) return spaced;
+  if (!line.includes('"') && spaced.length >= 2 && spaced.length <= 3 && spaced.every((f) => !f.includes(',') || /[?#][^,]*,/.test(f)))
+    return spaced;
   if (line.includes(',') || line.startsWith('"')) {
     const csv = csvFields(line);
     if (csv) return csv;

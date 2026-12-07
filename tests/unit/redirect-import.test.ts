@@ -80,6 +80,13 @@ describe('parseRedirectImport', () => {
     ]);
   });
 
+  it('reads a quoted CSV row with a space after its comma as CSV', () => {
+    expect(parseRedirectImport('"https://old.example.com/old/", "/about/?tags=one,two"')[0]).toMatchObject({
+      from: 'https://old.example.com/old/',
+      to: '/about/?tags=one,two'
+    });
+  });
+
   it('reads escaped quotes in CSV and old Mac line breaks', () => {
     expect(parseRedirectImport('"/say-""hi""/",/hi/\r/c/ /d/')).toEqual([
       { line: 1, text: '"/say-""hi""/",/hi/', from: '/say-"hi"/', to: '/hi/', temporary: false },
@@ -205,8 +212,10 @@ describe('redirect.add in a long batch', () => {
 
   it('adds thousands at once without looking through every redirect for each', () => {
     const many = Array.from({ length: 6000 }, (_, i) => add(`/old-${i}/`, i % 2 ? '/docs/' : `/gone-${i}/`));
+    // On a site an export has delivered, whose old page addresses are kept too.
+    const exported = { ...site(), published: { pages: { '/old-docs/': 'pg_docs00001' }, entries: {} } as ProjectState['published'] };
     const t = performance.now();
-    const s = run(site(), ...many);
+    const s = run(exported, ...many);
     expect(s.site.redirects).toHaveLength(6000);
     // Looked through whole for each, six thousand take seconds.
     expect(performance.now() - t).toBeLessThan(1500);

@@ -526,6 +526,10 @@ function routeReserved(state: ProjectState, route: string, forPageId?: string): 
 /** The address an export delivered for a page that has left it, kept working at `route` (see shared/published). */
 export function keptPublishedAt(state: ProjectState, route: string): SiteRedirect | undefined {
   const key = route.toLowerCase();
+  // Only an address an export recorded is kept (addressesLeft): one it never recorded is looked up without working out
+  // every kept one, which looks through all the site's redirects (an import adds thousands, #4551).
+  const recorded = (list: unknown) => !!list && typeof list === 'object' && Object.hasOwn(list, key);
+  if (!recorded(state.published?.pages) && !recorded(state.published?.entries)) return undefined;
   return keptPublishedAddresses(state).find((r) => r.from === key);
 }
 
