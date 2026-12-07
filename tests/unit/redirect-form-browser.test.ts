@@ -290,8 +290,31 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
       { type: 'redirect.add', from: '/old-about/', pageId: about.id },
       { type: 'redirect.add', from: '/promo/', to: '/nowhere/', temporary: true }
     ]);
+    // Against the project as checked: one that has moved on since refuses it.
+    expect(await page.evaluate('window.saves[0].batch.expectedRevision')).toBe(1);
     await page.evaluate('window.answer()');
     await expect.poll(() => dialog.count()).toBe(0);
+  });
+
+  it('checks the lines again when the project moved on before they were added, and sends them only when asked (#4551)', async () => {
+    await page.getByRole('button', { name: 'Import redirects' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Import redirects' });
+    await dialog.getByRole('textbox', { name: 'Redirects' }).fill('/old-team/ /about/');
+    const add = dialog.getByRole('button', { name: 'Add 1 redirect' });
+    await add.click();
+    await expect.poll(saves).toBe(1);
+    // The paste can't change while its save is on the way.
+    expect(await dialog.getByRole('textbox', { name: 'Redirects' }).getAttribute('readonly')).not.toBeNull();
+    await page.evaluate("window.saves.shift().resolve({ ok: false, error: { code: 'STALE_REVISION', message: 'The project changed.' } })");
+    await dialog.getByRole('alert').waitFor();
+    // Not sent again against the project it was refused at.
+    expect(await add.isDisabled()).toBe(true);
+    await page.evaluate('window.take()');
+    await expect.poll(() => add.isDisabled()).toBe(false);
+    expect(await saves()).toBe(0);
+    await add.click();
+    await expect.poll(saves).toBe(1);
+    expect(await page.evaluate('window.saves[0].batch.expectedRevision')).toBe(2);
   });
 
   it('tests an address hop by hop, to where visitors land (#4551)', async () => {

@@ -75,8 +75,10 @@ function statusOf(field: string): boolean | null {
 }
 
 /** A column heading over the old addresses, and one over where they go (From, To; Source, Destination; Old URL, New URL). */
-const FROM_HEADING = /^(from|source|old|original|redirect from|request|url|path|address)\b[\w ]*$/i;
-const TO_HEADING = /^(to|destination|target|new|redirect to|redirect|url|path|address)\b[\w ]*$/i;
+const FROM_HEADING = /^(from|source|source url|old url|old address|old path|original url|redirect from|request url)$/i;
+const TO_HEADING = /^(to|destination|target|new url|new address|new path|target url|destination url|redirect to)$/i;
+/** A column heading over the redirects' types (Status, Type, Code). */
+const STATUS_HEADING = /^(status|type|code|status code|http status|redirect type)$/i;
 
 /**
  * The pasted text's lines, each read as a redirect or with why it is not one. Blank lines and comments (`#` first) are
@@ -92,7 +94,12 @@ export function parseRedirectImport(text: string): ImportLine[] {
     const fields = fieldsOf(line, raw);
     while (fields.length && !fields[fields.length - 1]) fields.pop();
     const at = { line: i + 1, text: line };
-    const heading = first && fields.length >= 2 && FROM_HEADING.test(fields[0]) && TO_HEADING.test(fields[1]);
+    const heading =
+      first &&
+      fields.length >= 2 &&
+      FROM_HEADING.test(fields[0]) &&
+      TO_HEADING.test(fields[1]) &&
+      (fields.length < 3 || STATUS_HEADING.test(fields[2]));
     first = false;
     if (heading) continue;
     if (fields.length < 2 || fields.slice(0, 2).some((f) => !f)) {

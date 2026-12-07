@@ -59,6 +59,20 @@ describe('parseRedirectImport', () => {
   it('never takes a first line of addresses for headings', () => {
     expect(parseRedirectImport('old.html new.html')[0]).toMatchObject({ from: '/old.html', to: '/new.html' });
   });
+
+  it('takes a first row of words for headings only when they are headings', () => {
+    expect(parseRedirectImport('old,new,302')[0]).toMatchObject({ line: 1, from: '/old', to: '/new', temporary: true });
+    expect(parseRedirectImport('Old URL,New URL,Type\n/a/,/b/')).toEqual([
+      { line: 2, text: '/a/,/b/', from: '/a/', to: '/b/', temporary: false }
+    ]);
+  });
+
+  it('reads escaped quotes in CSV and old Mac line breaks', () => {
+    expect(parseRedirectImport('"/say-""hi""/",/hi/\r/c/ /d/')).toEqual([
+      { line: 1, text: '"/say-""hi""/",/hi/', from: '/say-"hi"/', to: '/hi/', temporary: false },
+      { line: 2, text: '/c/ /d/', from: '/c/', to: '/d/', temporary: false }
+    ]);
+  });
 });
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
@@ -135,6 +149,18 @@ describe('planRedirectImport', () => {
     const s = run(site(), { type: 'site.update', baseUrl: 'https://riverside.example.com/studio' });
     const p = plan(s, 'https://riverside.example.com/studio/old-pricing/ https://riverside.example.com/studio/pricing/');
     expect(p.ops).toEqual([{ type: 'redirect.add', from: '/old-pricing/', pageId: 'pg_pricing01' }]);
+  });
+
+  it('refuses a line whose address is too long once kept as the site keeps it, and keeps the rest', () => {
+    const p = plan(site(), `/good/ /docs/\n/long/ /${'a/'.repeat(999)}b`);
+    expect(p.rows[1].problem).toBe('An address on this line is too long.');
+    expect(p.ops).toEqual([{ type: 'redirect.add', from: '/good/', pageId: 'pg_docs00001' }]);
+  });
+
+  it('checks a long paste without working every redirect out again for each line', () => {
+    const lines = Array.from({ length: 300 }, (_, i) => `/old-${i}/ /docs/`).join('\n');
+    const p = plan(site(), lines);
+    expect(p.ops).toHaveLength(300);
   });
 
   it('says why a line the paste can’t read is left out, and an old address with a query is refused by name', () => {

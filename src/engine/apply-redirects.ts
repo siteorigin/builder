@@ -14,6 +14,7 @@ import {
   loopText,
   redirectSourceProblem,
   libraryFileAt,
+  redirectRecords,
   redirectTargetKey
 } from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
@@ -101,10 +102,35 @@ function redirectTarget(
 }
 
 /**
+ * Whether the redirects as kept, followed from `from` by the addresses they name, can come back round: to `from`, or
+ * into any loop. The website follows fewer of them (a page, an entry or an archive at an address ends the way there), so
+ * when these can't, its own reading finds no loop either and need not be worked out: a long list of redirects added at
+ * once (Import redirects, #4551) is checked without working out every redirect again for each one.
+ */
+function mayLoop(state: ProjectState, from: string): boolean {
+  const byKey = new Map<string, SiteRedirect>();
+  for (const r of redirectRecords(state)) {
+    const key = r.from.toLowerCase();
+    // Two kept at one address (written by hand): which one the website keeps is its own reading's to say.
+    if (byKey.has(key)) return true;
+    byKey.set(key, r);
+  }
+  const seen = new Set<string>();
+  for (let key = from.toLowerCase(); ;) {
+    if (seen.has(key)) return true;
+    seen.add(key);
+    const r = byKey.get(key);
+    if (!r || r.to === undefined || isExternalRedirect(r.to)) return false;
+    key = redirectTargetKey(r.to);
+  }
+}
+
+/**
  * Refuses a redirect that would never arrive anywhere: one leading to itself, or round a loop of old addresses, as the
  * website has them (one kept at a draft's address included, see resolveRedirects).
  */
 function refuseRedirectLoop(state: ProjectState, from: string) {
+  if (!mayLoop(state, from)) return;
   const problem = resolveRedirects(state, 'website').problems.find((p) => p.from.toLowerCase() === from.toLowerCase());
   if (problem?.kind === 'loop')
     fail(

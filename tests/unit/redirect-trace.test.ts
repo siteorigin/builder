@@ -9,6 +9,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { liveRedirects, traceRedirect } from '@shared/redirects';
 import { publishedState } from '@engine/published-state';
+import { createRedirectTracer } from '@engine/redirect-trace';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 
@@ -102,5 +103,51 @@ describe('traceRedirect', () => {
       path: '/old/',
       end: { kind: 'page', title: 'Docs' }
     });
+  });
+
+  it('answers an old file’s address only as spelled, as the host’s rules and the server match it', () => {
+    const s = run(site(), { type: 'redirect.add', from: '/Brochure.pdf', pageId: 'pg_docs00001' });
+    expect(traceRedirect(s, '/Brochure.pdf')).toMatchObject({ end: { kind: 'page', title: 'Docs' } });
+    expect(traceRedirect(s, '/brochure.pdf')).toMatchObject({ hops: [], end: { kind: 'none' } });
+  });
+
+  it('lands under the site’s sub-path, and says an address of its host outside it is not the website’s', () => {
+    const s = run(
+      site(),
+      { type: 'site.update', baseUrl: 'https://riverside.example.com/studio' },
+      { type: 'redirect.add', from: '/old/', pageId: 'pg_docs00001' }
+    );
+    expect(traceRedirect(s, '/old/?a=1')!.landing).toBe('/studio/docs/?a=1');
+    expect(traceRedirect(s, 'https://riverside.example.com/old/')).toMatchObject({
+      hops: [],
+      end: { kind: 'outside', base: 'https://riverside.example.com/studio' }
+    });
+  });
+
+  it('says a collection’s archive page is at its own address, with no redirect', () => {
+    const s = run(site(), { type: 'collection.create', collectionId: 'posts' });
+    const blog = s.collections.posts.settings.route as string;
+    expect(traceRedirect(s, blog)).toMatchObject({ hops: [], end: { kind: 'archive', to: blog } });
+  });
+
+  it('answers as the exported website does where an archive takes an address back once drafts are left out', () => {
+    let s = run(
+      site(),
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false }
+    );
+    s = structuredClone(s);
+    const blog = s.collections.posts.settings.route as string;
+    // The second keeps the archive page from its address, so the first is kept there; the website, worked out again
+    // without the draft, gives the address back to the archive page.
+    s.site.redirects = [
+      { from: blog, to: 'https://example.com/', custom: true },
+      { from: blog, pageId: 'pg_pricing01', custom: true }
+    ];
+    expect(traceRedirect(s, blog)).toMatchObject({ end: { kind: 'external' } });
+    expect(createRedirectTracer(s)(blog)).toMatchObject({ hops: [], end: { kind: 'archive', to: blog } });
+    // Where the website agrees, the way as the author made it is kept, hop by hop.
+    const chain = run(site(), { type: 'redirect.add', from: '/b/', to: '/docs/' }, { type: 'redirect.add', from: '/a/', to: '/b/' });
+    expect(createRedirectTracer(chain)('/a/')!.hops).toHaveLength(2);
   });
 });

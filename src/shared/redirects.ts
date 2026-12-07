@@ -21,7 +21,7 @@ import { archivePages, termArchiveAwaiter } from './archives';
 import { isDraftEntry, keptPublishedAddresses, siteEntries, type SiteEntry } from './collections';
 import { fileAddressProblem, isFileAddress, readablePath, validateRoute, validateSegment } from './routes';
 import { RSS_HREF, siteFeedGap } from './rss-files';
-import { publicUrl } from './public-url';
+import { publicUrl, siteMount } from './public-url';
 import type { AssetRecord, PageDoc, ProjectState, SiteDoc, SiteRedirect } from './types';
 
 /** The most old addresses a chain names on the way (`via`); `hops` counts them all. */
@@ -521,7 +521,9 @@ export function oldAddressPath(site: Pick<SiteDoc, 'baseUrl'>, text: string): st
 export function pastedDestination(site: Pick<SiteDoc, 'baseUrl'>, to: string): string {
   if (!/^https?:\/\//i.test(to)) return to;
   try {
-    return ownPath(site, new URL(to)) ?? to;
+    const url = new URL(to);
+    // An address with sign-in details stays as typed, for the engine to refuse.
+    return url.username || url.password ? to : (ownPath(site, url) ?? to);
   } catch {
     return to;
   }
@@ -550,7 +552,9 @@ export type TraceEnd =
   | { kind: 'file'; to: string; title: string }
   | { kind: 'missing' | 'pending' | 'invalid'; to: string }
   | { kind: 'loop'; cycle: string[] }
-  | { kind: 'none' };
+  | { kind: 'none' }
+  /** A full address on the site's own host but outside its public URL's sub-path: not the website's to answer. */
+  | { kind: 'outside'; base: string };
 
 /**
  * An address followed on the website as a visitor would ask for it: `path` as looked up, the `query` and `hash` they
@@ -577,6 +581,17 @@ export type RedirectTrace = {
 export function traceRedirect(state: ProjectState, input: string): RedirectTrace | null {
   const typed = input.trim();
   if (!typed) return null;
+  const base = publicUrl(state.site);
+  if (base && /^https?:\/\//i.test(typed)) {
+    try {
+      const url = new URL(typed);
+      const own = new URL(base);
+      if (url.origin === own.origin && ownPath(state.site, url) === null)
+        return { path: url.pathname, query: url.search, hash: url.hash, hops: [], end: { kind: 'outside', base }, temporary: false };
+    } catch {
+      // Not an address: looked up as typed below.
+    }
+  }
   const text = oldAddressPath(state.site, typed);
   // A full address that is no address at all (https://) names nothing to look up.
   if (/^[a-z][a-z0-9+.-]*:/i.test(text)) return null;
@@ -585,7 +600,10 @@ export function traceRedirect(state: ProjectState, input: string): RedirectTrace
   if (!isFileAddress(path) && !path.endsWith('/')) path += '/';
   const view: RedirectView = 'website';
   const { rules, step, placeAt, draftAt, draftPage } = redirectGraph(state, view, redirectRecords(state));
-  const key = path.toLowerCase();
+  const lower = path.toLowerCase();
+  // A file's old address is answered by the host's rules and the server hook, which match it as spelled: another
+  // spelling of it is another address.
+  const key = isFileAddress(path) && rules.get(lower)?.from !== path ? `\0${path}` : lower;
   const asEnd = (place: { to: string; title: string; page?: PageDoc; entry?: SiteEntry }): TraceEnd =>
     place.page
       ? { kind: 'page', to: place.to, title: place.title, page: place.page, draft: draftPage(place.page) }
@@ -600,6 +618,7 @@ export function traceRedirect(state: ProjectState, input: string): RedirectTrace
   if (!rules.has(key)) {
     const place = placeAt(key);
     if (place) return { ...trace, end: asEnd(place) };
+    if (path === RSS_HREF && siteFeedGap(state) === null) return { ...trace, end: { kind: 'feed', to: RSS_HREF, title: 'RSS feed' } };
     const draft = draftAt.get(key);
     if (draft) return { ...trace, end: { kind: 'page', to: draft.route, title: draft.title, page: draft, draft: true } };
     const file = libraryFileAt(state, path);
@@ -634,11 +653,11 @@ export function traceRedirect(state: ProjectState, input: string): RedirectTrace
       ? asEnd(s)
       : s.kind === 'self'
         ? { kind: 'loop', cycle: [r.from] }
-        : s.kind === 'invalid'
-          ? { kind: 'invalid', to: r.to ?? '' }
-          : s.kind === 'loop'
-            ? { kind: 'loop', cycle: s.cycle }
-            : { kind: s.kind, to: s.to };
+        : s.kind === 'loop'
+          ? { kind: 'loop', cycle: s.cycle }
+          : s.kind === 'missing' || s.kind === 'pending'
+            ? { kind: s.kind, to: s.to }
+            : { kind: 'invalid', to: r.to ?? '' };
     break;
   }
   const temporary = hops.some((h) => h.temporary);
@@ -651,7 +670,8 @@ export function traceRedirect(state: ProjectState, input: string): RedirectTrace
       const named = hops.map((h) => splitRedirectTarget(h.to));
       const q = named.reduce((found, n) => n.query || found, '');
       const h = named.reduce((found, n) => n.hash || found, '');
-      landing = end.to + (q || query) + (h || hash);
+      // Under the site's sub-path, as the website's own links and redirects have it.
+      landing = siteMount(state.site) + end.to + (q || query) + (h || hash);
     }
   }
   return { ...trace, hops, end, temporary, ...(landing !== undefined ? { landing } : {}) };

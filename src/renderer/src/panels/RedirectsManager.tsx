@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import type { ProjectState, SiteRedirect } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { isDraftEntry, siteEntries, type SiteEntry } from '@shared/collections';
@@ -218,7 +219,17 @@ export function RedirectsFields({
   // wherever it is scrolled: the row focus is in, and the row Project health, Chat or the command menu asks for.
   const rowsApi = useRef<WindowedRowsApi | null>(null);
   const [scrollBox, setScrollBox] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => setScrollBox(root.current?.closest<HTMLElement>('.ssv-scroll') ?? null), []);
+  // Only while the Redirects group shows: Site settings keeps a group it has shown in the page, hidden, and a hidden list
+  // must not move with (or hold the scroll anchoring of) the scroller another group is using.
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const update = () => setScrollBox(el.getClientRects().length ? el.closest<HTMLElement>('.ssv-scroll') : null);
+    update();
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, []);
   const scroller = useMemo(() => ({ current: scrollBox }), [scrollBox]);
   const [focusRow, setFocusRow] = useState<string | null>(null);
   const [askedRow, setAskedRow] = useState<string | null>(null);
@@ -239,13 +250,20 @@ export function RedirectsFields({
       const detail = (e as CustomEvent<{ id?: string; focus?: string }>).detail;
       if (detail?.id !== 'site-redirects') return;
       ranks.current.clear();
-      setQuery('');
-      setFlaggedOnly(false);
-      setHeld(new Set());
-      // The row it asks for is put in the page, wherever a long list is scrolled: one named by its old address, else
-      // the first that needs attention (lib/site-settings.ts).
-      const named = /\[data-from="((?:[^"\\]|\\.)*)"\]/.exec(detail.focus ?? '')?.[1]?.replace(/\\(.)/g, '$1');
-      setAskedRow(named ?? (/has-error|has-warning/.test(detail.focus ?? '') ? (flaggedFirst.current ?? null) : null));
+      // The row it asks for is put in the page, wherever a long list is scrolled: one named by its old address (as
+      // CSS.escape wrote it), else the first that needs attention (lib/site-settings.ts). All of it is in the page before
+      // the caller looks for the control, in this same frame: never a row the list showed before it was made whole.
+      const named = /\[data-from="((?:[^"\\]|\\.)*)"\]/
+        .exec(detail.focus ?? '')?.[1]
+        ?.replace(/\\([0-9a-f]{1,6}) ?|\\(.)/gi, (_, hex: string | undefined, ch: string | undefined) =>
+          hex ? String.fromCodePoint(parseInt(hex, 16)) : (ch ?? '')
+        );
+      flushSync(() => {
+        setQuery('');
+        setFlaggedOnly(false);
+        setHeld(new Set());
+        setAskedRow(named ?? (/has-error|has-warning/.test(detail.focus ?? '') ? (flaggedFirst.current ?? null) : null));
+      });
     };
     window.addEventListener(OPEN_SECTION_EVENT, reveal);
     return () => window.removeEventListener(OPEN_SECTION_EVENT, reveal);
@@ -876,6 +894,31 @@ export function RedirectsFields({
       : null;
   const shownText = narrowed ? `${rows.length} of ${count(list.length, 'redirect')}` : count(list.length, 'redirect');
   const byFrom = new Map(rows.map((r) => [r.from, r]));
+  const posOf = new Map(rows.map((r, i) => [r.from, i]));
+  const tabbable = (row: HTMLElement) =>
+    [...row.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex]')].filter(
+      (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.getClientRects().length
+    );
+  /**
+   * Tab from a row's last control (Shift+Tab from its first) goes on to the next row's (the one before's) when a long
+   * list has left that row out of the page, rather than past every row it left out.
+   */
+  const onListKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey || rows.length < WINDOW_FROM) return;
+    const row = (e.target as HTMLElement).closest<HTMLElement>('[data-row]');
+    const at = row ? posOf.get(row.dataset.row!) : undefined;
+    if (!row || at === undefined) return;
+    const own = tabbable(row);
+    if (own[e.shiftKey ? 0 : own.length - 1] !== e.target) return;
+    const next = rows[at + (e.shiftKey ? -1 : 1)];
+    const sibling = (e.shiftKey ? row.previousElementSibling : row.nextElementSibling) as HTMLElement | null;
+    if (!next || sibling?.dataset.row === next.from) return;
+    const el = rowEl(next.from);
+    const to = el && tabbable(el)[e.shiftKey ? tabbable(el).length - 1 : 0];
+    if (!to) return;
+    e.preventDefault();
+    to.focus();
+  };
   /** One redirect's row: where it sends visitors, whether it ships, who added it, what needs attention, and its form. */
   const rowOf = (r: SiteRedirect) => {
     const where = destination(state, entryById, r, live.get(r.from));
@@ -913,6 +956,8 @@ export function RedirectsFields({
       <div
         key={r.from}
         role="listitem"
+        aria-posinset={(posOf.get(r.from) ?? 0) + 1}
+        aria-setsize={rows.length}
         data-row={r.from}
         data-from={r.from}
         className={`so-redirect${tone}${isEditing ? ' is-editing' : ''}`}
@@ -1219,6 +1264,9 @@ export function RedirectsFields({
         <div
           className="so-redirects-window"
           onFocus={(e) => setFocusRow((e.target as HTMLElement).closest<HTMLElement>('[data-row]')?.dataset.row ?? null)}
+          // Focus gone from the list lets its row go with the rest.
+          onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFocusRow(null)}
+          onKeyDown={onListKey}
         >
           {rows.length >= WINDOW_FROM ? (
             <WindowedRows

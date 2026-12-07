@@ -2,8 +2,9 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { ArrowRight, CircleAlert, CircleCheck, TriangleAlert } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
 import { parseRedirectImport } from '@shared/redirect-import';
-import { traceRedirect, type RedirectTrace, type TraceEnd } from '@shared/redirects';
+import type { RedirectTrace, TraceEnd } from '@shared/redirects';
 import { redirectImportSteps, type RedirectImportPlan } from '@engine/redirect-import';
+import { createRedirectTracer } from '@engine/redirect-trace';
 import { Field, Modal } from '../components/ui';
 import { claimRefusals, commitOps, toast, undoAction } from '../store';
 
@@ -11,8 +12,6 @@ import { claimRefusals, commitOps, toast, undoAction } from '../store';
 const CHECK_AFTER = 200;
 /** How long one slice of checking runs before the dialog takes input again. */
 const SLICE_MS = 12;
-/** The lines with something to say shown at once; the rest are counted. */
-const SHOWN_LINES = 200;
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -42,6 +41,8 @@ export function RedirectImportDialog({
   const [plan, setPlan] = useState<{ text: string; revision?: number; state: ProjectState; plan: RedirectImportPlan } | null>(null);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
+  // The revision a save was refused at because the project had moved on: its plan is never sent again.
+  const [stale, setStale] = useState<number | undefined>(undefined);
   const alive = useRef(true);
   useEffect(
     () => () => {
@@ -77,7 +78,8 @@ export function RedirectImportDialog({
     };
   }, [settled, state, revision]);
   // The plan shown is for what is typed now, against the project as it is now: anything else is still being checked.
-  const current = plan && plan.text === text && plan.state === state ? plan.plan : null;
+  const current = plan && plan.text === text && plan.state === state && plan.revision === revision ? plan.plan : null;
+  const sendable = !!current && (stale === undefined || plan?.revision !== stale);
   const checking = !!text.trim() && !current;
   const rows = current?.rows ?? [];
   const left = rows.filter((r) => r.problem !== undefined);
@@ -86,7 +88,7 @@ export function RedirectImportDialog({
   const said = [...left, ...noted].sort((a, b) => a.line - b.line);
 
   const add = async () => {
-    if (!current || !adding || busy) return;
+    if (!current || !sendable || !adding || busy) return;
     setBusy(true);
     setRefused(null);
     const froms = current.ops.map((op) => op.from);
@@ -105,12 +107,17 @@ export function RedirectImportDialog({
       return;
     }
     // The project moved on meanwhile: the lines are checked again against it, and added only when asked again.
-    if (done && !done.ok) setRefused('The project changed while the lines were being checked. Check them again below, then add them.');
+    if (done && !done.ok) {
+      setStale(plan?.revision);
+      setRefused(
+        'The project changed while the lines were being checked. They are checked again as it is now: look them over, then add them.'
+      );
+    }
   };
 
   const summary = !text.trim()
     ? 'Paste the old site’s redirects, one per line.'
-    : checking
+    : checking || !sendable
       ? 'Checking the lines…'
       : [
           adding ? `${count(adding, 'redirect')} to add` : 'Nothing to add',
@@ -135,7 +142,7 @@ export function RedirectImportDialog({
           <button type="button" className="btn" onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button type="button" className="btn btn-primary" disabled={!current || !adding || busy} onClick={() => void add()}>
+          <button type="button" className="btn btn-primary" disabled={!sendable || !adding || busy} onClick={() => void add()}>
             {adding ? `Add ${count(adding, 'redirect')}` : 'Add redirects'}
           </button>
         </>
@@ -155,6 +162,8 @@ export function RedirectImportDialog({
             rows={8}
             spellCheck={false}
             autoFocus
+            // What is being added stays as it is until the project answers.
+            readOnly={busy}
             placeholder={'/old-services/ /services/\n/promo/ /sale/ 302\nhttps://old.example.com/about-us/,/about/'}
             onChange={(e) => {
               setText(e.target.value);
@@ -170,17 +179,16 @@ export function RedirectImportDialog({
         )}
         {said.length > 0 && (
           <ul className="so-import-lines" aria-label="Lines with something to know">
-            {said.slice(0, SHOWN_LINES).map((r) => (
+            {said.map((r) => (
               <li key={r.line} className={`so-import-line is-${r.problem !== undefined ? 'error' : 'warning'}`}>
                 {r.problem !== undefined ? <CircleAlert aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
                 <span className="so-import-where">Line {r.line}</span> <code className="so-import-text-line">{r.text}</code>{' '}
                 <span className="so-import-why">
-                  <span className="sr-only">{r.problem !== undefined ? 'Can’t be added: ' : 'Added, but: '}</span>
+                  <span className="sr-only">{r.problem !== undefined ? 'Can’t be added: ' : 'Will be added, but: '}</span>
                   {r.problem ?? r.note}
                 </span>
               </li>
             ))}
-            {said.length > SHOWN_LINES && <li className="so-import-more">And {count(said.length - SHOWN_LINES, 'more line')}.</li>}
           </ul>
         )}
         {current && adding > 0 && !said.length && (
@@ -220,9 +228,13 @@ function endText(t: RedirectTrace): ReactNode {
       );
     case 'archive':
     case 'feed':
-      return (
+      return t.hops.length ? (
         <>
           Visitors land on {end.title} at <code>{t.landing}</code>, through {via} ({status}).
+        </>
+      ) : (
+        <>
+          {end.title} is here (<code>{end.to}</code>): visitors see it, with no redirect.
         </>
       );
     case 'external':
@@ -261,6 +273,12 @@ function endText(t: RedirectTrace): ReactNode {
       );
     case 'none':
       return <>Nothing is at this address and no redirect starts here: visitors see the not-found page.</>;
+    case 'outside':
+      return (
+        <>
+          That address is outside the website, which is at <code>{end.base}</code>: its host answers it, not the website.
+        </>
+      );
   }
 }
 
@@ -276,7 +294,9 @@ const arrives = (t: RedirectTrace) =>
 export function RedirectAddressTest({ state, onClose }: { state: ProjectState; onClose: () => void }) {
   const uid = useId();
   const [address, setAddress] = useState('');
-  const trace = useMemo(() => traceRedirect(state, address), [state, address]);
+  // As the exported website answers it: the published state is worked out once per project state, when first needed.
+  const tracer = useMemo(() => createRedirectTracer(state), [state]);
+  const trace = useMemo(() => tracer(address), [tracer, address]);
   return (
     <section className="so-trace" aria-labelledby={`${uid}-title`}>
       <div className="so-trace-head">
@@ -303,8 +323,13 @@ export function RedirectAddressTest({ state, onClose }: { state: ProjectState; o
           }}
         />
       </Field>
+      {/* Always in the page, so the first result is read too, not only those after it: the outcome alone, the redirects
+          on the way being there to read in order. */}
+      <span className="sr-only" role="status">
+        {trace ? endText(trace) : ''}
+      </span>
       {trace && (
-        <div className="so-trace-result" aria-live="polite">
+        <div className="so-trace-result">
           {trace.hops.length > 0 && (
             <ol className="so-trace-hops" aria-label="Redirects on the way">
               {trace.hops.map((h, i) => (

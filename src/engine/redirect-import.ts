@@ -59,7 +59,7 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
     const candidate: Op<'redirect.add'> = { type: 'redirect.add', from, to, ...(l.temporary ? { temporary: true } : {}) };
     const valid = validateOperation(candidate);
     if (!valid.ok) {
-      rows.push({ ...at, problem: valid.message });
+      rows.push({ ...at, problem: /most|long|big/i.test(valid.message) ? 'An address on this line is too long.' : valid.message });
       yield;
       continue;
     }
@@ -72,6 +72,9 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
       const entryId = key !== null && pageId === undefined ? entryAt.get(key) : undefined;
       const target = pageId !== undefined ? { pageId } : entryId !== undefined ? { entryId } : { to: added.to! };
       const op: Op<'redirect.add'> = { type: 'redirect.add', from: added.from, ...target, ...(l.temporary ? { temporary: true } : {}) };
+      // As saved: the address the engine keeps can be longer than the one typed (a "/" added), which the save refuses.
+      const checked = validateOperation(op);
+      if (!checked.ok) throw new Error(/most|long|big/i.test(checked.message) ? 'An address on this line is too long.' : checked.message);
       if (pageId !== undefined || entryId !== undefined) {
         // Kept as the operation will keep it, so the lines after see it as it will be.
         const list = working.site.redirects as SiteRedirect[];
