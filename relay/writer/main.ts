@@ -157,6 +157,7 @@ async function openHeld(): Promise<void> {
                   // A link another tab finished opening while the question was up is not removed from here: it may
                   // already hold what was written there, which only its own removal says it deletes.
                   const opened = (await Promise.all(stalled.map((p) => claimState(p.lookupId)))).some((state) => state.grant);
+                  if (!current(at)) return;
                   if (!opened) return void openHeld();
                   show(
                     card(
@@ -212,6 +213,14 @@ async function openHeld(): Promise<void> {
 
 async function openGrant(grant: GrantRecord, assignmentId?: string): Promise<void> {
   const nav = begin();
+  // Already this tab's link while it opens: its removal elsewhere meanwhile stops the opening (removedElsewhere).
+  shown = grant.key;
+  // A button left on screen (the list of links) may name a link removed in another tab since.
+  if (!(await get('grants', grant.key))) {
+    if (current(nav)) show(card('Removed', 'This link was removed from this browser. Nothing of it is left here.'));
+    return;
+  }
+  if (!current(nav)) return;
   startSync(grant);
   const assignments = grant.invitation.assignments;
   const chosen = assignmentId
