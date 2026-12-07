@@ -269,7 +269,11 @@ describe('the pages of a website opened only once it is to be sent (checkPages)'
       memo: new DeployMemo(),
       checkPages: async () => ({ ok: true, secrets: [SECRET, late] })
     });
-    expect(r).toMatchObject({ ok: false, code: 'secret', message: 'A file of the website is named with one of your secrets. Rename it, then publish again.' });
+    expect(r).toMatchObject({
+      ok: false,
+      code: 'secret',
+      message: 'A file of the website is named with one of your secrets. Rename it, then publish again.'
+    });
     expect(sent).toEqual([]);
   });
 });

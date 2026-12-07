@@ -384,10 +384,17 @@ async function listedFiles(root: string, paths: readonly string[], prefix: strin
       opts.inspect!.searched(shown, null, false);
       throw new DeployListError(namedMessage, 'secret');
     }
-    const { out, mode } = await workOn(abs, listed, shown, signal, { values, sha1: true, hint: opts.memo?.hint(shown, opts.inspect) ?? null }, (n) => {
-      perf.count('deploy.filesRead');
-      perf.count('deploy.bytesRead', n);
-    });
+    const { out, mode } = await workOn(
+      abs,
+      listed,
+      shown,
+      signal,
+      { values, sha1: true, hint: opts.memo?.hint(shown, opts.inspect) ?? null },
+      (n) => {
+        perf.count('deploy.filesRead');
+        perf.count('deploy.bytesRead', n);
+      }
+    );
     perf.count('deploy.bytesHashed', (out.sha1Hashed ? 2 : 1) * listed.size);
     perf.count('deploy.bytesSearched', out.searchedBytes);
     if (out.scanned) opts.inspect!.searched(shown, out.sha256, out.verdict === null);
