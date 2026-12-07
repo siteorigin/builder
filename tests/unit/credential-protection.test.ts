@@ -1,6 +1,6 @@
 /**
  * Saved credentials encrypted with a key the operating system keeps (#3200), once the author turns that on: off, nothing
- * reaches the keys and every store's file is plain; on, all seven are encrypted in place and read and saved as before; off
+ * reaches the keys and every store's file is plain; on, all eight are encrypted in place and read and saved as before; off
  * again, they are the plain files they were. Keys that are locked, a write that fails halfway, a crash, and saves made
  * during the change lose nothing, and an automated launch never reaches the keys. The real stores over a stand-in for
  * the system's keys.
@@ -182,11 +182,11 @@ describe('protection off, as every launch starts', () => {
 });
 
 describe('turning protection on and off', () => {
-  it('encrypts all seven files in place, reads and saves through them, and writes back the very files they were', async () => {
+  it('encrypts all eight files in place, reads and saves through them, and writes back the very files they were', async () => {
     useCredentialKeys(fakeKeys());
     await saveAll();
     const before = raw();
-    expect(Object.keys(before)).toHaveLength(7);
+    expect(Object.keys(before)).toHaveLength(8);
 
     await setCredentialProtection(env.userData, true);
     expect(await credentialProtection(env.userData)).toEqual({ on: true, available: true, problem: null });
