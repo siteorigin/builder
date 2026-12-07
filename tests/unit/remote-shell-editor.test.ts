@@ -1102,7 +1102,7 @@ describe('edits typed while the connection is down (#4650)', () => {
     expect(store.getState().toasts.some((t: { action?: { copies?: unknown } }) => t.action?.copies)).toBe(false);
     // Kept for the join by its field and the revision typing began at, and said in the pill.
     await flush();
-    expect([...keptDrafts.keys()]).toEqual([expect.stringMatching(/^offline:.+@7$/)]);
+    expect([...keptDrafts.keys()]).toEqual([expect.stringMatching(/^offline:.+@7#\d+$/)]);
     expect(session.offlineUnsent(store.getState())).toBe(1);
     expect(view.remotePill(admitted({ hostConnected: false }), Date.now(), 1).text).toBe('Offline with unsent changes');
     // The host is back, having changed something else meanwhile: the edit is checked against the project as read now,
@@ -1146,6 +1146,30 @@ describe('edits typed while the connection is down (#4650)', () => {
     store.discardHeld(held.id);
     await flush();
     expect(keptDrafts.size).toBe(0);
+  });
+
+  it('never sends on its own a field whose save while typing may have reached the host', async () => {
+    store.provideEditing(applyOperations);
+    await shown();
+    follow();
+    remoteApplyAnswer = {
+      ok: false,
+      error: { code: 'UNAVAILABLE', message: 'The connection dropped.', recoverable: true },
+      delivery: 'uncertain'
+    };
+    // Saved as the author paused, with no answer: the field keeps the text, to send again as it is left.
+    const op = { ...rename, title: 'Open Mondays' };
+    await store.commitDraft(store.getState().snapshot, () => store.commitOps([op], 'Rename Home'), 'Open Mondays', { tentative: true });
+    expect(offline()).toEqual([]);
+    // Left while the host is away: held, and since the save before it may have landed, never sent again on its own.
+    session.applyRemoteState(admitted({ hostConnected: false }));
+    await typeTitle('Open Mondays');
+    expect(offline()).toMatchObject([{ phase: 'waiting', uncertain: true }]);
+    // The host undid it meanwhile, back to what typing began from: it is offered to copy, not written again.
+    remoteSnapshot = live(9);
+    session.applyRemoteState(admitted());
+    await until(() => offline()[0]?.phase === 'changed');
+    expect(calls.remoteApply).toHaveLength(1);
   });
 
   it('never sends again an edit that was on its way as the connection dropped', async () => {

@@ -770,7 +770,9 @@ function offlineDraft(h: HeldEdit): { draft: KeptDraft; data: string } {
   // On its way to the host: put back after the editor is loaded again, it may have arrived, so it is never sent again.
   if (h.writing) kept.uncertain = true;
   return {
-    draft: { id: `offline:${h.key}@${h.revision ?? 0}`, kind: OFFLINE_EDIT_KIND, seq: h.seq, at: Date.now(), data: kept },
+    // By its fields, the revision typing began at, and its place among this editor's commits: two edits of one field
+    // (one being sent, a newer one held meanwhile) are kept apart.
+    draft: { id: `offline:${h.key}@${h.revision ?? 0}#${h.seq}`, kind: OFFLINE_EDIT_KIND, seq: h.seq, at: Date.now(), data: kept },
     data: JSON.stringify(kept)
   };
 }
@@ -879,7 +881,8 @@ async function replayOffline(entry: Shown): Promise<void> {
         if (tries) await new Promise((r) => setTimeout(r, REPLAY_READ_WAIT_MS));
         read = current(entry, period) && (await refreshFrom(entry));
       }
-      if (!read || !current(entry, period) || !canReplay(entry, getState())) return;
+      // Not now: unless something asked again meanwhile, the next change of the connection or the host's project does.
+      if (!read || !current(entry, period) || !canReplay(entry, getState())) continue;
       await replayOfflineHeld(remoteOpening(entry.joinId), () => current(entry, period) && canReplay(entry, getState()));
     } while (entry.replayAgain && current(entry, period));
   } finally {

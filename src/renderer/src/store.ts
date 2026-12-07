@@ -2636,6 +2636,8 @@ export function sendPicksAhead(): void {
 let commitSeq = 0;
 /** The newest commit of each field, by opening and field key, held or not, discarded or not. */
 const newestCommit = new Map<string, number>();
+/** Fields a save of which may have reached a live session's host without its answer (#4650), until one lands. */
+const uncertainFields = new Set<string>();
 const fieldOf = (workspace: string | undefined, operations: EditOperation[]) => `${workspace ?? ''}\n${fieldKey(operations)}`;
 
 /** Edits a change needs first, saved in the same batch: a section's new ID before the link that jumps to it. */
@@ -2781,10 +2783,15 @@ export async function commitOps(
       landed({ ok: true });
       return { ...r, workspaceKey };
     }
+    const delivery = r.ok ? null : liveDelivery(r.error);
+    const field = fieldOf(workspaceKey, operations);
+    // A save of the field that may have reached the host (#4650): whatever is held of the field until one lands may
+    // repeat it, so it is never sent again on its own.
+    if (delivery === 'uncertain') uncertainFields.add(field);
+    else if (r.ok) uncertainFields.delete(field);
     if (!r.ok && typed?.tentative) return drop();
     // Refused because a live session's connection let it down (#4650): a typed field edit is held, to send once the
     // connection is back, rather than offered only to copy.
-    const delivery = r.ok ? null : liveDelivery(r.error);
     if (delivery && typed?.base) {
       const held = holdEdit(typed.base, operations, label, {
         text: typed.text,
@@ -2792,7 +2799,7 @@ export async function commitOps(
         cause: 'offline',
         rename: typed.rename,
         kept: typed.kept,
-        uncertain: delivery === 'uncertain'
+        uncertain: uncertainFields.has(field)
       });
       if (held) {
         landed(held.id === null ? { ok: true } : { ok: false, message: HELD_MESSAGE });
@@ -3543,9 +3550,11 @@ export async function replayOfflineHeld(opening: string, go: () => boolean = () 
     if (!go()) return;
     const h = heldById(id);
     if (!h || h.phase !== 'waiting' || h.cause !== 'offline' || getState().snapshot?.workspaceKey !== opening) continue;
-    // The author has committed the same fields since: that commit says what became of them, not this one.
+    // The author has committed the same fields since, which may yet land or not: this one is never sent over it, and
+    // stays to copy or discard.
     if ((newestCommit.get(fieldOf(opening, h.operations)) ?? -1) > h.seq) {
-      setState({ heldEdits: removeHeld(id) });
+      const current = (readFields(getState().snapshot!.state, h.operations) ?? []).map((r) => (r.found ? r.value : undefined));
+      patchHeld(id, { phase: 'changed', current, currentText: shownField(h.operations[0], current[0]) });
       continue;
     }
     if (!h.uncertain) {
