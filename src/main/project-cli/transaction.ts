@@ -480,8 +480,9 @@ export async function recover(dir: string, pending: Pending, owned: () => Promis
     // What was put back is made durable before the record that could put it back again goes (or a conflict says to
     // delete it): a file already back from an earlier attempt may still be waiting on its folder's flush.
     // So is every folder up to the project's: one an earlier attempt made again may not be recorded in its parent yet.
+    // A file left as it is was never touched, and its folder is not this change's to flush.
     const folders = new Set<string>();
-    for (const f of pending.files)
+    for (const f of pending.files.filter((f) => !conflicts.includes(f.path)))
       for (let d = dirname(safeJoin(dir, f.path)); !folders.has(d); d = dirname(d)) {
         folders.add(d);
         if (d === dir || dirname(d) === d) break;
@@ -507,7 +508,8 @@ export function sameUndo(a: UndoPlan, b: UndoPlan): boolean {
   const id = (p: UndoPlan) => (p.kind === 'undo' ? p.entry.id : p.kind === 'recover' ? p.pending.id : '');
   const files = (p: UndoPlan) =>
     p.kind === 'nothing' ? '' : JSON.stringify(p.files.map((f) => [f.path, shaOf(f.before), shaOf(f.after)]));
-  return id(a) === id(b) && files(a) === files(b);
+  const leftAsIs = (p: UndoPlan) => (p.kind === 'recover' ? p.leftAsIs.join('\n') : '');
+  return id(a) === id(b) && files(a) === files(b) && leftAsIs(a) === leftAsIs(b);
 }
 
 /** What the app says when it will not open a project the CLI left a change part way in. */

@@ -38,9 +38,11 @@ import {
   JOURNAL_DIR,
   MAX_ENTRIES,
   cliJournalMark,
+  planUndo,
   pushEntry,
   readHistory,
-  recover
+  recover,
+  sameUndo
 } from '../../src/main/project-cli/transaction';
 import type { ReadOnlyInfo } from '../../src/main/project/session-types';
 
@@ -1033,6 +1035,10 @@ describe('project CLI: a second review', () => {
     expect(readFileSync(join(dir, pagePath))).toEqual(page);
     expect(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')).toBe('{"third":true}');
     expect(existsSync(join(dir, JOURNAL_DIR, 'pending.json'))).toBe(true);
+    // Put right by hand after the plan was shown: the plan is no longer the one that will run, so it is planned again.
+    const shown = await planUndo(dir);
+    writeFileSync(join(dir, 'siteorigin/site.json'), site);
+    expect(sameUndo(shown, await planUndo(dir))).toBe(false);
   });
 
   it.skipIf(process.platform === 'win32')('never reads or writes a journal folder that is a link to somewhere else', async () => {
