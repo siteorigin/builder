@@ -2,13 +2,20 @@
  * A Netlify full site's server code read on task threads (#4287): the app's module-loads task on real `worker_threads`
  * with the app's own options (a 128 MB heap), run from source, through the scanner the app gives the Netlify adapter.
  * It reads every module as the main process does, in the same order, leaves the build's own bytes as they are, packages
- * byte for byte what a scan in the main process packages, and refuses what it refuses. A bundled chunk whose whole tree
- * would not fit in a thread is read there a statement at a time; a statement or a module too large for a thread is
- * read in the main process, as it always was, never by running a thread out of memory.
+ * byte for byte what a scan in the main process packages, and refuses what it refuses. A bundled chunk is read there a
+ * statement at a time; a statement or a module too large for a thread is read in the main process, as it always was,
+ * never by running a thread out of memory.
  */
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { netlifyPayload, scanBytes, scanHere, threadModuleScanner, type ModuleScanner } from '../../src/main/hosting/netlify-build';
+import {
+  netlifyPayload,
+  scanBytes,
+  scanHere,
+  THREAD_SCAN_MAX,
+  threadModuleScanner,
+  type ModuleScanner
+} from '../../src/main/hosting/netlify-build';
 import { HostingError } from '../../src/main/hosting/provider';
 import { createThreadPool, spawnThread, THREAD_BYTE_BUDGET, ThreadTaskError, type ThreadPool } from '../../src/main/thread-pool';
 import { BOOT, FUNCTION, netlifyArtifact, SERVER } from './fixtures/netlify-build';
@@ -46,23 +53,13 @@ afterEach(() => {
   pool = null;
 });
 
-/** Some 5 MB of top-level functions, the shape of a bundled server chunk; its whole tree takes some 170 MB. */
+/** Some 3 MB of top-level functions, the shape of a bundled server chunk; its whole tree takes some 100 MB. */
 function bundledChunk(): string {
   let source = "import './first.js';\n";
-  for (let i = 0; i < 40_000; i++)
+  for (let i = 0; i < 24_000; i++)
     source += `function f${i}(x, y) { const z = x + y * ${i}; if (z > 3) { return [z, "s${i}", { k: z }]; } return import("./c${i % 7}.js"); }\n`;
   return `${source}export * from './last.js';\n`;
 }
-
-const refused = async (p: Promise<unknown>): Promise<HostingError> => {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof HostingError) return e;
-    throw e;
-  }
-  throw new Error('expected a refusal');
-};
 
 describe('server code read on task threads', () => {
   it('reads each module as the main process does, in the same order, and leaves the build’s bytes as they are', async () => {
@@ -132,14 +129,14 @@ describe('server code read on task threads', () => {
     );
   });
 
-  it('reads a bundled chunk whose whole tree would not fit in its thread, a statement at a time', async () => {
+  it('reads a bundled chunk in a thread, a statement at a time', async () => {
     const { scan, asked } = threads();
-    const source = bundledChunk();
-    const bytes = Buffer.from(source);
-    expect(bytes.length).toBeGreaterThan(4.5 * 1024 * 1024);
+    const bytes = Buffer.from(bundledChunk());
+    expect(bytes.length).toBeGreaterThan(2.5 * 1024 * 1024);
+    expect(bytes.length).toBeLessThanOrEqual(THREAD_SCAN_MAX);
     const loads = await scan(bytes, undefined);
     expect(loads).toEqual(await scanHere(bytes, undefined));
-    expect(loads).toHaveLength(40_002);
+    expect(loads).toHaveLength(24_002);
     // Read in the thread, not handed back.
     expect(asked).toHaveLength(1);
     expect(asked[0].answer).toEqual({ loads });
@@ -147,8 +144,9 @@ describe('server code read on task threads', () => {
 
   it('reads a statement too large for a thread in the main process, the thread left running', async () => {
     const { scan, spawned, asked } = threads();
-    // One statement of two million values: some 4 MB, and a tree of some 200 MB, more than a thread's heap.
-    const bytes = Buffer.from(`import './a.js';\nexport default [${'0,'.repeat(2_000_000)}];\n`);
+    // One statement of a million values: 2 MB, and a tree of some 100 MB, most of a thread's heap.
+    const bytes = Buffer.from(`import './a.js';\nexport default [${'0,'.repeat(1_000_000)}];\n`);
+    expect(bytes.length).toBeLessThanOrEqual(THREAD_SCAN_MAX);
     expect(await scan(bytes, undefined)).toEqual([{ spec: './a.js', dynamic: false }]);
     expect(asked.map((a) => a.answer)).toEqual([{ tooLarge: true }]);
     // The thread stopped short of its memory, so it is still there for the next module.
@@ -156,12 +154,15 @@ describe('server code read on task threads', () => {
     expect(spawned()).toBe(1);
   }, 60_000);
 
-  it('reads a module larger than the threads can hold in the main process, with no thread started', async () => {
+  it('reads a module larger than a thread reads in the main process, with no thread asked', async () => {
     const { scan, spawned, asked } = threads();
-    const bytes = Buffer.from(`// ${'x'.repeat(30 * 1024 * 1024)}\nimport './a.js';\n`);
-    expect(scanBytes(bytes.length)).toBeGreaterThan(THREAD_BYTE_BUDGET);
-    expect(await scan(bytes, undefined)).toEqual([{ spec: './a.js', dynamic: false }]);
-    expect(asked.map((a) => a.answer)).toEqual(['too-large']);
+    // Imports a thread could not hold the loads of, were the module larger still.
+    const bytes = Buffer.from(`${"import './a.js';\n".repeat(200_000)}import './b.js';\n`);
+    expect(bytes.length).toBeGreaterThan(THREAD_SCAN_MAX);
+    const loads = await scan(bytes, undefined);
+    expect(loads).toEqual(await scanHere(bytes, undefined));
+    expect(loads?.[0]).toEqual({ spec: './b.js', dynamic: false });
+    expect(asked).toEqual([]);
     expect(spawned()).toBe(0);
   }, 60_000);
 
@@ -174,16 +175,15 @@ describe('server code read on task threads', () => {
     await expect(reading).rejects.toThrow('called off');
     // The next module still gets read.
     expect(await scan(Buffer.from("import './b.js';"), undefined)).toEqual([{ spec: './b.js', dynamic: false }]);
-    // A module too large for a thread is not read here once the read is called off.
+    // A module larger than a thread reads is not read here once the read is called off.
     const late = new AbortController();
     late.abort(new Error('called off'));
-    await expect(scan(Buffer.from(`// ${'x'.repeat(30 * 1024 * 1024)}`), late.signal)).rejects.toThrow('called off');
+    await expect(scan(Buffer.from(`// ${'x'.repeat(THREAD_SCAN_MAX)}`), late.signal)).rejects.toThrow('called off');
   }, 60_000);
 
-  it('asks for what reading a module takes in a thread', () => {
+  it('asks for what reading a module takes in a thread, which the threads always have', () => {
     expect(scanBytes(0)).toBe(56 * 1024 * 1024);
     expect(scanBytes(1024)).toBe(56 * 1024 * 1024 + 3 * 1024);
-    expect(scanBytes(24 * 1024 * 1024)).toBeLessThanOrEqual(THREAD_BYTE_BUDGET);
-    expect(scanBytes(25 * 1024 * 1024)).toBeGreaterThan(THREAD_BYTE_BUDGET);
+    expect(scanBytes(THREAD_SCAN_MAX)).toBeLessThanOrEqual(THREAD_BYTE_BUDGET);
   });
 });

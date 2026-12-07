@@ -258,34 +258,41 @@ export type ModuleScanner = (bytes: Buffer, signal: AbortSignal | undefined) => 
 export const scanHere: ModuleScanner = async (bytes) => scanModuleLoads(bytes.toString('utf8'));
 
 /**
- * The most memory reading one module takes in a task thread: its copy, the copy decoded (two bytes a character at
- * most), and one statement's tree, which the thread holds to some 45 MB (thread-tasks/module-loads.ts), with room to
- * spare. So a module of up to some 24 MB goes to a thread.
+ * The largest module a task thread reads. A thread's heap is fixed (128 MB), and what Acorn holds for a module's bytes
+ * has no bound but the module's own shape: a string of escapes, a run of imports or a table of values each take tens
+ * of times their bytes. A module of up to 3 MB, its statements held to a number of nodes (thread-tasks/module-loads.ts),
+ * stays well within it whatever it holds; a larger one is read here, as it always was, never by running a thread out
+ * of memory, which can take the whole app down.
  */
+export const THREAD_SCAN_MAX = 3 * 1024 * 1024;
+
+/** The most memory reading one module takes in a task thread: its copy, the copy decoded, and what Acorn holds. */
 export const scanBytes = (size: number): number => 56 * 1024 * 1024 + 3 * size;
 
 /**
  * Each module read in a task thread of `run`'s pool (thread-client.ts), one at a time, so the main process's event
- * loop never parses a server bundle (#4287): only a copy of the module goes to the thread, never the build's own bytes.
- * A module more than the threads can hold (some 24 MB, or a statement of more nodes than a thread's memory allows: a
- * data table of millions of values) is read here, as it always was, so a build that publishes still does.
+ * loop never parses a bundled server chunk (#4287): only a copy of the module goes to the thread, never the build's
+ * own bytes. A module larger than a thread reads (THREAD_SCAN_MAX), or with a statement of more nodes than a thread's
+ * memory allows (a data table of hundreds of thousands of values), is read here, as it always was, so a build that
+ * publishes still does.
  */
 export function threadModuleScanner(run: ThreadPool['run']): ModuleScanner {
   return async (bytes, signal) => {
     let output: ModuleScan = { tooLarge: true };
-    try {
-      output = await run<typeof import('../thread-tasks/module-loads').default>('module-loads', {
-        bytes: scanBytes(bytes.length),
-        signal,
-        prepare: () => {
-          // A plain Uint8Array's slice copies (a Buffer's would share the build's memory, and moving it would empty it).
-          const source = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength).slice();
-          return { value: { source }, transfer: [source] };
-        }
-      });
-    } catch (e) {
-      if (!(e instanceof ThreadTaskError) || e.code !== 'too-large') throw e;
-    }
+    if (bytes.length <= THREAD_SCAN_MAX)
+      try {
+        output = await run<typeof import('../thread-tasks/module-loads').default>('module-loads', {
+          bytes: scanBytes(bytes.length),
+          signal,
+          prepare: () => {
+            // A plain Uint8Array's slice copies (a Buffer's would share the build's memory, and moving it would empty it).
+            const source = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength).slice();
+            return { value: { source }, transfer: [source] };
+          }
+        });
+      } catch (e) {
+        if (!(e instanceof ThreadTaskError) || e.code !== 'too-large') throw e;
+      }
     if ('tooLarge' in output) {
       signal?.throwIfAborted();
       return scanHere(bytes, signal);

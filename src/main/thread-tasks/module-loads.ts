@@ -8,7 +8,7 @@
 import { scanModule, type ModuleScan } from '../hosting/module-loads';
 import type { ThreadTask } from '../thread-protocol';
 
-/** The most nodes one statement may make in a thread: some 45 MB of tree, a third of a thread's heap. */
+/** The most nodes one statement may make in a thread: some 45 MB of tree, about a third of a thread's heap. */
 export const THREAD_SCAN_NODES = 400_000;
 
 const moduleLoads: ThreadTask<{ source: Uint8Array }, ModuleScan> = ({ source }) => {

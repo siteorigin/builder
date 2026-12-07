@@ -96,15 +96,17 @@ const CountingParser = Parser.extend((Base) => {
  * (the first one that cannot land is the one a publish names): each statement's own, the last statement's first.
  */
 export function scanModule(source: string, maxNodes = Infinity): ModuleScan {
-  const statements: ModuleLoad[][] = [];
+  // Every load in one list, statement after statement, and how many each statement that has any has, in order.
+  const loads: ModuleLoad[] = [];
+  const runs: number[] = [];
   // Acorn appends each top-level statement to its program's `body`, and reads the body back only to find directives
   // ("use strict"), which need no statement kept: none is, once its loads are taken.
   const body = {
     length: 0,
     push(statement: unknown) {
-      const loads: ModuleLoad[] = [];
+      const from = loads.length;
       walk(statement, loads);
-      if (loads.length) statements.push(loads);
+      if (loads.length > from) runs.push(loads.length - from);
       nodesLeft = maxNodes;
       return 0;
     }
@@ -117,7 +119,15 @@ export function scanModule(source: string, maxNodes = Infinity): ModuleScan {
   } finally {
     nodesLeft = Infinity;
   }
-  return { loads: statements.reverse().flat() };
+  // The last statement's first, each in its own order: the whole list turned round, then each statement's turned back,
+  // in place, so a module of a million imports holds no second list of them.
+  loads.reverse();
+  let at = 0;
+  for (let i = runs.length - 1; i >= 0; i--) {
+    for (let a = at, b = at + runs[i] - 1; a < b; a++, b--) [loads[a], loads[b]] = [loads[b], loads[a]];
+    at += runs[i];
+  }
+  return { loads };
 }
 
 /** What `source` loads, read whole however large (in the main process); null when it cannot be parsed. */

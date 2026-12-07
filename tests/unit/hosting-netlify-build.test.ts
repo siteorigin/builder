@@ -511,6 +511,19 @@ describe('Netlify full site: packaging', () => {
     expect(scanned).toHaveLength(4);
   });
 
+  it('asks whether it is called off as each module’s read comes back, before reading what it found', async () => {
+    let off = false;
+    // Called off while the module was being read, which then found an import that would stop the publish.
+    const scanModule: ModuleScanner = async () => {
+      off = true;
+      return [{ spec: 'left-pad', dynamic: false }];
+    };
+    const stopped = () => {
+      if (off) throw new HostingError('cancelled', 'Called off.');
+    };
+    expect((await refused(netlifyPayload(netlifyArtifact(), { bootstrap: BOOT, stopped, scanModule }))).code).toBe('cancelled');
+  });
+
   it('stops between files when it is called off', async () => {
     let asked = 0;
     const err = await refused(
