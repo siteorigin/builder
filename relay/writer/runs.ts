@@ -246,3 +246,21 @@ export function normalizeBlocks(blocks: EditorialRichText): EditorialRichText {
   }
   return out;
 }
+
+/**
+ * Rich text as the editor hands it over: normalized, without its empty paragraphs, headings and quotes, and without
+ * empty list items (a list left with none goes too).
+ */
+export function cleanRichText(blocks: EditorialRichText): EditorialRichText {
+  const out: Block[] = [];
+  for (const block of normalizeBlocks(structuredClone(blocks))) {
+    if (isTextType(block.type) && 'spans' in block && !runText(block.spans).trim()) continue;
+    if ('items' in block) {
+      const items = block.items.filter((i) => runText(i).trim());
+      if (items.length) out.push({ ...block, items });
+      continue;
+    }
+    out.push(block);
+  }
+  return out;
+}

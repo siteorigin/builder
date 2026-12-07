@@ -20,6 +20,7 @@ import {
   placeId
 } from '@engine/editorial-pages';
 import { fromEditorialRichText, toEditorialRichText } from '@engine/editorial-values';
+import { DEFAULT_TEXT_MAX } from '@engine/values';
 import { newId } from '@shared/editorial/bytes';
 import { sameValue } from '@shared/same';
 
@@ -312,6 +313,17 @@ describe('a page-copy worksheet', () => {
     expect(brief.sections.at(-1)?.fields.map((f) => f.fieldId)).toEqual(['page:seoTitle', 'page:description']);
     const heading = brief.sections.flatMap((s) => s.fields).find((f) => f.fieldId === 'prop:n_hero0001:heading');
     expect(heading).toMatchObject({ kind: 'text', value: 'We make bread' });
+    // A component's text carries the length the engine keeps of it (its own, or the default) and whether it keeps line
+    // breaks, so the writer holds the field to both.
+    for (const slot of slots) {
+      if (slot.locator.at !== 'prop') continue;
+      const node = state.pages.pg_about001.nodes[slot.locator.nodeId];
+      const schema = node.kind === 'instance' ? state.components[node.definitionId].properties[slot.locator.prop] : undefined;
+      if (schema?.type !== 'string') continue;
+      expect(slot.maxLength).toBe(schema.maxLength ?? DEFAULT_TEXT_MAX);
+      expect(slot.multiline).toBe(schema.multiline ? true : undefined);
+    }
+    expect(heading?.maxLength).toBeGreaterThan(0);
     // The same page gives the same worksheet IDs, whatever its values.
     const reworded = apply(state, [
       {
@@ -333,6 +345,39 @@ describe('a page-copy worksheet', () => {
     expect(pageCopySlots(locked, 'pg_about001').some((s) => 'nodeId' in s.locator && s.locator.nodeId === 'n_hero0001')).toBe(false);
     expect(placeId({ at: 'list-item', nodeId: 'n', prop: 'items', itemId: 'x'.repeat(200), field: 'title' })).toMatch(
       /^list-item:h[0-9a-z]+$/
+    );
+  });
+
+  it('names the address or number a list item’s link opens beside the words that may show it', async () => {
+    const owner = { kind: 'page' as const, id: 'pg_about001' };
+    const r = applyOperations(designedPage().state, [
+      { type: 'node.insert', owner, parentId: null, componentId: 'contact.details' } as EditOperation
+    ]);
+    const nodeId = r.results[0].nodeId as string;
+    const items = (r.state.pages.pg_about001.nodes[nodeId] as InstanceNode).props.items as Array<{
+      id: string;
+      link?: { type: string; target: string };
+    }>;
+    const email = items.find((it) => it.link?.type === 'email')!;
+    const phone = items.find((it) => it.link?.type === 'tel')!;
+    const plain = items.find((it) => it.link?.type !== 'email' && it.link?.type !== 'tel')!;
+    expect([email, phone, plain].every(Boolean)).toBe(true);
+    const slot = (itemId: string, field: string) =>
+      pageCopySlots(r.state, 'pg_about001').find(
+        (s) => s.locator.at === 'list-item' && s.locator.nodeId === nodeId && s.locator.itemId === itemId && s.locator.field === field
+      );
+    expect(slot(email.id, 'value')?.opens).toBe(email.link!.target.split('?')[0].trim().toLowerCase());
+    expect(slot(phone.id, 'value')?.opens).toMatch(/^\d+$/);
+    // Only the words beside the link: an item's label, and an item with no contact link, show nowhere it goes.
+    expect(slot(email.id, 'label')?.opens).toBeUndefined();
+    expect(slot(plain.id, 'value')?.opens).toBeUndefined();
+    const brief = await extractPageCopyBrief(r.state, { assignmentId: newId(), pageId: 'pg_about001', title: 'Contact' });
+    const fields = brief.sections.flatMap((s) => s.fields);
+    expect(fields.find((f) => f.locator.at === 'list-item' && f.locator.itemId === email.id && f.locator.field === 'value')?.opens).toBe(
+      slot(email.id, 'value')?.opens
+    );
+    expect(fields.find((f) => f.locator.at === 'list-item' && f.locator.itemId === phone.id && f.locator.field === 'value')?.opens).toBe(
+      slot(phone.id, 'value')?.opens
     );
   });
 

@@ -1,9 +1,12 @@
-import type { EntryDraft, InvitationPayload } from '../../src/shared/editorial/briefs';
+import type { InvitationPayload } from '../../src/shared/editorial/briefs';
+import type { WriterDraft } from './drafts';
 import type { ClaimResponse } from '../../src/shared/editorial/mailbox';
 import type { SigningKeyPair } from '../../src/shared/editorial/signatures';
 import type { AttachmentMediaType } from '../../src/shared/editorial/limits';
 import type { GrantRegistration, SignedDeviceClaim, SubmissionEnvelope } from '../../src/shared/editorial/wire';
 import type { StatusInput } from './status';
+
+export type { WriterDraft } from './drafts';
 
 /**
  * What the writer keeps in this browser, in IndexedDB on the mailbox origin: the links it claimed (each with its
@@ -74,12 +77,12 @@ export interface PhotoRecord {
   blob: Blob;
 }
 
-export interface DraftRecord {
+export interface DraftRecord<D extends WriterDraft = WriterDraft> {
   /** `<grant key>/<assignmentId>`. */
   key: string;
   grantKey: string;
   assignmentId: string;
-  draft: EntryDraft;
+  draft: D;
   note: string;
   attachments: DraftAttachment[];
   /** One more with every save, so a submission names the draft it sealed and a stale tab cannot save over a newer one. */
@@ -97,7 +100,7 @@ export interface SubmissionRecord extends StatusInput {
   /** The signed envelope, which a decision names and the mailbox's receipt digests. */
   envelope: SubmissionEnvelope;
   /** What the writer sent, to show it again: the draft as it was. */
-  draft: EntryDraft;
+  draft: WriterDraft;
   note: string;
   /** The revision of the draft it sealed. */
   revision: number;

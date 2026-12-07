@@ -4,6 +4,7 @@ import { announce, h, icon, ICONS, uid } from './dom';
 import { drawRun, readRun, select, selectionIn } from './editable';
 import {
   blockRuns,
+  cleanRichText,
   convertBlock,
   insertText,
   isTextType,
@@ -51,6 +52,30 @@ const BLOCK_LABEL = Object.fromEntries(BLOCK_TYPES.map((t) => [t.value, t.label]
 const HISTORY = 100;
 const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 
+/**
+ * What an editor offers, for text whose destination takes less than an entry's body does (a page's prose, a page's
+ * copy): the block styles, in the order shown, and whether code can be marked, links made or changed, photos placed,
+ * tables and dividers inserted, and list items indented. Everything, unless said otherwise.
+ */
+export interface RichTextOptions {
+  types?: readonly (TextType | ListType | 'pre')[];
+  code?: boolean;
+  links?: boolean;
+  photos?: boolean;
+  tables?: boolean;
+  rules?: boolean;
+  nesting?: boolean;
+  /**
+   * Keep the text's structure as it is (a page's copy, which is reworded and never rearranged): a heading or a quote
+   * stays one line of its kind and a checklist as many items, and pictures, tables and dividers stay where they are.
+   * Enter, Backspace and a paste change only paragraphs and bulleted or numbered lists.
+   */
+  keepStructure?: boolean;
+}
+
+/** The blocks rewording may add, join or remove: paragraphs and bulleted or numbered lists. */
+const PROSE = new Set<string>(['p', 'ul', 'ol']);
+
 /** A run's place: its block, and its item, or its row and cell. */
 type Path = [number] | [number, number] | [number, number, number];
 
@@ -63,19 +88,37 @@ export class RichTextEditor {
   private past: string[] = [];
   private future: string[] = [];
   private typedAt = 0;
+  private readonly offers: Required<Omit<RichTextOptions, 'types'>> & { types: ReadonlySet<string> };
 
   constructor(
     blocks: EditorialRichText,
     private readonly host: PictureHost,
     private readonly onChange: () => void,
-    label: string
+    label: string,
+    options: RichTextOptions = {}
   ) {
+    this.offers = {
+      types: new Set(options.types ?? BLOCK_TYPES.map((t) => t.value)),
+      code: options.code ?? true,
+      links: options.links ?? true,
+      photos: options.photos ?? true,
+      tables: options.tables ?? true,
+      rules: options.rules ?? true,
+      nesting: options.nesting ?? true,
+      keepStructure: options.keepStructure ?? false
+    };
     this.blocks = blocks.length ? structuredClone(blocks) : [{ type: 'p', spans: [] }];
     const kindId = uid('block-kind');
+    // A style the editor does not offer is still named, for a block that already has it, but cannot be chosen.
+    const offered = options.types
+      ? [...options.types, ...BLOCK_TYPES.map((t) => t.value).filter((t) => !options.types!.includes(t))]
+      : null;
     this.kind = h(
       'select',
       { id: kindId, class: 'input compact', 'aria-label': 'Block style', on: { change: () => this.setType(this.kind.value as TextType) } },
-      ...BLOCK_TYPES.map((t) => h('option', { value: t.value }, t.label))
+      ...(offered ?? BLOCK_TYPES.map((t) => t.value)).map((value) =>
+        h('option', { value, ...(this.offers.types.has(value) ? {} : { hidden: true, disabled: true }) }, BLOCK_LABEL[value])
+      )
     );
     const tool = (title: string, content: Node | string, action: () => void, extra: Record<string, unknown> = {}) =>
       h(
@@ -90,27 +133,30 @@ export class RichTextEditor {
         },
         content
       );
+    const { code, links, photos, tables, rules } = this.offers;
     const toolbar = h(
       'div',
       { class: 'rt-toolbar', role: 'toolbar', 'aria-label': `${label} formatting` },
       this.kind,
       tool('Bold (Ctrl+B)', h('strong', {}, 'B'), () => this.format('strong')),
       tool('Italic (Ctrl+I)', h('em', {}, 'I'), () => this.format('em')),
-      tool('Code (Ctrl+E)', h('code', {}, '</>'), () => this.format('code')),
-      tool('Link (Ctrl+K)', icon(ICONS.link), () => void this.link()),
-      h('span', { class: 'rt-divider', 'aria-hidden': 'true' }),
-      tool('Place a photo', icon(ICONS.image), () => void this.insertPhoto()),
-      tool('Insert a table', h('span', { 'aria-hidden': 'true' }, '▦'), () =>
-        this.insert({
-          type: 'table',
-          head: true,
-          rows: [
-            [[], []],
-            [[], []]
-          ]
-        })
-      ),
-      tool('Insert a divider', h('span', { 'aria-hidden': 'true' }, '—'), () => this.insert({ type: 'hr' }))
+      code ? tool('Code (Ctrl+E)', h('code', {}, '</>'), () => this.format('code')) : null,
+      links ? tool('Link (Ctrl+K)', icon(ICONS.link), () => void this.link()) : null,
+      photos || tables || rules ? h('span', { class: 'rt-divider', 'aria-hidden': 'true' }) : null,
+      photos ? tool('Place a photo', icon(ICONS.image), () => void this.insertPhoto()) : null,
+      tables
+        ? tool('Insert a table', h('span', { 'aria-hidden': 'true' }, '▦'), () =>
+            this.insert({
+              type: 'table',
+              head: true,
+              rows: [
+                [[], []],
+                [[], []]
+              ]
+            })
+          )
+        : null,
+      rules ? tool('Insert a divider', h('span', { 'aria-hidden': 'true' }, '—'), () => this.insert({ type: 'hr' })) : null
     );
     this.body = h('div', { class: 'rt-body', role: 'group', 'aria-label': label });
     this.element = h('div', { class: 'rt' }, toolbar, this.body);
@@ -118,19 +164,16 @@ export class RichTextEditor {
     this.draw();
   }
 
+  /** Start again from `blocks`, as a step the writer can undo. */
+  reset(blocks: EditorialRichText): void {
+    this.checkpoint();
+    this.blocks = blocks.length ? structuredClone(blocks) : [{ type: 'p', spans: [] }];
+    this.changed(null);
+  }
+
   /** What the editor holds, without its empty paragraphs and list items. */
   value(): EditorialRichText {
-    const out: Block[] = [];
-    for (const block of normalizeBlocks(structuredClone(this.blocks))) {
-      if (isTextType(block.type) && 'spans' in block && !runText(block.spans).trim()) continue;
-      if ('items' in block) {
-        const items = block.items.filter((i) => runText(i).trim());
-        if (items.length) out.push({ ...block, items });
-        continue;
-      }
-      out.push(block);
-    }
-    return out;
+    return cleanRichText(this.blocks);
   }
 
   // ---- The model ----
@@ -418,6 +461,7 @@ export class RichTextEditor {
   private blockTools(b: number, ...extra: Node[]): HTMLElement {
     const what =
       BLOCK_LABEL[this.blocks[b].type] ?? (this.blocks[b].type === 'hr' ? 'divider' : this.blocks[b].type === 'image' ? 'photo' : 'table');
+    if (this.offers.keepStructure) return h('div', { class: 'rt-block-tools' }, ...extra);
     const move = (to: number) => () => {
       this.checkpoint();
       const [block] = this.blocks.splice(b, 1);
@@ -487,7 +531,8 @@ export class RichTextEditor {
     const b = Number(el.dataset.path?.split('.')[0]);
     const type = this.blocks[b]?.type;
     if (type && type in BLOCK_LABEL) this.kind.value = type;
-    this.kind.disabled = type === 'table';
+    // A block whose style the editor does not offer keeps it: neither it nor anything else can be chosen for it.
+    this.kind.disabled = type === 'table' || !type || (type in BLOCK_LABEL && !this.offers.types.has(type));
   }
 
   private typing(): void {
@@ -566,11 +611,13 @@ export class RichTextEditor {
         e.preventDefault();
         if (key === 'b') this.format('strong');
         else if (key === 'i') this.format('em');
-        else if (key === 'e') this.format('code');
-        else if (key === 'k') void this.link();
-        else if ((key === 'z' && e.shiftKey) || key === 'y') this.restore(this.future, this.past);
+        else if (key === 'e') {
+          if (this.offers.code) this.format('code');
+        } else if (key === 'k') {
+          if (this.offers.links) void this.link();
+        } else if ((key === 'z' && e.shiftKey) || key === 'y') this.restore(this.future, this.past);
         else this.restore(this.past, this.future);
-      } else if (e.key === 'Tab' && path.length === 2 && 'items' in this.blocks[path[0]]) {
+      } else if (e.key === 'Tab' && this.offers.nesting && path.length === 2 && 'items' in this.blocks[path[0]]) {
         // Tab indents a list item, and once it can go no further moves on as everywhere else, so focus never sticks.
         const block = this.blocks[path[0]] as Extract<Block, { items: unknown }>;
         const depth = block.depth ?? 1;
@@ -589,8 +636,12 @@ export class RichTextEditor {
     const [head, tail] = splitRun(run, start);
     const b = path[0];
     const block = this.blocks[b];
-    this.checkpoint();
     if (block.type === 'table') return;
+    // A checklist keeps as many items as it has, and a heading or a quote stays whole: only at its very end does Enter
+    // start a paragraph after it.
+    const keep = this.offers.keepStructure && !PROSE.has(block.type);
+    if (keep && ('items' in block || tail.length || start !== end)) return;
+    this.checkpoint();
     if ('items' in block) {
       const i = path[1]!;
       if (!runText(run).trim() && !tail.length) {
@@ -610,7 +661,8 @@ export class RichTextEditor {
     }
     if ('spans' in block) {
       block.spans = head;
-      const next: TextType = block.type === 'blockquote' ? 'blockquote' : 'p';
+      // A quote goes on in another quote, unless the text keeps its structure: then a paragraph follows it.
+      const next: TextType = block.type === 'blockquote' && !keep ? 'blockquote' : 'p';
       this.blocks.splice(b + 1, 0, { type: next, spans: tail });
       this.changed(this.ordinal(b + 1));
     }
@@ -620,7 +672,9 @@ export class RichTextEditor {
     const b = path[0];
     const block = this.blocks[b];
     if (block.type === 'table') return;
+    const keep = this.offers.keepStructure;
     if ('items' in block) {
+      if (keep && !PROSE.has(block.type)) return;
       const i = path[1]!;
       this.checkpoint();
       if (i > 0) {
@@ -637,6 +691,8 @@ export class RichTextEditor {
       return;
     }
     if (!('spans' in block) || block.type === 'pre') return;
+    // A heading or a quote stays one, and a divider stays where it is.
+    if (keep && (block.type !== 'p' || this.blocks[b - 1]?.type === 'hr')) return;
     this.checkpoint();
     if (block.type !== 'p') {
       this.blocks[b] = { type: 'p', spans: block.spans };
@@ -645,6 +701,15 @@ export class RichTextEditor {
     }
     const prev = this.blocks[b - 1];
     if (!prev) return;
+    if (keep && !PROSE.has(prev.type)) {
+      // A paragraph never joins a heading, a quote or a checklist the text keeps as it is; an empty one just goes.
+      if (runText(block.spans)) return;
+      this.blocks.splice(b, 1);
+      if ('spans' in prev) this.changed(this.ordinal(b - 1), runText(prev.spans).length);
+      else if ('items' in prev) this.changed(this.ordinal(b - 1, prev.items.length - 1), runText(prev.items.at(-1)!).length);
+      else this.changed(null);
+      return;
+    }
     if (prev.type === 'hr') {
       this.blocks.splice(b - 1, 1);
       this.changed(this.ordinal(b - 1));
@@ -692,7 +757,7 @@ export class RichTextEditor {
     const run = readRun(el);
     this.checkpoint();
     const block = this.blocks[path[0]];
-    if (lines.length === 1 || block.type === 'table') {
+    if (lines.length === 1 || block.type === 'table' || (this.offers.keepStructure && !PROSE.has(block.type))) {
       const [next, at] = insertText(run, start, end, lines.join(' '));
       this.setRun(path, next);
       drawRun(el, next);
@@ -725,7 +790,7 @@ export class RichTextEditor {
 
   private setType(type: TextType | ListType | 'pre'): void {
     const path = this.activePath();
-    if (!path) return;
+    if (!path || !this.offers.types.has(type)) return;
     const b = path[0];
     if (this.blocks[b].type === type || this.blocks[b].type === 'table') return;
     this.checkpoint();

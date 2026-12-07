@@ -225,17 +225,29 @@ export function copyValueSchema(field: { kind: CopyKind; maxLength?: number }): 
   }
 }
 
-/** One field of a page-copy worksheet: its stable ID, what it holds, its label, its current value and where it lives. */
+/**
+ * One field of a page-copy worksheet: its stable ID, what it holds, its label, its current value and where it lives. A
+ * text field may say it takes line breaks (the page keeps them; elsewhere they become spaces).
+ */
 export const COPY_FIELD_SCHEMA = z
   .strictObject({
     fieldId: PROJECT_KEY_SCHEMA,
     kind: z.enum(COPY_KINDS),
     label,
     maxLength: z.number().int().min(1).max(TEXT_MAX).optional(),
+    multiline: z.literal(true).optional(),
+    /**
+     * A list item's words that show where a link beside them goes (an email address or a phone number): what that link
+     * opens, as shared/contact-links.ts contactKey compares it. Reworded to show an address or number, the words show
+     * this one, since a page's copy never changes where its links go.
+     */
+    opens: z.string().min(1).max(TEXT_MAX).optional(),
     value: z.unknown(),
     locator: COPY_LOCATOR_SCHEMA
   })
   .refine((f) => KINDS_AT[f.locator.at].includes(f.kind), 'The field’s kind is not one its place holds.')
+  .refine((f) => !f.multiline || f.kind === 'text', 'Only a text field takes line breaks.')
+  .refine((f) => !f.opens || (f.kind === 'text' && f.locator.at === 'list-item'), 'Only a list item’s words show where a link goes.')
   .refine((f) => copyValueSchema(f).safeParse(f.value).success, 'The field’s current value is not of its kind.');
 export type CopyField = z.infer<typeof COPY_FIELD_SCHEMA>;
 

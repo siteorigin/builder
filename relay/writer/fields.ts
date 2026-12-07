@@ -61,12 +61,17 @@ function frame(field: AnyField, control: HTMLElement, labelFor: string | null): 
   };
 }
 
-/** A photo picker for an image value: a preview, a description, and choose, change or remove. */
+/**
+ * A photo picker for an image value: a preview, a description, and choose, change or remove. With `replace` (a page's
+ * picture), it is changed for another but never removed, and whether it is decorative stays as it was; `altMax` bounds
+ * its description.
+ */
 export function imagePicker(
   start: ImageRef | null,
   ctx: FieldContext,
-  onChange: (value: ImageRef) => void
-): { element: HTMLElement; value(): ImageRef } {
+  onChange: (value: ImageRef) => void,
+  options: { replace?: boolean; altMax?: number; id?: string } = {}
+): { element: HTMLElement; value(): ImageRef; set(next: ImageRef): void } {
   let value: ImageRef = start ? structuredClone(start) : { source: null, alt: '' };
   const element = h('div', { class: 'image-field' });
   const draw = () => {
@@ -85,11 +90,12 @@ export function imagePicker(
       );
       return;
     }
-    const altId = uid('alt');
+    const altId = options.id ?? uid('alt');
     const alt = h('input', {
       id: altId,
       class: 'input',
       type: 'text',
+      maxLength: options.altMax,
       value: value.alt,
       disabled: !!value.decorative,
       placeholder: 'What the photo shows, for people who cannot see it',
@@ -103,6 +109,7 @@ export function imagePicker(
     const decorative = h('input', {
       type: 'checkbox',
       checked: !!value.decorative,
+      disabled: !!options.replace,
       on: {
         change: () => {
           if (decorative.checked) value = { ...value, alt: '', decorative: true };
@@ -134,27 +141,37 @@ export function imagePicker(
           'div',
           { class: 'row' },
           h('button', { type: 'button', class: 'button small', on: { click: () => void choose() } }, 'Change'),
-          h(
-            'button',
-            {
-              type: 'button',
-              class: 'button small',
-              on: {
-                click: () => {
-                  value = { source: null, alt: '' };
-                  onChange(value);
-                  draw();
-                }
-              }
-            },
-            'Remove'
-          )
+          options.replace
+            ? null
+            : h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'button small',
+                  on: {
+                    click: () => {
+                      value = { source: null, alt: '' };
+                      onChange(value);
+                      draw();
+                    }
+                  }
+                },
+                'Remove'
+              )
         )
       )
     );
   };
   draw();
-  return { element, value: () => value };
+  return {
+    element,
+    value: () => value,
+    /** Show `next` in place of what the picker holds. */
+    set(next) {
+      value = structuredClone(next);
+      draw();
+    }
+  };
 }
 
 /**

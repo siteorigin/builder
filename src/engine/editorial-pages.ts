@@ -27,6 +27,7 @@ import {
   type PageCopyBrief,
   type PageCopyDraft
 } from '@shared/editorial/briefs';
+import { contactInLink, contactKey } from '@shared/contact-links';
 import { canonicalJson } from '@shared/editorial/bytes';
 import {
   IMAGE_REF_SCHEMA,
@@ -72,8 +73,8 @@ import { placedItemIndex } from './install';
 import { lockedAt, parentMap } from './locks';
 import { shownOnceIn } from './slots';
 import { readTable, TABLE_LIMITS } from './table';
-import { MAX_RICH_BLOCKS as PAGE_RICH_BLOCKS, MAX_RICH_CHARS as PAGE_RICH_CHARS } from './values';
-import { childLists } from './tree';
+import { DEFAULT_TEXT_MAX, MAX_RICH_BLOCKS as PAGE_RICH_BLOCKS, MAX_RICH_CHARS as PAGE_RICH_CHARS } from './values';
+import { childLists, itemLinkPairs } from './tree';
 
 const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined =>
   record && Object.hasOwn(record, key) ? record[key] : undefined;
@@ -181,6 +182,10 @@ export interface CopySlot {
   kind: CopyKind;
   label: string;
   maxLength?: number;
+  /** A text property that keeps its line breaks. */
+  multiline?: true;
+  /** For a list item's words beside a contact link: what that link opens, as contactKey compares it. */
+  opens?: string;
   value: unknown;
   /** The top-level section it sits in; null for the page's own search text. */
   section: { id: string; label: string } | null;
@@ -266,6 +271,7 @@ export function pageCopySlots(state: ProjectState, pageId: string, editable: Cop
         const fields = Object.keys(schema.fields).filter((field) => editable(node.definitionId, prop, field));
         if (!fields.length) continue;
         const rows = (Array.isArray(placed) ? placed : Array.isArray(schema.default) ? schema.default : []) as ListItem[];
+        const pairs = itemLinkPairs(def, prop);
         rows.forEach((row, i) => {
           if (!row || typeof row !== 'object' || typeof row.id !== 'string') return;
           for (const field of fields) {
@@ -274,11 +280,19 @@ export function pageCopySlots(state: ProjectState, pageId: string, editable: Cop
             if (!kind) continue;
             const v = Object.hasOwn(row, field) ? row[field] : (fieldSchema as { default?: unknown }).default;
             if (isBinding(v)) continue;
+            // The contact a link beside these words opens, which the words may show but never change (copy-editor.ts).
+            const opens = pairs
+              .filter((p) => p.text === field)
+              .map((p) =>
+                contactInLink(Object.hasOwn(row, p.link) ? row[p.link] : (schema.fields[p.link] as { default?: unknown }).default)
+              )
+              .find((c) => c !== null);
             push({
               locator: { at: 'list-item', nodeId: node.id, prop, itemId: row.id, field },
               kind,
               label: label(`${label(schema.itemLabel, name)} ${i + 1}: ${label(fieldSchema.label, field)}`, field),
-              ...(fieldSchema.type === 'string' && fieldSchema.maxLength ? { maxLength: fieldSchema.maxLength } : {}),
+              ...textBounds(fieldSchema),
+              ...(opens && kind === 'text' ? { opens: contactKey(opens) } : {}),
               value: copyValue(kind, v)
             });
           }
@@ -313,7 +327,7 @@ export function pageCopySlots(state: ProjectState, pageId: string, editable: Cop
         locator: { at: 'prop', nodeId: node.id, prop },
         kind,
         label: name,
-        ...(schema.type === 'string' && schema.maxLength ? { maxLength: schema.maxLength } : {}),
+        ...textBounds(schema),
         value: copyValue(kind, effective(node, prop, schema))
       });
     }
@@ -331,6 +345,15 @@ export function pageCopySlots(state: ProjectState, pageId: string, editable: Cop
       section: null
     });
   return out;
+}
+
+/**
+ * How long a text property's copy may be and whether it keeps line breaks, as the engine stores it (values.ts
+ * scalarValue): its own limit or the default one, so the writer holds a field to the length the owner's Builder takes.
+ */
+function textBounds(schema: PropSchema | undefined): Pick<CopySlot, 'maxLength' | 'multiline'> {
+  if (schema?.type !== 'string') return {};
+  return { maxLength: schema.maxLength ?? DEFAULT_TEXT_MAX, ...(schema.multiline ? { multiline: true as const } : {}) };
 }
 
 /** What a property of this kind holds for a worksheet, or null when it is no copy. */
@@ -391,6 +414,8 @@ export async function extractPageCopyBrief(state: ProjectState, request: PageCop
       kind: slot.kind,
       label: slot.label,
       ...(slot.maxLength ? { maxLength: slot.maxLength } : {}),
+      ...(slot.multiline ? { multiline: true } : {}),
+      ...(slot.opens ? { opens: slot.opens } : {}),
       value: slot.value,
       locator: slot.locator
     } as CopyField);

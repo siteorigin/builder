@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { verifyGrantDevice } from '../../src/shared/editorial/bootstrap';
-import { SUBMISSION_BODY_SCHEMA, submissionProblem, type EntryBrief, type SubmissionBody } from '../../src/shared/editorial/briefs';
+import type { Brief } from '../../src/shared/editorial/briefs';
 import { fromBase64Url, toBase64Url } from '../../src/shared/editorial/bytes';
 import { decisionDigest, openDecision, recipientKeyId, sealSubmission, submissionDigest } from '../../src/shared/editorial/envelope';
 import { importHpkePrivateKey } from '../../src/shared/editorial/hpke';
@@ -20,6 +20,7 @@ import { signingKeyId } from '../../src/shared/editorial/signatures';
 import type { DecisionEnvelope } from '../../src/shared/editorial/wire';
 import { transient, type DeviceIdentity, type Failure, type MailboxClient } from './api';
 import { all, get, keepSealed, update, type DraftRecord, type GrantRecord, type SealedRecord, type SubmissionRecord } from './db';
+import { submissionBody, submissionTitle } from './drafts';
 
 /**
  * Sending a draft and following it afterwards. A draft revision is sealed once (sealSubmission makes a new submission
@@ -38,42 +39,6 @@ export function deviceIdentity(grant: GrantRecord): DeviceIdentity {
   return { grantId: grant.grantId, generation: grant.generation, deviceKeyId: grant.claim.deviceKeyId, device: grant.device };
 }
 
-/** The submission body a draft makes for its brief: the draft itself, the photos in order, and the note if any. */
-export function submissionBody(brief: EntryBrief, record: DraftRecord): SubmissionBody {
-  const note = record.note.trim();
-  return {
-    v: EDITORIAL_VERSION,
-    target: 'entry',
-    assignmentId: brief.assignmentId,
-    baseDigest: brief.baseDigest,
-    ...(note ? { note: record.note } : {}),
-    attachments: record.attachments.map(({ attachmentId, mediaType, name, bytes }) => ({ attachmentId, mediaType, name, bytes })),
-    draft: record.draft
-  };
-}
-
-/** One reason a draft cannot be sent yet: where in the draft (a path into the body, `draft` first) and why. */
-export interface DraftIssue {
-  path: readonly (string | number)[];
-  message: string;
-}
-
-/**
- * Why a draft cannot be sent as it stands, or nothing: the protocol's own schema and the brief's rules
- * (submissionProblem), exactly what sealing and every reader check, never a copy of them.
- */
-export function draftIssues(brief: EntryBrief, body: SubmissionBody): DraftIssue[] {
-  const parsed = SUBMISSION_BODY_SCHEMA.safeParse(body);
-  if (!parsed.success)
-    return parsed.error.issues.map((issue) => ({
-      path: issue.path.filter((p): p is string | number => typeof p !== 'symbol'),
-      message: issue.message
-    }));
-  const manifest = body.attachments.map((a) => ({ attachmentId: a.attachmentId, plainBytes: a.bytes }));
-  const problem = submissionProblem(brief, parsed.data, manifest as never);
-  return problem ? [{ path: [], message: problem }] : [];
-}
-
 /** Run `fn` holding a lock named `name` across this browser's tabs, or at once where the browser has no Web Locks. */
 async function locked<T>(name: string, fn: () => Promise<T>): Promise<T> {
   return navigator.locks ? navigator.locks.request(name, fn) : fn();
@@ -83,7 +48,7 @@ async function locked<T>(name: string, fn: () => Promise<T>): Promise<T> {
  * Seal a draft revision for the owner and its assignment's reviewers and store it, once: the same revision asked again
  * (a second click, another tab) gets the submission already sealed for it.
  */
-export async function sealDraft(grant: GrantRecord, brief: EntryBrief, draft: DraftRecord): Promise<SubmissionRecord> {
+export async function sealDraft(grant: GrantRecord, brief: Brief, draft: DraftRecord): Promise<SubmissionRecord> {
   return locked(`siteorigin-writer:seal:${draft.key}`, async () => {
     const sealedBefore = (await all('outbox', { name: 'grantKey', value: grant.key })).find(
       (s) => s.assignmentId === draft.assignmentId && s.revision === draft.revision
@@ -108,7 +73,7 @@ export async function sealDraft(grant: GrantRecord, brief: EntryBrief, draft: Dr
       grantKey: grant.key,
       assignmentId: draft.assignmentId,
       envelope: sealed.envelope,
-      title: draft.draft.title,
+      title: submissionTitle(brief, draft.draft),
       draft: draft.draft,
       note: draft.note,
       revision: draft.revision,

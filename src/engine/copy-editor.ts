@@ -33,7 +33,7 @@ import { cellSpans } from '@shared/table-cells';
 import { copyEditableField, copyEditorOperationProblem } from '@shared/live/copy-editor';
 import { formDestinationProps } from './form-destinations';
 import { guestDestinationChange } from './guest-edits';
-import { contactInLink, contactInText } from '@shared/contact-links';
+import { contactInLink, contactInText, contactKey } from '@shared/contact-links';
 import { keptField } from './business-details';
 import { placedItemIndex } from './install';
 import { itemLinkPairs } from './tree';
@@ -294,10 +294,6 @@ const sameExcept = (a: object, b: object, ...skip: string[]): boolean => {
 /** What a placement shows for a property: its own value, or its design's default. */
 const effective = (node: Extract<GraphNode, { kind: 'instance' }>, prop: string, schema: PropSchema): unknown =>
   Object.hasOwn(node.props, prop) ? node.props[prop] : schema.default;
-
-/** An address as written to compare, or a number as every digit it dials. */
-const contactKey = (c: NonNullable<ReturnType<typeof contactInText>>) =>
-  c.kind === 'email' ? c.address.toLowerCase() : c.digits.replace(/\D/g, '');
 
 const isRow = (v: unknown): v is ListItem =>
   !!v && typeof v === 'object' && !Array.isArray(v) && typeof (v as { id?: unknown }).id === 'string';

@@ -31,13 +31,16 @@ export function drawRun(el: HTMLElement, run: EditorialRun): void {
   links.set(el, held);
 }
 
-/** The run an element holds now, as the browser left it. Line breaks become spaces: a run is one line. */
+/**
+ * The run an element holds now, as the browser left it. A line break the run already held (a page's text may keep one
+ * inside a paragraph) stays, drawn as the text it is; the browser's own breaks are elements, read elsewhere.
+ */
 export function readRun(el: HTMLElement): EditorialRun {
   const held = links.get(el) ?? [];
   const spans: Span[] = [];
   const walk = (node: Node, format: Omit<Span, 'text'>) => {
     if (node.nodeType === Node.TEXT_NODE) {
-      spans.push({ ...format, text: (node.nodeValue ?? '').replace(/[\r\n]+/g, ' ') });
+      spans.push({ ...format, text: (node.nodeValue ?? '').replace(/\r\n?/g, '\n') });
       return;
     }
     if (!(node instanceof HTMLElement)) return;
