@@ -13,7 +13,7 @@ import { sampleFixtures } from '@pipeline/sample-content';
 import { constants as fsConstants, existsSync, promises as fs, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { SavedVersionPage, WebsiteStart, WordPressStart } from '@shared/api';
+import type { PackageSpot, PackageUsage, SavedVersionPage, WebsiteStart, WordPressStart } from '@shared/api';
 import type {
   ConflictChoice,
   CreateProjectOptions,
@@ -38,6 +38,7 @@ import type {
   Downloading,
   Unpacking
 } from '@shared/api';
+import { packageOf } from '../codecheck';
 import { HOSTING_PROVIDER_LABELS, type HostingProviderId } from '@shared/hosting';
 import type { ProjectState } from '@shared/types';
 import {
@@ -265,16 +266,28 @@ export interface HostToolsOptions {
   declareOnly?: boolean;
 }
 
-/** Why a package can't be removed: code components still import it, by name. */
-const packageInUse = (name: string, users: string[]): string =>
-  `“${name}” is still imported by ${
-    users.length === 1
-      ? `the code component “${users[0]}”`
-      : `${users.length} code components (${users
-          .slice(0, 3)
-          .map((u) => `“${u}”`)
-          .join(', ')}${users.length > 3 ? ', …' : ''})`
-  }. Remove the import from ${users.length === 1 ? 'it' : 'them'} first.`;
+/** Where a spot is, as the author knows the place: a code component by name, a script by its name, a file by its path. */
+const spotPlace = (s: PackageSpot): string =>
+  s.component ? `the code component “${s.component.name}”` : s.script ? `the “${s.script}” script in package.json` : s.file;
+
+/**
+ * Why a package can't be removed (#4633), or null when it can: the project's code or scripts still use it (each place
+ * named once, the first few listed), or the scan stopped short of all of it, so a use may be in what it didn't read.
+ */
+export function packageInUse(usage: PackageUsage): string | null {
+  const places = [...new Set(usage.spots.map(spotPlace))];
+  if (!places.length)
+    return usage.complete
+      ? null
+      : `Not all of the project’s code and scripts could be read to find where “${usage.name}” is used, and no direct use was found in what was read. Make sure nothing uses it, then remove it with npm in a terminal.`;
+  const shown = places.slice(0, 5);
+  const more = places.length - shown.length;
+  const list =
+    shown.length === 1
+      ? shown[0]
+      : `${shown.slice(0, -1).join(', ')}${more ? `, ${shown[shown.length - 1]}` : ` and ${shown[shown.length - 1]}`}`;
+  return `“${usage.name}” is still used by ${list}${more ? ` and ${more} more` : ''}. Remove ${places.length === 1 ? 'that use' : 'those uses'} first.`;
+}
 
 /** A file's text, or null when there is none; one that is there but can't be read throws. */
 const readStrict = (path: string): Promise<string | null> =>
@@ -3883,6 +3896,18 @@ export class ProjectLifecycle {
     return this.context.session === s && this.workspaceKey === opening ? { s } : { message: REGISTRY_CLOSED };
   }
 
+  /**
+   * Where the project open as `opening` uses the npm package `name` (#4633), found offline in its own files, while
+   * Developer mode is on; or why it can't be told. The answer is for the project it was asked in, never one opened since.
+   */
+  async packageUsage(opening: unknown, name: unknown): Promise<{ ok: true; usage: PackageUsage } | { ok: false; message: string }> {
+    if (typeof name !== 'string' || packageOf(name) !== name) return { ok: false, message: 'That is not the name of an npm package.' };
+    const at = await this.registryOpening(opening, false);
+    if ('message' in at) return { ok: false, message: at.message };
+    const usage = await at.s.packageUsage(name);
+    return this.context.session === at.s && this.workspaceKey === opening ? { ok: true, usage } : { ok: false, message: REGISTRY_CLOSED };
+  }
+
   /** Stop what Packages is asking the registry for `opening` (#4631): its answers are no longer wanted. */
   cancelPackageLookups(opening: unknown): void {
     for (const ask of this.registryAsks) if (ask.opening === opening) ask.abort.abort();
@@ -3975,8 +4000,8 @@ export class ProjectLifecycle {
       const asked = packageRequest(change, before['package.json']);
       if (!asked.ok) return asked;
       req = asked;
-      const users = req.verb === 'remove' ? await s.packageUsers(req.name) : [];
-      if (users.length) return stopped() ?? { ok: false, message: packageInUse(req.name, users) };
+      const inUse = req.verb === 'remove' ? packageInUse(await s.packageUsage(req.name)) : null;
+      if (inUse) return stopped() ?? { ok: false, message: inUse };
       if (before['package.json'] === null)
         return { ok: false, message: 'The project has no package.json, so it has no packages to change.' };
       // The project's own npm settings (its registry) decide what npm finds: settings it can't read are never taken for none.
@@ -4019,8 +4044,7 @@ export class ProjectLifecycle {
     if (files['package.json'] === before['package.json'] && files['package-lock.json'] === before['package-lock.json'])
       return { ok: true, message: `The project already has that version of “${req.name}”.` };
     const result = await this.commitPackageFiles(s, opening, before, npmrc, files, async () => {
-      const using = req.verb === 'remove' ? await s.packageUsers(req.name) : [];
-      return using.length ? packageInUse(req.name, using) : null;
+      return req.verb === 'remove' ? packageInUse(await s.packageUsage(req.name)) : null;
     });
     if (!result.ok) return result;
     const what =

@@ -158,6 +158,7 @@ vi.mock('../../src/main/runtime/manager', async () => {
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
+const { configHash: configHashOf } = await import('../../src/main/controller/shared');
 
 const starter = join(__dirname, '../../templates/sveltekit-brochure/files');
 const dirs: string[] = [];
@@ -434,8 +435,61 @@ describe('changing the project’s npm packages (#1480)', () => {
     release();
     expect(await removing).toEqual({
       ok: false,
-      message: '“zod” is still imported by the code component “Late”. Remove the import from it first.'
+      message: '“zod” is still used by the code component “Late”. Remove that use first.'
     });
+    expect(JSON.parse(read('package.json')).dependencies).toEqual({ zod: '4.1.0' });
+  });
+
+  it('refuses to remove a package an endpoint, a stylesheet or a script uses, naming each place (#4633)', async () => {
+    const { c, dir, opening, read } = await opened();
+    npm.answer = addZod;
+    expect((await c.changeProjectPackage({ add: 'zod@4.1.0' }, opening)).ok).toBe(true);
+    mkdirSync(join(dir, 'src/routes/api/orders'), { recursive: true });
+    writeFileSync(
+      join(dir, 'src/routes/api/orders/+server.ts'),
+      `import { z } from 'zod/mini';\nexport const GET = () => new Response(String(z));\n`
+    );
+    writeFileSync(join(dir, 'src/zod.css'), `@import 'zod/styles.css';\n`);
+    const pkg = JSON.parse(read('package.json'));
+    pkg.scripts.schema = 'zod --emit';
+    writeFileSync(join(dir, 'package.json'), `${JSON.stringify(pkg, null, '\t')}\n`);
+    settings.trusted.set(dir, await configHashOf(dir));
+    const r = await c.changeProjectPackage({ remove: 'zod' }, opening);
+    expect(r).toEqual({
+      ok: false,
+      message:
+        '“zod” is still used by the “schema” script in package.json, src/routes/api/orders/+server.ts and src/zod.css. Remove those uses first.'
+    });
+    expect(npm.runs).toHaveLength(1);
+    expect(JSON.parse(read('package.json')).dependencies).toEqual({ zod: '4.1.0' });
+    // Package Details is told each spot.
+    const usage = await c.packageUsage(opening, 'zod');
+    expect(usage).toMatchObject({ ok: true, usage: { name: 'zod', complete: true } });
+    expect(usage.ok && usage.usage.spots.map((s) => [s.file, s.line, s.kind, s.subpath])).toEqual([
+      ['package.json', expect.any(Number), 'script', null],
+      ['src/routes/api/orders/+server.ts', 1, 'import', 'mini'],
+      ['src/zod.css', 1, 'css', 'styles.css']
+    ]);
+    expect(await c.packageUsage('another-opening', 'zod')).toMatchObject({ ok: false });
+    expect(await c.packageUsage(opening, '../zod')).toMatchObject({ ok: false });
+  });
+
+  it('refuses a removal when a helper using the package is written while npm works it out (#4633)', async () => {
+    const { c, dir, opening, read } = await opened();
+    npm.answer = addZod;
+    expect((await c.changeProjectPackage({ add: 'zod@4.1.0' }, opening)).ok).toBe(true);
+    npm.answer = (files) => {
+      const p = JSON.parse(files['package.json']);
+      delete p.dependencies;
+      return { 'package.json': `${JSON.stringify(p, null, 2)}\n`, 'package-lock.json': files['package-lock.json'] };
+    };
+    let release = () => {};
+    npm.hold = new Promise<void>((r) => (release = r));
+    const removing = c.changeProjectPackage({ remove: 'zod' }, opening);
+    await until(() => npm.runs.length === 2);
+    writeFileSync(join(dir, 'src/lib/schema.js'), `export const s = await import('zod');\n`);
+    release();
+    expect(await removing).toEqual({ ok: false, message: '“zod” is still used by src/lib/schema.js. Remove that use first.' });
     expect(JSON.parse(read('package.json')).dependencies).toEqual({ zod: '4.1.0' });
   });
 
@@ -451,7 +505,7 @@ describe('changing the project’s npm packages (#1480)', () => {
       )
     ).toMatchObject({ ok: true });
     const r = await c.changeProjectPackage({ remove: 'zod' }, opening);
-    expect(r).toEqual({ ok: false, message: '“zod” is still imported by the code component “Schema”. Remove the import from it first.' });
+    expect(r).toEqual({ ok: false, message: '“zod” is still used by the code component “Schema”. Remove that use first.' });
     expect(npm.runs).toHaveLength(1);
     // Its import gone, it goes.
     const def = Object.values(c.session!.state.components).find((d) => d.name === 'Schema')!;
@@ -847,7 +901,8 @@ describe('the IPC of Packages (#4631)', () => {
     ['setPackageRegistryConsent', 'controller.setPackageRegistryConsent(opening, allowed)'],
     ['searchPackages', 'controller.searchPackages(opening, query)'],
     ['packageDetails', 'controller.packageDetails(opening, name, version)'],
-    ['cancelPackageLookups', 'controller.cancelPackageLookups(opening)']
+    ['cancelPackageLookups', 'controller.cancelPackageLookups(opening)'],
+    ['packageUsage', 'controller.packageUsage(opening, name)']
   ])('project.%s invokes its own channel, which the main process hands to the controller', (method, call) => {
     // The preload builds each method from the contract (#4566), so the method's own channel is the contract's.
     expect(IPC[`project:${method}` as IpcChannel].api).toBe(`project.${method}`);

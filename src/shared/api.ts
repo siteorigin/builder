@@ -1130,6 +1130,38 @@ export interface ProjectPackages {
   ownRegistry: boolean;
 }
 
+/**
+ * A place the project's own files use an npm package (#4633): an import in code (`import`, `export … from`, `import()`,
+ * `require()`), a stylesheet's `@import` or `@use`, or a command one of package.json's scripts runs.
+ */
+export interface PackageSpot {
+  /** The package used. */
+  name: string;
+  /** The part of the package imported (`mini` of `zod/mini`), or null for the package itself. */
+  subpath: string | null;
+  /** What was written there: the module imported, or the command a script runs. */
+  spec: string;
+  kind: 'import' | 'dynamic' | 'require' | 'css' | 'script';
+  /** The project-relative file, `package.json` for a script, a code component's own path for its code. */
+  file: string;
+  line: number;
+  column: number;
+  /** The code component whose code it is, when it is one's. */
+  component?: { id: string; name: string };
+  /** The script it is in, for a script's command. */
+  script?: string;
+}
+
+/**
+ * Where the project uses one package (#4633), as far as an offline scan of its files read. `complete` is false when
+ * the scan stopped at its bounds: no spot then never means the package is unused.
+ */
+export interface PackageUsage {
+  name: string;
+  spots: PackageSpot[];
+  complete: boolean;
+}
+
 /** A package the public npm registry found for a search (#4631), at its latest version. */
 export interface PackageSearchHit {
   name: string;
@@ -4201,6 +4233,11 @@ export interface BuilderApi {
     packageDetails(opening: string, name: string, version?: string): Promise<RegistryResult<PackageRegistryDetails>>;
     /** Stop what Packages is asking the registry for the project open as `opening` (#4631): its answers are no longer wanted. */
     cancelPackageLookups(opening: string): Promise<void>;
+    /**
+     * Where the project open as `opening` uses the npm package `name` (#4633), found offline in its code components,
+     * its own code files and package.json's scripts; or why it can't be told.
+     */
+    packageUsage(opening: string, name: string): Promise<{ ok: true; usage: PackageUsage } | { ok: false; message: string }>;
     readSource(definitionId: string): Promise<{ source: string; hash: string; path: string; editable: boolean }>;
     generatedSource(kind: 'component' | 'page', id: string): Promise<string>;
     restoreGenerated(path: string): Promise<void>;

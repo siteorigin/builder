@@ -1795,7 +1795,18 @@ export function Editor() {
       <RegionCapture />
       {modal?.kind === 'find' && <FindReplaceModal initial={modal.query} sample={modal.sample} replace={modal.replace} />}
       {modal?.kind === 'source' && <SourceModal definitionId={modal.definitionId} />}
-      {modal?.kind === 'code-workspace' && <CodeWorkspace start={modal.file ? { kind: 'file', path: modal.file } : undefined} />}
+      {modal?.kind === 'code-workspace' && (
+        <CodeWorkspace
+          start={
+            modal.component
+              ? { kind: 'component', definitionId: modal.component }
+              : modal.file
+                ? { kind: 'file', path: modal.file }
+                : undefined
+          }
+          at={modal.line ? { line: modal.line, column: modal.column } : undefined}
+        />
+      )}
       {modal?.kind === 'page-source' && <PageSourceModal pageId={modal.pageId} />}
       {modal?.kind === 'new-code' && <NewCodeComponentModal />}
       {modal?.kind === 'new-component' && <NewComponentModal />}

@@ -11,13 +11,15 @@ import {
   type ReactNode,
   type RefObject
 } from 'react';
-import { CircleAlert, CircleCheck, Code, FileCode2, FileText, ListPlus, Lock, Sparkles } from 'lucide-react';
+import { CircleAlert, CircleCheck, Code, FileCode2, FileText, ListPlus, Lock, PackagePlus, Sparkles } from 'lucide-react';
 import { applyOps, api, markDraft, setState, useStore, confirmDialog, warningsToast, clearWarningsToast } from '../store';
 import { CODE_DRAFT } from '../lib/pending';
 import { Field, Modal, Spinner, Tabs } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { insert } from '../lib/actions';
 import { prepareCodeForSave } from '../lib/code';
+import { useAddPackage, type AddPackage, type AddingPackage } from '../lib/add-package';
+import { missingPackageOf } from '@shared/code-workspace';
 import { CodeEditor, type CodeEditorHandle } from '../components/CodeEditor';
 import {
   PropSchemaEditor,
@@ -174,12 +176,15 @@ function SaveProblems({
   problems,
   onGoTo,
   focusRef,
-  heading = 'Not saved'
+  heading = 'Not saved',
+  addPackage
 }: {
   problems: string[];
   onGoTo: (line: number) => void;
   focusRef: RefObject<HTMLElement | null>;
   heading?: string;
+  /** Adds a package the code imports and the project lacks, from the problem that says so (#4633), in Developer mode. */
+  addPackage?: AddPackage;
 }) {
   const headId = useId();
   if (!problems.length) return null;
@@ -203,8 +208,9 @@ function SaveProblems({
         <ul className="code-problems-list">
           {faults.map((p, i) => {
             const at = /^Line (\d+): (.*)$/s.exec(p);
+            const missing = addPackage?.can ? missingPackageOf(p) : null;
             return (
-              <li key={i}>
+              <li key={i} className={missing ? 'code-problem-with-action' : undefined}>
                 {at ? (
                   <Tooltip label={`Go to line ${at[1]}`}>
                     <button type="button" className="code-problem" onClick={() => onGoTo(Number(at[1]))}>
@@ -216,6 +222,16 @@ function SaveProblems({
                   <span className="code-problem">
                     <span className="code-problem-text">{p}</span>
                   </span>
+                )}
+                {missing && addPackage && (
+                  <button
+                    type="button"
+                    className="btn btn-sm code-problem-action"
+                    aria-disabled={addPackage.adding?.working || undefined}
+                    onClick={() => void addPackage.add(missing)}
+                  >
+                    <PackagePlus aria-hidden="true" /> Add “{missing}”
+                  </button>
                 )}
               </li>
             );
@@ -229,6 +245,20 @@ function SaveProblems({
         </p>
       ))}
     </section>
+  );
+}
+
+/** A package being added from a problem, or what came of it, said aloud too. */
+function AddingPackageLine({ adding }: { adding: AddingPackage }) {
+  const text = adding.working
+    ? `Adding “${adding.name}”… The website tools are set up again for it, which can take a minute.`
+    : adding.ok
+      ? (adding.message ?? `Added “${adding.name}”.`)
+      : (adding.message ?? 'Nothing was changed.');
+  return (
+    <p className={`code-problems-adding${!adding.working && !adding.ok ? ' failed' : ''}`} role="status">
+      {adding.working && <Spinner decorative />} {text}
+    </p>
   );
 }
 
@@ -376,7 +406,7 @@ export function ComponentSourceEditor({
   /** Told whether the source has edits not saved yet, which a preview of the saved component does not show. */
   onCodeDirty?: (dirty: boolean) => void;
   /** A line to go to (a check's problem), asked for again with each new `at`. */
-  reveal?: { line: number; at: number } | null;
+  reveal?: { line: number; column?: number; at: number } | null;
 }) {
   const def = useStore((s) => s.snapshot?.state.components[definitionId]);
   const developer = useStore((s) => !!s.settings?.developerMode);
@@ -418,6 +448,11 @@ export function ComponentSourceEditor({
   // What the code took from $props() when the live check last reported on it, and the code it read.
   const [taken, setTaken] = useState<{ source: string; props: CodePropsTaken | null } | null>(null);
   const editor = useRef<CodeEditorHandle | null>(null);
+  // The problems an added package settles go, and the code is checked again with it.
+  const addPackage = useAddPackage((name) => {
+    setErrors((e) => e.filter((p) => missingPackageOf(p) !== name));
+    editor.current?.recheck();
+  });
   const body = useRef<HTMLDivElement>(null);
   const problemsList = useRef<HTMLElement | null>(null);
   // A discard prompt still open: a save waits for its answer before it writes anything.
@@ -519,10 +554,11 @@ export function ComponentSourceEditor({
   useEffect(() => () => toldCode.current?.(false), []);
   // A line asked for (a check's problem), gone to once the source is read. Declared before the removed-component
   // early return, so the hooks run in the same order either way.
-  const revealTo = useRef<((line: number) => void) | null>(null);
+  const revealTo = useRef<((line: number, column?: number) => void) | null>(null);
   const loaded = !!src;
   useEffect(() => {
-    if (reveal && loaded) revealTo.current?.(reveal.line);
+    // The editor counts columns from 0, a spot from 1.
+    if (reveal && loaded) revealTo.current?.(reveal.line, reveal.column ? reveal.column - 1 : undefined);
   }, [reveal?.at, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   // Leaving the project (closing the window, quitting) asks about unsaved code, as closing this editor does.
   const unsavedCode = !!src?.editable && dirty;
@@ -634,9 +670,9 @@ export function ComponentSourceEditor({
     commitField() ? void setTimeout(() => latest.current.leave(then, closing)) : leaveNow(then, closing);
   const requestClose = () => requestLeave(() => setState({ modal: null }), true);
   leave.current = (then) => requestLeave(then);
-  const goToLine = (line: number) => {
+  const goToLine = (line: number, column?: number) => {
     setTab('source');
-    setTimeout(() => editor.current?.goTo(line));
+    setTimeout(() => editor.current?.goTo(line, column));
   };
   revealTo.current = goToLine;
   const changeCode = (v: string) => {
@@ -927,6 +963,7 @@ export function ComponentSourceEditor({
                     onChecking={setLiveChecking}
                     onProps={(props, checked) => setTaken({ source: checked, props })}
                     problemsShown={errors.some((p) => /^Line \d+:/.test(p))}
+                    onAddPackage={addPackage.can ? (name) => void addPackage.add(name) : undefined}
                     manifest={manifest}
                     handle={editor}
                   />
@@ -1035,7 +1072,8 @@ export function ComponentSourceEditor({
           />
         )}
         {aiFix.offer && src?.editable && <AiFixOffer offer={aiFix.offer} disabled={saving} onUse={takeFix} onDismiss={aiFix.dismiss} />}
-        <SaveProblems problems={errors} onGoTo={goToLine} focusRef={problemsList} />
+        <SaveProblems problems={errors} onGoTo={goToLine} focusRef={problemsList} addPackage={addPackage} />
+        {addPackage.adding && <AddingPackageLine adding={addPackage.adding} />}
         <span className="sr-only" role="status">
           {refusal(errors)}
         </span>
@@ -1260,6 +1298,11 @@ export function NewCodeComponentModal() {
   const [saving, setSaving] = useState(false);
   const [writing, setWriting] = useState(false);
   const editor = useRef<CodeEditorHandle | null>(null);
+  // The problems an added package settles go, and the code is checked again with it.
+  const addPackage = useAddPackage((name) => {
+    setErrors((e) => e.filter((p) => missingPackageOf(p) !== name));
+    editor.current?.recheck();
+  });
   const nameInput = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const problemsList = useRef<HTMLElement | null>(null);
@@ -1501,6 +1544,7 @@ export function NewCodeComponentModal() {
                   onChecking={setLiveChecking}
                   onProps={(props, checked) => setTaken({ source: checked, props })}
                   problemsShown={errors.some((p) => /^Line \d+:/.test(p))}
+                  onAddPackage={addPackage.can ? (name) => void addPackage.add(name) : undefined}
                   manifest={manifest}
                   handle={editor}
                 />
@@ -1546,7 +1590,8 @@ export function NewCodeComponentModal() {
           }}
         />
         {aiFix.offer && <AiFixOffer offer={aiFix.offer} disabled={saving} onUse={takeFix} onDismiss={aiFix.dismiss} />}
-        <SaveProblems problems={errors} onGoTo={goToLine} focusRef={problemsList} heading="Not created" />
+        <SaveProblems problems={errors} onGoTo={goToLine} focusRef={problemsList} heading="Not created" addPackage={addPackage} />
+        {addPackage.adding && <AddingPackageLine adding={addPackage.adding} />}
         <span className="sr-only" role="status">
           {refusal(errors, 'Not created')}
         </span>

@@ -150,7 +150,9 @@ export type CodeFileChange =
     };
 
 /** What the developer's own code editor opens: a project code file, a code component's file, or the project's folder. */
-export type EditorTarget = { kind: 'file'; path: string } | { kind: 'component'; definitionId: string } | { kind: 'project' };
+/** What is handed to the developer's code editor: a file, a code component, the project's folder, or its package.json (#4633). */
+export type EditorTarget =
+  { kind: 'file'; path: string } | { kind: 'component'; definitionId: string } | { kind: 'project' } | { kind: 'manifest' };
 
 /** The code editor the app hands files to: the system's default app for each file, or one the developer chose. */
 export type ExternalEditor = { kind: 'system' } | { kind: 'app'; path: string; name: string };
@@ -201,4 +203,13 @@ export interface PreviewLogLine {
   level: 'info' | 'warn' | 'error';
   message: string;
   time: number;
+}
+
+/**
+ * The npm package a code check's problem says the project lacks (`"chart.js/auto" is part of "chart.js", which is not
+ * a package this project has`), or null for any other problem: the one a Developer-mode quick action adds (#4633).
+ */
+export function missingPackageOf(message: string): string | null {
+  const m = /(?:^|: )"([^"]+)" is (?:part of "([^"]+)", which is )?not a package this project has\./.exec(message);
+  return m ? (m[2] ?? m[1]) : null;
 }

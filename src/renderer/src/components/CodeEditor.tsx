@@ -22,7 +22,7 @@ import { svelte } from '@replit/codemirror-lang-svelte';
 import { javascript } from '@codemirror/lang-javascript';
 import { css } from '@codemirror/lang-css';
 import type { Extension, Text as DocText } from '@codemirror/state';
-import type { CodeLanguage } from '@shared/code-workspace';
+import { missingPackageOf, type CodeLanguage } from '@shared/code-workspace';
 import { MAX_CODE_INTEL_TEXT } from '@shared/code-intel';
 import { CircleAlert, CircleCheck, Lock, TriangleAlert, WrapText } from 'lucide-react';
 import type { CodePropsTaken, SourceManifest } from '@shared/api';
@@ -247,6 +247,8 @@ export interface CodeEditorHandle {
   focus: () => void;
   /** True while the live check has not yet reported on the text as it stands, so its last count is stale. */
   checking: () => boolean;
+  /** Check the text again now, though it hasn't changed: what it is checked against has (a package added). */
+  recheck: () => void;
 }
 
 /** A finding a check reports: line from 1, column from 0. */
@@ -336,6 +338,7 @@ export function CodeEditor({
   onChecking,
   onProps,
   problemsShown,
+  onAddPackage,
   manifest,
   handle,
   language = 'svelte',
@@ -363,6 +366,11 @@ export function CodeEditor({
   onProps?: (taken: CodePropsTaken | null, source: string) => void;
   /** A list of the problems is on screen below the editor, so the strip keeps to the count. */
   problemsShown?: boolean;
+  /**
+   * Adds a package the code imports and the project lacks (#4633): given, each such problem's mark offers to add it,
+   * in Developer mode.
+   */
+  onAddPackage?: (name: string) => void;
   /** The manifest the code is checked against, as edited: a change checks the code again. */
   manifest?: SourceManifest;
   handle?: MutableRefObject<CodeEditorHandle | null>;
@@ -405,6 +413,10 @@ export function CodeEditor({
   const manifestKey = `${manifest ? JSON.stringify(manifest) : ''}\u0000${checkKey}`;
   const heldKey = useRef(manifestKey);
   heldKey.current = manifestKey;
+  // Counts each check asked for again with the text unchanged (recheck): an answer to one before it is old news.
+  const rechecks = useRef(0);
+  /** What a check holds the text to, as it stands now: the manifest, and which recheck it is. */
+  const checkFor = () => `${heldKey.current}#${rechecks.current}`;
   // The marks last put on the text, with the text and key they were found for. A check that reports late, for a key
   // since changed, keeps them: CodeMirror shows whatever a run returns on the same text, so an empty answer would
   // wipe the marks a later run already put there.
@@ -418,8 +430,8 @@ export function CodeEditor({
   const pending = useRef(live);
   const lastJump = useRef(-1);
   const found = useRef<Problem[]>([]);
-  const callbacks = useRef({ onChange, onSave, onErrorCount, onChecking, onProps });
-  callbacks.current = { onChange, onSave, onErrorCount, onChecking, onProps };
+  const callbacks = useRef({ onChange, onSave, onErrorCount, onChecking, onProps, onAddPackage });
+  callbacks.current = { onChange, onSave, onErrorCount, onChecking, onProps, onAddPackage };
   const hintId = useId();
   const [pos, setPos] = useState({ line: 1, column: 1, lines: value.split('\n').length });
   const [selecting, setSelecting] = useState(false);
@@ -449,7 +461,13 @@ export function CodeEditor({
     v.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) });
     v.focus();
   };
-  if (handle) handle.current = { goTo, focus: () => view.current?.focus(), checking: () => pending.current };
+  const recheck = () => {
+    if (!view.current) return;
+    rechecks.current++;
+    view.current.dispatch({ annotations: manifestChanged.of(true) });
+    forceLinting(view.current);
+  };
+  if (handle) handle.current = { goTo, focus: () => view.current?.focus(), checking: () => pending.current, recheck };
   found.current = lint.items;
   /** F8 and Shift+F8 walk the findings exactly as the strip's jump does. */
   const step = (forward: boolean) => {
@@ -475,15 +493,14 @@ export function CodeEditor({
     /** Set when this view is put away (read-only switched, code intelligence turned on or off): its late runs say nothing. */
     let retired = false;
     /** What a run that reported late returns: the marks already found for this text as things stand, if any. */
-    const keep = (doc: DocText) =>
-      marked.current.doc?.eq(doc) && marked.current.key === heldKey.current ? marked.current.diagnostics : [];
+    const keep = (doc: DocText) => (marked.current.doc?.eq(doc) && marked.current.key === checkFor() ? marked.current.diagnostics : []);
     const svelteLint = linter(
       async (v) => {
         const doc = v.state.doc;
         let found: Placed[] = [];
         let taken: CodePropsTaken | null = null;
         let failed: Lint['failed'] | null = null;
-        const asked = heldKey.current;
+        const asked = checkFor();
         const own = checker.current;
         const ask = own ? undefined : asker.current;
         try {
@@ -514,7 +531,7 @@ export function CodeEditor({
         // The view that asked is gone; the one that replaced it checks for itself.
         if (retired) return [];
         if (failed) {
-          if (asked !== heldKey.current) return keep(doc);
+          if (asked !== checkFor()) return keep(doc);
           // The check itself failed: say nothing about the code rather than leave "Checking" on screen.
           if (doc === v.state.doc) {
             marked.current = { doc, key: asked, diagnostics: [] };
@@ -527,13 +544,16 @@ export function CodeEditor({
         }
         // The text or the manifest moved on while this ran; the next run reports on it. (The same text typed back is
         // another document: CodeMirror would not mark this run's findings in it, so the strip does not count them.)
-        if (doc !== v.state.doc || asked !== heldKey.current) return keep(doc);
+        if (doc !== v.state.doc || asked !== checkFor()) return keep(doc);
         const diagnostics = found.map((d): Diagnostic => ({
           from: d.from,
           to: d.to,
           severity: d.severity,
           message: d.message,
-          renderMessage: diagnosticMessage(d.severity, doc.lineAt(d.from).number, d.message)
+          renderMessage: diagnosticMessage(d.severity, doc.lineAt(d.from).number, d.message),
+          ...(callbacks.current.onAddPackage && missingPackageOf(d.message)
+            ? { actions: [{ name: `Add “${missingPackageOf(d.message)}”`, apply: () => callbacks.current.onAddPackage?.(missingPackageOf(d.message) as string) }] }
+            : {})
         }));
         const items = found
           .map((d): Problem => ({ line: d.line, column: d.column, message: d.message, severity: d.severity }))

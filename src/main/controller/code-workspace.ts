@@ -250,7 +250,12 @@ export class CodeWorkspace {
     const epoch = this.codeEpoch;
     let abs: string;
     if (t?.kind === 'project') abs = s.dir;
-    else if (t?.kind === 'file') {
+    else if (t?.kind === 'manifest') {
+      // package.json, where a script that uses a package is (#4633): the project's own file, never through a link.
+      const found = await projectFile(s.dir, 'package.json');
+      if (!found.ok) return { ok: false, message: found.message };
+      abs = found.abs;
+    } else if (t?.kind === 'file') {
       const found = await codeFilePath(s.dir, t.path, s.appWrites());
       if (!found.ok) return { ok: false, message: found.message };
       abs = found.abs;

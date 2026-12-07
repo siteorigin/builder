@@ -178,7 +178,7 @@ describe('listCodeFiles when src/ is a link', () => {
     const outside = project({ 'src/lib/elsewhere.js': 'x\n' });
     const dir = project({ 'package.json': '{}' });
     symlinkSync(join(outside, 'src'), join(dir, 'src'));
-    expect(await listCodeFiles(dir, none)).toEqual({ files: [], truncated: false });
+    expect(await listCodeFiles(dir, none)).toEqual({ files: [], truncated: false, partial: false });
     expect(await readCodeFile(dir, 'src/lib/elsewhere.js', none)).toMatchObject({ ok: false, reason: 'refused' });
   });
 });

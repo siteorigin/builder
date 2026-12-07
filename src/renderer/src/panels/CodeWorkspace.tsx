@@ -91,7 +91,10 @@ const changeResult = (r: unknown, fallback: string): CodeFileChange => {
 /** Where a deleted file goes, as the system names it. */
 const trashName = () => (api.platform === 'win32' ? 'Recycle Bin' : 'Trash');
 
-export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
+/** Where in a file to open the workspace: a line, and a column on it, each from 1. */
+export type WorkspaceSpot = { line: number; column?: number };
+
+export function CodeWorkspace({ start, at: startAt }: { start?: WorkspaceFile; at?: WorkspaceSpot }) {
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   const components = useStore((s) => s.snapshot?.state.components);
   const projectReadOnly = useStore((s) => s.snapshot?.readOnly?.reason ?? null);
@@ -153,7 +156,9 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
   // Where the page preview is, kept while the pane is put away and brought back.
   const previewAt = useRef<string | null>(null);
   // A line to go to in the open file (a check's problem), asked for again with each new `at`.
-  const [reveal, setReveal] = useState<{ file: WorkspaceFile; line: number; at: number } | null>(null);
+  const [reveal, setReveal] = useState<{ file: WorkspaceFile; line: number; column?: number; at: number } | null>(() =>
+    start && startAt ? { file: start, line: startAt.line, column: startAt.column, at: Date.now() } : null
+  );
   // The defaults the open component's Properties tab has edited and not saved yet, which its preview shows (#3152).
   const [draftDefaults, setDraftDefaults] = useState<{ definitionId: string; defaults: Record<string, unknown> } | null>(null);
   const leave: LeaveGuard = useRef(null);
@@ -372,7 +377,7 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
   let editor: ReactElement;
   // Which version the preview (and an endpoint's tester) runs, when it is not the one on screen.
   const staleLabel = !open ? null : diskNewer ? 'Newer version on disk' : codeDirty ? 'Last saved version' : null;
-  const revealHere = reveal && sameFile(reveal.file, open) ? { line: reveal.line, at: reveal.at } : null;
+  const revealHere = reveal && sameFile(reveal.file, open) ? { line: reveal.line, column: reveal.column, at: reveal.at } : null;
   const canNew = !projectReadOnly && !!files?.ok && !files.readOnly;
   if (open?.kind === 'component') {
     const definitionId = open.definitionId;
@@ -1058,7 +1063,7 @@ function ProjectFileEditor({
   /** The file changed on disk under a clean editor, which shows the new version: the checks' runs are older. */
   onChanged?: () => void;
   /** A line to go to (a check's problem), asked for again with each new `at`. */
-  reveal?: { line: number; at: number } | null;
+  reveal?: { line: number; column?: number; at: number } | null;
 }) {
   const [file, setFile] = useState<Extract<CodeFileRead, { ok: true }> | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -1158,7 +1163,8 @@ function ProjectFileEditor({
   useEffect(() => () => toldNewer.current?.(false), []);
   const loaded = !!file;
   useEffect(() => {
-    if (reveal && loaded) setTimeout(() => editor.current?.goTo(reveal.line));
+    // The editor counts columns from 0, a spot from 1; with no column, it goes where the line's first problem is.
+    if (reveal && loaded) setTimeout(() => editor.current?.goTo(reveal.line, reveal.column ? reveal.column - 1 : undefined));
   }, [reveal?.at, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   const fileText = newer?.text ?? file?.text;
   useEffect(() => {

@@ -489,6 +489,7 @@ export const IPC = {
   'project:searchPackages': ch('project.searchPackages', str, str),
   'project:packageDetails': ch('project.packageDetails', str, str, opt(str)),
   'project:cancelPackageLookups': ch('project.cancelPackageLookups', str),
+  'project:packageUsage': ch('project.packageUsage', str, str),
   'project:codeIntel': ch('project.codeIntel', str, obj),
   'project:convertImage': ch(
     'project.convertImage',

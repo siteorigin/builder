@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { checkSvelteSource, declaredPackages, importedPackages, packagesUsed, type CheckOptions } from '../../src/main/codecheck';
-import { MAX_COMPONENT_SOURCE } from '@shared/code-workspace';
+import { MAX_COMPONENT_SOURCE, missingPackageOf } from '@shared/code-workspace';
 import { listThemes } from '@catalogue/index';
 import { fixComponentSource } from '@agent/fixer';
 import type { AgentModelAdapter, ModelEvent } from '@agent/types';
@@ -485,6 +485,13 @@ describe('syntax-tree code checks', () => {
     expect((await check('chart.js/auto'))[0].message).toBe(
       '"chart.js/auto" is part of "chart.js", which is not a package this project has. Add it under Packages in Project health, then import it.'
     );
+    // Each names the package a Developer-mode quick action adds (#4633), the whole package for a part of one, also as a
+    // save lists it ("Line 2: …"); no other problem names one.
+    expect(missingPackageOf((await check('@scope/charts-x/dist/a.css'))[0].message)).toBe('@scope/charts-x');
+    expect(missingPackageOf((await check('chart.js/auto'))[0].message)).toBe('chart.js');
+    expect(missingPackageOf(`Line 2: ${(await check('canvas-confetti'))[0].message}`)).toBe('canvas-confetti');
+    expect(missingPackageOf((await check('zod', { strict: true }))[0].message)).toBeNull();
+    expect(missingPackageOf((await check('node:fs'))[0].message)).toBeNull();
     // A path that climbs out of a declared package, a builtin and a URL are no packages at all.
     for (const spec of ['zod/../vite', 'zod//x', 'node:fs', 'https://esm.sh/zod', '@scope'])
       expect((await check(spec))[0].message).toMatch(/is not available in this project/);

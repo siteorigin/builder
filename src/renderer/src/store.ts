@@ -212,7 +212,11 @@ export type Modal =
     }
   | { kind: 'export'; section?: 'review'; tab?: PublishTab; /** What it opens at, from Publish changes (#2650). */ focus?: PublishFocus }
   | { kind: 'source'; definitionId: string }
-  | { kind: 'code-workspace'; file?: string }
+  /**
+   * The code workspace, opened at one of the project's own files (`file`) or a code component (`component`, its
+   * definition ID), at `line` and `column` (each from 1) when given: a package's use in Packages (#4633).
+   */
+  | { kind: 'code-workspace'; file?: string; component?: string; line?: number; column?: number }
   | { kind: 'page-source'; pageId: string }
   | { kind: 'cmdk' }
   | { kind: 'find'; query?: string; sample?: SampleContactKind; replace?: boolean }
