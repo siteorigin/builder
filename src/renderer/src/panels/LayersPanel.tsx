@@ -54,6 +54,7 @@ import { showsPart } from '@shared/page-shell';
 import { collectionLanguage, pageLanguage, siteLanguage } from '@shared/languages';
 import { shownShellRoots } from '@shared/shell-languages';
 import { scopeForWidth } from '@shared/styles';
+import { canvasCommandKey } from '@shared/shortcuts';
 import { resolveEntrance } from '@engine/entrance';
 import { childLists, codeTakesOverrides, displayName, findParent, subtreeIds } from '@engine/tree';
 import {
