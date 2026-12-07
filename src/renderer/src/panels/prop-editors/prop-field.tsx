@@ -14,7 +14,7 @@ import {
   type FieldAction,
   type LinkPairs,
   type ListFill,
-  type ListItemNote,
+  type ListItemNotes,
   type ListOp,
   type ListOrder,
   type ListReveal,
@@ -84,7 +84,7 @@ function PropFieldBody({
   /** For a scalar: what to say under it in place of the schema's description. */
   hint?: ReactNode;
   /** For a list: what to say about each item, such as the key a form field is sent under. */
-  annotate?: (item: ListItem, index: number) => ListItemNote | undefined;
+  annotate?: (item: ListItem, index: number) => ListItemNotes | undefined;
   /** For a list: the fields of an item that do nothing for it (a form field's choices while it asks for text). */
   hiddenFields?: (item: ListItem) => readonly string[];
   /** For a list: what shows in place of one field's editor of an item (`editor`), such as where a form question's choices come from. */

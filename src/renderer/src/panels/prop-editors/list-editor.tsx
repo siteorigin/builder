@@ -38,7 +38,7 @@ import {
   MOVE_PENDING_MS,
   type LinkPairs,
   type ListFill,
-  type ListItemNote,
+  type ListItemNotes,
   type ListOp,
   type ListOrder,
   type ListReveal,
@@ -150,7 +150,7 @@ export function ListEditor({
   itemAlive?: (itemId: string, field: string) => () => boolean;
   state: ProjectState;
   openItem?: ListReveal;
-  annotate?: (item: ListItem, index: number) => ListItemNote | undefined;
+  annotate?: (item: ListItem, index: number) => ListItemNotes | undefined;
   hiddenFields?: (item: ListItem) => readonly string[];
   itemField?: (item: ListItem, field: string, editor: ReactNode) => ReactNode;
   linkPairs?: LinkPairs;
@@ -595,7 +595,8 @@ export function ListEditor({
           </>
         )}
         {items.map((it, i) => {
-          const note = annotate?.(it, i);
+          const notes = annotate?.(it, i);
+          const noteOf = (field: string) => notes?.fields.find((n) => n.field === field);
           const thumb = imageOf(it);
           const title = titleOf(it, i);
           // A row with nothing to name it by says so, rather than passing its place in the list off as a title.
@@ -620,7 +621,7 @@ export function ListEditor({
           const caution = mismatch
             ? `${/^mailto:/i.test(mismatch.opens) ? 'Link emails' : /^tel:/i.test(mismatch.opens) ? 'Link calls' : 'Link opens'} ${mismatch.opens.replace(/^(mailto|tel):/i, '')}.`
             : undefined;
-          const problem = refusedHere ?? note?.error;
+          const problem = refusedHere ?? notes?.fields.find((n) => n.error)?.error;
           const flag = problem ?? caution ?? incomplete;
           // What the closed row says under its name, in words: red as its field says it once open, amber for a caution.
           const says = [
@@ -691,6 +692,12 @@ export function ListEditor({
                       <span className="list-editor-meta list-editor-excerpt">
                         <span className="sr-only">, </span>
                         {excerpt}
+                      </span>
+                    )}
+                    {notes?.meta && (
+                      <span className="list-editor-meta">
+                        <span className="sr-only">, </span>
+                        {notes.meta}
                       </span>
                     )}
                     {/* Read once, as the row's description (below); seen here while the row is closed. */}
@@ -805,6 +812,7 @@ export function ListEditor({
                       groups={fieldsOf(it)}
                       render={({ key, schema: fs, label }) => {
                         const teaser = teaserFieldNote(state, schema, it, key);
+                        const note = noteOf(key);
                         const editor = (
                           <FieldHome key={key} part={`item:${it.id}:${key}`} alive={itemAlive?.(it.id, key)}>
                             <ScalarField
@@ -814,10 +822,19 @@ export function ListEditor({
                               onChange={(v, edit) => L({ kind: 'field', itemId: it.id, field: key, value: v, edit })}
                               read={read && (() => readItemField(read(), it.id, key))}
                               state={state}
-                              hint={note?.field === key ? note.hint : teaser?.hint}
+                              hint={
+                                // A page card's picture says where it comes from, and then that it has a focus point of its own.
+                                note?.hint && teaser?.hint ? (
+                                  <>
+                                    {teaser.hint} {note.hint}
+                                  </>
+                                ) : (
+                                  (note?.hint ?? teaser?.hint)
+                                )
+                              }
                               placeholder={teaser?.placeholder}
-                              error={refused?.({ itemId: it.id, field: key }) ?? (note?.field === key ? note.error : undefined)}
-                              action={note?.field === key ? note.action : undefined}
+                              error={refused?.({ itemId: it.id, field: key }) ?? note?.error}
+                              action={note?.action}
                               onLive={fs.type === 'string' ? reveal.typed(key) : undefined}
                               onRevert={fs.type === 'string' ? reveal.reverted(key) : undefined}
                               notedBy={
