@@ -167,6 +167,14 @@ const WORDS = (n: number) => String.raw`(?:(?!\b(?:and|then|but|or|without|not|n
  */
 const OPENS = String.raw`^(?:(?:please|also|now|next|finally|so|then|and|just|go\s+ahead\s+and|(?:can|could|would|will)\s+you)\s+)*`;
 
+/**
+ * Where notes to be turned into tasks are: a few words, never another task or the brief. Word by word, so a long run of
+ * spaces is never read over and over.
+ */
+export const NOTES_PLACE = String.raw`(?:\s+(?:on|from|for)(?:\s+(?!(?:tasks?|to-?dos?|brief|into|to)\b)[\w@'’-]+){1,6})?`;
+/** The project's notes, by the words that never make them another kind ("release notes", "the task's notes"). */
+const PROJECT_NOTES = String.raw`(?:(?:all|each|both)\s+(?:of\s+)?)?(?:(?:my|our|the|these|those)\s+)?(?:(?:open|unresolved|outstanding|remaining|pinned|feedback|review|client|guest|reviewer|viewer|new|latest|two|three|\d+)\s+)*notes?\b`;
+
 const ACTION_PATTERNS: Record<TaskAction, RegExp[]> = {
   add: [
     // "add everything still needed before launch to the project to-do list"
@@ -177,6 +185,11 @@ const ACTION_PATTERNS: Record<TaskAction, RegExp[]> = {
     // "add to-do items for any placeholders", "create a task to replace the quotes"
     new RegExp(
       String.raw`${OPENS}(?:add|create|make|write|log|record|file|open|raise|start)\s+(?:(?:a|an|one|two|three|four|five|some|new|more|separate|\d+)\s+)*${ITEM}`,
+      'i'
+    ),
+    // "turn my open notes into tasks" (#4031)
+    new RegExp(
+      String.raw`${OPENS}(?:turn|convert)\s+${PROJECT_NOTES}${NOTES_PLACE}\s+(?:in)?to\s+(?:(?:a|an|new|separate|project)\s+)*(?:${ITEM}|(?:to[-\s]?do|task)\s+list\b${NOT_A_TASK})`,
       'i'
     )
   ],
@@ -229,6 +242,11 @@ const NOT = String.raw`\b(?:don['’]?t|do\s+not|never|no\s+need\s+to|instead\s+
 const VETOES = Object.fromEntries(
   TASK_ACTIONS.map((a) => [a, new RegExp(String.raw`${NOT}\s+(?:[^\s.!?]+\s+){0,2}?(?:${VERBS[a]})\w*`, 'i')])
 ) as Record<TaskAction, RegExp>;
+/** Turning notes into tasks, taken back: "don't convert them yet". */
+const NO_CONVERSION = new RegExp(
+  String.raw`\b(?:don['’]?t|do\s+not|never)\s+(?:turn|convert)\w*\s+(?:them|these|those|any|${PROJECT_NOTES})`,
+  'i'
+);
 /** Mentions the list or a task: what a message about it names. */
 const ABOUT_TASKS = new RegExp(String.raw`\b${LIST}|\b${ITEM}|\btasks?\b(?=['’]|\s+notes?\b)`, 'i');
 /** Asked how to, whether to, or what would happen: a question for the author, not a change. */
@@ -245,7 +263,7 @@ const JOINT = /(\s*[,;:]\s*(?:(?:and|then|but)\s+)?|\s+\b(?:and|then|but)\b\s+)/
  * in them ('We'll remove all tasks'), backticks, fenced blocks (``` or ~~~) and quoted lines (> …). Each is replaced by
  * as many characters, so a sentence masked this way divides where the sentence itself does.
  */
-function masked(text: string): string {
+export function masked(text: string): string {
   const blank = (m: string) => m.replace(/[^\n]/g, 'Q');
   return text
     .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, blank)
@@ -299,7 +317,7 @@ export function taskWriteIntent(text: string): TaskWriteAllowance | null {
   if (!about) return null;
   const found = new Set<TaskAction>();
   for (const c of clauseSpans(plain)) for (const a of clauseAsks(c.text, about)) found.add(a);
-  const actions = TASK_ACTIONS.filter((a) => found.has(a) && !VETOES[a].test(plain));
+  const actions = TASK_ACTIONS.filter((a) => found.has(a) && !VETOES[a].test(plain) && !(a === 'add' && NO_CONVERSION.test(plain)));
   return actions.length ? { actions } : null;
 }
 

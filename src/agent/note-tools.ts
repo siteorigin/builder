@@ -17,6 +17,7 @@ import { entryRoute } from '@shared/collections';
 import { findSectionToOpen } from './editor-nav';
 import { toolError, type ToolOutcome } from './result';
 import { selectionRoots, type Authority } from './scope';
+import { masked, NOTES_PLACE } from './task-tools';
 
 export const NOTE_TOOLS = ['list_notes', 'pin_note', 'resolve_notes'] as const;
 export type NoteToolName = (typeof NOTE_TOOLS)[number];
@@ -87,6 +88,52 @@ const NOTES_NAMED = new RegExp(
     String.raw`|\b(?:open|unresolved|resolved|outstanding|remaining)\s+notes?\b|\bnotes?\s+(?:popover|checklist)\b|\bnotes?\s+ID\b`,
   'iu'
 );
+/**
+ * The notes by a bare word, as an author says it (#4031): "my notes", "the notes". Any other word before "notes" says
+ * they are another kind ("release notes", "the task's notes", "my working notes").
+ */
+const THE_NOTES = String.raw`(?:(?:all|each|both)\s+(?:of\s+)?)?(?:my|our|the|these|those)\s+(?:(?:new|latest|two|three|\d+)\s+)?notes`;
+/** The page they are on: "on this page", "on the About page", "on Home". */
+const ON_PAGE = String.raw`(?:on|for)\s+(?:(?:this|that|the|my|our)\s+(?:(?!(?:brief|tasks?|to-?dos?)\b)[\w'’-]+\s+){0,3}?page|(?!(?:this|that|the|my|our|a|an|each|every|brief|tasks?|to-?dos?|mobile|desktop|tablets?|phones?|hover)\b)@?[\w-]+)`;
+/** A further instruction, which a joint or a comma after them must open: "…and Testimonials sections" is a name. */
+const NEXT = String.raw`(?:(?:and|then|but|also|please|actually)\s+)*(?:fix|address|resolve|update|rewrite|change|make|turn|convert|create|add|apply|mark|tick|check|close|leave|keep|don['’]?t|do\s+not|not|never|without|tell|summari[sz]e|list|show|act|deal|handle|work|go|let|send|give|write|draft|report|thanks)\b`;
+/**
+ * Where the words about them may end: there, or after their page, at a stop or before a further instruction. Anything
+ * else says they are something else: "the notes section", "the notes in my brief", "the notes on that task".
+ */
+const NOTES_END = String.raw`(?=(?:\s+${ON_PAGE})?(?:\s+(?:please|too|here|now|one\s+by\s+one))?[^\S\n]*(?:$|[.?!;:)\n]|(?:,\s*|(?:and|then|but)\s+)${NEXT}|without\b))`;
+/** The start of a request or of one of its clauses; never after a colon, which opens what a task or a heading says. */
+const ASKED = String.raw`(?:^\s*|(?:[.?!,;\n]|\b(?:and|then|but)\b)[^\S\n]*)(?:(?:please|also|now|next|first|finally|so|then|just|go\s+ahead\s+and|(?:can|could|would|will)\s+you)\s+)*`;
+/** Tasks made from something: "make tasks from", "create a task for". */
+const TASKS_FROM = String.raw`(?:make|create|add)\s+(?:(?:a|new)\s+)?(?:tasks?|to[-\s]?dos?|to[-\s]?do\s+items?)\s+(?:from|for|out\s+of)`;
+/** What notes are turned into: "into tasks", "to a to-do list". */
+const INTO_TASKS = String.raw`(?:in)?to\s+(?:(?:a|an|new|separate|project)\s+)*(?:tasks?|to[-\s]?dos?)\b`;
+/** Asking after them, or to have them read or worked through, by the bare word. */
+const NOTES_ASKED_PLAINLY = new RegExp(
+  String.raw`${ASKED}(?:check|fix|address|resolve|read|show(?:\s+me)?|list|look\s+(?:at|over|through)|go\s+(?:through|over)|work\s+through|review|summari[sz]e|deal\s+with|handle|action|tick\s+off|turn|convert|${TASKS_FROM})\s+${THE_NOTES}\b${NOTES_END}` +
+    String.raw`|${ASKED}(?:turn|convert)\s+${THE_NOTES}\b${NOTES_PLACE}\s+${INTO_TASKS}` +
+    String.raw`|${ASKED}${TASKS_FROM}\s+(?:each|every)\s+note\b${NOTES_END}` +
+    String.raw`|${ASKED}(?:(?:what|which)\s+notes\s+(?:(?:are|were)(?:\s+there)?|do\s+(?:i|we)\s+have)|what\s+are\s+${THE_NOTES}|(?:are\s+there|do\s+(?:i|we)\s+have)\s+(?:any\s+)?notes)${NOTES_END}` +
+    String.raw`|${ASKED}what\s+do\s+${THE_NOTES}(?:\s+${ON_PAGE})?\s+say\b(?=[^\S\n]*(?:$|[.?!,;\n]))`,
+  'iu'
+);
+/** What a settling verb is done to: the notes, or a word standing for them with no noun of its own ("fix these headings"). */
+const SETTLED = String.raw`(?:(?:(?:all|each|both)\s+(?:of\s+)?)?(?:(?:my|our|the|these|those)\s+)?(?:(?:open|unresolved|outstanding|remaining|pinned|feedback|review|client|guest|reviewer|viewer|new|latest|two|three|\d+)\s+)*notes?\b|(?:any|all|what(?:ever)?|the\s+ones?)\s+(?:that\s+)?you\b|(?:them|these|those|each(?:\s+(?:one|of\s+them))?|all\s+of\s+them)(?=[^\S\n]*(?:$|[.?!,;)\n]|(?:all|too|now|please|and|then|but|as|off|when|once|one|if|after|before|done|resolved|complete|completed|fixed|closed|addressed)\b)))`;
+/** Settling notes asked for by the bare word, or beside making tasks of them: "…and fix the hero" settles none. */
+const SETTLES_THEM = new RegExp(
+  String.raw`\b(?:resolve|fix|address|close|handle|action|deal\s+with|work\s+through|go\s+through|tick\s+off|check\s+off)\s+${SETTLED}|\bmark\s+${SETTLED}\s+(?:all\s+)?(?:as\s+)?(?:done|resolved|complete|completed|fixed|closed|addressed)\b|\b(?:tick|check)\s+(?:them|these|those)\s+off\b|\bresolve(?=[^\S\n]*(?:$|[.!,;\n]))`,
+  'iu'
+);
+/** Taken back anywhere: "check my notes, not fix them", "…Actually, don't fix them." */
+const SETTLES_NONE = new RegExp(
+  String.raw`\b(?:don['’]?t|do\s+not|never|without|not)\s+(?:\w+\s+)?(?:fix|address|resolv|handl|action)\w*\s+(?:${SETTLED}|(?:all\s+(?:of\s+)?)?(?:them|these|those)\b(?!\s+(?!yet\b)\w)|any(?:thing|\s+of\s+(?:them|these|those))\b)`,
+  'iu'
+);
+/** Making tasks of notes, to the end of its clause: what those tasks are to do ("…into tasks to fix Pricing") settles none. */
+const MAKES_TASKS = new RegExp(
+  String.raw`\b(?:(?:turn|convert)\b[^.?!\n;,]{0,80}?\bnotes?\b[^.?!\n;,]{0,60}?\b${INTO_TASKS}|${TASKS_FROM}\b)(?:(?!\b(?:and|then|but)\b|\b(?:after|before|once)\s+you\s+(?:resolve|fix|address)\s+(?:the|my)\b)[^.?!\n;,])*`,
+  'giu'
+);
 /** A request to settle them: resolve or tick them off, or address or work through them (and so resolve those done). */
 const RESOLVES =
   /\b(?:resolve|resolving|tick(?:\s+(?:them|it|these|those))?\s+off|check(?:\s+(?:them|it|these|those))?\s+off|close|mark\b[^.?!\n]{0,60}?\b(?:done|resolved|complete|completed|addressed|fixed|closed)|address|work\s+through|go\s+through|handle|deal\s+with|action|fix)\b/iu;
@@ -104,11 +151,29 @@ export function notesAsked(raw: string): { list: boolean; resolve: boolean; pin:
   const text = withoutNoteFeedback(raw);
   if (HOW_TO.test(text.replace(QUOTED_NAMES, '“”'))) return { list: false, resolve: false, pin: false };
   const pin = clauses(text).some((c) => PINS.test(c) && !NOT.test(c.slice(0, Math.max(0, c.search(PINS)))));
-  const list = pin || NOTES_NAMED.test(text);
+  const named = pin || NOTES_NAMED.test(text);
+  // Quoted words are copy, and "the Notes" with its capital is a page or section's name.
+  const own = masked(text);
+  const list = named || NOTES_ASKED_PLAINLY.test(own.replace(NOTES_NAME, 'Q'));
+  const rest = own.replace(MAKES_TASKS, '');
+  // A request that only names them plainly, or makes tasks of them, settles them only by a verb done to them.
+  const strict = !named || rest !== own;
+  const settles = strict ? SETTLES_THEM : RESOLVES;
   const resolve =
-    list && !KEEPS_OPEN.test(text) && clauses(text).some((c) => RESOLVES.test(c) && !NOT.test(c.slice(0, Math.max(0, c.search(RESOLVES)))));
+    list &&
+    !KEEPS_OPEN.test(own) &&
+    !(strict && SETTLES_NONE.test(own)) &&
+    clauses(strict ? rest.replace(QUESTIONS, '') : rest).some(
+      (c) => settles.test(c) && !NOT.test(c.slice(0, Math.max(0, c.search(settles))))
+    );
   return { list, resolve, pin };
 }
+
+/** A capitalized "Notes" after "the" or "my": what something is called. */
+const NOTES_NAME = /(?<=\b(?:[Tt]he|[Mm]y|[Oo]ur)\s)Notes\b/gu;
+/** A sentence that asks something, unless it asks the assistant to do it ("Can you…?"). */
+const QUESTIONS =
+  /(?<=^|[.?!\n])(?![^\S\n]*(?:please\s+)?(?:can|could|would|will)\s+you\s+(?!(?:please\s+)?(?:tell|say|explain|advise)\b))[^.?!\n]*\?/giu;
 
 const clauses = (text: string) => text.split(/[.?!\n;]+|\b(?:but|then)\b/iu);
 
