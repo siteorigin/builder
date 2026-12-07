@@ -137,14 +137,14 @@ describe.skipIf(!browserInstalled)('Find and replace for a live session’s gues
   it('opens a sample contact’s Replace everywhere ready to type the replacement, and its Find on pages in find mode (#4113)', async () => {
     await open('collaborator', false, { initial: 'hello@example.com', sample: 'email', replace: true });
     await expect.poll(() => page.getByLabel('Replace with').count()).toBe(1);
-    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('placeholder'))).toBe('The new words');
+    await expect.poll(() => page.locator(':focus').getAttribute('placeholder')).toBe('The new words');
     await page.close();
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
     await open('collaborator', false, { initial: 'hello@example.com', sample: 'email' });
     expect(await page.getByLabel('Replace with').count()).toBe(0);
     await expect
-      .poll(() => page.evaluate(() => document.activeElement?.getAttribute('placeholder')))
+      .poll(() => page.locator(':focus').getAttribute('placeholder'))
       .toBe('Words or an address, such as books@example.org');
   });
 

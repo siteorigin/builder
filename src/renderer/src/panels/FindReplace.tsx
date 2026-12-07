@@ -703,9 +703,6 @@ export function FindReplaceModal({
     if (replacing && settled && picked?.search !== search)
       setPicked({ search, ids: new Set(replaceableKeys.filter((k) => !picked?.out.has(k))), out: picked?.out ?? new Set() });
   }, [replacing, settled, picked?.search, picked?.out, search, replaceableKeys]);
-  useEffect(() => {
-    if (openedToReplace) requestAnimationFrame(() => replaceRef.current?.focus());
-  }, [openedToReplace]);
   // An update took away the row that had focus: keep the keyboard in the dialog.
   useEffect(() => {
     if (document.activeElement === document.body) findRef.current?.focus();
@@ -1247,6 +1244,7 @@ export function FindReplaceModal({
                 id={replaceId}
                 ref={replaceRef}
                 className="input find-input"
+                data-autofocus={openedToReplace ? '' : undefined}
                 value={replacement}
                 readOnly={busy}
                 placeholder={touched ? 'Empty: the words will be removed' : 'The new words'}
