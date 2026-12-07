@@ -3687,7 +3687,7 @@ function PicturePicker({
       {/* What the picture shows belongs to a chosen picture: the fields wait for one. */}
       {chosen && !value.decorative && (
         <Field
-          label="Description"
+          label="Alt text"
           controlId={`${uid}-alt`}
           error={altError ? 'Describe what the picture shows, or turn on Decorative image.' : undefined}
           hint={

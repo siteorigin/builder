@@ -292,7 +292,7 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
     expect(await blocks()).toEqual(TEXT);
     // The photo is chosen, with the description Assets suggests, ready to check and caption.
     expect(await dialog().getByText('Chosen: kiln.jpg').count()).toBe(1);
-    expect(await dialog().getByLabel('Description').inputValue()).toBe('The kiln, glowing orange');
+    expect(await dialog().getByLabel('Alt text').inputValue()).toBe('The kiln, glowing orange');
     expect(await dialog().getByLabel('Caption').inputValue()).toBe('');
     await dialog().getByLabel('Caption').fill('First firing of the year.');
     await dialog().getByRole('button', { name: 'Add picture' }).click();
@@ -320,7 +320,7 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
     await drop(['kiln.jpg'], 1);
     await land(0, [kiln.id], plain);
     await dialog().waitFor();
-    expect(await dialog().getByLabel('Description').inputValue()).toBe('');
+    expect(await dialog().getByLabel('Alt text').inputValue()).toBe('');
     await dialog().getByRole('button', { name: 'Add picture' }).click();
     await dialog().getByText('Describe what the picture shows, or turn on Decorative image.').waitFor();
     await dialog().getByRole('button', { name: 'Cancel' }).click();
@@ -411,11 +411,11 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
       expect(await dialog().count()).toBe(0);
       expect(await rows()).toEqual(['kiln.jpg', 'wheel.jpg', 'glaze.jpg']);
       // Each description starts as Assets suggests: the wheel has none.
-      expect(await row('kiln.jpg').getByLabel('Description').inputValue()).toBe('The kiln, glowing orange');
-      expect(await row('wheel.jpg').getByLabel('Description').inputValue()).toBe('');
-      expect(await row('glaze.jpg').getByLabel('Description').inputValue()).toBe('Glaze buckets in a row');
+      expect(await row('kiln.jpg').getByLabel('Alt text').inputValue()).toBe('The kiln, glowing orange');
+      expect(await row('wheel.jpg').getByLabel('Alt text').inputValue()).toBe('');
+      expect(await row('glaze.jpg').getByLabel('Alt text').inputValue()).toBe('Glaze buckets in a row');
       await row('kiln.jpg').getByLabel('Caption').fill('First firing of the year.');
-      await row('wheel.jpg').getByLabel('Description').fill('A potter’s wheel, mid-spin');
+      await row('wheel.jpg').getByLabel('Alt text').fill('A potter’s wheel, mid-spin');
       const before = await saves();
       await many().getByRole('button', { name: 'Add 3 pictures' }).click();
       await expect.poll(blocks).toEqual([TEXT[0], TEXT[1], 'figure:img_kiln', 'figure:img_wheel', 'figure:img_glaze', TEXT[2]]);
@@ -446,7 +446,7 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
       await row('glaze.jpg').getByLabel('Caption').focus();
       await many().getByRole('button', { name: 'Add 3 pictures' }).click();
       await expect.poll(() => focusedIn('kiln.jpg')).toBe(true);
-      await row('kiln.jpg').getByLabel('Description').fill('The kiln, cooling');
+      await row('kiln.jpg').getByLabel('Alt text').fill('The kiln, cooling');
       await many().getByRole('button', { name: 'Add 3 pictures' }).click();
       await expect.poll(() => focusedIn('wheel.jpg')).toBe(true);
       expect(await many().getByText('Describe what the picture shows, or turn on Decorative image.').count()).toBe(1);
@@ -657,7 +657,7 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
     await t('release', 0, [kiln.id]);
     await so('change', withKiln);
     await dialog().getByText('Chosen: kiln.jpg').waitFor();
-    expect(await dialog().getByLabel('Description').inputValue()).toBe('The kiln, glowing orange');
+    expect(await dialog().getByLabel('Alt text').inputValue()).toBe('The kiln, glowing orange');
     await dialog().getByRole('button', { name: 'Add picture' }).click();
     await expect.poll(blocks).toEqual(expect.arrayContaining(['figure:img_kiln']));
   });
@@ -722,6 +722,6 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
     await land(0, [kiln.id], both);
     await expect.poll(toasts).toContain('“kiln.jpg” was added to Assets.');
     await dialog().getByText('Chosen: wheel.jpg').waitFor();
-    expect(await dialog().getByLabel('Description').inputValue()).toBe('A potter’s wheel');
+    expect(await dialog().getByLabel('Alt text').inputValue()).toBe('A potter’s wheel');
   });
 });

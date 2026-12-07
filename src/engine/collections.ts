@@ -1761,7 +1761,7 @@ function applyEntryFields(
   // starts with none of its own, showing the library's suggestion for it.
   const describe = op.featuredImageAlt === undefined ? undefined : (op.featuredImageAlt ?? '').replace(/\s+/g, ' ').trim();
   if (op.featuredImage === null || op.featuredImage === '') {
-    if (describe) fail(`${label}: a featured image description needs a featured image to describe.`);
+    if (describe) fail(`${label}: featured image alt text needs a featured image.`);
     if (op.featuredImageDecorative) fail(`${label}: a featured image marked decorative needs a featured image.`);
     delete entry.featuredImage;
     delete entry.featuredImageAlt;

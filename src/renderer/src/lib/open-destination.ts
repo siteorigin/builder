@@ -473,7 +473,7 @@ function showField(state: ProjectState, opening: string, dest: Extract<EditorDes
     ...(itemId ? { itemId } : {}),
     ...(dest.field !== undefined ? { field: dest.field } : {}),
     ...(dest.control ? { control: dest.control } : {}),
-    label: dest.control === 'alt' ? `${label} description` : label
+    label: dest.control === 'alt' ? `${label} alt text` : label
   });
   showElement(state, { kind: 'element', owner, nodeId }, sidebar, focus);
 }

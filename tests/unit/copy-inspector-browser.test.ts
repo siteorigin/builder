@@ -255,7 +255,7 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
     expect(await panel.getByLabel('Primary button label', { exact: true }).count()).toBe(1);
     // The picture: replaced from the library and described, never removed, imported or marked decorative.
     expect(await panel.getByRole('button', { name: 'Change…' }).count()).toBe(1);
-    expect(await panel.getByLabel('Image description').count()).toBe(1);
+    expect(await panel.getByLabel('Alt text').count()).toBe(1);
     expect(await panel.getByRole('button', { name: /^Remove/ }).count()).toBe(0);
     expect(await panel.getByText('Decorative image').count()).toBe(0);
     await panel.getByRole('button', { name: 'Change…' }).click();

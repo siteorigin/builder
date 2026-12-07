@@ -177,14 +177,14 @@ export function PostPicturesDialog({
                 </div>
                 {!p.decorative && (
                   <Field
-                    label="Description"
+                    label="Alt text"
                     controlId={descId(p.assetId)}
                     error={wrong ? 'Describe what the picture shows, or turn on Decorative image.' : undefined}
                     hint={p.alt.trim() ? undefined : 'What the picture shows, for people who cannot see it.'}
                   >
                     <textarea
                       id={descId(p.assetId)}
-                      aria-label={`Description of ${name}`}
+                      aria-label={`Alt text of ${name}`}
                       className="textarea"
                       rows={2}
                       maxLength={TEXT_LIMITS.imageAlt}

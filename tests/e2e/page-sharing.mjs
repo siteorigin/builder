@@ -172,7 +172,7 @@ assert.match(
   /on this page’s card in page lists/,
   'its explanation says where the image shows'
 );
-assert.equal(await picker().getByLabel('Image description').count(), 0, 'a sharing image has no description to write');
+assert.equal(await picker().getByLabel('Alt text').count(), 0, 'a sharing image has no description to write');
 assert.equal(await picker().getByRole('switch', { name: 'Decorative image' }).count(), 0, 'and is never decorative');
 assert.match(
   await sharePreview().innerText(),

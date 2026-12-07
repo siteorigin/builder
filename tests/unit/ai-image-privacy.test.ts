@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 
 const WORDING =
-  'Image files and screenshots are not uploaded. Library images are referred to by ID, with text such as name, alt text and description.';
+  'Image files and screenshots are not uploaded. Library images are referred to by ID, with text such as name, alt text and private note.';
 /** What is sent of a text file attached as source copy (#1925): its text, with the message. */
 const TEXT_FILES = 'Text files you attach are sent with their names and contents.';
 

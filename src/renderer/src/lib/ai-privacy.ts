@@ -20,7 +20,7 @@ export const AI_TEXT_FILE_FACTS: readonly AiPrivacyFact[] = [
 
 export const AI_IMAGE_FACTS: readonly AiPrivacyFact[] = [
   { what: 'Image files and screenshots', sent: 'are not uploaded.' },
-  { what: 'Library images', sent: 'are referred to by ID, with text such as name, alt text and description.' }
+  { what: 'Library images', sent: 'are referred to by ID, with text such as name, alt text and private note.' }
 ];
 
 /** Every fact, in the order Chat lists them. */

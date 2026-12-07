@@ -220,7 +220,7 @@ step('a library picture with its description and caption');
 await win.locator('.post-tools [aria-label="Picture"]').click();
 const picture = win.getByRole('dialog', { name: 'Add picture' });
 await picture.getByRole('listbox', { name: 'Library pictures' }).getByRole('option', { name: /kiln/i }).click();
-await picture.getByLabel('Description').fill('The kiln, glowing orange');
+await picture.getByLabel('Alt text').fill('The kiln, glowing orange');
 await picture.getByLabel('Caption').fill('First firing of the year.');
 await picture.getByRole('button', { name: 'Add picture' }).click();
 await eventually(async () => assert.equal(await body.locator('figure.post-figure img').count(), 1, 'the picture shows in the text'), 20000);

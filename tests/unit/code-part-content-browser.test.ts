@@ -194,7 +194,7 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
         .evaluateAll((els) => els.map((el) => (el as unknown as { dataset: Record<string, string | undefined> }).dataset.field))
     ).toEqual(['image']);
     expect(await content.getByRole('button', { name: 'Change…', exact: true }).count()).toBe(1);
-    const description = content.getByLabel('Image description', { exact: true });
+    const description = content.getByLabel('Alt text', { exact: true });
     expect(await description.inputValue()).toBe(image.alt);
     await description.fill('A bright studio with oak shelves');
     await description.blur();

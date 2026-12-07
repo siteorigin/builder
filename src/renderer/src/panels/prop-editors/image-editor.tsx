@@ -471,7 +471,7 @@ export function ImageEditor({
       )}
       {details && !why && !v.decorative && (
         <Field
-          label="Image description"
+          label="Alt text"
           hint={
             carried ? (
               // The problem under the field, and its one repair under that: not a box of its own inside the card.

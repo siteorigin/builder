@@ -328,7 +328,7 @@ export function normalizeImage(v: unknown, state: ProjectState, label: string, s
   if (i.assetId) notImage(i.assetId);
   const alt = String(i.alt ?? '');
   // No image is null, however it was sent.
-  const out: ImageValue = { assetId: i.assetId || null, alt: alt === storedAlt ? alt : described(alt, 'image description') };
+  const out: ImageValue = { assetId: i.assetId || null, alt: alt === storedAlt ? alt : described(alt, 'alt text') };
   if (i.decorative) out.decorative = true;
   return out;
 }

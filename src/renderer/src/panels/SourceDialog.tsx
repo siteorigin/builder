@@ -642,7 +642,7 @@ const ENTRY_DETAILS: ReadonlyArray<{ key: string; label: string; from: string; g
     get: (e: Record<string, unknown>) => e[k]
   })),
   { key: 'featuredImage', label: 'Featured image', from: 'featuredImageUrl', get: (e) => imageOf(e.featuredImage).url },
-  { key: 'featuredImageAlt', label: 'Featured image description', from: 'featuredImageAlt', get: (e) => imageOf(e.featuredImage).alt },
+  { key: 'featuredImageAlt', label: 'Featured image alt text', from: 'featuredImageAlt', get: (e) => imageOf(e.featuredImage).alt },
   { key: 'body', label: 'Text', from: 'body', get: (e) => e.body },
   ...(
     [
