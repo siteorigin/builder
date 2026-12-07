@@ -210,8 +210,7 @@ async function importDropped(
 ): Promise<{ opening: string; assetIds: string[]; message?: string; note?: string } | null> {
   const what = kind === 'image' ? 'images' : kind === 'font' ? 'fonts' : 'documents';
   const plan = await reviewImport(paths, kind).catch((e: Error) => (toast(`The ${what} couldn’t be added: ${e.message}`, 'error'), null));
-  // Nothing chosen (the chooser cancelled) imports nothing.
-  if (!plan || !plan.chosen) return null;
+  if (!plan) return null;
   const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project
     .importAssets(plan.paths, kind, plan.choices)
     .catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The ${what} couldn’t be added: ${e.message}` }));

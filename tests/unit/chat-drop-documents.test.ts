@@ -44,6 +44,8 @@ vi.mock('../../src/renderer/src/store', () => ({
 }));
 vi.mock('../../src/renderer/src/lib/import-review', () => ({
   reviewImport: async (paths: string[] | undefined, kind: string | undefined, _wanted?: () => boolean, single?: boolean) => {
+    // The chooser cancelled: main answers null.
+    if (!paths && !h.chosen.length) return null;
     const picked = paths ?? h.chosen;
     h.reviews.push({ paths: picked, kind });
     if (single !== undefined) h.singles.push(single);
