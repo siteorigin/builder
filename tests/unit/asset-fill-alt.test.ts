@@ -134,6 +134,18 @@ describe('filling alt text written with AI into an image and its blank uses (#42
     expect(missing(s)).toEqual(['n_kept']);
   });
 
+  it('leaves a component’s starting picture as it is while any copy of it is locked', () => {
+    const { state, owner } = studio();
+    const locked = applyOperations(state, [{ type: 'node.setLocked', owner, nodeId: 'n_card', locked: true } as EditOperation]).state;
+    expect(altFillUses(locked, 'a_wheel').find((u) => 'definitionId' in u.place)?.how).toBe('locked');
+    const r = applyOperations(locked, [{ type: 'asset.fillAlt', assetId: 'a_wheel', alt: TEXT }]);
+    expect(r.results[0]).toEqual({ filled: 2 });
+    expect((r.state.components['proj.card-a1b2c'].properties.photo as { default: unknown }).default).toEqual({
+      assetId: 'a_wheel',
+      alt: ''
+    });
+  });
+
   it('leaves an image described, removed or changed while the run worked as the author has it, and fills the rest', () => {
     const { state } = studio();
     const described = applyOperations(state, [{ type: 'asset.update', assetId: 'a_wheel', altSuggestion: 'The author’s words' }]).state;

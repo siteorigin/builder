@@ -16,7 +16,7 @@ import { isSyncedCollection } from '@shared/collections';
 import { imageUses } from './image-uses';
 import { besideNamePlace, placeRoot } from './alt-review';
 import { collectionImageValues, entryBodyImages, entryFeaturedImages, oneLine } from './apply-helpers';
-import { getTree, fail } from './tree';
+import { getTree, fail, instancesOf } from './tree';
 import { lockableOwner, lockedAt } from './locks';
 import type { OpResult } from './apply-types';
 
@@ -51,8 +51,13 @@ function found(state: ProjectState, assetId: string): Found[] {
     if (!u.place || !u.value || u.icon || u.background || !undescribed(u.value)) continue;
     const place = u.place;
     if ('definitionId' in place) {
-      // A theme component's starting value can't be changed; the site's own is shown by every copy without one of its own.
-      if (state.components[place.definitionId]?.owner === 'project') out.push({ place, how: 'fill', value: u.value });
+      // A theme component's starting value can't be changed; the site's own is shown by every copy without one of its own,
+      // so it is left as it is while any copy is locked: a locked element never changes what it shows.
+      if (state.components[place.definitionId]?.owner !== 'project') continue;
+      const lockedCopy = instancesOf(state, place.definitionId).some(
+        ({ owner, node }) => lockableOwner(owner) && !!lockedAt(getTree(state, owner), node.id)
+      );
+      out.push(lockedCopy ? { place, how: 'locked' } : { place, how: 'fill', value: u.value });
       continue;
     }
     // A design's own pictures are checked as its placements show them, never on their own (see validate's ALT_MISSING).
