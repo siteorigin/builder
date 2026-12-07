@@ -4391,10 +4391,10 @@ app.whenReady().then(async () => {
   refreshRecentMenu();
   markStarted();
   startedUp = true;
-  // siteorigin:// links (#4578): this app registered for them, and the one it was started with on Windows and Linux
-  // (macOS sends that as open-url).
+  // siteorigin:// links (#4578): this app registered for them, and the one it was started with (Windows and Linux
+  // start the app with the link; macOS sends it as open-url, and the app started with one by hand takes it too).
   registerLinkScheme();
-  const coldLink = process.platform === 'darwin' ? null : linkInArgs(process.argv);
+  const coldLink = linkInArgs(process.argv);
   if (coldLink) receiveLink(coldLink);
   // Saved credentials a change of their encryption left plain when the app last stopped.
   resumeCredentialProtection(app.getPath('userData')).catch((e: unknown) =>

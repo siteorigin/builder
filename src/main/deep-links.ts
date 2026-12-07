@@ -209,8 +209,6 @@ export function createDeepLinks<W>(opts: DeepLinkRouterOptions<W>) {
   };
 }
 
-export type DeepLinks = ReturnType<typeof createDeepLinks>;
-
 /** The `siteorigin:` link among a launch's arguments, if one is there: the whole of one argument. */
 export function linkInArgs(argv: readonly string[]): string | null {
   const found = argv.filter((a) => /^siteorigin:/i.test(a));
