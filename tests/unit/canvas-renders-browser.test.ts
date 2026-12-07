@@ -489,6 +489,19 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await expect.poll(restores).toEqual([{ y: 700 }]);
     await send('scrollRestored', { y: 700 });
 
+    // The same, with the post opened in place in the new frame (the site's own navigation), as a preview does.
+    await page.evaluate((at) => (globalThis as unknown as { so: { serve(u: string): void } }).so.serve(at), PREVIEW_AGAIN);
+    await expect.poll(() => page.frames().some((f) => f.url().startsWith(PREVIEW_AGAIN + '/'))).toBe(true);
+    frame = page.frames().find((f) => f.url().startsWith(PREVIEW_AGAIN + '/'))!;
+    await frame.waitForFunction("typeof window.send === 'function'");
+    await send('ready', { path: home.route, title: 'Home', navType: 'navigate' });
+    await expect.poll(async () => (await got()).some((m) => m.type === 'navigate' && m.payload.path === '/visited/')).toBe(true);
+    const navId = (await got()).find((m) => m.type === 'navigate' && m.payload.path === '/visited/')!.payload.navId;
+    await rects({ viewport: { width: 900, height: 700, scrollY: 0 } });
+    await send('navigated', { path: '/visited/', navId });
+    await expect.poll(restores).toEqual([{ y: 700 }]);
+    await send('scrollRestored', { y: 700, width: 900 });
+
     // The page shows a placement's note, and the author sets another width: the place at the last one is forgotten.
     await rects({ viewport: { width: 900, height: 700, scrollY: 700 } });
     await send('rects', {

@@ -40,6 +40,7 @@ import { followed, followReport, samePath, type FrameNav } from '../../lib/frame
 import {
   arrived,
   arrivedBroken,
+  arrivedPassing,
   brokenAtWidth,
   documentOf,
   navigatedIn,
@@ -406,7 +407,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         // The page is done scrolling back to where the author had it (#4511): where it is now is the author's again.
         case 'scrollRestored':
           restoreEnded(scrollMemory.current, documentOf(session, m.navigationId));
-          if (p.broken !== true) keepScroll(m.navigationId, p.y);
+          if (p.broken !== true) keepScroll(m.navigationId, p.y, p.width);
           break;
         // Whether the element the next opening selects again shows on the page's first screen (#1766).
         case 'placeAtTop': {
@@ -505,6 +506,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // A new frame on its way to the address a visitor's link opened (a post previewed, below): this page is only
           // passing, and the place is the one there, given back when it arrives.
           const passing = !sameFrame && !!visitWanted && !samePath(visitWanted, path);
+          if (passing && !studio && !brokenPage && doc) arrivedPassing(scrollMemory.current, doc);
           const restoreTo =
             !studio && !brokenPage && !passing && doc && workspace
               ? arrived(scrollMemory.current, {
@@ -637,8 +639,18 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // The page the frame is showing, so following it below does not send the frame back there (which would
           // drop a #section the visitor's link went to, and its scroll position).
           frameAt.current = path;
-          // A page that works, reached in place from an error page: where the author scrolls it is kept (#4511).
-          navigatedIn(scrollMemory.current, documentOf(session, m.navigationId), path);
+          // A page that works, reached in place from an error page: where the author scrolls it is kept. One a new frame
+          // opened on its way to a visitor's address goes back to where the author had that page (#4511).
+          {
+            const now = getState();
+            const back = navigatedIn(scrollMemory.current, documentOf(session, m.navigationId), {
+              workspace: now.snapshot?.workspaceKey ?? '',
+              path,
+              selection: now.selection ? refKey(now.selection) : null,
+              now: Date.now()
+            });
+            if (back !== null) post('restoreScroll', { y: back });
+          }
           if (getState().mode === 'preview' && typeof p.navId !== 'number') recoverySeq.current++;
           notePostPreviewAt(path);
           // The page arrived: it counts as working once it has gone a moment without an error.

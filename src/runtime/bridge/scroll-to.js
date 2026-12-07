@@ -359,7 +359,7 @@ export function endRestore() {
 /** Tells the editor where the page is once a scroll back is over, and keeps it as the page's working place. */
 function restored() {
   noteHealthyScroll();
-  send('scrollRestored', { y: scrollY, ...(bridge.renderBroken ? { broken: true } : {}) });
+  send('scrollRestored', { y: scrollY, width: innerWidth, ...(bridge.renderBroken ? { broken: true } : {}) });
 }
 /** The page's address, its path and query, as the browser has it now. */
 const here = () => location.pathname + location.search;

@@ -8,6 +8,7 @@ import {
   RESTORE_HOLD_MS,
   arrived,
   arrivedBroken,
+  arrivedPassing,
   arrivedRestored,
   brokenAtWidth,
   navigatedIn,
@@ -101,17 +102,43 @@ describe('the place the canvas’s page keeps (#4511)', () => {
     const m = working();
     arrivedBroken(m, 's:err', '/gone/');
     // A jump to a #section of the error page is the error page still.
-    navigatedIn(m, 's:err', '/gone');
+    navigatedIn(m, 's:err', { workspace: W, path: '/gone', selection: null, now: 0 });
     scrolled(m, 's:err', 0);
     expect(m.kept?.y).toBe(900);
-    navigatedIn(m, 's:err', '/');
+    navigatedIn(m, 's:err', { workspace: W, path: '/', selection: null, now: 0 });
     scrolled(m, 's:err', 400);
     expect(m.kept?.y).toBe(400);
     // A document that has a page that works already stays the one whose reports are kept.
-    navigatedIn(m, 's:other', '/about/');
+    navigatedIn(m, 's:other', { workspace: W, path: '/about/', selection: null, now: 0 });
     scrolled(m, 's:other', 100);
     expect(m.kept?.y).toBe(400);
     expect(arrived(m, at('t:b'))).toBe(400);
+  });
+
+  it('gives the place to the page a new frame moves on to in place, on its way to a visitor’s address', () => {
+    const m = newScrollMemory();
+    arrived(m, at('s:a', '/post/', { navType: 'navigate' }));
+    scrolled(m, 's:a', 700, '/post/');
+    // Try again: the new frame opens the editor's page, which reports nothing kept, then the post in place.
+    arrivedPassing(m, 't:x');
+    scrolled(m, 't:x', 0, '/');
+    expect(navigatedIn(m, 't:x', { workspace: W, path: '/post/', selection: 'a', now: 0 })).toBe(700);
+    expect(restoring(m, 't:x', 0)).toBe(true);
+    expect(arrivedRestored(m, 't:x', 'a')).toBe(true);
+    // Once: its next step in place is a page of its own, whose reports are kept.
+    restoreEnded(m, 't:x');
+    expect(navigatedIn(m, 't:x', { workspace: W, path: '/post/', selection: 'a', now: 0 })).toBeNull();
+    scrolled(m, 't:x', 300, '/post/');
+    expect(m.kept?.y).toBe(300);
+  });
+
+  it('starts the page a passing frame moves on to at its top when it is another page', () => {
+    const m = newScrollMemory();
+    arrived(m, at('s:a', '/post/', { navType: 'navigate' }));
+    scrolled(m, 's:a', 700, '/post/');
+    arrivedPassing(m, 't:x');
+    expect(navigatedIn(m, 't:x', { workspace: W, path: '/other/', selection: null, now: 0 })).toBeNull();
+    expect(m.kept).toBeNull();
   });
 
   it('forgets the canvas’s reload of a frame once it came to an error page', () => {
