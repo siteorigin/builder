@@ -166,6 +166,11 @@ export interface LiveHostContext {
    * project open. The same object while nothing a guest sees has changed. Absent: guests' calls are unavailable.
    */
   guestSnapshot?(opening: string): LiveProjectSnapshot | null;
+  /**
+   * A page's title in the opening named, as guests are given it, or '' when that page or that project is not open: read
+   * from the documents, without making the whole project over for guests (#4296).
+   */
+  guestPageTitle?(opening: string, pageId: string): string;
   /** Make a collaborator's checked edit in the opening named, through the editor's own pipeline. */
   applyGuest?(opening: string, guest: LiveGuestEdit, batch: LiveEditBatch): Promise<LiveApplyResult>;
   /** This computer's paths (the project folder, the home folder), taken out of what a guest is sent of the host's AI. */
@@ -1990,8 +1995,7 @@ export class LiveHostManager {
 
   /** What a guest's request is about, named as its panel shows it: the page by the host's title for it now. */
   private aboutOf(run: Run, context: LiveAiContext): LiveAiAbout {
-    const pages = this.ctx.guestSnapshot?.(run.workspaceKey)?.state.pages;
-    const page = pages && Object.hasOwn(pages, context.pageId) ? pages[context.pageId].title : '';
+    const page = this.ctx.guestPageTitle?.(run.workspaceKey, context.pageId) ?? '';
     const owner = context.selection?.owner;
     return {
       scope: context.scope,

@@ -109,3 +109,27 @@ describe('Project health as a live session’s guests are sent it', () => {
     }
   });
 });
+
+describe('a page’s title as a guest’s AI request names it (#4296)', () => {
+  it('is the title guests are sent, read from the documents without making the project over for guests', async () => {
+    const { c, session, opening } = await opened();
+    const home = session.state.site.homePageId;
+    const feed = partOf<{ guestPageTitle(opening: string, pageId: string): string; guestSnapshot(opening: string): unknown }>(
+      c,
+      'snapshots'
+    );
+    const renamed = await c.apply({ operations: [{ type: 'page.update', pageId: home, title: `Notes in ${session.dir}` }] });
+    expect(renamed.ok, renamed.error?.message).toBe(true);
+    const made = vi.spyOn(feed, 'guestSnapshot');
+    const title = feed.guestPageTitle(opening, home);
+    expect(made).not.toHaveBeenCalled();
+    made.mockRestore();
+    // The very title guests are sent, with this computer's paths taken out of it.
+    expect(title).toBe(c.guestSnapshot(opening)!.state.pages[home].title);
+    expect(title).not.toContain(session.dir);
+    // Another opening, a page that is not there, or a name every object has: no title.
+    expect(feed.guestPageTitle(`${opening}-other`, home)).toBe('');
+    expect(feed.guestPageTitle(opening, 'pg_missing')).toBe('');
+    expect(feed.guestPageTitle(opening, 'constructor')).toBe('');
+  });
+});

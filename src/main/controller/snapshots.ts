@@ -233,6 +233,19 @@ export class SnapshotFeed {
   }
 
   /**
+   * A page's title as guests are given it in the opening `opening`: from the documents guestSnapshot sends, with this
+   * computer's paths taken out, or '' when that page or that project is not open. Read from the documents alone, never
+   * the whole project made over for guests (#4296).
+   */
+  guestPageTitle(opening: string, pageId: string): string {
+    const s = this.context.session;
+    if (!s || !this.peers.lifecycle.workspaceKey || opening !== this.peers.lifecycle.workspaceKey) return '';
+    const pages = (this.settled.get(s)?.state ?? s.state).pages;
+    const title = pages && Object.hasOwn(pages, pageId) ? pages[pageId]?.title : undefined;
+    return typeof title === 'string' ? scrubHostPaths(title, [s.dir, homedir()]) : '';
+  }
+
+  /**
    * Make a live-session collaborator's edit (#765), already checked against what collaborators may do
    * (shared/live/capabilities.ts), in the opening `opening`: through the same pipeline as the editor's own edits, in
    * turn with them, as a History step of its own that names the guest. Never code, whatever Settings allow. Refused, as

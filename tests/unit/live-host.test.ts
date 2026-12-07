@@ -96,7 +96,7 @@ function host(
     relay?: () => Promise<ResolvedRelayUrl>;
     preview?: { port: number } | null;
     publishing?: () => boolean;
-  } & Pick<LiveHostContext, 'guestSnapshot' | 'applyGuest' | 'hostPaths' | 'notes'> = {}
+  } & Pick<LiveHostContext, 'guestSnapshot' | 'guestPageTitle' | 'applyGuest' | 'hostPaths' | 'notes'> = {}
 ) {
   const sockets: FakeSocket[] = [];
   const states: LiveHostState[] = [];
@@ -109,6 +109,7 @@ function host(
       relay: opts.relay ?? (async () => resolveRelayUrl({ env: RELAY })),
       publishing: opts.publishing,
       guestSnapshot: opts.guestSnapshot,
+      guestPageTitle: opts.guestPageTitle,
       applyGuest: opts.applyGuest,
       hostPaths: opts.hostPaths,
       notes: opts.notes,
@@ -665,12 +666,12 @@ const HERE: Presence = { pageId: 'pg_home', viewportWidth: 1280, selection: null
  * A host whose editor answers guests: a snapshot (the same object until `env.snapshot` is replaced), and edits that
  * are held until the test lets each one go, as a busy write queue would hold them, then checked as the editor checks.
  */
-function editor(opts: { timings?: Partial<LiveHostTimings> } & Pick<LiveHostContext, 'hostPaths'> = {}) {
-  const env = { snapshot: SNAPSHOT as LiveProjectSnapshot | null };
+function editor(opts: { timings?: Partial<LiveHostTimings> } & Pick<LiveHostContext, 'hostPaths' | 'guestPageTitle'> = {}) {
+  const env = { snapshot: SNAPSHOT as LiveProjectSnapshot | null, reads: 0 };
   const edits: Array<{ guest: LiveGuestEdit; batch: unknown; release: () => void; result: Promise<LiveApplyResult> }> = [];
   const h = host({
     ...opts,
-    guestSnapshot: () => env.snapshot,
+    guestSnapshot: () => (env.reads++, env.snapshot),
     applyGuest: (_opening, guest, batch) => {
       let release!: () => void;
       const held = new Promise<void>((r) => (release = r));
@@ -1588,6 +1589,22 @@ describe('the host’s AI for collaborators (#769)', () => {
     // Another admission of the same guest would hear another conversation.
     expect(sent.delegation.grantId).toMatch(/^[0-9a-f-]{36}$/);
     expect(run).toBeTruthy();
+  });
+
+  it('names a request’s page by its title alone, never making the whole project over for guests to read it (#4296)', async () => {
+    const titles: Array<[string, string]> = [];
+    const h = editor({ guestPageTitle: (opening, pageId) => (titles.push([opening, pageId]), 'Opening hours') });
+    const ai = withAi(h);
+    const { socket, run } = await letIn(h);
+    expect(h.manager.setAi(run, 'g1', { allowed: true, turnLimit: null })).toEqual({ ok: true });
+    aiCall(socket, 's1', 'ai.send', ['Make the heading bigger', PAGE_REQUEST]);
+    const sent = await until(() => ai.sends[0], 'the request');
+    const reads = h.env.reads;
+    expect(sent.start('run-1')).toBeNull();
+    expect(h.env.reads).toBe(reads);
+    expect(titles).toEqual([['/sites/acme#1', 'pg_home']]);
+    h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', 'Bigger now.') }));
+    expect(aiEvents(socket, 'ai:turn').at(-1)!.payload).toMatchObject({ turn: { about: { scope: 'page', page: 'Opening hours' } } });
   });
 
   it('streams the guest’s own request to it alone, made safe to share, and nothing of anyone else’s', async () => {
