@@ -415,23 +415,34 @@ describe('the variation a site’s styles start from (#4064)', () => {
   it('is recorded with the values it gave, by Site styles and by New project, and changes nothing in the exported CSS', () => {
     const applied = applyOperations(blank(), [{ type: 'theme.applyVariation', variationId: 'ink' }]).state;
     expect(applied.tokens.variation).toEqual({ id: 'ink', name: 'Ink', tokens: { 'color.brand': '#112233' } });
+    expect(applied.tokens.overrides['color.brand']).toBe('#112233');
     const created = createStarterState('blank', 'Kowhai Studio', false, 'foundation', 'ink');
     expect(created.tokens.variation).toEqual(applied.tokens.variation);
     const bare = structuredClone(applied);
     delete bare.tokens.variation;
     expect(generateTokensCss(applied)).toBe(generateTokensCss(bare));
+    expect(generateTokensCss(applied)).toContain('#112233');
   });
 
   it('a kit’s own variation is the one its site starts from', () => {
-    expect(createStarterState('mini', 'Kowhai Studio', false, 'foundation').tokens.variation?.id).toBe('ink');
+    expect(createStarterState('mini', 'Kowhai Studio', false, 'foundation').tokens.variation).toEqual({
+      id: 'ink',
+      name: 'Ink',
+      tokens: { 'color.brand': '#112233' }
+    });
   });
 
   it('goes back to the theme’s own look with a null variation, keeping the site’s other changes', () => {
     let s = blank();
     s.tokens.overrides['space.section'] = '6rem';
-    s = applyOperations(s, [{ type: 'theme.applyVariation', variationId: 'ink' }]).state;
+    s = applyOperations(s, [
+      { type: 'theme.applyVariation', variationId: 'ink' },
+      // Another variation's style, set since: the theme's own look has the theme's value for it too.
+      { type: 'token.set', tokenId: 'color.surface', value: '#010203' }
+    ]).state;
     s = applyOperations(s, [{ type: 'theme.applyVariation', variationId: null }]).state;
     expect(Object.hasOwn(s.tokens.overrides, 'color.brand')).toBe(false);
+    expect(Object.hasOwn(s.tokens.overrides, 'color.surface')).toBe(false);
     expect(s.tokens.variation).toBeUndefined();
     expect(s.tokens.overrides['space.section']).toBe('6rem');
   });
@@ -443,11 +454,23 @@ describe('the variation a site’s styles start from (#4064)', () => {
     const r = applyOperations(s, [{ type: 'theme.applyVariation', variationId: 'paper' }]).state;
     expect(Object.hasOwn(r.tokens.overrides, 'color.accent')).toBe(false);
     expect(r.tokens.variation?.id).toBe('paper');
+    const own = applyOperations(s, [{ type: 'theme.applyVariation', variationId: null }]).state;
+    expect(Object.hasOwn(own.tokens.overrides, 'color.accent')).toBe(false);
+    expect(own.tokens.variation).toBeUndefined();
   });
 
   it('is gone once every style is reset to the theme', () => {
     const s = applyOperations(blank(), [{ type: 'theme.applyVariation', variationId: 'ink' }]).state;
-    expect(applyOperations(s, [{ type: 'token.resetAll' }]).state.tokens.variation).toBeUndefined();
+    const r = applyOperations(s, [{ type: 'token.resetAll' }]).state;
+    expect(r.tokens.variation).toBeUndefined();
+    expect(Object.hasOwn(r.tokens.overrides, 'color.brand')).toBe(false);
+  });
+
+  it('a record that is not one is said, and no start for the next variation', () => {
+    const s = blank();
+    (s.tokens as { variation?: unknown }).variation = { id: 'ink', name: 'Ink', tokens: null };
+    expect(validateState(s).some((d) => /style variation recorded/.test(d.message))).toBe(true);
+    expect(applyOperations(s, [{ type: 'theme.applyVariation', variationId: 'paper' }]).state.tokens.variation?.id).toBe('paper');
   });
 });
 

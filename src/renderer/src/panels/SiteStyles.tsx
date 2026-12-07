@@ -26,6 +26,7 @@ import { getTheme, listThemes, themePinProblem, type ThemePack } from '@catalogu
 import { comparePackVersions, PACK_VERSION_RE } from '@catalogue/pack';
 import { usePackPreview } from '../components/PackPreview';
 import { variationSwatches } from '../lib/site-look';
+import { recordedVariation } from '@shared/style-variation';
 import { REDESIGN_EVENT } from '../lib/redesign';
 import { installedFonts } from '@catalogue/fonts';
 import {
@@ -808,6 +809,7 @@ function StyleVariations({
             colors={variationSwatches(theme.tokens, v.tokens ? { tokens: v.tokens } : undefined)}
             selected={inUse === v.id}
             modified={inUse !== v.id && startsFrom === v.id}
+            current={inUse === v.id && startsFrom === v.id}
             disabled={disabled}
             onApply={() => void apply(v.id || null, v.name)}
           />
@@ -825,6 +827,7 @@ function VariationTile({
   colors,
   selected,
   modified,
+  current,
   disabled,
   onApply
 }: {
@@ -835,6 +838,8 @@ function VariationTile({
   colors: string[];
   selected: boolean;
   modified: boolean;
+  /** In use and the one the site starts from: choosing it again would change nothing. */
+  current: boolean;
   disabled: boolean;
   onApply: () => void;
 }) {
@@ -844,8 +849,9 @@ function VariationTile({
     : description;
   return (
     <Tooltip state={state} silent={!state}>
-      {/* Choosing the look in use again changes nothing, so it does nothing; a changed one is put back as it was. */}
-      <button type="button" className="ss-variation" aria-pressed={selected} disabled={disabled} onClick={selected ? undefined : onApply}>
+      {/* Choosing the look the site is on again changes nothing, so it does nothing; a changed one is put back as it was,
+        and one the site's values only happen to match becomes the one it starts from. */}
+      <button type="button" className="ss-variation" aria-pressed={selected} disabled={disabled} onClick={current ? undefined : onApply}>
         {shot ? (
           <img src={shot} alt="" draggable={false} />
         ) : (
@@ -1390,7 +1396,7 @@ export function SiteStyles() {
   const byId = (id: string) => tokens.find((t) => t.id === id);
   // The style variation the site's styles start from (TokensDoc.variation, #4064): the values it gave are where the
   // site's own changes are counted from and go back to, as the theme's are for every style it leaves alone.
-  const start = st.tokens.variation;
+  const start = recordedVariation(st.tokens);
   const fromVariation = (id: string) => !!start && Object.hasOwn(start.tokens, id) && theme.tokens.some((t) => t.id === id);
   const baseTokens = start ? theme.tokens.map((t) => (fromVariation(t.id) ? { ...t, value: start.tokens[t.id] } : t)) : theme.tokens;
   /** Where a change of a style goes back to, for its reset's words. */
@@ -1401,23 +1407,37 @@ export function SiteStyles() {
     byId(id)?.group === 'text'
       ? TEXT_METRICS.every((k) => sameValue(metricOf(a as TextStyleValue, k), metricOf(b as TextStyleValue, k)))
       : sameValue(a, b);
-  // A saved override that happens to equal the theme's value (or the variation's) is not a change the owner can see.
+  const ownValue = (id: string) => theme.tokens.find((t) => t.id === id)?.value;
+  /** A theme style's value now: the site's own, or the theme's. */
+  const nowValue = (id: string) => (Object.hasOwn(overrides, id) ? overrides[id] : ownValue(id));
+  // A saved override that happens to equal the theme's value (or the variation's) is not a change the owner can see. A
+  // style a variation set and something since put back to the theme's (a reset by the assistant, a type scale) is one.
   const changed = (id: string) => {
     // Your own styles have no theme value to differ from, or to go back to.
-    if (!(id in overrides) || !theme.tokens.some((t) => t.id === id)) return false;
-    return !alike(id, overrides[id], themeValue(id));
+    if (!theme.tokens.some((t) => t.id === id) || (!Object.hasOwn(overrides, id) && !fromVariation(id))) return false;
+    return !alike(id, nowValue(id), themeValue(id));
   };
-  /** Put a style back where the site's styles start: the variation's value, or the theme's. */
-  const reset = (id: string) => (fromVariation(id) ? set(id, start!.tokens[id]) : set(id, null));
+  /**
+   * Put a style back where the site's styles start: the theme's value, or the variation's as it gave it. That is one
+   * step from none at all, since a text style's value is merged metric by metric with the one it replaces. Refused if
+   * the project moved on meanwhile, so a reset never brings back a variation another change replaced.
+   */
+  const reset = (id: string) => {
+    if (!fromVariation(id)) return set(id, null);
+    const value = (byId(id)?.group === 'text' ? textMetrics(baseTokens, id) : null) ?? start!.tokens[id];
+    const ops: Op<'token.set'>[] = [
+      { type: 'token.set', tokenId: id, value: null },
+      { type: 'token.set', tokenId: id, value }
+    ];
+    return sendTokens(st, ops, () => commitOps(ops, `Change ${byId(id)?.label ?? id}`, undefined, snap.revision));
+  };
   // The look the site's values match now, over every style a variation sets: the variation's values (the theme's where it
   // leaves one alone), or the theme's own (''). The one the site starts from wins a tie.
   const lookInUse = ((): string | null => {
     const variations = theme.styleVariations ?? [];
     const ids = [...new Set(variations.flatMap((v) => Object.keys(v.tokens)))].filter((id) => theme.tokens.some((t) => t.id === id));
-    const own = (id: string) => theme.tokens.find((t) => t.id === id)?.value;
-    const now = (id: string) => (Object.hasOwn(overrides, id) ? overrides[id] : own(id));
     const matches = (vals?: Record<string, unknown>) =>
-      ids.every((id) => alike(id, now(id), vals && Object.hasOwn(vals, id) ? vals[id] : own(id)));
+      ids.every((id) => alike(id, nowValue(id), vals && Object.hasOwn(vals, id) ? vals[id] : ownValue(id)));
     const looks = [{ id: '', tokens: undefined }, ...variations].sort(
       (a, b) => Number(b.id === (start?.id ?? '')) - Number(a.id === (start?.id ?? ''))
     );
@@ -2606,7 +2626,7 @@ export function SiteStyles() {
                   <div className="ss-changes-row">
                     <span>
                       <strong>{changesCount} changed</strong>
-                      <span className="sr-only"> from {theme.name}</span>
+                      <span className="sr-only"> from {start?.name ?? theme.name}</span>
                     </span>
                     <button
                       className="btn btn-sm"

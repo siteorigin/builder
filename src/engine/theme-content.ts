@@ -22,6 +22,7 @@ import type {
 import { isBinding } from '@shared/types';
 import { newId, stableHash } from '@shared/ids';
 import { fillSiteName } from '@shared/site-name';
+import { recordedVariation } from '@shared/style-variation';
 import { withStartTree } from '@shared/start-styles';
 import { findTheme, getTheme } from '@catalogue/index';
 import type { ThemePack } from '@catalogue/pack';
@@ -412,7 +413,7 @@ export function applyVariation(state: ProjectState, pack: ThemePack, variationId
   // A variation is a whole look, not a change to the last one: every token any of the theme's variations sets goes back
   // to the theme's own value first, so one variation after another never leaves the first one's colours behind. The
   // recorded one's tokens too, for a variation a newer release of the theme no longer has.
-  const before = state.tokens.variation?.tokens ?? {};
+  const before = recordedVariation(state.tokens)?.tokens ?? {};
   for (const other of pack.styleVariations ?? []) for (const id of Object.keys(other.tokens)) delete state.tokens.overrides[id];
   for (const id of Object.keys(before)) delete state.tokens.overrides[id];
   delete state.tokens.variation;

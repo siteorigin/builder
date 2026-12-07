@@ -131,7 +131,8 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
   it('marks the variation chosen in New project as in use, with nothing counted as changed', async () => {
     await call('mount', created('terracotta'));
     await expect.poll(pressed).toEqual(['Terracotta']);
-    expect(await tile('Terracotta').locator('.ss-variation-mark svg').count()).toBe(1);
+    expect(await tile('Terracotta').locator('.ss-variation-mark svg').isVisible()).toBe(true);
+    expect(await group().locator('.ss-variation-mark').count()).toBe(1);
     expect(await tile('Night').getAttribute('aria-pressed')).toBe('false');
     expect(await changes().count()).toBe(0);
   });
@@ -149,8 +150,16 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
     expect(await tile('Terracotta').locator('.ss-variation-note').textContent()).toBe('Changed');
     expect(await changes().textContent()).toBe('1 changed');
     await page.getByRole('button', { name: 'Review' }).click();
-    await expect.poll(() => page.locator('.ss-review-was').first().textContent()).toMatch(/^ instead of Terracotta’s /);
-    expect(await page.locator('.ss-review .reset-dot').first().getAttribute('aria-label')).toMatch(/back to Terracotta's /);
+    const brand = page.locator('.ss-review li', { has: page.getByRole('button', { name: /^Brand/ }) });
+    await expect.poll(() => brand.locator('.ss-review-was').textContent()).toMatch(/^ instead of Terracotta’s /);
+    expect(await brand.locator('.reset-dot').getAttribute('aria-label')).toMatch(/^Set Brand.* back to Terracotta's #9a4521$/i);
+  });
+
+  it('counts a variation’s style put back to the theme’s since as a change', async () => {
+    // As the assistant's reset of a style does: the theme's value, not the variation's.
+    await call('mount', edit(created('terracotta'), [{ type: 'token.set', tokenId: 'color.brand', value: null }]));
+    await expect.poll(() => changes().textContent()).toBe('1 changed');
+    expect(await pressed()).toEqual([]);
   });
 
   it('marks the theme’s own look again once the site is back to it, and the next variation once applied', async () => {
