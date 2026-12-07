@@ -28,7 +28,7 @@ const sections = (order: string[]) =>
   order
     .map((n) =>
       n === 'c'
-        ? `<a class="so-card-link so-action" href="#"><section data-so-ctx="page:p" data-so-node="c">C<svg width="10" height="10"><defs><linearGradient id="g"></linearGradient></defs><rect width="10" height="10" fill="url(#g)"></rect></svg><iframe src="/embed" title="map"></iframe><input type="radio" id="pickc" name="pick" value="c" checked><label for="pickc">C</label><button type="button" aria-controls="dlg">Peek</button><dialog id="dlg"></dialog></section></a>`
+        ? `<a class="so-card-link so-action" href="#"><section data-so-ctx="page:p" data-so-node="c">C<svg width="10" height="10"><defs><linearGradient id="g"></linearGradient></defs><rect width="10" height="10" fill="url(#g)"></rect></svg><iframe src="/embed" title="map"></iframe><input type="radio" id="pickc" name="pick" value="c" checked><label for="pickc">C</label><form><input type="radio" name="plan" checked></form><form><input type="radio" name="plan" checked></form><button type="button" aria-controls="dlg">Peek</button><dialog id="dlg"></dialog></section></a>`
         : `<section data-so-ctx="page:p" data-so-node="${n}">${n.toUpperCase()}</section>`
     )
     .join('');
@@ -221,7 +221,9 @@ describe.skipIf(!browserInstalled)('the page’s side of a move dropped on the c
         src: copy.querySelector('iframe').getAttribute('src'),
         // Its radio button keeps its name but is in the bridge's own form, so the page's own stays checked, and its button
         // and label are of its own dialog and control.
-        radio: copy.querySelector('input').name + ' in ' + copy.querySelector('input').form.id,
+        radio: copy.querySelector('input').name + ' in ' + copy.querySelector('input').form.id.split('-').slice(0, 3).join('-'),
+        // Radio buttons of two forms, each checked, stay two groups.
+        groups: [...copy.querySelectorAll('input[name="plan"]')].map((r) => r.checked && !!r.form.hidden),
         checked: doc.querySelector('[data-so-move-hidden] input').checked,
         controls: copy.querySelector('button').getAttribute('aria-controls'),
         dialog: copy.querySelector('dialog').id,
@@ -235,13 +237,14 @@ describe.skipIf(!browserInstalled)('the page’s side of a move dropped on the c
       fill: 'url(#g--so-move)',
       src: null,
       radio: 'pick in so-move-form',
+      groups: [true, true],
       checked: true,
       controls: 'dlg--so-move',
       dialog: 'dlg--so-move',
       label: 'pickc--so-move'
     });
     await send('movePreview', { id: `m${n}`, clear: true });
-    expect(await inFrame(`return !!doc.getElementById('so-move-form');`)).toBe(false);
+    expect(await inFrame(`return doc.querySelectorAll('form[id^="so-move-form"]').length;`)).toBe(0);
   });
 
   it('lands beside the one card of another slot, outside that card’s link, and leaves with its own link', async () => {

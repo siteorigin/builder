@@ -22,11 +22,12 @@ export const MOVE_HANDOFF_MS = 1000;
 /** How many times a move is shown again over a page that keeps changing around it before the page is left as it is. */
 const MOVE_TRIES = 20;
 /**
- * Form controls, which a copy keeps out of the page's forms and radio groups: each belongs to the bridge's own hidden
- * form (MOVE_FORM), keeping its name for the page's styles.
+ * Form controls, which a copy keeps out of the page's forms and radio groups: each belongs to a hidden form of the
+ * bridge's own, keeping its name for the page's styles (see formFor).
  */
 const CONTROLS = new Set(['button', 'fieldset', 'input', 'object', 'output', 'select', 'textarea']);
-const MOVE_FORM = 'so-move-form';
+/** The bridge's hidden forms, by the page's form (or null) the copied controls belong to. */
+let moveForms = new Map();
 /** How many times the page may take a copy away from one place before the move ends there (see reconcileMove). */
 const MOVE_LOSSES = 2;
 /** Through the prototype: a form's control named "closest", "matches" or a sibling would hide the form's own. */
@@ -200,12 +201,29 @@ function placeholderFor(m, a, items, showing) {
  * element, and its form controls are in the bridge's own form, so a checked one never unchecks the page's own and no
  * form of the page sends or checks it.
  */
+/**
+ * The id of the hidden form a copied control of the page's form `owner` (null for none) belongs to: one for each, so
+ * radio buttons of two forms stay two groups, as on the page.
+ */
+function formFor(owner) {
+  let form = moveForms.get(owner);
+  if (!form?.isConnected) {
+    form = document.createElement('form');
+    form.id = `so-move-form-${Math.random().toString(36).slice(2)}`;
+    form.hidden = true;
+    document.body.append(form);
+    moveForms.set(owner, form);
+  }
+  return form.id;
+}
 function copyOf(unit) {
   const copy = unit.cloneNode(true);
   copy.setAttribute(MOVE_COPY, '');
   const all = [copy, ...copy.querySelectorAll('*')];
+  // The page's own, element for element, as cloned.
+  const originals = [unit, ...unit.querySelectorAll('*')];
   const renamed = new Map();
-  for (const el of all) {
+  for (const [i, el] of all.entries()) {
     const tag = el.localName;
     if (tag === 'iframe' || tag === 'embed' || tag === 'object') {
       el.removeAttribute('src');
@@ -215,16 +233,7 @@ function copyOf(unit) {
       el.removeAttribute('autoplay');
       el.setAttribute('preload', 'none');
     }
-    if (CONTROLS.has(tag)) {
-      // The form they belong to, in the page before they are.
-      if (!document.getElementById(MOVE_FORM)) {
-        const form = document.createElement('form');
-        form.id = MOVE_FORM;
-        form.hidden = true;
-        document.body.append(form);
-      }
-      el.setAttribute('form', MOVE_FORM);
-    }
+    if (CONTROLS.has(tag)) el.setAttribute('form', formFor(originals[i].form ?? null));
     if (el.id) {
       renamed.set(el.id, `${el.id}--so-move`);
       el.id = `${el.id}--so-move`;
@@ -275,7 +284,8 @@ function unproject(m) {
   }
   m.shown = [];
   m.copies = new Set();
-  document.getElementById(MOVE_FORM)?.remove();
+  for (const form of moveForms.values()) form.remove();
+  moveForms = new Map();
   for (const el of document.querySelectorAll(`[${MOVE_COPY}]`)) el.remove();
   for (const el of document.querySelectorAll(`[${MOVE_HIDDEN}]`)) el.removeAttribute(MOVE_HIDDEN);
   for (const el of document.querySelectorAll(`[${MOVE_INTO}]`)) el.removeAttribute(MOVE_INTO);
