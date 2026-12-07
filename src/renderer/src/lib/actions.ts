@@ -58,6 +58,7 @@ import { siteFeedGap } from '@generator/rss';
 import { COPYRIGHT_PROP, keptCopyrightYear, shownCopyright } from '@shared/site-name';
 import { showAsset } from './place';
 import { endArrival, markArrival } from './arrival';
+import { saveWithStandIns, selectEarly, showsAtOnce } from './stand-ins';
 import { claimForInsert } from './clip-keys';
 import type { InsertSpec } from '@shared/insert-search';
 import {
@@ -337,13 +338,33 @@ export async function deleteSelection() {
   }
 }
 
+/**
+ * Duplicate the selection, as one change, and select the copy: on the canvas at once, a copy of what the page shows of
+ * it standing in for the copy until the page renders it (lib/stand-ins, #4593).
+ */
 export async function duplicateSelection() {
   const s = getState();
   const t = structuralTarget(s.selection);
-  if (!t || t.owner.kind === 'shell' || !s.snapshot) return;
-  const r = await applyOps([{ type: 'node.duplicate', owner: t.owner, nodeId: t.nodeId }], editLabel(s.snapshot.state, 'Duplicate', t));
-  const id = r?.[0]?.nodeId as string | undefined;
-  if (id) setState({ selection: { owner: t.owner, instancePath: [], nodeId: id } });
+  const snap = s.snapshot;
+  if (!t || t.owner.kind === 'shell' || !snap) return;
+  // Named here, so the canvas can show the copy and select it before the save lands.
+  const copy: ElementRef = { owner: t.owner, instancePath: [], nodeId: newId('n') };
+  const ops: EditOperation[] = [{ type: 'node.duplicate', owner: t.owner, nodeId: t.nodeId, newNodeId: copy.nodeId }];
+  let early = false;
+  const r = await saveWithStandIns(
+    snap.state,
+    ops,
+    () => commitOps(ops, editLabel(snap.state, 'Duplicate', t)),
+    (shown) => {
+      if (!showsAtOnce(shown, copy.nodeId) || getState().selection !== s.selection) return;
+      early = true;
+      setState({ selection: selectEarly(copy) });
+    }
+  );
+  const id = r?.ok ? (r.results?.[0]?.nodeId as string | undefined) : undefined;
+  if (id) setState({ selection: id === copy.nodeId ? copy : { owner: t.owner, instancePath: [], nodeId: id } });
+  // Not made: what was selected before is again, unless the author has picked something else meanwhile.
+  else if (early && getState().selection === copy) setState({ selection: s.selection });
 }
 
 /**
@@ -569,10 +590,30 @@ export async function duplicateLayers(plan = planLayers(), follow = focusInLayer
   if (!plan?.several) return duplicateSelection();
   const why = lockedGroup(plan.snap.state, plan.group, false);
   if (why) return toast(why, 'error');
-  const r = await applyOps(duplicateOps(plan.group), groupLabel(plan.snap.state, 'Duplicate', plan.group), undefined, plan.snap.revision);
-  const ids = r?.map((x) => x.nodeId);
-  if (ids?.length !== plan.group.ids.length || !ids.every((id): id is string => typeof id === 'string') || !stillOn(plan)) return;
-  setState(resultSelection(plan, ids));
+  const ops = duplicateOps(plan.group);
+  // Each copy is named (duplicateOps), so the canvas shows the copies at once and they are selected there (#4593).
+  const named = ops.map((op) => (op.type === 'node.duplicate' ? op.newNodeId : undefined));
+  let early: ReturnType<typeof resultSelection> | null = null;
+  const r = await saveWithStandIns(
+    plan.snap.state,
+    ops,
+    () => commitOps(ops, groupLabel(plan.snap.state, 'Duplicate', plan.group), undefined, plan.snap.revision),
+    (shown) => {
+      if (!stillOn(plan) || !named.every((id): id is string => !!id) || !named.some((id) => showsAtOnce(shown, id))) return;
+      early = resultSelection(plan, named);
+      selectEarly(early.selection);
+      setState(early);
+    }
+  );
+  const ids = r?.ok ? r.results?.map((x) => x.nodeId) : undefined;
+  const now = getState();
+  const kept = early !== null && now.selection === early.selection && now.layerSet === early.layerSet;
+  if (ids?.length !== plan.group.ids.length || !ids.every((id): id is string => typeof id === 'string') || !(stillOn(plan) || kept)) {
+    // Not made: the layers selected before are again, unless the author has picked something else meanwhile.
+    if (kept && !r?.ok) setState({ selection: plan.selection, layerSet: plan.layerSet });
+    return;
+  }
+  if (!kept) setState(resultSelection(plan, ids));
   if (follow) focusSelectedRow();
 }
 
@@ -1015,14 +1056,31 @@ export async function insert(
   const id = newId('n');
   const ops = insertOps(at, spec, role, id);
   const from = getState();
-  const done = await commitOps(ops, `Insert ${label} ${placeWords(st, at.owner)}`, undefined, checked ? planned?.revision : undefined);
+  const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: insertSelection(ops, id) };
+  // Shown on the canvas at once (lib/stand-ins, #4593), and selected there with the arrival cue, unless the place was
+  // said beside the button and must be checked first.
+  let early = false;
+  const done = await saveWithStandIns(
+    st,
+    ops,
+    () => commitOps(ops, `Insert ${label} ${placeWords(st, at.owner)}`, undefined, checked ? planned?.revision : undefined),
+    (shown) => {
+      if (checked || getState().mode !== 'edit' || !showsAtOnce(shown, ref.nodeId)) return;
+      early = true;
+      markArrival(ref);
+      setState({ selection: selectEarly(ref) });
+    }
+  );
   const r = done?.ok ? (done.results ?? []) : null;
-  if (!r?.some((x) => x?.nodeId === id)) return;
+  if (!r?.some((x) => x?.nodeId === id)) {
+    // Not made: what was selected before is again, unless the author has picked something else meanwhile.
+    if (early && getState().selection === ref) setState({ selection: from.selection });
+    return;
+  }
   // Selected, and outlined with the arrival cue once the page shows it (scrolled to as it mounts). Inserted while
   // previewing (the command menu), it is just selected: Edit shows it as the author left it. Checked, not once the
   // author has gone to another project or view while it landed (opened a component in Component Studio, say) or chosen
   // something else: what they chose stays chosen.
-  const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: insertSelection(ops, id) };
   const now = getState();
   const view = (v: typeof now) =>
     [
@@ -1035,7 +1093,8 @@ export async function insert(
       activeWorkspace(v)
     ].join('\u0000');
   if (checked && (view(now) !== view(from) || !sameRef(now.selection, from.selection))) return done?.entryId;
-  if (now.mode === 'edit') markArrival(ref);
+  // Selected already as it showed: its cue went with it.
+  if (now.mode === 'edit' && !(early && now.selection === ref)) markArrival(ref);
   setState({ selection: ref, ...placedPanel(getState()) });
   selected?.(ref);
   if (now.pageId === from.pageId && now.templateMode === from.templateMode && now.definitionMode === from.definitionMode)
@@ -1099,8 +1158,26 @@ export async function insertHere(
   // change made.
   const named = newId('n');
   const ops = insertOps(at, spec, role, named);
-  const r = await commitOps(ops, `Insert ${name} ${placeWords(snap.state, at.owner)}`, undefined, snap.revision);
-  if (!r?.ok || getState().snapshot?.workspaceKey !== r.workspaceKey) return false;
+  const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: insertSelection(ops, named) };
+  // Shown on the canvas at once (lib/stand-ins, #4593), and selected there with the arrival cue.
+  let early = false;
+  const r = await saveWithStandIns(
+    snap.state,
+    ops,
+    () => commitOps(ops, `Insert ${name} ${placeWords(snap.state, at.owner)}`, undefined, snap.revision),
+    (shown) => {
+      const s = getState();
+      if (s.mode !== 'edit' || s.definitionMode || activeWorkspace(s) || !showsAtOnce(shown, ref.nodeId)) return;
+      early = true;
+      markArrival(ref);
+      setState({ selection: selectEarly(ref) });
+    }
+  );
+  if (!r?.ok || getState().snapshot?.workspaceKey !== r.workspaceKey) {
+    // Not made: what was selected before is again, unless the author has picked something else meanwhile.
+    if (early && getState().selection === ref) setState({ selection: from.selection });
+    return false;
+  }
   const id = r.results?.some((x) => x?.nodeId === named) ? insertSelection(ops, named) : undefined;
   const now = getState();
   const owner = at.owner;
@@ -1112,8 +1189,8 @@ export async function insertHere(
         ? now.pageId === from.pageId && now.templateMode?.collectionId === from.templateMode?.collectionId
         : now.pageId === owner.id && !now.templateMode;
   if (id && here && now.mode === 'edit' && !now.definitionMode && !activeWorkspace(now)) {
-    const ref: ElementRef = { owner, instancePath: [], nodeId: id };
-    markArrival(ref);
+    // Selected already as it showed: its cue went with it.
+    if (!(early && now.selection === ref)) markArrival(ref);
     setState({ selection: ref, ...placedPanel(now) });
     claimForInsert(tile, ref);
   }

@@ -9,6 +9,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ElementRef, NodeTree, OwnerRef } from '@shared/types';
 import { sameRef } from '@shared/types';
 import { findParent } from '@engine/tree';
+import { newId } from '@shared/ids';
 
 /** The layers selected together: always in one list of `owner`'s tree, in the order they were picked. */
 export interface LayerSet {
@@ -148,10 +149,13 @@ export function removeOps(g: Group): EditOperation[] {
   return g.ids.map((id) => ({ type: 'node.remove', owner: g.owner, nodeId: id }));
 }
 
-/** Duplicate the group: the copies go together after its last layer, in its order, and leave every original where it is. */
+/**
+ * Duplicate the group: the copies go together after its last layer, in its order, and leave every original where it is.
+ * Each copy is named here, so the canvas can show it before the save lands (lib/stand-ins).
+ */
 export function duplicateOps(g: Group): EditOperation[] {
   const after = g.indexes[g.indexes.length - 1] + 1;
-  return g.ids.map((id, i) => ({ type: 'node.duplicate', owner: g.owner, nodeId: id, index: after + i }));
+  return g.ids.map((id, i) => ({ type: 'node.duplicate', owner: g.owner, nodeId: id, index: after + i, newNodeId: newId('n') }));
 }
 
 /**

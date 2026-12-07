@@ -27,6 +27,7 @@ import { clearSpacing, measureSpace, settleSpacing, showSpacing, spacingShown } 
 import { clearStyle, stylePreviewMessage } from './style-preview.js';
 import { clearTokens, tokenPreviewMessage } from './token-preview.js';
 import { endMove, movePreviewMessage, settleMove } from './move-preview.js';
+import { endStandIns, settleStandIns, standInMessage } from './stand-ins.js';
 import { stopKeeping } from './keep-in-view.js';
 import {
   clearTop,
@@ -104,6 +105,7 @@ export function installCommands() {
           clearStyle();
           clearTokens();
           endMove();
+          endStandIns();
           stopShowing();
         }
         // A double-click from before the change starts nothing after it.
@@ -529,6 +531,11 @@ export function installCommands() {
       case 'movePreview':
         movePreviewMessage(m.payload, !leftBehind(m));
         break;
+      // An element inserted or duplicated: shown where it goes before its save reaches the page, handed to the save, or
+      // taken away (stand-ins.js). Only one for the page this frame shows is shown.
+      case 'standIn':
+        standInMessage(m.payload, !leftBehind(m));
+        break;
       // The editor's own port for those, which reaches this page without waiting on the main process (a save keeps it
       // busy). The last one given replaces any before it.
       case 'stylePort': {
@@ -536,8 +543,14 @@ export function installCommands() {
         if (!port) break;
         if (stylePort) stylePort.close();
         stylePort = port;
-        // A site style's change says so (`tokens`); anything else is a part's style.
-        port.onmessage = (ev) => (ev.data && ev.data.tokens ? tokenPreviewMessage(ev.data) : stylePreviewMessage(ev.data));
+        // A site style's change says so (`tokens`), and an element inserted or duplicated (`standIn`, stamped with the page
+        // it is for); anything else is a part's style.
+        port.onmessage = (ev) =>
+          ev.data && ev.data.standIn
+            ? standInMessage(ev.data, !leftBehind(ev.data))
+            : ev.data && ev.data.tokens
+              ? tokenPreviewMessage(ev.data)
+              : stylePreviewMessage(ev.data);
         break;
       }
       case 'inspect': {
@@ -601,6 +614,7 @@ export function installCommands() {
         }
         stopReplay();
         settleMove();
+        settleStandIns();
         break;
       // Replay the selected element's entrance once (see startReplay). Asked of a page this frame has since left, or of
       // an element that is no longer the selection, it plays nothing.

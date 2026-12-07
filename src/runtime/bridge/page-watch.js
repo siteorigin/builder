@@ -16,6 +16,7 @@ import { markForced } from './forced-states.js';
 import { queueRenderErrors, RENDER_ERROR_ATTR, renderErrorsSent } from './reporting.js';
 import { reconcileMove } from './move-preview.js';
 import { noteHealthyScroll, noteRenderBroken, widthChanged as restoreWidthChanged } from './scroll-to.js';
+import { reconcileStandIns } from './stand-ins.js';
 
 /** Adds this module's listeners, observers and patches. Run once, at startup (bridge.client.js). */
 export function installPageWatch() {
@@ -75,8 +76,10 @@ export function installPageWatch() {
   }).observe(document.documentElement);
   new MutationObserver(() => {
     // A move shown before its save reached the page is brought up to date first, so what is measured below is where the
-    // page now shows the element, and the page never paints it twice or back where it was.
+    // page now shows the element, and the page never paints it twice or back where it was. So is an element inserted or
+    // duplicated: its stand-in goes as the page shows the element itself.
     reconcileMove();
+    reconcileStandIns();
     // The page re-rendered the element being edited away (an update arrived): the edit is over. Text typed into it
     // is handed to the editor as it would be on leaving it, never dropped: the editor checks it against what the
     // update changed before it is saved, and keeps it for the author when it cannot be.

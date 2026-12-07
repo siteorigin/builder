@@ -23,6 +23,7 @@ import { PrimitiveInspector } from './inspector/primitive';
 import { ImagePlaceContext, type ImagePlace } from '../components/AltWriter';
 import type { ElementRef } from '@shared/types';
 import { placementRequest } from '../lib/image-placement';
+import { selectedEarly } from '../lib/stand-ins';
 
 export function Inspector() {
   useFocusRecovery();
@@ -174,6 +175,8 @@ function InspectorBody() {
         </div>
       </div>
     );
+  // Selected as the canvas shows it, before its save lands (lib/stand-ins): its fields show once the project has it.
+  if (!r.node && selectedEarly(selection)) return <div className="panel-body insp" />;
   if (!r.node)
     return (
       <div className="empty-insp">
