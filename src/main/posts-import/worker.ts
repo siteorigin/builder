@@ -1,9 +1,14 @@
 /**
  * Import reader (Electron utility process): reads a WordPress export, database dump or backup (Duplicator's, #3704, or
  * All-in-One WP Migration's, #3703), a folder of Markdown posts, or a plain static website's folder (#4562), for the
- * import, so the editor's main process never parses a file from elsewhere. Started for each read by client.ts.
+ * import, so the editor's main process never parses a file from elsewhere. Started for each read by client.ts. When the
+ * author clicks Import, an archive's pictures are read here too, one at a time, for picture-client.ts (#4283).
  */
+import { promises as fs } from 'node:fs';
+import { join } from 'node:path';
 import { throttledProgress, type ReadReply, type ReadRequest } from './client';
+import type { PictureReply, PictureRequest } from './picture-client';
+import { openPictures, type PictureReader } from './pictures';
 import { readWordPress, type WordPressRead } from './wxr';
 import { readWordPressDump } from './wordpress-dump';
 import { readDuplicator } from './duplicator-read';
@@ -14,11 +19,16 @@ import { BackupLocked, type NetworkRead, type ReportProgress, type SourcePost, t
 
 const port = (
   process as unknown as {
-    parentPort: { on: (e: 'message', cb: (ev: { data: ReadRequest }) => void) => void; postMessage: (m: ReadReply) => void };
+    parentPort: {
+      on: (e: 'message', cb: (ev: { data: ReadRequest | PictureRequest }) => void) => void;
+      postMessage: (m: ReadReply | PictureReply) => void;
+    };
   }
 ).parentPort;
 
-port.on('message', async ({ data: m }) => {
+port.on('message', async ({ data }) => {
+  if ('open' in data || 'read' in data) return servePictures(data);
+  const m = data;
   const start = performance.now();
   try {
     // Posts go as they are read, a batch at a time: the reader never holds them all, nor one copy of them all to send.
@@ -103,5 +113,33 @@ function readBackup(
         backup.site,
         m.password
       );
+  }
+}
+
+/** The archive whose pictures this reader was asked to open (#4283), and the folder each picture read is written to. */
+let pictures: { reader: PictureReader; staging: string } | null = null;
+
+/**
+ * Open an archive's pictures, or read one of them into the folder the main process made for it, as file `n` there:
+ * only ever one at a time, so the main process reads it back and removes it before asking for the next.
+ */
+async function servePictures(m: PictureRequest): Promise<void> {
+  try {
+    if ('open' in m) {
+      // One archive's pictures at a time: the reader started for them is ended with them, so an earlier one is let go.
+      const earlier = pictures;
+      pictures = null;
+      await earlier?.reader.close().catch(() => undefined);
+      pictures = { reader: await openPictures(m.open.origin, m.open.password), staging: m.open.staging };
+      return port.postMessage({ id: m.id, ok: true });
+    }
+    const { path, stamp, maxBytes, n } = m.read;
+    if (!pictures || !Number.isSafeInteger(n) || n < 1) throw new Error('The pictures are not open.');
+    const { bytes, name } = await pictures.reader.read(path, stamp, maxBytes);
+    // Its own file, made new: never one already there.
+    await fs.writeFile(join(pictures.staging, String(n)), bytes, { flag: 'wx', mode: 0o600 });
+    port.postMessage({ id: m.id, ok: true, name });
+  } catch (e) {
+    port.postMessage({ id: m.id, ok: false, error: e instanceof Error ? e.message : 'The picture could not be read.' });
   }
 }

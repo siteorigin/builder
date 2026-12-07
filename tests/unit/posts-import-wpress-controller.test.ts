@@ -14,7 +14,9 @@ const env = vi.hoisted(() => ({
   userData: '',
   formats: [] as Array<string | undefined>,
   reads: 0,
-  signals: [] as Array<AbortSignal | undefined>
+  signals: [] as Array<AbortSignal | undefined>,
+  /** Each archive whose pictures the import opened in the import reader (#4283): its kind, password and staging root. */
+  opened: [] as Array<{ kind: string; password?: string; root: string }>
 }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -61,7 +63,15 @@ vi.mock('../../src/main/posts-import/process', async () => {
         : await readWordPress(file, pages, undefined, known, withPages, postTypes, opts.onProgress, opts.keeping);
     return structuredClone(got);
   };
-  return { postReader: { read, stop: () => undefined }, stopPostReads: () => undefined };
+  // An archive's pictures, opened here rather than in the import reader's process (#4283).
+  const archivePictures = {
+    open: async (origin: import('../../src/main/posts-import/source').PictureOrigin, password: string | undefined, root: string) => {
+      env.opened.push({ kind: origin.kind, ...(password === undefined ? {} : { password }), root });
+      return (await import('../../src/main/posts-import/pictures')).openPictures(origin, password);
+    },
+    stop: () => undefined
+  };
+  return { postReader: { read, stop: () => undefined }, archivePictures, stopPostReads: () => undefined };
 });
 
 const { Controller } = await import('../../src/main/controller');
@@ -85,6 +95,7 @@ beforeEach(() => {
   env.formats = [];
   env.reads = 0;
   env.signals = [];
+  env.opened = [];
 });
 afterEach(async () => {
   for (const c of controllers.splice(0)) await c.close();
@@ -153,6 +164,8 @@ describe('importing an All-in-One WP Migration backup (#3703)', { timeout: 60_00
     const r = await c.commitPostImport(p.id, key(c), false);
     expect(r).toMatchObject({ ok: true, imported: 2, importedPages: 2 });
     expect(r.notes).toBeUndefined();
+    // Its pictures opened and read in the import reader, never in the main process (#4283), once for the import.
+    expect(env.opened).toEqual([{ kind: 'wpress', root: join(env.userData, 'post-reviews') }]);
     const assets = Object.values(c.snapshot()!.state.assets.assets);
     expect(assets.map((a) => a.originalName).sort()).toEqual(['loaf.jpg', 'snow.jpg']);
     const winter = entries(c).find((e) => e.title === 'Winter workshop')!;
@@ -477,6 +490,8 @@ describe('importing an encrypted All-in-One WP Migration backup (#3709)', { time
     const r = await c.commitPostImport(chosen.preview.id, key(c), false);
     expect(r).toMatchObject({ ok: true });
     expect(r.notes).toBeUndefined();
+    // Opened in the import reader with the password the review was read with (#4283).
+    expect(env.opened).toEqual([{ kind: 'wpress', password: PASSWORD, root: join(env.userData, 'post-reviews') }]);
     const assets = Object.values(c.snapshot()!.state.assets.assets);
     expect(assets.map((a) => a.originalName).sort()).toEqual(['loaf.jpg', 'snow.jpg']);
     // The site's own pictures: its loaf, not the main site's.
