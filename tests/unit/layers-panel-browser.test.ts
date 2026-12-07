@@ -681,8 +681,14 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       await row(a.section).focus();
       await page.keyboard.press('ControlOrMeta+a');
       expect(await storeRead<unknown>('s.layerSet')).toBeNull();
+      // Nor alone: Shift+↓ from a row with nothing selected would pick the sibling below, which the find leaves out.
+      await store('{ selection: null, layerSet: null }');
+      await row(a.section).focus();
+      await page.keyboard.press('Shift+ArrowDown');
+      expect(await storeRead<string | null>('s.selection?.nodeId ?? null')).not.toBe(b.section);
       // Once the find clears, the same picks take the layer between too.
       await find().fill('');
+      await row(a.section).locator('.layer-name').click();
       await row(c.section)
         .locator('.layer-name')
         .click({ modifiers: ['Shift'] });

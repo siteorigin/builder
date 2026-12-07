@@ -431,8 +431,12 @@ function pickRow(how: 'range' | 'toggle', ref: ElementRef) {
     refuse(why);
     return false;
   }
-  // Layers left out by a find are never picked with the ones shown: a Delete would take them too.
-  if (r.layerSet && !allShown(r.layerSet.owner, r.layerSet.ids)) {
+  // A layer left out by a find is never picked, alone or with the ones shown: a Delete would take it too.
+  if (
+    r.layerSet
+      ? !allShown(r.layerSet.owner, r.layerSet.ids)
+      : !!r.selection && !r.selection.instancePath.length && !allShown(r.selection.owner, [r.selection.nodeId])
+  ) {
     refuse(HIDDEN_BY_FIND);
     return false;
   }
@@ -1125,7 +1129,11 @@ export function LayersPanel() {
       ]
     : [];
   /** Clear the find: the tree is back as it was, with the branches open that were. */
-  const clearFind = () => setQuery('');
+  // Collapse all's hold on the selection's branches goes in the same update, so its row is there to focus.
+  const clearFind = () => {
+    setHoldOff(null);
+    setQuery('');
+  };
   const onFindKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (isImeComposing(e)) return;
     // The first match the tree shows (one in a branch closed while finding is not), selected as an arrow selects.
