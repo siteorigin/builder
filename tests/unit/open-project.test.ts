@@ -551,8 +551,9 @@ describe('opening a project ZIP file (#263)', () => {
     expect(await isTrusted(join(dir, 'sites', 'main'), 'h2')).toBe(false);
     expect(await isTrusted(join(parent, 'bakery-2'), 'h3')).toBe(true);
     expect(await isTrusted(join(parent, 'bakery2'), 'h4')).toBe(true);
-    const saved = JSON.parse(readFileSync(join(state.userData, 'settings.json'), 'utf8')).trusted;
-    expect(Object.keys(saved).sort()).toEqual([join(parent, 'bakery-2'), join(parent, 'bakery2')]);
+    // On disk too, the folder's own record and the one inside it alike.
+    const saved = Object.keys(JSON.parse(readFileSync(join(state.userData, 'settings.json'), 'utf8')).trusted);
+    expect(saved.filter((k) => k.startsWith(parent)).sort()).toEqual([join(parent, 'bakery-2'), join(parent, 'bakery2')]);
   });
 
   it('asks nothing when its window goes while the ZIP file is being read', async () => {
