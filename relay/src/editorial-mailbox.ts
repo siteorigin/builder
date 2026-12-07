@@ -28,6 +28,7 @@ import {
   REGISTER_DATA_SCHEMA,
   requestDigest,
   REVOKE_DATA_SCHEMA,
+  STATUS_DATA_SCHEMA,
   SUBMISSION_DATA_SCHEMA,
   verifyChallengeRequest,
   verifyMailboxCreate,
@@ -206,6 +207,10 @@ export class EditorialMailbox extends DurableObject<Env> {
       case 'submissions/commit':
         return this.withProof(origin, mailboxId, operation, COMMIT_DATA_SCHEMA, body, ['device'], async (proof, data) =>
           this.attachments ? this.attachments.commit(proof, data) : refuse(422, 'attachments_unsupported')
+        );
+      case 'submissions/status':
+        return this.withProof(origin, mailboxId, operation, STATUS_DATA_SCHEMA, body, ['device'], async (proof, data) =>
+          this.store.submissionStatus(proof, data.submissionIds, now())
         );
       case 'inbox/chunk':
       case 'review/chunk': {

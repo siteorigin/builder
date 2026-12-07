@@ -4,6 +4,8 @@
     "src/main/sources/{standalone-entry,worker}.ts",
     "src/generator/commerce/*.{svelte,js}",
     "relay/viewer/{preview-bridge,viewer}.js",
+    // The contributor writer's page script, bundled by scripts/build-writer.mjs when wrangler runs.
+    "relay/writer/main.ts",
     "scripts/app-icon/*.mjs",
     "scripts/{build-samples,extract-icons,icon-brands,shot}.{ts,mjs}",
     "scripts/packs/theme-capture.ts",

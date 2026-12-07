@@ -19,6 +19,7 @@ import {
   MAX_LARGE_REQUEST_BYTES,
   MAX_SMALL_REQUEST_BYTES,
   mailboxOrigin,
+  WRITER_PAGE_PREFIX,
   type MailboxOperation
 } from '../../src/shared/editorial/mailbox';
 import { MAX_ADMISSION_BODY_BYTES, previewCookieName, previewCookieValues } from './admission';
@@ -27,6 +28,7 @@ import { escapeHtml } from '../../src/shared/status-page';
 import { INTERNAL_HEADERS, isRefusal, MAILBOX_HEADERS, mailboxJson, readBoundedText, roomRequest, textResponse } from './http';
 import { framedRefusalPage, refusalPage, varyByNegotiation, wantsFramedPage, wantsPage, type RefusalKind } from './pages';
 import { homePageHtml } from './home';
+import { WRITER_FILES, writerPage } from './writer-page';
 
 export { SessionRoom } from './session-room';
 export { EditorialMailbox } from './editorial-mailbox';
@@ -99,9 +101,10 @@ async function answer(request: Request, env: Env): Promise<Response> {
 }
 
 /**
- * A page asked for over plain HTTP from a relay that runs on HTTPS, at its own host or a room's preview: the same
- * address over HTTPS. Someone typing the address, or an invite link pasted with `http://`, gets the page rather than
- * "Not found". Anything that is not a page (a socket, a ticket) is refused over plain HTTP as before.
+ * A page asked for over plain HTTP from a relay that runs on HTTPS, at its own host, a room's preview or the mailbox
+ * origin: the same address over HTTPS. Someone typing the address, or an invite or contributor link pasted with
+ * `http://`, gets the page rather than "Not found" (a browser keeps a link's fragment across the redirect). Anything
+ * that is not a page (a socket, a ticket, a mailbox request) is refused over plain HTTP as before.
  */
 function toHttps(request: Request, url: URL, origin: string): Response | null {
   const relay = new URL(origin);
@@ -111,7 +114,7 @@ function toHttps(request: Request, url: URL, origin: string): Response | null {
   secure.port = relay.port;
   // Only to a host the relay serves over HTTPS, which its certificate covers: any other name under its domain (one more
   // level down, say) would be a TLS error where it is now "Not found".
-  if (secure.origin !== origin && !previewHost(secure, origin)) return null;
+  if (secure.origin !== origin && !previewHost(secure, origin) && !isMailboxHost(secure, origin)) return null;
   return new Response(null, { status: 301, headers: { location: secure.href, 'cache-control': 'public, max-age=3600' } });
 }
 
@@ -220,11 +223,14 @@ function isMailboxHost(url: URL, origin: string | null): boolean {
 }
 
 /**
- * The mailbox origin's one route: a mailbox (PUT creates it) or one of its operations (POST), checked as far as can
- * be without the mailbox (its host, origin, method, type and size) and passed to the mailbox's own object. Anything
- * else on this host is not found. Its answers are JSON for the owner's Builder and the browser writer, never a page.
+ * The mailbox origin's routes: the browser writer's page and files (writerRoute), and the mailbox API: a mailbox (PUT
+ * creates it) or one of its operations (POST), checked as far as can be without the mailbox (its host, origin, method,
+ * type and size) and passed to the mailbox's own object. Anything else on this host is not found. The API's answers
+ * are JSON for the owner's Builder and the browser writer, never a page.
  */
 async function mailboxRoute(request: Request, env: Env, url: URL): Promise<Response> {
+  const writer = writerRoute(request, env, url);
+  if (writer) return writer;
   const prefix = `${MAILBOX_API_PATH}/mailboxes/`;
   if (!url.pathname.startsWith(prefix)) return mailboxJson(404, { error: 'not_found' });
   if (!env.MAILBOXES || !env.MAILBOX_CREATION_LIMITER) return mailboxJson(503, { error: 'mailbox_unavailable' });
@@ -268,6 +274,18 @@ async function mailboxRoute(request: Request, env: Env, url: URL): Promise<Respo
       body
     })
   );
+}
+
+/**
+ * The browser writer on the mailbox origin (writer-page.ts): its page for one mailbox, `/m/<mailboxId>`, and the
+ * files that page loads, from the Worker's assets. Null for any other path, which is the API's.
+ */
+function writerRoute(request: Request, env: Env, url: URL): Promise<Response> | Response | null {
+  if (Object.hasOwn(WRITER_FILES, url.pathname)) return viewerFile(request, env, WRITER_FILES[url.pathname]);
+  if (!url.pathname.startsWith(WRITER_PAGE_PREFIX)) return null;
+  const mailboxId = url.pathname.slice(WRITER_PAGE_PREFIX.length);
+  if (!fixedBytes(mailboxId, 16) || request.headers.get('upgrade')) return textResponse(404, 'Not found.');
+  return writerPage(request, mailboxId);
 }
 
 /**

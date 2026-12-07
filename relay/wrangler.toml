@@ -4,6 +4,13 @@ name = "siteorigin-live-relay"
 main = "src/index.ts"
 compatibility_date = "2026-11-23"
 
+# The contributor writer's script (relay/writer/), bundled into the assets below as viewer/writer.js before every
+# `wrangler dev`, `wrangler deploy` and test run, so the page always runs the protocol code the Worker checks against.
+# Run from the repository root, as the npm scripts and the tests do. Production inherits it.
+[build]
+command = "node scripts/build-writer.mjs"
+watch_dir = ["writer", "../src/shared/editorial"]
+
 # The guest's viewer: the page's script, styles and the preview's reload bridge (viewer/). The Worker runs first for
 # every request and serves these files only at the paths it names (src/index.ts), so nothing here is reachable by its
 # own path, and no preview origin serves the viewer's files.
