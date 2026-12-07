@@ -90,7 +90,7 @@ const starter = createStarterState('business', 'Test', false);
 const about = Object.values(starter.pages).find((p) => p.title === 'About')!.id;
 const edit = (state: ProjectState, operations: Parameters<typeof applyOperations>[1]) => applyOperations(state, operations).state;
 const renamed = edit(starter, [{ type: 'page.update', pageId: about, title: 'Our story' }]);
-const OFFER = { pageId: about, from: 'About', to: 'Our story' };
+const OFFER = { pageId: about, from: 'About', to: 'Our story', route: starter.pages[about].route };
 /** The project with the labels that still say About in `where` updated another way. */
 const relabelled = (state: ProjectState, where: string) =>
   edit(

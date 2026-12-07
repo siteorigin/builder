@@ -1297,6 +1297,7 @@ describe('the labels a page rename leaves behind (#28)', () => {
         pageId: about,
         from,
         to: `Our story ${workspace}`,
+        route: '/about/',
         revision: session.revision
       });
     }
@@ -1320,6 +1321,7 @@ describe('the labels a page rename leaves behind (#28)', () => {
       pageId: about,
       from: 'About',
       to: 'Our story',
+      route: '/about/',
       revision: session.revision
     });
   });
