@@ -165,14 +165,16 @@ function routeInventory(state: ProjectState) {
       });
     }
   }
-  // A collection's own address is already listed: its archive adds the later pages of its index and its categories and tags.
+  // A collection's own address is already listed: its archive adds the later pages of its index, its categories and
+  // tags, and its authors' (#4333).
   for (const p of archivePages(state))
-    if (p.term !== undefined || p.page > 1)
+    if (p.term !== undefined || p.authorId !== undefined || p.page > 1)
       out.push({
         route: p.route,
         kind: 'archive',
         collectionId: p.collectionId,
         ...(p.term !== undefined ? { term: p.term } : {}),
+        ...(p.authorId !== undefined ? { authorId: p.authorId } : {}),
         page: p.page
       });
   return out;

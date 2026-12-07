@@ -20,7 +20,7 @@ import { publicUrl } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
 import { isHomeVersion, isLanguageCode, languageKey, pageLanguage, sameLanguage, siteLanguage } from '@shared/languages';
 import { sitePublisher } from '@shared/site-identity';
-import { archiveWords, sameTerm, type ArchivePage } from '@shared/archives';
+import { archiveWords, isIndexArchive, sameArchiveSeries, type ArchivePage } from '@shared/archives';
 import { siteArchives } from './archive';
 import type { SeoResolver } from './seo-metadata';
 
@@ -186,17 +186,19 @@ export function trail(state: ProjectState, resolver: SeoResolver, meta: GraphDoc
   };
   if (meta.subject.kind === 'entry') {
     const { collectionId } = meta.subject;
-    const index = archives().find((a) => a.collectionId === collectionId && a.term === undefined && a.page === 1);
+    const index = archives().find((a) => a.collectionId === collectionId && isIndexArchive(a) && a.page === 1);
     const name = seoText(state.collections[collectionId]?.settings?.name);
     if (index && name) steps.push({ route: index.route, name });
   }
   // An archive page is inside its collection's index (and the index of any collection whose address its own is
-  // inside), and a later page of a category's or tag's archive inside its first page.
+  // inside), and a later page of a category's, tag's or author's archive inside its first page.
   if (meta.subject.kind === 'archive') {
-    const { collectionId, term, page } = meta.subject;
+    const subject = meta.subject;
+    const { collectionId, page } = subject;
     const own = (a: ArchivePage) =>
-      a.collectionId === collectionId && (a.term === undefined || (!!term && sameTerm(a.term, term) && page > 1));
-    const outer = (a: ArchivePage) => a.collectionId !== collectionId && a.term === undefined && route.startsWith(a.route.toLowerCase());
+      a.collectionId === collectionId &&
+      (isIndexArchive(a) || (!isIndexArchive(subject) && sameArchiveSeries(a, subject) && page > 1));
+    const outer = (a: ArchivePage) => a.collectionId !== collectionId && isIndexArchive(a) && route.startsWith(a.route.toLowerCase());
     for (const a of archives()) {
       const r = a.route.toLowerCase();
       if (a.page === 1 && r !== route && (own(a) || outer(a)) && !steps.some((s) => s.route.toLowerCase() === r))

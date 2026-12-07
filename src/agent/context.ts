@@ -838,6 +838,7 @@ export function collectionsSummary(state: ProjectState) {
         ...(Array.isArray(s?.entryOrder) ? { order: isSyncedCollection(s) ? 'source' : 'manual' } : {}),
         ...(typeof s?.pageSize === 'number' ? { pageSize: s.pageSize } : {}),
         ...(s?.termArchives === false ? { termArchives: false } : {}),
+        ...(typeof s?.authorArchives === 'boolean' ? { authorArchives: s.authorArchives } : {}),
         ...(typeof s?.description === 'string' && s.description ? { description: s.description } : {}),
         ...(fields.length ? { fields } : {}),
         // The facts its record cards show, where it chooses them (define_collection's cardFields).

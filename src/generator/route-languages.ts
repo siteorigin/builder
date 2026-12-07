@@ -398,11 +398,14 @@ export function pageAlternates(state: ProjectState, page: PageDoc): Array<{ lang
   return fallback ? [...members, { ...fallback, language: 'x-default' }] : members;
 }
 
-/** One version, in one language, of a collection's index or of an entry's page. */
+/** One version, in one language, of a collection's index, of an author's archive in it or of an entry's page. */
 export interface CollectionVersion {
   language: string;
   route: string;
-  /** What it is a version of: `collection:<id>` for a collection's index, `entry:<id>` for an entry's page. */
+  /**
+   * What it is a version of: `collection:<id>` for a collection's index, `author:<collection ID>:<author ID>` for an
+   * author's archive in it (#4333), `entry:<id>` for an entry's page.
+   */
   key: string;
 }
 
@@ -429,6 +432,17 @@ export function collectionVersions(state: ProjectState): Record<string, Collecti
       const group = settings && translationGroup(settings);
       if (group && Object.hasOwn(indexes, id))
         add(`collection\n${group}`, { language: collectionLanguage(state, settings), route: indexes[id], key: `collection:${id}` });
+    }
+    // Each author's archive in the linked collections that have one for them (#4333), the first page of each.
+    for (const a of siteArchives(state)) {
+      const settings = a.authorId && a.page === 1 ? state.collections[a.collectionId]?.settings : undefined;
+      const group = settings && translationGroup(settings);
+      if (group)
+        add(`author\n${group}\n${a.authorId}`, {
+          language: collectionLanguage(state, settings),
+          route: a.route,
+          key: `author:${a.collectionId}:${a.authorId}`
+        });
     }
   }
   if (linkedEntries)
@@ -458,16 +472,18 @@ export function collectionAlternates(state: ProjectState, key: string): Collecti
   const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
   // One that is linked to nothing names nothing: the site's versions are not worked out for it.
   const found = kind === 'entry' ? findEntry(state, id) : undefined;
+  // An author's archive is linked with its collection (`<collection ID>:<author ID>`).
+  const collectionId = kind === 'author' ? id.slice(0, id.indexOf(':')) : id;
   const linked =
     kind === 'entry'
       ? !!found && !!translationGroup(found.entry)
-      : Object.hasOwn(state.collections ?? {}, id) && !!translationGroup(state.collections[id].settings);
+      : Object.hasOwn(state.collections ?? {}, collectionId) && !!translationGroup(state.collections[collectionId].settings);
   if (!linked) return [];
   const versions = collectionVersionsOf(state);
   const all = Object.hasOwn(versions, key) ? versions[key] : undefined;
   if (!all) return [];
   const searchable = (v: CollectionVersion) => {
-    if (v.key.startsWith('collection:')) return !routeClosed(state, v.route);
+    if (!v.key.startsWith('entry:')) return !routeClosed(state, v.route);
     const entryId = v.key.slice('entry:'.length);
     const at = v.key === key ? found : findEntry(state, entryId);
     const meta = at && entryMetadata(state, at.collection.settings.id, entryId, v.route);

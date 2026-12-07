@@ -5,7 +5,7 @@
  */
 import type { ExportNote } from '@shared/api';
 import { siteEntries } from '@shared/collections';
-import { archivePages } from '@shared/archives';
+import { archivePages, isIndexArchive } from '@shared/archives';
 import { formNoun, formUnsendable, netlifyFormName, readsFormServices } from '@shared/form-contract';
 import { pagesShowing } from '@shared/page-shell';
 import { HOSTING_PROVIDER_LABELS, isHostingProvider, type HostingFormPage, type HostingFormTest } from '@shared/hosting';
@@ -118,7 +118,7 @@ function testPage(
   if (owner.kind === 'archive') {
     // The collection's index, else the first of its archive pages.
     const pages = archivePages(live).filter((a) => a.collectionId === owner.id);
-    const a = pages.find((x) => !x.term && x.page === 1) ?? pages[0];
+    const a = pages.find((x) => isIndexArchive(x) && x.page === 1) ?? pages[0];
     const name = live.collections[owner.id]?.settings?.name;
     if (a)
       return { text: `${name ? `the ${name} archive` : 'the archive'} (${a.route})`, at: { title: name ?? 'archive', route: a.route } };

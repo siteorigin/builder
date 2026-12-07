@@ -1,5 +1,5 @@
 import { hasArchivePages, isDraftEntry, routeOwners, type SiteEntry } from '@shared/collections';
-import { archivePages, type ArchivePage } from '@shared/archives';
+import { archivePages, isIndexArchive, type ArchivePage } from '@shared/archives';
 import { resolveRedirects } from '@shared/redirects';
 import type { SeoFinding } from '@shared/seo';
 import type { Diagnostic, ExportBrowserCheck, ExportFormat, ExportLayoutTarget } from '@shared/api';
@@ -167,7 +167,7 @@ export interface EmptyIndex {
  */
 export function emptyCollectionIndexes(live: ProjectState, archives: readonly ArchivePage[] = archivePages(live)): EmptyIndex[] {
   return archives
-    .filter((p) => p.page === 1 && p.term === undefined && !p.entryIds.length)
+    .filter((p) => p.page === 1 && isIndexArchive(p) && !p.entryIds.length)
     .map((p) => {
       const name: unknown = live.collections?.[p.collectionId]?.settings?.name;
       return { name: (typeof name === 'string' ? name.trim() : '') || p.collectionId, route: p.route };

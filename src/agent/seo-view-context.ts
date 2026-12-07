@@ -36,7 +36,7 @@ export function seoViewGlance(state: ProjectState, view: ChatSeoView): Record<st
   const settings = found.collection.settings;
   let route: string | undefined;
   try {
-    route = archivePages(state).find((p) => p.collectionId === view.collectionId && p.page === 1 && sameTerm(p.term, term))?.route;
+    route = archivePages(state).find((p) => p.collectionId === view.collectionId && p.page === 1 && !p.authorId && sameTerm(p.term, term))?.route;
   } catch {
     route = undefined;
   }

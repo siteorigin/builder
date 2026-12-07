@@ -14,7 +14,7 @@ import { routeUrl } from '@shared/routes';
 import { translationGroup } from '@shared/languages';
 import { publicUrl } from '@shared/public-url';
 import { siteArchives } from './archive';
-import { archiveNoindex } from '@shared/archives';
+import { archiveNoindex, archiveVersionKey } from '@shared/archives';
 import { siteRobotsTxt } from '@shared/crawler-policy';
 import { createSeoResolver, routeClosed } from './seo-metadata';
 import { siteNoindex, type EffectiveSeo } from '@shared/seo';
@@ -72,7 +72,8 @@ export function generateSitemap(state: ProjectState): string | null {
   for (const archive of siteArchives(state)) {
     if (archiveNoindex(state, archive) || routeClosed(state, archive.route)) continue;
     const { route } = archive;
-    const links = !archive.term && archive.page === 1 ? fullLinks(`collection:${archive.collectionId}`) : [];
+    const key = archiveVersionKey(archive);
+    const links = key ? fullLinks(key) : [];
     if (links.length) linked = true;
     const inner = links
       .map((l) => `\n\t\t<xhtml:link rel="alternate" hreflang="${escapeHtmlAttr(l.language)}" href="${escapeHtmlAttr(l.url)}"/>`)
