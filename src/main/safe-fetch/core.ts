@@ -1,0 +1,321 @@
+/**
+ * The fetch every outbound request of the main process goes through (#4573), made from the network it is given: the
+ * system's in the app (index.ts), a test's stand-ins in the unit tests. Nothing in the app makes one but index.ts.
+ *
+ * Each hop, the first address and every redirect, is checked as written and as parsed, waits its turn (limiter.ts),
+ * has its name looked up once, and every address it resolves to checked (destination.ts) before a connection of its
+ * own is opened to those addresses alone: the name is for the server and its certificate, and is never looked up
+ * again, so a name that resolves elsewhere a moment later (DNS rebinding) reaches nothing else. The reply's headers
+ * are held to a size, a count and a deadline, and its body to a cap and a ratio (body.ts). Nothing is logged: what
+ * goes wrong comes back as one of a closed set of codes, with words a person can read and no part of the address but
+ * its host.
+ */
+import type { ClientRequest, IncomingMessage, RequestOptions } from 'node:http';
+import { isIP } from 'node:net';
+import type { NetworkInterfaceInfo } from 'node:os';
+import { hostName, NAT64_PROBE } from '../web-page/address';
+import { BodyError, readBody } from './body';
+import { isAllowedAddress, isLoopback, rawProblem, urlProblem, type Refusal } from './destination';
+import { QueueFullError, type Limiter } from './limiter';
+import {
+  SAFE_FETCH_MESSAGES,
+  type SafeFetch,
+  type SafeFetchCheck,
+  type SafeFetchErrorCode,
+  type SafeFetchFailure,
+  type SafeFetchOptions
+} from './types';
+
+export type Address = { address: string; family: number };
+
+/** What a fetch reaches the network through. */
+export interface Network {
+  /** Every address `host` resolves to; it may go on after `signal` aborts, but is no longer waited for. */
+  lookup(host: string, signal: AbortSignal): Promise<Array<{ address: string; family?: number }>>;
+  /** This computer's network interfaces, read at every hop. */
+  interfaces(): NodeJS.Dict<NetworkInterfaceInfo[]>;
+  /** One request, as node:http or node:https makes it for `url`. */
+  request(url: URL, options: RequestOptions): ClientRequest;
+  limiter: Limiter;
+  /** How long a hop may take to send its headers, and may stay silent: HEADERS_MS and IDLE_MS when unsaid. */
+  headersMs?: number;
+  idleMs?: number;
+}
+
+const MAX_REDIRECTS = 5;
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+/** The most a reply's headers may be, in bytes and in fields (its informational replies and trailers counted too). */
+export const MAX_HEADER_BYTES = 32 * 1024;
+export const MAX_HEADER_FIELDS = 100;
+/** How long a hop may take to send its headers, and the longest its connection may stay silent. */
+export const HEADERS_MS = 10_000;
+export const IDLE_MS = 10_000;
+/** How long this network's NAT64 translator is waited for. */
+const PROBE_MS = 3000;
+/** Headers the transport writes itself, never a caller's. */
+const RESERVED = /^(?:host|connection|keep-alive|content-length|transfer-encoding|te|trailer|upgrade|expect|accept-encoding|cookie|proxy-.*)$/;
+
+/** A hop refused, by code, with the caller's own words when they gave some. */
+class Refused extends Error {
+  constructor(readonly refusal: Refusal) {
+    super(refusal.code);
+  }
+}
+/** A hop that went silent, or sent its headers too slowly. */
+class HopTimeout extends Error {}
+
+/** `work`, given up as soon as `signal` says: a name being looked up cannot be stopped, only no longer waited for. */
+function until<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason as Error);
+    if (signal.aborted) return stop();
+    signal.addEventListener('abort', stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
+/** `origin` when it is a source's on this computer (localhost, 127.0.0.1 or [::1], over the web), as URL writes it. */
+function loopbackOriginOf(origin: string | undefined): string | undefined {
+  if (!origin || !URL.canParse(origin)) return undefined;
+  const u = new URL(origin);
+  if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password || u.origin !== origin) return undefined;
+  return u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]' ? u.origin : undefined;
+}
+
+/** What a failure says, and of which host. */
+function failure(code: SafeFetchErrorCode, u: URL | null, redirected: boolean, message?: string, status?: number): SafeFetchFailure {
+  return {
+    ok: false,
+    code,
+    message: message ?? SAFE_FETCH_MESSAGES[code],
+    host: u ? hostName(u).slice(0, 253) : '',
+    redirected,
+    ...(status !== undefined ? { status } : {})
+  };
+}
+
+/** Why an error ended a hop, as one of the codes. */
+function codeOf(e: unknown): Refusal {
+  if (e instanceof Refused) return e.refusal;
+  if (e instanceof BodyError) return { code: e.code };
+  if (e instanceof QueueFullError) return { code: 'busy' };
+  if (e instanceof HopTimeout) return { code: 'timeout' };
+  const code = String((e as NodeJS.ErrnoException | null)?.code ?? '');
+  if (code === 'HPE_HEADER_OVERFLOW') return { code: 'headers-too-large' };
+  if (code.startsWith('HPE_')) return { code: 'invalid-response' };
+  if (/CERT|SSL|TLS|ALTNAME|SELF_SIGNED|UNABLE_TO/i.test(code)) return { code: 'tls' };
+  return { code: 'network' };
+}
+
+export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFetchCheck } {
+  /** This network's translator's answers for NAT64_PROBE, or none when it gives none in time. */
+  const probe = async (signal: AbortSignal): Promise<string[]> => {
+    const found = await until(net.lookup(NAT64_PROBE, signal), AbortSignal.any([signal, AbortSignal.timeout(PROBE_MS)])).catch(
+      () => [] as Array<{ address: string }>
+    );
+    signal.throwIfAborted();
+    return found.map((a) => a.address);
+  };
+
+  /**
+   * The addresses `u`'s host is dialled at: every one it resolves to checked, all of them public (or, at a source's
+   * own origin, all of them loopback). An IPv6 address can be an IPv4 one through this network's own translator, so
+   * with no answer from it, only IPv4 is dialled.
+   */
+  const addressesFor = async (u: URL, atOwn: boolean, signal: AbortSignal): Promise<Address[]> => {
+    signal.throwIfAborted();
+    const host = hostName(u);
+    const family = isIP(host);
+    const found: Address[] = family
+      ? [{ address: host, family }]
+      : (await until(net.lookup(host, signal), signal).catch((e: unknown) => {
+          if (signal.aborted) throw e;
+          return [];
+        }))
+          .map((a) => ({ address: a.address, family: a.family === 4 || a.family === 6 ? a.family : isIP(a.address) }))
+          .filter((a) => a.family === 4 || a.family === 6);
+    signal.throwIfAborted();
+    if (!found.length) throw new Refused({ code: 'not-found' });
+    if (atOwn) {
+      if (!found.every((a) => isLoopback(a.address))) throw new Refused({ code: 'blocked-address' });
+      return found;
+    }
+    const probed = found.some((a) => a.family === 6) ? await probe(signal) : [];
+    const interfaces = net.interfaces();
+    if (!found.every((a) => isAllowedAddress(a.address, probed, interfaces))) throw new Refused({ code: 'blocked-address' });
+    const dialled = probed.length ? found : found.filter((a) => a.family === 4);
+    if (!dialled.length) throw new Refused({ code: 'unverifiable' });
+    return dialled;
+  };
+
+  /** Ask for `u` at `addresses` alone, over a connection of its own. Settles with the reply's headers. */
+  const ask = (u: URL, addresses: Address[], headers: Record<string, string>, signal: AbortSignal) =>
+    new Promise<IncomingMessage>((resolve, reject) => {
+      let informational = 0;
+      const req = net.request(u, {
+        method: 'GET',
+        protocol: u.protocol,
+        host: hostName(u),
+        port: Number(u.port) || (u.protocol === 'https:' ? 443 : 80),
+        path: u.pathname + u.search,
+        // A connection of its own, closed with the reply: no pool, no proxy.
+        agent: false,
+        signal,
+        maxHeaderSize: MAX_HEADER_BYTES,
+        lookup: (_host, o, done) => (o.all ? done(null, addresses) : done(null, addresses[0].address, addresses[0].family)),
+        headers
+      });
+      const slow = setTimeout(() => req.destroy(new HopTimeout()), net.headersMs ?? HEADERS_MS);
+      req.setTimeout(net.idleMs ?? IDLE_MS, () => req.destroy(new HopTimeout()));
+      req.on('information', (info) => {
+        informational += info.rawHeaders.length / 2;
+      });
+      req.on('response', (res) => {
+        clearTimeout(slow);
+        // Its end is told by whatever reads it: stopped between, it has nobody to tell.
+        res.on('error', () => undefined);
+        if (informational + res.rawHeaders.length / 2 > MAX_HEADER_FIELDS) {
+          res.destroy();
+          return reject(new Refused({ code: 'headers-too-large' }));
+        }
+        resolve(res);
+      });
+      req.on('error', (e) => {
+        clearTimeout(slow);
+        reject(e);
+      });
+      // A server that answers by switching to another protocol sends no reply to read.
+      req.on('upgrade', (_res, socket) => {
+        clearTimeout(slow);
+        socket.destroy();
+        reject(new Refused({ code: 'invalid-response' }));
+      });
+      req.on('close', () => {
+        clearTimeout(slow);
+        reject(new Error('closed'));
+      });
+      req.end();
+    });
+
+  /** The hop at `raw` (resolved against `from`), parsed and checked by its address alone. */
+  const parse = (
+    raw: string,
+    from: URL | null,
+    opts: Pick<SafeFetchOptions, 'ports' | 'httpsOnly' | 'maxUrlLength'>,
+    own: string | undefined
+  ): { u: URL; atOwn: boolean } => {
+    const max = opts.maxUrlLength ?? 2048;
+    const bad = rawProblem(raw, max);
+    if (bad) throw new Refused(bad);
+    if (!URL.canParse(raw, from?.href)) throw new Refused({ code: 'invalid-url' });
+    const u = new URL(raw, from ?? undefined);
+    u.hash = '';
+    const atOwn = own !== undefined && u.origin === own;
+    const problem = urlProblem(u, raw, { ports: opts.ports ?? 'default', httpsOnly: !!opts.httpsOnly, max, own: atOwn });
+    if (problem) throw new Refused(problem);
+    return { u, atOwn };
+  };
+
+  const fetch: SafeFetch = async (url, opts) => {
+    const deadline = AbortSignal.timeout(opts.timeoutMs);
+    const signal = opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline;
+    if (opts.sink && opts.unpackGzip) throw new Error('A sink takes the body as it comes: it cannot be unpacked as well.');
+    // The caller's own headers, for its first origin alone.
+    const callerHeaders = Object.entries(opts.headers ?? {})
+      .map(([k, v]) => [k.toLowerCase(), v] as const)
+      .filter(([k]) => !RESERVED.test(k));
+    let mine = true;
+    let loopback = loopbackOriginOf(opts.loopbackOrigin);
+    let first: string | null = null;
+    let u: URL | null = null;
+    let from: URL | null = null;
+    let raw = url;
+    let hops = 0;
+    try {
+      for (; ; hops++) {
+        // The hop being asked, for what a failure says of it, before it is checked.
+        if (URL.canParse(raw, from?.href)) u = new URL(raw, from ?? undefined);
+        const hop = parse(raw, from, opts, loopback);
+        u = hop.u;
+        // A source's own origin is left for good once the way leaves it.
+        if (!hop.atOwn) loopback = undefined;
+        const refused = opts.checkHop?.(u, from);
+        if (refused) throw new Refused({ code: 'refused', message: refused });
+        first ??= u.origin;
+        if (u.origin !== first) mine = false;
+        const release = await net.limiter.acquire(hostName(u).toLowerCase(), signal);
+        let res: IncomingMessage | undefined;
+        try {
+          signal.throwIfAborted();
+          const addresses = await addressesFor(u, hop.atOwn, signal);
+          res = await ask(
+            u,
+            addresses,
+            {
+              host: u.host,
+              'user-agent': 'Mozilla/5.0 (compatible; SiteOriginBuilder)',
+              accept: opts.accept ?? '*/*',
+              'accept-encoding': 'gzip, deflate, br',
+              ...(mine ? Object.fromEntries(callerHeaders) : {})
+            },
+            signal
+          );
+          const status = res.statusCode ?? 0;
+          const location = REDIRECTS.has(status) ? res.headers.location : undefined;
+          if (location !== undefined) {
+            if (opts.redirects === 'refuse') throw new Refused({ code: 'refused' });
+            if (hops >= MAX_REDIRECTS) throw new Refused({ code: 'too-many-redirects' });
+            from = u;
+            raw = location;
+            continue;
+          }
+          if ((opts.statuses ?? 'ok') === 'ok' && (status < 200 || status > 299))
+            return failure('http-status', u, hops > 0, `${SAFE_FETCH_MESSAGES['http-status'].replace(/\.$/, '')} (it answered ${status}).`, status);
+          const contentType = String(res.headers['content-type'] ?? '').slice(0, 200);
+          const wrongType = opts.checkType?.(contentType);
+          if (wrongType) throw new Refused({ code: 'unsupported-content', message: wrongType });
+          const body = await readBody(res, {
+            max: opts.maxBytes,
+            signal,
+            expect: opts.expect,
+            unpackGzip: opts.unpackGzip,
+            sink: opts.sink
+          });
+          if (fieldsOf(res) > MAX_HEADER_FIELDS) throw new Refused({ code: 'headers-too-large' });
+          return { ok: true, url: u.href, status, contentType, sniffed: body.sniffed, size: body.size, bytes: body.bytes, redirected: hops > 0 };
+        } finally {
+          res?.destroy();
+          release();
+        }
+      }
+    } catch (e) {
+      const redirected = hops > 0;
+      if (opts.signal?.aborted) return failure('cancelled', u, redirected);
+      if (deadline.aborted) return failure('timeout', u, redirected);
+      const why = codeOf(e);
+      return failure(why.code, u, redirected, why.message);
+    }
+  };
+
+  const check: SafeFetchCheck = async (url, opts) => {
+    const deadline = AbortSignal.timeout(opts.timeoutMs ?? 20_000);
+    const signal = opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline;
+    let u: URL | null = null;
+    try {
+      const hop = parse(url, null, opts, loopbackOriginOf(opts.loopbackOrigin));
+      u = hop.u;
+      await addressesFor(u, hop.atOwn, signal);
+      return null;
+    } catch (e) {
+      if (opts.signal?.aborted) return failure('cancelled', u, false);
+      if (deadline.aborted) return failure('timeout', u, false);
+      const why = codeOf(e);
+      return failure(why.code, u, false, why.message);
+    }
+  };
+
+  return { fetch, check };
+}
+
+/** A reply's headers and trailers, counted as fields. */
+const fieldsOf = (res: IncomingMessage): number => (res.rawHeaders.length + res.rawTrailers.length) / 2;
