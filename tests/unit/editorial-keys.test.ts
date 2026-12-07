@@ -296,10 +296,13 @@ describe('grants', () => {
       if (was && !was.revoked) throw new Error('Issued already.');
     };
     const both = await Promise.allSettled([
-      store().putGrant(site, grant(writer), firstOnly),
-      store().putGrant(site, grant(writer), firstOnly)
+      store().putGrant(site, { ...grant(writer), name: 'First' }, firstOnly),
+      store().putGrant(site, { ...grant(writer), name: 'Second' }, firstOnly)
     ]);
-    expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(both.map((r) => r.status)).toEqual(['fulfilled', 'rejected']);
+    expect(
+      (await store().authority(site))!.grants.find((g) => g.registration.header.grant.grantId === world.writer.scope.grantId)?.name
+    ).toBe('First');
 
     // Never one of another mailbox's, nor one that is not a grant, nor from a copy.
     const elsewhere = { ...writer, header: { ...writer.header, mailboxId: newId() } };

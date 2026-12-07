@@ -154,9 +154,6 @@ export class EditorialService {
     if (!a || payload.mailboxId !== a.mailboxId) throw new Error('That invitation is for another mailbox.');
     const link = await createInvitation(payload, a.owner.signing);
     const { generation } = payload.grant.scope;
-    // The trust an approval under way rests on changes with it, in the same turn as the change is queued: an approval
-    // that starts after this reads the grants once it has landed.
-    this.fence.changed();
     await this.keys.putGrant(
       running.copy,
       {
@@ -171,12 +168,13 @@ export class EditorialService {
       },
       // Asked in turn with every other change to the grants: only ever a later generation of a grant, and never over a
       // revocation the relay has not had, since a reissue replaces the grant's one record here and what it replaced
-      // must be out of use first.
+      // must be out of use first. Once it may, the trust an approval under way rests on changes with it, before the
+      // change is kept: an approval that starts after this reads the grants once it has landed.
       (was) => {
-        if (!was) return;
-        if (was.registration.header.grant.generation >= generation)
+        if (was && was.registration.header.grant.generation >= generation)
           throw new Error('That grant was issued at this generation or a later one already.');
-        if (was.revoked && !was.revokeConfirmed) throw new Error('The relay has not been told of that grant’s revocation yet.');
+        if (was?.revoked && !was.revokeConfirmed) throw new Error('The relay has not been told of that grant’s revocation yet.');
+        this.fence.changed();
       }
     );
     running.sync.wake();

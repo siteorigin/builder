@@ -221,7 +221,13 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
    * What an acceptance cut short by a stop left undone: the writer's reply, and the record of the deploy it never had.
    * Only for an acceptance of this very payload that an unattended start of it marked.
    */
-  const finish = async (done: AutoOutcome) => {
+  const finish = async (
+    done: AutoOutcome,
+    unsent: { result: 'unknown' | 'next-publish'; reason: string } = {
+      result: 'unknown',
+      reason: 'The app stopped before the deploy was recorded, so whether the site was deployed is not known.'
+    }
+  ) => {
     if (done.result !== 'accepted' || done.payloadDigest !== delivery.relay.digest) return;
     const started = await staging.autoStart(ref).catch(() => null);
     if (!started || started.payloadDigest !== delivery.relay.digest) return;
@@ -229,16 +235,10 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
       await keepReply(staging, a, delivery, writer, { v: 1, decision: 'accept' }, now());
       deps.replied();
     }
-    // Whether the deploy went before the stop is not known here: said so, and never tried again.
+    // Whether the deploy went before a stop is not known here (unless the caller knows it never began): said so, and
+    // never tried again.
     if (started.deploy && !(await staging.deploy(ref)))
-      await staging.putDeploy({
-        mailboxId,
-        submissionId,
-        result: 'unknown',
-        reason: 'The app stopped before the deploy was recorded, so whether the site was deployed is not known.',
-        deployId: null,
-        at: now()
-      });
+      await staging.putDeploy({ mailboxId, submissionId, ...unsent, deployId: null, at: now() });
   };
 
   const done = await staging.outcome(ref);
@@ -310,18 +310,11 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
   } catch (e) {
     // An entry that landed before what failed is accepted, and finished as any stop's is; its deploy, never begun, waits
     // for the next publish.
-    if (await entryLanded().catch(() => false)) {
-      if (bindingId)
-        await staging.putDeploy({
-          mailboxId,
-          submissionId,
-          result: 'next-publish',
-          reason: 'The approval’s save did not finish cleanly, so the site was not deployed.',
-          deployId: null,
-          at: now()
-        });
-      return finish(await outcome('accepted', []));
-    }
+    if (await entryLanded().catch(() => false))
+      return finish(await outcome('accepted', []), {
+        result: 'next-publish',
+        reason: 'The approval’s save did not finish cleanly, so the site was not deployed.'
+      });
     await outcome('interrupted', [`The approval stopped: ${(e as Error).message}`]);
     return;
   }

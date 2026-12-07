@@ -662,6 +662,29 @@ describe('an unattended approval', () => {
     await considerUnattended(d, ref.mailboxId, ref.submissionId);
     expect(await staging.outcome(ref)).toMatchObject({ result: 'accepted' });
     expect(d.calls).toEqual(['replied']);
+    // No deploy was due.
+    expect(await staging.deploy(ref)).toBeNull();
+  });
+
+  it('replies to an entry whose save landed before what failed even when its deploy cannot be recorded', async () => {
+    const { ref, digest } = await received({ autoAccept: true, autoDeploy: { bindingId: 'b1' } });
+    const d = deps({
+      staging: {
+        ...staging,
+        putDeploy: () => Promise.reject(new Error('The disk is full.'))
+      },
+      approveEntry: async () => {
+        await staging.putDecision(
+          { ...ref, payloadDigest: digest, decision: 'approve', outcome: 'updated', collectionId: 'c', entryId: 'e', at: 2 },
+          () => true
+        );
+        throw new Error('The journal could not be removed.');
+      }
+    });
+    await expect(considerUnattended(d, ref.mailboxId, ref.submissionId)).rejects.toThrow('The disk is full.');
+    expect(await staging.outcome(ref)).toMatchObject({ result: 'accepted' });
+    expect(d.calls).toEqual(['replied']);
+    expect(await staging.reply(ref)).not.toBeNull();
   });
 
   it('leaves the deploy of an entry whose save landed before what failed for the next publish, never not known', async () => {

@@ -103,6 +103,8 @@ class Refused extends Error {}
 class Stopped extends Error {}
 /** Thrown when the lease was lost: everything stops until it is taken again. */
 class LeaseLost extends Error {}
+/** What the relay was about to be told it may let go is not kept here as it was: it stays at the relay. */
+class NotKept extends Refused {}
 /** Thrown when this folder no longer takes contributions from the mailbox: this opening's sync ends. */
 class Ended extends Error {}
 
@@ -236,6 +238,8 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
   /** Take the lease, renew it while it is held, and hold the wakeup socket for it. */
   const takeLease = (c: MailboxClient) =>
     inTurn(async () => {
+      // Closed while it waited its turn: never taken.
+      live();
       const taken = await c.acquireLease(holderId);
       latest = taken.lease;
       live();
@@ -245,6 +249,8 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
       const renewed = (await c.renewLease(taken.lease)).lease;
       latest = renewed;
       live();
+      // Answered only once its time here was spent: not held, and taken again on the next pass.
+      if (performance.now() >= asked + CONSUMER_LEASE_MS - LEASE_MARGIN_MS) throw new LeaseLost();
       lease = renewed;
       leaseUntil = asked + CONSUMER_LEASE_MS - LEASE_MARGIN_MS;
       const period = ++holds;
@@ -330,13 +336,29 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
    * relay was told) must still bear the owner's signature: a record whose signature no longer holds is never let stand
    * for the delivery, and the message is left at the relay.
    */
-  const keepDelivery = async (a: EditorialAuthority, record: Delivery) => {
+  /** Keep a delivery's signed record, and give back the one kept (an earlier one of the same delivery stands). */
+  const keepDelivery = async (a: EditorialAuthority, record: Delivery): Promise<Delivery> => {
     live();
+    let kept = record;
     if ((await deps.staging.putDelivery(record)) === 'already') {
-      const kept = await deps.staging.delivery({ mailboxId: record.mailboxId, kind: record.relay.kind, messageId: record.relay.messageId });
-      if (!kept || !(await verifyDelivery(a.owner.signing.publicKey, kept))) throw new Refused('The record of this delivery is damaged.');
+      const was = await deps.staging.delivery({ mailboxId: record.mailboxId, kind: record.relay.kind, messageId: record.relay.messageId });
+      if (!was || !(await verifyDelivery(a.owner.signing.publicKey, was))) throw new Refused('The record of this delivery is damaged.');
+      kept = was;
     }
     await deps.staging.settle();
+    return kept;
+  };
+
+  /**
+   * Whether a submission is still kept as its signed record says: the folder still this mailbox's, the record still
+   * the one signed, and the staged files still those it signed for.
+   */
+  const stillKept = (mailboxId: string, r: Receipt, submissionId: string, record: Delivery) => async () => {
+    if ((await authorityNow()).mailboxId !== mailboxId) return false;
+    const now = await deps.staging.delivery({ mailboxId, kind: 'submission', messageId: r.messageId });
+    if (!now?.staged || canonicalJson(now) !== canonicalJson(record)) return false;
+    const files = await deps.staging.stagedFiles({ mailboxId, submissionId, payloadDigest: r.digest });
+    return !!files && files.proposal === now.staged.proposal && canonicalJson(files.media) === canonicalJson(now.staged.media);
   };
 
   const takeSubmission = async (c: MailboxClient, r: Receipt) => {
@@ -355,22 +377,18 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
     // and the files are still exactly that. Nothing is fetched or made again.
     const before = await deps.staging.delivery({ mailboxId: a.mailboxId, kind: 'submission', messageId: r.messageId });
     if (before && before.relay.digest === r.digest && before.staged && (await verifyDelivery(a.owner.signing.publicKey, before))) {
-      const same = async () => {
-        const files = await deps.staging.stagedFiles({
-          mailboxId: a.mailboxId,
-          submissionId: context.submissionId,
-          payloadDigest: r.digest
-        });
-        return !!files && files.proposal === before.staged!.proposal && canonicalJson(files.media) === canonicalJson(before.staged!.media);
-      };
-      if (await same()) {
+      const kept = stillKept(a.mailboxId, r, context.submissionId, before);
+      if (await kept()) {
         live();
         await deps.staging.settle();
-        // Asked again once that is done: still this folder's to take, and the files still those signed for.
-        if ((await authorityNow()).mailboxId === a.mailboxId && (await same())) {
+        try {
+          // Asked again right before the relay is told: still this folder's to take, and still what was signed for.
+          await acknowledge(c, r, kept);
           deps.event?.({ kind: 'submission', submissionId: context.submissionId });
-          await acknowledge(c, r);
           return;
+        } catch (e) {
+          // Not kept as it was any more: taken in again, as any delivery is.
+          if (!(e instanceof NotKept)) throw e;
         }
       }
     }
@@ -411,7 +429,7 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
     const files = await deps.staging.stagedFiles(staged.receipt);
     if (!files) throw new Error('The staged submission could not be read back.');
     if (canonicalJson(files.kept) !== canonicalJson(staged.proposal)) throw new Refused('The staged submission changed as it was kept.');
-    await keepDelivery(
+    const record = await keepDelivery(
       a,
       await signDelivery(a.owner.signing, {
         mailboxId: a.mailboxId,
@@ -426,7 +444,7 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
     );
     // Kept for good: whatever becomes of telling the relay, it is the project's to act on now.
     deps.event?.({ kind: 'submission', submissionId: context.submissionId });
-    await acknowledge(c, r);
+    await acknowledge(c, r, stillKept(a.mailboxId, r, context.submissionId, record));
   };
 
   const takeDecision = async (c: MailboxClient, r: Receipt) => {
@@ -493,9 +511,17 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
     await acknowledge(c, r);
   };
 
-  const acknowledge = (c: MailboxClient, r: Receipt) => {
+  /**
+   * Tell the relay it may let a message go. `kept`, when given, is asked in turn with the lease's other requests, right
+   * before the relay is told: what it lets go must still be kept here (NotKept otherwise).
+   */
+  const acknowledge = (c: MailboxClient, r: Receipt, kept?: () => Promise<boolean>) => {
     live();
-    return withLease((l) => c.ack(l, r)).catch((e: unknown) => {
+    return withLease(async (l) => {
+      if (kept && !(await kept())) throw new NotKept('The staged submission is no longer as it was kept.');
+      if (!held()) throw new LeaseLost();
+      return c.ack(l, r);
+    }).catch((e: unknown) => {
       // Acknowledged already (an answer lost on the way): done.
       if (e instanceof MailboxRequestError && e.code === 'not_pending') return;
       if (lost(e)) {

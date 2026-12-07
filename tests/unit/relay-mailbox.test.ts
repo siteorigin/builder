@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -910,6 +910,22 @@ describe('the owner’s Builder', () => {
     await client.releaseLease(renewed);
   });
 
+  it('takes an answer from something on the way at a 5xx, too large or not JSON, as the connection’s trouble', async () => {
+    const mailbox = await newMailbox(relay);
+    const answering = (status: number, body: string) =>
+      createMailboxClient({
+        relay: ORIGIN,
+        mailboxId: mailbox.world.mailboxId,
+        owner: mailbox.world.owner.signing,
+        transport: { ...relayTransport(relay), fetch: async () => new Response(body, { status }) }
+      });
+    const huge = 'x'.repeat(2 * 1024 * 1024 + 1);
+    await expect(answering(502, huge).list(0)).rejects.toMatchObject({ code: 'network', status: 502 });
+    await expect(answering(502, '<html>Bad gateway</html>').list(0)).rejects.toMatchObject({ code: 'network', status: 502 });
+    // Anything else that is not the relay's answer is a fault in what came back.
+    await expect(answering(418, huge).list(0)).rejects.toMatchObject({ code: 'protocol', status: 418 });
+  });
+
   it('syncs a writer’s submission into the project, signed and on the disk before it is acknowledged, and only once', async () => {
     const root = mkdtempSync(join(tmpdir(), 'so-editorial-sync-'));
     try {
@@ -1066,7 +1082,12 @@ describe('the owner’s Builder', () => {
 });
 
 describe('an acknowledgement that never reached the relay', () => {
-  it('is made again from the owner’s signed record of what was kept, staging nothing twice', async () => {
+  /**
+   * One submission synced while something goes wrong on the way: `lost`, the first acknowledgement never reaches the
+   * relay; `removed`, that, and the staged proposal is taken out of the folder as the re-delivery is synced to disk;
+   * `busy`, the first fetch of the message is answered by something on the way with a 429 that is not JSON.
+   */
+  async function syncWith(mode: 'lost' | 'removed' | 'busy') {
     const root = mkdtempSync(join(tmpdir(), 'so-editorial-sync-'));
     try {
       const keys = createEditorialKeyStore(() => join(root, 'userData', 'editorial-keys.json'));
@@ -1094,21 +1115,35 @@ describe('an acknowledgement that never reached the relay', () => {
       expect((await mailbox.claim(link.fragment, world.writer.device)).status).toBe(201);
       const sealed = await writerSubmission(world, Date.now());
       const sent = (await mailbox.as('writer', 'submissions', { envelope: sealed.envelope, body: frames64(sealed.body) })).body;
-      const staging = createEditorialStaging(copy.dir);
-      // The first acknowledgement is lost on the way.
+      const ref = { mailboxId, submissionId: sealed.envelope.context.submissionId, payloadDigest: sent.digest as string };
       const base = relayTransport(relay);
       let dropped = 0;
+      let busy = 0;
       const asked: string[] = [];
       const transport: MailboxTransport = {
         ...base,
         fetch: async (url, init) => {
           const op = /\/(lease\/\w+|inbox\/ack)$/.exec(url)?.[1];
           if (op) asked.push(op);
-          if (url.includes('inbox/ack') && !dropped++) throw new TypeError('fetch failed');
+          if (mode !== 'busy' && url.includes('inbox/ack') && !dropped++) throw new TypeError('fetch failed');
+          if (mode === 'busy' && url.endsWith('inbox/fetch') && !busy++) return new Response('<html>Slow down</html>', { status: 429 });
           return base.fetch(url, init);
         }
       };
+      const kept = createEditorialStaging(copy.dir);
+      let removed = false;
+      const staging: typeof kept = {
+        ...kept,
+        settle: async () => {
+          await kept.settle();
+          if (mode !== 'removed' || dropped !== 1 || removed) return;
+          removed = true;
+          const proposals = join(copy.dir, '.siteorigin', 'editorial', 'proposals');
+          for (const slot of readdirSync(proposals)) rmSync(join(proposals, slot, 'proposal.json'));
+        }
+      };
       let staged = 0;
+      const refused: string[] = [];
       const sync = startMailboxSync({
         copy,
         keys,
@@ -1122,19 +1157,43 @@ describe('an acknowledgement that never reached the relay', () => {
           );
         },
         client: (a) => createMailboxClient({ relay: a.relay, mailboxId: a.mailboxId, owner: a.owner.signing, transport }),
-        event: () => {},
+        event: (e) => void (e.kind === 'refused' && refused.push(e.reason)),
         backoff: () => 50
       });
-      await until(async () => (await mailbox.as('owner', 'inbox/fetch', { seq: sent.seq })).status === 404);
-      expect(dropped).toBe(2);
-      expect(staged).toBe(1);
-      // A lease taken is renewed at once, so its time is known before anything is acknowledged with it.
-      expect(asked.slice(0, 2)).toEqual(['lease/acquire', 'lease/renew']);
-      expect(asked.indexOf('inbox/ack')).toBeGreaterThan(1);
+      const atRelay = async () => (await mailbox.as('owner', 'inbox/fetch', { seq: sent.seq })).status !== 404;
+      await until(async () => !(await atRelay()) || refused.length > 0);
+      const result = { dropped, busy, staged, refused, asked, atRelay: await atRelay(), files: await kept.stagedFiles(ref), removed };
       await sync.stop();
+      return result;
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  }
+
+  it('is made again from the owner’s signed record of what was kept, staging nothing twice', async () => {
+    const r = await syncWith('lost');
+    expect(r.atRelay).toBe(false);
+    expect(r.dropped).toBe(2);
+    expect(r.staged).toBe(1);
+    // A lease taken is renewed at once, so its time is known before anything is acknowledged with it.
+    expect(r.asked.slice(0, 2)).toEqual(['lease/acquire', 'lease/renew']);
+    expect(r.asked.indexOf('inbox/ack')).toBeGreaterThan(1);
+  });
+
+  it('is never made for files no longer kept as they were signed for: the delivery is taken in again', async () => {
+    const r = await syncWith('removed');
+    expect(r.removed).toBe(true);
+    // Checked again right before the relay was told: taken in again, never let go while its proposal was missing.
+    expect(r.staged).toBe(2);
+    if (!r.atRelay) expect(r.files).not.toBeNull();
+  });
+
+  it('takes a busy answer from something on the way as passing trouble, never the message’s', async () => {
+    const r = await syncWith('busy');
+    expect(r.busy).toBeGreaterThan(0);
+    expect(r.refused).toEqual([]);
+    expect(r.atRelay).toBe(false);
+    expect(r.staged).toBe(1);
   });
 });
 
