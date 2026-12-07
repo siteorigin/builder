@@ -2,10 +2,10 @@
  * A theme section's words over a picture its overlay darkens (#4089). A Centered hero paints its words in the theme's
  * colours for its tone, whatever is behind them: on a light tone, the theme's text colour, which is dark in a light
  * palette, and its muted grey, faint over a dark picture in any. A darkening overlay is chosen so light words read over
- * the picture, so a placement whose picture is darkened at every screen size, on a light tone (Default or Soft
- * background), renders with the hero's Dark tone: the theme's own colours for a dark ground, for its heading, copy,
- * eyebrow, note and buttons. Nothing is stored: the placement keeps its tone, which shows again once the overlay or the
- * picture goes.
+ * the picture, so a placement whose picture is darkened where its words sit (darkensPicture) at every screen size, on
+ * a light tone (Default or Soft background), renders with the hero's Dark tone: the theme's own colours for a dark
+ * ground, for its heading, copy, eyebrow, note and buttons. Nothing is stored: the placement keeps its tone, which
+ * shows again once the overlay or the picture goes.
  *
  * Only a section whose words are all its own takes it. A Section shows what is placed in it, which may paint a light
  * surface of its own (a white card) whose words take the Section's colour: they would turn light on it. The contrast
@@ -17,7 +17,7 @@
  */
 import type { AssetRecord, ComponentDefinition, InstanceNode, ProjectState, StyleValue } from '@shared/types';
 import { CONTAINER_SCOPES, parseStyleScopeKey } from '@shared/types';
-import { cascadeStyles, scrimColors, scrimVars } from '@shared/styles';
+import { cascadeStyles, scrimStops, scrimVars } from '@shared/styles';
 import { scrimColor } from '@shared/scrim-color';
 import { selectedVariants } from '@shared/variants';
 import { parseColor, type Rgba } from '@shared/color';
@@ -35,23 +35,63 @@ const LIGHT_TONES: readonly string[] = ['default', 'muted'];
 
 /** The lightest an overlay's colours are when it darkens a picture: #333333. */
 const DARKEST = relativeLuminance({ r: 0x33, g: 0x33, b: 0x33 });
-/** How opaque the strongest part of an overlay that darkens a picture is, at least. */
+/** How opaque an overlay that darkens a picture is, at least, where the hero's words sit. */
 const MIN_COVER = 0.4;
 /** How light the colour of words on a dark ground is, at least, in every palette, for the Dark tone to stand in. */
 const LIGHT_WORDS = 0.4;
 
 /**
- * Whether an overlay darkens the picture under it, whatever the palette: written in colours of its own (none a site
- * colour's variable), every one of them dark, the strongest at least 40% opaque. The darkening presets (Darken, Darken
- * strongly, Darken toward the bottom, Darken from the left) all do.
+ * Whether an overlay darkens the picture under a Centered hero's words, whatever the palette: written in colours of its
+ * own (none a site colour's variable), every one of them dark, and at least 40% opaque in the middle of the section,
+ * where the words sit. Darken, Darken strongly and Darken toward the bottom do; Darken from the left, which leaves the
+ * middle lightly darkened and the right of it clear, doesn't.
  */
 export function darkensPicture(scrim: string): boolean {
   if (scrimVars(scrim).length) return false;
+  const read = scrimStops(scrim);
   // Each colour as it paints, a color-mix() of colours of its own worked out (none follows a site colour here).
-  const colors = scrimColors(scrim)?.map((c) => scrimColor(c, []));
-  if (!colors?.length || colors.some((c) => c === null)) return false;
-  const read = colors as Rgba[];
-  return read.every((c) => c.a === 0 || relativeLuminance(c) <= DARKEST) && Math.max(...read.map((c) => c.a)) >= MIN_COVER;
+  const stops = read?.stops.map((s) => ({ color: scrimColor(s.color, []), at: s.at }));
+  if (!read || !stops?.length || stops.some((s) => s.color === null)) return false;
+  if (!stops.every(({ color: c }) => c!.a === 0 || relativeLuminance(c!) <= DARKEST)) return false;
+  const cover =
+    read.kind === 'color' ? stops[0].color!.a : middleCover(read.kind, read.lead, stops as Array<{ color: Rgba; at: string[] }>);
+  // The tolerance is for the sums: Darken toward the bottom is 40% in the middle, which adds up to a hair under it.
+  return cover !== null && cover >= MIN_COVER - 1e-9;
+}
+
+/**
+ * How opaque a gradient is in the middle of the box it covers: halfway along a linear one's line, whatever its
+ * direction, or at a radial one's centre. Null where that can't be read: a radial one centred elsewhere, or a stop
+ * placed in pixels, whose place in the box depends on its size.
+ */
+function middleCover(kind: 'linear' | 'radial', lead: string | null, stops: Array<{ color: Rgba; at: string[] }>): number | null {
+  if (kind === 'radial' && lead && /(^| )at /i.test(`${lead} `) && !/ at (center|50% 50%|center center)$/i.test(` ${lead}`)) return null;
+  const marks: Array<{ a: number; at: number | undefined }> = [];
+  for (const { color, at } of stops) {
+    if (at.some((x) => x !== '0' && !x.endsWith('%'))) return null;
+    if (!at.length) marks.push({ a: color.a, at: undefined });
+    for (const x of at) marks.push({ a: color.a, at: x === '0' ? 0 : parseFloat(x) / 100 });
+  }
+  // Places as CSS reads them: the first at the start and the last at the end unless placed, none before one earlier,
+  // and those left out spread evenly between their neighbours.
+  marks[0].at ??= 0;
+  marks[marks.length - 1].at ??= 1;
+  let most = -Infinity;
+  for (const m of marks) if (m.at !== undefined) m.at = most = Math.max(most, m.at);
+  for (let i = 1; i < marks.length; i++) {
+    if (marks[i].at !== undefined) continue;
+    let j = i;
+    while (marks[j].at === undefined) j++;
+    const from = marks[i - 1].at!;
+    for (let k = i; k < j; k++) marks[k].at = from + ((marks[j].at! - from) * (k - i + 1)) / (j - i + 1);
+  }
+  const t = kind === 'linear' ? 0.5 : 0;
+  if (t <= marks[0].at!) return marks[0].a;
+  for (let i = 1; i < marks.length; i++) {
+    const [a, b] = [marks[i - 1], marks[i]];
+    if (t <= b.at!) return b.at! === a.at! ? b.a : a.a + ((b.a - a.a) * (t - a.at!)) / (b.at! - a.at!);
+  }
+  return marks[marks.length - 1].a;
 }
 
 /** Whether a background image value shows a picture under an overlay that darkens it. */
@@ -67,11 +107,15 @@ function darkened(v: StyleValue | undefined, assets: Record<string, AssetRecord>
  */
 export function photoVariants(
   state: ProjectState,
-  def: Pick<ComponentDefinition, 'kind' | 'componentId' | 'provenance' | 'variantAxes'>,
+  def: Pick<ComponentDefinition, 'kind' | 'owner' | 'componentId' | 'provenance' | 'variantAxes'>,
   node: Pick<InstanceNode, 'variants' | 'overrides'>
 ): InstanceNode['variants'] {
-  // The release, or a copy made of it (Make unique), which keeps its placements' pictures and choices.
-  const own = [def.componentId, def.provenance?.componentId].some((id) => OWN_WORDS.includes(id ?? ''));
+  // The release, or a copy made of it (Make unique), which keeps its placements' pictures and choices, and the pack
+  // and component it came from: a project component that only shares the release's ID is one of its own.
+  const own =
+    def.owner === 'theme'
+      ? OWN_WORDS.includes(def.componentId ?? '')
+      : !!def.provenance?.pack && !!def.provenance.forkedFrom && OWN_WORDS.includes(def.provenance.componentId ?? '');
   if (def.kind !== 'code' || !own) return node.variants;
   const axis = def.variantAxes && Object.hasOwn(def.variantAxes, TONE_AXIS) ? def.variantAxes[TONE_AXIS] : undefined;
   if (!axis || !Object.hasOwn(axis.options, DARK_TONE)) return node.variants;

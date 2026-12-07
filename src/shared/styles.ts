@@ -1817,17 +1817,25 @@ export function isScrim(raw: string): boolean {
   );
 }
 
-/** The colours a scrim paints with, as written: the colour, or each stop's of its gradient. Null for one that is no scrim. */
-export function scrimColors(raw: string): string[] | null {
+/**
+ * A scrim as written, for reading it: one colour, or a gradient's direction or shape (`lead`, as isScrim reads it) and
+ * its stops, each a colour at up to two places. Null for one that is no scrim.
+ */
+export function scrimStops(
+  raw: string
+): { kind: 'color' | 'linear' | 'radial'; lead: string | null; stops: Array<{ color: string; at: string[] }> } | null {
   const s = raw.trim();
   if (!isScrim(s)) return null;
   const m = /^(linear|radial)-gradient\((.*)\)$/is.exec(s);
-  if (!m) return [s];
+  if (!m) return { kind: 'color', lead: null, stops: [{ color: s, at: [] }] };
   const parts = splitTop(m[2], (ch) => ch === ',');
   const words = (p: string) => splitTop(p, (ch) => /\s/.test(ch));
-  // The direction or shape first, as isScrim reads it.
-  if (parts.length && !isScrimColor(words(parts[0])[0] ?? '')) parts.shift();
-  return parts.map((p) => words(p)[0]);
+  const lead = parts.length && !isScrimColor(words(parts[0])[0] ?? '') ? words(parts.shift()!).join(' ') : null;
+  const stops = parts.map((p) => {
+    const [color, ...at] = words(p);
+    return { color, at };
+  });
+  return { kind: m[1].toLowerCase() as 'linear' | 'radial', lead, stops };
 }
 
 /**

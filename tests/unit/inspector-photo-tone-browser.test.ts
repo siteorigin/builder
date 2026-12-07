@@ -148,7 +148,7 @@ describe.skipIf(!browserInstalled)('a darkened Centered hero’s Tone in the Ins
     page.evaluate((ops) => (globalThis as unknown as { change: (o: unknown) => void }).change(ops), operations);
   const design = () => page.locator('#dock-panel-inspect .section').filter({ has: page.locator('.section-head', { hasText: /^Design/ }) });
   const tone = () => design().getByLabel('Tone', { exact: true });
-  const note = () => design().getByText(/^Shows as Dark while the background picture’s overlay darkens it/);
+  const note = () => design().getByText(/^Shows as Dark while the background picture’s overlay darkens it\.$/);
   const picture = (value: unknown) =>
     change([{ type: 'node.setStyle', owner, nodeId: 'n_hero', partId: 'root', scope: 'base', property: 'backgroundImage', value }]);
 

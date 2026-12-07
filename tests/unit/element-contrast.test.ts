@@ -415,14 +415,14 @@ describe('text over a background picture (#1489)', () => {
     expect(rest).toEqual([]);
     expect(d.code).toBe(UNVERIFIED);
     expect(d.message).toContain(
-      'where the picture is close to the text’s color it has as little as 1.00:1 contrast, and text this size needs at least 4.5:1. The overlay darkens the picture, so a stronger one won’t make this text readable: choose a light text color, or an overlay that lightens the picture, and check that the text reads well across it.'
+      'where the picture is close to the text’s color it has as little as 1.00:1 contrast, and text this size needs at least 4.5:1. A stronger overlay won’t make this text readable, since it takes what’s behind the text toward a dark color: choose a light text color, and check that the text reads well across the picture.'
     );
     expect(d.message).not.toContain('Make the overlay stronger');
     // Light text under an overlay that lightens the picture: the other way round.
     expect(contrast(photo('rgba(255, 255, 255, 0.6)', '#eeeeee'))[0].message).toContain(
-      'The overlay lightens the picture, so a stronger one won’t make this text readable: choose a dark text color, or an overlay that darkens the picture,'
+      'since it takes what’s behind the text toward a light color: choose a dark text color,'
     );
-    // A see-through card laid over the overlay: what a stronger overlay does to it isn't the overlay's alone.
+    // A see-through card laid over the overlay: white text on a light wash over Darken, which a stronger overlay helps.
     const card = page(
       [
         el('n_hero', { base: { backgroundImage: { assetId: 'as_dark', scrim: 'rgba(0, 0, 0, 0.45)' } } } as never, ['n_card']),
@@ -441,7 +441,18 @@ describe('text over a background picture (#1489)', () => {
       ],
       withPhoto(fresh())
     );
-    expect(contrast(darkCard)[0].message).toContain('The overlay darkens the picture, so a stronger one won’t make this text readable');
+    expect(contrast(darkCard)[0].message).toContain('toward a dark color: choose a light text color');
+    // Light text on a light see-through card over Darken: a stronger overlay takes what's behind it toward the card's
+    // light wash over black, not toward black.
+    const lightCard = page(
+      [
+        el('n_hero', { base: { backgroundImage: { assetId: 'as_dark', scrim: 'rgba(0, 0, 0, 0.45)' } } } as never, ['n_card']),
+        el('n_card', { base: { background: 'rgb(255 255 255 / 65%)', color: '#eeeeee' } }, ['n_t']),
+        text('n_t')
+      ],
+      withPhoto(fresh())
+    );
+    expect(contrast(lightCard)[0].message).toContain('toward a light color: choose a dark text color');
     // An overlay that follows the page's colour, light in one palette and dark in the other: gray text calls for dark
     // text in one and a stronger overlay in the other, so the advice says neither alone.
     const both = photo('color-mix(in srgb, var(--so-color-background) 45%, transparent)', '#888888');

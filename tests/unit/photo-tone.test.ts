@@ -50,19 +50,30 @@ const tone = (s: ProjectState, id: string) => {
 };
 
 describe('an overlay that darkens the picture (#4089)', () => {
-  it('is any darkening preset, or a custom overlay of dark colours at least 40% opaque', () => {
-    for (const label of ['Darken', 'Darken strongly', 'Darken toward the bottom', 'Darken from the left'])
+  it('is a darkening preset, or a custom overlay of dark colours at least 40% opaque in the middle, where the words sit', () => {
+    for (const label of ['Darken', 'Darken strongly', 'Darken toward the bottom'])
       expect(darkensPicture(SCRIM_PRESETS.find((p) => p.label === label)!.value)).toBe(true);
     expect(darkensPicture('#000000cc')).toBe(true);
     expect(darkensPicture('rgba(0, 0, 0, 0.4)')).toBe(true);
     expect(darkensPicture('rgba(51, 51, 51, 0.5)')).toBe(true);
     expect(darkensPicture('rgba(16, 24, 40, 0.6)')).toBe(true);
-    expect(darkensPicture('radial-gradient(circle, transparent, rgb(0 0 0 / 50%))')).toBe(true);
+    expect(darkensPicture('radial-gradient(circle, rgb(0 0 0 / 50%), rgb(0 0 0 / 80%))')).toBe(true);
+    expect(darkensPicture('radial-gradient(circle at center, rgb(0 0 0 / 50%), transparent)')).toBe(true);
+    expect(darkensPicture('linear-gradient(transparent, rgb(0 0 0 / 80%) 50%)')).toBe(true);
+    expect(darkensPicture('linear-gradient(to right, transparent 0 20%, rgb(0 0 0 / 60%) 40% 60%, transparent 80%)')).toBe(true);
     expect(darkensPicture('color-mix(in srgb, black 65%, transparent)')).toBe(true);
   });
 
-  it('is not a light one, a faint one, or one that follows a site colour', () => {
+  it('is not a light one, a faint one, one that leaves the middle light, or one that follows a site colour', () => {
     expect(darkensPicture(FADE)).toBe(false);
+    // Darker at one side, or round the edges, than where the words sit.
+    expect(darkensPicture(SCRIM_PRESETS.find((p) => p.label === 'Darken from the left')!.value)).toBe(false);
+    expect(darkensPicture('radial-gradient(circle, transparent, rgb(0 0 0 / 80%))')).toBe(false);
+    expect(darkensPicture('linear-gradient(to bottom, transparent 100%, #000 101%)')).toBe(false);
+    expect(darkensPicture('linear-gradient(transparent 30%, rgb(0 0 0 / 60%))')).toBe(false);
+    // Centred elsewhere, or placed in pixels: where the middle falls can't be read.
+    expect(darkensPicture('radial-gradient(circle at top left, rgb(0 0 0 / 80%), rgb(0 0 0 / 80%))')).toBe(false);
+    expect(darkensPicture('linear-gradient(rgb(0 0 0 / 80%) 0, rgb(0 0 0 / 80%) 400px)')).toBe(false);
     expect(darkensPicture('var(--so-color-inverse)')).toBe(false);
     expect(darkensPicture('rgba(255, 255, 255, 0.6)')).toBe(false);
     expect(darkensPicture('rgba(0, 0, 0, 0.39)')).toBe(false);
@@ -96,7 +107,11 @@ describe('a theme section over a darkened picture (#4089)', () => {
       expect(tone(s, id)).toBe(shown);
       expect(file(s)).toContain(`variant_tone="${shown}"`);
     }
-    (home(s).nodes[id] as InstanceNode).variants = {};
+    // The other choices stay as they are.
+    const n = home(s).nodes[id] as InstanceNode;
+    n.variants = { layout: 'start' };
+    expect(photoVariants(s, s.components[n.definitionId], n)).toEqual({ layout: 'start', tone: 'inverse' });
+    n.variants = {};
     // Removing the overlay, or the picture, shows the tone chosen again.
     const plain = bg(s, id, { assetId: 'a_photo' });
     expect(tone(plain, id)).toBe('default');
@@ -136,7 +151,7 @@ describe('a theme section over a darkened picture (#4089)', () => {
     expect(tone(darkened, id)).toBe('inverse');
     // A picture set for a width of the container, or for a state, shows in place of the size's there: darkened too, or
     // the tone stays as chosen.
-    for (const key of ['cq-narrow', 'base:hover']) {
+    for (const key of ['cq-narrow', 'cq-wide', 'base:hover']) {
       const ranged = bg(s, id, { assetId: 'a_photo', scrim: DARKEN });
       const root = (home(ranged).nodes[id] as InstanceNode).overrides!.root;
       root[key as keyof typeof root] = { backgroundImage: { assetId: 'a_photo' } };
@@ -157,27 +172,33 @@ describe('a theme section over a darkened picture (#4089)', () => {
     expect(tone(s, id)).toBe('default');
     s.tokens.darkOverrides = { 'color.on-inverse': '#f4f4f4' };
     expect(tone(s, id)).toBe('inverse');
+    // Light, but see-through.
+    s.tokens.darkOverrides = { 'color.on-inverse': 'rgba(244, 244, 244, 0.6)' };
+    expect(tone(s, id)).toBe('default');
   });
 
-  it('carries over to a copy of the Centered hero made for the placement (Make unique)', () => {
+  it('carries over to a copy of the Centered hero made for the placement (Make unique), and to nothing that only shares its ID', () => {
     let { s, id } = placed();
     s = bg(s, id, { assetId: 'a_photo', scrim: DARKEN });
+    const release = (home(s).nodes[id] as InstanceNode).definitionId;
+    s = apply(s, [{ type: 'component.makeUnique', owner: owner(s), nodeId: id }]);
     const n = home(s).nodes[id] as InstanceNode;
-    const def = s.components[n.definitionId];
-    const copy = {
-      ...def,
-      owner: 'project' as const,
-      componentId: 'project.hero-centered',
-      provenance: { ...def.provenance!, componentId: 'hero.centered' }
-    };
-    expect(selectedVariants(copy, photoVariants(s, copy, n)).tone).toBe('inverse');
-    expect(selectedVariants(copy, photoVariants(s, { ...copy, provenance: undefined }, n)).tone).toBe('default');
+    const copy = s.components[n.definitionId];
+    expect(copy.id).not.toBe(release);
+    expect(copy.owner).toBe('project');
+    expect(tone(s, id)).toBe('inverse');
+    expect(generateProject(s).get(pageFile(home(s)))).toContain('variant_tone="inverse"');
+    // A project component of its own that happens to carry the release's ID.
+    const lookalike = { ...copy, componentId: 'hero.centered', provenance: { createdBy: 'user' as const } };
+    expect(selectedVariants(lookalike, photoVariants(s, lookalike, n)).tone).toBe('default');
   });
 
   it('leaves another kind of component alone', () => {
-    const { s, id } = placed('cta.banner');
-    const n = home(s).nodes[id] as InstanceNode;
-    n.overrides = { root: { base: { backgroundImage: { assetId: 'a_photo', scrim: DARKEN } } } };
-    expect(photoVariants(s, s.components[n.definitionId], n)).toBe(n.variants);
+    for (const other of ['cta.banner', 'hero.split']) {
+      const { s, id } = placed(other);
+      const n = home(s).nodes[id] as InstanceNode;
+      n.overrides = { root: { base: { backgroundImage: { assetId: 'a_photo', scrim: DARKEN } } } };
+      expect(photoVariants(s, s.components[n.definitionId], n)).toBe(n.variants);
+    }
   });
 });
