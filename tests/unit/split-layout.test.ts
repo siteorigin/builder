@@ -82,11 +82,17 @@ describe('Split layout (#669)', () => {
       expect(
         Object.fromEntries(Object.entries(def.variantAxes!).map(([axis, a]) => [axis, Object.values(a.options).map((o) => o.label)]))
       ).toEqual({
-        ratio: ['Equal (1:1)', 'Wide left (2:1)', 'Wide right (1:2)', 'Wider left (3:2)', 'Wider right (2:3)'],
+        ratio: [
+          'Equal (1:1)',
+          'First column wider (2:1)',
+          'Second column wider (1:2)',
+          'First column a little wider (3:2)',
+          'Second column a little wider (2:3)'
+        ],
         tone: ['Default', 'Soft background', 'Dark'],
         divider: ['None', 'Hairline between'],
         sticky: ['Scrolls with the page', 'Stays in view (sticky)'],
-        side: ['First on wide screens', 'Last on wide screens']
+        side: ['First on wide screens', 'Second on wide screens']
       });
     }
   });
@@ -331,9 +337,12 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Split layout in a brows
           { type: 'instance.setVariant', owner: p.owner, nodeId: p.id, axis: 'side', variant: 'end' }
         ]);
         const page = await open(p.state());
-        const phone = await at(page, 390);
-        expect(phone.secondary.y, ratio).toBeGreaterThan(phone.primary.bottom);
-        for (const width of [834, 1280]) {
+        // Stacked, Primary on top, up to the tablet breakpoint; side by side from it.
+        for (const width of [390, 767]) {
+          const phone = await at(page, width);
+          expect(phone.secondary.y, `${ratio} at ${width}`).toBeGreaterThan(phone.primary.bottom);
+        }
+        for (const width of [768, 834, 1280]) {
           const wide = await at(page, width);
           expect(primaryLeft(wide), `${ratio} at ${width}`).toBe(false);
           expect(Math.abs(wide.primary.y - wide.secondary.y), `${ratio} at ${width}`).toBeLessThan(1);
@@ -345,20 +354,35 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Split layout in a brows
     120_000
   );
 
-  it('keeps Primary on the start side by default, and on the end side when chosen, in a right-to-left site (#4072)', async () => {
+  it('mirrors in a right-to-left site: Primary on the right by default and on the left when second, the first column wider and the hairline between (#4072)', async () => {
     const p = placed();
     fill(p);
-    const sides = [];
+    p.run([
+      { type: 'instance.setVariant', owner: p.owner, nodeId: p.id, axis: 'ratio', variant: 'wide-left' },
+      { type: 'instance.setVariant', owner: p.owner, nodeId: p.id, axis: 'divider', variant: 'line' }
+    ]);
+    const seen: Record<string, unknown> = {};
     for (const side of ['start', 'end']) {
-      p.run([{ type: 'instance.setVariant', owner: p.owner, nodeId: p.id, axis: 'side', variant: side }]);
+      if (side === 'end') p.run([{ type: 'instance.setVariant', owner: p.owner, nodeId: p.id, axis: 'side', variant: side }]);
       const page = await open(p.state());
       await page.evaluate("document.documentElement.dir = 'rtl'");
-      sides.push(primaryLeft(await at(page, 1280)));
+      const wide = await at(page, 1280);
+      // The first column, on the right in a right-to-left page, is the wide one whichever slot it holds.
+      const right = primaryLeft(wide) ? wide.secondary : wide.primary;
+      const left = primaryLeft(wide) ? wide.primary : wide.secondary;
       const phone = await at(page, 390);
-      expect(phone.secondary.y, side).toBeGreaterThan(phone.primary.bottom);
+      seen[side] = {
+        primaryLeft: primaryLeft(wide),
+        firstWider: Math.round((right.width / left.width) * 10) / 10,
+        hairline: wide.primary.border,
+        phonePrimaryOnTop: phone.secondary.y > phone.primary.bottom
+      };
       await page.close();
     }
-    expect(sides).toEqual([false, true]);
+    expect(seen).toEqual({
+      start: { primaryLeft: false, firstWider: 2, hairline: { left: 1, right: 0, bottom: 0 }, phonePrimaryOnTop: true },
+      end: { primaryLeft: true, firstWider: 2, hairline: { left: 0, right: 1, bottom: 0 }, phonePrimaryOnTop: true }
+    });
   }, 60_000);
 
   it('draws the hairline between the columns whichever side Primary takes, and under Primary on phones (#4072)', async () => {
@@ -371,10 +395,8 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Split layout in a brows
       const page = await open(p.state());
       const phone = await at(page, 390);
       const wide = await at(page, 1280);
-      lines[side] = { phone: phone.primary.border, wide: wide.primary.border, primaryLeft: primaryLeft(wide) };
       // The hairline faces Secondary: Primary's right edge when it is on the left, its left edge when it is on the right.
-      const between = primaryLeft(wide) ? wide.primary.border.right : wide.primary.border.left;
-      expect(between, side).toBe(1);
+      lines[side] = { phone: phone.primary.border, wide: wide.primary.border, primaryLeft: primaryLeft(wide) };
       await page.close();
     }
     expect(lines).toEqual({
@@ -417,16 +439,24 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Split layout in a brows
     });
     run([{ type: 'instance.setVariant', owner, nodeId: rows[1], axis: 'side', variant: 'end' }]);
     const page = await open(state);
+    // Each row: whether its picture (Primary) is above its text with both drawn, beside it, and on which side.
     const READ = `(() => [...document.querySelectorAll('#app .split')].map((s) => {
       const box = (c) => s.querySelector('.split__' + c).getBoundingClientRect();
-      return { primary: box('primary'), secondary: box('secondary') };
-    }).map(({ primary, secondary }) => ({ pictureFirst: primary.bottom <= secondary.y, pictureLeft: primary.x + primary.width <= secondary.x, side: primary.y === secondary.y })))()`;
+      const [p, t] = [box('primary'), box('secondary')];
+      const drawn = p.width > 0 && p.height > 0 && t.width > 0 && t.height > 0;
+      return {
+        pictureAbove: drawn && p.bottom <= t.y + 0.5,
+        beside: drawn && Math.abs(p.y - t.y) < 1,
+        pictureSide: p.right <= t.x + 0.5 ? 'left' : t.right <= p.x + 0.5 ? 'right' : 'overlap'
+      };
+    }))()`;
+    type Row = { pictureAbove: boolean; beside: boolean; pictureSide: string };
     await page.setViewportSize({ width: 390, height: 800 });
-    expect((await page.evaluate<{ pictureFirst: boolean }[]>(READ)).map((r) => r.pictureFirst)).toEqual([true, true]);
+    expect((await page.evaluate<Row[]>(READ)).map((r) => r.pictureAbove)).toEqual([true, true]);
     await page.setViewportSize({ width: 1280, height: 800 });
-    expect((await page.evaluate<{ pictureLeft: boolean; side: boolean }[]>(READ)).map((r) => [r.side, r.pictureLeft])).toEqual([
-      [true, true],
-      [true, false]
+    expect((await page.evaluate<Row[]>(READ)).map((r) => [r.beside, r.pictureSide])).toEqual([
+      [true, 'left'],
+      [true, 'right']
     ]);
     await page.close();
   }, 60_000);

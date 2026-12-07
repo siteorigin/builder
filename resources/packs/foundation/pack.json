@@ -22762,7 +22762,7 @@
 			"componentId": "layout.split",
 			"contractVersion": 1,
 			"name": "Split layout",
-			"description": "A section with two side-by-side areas, Primary and Secondary, in a choice of proportions (1:1, 2:1, 1:2, 3:2 or 2:3), optionally parted by a hairline. Add headings, text, images, buttons and components to each, such as an article beside a newsletter sign-up or callout. Primary can sit first or last on wider screens, and the proportions keep the wide column on the side they name. Secondary can stay in view while a longer Primary scrolls. Phones always show Primary above Secondary, so alternating rows of picture and text read the same way on a phone.",
+			"description": "A section with two side-by-side areas, Primary and Secondary, in a choice of proportions (1:1, 2:1, 1:2, 3:2 or 2:3), optionally parted by a hairline. Add headings, text, images, buttons and components to each, such as an article beside a newsletter sign-up or callout. Primary can take the first or the second column on wider screens; the proportions size the columns in page order (from the left, or from the right in a right-to-left site) whichever one Primary takes. Secondary can stay in view while a longer Primary scrolls. Phones always show Primary above Secondary, so alternating rows of picture and text read the same way on a phone.",
 			"category": "layout",
 			"tags": [
 				"split",
@@ -22827,7 +22827,7 @@
 			"slots": {
 				"primary": {
 					"label": "Primary",
-					"description": "The first column, or the last when Primary column is set to last, and on top on phones."
+					"description": "The first column, or the second when Primary column says so, and on top on phones."
 				},
 				"secondary": {
 					"label": "Secondary",
@@ -22844,16 +22844,16 @@
 							"label": "Equal (1:1)"
 						},
 						"wide-left": {
-							"label": "Wide left (2:1)"
+							"label": "First column wider (2:1)"
 						},
 						"wide-right": {
-							"label": "Wide right (1:2)"
+							"label": "Second column wider (1:2)"
 						},
 						"wider-left": {
-							"label": "Wider left (3:2)"
+							"label": "First column a little wider (3:2)"
 						},
 						"wider-right": {
-							"label": "Wider right (2:3)"
+							"label": "Second column a little wider (2:3)"
 						}
 					}
 				},
@@ -22908,7 +22908,7 @@
 							"label": "First on wide screens"
 						},
 						"end": {
-							"label": "Last on wide screens"
+							"label": "Second on wide screens"
 						}
 					}
 				}
