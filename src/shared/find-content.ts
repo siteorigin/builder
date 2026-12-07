@@ -1909,19 +1909,25 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     }
     // Its text, as the replacement left it (the edit tidies it as the writer's save does).
     if (e.value.body !== undefined) edit.body = e.value.body;
-    // The featured image's own alt text, as the writer stores it (trimmed): one that reads as before changes nothing.
+    // The featured image's own alt text, as the entry stores it (on one line). Words that read as the picture's do now
+    // change nothing, and are not stored: one taking the library's suggestion keeps following it.
     if (e.value.featuredImageAlt !== undefined) {
-      const words = e.value.featuredImageAlt.trim();
-      if (words !== (entry?.featuredImageAlt ?? '')) edit.featuredImageAlt = words;
+      const words = oneLineAlt(e.value.featuredImageAlt);
+      if (entry && words !== oneLineAlt(featuredPicture(state, entry)?.alt)) edit.featuredImageAlt = words;
       else unplanned(JSON.stringify(['entry', e.collectionId, e.entryId, 'alt', 'featured']));
     }
-    // Its pictures' alt text, in its text as any other change of the words leaves it: pictures keep their order.
+    // Its pictures' alt text, in its text as any other change of the words leaves it: pictures keep their order. Each
+    // as the text stores it (on one line): one that reads as before changes nothing.
     if (e.pictures && entry) {
       const blocks = structuredClone(edit.body ?? toRichText(entry.body));
       let n = 0;
-      for (const b of blocks) if (isImageBlock(b) && e.pictures.has(++n)) b.alt = e.pictures.get(n)!;
+      for (const b of blocks) {
+        if (!isImageBlock(b) || !e.pictures.has(++n)) continue;
+        const words = oneLineAlt(e.pictures.get(n));
+        if (words !== oneLineAlt(b.alt)) b.alt = words;
+        else unplanned(JSON.stringify(['entry', e.collectionId, e.entryId, 'alt', 'picture', n]));
+      }
       if (JSON.stringify(blocks) !== JSON.stringify(edit.body ?? toRichText(entry.body))) edit.body = blocks;
-      else for (const n of e.pictures.keys()) unplanned(JSON.stringify(['entry', e.collectionId, e.entryId, 'alt', 'picture', n]));
     }
     // Its own search title and description, as written; left empty, the entry's defaults show again.
     // Trimmed, as the entry edit stores them.
@@ -2131,6 +2137,12 @@ export function entryTarget(
 }
 
 /** The value an edit stores for a field holding `value`: an image's alt text is written back with its image. */
+/** Alt text as an entry stores it, on one line: an entry's edit and its text's pictures both tidy it so. */
+const oneLineAlt = (v: unknown): string =>
+  String(v ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 export const storedFieldValue = (f: ContentField, value: unknown = f.value): unknown =>
   f.alt?.image ? { ...f.alt.image, alt: value } : value;
 

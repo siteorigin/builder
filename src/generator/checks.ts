@@ -87,7 +87,7 @@ import { liveRedirects } from '@shared/redirects';
 import { isDraftPage } from '@engine/published-state';
 import { publishedState } from '@engine/published-state';
 import { defFile } from '@shared/component-paths';
-import { effectiveItem, teaserFields } from '@shared/page-teasers';
+import { effectiveItem, followsPage, teaserFields } from '@shared/page-teasers';
 import { pagesShowing, partsShown, SHELL_PARTS, showsPart, type ShellPart } from '@shared/page-shell';
 import { actionWraps, cardKey } from '@engine/card-links';
 import { checkVideoValue, isVideoContract, isVideoValue, videoFieldNotes } from '@shared/video';
@@ -2696,6 +2696,12 @@ export function renderedContentKnown(
       ...(direct && scope.path?.length ? { itemPath: scope.path } : {})
     };
   };
+  /**
+   * Whether a page list's card shows its linked page's picture, having none of its own: its words are the library's
+   * for that picture, which an edit of the card would only pin to the card, the picture with them.
+   */
+  const inherited = (placementId: string, f: PlacementField | undefined): boolean =>
+    !!f && followsPageField(state, tree, placementId, f) && followsPage(placedValue(state, tree, placementId, f));
   walkRendered(state, tree, {
     text: (n, scope, reportId, inDef) => {
       const value = evaluate(n.text, scope);
@@ -2738,6 +2744,7 @@ export function renderedContentKnown(
             // A list of posts shows its entries' pictures, and a layout its entry's: each is found with its entry.
             if (!image || fromRow(n.image, scope) || (!inDef && isBinding(n.image))) return;
             const { source, ...where } = from(n.image, 'image', scope, n.id, inDef);
+            if (source?.kind === 'prop' && inherited(reportId, source)) return;
             // Only a field that holds an image is the placement's picture: anything else a binding reads stays the design's.
             const placed = source?.kind !== 'prop' || fieldSchema(state, tree, reportId, source)?.type === 'image';
             push({
@@ -2964,17 +2971,26 @@ export function renderedContentKnown(
         codeAlts(def, props, fieldOf, fromRows, (alt, path, source, at) => {
           // What its markup hands to a picture shows its words; anything else a theme's code does with an image (a
           // video's poster) shows none, and custom code may do anything with it.
-          const shown = soImageReads(def).has(path);
-          if (!shown && def.owner === 'theme') return;
-          // Beside the site's name the header's logo is decorative, so the brand is announced once (its `nameShown`).
-          if (which === 'shell.header' && path === 'logo' && shows?.has('siteName')) return;
+          const tags = soImageReads(def).get(path);
+          const handed = !!tags;
+          if (!handed && def.owner === 'theme') return;
+          // With no picture chosen, its words show only in a placeholder, which a condition on it may leave out
+          // (`{#if has(person.portrait)}`), as unfilledImages reads it.
+          const name = path.slice(path.lastIndexOf('.') + 1);
+          if (alt.assetId === null && tags?.every((at) => guardedImage(def.source ?? '', at, [name]))) return;
+          // Beside the site's name the header's logo is decorative, so the brand is announced once: its markup's
+          // `nameShown`, `!!name && (showSiteName || !logo?.src)`, on the trimmed name.
+          const siteName = typeof props.siteName === 'string' ? props.siteName.trim() : '';
+          if (which === 'shell.header' && path === 'logo' && siteName && (props.showSiteName !== false || !shown(props.logo, state)))
+            return;
+          if (inherited(reportId, source)) return;
           push({
             nodeId: reportId,
             kind: 'text',
             value: alt.alt,
             alt,
             ...(source ? { source: { kind: 'prop', ...source } } : { at: `${placement}|${at}|alt` }),
-            ...(shown ? {} : { custom: true }),
+            ...(handed ? {} : { custom: true }),
             ...(inDef ? { direct: false } : {})
           });
         });
@@ -3036,34 +3052,43 @@ function codeAlts(
   }
 }
 
-const soImageReadsOf = new WeakMap<ComponentDefinition, Set<string>>();
+const soImageReadsOf = new WeakMap<ComponentDefinition, { source: string; reads: Map<string, number[]> }>();
 
 /**
  * The values a code component's markup hands to a picture (`<SoImage image={...}>`, or `<SoImage {image}>`), as paths
  * of its properties: `image`, an object's field (`featured.image`), or a list's item field (`items.image`, read through
- * the name its `{#each items as item}` gives each item). A value handed on in any form counts, a copy made decorative
- * in some states included (the header's logo beside the site's name): its words show in the others.
+ * the name the `{#each items as item}` around the tag gives each item), each with where its tags start. A value handed
+ * on in any form counts, a copy made decorative in some states included (the header's logo beside the site's name):
+ * its words show in the others. Tags in a comment, a script or a stylesheet hand on nothing.
  */
-export function soImageReads(def: ComponentDefinition): Set<string> {
-  const had = soImageReadsOf.get(def);
-  if (had) return had;
+export function soImageReads(def: ComponentDefinition): Map<string, number[]> {
   const source = def.source ?? '';
-  const out = new Set<string>();
-  // Each loop's item, by the name it is given, and the list it is an item of.
-  const lists = new Map<string, Set<string>>();
-  for (const m of source.matchAll(/\{#each\s+([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)/g))
-    (lists.get(m[2]) ?? lists.set(m[2], new Set()).get(m[2])!).add(m[1]);
-  for (const m of source.matchAll(/<SoImage\b/g)) {
-    for (const expr of soImageExprs(source, m.index + '<SoImage'.length))
-      for (const p of expr.matchAll(/(?<![\w$.]|\?\.)([A-Za-z_$][\w$]*)(?:\s*\??\.\s*([A-Za-z_$][\w$]*))?/g)) {
-        out.add(p[1]);
-        if (!p[2]) continue;
-        out.add(`${p[1]}.${p[2]}`);
-        for (const list of lists.get(p[1]) ?? []) out.add(`${list}.${p[2]}`);
-      }
+  const had = soImageReadsOf.get(def);
+  if (had?.source === source) return had.reads;
+  const reads = new Map<string, number[]>();
+  const add = (path: string, at: number) => {
+    const all = reads.get(path) ?? reads.set(path, []).get(path)!;
+    if (!all.includes(at)) all.push(at);
+  };
+  // The markup alone, at its own offsets.
+  const markup = source.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/g, (m) => ' '.repeat(m.length));
+  // The loops open around each tag, innermost last: the list each one goes through, and the name it gives each item.
+  const loops: Array<{ list: string; item: string }> = [];
+  for (const m of markup.matchAll(/\{#each\s+([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)|\{#each\b|\{\/each\s*\}|<SoImage\b/g)) {
+    if (m[0].startsWith('{#each')) loops.push({ list: m[1] ?? '', item: m[2] ?? '' });
+    else if (m[0].startsWith('{/each')) loops.pop();
+    else
+      for (const expr of soImageExprs(markup, m.index + '<SoImage'.length))
+        for (const p of expr.matchAll(/(?<![\w$.]|\?\.)([A-Za-z_$][\w$]*)(?:\s*\??\.\s*([A-Za-z_$][\w$]*))?/g)) {
+          add(p[1], m.index);
+          if (!p[2]) continue;
+          add(`${p[1]}.${p[2]}`, m.index);
+          const loop = loops.findLast((l) => l.item === p[1]);
+          if (loop?.list) add(`${loop.list}.${p[2]}`, m.index);
+        }
   }
-  soImageReadsOf.set(def, out);
-  return out;
+  soImageReadsOf.set(def, { source, reads });
+  return reads;
 }
 
 /** The expressions a `<SoImage` tag starting at `start` gives its image: `image={...}`, or the shorthand `{image}`. */

@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ComponentDefinition, GraphNode, ImageValue, InstanceNode, ProjectState, RichText } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
@@ -132,6 +133,11 @@ describe('finding alt text on pages', () => {
     // Beside the site's name the logo is decorative: the brand is announced once, by the name.
     header.props.showSiteName = true;
     expect(findContent(s, 'monogram')).toEqual([]);
+    // A name of spaces shows nothing beside it, and the logo names the site again.
+    const name = header.props.siteName;
+    header.props.siteName = '   ';
+    expect(findContent(s, 'monogram').map((m) => m.field.label)).toEqual(['Logo › Alt text']);
+    header.props.siteName = name;
     header.props.showSiteName = false;
     const { after } = replace(s, ms, 'wordmark');
     const logo = Object.values(after.site.shell.header.nodes).find((n): n is InstanceNode => n.kind === 'instance')!.props.logo;
@@ -158,6 +164,75 @@ describe('finding alt text on pages', () => {
     });
     const { after } = replace(s, ms, 'site drawings');
     expect((after.collections.posts.settings.template!.nodes.n_band as { image: ImageValue }).image.alt).toBe('A banner of site drawings');
+  });
+
+  it('leaves out a page card’s picture taken from its linked page, which a change to the card would pin there', () => {
+    const s0 = starter();
+    const home = pageAt(s0, '/');
+    const about = pageAt(s0, '/about/');
+    const pic = imageOf(s0, 0);
+    const s = applyOperations(s0, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: home.id },
+        componentId: 'content.pages',
+        props: { items: [{ pageLink: { type: 'page', target: about.id }, title: 'Card under test' }] }
+      } as EditOperation
+    ]).state;
+    s.assets.assets[pic].altSuggestion = 'The studio front window';
+    s.pages[about.id].seo = { ...s.pages[about.id].seo, socialImage: pic };
+    expect(findContent(s, 'front window')).toEqual([]);
+    // Given a picture of its own, the card says its own words, found and changed on the card.
+    const card = Object.values(s.pages[home.id].nodes).find(
+      (n): n is InstanceNode =>
+        n.kind === 'instance' && (n.props.items as Array<{ title?: string }> | undefined)?.[0]?.title === 'Card under test'
+    )!;
+    (card.props.items as Array<Record<string, unknown>>)[0].image = { assetId: pic, alt: 'Our own front window' };
+    const ms = findContent(s, 'front window');
+    expect(ms.map((m) => [m.field.where, m.blocked ?? null])).toEqual([['Home', null]]);
+    expect(ms[0].field.destination).toMatchObject({ kind: 'prop', nodeId: card.id, prop: 'items', field: 'image', control: 'alt' });
+  });
+
+  it('leaves out an empty picture its markup shows only once one is chosen, and keeps one whose placeholder reads it', () => {
+    const s = starter();
+    const team = Object.values(pageAt(s, '/about/').nodes).find(
+      (n): n is InstanceNode => n.kind === 'instance' && Array.isArray(n.props.people)
+    )!;
+    const hannah = (team.props.people as Array<Record<string, unknown>>).find((p) =>
+      String((p.portrait as ImageValue | undefined)?.alt).includes('Hannah Wells')
+    )!;
+    // Team Grid shows a portrait only `{#if has(person.portrait)}`.
+    hannah.portrait = { assetId: null, alt: 'Hannah at the kiln' };
+    expect(findContent(s, 'Hannah at the kiln')).toEqual([]);
+    // The hero shows an empty image as a placeholder named by its words.
+    heroOf(s).props.image = { assetId: null, alt: HERO };
+    expect(findContent(s, 'linen curtains').map(row)).toEqual([['Home', 'Image › Alt text', 'linen curtains', null]]);
+  });
+
+  it('leaves out a video’s poster, which no picture shows', () => {
+    const s0 = starter();
+    const s = applyOperations(s0, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: pageAt(s0, '/').id },
+        componentId: 'media.video',
+        props: { poster: { assetId: imageOf(s0, 1), alt: 'A still of the kiln firing' } }
+      } as EditOperation
+    ]).state;
+    expect(findContent(s, 'kiln firing')).toEqual([]);
+  });
+
+  it('reads a loop’s item by the loop around the tag, and no tag in a comment', () => {
+    const def = {
+      source: [
+        '<script>let { a, b, c } = $props();</script>',
+        '{#each a as row}<p>{row.title}</p>{/each}',
+        '{#each b as row}<SoImage image={row.photo} />{/each}',
+        '<!-- <SoImage image={c} /> -->'
+      ].join('\n')
+    } as unknown as ComponentDefinition;
+    const reads = soImageReads(def);
+    expect([reads.has('b.photo'), reads.has('a.photo'), reads.has('c')]).toEqual([true, false, false]);
   });
 
   it('reads which of a theme section’s images its markup hands to a picture, and leaves a video’s poster out', () => {
@@ -238,8 +313,54 @@ describe('finding alt text in entries', () => {
     const s = structuredClone(withPost());
     s.collections.posts.settings.sourceId = 'airtable';
     const held = findContent(s, 'linen').filter((m) => m.field.entry);
-    expect(held.length).toBeGreaterThan(0);
+    expect(held.filter((m) => m.field.alt).map((m) => m.field.label)).toEqual([
+      'Photo › Alt text',
+      'Featured image › Alt text',
+      'Picture 1 in the text › Alt text',
+      'Picture 2 in the text › Alt text'
+    ]);
     expect(held.every((m) => m.blocked?.includes('synced'))).toBe(true);
+  });
+
+  it('changes one picture of a post’s text alone, the rest of the text as it was', () => {
+    const s = withPost();
+    const was = structuredClone(s.collections.posts.entries.en_linen.body);
+    const { plan, after } = replace(
+      s,
+      findContent(s, 'kitchen').filter((m) => m.field.entry),
+      'bedroom'
+    );
+    expect(plan.operations.map((o) => o.type)).toEqual(['entry.update']);
+    expect(after.collections.posts.entries.en_linen.body).toEqual([
+      ...was.slice(0, 3),
+      { type: 'image', assetId: imageOf(s, 2), alt: 'Linen curtains in the bedroom' }
+    ]);
+  });
+
+  it('changes nothing for a replacement that only respaces the words, so a featured image keeps following the library', () => {
+    const s = withPost();
+    const featured = findContent(s, 'furniture').filter((m) => m.field.entry);
+    expect(featured.map((m) => m.field.label)).toEqual(['Featured image › Alt text']);
+    const picture = findContent(s, 'samples').filter((m) => m.field.alt && m.field.entry);
+    expect(picture.map((m) => m.field.label)).toEqual(['Picture 1 in the text › Alt text']);
+    for (const [ms, respaced] of [
+      [featured, '  furniture '],
+      [picture, ' samples  ']
+    ] as const) {
+      const plan = planReplace(s, [...ms], respaced);
+      expect(plan.error).toBeUndefined();
+      expect(plan.operations).toEqual([]);
+      expect(plan.changes).toEqual([]);
+    }
+    expect(s.collections.posts.entries.en_linen.featuredImageAlt).toBeUndefined();
+  });
+
+  it('finds a picture field’s library suggestion while it has no words of its own', () => {
+    const s = withPost();
+    const id = imageOf(s, 2);
+    s.assets.assets[id].altSuggestion = 'A swatch book of oatmeal linen';
+    s.collections.posts.entries.en_linen.values.photo = { assetId: id, alt: '' };
+    expect(findContent(s, 'oatmeal').map(row)).toEqual([['Choosing fabrics', 'Photo › Alt text', 'oatmeal', null]]);
   });
 });
 
@@ -249,7 +370,8 @@ describe('what replacing alt text keeps safe', () => {
     expect(planReplace(s, findContent(s, HERO), '').error).toBe(
       'Replacing would leave Image on Home without alt text. Use other words, or leave that match out.'
     );
-    expect(planReplace(s, findContent(s, 'linen curtains'), 'x'.repeat(300)).error).toMatch(/longer than 300 characters/);
+    expect(planReplace(s, findContent(s, HERO), 'x'.repeat(301)).error).toMatch(/longer than 300 characters/);
+    expect(planReplace(s, findContent(s, HERO), 'x'.repeat(300)).error).toBeUndefined();
   });
 });
 

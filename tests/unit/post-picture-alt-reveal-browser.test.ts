@@ -124,7 +124,11 @@ describe.skipIf(!browserInstalled)('opening a picture’s alt text in the post w
       picture,
       alt
     ] as const);
-  const focused = () => page.evaluate(() => (document.activeElement as HTMLTextAreaElement | null)?.value ?? null);
+  /** The words in the field that has the focus. */
+  const focused = () =>
+    page.evaluate(
+      () => (globalThis as unknown as { document: { activeElement: { value?: string } | null } }).document.activeElement?.value ?? null
+    );
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
