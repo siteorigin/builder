@@ -165,8 +165,8 @@ const widths = async () => {
   return { a, b, ratio: a.width / b.width };
 };
 for (const [value, label, expected] of [
-  ['wide-left', 'Wide left (2:1)', 2],
-  ['wide-right', 'Wide right (1:2)', 0.5],
+  ['wide-left', 'First column wider (2:1)', 2],
+  ['wide-right', 'Second column wider (1:2)', 0.5],
   ['equal', 'Equal (1:1)', 1]
 ]) {
   await proportions.selectOption({ label });
@@ -181,7 +181,7 @@ for (const [value, label, expected] of [
   }
 }
 await viewport('Desktop');
-await proportions.selectOption({ label: 'Wide left (2:1)' });
+await proportions.selectOption({ label: 'First column wider (2:1)' });
 await eventually(async () => assert.ok(Math.abs((await widths()).ratio - 2) < 0.08));
 await win.screenshot({ path: join(SHOTS, 'split-filled-desktop.png') });
 
@@ -193,6 +193,27 @@ await eventually(async () => {
   assert.ok(Math.abs(w.ratio - 1) < 0.01, 'the same width');
 }, 20000);
 await win.screenshot({ path: join(SHOTS, 'split-filled-phone.png') });
+
+step('with Primary second, it takes the second column on wider screens and stays on top on a phone (#4072)');
+const primarySide = inspector.getByRole('combobox', { name: 'Primary column', exact: true });
+await primarySide.selectOption({ label: 'Second on wide screens' });
+await eventually(async () => assert.equal((await home()).nodes[split].variants?.side, 'end'));
+for (const size of ['Desktop', 'Tablet']) {
+  await viewport(size);
+  await eventually(async () => {
+    const w = await widths();
+    assert.ok(w.a.x >= w.b.x + w.b.width - 1, `Primary after Secondary on ${size}: ${w.a.x}, ${w.b.x + w.b.width}`);
+    // The first column stays the wide one, now holding Secondary.
+    assert.ok(Math.abs(w.b.width / w.a.width - 2) < 0.08, `the first column is wider on ${size}: ${w.b.width} to ${w.a.width}`);
+  }, 20000);
+}
+await viewport('Phone');
+await eventually(async () => {
+  const w = await widths();
+  assert.ok(w.b.y >= w.a.bottom - 1, `Secondary is still below Primary: ${w.a.bottom}, ${w.b.y}`);
+}, 20000);
+await primarySide.selectOption({ label: 'First on wide screens' });
+await eventually(async () => assert.equal((await home()).nodes[split].variants?.side ?? 'start', 'start'));
 
 step('a pinned Secondary stays in view while a taller Primary scrolls past');
 await viewport('Desktop');
