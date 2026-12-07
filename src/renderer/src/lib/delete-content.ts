@@ -2,27 +2,28 @@ import type { NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { variantOptions } from '@shared/variants';
 import { childLists, instancesOf, subtreeIds } from '@engine/tree';
 
-/** What a node deleted from the editor takes with it that the author is asked about first (#662). */
-export interface HeldContent {
-  /** What it holds directly, in order: a container's children, or what its slots hold, slot by slot. */
-  items: string[];
-  /** The component placements anywhere inside it, each with its own content and overrides. */
-  placements: number;
+/** What `nodeId` of `tree` holds directly, in order: a container's children, or what a placement's slots hold. */
+export function heldItems(tree: NodeTree, nodeId: string): string[] {
+  const node = Object.hasOwn(tree.nodes, nodeId) ? tree.nodes[nodeId] : undefined;
+  return node ? childLists(node).flatMap((l) => l.ids) : [];
 }
 
 /**
- * What deleting `nodeId` of `tree` would take with it that is worth a question (#662), or null to delete it at once:
- * a leaf, an empty container, a placement whose slots hold nothing, or a container holding only plain elements. A
- * placement holding anything in its slots is asked about, and so is a container with a placement anywhere inside it.
- * What a placed component's own design shows is not counted: it stays with the component, in the library.
+ * What Ungroup keeps in a placement's place (node.removeKeepContent): what the slots its component declares hold, in
+ * the order it declares them, none when they hold nothing. Null when `nodeId` is not a placement with slots of its own
+ * (a container, which Ungroup takes apart by node.unwrap, or a component in the shared header or footer). What the
+ * component's own design shows is not the placement's to keep: it goes with it, and stays in the library.
  */
-export function heldContent(tree: NodeTree, nodeId: string): HeldContent | null {
+export function keptByUngroup(state: ProjectState, tree: NodeTree, nodeId: string): string[] | null {
   const node = Object.hasOwn(tree.nodes, nodeId) ? tree.nodes[nodeId] : undefined;
-  if (!node) return null;
-  const items = childLists(node).flatMap((l) => l.ids);
-  if (!items.length) return null;
-  const placements = subtreeIds(tree, nodeId).filter((id) => id !== nodeId && tree.nodes[id]?.kind === 'instance').length;
-  return node.kind === 'instance' || placements ? { items, placements } : null;
+  if (node?.kind !== 'instance') return null;
+  const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  const declared = Object.keys(def?.slots ?? {});
+  if (!def || def.category === 'shell' || !declared.length) return null;
+  return declared.flatMap((slot) => {
+    const ids = node.slots?.[slot];
+    return Array.isArray(ids) ? ids : [];
+  });
 }
 
 /**

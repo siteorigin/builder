@@ -27,7 +27,18 @@ export function wrapItems(
           onSelect: () => act.wrap(k)
         }))
       : []),
-    ...(offers.ungroup ? [{ label: count ? `Ungroup${what}` : 'Ungroup', icon: <Ungroup />, shortcut: '⇧⌘G', onSelect: act.ungroup }] : [])
+    // A placement keeps only what was placed in it: its own design goes, which the menu says before it is chosen.
+    ...(offers.ungroup
+      ? [
+          {
+            label: count ? `Ungroup${what}` : 'Ungroup',
+            icon: <Ungroup />,
+            shortcut: '⇧⌘G',
+            ...(offers.placement ? { description: 'Keeps what was placed in it' } : {}),
+            onSelect: act.ungroup
+          }
+        ]
+      : [])
   ];
 }
 

@@ -2,17 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ElementNode, ElementRef, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
+import type { ElementRef, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectSnapshot } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { ProjectSession } from '../../src/main/project/session';
 
-// Deleting a parent that holds a component placement or slot content asks first (#662): Delete all, Remove wrapper &
-// keep content, or Cancel. Anything else goes at once. The editor's action runs against a real project session
-// through a stand-in for the preload bridge that records every change sent, so each answer is checked end to end:
-// what was sent, what the project holds after it, the notice and its Undo, and the one History step it makes.
+// Deleting a layer takes everything it holds with it, at once and asking nothing, and its notice says so; keeping what
+// a placement holds is Ungroup's, offered beside Wrap in only where it can land. The editor's actions run against a
+// real project session through a stand-in for the preload bridge that records every change sent, so each is checked
+// end to end: what was sent, what the project holds after it, the notice and its Undo, and the one History step it makes.
 let session: ProjectSession;
 const OPENING = 'opening#1';
 let opening = OPENING;
@@ -94,18 +94,24 @@ interface EditorState {
 }
 interface Question {
   title: string;
-  body: string;
-  confirmLabel: string;
-  cancelLabel?: string;
-  stayLabel?: string;
-  tone?: string;
-  details?: Array<{ kind: string; text: string }>;
   resolve: (ok: boolean | null) => void;
 }
+/** What a menu acts on (planLayers), as the actions take it. */
+type Plan = { group: { ids: string[] } } | null;
 const load = (path: string) => import(/* @vite-ignore */ path);
-const { deleteSelection } = (await load('../../src/renderer/src/lib/actions')) as { deleteSelection: () => Promise<void> };
-const { heldContent, removalKey } = (await load('../../src/renderer/src/lib/delete-content')) as {
-  heldContent: (tree: NodeTree, nodeId: string) => { items: string[]; placements: number } | null;
+const { deleteSelection, deleteLayers, ungroupLayers, wrapOffers, planOne, planLayers } = (await load(
+  '../../src/renderer/src/lib/actions'
+)) as {
+  deleteSelection: () => Promise<void>;
+  deleteLayers: (plan?: Plan) => Promise<void>;
+  ungroupLayers: (plan?: Plan, follow?: boolean) => Promise<boolean>;
+  wrapOffers: (plan: Plan) => { wrap: boolean; ungroup: boolean; placement?: boolean };
+  planOne: (ref: ElementRef | null, s?: EditorState) => Plan;
+  planLayers: (s?: EditorState) => Plan;
+};
+const { heldItems, keptByUngroup, removalKey } = (await load('../../src/renderer/src/lib/delete-content')) as {
+  heldItems: (tree: NodeTree, nodeId: string) => string[];
+  keptByUngroup: (state: ProjectState, tree: NodeTree, nodeId: string) => string[] | null;
   removalKey: (state: ProjectState, owner: OwnerRef, tree: NodeTree, nodeId: string) => string;
 };
 const { appliesLanded } = (await load('../../src/renderer/src/lib/pending')) as { appliesLanded: () => Promise<unknown> };
@@ -209,22 +215,27 @@ afterEach(async () => {
 });
 
 const select = (r: ElementRef | string) => setState({ selection: typeof r === 'string' ? ref(r) : r, layerSet: null });
-/**
- * Start deleting `target` as the Delete key does. The question, if any, is asked as soon as the action has read the
- * project (nothing before it waits on the bridge); `done` settles once it is answered and the change has landed.
- */
+/** Start deleting `target` as the Delete key does; `done` settles once the change has landed or been given up. */
 function startDelete(target: ElementRef | string): { done: Promise<void> } {
   select(target);
   pending = Promise.resolve();
   return { done: deleteSelection() };
 }
-/** The question on screen, answered: true for Remove wrapper & keep content, false for Delete all, null for Cancel. */
-async function answer({ done }: { done: Promise<void> }, ok: boolean | null) {
-  const q = getConfirm();
-  expect(q).not.toBeNull();
-  q!.resolve(ok);
+/** Delete `target` as the Delete key does, and let the change land. */
+async function del(target: ElementRef | string) {
+  const { done } = startDelete(target);
+  // Nothing is asked: the deletion is sent as soon as the action has read the project.
+  expect(getConfirm()).toBeNull();
   await done;
   await pending;
+}
+/** Ungroup `target` as its menu or ⇧⌘G does, and let the change land. */
+async function ungroup(target: ElementRef | string) {
+  select(target);
+  pending = Promise.resolve();
+  const ok = await ungroupLayers(planLayers(getState()), false);
+  await pending;
+  return ok;
 }
 const appliedSteps = () => session.historyInfo().entries.filter((e) => e.applied).length;
 const lastToast = () => getState().toasts.at(-1);
@@ -238,36 +249,19 @@ async function click(t: Toast | undefined) {
 const sentSince = (from: number) =>
   sent.slice(from).map((b) => b.operations.map((o) => `${o.type} ${(o as { nodeId?: string }).nodeId}`).join(', '));
 
-describe('which deletions ask first', () => {
-  it('asks for a placement whose slots hold anything, and for a container with a placement anywhere inside it', () => {
-    expect(heldContent(home(), 'n_split')).toEqual({ items: ['n_heading', 'n_card', 'n_stack'], placements: 1 });
-    // The Section holds three items directly; the Split and the Card inside it are both placements.
-    expect(heldContent(home(), 'n_section')).toEqual({ items: ['n_before', 'n_split', 'n_after'], placements: 2 });
-    const s = applyOperations(session.state, [
-      { type: 'node.insert', newNodeId: 'n_row', owner: page(), parentId: 'n_stack', primitive: 'row' },
-      { type: 'node.move', owner: page(), nodeId: 'n_card', parentId: 'n_row', index: 0 }
-    ]).state;
-    // A placement two levels down still counts: the Stack holds its paragraph and a Row with the Card.
-    expect(heldContent(home(s), 'n_stack')).toEqual({ items: ['n_para', 'n_row'], placements: 1 });
-    // In a component's own design too.
-    expect(heldContent(session.state.components[cardId()].tree!, 'd_stack')).toEqual({ items: ['d_badge', 'd_text'], placements: 1 });
+describe('what a layer holds', () => {
+  it('lists what a container or a placement’s slots hold directly, and nothing for a leaf, an empty Section or a slotless placement', () => {
+    expect(heldItems(home(), 'n_split')).toEqual(['n_heading', 'n_card', 'n_stack']);
+    expect(heldItems(home(), 'n_section')).toEqual(['n_before', 'n_split', 'n_after']);
+    expect(heldItems(home(), 'n_stack')).toEqual(['n_para']);
+    for (const id of ['n_para', 'n_empty', 'n_card', 'missing']) expect(heldItems(home(), id), id).toEqual([]);
   });
 
-  it('asks nothing for a leaf, an empty Section, a placement with empty slots or none, or a Stack of plain elements', () => {
-    for (const id of ['n_para', 'n_empty', 'n_stack', 'n_card', 'missing']) expect(heldContent(home(), id)).toBeNull();
-    const s = applyOperations(
-      session.state,
-      ['n_heading', 'n_card', 'n_stack'].map((nodeId): EditOperation => ({
-        type: 'node.move',
-        owner: page(),
-        nodeId,
-        parentId: 'n_section',
-        slot: 'content',
-        index: 0
-      }))
-    ).state;
-    expect(slot('n_split', 'left', s)).toEqual([]);
-    expect(heldContent(home(s), 'n_split')).toBeNull();
+  it('keeps by Ungroup what a placement’s declared slots hold, in their order, and nothing of a container or slotless placement', () => {
+    expect(keptByUngroup(session.state, home(), 'n_split')).toEqual(['n_heading', 'n_card', 'n_stack']);
+    expect(keptByUngroup(session.state, home(), 'n_section')).toEqual(['n_before', 'n_split', 'n_after']);
+    expect(keptByUngroup(session.state, home(), 'n_empty')).toEqual([]);
+    for (const id of ['n_stack', 'n_card', 'n_para', 'missing']) expect(keptByUngroup(session.state, home(), id), id).toBeNull();
   });
 });
 
@@ -328,93 +322,104 @@ describe('what a deletion planned again compares', () => {
 });
 
 describe('deleting at once', () => {
-  it('deletes a placement without slots, a leaf, an emptied Stack and Split, and an empty Section unasked, each one plain change', async () => {
-    const steps = appliedSteps();
+  it('deletes anything, holding a placement or not, as one plain change asking nothing, and says when its contents went', async () => {
     const cases: Array<[string, string]> = [
       ['n_card', 'Deleted Card'],
       ['n_para', 'Deleted Text'],
-      ['n_stack', 'Deleted Stack'],
       ['n_heading', 'Deleted Heading 2'],
-      ['n_split', 'Deleted Split'],
+      ['n_stack', 'Deleted Stack and its contents'],
+      ['n_split', 'Deleted Split and its contents'],
+      ['n_section', 'Deleted Section and its contents'],
       ['n_empty', 'Deleted Section']
     ];
     for (const [id, text] of cases) {
-      const from = sent.length;
+      await open(fixture());
+      const steps = appliedSteps();
       const revision = session.revision;
-      const { done } = startDelete(id);
-      expect(getConfirm(), id).toBeNull();
-      await done;
-      expect(sentSince(from), id).toEqual([`node.remove ${id}`]);
+      await del(id);
+      expect(sentSince(0), id).toEqual([`node.remove ${id}`]);
       expect(sent.at(-1)!.expectedRevision, id).toBe(revision);
       expect(home().nodes, id).not.toHaveProperty(id);
-      expect(lastToast()?.text).toBe(text);
-      expect(lastToast()?.action?.label).toBe('Undo');
+      expect(appliedSteps(), id).toBe(steps + 1);
+      expect(lastToast()?.text, id).toBe(text);
+      expect(lastToast()?.action?.label, id).toBe('Undo');
     }
-    expect(appliedSteps()).toBe(steps + cases.length);
-  });
-});
-
-describe('deleting a parent that holds a placement', () => {
-  it('asks with three choices, Cancel the safe one, and sends nothing when cancelled', async () => {
-    const before = JSON.stringify(session.state);
-    const steps = appliedSteps();
-    const started = startDelete('n_split');
-    const q = getConfirm()!;
-    expect(q.title).toBe('Delete “Split”?');
-    expect(q.body).toBe('It holds 3 items. Delete them with it, or keep them where they are?');
-    expect([q.confirmLabel, q.cancelLabel, q.stayLabel]).toEqual(['Remove wrapper & keep content', 'Delete all', 'Cancel']);
-    expect(q.details).toEqual([
-      { kind: 'lose', text: 'Delete all removes it and everything inside it, including a placed component with its own content.' },
-      { kind: 'keep', text: 'Remove wrapper & keep content puts those 3 items in its place.' },
-      { kind: 'note', text: 'Reusable component definitions stay in the library.' },
-      { kind: 'undo', text: 'Either way, one Undo puts it all back.' }
-    ]);
-    await answer(started, null);
-    expect(sent).toEqual([]);
-    expect(JSON.stringify(session.state)).toBe(before);
-    expect(appliedSteps()).toBe(steps);
-    expect(getState().toasts).toEqual([]);
-    expect(getState().selection).toEqual(ref('n_split'));
   });
 
-  it('Delete all takes the Split and everything inside it in one step, leaves the library alone, and one Undo puts it back', async () => {
+  it('takes the Split and everything inside it in one step, leaves the library alone, and one Undo puts it back', async () => {
     const before = structuredClone(session.state);
-    const revision = session.revision;
-    const steps = appliedSteps();
-    await answer(startDelete('n_split'), false);
-    expect(sentSince(0)).toEqual(['node.remove n_split']);
-    expect(sent[0].expectedRevision).toBe(revision);
+    await del('n_split');
     expect(slot('n_section')).toEqual(['n_before', 'n_after']);
     for (const id of ['n_split', 'n_heading', 'n_card', 'n_stack', 'n_para']) expect(home().nodes).not.toHaveProperty(id);
     expect(session.state.components).toEqual(before.components);
-    expect(appliedSteps()).toBe(steps + 1);
     expect(session.historyInfo().undoLabel).toBe('Delete Split on Home');
     expect(getState().selection).toBeNull();
-    const t = lastToast();
-    expect(t?.text).toBe('Deleted Split and 3 nested items');
-    expect(t?.action?.label).toBe('Undo');
-    await click(t);
+    await click(lastToast());
     expect(session.state).toEqual(before);
   });
 
-  it('Delete all lets go of a layer inside the Split picked while asking, and keeps one outside it', async () => {
-    for (const [picked, stays] of [
-      ['n_para', false],
-      ['n_before', true]
-    ] as const) {
-      await open(fixture());
-      const started = startDelete('n_split');
-      select(picked);
-      await answer(started, false);
-      expect(getState().selection, picked).toEqual(stays ? ref(picked) : null);
-    }
+  it('in a component’s own design, deletes a Stack holding a placement at once, and one Undo puts it back', async () => {
+    const card = cardId();
+    const owner: OwnerRef = { kind: 'component', id: card };
+    const before = structuredClone(session.state);
+    await del(ref('d_stack', owner));
+    expect(sent.map((b) => b.operations)).toEqual([[{ type: 'node.remove', owner, nodeId: 'd_stack' }]]);
+    expect(session.state.components[card].tree!.nodes).not.toHaveProperty('d_stack');
+    expect(lastToast()?.text).toBe('Deleted Stack and its contents');
+    await click(lastToast());
+    expect(session.state).toEqual(before);
   });
 
-  it('Remove wrapper & keep content puts what the Split held in its place, selects the first, in one step one Undo takes back', async () => {
+  it('says the layers selected together went with their contents', async () => {
+    setState({ selection: ref('n_before'), layerSet: { owner: page(), ids: ['n_before', 'n_split'], anchor: 'n_before' } });
+    pending = Promise.resolve();
+    await deleteLayers(planLayers(getState()));
+    await pending;
+    expect(slot('n_section')).toEqual(['n_after']);
+    expect(lastToast()?.text).toBe('Deleted Text and Split and their contents');
+  });
+
+  it('sends one deletion while Delete is pressed again before the first has landed', async () => {
+    let release!: () => void;
+    held = new Promise((r) => (release = r));
+    const first = startDelete('n_split');
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    await deleteSelection();
+    release();
+    await first.done;
+    await pending;
+    expect(sentSince(0)).toEqual(['node.remove n_split']);
+  });
+});
+
+describe('Ungroup keeps what was placed in a placement', () => {
+  const offers = (id: string) => wrapOffers(planOne(ref(id), getState()));
+
+  it('is offered for a placement whose slots hold something, and a plain Stack, never a page’s section or an empty placement', async () => {
+    expect(offers('n_split')).toEqual({ wrap: true, ungroup: true, placement: true });
+    expect(offers('n_stack')).toEqual({ wrap: true, ungroup: true });
+    expect(offers('n_section').ungroup).toBe(false);
+    expect(offers('n_card').ungroup).toBe(false);
+    await open(
+      applyOperations(
+        session.state,
+        ['n_heading', 'n_card', 'n_stack'].map((nodeId): EditOperation => ({
+          type: 'node.move',
+          owner: page(),
+          nodeId,
+          parentId: 'n_section',
+          slot: 'content',
+          index: 0
+        }))
+      ).state
+    );
+    expect(offers('n_split').ungroup).toBe(false);
+  });
+
+  it('puts what the Split held in its place, selected together, in one step one Undo takes back', async () => {
     const before = structuredClone(session.state);
     const revision = session.revision;
-    const steps = appliedSteps();
-    await answer(startDelete('n_split'), true);
+    expect(await ungroup('n_split')).toBe(true);
     expect(sentSince(0)).toEqual(['node.removeKeepContent n_split']);
     expect(sent[0].expectedRevision).toBe(revision);
     expect(slot('n_section')).toEqual(['n_before', 'n_heading', 'n_card', 'n_stack', 'n_after']);
@@ -422,195 +427,66 @@ describe('deleting a parent that holds a placement', () => {
     // The Card keeps its own style, and every kept node its ID and content; the library is as it was.
     for (const id of ['n_heading', 'n_card', 'n_stack', 'n_para']) expect(home().nodes[id], id).toEqual(home(before).nodes[id]);
     expect(session.state.components).toEqual(before.components);
-    expect(appliedSteps()).toBe(steps + 1);
-    expect(session.historyInfo().undoLabel).toBe('Remove Split on Home, keeping its content');
-    // The first alone: several picked together would delete at once, the Card among them, without asking.
+    expect(session.historyInfo().undoLabel).toBe('Ungroup Split on Home');
     expect(getState().selection).toEqual(ref('n_heading'));
-    expect(getState().layerSet).toBeNull();
+    expect(getState().layerSet?.ids).toEqual(['n_heading', 'n_card', 'n_stack']);
     const t = lastToast();
-    expect(t?.text).toBe('Removed Split and kept 3 items');
+    expect(t?.text).toBe('Ungrouped Split and kept what was placed in it.');
     await click(t);
     expect(session.state).toEqual(before);
   });
 
-  it('Remove wrapper & keep content leaves a layer picked while asking as it is, the Split’s own content included', async () => {
-    for (const picked of ['n_card', 'n_after']) {
-      await open(fixture());
-      const started = startDelete('n_split');
-      select(picked);
-      await answer(started, true);
-      expect(slot('n_section'), picked).toEqual(['n_before', 'n_heading', 'n_card', 'n_stack', 'n_after']);
-      expect(getState().selection, picked).toEqual(ref(picked));
-    }
+  it('ungroups a plain Stack as before, said as itself', async () => {
+    expect(await ungroup('n_stack')).toBe(true);
+    expect(sent.map((b) => b.operations)).toEqual([[{ type: 'node.unwrap', owner: page(), nodeIds: ['n_stack'] }]]);
+    expect(slot('n_split', 'right')).toEqual(['n_para']);
+    expect(lastToast()?.text).toBe('Ungrouped Stack.');
   });
 
-  it('asks for a plain Stack with a placement deep inside it, and counts several placements', async () => {
-    const s = fixture();
+  it('refuses a page’s section by the project’s own reason, and an emptied placement, sending nothing that changes anything', async () => {
+    const before = JSON.stringify(session.state);
+    expect(await ungroup('n_section')).toBe(false);
+    expect(JSON.stringify(session.state)).toBe(before);
+    expect(lastToast()).toMatchObject({ kind: 'error', text: expect.stringMatching(/^Sections at the top of a page can’t be ungrouped/) });
     await open(
-      applyOperations(s, [
-        { type: 'node.insert', newNodeId: 'n_row', owner: page(s), parentId: 'n_stack', primitive: 'row' },
-        { type: 'node.move', owner: page(s), nodeId: 'n_card', parentId: 'n_row', index: 0 }
-      ]).state
-    );
-    const section = startDelete('n_section');
-    expect(getConfirm()?.details?.[0].text).toBe(
-      'Delete all removes it and everything inside it, including 2 placed components with their own content.'
-    );
-    await answer(section, null);
-    const stack = startDelete('n_stack');
-    const q = getConfirm()!;
-    expect(q.title).toBe('Delete “Stack”?');
-    expect(q.body).toBe('It holds 2 items. Delete them with it, or keep them where they are?');
-    expect(q.details?.[0].text).toBe('Delete all removes it and everything inside it, including a placed component with its own content.');
-    await answer(stack, true);
-    expect(slot('n_split', 'right')).toEqual(['n_para', 'n_row']);
-    expect((home().nodes.n_row as ElementNode).children).toEqual(['n_card']);
-    expect(lastToast()?.text).toBe('Removed Stack and kept 2 items');
-  });
-
-  it('keeping a Section’s paragraph on the page’s top level puts it in a new Section where that one was', async () => {
-    const s = fixture();
-    await open(
-      applyOperations(s, [
-        {
-          type: 'node.insert',
-          newNodeId: 'n_note',
-          owner: page(s),
-          parentId: 'n_empty',
+      applyOperations(
+        session.state,
+        ['n_heading', 'n_card', 'n_stack'].map((nodeId): EditOperation => ({
+          type: 'node.move',
+          owner: page(),
+          nodeId,
+          parentId: 'n_section',
           slot: 'content',
-          primitive: 'paragraph',
-          text: 'Note'
-        },
-        { type: 'node.move', owner: page(s), nodeId: 'n_empty', parentId: null, index: 0 }
-      ]).state
+          index: 0
+        }))
+      ).state
     );
-    const before = structuredClone(session.state);
-    const note = structuredClone(home().nodes.n_note);
-    const started = startDelete('n_empty');
-    expect(getConfirm()?.body).toBe('It holds 1 item. Delete that with it, or keep it where it is?');
-    expect(
-      getConfirm()
-        ?.details?.slice(0, 2)
-        .map((d) => d.text)
-    ).toEqual(['Delete all removes it and everything inside it.', 'Remove wrapper & keep content puts that item in its place.']);
-    await answer(started, true);
-    const [first, second] = home().rootIds;
-    expect(home().rootIds).toHaveLength(2);
-    expect(second).toBe('n_section');
-    expect(first).not.toBe('n_empty');
-    const wrapper = home().nodes[first] as InstanceNode;
-    expect(session.state.components[wrapper.definitionId]?.componentId).toBe('layout.section');
-    expect(wrapper.slots?.content).toEqual(['n_note']);
-    expect(home().nodes.n_note).toEqual(note);
-    expect(getState().selection).toEqual(ref(first));
-    expect(getState().layerSet).toBeNull();
-    expect(lastToast()?.text).toBe('Removed Section and kept 1 item');
-    await click(lastToast());
-    expect(session.state).toEqual(before);
+    expect(await ungroup('n_split')).toBe(false);
+    expect(sent).toEqual([]);
+    expect(lastToast()).toMatchObject({
+      kind: 'error',
+      text: 'Split holds nothing of its own, so there is nothing to ungroup. Delete it instead.'
+    });
   });
 
-  it('in a component’s own design, asks about a Stack holding a placement and keeps what it held there', async () => {
-    const card = cardId();
-    const owner: OwnerRef = { kind: 'component', id: card };
-    const before = structuredClone(session.state);
-    const started = startDelete(ref('d_stack', owner));
-    expect(getConfirm()?.title).toBe('Delete “Stack”?');
-    await answer(started, true);
-    expect(sent.map((b) => b.operations)).toEqual([[{ type: 'node.removeKeepContent', owner, nodeId: 'd_stack' }]]);
-    const tree = session.state.components[card].tree!;
-    expect(tree.nodes).not.toHaveProperty('d_stack');
-    expect((tree.nodes[tree.rootIds[0]] as ElementNode).children.slice(-2)).toEqual(['d_badge', 'd_text']);
-    expect(session.historyInfo().undoLabel).toBe('Remove Stack in the Card design, keeping its content');
-    expect(getState().selection).toEqual(ref('d_badge', owner));
-    expect(lastToast()?.text).toBe('Removed Stack and kept 2 items');
-    await click(lastToast());
-    expect(session.state).toEqual(before);
+  it('takes placements one at a time when several are selected together', async () => {
+    setState({ selection: ref('n_before'), layerSet: { owner: page(), ids: ['n_before', 'n_split'], anchor: 'n_before' } });
+    expect(await ungroupLayers(planLayers(getState()), false)).toBe(false);
+    expect(sent).toEqual([]);
+    expect(lastToast()?.text).toBe('Components are ungrouped one at a time. Select one on its own, then ungroup it.');
   });
 
-  it('asks once while Delete is pressed again with the question open', async () => {
-    const started = startDelete('n_split');
-    await deleteSelection();
-    expect(pendingConfirms()).toHaveLength(1);
-    await answer(started, false);
-    expect(sentSince(0)).toEqual(['node.remove n_split']);
+  it('is not offered where the slot holding the placement can’t take what it held', async () => {
+    await open(fixture({ max: 2 }));
+    expect(offers('n_split').ungroup).toBe(false);
   });
 });
 
-describe('when what it holds can’t be kept', () => {
-  beforeEach(() => open(fixture({ max: 2 })));
-
-  it('offers Delete all and Cancel, saying why; Delete all is one change one Undo takes back', async () => {
-    const before = structuredClone(session.state);
-    const started = startDelete('n_split');
-    const q = getConfirm()!;
-    expect([q.confirmLabel, q.cancelLabel, q.stayLabel, q.tone]).toEqual(['Delete all', undefined, undefined, 'caution']);
-    expect(q.body).toBe('It holds 3 items, which go with it.');
-    expect(q.details?.[1].kind).toBe('note');
-    expect(q.details?.[1].text).toMatch(/^What it holds can’t be kept: .*holds at most 2 items/);
-    expect(q.details?.[3].text).toBe('One Undo puts it all back.');
-    await answer(started, true);
-    expect(sentSince(0)).toEqual(['node.remove n_split']);
-    expect(slot('n_own')).toEqual([]);
-    expect(session.historyInfo().undoLabel).toBe('Delete Split on Home');
-    expect(lastToast()?.text).toBe('Deleted Split and 3 nested items');
-    await click(lastToast());
-    expect(session.state).toEqual(before);
-  });
-
-  it('sends nothing for Cancel or a dismissal', async () => {
-    const before = JSON.stringify(session.state);
-    for (const ok of [false, null]) await answer(startDelete('n_split'), ok);
-    expect(sent).toEqual([]);
-    expect(JSON.stringify(session.state)).toBe(before);
-    expect(getState().toasts).toEqual([]);
-  });
-});
-
-describe('a project that changes while asking or deleting', () => {
-  it('refuses either answer for a project changed meanwhile, to ask again, though what it holds counts the same', async () => {
-    for (const ok of [false, true]) {
-      await open(fixture());
-      const revision = session.revision;
-      const started = startDelete('n_split');
-      // Something else (the AI, a file saved elsewhere) rewrites the heading in the Split: still the same three items.
-      const rewrite = await bridge.project.apply(
-        { operations: [{ type: 'node.setContent', owner: page(), nodeId: 'n_heading', field: 'text', value: 'Rewritten' }] },
-        { label: 'Elsewhere' }
-      );
-      expect(rewrite.ok).toBe(true);
-      expect(session.revision).toBe(revision + 1);
-      const after = JSON.stringify(session.state);
-      const steps = appliedSteps();
-      await answer(started, ok);
-      expect(sent.at(-1)!.operations[0].type, String(ok)).toBe(ok ? 'node.removeKeepContent' : 'node.remove');
-      expect(sent.at(-1)!.expectedRevision).toBe(revision);
-      expect(JSON.stringify(session.state)).toBe(after);
-      expect(appliedSteps()).toBe(steps);
-      expect(getState().toasts.map((x) => [x.kind, x.text])).toEqual([
-        ['error', 'The project changed while you were choosing. Choose again.']
-      ]);
-    }
-  });
-
-  it('sends nothing when the project closed, or another opened, while asking', async () => {
-    const before = JSON.stringify(session.state);
-    for (const leave of [() => setState({ snapshot: null }), () => ((opening = 'opening#2'), refresh(null))]) {
-      const started = startDelete('n_split');
-      leave();
-      await answer(started, true);
-      opening = OPENING;
-      refresh(null);
-    }
-    expect(sent).toEqual([]);
-    expect(JSON.stringify(session.state)).toBe(before);
-    expect(getState().toasts).toEqual([]);
-  });
-
+describe('a project that changes while deleting', () => {
   it('announces nothing and selects nothing for a change whose reply arrives after another project opened', async () => {
     let release!: () => void;
     held = new Promise((r) => (release = r));
     const started = startDelete('n_split');
-    getConfirm()!.resolve(true);
     // Sent, its reply still on the way.
     await vi.waitFor(() => expect(sent).toHaveLength(1));
     opening = 'opening#2';
@@ -622,25 +498,25 @@ describe('a project that changes while asking or deleting', () => {
     expect(getState().selection).toBeNull();
   });
 
-  it('plans a deletion again on the project’s own copy when this window’s is behind, and asks if it now holds a placement', async () => {
+  it('deletes nothing that came to hold a placement before this window heard of it, and says to look again', async () => {
     // The project has put the Card in the empty Section (an Undo, say) before this window has heard of it.
     await session.apply(
       { operations: [{ type: 'node.move', owner: page(), nodeId: 'n_card', parentId: 'n_empty', slot: 'content', index: 0 }] },
       { label: 'Elsewhere', source: 'user' }
     );
     const after = JSON.stringify(session.state);
-    const started = startDelete('n_empty');
-    expect(getConfirm()).toBeNull();
-    await vi.waitFor(() => expect(getConfirm()?.title).toBe('Delete “Section”?'));
-    expect(getConfirm()?.body).toBe('It holds 1 item. Delete that with it, or keep it where it is?');
+    const { done } = startDelete('n_empty');
+    await done;
+    await pending;
     // The first try was refused as planned on an older copy, and nothing was deleted.
     expect(sentSince(0)).toEqual(['node.remove n_empty']);
-    await answer(started, null);
     expect(JSON.stringify(session.state)).toBe(after);
-    expect(getState().toasts).toEqual([]);
+    expect(getState().toasts.map((x) => [x.kind, x.text])).toEqual([
+      ['error', 'Section changed before it could be deleted. Check it, then delete it again.']
+    ]);
   });
 
-  it('deletes a leaf unasked when this window’s copy is behind with an unrelated change, with no refusal shown', async () => {
+  it('deletes a leaf when this window’s copy is behind with an unrelated change, with no refusal shown', async () => {
     await session.apply(
       { operations: [{ type: 'node.setContent', owner: page(), nodeId: 'n_heading', field: 'text', value: 'Typed' }] },
       { label: 'Typed', source: 'user' }
@@ -653,7 +529,7 @@ describe('a project that changes while asking or deleting', () => {
     expect(getState().toasts.map((t) => t.text)).toEqual(['Deleted Text']);
   });
 
-  it('deletes nothing unasked that changed before this window heard of it, and says to look again', async () => {
+  it('deletes nothing that changed before this window heard of it, and says to look again', async () => {
     // The AI rewrites the paragraph the author is deleting, before this window has heard of it.
     await session.apply(
       { operations: [{ type: 'node.setContent', owner: page(), nodeId: 'n_para', field: 'text', value: 'Rewritten' }] },
@@ -670,7 +546,7 @@ describe('a project that changes while asking or deleting', () => {
     ]);
   });
 
-  it('keeps a save waiting while an unasked deletion is planned again, until it lands', async () => {
+  it('keeps a save waiting while a deletion is planned again, until it lands', async () => {
     await session.apply(
       { operations: [{ type: 'node.setContent', owner: page(), nodeId: 'n_heading', field: 'text', value: 'Typed' }] },
       { label: 'Typed', source: 'user' }
@@ -714,7 +590,7 @@ describe('a project that changes while asking or deleting', () => {
     expect(home().nodes).not.toHaveProperty('n_after');
   });
 
-  it('asks nothing and sends nothing while the AI works', async () => {
+  it('sends nothing while the AI works', async () => {
     const before = JSON.stringify(session.state);
     setState({ snapshot: { ...getState().snapshot!, aiBusy: true } });
     const { done } = startDelete('n_split');
@@ -725,7 +601,7 @@ describe('a project that changes while asking or deleting', () => {
     expect(lastToast()?.text).toBe('The AI is making changes. Stop it to edit manually.');
   });
 
-  it('asks nothing in a project open read-only: the plain deletion it sends is refused there', async () => {
+  it('in a project open read-only, the deletion it sends is refused there', async () => {
     const before = JSON.stringify(session.state);
     const reason = 'This project is open in another window, so it is read-only here.';
     refusing = reason;
