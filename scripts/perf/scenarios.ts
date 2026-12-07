@@ -2012,6 +2012,22 @@ export const panelsInUse: Scenario = {
       await win.locator('#editor-ai .suggestion').first().waitFor({ timeout: 15_000 });
       // The post open in the writer, from the Posts panel.
       await win.locator('.rail [data-rail="posts"]').click();
+      // The list draws only the rows near its view (#4302): scrolled down until the post's row is drawn, as by hand.
+      await win
+        .locator(POSTS_BODY)
+        .first()
+        .evaluate(async (el, id) => {
+          const body = el as unknown as {
+            scrollTop: number;
+            scrollHeight: number;
+            clientHeight: number;
+            querySelector(s: string): unknown;
+          };
+          for (let y = 0; y <= body.scrollHeight && !body.querySelector(`[data-post="${id}"]`); y += Math.max(1, body.clientHeight / 2)) {
+            body.scrollTop = y;
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          }
+        }, post.entryId);
       await win.locator(`#editor-sidebar [role="option"][data-post="${post.entryId}"]`).click();
       await win.locator('.post-writer-holder').waitFor({ state: 'visible', timeout: 15_000 });
       await writerTitle(win).waitFor({ timeout: 15_000 });
@@ -7192,18 +7208,35 @@ type PostsDom = {
   document: { activeElement: unknown; querySelectorAll(s: string): ArrayLike<{ getAttribute(n: string): string | null }> };
 };
 
-/** The rows the Posts list holds, in order, by post. */
-const listedPosts = (win: Page): Promise<string[]> =>
-  win
-    .locator(POSTS_ROWS)
-    .evaluateAll((els) => els.map((el) => (el as unknown as { getAttribute(n: string): string | null }).getAttribute('data-post') ?? ''));
+/** What the Posts list shows: how many posts it holds, and the rows it draws (those near its view, #4302), in order,
+ *  by post, from the place in the list of the first of them. */
+type PostsListed = { size: number; from: number; ids: string[] };
+const listedPosts = (win: Page): Promise<PostsListed> =>
+  win.locator(POSTS_ROWS).evaluateAll((els) => {
+    const at = (el: unknown, n: string) => (el as { getAttribute(n: string): string | null }).getAttribute(n);
+    return {
+      size: els.length ? Number(at(els[0], 'aria-setsize')) : 0,
+      from: els.length ? Number(at(els[0], 'aria-posinset')) : 1,
+      ids: els.map((el) => at(el, 'data-post') ?? '')
+    };
+  });
+/** Whether the list holds `want`, in order: as many posts, and the rows it draws are those at their places in it. */
+const listsPosts = (listed: PostsListed, want: readonly string[]) =>
+  listed.size === want.length &&
+  (want.length === 0 || listed.ids.length > 0) &&
+  listed.ids.every((id, i) => want[listed.from - 1 + i] === id);
 
-/** Until the Posts list holds `count` rows, the first of them `first`. */
+/** Until the Posts list holds `count` posts, the first of them `first`. */
 const listedUntil = (win: Page, count: number, first: string) =>
   win.waitForFunction(
     ([sel, n, id]) => {
       const rows = (globalThis as unknown as PostsDom).document.querySelectorAll(sel);
-      return rows.length === n && rows[0].getAttribute('data-post') === id;
+      return (
+        rows.length > 0 &&
+        rows[0].getAttribute('aria-setsize') === String(n) &&
+        rows[0].getAttribute('aria-posinset') === '1' &&
+        rows[0].getAttribute('data-post') === id
+      );
     },
     [POSTS_ROWS, count, first] as const,
     { timeout: 15_000 }
@@ -7259,8 +7292,8 @@ export const posts: Scenario = {
     await win.locator(POSTS_ROWS).first().waitFor({ timeout: 15_000 });
     const listed = await listedPosts(win);
     expect(
-      JSON.stringify(listed) === JSON.stringify(newest),
-      `the Posts list holds ${listed.length} rows starting ${listed.slice(0, 2).join(', ')}, not the ${POSTS_COUNT} posts newest first`
+      listsPosts(listed, newest),
+      `the Posts list holds ${listed.size} posts, drawn from ${listed.ids.slice(0, 2).join(', ')}, not the ${POSTS_COUNT} posts newest first`
     );
     const cdp = await win.context().newCDPSession(win);
     try {
@@ -7297,7 +7330,7 @@ export const posts: Scenario = {
         findHeading((await snap())!.state.pages[ctx.fixture.homePageId], ctx.fixture.heroId)?.heading === heading,
         'the project does not hold the edit made with the list shown'
       );
-      expect(JSON.stringify(await listedPosts(win)) === JSON.stringify(newest), 'the Posts list changed with an edit on the canvas');
+      expect(listsPosts(await listedPosts(win), newest), 'the Posts list changed with an edit on the canvas');
 
       // The find typed a key at a time, until the list holds what it finds.
       const find = win.locator(POSTS_FIND_FIELD).first();
@@ -7320,15 +7353,15 @@ export const posts: Scenario = {
       const want = postsFound(POSTS_COUNT, POSTS_FIND);
       const typedRows = await listedPosts(win);
       expect(
-        JSON.stringify(typedRows) === JSON.stringify(want),
-        `typing “${POSTS_FIND}” lists ${typedRows.length} posts (${typedRows.slice(0, 3).join(', ')}…), not the ${want.length} that hold it`
+        listsPosts(typedRows, want),
+        `typing “${POSTS_FIND}” lists ${typedRows.size} posts (${typedRows.ids.slice(0, 3).join(', ')}…), not the ${want.length} that hold it`
       );
       // Not timed: the same find entered at once lists the same rows; then the find is cleared.
       await find.fill('');
       await find.fill(POSTS_FIND);
       await sleep(500);
       expect(
-        JSON.stringify(await listedPosts(win)) === JSON.stringify(typedRows),
+        listsPosts(await listedPosts(win), want),
         'the find typed a key at a time lists other rows than the same find entered at once'
       );
       await find.fill('');
@@ -7346,10 +7379,7 @@ export const posts: Scenario = {
       await listedUntil(win, POSTS_COUNT, oldest[0]);
       await sleep(500);
       await edge('sort', 'end');
-      expect(
-        JSON.stringify(await listedPosts(win)) === JSON.stringify(oldest),
-        'sorted by title, the list is not in its posts’ title order'
-      );
+      expect(listsPosts(await listedPosts(win), oldest), 'sorted by title, the list is not in its posts’ title order');
       // Not timed: back to newest first.
       await (await sortPostsBy(win, 'Newest first')).click();
       await listedUntil(win, POSTS_COUNT, newest[0]);
@@ -7400,7 +7430,7 @@ export const posts: Scenario = {
       const saved = (await snap())!;
       await edge('save', 'end', { revisions: saved.revision - unsaved.revision });
       expect(saved.revision === unsaved.revision + 1, `the typing was saved in ${saved.revision - unsaved.revision} changes, not one`);
-      expect(JSON.stringify(await listedPosts(win)) === JSON.stringify(newest), 'the Posts list changed with the post’s text saved');
+      expect(listsPosts(await listedPosts(win), newest), 'the Posts list changed with the post’s text saved');
       await ctx.mark('scenario.end', { scenario: 'posts' });
       await ctx.waitTrace(
         (t) => !!t.first('scenario.end', forScenario('posts', 'renderer')) && !!t.first('scenario.end', forScenario('posts', 'main'))
