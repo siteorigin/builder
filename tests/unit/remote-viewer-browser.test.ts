@@ -475,6 +475,16 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
     expect(await page.textContent('.remote-viewer-notes')).toContain('The host has turned off notes from guests.');
   });
 
+  it('copies the notes as a checklist with where each is (#4033)', async () => {
+    await open();
+    await expect.poll(() => page.locator('.remote-viewer-note-list').count()).toBeGreaterThan(0);
+    await page.evaluate(
+      "window.__copied = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.__copied = t; } } })"
+    );
+    await page.getByRole('button', { name: 'Copy notes as text' }).click();
+    await expect.poll(() => page.evaluate('window.__copied')).toBe('- [ ] Swap this hero photo (Home)\n- [x] Fixed the price (Home)');
+  });
+
   it('says why the host’s preview cannot be shown, and shows it again once it can', async () => {
     await open(admitted({ hostRuntime: 'error' }));
     expect(await page.textContent('.remote-viewer-stage')).toContain('The host’s preview has a problem.');

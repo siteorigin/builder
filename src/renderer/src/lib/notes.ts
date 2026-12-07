@@ -1,5 +1,5 @@
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
-import type { LiveNote, LiveNoteResult, NoteDraft } from '@shared/live/notes';
+import { notesChecklist, type LiveNote, type LiveNoteResult, type NoteDraft } from '@shared/live/notes';
 import { VIEWPORT_PRESET_NAMES, presetForWidth } from '@shared/styles';
 import { api, confirmDialog, getState, setState, setViewport, showLayer, toast, type State } from '../store';
 import { VIEWPORT_LIMITS } from './layout';
@@ -171,10 +171,7 @@ export async function deleteNote(id: string): Promise<boolean> {
 }
 
 /** The notes as a plain-text checklist, open first and then resolved, each with the place it is pinned to. */
-export function notesAsText(state: ProjectState, notes: readonly LiveNote[]): string {
-  const line = (n: LiveNote) => `- [${n.resolved ? 'x' : ' '}] ${n.text} (${placeLabel(state, n)})`;
-  return [...notes.filter((n) => !n.resolved), ...notes.filter((n) => n.resolved)].map(line).join('\n');
-}
+export const notesAsText = (state: ProjectState, notes: readonly LiveNote[]): string => notesChecklist(notes, (n) => placeLabel(state, n));
 
 /** Copy the shown project's notes as text, and say whether it worked. */
 export async function copyNotesAsText(): Promise<boolean> {
@@ -193,8 +190,10 @@ export async function copyNotesAsText(): Promise<boolean> {
  */
 export async function clearResolvedNotes(): Promise<boolean> {
   const opening = getState().snapshot?.workspaceKey;
-  const count = (getState().notes?.notes ?? []).filter((n) => n.resolved).length;
-  if (!opening || !count) return false;
+  const resolved = () => (getState().notes?.notes ?? []).filter((n) => n.resolved).map((n) => n.id);
+  const asked = resolved();
+  if (!opening || !asked.length) return false;
+  const count = asked.length;
   const ok = await confirmDialog({
     title: count === 1 ? 'Clear 1 resolved note?' : `Clear ${count} resolved notes?`,
     body: 'Resolved notes are deleted for everyone in the session.',
@@ -206,10 +205,13 @@ export async function clearResolvedNotes(): Promise<boolean> {
     cancelLabel: 'Keep them',
     tone: 'caution'
   });
-  if (ok !== true || getState().snapshot?.workspaceKey !== opening) return false;
-  // Read again after the question: notes resolved, reopened or deleted meanwhile are as they are now.
-  for (const n of (getState().notes?.notes ?? []).filter((x) => x.resolved)) {
-    if (!(await deleteNote(n.id))) return false;
+  if (ok !== true) return false;
+  // Only the notes the question was about, and only while each is still resolved: one reopened, or a note resolved
+  // since, is never deleted by it; and never in a project opened since.
+  for (const id of asked) {
+    if (getState().snapshot?.workspaceKey !== opening) return false;
+    if (!resolved().includes(id)) continue;
+    if (!(await deleteNote(id))) return false;
   }
   return true;
 }

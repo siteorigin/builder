@@ -343,7 +343,6 @@ function NotesPopover({
   const canAdd = useStore((s) => noteRights(s).add);
   const canManage = useStore((s) => noteRights(s).manage);
   const hosting = useStore((s) => shownLive(s).phase !== 'idle');
-  const listMenu = useMenu();
   const asking = useDialogOpen();
   const wasAsking = useRef(asking);
   const hadFocus = useRef(false);
@@ -606,38 +605,7 @@ function NotesPopover({
               ? 'Guests in this session see notes'
               : 'Only you see notes until you share the project'}
         </span>
-        {list.length > 0 && (
-          <Tooltip label="List options">
-            <button
-              type="button"
-              className="icon-btn sm notes-foot-menu"
-              aria-label="Notes list options"
-              {...listMenu.triggerProps('list')}
-              onClick={(e) =>
-                listMenu.openAt(
-                  e.currentTarget,
-                  [
-                    { label: 'Copy notes as text', icon: <Copy />, onSelect: () => void copyNotesAsText() },
-                    ...(canManage
-                      ? [
-                          {
-                            label: 'Clear resolved',
-                            icon: <Trash2 />,
-                            disabled: !done.length,
-                            onSelect: () => void clearResolvedNotes()
-                          } as MenuItem
-                        ]
-                      : [])
-                  ],
-                  'Notes list options',
-                  { portalOwner: id, above: true }
-                )
-              }
-            >
-              <Ellipsis />
-            </button>
-          </Tooltip>
-        )}
+        {list.length > 0 && <NotesFootMenu portalOwner={id} canManage={canManage} />}
       </div>
     </div>
   );
@@ -757,10 +725,7 @@ function NotesPopover({
         )}
       </div>
       {remote || view === 'notes' ? (
-        <>
-          {notesView}
-          {listMenu.node}
-        </>
+        notesView
       ) : (
         <ProjectTasks
           panelId={panel}
@@ -774,6 +739,58 @@ function NotesPopover({
       )}
     </div>,
     document.body
+  );
+}
+
+/**
+ * The Notes view's list options (as the Tasks view's): copy the notes out as text, and, for those who manage notes,
+ * clear the resolved ones. A component of its own so that closing its menu never re-renders the window, whose focus
+ * recovery would otherwise take the focus the menu is returning.
+ */
+function NotesFootMenu({ portalOwner, canManage }: { portalOwner: string; canManage: boolean }) {
+  const menu = useMenu();
+  const asking = useDialogOpen();
+  // A modal taking over the window dismisses a portalled menu opened from inside it.
+  useEffect(() => {
+    if (asking) menu.close();
+  }, [asking, menu.close]);
+  return (
+    <>
+      <Tooltip label="List options">
+        <button
+          type="button"
+          className="icon-btn sm notes-foot-menu"
+          aria-label="Notes list options"
+          {...menu.triggerProps('list')}
+          onClick={(e) => {
+            // Read as it opens: what is resolved, and what this editor may do, decide the items.
+            const s = getState();
+            const resolved = (s.notes?.notes ?? []).some((n) => n.resolved);
+            menu.openAt(
+              e.currentTarget,
+              [
+                { label: 'Copy notes as text', icon: <Copy />, onSelect: () => void copyNotesAsText() },
+                ...(canManage
+                  ? [
+                      {
+                        label: 'Clear resolved',
+                        icon: <Trash2 />,
+                        disabled: !resolved,
+                        onSelect: () => void clearResolvedNotes()
+                      } as MenuItem
+                    ]
+                  : [])
+              ],
+              'Notes list options',
+              { portalOwner, above: true }
+            );
+          }}
+        >
+          <Ellipsis />
+        </button>
+      </Tooltip>
+      {menu.node}
+    </>
   );
 }
 

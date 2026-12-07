@@ -751,11 +751,11 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await page.keyboard.press('Escape');
   });
 
-  it('lets a viewer copy the notes but never clear them (#4033)', async () => {
+  it('lets a guest who cannot manage notes copy them but never clear them (#4033)', async () => {
     await open();
     await page.evaluate(`window.__store.setState({
       notesOpen: false,
-      remote: { phase: 'admitted', joinId: 'j1', role: 'viewer' },
+      remote: { phase: 'admitted', joinId: 'j1', role: 'copy-editor' },
       snapshot: { ...window.__store.getState().snapshot, workspaceKey: 'remote:j1' },
       notes: { ...window.__notes, guestNotes: true, opening: 'remote:j1' }
     })`);
@@ -766,6 +766,22 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await menu.waitFor();
     expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(['Copy notes as text']);
     await page.keyboard.press('Escape');
+  });
+
+  it('clears only the notes the question was about, never one reopened since (#4033)', async () => {
+    await open();
+    await openNotes();
+    const menu = page.getByRole('menu', { name: 'Notes list options' });
+    await page.getByRole('button', { name: 'Notes list options' }).click();
+    await menu.getByRole('menuitem', { name: 'Clear resolved' }).click();
+    await expect.poll(() => page.evaluate('window.__confirms().length')).toBe(1);
+    // n5 is reopened while the question is up.
+    await page.evaluate(
+      "window.__notes = { ...window.__notes, notes: window.__notes.notes.map((n) => (n.id === 'n5' ? { ...n, resolved: false } : n)) }; window.__store.setState({ notes: { ...window.__notes, opening: 'w1' } })"
+    );
+    await page.evaluate('window.__confirms()[0].resolve(true)');
+    await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "notes.delete").map((c) => c[2])')).toEqual(['n2']);
+    await expect.poll(() => page.locator('.notes-row').count()).toBe(2);
   });
 
   it('shows only Notes for live-session guests and never exposes tasks even if present in state (#2890)', async () => {

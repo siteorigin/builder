@@ -258,3 +258,12 @@ const QUOTED_FEEDBACK =
 export function withoutNoteFeedback(text: string): string {
   return text.replace(QUOTED_FEEDBACK, '(quoted feedback)');
 }
+
+/** Notes as a plain-text checklist, open first and then resolved; `place` names where each is pinned (nothing when unknown). */
+export function notesChecklist(notes: readonly LiveNote[], place: (n: LiveNote) => string | null): string {
+  const line = (n: LiveNote) => {
+    const where = place(n);
+    return `- [${n.resolved ? 'x' : ' '}] ${n.text}${where ? ` (${where})` : ''}`;
+  };
+  return [...notes.filter((n) => !n.resolved), ...notes.filter((n) => n.resolved)].map(line).join('\n');
+}

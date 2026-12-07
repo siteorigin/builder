@@ -2,7 +2,7 @@ import './RemoteViewer.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, Hourglass, LogOut, MessageSquare, Radio, RefreshCw } from 'lucide-react';
 import type { GuestNotes, LiveNote } from '@shared/live/notes';
-import { NOTE_TEXT_MAX } from '@shared/live/notes';
+import { NOTE_TEXT_MAX, notesChecklist } from '@shared/live/notes';
 import { MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH } from '@shared/live/limits';
 import { externalLink } from '@shared/links';
 import { readablePath } from '@shared/routes';
@@ -13,6 +13,7 @@ import { confirmOpenExternal } from './lib/open-external';
 import { admittedRemote, confirmLeaveLive, LOCAL_PROJECT_COMMANDS } from './lib/remote-session';
 import { remotePill } from './lib/remote-view';
 import { openDialogs, Spinner } from './components/ui';
+import { copyText } from './lib/live-host';
 import { SettingsModal } from './panels/SettingsModal';
 
 /**
@@ -364,6 +365,20 @@ function ViewerNotes({ joinId, projectName, path }: { joinId: string; projectNam
             ))}
           </ul>
         </details>
+      )}
+      {notes && notes.notes.length > 0 && (
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost remote-viewer-note-copy"
+          onClick={() =>
+            void copyText(notesChecklist(notes.notes, place)).then((ok) => {
+              setSaid(ok ? 'Copied the notes.' : '');
+              toast(ok ? 'Copied the notes.' : 'Couldn’t copy the notes.', ok ? 'info' : 'error');
+            })
+          }
+        >
+          Copy notes as text
+        </button>
       )}
       {allowed ? (
         <form className="remote-viewer-note-form" noValidate onSubmit={(e) => void send(e)}>
