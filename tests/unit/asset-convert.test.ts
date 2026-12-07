@@ -54,7 +54,7 @@ vi.mock('electron', () => ({
 const { importAsset, storeImageConversion, stopMediaWorker } = await import('../../src/main/project/assets');
 const { holdsMorePictures, renderConvert } = await import('../../src/main/project/image-variants');
 const { CONVERT_NOT_STILL, CONVERT_MORE_PICTURES, createVariantClient } = await import('../../src/main/project/media-client');
-const { cleanPhoto } = await import('../../src/main/project/photo-metadata');
+const { cleanPhoto, copyColourProfile } = await import('../../src/main/project/photo-metadata');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
 const { applyOperations } = await import('@pipeline/apply');
@@ -168,10 +168,8 @@ describe('making the converted picture', () => {
     for (const target of ['image/avif', 'image/webp'] as const) {
       const made = await renderConvert(jpeg, 'image/jpeg', target);
       const profile = (await sharp(made.data).metadata()).icc;
-      expect(profile).toBeDefined();
-      // The same colour space: the profile's description and primaries are carried, whatever is cleaned from around them.
-      expect(profile!.toString('latin1')).toContain('P3');
-      expect(source.toString('latin1')).toContain('P3');
+      // The source's own profile, cleaned as every copy's is: its pixels are still in its colours.
+      expect(profile?.equals(copyColourProfile(source)!)).toBe(true);
     }
   });
 
@@ -292,7 +290,7 @@ describe('the asset.convert operation', () => {
         source: { file: 'static/assets/team-0a0b0c0d.jpg', mime: 'image/jpeg', bytes: 2000, hash: '3'.repeat(64), width: 300, height: 400 }
       }
     });
-    expect(validateOperation(op())).toBeNull();
+    expect(validateOperation(op())).toMatchObject({ ok: true });
     const { state: after } = applyOperations(before, [op()]);
     const { variants: _v, edit: _e, ...kept } = before.assets.assets.a_photo;
     void [_v, _e];
@@ -312,7 +310,7 @@ describe('the asset.convert operation', () => {
     fails(op({ width: 401 }), /must keep its size/);
     fails(op({ file: 'static/assets/team-5e6f7a8b.webp' }), /named for its format/);
     fails(op(), /can't be converted/, state({ kind: 'document', mime: 'application/pdf', file: 'static/assets/team-1a2b3c4d.pdf' }));
-    expect(validateOperation({ ...op(), mime: 'image/png' } as EditOperation)).not.toBeNull();
+    expect(validateOperation({ ...op(), mime: 'image/png' } as EditOperation)).toMatchObject({ ok: false });
   });
 });
 
