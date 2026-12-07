@@ -101,15 +101,34 @@ export function brandPlacements(state: ProjectState): Array<{ part: ShellPart; n
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
+ * `text` with each `{siteName}` replaced by `name`. A name that ends in a full stop ("Crumb & Co.") shares it with a
+ * full stop the template puts right after the placeholder, so "© {year} {siteName}. All rights reserved." reads
+ * "© 2026 Crumb & Co. All rights reserved." rather than "Co..".
+ */
+export function fillSiteName(text: string, name: string): string {
+  if (!text.includes('{siteName}')) return text;
+  return text.replace(/\{siteName\}(\.?)/g, (_, stop: string) => (stop && name.endsWith('.') ? name : name + stop));
+}
+
+/**
  * The copyright line with `next` in place of `previous`, when the line gives `previous` as its holder: right after
  * the © and the year (or years, the last of which may be `{year}`), and ending there or at a full stop. Null for any
- * other line, such as one naming "Acme, Inc." or "Acme Photography" for a site called Acme.
+ * other line, such as one naming "Acme, Inc." or "Acme Photography" for a site called Acme. A name's own final full
+ * stop ("Co.") and the sentence's full stop after the holder are one stop: the renamed line has exactly one.
  */
 export function renamedCopyright(line: string, previous: string, next: string): string | null {
   if (!previous) return null;
   const years = '(?:\\d{4}(?:\\s*[-–—]\\s*(?:\\d{4}|\\{year\\}))?|\\{year\\})';
-  const m = line.match(new RegExp(`^(©\\s*${years}\\s+)${escape(previous)}(?=$|\\.(?:\\s|$))`));
-  return m ? `${m[1]}${next}${line.slice(m[0].length)}` : null;
+  const after = previous.endsWith('.') ? '(?=$|\\s)' : '(?=$|\\.(?:\\s|$))';
+  const m = line.match(new RegExp(`^(©\\s*${years}\\s+)${escape(previous)}${after}`));
+  if (!m) return null;
+  let rest = line.slice(m[0].length);
+  if (previous.endsWith('.')) {
+    // The holder's own stop ended the sentence: the new holder keeps one.
+    return `${m[1]}${next.endsWith('.') ? next : `${next}.`}${rest}`;
+  }
+  if (next.endsWith('.') && rest.startsWith('.')) rest = rest.slice(1);
+  return `${m[1]}${next}${rest}`;
 }
 
 /** Whether a property's text says the site's name `name`: the whole brand label, or the copyright line's holder. */

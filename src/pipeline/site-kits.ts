@@ -7,6 +7,7 @@
 import type { AssetRecord, InstanceNode, ListItem, NodeTree, PageDoc, ProjectState } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
 import { newId } from '@shared/ids';
+import { fillSiteName } from '@shared/site-name';
 import type { ThemePack } from '@catalogue/pack';
 import type { SiteKit } from '@catalogue/content';
 import { applyOperation } from './apply';
@@ -129,7 +130,7 @@ export function buildKit(
       id,
       title: p.title,
       route: p.route,
-      seo: p.description ? { description: p.description.split('{siteName}').join(opts.siteName) } : {},
+      seo: p.description ? { description: fillSiteName(p.description, opts.siteName) } : {},
       showHeader: p.showHeader ?? true,
       showFooter: p.showFooter ?? true,
       rootIds: [],
@@ -139,7 +140,7 @@ export function buildKit(
     if (p.route === '/') s.site.homePageId = id;
   }
   s.site.pageOrder = kit.pages.map((p) => pages.get(p.key)!);
-  if (kit.siteDescription) s.site.description = kit.siteDescription.split('{siteName}').join(opts.siteName);
+  if (kit.siteDescription) s.site.description = fillSiteName(kit.siteDescription, opts.siteName);
   const variation = opts.variation === null ? undefined : (opts.variation ?? kit.variation);
   if (variation) applyVariation(s, pack, variation);
   const collections = new Map<string, string>();

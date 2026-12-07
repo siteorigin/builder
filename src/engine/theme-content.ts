@@ -20,6 +20,7 @@ import type {
 } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { newId, stableHash } from '@shared/ids';
+import { fillSiteName } from '@shared/site-name';
 import { findTheme, getTheme } from '@catalogue/index';
 import type { ThemePack } from '@catalogue/pack';
 import {
@@ -80,7 +81,7 @@ const pairedLabels = (key: string): string[] =>
 export function resolveRefs(state: ProjectState, pack: ThemePack, value: unknown, ctx: PlaceContext): unknown {
   const text = (s: string) => {
     let out = s;
-    if (ctx.siteName !== undefined) out = out.split('{siteName}').join(ctx.siteName);
+    if (ctx.siteName !== undefined) out = fillSiteName(out, ctx.siteName);
     if (ctx.pageTitle !== undefined) out = out.split('{pageTitle}').join(ctx.pageTitle);
     return out;
   };
