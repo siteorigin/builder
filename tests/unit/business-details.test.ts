@@ -933,9 +933,9 @@ describe('the opening hours hint', () => {
   it('reads as English when following the site’s hours or keeping its own', () => {
     const base = hoursPlace(business())!;
     expect(base).toBeDefined();
-    expect(placeNote({ ...base, shows: 'site' })).toBe("Shows the site's opening hours from Site details, and change with them.");
+    expect(placeNote({ ...base, shows: 'site' })).toBe("Shows the site's opening hours from Site details, and changes with them.");
     expect(placeNote({ ...base, shows: 'site', kept: true })).toBe(
-      "Shows opening hours of its own, the same as the site's for now. Changing the site's in Site details leaves it."
+      "Shows opening hours of its own, the same as the site's for now. Changing the site's in Site details leaves them."
     );
   });
 
