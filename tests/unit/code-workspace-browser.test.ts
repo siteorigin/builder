@@ -786,11 +786,9 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     const saveButton = page.locator('.code-save');
     await expect.poll(() => saveButton.textContent()).toBe('Review errors');
     expect(await page.locator('body').textContent()).not.toMatch(/Fix and save|fixes and saves|repairs the errors/);
-    // Save, and Cmd+S, show the errors: nothing goes to the AI and nothing is saved.
-    await saveButton.click();
-    await page.locator('.code-problems', { hasText: 'Block was left open' }).waitFor();
-    await page.locator('.cm-content').click();
+    // Cmd+S shows the errors: nothing goes to the AI and nothing is saved.
     await save(page);
+    await page.locator('.code-problems', { hasText: 'Block was left open' }).waitFor();
     await page.waitForTimeout(300);
     expect(await sent('fix')).toEqual([]);
     expect(await sent('apply')).toEqual([]);

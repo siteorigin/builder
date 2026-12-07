@@ -1,8 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { fixCodeWithAi, type AiFix } from '../lib/code';
-import { fixLines } from '../lib/conflict-versions';
+import { FIX_LINES_SHOWN, fixLines } from '../lib/conflict-versions';
 import { Tooltip } from '../components/Tooltip';
+
+/** How many more lines of a long fix each Show more adds. */
+const MORE_LINES = 400;
 
 /** Code as the editor holds it, with its line endings made one. */
 const sameCode = (a: string, b: string) => a.replace(/\r\n?/g, '\n') === b.replace(/\r\n?/g, '\n');
@@ -91,8 +94,9 @@ export function AiFixOffer({
 }) {
   const headId = useId();
   const box = useRef<HTMLElement>(null);
-  // Every change is there to see before the fix is taken: a long list shows all of it on request.
-  const [all, setAll] = useState(false);
+  // Every change is there to see before the fix is taken: a long list shows more on request, a page at a time, so a
+  // huge fix never mounts all its lines at once and the button (with the keyboard's focus) stays until all are shown.
+  const [shown, setShown] = useState(FIX_LINES_SHOWN);
   // The answer takes focus from the Fix with AI button it answers; focus the author moved elsewhere stays there.
   useEffect(() => {
     const at = document.activeElement;
@@ -111,7 +115,7 @@ export function AiFixOffer({
         </button>
       </section>
     );
-  const { lines, more, approximate } = fixLines(offer.from, fix.source, all ? Infinity : undefined);
+  const { lines, more, approximate } = fixLines(offer.from, fix.source, shown);
   return (
     <section ref={box} className="code-ai-fix" aria-labelledby={headId} tabIndex={-1}>
       <p className="code-ai-fix-head" id={headId}>
@@ -137,8 +141,8 @@ export function AiFixOffer({
           ))}
           {more > 0 && (
             <li className="more">
-              <button type="button" className="btn btn-sm" onClick={() => setAll(true)}>
-                {`Show ${more} more changed line${more === 1 ? '' : 's'}`}
+              <button type="button" className="btn btn-sm" onClick={() => setShown((n) => n + MORE_LINES)}>
+                {`Show ${Math.min(more, MORE_LINES)} more of ${more} ${approximate ? '' : 'changed '}line${more === 1 ? '' : 's'}`}
               </button>
             </li>
           )}
