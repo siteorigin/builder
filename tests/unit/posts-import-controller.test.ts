@@ -1299,9 +1299,11 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     // One change: undoing it takes the page away with the posts.
     expect((await c.stepHistory(r.entryId!, 'undo', { revision: r.revision }, key())).ok).toBe(true);
     expect(Object.keys(c.snapshot()!.state.pages)).toEqual(pagesBefore);
-    // Into another collection, the export's posts alone come, and its pages are named as left out.
+    // Into another collection than the blog (Posts, made again), the export's posts alone come, and its pages are named
+    // as left out, with where they do come in (#4200).
     const notices = await c.apply({
       operations: [
+        { type: 'collection.create', collectionId: 'posts' },
         {
           type: 'collection.create',
           collectionId: 'notices',
@@ -1317,7 +1319,7 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     if (!into.ok) throw new Error(into.message);
     expect(env.withPages).toEqual([true, true, false]);
     expect(into.preview.pages).toEqual([]);
-    expect(into.preview.skipped).toContain('1 page (“About us”): pages come in only when posts are imported into Posts.');
+    expect(into.preview.skipped).toContain('1 page (“About us”): pages come in, as pages of the site, only with File › Import… or Import… in Pages’ options.');
   });
 
   it('brings an export’s posts into the Journal starter’s blog and its pages as the site’s, from Import naming no collection (#4200)', async () => {
@@ -1349,6 +1351,27 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
       expect(again.preview.pages.map((x) => [x.title, !!x.existing])).toEqual([['About us', true]]);
       c.cancelPostImport(again.preview.id);
     }
+
+    // Where a review goes is settled as it is first read: Posts made meanwhile takes neither its posts nor its pages.
+    const pinned = await c.reviewContentImport(key(), { collectionId: null }, { path: file });
+    if (!pinned.ok || pinned.kind !== 'posts') throw new Error(JSON.stringify(pinned));
+    expect((await c.apply({ operations: [{ type: 'collection.create', collectionId: 'posts' }] })).ok).toBe(true);
+    const refreshed = await c.refreshPostImport(pinned.preview.id, key(), ['post']);
+    if (!refreshed.ok) throw new Error(refreshed.message);
+    expect(env.withPages.at(-1)).toBe(true);
+    expect(refreshed.preview.collection).toMatchObject({ id: journal, create: false });
+    expect(refreshed.preview.pages.map((x) => x.title)).toEqual(['About us']);
+    c.cancelPostImport(refreshed.preview.id);
+    // With Posts in the project, it is the blog: Journal's own Import brings the posts alone, and the review says where
+    // the pages come in instead.
+    const into = await c.reviewContentImport(key(), { collectionId: journal }, { path: file });
+    if (!into.ok || into.kind !== 'posts') throw new Error(JSON.stringify(into));
+    expect(env.withPages.at(-1)).toBe(false);
+    expect(into.preview.pages).toEqual([]);
+    expect(into.preview.skipped).toContain(
+      '1 page (“About us”): pages come in, as pages of the site, only with File › Import… or Import… in Pages’ options.'
+    );
+    c.cancelPostImport(into.preview.id);
   });
 
   it('imports an export of pages alone into a project whose Posts can’t take posts, leaving Posts as it is (#1847)', async () => {
@@ -1555,7 +1578,8 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     const again = await c.refreshPostImport(r.preview.id, key(), ['portfolio']);
     if (!again.ok) throw new Error(again.message);
     expect(env.postTypes).toEqual([undefined, ['portfolio']]);
-    expect(env.withPages).toEqual([false, false]);
+    // Work is the project's only collection of articles, so its blog (#4200): the export's pages come with every read.
+    expect(env.withPages).toEqual([true, true]);
     expect(again.preview.id).not.toBe(r.preview.id);
     expect(again.preview.collection.id).toBe('work');
     expect(again.preview.posts.map((p) => [p.title, p.route, p.redirectFrom, p.categories])).toEqual([
