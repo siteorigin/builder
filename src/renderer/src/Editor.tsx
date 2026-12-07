@@ -88,7 +88,15 @@ import { SettingsModal } from './panels/SettingsModal';
 // Dialogs whose code loads the first time they show (panels/Deferred.tsx). Each one's stylesheet is imported here, where
 // the dialog itself was, so it keeps its place in the editor's stylesheet: the cascade is the same before and after
 // the dialog's code loads.
-import { CodeWorkspace, ExportModal, NewCodeComponentModal, PageSourceModal, SourceDialog, SourceModal } from './panels/Deferred';
+import {
+  CodeWorkspace,
+  ExportModal,
+  NewCodeComponentModal,
+  PageSourceModal,
+  SanityDraftsDialog,
+  SourceDialog,
+  SourceModal
+} from './panels/Deferred';
 import './panels/FindReplace.css';
 import './panels/PackagesDialog.css';
 import './panels/ExportModal.css';
@@ -126,6 +134,7 @@ import { RecordImportDialog } from './panels/RecordImportDialog';
 import { ImportDialog } from './panels/ImportDialog';
 import { ImportSiteDialog } from './panels/ImportSiteDialog';
 import './panels/SourceDialog.css';
+import './panels/SanityDraftsDialog.css';
 import { PasteStyleModal } from './panels/StylePaste';
 import { DuplicateProjectModal, NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
 import { REDESIGN_EVENT } from './lib/redesign';
@@ -1857,6 +1866,15 @@ export function Editor() {
           collectionId={modal.collectionId}
           opening={modal.opening}
           draft={modal.draft}
+          onClose={() => setState({ modal: null })}
+        />
+      )}
+      {modal?.kind === 'sanity-drafts' && (
+        <SanityDraftsDialog
+          key={`${modal.opening}:${modal.collectionId}:${modal.documentId ?? ''}`}
+          collectionId={modal.collectionId}
+          opening={modal.opening}
+          documentId={modal.documentId}
           onClose={() => setState({ modal: null })}
         />
       )}

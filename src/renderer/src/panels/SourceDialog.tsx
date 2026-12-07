@@ -45,7 +45,7 @@ import {
 import { api, confirmDialog, getState, shownAt, toast, useStore } from '../store';
 import { credentialsChanged, onCredentialsChanged } from '../lib/credentials';
 import { syncSavedAction } from '../lib/source-sync';
-import { ChoiceField, Disclosure, Field, Modal, Spinner } from '../components/ui';
+import { ChoiceField, Disclosure, Field, Modal, Spinner, SwitchRow } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { graphqlLanguage, variablesProblem } from '../lib/code-languages';
 import { readPath } from '@shared/source-paths';
@@ -2263,6 +2263,32 @@ export function SourceDialog({
           />
         </Field>
       )}
+      {form.adapter === 'sanity' && (
+        <>
+          <SwitchRow
+            id={`${uid}-editing`}
+            checked={form.editing}
+            onChange={(editing) => set({ editing, ...(editing && !form.writeToken.trim() ? { writeToken: 'sanity-editor-token' } : {}) })}
+            label="Edit its drafts in SiteOrigin Builder"
+            hint="Its documents’ drafts are edited, published and unpublished from the collection here, with a token of their own. What is published reaches the website at the next sync."
+          />
+          {form.editing && (
+            <Field
+              label="Editing token’s name"
+              controlId={`${uid}-writeToken`}
+              hint="A Sanity token that may edit documents (Editor), kept apart from the one it reads with: only editing a draft sends it."
+            >
+              <input
+                id={`${uid}-writeToken`}
+                className="input"
+                placeholder="sanity-editor-token"
+                value={form.writeToken}
+                onChange={(e) => set({ writeToken: e.target.value })}
+              />
+            </Field>
+          )}
+        </>
+      )}
       {secretNames.length > 0 && (
         <div className="sd-secrets" role="group" aria-label="Secrets">
           {secretNames.map((name) => (
@@ -2333,7 +2359,11 @@ export function SourceDialog({
     >
       {/* Nothing changes while it is tested or saved: what is saved is what was tested. */}
       <fieldset className="sd" disabled={busy !== null}>
-        <p className="sd-intro">Its entries are read from the source and are read-only here.</p>
+        <p className="sd-intro">
+          {form.adapter === 'sanity' && form.editing
+            ? 'Its entries are read from the source and are read-only here. Its drafts are edited from the collection’s menu, in Sanity, and reach the entries once published.'
+            : 'Its entries are read from the source and are read-only here.'}
+        </p>
         {kept && (
           <p className="sd-sample-note" data-testid="source-kept">
             <span>

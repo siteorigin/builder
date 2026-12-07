@@ -346,6 +346,7 @@ export class SourceCoordinator {
           };
         }
       }
+      return { ok: false, code: 'invalid', message: draftFailureMessage(source.name, 'invalid', secret) };
     } catch (e) {
       if (!current()) return closed;
       const code = e instanceof DraftRunError ? e.code : 'failed';

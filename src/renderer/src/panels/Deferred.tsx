@@ -62,6 +62,11 @@ export const SourceDialog = deferred(
   (p, load) => <SourceSettingsSkeleton collectionId={p.collectionId} onClose={p.onClose} load={load} />,
   dialog
 );
+export const SanityDraftsDialog = deferred(
+  () => import('./SanityDraftsDialog').then((m) => m.SanityDraftsDialog),
+  (p, load) => <DialogSkeleton wide title="Sanity drafts" icon={<Plug aria-hidden="true" />} load={load} onClose={p.onClose} />,
+  dialog
+);
 export const ExportModal = deferred(
   () => import('./ExportModal').then((m) => m.ExportModal),
   (_p, load) => <DialogSkeleton title="Publish your website" icon={<Upload />} load={load} onClose={closeModal} />,

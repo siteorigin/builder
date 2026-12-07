@@ -92,7 +92,7 @@ import { importHint, offersEmptyImport } from '../lib/entry-list';
 import { detachOps, sourceOfCollection } from '../lib/sources';
 import { syncSourceNow } from '../lib/source-sync';
 import { boundSite } from '../lib/publish-changes';
-import { sourceFingerprint } from '@shared/sources';
+import { editsDrafts, sourceFingerprint } from '@shared/sources';
 import {
   contentRows,
   entryNoun,
@@ -871,6 +871,11 @@ export function PostsPanel() {
   /** Where Collection settings opens: at its Fields from an empty list that has none. */
   const [schemaAt, setSchemaAt] = useState<'fields' | undefined>(undefined);
   const [addingCollection, setAddingCollection] = useState(false);
+  /** A Sanity source's drafts (#4651), or one document's when `documentId` is given. */
+  const openDrafts = (collectionId: string, documentId?: string) => {
+    const opening = getState().snapshot?.workspaceKey;
+    if (opening) setState({ modal: { kind: 'sanity-drafts', collectionId, opening, ...(documentId ? { documentId } : {}) } });
+  };
   /** Connect external source for a collection: the editor's own dialog, which Chat opens too (#1964). */
   const setConnecting = (collectionId: string) => {
     const opening = getState().snapshot?.workspaceKey;
@@ -1524,6 +1529,17 @@ export function PostsPanel() {
           disabled: !!syncing || !!snap.readOnly,
           onSelect: () => void syncNow(collectionId, source.id, source.name)
         },
+        // Its drafts edited from here (#4651): read and changed in Sanity, never in the collection.
+        ...(editsDrafts(source)
+          ? [
+              {
+                label: 'Sanity drafts…',
+                description: guest ? 'In a live session, the host edits its Sanity drafts.' : 'Edit, publish and unpublish its documents in Sanity.',
+                disabled: guest,
+                onSelect: () => openDrafts(collectionId)
+              }
+            ]
+          : []),
         { label: 'Source settings…', onSelect: () => setConnecting(collectionId) },
         locked({
           label: 'Detach to local collection',
@@ -2062,6 +2078,14 @@ export function PostsPanel() {
     menu.openAt(el, items, `${heading} options`);
   };
 
+  /** The Sanity document an entry was synced from, when its source's drafts are edited here and this computer holds it (#4651). */
+  const draftOf = (entryId: string): string | undefined => {
+    if (!collection || guest) return undefined;
+    const source = sourceOfCollection(state, collection.settings.id);
+    const e = Object.hasOwn(collection.entries, entryId) ? collection.entries[entryId] : undefined;
+    return editsDrafts(source) && e?.source?.sourceId === source!.id ? e.source.externalId : undefined;
+  };
+
   /** A post's options, at its … button or where the pointer or keyboard asked for them. */
   const postMenu = (at: HTMLElement | { x: number; y: number; row: HTMLElement }, r: PostRow) => {
     const current = post?.entryId === r.id && post.collectionId === collection?.settings.id;
@@ -2084,6 +2108,9 @@ export function PostsPanel() {
       // An article's words and details, for drafts, published and synced ones alike.
       ...(isArticleCollection(collection)
         ? [{ label: 'Copy as Markdown', icon: <ClipboardCopy />, onSelect: () => void copyMarkdown(collection!.settings.id, r.id) }]
+        : []),
+      ...(draftOf(r.id)
+        ? [{ label: 'Edit Sanity draft…', onSelect: () => openDrafts(collection!.settings.id, draftOf(r.id)!) }]
         : []),
       ...(readOnly
         ? []
