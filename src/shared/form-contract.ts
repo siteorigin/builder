@@ -531,6 +531,14 @@ const RESERVED_KEYS = [
   'cf-turnstile-response'
 ];
 
+/**
+ * Marks a form field row whose name the editor made from the placeholder label a new field starts with (`Field`
+ * sends `field`, `field-2`), or from a label without words, and nobody has chosen since. That key means nothing, so
+ * the first label with words of its own makes the field's key instead (#4130), and the mark goes. The editor's own:
+ * the export reads only the list's fields, so it never reaches the site.
+ */
+export const PLACEHOLDER_NAME = 'nameFromPlaceholder';
+
 /** A contact form field as the component reads it. */
 export interface FormField {
   id?: unknown;
@@ -538,6 +546,7 @@ export interface FormField {
   label?: unknown;
   type?: unknown;
   options?: unknown;
+  [PLACEHOLDER_NAME]?: unknown;
 }
 
 /** `String(value)`, or '' for a stored value that has no text form (a hand-edited document can hold anything). */
@@ -610,7 +619,10 @@ export function formKeyNote(fields: readonly FormField[], index: number): { hint
   const clash = formKeyClashes(fields).find((c) => c.indexes.includes(index));
   const others = clash?.indexes.filter((j) => j !== index) ?? [];
   return {
-    hint: `Sent as “${key}”. Changing the label keeps it; clear it to make a new one from the label.`,
+    hint:
+      fields[index]?.[PLACEHOLDER_NAME] === true
+        ? `Sent as “${key}” until the field has a label of its own, which makes a new one.`
+        : `Sent as “${key}”. Changing the label keeps it; clear it to make a new one from the label.`,
     error: others.length
       ? `${formFieldTitles(
           fields,
@@ -635,7 +647,8 @@ export function formFieldsAsSent(def: ComponentDefinition, value: unknown): Form
     name: it?.name ?? f.name?.default,
     label: it?.label ?? f.label?.default,
     type: it?.type ?? f.type?.default,
-    options: it?.options ?? f.options?.default
+    options: it?.options ?? f.options?.default,
+    ...(it?.[PLACEHOLDER_NAME] === true ? { [PLACEHOLDER_NAME]: true } : {})
   }));
 }
 
