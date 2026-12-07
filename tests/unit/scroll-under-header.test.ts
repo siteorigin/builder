@@ -87,7 +87,10 @@ describe.skipIf(!browserInstalled)('showing an element clear of the header that 
     await settle();
   };
   /** Where the element `id` is in the frame. */
-  const box = (id: string) => inFrame<{ top: number; bottom: number }>(`const r = doc.getElementById('${id}').getBoundingClientRect(); return { top: r.top, bottom: r.bottom };`);
+  const box = (id: string) =>
+    inFrame<{ top: number; bottom: number }>(
+      `const r = doc.getElementById('${id}').getBoundingClientRect(); return { top: r.top, bottom: r.bottom };`
+    );
   /** Puts the element's top `at` pixels down the frame, at once. */
   const placeAt = (id: string, at: number) =>
     inFrame(`win.scrollTo({ top: doc.getElementById('${id}').getBoundingClientRect().top + win.scrollY - ${at}, behavior: 'instant' });`);
