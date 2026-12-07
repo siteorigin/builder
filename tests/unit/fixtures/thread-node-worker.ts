@@ -1,38 +1,39 @@
 /**
  * A task thread run from source (tests/unit/thread-worker.test.ts): set up as thread-worker.ts sets one up, with the
- * app's own service and handshake task, and tasks of the tests' own in place of the built thread-tasks/ folder.
+ * app's own service and handshake task, and tasks of the tests' own in place of the built thread-tasks/ folder. With
+ * SITEORIGIN_TEST_LOUD in its environment its output is left on, so a test can show the silencing is what stops it.
  */
 import { parentPort } from 'node:worker_threads';
-import { serveTasks, silenceConsole } from '../../../src/main/thread-service';
+import { serveTasks, silenceOutput } from '../../../src/main/thread-service';
 import handshake from '../../../src/main/thread-tasks/handshake';
-import type { ThreadTask } from '../../../src/main/thread-protocol';
+import { dedicatedBytes, type ThreadTask } from '../../../src/main/thread-protocol';
+
+/** The last output `keep` moved back, still held here. */
+let kept: Uint8Array | null = null;
 
 const tasks: Record<string, ThreadTask<never, unknown>> = {
   handshake,
+  keep: ({ bytes }: { bytes: Uint8Array }) => {
+    kept = dedicatedBytes(bytes);
+    return { value: kept, transfer: [kept] };
+  },
+  kept: () => ({ value: kept?.byteLength ?? null }),
   env: () => ({ value: Object.keys(process.env) }),
-  /** Busy for a minute, unless the thread is ended. */
+  /** Says it has started, then is busy for ten minutes unless its thread is ended. */
   spin: () => {
-    const end = Date.now() + 60_000;
+    parentPort!.postMessage({ started: 'spin' });
+    const end = Date.now() + 600_000;
     while (Date.now() < end);
     return { value: 'spun' };
   },
-  throws: () => {
-    throw Object.assign(new Error('the secret is hunter2'), { secret: 'hunter2' });
-  },
-  hostile: () => {
-    throw {
-      get message(): string {
-        throw new Error('hunter2');
-      }
-    };
-  },
-  uncloneable: () => ({ value: () => 'hunter2' }),
   log: () => {
-    console.log('hunter2');
-    console.error('hunter2');
+    console.log('hunter2 console.log');
+    console.error('hunter2 console.error');
+    process.stdout.write('hunter2 stdout\n');
+    process.emitWarning('hunter2 warning');
     return { value: 'logged' };
   }
 };
 
-silenceConsole();
+if (!process.env.SITEORIGIN_TEST_LOUD) silenceOutput();
 serveTasks(parentPort!, (name) => (Object.hasOwn(tasks, name) ? Promise.resolve(tasks[name] as ThreadTask<unknown, unknown>) : undefined));

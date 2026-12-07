@@ -17,6 +17,7 @@
  *   exited. A thread that fails or crashes is treated the same way, and its task is never run again, since its input
  *   may already have moved.
  */
+import { addAbortListener } from 'node:events';
 import { Worker, type WorkerOptions } from 'node:worker_threads';
 import { transferList, type Payload, type ThreadFailure, type ThreadReply, type ThreadRequest, type ThreadTask } from './thread-protocol';
 
@@ -30,7 +31,7 @@ export const THREAD_QUEUE_LIMIT = 256;
 /**
  * What every task thread starts with: no environment (so nothing of the app's settings or keys) and none of the main
  * process's flags. Its heap is capped, so a task that runs away fails alone rather than taking the main process's
- * memory with it. Its console writes nowhere (thread-service.ts silenceConsole); not by taking its output here
+ * memory with it. Its output goes nowhere (thread-service.ts silenceOutput); not by taking its output here
  * (`stdout: true`), which would keep a process holding even an idle thread from ever exiting.
  */
 export const THREAD_OPTIONS = {
@@ -78,8 +79,11 @@ export interface ThreadRun<I> {
   bytes: number;
   signal?: AbortSignal;
   /**
-   * Makes the task's input, once its bytes are reserved and a thread is free; the signal aborts with the task. The
-   * views listed in `transfer` move to the thread (see thread-protocol.ts).
+   * Makes the task's input, once its bytes are reserved and a thread is free; the signal aborts with the task, and
+   * with its thread failing or the pool stopping. Until then a waiting task holds only this function, so it should
+   * hold what finds the input (a path, an id), not the input itself. The views listed in `transfer` move to the
+   * thread; every other view in the input is copied, together with all of the buffer it is a view of, so list every
+   * view, each made with `dedicatedBytes` (see thread-protocol.ts). A Buffer arrives as a plain Uint8Array.
    */
   prepare: (signal: AbortSignal) => Payload<I> | Promise<Payload<I>>;
 }
@@ -99,7 +103,7 @@ interface Job {
   task: string;
   bytes: number;
   prepare: ThreadRun<unknown>['prepare'];
-  /** Aborts the making of its input: the caller's abort, or the pool stopping. */
+  /** Aborts the making of its input once the task ends unanswered: its caller's abort, its thread failing, or a stop. */
   preparing: AbortController;
   state: 'waiting' | 'preparing' | 'running' | 'done';
   settled: boolean;
@@ -146,7 +150,11 @@ export function createThreadPool(
     job.settled = true;
     job.unlisten();
     if (ok) job.resolve(value);
-    else job.reject(value);
+    else {
+      // Whatever ended the task, its input is no longer wanted.
+      job.preparing.abort(value);
+      job.reject(value);
+    }
   };
 
   const clearIdle = (slot: Slot) => {
@@ -256,6 +264,8 @@ export function createThreadPool(
       attach(slot, w);
       // A thread keeps the process alive only while it runs a task.
       w.unref();
+      // Stopped while it was being started (by something its start set off): the task is already refused.
+      if (stopped) end(slot);
     }
     const thread = w;
     // Made in a later turn, so a caller's code never runs inside the pool's own bookkeeping.
@@ -282,6 +292,7 @@ export function createThreadPool(
     try {
       const transfer = transferList(payload!.transfer ?? []);
       w.ref();
+      job.state = 'running';
       w.postMessage({ id: job.id, task: job.task, input: payload!.value }, transfer);
     } catch {
       // Nothing was sent: the thread is still free.
@@ -290,7 +301,8 @@ export function createThreadPool(
       finish(slot);
       return;
     }
-    job.state = 'running';
+    // Aborted while its input was being copied (a getter in it can run anything): the thread already has it, so ends.
+    if (job.settled) end(slot);
   };
 
   const abort = (job: Job, reason: unknown) => {
@@ -303,7 +315,6 @@ export function createThreadPool(
       pump();
       return;
     }
-    job.preparing.abort(reason);
     const slot = slots.find((s) => s.job === job);
     // A running task cannot be interrupted: its thread is ended, and its share given back when it has exited.
     if (slot && job.state === 'running') end(slot);
@@ -336,9 +347,9 @@ export function createThreadPool(
           unlisten: () => undefined
         };
         if (signal) {
-          const onAbort = () => abort(job, signal.reason);
-          signal.addEventListener('abort', onAbort, { once: true });
-          job.unlisten = () => signal.removeEventListener('abort', onAbort);
+          // Heard even when another of the signal's listeners stops the event going further.
+          const listening = addAbortListener(signal, () => abort(job, signal.reason));
+          job.unlisten = () => listening[Symbol.dispose]();
         }
         waiting.push(job);
         pump();
@@ -352,11 +363,7 @@ export function createThreadPool(
         settle(job, false, stoppedError());
       }
       for (const slot of slots) {
-        const job = slot.job;
-        if (job) {
-          settle(job, false, stoppedError());
-          job.preparing.abort(stoppedError());
-        }
+        if (slot.job) settle(slot.job, false, stoppedError());
         end(slot);
       }
     }

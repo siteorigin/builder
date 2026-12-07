@@ -32,7 +32,10 @@ export interface Payload<T> {
  */
 export type ThreadTask<I, O> = (input: I) => Payload<O> | Promise<Payload<O>>;
 
-/** Whether `view` spans the whole of an ArrayBuffer that may be moved to another thread. */
+/**
+ * Whether `view` spans the whole of an ArrayBuffer that may be moved to another thread. A WebAssembly memory's buffer
+ * passes but cannot move, so a task sending one fails to send it: copy such bytes (`new Uint8Array(view)`) first.
+ */
 export function movable(view: ArrayBufferView): boolean {
   const buffer = view.buffer as ArrayBuffer & { detached?: boolean; resizable?: boolean };
   // A SharedArrayBuffer is shared, never moved.

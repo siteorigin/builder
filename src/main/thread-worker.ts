@@ -6,12 +6,12 @@
  */
 import { parentPort } from 'node:worker_threads';
 import type { ThreadTask } from './thread-protocol';
-import { serveTasks, silenceConsole } from './thread-service';
+import { serveTasks, silenceOutput } from './thread-service';
 
 const tasks = import.meta.glob<ThreadTask<unknown, unknown>>('./thread-tasks/*.ts', { import: 'default' });
 
 if (parentPort) {
-  silenceConsole();
+  silenceOutput();
   serveTasks(parentPort, (name) => {
     const key = `./thread-tasks/${name}.ts`;
     return Object.hasOwn(tasks, key) ? tasks[key]() : undefined;

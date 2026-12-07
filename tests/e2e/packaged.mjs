@@ -384,22 +384,37 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     // A thread that cannot start says why at once, rather than at the first answer's deadline.
     const ended = new Promise((_, reject) => {
       worker.once('error', (e) => reject(new Error(`the task thread failed: ${e?.stack ?? e}`)));
+      worker.once('messageerror', (e) => reject(new Error(`the task thread's answer could not be read: ${e?.stack ?? e}`)));
       worker.once('exit', (code) => reject(new Error(`the task thread exited (${code})`)));
     });
     ended.catch(() => undefined);
-    const ask = (request, transfer) =>
-      Promise.race([
-        ended,
-        new Promise((resolve, reject) => {
-          const timer = setTimeout(() => reject(new Error(`the task thread did not answer ${request.task} within 30s`)), 30000);
-          waiting.set(request.id, (m) => (clearTimeout(timer), resolve(m)));
-          worker.postMessage(request, transfer);
-        })
-      ]);
+    const ask = async (request, transfer) => {
+      let timer;
+      try {
+        return await Promise.race([
+          ended,
+          new Promise((resolve, reject) => {
+            timer = setTimeout(() => reject(new Error(`the task thread did not answer ${request.task} within 30s`)), 30000);
+            waiting.set(request.id, resolve);
+            worker.postMessage(request, transfer);
+          })
+        ]);
+      } finally {
+        clearTimeout(timer);
+        waiting.delete(request.id);
+      }
+    };
     try {
       const sent = new Uint8Array([3, 5, 8]);
       const reply = await ask({ id: 1, task: 'handshake', input: { bytes: sent } }, [sent.buffer]);
-      const unknown = await ask({ id: 2, task: 'no-such-task', input: null }, []);
+      // A name that is not exactly a task's, however close to one, finds nothing.
+      const unknown = [];
+      for (const [id, task] of [
+        [2, 'no-such-task'],
+        [3, 'handshake.ts'],
+        [4, '../thread-tasks/handshake']
+      ])
+        unknown.push(await ask({ id, task, input: { bytes: new Uint8Array(1) } }, []));
       return {
         detached: sent.byteLength,
         reply: reply.ok ? { ...reply, output: { ...reply.output, bytes: [...reply.output.bytes] } } : reply,
@@ -417,7 +432,11 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     'the task thread answers the handshake'
   );
   assert.match(threadTask.reply.output.url, /\/app\.asar\/out\/main\/chunks\/[^/]+\.js$/, 'the task loads from its own chunk in app.asar');
-  assert.deepEqual(threadTask.unknown, { id: 2, ok: false, code: 'unknown-task' }, 'the thread turns down a task it does not have');
+  assert.deepEqual(
+    threadTask.unknown,
+    [2, 3, 4].map((id) => ({ id, ok: false, code: 'unknown-task' })),
+    'the thread turns down a task it does not have'
+  );
 
   // A fresh profile has no npm cache and no store: only the starter's tools shipped with the app can set a first project
   // up with nothing downloaded (#3828).

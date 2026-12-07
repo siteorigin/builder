@@ -6,17 +6,21 @@
  *
  * Imports only by relative path, so a test can run it in a real thread with no build (tests/unit/thread-worker.test.ts).
  */
-import { Console } from 'node:console';
-import { Writable } from 'node:stream';
 import { transferList, type Payload, type ThreadReply, type ThreadRequest, type ThreadTask } from './thread-protocol';
 
 /**
- * Give the thread a console that writes nowhere, so nothing a task logs (a value it was handed to scan for, say) reaches
- * the main process's output. Only a task thread's entry calls it: it replaces the whole thread's console.
+ * Send everything the thread writes nowhere, so nothing a task outputs (a value it was handed to scan for, say) reaches
+ * the main process's output: its console, its own writes and Node's warnings all go through the thread's stdout and
+ * stderr. Only a task thread's entry calls it: it replaces the whole thread's streams.
  */
-export function silenceConsole(): void {
-  const nowhere = new Writable({ write: (_chunk, _encoding, done) => done() });
-  globalThis.console = new Console({ stdout: nowhere, stderr: nowhere });
+export function silenceOutput(): void {
+  for (const stream of [process.stdout, process.stderr]) {
+    stream.write = ((_chunk: unknown, encoding?: unknown, done?: unknown) => {
+      const callback = typeof encoding === 'function' ? encoding : done;
+      if (typeof callback === 'function') queueMicrotask(() => callback());
+      return true;
+    }) as typeof stream.write;
+  }
 }
 
 /** The thread's end of its channel to the main process: `parentPort`, or a stand-in in tests. */
@@ -31,7 +35,8 @@ export type TaskLoader = (name: string) => Promise<ThreadTask<unknown, unknown>>
 export function serveTasks(port: TaskPort, load: TaskLoader): void {
   const answer = async (request: ThreadRequest) => {
     const id = request?.id;
-    if (typeof id !== 'number') return;
+    // The pool numbers its tasks from 1: anything else is not one of its requests.
+    if (!Number.isSafeInteger(id) || id <= 0) return;
     let payload: Payload<unknown>;
     try {
       const loading = typeof request.task === 'string' ? load(request.task) : undefined;

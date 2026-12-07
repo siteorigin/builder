@@ -4,8 +4,9 @@
  * within the byte budget, their input made only once admitted; and an aborted or failed task's bytes and thread are
  * given back only when its work has really stopped.
  */
-import { describe, expect, it, vi } from 'vitest';
-import { createThreadPool, ThreadTaskError, type ThreadHandle, type ThreadRun } from '../../src/main/thread-pool';
+import { markAsUntransferable } from 'node:worker_threads';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createThreadPool, ThreadTaskError, type ThreadHandle, type ThreadPool, type ThreadRun } from '../../src/main/thread-pool';
 import {
   dedicatedBytes,
   movable,
@@ -24,6 +25,8 @@ class FakeThread implements ThreadHandle {
   refuse = false;
   postMessage(request: ThreadRequest, transfer: ArrayBuffer[]) {
     if (this.refuse) throw new DOMException('could not be cloned', 'DataCloneError');
+    // Read as postMessage reads it, so a getter in it runs while it is sent.
+    structuredClone(request);
     this.posted.push({ request, transfer });
   }
   on(event: string, listener: (x: never) => void) {
@@ -50,6 +53,10 @@ class FakeThread implements ThreadHandle {
 }
 
 type Echo = ThreadTask<string, string>;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function setup(opts: { size?: number; byteBudget?: number; idleMs?: number; queueLimit?: number } = {}) {
   const threads: FakeThread[] = [];
@@ -91,6 +98,8 @@ const settled = async (p: Promise<unknown>) => {
   return state;
 };
 
+const inputs = (t: FakeThread) => t.posted.map((p) => p.request.input);
+
 describe('threads', () => {
   it('starts none until a task, reuses a waiting one, and adds one per task at once up to its size', async () => {
     const { threads, spawn, run } = setup({ size: 3 });
@@ -116,16 +125,36 @@ describe('threads', () => {
     threads[1].reply('D');
     await tick();
     expect(threads).toHaveLength(3);
-    expect(threads[1].posted.at(-1)!.request.input).toBe('f');
+    expect(inputs(threads[1])).toEqual(['d', 'f']);
     threads[0].reply('C');
     threads[2].reply('E');
     threads[1].reply('F');
     await expect(Promise.all(many)).resolves.toEqual(['C', 'D', 'E', 'F']);
   });
 
+  it('gives a task to a waiting thread before starting one in an empty slot ahead of it', async () => {
+    const { threads, run } = setup({ size: 2 });
+    const both = [run('a'), run('b')];
+    await tick();
+    threads[0].reply('A');
+    threads[1].reply('B');
+    await Promise.all(both);
+    threads[0].emit('exit', 0);
+    const c = run('c');
+    await tick();
+    expect(threads).toHaveLength(2);
+    expect(inputs(threads[1])).toEqual(['b', 'c']);
+    threads[1].reply('C');
+    await expect(c).resolves.toBe('C');
+  });
+
   it('keeps a thread from holding the process open except while it runs a task', async () => {
     const { threads, run } = setup();
-    const task = run('a');
+    const making = deferred<Payload<string>>();
+    const task = run('a', { prepare: () => making.promise });
+    await tick();
+    expect(threads[0].referenced).toBe(false);
+    making.resolve({ value: 'a' });
     await tick();
     expect(threads[0].referenced).toBe(true);
     threads[0].reply('A');
@@ -133,13 +162,17 @@ describe('threads', () => {
     expect(threads[0].referenced).toBe(false);
   });
 
-  it('ends a thread left idle, and starts another only once it has exited', async () => {
-    const { threads, run } = setup({ size: 1, idleMs: 5 });
+  it('ends a thread idle for the idle time, and starts another only once it has exited', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { threads, run } = setup({ size: 1, idleMs: 1000 });
     const task = run('a');
     await tick();
     threads[0].reply('A');
     await task;
-    await vi.waitFor(() => expect(threads[0].terminated).toBe(true));
+    vi.advanceTimersByTime(999);
+    expect(threads[0].terminated).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(threads[0].terminated).toBe(true);
 
     // Its slot is still the ending thread's: the next task waits for the exit.
     const next = run('b');
@@ -152,20 +185,23 @@ describe('threads', () => {
     await expect(next).resolves.toBe('B');
   });
 
-  it('gives a task arriving within the idle time to the waiting thread', async () => {
-    const { threads, run } = setup({ size: 1, idleMs: 40 });
+  it('counts a thread’s idle time again from the end of each task', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { threads, run } = setup({ size: 1, idleMs: 1000 });
     const first = run('a');
     await tick();
     threads[0].reply('A');
     await first;
+    vi.advanceTimersByTime(500);
     const second = run('b');
     await tick();
-    expect(threads).toHaveLength(1);
-    await new Promise((resolve) => setTimeout(resolve, 80));
-    // Busy past the idle time it would have had: still running.
-    expect(threads[0].terminated).toBe(false);
     threads[0].reply('B');
-    await expect(second).resolves.toBe('B');
+    await second;
+    // Past the time the first task's idle wait would have ended, but not the second's.
+    vi.advanceTimersByTime(501);
+    expect(threads[0].terminated).toBe(false);
+    vi.advanceTimersByTime(499);
+    expect(threads[0].terminated).toBe(true);
   });
 });
 
@@ -190,7 +226,7 @@ describe('bytes', () => {
 
   it('refuses a task larger than the budget, or with no proper size, without making its input', async () => {
     const { spawn, run, made } = setup({ byteBudget: 100 });
-    for (const bytes of [101, 0, -1, 1.5, Number.NaN]) {
+    for (const bytes of [101, 0, -1, 1.5, Number.NaN, 2 ** 53]) {
       const error = await run('x', { bytes }).catch((e: unknown) => e);
       expect(error).toBeInstanceOf(ThreadTaskError);
       expect((error as ThreadTaskError).code).toBe(bytes === 101 ? 'too-large' : 'invalid-input');
@@ -236,33 +272,48 @@ describe('aborts', () => {
     expect(made).toEqual([]);
   });
 
-  it('drops a waiting task at once, and the next moves up', async () => {
-    const { threads, run, made } = setup({ size: 1 });
-    const a = run('a');
+  it('drops a waiting task at once, letting the one behind it start while others still run', async () => {
+    const { threads, run, made } = setup({ size: 2, byteBudget: 100 });
+    const a = run('a', { bytes: 60 });
     const controller = new AbortController();
-    const b = run('b', { signal: controller.signal });
-    const c = run('c');
+    const reason = new Error('no longer wanted');
+    const b = run('b', { bytes: 50, signal: controller.signal });
+    const c = run('c', { bytes: 10 });
     await tick();
-    controller.abort();
-    await expect(b).rejects.toMatchObject({ name: 'AbortError' });
-    threads[0].reply('A');
-    await a;
+    expect(made).toEqual(['a']);
+    controller.abort(reason);
+    await expect(b).rejects.toBe(reason);
     await tick();
     expect(made).toEqual(['a', 'c']);
-    threads[0].reply('C');
-    await expect(c).resolves.toBe('C');
+    threads[1].reply('C');
+    threads[0].reply('A');
+    await expect(Promise.all([a, c])).resolves.toEqual(['A', 'C']);
+  });
+
+  it('is heard even when another listener stops the abort event going further', async () => {
+    const { run } = setup({ size: 1 });
+    const running = run('a');
+    const controller = new AbortController();
+    controller.signal.addEventListener('abort', (e) => e.stopImmediatePropagation());
+    const b = run('b', { signal: controller.signal });
+    await tick();
+    controller.abort();
+    expect(await settled(b)).toBe('rejected');
+    expect(await settled(running)).toBe('pending');
   });
 
   it('rejects a running task at once, but keeps its thread and bytes until the thread has exited', async () => {
-    const { threads, run, made } = setup({ size: 1, byteBudget: 100 });
+    const { threads, run, made } = setup({ size: 2, byteBudget: 100 });
     const controller = new AbortController();
+    const reason = new Error('no longer wanted');
     const a = run('a', { bytes: 100, signal: controller.signal });
     await tick();
-    controller.abort();
-    await expect(a).rejects.toMatchObject({ name: 'AbortError' });
+    controller.abort(reason);
+    await expect(a).rejects.toBe(reason);
     expect(threads[0].terminated).toBe(true);
 
-    // The answer it was already sending changes nothing, and b's input is not made while a's thread lives.
+    // The answer it was already sending changes nothing, and b's input is not made while a's thread lives, though
+    // another slot is free.
     threads[0].reply('A');
     const b = run('b', { bytes: 100 });
     await tick();
@@ -273,16 +324,39 @@ describe('aborts', () => {
     await tick();
     expect(made).toEqual(['a', 'b']);
     expect(threads).toHaveLength(2);
-    // A late message from the old thread is not b's answer.
-    threads[0].emit('message', { id: threads[1].posted[0].request.id, ok: true, output: 'stale' });
+    // A late message from the old thread, or one for another task from the new one, is not b's answer.
+    const id = threads[1].posted[0].request.id;
+    threads[0].emit('message', { id, ok: true, output: 'stale' });
+    threads[1].emit('message', { id: id + 1, ok: true, output: 'not b' });
     expect(await settled(b)).toBe('pending');
     threads[1].reply('B');
     await expect(b).resolves.toBe('B');
   });
 
+  it('ends the thread of a task aborted while its input was being sent', async () => {
+    const { threads, run } = setup({ size: 1 });
+    const controller = new AbortController();
+    const input = {
+      get name() {
+        controller.abort();
+        return 'a';
+      }
+    };
+    const a = run('a', { signal: controller.signal, prepare: () => ({ value: input as unknown as string }) });
+    await expect(a).rejects.toMatchObject({ name: 'AbortError' });
+    expect(threads[0].terminated).toBe(true);
+    const b = run('b');
+    await tick();
+    expect(threads).toHaveLength(1);
+    threads[0].emit('exit', 1);
+    await tick();
+    expect(inputs(threads[1])).toEqual(['b']);
+  });
+
   it('aborts the making of a task’s input, keeps its bytes until that stops, and never sends what it made', async () => {
     const { threads, run, made } = setup({ size: 1, byteBudget: 100 });
     const controller = new AbortController();
+    const reason = new Error('no longer wanted');
     const making = deferred<Payload<string>>();
     let seen: AbortSignal | undefined;
     const a = run('a', {
@@ -292,9 +366,9 @@ describe('aborts', () => {
     });
     const b = run('b', { bytes: 100 });
     await tick();
-    controller.abort();
-    await expect(a).rejects.toMatchObject({ name: 'AbortError' });
-    expect(seen?.aborted).toBe(true);
+    controller.abort(reason);
+    await expect(a).rejects.toBe(reason);
+    expect(seen?.reason).toBe(reason);
     await tick();
     expect(made).toEqual([]);
 
@@ -304,52 +378,72 @@ describe('aborts', () => {
     // The thread never got a, was not ended for it, and takes b.
     expect(threads).toHaveLength(1);
     expect(threads[0].terminated).toBe(false);
-    expect(threads[0].posted.map((p) => p.request.input)).toEqual(['b']);
+    expect(inputs(threads[0])).toEqual(['b']);
     threads[0].reply('B');
     await expect(b).resolves.toBe('B');
   });
 
-  it('takes its listener off the caller’s signal once the task is over', async () => {
+  it('never makes the input of a task aborted before its making began', async () => {
+    const { threads, run } = setup({ size: 1 });
+    const controller = new AbortController();
+    const prepare = vi.fn(() => ({ value: 'a' }));
+    const a = run('a', { signal: controller.signal, prepare });
+    controller.abort();
+    await expect(a).rejects.toMatchObject({ name: 'AbortError' });
+    await tick();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(threads[0].posted).toEqual([]);
+  });
+
+  it('takes its own listener off the caller’s signal once the task is over', async () => {
     const { threads, run } = setup();
     const controller = new AbortController();
+    const add = vi.spyOn(controller.signal, 'addEventListener');
     const remove = vi.spyOn(controller.signal, 'removeEventListener');
     const a = run('a', { signal: controller.signal });
     await tick();
     threads[0].reply('A');
     await a;
-    expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+    const listener = add.mock.calls.find(([type]) => type === 'abort')?.[1];
+    expect(listener).toBeTypeOf('function');
+    expect(remove).toHaveBeenCalledWith('abort', listener);
   });
 });
 
 describe('failures', () => {
-  it('rejects with the thread’s failure code', async () => {
+  it.each(['unknown-task', 'task-failed', 'invalid-result'] as const)('rejects with the thread’s failure code %s', async (code) => {
     const { threads, run } = setup();
     const a = run('a');
     await tick();
-    threads[0].emit('message', { id: threads[0].posted[0].request.id, ok: false, code: 'unknown-task' });
-    await expect(a).rejects.toMatchObject({ name: 'ThreadTaskError', code: 'unknown-task' });
+    threads[0].emit('message', { id: threads[0].posted[0].request.id, ok: false, code });
+    await expect(a).rejects.toMatchObject({ name: 'ThreadTaskError', code });
     // The thread is fine and takes the next task.
     const b = run('b');
     await tick();
+    expect(threads[0].terminated).toBe(false);
     threads[0].reply('B');
     await expect(b).resolves.toBe('B');
   });
 
-  it('fails the task of a thread that crashes, and gives its share back only when it has exited', async () => {
-    const { threads, run, made } = setup({ size: 1 });
-    const a = run('a');
-    await tick();
-    threads[0].emit('error', Object.assign(new Error('heap out of memory'), { code: 'ERR_WORKER_OUT_OF_MEMORY' }));
-    await expect(a).rejects.toMatchObject({ code: 'worker-failed' });
-    const b = run('b');
-    await tick();
-    expect(made).toEqual(['a']);
-    threads[0].emit('exit', 1);
-    await tick();
-    expect(made).toEqual(['a', 'b']);
-    threads[1].reply('B');
-    await expect(b).resolves.toBe('B');
-  });
+  it.each(['error', 'messageerror'])(
+    'fails the task of a thread that reports %s, ends it, and gives its share back only when it has exited',
+    async (event) => {
+      const { threads, run, made } = setup({ size: 2, byteBudget: 100 });
+      const a = run('a', { bytes: 100 });
+      await tick();
+      threads[0].emit(event, Object.assign(new Error('heap out of memory'), { code: 'ERR_WORKER_OUT_OF_MEMORY' }));
+      await expect(a).rejects.toMatchObject({ code: 'worker-failed' });
+      expect(threads[0].terminated).toBe(true);
+      const b = run('b', { bytes: 100 });
+      await tick();
+      expect(made).toEqual(['a']);
+      threads[0].emit('exit', 1);
+      await tick();
+      expect(made).toEqual(['a', 'b']);
+      threads[1].reply('B');
+      await expect(b).resolves.toBe('B');
+    }
+  );
 
   it('fails a task whose thread exits while it runs', async () => {
     const { threads, run } = setup();
@@ -359,28 +453,37 @@ describe('failures', () => {
     await expect(a).rejects.toMatchObject({ code: 'worker-failed' });
   });
 
-  it('fails a task whose thread crashes while its input is made, holding its bytes until that is done', async () => {
-    const { threads, run, made } = setup({ size: 2, byteBudget: 100 });
-    const making = deferred<Payload<string>>();
-    const a = run('a', { bytes: 100, prepare: () => making.promise });
-    await tick();
-    threads[0].emit('error', new Error('the script could not load'));
-    threads[0].emit('exit', 1);
-    await expect(a).rejects.toMatchObject({ code: 'worker-failed' });
-    const b = run('b', { bytes: 100 });
-    await tick();
-    expect(made).toEqual([]);
-    making.resolve({ value: 'a' });
-    await tick();
-    expect(made).toEqual(['b']);
-    expect(threads[0].posted).toEqual([]);
-  });
+  it.each(['exits first', 'input made first'])(
+    'fails a task whose thread crashes while its input is made, holding its bytes until both are over (%s)',
+    async (order) => {
+      const { threads, run, made } = setup({ size: 2, byteBudget: 100 });
+      const making = deferred<Payload<string>>();
+      let seen: AbortSignal | undefined;
+      const a = run('a', { bytes: 100, prepare: (signal) => ((seen = signal), making.promise) });
+      await tick();
+      threads[0].emit('error', new Error('the script could not load'));
+      await expect(a).rejects.toMatchObject({ code: 'worker-failed' });
+      // The input is no longer wanted.
+      expect(seen?.reason).toMatchObject({ code: 'worker-failed' });
+      const b = run('b', { bytes: 100 });
+      const steps = [() => threads[0].emit('exit', 1), () => making.resolve({ value: 'a' })];
+      if (order === 'input made first') steps.reverse();
+      steps[0]();
+      await tick();
+      expect(made).toEqual([]);
+      steps[1]();
+      await tick();
+      expect(made).toEqual(['b']);
+      expect(threads[0].posted).toEqual([]);
+      threads[1].reply('B');
+      await expect(b).resolves.toBe('B');
+    }
+  );
 
   it('refuses an input that cannot be sent, keeping the thread for the next task', async () => {
     const { threads, run } = setup({ size: 1 });
     const a = run('a');
     await tick();
-    threads[0].posted = [];
     threads[0].refuse = true;
     const b = run('b');
     await tick();
@@ -434,13 +537,15 @@ describe('stop', () => {
   it('refuses every task, waiting, being made or running, ends every thread, and starts nothing after', async () => {
     const { pool, threads, spawn, run } = setup({ size: 2 });
     const making = deferred<Payload<string>>();
+    let seen: AbortSignal | undefined;
     const running = run('a');
-    const preparing = run('b', { prepare: () => making.promise });
+    const preparing = run('b', { prepare: (signal) => ((seen = signal), making.promise) });
     const waiting = run('c');
     await tick();
     pool.stop();
     pool.stop();
     for (const p of [running, preparing, waiting]) await expect(p).rejects.toMatchObject({ code: 'stopped' });
+    expect(seen?.reason).toMatchObject({ code: 'stopped' });
     expect(threads.map((t) => t.terminated)).toEqual([true, true]);
     making.resolve({ value: 'b' });
     await tick();
@@ -449,10 +554,26 @@ describe('stop', () => {
     await expect(run('d')).rejects.toMatchObject({ code: 'stopped' });
     expect(spawn).toHaveBeenCalledTimes(2);
   });
+
+  it('ends a thread that was still being started when the pool stopped', async () => {
+    let pool: ThreadPool | null = null;
+    const thread = new FakeThread();
+    pool = createThreadPool(
+      () => {
+        pool!.stop();
+        return thread;
+      },
+      { size: 1 }
+    );
+    await expect(pool.run<Echo>('echo', { bytes: 1, prepare: () => ({ value: 'a' }) })).rejects.toMatchObject({ code: 'stopped' });
+    expect(thread.terminated).toBe(true);
+    await tick();
+    expect(thread.posted).toEqual([]);
+  });
 });
 
 describe('moving memory', () => {
-  it('moves only a view spanning a whole ArrayBuffer of its own', () => {
+  it('moves only a view spanning the whole of an attached, fixed, unshared ArrayBuffer of its own', () => {
     expect(movable(new Uint8Array(8))).toBe(true);
     expect(movable(Buffer.alloc(8))).toBe(true);
     expect(movable(new DataView(new ArrayBuffer(8)))).toBe(true);
@@ -460,9 +581,20 @@ describe('moving memory', () => {
     expect(movable(Buffer.from('abc'))).toBe(false);
     expect(movable(new Uint8Array(new ArrayBuffer(8), 2))).toBe(false);
     expect(movable(new Uint8Array(new SharedArrayBuffer(8)))).toBe(false);
+    // Marked as not to be moved, whole as it is.
+    const marked = new Uint8Array(8);
+    markAsUntransferable(marked.buffer);
+    expect(movable(marked)).toBe(false);
+    // Already moved.
+    const gone = new Uint8Array(4);
+    structuredClone(gone.buffer, { transfer: [gone.buffer] });
+    expect(movable(gone)).toBe(false);
+    // Able to grow.
+    const Growable = ArrayBuffer as unknown as new (length: number, opts: { maxByteLength: number }) => ArrayBuffer;
+    expect(movable(new Uint8Array(new Growable(8, { maxByteLength: 16 })))).toBe(false);
   });
 
-  it('copies a view that cannot move into one that can, and keeps one that can', () => {
+  it('copies a view that cannot move into one that can, exactly its own bytes, and keeps one that can', () => {
     const pooled = Buffer.from('abc');
     const copy = dedicatedBytes(pooled);
     expect(copy).not.toBe(pooled);
@@ -470,13 +602,24 @@ describe('moving memory', () => {
     expect([...copy]).toEqual([97, 98, 99]);
     copy[0] = 0;
     expect(pooled.toString()).toBe('abc');
+
+    const whole = new Uint8Array([1, 2, 3, 4, 5, 6]);
+    const part = dedicatedBytes(new Uint16Array(whole.buffer, 2, 2));
+    expect([...part]).toEqual([3, 4, 5, 6]);
+    expect(part.buffer.byteLength).toBe(4);
+
     const own = new Uint8Array(4);
     expect(dedicatedBytes(own)).toBe(own);
+    const view = new DataView(new ArrayBuffer(4));
+    const bytes = dedicatedBytes(view);
+    expect(bytes).toBeInstanceOf(Uint8Array);
+    expect(bytes.buffer).toBe(view.buffer);
   });
 
-  it('lists each buffer once, and throws for one that cannot move', () => {
-    const bytes = new Uint8Array(4);
-    expect(transferList([bytes, new Uint16Array(bytes.buffer)])).toEqual([bytes.buffer]);
+  it('lists each buffer once, in order, and throws for one that cannot move', () => {
+    const one = new Uint8Array(4);
+    const two = new Uint8Array(8);
+    expect(transferList([one, two, new Uint16Array(one.buffer)])).toEqual([one.buffer, two.buffer]);
     expect(() => transferList([Buffer.from('abc')])).toThrow(TypeError);
   });
 });
