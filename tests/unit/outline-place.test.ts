@@ -56,9 +56,10 @@ describe('selectionPlace', () => {
     const card = part('card', [items[2].id]);
     const title = own(grid).find((r) => r.heading.itemPath?.[0] === items[2].id)!;
     expect(placeIn(state, card)).toEqual({ key: title.key, where: 'inside' });
-    // The card's icon comes above its title: the heading before it is the second card's.
-    const second = own(grid).find((r) => r.heading.itemPath?.[0] === items[1].id)!;
-    expect(placeIn(state, part('cardIcon', [items[2].id]))).toEqual({ key: second.key, where: 'before' });
+    // The card's icon is not in what headings are read through: the card's own title is near it.
+    expect(placeIn(state, part('cardIcon', [items[2].id]))).toEqual({ key: title.key, where: 'near' });
+    // The grid of cards holds the first card's title, not the section's heading above it.
+    expect(placeIn(state, part('grid'))).toEqual({ key: own(grid)[1].key, where: 'inside' });
   });
 
   it('says nothing for a selection elsewhere', () => {
