@@ -866,13 +866,28 @@ export function publisherDetailNotes(state: ProjectState): Partial<Record<Busine
   return out;
 }
 
-/** What the inspector says beside a field that shows one of the site's details, or its sample. */
-export function placeNote(place: DetailPlace): string {
+/** Whether the site's publisher is a local business, the only kind whose Site details has an Opening hours field. */
+export function publishesLocalBusiness(site: SiteDoc): boolean {
+  const raw: unknown = site.identity;
+  return !!raw && typeof raw === 'object' && !Array.isArray(raw) && (raw as Record<string, unknown>).kind === 'LocalBusiness';
+}
+
+/**
+ * What the inspector says beside a field that shows one of the site's details, or its sample. `localBusiness` is whether
+ * Site details offers the opening hours field (Published by is Local business); without it a sample's note says how to
+ * get one rather than pointing at a field that isn't there.
+ */
+export function placeNote(place: DetailPlace, { localBusiness = true }: { localBusiness?: boolean } = {}): string {
   const name = DETAIL_NAMES[place.detail];
+  const plural = place.detail === 'openingHours';
   const what = place.kind === 'link' ? 'Opens' : 'Shows';
-  const one = place.detail === 'openingHours' ? name : `${/^[aeiou]/.test(name) ? 'an' : 'a'} ${name}`;
-  if (place.kept) return `${what} ${one} of its own, the same as the site's for now. Changing the site's in Site details leaves it.`;
-  return place.shows === 'site'
-    ? `${what} the site's ${name} from Site details, and changes with it.`
-    : `${what} a sample ${name}. The site's ${name} in Site details replaces it.`;
+  const one = plural ? name : `${/^[aeiou]/.test(name) ? 'an' : 'a'} ${name}`;
+  if (place.kept)
+    return `${what} ${one} of its own, the same as the site's for now. Changing the site's in Site details leaves ${plural ? 'them' : 'it'}.`;
+  if (place.shows === 'site')
+    return `${what} the site's ${name} from Site details, and ${plural ? 'changes with them' : 'changes with it'}.`;
+  const sample = plural ? `sample ${name}` : `a sample ${name}`;
+  if (place.detail === 'openingHours' && !localBusiness)
+    return `${what} ${sample}. Set Published by to Local business in Site details to add the site's ${name}.`;
+  return `${what} ${sample}. The site's ${name} in Site details ${plural ? 'replace them' : 'replaces it'}.`;
 }

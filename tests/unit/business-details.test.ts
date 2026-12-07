@@ -8,7 +8,7 @@ import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { detailPlaces, placeNote, publisherDetailNotes, renameDetailKeeps } from '@engine/business-details';
+import { detailPlaces, placeNote, publisherDetailNotes, publishesLocalBusiness, renameDetailKeeps } from '@engine/business-details';
 import { visibleReach } from '@agent/preview-check';
 import { checkEmail, checkTelephone, openingHoursText } from '@shared/site-identity';
 import { SAMPLE_CONTACT } from '@shared/sample-contact';
@@ -907,6 +907,41 @@ describe('what the editor says about where a detail shows', () => {
     expect(publisherDetailNotes(s).email).toBe(
       'Shown in the footer and “Contact”, which change with it. “Contact” keeps its own, which stays when it changes.'
     );
+  });
+});
+
+describe('the opening hours hint', () => {
+  const hoursPlace = (s: ReturnType<typeof business>) => {
+    const owner = { kind: 'page' as const, id: contactPage(s).id };
+    return detailPlaces(s, { owner, node: contactSection(s) }).find((p) => p.detail === 'openingHours');
+  };
+
+  it('reads as English for a sample, and sends an author without a local-business publisher to Published by', () => {
+    const s = business();
+    const place = hoursPlace(s)!;
+    expect(place).toBeDefined();
+    expect(place.shows).toBe('sample');
+    expect(placeNote(place, { localBusiness: true })).toBe(
+      "Shows sample opening hours. The site's opening hours in Site details replace them."
+    );
+    expect(placeNote(place, { localBusiness: false })).toBe(
+      "Shows sample opening hours. Set Published by to Local business in Site details to add the site's opening hours."
+    );
+    expect(publishesLocalBusiness(s.site)).toBe(false);
+  });
+
+  it('reads as English when following the site’s hours or keeping its own', () => {
+    const base = hoursPlace(business())!;
+    expect(base).toBeDefined();
+    expect(placeNote({ ...base, shows: 'site' })).toBe("Shows the site's opening hours from Site details, and changes with them.");
+    expect(placeNote({ ...base, shows: 'site', kept: true })).toBe(
+      "Shows opening hours of its own, the same as the site's for now. Changing the site's in Site details leaves them."
+    );
+  });
+
+  it('knows a local-business publisher', () => {
+    const s = apply(business(), identity({ kind: 'LocalBusiness' }));
+    expect(publishesLocalBusiness(s.site)).toBe(true);
   });
 });
 
