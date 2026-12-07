@@ -36,7 +36,7 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
  */
 function closeFences(text: string): string {
   let open: string | null = null;
-  for (const line of text.split(/\r?\n/)) {
+  for (const line of text.split(/\r\n?|\n/)) {
     const f = FENCE.exec(line);
     if (!f) continue;
     const [, marker, rest] = f;
@@ -155,13 +155,15 @@ export function transcriptMarkdown(
     const sep = out ? '\n\n' : '';
     let left = room - bytesOf(out) - bytesOf(sep);
     while (left > 256) {
-      const cut = closeFences(atWord(prefixWithin(s, left)));
+      const words = atWord(prefixWithin(s, left));
+      const cut = closeFences(words);
       const over = bytesOf(out + sep + cut) - room;
       if (over <= 0) {
         out = `${out}${sep}${cut}`;
         break;
       }
-      left -= over;
+      // Next time, at least a word shorter than this cut: never the same cut again.
+      left = Math.min(left, bytesOf(words)) - over;
     }
     break;
   }

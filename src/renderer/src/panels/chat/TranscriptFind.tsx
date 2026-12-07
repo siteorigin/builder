@@ -31,8 +31,11 @@ const BEFORE = 24;
 /** The words just before a match, without the marks a reply still streaming shows until they become formatting (`**`). */
 const wordsBefore = (text: string, at: number) =>
   text
-    .slice(0, at)
+    // Only the stretch just before it is read, so a run with many matches is not read again for each.
+    .slice(Math.max(0, at - BEFORE * 4), at)
     .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
     .slice(-BEFORE);
 
 /**
