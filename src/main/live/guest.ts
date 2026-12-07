@@ -1461,8 +1461,8 @@ export class LiveGuestManager {
         join.notesStale = !read;
         if (read) {
           join.notesRetries = 0;
-          const { notes, guestNotes, places } = answer.result as GuestNotes;
-          this.takeNotes(join, { notes, guestNotes, places });
+          const { notes, guestNotes, places, paths } = answer.result as GuestNotes;
+          this.takeNotes(join, { notes, guestNotes, places, paths });
         }
         // Not read: asked again shortly, so a change the host told of is never missed for good. While the host or this
         // connection is away, its return asks instead.

@@ -173,6 +173,34 @@ describe('a note’s place and width for guests (#2188)', () => {
       encodeFrame('host-to-relay', { type: 'rpc:response', guestId: 'g1', requestId: 'q1', method: 'notes.list', ok: true, result }).ok
     ).toBe(true);
   });
+
+  // #4039: with every note there can be, each a place and an address at their longest beside it, the place in characters
+  // JSON writes six bytes for each.
+  it('sends a guest the most notes there can be, at their cap, each place and address at its longest, in one frame', () => {
+    const id = (i: number) => `${i}`.padStart(64, 'n');
+    const notesOf = (segments: number, text: string) => {
+      const deep = Array.from({ length: segments }, (_, j) => `${j}`.padEnd(128, 'x'));
+      const target = { owner: { kind: 'page' as const, id: 'p1' }, instancePath: deep, nodeId: 'n', itemPath: deep };
+      return Array.from({ length: MAX_NOTES }, (_, i) => note(id(i), { text, target, viewportWidth: 8192 }));
+    };
+    const size = (notes: LiveNote[]) => Buffer.byteLength(JSON.stringify(notes));
+    let segments = 16;
+    while (segments > 0 && size(notesOf(segments, 'x')) > MAX_NOTES_BYTES) segments--;
+    const spare = MAX_NOTES_BYTES - size(notesOf(segments, 'x'));
+    const notes = notesOf(segments, 'x'.repeat(Math.min(NOTE_TEXT_MAX, 1 + Math.floor(spare / MAX_NOTES))));
+    expect(notes).toHaveLength(MAX_NOTES);
+    expect(size(notes)).toBeLessThanOrEqual(MAX_NOTES_BYTES);
+    expect(size(notes)).toBeGreaterThan(MAX_NOTES_BYTES - MAX_NOTES);
+    const places = Object.fromEntries(notes.map((n) => [n.id, fitNotePlace('\u0001'.repeat(NOTE_PLACE_MAX))]));
+    expect(Buffer.byteLength(JSON.stringify(places[notes[0].id]))).toBe(NOTE_PLACE_MAX * 6 + 2);
+    const longest = `/${'%E2%82%AC'.repeat(Math.floor((NOTE_PATH_MAX - 2) / 9))}/`.padEnd(NOTE_PATH_MAX - 1, 'a').concat('/');
+    expect(longest).toHaveLength(NOTE_PATH_MAX);
+    const result = { notes, guestNotes: true, places, paths: Object.fromEntries(notes.map((n) => [n.id, longest])) };
+    expect(isGuestNotes(result)).toBe(true);
+    expect(
+      encodeFrame('host-to-relay', { type: 'rpc:response', guestId: 'g1', requestId: 'q1', method: 'notes.list', ok: true, result }).ok
+    ).toBe(true);
+  });
 });
 
 describe('where a note is', () => {
@@ -329,6 +357,13 @@ describe('where a note is', () => {
     // A page whose address has letters a URL encodes.
     state.pages.p_cafe = { ...structuredClone(state.pages[home]), id: 'p_cafe', title: 'Café', route: '/café/' };
     state.site.pageOrder.push('p_cafe');
+    // A page with a long address in letters a URL encodes nine characters at a time, and one whose address is longer
+    // than a guest is given.
+    const kana = (n: number) => `/${'あ'.repeat(n)}/`;
+    const fits = Math.floor((NOTE_PATH_MAX - 2) / 9);
+    state.pages.p_long = { ...structuredClone(state.pages[home]), id: 'p_long', title: 'Long', route: kana(fits) };
+    state.pages.p_too_long = { ...structuredClone(state.pages[home]), id: 'p_too_long', title: 'Too long', route: kana(fits + 1) };
+    state.site.pageOrder.push('p_long', 'p_too_long');
     // A page the site does not list is not in the preview.
     state.pages.p_unlisted = { ...structuredClone(state.pages[home]), id: 'p_unlisted', title: 'Unlisted', route: '/unlisted/' };
     state = { ...state };
@@ -336,6 +371,8 @@ describe('where a note is', () => {
       note('n_home', { pageId: home }),
       note('n_about', { pageId: about }),
       note('n_cafe', { pageId: 'p_cafe' }),
+      note('n_long', { pageId: 'p_long' }),
+      note('n_too_long', { pageId: 'p_too_long' }),
       note('n_entry', { pageId: undefined, collectionId: 'posts', entryId: 'en_a' }),
       note('n_index', { pageId: undefined, collectionId: 'posts' }),
       note('n_draft', { pageId: 'p_draft' }),
@@ -349,6 +386,7 @@ describe('where a note is', () => {
       n_home: '/',
       n_about: '/about-us/',
       n_cafe: '/caf%C3%A9/',
+      n_long: encodeURI(kana(fits)),
       n_entry: entryRoute(blog, blog.entries.en_a),
       n_index: index
     });
@@ -362,6 +400,8 @@ describe('where a note is', () => {
       );
     }
     expect(isGuestNotes({ notes, guestNotes: true, places: {}, paths })).toBe(true);
+    expect(encodeURI(kana(fits)).length).toBeLessThanOrEqual(NOTE_PATH_MAX);
+    expect(encodeURI(kana(fits + 1)).length).toBeGreaterThan(NOTE_PATH_MAX);
     // Published, the page holds its address, and its note leads there.
     state.pages.p_draft.draft = false;
     expect(notePreviewPaths(state, notes).n_draft).toBe(second);

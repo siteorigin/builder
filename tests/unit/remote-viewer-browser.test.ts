@@ -146,7 +146,8 @@ const NOTES = {
     { id: 'n2', text: 'Fixed the price', authorName: 'Bo', authorRole: 'collaborator', createdAt: 2, pageId: 'p_home', resolved: true }
   ],
   guestNotes: true,
-  places: { n1: 'Home', n2: 'Home' }
+  places: { n1: 'Home', n2: 'Home' },
+  paths: { n1: '/', n2: '/' }
 };
 
 describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324)', { timeout: 60_000 }, () => {

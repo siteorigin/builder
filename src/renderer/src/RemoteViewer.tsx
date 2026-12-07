@@ -334,7 +334,7 @@ function ViewerNotes({ joinId, projectName, path }: { joinId: string; projectNam
     setText('');
     setBegunOn(null);
     setSaid('Note sent to the host.');
-    if (result.notes) setNotes((was) => ({ ...result.notes!, places: was?.places ?? {} }));
+    if (result.notes) setNotes((was) => ({ ...result.notes!, places: was?.places ?? {}, paths: was?.paths ?? {} }));
   };
 
   return (

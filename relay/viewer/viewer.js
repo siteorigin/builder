@@ -959,8 +959,9 @@ function reloadPreview() {
     // A change can arrive while the frame is still loading. A reload message sent then is lost, and its fallback
     // can later pull a visitor back to the old route. Wait for the bridge, with the same bounded fallback.
     stale = true;
+    // A page the guest chose meanwhile (a note's, #4039) waits for catchUp instead, still marked stale.
     reloadFallback = setTimeout(() => {
-      if (stale) {
+      if (stale && !pendingPath) {
         stale = false;
         navigate(framePath);
       }
@@ -968,7 +969,9 @@ function reloadPreview() {
     return;
   }
   // A page the bridge could not run on (its own policy refused the script) is pointed at its page again instead.
-  reloadFallback = setTimeout(() => navigate(framePath), RELOAD_FALLBACK_MS);
+  reloadFallback = setTimeout(() => {
+    if (!pendingPath) navigate(framePath);
+  }, RELOAD_FALLBACK_MS);
   iframe.contentWindow.postMessage({ type: BRIDGE_MESSAGES.reload }, config.previewOrigin);
 }
 
@@ -1023,7 +1026,8 @@ window.addEventListener('message', (event) => {
     // A note begun before any page was confirmed is for the first page the frame says it shows, wherever it goes next.
     else if (!notePath && ui.noteText.value.trim()) setNotePath(data.path);
     frameReady();
-    if (stale && previewReady && hostConnected && !reconnecting) catchUp();
+    // Not while a newer grant's cookie is on its way: its redemption catches the frame up once it lands.
+    if (stale && previewReady && !redeeming && hostConnected && !reconnecting) catchUp();
     // Picking what to pin a note to is for the page it began on: another page stops it, and the notes come back.
     if (pinning && moved) setPointing(false);
     if (!ui.notes.hidden) renderNotes();
