@@ -57,6 +57,8 @@ const store = (await load('../../src/renderer/src/store')) as {
   setViewport: (w: number) => void;
   setZoom: (z: number | 'fit') => void;
   projectHistory: (action: 'undo' | 'redo', repeat?: boolean) => void;
+  noteInput: () => void;
+  interruptHistory: () => void;
   getConfirm: () => { title: string; body: string; subject?: string; confirmLabel: string; resolve: (ok: boolean | null) => void } | null;
   confirmDialog: (req: { title: string; body: string; confirmLabel: string }) => Promise<boolean | null>;
   pendingConfirms: () => ReadonlyArray<{ title: string }>;
@@ -740,17 +742,17 @@ describe('Separate presses of Undo or Redo in quick succession (#4058)', () => {
     at(10, applied(2));
     store.projectHistory('redo');
     store.projectHistory('redo');
-    store.projectHistory('undo');
     store.projectHistory('redo');
+    store.projectHistory('undo');
     expect(sent).toEqual(['redo']);
     await step(11, 3);
     expect(redoArgs[1]).toEqual([{ workspaceKey: 'opening#a', revision: 11, entryId: 'h3' }]);
     await step(12, 4);
-    expect(undoArgs.at(-1)).toEqual([undefined, { workspaceKey: 'opening#a', revision: 12, entryId: 'h3' }]);
-    await step(13, 3);
-    expect(redoArgs.at(-1)).toEqual([{ workspaceKey: 'opening#a', revision: 13, entryId: 'h3' }]);
+    expect(redoArgs[2]).toEqual([{ workspaceKey: 'opening#a', revision: 12, entryId: 'h4' }]);
+    await step(13, 5);
+    expect(undoArgs.at(-1)).toEqual([undefined, { workspaceKey: 'opening#a', revision: 13, entryId: 'h4' }]);
     await step(14, 4);
-    expect(sent).toEqual(['redo', 'redo', 'undo', 'redo']);
+    expect(sent).toEqual(['redo', 'redo', 'redo', 'undo']);
   });
 
   it('drops a held key’s repeats while a step is on its way, though separate presses made with them still go', async () => {
@@ -766,6 +768,9 @@ describe('Separate presses of Undo or Redo in quick succession (#4058)', () => {
     expect(sent).toEqual(['undo', 'undo']);
     await step(13, 3);
     expect(sent).toEqual(['undo', 'undo']);
+    // Held down with nothing on its way, a repeat still takes a step.
+    store.projectHistory('undo', true);
+    expect(sent).toEqual(['undo', 'undo', 'undo']);
   });
 
   it('passes over a press with nothing left to take that way, as it would on its own', async () => {
@@ -783,45 +788,103 @@ describe('Separate presses of Undo or Redo in quick succession (#4058)', () => {
     expect(notices()).toEqual([]);
   });
 
-  it('drops the presses waiting once the author starts a change, so none is taken after it', async () => {
+  it.each([
+    ['an edit on its way', () => pending.trackApply(new Promise(() => undefined))],
+    ['text typed into a field', () => pending.setDraft('field-1', true)],
+    ['a control changed anywhere in the editor', () => store.noteInput()]
+  ])('drops the presses waiting once the author starts a change (%s), so none is taken after it', async (_, change) => {
     open('opening#a');
     at(10, applied(6));
     store.projectHistory('undo');
     store.projectHistory('undo');
     store.projectHistory('undo');
-    // An edit on its way, before the project has saved or shown it.
-    pending.trackApply(new Promise(() => undefined));
+    change();
+    // Pressed again before the step on its way is done: History is not as the author last saw it, so it is dropped too.
+    store.projectHistory('undo');
     await step(11, 5);
     expect(sent).toEqual(['undo']);
-    // Text typed into a field is a change started too.
+    // The next press starts from History as it now stands, and presses after it wait their turn as usual.
     store.projectHistory('undo');
     store.projectHistory('undo');
-    expect(sent).toEqual(['undo', 'undo']);
-    pending.setDraft('field-1', true);
     await step(12, 4);
-    expect(sent).toEqual(['undo', 'undo']);
-    // A press made after the change waits its turn as usual.
-    store.projectHistory('undo');
-    store.projectHistory('undo');
-    await step(13, 3);
-    expect(sent).toEqual(['undo', 'undo', 'undo', 'undo']);
+    expect(sent).toEqual(['undo', 'undo', 'undo']);
   });
 
   it('drops the presses waiting when another change shows before the step’s reply says where it left the project', async () => {
     open('opening#a');
+    at(10, applied(4));
+    store.projectHistory('redo');
+    store.projectHistory('redo');
+    // The Redo brings back h4; a guest's change saved after it ends what Redo could bring back, as a step of its own.
+    at(11, applied(5));
+    at(12, [...applied(5).slice(0, 5), true]);
+    undos[0]({ ok: true, revision: 11 });
+    await tick();
+    expect(sent).toEqual(['redo']);
+    store.projectHistory('undo');
+    expect(sent).toEqual(['redo', 'undo']);
+    expect(undoArgs[0]).toEqual([]);
+    await lands(nothingLeft);
+  });
+
+  it('drops the presses waiting when something was saved between what the editor showed and the step', async () => {
+    open('opening#a');
     at(10, applied(6));
     store.projectHistory('undo');
     store.projectHistory('undo');
-    at(11, applied(5));
-    // A guest's change, saved after the Undo, shows before its reply.
-    at(12, [...applied(5), true]);
-    undos[0]({ ok: true, revision: 11 });
+    // A setting saved ahead of the Undo, with no History step of its own: the Undo lands at 12, not 11.
+    at(12, applied(5));
+    await tick();
+    undos[0]({ ok: true, revision: 12 });
     await tick();
     expect(sent).toEqual(['undo']);
+    expect(pending.savesInFlight()).toBe(0);
+  });
+
+  it('never lets a late failure of a step already shown let go of the step after it', async () => {
+    open('opening#a');
+    at(10, applied(6));
+    store.projectHistory('undo');
+    // Shown before its reply, with nothing waiting: the next press goes at once.
+    at(11, applied(5));
+    await tick();
+    store.projectHistory('undo');
     store.projectHistory('undo');
     expect(sent).toEqual(['undo', 'undo']);
-    expect(undoArgs[1]).toEqual([]);
-    await lands(nothingLeft);
+    // The first step's save fails after it was shown.
+    undoFails[0](new Error('The project could not finish saving.'));
+    await tick();
+    // The third press still waits behind the second, and goes once it is shown.
+    store.projectHistory('undo', true);
+    expect(sent).toEqual(['undo', 'undo']);
+    await step(12, 4);
+    expect(sent).toEqual(['undo', 'undo', 'undo']);
+    expect(undoArgs[2]).toEqual([undefined, { workspaceKey: 'opening#a', revision: 12, entryId: 'h3' }]);
+  });
+
+  it('drops the presses waiting when the editor falls behind the project, so Save does not wait on them', async () => {
+    vi.useFakeTimers();
+    try {
+      open('opening#a');
+      at(10, applied(6));
+      store.projectHistory('undo');
+      store.projectHistory('undo');
+      undos[0]({ ok: true, revision: 11 });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(pending.savesInFlight()).toBe(1);
+      // Not shown yet: it asks for the whole project again, and the press waiting goes.
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(pending.savesInFlight()).toBe(0);
+      at(11, applied(5));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(sent.filter((x) => x !== 'resync')).toEqual(['undo']);
+      store.projectHistory('undo');
+      expect(sent.filter((x) => x !== 'resync')).toEqual(['undo', 'undo']);
+      undos.at(-1)!(nothingLeft);
+      await vi.advanceTimersByTimeAsync(10);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('drops the presses waiting when the step took another entry than the one it was sent for', async () => {
@@ -870,6 +933,10 @@ describe('Separate presses of Undo or Redo in quick succession (#4058)', () => {
     await tick();
     expect(notices()).toEqual(['Stop the AI before undoing.']);
     expect(sent).toEqual(['undo', 'undo']);
+    expect(pending.savesInFlight()).toBe(0);
+    store.projectHistory('undo');
+    expect(sent).toEqual(['undo', 'undo', 'undo']);
+    await lands(nothingLeft);
   });
 
   it('asks before a press that waited takes back a guest’s change, and drops the presses after it', async () => {
@@ -904,14 +971,30 @@ describe('Separate presses of Undo or Redo in quick succession (#4058)', () => {
     await step(11, 5);
     expect(sent).toEqual(['undo']);
     store.setState({ leaving: false });
+    // Leaving starts (lib/leave prepareToLeave) before the project is held.
+    store.projectHistory('undo');
+    store.projectHistory('undo');
+    store.interruptHistory();
+    await step(12, 4);
+    expect(sent).toEqual(['undo', 'undo']);
+    store.projectHistory('undo');
+    store.projectHistory('undo');
+    store.setState({ snapshot: null });
+    await tick();
+    expect(sent).toEqual(['undo', 'undo', 'undo']);
+    undos.at(-1)!({ ok: true, revision: 14 });
+    await tick();
+    expect(sent).toEqual(['undo', 'undo', 'undo']);
+    open('opening#a');
+    at(14, applied(3));
     store.projectHistory('undo');
     store.projectHistory('undo');
     at(1, [true], 'opening#b');
     await tick();
-    expect(sent).toEqual(['undo', 'undo']);
-    undos[1]({ ok: true, revision: 12 });
+    expect(sent).toEqual(['undo', 'undo', 'undo', 'undo']);
+    undos.at(-1)!({ ok: true, revision: 15 });
     await tick();
-    expect(sent).toEqual(['undo', 'undo']);
+    expect(sent).toEqual(['undo', 'undo', 'undo', 'undo']);
     expect(pending.savesInFlight()).toBe(0);
   });
 
@@ -961,6 +1044,7 @@ describe('Undo of a live-session guest’s change (#2192)', () => {
     asked!.resolve(false);
     await tick();
     expect(sent).toEqual([]);
+    expect(pending.savesInFlight()).toBe(0);
     expect(store.getConfirm()).toBeNull();
     // Dismissed the same.
     store.projectHistory('undo');

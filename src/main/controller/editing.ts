@@ -54,9 +54,9 @@ const otherOpening = (session: ProjectSession | null): ApplyResult => ({
 });
 
 /** A press that waited behind another (#4058) for an opening no longer open: History moved on, and it is dropped. */
-const historyElsewhere = (session: ProjectSession): ApplyResult => ({
+const historyElsewhere = (session: ProjectSession | null): ApplyResult => ({
   ok: false,
-  revision: session.revision,
+  revision: session?.revision ?? 0,
   error: { code: 'STALE_REVISION', message: 'Nothing was changed: the project was closed since that was pressed.', recoverable: true }
 });
 
@@ -249,7 +249,7 @@ export class EditingCoordinator {
     expected?: HistoryExpectation
   ): Promise<ApplyResult> | undefined {
     const session = this.context.session;
-    if (!session) return undefined;
+    if (!session) return expected ? Promise.resolve(historyElsewhere(null)) : undefined;
     if (confirmed && this.peers.lifecycle.workspaceKey !== confirmed.workspaceKey)
       return Promise.resolve({
         ok: false,
@@ -273,7 +273,7 @@ export class EditingCoordinator {
   /** Redo the next History step (see ProjectSession.redo). `expected` as for undo. */
   redo(expected?: HistoryExpectation): Promise<ApplyResult> | undefined {
     const session = this.context.session;
-    if (!session) return undefined;
+    if (!session) return expected ? Promise.resolve(historyElsewhere(null)) : undefined;
     if (expected && this.peers.lifecycle.workspaceKey !== expected.workspaceKey) return Promise.resolve(historyElsewhere(session));
     return session.redo(expected && { revision: expected.revision, entryId: expected.entryId });
   }

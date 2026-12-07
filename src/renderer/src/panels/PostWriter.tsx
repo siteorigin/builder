@@ -85,6 +85,7 @@ import {
   getState,
   markDraft,
   projectHistory,
+  inputCount,
   setState,
   toast,
   toggleFocusWriting,
@@ -1158,10 +1159,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const el = root.current;
     caretAfterHistory.current = el ? caretIn(el) : null;
     const typed = draft.changes;
+    const inputs = inputCount();
     const saved = await draft.flush();
     if (!saved && draft.dirty) return;
-    // Typing after the press, saved with what came before it, is never what the press takes back (#4058).
-    if (draft.changes !== typed) return;
+    // A change made after the press (typing saved with what came before it, a control changed elsewhere) is never what
+    // the press takes back (#4058).
+    if (draft.changes !== typed || inputCount() !== inputs) return;
     draft.newStep();
     projectHistory(action, repeat);
   }

@@ -36,8 +36,7 @@ import type {
   ProviderConnectResult,
   ProviderId,
   SourceManifest,
-  SourceSettingsDraft,
-  HistoryExpectation
+  SourceSettingsDraft
 } from '@shared/api';
 import { POST_IMPORT_SETTING_KEYS } from '@shared/api';
 import type { LibraryFontRef } from '@catalogue/font-library';
@@ -68,7 +67,7 @@ import { addLicense, listLicenses, OFFLINE_STORE, removeLicense } from './packs/
 import { createPacksGate } from './packs/gate';
 import { createCloudProviders } from './cloud-providers';
 import { createLeaveGate, type LeaveAnswer } from './leave-gate';
-import { forwardsKey, menuKeyCopy } from './history-keys';
+import { forwardsKey, historyExpectation, menuKeyCopy } from './history-keys';
 import { createMenuCommands, type MenuCommand } from './menu-commands';
 import { appMenuTemplate, noticesFile, offersDeveloperItems, viewMenuAiAvailable } from './app-menu';
 import { replaceAppImage, startAfterExit, startAppUpdates, type AppUpdates, type Updater } from './app-updates';
@@ -1594,22 +1593,14 @@ function registerIpc() {
       ? { workspaceKey: o.workspaceKey, entryId: o.entryId, revision: o.revision as number }
       : undefined;
   };
-  // What History showed for a press that waited behind another (#4058). One that cannot be read is refused rather than
-  // taken unguarded: the step it would take was never checked against the project.
-  const historyExpected = (v: unknown): HistoryExpectation | null | undefined => {
-    if (v === undefined || v === null) return undefined;
-    const o = v as Record<string, unknown>;
-    return typeof o === 'object' && typeof o.workspaceKey === 'string' && typeof o.entryId === 'string' && Number.isInteger(o.revision)
-      ? { workspaceKey: o.workspaceKey, entryId: o.entryId, revision: o.revision as number }
-      : null;
-  };
+  // What History showed for a press that waited behind another (#4058); one that cannot be read is refused.
   const unreadStep = (direction: 'undo' | 'redo') => ({
     ok: false,
     revision: controller.session?.revision ?? 0,
     error: { code: 'INVALID_ARGUMENT' as const, message: `Nothing to ${direction}.`, recoverable: false }
   });
   handle('project:undo', (confirmed?: unknown, expected?: unknown) => {
-    const guard = historyExpected(expected);
+    const guard = historyExpectation(expected);
     if (guard === null) return unreadStep('undo');
     return controller.aiBusy() ? aiHolds('undo') : learnHistory('undo', () => controller.undo(confirmedUndo(confirmed), guard));
   });
@@ -1643,7 +1634,7 @@ function registerIpc() {
         };
   });
   handle('project:redo', (expected?: unknown) => {
-    const guard = historyExpected(expected);
+    const guard = historyExpectation(expected);
     if (guard === null) return unreadStep('redo');
     return controller.aiBusy() ? aiHolds('redo') : learnHistory('redo', () => controller.redo(guard));
   });

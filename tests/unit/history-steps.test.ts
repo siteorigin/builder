@@ -283,6 +283,23 @@ describe('Undo and Redo pressed while another was on its way (#4058)', () => {
     await s.close();
   });
 
+  it.each(['undo', 'redo'] as const)(
+    'refuses a %s sent while an edit is ahead of it in the project’s queue, though History matched when it was sent',
+    async (direction) => {
+      const { s, home, ids } = await fourChanges();
+      if (direction === 'redo') expect((await s.undo()).ok).toBe(true);
+      const shownAs = { revision: s.revision, entryId: ids[3] };
+      // The edit is on its way first; the step is sent before it has been saved.
+      const edit = s.apply({ operations: [{ type: 'page.update', pageId: home, seoTitle: 'Typed first' }] }, { label: 'Title Home again' });
+      const step = direction === 'undo' ? s.undo(undefined, undefined, shownAs) : s.redo(shownAs);
+      expect((await edit).ok).toBe(true);
+      expect(await step).toMatchObject(refused);
+      expect(s.state.pages[home].seo.title).toBe('Typed first');
+      expect(s.historyInfo().entries.at(-1)).toMatchObject({ label: 'Title Home again', applied: true });
+      await s.close();
+    }
+  );
+
   it('refuses one sent before an edit the project has saved since, never undoing that edit in its place', async () => {
     const { s, home, ids } = await fourChanges();
     const shownAs = { revision: s.revision, entryId: ids[3] };
@@ -308,8 +325,10 @@ describe('Undo and Redo pressed while another was on its way (#4058)', () => {
       ).ok
     ).toBe(true);
     const shownAs = { revision: s.revision, entryId: ids[3] };
+    expect(s.historyInfo().entries.at(-1)!.id).toBe(ids[3]);
     expect(await s.completeRun('AI: rename the site')).toBe(true);
     expect(s.revision).toBe(shownAs.revision);
+    expect(s.historyInfo().entries.at(-1)!.id).not.toBe(ids[3]);
     const before = unchanged(s);
     expect(await s.undo(undefined, undefined, shownAs)).toMatchObject(refused);
     expect(unchanged(s)).toEqual(before);

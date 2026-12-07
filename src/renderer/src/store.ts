@@ -1775,8 +1775,26 @@ function dropPresses() {
   pressesLanded?.();
   pressesLanded = null;
 }
-// A change the author starts while presses wait (an edit sent, text typed) drops them: none is taken after it.
-onEditBegun(dropPresses);
+
+/**
+ * The author started a change (an edit on its way, text typed, a control changed), or the project is being left: the
+ * presses waiting are dropped, and so are presses made until the step on its way is done, so none made before the
+ * change is taken after it (#4058). The next press after that step starts from History as it then stands.
+ */
+export function interruptHistory() {
+  dropPresses();
+  historyQueue = null;
+}
+onEditBegun(interruptHistory);
+
+/** Counts the author's typing and changes to controls anywhere in the editor (noteInput). */
+let inputsMade = 0;
+export const inputCount = () => inputsMade;
+/** The author typed into a field or changed a control (an `input` event, which a change made by the editor never fires). */
+export function noteInput() {
+  inputsMade++;
+  interruptHistory();
+}
 
 /** Nothing is on its way any more: the next press is sent at once. */
 function releaseHistory() {
@@ -1905,8 +1923,8 @@ function sendHistory(
 /**
  * The step `action` took from History as `before` showed it is shown, or let go of (stepShown, with its reply `r` when
  * that came first). The next press waiting goes now, while the editor shows just what the step left: the same opening at
- * the step's own revision, with the entry it was sent for taken. Anything else (another change shown since, a refusal,
- * the project left or being left) drops the presses waiting.
+ * the step's own revision, the next after the one it was sent at, with the entry it was sent for taken. Anything else
+ * (another change saved or shown since, a refusal, the project left or being left) drops the presses waiting.
  */
 function takeNext(action: 'undo' | 'redo', before: ProjectSnapshot | null, r: ApplyResult | null) {
   const s = getState();
@@ -1917,6 +1935,8 @@ function takeNext(action: 'undo' | 'redo', before: ProjectSnapshot | null, r: Ap
     !!now &&
     !s.leaving &&
     now.workspaceKey === before?.workspaceKey &&
+    // Nothing saved between what the editor showed when the step was sent and the step itself (a setting, say).
+    r.revision === before.revision + 1 &&
     now.revision === r.revision &&
     entry !== undefined &&
     now.history?.entries.find((e) => e.id === entry)?.applied === (action === 'redo');
@@ -1982,6 +2002,8 @@ function stepShown(
     return !holding() && entry !== undefined && s.history?.entries.find((e) => e.id === entry)?.applied === (action === 'redo');
   };
   const finish = () => {
+    // Once: a reply that fails after the step was shown must not let go of the step that came after it.
+    if (over) return;
     over = true;
     stop();
     clearInterval(timer);
@@ -1995,13 +2017,14 @@ function stepShown(
       if (!r?.ok) return finish();
       saved = r.revision;
       if (shown()) return finish();
-      timer = setInterval(
-        () =>
-          void Promise.resolve()
-            .then(() => api.project.resync())
-            .catch(() => undefined),
-        ms
-      );
+      timer = setInterval(() => {
+        // The editor has fallen behind the project: presses waiting would go on from a History it has not shown, and
+        // Save would wait on them for as long as it stays behind. They are dropped.
+        dropPresses();
+        void Promise.resolve()
+          .then(() => api.project.resync())
+          .catch(() => undefined);
+      }, ms);
     },
     () => finish()
   );

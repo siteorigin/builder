@@ -6,6 +6,7 @@ import {
   editRunStatus,
   getConfirm,
   getState,
+  interruptHistory,
   keepUnsentAnswer,
   markDraft,
   pendingConfirms,
@@ -155,6 +156,8 @@ export const provideCanvasDrafts = (drafts: NonNullable<typeof canvasDrafts>): v
  * before the question, so the app waits for the author rather than for the page.
  */
 export async function prepareToLeave(asking: () => void): Promise<boolean> {
+  // Undo and Redo pressed and not sent yet are not taken on the way out (#4058).
+  interruptHistory();
   const active = document.activeElement;
   const before = active instanceof HTMLElement && active !== document.body ? active : null;
   // Everything here belongs to this project: once it has closed (the app stopped waiting for this page), a

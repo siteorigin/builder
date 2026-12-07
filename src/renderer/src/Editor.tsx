@@ -35,6 +35,7 @@ import {
   leaveSeoView,
   leaveSiteSettings,
   projectHistory,
+  noteInput,
   RIGHT_TABS,
   saveLocal,
   setState,
@@ -1094,6 +1095,9 @@ export function Editor() {
     window.addEventListener('keydown', onPaneKey, true);
     document.addEventListener('focusin', onFocusIn);
     window.addEventListener('keydown', onKey);
+    // Typing or changing a control anywhere in the editor is a change started: Undo and Redo pressed before it and not
+    // sent yet are dropped (#4058).
+    window.addEventListener('input', noteInput, true);
     window.addEventListener('builder-command', onCmd);
     // A File menu command chosen while there was no window (macOS) is sent now that the editor can act on it.
     api.menuReady();
@@ -1120,6 +1124,7 @@ export function Editor() {
       window.removeEventListener('keydown', onPaneKey, true);
       document.removeEventListener('focusin', onFocusIn);
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('input', noteInput, true);
       window.removeEventListener('builder-command', onCmd);
       offClosed();
       window.removeEventListener(REDESIGN_EVENT, onRedesign);

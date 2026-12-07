@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { focusedSurface, forwardedKeyRuns, historyOwner, menuHistoryOwner, type HistoryContext } from '../../src/renderer/src/lib/history';
-import { menuKeyCopy } from '../../src/main/history-keys';
+import { historyExpectation, menuKeyCopy } from '../../src/main/history-keys';
 import { keyboardLeavesPage } from '../../src/renderer/src/lib/clip-keys';
 
 const ctx = (over: Partial<HistoryContext> = {}): HistoryContext => ({
@@ -220,5 +220,22 @@ describe('telling the Edit menu’s key from a choice in the menu', () => {
     expect(menuKeyCopy({ triggeredByAccelerator: false, metaKey: true, ctrlKey: true }, true)).toBe(false);
     expect(menuKeyCopy({}, false)).toBe(false);
     expect(menuKeyCopy(undefined, true)).toBe(false);
+  });
+});
+
+describe('what History showed for a press that waited behind another (#4058), as the editor sent it', () => {
+  it('reads a whole expectation, none when none was sent, and refuses one it cannot read', () => {
+    const shown = { workspaceKey: 'opening#a', revision: 12, entryId: 'h3' };
+    expect(historyExpectation(shown)).toEqual(shown);
+    expect(historyExpectation({ ...shown, extra: true })).toEqual(shown);
+    expect(historyExpectation(undefined)).toBeUndefined();
+    expect(historyExpectation(null)).toBeUndefined();
+    // Refused, never taken as no expectation: the step it would take was not checked against the project.
+    expect(historyExpectation({ ...shown, revision: 12.5 })).toBeNull();
+    expect(historyExpectation({ ...shown, revision: '12' })).toBeNull();
+    expect(historyExpectation({ workspaceKey: 'opening#a', revision: 12 })).toBeNull();
+    expect(historyExpectation({ ...shown, workspaceKey: 3 })).toBeNull();
+    expect(historyExpectation('h3')).toBeNull();
+    expect(historyExpectation(12)).toBeNull();
   });
 });

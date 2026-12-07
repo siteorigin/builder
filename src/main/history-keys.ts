@@ -1,5 +1,19 @@
 import { matchesShortcut, type ShortcutChord } from '@shared/shortcuts';
 import { visitorStepKey } from '@shared/preview-keys';
+import type { HistoryExpectation } from '@shared/api';
+
+/**
+ * What History showed for an Undo or Redo pressed while another was on its way (#4058), as the editor sent it: none
+ * (undefined) when it sent none, or null when it cannot be read, which the step is refused for rather than taken
+ * unguarded, since what it would take was never checked against the project.
+ */
+export function historyExpectation(v: unknown): HistoryExpectation | null | undefined {
+  if (v === undefined || v === null) return undefined;
+  const o = v as Record<string, unknown>;
+  return typeof o === 'object' && typeof o.workspaceKey === 'string' && typeof o.entryId === 'string' && Number.isInteger(o.revision)
+    ? { workspaceKey: o.workspaceKey, entryId: o.entryId, revision: o.revision as number }
+    : null;
+}
 
 /**
  * Whether an Edit → Undo or Redo activation came from its key (Cmd/Ctrl+Z and so on) rather than from choosing
