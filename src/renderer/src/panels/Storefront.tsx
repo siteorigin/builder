@@ -12,6 +12,7 @@ import { applyOps, useStore } from '../store';
 import { openComponentStudio } from '../lib/actions';
 import { isRemoteShell } from '../lib/remote-session';
 import { ChoiceField, SwitchRow } from '../components/ui';
+import { PagesGroup } from './PagesGroup';
 
 /** Opens a template in Component Studio, making the default design the project's own the first time. */
 async function editTemplate(state: ProjectState, kind: CatalogueKind): Promise<void> {
@@ -29,41 +30,44 @@ export function StorefrontTemplates({ state }: { state: ProjectState }) {
   const guest = useStore(isRemoteShell);
   if (!hasStorefront(state.site)) return null;
   return (
-    <section className="pages-collections" aria-labelledby="pages-storefront-head" data-testid="pages-storefront">
-      <h4 id="pages-storefront-head">Shopify storefront</h4>
-      {guest && <p className="pages-collections-note">Only the host can change the storefront’s templates.</p>}
-      <ul>
-        {TEMPLATE_KINDS.map((kind) => (
-          <li key={kind} className="pages-collection">
-            <span className="pages-collection-glyph">
-              <ShoppingBag aria-hidden="true" />
-            </span>
-            <div className="pages-collection-body">
-              <span className="pages-collection-name">{TEMPLATE_NAMES[kind]}</span>
-              <span className="pages-collection-meta">
-                <span>{ABOUT[kind]}</span>
-                <span className="pages-collection-route">
-                  <span className="pages-collection-path">/{CATALOGUE_FOLDERS[kind]}/…</span>
-                </span>
+    <PagesGroup
+      group="storefront"
+      headId="pages-storefront-head"
+      label="Shopify storefront"
+      count={TEMPLATE_KINDS.length}
+      note={guest ? 'Only the host can change the storefront’s templates.' : undefined}
+      testId="pages-storefront"
+    >
+      {TEMPLATE_KINDS.map((kind) => (
+        <li key={kind} className="pages-collection">
+          <span className="pages-collection-glyph">
+            <ShoppingBag aria-hidden="true" />
+          </span>
+          <div className="pages-collection-body">
+            <span className="pages-collection-name">{TEMPLATE_NAMES[kind]}</span>
+            <span className="pages-collection-meta">
+              <span>{ABOUT[kind]}</span>
+              <span className="pages-collection-route">
+                <span className="pages-collection-path">/{CATALOGUE_FOLDERS[kind]}/…</span>
               </span>
-              {!guest && (
-                <div className="pages-collection-buttons">
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    data-testid={`edit-template-${kind}`}
-                    aria-label={`Edit the ${TEMPLATE_NAMES[kind]}`}
-                    onClick={() => void editTemplate(state, kind)}
-                  >
-                    Edit template
-                  </button>
-                </div>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
+            </span>
+            {!guest && (
+              <div className="pages-collection-buttons">
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  data-testid={`edit-template-${kind}`}
+                  aria-label={`Edit the ${TEMPLATE_NAMES[kind]}`}
+                  onClick={() => void editTemplate(state, kind)}
+                >
+                  Edit template
+                </button>
+              </div>
+            )}
+          </div>
+        </li>
+      ))}
+    </PagesGroup>
   );
 }
 

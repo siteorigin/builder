@@ -140,7 +140,7 @@ describe.skipIf(!browserInstalled)('Preview at a ready-made collection index (#3
     expect(await homeGlyphs()).toBe(0);
     expect(await selectedRows()).toEqual([]);
     expect(await collectionRow().getAttribute('aria-current')).toBe('true');
-    expect(await collectionRow().innerText()).toContain('Index shown in the preview');
+    expect(await collectionRow().innerText()).toContain('Index in the preview');
 
     // The page under it is still the one Edit returns to.
     await set({ mode: 'edit' });

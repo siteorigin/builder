@@ -121,7 +121,7 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     // Index settings left open on this project by an earlier visit.
-    await page.addInitScript(() => localStorage.setItem('pages-collection-index:/acme:news', '1'));
+    await page.addInitScript(() => localStorage.setItem('pages-collection-index:/acme', 'news'));
     await page.route(`${SITE}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
@@ -137,7 +137,7 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
   const rows = () => page.locator('.pages-collection-name').allTextContents();
   const buttons = async () =>
     Promise.all(
-      (await page.locator('.pages-collections button').all()).map(
+      (await page.locator('.pages-collections .pages-collection button').all()).map(
         async (b) => (await b.getAttribute('aria-label')) ?? (await b.innerText()).trim()
       )
     );
@@ -147,7 +147,7 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
     await load(role);
     expect(await rows()).toEqual(['News', 'Quotes', 'Team']);
     expect(await buttons()).toEqual(['View index of News']);
-    expect(await page.getByText('Its entries show in lists on other pages, with no pages of their own.').count()).toBe(1);
+    expect(await page.locator('.pages-collection-route', { hasText: 'Lists only' }).count()).toBe(1);
     expect(await page.locator('.pages-collections').getByText(NOTE).count()).toBe(1);
     expect(await page.locator('.pages-collections :is(input, select, textarea)').count()).toBe(0);
   });
@@ -170,9 +170,9 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
     await load(role, own);
     const offered = await buttons();
     for (const label of [
-      'Edit layout of News',
+      'Edit layout of News entries',
       'Index settings of News',
-      'Edit layout of Team',
+      'Edit layout of Team entries',
       'Collection settings of Team',
       'Collection settings of Quotes'
     ])

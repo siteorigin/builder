@@ -13,7 +13,7 @@ import {
   FileText,
   Globe,
   House,
-  LayoutTemplate,
+  Library,
   MoreHorizontal,
   PanelTop,
   Pencil,
@@ -46,7 +46,6 @@ import { archiveLoopIds } from '@generator/collection-browse';
 import { CollectionBrowsing } from './CollectionBrowsing';
 import { CollectionIndexLayout } from './CollectionIndexLayout';
 import { CollectionIndexSort } from './CollectionIndexSort';
-import { ARCHIVE_LAYOUT_OPTIONS, resolveArchivePreset } from '@shared/archive-presets';
 import { redirectRecords } from '@shared/redirects';
 import {
   aiActivity,
@@ -86,6 +85,7 @@ import { perfMark } from '../lib/perf';
 import { activeWorkspace } from '../lib/workspace';
 import { ListPeek, Marked, Runs, fold, found } from '../components/ListText';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
+import { PagesGroup } from './PagesGroup';
 import { saveOpenPost } from '../lib/post-draft';
 import { ancestorsOf, blockOf, dropOn, moved, outline, stepped, visiblePages, type Outline } from '../lib/page-outline';
 import { routeWithin } from '@shared/page-tree';
@@ -1927,21 +1927,22 @@ export function PagesPanel() {
 const PAGE_SIZES = Array.from({ length: MAX_PAGE_SIZE }, (_, i) => i + 1);
 
 /**
- * Which collections have their index settings open, remembered for this viewer and project (a convenience, so it may
- * be lost): collection IDs such as "posts" recur across projects, so the project's folder is part of the key.
+ * Which collection has its index settings open, remembered for this viewer and project (a convenience, so it may be
+ * lost). One at a time, so an open card never pushes the other collections out of reach. Collection IDs such as "posts"
+ * recur across projects, so the project's folder is the key.
  */
-const indexOpenKey = (dir: string, collectionId: string) => `pages-collection-index:${dir}:${collectionId}`;
-function readIndexOpen(dir: string, collectionId: string): boolean {
+const indexOpenKey = (dir: string) => `pages-collection-index:${dir}`;
+function readIndexOpen(dir: string): string | null {
   try {
-    return localStorage.getItem(indexOpenKey(dir, collectionId)) === '1';
+    return localStorage.getItem(indexOpenKey(dir));
   } catch {
-    return false;
+    return null;
   }
 }
-function saveIndexOpen(dir: string, collectionId: string, open: boolean) {
+function saveIndexOpen(dir: string, collectionId: string | null) {
   try {
-    if (open) localStorage.setItem(indexOpenKey(dir, collectionId), '1');
-    else localStorage.removeItem(indexOpenKey(dir, collectionId));
+    if (collectionId) localStorage.setItem(indexOpenKey(dir), collectionId);
+    else localStorage.removeItem(indexOpenKey(dir));
   } catch {
     // Not kept: the settings start closed next time.
   }
@@ -1959,8 +1960,10 @@ function revealOpened(toggle: HTMLElement, region: HTMLElement) {
   // The scrollport inside the list's border (a hairline above it while Find shows).
   const top = port.getBoundingClientRect().top + port.clientTop;
   const row = toggle.closest('.pages-collection') ?? toggle;
-  const by = Math.min(region.getBoundingClientRect().bottom - (top + port.clientHeight), row.getBoundingClientRect().top - top);
-  if (by <= 0) return;
+  const above = row.getBoundingClientRect().top - top;
+  // A card closing above it (one is open at a time) can lift the row out of view: bring it back down first.
+  const by = above < 0 ? above : Math.min(region.getBoundingClientRect().bottom - (top + port.clientHeight), above);
+  if (above >= 0 && by <= 0) return;
   port.scrollBy({ top: by, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
@@ -1970,7 +1973,7 @@ function revealOpened(toggle: HTMLElement, region: HTMLElement) {
  * it), its entries (the order they are listed in, how many to a page, whether each category and tag gets a page of its
  * own), what visitors can do with them (Visitor browsing), and what it tells search engines and link previews
  * (`fallback` while it says nothing of its own). Giving up a design of its own goes through the Layout choice, which
- * asks first. The collection's own settings (its fields, groupings and address) are a button away, at the foot.
+ * asks first. The collection's own settings (its fields, groupings and address) are its row's gear, above the card.
  */
 function CollectionArchive(props: {
   id: string;
@@ -1983,9 +1986,8 @@ function CollectionArchive(props: {
   description: string;
   fallback: string;
   settings: CollectionDoc;
-  onSettings: () => void;
 }) {
-  const { id, collectionId, name, route, pageSize, categories, designed, description, fallback, settings, onSettings } = props;
+  const { id, collectionId, name, route, pageSize, categories, designed, description, fallback, settings } = props;
   // The text the field shows, so the default is named as soon as the description is cleared, before it is saved.
   const [shown, setShown] = useState(description);
   useEffect(() => setShown(description), [description]);
@@ -2116,36 +2118,33 @@ function CollectionArchive(props: {
           />
         </Field>
       </section>
-      <div className="pages-index-foot">
-        <button
-          className="btn btn-sm btn-ghost pages-collection-settings"
-          aria-label={`Collection settings of ${name}`}
-          onClick={onSettings}
-        >
-          <Settings2 aria-hidden="true" />
-          <span className="label">Collection settings…</span>
-        </button>
-      </div>
     </div>
   );
 }
 
-/** One collection: what it is and where it lives, its layout, and (behind a disclosure) the settings of its index. */
+/**
+ * One collection: its name (with its settings a button away), one quieter line with its count and where its pages live
+ * ("Lists only" when its entries have none of their own), then one line of actions: Edit layout for the layout its
+ * entries' pages share, and Index settings, which discloses its index's settings in the card under it.
+ */
 function CollectionRow({
   state,
   id,
   open,
-  guest
+  guest,
+  expanded,
+  onIndex
 }: {
   state: ProjectState;
   id: string;
   open: 'entry' | 'index' | 'previewed' | null;
   guest: boolean;
+  /** Whether its index settings are the ones open. */
+  expanded: boolean;
+  onIndex: (open: boolean) => void;
 }) {
   const c = state.collections[id];
   const name = c.settings.name;
-  const dir = useStore((s) => s.snapshot?.dir ?? '');
-  const [expanded, setExpanded] = useState(() => readIndexOpen(dir, id));
   const [settings, setSettings] = useState(false);
   const n = Object.keys(c.entries ?? {}).length;
   const paged = hasDetailPages(c.settings);
@@ -2155,21 +2154,12 @@ function CollectionRow({
     void saveOpenPost().then((ok) =>
       ok ? setSettings(true) : toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error')
     );
-  // Where a collection without an index, or without entry pages, turns them on.
-  const settingsButton = (
-    <button className="btn btn-sm btn-ghost pages-collection-settings" aria-label={`Collection settings of ${name}`} onClick={openSettings}>
-      <Settings2 aria-hidden="true" />
-      <span className="label">Collection settings…</span>
-    </button>
-  );
-  const dataNote = <p className="pages-collection-note">Its entries show in lists on other pages, with no pages of their own.</p>;
   const toggleRef = useRef<HTMLButtonElement>(null);
   // Set when the author opens the settings, so only that brings them into view, never settings remembered open.
   const opening = useRef(false);
   const toggle = () => {
     opening.current = !expanded;
-    setExpanded(!expanded);
-    saveIndexOpen(dir, id, !expanded);
+    onIndex(!expanded);
   };
   useLayoutEffect(() => {
     if (!opening.current) return;
@@ -2177,22 +2167,22 @@ function CollectionRow({
     const region = document.getElementById(regionId);
     if (expanded && toggleRef.current && region) revealOpened(toggleRef.current, region);
   }, [expanded, regionId]);
+  const route = c.settings.route;
   return (
-    <li className={`pages-collection${open ? ' open' : ''}`} aria-current={open ? 'true' : undefined}>
+    <li className={`pages-collection${open ? ' open' : ''}${guest ? '' : ' has-gear'}`} aria-current={open ? 'true' : undefined}>
       <span className="pages-collection-glyph">
-        <LayoutTemplate aria-hidden="true" />
+        <Library aria-hidden="true" />
       </span>
       <div className="pages-collection-body">
         <span className="pages-collection-name">{name}</span>
-        <span className="pages-collection-meta">
+        <span className="pages-collection-meta one-line">
           <span>
             {n} {n === 1 ? 'entry' : 'entries'}
           </span>
-          {/* The address an index lives at; with no index it is only where the entries' own pages go. */}
-          {paged && c.settings.route ? (
+          {/* The address an index lives at; with no index, the folder the entries' own pages are in. */}
+          {paged && route ? (
             <span className="pages-collection-route">
-              {indexed ? '' : 'Entry pages under '}
-              <span className="pages-collection-path">{c.settings.route}</span>
+              <span className="pages-collection-path">{indexed ? route : `in ${route}`}</span>
             </span>
           ) : !paged ? (
             <span className="pages-collection-route">Lists only</span>
@@ -2200,66 +2190,50 @@ function CollectionRow({
         </span>
         {open && (
           <span className="pages-collection-open">
-            {open === 'previewed'
-              ? 'Index shown in the preview'
-              : open === 'index'
-                ? 'Index design open on the canvas'
-                : 'Entry layout open on the canvas'}
+            {open === 'previewed' ? 'Index in the preview' : open === 'index' ? 'Index design open' : 'Entry layout open'}
           </span>
         )}
-        {guest ? (
-          // The layout and settings are the host's: a guest only looks at the index.
-          <>
-            {!paged && dataNote}
-            {indexed && (
+        {guest
+          ? // The layout and settings are the host's: a guest only looks at the index.
+            indexed && (
               <div className="pages-collection-buttons">
-                <button className="btn btn-sm" aria-label={`View index of ${name}`} onClick={() => viewIndex(c.settings.route ?? '', name)}>
+                <button className="btn btn-sm" aria-label={`View index of ${name}`} onClick={() => viewIndex(route ?? '', name)}>
                   View index
                 </button>
               </div>
+            )
+          : paged && (
+              <div className="pages-collection-buttons">
+                <button
+                  className="btn btn-sm"
+                  aria-label={`Edit layout of ${name} entries`}
+                  data-testid={`edit-layout-${id}`}
+                  onClick={() => openLayout(id)}
+                >
+                  <span className="label">Edit layout</span>
+                </button>
+                {indexed && (
+                  <button
+                    ref={toggleRef}
+                    className="btn btn-sm btn-ghost pages-collection-toggle"
+                    aria-expanded={expanded}
+                    aria-controls={regionId}
+                    aria-label={`Index settings of ${name}`}
+                    onClick={toggle}
+                  >
+                    <ChevronRight aria-hidden="true" />
+                    <span className="label">Index settings</span>
+                  </button>
+                )}
+              </div>
             )}
-          </>
-        ) : paged ? (
-          <div className="pages-collection-buttons">
-            <button
-              className="btn btn-sm"
-              aria-label={`Edit layout of ${name}`}
-              data-testid={`edit-layout-${id}`}
-              onClick={() => openLayout(id)}
-            >
-              <span className="label">Edit layout</span>
+        {/* At the end of the name's line, but after the row's actions in the Tab order (the rare one), before its card. */}
+        {!guest && (
+          <Tooltip side="right" label="Collection settings…">
+            <button className="icon-btn sm pages-collection-gear" aria-label={`Collection settings of ${name}`} onClick={openSettings}>
+              <Settings2 aria-hidden="true" />
             </button>
-            {indexed ? (
-              // Closed, it says what the index shows (its ready-made layout, or its own design), as an Inspector section
-              // says its value, so that needs no opening; open, the Layout choice says it.
-              <button
-                ref={toggleRef}
-                className="btn btn-sm btn-ghost pages-collection-toggle"
-                aria-expanded={expanded}
-                aria-controls={regionId}
-                aria-label={`Index settings of ${name}`}
-                aria-describedby={expanded ? undefined : `${regionId}-shows`}
-                onClick={toggle}
-              >
-                <ChevronRight aria-hidden="true" />
-                <span className="label">
-                  <span>Index settings</span>
-                  {!expanded && (
-                    <span className="pages-collection-toggle-value" id={`${regionId}-shows`}>
-                      {c.settings.archiveTemplate ? 'Own design' : ARCHIVE_LAYOUT_OPTIONS[resolveArchivePreset(c.settings).layout].label}
-                    </span>
-                  )}
-                </span>
-              </button>
-            ) : (
-              settingsButton
-            )}
-          </div>
-        ) : (
-          <>
-            {dataNote}
-            <div className="pages-collection-buttons flush">{settingsButton}</div>
-          </>
+          </Tooltip>
         )}
         {!guest && indexed && !expanded && <div id={regionId} hidden />}
         {!guest && indexed && expanded && (
@@ -2274,7 +2248,6 @@ function CollectionRow({
             description={c.settings.description ?? ''}
             fallback={defaultArchiveDescription(state, id)}
             settings={c.settings}
-            onSettings={openSettings}
           />
         )}
       </div>
@@ -2294,35 +2267,50 @@ function CollectionLayouts({ state }: { state: ProjectState }) {
   // The index the site's preview went to is what the canvas shows, whatever layout is open under it (#3102).
   const previewedAt = useStore(previewAddress);
   const previewed = previewedAt === null ? null : previewPlace(state, previewedAt);
+  const dir = useStore((s) => s.snapshot?.dir ?? '');
+  // Read again when another project opens in the same panel.
+  const [kept, setKept] = useState(() => ({ dir, id: readIndexOpen(dir) }));
+  const indexOpen = kept.dir === dir ? kept.id : readIndexOpen(dir);
   const ids = Object.keys(state.collections ?? {}).sort(
     (a, b) => state.collections[a].settings.name.localeCompare(state.collections[b].settings.name) || a.localeCompare(b)
   );
   if (!ids.length) return null;
+  const openOf = (id: string): 'entry' | 'index' | 'previewed' | null =>
+    previewed
+      ? previewed.kind === 'index' && previewed.collectionId === id
+        ? 'previewed'
+        : null
+      : template?.collectionId === id
+        ? template.archive
+          ? 'index'
+          : 'entry'
+        : null;
+  const current = ids.find((id) => openOf(id));
+  const currentWhat = { entry: 'entry layout open', index: 'index design open', previewed: 'index in the preview' };
   return (
-    <section className="pages-collections" aria-labelledby="pages-collections-head">
-      <h4 id="pages-collections-head">Collections</h4>
-      {guest && <p className="pages-collections-note">Only the host can change collection layouts and settings.</p>}
-      <ul>
-        {ids.map((id) => (
-          <CollectionRow
-            key={id}
-            state={state}
-            id={id}
-            open={
-              previewed
-                ? previewed.kind === 'index' && previewed.collectionId === id
-                  ? 'previewed'
-                  : null
-                : template?.collectionId === id
-                  ? template.archive
-                    ? 'index'
-                    : 'entry'
-                  : null
-            }
-            guest={guest}
-          />
-        ))}
-      </ul>
-    </section>
+    <PagesGroup
+      group="collections"
+      headId="pages-collections-head"
+      label="Collections"
+      count={ids.length}
+      current={current ? `${state.collections[current].settings.name}: ${currentWhat[openOf(current)!]}` : null}
+      note={guest ? 'Only the host can change collection layouts and settings.' : undefined}
+    >
+      {ids.map((id) => (
+        <CollectionRow
+          key={id}
+          state={state}
+          id={id}
+          open={openOf(id)}
+          guest={guest}
+          expanded={indexOpen === id}
+          onIndex={(open) => {
+            const next = open ? id : null;
+            setKept({ dir, id: next });
+            saveIndexOpen(dir, next);
+          }}
+        />
+      ))}
+    </PagesGroup>
   );
 }
