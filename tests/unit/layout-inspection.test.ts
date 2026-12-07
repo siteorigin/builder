@@ -79,7 +79,7 @@ describe('a layout check of a page', () => {
   it('keeps the first answer when only an element asked for was missing and the second load failed', async () => {
     const first = { issues: [], sections, targets: [{ elements: [] }] };
     const { d } = deps([first, { error: 'Timed out loading the page.' }]);
-    const ref = { ctx: { kind: 'page' as const, id: home }, nodeId: state.pages[home].rootIds[0] };
+    const ref = { owner: { kind: 'page' as const, id: home }, instancePath: [], nodeId: state.pages[home].rootIds[0] };
     expect(await inspectLayoutPage({ requestId: 'r1', pageId: home, width: 390, targets: [ref] }, d)).toEqual({
       issues: [],
       targets: [{ elements: [] }]

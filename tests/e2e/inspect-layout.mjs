@@ -1,7 +1,9 @@
 // The layout inspection's readability checks against the real app (#361): a page built through operations gets
 // low-contrast text in one card, overlapping boxes, text cut off by its box and a small tap target; the inspection
-// the assistant runs (main process → hidden preview frame → bridge → editor) reports each one with the reference
-// operations take, an operation given that reference fixes it, and the page inspected again reports nothing.
+// the assistant runs (main process → a hidden window of its own → measuring frame → bridge → main) reports each one
+// with the reference operations take, an operation given that reference fixes it, and the page inspected again reports
+// nothing. The page is measured outside the editor (#4279): its windows never show or take focus, the editor's own page
+// never holds a measuring frame, and closing the project closes them.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createProject, launch, scratch, step, withTimeout } from './harness.mjs';
@@ -47,6 +49,33 @@ const inspectUntil = async (check, what) => {
   throw new Error(`${what}: ${JSON.stringify(last)}`);
 };
 const findings = (report) => report.issues.filter((i) => READABILITY.includes(i.kind));
+/** The windows measuring a page right now: whether each is shown, can take focus, or has it. */
+const measuringWindows = () =>
+  app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()
+      .filter((w) => w.webContents.getURL().endsWith('/measure.html'))
+      .map((w) => ({ id: w.id, visible: w.isVisible(), focusable: w.isFocusable(), focused: w.isFocused() }))
+  );
+const measuringFramesInEditor = () => win.evaluate(() => document.querySelectorAll('iframe[name^="so-measure-"]').length);
+/** What was seen while `work` ran: the most measuring frames in the editor's page at once, and each measuring window. */
+async function watchMeasuring(work) {
+  const seen = new Map();
+  let frames = 0;
+  let done = false;
+  const watching = (async () => {
+    while (!done) {
+      frames = Math.max(frames, await measuringFramesInEditor());
+      for (const w of await measuringWindows()) seen.set(w.id, w);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  })();
+  try {
+    return { result: await work(), frames, windows: () => [...seen.values()] };
+  } finally {
+    done = true;
+    await watching;
+  }
+}
 const summary = (report) => JSON.stringify({ checks: report.checks, findings: findings(report) }, null, 1);
 
 const pageId = (await snapshot()).site.homePageId;
@@ -96,8 +125,23 @@ try {
   const card = cards[1].id;
 
   // The current Foundation shell gives its links full tap targets, so it should start clean too.
-  const withShell = await inspectUntil((r) => assert.ok(r.checks, 'the report counts the readability checks'), 'with the shell');
+  // Measured in hidden windows of the app's own, never in the editor's page: watched while it is measured.
+  const watched = await watchMeasuring(() =>
+    inspectUntil((r) => assert.ok(r.checks, 'the report counts the readability checks'), 'with the shell')
+  );
+  const withShell = watched.result;
   assert.deepEqual(findings(withShell), [], `the shared shell starts readable:\n${summary(withShell)}`);
+  assert.equal(watched.frames, 0, 'no measuring frame in the editor’s page');
+  const measured = watched.windows();
+  assert.ok(measured.length >= 1, 'the page was measured in a window of its own');
+  for (const w of measured) assert.deepEqual([w.visible, w.focusable, w.focused], [false, false, false], 'never shown or focused');
+  // A second check at once, three widths in parallel as the assistant asks for them: at most three windows at a time.
+  const parallel = await watchMeasuring(() =>
+    Promise.all([390, 768, 1280, 390].map((w) => win.evaluate(([id, w]) => window.builderTest.inspectLayout(id, w), [pageId, w])))
+  );
+  for (const r of parallel.result) assert.ok(r && !r.error, `each check ran: ${JSON.stringify(r)}`);
+  assert.ok(parallel.windows().length <= 3, `at most three windows: ${JSON.stringify(parallel.windows())}`);
+  const lanes = [...new Set([...measured, ...parallel.windows()].map((w) => w.id))];
 
   step('without the shell, the page itself starts readable');
   await apply([{ type: 'page.update', pageId, showHeader: false, showFooter: false }], 'Hide the shell');
@@ -190,6 +234,16 @@ try {
     assert.deepEqual([c.failed, c.unverified, c.incomplete], [0, 0, undefined], `${name} is clean again:\n${summary(fixed)}`);
 
   assert.deepEqual(errors, [], 'no page errors');
+
+  step('closing the project closes the windows its pages were measured in');
+  const held = await app.evaluate(({ BrowserWindow }, ids) => ids.filter((id) => BrowserWindow.fromId(id)), lanes);
+  assert.ok(held.length >= 1, 'a window is kept for the next check while the project is open');
+  await win.evaluate(() => window.builder.projects.close());
+  assert.deepEqual(
+    await app.evaluate(({ BrowserWindow }, ids) => ids.filter((id) => BrowserWindow.fromId(id)), lanes),
+    [],
+    'no measuring window left after the project closed'
+  );
 } finally {
   await app.close();
 }
