@@ -1563,6 +1563,53 @@ describe('the import reader process', () => {
     expect(spawned.every((w) => w.killed)).toBe(true);
   });
 
+  it('takes a network’s sites from a dump’s reader only for its first read, and sends the site chosen back (#4438)', async () => {
+    const sites = [
+      { id: '1', name: 'Riverside', address: 'https://riverside.example', main: true as const },
+      { id: '2', name: 'Kitchen', address: 'https://riverside.example/kitchen' }
+    ];
+    const network = { base: 'wp_', schema: null, stamp: '1:2:3:4:5' };
+    const sent: ReadRequest[] = [];
+    const reply = (r: (m: ReadRequest) => ReadReply) => fakeWorker((m, w) => (sent.push(m), w.reply(r(m)))).spawn;
+    const offering = reply((m) => ({ id: m.id, ok: true, sites, dump: network }));
+    const read = (spawn: () => ReaderHandle, options: Parameters<ReturnType<typeof createSourceReader>['read']>[6]) =>
+      createSourceReader(spawn).read('wordpress', '/x/network.sql', {}, undefined, true, undefined, options);
+    await expect(read(offering, { dump: true })).resolves.toEqual({ sites, dump: network });
+    // The site chosen goes to the reader as it was offered.
+    const chosen = { ...network, site: '2' };
+    await read(
+      reply((m) => ({ id: m.id, ok: true, source })),
+      { dump: chosen }
+    );
+    expect(sent.at(-1)!.dump).toEqual(chosen);
+    // Never for the site chosen, a review read again, a backup, or a list without where its tables are.
+    const refused = /could not be read/;
+    await expect(read(offering, { dump: chosen })).rejects.toThrow(refused);
+    await expect(read(offering, { dump: true, keeping: { from: { file: '/k', bytes: 1, sha256: 'a'.repeat(64) } } })).rejects.toThrow(
+      refused
+    );
+    await expect(read(offering, { backup: { format: 'wpress', stamp: '1:2:3:4:5' } })).rejects.toThrow(refused);
+    await expect(
+      read(
+        reply((m) => ({ id: m.id, ok: true, sites })),
+        { dump: true }
+      )
+    ).rejects.toThrow(refused);
+    await expect(
+      read(
+        reply((m) => ({ id: m.id, ok: true, sites, dump: { ...network, base: '' } })),
+        { dump: true }
+      )
+    ).rejects.toThrow(refused);
+    // Nor slipped into a read's answer.
+    await expect(
+      read(
+        reply((m) => ({ id: m.id, ok: true, source: { ...source, sites, dump: network } as ParsedSource })),
+        { dump: true }
+      )
+    ).rejects.toThrow(refused);
+  });
+
   it('says why when the reader fails, crashes or stops making progress, and ends it', async () => {
     const failing = fakeWorker((m, w) => w.reply({ id: m.id, ok: false, error: 'export.xml is damaged.' }));
     await expect(createSourceReader(failing.spawn).read('wordpress', '/x/export.xml', {})).rejects.toThrow('export.xml is damaged.');

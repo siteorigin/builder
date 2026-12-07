@@ -5,6 +5,7 @@
  */
 import {
   appendFileSync,
+  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -1149,8 +1150,10 @@ describe(
       expect(main.preview.posts.map((x) => x.title).sort()).toEqual(['Gone', 'Summer loaf']);
       expect(main.preview).toMatchObject({ pictures: 2 });
 
-      // Its own loaf gone, the main site's at the same path is never taken for it.
+      // Its own loaf gone, the main site's at the same path is never taken for it, in either folder beside the dump.
       rmSync(join(dirname(file), 'wp-content/uploads/sites'), { recursive: true });
+      mkdirSync(join(dirname(file), 'uploads/2026/03'), { recursive: true });
+      copyFileSync(join(dirname(file), 'wp-content/uploads/2026/03/loaf.jpg'), join(dirname(file), 'uploads/2026/03/loaf.jpg'));
       const without = await c.chooseImportSite(key(), (await sites(c, file)).id, '2');
       if (!without.ok || without.kind !== 'posts') throw new Error(JSON.stringify(without));
       expect(without.preview).toMatchObject({ pictures: 0 });
@@ -1163,7 +1166,10 @@ describe(
       const choice = await sites(c, file);
       // Dumped again since, its sites may be numbered otherwise.
       const { databaseDump } = await import('./duplicator-fixture');
-      writeFileSync(file, databaseDump({ network: {} }).replace('Soup of the day', 'Soup of the week'));
+      // As long as it was: only what it is now, not its size, tells it apart.
+      const later = databaseDump({ network: {} }).replace('Soup of the day', 'Soup of the dog');
+      expect(later.length).toBe(databaseDump({ network: {} }).length);
+      writeFileSync(file, later);
       expect(await c.chooseImportSite(key(), choice.id, '2')).toEqual({
         ok: false,
         message: 'network.sql changed after it was read. Choose Import… again.'

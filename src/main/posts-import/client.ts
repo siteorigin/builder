@@ -251,7 +251,15 @@ export function createSourceReader(
             if (!Array.isArray(m.posts)) return fail(`${name} could not be read.`);
             if (m.posts.length) alive();
             for (const p of m.posts) received.push(p);
-          } else if (m.ok && 'source' in m && m.source && Array.isArray(m.source.posts) && Array.isArray(m.source.media)) {
+          } else if (
+            m.ok &&
+            'source' in m &&
+            m.source &&
+            Array.isArray(m.source.posts) &&
+            Array.isArray(m.source.media) &&
+            // A network's sites come only as their own answer, checked below.
+            !('sites' in m.source)
+          ) {
             const source = received.length ? { ...m.source, posts: [...received, ...m.source.posts] } : m.source;
             finish(() => resolve(source), !!opts.onStats);
           } else if (
