@@ -156,12 +156,8 @@ describe.skipIf(!browserInstalled)('searching a reference field (#1521)', { time
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     expect(await sets()).toEqual([]);
-    expect(
-      await page
-        .getByRole('radio')
-        .nth(2)
-        .evaluate((el) => el === document.activeElement)
-    ).toBe(true);
+    // The caret moved two entries down, and nothing was chosen on the way.
+    expect(await page.evaluate(`[...document.querySelectorAll('input[type="radio"]')].indexOf(document.activeElement)`)).toBe(2);
   });
 
   it('narrows a long list by title, author and date, and chooses one', async () => {
