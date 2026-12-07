@@ -298,7 +298,7 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     await page.getByRole('button', { name: 'View “Before launch” as it was saved' }).click();
     await frame().and(page.locator('[data-state="ready"]')).waitFor();
     await expect(view().locator('.version-view-partial').textContent()).resolves.toContain(
-      'Part of this page couldn’t be shown as it was saved, and shows a note in its place: Invalid URL'
+      'Part of this page couldn’t be shown as it was saved, and is left out: Invalid URL'
     );
     // A page that never got on the frame is said, and not shown.
     await frameSaying("{ key: location.pathname.split('/')[3], mounted: false, error: 'Boom' }");

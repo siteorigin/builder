@@ -123,11 +123,10 @@ export async function writeComponentPreview(
 
 /**
  * A site address a generated file names, from its root: a candidate for a media file it shows. Its letters may be any
- * of a name's, written as they are (a stylesheet's `url(/brand/été.png)`) or percent-encoded; a space, a no-break space
- * or typographic punctuation (the quotes of `“/about/”`) ends it.
+ * language's, with their marks, written as they are (a stylesheet's `url(/brand/été.png)`, `/brand/人々.png`) or
+ * percent-encoded; a space or typographic punctuation (the quotes of `“/about/”`) ends it.
  */
-const ADDRESS_CHAR = '[A-Za-z0-9._~%!$&+=@\\u00a1-\\u1fff\\u2070-\\u2fff\\u3040-\\uffff-]';
-const ROOT_ADDRESS = new RegExp(`/${ADDRESS_CHAR}+(?:/${ADDRESS_CHAR}+)*`, 'g');
+const ROOT_ADDRESS = /\/[\p{L}\p{M}\p{N}._~%!$&+=@-]+(?:\/[\p{L}\p{M}\p{N}._~%!$&+=@-]+)*/gu;
 
 /**
  * The media of a saved version that the files of its page's view name (#4062), by project path: each file of `media`

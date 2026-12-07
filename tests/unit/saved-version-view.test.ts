@@ -169,7 +169,10 @@ describe('the media a saved page shows', () => {
       ['b.css', `.x { background: url(/assets/paper-0f0f0f0f.png); } @font-face { src: url('/fonts/brand-9a9a9a9a.woff2'); }`],
       ['c.js', `const a = "/assets/caf%C3%A9-12345678.jpg"; const off = "https://example.com/assets/elsewhere-11111111.png";`],
       // A name written as it is, ended by a typographic quote; and the one missing when it was saved, named all the same.
-      ['d.css', `.y { background: url(/brand/été.png); } /* “/brand/logo.svg” */ .z { background: url(/assets/gone-22222222.png); }`]
+      [
+        'd.css',
+        `.y { background: url(/brand/été.png); } .j { background: url(/brand/人々.png); } /* “/brand/logo.svg” */ .z { background: url(/assets/gone-22222222.png); }`
+      ]
     ]);
     const media = {
       'static/assets/hero-1a2b3c4d.webp': 'h1',
@@ -183,6 +186,7 @@ describe('the media a saved page shows', () => {
       'static/assets/unused-33333333.png': 'h6',
       'static/assets/elsewhere-11111111.png': 'h7',
       'static/brand/été.png': 'h8',
+      'static/brand/人々.png': 'h10',
       'static/brand/logo.svg': 'h9'
     };
     expect(referencedMedia(files, media)).toEqual([
@@ -192,6 +196,7 @@ describe('the media a saved page shows', () => {
       'static/assets/paper-0f0f0f0f.png',
       'static/brand/logo.svg',
       'static/brand/été.png',
+      'static/brand/人々.png',
       'static/fonts/brand-9a9a9a9a.woff2'
     ]);
     expect(referencedMedia(files, {})).toEqual([]);
@@ -252,7 +257,7 @@ describe('serving a saved page’s media', () => {
       transformIndexHtml: async (_url, html) => html
     });
     const request = (url: string, referer?: string, method = 'GET') =>
-      new Promise<Res | 'next'>((resolve) => {
+      new Promise<Res | 'next'>((resolve, reject) => {
         const res: Res = {
           statusCode: 0,
           headers: {},
@@ -263,7 +268,8 @@ describe('serving a saved page’s media', () => {
             resolve(res);
           }
         };
-        middleware!({ url, method, headers: referer ? { referer } : {} }, res, () => resolve('next'));
+        // Passed on as a request for the project to answer: never as an error.
+        middleware!({ url, method, headers: referer ? { referer } : {} }, res, (e) => (e ? reject(e) : resolve('next')));
       });
     const page = `http://127.0.0.1:5173${path}`;
     const got = await request('/assets/hero-1a2b3c4d.png', page);

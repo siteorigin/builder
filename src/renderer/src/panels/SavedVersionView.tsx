@@ -130,43 +130,6 @@ export function SavedVersionView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, url, workspaceKey, version.id, asked, tries, loads]);
 
-  const frame = useRef<HTMLIFrameElement>(null);
-  const origin = url ? new URL(url).origin : null;
-  const session = shown?.session ?? null;
-  const shownKey = shown?.key ?? null;
-  useEffect(() => {
-    if (!session) return;
-    let view: FrameView | null = null;
-    // A page whose script failed before the bridge started never says it is ready: said, never left spinning.
-    const deadline = setTimeout(() => setProblem((was) => was ?? 'The page did not load.'), PREPARE_MS);
-    const onMsg = (e: MessageEvent) => {
-      const m = acceptMessage(e, frame.current, origin, session, view);
-      if (!m) return;
-      view = viewAfter(m, view);
-      if (m.type !== 'ready') return;
-      // Only the page prepared for this frame speaks for it: anything else it came to show is not the saved page.
-      const p = m.payload as { preview?: { key?: unknown; mounted?: unknown; noted?: unknown; error?: unknown } };
-      if (!p.preview || p.preview.key !== shownKey || !loads.shows(shownKey)) return;
-      // Shown as visitors see it, with nothing of the editor's on it.
-      postToFrame(frame.current, origin, session, 'mode', { mode: 'preview' }, view);
-      const error = typeof p.preview.error === 'string' ? p.preview.error : null;
-      if (p.preview.mounted !== true) {
-        // A part that threw shows its note in its place, the rest of the page as saved around it: shown, and said.
-        if (p.preview.noted === true) setPartial(error ?? 'Something went wrong.');
-        else setProblem(error ? `The page could not be shown: ${error}` : 'The page could not be shown.');
-      }
-      clearTimeout(deadline);
-      setReady(true);
-    };
-    window.addEventListener('message', onMsg);
-    const off = api.on('preview:load-failed', (f) => f && f.frame === session && setProblem('The page did not load.'));
-    return () => {
-      clearTimeout(deadline);
-      window.removeEventListener('message', onMsg);
-      off();
-    };
-  }, [session, shownKey, origin, loads]);
-
   // Laid out at the canvas's width, scaled to the room the view has, and as tall as that room.
   const box = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<{ w: number; h: number } | null>(null);
@@ -192,6 +155,48 @@ export function SavedVersionView({
       : !url
         ? 'The saved version can be shown once the preview is running.'
         : null;
+  // The frame is on the view: the page has its room, and a preview to load from.
+  const framed = !!shown && !waiting && fits;
+
+  const frame = useRef<HTMLIFrameElement>(null);
+  const origin = url ? new URL(url).origin : null;
+  const session = shown?.session ?? null;
+  const shownKey = shown?.key ?? null;
+  useEffect(() => {
+    if (!session || !framed) return;
+    let view: FrameView | null = null;
+    // A page whose script failed before the bridge started never says it is ready: said, never left spinning. Timed
+    // from when its frame is on the view, never while it waits for room.
+    const deadline = setTimeout(() => setProblem((was) => was ?? 'The page did not load.'), PREPARE_MS);
+    const onMsg = (e: MessageEvent) => {
+      const m = acceptMessage(e, frame.current, origin, session, view);
+      if (!m) return;
+      view = viewAfter(m, view);
+      if (m.type !== 'ready') return;
+      // Only the page prepared for this frame speaks for it: anything else it came to show is not the saved page.
+      const p = m.payload as { preview?: { key?: unknown; mounted?: unknown; noted?: unknown; error?: unknown } };
+      if (!p.preview || p.preview.key !== shownKey || !loads.shows(shownKey)) return;
+      // Shown as visitors see it, with nothing of the editor's on it.
+      postToFrame(frame.current, origin, session, 'mode', { mode: 'preview' }, view);
+      const error = typeof p.preview.error === 'string' ? p.preview.error : null;
+      if (p.preview.mounted !== true) {
+        // A part that threw is left out (its note is the editor's, hidden as visitors see the page), the rest of the
+        // page as saved around it: shown, and said.
+        if (p.preview.noted === true) setPartial(error ?? 'Something went wrong.');
+        else setProblem(error ? `The page could not be shown: ${error}` : 'The page could not be shown.');
+      }
+      clearTimeout(deadline);
+      setReady(true);
+    };
+    window.addEventListener('message', onMsg);
+    const off = api.on('preview:load-failed', (f) => f && f.frame === session && setProblem('The page did not load.'));
+    return () => {
+      clearTimeout(deadline);
+      window.removeEventListener('message', onMsg);
+      off();
+    };
+  }, [session, framed, shownKey, origin, loads]);
+
   // What went wrong is said at once; what is still to come is a status.
   const alert = problem ?? (stopped ? waiting : null);
   const showing = !!shown && ready && !waiting && !problem;
@@ -245,11 +250,11 @@ export function SavedVersionView({
       </div>
       {partial && showing && (
         <p className="version-view-partial" role="status">
-          <CircleAlert aria-hidden="true" /> Part of this page couldn’t be shown as it was saved, and shows a note in its place: {partial}
+          <CircleAlert aria-hidden="true" /> Part of this page couldn’t be shown as it was saved, and is left out: {partial}
         </p>
       )}
       <div className="version-view-frame" ref={box} data-state={alert ? 'problem' : showing ? 'ready' : 'loading'}>
-        {shown && !waiting && fits && (
+        {framed && shown && room && (
           <iframe
             key={shown.session}
             ref={frame}
