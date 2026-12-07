@@ -262,8 +262,22 @@ describe.skipIf(!browserInstalled)(
       const { page, errors } = await open(project({ excerpt: 'summary' }, 'wordpress'));
       const fold = page.getByTestId('source-defaults');
       expect(await fold.evaluate((el) => (el as unknown as { open: boolean }).open)).toBe(true);
-      expect(await page.getByLabel('Excerpt', { exact: true }).inputValue()).toBe('summary');
+      const excerpt = page.getByLabel('Excerpt', { exact: true });
+      const opened = () => fold.evaluate((el) => (el as unknown as { open: boolean }).open);
+      expect(await excerpt.inputValue()).toBe('summary');
       expect(await page.getByLabel('Published', { exact: true }).isVisible()).toBe(true);
+      // Cleared to type another, the box stays in view.
+      await excerpt.fill('');
+      expect(await opened()).toBe(true);
+      await excerpt.fill('lede');
+      // Closed, then changed under a kind that shows the box, it is shown open again back under WordPress.
+      await fold.locator('summary').click();
+      await expect.poll(opened).toBe(false);
+      await page.getByLabel('Kind of source').selectOption({ label: 'Sanity' });
+      await page.getByLabel('Excerpt', { exact: true }).fill('teaser');
+      await page.getByLabel('Kind of source').selectOption({ label: 'WordPress' });
+      await expect.poll(opened).toBe(true);
+      expect(await excerpt.inputValue()).toBe('teaser');
       expect(errors).toEqual([]);
       await page.close();
     });

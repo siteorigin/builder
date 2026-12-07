@@ -1441,14 +1441,13 @@ export function SourceDialog({
   const testAgain = useRef<HTMLButtonElement>(null);
   /** Every empty field shown, once the person asked for the ones past the first few. */
   const [allGaps, setAllGaps] = useState(false);
-  /** The author's own opening or closing of the details a kind reads by default, for that kind; until then it follows `defaultsOpen`. */
-  const [defaultsFold, setDefaultsFold] = useState<{ adapter: string; open: boolean }>();
-  /** What last opened those details by itself (an own value, the sample shown), so a new reason opens them again. */
-  const [defaultsSeen, setDefaultsSeen] = useState<{ adapter: string; own: string; sample: SampleShown | null }>({
-    adapter: '',
-    own: '',
-    sample: null
-  });
+  /**
+   * How the details a kind reads by default were last left open or closed, for that kind and the author's own values in
+   * them at the time; until then, or once those values change, they follow `defaultsOpen`.
+   */
+  const [defaultsFold, setDefaultsFold] = useState<{ adapter: string; own: string; open: boolean }>();
+  /** The Test last seen, so a new one that finds a folded detail empty opens them again though they were closed. */
+  const [defaultsSample, setDefaultsSample] = useState<SampleShown | null>(null);
   const testButton = useRef<HTMLButtonElement>(null);
   /** The secrets the settings named when they last made sense: a slip elsewhere in the form never takes away a secret's row (and what is typed in it). */
   const lastSecrets = useRef<string[]>([]);
@@ -1985,8 +1984,8 @@ export function SourceDialog({
   /**
    * Shown open while one of the folded boxes holds the author's own value, or the Test of the settings as they are found
    * nothing where one of them reads, or failed on the records it read (a detail it needs may be read where they have
-   * none). A new value of the author's, or a new such Test, opens them again though the author closed them since; a
-   * change of kind alone doesn't.
+   * none). How the author last left them holds for that kind until its values change, or a new such Test; an open one
+   * holds when the values are cleared too, so clearing a box never folds it away mid-edit.
    */
   const ownValues = [
     ...defaulted.filter((d) => (form.mapping[d.key] ?? '').trim()).map((d) => `${d.key}=${form.mapping[d.key]}`),
@@ -2000,15 +1999,15 @@ export function SourceDialog({
     sample.shape === 'mapping' &&
     form.shape === 'mapping' &&
     (sample.result.ok ? viewCurrent && emptyDetails.some((e) => defaulted.some((d) => d.key === e.from)) : !!sample.result.raw?.length);
-  if (form.adapter !== defaultsSeen.adapter || ownDefaulted !== defaultsSeen.own || (sample ?? null) !== defaultsSeen.sample) {
-    if (
-      form.adapter === defaultsSeen.adapter &&
-      ((ownValues.length > 0 && ownDefaulted !== defaultsSeen.own) || ((sample ?? null) !== defaultsSeen.sample && testedDefaulted))
-    )
-      setDefaultsFold(undefined);
-    setDefaultsSeen({ adapter: form.adapter, own: ownDefaulted, sample: sample ?? null });
+  if ((sample ?? null) !== defaultsSample) {
+    setDefaultsSample(sample ?? null);
+    if (testedDefaulted) setDefaultsFold(undefined);
   }
-  const defaultsOpen = defaultsFold?.adapter === form.adapter ? defaultsFold.open : ownValues.length > 0 || testedDefaulted;
+  const left =
+    defaultsFold?.adapter === form.adapter && (defaultsFold.own === ownDefaulted || (defaultsFold.open && !ownValues.length))
+      ? defaultsFold
+      : undefined;
+  const defaultsOpen = left ? left.open : ownValues.length > 0 || testedDefaulted;
   const detailBox = (d: (typeof MAPPED_DETAILS)[number]) => (
     <Field key={d.key} label={d.label} controlId={`${uid}-map-${d.key}`}>
       <input
@@ -2574,9 +2573,11 @@ export function SourceDialog({
                   className="sd-defaults"
                   testId="source-defaults"
                   open={defaultsOpen}
-                  // Only the author's own opening or closing (or a way to a box in it) is kept, never the open it was rendered with.
+                  // Every opening is kept (so clearing the box that opened it doesn't fold it away); a close only when it is
+                  // the author's own, not the closed state it was rendered with on a change of kind.
                   onToggle={(e) =>
-                    e.currentTarget.open !== defaultsOpen && setDefaultsFold({ adapter: form.adapter, open: e.currentTarget.open })
+                    (e.currentTarget.open || defaultsOpen) &&
+                    setDefaultsFold({ adapter: form.adapter, own: ownDefaulted, open: e.currentTarget.open })
                   }
                   summary={`Details ${spec.label} reads by default`}
                 >
