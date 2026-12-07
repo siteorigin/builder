@@ -200,6 +200,8 @@ export interface BridgeContext {
   setJourney: (h: VisitorHistory) => void;
   setLiveRequest: (id: string | null) => void;
   showsStudio: () => boolean;
+  /** Takes the port a page hands over with its `ready`, which the canvas asks whether it is still there (#4510). */
+  adoptLivenessPort: (port: MessagePort | null) => void;
   studioClicked: (chain: BridgeDesc[], ref: ElementRef) => BridgeDesc | null;
   studioDefName: () => string | undefined;
   swapStudio: () => void;
@@ -311,6 +313,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       setJourney,
       setLiveRequest,
       showsStudio,
+      adoptLivenessPort,
       studioClicked,
       studioDefName,
       swapStudio,
@@ -1184,6 +1187,9 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         if (m.type === 'hover') pointerInFrame(typeof m.payload.at === 'number' ? m.payload.at : undefined);
         else dismissTooltip();
       }
+      // Each page says it is ready with the port the canvas watches it over (lib/preview-liveness): the frame's page is
+      // this one now, whatever the canvas makes of its `ready`.
+      if (m.type === 'ready') adoptLivenessPort(e.ports?.[0] ?? null);
       // A page loaded, moved on in place or caught up with a change: what it reports from here on is about that.
       frameView.current = { session, view: viewAfter(m, known) };
       // A measurement the editor waits on, taken from a page or revision since left (or asked of one the frame had

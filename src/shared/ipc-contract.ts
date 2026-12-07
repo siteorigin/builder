@@ -395,6 +395,7 @@ const settingsPatch = shape({
 
 /** Every channel the main process answers with `ipcMain.handle`, by its name on the wire. */
 export const IPC = {
+  'app:endPreviewFrame': ch('app.endPreviewFrame', str, nullable(str)),
   'app:info': ch('app.info'),
   'app:heldCopy': ch('app.heldCopy'),
   'app:catalogue': ch('app.catalogue'),
@@ -410,7 +411,7 @@ export const IPC = {
   'app:gitRuntime': ch('app.gitRuntime'),
   'app:credentialProtection': ch('app.credentialProtection'),
   'app:setCredentialProtection': ch('app.setCredentialProtection', bool),
-    'dictation:status': ch('dictation.status'),
+  'dictation:status': ch('dictation.status'),
   'dictation:download': ch('dictation.download', dictationTier),
   'dictation:pause': ch('dictation.pause', dictationTier),
   'dictation:remove': ch('dictation.remove', dictationTier),
@@ -489,7 +490,11 @@ export const IPC = {
   'project:packageDetails': ch('project.packageDetails', str, str, opt(str)),
   'project:cancelPackageLookups': ch('project.cancelPackageLookups', str),
   'project:codeIntel': ch('project.codeIntel', str, obj),
-  'project:convertImage': ch('project.convertImage', str, shape({ target: oneOf('image/avif', 'image/webp'), expected: shape({ file: str, hash: str }), opening: str })),
+  'project:convertImage': ch(
+    'project.convertImage',
+    str,
+    shape({ target: oneOf('image/avif', 'image/webp'), expected: shape({ file: str, hash: str }), opening: str })
+  ),
   'project:starterPicture': ch('project.starterPicture', str, obj),
   'project:copy': ch('project.copy', str, either(str, strings), num, str),
   'project:copyComponent': ch('project.copyComponent', str, str),

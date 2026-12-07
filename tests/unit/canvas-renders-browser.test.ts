@@ -55,6 +55,7 @@ const ENTRY = [
   '  dock: (open) => flushSync(() => useStore.setState({ dockOpen: open })),',
   "  serve: (url) => flushSync(() => useStore.setState({ runtime: { state: 'ready', url } })),",
   '  zoom: (zoom) => flushSync(() => useStore.setState({ zoom })),',
+  '  selection: () => useStore.getState().selection,',
   '  unmount: () => flushSync(() => root.unmount())',
   '};'
 ].join('\n');
@@ -82,7 +83,7 @@ const BRIDGE = `
 const PAGE = `<!doctype html><meta charset="utf-8"><title>Home</title><body><script>
   window.got = [];
   addEventListener('message', (e) => window.got.push(e.data));
-  window.send = (type, payload) => parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: 'nav-1', revision: 1, type, payload }, '*');
+  window.send = (type, payload, transfer = []) => parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: 'nav-1', revision: 1, type, payload }, '*', transfer);
 </script></body>`;
 
 async function bundle(): Promise<string> {
@@ -529,4 +530,75 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await expect.poll(lastPart).toBeUndefined();
     await expect.poll(() => marks.count()).toBe(0);
   });
+
+  /** The frame the canvas shows now, once the page in it is there to be driven. */
+  const frameName = () => page.locator('iframe[title="Website preview"]').getAttribute('name');
+  const current = async () => {
+    const name = (await frameName())!;
+    const of = () => page.frames().find((f) => f.name() === name && f.url().startsWith(PREVIEW + '/'));
+    await expect.poll(() => !!of(), { timeout: 15_000 }).toBe(true);
+    frame = of()!;
+    await frame.waitForFunction("typeof window.send === 'function'");
+    return name;
+  };
+  const home = () => state.pages[state.site.homePageId].route;
+  /** The page says it is ready at `path` with a port it never answers on, as a page stuck in a loop of its own would. */
+  const readyStuck = (path: string) =>
+    frame.evaluate(`(() => {
+      const ch = new MessageChannel();
+      window.pings = [];
+      window.kept = ch.port1;
+      ch.port1.onmessage = (e) => window.pings.push(e.data);
+      window.send('ready', { path: ${JSON.stringify(path)}, title: 'Home' }, [ch.port2]);
+    })()`);
+  /** The window comes back to the front, which asks the page at once rather than after the next interval. */
+  const focus = () => page.evaluate(`window.dispatchEvent(new Event('focus'))`);
+  const askedNow = () =>
+    expect
+      .poll(async () => {
+        await focus();
+        return frame.evaluate<number>('window.pings.length');
+      })
+      .toBeGreaterThan(0);
+  /** Once the canvas has loaded the page again, in a frame of its own. */
+  const replaced = (name: string) => expect.poll(frameName, { timeout: 15_000 }).not.toBe(name);
+
+  it(
+    'loads a page that stops answering again, twice, then leaves the restart to the author with the work kept (#4510)',
+    { timeout: 90_000 },
+    async () => {
+      await select(refs[1]);
+      const notice = page.locator('.canvas-notice', { hasText: 'The preview stopped responding.' });
+      const stall = async () => {
+        const name = await current();
+        await readyStuck(home());
+        await page.locator('main.canvas[data-frame="ready"]').waitFor({ timeout: 15_000 });
+        await askedNow();
+        return name;
+      };
+
+      // Opened (beforeEach) without a port: nothing is asked of it, and it is never loaded again for it.
+      const first = await frameName();
+      await focus();
+      await page.waitForTimeout(500);
+      expect(await frameName()).toBe(first);
+
+      // Ready with a port it never answers on: after two missed answers the canvas loads it again, in a frame of its own.
+      for (let load = 1; load <= 2; load++) {
+        await replaced(await stall());
+        expect(await notice.count()).toBe(0);
+      }
+      // A third time within five minutes: the canvas stops loading it and says so, with Restart and Project health.
+      const stuck = await stall();
+      await notice.waitFor({ timeout: 15_000 });
+      await expect.poll(() => notice.locator('button').allTextContents()).toEqual(['Project health', 'Restart']);
+      // The page left behind the notice is the one that stopped: it is not loaded again.
+      expect(await frameName()).toBe(stuck);
+      // Nothing of the editor's went with the page: the selection is where the author left it.
+      expect(await page.evaluate('so.selection()')).toEqual(refs[1]);
+      // Restart loads it again, in a frame of its own.
+      await notice.getByRole('button', { name: 'Restart' }).click();
+      await replaced(stuck);
+    }
+  );
 });
