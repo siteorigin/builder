@@ -1320,6 +1320,37 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     expect(into.preview.skipped).toContain('1 page (“About us”): pages come in only when posts are imported into Posts.');
   });
 
+  it('brings an export’s posts into the Journal starter’s blog and its pages as the site’s, from Import naming no collection (#4200)', async () => {
+    const c = await open('journal');
+    const key = () => c.snapshot()!.workspaceKey;
+    const blogs = () => Object.values(c.snapshot()!.state.collections).map((x) => x.settings.id);
+    const before = blogs();
+    expect(before).not.toContain('posts');
+    const [journal] = before;
+    const file = join(await exportFolder(), 'export.xml');
+    // File › Import… names no collection: the posts go into Journal, and the pages come too.
+    const r = await c.reviewContentImport(key(), { collectionId: null }, { path: file });
+    if (!r.ok || r.kind !== 'posts') throw new Error(JSON.stringify(r));
+    expect(env.withPages).toEqual([true]);
+    expect(r.preview.collection).toMatchObject({ id: journal, name: 'Journal', route: '/journal/', create: false });
+    expect(r.preview.pages.map((x) => x.title)).toEqual(['About us']);
+    const done = await c.commitPostImport(r.preview.id, key(), false);
+    expect(done).toMatchObject({ ok: true, imported: 3, importedPages: 1 });
+    expect(blogs()).toEqual(before);
+    expect(Object.values(c.snapshot()!.state.collections[journal].entries).map((e) => e.title)).toContain('Summer plans');
+    expect(Object.values(c.snapshot()!.state.pages).some((x) => x.title === 'About us')).toBe(true);
+
+    // Pages' Import… does the same; Journal's own Import… brings the pages too, as the project's blog.
+    for (const target of [{ collectionId: null, pages: true }, { collectionId: journal }]) {
+      const again = await c.reviewContentImport(key(), target, { path: file });
+      if (!again.ok || again.kind !== 'posts') throw new Error(JSON.stringify(again));
+      expect(env.withPages.at(-1)).toBe(true);
+      expect(again.preview.collection).toMatchObject({ id: journal, create: false });
+      expect(again.preview.pages.map((x) => [x.title, !!x.existing])).toEqual([['About us', true]]);
+      c.cancelPostImport(again.preview.id);
+    }
+  });
+
   it('imports an export of pages alone into a project whose Posts can’t take posts, leaving Posts as it is (#1847)', async () => {
     const c = await open();
     const key = () => c.snapshot()!.workspaceKey;
