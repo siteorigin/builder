@@ -2052,9 +2052,13 @@ export class ProjectLifecycle {
     // sent, and those of deleted conversations. Never in a project open read-only, which must stay untouched, and none
     // when the unsent messages could not be read.
     if (!session.readOnly)
-      void pruneChatScreenshots((...parts) => session.local(...parts), workspaceUnread.has(session) ? null : (workspace.chatScreenshots ?? {}), {
-        own: (fn) => session.whileOwner(fn)
-      }).catch(() => undefined);
+      void pruneChatScreenshots(
+        (...parts) => session.local(...parts),
+        workspaceUnread.has(session) ? null : (workspace.chatScreenshots ?? {}),
+        {
+          own: (fn) => session.whileOwner(fn)
+        }
+      ).catch(() => undefined);
     // A live session belongs to the opening it was started in, never the next one (closing has already ended it).
     if (this.context.live.running) void this.context.live.end();
     // A project of this computer's is open now: the editor shows it, not another computer's (#766).
