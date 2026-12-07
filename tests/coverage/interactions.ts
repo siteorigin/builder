@@ -2145,6 +2145,32 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'inspector.style-effects',
+    area: 'inspector',
+    intent: 'Add filters, a blend mode and an outline to an element',
+    start: 'Business site Home, a paragraph of its own selected from Layers',
+    routes: [
+      'inspector:Style › Appearance › Filter',
+      'inspector:Style › Appearance › Blend mode',
+      'inspector:Style › Appearance › Outline'
+    ],
+    outcome:
+      'Grayscale and blur are added, reordered and one hidden, written in the list’s order with hidden layers left out; a refused amount, a drop shadow with a site colour the site lacks and an outline’s bad width are each refused where they were typed and reach neither the project nor the site; a blend mode and an outline are saved; on hover the filter is turned off while the resting list stays (#4522)',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/e2e/style-effects.mjs', kind: 'e2e', step: 'add grayscale and blur, reorder them, hide one' },
+      { test: 'tests/e2e/style-effects.mjs', kind: 'e2e', step: 'a refused amount says why and reaches neither the project nor the site' },
+      {
+        test: 'tests/e2e/style-effects.mjs',
+        kind: 'e2e',
+        step: 'a drop shadow typed with a site color there is none of is refused where it was typed'
+      },
+      { test: 'tests/e2e/style-effects.mjs', kind: 'e2e', step: 'blend mode, and an outline whose bad width is refused' },
+      { test: 'tests/e2e/style-effects.mjs', kind: 'e2e', step: 'on hover the filter is turned off, and the resting list stays' },
+      { test: 'tests/unit/style-filters.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'inspector.handles',
     area: 'inspector',
     intent: 'Drag spacing, gaps, widths and column sizes on the page',
