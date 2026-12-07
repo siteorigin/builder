@@ -5072,6 +5072,28 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'assistant.canvas-recording',
+    area: 'assistant',
+    intent: 'Show the assistant how part of the page moves by recording it and picking the frames that matter',
+    start: 'a page on the canvas and the AI column open',
+    routes: ['item:CanvasRecording:Every * frame'],
+    outcome:
+      'Record in the region selector records the dragged region for up to ten seconds, with a bar to stop or cancel it; stopped, the Pick frames sheet plays and steps the frames, picks them one at a time, by Shift-click range or evenly up to the free slots, and attaches them as screenshots with when each was taken; discarded, nothing is kept (#4539)',
+    scenario: 'Business starter · fake model adapter',
+    proof: [
+      {
+        test: 'tests/e2e/ai-screenshots.mjs',
+        kind: 'e2e',
+        step: 'Record mode records the region while the page scrolls, and the frames picked are attached and sent'
+      },
+      {
+        test: 'tests/unit/canvas-recording-browser.test.ts',
+        kind: 'unit',
+        step: 'steps, picks and attaches the frames picked in the sheet'
+      }
+    ]
+  },
+  {
     id: 'assistant.comment-pins',
     area: 'assistant',
     intent: 'Pin comments on the elements of the page I mean, then send them to the assistant together',
