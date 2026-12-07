@@ -3416,6 +3416,13 @@ function updateInstallFailed() {
   quitState = 'idle';
   quitAccepted = false;
   controller.quitting = false;
+  // A quit asked for while the install held it (Quit, the last window closed, a signal) waited for the install to end
+  // the app; that failed, so it goes ahead now.
+  if (quitHeld) {
+    quitHeld = false;
+    app.quit();
+    return;
+  }
   // macOS closed its windows for the installer: the editor opens again.
   if (!win || win.isDestroyed()) void createWindow();
 }
@@ -3748,9 +3755,12 @@ let quitAccepted = false;
 /** From a restart's quit going ahead until the installer has been handed the app: any other quit meanwhile waits. On
  *  Linux the install itself holds them too, while it puts the new AppImage in place (updates.holdsQuit). */
 let handingOver = false;
+/** A quit held that way: carried out if the install fails (updateInstallFailed), since it then never ends the app. */
+let quitHeld = false;
 app.on('before-quit', (e) => {
   if (handingOver || updates?.holdsQuit()) {
     e.preventDefault();
+    quitHeld = true;
     return;
   }
   if (
@@ -3782,6 +3792,9 @@ app.on('before-quit', (e) => {
       quitState = 'done';
       handingOver = true;
       installingUpdate = true;
+      // No project opens meanwhile (on Linux the window stays up while the new AppImage is copied into place): the
+      // install's own quit would end the app under it without asking.
+      controller.quitting = true;
       setImmediate(() => {
         try {
           // macOS: the windows go first, as the project already has. Squirrel.Mac then quits at once; left open, it

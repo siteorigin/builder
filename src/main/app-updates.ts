@@ -209,8 +209,9 @@ export async function replaceAppImage(image: string, downloaded: string, signal?
     const staged = join(folder, basename(target));
     signal?.throwIfAborted();
     await copyFile(downloaded, staged, constants.COPYFILE_EXCL);
-    await chmod(staged, ((await stat(target)).mode & 0o777) | 0o100);
     // A copy can't be stopped once started; given up on meanwhile, it is removed instead of put in place.
+    signal?.throwIfAborted();
+    await chmod(staged, ((await stat(target)).mode & 0o777) | 0o100);
     signal?.throwIfAborted();
     await rename(staged, target);
   } finally {
@@ -375,6 +376,9 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
   /** Linux: from the start of putting the new AppImage in place until the install quits the app or fails. Aborting it
    *  leaves the running AppImage as it is; while it is set, any other quit waits (holdsQuit). */
   let placing: AbortController | null = null;
+  /** Linux: the last copy into place, until it has ended and been cleaned up. One given up on runs on to its end, and
+   *  the next waits for it, so two never fill the disk at once or one outlives the other's quit. */
+  let copied: Promise<unknown> = Promise.resolve();
   /** The dialogs, one after another: a new one waits for the one before to close. */
   let dialogs: Promise<unknown> = Promise.resolve();
 
@@ -596,8 +600,13 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
         // The copy runs off the main thread, so the app could quit under it: other quits wait until it ends (holdsQuit),
         // and no longer than this, so a copy that never ends can't keep the app from quitting.
         watch('The new version took too long to put in place.');
+        const before = copied;
         void (async () => {
-          const placed = await installAppImage(file, ours.signal);
+          await before;
+          if (settled || disposed) return;
+          const copying = installAppImage(file, ours.signal);
+          copied = copying.catch(() => undefined);
+          const placed = await copying;
           if (settled || disposed) return;
           watch('The installer did not start.');
           // Quit only once something is there to start the new version: else the app would close and stay closed.
