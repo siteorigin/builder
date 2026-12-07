@@ -1086,6 +1086,8 @@ describe('edits typed while the connection is down (#4650)', () => {
     await shown();
     follow();
     offs.push(...session.followRemote());
+    // The state the main process answers with is already the editor's.
+    await flush();
     session.applyRemoteState(admitted({ hostConnected: false }));
     expect(store.getState().snapshot.readOnly?.reason).toMatch(/host is reconnecting/);
     await typeTitle();
@@ -1175,7 +1177,7 @@ describe('edits typed while the connection is down (#4650)', () => {
         key: 'k',
         operations: [rename],
         label: 'Rename Home',
-        base: [state.pages[home].title],
+        base: [{ title: state.pages[home].title }],
         place: 'Home',
         text: 'Open Saturdays',
         phase: 'applying',
