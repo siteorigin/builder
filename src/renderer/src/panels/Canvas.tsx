@@ -316,13 +316,20 @@ export function Canvas() {
   // canvas's last render, so a move to another screen renders it.
   const dpr = useDevicePixelRatio();
   // The part of the frame in view sideways, from the frame's left, so the selection chip can stay in view (#2741).
-  const [scrollView, setScrollView] = useState<{ left: number; right: number } | null>(null);
+  // Up and down too, for the grip on the selection's outline (#4074), which keeps to what the canvas shows.
+  const [scrollView, setScrollView] = useState<{ left: number; right: number; top: number; bottom: number } | null>(null);
   const measureScrollView = () => {
     const el = scrollRef.current;
     const wrap = wrapRef.current;
     const left = el && wrap ? el.scrollLeft - wrap.offsetLeft + nudge.x : 0;
-    const next = el && wrap ? { left, right: left + el.clientWidth } : null;
-    setScrollView((prev) => (prev === next || (prev && next && prev.left === next.left && prev.right === next.right) ? prev : next));
+    const top = el && wrap ? el.scrollTop - wrap.offsetTop + nudge.y : 0;
+    const next = el && wrap ? { left, right: left + el.clientWidth, top, bottom: top + el.clientHeight } : null;
+    setScrollView((prev) =>
+      prev === next ||
+      (prev && next && prev.left === next.left && prev.right === next.right && prev.top === next.top && prev.bottom === next.bottom)
+        ? prev
+        : next
+    );
   };
   const [session, setSession] = useState(() => newSessionId());
   const [ready, setReady] = useState(false);
@@ -4155,7 +4162,7 @@ export function Canvas() {
   // Measured again when the frame's width, the pane's size or the frame's nudge change, and as the canvas scrolls (its
   // onScroll), so the chip meets them in the same paint.
   const wrapShown = !!(url && initialSrc) || keptShown;
-  useLayoutEffect(measureScrollView, [viewport, zoom, frameH, size.w, size.h, nudge.x, wrapShown, layoutBand, footRoom]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(measureScrollView, [viewport, zoom, frameH, size.w, size.h, nudge.x, nudge.y, wrapShown, layoutBand, footRoom]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!snapshot) return <div className="canvas" dir="ltr" />;
 
@@ -4609,17 +4616,19 @@ export function Canvas() {
       )
         ? placeMoveGrip(
             firstSel,
+            // The part of the frame the canvas shows (a frame larger than the canvas runs on under the panels beside it).
             {
               left: Math.max(0, scrollView?.left ?? 0),
               right: Math.min(frameW, scrollView?.right ?? frameW),
-              top: 0,
-              bottom: frameH * z
+              top: Math.max(0, scrollView?.top ?? 0),
+              bottom: Math.min(frameH * z, scrollView?.bottom ?? frameH * z)
             },
             selRtl,
             // The selection's own Add buttons only: the hover's come and go as the pointer travels to the grip, which
-            // stays where it is under the pointer (and is drawn over them).
+            // stays where it is under the pointer (and under them). A header that stays in view keeps it off its whole
+            // height beside it too, where the outline it would stand by is hidden.
             [
-              ...selHeaders,
+              ...selHeaders.map((h) => ({ ...h, left: h.left - MOVE_GRIP, width: h.width + MOVE_GRIP * 2 })),
               ...placedAdds.filter((a) => a.own).map(({ at }) => ({ left: at.left - 16, top: at.top - 16, width: 32, height: 32 }))
             ]
           )
@@ -4737,6 +4746,21 @@ export function Canvas() {
                 <PeerMarks marks={peerMarks.marks} boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />
               )}
               {!staleFrame && marksOnFrame() && <LivePeerCursors boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />}
+              {moveGrip && (
+                <Tooltip label="Drag to move" side={moveGrip.side === 'below' ? 'bottom' : 'top'}>
+                  {/* Pointer-only, as the toolbar's grip is: Move up and Move down are its equivalent. Under the rest of the
+                      editor's marks, so a hover's name, an Add button or a spacing handle it meets keeps its press. */}
+                  <span
+                    className={`ov-move-grip ${moveGrip.side}`}
+                    style={{ left: moveGrip.left, top: moveGrip.top, width: MOVE_GRIP, height: MOVE_GRIP }}
+                    aria-hidden="true"
+                    data-testid="canvas-move-grip"
+                    onPointerDown={(e) => e.button === 0 && onGrip(e)}
+                  >
+                    <GripVertical />
+                  </span>
+                </Tooltip>
+              )}
               {hovering &&
                 hovBoxes.map((b, i) => {
                   // A tall container carries its name inside its top-left corner (kept in view when its top has
@@ -4877,20 +4901,6 @@ export function Canvas() {
                   </span>
                 );
               })}
-              {moveGrip && (
-                <Tooltip label="Drag to move" side={moveGrip.side === 'below' ? 'bottom' : 'top'}>
-                  {/* Pointer-only, as the toolbar's grip is: Move up and Move down are its equivalent. */}
-                  <span
-                    className={`ov-move-grip ${moveGrip.side}`}
-                    style={{ left: moveGrip.left, top: moveGrip.top, width: MOVE_GRIP, height: MOVE_GRIP }}
-                    aria-hidden="true"
-                    data-testid="canvas-move-grip"
-                    onPointerDown={(e) => e.button === 0 && onGrip(e)}
-                  >
-                    <GripVertical />
-                  </span>
-                </Tooltip>
-              )}
               {/* A Style panel spacing row's sides, under the handles. */}
               {selBoxes.length > 0 && spaceFor && !!state && !reorder && !dragging && (
                 <SpacingHints

@@ -895,11 +895,11 @@
   /* The grip on the selection's outline (#4074): the selection picked up where it is, as by the toolbar's grip in the
      strip above the page. A 24px tab of the selection's blue at the outline's leading top corner, keylined white then
      ink as an Add button is so it holds on any page: standing on the top edge (its foot on the outline), hanging inside
-     from it, beside a side edge, or hanging from the bottom edge (see placeMoveGrip). Pointer-only, as the toolbar's
-     grip is. */
+     from it, beside a side edge, off a corner, or hanging from the bottom edge (see placeMoveGrip). Pointer-only, as
+     the toolbar's grip is. Drawn first in the overlay with no z-index of its own, so a hover's name, an Add button or a
+     spacing handle that meets it keeps its press. */
   .ov-move-grip {
     position: absolute;
-    z-index: 2;
     display: grid;
     place-items: center;
     border-radius: var(--r-sm);
@@ -921,6 +921,12 @@
     border-start-start-radius: 0;
     border-start-end-radius: 0;
   }
+  /* The whole 24px square takes the press (WCAG 2.5.8), its rounded corners included. */
+  .ov-move-grip::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
   .ov-move-grip svg {
     width: 14px;
     height: 14px;
@@ -938,7 +944,8 @@
     pointer-events: none;
   }
   @media (forced-colors: active) {
-    .ov-move-grip {
+    .ov-move-grip,
+    .ov-move-grip:hover {
       border: 1px solid CanvasText;
       background: SelectedItem;
       color: SelectedItemText;

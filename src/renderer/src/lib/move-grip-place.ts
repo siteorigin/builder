@@ -8,62 +8,83 @@ import type { AddBox } from './add-place';
 /** The grip's side, in screen pixels: a 24px square target (WCAG 2.5.8). */
 export const MOVE_GRIP = 24;
 
-/** Which side of the outline the grip is on: standing on its top edge, hanging inside from it, beside its leading or
- *  trailing edge, or hanging from its bottom edge. Leading is the right in a right-to-left box. */
-export type MoveGripSide = 'above' | 'inside' | 'start' | 'end' | 'below';
+/** Where the grip is on the outline: standing on its top edge, hanging inside from it, beside its leading or trailing
+ *  edge, off its top or bottom corner on either side, or hanging from its bottom edge. Leading is the right in a
+ *  right-to-left box. */
+export type MoveGripSide = 'above' | 'inside' | 'start' | 'end' | 'corner' | 'below';
 
 export type MoveGripAt = { left: number; top: number; side: MoveGripSide };
 
-/** The part of the page in view, in the overlay (see Canvas's hintClip). */
+/** The part of the page in view, in the overlay. */
 export type GripView = { left: number; top: number; right: number; bottom: number };
 
-/** How narrow a box can be and still have the grip on its top or bottom edge: the margin handle sits in the middle of
- *  those edges (see SpacingHandles), 12px either side, and the grip keeps a few pixels clear of it. */
+/** How narrow a box can be and still have the grip on its top or bottom edge: the margin handle (and a padding one
+ *  of no padding) sits in the middle of those edges (see SpacingHandles), 12px either side, and the grip keeps a few
+ *  pixels clear of it. */
 const EDGE_ROOM = 80;
+
+/** Half a spacing or width handle's reach along a side edge, from the middle of the side (see .ov-space-handle). */
+const SIDE_HANDLE = 16;
 
 const overlaps = (a: AddBox, b: AddBox) =>
   a.left < b.left + b.width && a.left + a.width > b.left && a.top < b.top + b.height && a.top + a.height > b.top;
 
 /**
- * The grip's top left, at the leading top corner of the selection's outline `b` (the box as outlined, room included):
- * first standing on the top edge, outside, as a tab of the outline; where that is off the page in view (a section at
- * the top of the page) or the box is too narrow to keep it clear of the margin handle, hanging inside from the top edge
- * when the box is big enough to hold it without covering much; else beside the leading edge, then the trailing one, at
- * the top of what shows of the box; else under the bottom edge. Each place is taken only wholly within the page in view
- * (`view`) and clear of `avoid` (the site's header where it covers the page, the Add buttons' targets). Null when no
- * place has room: the toolbar's own grip still moves it.
+ * The grip's top left, at the leading top corner of the selection's outline `b` (the box as outlined, room included),
+ * where it covers none of the controls drawn on the box's edges, which sit in the middle of each (the spacing and
+ * width handles) or three quarters along (an edge's Add button): standing on the top edge, outside, as a tab of the
+ * outline; else, where that is off the page in view (a section at the top of the page) or the box is too narrow,
+ * hanging inside from the top edge of a box big enough to hold it clear of the middle of its side; beside the leading
+ * edge, then the trailing one, at the top of what shows of a box tall enough; off the box's top corners, then its
+ * bottom ones; or under its bottom edge. Each place is taken only wholly within the page in view (`view`) and clear of
+ * `avoid` (the site's header where it covers the page, the selection's Add buttons); one inside or beside the box slides
+ * down past what is in its way while it is still by the box. Null when no place has room, or the box has no size: the
+ * toolbar's own grip still moves it.
  */
 export function placeMoveGrip(b: AddBox, view: GripView, rtl = false, avoid: AddBox[] = []): MoveGripAt | null {
   const S = MOVE_GRIP;
   const right = b.left + b.width;
   const bottom = b.top + b.height;
-  // Nothing of the box in view: nothing to pick it up by.
+  // Nothing of the box in view, or nothing to it: nothing to pick it up by.
+  if (b.width < 1 || b.height < 1) return null;
   if (right <= view.left || b.left >= view.right || bottom <= view.top || b.top >= view.bottom) return null;
-  const lead = rtl ? right - S : b.left;
-  // Beside an edge, at the top of what shows of the box (under a header that stays in view, below it: see `avoid`).
+  // On the top or bottom edge, at the leading end of what shows of it (a section wider than the canvas shows).
+  const shownLeft = Math.max(b.left, view.left);
+  const shownRight = Math.min(right, view.right);
+  const lead = rtl ? shownRight - S : shownLeft;
+  const before = rtl ? right : b.left - S;
+  const after = rtl ? b.left - S : right;
+  // Inside or beside the box: at the top of what shows of it, clear of the handles in the middle of its sides.
   const shownTop = Math.max(b.top, view.top);
-  const sideTop = b.height < S ? b.top + (b.height - S) / 2 : shownTop;
-  const wide = b.width >= EDGE_ROOM;
+  const midY = b.top + b.height / 2;
+  const wide = b.width >= EDGE_ROOM && shownRight - shownLeft >= S;
   const spots: Array<MoveGripAt | null> = [
     wide ? { left: lead, top: b.top - S, side: 'above' } : null,
-    b.width >= S * 3 && b.height >= S * 2 ? { left: lead, top: shownTop, side: 'inside' } : null,
-    { left: rtl ? right : b.left - S, top: sideTop, side: 'start' },
-    { left: rtl ? b.left - S : right, top: sideTop, side: 'end' },
-    wide ? { left: lead, top: bottom, side: 'below' } : null
+    b.width >= S * 3 ? { left: lead, top: shownTop, side: 'inside' } : null,
+    { left: before, top: shownTop, side: 'start' },
+    { left: after, top: shownTop, side: 'end' },
+    { left: before, top: b.top - S, side: 'corner' },
+    { left: after, top: b.top - S, side: 'corner' },
+    wide ? { left: lead, top: bottom, side: 'below' } : null,
+    { left: before, top: bottom, side: 'corner' },
+    { left: after, top: bottom, side: 'corner' }
   ];
-  const hit = (at: MoveGripAt) => avoid.filter((a) => overlaps({ left: at.left, top: at.top, width: S, height: S }, a));
+  const hit = (at: MoveGripAt, obstacles: AddBox[]) =>
+    obstacles.filter((a) => overlaps({ left: at.left, top: at.top, width: S, height: S }, a));
   const inView = (at: MoveGripAt) => at.left >= view.left && at.left + S <= view.right && at.top >= view.top && at.top + S <= view.bottom;
-  /** A place on or beside an edge slides down that edge past what is in its way (a header that stays in view, an Add
-   *  button), while it is still beside the box; one on the top or bottom edge stays where it is or is not taken. */
+  /** On an edge or off a corner it stays where it is, or is not taken; inside or beside the box it slides down past
+   *  what is in its way, the handles in the middle of the side among them, while it is still by the box. */
+  const pinned = (at: MoveGripAt) => at.side !== 'inside' && at.side !== 'start' && at.side !== 'end';
   const clear = (at: MoveGripAt | null): MoveGripAt | null => {
     if (!at) return null;
+    const obstacles = pinned(at) ? avoid : [...avoid, { left: at.left, top: midY - SIDE_HANDLE, width: S, height: SIDE_HANDLE * 2 }];
     let spot = at;
-    for (let i = 0; i <= avoid.length; i++) {
-      const over = hit(spot);
-      if (!over.length) return inView(spot) && (spot.side !== 'inside' || spot.top + S <= bottom) ? spot : null;
-      if (spot.side === 'above' || spot.side === 'below') return null;
+    for (let i = 0; i <= obstacles.length; i++) {
+      const over = hit(spot, obstacles);
+      if (!over.length) return inView(spot) ? spot : null;
+      if (pinned(spot)) return null;
       spot = { ...spot, top: Math.max(...over.map((a) => a.top + a.height)) };
-      // Slid off the foot of the box, it is no longer beside it.
+      // Slid off the foot of the box, it is no longer by it.
       if (spot.top + S > bottom) return null;
     }
     return null;

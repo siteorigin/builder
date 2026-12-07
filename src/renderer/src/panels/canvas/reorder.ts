@@ -64,14 +64,25 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
   const tree = treeFor(st, t.owner);
   const info = tree && findParent(tree, t.nodeId);
   if (!info || info.list.length < 2) return;
-  // A quick press can be released before the siblings are measured: catch it, so the drag never starts.
+  // A quick press can be released before the siblings are measured: catch it, so the drag never starts. The page stops
+  // taking the pointer from the press on (see html.insert-dragging), so a release over it, right beside a grip on the
+  // selection's outline (#4074), still reaches this window; and Escape meanwhile cancels as it does once it runs.
   let released = false;
   const early = () => (released = true);
+  const earlyKey = (ev: KeyboardEvent) => {
+    if (ev.key !== 'Escape') return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    released = true;
+  };
+  document.documentElement.classList.add('insert-dragging');
   window.addEventListener('pointerup', early, { once: true });
   window.addEventListener('pointercancel', early, { once: true });
   window.addEventListener('blur', early, { once: true });
+  window.addEventListener('keydown', earlyKey, true);
   // Where the pointer is while they are measured, so what it carries first shows beside it.
   const pointer = { x: e.clientX, y: e.clientY };
+  const start = { x: e.clientX, y: e.clientY };
   const follow = (ev: PointerEvent) => {
     pointer.x = ev.clientX;
     pointer.y = ev.clientY;
@@ -99,12 +110,13 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
   window.removeEventListener('pointerup', early);
   window.removeEventListener('pointercancel', early);
   window.removeEventListener('blur', early);
+  window.removeEventListener('keydown', earlyKey, true);
   window.removeEventListener('pointermove', follow);
   const from = info.index;
   // Siblings hidden at this width take no space on the page: the drag moves among the visible ones, in the
   // order the page shows them (an Order style can show one before siblings the document puts first).
   const visible = rects ? rects.flatMap((r, i) => (r ? [i] : [])) : [];
-  if (released || !rects?.[from] || visible.length < 2) return;
+  if (released || !rects?.[from] || visible.length < 2) return void document.documentElement.classList.remove('insert-dragging');
   const order = (i: number) => rects[i]?.order ?? 0;
   const shown = shownOrder(visible, order);
   const boxes = shown.map((i) => rects[i]!);
@@ -113,8 +125,6 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
   setDragging(true);
   // Keys reach this window, not the page, while dragging: Escape cancels.
   canvasRef.current?.focus({ preventScroll: true });
-  // The gesture's cursor holds over the whole window, as for the other drags.
-  document.documentElement.classList.add('insert-dragging');
   insertPoint.current.x = pointer.x;
   insertPoint.current.y = pointer.y;
   // The line shows only where a drop would change the order; over the element's own place there is none.
@@ -128,9 +138,11 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
     const v = seen.view;
     const inside = ev.clientX >= v.left && ev.clientX <= v.right && ev.clientY >= v.top && ev.clientY <= v.bottom;
     const drop = dropAt(boxes, (ev.clientX - box.left) / z, (ev.clientY - box.top) / z);
+    // Let go where it was picked up (a grip on the outline sits over a neighbour's half of the page), nothing moves.
+    const still = Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4;
     // Outside the page, or over the element's own place, a release moves nothing. A gap among siblings of
     // another order is one no move reaches: no line shows there either.
-    to = inside ? drop.to : null;
+    to = inside && !still ? drop.to : null;
     // A gap its Order style keeps it out of says so while it is held there, as a refused place does: no line, the
     // strip and what it carries in the refusal's red, the no-drop pointer, and why, hung from the gap. Its own place
     // stays quiet.
