@@ -674,6 +674,68 @@ try {
   await click((await find({ role: 'button', name: 'Discard and close', within: ask.ref })).ref);
   await eventually(async () => assert.equal((await snapshot({ maxNodes: 20 })).context.dialog, null));
 
+  step('keys pressed on a link in the preview reach the editor’s shortcuts once, as a real key’s do, and the page keeps its own (#4155)');
+  const beforeKeys = await applied();
+  const revisionBeforeKeys = (await saved()).revision;
+  await click((await find({ role: 'radio', name: 'Preview', scope: 'editor' })).ref);
+  await eventually(async () => {
+    const c = (await snapshot({ maxNodes: 20 })).context;
+    assert.equal(c.mode, 'preview');
+    assert.equal(c.preview.state, 'ready');
+  }, 30000);
+  const [firstLink, nextLink] = await eventually(async () => {
+    const links = flatten((await snapshot({ scope: 'preview', maxNodes: 1000 })).preview.nodes).filter(
+      (x) => x.role === 'link' && x.ref && !x.offscreen
+    );
+    assert.ok(links.length >= 2, 'the page shows links');
+    return links;
+  }, 30000);
+  const focused = async () => (await snapshot({ maxNodes: 20 })).context.focus;
+  // Tab is the page's: it moves from one of its links to the next.
+  await press('Tab', firstLink.ref);
+  await eventually(async () => {
+    const f = await focused();
+    assert.deepEqual([f?.scope, f?.role, f?.name], ['preview', 'link', nextLink.name], 'Tab moved to the page’s next link');
+  });
+  // F6, with that link focused, moves out of the page to the editor's next pane, one pane on: Shift+F6 from there
+  // comes straight back to the canvas, and an F6 from the canvas itself lands where the page's did.
+  await press('F6');
+  const nextPane = await eventually(async () => {
+    const f = await focused();
+    assert.equal(f?.scope, 'editor', 'F6 left the page');
+    assert.notEqual(f?.name, 'Website preview', 'for the next pane');
+    return f;
+  });
+  await press('Shift+F6');
+  await eventually(async () => {
+    const f = await focused();
+    assert.deepEqual([f?.scope, f?.role, f?.name], ['editor', 'main', 'Website preview'], 'back on the canvas');
+  });
+  await press('F6');
+  await eventually(async () => assert.deepEqual(await focused(), nextPane, 'the pane an F6 from the canvas reaches'));
+  // Command+K opens the Command menu, with its search taking the keyboard. Once: a second toggle would close it again.
+  await press('ControlOrMeta+k', firstLink.ref);
+  await eventually(async () => {
+    const c = (await snapshot({ maxNodes: 20 })).context;
+    assert.equal(c.dialog?.name, 'Command menu');
+    assert.deepEqual(
+      [c.focus?.role, c.focus?.name],
+      ['combobox', 'Search pages, sections, content and commands'],
+      'its search has the keyboard'
+    );
+  });
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal((await snapshot({ maxNodes: 20 })).context.dialog?.name, 'Command menu', 'the Command menu stays open');
+  // From its search, where the editor has the keyboard, Command+K closes it, once.
+  await press('ControlOrMeta+k');
+  await eventually(async () => assert.equal((await snapshot({ maxNodes: 20 })).context.dialog, null));
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal((await snapshot({ maxNodes: 20 })).context.dialog, null, 'and it stays closed');
+  await click((await find({ role: 'radio', name: 'Edit', scope: 'editor' })).ref);
+  await eventually(async () => assert.equal((await snapshot({ maxNodes: 20 })).context.mode, 'edit'));
+  assert.equal(await applied(), beforeKeys, 'no key changed the project');
+  assert.equal((await saved()).revision, revisionBeforeKeys, 'nor saved anything to it');
+
   assert.deepEqual(session.pageErrors, [], 'the editor raised no errors');
   passed = true;
   console.log('\nactions: all checks passed');

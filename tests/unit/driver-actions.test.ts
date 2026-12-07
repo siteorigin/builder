@@ -1,8 +1,21 @@
 // The test driver's actions (tests/driver/act.ts, shots.ts, issue #493), without launching the app: what an action
 // request may say, how key chords are read before any key goes down, what a failure tells the caller, and how a point
 // on a screenshot maps into the editor window and stops counting once anything it stands for has changed.
+import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
-import { ACTION_LIMITS, notActionable, parseAction, parseChord, staleObservation } from '../driver/act.ts';
+import { forwardsKey } from '../../src/main/history-keys';
+import {
+  ACTION_LIMITS,
+  keyDescription,
+  notActionable,
+  parseAction,
+  parseChord,
+  pressChord,
+  raiseWindowKeys,
+  staleObservation,
+  windowKeys
+} from '../driver/act.ts';
+import type { WindowKey } from '../driver/act.ts';
 import { DriverError, errorInfo } from '../driver/protocol.ts';
 import { SHOT_TTL_MS, ShotRegistry, fromFrame, imagePoint, intoFrame, looksLikeObservation, sceneChange } from '../driver/shots.ts';
 import type { Scene, ShotRecord } from '../driver/shots.ts';
@@ -183,6 +196,224 @@ describe('key chords', () => {
     expect(parseChord('Meta+ControlOrMeta+z', 'linux').modifiers).toEqual(['Meta', 'ControlOrMeta']);
     expect(refused(() => parseChord('Control+ControlOrMeta+z', 'win32')).message).toMatch(/Control twice/);
     expect(parseChord('Control+ControlOrMeta+z', 'darwin').modifiers).toEqual(['Control', 'ControlOrMeta']);
+  });
+});
+
+describe('a key press told to the editor window (#4155)', () => {
+  it('describes the key as the page reads it, on the US layout as Playwright presses it', () => {
+    const cases: [string, boolean, { key: string; code: string }][] = [
+      ['F6', false, { key: 'F6', code: 'F6' }],
+      ['F6', true, { key: 'F6', code: 'F6' }],
+      ['Escape', false, { key: 'Escape', code: 'Escape' }],
+      ['ArrowDown', true, { key: 'ArrowDown', code: 'ArrowDown' }],
+      ['Space', false, { key: ' ', code: 'Space' }],
+      [' ', true, { key: ' ', code: 'Space' }],
+      // A key named by its place types its character, shifted with Shift held.
+      ['KeyA', false, { key: 'a', code: 'KeyA' }],
+      ['KeyA', true, { key: 'A', code: 'KeyA' }],
+      ['Digit1', false, { key: '1', code: 'Digit1' }],
+      ['Digit1', true, { key: '!', code: 'Digit1' }],
+      ['Digit2', true, { key: '@', code: 'Digit2' }],
+      // A character is itself, with Shift held or not, on the key that types it.
+      ['k', false, { key: 'k', code: 'KeyK' }],
+      ['k', true, { key: 'k', code: 'KeyK' }],
+      ['A', false, { key: 'A', code: 'KeyA' }],
+      ['!', false, { key: '!', code: 'Digit1' }],
+      ['/', true, { key: '/', code: 'Slash' }],
+      ['?', false, { key: '?', code: 'Slash' }],
+      ['+', true, { key: '+', code: 'Equal' }],
+      [',', false, { key: ',', code: 'Comma' }],
+      ['<', false, { key: '<', code: 'Comma' }],
+      ['\\', false, { key: '\\', code: 'Backslash' }],
+      ['|', true, { key: '|', code: 'Backslash' }],
+      ['[', false, { key: '[', code: 'BracketLeft' }],
+      ['`', false, { key: '`', code: 'Backquote' }],
+      ['"', false, { key: '"', code: 'Quote' }]
+    ];
+    for (const [key, shift, want] of cases) expect([key, shift, keyDescription(key, shift)]).toEqual([key, shift, want]);
+  });
+
+  it('is the key down and up with the modifiers held, ControlOrMeta as the platform’s own', () => {
+    const down = {
+      type: 'keyDown',
+      key: 'k',
+      code: 'KeyK',
+      isAutoRepeat: false,
+      isComposing: false,
+      shift: false,
+      control: false,
+      alt: false,
+      meta: true,
+      location: 0,
+      modifiers: ['meta']
+    };
+    expect(windowKeys(parseChord('ControlOrMeta+k', 'darwin'), 'darwin')).toEqual([down, { ...down, type: 'keyUp' }]);
+    const linux = { ...down, key: 'z', code: 'KeyZ', control: true, shift: true, meta: false, modifiers: ['shift', 'control'] };
+    expect(windowKeys(parseChord('ControlOrMeta+Shift+z', 'linux'), 'linux')).toEqual([linux, { ...linux, type: 'keyUp' }]);
+    const alt = { ...down, key: 'A', code: 'KeyA', alt: true, shift: true, meta: false, modifiers: ['shift', 'alt'] };
+    expect(windowKeys(parseChord('Alt+Shift+KeyA', 'linux'), 'linux')).toEqual([alt, { ...alt, type: 'keyUp' }]);
+    const f6 = { ...down, key: 'F6', code: 'F6', shift: true, meta: false, modifiers: ['shift'] };
+    expect(windowKeys(parseChord('Shift+F6', 'darwin'), 'darwin')).toEqual([f6, { ...f6, type: 'keyUp' }]);
+  });
+
+  it('is a press the main process passes on to the editor, for its shortcuts, and not for keys the page keeps', () => {
+    const forwarded = (chord: string, platform: NodeJS.Platform) => {
+      const [k] = windowKeys(parseChord(chord, platform), platform);
+      return forwardsKey(
+        { key: k.key, code: k.code, meta: k.meta, ctrl: k.control, shift: k.shift, alt: k.alt },
+        '',
+        platform === 'darwin'
+      );
+    };
+    for (const platform of ['darwin', 'linux', 'win32'] as const) {
+      const shortcuts = ['F6', 'Shift+F6', 'ControlOrMeta+k', 'ControlOrMeta+z', 'ControlOrMeta+Shift+z', 'ControlOrMeta+/'];
+      // The keyboard shortcuts reference with Shift held too, as Playwright presses it (a "/", not a "?").
+      for (const chord of [...shortcuts, 'ControlOrMeta+Shift+/', 'ControlOrMeta+y', 'Escape'])
+        expect([platform, chord, forwarded(chord, platform)]).toEqual([platform, chord, true]);
+      for (const chord of ['Tab', 'Shift+Tab', 'a', 'Enter', 'ControlOrMeta+a'])
+        expect([platform, chord, forwarded(chord, platform)]).toEqual([platform, chord, false]);
+    }
+    // Back and Forward through a visitor's journey, each platform's own way.
+    expect(forwarded('Meta+[', 'darwin')).toBe(true);
+    expect(forwarded('Alt+ArrowLeft', 'linux')).toBe(true);
+    expect(forwarded('Alt+ArrowLeft', 'darwin')).toBe(false);
+  });
+
+  /** A page and a main process that note what each was sent, in order. */
+  function fakes(o: {
+    frameFocused: boolean;
+    kept?: boolean;
+    raiseFails?: string;
+    downFails?: string;
+    upFails?: string;
+    closed?: boolean;
+  }) {
+    const sent: string[] = [];
+    const told: WindowKey[][] = [];
+    const page = {
+      evaluate: async () => o.frameFocused,
+      isClosed: () => !!o.closed,
+      keyboard: {
+        press: async (text: string) => {
+          sent.push(`press ${text}`);
+        },
+        down: async (key: string) => {
+          if (o.downFails === key) throw new Error('Target page, context or browser has been closed');
+          sent.push(`down ${key}`);
+        },
+        up: async (key: string) => {
+          if (o.upFails === key) throw new Error('Target page, context or browser has been closed');
+          sent.push(`up ${key}`);
+        }
+      }
+    };
+    const raiseKeys = async (inputs: WindowKey[]) => {
+      told.push(inputs);
+      sent.push(`window ${inputs.map((i) => `${i.type} ${i.key}`).join(', ')}`);
+      if (o.raiseFails) throw new Error(o.raiseFails);
+      return !!o.kept;
+    };
+    return { sent, told, env: { page: page as never, platform: 'darwin' as const, raiseKeys } };
+  }
+
+  it('while a frame has the focus, puts the key down in its page before the window hears of it, and lets go after', async () => {
+    // The editor's reaction to a shortcut passed on (F6 moving to the next pane) must not change where the key goes.
+    const f6 = fakes({ frameFocused: true });
+    await pressChord(f6.env, parseChord('F6', 'darwin'));
+    expect(f6.sent).toEqual(['down F6', 'window keyDown F6, keyUp F6', 'up F6']);
+    const k = fakes({ frameFocused: true });
+    await pressChord(k.env, parseChord('ControlOrMeta+k', 'darwin'));
+    expect(k.sent).toEqual(['down ControlOrMeta', 'down k', 'window keyDown k, keyUp k', 'up k', 'up ControlOrMeta']);
+    expect(k.told).toEqual([windowKeys(parseChord('ControlOrMeta+k', 'darwin'), 'darwin')]);
+    const back = fakes({ frameFocused: true });
+    await pressChord(back.env, parseChord('Alt+ArrowLeft', 'darwin'));
+    expect(back.sent).toEqual(['down Alt', 'down ArrowLeft', 'window keyDown ArrowLeft, keyUp ArrowLeft', 'up ArrowLeft', 'up Alt']);
+  });
+
+  it('while the editor has the focus, tells the window first, which may keep the key from the editor', async () => {
+    const plain = fakes({ frameFocused: false });
+    await pressChord(plain.env, parseChord('ControlOrMeta+Shift+z', 'darwin'));
+    expect(plain.sent).toEqual(['window keyDown z, keyUp z', 'press ControlOrMeta+Shift+z']);
+    expect(plain.told).toEqual([windowKeys(parseChord('ControlOrMeta+Shift+z', 'darwin'), 'darwin')]);
+    expect(plain.told[0].map((i) => [i.type, i.meta, i.shift])).toEqual([
+      ['keyDown', true, true],
+      ['keyUp', true, true]
+    ]);
+    const kept = fakes({ frameFocused: false, kept: true });
+    await pressChord(kept.env, parseChord('F10', 'linux'));
+    expect(kept.sent).toEqual(['window keyDown F10, keyUp F10']);
+  });
+
+  it('sends each key once, and says when the page had it before the window could be told', async () => {
+    const before = fakes({ frameFocused: false, raiseFails: 'Target page, context or browser has been closed' });
+    await expect(pressChord(before.env, parseChord('F6', 'darwin'))).rejects.toThrow(/closed/);
+    expect(before.sent).toEqual(['window keyDown F6, keyUp F6']);
+    // The page took the key, then the window closed: never sent again, and said to have been partly sent.
+    const after = fakes({ frameFocused: true, raiseFails: '[window-closed] The editor window has closed.' });
+    const e = await pressChord(after.env, parseChord('Shift+F6', 'darwin')).then(
+      () => null,
+      (x: unknown) => x
+    );
+    expect(e).toBeInstanceOf(DriverError);
+    expect(errorInfo(e)).toMatchObject({ code: 'WINDOW_CLOSED', retryable: false, details: { dispatched: 'partial' } });
+    expect(after.sent).toEqual(['down Shift', 'down F6', 'window keyDown F6, keyUp F6', 'up F6', 'up Shift']);
+    const failed = fakes({ frameFocused: true, raiseFails: 'something else' });
+    const other = await pressChord(failed.env, parseChord('F6', 'darwin')).then(
+      () => null,
+      (x: unknown) => x
+    );
+    expect(errorInfo(other)).toMatchObject({ code: 'OP_FAILED', retryable: false, details: { dispatched: 'partial' } });
+    // The page refusing the key part-way: the window never hears of it, nothing is tried again, and every key asked for
+    // is let go (Playwright holds one from the moment it is asked for it).
+    const refused = fakes({ frameFocused: true, downFails: 'k', closed: true });
+    const cut = await pressChord(refused.env, parseChord('ControlOrMeta+k', 'darwin')).then(
+      () => null,
+      (x: unknown) => x
+    );
+    expect(errorInfo(cut)).toMatchObject({ code: 'WINDOW_CLOSED', retryable: false, details: { dispatched: 'partial' } });
+    expect(refused.sent).toEqual(['down ControlOrMeta', 'up k', 'up ControlOrMeta']);
+    // A key that could not be let go: the press is not said to be complete, and the rest are let go.
+    const stuck = fakes({ frameFocused: true, upFails: 'F6' });
+    const unreleased = await pressChord(stuck.env, parseChord('Shift+F6', 'darwin')).then(
+      () => null,
+      (x: unknown) => x
+    );
+    expect(errorInfo(unreleased)).toMatchObject({ code: 'OP_FAILED', retryable: false, details: { dispatched: 'partial' } });
+    expect(stuck.sent).toEqual(['down Shift', 'down F6', 'window keyDown F6, keyUp F6', 'up Shift']);
+    // Without a window to tell (no session), the key goes to the page alone.
+    const page = fakes({ frameFocused: true });
+    await pressChord({ page: page.env.page, platform: 'darwin' }, parseChord('Tab', 'darwin'));
+    expect(page.sent).toEqual(['press Tab']);
+  });
+
+  it('raises the window’s before-input-event as Electron does, reading whether a handler kept the key', () => {
+    const contents = Object.assign(new EventEmitter(), { isDestroyed: () => false });
+    const seen: [string, string, boolean, boolean][] = [];
+    contents.on('before-input-event', (e: { preventDefault: () => void; defaultPrevented: boolean; sender: unknown }, input: WindowKey) => {
+      if (input.key === 'F10' && input.type === 'keyDown') e.preventDefault();
+      // Keeping only the key's release keeps nothing from the page: its press has gone through.
+      if (input.key === 'F9' && input.type === 'keyUp') e.preventDefault();
+      seen.push([input.type, input.key, e.defaultPrevented, e.sender === contents]);
+    });
+    const w = { webContents: contents };
+    expect(raiseWindowKeys(w, windowKeys(parseChord('F10', 'linux'), 'linux'))).toBe(true);
+    expect(raiseWindowKeys(w, windowKeys(parseChord('F9', 'linux'), 'linux'))).toBe(false);
+    expect(raiseWindowKeys(w, windowKeys(parseChord('F6', 'linux'), 'linux'))).toBe(false);
+    expect(seen).toEqual([
+      ['keyDown', 'F10', true, true],
+      ['keyUp', 'F10', false, true],
+      ['keyDown', 'F9', false, true],
+      ['keyUp', 'F9', true, true],
+      ['keyDown', 'F6', false, true],
+      ['keyUp', 'F6', false, true]
+    ]);
+    // A window already gone hears nothing, and says so.
+    const gone = Object.assign(new EventEmitter(), { isDestroyed: () => true });
+    let heard = false;
+    gone.on('before-input-event', () => (heard = true));
+    expect(() => raiseWindowKeys({ webContents: gone }, windowKeys(parseChord('F6', 'linux'), 'linux'))).toThrow(/\[window-closed\]/);
+    expect(heard).toBe(false);
+    expect(() => raiseWindowKeys({}, windowKeys(parseChord('F6', 'linux'), 'linux'))).toThrow(/\[window-closed\]/);
   });
 });
 
