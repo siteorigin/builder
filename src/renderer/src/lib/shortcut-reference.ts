@@ -21,6 +21,7 @@ export type ShortcutId =
   | 'keyboardShortcuts'
   | 'appSettings'
   | 'askAi'
+  | 'captureScreenshot'
   | 'findReplace'
   | 'addTask'
   | 'toggleSidebar'
@@ -102,6 +103,8 @@ function referenceSource(platform: string, askAi: string): { title: string; rows
         { ...named('askAi', 'Edit with AI', [shortcutHint(askAi)]), ai: true },
         // The same key, pressed inside the AI column, hides it (#2895).
         { ...row('Hide AI, from inside it', [shortcutHint(askAi)]), ai: true },
+        // A region of the page on the canvas, attached to the AI message (#4538).
+        { ...named('captureScreenshot', 'Capture a screenshot for the AI', ['⇧⌘S']), ai: true },
         named('findReplace', 'Find and replace', ['⇧⌘F']),
         // Notes & tasks, open at a new task (#2890, #4154).
         named('addTask', 'Add a project task', ['⇧⌘T']),

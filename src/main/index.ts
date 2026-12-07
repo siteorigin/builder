@@ -176,6 +176,7 @@ import { chromePlatformArgs } from '@shared/chrome-platform';
 import { PastedImages } from './pasted-images';
 import { downloadUrlImages } from './url-images';
 import { readChosenTextFiles, TEXT_FILE_FILTERS } from './chat-text-files';
+import { captureChatScreenshot, readCaptureRequest, screenshotDataUrl } from './chat-screenshots';
 import { saveGeneratedFile } from './chat-downloads';
 import { atomicWrite } from './project/fsutil';
 import { endpointDiagnostics } from './project/agent-endpoints';
@@ -2662,6 +2663,38 @@ function registerIpc() {
       filters: TEXT_FILE_FILTERS
     });
     return r.canceled || !r.filePaths.length ? null : readChosenTextFiles(r.filePaths);
+  });
+  // A region of the editor window for an AI message (#4538), taken as the window shows it and kept in the project's
+  // private chat folder; only in the opening it was asked from, and never in a project open read-only.
+  handle('ai:captureScreenshot', async (raw: unknown, key?: unknown) => {
+    const session = controller.session;
+    if (typeof key !== 'string' || key !== controller.openingKey || !session || !win)
+      return { ok: false, message: 'The project changed, so the screenshot was not taken.' };
+    if (session.readOnly) return { ok: false, message: session.readOnly.reason };
+    const request = readCaptureRequest(raw);
+    if (!request) return { ok: false, message: 'The screenshot couldn’t be taken. Try again.' };
+    const contents = win.webContents;
+    const [width, height] = win.getContentSize();
+    return captureChatScreenshot(
+      {
+        zoomFactor: contents.getZoomFactor(),
+        size: { width, height },
+        capture: (rect) => contents.capturePage(rect, { stayHidden: true })
+      },
+      request,
+      (...parts) => session.local(...parts),
+      {
+        still: () => controller.openingKey === key && controller.session === session && !session.readOnly && !contents.isDestroyed(),
+        own: (fn) => session.whileOwner(fn)
+      }
+    );
+  });
+  // A screenshot's picture for its chip and preview, in the opening it was asked from. Reading changes nothing, so a
+  // project open read-only shows its conversations' screenshots too.
+  handle('ai:screenshot', async (raw: unknown, key?: unknown) => {
+    const session = controller.session;
+    if (typeof key !== 'string' || key !== controller.openingKey || !session) return null;
+    return screenshotDataUrl((...parts) => session.local(...parts), raw);
   });
   // A copy of a file a turn made (#1926), found by its conversation and ID, saved where the author chooses; only in the
   // opening it was asked from. Saving reads the project, so a read-only view can save one too.

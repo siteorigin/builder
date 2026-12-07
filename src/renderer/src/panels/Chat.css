@@ -1398,6 +1398,13 @@
     width: 14px;
     height: 14px;
   }
+  /* A canvas screenshot's picture (#4538): a region of a page, cropped to the chip's tile. */
+  .image-chip .screenshot-thumb {
+    height: 20px;
+    object-fit: cover;
+    object-position: top left;
+    flex: none;
+  }
   /* A document has no picture: a file glyph in the thumbnail's place. */
   .document-chip-icon {
     width: 16px;

@@ -1,3 +1,4 @@
+import { MAX_CHAT_SCREENSHOTS, readScreenshots, type ChatScreenshot } from '@shared/chat-screenshots';
 import type { ChatImageRef, ChatTextFile, LocalWorkspaceState } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import { documentFormat, documentTypeLabel } from '@shared/document-files';
@@ -93,13 +94,17 @@ export function unsentDrafts(
   openId: string | null | undefined,
   images: ChatImages = {},
   files: ChatTextFiles = {},
-  copies: Record<string, unknown> = {}
+  copies: Record<string, unknown> = {},
+  shots: ChatScreenshots = {}
 ): Array<{ id: string; text: string; images?: number }> {
   const saved = new Set(savedIds);
-  // A message with only images, text files or a copied component (#3476) attached so far is a draft too; `images`
-  // counts every attachment.
-  const ids = [...new Set([...Object.keys(drafts), ...Object.keys(images), ...Object.keys(files), ...Object.keys(copies)])];
-  const attached = (id: string) => imagesFor(images, id).length + textFilesFor(files, id).length + (Object.hasOwn(copies, id) ? 1 : 0);
+  // A message with only images, text files, a copied component (#3476) or canvas screenshots (#4538) attached so far is
+  // a draft too; `images` counts every attachment.
+  const ids = [
+    ...new Set([...Object.keys(drafts), ...Object.keys(images), ...Object.keys(files), ...Object.keys(copies), ...Object.keys(shots)])
+  ];
+  const attached = (id: string) =>
+    imagesFor(images, id).length + textFilesFor(files, id).length + (Object.hasOwn(copies, id) ? 1 : 0) + screenshotsFor(shots, id).length;
   return ids
     .filter((id) => id !== openId && !saved.has(id) && (draftFor(drafts, id).trim() || attached(id)))
     .map((id) => ({ id, text: draftFor(drafts, id), ...(attached(id) ? { images: attached(id) } : {}) }));
@@ -137,11 +142,17 @@ export function restorePlan(
   savedIds: string[],
   drafts: ChatDrafts,
   images: ChatImages = {},
-  files: ChatTextFiles = {}
+  files: ChatTextFiles = {},
+  shots: ChatScreenshots = {}
 ): RestorePlan {
   if (!remembered || remembered === activeId) return { kind: 'active' };
   if (savedIds.includes(remembered)) return { kind: 'open', id: remembered };
-  if (draftFor(drafts, remembered) || imagesFor(images, remembered).length || textFilesFor(files, remembered).length)
+  if (
+    draftFor(drafts, remembered) ||
+    imagesFor(images, remembered).length ||
+    textFilesFor(files, remembered).length ||
+    screenshotsFor(shots, remembered).length
+  )
     return { kind: 'fresh', from: remembered };
   return { kind: 'active' };
 }
@@ -154,6 +165,8 @@ export interface ChatPersistState {
   images?: ChatImages;
   /** The text files attached to those drafts (#1925). */
   files?: ChatTextFiles;
+  /** The canvas screenshots attached to those drafts (#4538). */
+  shots?: ChatScreenshots;
   conversationId: string | null;
   /** The conversations allowed to change the whole site (#1412). */
   grants?: Record<string, true>;
@@ -169,6 +182,7 @@ export function chatStatePatch(prev: ChatPersistState, next: ChatPersistState): 
   if (next.drafts !== prev.drafts) patch.chatDrafts = next.drafts;
   if (next.images && next.images !== prev.images) patch.chatImages = next.images;
   if (next.files && next.files !== prev.files) patch.chatTextFiles = next.files;
+  if (next.shots && next.shots !== prev.shots) patch.chatScreenshots = next.shots;
   if (next.conversationId && next.conversationId !== prev.conversationId) patch.chatConversation = next.conversationId;
   if (next.grants && next.grants !== prev.grants) patch.chatSiteGrants = next.grants;
   return Object.keys(patch).length ? { key: next.key, patch } : null;
@@ -414,6 +428,71 @@ export function cleanTextFiles(raw: unknown): ChatTextFiles {
     if (!/^c_[a-z0-9]+$/.test(id) || !Array.isArray(list)) continue;
     const clean: ChatTextFile[] = [];
     for (const f of list.map(readTextFile)) if (f && !clean.some((x) => x.id === f.id) && clean.length < MAX_TEXT_FILES) clean.push(f);
+    if (clean.length) out[id] = clean;
+  }
+  return out;
+}
+
+/**
+ * Canvas screenshots attached to unsent messages (#4538), one list per conversation like the drafts they go with, in
+ * the order attached. Only what each shows is kept here: its picture is in the project's private chat folder.
+ */
+export type ChatScreenshots = Record<string, ChatScreenshot[]>;
+
+const NO_SHOTS: ChatScreenshot[] = Object.freeze([]) as unknown as ChatScreenshot[];
+
+/** The screenshots attached to a conversation's unsent message: none when it has none. */
+export function screenshotsFor(shots: ChatScreenshots | undefined, conversationId: string | null | undefined): ChatScreenshot[] {
+  return (shots && conversationId && Object.hasOwn(shots, conversationId) && shots[conversationId]) || NO_SHOTS;
+}
+
+const sameShots = (a: readonly ChatScreenshot[], b: readonly ChatScreenshot[]) =>
+  a.length === b.length && a.every((s, i) => s.id === b[i].id);
+
+/** The screenshots with one conversation's list replaced. An empty list removes its entry; no change returns the same object. */
+export function withScreenshots(shots: ChatScreenshots, conversationId: string, list: readonly ChatScreenshot[]): ChatScreenshots {
+  if (sameShots(screenshotsFor(shots, conversationId), list)) return shots;
+  const next = { ...shots };
+  if (list.length) next[conversationId] = [...list];
+  else delete next[conversationId];
+  return next;
+}
+
+/** A screenshot attached to a conversation's unsent message, after the others; `full` when it already carries a message's worth. */
+export function attachScreenshot(
+  shots: ChatScreenshots,
+  conversationId: string,
+  shot: ChatScreenshot
+): { shots: ChatScreenshots; outcome: 'added' | 'full' } {
+  const held = screenshotsFor(shots, conversationId);
+  if (held.some((s) => s.id === shot.id)) return { shots, outcome: 'added' };
+  if (held.length >= MAX_CHAT_SCREENSHOTS) return { shots, outcome: 'full' };
+  return { shots: withScreenshots(shots, conversationId, [...held, shot]), outcome: 'added' };
+}
+
+/** The screenshots with one conversation's list moved to another, as its draft moves (see moveDraft). */
+export function moveScreenshots(shots: ChatScreenshots, from: string, to: string): ChatScreenshots {
+  if (from === to || !screenshotsFor(shots, from).length) return shots;
+  return withScreenshots(withScreenshots(shots, to, screenshotsFor(shots, from)), from, []);
+}
+
+/** Clear a sent message's screenshots from its conversation: those it carried went with it; any captured since stay. */
+export function afterSendScreenshots(shots: ChatScreenshots, conversationId: string, sentIds: readonly string[]): ChatScreenshots {
+  const sent = new Set(sentIds);
+  return withScreenshots(
+    shots,
+    conversationId,
+    screenshotsFor(shots, conversationId).filter((s) => !sent.has(s.id))
+  );
+}
+
+/** Screenshots read from a workspace file: ones the editor made, each once, at most a message's worth, keyed by a conversation ID. */
+export function cleanScreenshots(raw: unknown): ChatScreenshots {
+  const out: ChatScreenshots = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [id, list] of Object.entries(raw)) {
+    if (!/^c_[a-z0-9]+$/.test(id)) continue;
+    const clean = readScreenshots(list);
     if (clean.length) out[id] = clean;
   }
   return out;

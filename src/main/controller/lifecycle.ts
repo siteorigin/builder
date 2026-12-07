@@ -6,6 +6,7 @@
  * fixed order before its lock goes. Conflicts and saved copies, duplicates, the project's packages and website tools,
  * and the workspace state kept for each opening are here too, since each is held to the opening it began in.
  */
+import { pruneChatScreenshots } from '../chat-screenshots';
 import { app, dialog, type OpenDialogOptions } from 'electron';
 import { firstStepsStart } from '@shared/first-steps';
 import { sampleFixtures } from '@pipeline/sample-content';
@@ -171,6 +172,12 @@ import {
 import { defaultProjectsFolder, type CreateResult, type OpenResult } from './support';
 import { NEITHER_ZIP, wordpressStart } from '../wordpress-start';
 import { websiteStart } from '../website-start';
+
+/**
+ * Openings whose saved workspace state could not be read, and so stands in as none: their unsent messages' screenshots
+ * are unknown, so none are removed as unnamed (#4538).
+ */
+const workspaceUnread = new WeakSet<ProjectSession>();
 
 const INSTANCE_ID = randomUUID();
 
@@ -1844,11 +1851,21 @@ export class ProjectLifecycle {
       // Workspace layout and recents are conveniences: a broken file or a failed save never blocks opening.
       let workspace: LocalWorkspaceState = {};
       try {
-        // Only an object is saved state: anything else in the file (`null`, a list) is read as none.
-        const saved: unknown = JSON.parse((await readIfExists(session.local('workspace.json'))) ?? '{}');
+        // Only an object is saved state: anything else in the file (`null`, a list) is read as none. A file that is
+        // there but can't be read (EACCES, EISDIR) is none too, and unread: only a missing one is no saved state.
+        const text = await fs.readFile(session.local('workspace.json'), 'utf8').then(
+          (t) => (perf.count('files.read'), t),
+          (e: NodeJS.ErrnoException) => {
+            if (e?.code === 'ENOENT') return '{}';
+            throw e;
+          }
+        );
+        const saved: unknown = JSON.parse(text);
         if (saved && typeof saved === 'object' && !Array.isArray(saved)) workspace = saved as LocalWorkspaceState;
+        else workspaceUnread.add(session);
       } catch {
         workspace = {};
+        workspaceUnread.add(session);
       }
       // How its sources last synced (#1859), read now so its first snapshot says so.
       const read = await readSourceSyncStatus(session.local(SOURCE_SYNC_FILE));
@@ -2132,6 +2149,17 @@ export class ProjectLifecycle {
     this.locatedChecks.clear();
     this.localDirty = false;
     session.keepSamples(workspace.keptSampleContent, workspace.sampleFixtures);
+    // Canvas screenshots no conversation or unsent message names any more go (#4538): those removed before they were
+    // sent, and those of deleted conversations. Never in a project open read-only, which must stay untouched, and none
+    // when the unsent messages could not be read.
+    if (!session.readOnly)
+      void pruneChatScreenshots(
+        (...parts) => session.local(...parts),
+        workspaceUnread.has(session) ? null : (workspace.chatScreenshots ?? {}),
+        {
+          own: (fn) => session.whileOwner(fn)
+        }
+      ).catch(() => undefined);
     // A live session belongs to the opening it was started in, never the next one (closing has already ended it).
     if (this.context.live.running) void this.context.live.end();
     // A project of this computer's is open now: the editor shows it, not another computer's (#766).
@@ -4643,7 +4671,7 @@ export class ProjectLifecycle {
    */
   forgetConversation(id: string, key: string): () => void {
     if (!this.context.session || !key || this.workspaceKey !== key) return () => undefined;
-    const { chatDrafts, chatImages, chatTextFiles, chatConversation, chatSiteGrants } = this.localState;
+    const { chatDrafts, chatImages, chatTextFiles, chatScreenshots, chatConversation, chatSiteGrants } = this.localState;
     const patch: LocalWorkspaceState = {};
     const back: LocalWorkspaceState = {};
     if (chatDrafts && Object.hasOwn(chatDrafts, id)) {
@@ -4657,6 +4685,10 @@ export class ProjectLifecycle {
     if (chatTextFiles && Object.hasOwn(chatTextFiles, id)) {
       patch.chatTextFiles = Object.fromEntries(Object.entries(chatTextFiles).filter(([k]) => k !== id));
       back.chatTextFiles = { [id]: chatTextFiles[id] };
+    }
+    if (chatScreenshots && Object.hasOwn(chatScreenshots, id)) {
+      patch.chatScreenshots = Object.fromEntries(Object.entries(chatScreenshots).filter(([k]) => k !== id));
+      back.chatScreenshots = { [id]: chatScreenshots[id] };
     }
     if (chatSiteGrants && Object.hasOwn(chatSiteGrants, id)) {
       patch.chatSiteGrants = Object.fromEntries(Object.entries(chatSiteGrants).filter(([k]) => k !== id)) as Record<string, true>;
@@ -4674,6 +4706,7 @@ export class ProjectLifecycle {
           ...(back.chatDrafts ? { chatDrafts: { ...now.chatDrafts, ...back.chatDrafts } } : {}),
           ...(back.chatImages ? { chatImages: { ...now.chatImages, ...back.chatImages } } : {}),
           ...(back.chatTextFiles ? { chatTextFiles: { ...now.chatTextFiles, ...back.chatTextFiles } } : {}),
+          ...(back.chatScreenshots ? { chatScreenshots: { ...now.chatScreenshots, ...back.chatScreenshots } } : {}),
           ...(back.chatSiteGrants ? { chatSiteGrants: { ...now.chatSiteGrants, ...back.chatSiteGrants } } : {}),
           // Only while no other conversation has been opened since.
           ...(back.chatConversation && now.chatConversation === undefined ? { chatConversation: back.chatConversation } : {})

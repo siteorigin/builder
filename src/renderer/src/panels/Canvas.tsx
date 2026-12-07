@@ -1,4 +1,5 @@
 import './Canvas.css';
+import { registerCanvasSurface } from '../lib/canvas-capture';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { canvasFoot } from '../lib/canvas-foot';
 import { createPortal } from 'react-dom';
@@ -1019,6 +1020,42 @@ export function Canvas() {
   /** What the frame of the current session shows, as it last reported (null before it reported a page). */
   const viewNow = () => (frameView.current.session === session ? frameView.current.view : null);
   const post = (type: string, payload: unknown = {}) => postToFrame(frameRef.current, origin, session, type, payload, viewNow());
+  /**
+   * What a canvas screenshot for the AI reads of the canvas (#4538): the page's frame, the part of the window the page
+   * shows in, and how far the page is scrolled, as the page says when asked (nothing, if it hasn't said within half a
+   * second). The latest render's `post` asks it, so it asks the page the frame shows now.
+   */
+  const postNow = useRef(post);
+  postNow.current = post;
+  useEffect(
+    () =>
+      registerCanvasSurface({
+        frame: () => frameRef.current,
+        // Its client area: never the scroll view's own scrollbars.
+        view: () => {
+          const el = scrollRef.current;
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return new DOMRect(r.x + el.clientLeft, r.y + el.clientTop, el.clientWidth, el.clientHeight);
+        },
+        scroll: () =>
+          new Promise((resolve) => {
+            const requestId = Math.random().toString(36).slice(2);
+            const timer = setTimeout(() => {
+              measureWaiters.current.delete(requestId);
+              resolve(null);
+            }, 500);
+            measureWaiters.current.set(requestId, (raw) => {
+              measureWaiters.current.delete(requestId);
+              clearTimeout(timer);
+              const at = (raw as { scroll?: unknown } | null)?.scroll;
+              resolve(Array.isArray(at) && typeof at[0] === 'number' && typeof at[1] === 'number' ? { x: at[0], y: at[1] } : null);
+            });
+            postNow.current('pointAt', { requestId, x: 0, y: 0 });
+          })
+      }),
+    []
+  );
 
   /**
    * The page said it is ready under the picture kept of it (#1766): it takes the picture's place once its first screen

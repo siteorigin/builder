@@ -33,6 +33,9 @@ export type ToolSelection = 'all' | 'intelligent';
 export interface ModelImage {
   mediaType: 'image/jpeg' | 'image/png';
   data: string;
+  /** Its size in pixels, when known: what it costs the request is counted from it (budget.ts). */
+  width?: number;
+  height?: number;
 }
 
 /**
@@ -65,8 +68,11 @@ export interface ToolCall {
 }
 
 export type CanonicalItem =
-  /** `image`: a picture the message shows beside its text (#4261), for a model that can see it; refused by one that can't. */
-  | { kind: 'user'; text: string; image?: ModelImage }
+  /**
+   * `images`: the pictures the message shows beside its text, in order (#4261, #4538), for a model that can see them;
+   * refused by one that can't.
+   */
+  | { kind: 'user'; text: string; images?: ModelImage[] }
   | { kind: 'assistant'; text: string; toolCalls: ToolCall[]; providerData?: unknown }
   | { kind: 'tool_result'; callId: string; name: string; content: string; isError?: boolean; image?: ToolImage };
 

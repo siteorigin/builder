@@ -5,16 +5,20 @@
 import { turnQuestions, type AppSettings, type ChatContext, type ChatMessage, type ProviderId, type ProviderStatus } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import { filesBytes, MAX_TEXT_FILES, MAX_TEXT_MESSAGE_BYTES } from '@shared/chat-text-files';
+import { MAX_CHAT_SCREENSHOTS } from '@shared/chat-screenshots';
 import {
   draftFor,
   imagesFor,
   MAX_CHAT_IMAGES,
+  screenshotsFor,
   textFilesFor,
   withDraft,
   withImages,
+  withScreenshots,
   withTextFiles,
   type ChatDrafts,
   type ChatImages,
+  type ChatScreenshots,
   type ChatTextFiles
 } from './chatDrafts';
 import { checksOf, continueContext } from './result';
@@ -140,8 +144,10 @@ export function queuedTarget(ctx: ChatContext): string {
   const parts = [ask ? 'Question' : 'Edit', about].filter(Boolean);
   const images = ctx.assetIds?.length ?? 0;
   const files = ctx.textFiles?.length ?? 0;
+  const shots = ctx.screenshots?.length ?? 0;
   if (images) parts.push(images === 1 ? '1 image' : `${images} images`);
   if (files) parts.push(files === 1 ? '1 text file' : `${files} text files`);
+  if (shots) parts.push(shots === 1 ? '1 screenshot' : `${shots} screenshots`);
   return parts.join(' · ');
 }
 
@@ -185,16 +191,17 @@ export function queuedContext(
 }
 
 /** The keyed lists each queued message adds to the draft that is saved, by the queue they were worked out for. */
-const keptMemo = new WeakMap<
-  ChatQueue,
-  { drafts: ChatDrafts; images: ChatImages; files: ChatTextFiles; out: { drafts: ChatDrafts; images: ChatImages; files: ChatTextFiles } }
->();
+type KeptLists = { drafts: ChatDrafts; images: ChatImages; files: ChatTextFiles; shots: ChatScreenshots };
+const keptMemo = new WeakMap<ChatQueue, KeptLists & { out: KeptLists }>();
+
+/** No screenshots, the same object each time, so a caller without them still meets the memo. */
+const NO_SHOTS: ChatScreenshots = {};
 
 /**
  * The unsent messages as they are saved with the opening: each conversation's draft with its queued message (this
  * opening's) put back in front of it, so a queued message closed or reloaded before it was sent comes back in the box
  * rather than being lost. Its images and text files come back with it while one message can carry them all; otherwise
- * the draft keeps its own and only the queued words come back. It comes back as a draft, with the composer's own mode
+ * the draft keeps its own and only the queued words come back. Its screenshots likewise, on their own count. It comes back as a draft, with the composer's own mode
  * and target. Unchanged lists are the same objects.
  */
 export function keptWithQueue(
@@ -202,15 +209,17 @@ export function keptWithQueue(
   images: ChatImages,
   files: ChatTextFiles,
   queue: ChatQueue,
-  workspaceKey: string | null | undefined
-): { drafts: ChatDrafts; images: ChatImages; files: ChatTextFiles } {
+  workspaceKey: string | null | undefined,
+  shots: ChatScreenshots = NO_SHOTS
+): KeptLists {
   const kept = Object.values(queue).filter((q) => q.workspaceKey === workspaceKey);
-  if (!kept.length) return { drafts, images, files };
+  if (!kept.length) return { drafts, images, files, shots };
   const memo = keptMemo.get(queue);
-  if (memo && memo.drafts === drafts && memo.images === images && memo.files === files) return memo.out;
+  if (memo && memo.drafts === drafts && memo.images === images && memo.files === files && memo.shots === shots) return memo.out;
   let d = drafts;
   let i = images;
   let f = files;
+  let sh = shots;
   for (const q of kept) {
     const id = q.conversationId;
     const typed = draftFor(d, id);
@@ -219,13 +228,18 @@ export function keptWithQueue(
     const allIds = [...ids, ...imagesFor(i, id).filter((x) => !ids.includes(x))];
     const own = q.context.textFiles ?? [];
     const allFiles = [...own, ...textFilesFor(f, id).filter((x) => !own.some((o) => o.id === x.id))];
+    const ownShots = q.context.screenshots ?? [];
+    const allShots = [...ownShots, ...screenshotsFor(sh, id).filter((x) => !ownShots.some((o) => o.id === x.id))];
     // Nothing the draft holds is ever dropped to make room.
     if (allIds.length <= MAX_CHAT_IMAGES && allFiles.length <= MAX_TEXT_FILES && filesBytes(allFiles) <= MAX_TEXT_MESSAGE_BYTES) {
       i = withImages(i, id, allIds);
       f = withTextFiles(f, id, allFiles);
     }
+    // Screenshots come back whenever they fit themselves (#4538): their pictures are kept only while a message or a
+    // draft names them, so they never wait on the images' or files' room.
+    if (allShots.length <= MAX_CHAT_SCREENSHOTS) sh = withScreenshots(sh, id, allShots);
   }
-  const out = { drafts: d, images: i, files: f };
-  keptMemo.set(queue, { drafts, images, files, out });
+  const out = { drafts: d, images: i, files: f, shots: sh };
+  keptMemo.set(queue, { drafts, images, files, shots, out });
   return out;
 }

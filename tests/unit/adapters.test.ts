@@ -1214,7 +1214,7 @@ describe('a picture in a request of its own (#4261)', () => {
             tools: [],
             items: [
               { kind: 'user', text: 'Earlier words.' },
-              { kind: 'user', text: INSTRUCTION, image: PNG }
+              { kind: 'user', text: INSTRUCTION, images: [PNG] }
             ]
           }),
           new AbortController().signal
@@ -1296,7 +1296,7 @@ describe('a picture in a request of its own (#4261)', () => {
       const ctl = new AbortController();
       const events: ModelEvent[] = [];
       for await (const ev of adapter.streamTurn(
-        { model, system: '', items: [{ kind: 'user', text: INSTRUCTION, image: PNG }], tools: [], maxOutputTokens: 4096, once: true },
+        { model, system: '', items: [{ kind: 'user', text: INSTRUCTION, images: [PNG] }], tools: [], maxOutputTokens: 4096, once: true },
         ctl.signal
       )) {
         events.push(ev);

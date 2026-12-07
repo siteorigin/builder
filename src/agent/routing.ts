@@ -71,6 +71,8 @@ export interface RouteFacts {
   continuesLowerTier: boolean;
   /** Characters of text files attached to the message. */
   attachedChars: number;
+  /** The message shows canvas screenshots (#4538), which only a model that sees pictures can read. */
+  pictures: boolean;
 }
 
 /** Why the request starts where it does, for tests and learning mode. */
@@ -90,7 +92,8 @@ export const SMALL_ATTACHED_CHARS = 4000;
 
 /**
  * The tier a request starts on, and where it may escalate. Whole-site work, building or rebuilding a component, code,
- * and carrying on what a lower tier left undone go to the frontier model when there is one; a bounded edit of a
+ * carrying on what a lower tier left undone, and a request that shows canvas screenshots (#4538) go to the frontier
+ * model when there is one; a bounded edit of a
  * selection goes to the fine-tuned local model first; anything else to the free hosted tier. A tier that is not
  * available gives way to the next in that order. An edit that starts below the frontier may escalate to it (or, from
  * the local model with no frontier, to the free tier); a question never escalates, since it changes nothing to retry.
@@ -111,7 +114,8 @@ export function chooseRoute(facts: RouteFacts, options: RouteOptions): Route | n
             : facts.reach === 'selection'
               ? 'selection'
               : 'page';
-  const complex = reason === 'whole-site' || reason === 'build' || reason === 'code' || reason === 'continue';
+  // Screenshots go to the frontier model first (#4538): the fine-tuned tiers read text only.
+  const complex = reason === 'whole-site' || reason === 'build' || reason === 'code' || reason === 'continue' || facts.pictures;
   const small = facts.reach === 'selection' && facts.selections <= SMALL_SELECTIONS && facts.attachedChars <= SMALL_ATTACHED_CHARS;
   const order: AiTier[] = complex
     ? ['frontier', 'hosted', 'local']
@@ -156,6 +160,7 @@ export function routeFacts(context: ChatContext | undefined, opts: { codeCompone
     build: context?.task === 'component' || context?.task === 'rebuild',
     code: opts.codeComponent,
     continuesLowerTier: opts.continuesLowerTier,
-    attachedChars
+    attachedChars,
+    pictures: Array.isArray(context?.screenshots) && context.screenshots.length > 0
   };
 }

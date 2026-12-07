@@ -163,6 +163,8 @@ import { rebuildBrief, rebuildCheckFindings, rebuildCheckSteps, type RebuildBrie
 import { rebuildRefusal } from '@shared/theme-rebuild';
 import { themeDefinition } from '@engine/install';
 import { attachedFileChars, attachedFileMap, attachedFilesContext, messageTextFiles } from './attached-files';
+import { messageScreenshots, replayedScreenshots, screenshotImages, screenshotsContext } from './screenshots';
+import { readScreenshots } from '@shared/chat-screenshots';
 import { checkTextFiles } from '@shared/chat-text-files';
 import {
   compactProjectSummary,
@@ -547,6 +549,7 @@ export class Orchestrator extends ConversationStore {
         context.template ||
         context.task ||
         context.assetIds?.length ||
+        context.screenshots !== undefined ||
         context.mentions !== undefined ||
         context.copiedComponent !== undefined)
     )
@@ -780,6 +783,11 @@ export class Orchestrator extends ConversationStore {
     // So are its text files (#1925): each a whole, readable text file, within what a message carries.
     const texts = checkTextFiles(context.textFiles);
     if ('error' in texts) return { ok: false, message: texts.error };
+    // And its canvas screenshots (#4538): each one the editor captured, at most as many as a message carries. Their
+    // pictures are read from the project's private folder when the run starts.
+    const screenshots = readScreenshots(context.screenshots);
+    if (context.screenshots !== undefined && (!Array.isArray(context.screenshots) || screenshots.length !== context.screenshots.length))
+      return { ok: false, message: 'Your message could not be read. Try sending it again.' };
     const runId = newId('run');
     // The request keeps the IDs it was checked with, so "Continue" and "Edit and try again" carry the same images.
     const stored = structuredClone(context);
@@ -788,6 +796,8 @@ export class Orchestrator extends ConversationStore {
     // And the files as checked: their text is kept with the request alone, in the project's private conversation.
     if (texts.files.length) stored.textFiles = texts.files;
     else delete stored.textFiles;
+    if (screenshots.length) stored.screenshots = screenshots;
+    else delete stored.screenshots;
     if (mentions?.length) stored.mentions = mentions;
     else delete stored.mentions;
     if (copiedComponent) stored.copiedComponent = copiedComponent;
@@ -822,6 +832,18 @@ export class Orchestrator extends ConversationStore {
     const request = prior?.text;
     // A Create component request goes on building a component, however many times it is told to continue.
     const requestTask = prior?.context?.task === 'component' ? ('component' as const) : undefined;
+    // A typed "continue" that attached no screenshots and carries an unfinished turn on (as the run decides: an edit,
+    // after a turn `canCarryOn`) brings that turn's request's screenshots (#4538), as the result card's Continue sends
+    // them again: the model sees them once more, and routing sends it where they can be seen. Anything else that says
+    // "continue" is a request of its own, with what it attached.
+    if (!delegation && !screenshots.length && context.mode !== 'ask' && CONTINUE.test(userMsg.text)) {
+      const turnAt = earlier.findLastIndex((m) => m.role === 'assistant');
+      const asked = turnAt > 0 ? earlier[turnAt - 1] : undefined;
+      if (asked?.role === 'user' && canCarryOn(turnState(earlier[turnAt], session.historyInfo()))) {
+        const carried = messageScreenshots(asked);
+        if (carried.length) stored.screenshots = carried;
+      }
+    }
     // Make it my own (#3478) is never carried on: told to continue, it would run as an ordinary request with its words.
     // Nor is "continue" sent as a Make it my own request itself (an old card's Continue): it would start a second design.
     const rebuiltPrior =
@@ -1964,6 +1986,14 @@ export class Orchestrator extends ConversationStore {
     const requestFiles = messageTextFiles(userMsg);
     const attachedFiles = attachedFileMap([...earlier, userMsg]);
     /**
+     * The canvas screenshots this request attached (#4538), shown to the model beside its words throughout the run;
+     * later requests hear only what they showed.
+     */
+    const requestShots = messageScreenshots(userMsg);
+    const shots = requestShots.length
+      ? await screenshotImages((...parts) => session.local(...parts), requestShots)
+      : { images: [], shown: new Set<string>() };
+    /**
      * The web pages this run may read (#3270): those the author's own words name, in this request (or the one a
      * "Continue" carries on), in an earlier one, or in an answer they typed. Never a pinned note's words, a choice the
      * model wrote, or a collaborator's request, whose run never reaches the web from the host's computer.
@@ -2169,7 +2199,7 @@ export class Orchestrator extends ConversationStore {
         if (!h || typeof h !== 'object') continue;
         if (h.role === 'user') {
           // A transcript is read back from disk: only text is replayed, never anything else a malformed one holds.
-          const said = withAttachments(typeof h.text === 'string' ? h.text : '', h.images, messageTextFiles(h));
+          const said = withAttachments(typeof h.text === 'string' ? h.text : '', h.images, messageTextFiles(h), replayedScreenshots(h));
           if (said) items.push({ kind: 'user', text: said });
         } else {
           // Questions asked during an earlier request, and their answers, are replayed in the order they were said.
@@ -2380,6 +2410,8 @@ export class Orchestrator extends ConversationStore {
             : {}),
           // The text files the user attached as source copy (#1925): each whole, or its start, within the window's room.
           ...(requestFiles.length ? { attachedFiles: attachedFilesContext(requestFiles, fileChars) } : {}),
+          // The canvas screenshots the user captured (#4538): what each was taken of, beside the pictures themselves.
+          ...(requestShots.length ? { screenshots: screenshotsContext(requestShots, shots.shown) } : {}),
           // A constrained edit run without code has no code tool to steer away from; a question may still be about code.
           ...(constrainedJson && !ask && !codeEnabled
             ? {}
@@ -2438,7 +2470,11 @@ export class Orchestrator extends ConversationStore {
         slotDetails ? undefined : withoutSlotInfo,
         indent
       ).replace(/<\/editor_context\b/gi, '\\u003c/editor_context')}\n</editor_context>`;
-    const requestItem: Extract<CanonicalItem, { kind: 'user' }> = { kind: 'user', text: requestMessage() };
+    const requestItem: Extract<CanonicalItem, { kind: 'user' }> = {
+      kind: 'user',
+      text: requestMessage(),
+      ...(shots.images.length ? { images: shots.images } : {})
+    };
     /** Whether the request's context names what Undo and Redo would step: only once the run is offered them. */
     let historyShown = current.tools.some((t) => t.name === 'step_history');
     /** How many groups the model had opened when the request's context was last written, and the step that first had them. */

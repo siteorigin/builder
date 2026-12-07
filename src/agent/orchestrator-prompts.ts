@@ -132,10 +132,14 @@ export function savedImages(raw: unknown): ChatImageRef[] {
   return Array.isArray(raw) ? raw.filter((i): i is ChatImageRef => !!i && typeof i.assetId === 'string' && typeof i.name === 'string') : [];
 }
 
-/** An earlier request as the model hears it again: its words, then the images, documents and text files it attached. */
-export function withAttachments(text: string, raw: unknown, files: ChatTextFile[] = []): string {
+/**
+ * An earlier request as the model hears it again: its words, then the images, documents and text files it attached,
+ * then what each of its canvas screenshots showed (#4538), never the pictures.
+ */
+export function withAttachments(text: string, raw: unknown, files: ChatTextFile[] = [], screenshots: string[] = []): string {
   const named = [...savedImages(raw).map(imageLabel), ...files.map(attachedFileLabel)];
-  return named.length ? `${text}\n(Attached ${named.join(', ')})` : text;
+  const said = named.length ? `${text}\n(Attached ${named.join(', ')})` : text;
+  return screenshots.length ? `${said}\n${screenshots.join('\n')}` : said;
 }
 
 /** What a question tool hears when the user stops the request instead of answering. */
