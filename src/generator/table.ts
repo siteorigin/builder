@@ -306,8 +306,9 @@ export const TABLE_SVELTE = String.raw`<script>
 		:where(.so-table__scroll--pinned) .so-table__cell:where(:first-child):dir(rtl)::after {
 			--so-table-shade-to: left;
 		}
-		/* The start's shade comes in over the first 1.5em the table scrolls from its start, and the end's goes over the
-		   last 1.5em before its end; over each half of the way when the table is less than 3em too wide, so a table a
+		/* The start's shade comes in over the first quarter em the table scrolls from its start (whose first column has
+		   no padding there, so its words are cut at once), and the end's goes over the last half em before its end (the
+		   last column's own padding); over each half of the way when the table is less than that too wide, so a table a
 		   few pixels too wide is shaded as clearly as a far wider one. */
 		@supports (animation-timeline: scroll()) {
 			/* The region's own sideways scroll, by name: its shades and its cells' look it up as theirs. */
@@ -318,12 +319,12 @@ export const TABLE_SVELTE = String.raw`<script>
 			:where(.so-table__scroll--pinned) .so-table__cell:where(:first-child)::after {
 				animation: so-table-shade-in linear both;
 				animation-timeline: --so-table-scroll;
-				animation-range: 0 min(1.5em, 50%);
+				animation-range: 0 min(0.25em, 50%);
 			}
 			.so-table__scroll::after {
 				animation: so-table-shade-out linear both;
 				animation-timeline: --so-table-scroll;
-				animation-range: max(50%, calc(100% - 1.5em)) 100%;
+				animation-range: max(50%, calc(100% - 0.5em)) 100%;
 			}
 		}
 	}
