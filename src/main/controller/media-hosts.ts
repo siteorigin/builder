@@ -28,7 +28,7 @@ export class MediaHostCoordinator {
   private readonly context: ControllerContext;
 
   /** The connections and what is done with them: tests give a store and transport of their own. */
-  mediaHosts: MediaHosts = createMediaHosts({
+  hosts: MediaHosts = createMediaHosts({
     store: createMediaHostStore(() => join(app.getPath('userData'), MEDIA_HOST_CREDENTIALS_FILE))
   });
 
@@ -90,43 +90,43 @@ export class MediaHostCoordinator {
   /** The project closes: everything under way stops, and what discovery found for it goes. */
   closing(opening: string | null) {
     this.mediaHostCancel();
-    if (opening) this.mediaHosts.dropCandidates(opening);
+    if (opening) this.hosts.dropCandidates(opening);
   }
 
   /** The open project's connections. */
   async mediaHosts(opening: unknown): Promise<MediaHostList> {
     const at = this.at(opening);
     if ('message' in at) return at;
-    return this.mediaHosts.connections(at.owner);
+    return this.hosts.connections(at.owner);
   }
 
   mediaHostDiscover(request: unknown, opening: unknown): Promise<MediaHostDiscovered> {
     // A newer discovery replaces the one under way.
     this.mediaHostCancel('discover');
-    return this.run(opening, 'discover', true, (at, signal) => this.mediaHosts.discover(at.scope, request, signal));
+    return this.run(opening, 'discover', true, (at, signal) => this.hosts.discover(at.scope, request, signal));
   }
 
   mediaHostSave(request: unknown, opening: unknown): Promise<MediaHostSaved> {
     const draft = (request as { draft?: unknown } | null)?.draft;
     return this.run(opening, 'save', true, (at, signal) =>
-      this.mediaHosts.save(at.owner, at.scope, draft, signal, () => this.stillOpen(at.s, at.scope))
+      this.hosts.save(at.owner, at.scope, draft, signal, () => this.stillOpen(at.s, at.scope))
     );
   }
 
   async mediaHostRemove(request: unknown, opening: unknown): Promise<{ ok: true } | Failure> {
     const at = this.at(opening, { write: true });
     if ('message' in at) return at;
-    return this.mediaHosts.remove(at.owner, (request as { id?: unknown } | null)?.id);
+    return this.hosts.remove(at.owner, (request as { id?: unknown } | null)?.id);
   }
 
   mediaHostList(request: unknown, opening: unknown): Promise<MediaHostListing> {
     const r = (request ?? {}) as { id?: unknown; folder?: unknown };
-    return this.run(opening, 'transfer', false, (at, signal) => this.mediaHosts.list(at.owner, r.id, r.folder ?? '', signal));
+    return this.run(opening, 'transfer', false, (at, signal) => this.hosts.list(at.owner, r.id, r.folder ?? '', signal));
   }
 
   mediaHostCreateFolder(request: unknown, opening: unknown): Promise<MediaHostChange> {
     const r = (request ?? {}) as { id?: unknown; folder?: unknown; name?: unknown };
-    return this.run(opening, 'transfer', true, (at, signal) => this.mediaHosts.createFolder(at.owner, r.id, r.folder ?? '', r.name, signal));
+    return this.run(opening, 'transfer', true, (at, signal) => this.hosts.createFolder(at.owner, r.id, r.folder ?? '', r.name, signal));
   }
 
   /** Upload the files at `paths` (dropped on the editor), or those the author chooses when none are given. */
@@ -141,7 +141,7 @@ export class MediaHostCoordinator {
       }
       if (Array.isArray(paths) && paths.length > MEDIA_HOST_MAX_UPLOADS)
         return { ok: false, message: `Upload at most ${MEDIA_HOST_MAX_UPLOADS} files at a time. ${paths.length} were chosen.` };
-      return this.mediaHosts.upload(at.owner, r.id, r.folder ?? '', paths, signal);
+      return this.hosts.upload(at.owner, r.id, r.folder ?? '', paths, signal);
     });
   }
 
@@ -156,17 +156,17 @@ export class MediaHostCoordinator {
         if (!this.stillOpen(at.s, at.scope)) return { ok: false, message: 'The project was closed.', canceled: true };
         path = chosen[0];
       }
-      return this.mediaHosts.replace(at.owner, r.id, r.key, path, signal);
+      return this.hosts.replace(at.owner, r.id, r.key, path, signal);
     });
   }
 
   mediaHostRename(request: unknown, opening: unknown): Promise<MediaHostChange> {
     const r = (request ?? {}) as { id?: unknown; key?: unknown; name?: unknown };
-    return this.run(opening, 'transfer', true, (at, signal) => this.mediaHosts.rename(at.owner, r.id, r.key, r.name, signal));
+    return this.run(opening, 'transfer', true, (at, signal) => this.hosts.rename(at.owner, r.id, r.key, r.name, signal));
   }
 
   mediaHostDelete(request: unknown, opening: unknown): Promise<MediaHostChange> {
     const r = (request ?? {}) as { id?: unknown; key?: unknown };
-    return this.run(opening, 'transfer', true, (at, signal) => this.mediaHosts.delete(at.owner, r.id, r.key, signal));
+    return this.run(opening, 'transfer', true, (at, signal) => this.hosts.delete(at.owner, r.id, r.key, signal));
   }
 }

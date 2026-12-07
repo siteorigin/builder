@@ -417,7 +417,7 @@ export class HostingPublishing {
     return [
       ...(await this.hostingCredentials.values()),
       ...(await this.webServerCredentials.values()),
-      ...(await this.peers.media.mediaHosts.values())
+      ...(await this.peers.media.hosts.values())
     ];
   }
 
