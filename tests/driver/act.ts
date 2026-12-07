@@ -1859,26 +1859,44 @@ export async function pressChord(env: Pick<ActEnv, 'page' | 'platform' | 'raiseK
     if (!(await raiseKeys(inputs))) await page.keyboard.press(chord.text);
     return;
   }
+  // In the page first: a key the page has had part of is never sent again, and whatever stopped it is said to have
+  // been partly sent, so the session keeps what the app was like before it.
   const held: string[] = [];
+  let failed: { stage: 'page' | 'window' | 'release'; error: unknown } | null = null;
   try {
     for (const k of [...chord.modifiers, chord.key]) {
-      await page.keyboard.down(k);
+      // Playwright holds a key from the moment it is asked to press it: each one asked for is let go below.
       held.push(k);
+      await page.keyboard.down(k);
     }
+  } catch (error) {
+    failed = { stage: 'page', error };
+  }
+  if (!failed)
     try {
       await raiseKeys(inputs);
-    } catch (e) {
-      // The page has the key: whatever happens next, the press is not sent again.
-      const closed = page.isClosed() || /\[window-closed\]/.test(e instanceof Error ? e.message : String(e));
-      throw new DriverError(
-        closed ? 'WINDOW_CLOSED' : 'OP_FAILED',
-        `The key reached the page, but the editor window ${closed ? 'closed before it was' : 'could not be'} told of it.`,
-        { retryable: false, details: { dispatched: 'partial' } }
-      );
+    } catch (error) {
+      failed = { stage: 'window', error };
     }
-  } finally {
-    for (const k of held.reverse()) await page.keyboard.up(k).catch(() => undefined);
-  }
+  for (const k of held.reverse())
+    try {
+      await page.keyboard.up(k);
+    } catch (error) {
+      failed ??= { stage: 'release', error };
+    }
+  if (failed) throw partlyPressed(page, failed);
+}
+
+/** A press cut short once the page may have had part of it: never retried, and said to have been partly sent. */
+function partlyPressed(page: Page, { stage, error }: { stage: 'page' | 'window' | 'release'; error: unknown }): DriverError {
+  const closed = page.isClosed() || /\[window-closed\]/.test(error instanceof Error ? error.message : String(error));
+  const message =
+    stage === 'page'
+      ? 'The key could not all be pressed in the page, which may have had part of it.'
+      : stage === 'window'
+        ? `The key reached the page, but the editor window ${closed ? 'closed before it was' : 'could not be'} told of it.`
+        : 'The key was pressed, but could not all be let go.';
+  return new DriverError(closed ? 'WINDOW_CLOSED' : 'OP_FAILED', message, { retryable: false, details: { dispatched: 'partial' } });
 }
 
 async function keys(
