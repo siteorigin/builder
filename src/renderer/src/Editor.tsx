@@ -1442,7 +1442,8 @@ export function Editor() {
                 className="btn btn-sm mode-band-studio"
                 onClick={() => {
                   // This button goes once Studio opens; the way out, which stays, takes focus rather than the page.
-                  if (openComponentStudio(studied.id)) requestAnimationFrame(() => doneRef.current?.focus());
+                  // Shown in what the page gives it here (a dark band's colours, a section's type), taken from the page.
+                  if (openComponentStudio(studied.id, { fromPage: true })) requestAnimationFrame(() => doneRef.current?.focus());
                 }}
               >
                 <SquareDashed aria-hidden="true" />

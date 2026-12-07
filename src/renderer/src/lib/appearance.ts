@@ -1,7 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import type { AppSettings, Appearance } from '@shared/api';
 import { editorScheme, knownAppearance } from '@shared/appearance';
-import { api } from '../store';
+import { hasDarkPalette } from '@shared/color-scheme';
+import type { StudioScheme } from '@shared/studio';
+import { api, useStore } from '../store';
 
 /**
  * Keep the editor drawn in its Appearance: when Settings saves a new one (from the dialog or through the API), and,
@@ -64,6 +66,18 @@ const watchDeviceScheme = (changed: () => void) => {
   return () => query.removeEventListener('change', changed);
 };
 export const useDeviceDark = () => useSyncExternalStore(watchDeviceScheme, deviceDark);
+
+/**
+ * The palette the canvas shows the website in, kept current, as the frame's page reads it (prefers-color-scheme): the
+ * author's Light or Dark on a site with a dark palette, else this computer's setting (Canvas.tsx gives the frame its
+ * color scheme). Component Studio shows surroundings taken from a page only in the palette they were taken in (#4533).
+ */
+export function useCanvasScheme(): StudioScheme {
+  const choice = useStore((s) => s.previewScheme);
+  const dual = useStore((s) => hasDarkPalette(s.snapshot?.state.tokens));
+  const dark = useDeviceDark();
+  return choice !== 'system' && dual ? choice : dark ? 'dark' : 'light';
+}
 
 let switching = false;
 /**

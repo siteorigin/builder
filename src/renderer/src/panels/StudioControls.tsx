@@ -8,6 +8,8 @@
  * the view changes; the component's design and where visitors start do not, which the row says in words ("Preview
  * only") rather than in a tooltip. Each kind is its own group; a choice away from the design's own is drawn (its name
  * in full ink) and carries the editor's reset dot.
+ * Opened from a placement on a page (#4533), it also offers the surroundings the preview is shown in: as on that page
+ * (its surface, colours and type around the placement) or the site's own surface.
  * The preview's width is the editor's own (Desktop, Tablet and Phone in the toolbar).
  */
 import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
@@ -28,6 +30,8 @@ import {
   studioPropSchemas,
   studioStates,
   studioVariants,
+  studioSurround,
+  takenSurround,
   type StudioPropSchema,
   type StudioPropValue
 } from '@shared/studio';
@@ -36,6 +40,7 @@ import { declaredState } from '@engine/schema';
 import { STUDIO_SAMPLES, sampleChanges } from '@shared/studio-samples';
 import { Tooltip } from '../components/Tooltip';
 import { boardAxes, openStudioBoard } from './StudioBoard';
+import { useCanvasScheme } from '../lib/appearance';
 
 export function StudioControls({ def }: { def: ComponentDefinition }) {
   const uid = useId();
@@ -43,6 +48,7 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
   const styled = useStore((s) => s.variantStyle);
   const project = useStore((s) => s.snapshot?.state);
   const editMode = useStore((s) => s.mode);
+  const palette = useCanvasScheme();
   // Every placement of the component, whose own content can be shown in place of a sample.
   const placements = useMemo(() => (project ? studioPlacements(project, def) : []), [project, def]);
   const chosen = view?.placement
@@ -97,7 +103,12 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
   // placement's content is shown, which is shown as it is saved.
   const propRows = view.placement ? [] : studioPropSchemas(def);
   const tried = studioProps(def, view);
-  if (!axes.length && !stateRows.length && !propRows.length && contentChoices < 2) return null;
+  // The surroundings taken from the page the studio was opened from: offered against the site's own surface while it
+  // has some. Taken in one palette, they show only in it: in the other, the select says why the site's surface shows.
+  const around = takenSurround(view);
+  const aroundShown = !!studioSurround(view, palette);
+  const takenIn = around?.scheme === 'dark' ? 'dark colors' : 'light colors';
+  if (!axes.length && !stateRows.length && !propRows.length && contentChoices < 2 && !around) return null;
 
   const showOption = (axis: string, option: string) => showStudioVariant(def.id, axis, option);
   const showState = (name: string, value: boolean | string | number) => setStudioView({ states: { ...view.states, [name]: value } });
@@ -163,6 +174,33 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
       <span className="studio-caption" aria-hidden="true">
         Preview only
       </span>
+      {around && (
+        <div className="studio-group" role="group" aria-label="Surroundings">
+          {control(
+            'surround',
+            'Surroundings',
+            view.surface === 'site' ? `Show it as on ${around.label} again` : null,
+            () => setStudioView({ surface: undefined }),
+            (id) => (
+              <select
+                id={id}
+                className="select sm"
+                data-studio-surround
+                value={view.surface === 'site' ? 'site' : 'page'}
+                onChange={(e) => setStudioView({ surface: e.target.value === 'site' ? 'site' : undefined })}
+              >
+                <option value="page">As on {around.label}</option>
+                <option value="site">Site default</option>
+              </select>
+            ),
+            view.surface === 'site'
+              ? 'The site’s own background, colors and type'
+              : aroundShown
+                ? `The background, colors and type around it on ${around.label}`
+                : `Taken in ${takenIn}: the site’s own background, colors and type show until the canvas shows ${takenIn} again`
+          )}
+        </div>
+      )}
       {contentChoices > 1 && (
         <div className="studio-group" role="group" aria-label="Sample content">
           {control(

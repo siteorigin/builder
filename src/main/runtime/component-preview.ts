@@ -12,6 +12,7 @@ import {
   ISOLATED_DIR,
   PREVIEW_KEY,
   PREVIEW_OWNER_KINDS,
+  previewSurround,
   type ComponentPreviewSpec,
   type PreviewPlacement
 } from '@shared/component-preview';
@@ -24,7 +25,7 @@ const MAX_SPEC_CHARS = 200_000;
 /** A preview request as the editor sent it, kept only when it is well formed. */
 export function previewSpec(v: unknown): ComponentPreviewSpec | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
-  const { definitionId, componentId, variants, props, states, placement, dir } = v as Record<string, unknown>;
+  const { definitionId, componentId, variants, props, states, placement, dir, surround } = v as Record<string, unknown>;
   const id = (x: unknown) => x === undefined || (typeof x === 'string' && x.length > 0 && x.length <= 200);
   const record = (x: unknown) => x === undefined || (!!x && typeof x === 'object' && !Array.isArray(x));
   if (!id(definitionId) || !id(componentId) || !record(variants) || !record(props) || !record(states)) return null;
@@ -43,7 +44,8 @@ export function previewSpec(v: unknown): ComponentPreviewSpec | null {
   )
     return null;
   try {
-    if (JSON.stringify(v).length > MAX_SPEC_CHARS) return null;
+    // Surroundings are measured on their own budget (previewSurround), so carrying some never refuses the request.
+    if (JSON.stringify({ ...v, surround: undefined }).length > MAX_SPEC_CHARS) return null;
   } catch {
     return null;
   }
@@ -58,6 +60,8 @@ export function previewSpec(v: unknown): ComponentPreviewSpec | null {
     spec.placement = { owner: { kind: p.owner.kind, id: p.owner.id }, nodeId: p.nodeId };
   }
   if (dir) spec.dir = dir;
+  const around = previewSurround(surround);
+  if (around) spec.surround = around;
   return spec;
 }
 

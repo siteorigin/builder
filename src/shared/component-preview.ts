@@ -27,7 +27,94 @@ export interface ComponentPreviewSpec {
    * drawer open), by state name: a dialog or drawer open in it shows in place while editing.
    */
   states?: Record<string, boolean | string | number>;
+  /**
+   * What a page gives the component around it (#4533), for Component Studio opened from a placement there: shown on
+   * that surface, in that type and with those custom properties, rather than on the site's own. Checked and trimmed by
+   * previewSurround wherever it is read, never refused with the rest of the request.
+   */
+  surround?: PreviewSurround;
 }
+
+/**
+ * A placement's surroundings as its page computes them (#4533). `vars` and `text` are what the element around it hands
+ * down (every custom property it holds, and the inherited properties of its type and colour), set on the preview's
+ * `main`; `surface` is the background seen behind it, set on the preview's body. Plain CSS text, each value only ever
+ * given to the preview page's CSSOM (style.setProperty), never written into a stylesheet or markup.
+ */
+export interface PreviewSurround {
+  vars?: Record<string, string>;
+  text?: Record<string, string>;
+  surface?: Record<string, string>;
+}
+
+/** The inherited properties of type and colour a placement's surroundings carry. */
+export const SURROUND_TEXT: readonly string[] = [
+  'color',
+  'color-scheme',
+  'font-family',
+  'font-feature-settings',
+  'font-size',
+  'font-stretch',
+  'font-style',
+  'font-variant',
+  'font-variation-settings',
+  'font-weight',
+  'letter-spacing',
+  'line-height',
+  'text-align',
+  'text-transform',
+  'word-spacing'
+];
+/** The background a placement's surroundings carry: its colour as seen (opaque), and the nearest picture or gradient. */
+export const SURROUND_SURFACE: readonly string[] = [
+  'background-color',
+  'background-image',
+  'background-position',
+  'background-repeat',
+  'background-size'
+];
+/** The most custom properties surroundings carry, and the most text they hold in all (property names and values). */
+export const SURROUND_MAX_VARS = 400;
+export const SURROUND_MAX_CHARS = 64_000;
+/** The longest one value can be: a gradient, a font stack or an inline picture's address, never a document. */
+const SURROUND_MAX_VALUE = 8000;
+/** A custom property's name: any characters but ASCII spaces and controls (CSS allows non-ASCII ones), not too long. */
+const CUSTOM_PROPERTY = /^--[^\u0000-\u0020\u007f]{1,120}$/u;
+
+/**
+ * Surroundings as the preview takes them, from whatever claims to be some: each custom property with a plain name,
+ * each property of type and background the preview sets, each value text without control characters, in order until
+ * SURROUND_MAX_CHARS; the rest are left out. Undefined when nothing is left.
+ */
+export function previewSurround(v: unknown): PreviewSurround | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  let budget = SURROUND_MAX_CHARS;
+  const take = (group: unknown, fits: (name: string) => boolean, max = Infinity): Record<string, string> | undefined => {
+    if (!group || typeof group !== 'object' || Array.isArray(group)) return undefined;
+    const out: Record<string, string> = {};
+    let n = 0;
+    for (const [name, value] of Object.entries(group)) {
+      if (n >= max) break;
+      if (!fits(name) || typeof value !== 'string' || value.length > SURROUND_MAX_VALUE || /[\u0000-\u001f\u007f]/.test(value)) continue;
+      const size = name.length + value.length;
+      if (size > budget) continue;
+      budget -= size;
+      out[name] = value;
+      n++;
+    }
+    return n ? out : undefined;
+  };
+  const { vars, text, surface } = v as Record<string, unknown>;
+  // The surface and type first: a long list of custom properties never crowds them out.
+  const s = take(surface, (name) => SURROUND_SURFACE.includes(name));
+  const t = take(text, (name) => SURROUND_TEXT.includes(name));
+  const c = take(vars, (name) => CUSTOM_PROPERTY.test(name), SURROUND_MAX_VARS);
+  if (!s && !t && !c) return undefined;
+  return { ...(c ? { vars: c } : {}), ...(t ? { text: t } : {}), ...(s ? { surface: s } : {}) };
+}
+
+/** The file beside a preview's module that holds its surroundings, when it has some, inside its key's folder. */
+export const PREVIEW_SURROUND = 'surround.json';
 
 /** A placement, by the tree it is in (a page, the shared header or footer, a design, a layout) and its node there. */
 export interface PreviewPlacement {

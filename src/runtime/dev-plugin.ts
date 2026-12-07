@@ -17,7 +17,11 @@ import {
   PREVIEW_MODULE,
   PREVIEW_PROJECT_STYLES,
   PREVIEW_SITE_STYLES,
-  previewKeyOf
+  PREVIEW_SURROUND,
+  SURROUND_MAX_CHARS,
+  previewKeyOf,
+  previewSurround,
+  type PreviewSurround
 } from '@shared/component-preview';
 // The bridge with every module it imports, as one script (scripts/browser-bundle.ts): the site's Vite serves it as is.
 import bridgeSource from './bridge.client.js?bundle';
@@ -88,14 +92,44 @@ export function previewDocument(key: string, lang: string, dir: 'ltr' | 'rtl' = 
  * the site's Custom CSS, then the preview mounted on its own, then the bridge, which reports ready only once the component is on the page
  * (or failed to get there, with the reason). Form sends are held from the start, as on a page (issue #193). A site
  * stylesheet the preview has its own copy of (`own`: one made from an earlier revision, #3466) comes from that copy.
+ * With `surround` (Component Studio opened from a placement, #4533), the page's surface goes on the body before the
+ * component is mounted, and what the element around the placement hands down goes on the preview's `main` as it is.
  */
-export function previewEntry(key: string, url: (rel: string) => string, own: (rel: string) => boolean = () => false): string {
+export function previewEntry(
+  key: string,
+  url: (rel: string) => string,
+  own: (rel: string) => boolean = () => false,
+  surround?: PreviewSurround
+): string {
   const site = (rel: string) => (own(rel) ? url(rel) : `/${rel}`);
   const styles = [...PREVIEW_PROJECT_STYLES.map(site), url(PREVIEW_COMPONENT_STYLES), site(PREVIEW_SITE_STYLES)];
+  const around = previewSurround(surround);
+  // Each value is handed to the CSSOM, which leaves out one it cannot read: never written into a stylesheet. Each is set
+  // as important: they are what the page computed, its own rules (Custom CSS's body background, an important main
+  // rule) already counted, so a rule the preview loads never shows through them.
+  const setAround = around
+    ? `
+// The surroundings of the placement Component Studio was opened from: its page's surface, and its parent's type and
+// custom properties.
+const surround = ${JSON.stringify(around)};
+const setAll = (el, decls) => {
+	for (const [name, value] of Object.entries(decls || {})) el.style.setProperty(name, value, 'important');
+};
+setAll(document.body, surround.surface);
+`
+    : '';
+  const handDown = around
+    ? `
+	{
+		const main = document.getElementById('main') || document.body;
+		setAll(main, surround.vars);
+		setAll(main, surround.text);
+	}`
+    : '';
   return `// SiteOrigin Builder's isolated component preview. Editor-only: never part of the website.
 ${styles.map((s) => `import ${JSON.stringify(s)};`).join('\n')}
 import { flushSync, mount } from 'svelte';
-
+${setAround}
 if (!window.__siteoriginBridge && !window.__siteoriginHold) {
 	window.__siteoriginHold = (e) => (e.preventDefault(), e.stopImmediatePropagation());
 	document.addEventListener('submit', window.__siteoriginHold, true);
@@ -103,7 +137,7 @@ if (!window.__siteoriginBridge && !window.__siteoriginHold) {
 const preview = { key: ${JSON.stringify(key)}, mounted: false };
 try {
 	const { default: Preview } = await import(${JSON.stringify(url(PREVIEW_MODULE))});
-	mount(Preview, { target: document.body });
+	mount(Preview, { target: document.body });${handDown}
 	flushSync();
 	// A code component that throws shows its note in its place (renderErrorBoundary), a moment after the throw: the
 	// preview did not get on the page then, as when the throw reached here.
@@ -184,6 +218,19 @@ export function previewModuleKey(url: string | undefined, dirs: string[] = []): 
     /^\/\.siteorigin\/cache\/dev\/isolated\/([^/]+)\//i.exec(path) ??
     /^\/@id\/(?:__x00__|\0)?virtual:siteorigin-component-preview\/([^/]+)\.js$/.exec(path);
   return m && PREVIEW_KEY.test(m[1]) ? m[1] : null;
+}
+
+/** The surroundings a preview's editor recorded beside it (Component Studio opened from a placement), checked again. */
+function previewSurroundFile(file: string | null): PreviewSurround | undefined {
+  try {
+    // Quoting can make the file longer than the text it holds, never four times longer. Only a file is read: anything
+    // else put there (a pipe) could hold the preview server waiting.
+    const stat = file ? statSync(file) : null;
+    if (!file || !stat?.isFile() || stat.size > 4 * SURROUND_MAX_CHARS) return undefined;
+    return previewSurround(JSON.parse(readFileSync(file, 'utf8')));
+  } catch {
+    return undefined;
+  }
 }
 
 /** The language a preview's page is in: the site's, as its editor recorded it beside the preview. */
@@ -386,7 +433,14 @@ export function devPlugin(dir: string, count?: DevCount, marks?: PreviewMarks) {
       if (id === '\0' + VIRTUAL + '.js') return bridgeSource;
       if (id.startsWith('\0' + PREVIEW_ENTRY)) {
         const key = id.slice(PREVIEW_ENTRY.length + 1).replace(/\.js$/, '');
-        return PREVIEW_KEY.test(key) ? previewEntry(key, previewUrl(key), (rel) => previewFile(key, rel) !== null) : null;
+        return PREVIEW_KEY.test(key)
+          ? previewEntry(
+              key,
+              previewUrl(key),
+              (rel) => previewFile(key, rel) !== null,
+              previewSurroundFile(previewFile(key, PREVIEW_SURROUND))
+            )
+          : null;
       }
       // A file of a prepared preview, which the preview server would otherwise never read from the editor's cache.
       // Its files never change under the same name, so a reload stamp still names the same file; anything derived

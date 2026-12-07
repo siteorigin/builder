@@ -36,7 +36,8 @@ const MAX_NAVIGATION_CHARS = 100;
  * Reports about the page as the frame shows it (picks, the pointer, geometry, an inspection, a click on a shop section's
  * way to its store): one from a navigation the
  * editor has moved past, or from a revision older than the page has since reported showing, describes something no
- * longer there and is dropped. A measurement the editor waits on (`measured`, `spaceMeasured`, `pointed`) is let
+ * longer there and is dropped. A measurement the editor waits on (`measured`, `spaceMeasured`, `pointed`,
+ * `surroundingsMeasured`) is let
  * through for its waiter to settle as unmeasured when `staleFor` says so, so nothing waits on an answer never coming.
  * Everything else keeps its own checks: an inline edit's commit or cancel is matched to the edit it ends and checked
  * against the project before it is applied, so it is kept for recovery whatever page or revision it comes from.

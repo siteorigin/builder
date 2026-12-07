@@ -8,8 +8,17 @@ import type { ElementRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { splitHero } from './fixtures/definition-tools-designs';
 
+/** Everything written to the project's local state, which the surroundings taken from a page never reach (#4533). */
+const savedLocal: unknown[] = [];
 vi.stubGlobal('window', {
-  builder: { project: { saveLocalState: async () => undefined }, platform: 'darwin' },
+  builder: {
+    project: {
+      saveLocalState: async (...args: unknown[]) => {
+        savedLocal.push(args);
+      }
+    },
+    platform: 'darwin'
+  },
   addEventListener: () => undefined,
   removeEventListener: () => undefined
 });
@@ -19,8 +28,9 @@ type Store = { getState: () => Record<string, any>; setState: (p: Record<string,
 const load = (path: string) => import(/* @vite-ignore */ path);
 const store = (await load('../../src/renderer/src/store')) as Store;
 const actions = (await load('../../src/renderer/src/lib/actions')) as {
-  openComponentStudio: (id: string) => boolean;
+  openComponentStudio: (id: string, opts?: { keepList?: boolean; fromPage?: boolean }) => boolean;
   setStudioView: (patch: Record<string, unknown>) => void;
+  settleStudioSurround: (asked: object, got: object | null) => void;
   setMode: (mode: 'edit' | 'preview') => void;
   leaveStudio: () => void;
   leaveStudioToEdit: () => void;
@@ -115,5 +125,70 @@ describe('Preview in Component Studio', () => {
     actions.setMode('preview');
     actions.leaveStudioToEdit();
     expect(store.getState()).toMatchObject({ mode: 'edit', definitionMode: null, pageId: home, selection: null });
+  });
+});
+
+describe('Component Studio opened from a placement on a page (#4533)', () => {
+  const styles = { surface: { 'background-color': 'rgb(16, 32, 64)', 'background-image': 'none' }, vars: { '--so-color-text': '#fff' } };
+  const answer = { label: 'Home', scheme: 'light', styles };
+  /** Editing the component everywhere on the page, then the mode band's Open in Component Studio. */
+  const openFromPage = () => {
+    store.setState({ definitionMode: { definitionId: def.id, returnPageId: home, returnSelection: part() }, selection: null });
+    expect(actions.openComponentStudio(def.id, { fromPage: true })).toBe(true);
+    return store.getState().definitionMode.studio.surround;
+  };
+
+  it('asks the page for the placement’s surroundings, and takes the answer only for the studio that asked', () => {
+    const asked = openFromPage();
+    expect(asked).toEqual({ capturing: true });
+    // A choice made meanwhile keeps the request, and the answer lands beside it.
+    actions.setStudioView({ sample: 'long' });
+    actions.settleStudioSurround(asked, answer);
+    expect(store.getState().definitionMode.studio).toMatchObject({ sample: 'long', surround: answer });
+    // A late answer to a request already settled, or to an earlier opening, changes nothing.
+    actions.settleStudioSurround(asked, null);
+    expect(store.getState().definitionMode.studio.surround).toEqual(answer);
+    // Done, and opened from the page again: a request of its own, which the old one's answer never fills.
+    store.setState({ definitionMode: null });
+    const again = openFromPage();
+    expect(again).toEqual({ capturing: true });
+    expect(again).not.toBe(asked);
+    actions.settleStudioSurround(asked, answer);
+    expect(store.getState().definitionMode.studio.surround).toBe(again);
+    // No answer: the site's own surface, and the first preview is prepared.
+    actions.settleStudioSurround(again, null);
+    expect(store.getState().definitionMode.studio.surround).toBeUndefined();
+  });
+
+  it('keeps them through a link to the open studio, and the Components list shows the site’s own surface', () => {
+    const asked = openFromPage();
+    actions.settleStudioSurround(asked, answer);
+    actions.setStudioView({ surface: 'site', sample: 'long' });
+    actions.openComponentStudio(def.id);
+    expect(store.getState().definitionMode.studio).toMatchObject({ surround: answer, surface: 'site', sample: 'long' });
+    actions.openComponentStudio(def.id, { keepList: true });
+    const studio = store.getState().definitionMode.studio;
+    expect(studio.surround).toBeUndefined();
+    expect(studio.surface).toBeUndefined();
+    // Everything else the studio shows stays as it was.
+    expect(studio.sample).toBe('long');
+    // Opened from the list on its own: nothing is asked of any page.
+    store.setState({ definitionMode: null });
+    actions.openComponentStudio(def.id, { keepList: true });
+    expect(store.getState().definitionMode.studio.surround).toBeUndefined();
+  });
+
+  it('never reaches the project: no change is made and the snapshot is the same', () => {
+    savedLocal.splice(0);
+    const snapshot = store.getState().snapshot;
+    const asked = openFromPage();
+    actions.settleStudioSurround(asked, answer);
+    actions.setStudioView({ surface: 'site' });
+    expect(store.getState().snapshot).toBe(snapshot);
+    expect(JSON.stringify(store.getState().snapshot.state)).not.toContain('rgb(16, 32, 64)');
+    // Nor the project's local state, written as the studio opens and its view changes.
+    expect(JSON.stringify(savedLocal)).not.toContain('rgb(16, 32, 64)');
+    expect(JSON.stringify(savedLocal)).not.toContain('capturing');
+    expect(JSON.stringify(savedLocal)).not.toContain('surround');
   });
 });

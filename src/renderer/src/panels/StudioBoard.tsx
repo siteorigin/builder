@@ -16,7 +16,7 @@ import type { PaletteScheme } from '@shared/color-scheme';
 import { axesOf } from '@shared/variants';
 import { getState, setState, useStore } from '../store';
 import { setStudioView } from '../lib/actions';
-import { studioBoard, studioBoardChoice, type StudioBoardFrame } from '@shared/studio';
+import { studioBoard, studioBoardChoice, type StudioBoardFrame, type StudioScheme } from '@shared/studio';
 import { IsolatedFrame } from '../components/IsolatedFrame';
 import { Tooltip } from '../components/Tooltip';
 import './StudioBoard.css';
@@ -53,12 +53,15 @@ export function StudioBoard({
   url,
   viewport,
   scheme,
+  palette,
   bottom = 0
 }: {
   def: ComponentDefinition;
   url: string | null;
   viewport: number;
   scheme?: PaletteScheme;
+  /** The palette the frames show it in, which the surroundings taken from a page show only in (studioSurround). */
+  palette?: StudioScheme;
   bottom?: number;
 }) {
   const uid = useId();
@@ -68,7 +71,10 @@ export function StudioBoard({
   const revision = useStore((s) => s.snapshot?.revision);
   // A placement's content is read from the project as it is now; with none chosen, the project does not change a frame's request.
   const placementState = view?.placement ? project : undefined;
-  const board = useMemo(() => (view ? studioBoard(def, view, styled, placementState) : null), [def, view, styled, placementState]);
+  const board = useMemo(
+    () => (view ? studioBoard(def, view, styled, placementState, palette) : null),
+    [def, view, styled, placementState, palette]
+  );
   const axes = boardAxes(def);
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
