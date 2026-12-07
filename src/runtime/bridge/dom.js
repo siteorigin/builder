@@ -289,7 +289,7 @@ export function cssEscape(s) {
 /** On the page's own elements a move dropped on the canvas hides until the page shows it (move-preview.js). */
 export const MOVE_HIDDEN = 'data-so-move-hidden';
 /** Elements the page shows: not ones a move hides meanwhile, whose copy stands where the move puts them. */
-const notMoved = (els) => (bridge.moving ? els.filter((el) => !el.closest(`[${MOVE_HIDDEN}]`)) : els);
+const notMoved = (els) => (bridge.moving ? els.filter((el) => !Element.prototype.closest.call(el, `[${MOVE_HIDDEN}]`)) : els);
 export function findAll(desc) {
   if (!desc) return [];
   // A placement's empty slot: its placeholder, wherever the placement's component shows the slot.

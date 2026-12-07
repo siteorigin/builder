@@ -4,6 +4,7 @@
 
 import { bridge } from './state.js';
 import { nextNavigation, shownPath } from './navigation.js';
+import { reconcileMove } from './move-preview.js';
 import { send, setEmptySpace } from './dom.js';
 import { releaseGhost } from './ghost.js';
 import { scheduleRects } from './rects.js';
@@ -116,6 +117,8 @@ export function retryRenderErrors() {
 
 function reportNav() {
   nextNavigation();
+  // A move shown on the page left is over (move-preview.js), whether or not the page arriving changes anything.
+  reconcileMove();
   // A style shown before its save was of the page left (its save, if any, shows on the page it is of).
   clearStyle();
   // What the page drew is of the page it was on: the editor draws its own (or none) before it goes.

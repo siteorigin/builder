@@ -43,7 +43,7 @@ describe('the lists a canvas move leaves and lands in', () => {
     // An index past the end lands last.
     expect(moveLists(state, tree(), { nodeId: 'b', index: 9 })).toMatchObject({ to: ['a', 'c', 'b'], at: 2 });
     // No parent named, or an empty one, is the top level, as node.move reads it.
-    expect(moveLists(state, tree(), { nodeId: 'b', parentId: '', index: 0 })?.to).toEqual(['b', 'a', 'c']);
+    expect(moveLists(state, tree(), { nodeId: 'b', parentId: '', index: 0 })).toMatchObject({ to: ['b', 'a', 'c'], into: null });
     // Within a placement's slot, named or not, the same list: nothing is left elsewhere.
     expect(moveLists(state, tree(), { nodeId: 'c1', parentId: 'c', index: 0 })).not.toHaveProperty('from');
   });
@@ -99,13 +99,19 @@ describe('the lists a canvas move leaves and lands in', () => {
     expect(moveLists(state, t, { nodeId: 'ghost', parentId: 'b', index: 0 })).toBeNull();
     expect(moveLists(state, tree(), { nodeId: 'a', parentId: 'a', index: 0 })).toBeNull();
     expect(moveLists(state, tree(), { nodeId: 'a1', parentId: 'a', index: -1 })).toBeNull();
+    expect(moveLists(state, tree(), { nodeId: 'a1', parentId: 'a', index: 0.5 })).toBeNull();
+    // Inside itself, however deep.
+    const deep = tree();
+    deep.nodes.a3 = { id: 'a3', kind: 'element', children: ['a4'] } as unknown as NodeTree['nodes'][string];
+    deep.nodes.a4 = { id: 'a4', kind: 'element', children: [] } as unknown as NodeTree['nodes'][string];
+    expect(moveLists(state, deep, { nodeId: 'a', parentId: 'a4', index: 0 })).toBeNull();
   });
 });
 
 describe('a canvas move shown on the page while it saves', () => {
   const desc = (nodeId: string, slot?: string): BridgeDesc | null =>
     nodeId === 'hidden' ? null : { ctx: 'page:p', node: nodeId, items: 'r2', ...(slot ? { slot } : {}) };
-  const lists = { to: ['b', 'a', 'hidden'], at: 1, from: ['x'], into: { nodeId: 'c', slot: 'body' }, out: null };
+  const lists = { to: ['b', 'a', 'hidden'], at: 1, from: ['x'], into: { nodeId: 'c', slot: 'body' }, out: { nodeId: 'x0' } };
 
   it('names each element of the lists as the page finds it, and shows nothing for an element it has none of', () => {
     expect(moveShow(lists, 'a', desc)).toEqual({
@@ -113,12 +119,19 @@ describe('a canvas move shown on the page while it saves', () => {
       to: [desc('b'), desc('a'), null],
       from: [desc('x')],
       into: { ctx: 'page:p', node: 'c', items: 'r2', slot: 'body' },
+      out: desc('x0')
+    });
+    // Within one list, nothing is named for a list it leaves.
+    expect(moveShow({ to: ['b', 'a'], at: 1, into: null, out: null }, 'a', desc)).toEqual({
+      at: 1,
+      to: [desc('b'), desc('a')],
+      into: null,
       out: null
     });
     expect(moveShow({ ...lists, to: ['hidden'], at: 0 }, 'hidden', desc)).toBeNull();
   });
 
-  /** A save that answers when told to, and the page's messages in order. */
+  /** A save that answers when told to. */
   const deferred = <R>() => {
     let answer!: (r: R) => void;
     let fail!: (e: Error) => void;
@@ -126,33 +139,29 @@ describe('a canvas move shown on the page while it saves', () => {
     return { promise, answer, fail };
   };
   const show = moveShow(lists, 'a', desc) as MoveShow;
+  /** The page's messages in order, each with its type. */
+  const recorder = () => {
+    const posted: Array<[string, unknown]> = [];
+    return { posted, post: (t: 'movePreview', p: unknown) => void posted.push([t, p]) };
+  };
 
-  it('shows the move before the save answers, then hands it to the revision the save made', async () => {
-    const posted: unknown[] = [];
+  it('shows the move before the save is sent, then hands it to the revision the save made', async () => {
+    const { posted, post } = recorder();
     const save = deferred<{ ok: boolean; revision: number }>();
-    const done = saveShown(
-      (_t, p) => posted.push(p),
-      show,
-      () => save.promise,
-      'm1'
-    );
-    await Promise.resolve();
-    expect(posted).toEqual([{ id: 'm1', ...show }]);
+    let shownFirst = -1;
+    const done = saveShown(post, show, () => ((shownFirst = posted.length), save.promise), 'm1');
+    expect(shownFirst).toBe(1);
+    expect(posted).toEqual([['movePreview', { id: 'm1', ...show }]]);
     save.answer({ ok: true, revision: 42 });
     expect(await done).toEqual({ ok: true, revision: 42 });
-    expect(posted[1]).toEqual({ id: 'm1', handoff: 42 });
+    expect(posted[1]).toEqual(['movePreview', { id: 'm1', handoff: 42 }]);
   });
 
   it('puts the element back when the save is refused, answers nothing, or fails', async () => {
     for (const end of [{ ok: false, revision: 7 }, null, new Error('gone')]) {
-      const posted: unknown[] = [];
+      const { posted, post } = recorder();
       const save = deferred<{ ok: boolean; revision: number } | null>();
-      const done = saveShown(
-        (_t, p) => posted.push(p),
-        show,
-        () => save.promise,
-        'm2'
-      );
+      const done = saveShown(post, show, () => save.promise, 'm2');
       if (end instanceof Error) {
         save.fail(end);
         await expect(done).rejects.toThrow('gone');
@@ -161,21 +170,15 @@ describe('a canvas move shown on the page while it saves', () => {
         expect(await done).toEqual(end);
       }
       expect(posted).toEqual([
-        { id: 'm2', ...show },
-        { id: 'm2', clear: true }
+        ['movePreview', { id: 'm2', ...show }],
+        ['movePreview', { id: 'm2', clear: true }]
       ]);
     }
   });
 
   it('only saves a move it has nothing to show for', async () => {
-    const posted: unknown[] = [];
-    expect(
-      await saveShown(
-        (_t, p) => posted.push(p),
-        null,
-        async () => ({ ok: true, revision: 3 })
-      )
-    ).toEqual({ ok: true, revision: 3 });
+    const { posted, post } = recorder();
+    expect(await saveShown(post, null, async () => ({ ok: true, revision: 3 }))).toEqual({ ok: true, revision: 3 });
     expect(posted).toEqual([]);
   });
 });
