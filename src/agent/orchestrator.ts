@@ -3539,7 +3539,9 @@ export class Orchestrator extends ConversationStore {
                 ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}),
                 ...(grants?.shopifyWrite ? { shopifyWrite: grants.shopifyWrite } : {}),
                 ...(formRouting ? { formRouting } : {}),
-                ...(guard ? { guard } : {})
+                ...(guard ? { guard } : {}),
+                // A guest's run credits no author the guest did not name (#4327).
+                ...(delegation ? { guest: true } : {})
               }
             );
           res = await send();

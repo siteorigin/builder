@@ -3,7 +3,7 @@
  * for a find and a status filter, and what it says. Plain functions over the collection, tested without a renderer; the
  * rows and counts are the Content sidebar's own (lib/posts postRows, postCounts), so both lists find the same entries.
  */
-import type { Collection } from '@shared/types';
+import type { Collection, ProjectState } from '@shared/types';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
 import { postCounts, postRows, type PostRow, type PostSort, type PostStatus } from './posts';
 import { entriesCount, entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/content';
@@ -27,25 +27,27 @@ export const entryListSort = (collection: Collection): PostSort => (isArticleCol
 
 /**
  * The collection's entries that match `query` (their title, address, byline, excerpt, text, groupings or fields, as the
- * sidebar's find reads them) and `status`. `collections` are the project's, for the entries a reference field names.
+ * sidebar's find reads them) and `status`. `collections` are the project's, for the entries a reference field names,
+ * and `directory` its author directory, for the names a byline credits.
  */
 export function entryListView(
   collection: Collection,
   query: string,
   status: PostStatus,
-  collections: Record<string, Collection> = {}
+  collections: Record<string, Collection> = {},
+  directory: Pick<ProjectState, 'authors'> = {}
 ): EntryListView {
   const sort = entryListSort(collection);
   const finding = !!query.trim();
   const totals = postCounts(collection);
-  const kept = finding ? postRows(collection, query, sort, {}, collections) : null;
+  const kept = finding ? postRows(collection, query, sort, {}, collections, directory) : null;
   const counts = kept
     ? (() => {
         const drafts = kept.filter((r) => r.draft).length;
         return { all: kept.length, published: kept.length - drafts, drafts };
       })()
     : totals;
-  const rows = kept && status === 'all' ? kept : postRows(collection, query, sort, { status }, collections);
+  const rows = kept && status === 'all' ? kept : postRows(collection, query, sort, { status }, collections, directory);
   return { rows, counts, totals, showStatus: totals.drafts > 0 || status !== 'all', filtered: finding || status !== 'all' };
 }
 

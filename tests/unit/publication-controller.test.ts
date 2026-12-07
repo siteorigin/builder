@@ -186,14 +186,29 @@ describe('preparing a publication', { timeout: 30_000 }, () => {
     expect(published.text).not.toContain('start on the Classes page');
   });
 
-  it('carries the author directory, and the portrait only an author shows, though no page shows it yet (#4325)', async () => {
+  it('carries the authors its published posts credit, and the portraits only they show, though no page shows one yet (#4325, #4327)', async () => {
     const PORTRAIT_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><circle id="ana-portrait"/></svg>';
+    const BEN_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><circle id="ben-portrait"/></svg>';
     const dir = await project(
       (s) => {
         s.assets.assets.ana = image('ana', 'Ana', 'static/assets/ana-44444444.svg', PORTRAIT_SVG);
-        return applyOperations(s, [{ type: 'author.create', authorId: 'au_aaaa1111', name: 'Ana Ruiz', avatar: 'ana' }]).state;
+        s.assets.assets.ben = image('ben', 'Ben', 'static/assets/ben-55555555.svg', BEN_SVG);
+        // Ana writes a published post; Ben only a draft; Cy is only the blog's default, with the shelf Home shares as
+        // his portrait.
+        return applyOperations(s, [
+          { type: 'author.create', authorId: 'au_aaaa1111', name: 'Ana Ruiz', avatar: 'ana' },
+          { type: 'author.create', authorId: 'au_bbbb2222', name: 'Ben Ong', avatar: 'ben' },
+          { type: 'author.create', authorId: 'au_cccc3333', name: 'Cy Park', avatar: 'shelf' },
+          { type: 'collection.create', collectionId: 'posts' },
+          { type: 'entry.create', collectionId: 'posts', title: 'Open day', draft: false, authors: [{ authorId: 'au_aaaa1111' }] },
+          { type: 'entry.create', collectionId: 'posts', title: 'Kiln notes', draft: true, authors: [{ authorId: 'au_bbbb2222' }] },
+          { type: 'collection.update', collectionId: 'posts', defaultAuthorId: 'au_cccc3333' }
+        ]).state;
       },
-      (d) => writeFileSync(join(d, 'static/assets/ana-44444444.svg'), PORTRAIT_SVG)
+      (d) => {
+        writeFileSync(join(d, 'static/assets/ana-44444444.svg'), PORTRAIT_SVG);
+        writeFileSync(join(d, 'static/assets/ben-55555555.svg'), BEN_SVG);
+      }
     );
     const { c, repo } = await open(dir);
     await repo.init();
@@ -201,13 +216,22 @@ describe('preparing a publication', { timeout: 30_000 }, () => {
     const published = await reachable(repo, PUBLISH_BRANCH);
     expect(published.paths.has('siteorigin/authors.json')).toBe(true);
     expect(published.text).toContain('Ana Ruiz');
+    // Neither an author only a draft credits, nor one only a collection's default names, nor their IDs.
+    for (const kept of ['Ben Ong', 'Cy Park', 'au_bbbb2222', 'au_cccc3333', 'ben-portrait']) expect(published.text).not.toContain(kept);
+    expect([...published.paths].some((p) => p.includes('ben-55555555'))).toBe(false);
     // The portrait's record and its file go together: the directory never names a picture the publication lacks.
     const site = temp('published');
     await checkout(repo, (await repo.listCommits(PUBLISH_BRANCH, 1))[0].oid, site);
-    const avatar = JSON.parse(readFileSync(join(site, 'siteorigin/authors.json'), 'utf8')).authors.au_aaaa1111.avatar;
-    const record = JSON.parse(readFileSync(join(site, 'siteorigin/assets.json'), 'utf8')).assets[avatar];
+    const authors = JSON.parse(readFileSync(join(site, 'siteorigin/authors.json'), 'utf8')).authors;
+    expect(Object.keys(authors)).toEqual(['au_aaaa1111']);
+    const assets = JSON.parse(readFileSync(join(site, 'siteorigin/assets.json'), 'utf8')).assets;
+    const record = assets[authors.au_aaaa1111.avatar];
     expect(record).toMatchObject({ id: 'ana', kind: 'image', file: 'static/assets/ana-44444444.svg' });
     expect(readFileSync(join(site, record.file), 'utf8')).toBe(PORTRAIT_SVG);
+    expect(assets.ben).toBeUndefined();
+    // A picture a pruned author shared with a published page ships for that page.
+    expect(assets.shelf).toMatchObject({ file: 'static/assets/shelf-11111111.svg' });
+    expect(existsSync(join(site, 'static/assets/shelf-11111111.svg'))).toBe(true);
   });
 
   it('leaves a deleted draft page and its picture, saved in a version first, unreachable from the publication', async () => {

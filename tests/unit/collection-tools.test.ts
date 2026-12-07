@@ -53,7 +53,7 @@ function blog(): ProjectState {
       title: 'Spring open studio',
       publishedAt: '2027-03-02',
       draft: false,
-      author: 'Ana Ruiz',
+      authors: [{ credit: 'Ana Ruiz' }],
       excerpt: 'Twenty makers open their doors.',
       featuredImage: PHOTO.id,
       terms: { categories: ['news'], tags: ['glaze'] },
@@ -444,7 +444,7 @@ describe('collection tools for every model', () => {
     await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', categories: [], excerpt: '' });
     expect(entry(now(), 'en_spring').terms).toEqual({ tags: ['glaze'] });
     expect(entry(now(), 'en_spring').excerpt).toBeUndefined();
-    expect(entry(now(), 'en_spring').author).toBe('Ana Ruiz');
+    expect(entry(now(), 'en_spring').authors).toEqual([{ credit: 'Ana Ruiz' }]);
     // A picture the post does not have, a bad date, a missing title and an empty edit are refused, applying nothing.
     const still = structuredClone(now());
     expect(

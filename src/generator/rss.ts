@@ -27,6 +27,7 @@
  * The feed is plain XML with a fixed order, and its build date is its posts' newest day rather than the clock's: the
  * same project always gives the same bytes.
  */
+import { entryByline } from '@shared/authors';
 import type { Collection, EntryDoc, NodeTree, ProjectState, ResponsiveStyles } from '@shared/types';
 import { isCalendarDate } from '@shared/dates';
 import { compareSameDayEntries, entryTitleKey, inSiteFeed, siteEntries } from '@shared/collections';
@@ -172,7 +173,7 @@ function buildFeed(state: ProjectState, only?: string): Feed | null {
     titles.set(item, entryTitleKey(entry));
     if (isCalendarDate(entry.publishedAt)) item.published = entry.publishedAt;
     for (const day of [entry.publishedAt, entry.updatedAt]) if (isCalendarDate(day)) days.push(day);
-    const author = oneLine(entry.author);
+    const author = oneLine(entryByline(live, entry));
     if (author) item.author = author;
     const description = entrySummary(live, collection, entry);
     if (description) item.description = description;

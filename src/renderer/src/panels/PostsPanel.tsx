@@ -1,3 +1,4 @@
+import { entryByline } from '@shared/authors';
 import './PostsPanel.css';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -591,10 +592,10 @@ function findReason(r: PostRow, words: string[]): { node: React.ReactNode; text:
 
 /** An article's byline and opening words, as its card shows them and its row's description says them. What a find
  *  matched is said once, by its reason; the rest follows. */
-function articleWordsOf(e: EntryDoc | undefined, matched?: string): string[] {
+function articleWordsOf(byline: string, e: EntryDoc | undefined, matched?: string): string[] {
   const excerpt = e?.excerpt?.trim();
   return [
-    matched !== 'author' && e?.author && `By ${e.author}`,
+    matched !== 'author' && byline && `By ${byline}`,
     matched !== 'excerpt' && excerpt && (excerpt.length > 160 ? `${excerpt.slice(0, 157).trimEnd()}…` : excerpt)
   ].filter(Boolean) as string[];
 }
@@ -610,6 +611,8 @@ interface PostListRowProps {
   r: PostRow;
   /** The entry, for an article's byline and opening words in the row's description. */
   entry: EntryDoc | undefined;
+  /** Its byline as visitors read it (entryByline), '' for none: an author's new name draws the row again. */
+  byline: string;
   current: boolean;
   /** Some posts are picked: the picked ones are the selection, not the open one. */
   picking: boolean;
@@ -711,6 +714,7 @@ const RowGlyph = memo(function RowGlyph({
 const PostListRow = memo(function PostListRow({
   r,
   entry,
+  byline,
   current,
   picking,
   isPicked,
@@ -752,7 +756,12 @@ const PostListRow = memo(function PostListRow({
       aria-label={status ? `${r.title}, ${status}` : r.title}
       // What the preview card shows the eye, said once: the byline and opening words (an article's), the address.
       aria-description={
-        [summary?.spoken, why?.text, ...(dated ? articleWordsOf(entry, r.matched) : []), r.matched === 'route' ? undefined : r.route]
+        [
+          summary?.spoken,
+          why?.text,
+          ...(dated ? articleWordsOf(byline, entry, r.matched) : []),
+          r.matched === 'route' ? undefined : r.route
+        ]
           .filter(Boolean)
           .join('. ') || undefined
       }
@@ -1013,9 +1022,15 @@ export function PostsPanel() {
     known.current = ids;
   });
   const projectCollections = state?.collections;
+  const projectAuthors = state?.authors;
   const rows = useMemo(
-    () => (collection ? postRows(collection, query, sort, { status, grouping: groupKeyToFilter(groupKey) }, projectCollections) : []),
-    [collection, projectCollections, query, sort, status, groupKey]
+    () =>
+      collection
+        ? postRows(collection, query, sort, { status, grouping: groupKeyToFilter(groupKey) }, projectCollections, {
+            authors: projectAuthors
+          })
+        : [],
+    [collection, projectCollections, projectAuthors, query, sort, status, groupKey]
   );
   // With timing marks on (scripts/perf), each list of rows as it is committed, with the find it was made for.
   useLayoutEffect(() => {
@@ -1077,7 +1092,8 @@ export function PostsPanel() {
     const draft = e.draft !== false;
     if ((status === 'published' && draft) || (status === 'drafts' && !draft)) setStatus('all');
     if (grouping && !filedUnder(e, grouping)) setGroup('');
-    if (query.trim() && !postRows(collection, query, sort, {}, state?.collections).some((r) => r.id === post.entryId)) setQuery('');
+    if (query.trim() && !postRows(collection, query, sort, {}, state?.collections, state ?? {}).some((r) => r.id === post.entryId))
+      setQuery('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [post?.entryId, shownId]);
   // Its row is then brought into view without taking focus from the writer, once it is drawn; scrolling the list by
@@ -1144,7 +1160,7 @@ export function PostsPanel() {
     ? { all: 0, published: 0, drafts: 0 }
     : query.trim() || grouping
       ? (() => {
-          const kept = postRows(collection, query, sort, { grouping }, state.collections);
+          const kept = postRows(collection, query, sort, { grouping }, state.collections, state);
           const drafts = kept.filter((r) => r.draft).length;
           return { all: kept.length, published: kept.length - drafts, drafts };
         })()
@@ -1569,7 +1585,7 @@ export function PostsPanel() {
     const listedNow = live ? listedCollection(live, g.contentCollection, g.post)?.settings.id : undefined;
     const c =
       live && listedNow === collectionId && Object.hasOwn(live.collections, collectionId) ? live.collections[collectionId] : undefined;
-    const shown = new Set(c ? postRows(c, now.query, now.sort, now.filter, live?.collections).map((r) => r.id) : []);
+    const shown = new Set(c ? postRows(c, now.query, now.sort, now.filter, live?.collections, live ?? {}).map((r) => r.id) : []);
     const same =
       now.collectionId === collectionId && now.ids.length === ids.length && ids.every((id) => now.ids.includes(id) && shown.has(id));
     if (!same) toast(`The ${pluralNoun(noun)} picked changed meanwhile, so nothing was changed. Choose again.`, 'error');
@@ -2609,6 +2625,7 @@ export function PostsPanel() {
                   key={r.id}
                   r={r}
                   entry={Object.hasOwn(collection.entries, r.id) ? collection.entries[r.id] : undefined}
+                  byline={entryByline(state ?? {}, Object.hasOwn(collection.entries, r.id) ? collection.entries[r.id] : undefined)}
                   current={current}
                   picking={!!picked}
                   isPicked={!!picked?.has(r.id)}
@@ -2635,7 +2652,8 @@ export function PostsPanel() {
             const entry = collection.entries[r.id];
             const pic = pictures.get(r.id) ?? null;
             const when = dated && r.date ? shortDate(r.date, language, { withYear: true }) : null;
-            const byline = [when, dated && entry?.author && `By ${entry.author}`].filter(Boolean).join(' · ');
+            const credits = entryByline(state ?? {}, entry);
+            const byline = [when, dated && credits && `By ${credits}`].filter(Boolean).join(' · ');
             const meta = (
               <>
                 <span className="badge">{POST_LIVE_WORDS[postLive(r.id, r.draft, snap?.publishStatus, snap?.unexported, false)]}</span>

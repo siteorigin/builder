@@ -113,7 +113,7 @@ describe('the sections of a graph', () => {
       type: 'entry.update',
       collectionId: 'posts',
       entryId: 'en_spring',
-      author: 'Ana Ruiz',
+      authors: [{ credit: 'Ana Ruiz' }],
       updatedAt: '2027-04-01',
       seoTitle: 'Book spring classes'
     });

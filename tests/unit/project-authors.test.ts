@@ -553,8 +553,12 @@ describe('author portraits in the library', () => {
 });
 
 describe('the author directory beyond the editor', () => {
-  it('reaches a publication and a live session’s guests, and a fresh site starts without it', () => {
-    const s = apply(withLibrary(), [create(A, 'Ana Ruiz', { avatar: 'a_ana' })]);
+  it('reaches a publication, as its published posts credit it (#4327), and a live session’s guests, and a fresh site starts without it', () => {
+    const s = apply(withLibrary(), [
+      create(A, 'Ana Ruiz', { avatar: 'a_ana' }),
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', title: 'Open day', draft: false, authors: [{ authorId: A }] }
+    ]);
     expect(publicationState(s).authors).toEqual(s.authors);
     const shared = liveSnapshot(
       { state: s, revision: 1, readOnly: false, aiBusy: false, runtime: 'starting', copyEditable: {}, shipped: {}, diagnostics: [] },

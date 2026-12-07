@@ -58,6 +58,7 @@ export interface SamplePost {
   entryId: string;
   title: string;
   publishedAt: string;
+  /** Its byline, one name written out. */
   author?: string;
   excerpt?: string;
   draft?: boolean;
@@ -66,5 +67,11 @@ export interface SamplePost {
 /** The project with the blog (made when it has none) holding `posts`, published unless they say otherwise. */
 export function addPosts(state: ProjectState, posts: readonly SamplePost[]): ProjectState {
   const blog = state.collections?.[POSTS_COLLECTION_ID] ? [] : [{ type: 'collection.create' as const, collectionId: POSTS_COLLECTION_ID }];
-  return applyOperations(state, [...blog, ...posts.map((p) => ({ type: 'entry.create' as const, collectionId: POSTS_COLLECTION_ID, ...p, draft: p.draft ?? false }))]).state;
+  return applyOperations(state, [...blog, ...posts.map(({ author, ...p }) => ({
+      type: 'entry.create' as const,
+      collectionId: POSTS_COLLECTION_ID,
+      ...p,
+      ...(author ? { authors: [{ credit: author }] } : {}),
+      draft: p.draft ?? false
+    }))]).state;
 }

@@ -288,6 +288,7 @@ export class SnapshotFeed {
       {
         label,
         source: 'user',
+        guest: true,
         guestName: guest.displayName,
         ...(guest.grantId ? { guestGrant: guest.grantId } : {}),
         codeAllowed: false,

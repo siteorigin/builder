@@ -492,7 +492,7 @@ describe('Markdown copies', () => {
       type: 'entry.update',
       collectionId: 'posts',
       entryId: site.entry,
-      author: 'Ana Ruiz'
+      authors: [{ credit: 'Ana Ruiz' }]
     } as EditOperation);
     /** The Markdown of the Posts section alone, from its heading on. */
     const md = (props: Record<string, unknown>) => {
@@ -1350,7 +1350,7 @@ describe('a collection entry’s Markdown copy says what its page shows (#2152)'
         collectionId: 'journal',
         entryId: 'en_glaze',
         title: 'Glazing at home',
-        author: 'Mia Chen',
+        authors: [{ credit: 'Mia Chen' }],
         publishedAt: '2026-04-01',
         draft: false,
         body: ['Mix the glaze thin.'],

@@ -15,6 +15,8 @@
  * problem (a cell its field can't hold, a slug another address has, two records with one slug) stops it, named by
  * record and column, before anything changes.
  */
+import { TEXT_LIMITS } from '@shared/text-limits';
+import { entryByline, soleWrittenCredit, writtenCredits } from '@shared/authors';
 import type {
   Collection,
   CollectionFieldSchema,
@@ -75,7 +77,7 @@ export type NewRecordStatus = 'draft' | 'published';
 
 const TITLE_MAX = 200;
 const EXCERPT_MAX = 320;
-const AUTHOR_MAX = 80;
+const AUTHOR_MAX = TEXT_LIMITS.entryCredit;
 /** The longest name a term may have (as engine/terms.ts takes it). */
 const TERM_LABEL_MAX = 80;
 /** The most terms of one grouping an entry may be filed under (as an entry's operation takes them). */
@@ -333,7 +335,8 @@ export function collectionSheet(state: ProjectState, collectionId: string): stri
     e.draft === false ? 'published' : 'draft',
     e.publishedAt ?? '',
     e.updatedAt ?? '',
-    asText(e.author ?? ''),
+    // Its byline as one line (#4327), which reads back as it is: the same cell changes nothing.
+    asText(entryByline(state, e)),
     ...taxonomies.map(([id, t]) => asText(termsText(t, e, id))),
     ...fields.map(([name, schema]) => cell(schema, own(e.values ?? {}, name)))
   ]);
@@ -834,13 +837,26 @@ export function planRecordImport(
       const day = isBlank(updatedCell) ? '' : reading(columnOf('updatedAt'), () => dayValue(updatedCell));
       if (day !== undefined && day !== (entry?.updatedAt ?? '')) op.updatedAt = day || null;
     }
+    // The byline is one name written out (#4327). One that credits an author of the site's directory, or several
+    // names, reads back as the file wrote it, changing nothing; any other cell would lose who each one is.
     const authorCell = cell(columnOf('author'));
     if (authorCell !== undefined) {
-      const author = isBlank(authorCell) ? '' : reading(columnOf('author'), () => textCell(authorCell, 'the author is text'));
-      if (author !== undefined && author.length > AUTHOR_MAX)
+      const read = isBlank(authorCell) ? '' : reading(columnOf('author'), () => textCell(authorCell, 'the author is text'));
+      const author = read?.replace(/\s+/g, ' ').trim();
+      // Compared as the sheet shows it: its byline as one line, so a cell exported unchanged reads back as no change.
+      const shown = entry ? entryByline(state, entry) : '';
+      if (author !== undefined && entry && soleWrittenCredit(entry) === null) {
+        if (author !== shown)
+          problem(
+            columnOf('author'),
+            'the entry credits an author of the site’s author directory or several names, which the Author column cannot change. Leave the cell as it was exported, or leave the column out'
+          );
+      } else if (author !== undefined && author.length > AUTHOR_MAX)
         problem(columnOf('author'), `the author is longer than ${AUTHOR_MAX} characters`);
-      else if (author !== undefined && author !== (entry?.author ?? '')) op.author = author || null;
+      else if (author !== undefined && author !== shown) op.authors = writtenCredits(author);
     }
+    // A new entry from a record is credited only as the record says, never to its collection's default author.
+    if (!entry && op.authors === undefined) op.authors = null;
     // Each grouping's terms: a blank cell files the entry under none of them.
     const terms: Record<string, string[]> = {};
     mapping.forEach((t, column) => {

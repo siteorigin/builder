@@ -1,5 +1,15 @@
 import type { Diagnostic, RuntimeState } from '../api';
-import type { AssetRecord, AssetsDoc, Collection, ComponentDefinition, EntryDoc, ProjectManifest, ProjectState } from '../types';
+import type {
+  AssetRecord,
+  AssetsDoc,
+  AuthorProfile,
+  AuthorsDoc,
+  Collection,
+  ComponentDefinition,
+  EntryDoc,
+  ProjectManifest,
+  ProjectState
+} from '../types';
 import type { RpcError } from './messages';
 
 /**
@@ -46,9 +56,11 @@ export interface LiveProjectSnapshot {
  */
 export type LiveProjectState = Omit<
   ProjectState,
-  'brief' | 'tasks' | 'handover' | 'sources' | 'manifest' | 'components' | 'collections' | 'assets'
+  'brief' | 'tasks' | 'handover' | 'sources' | 'manifest' | 'components' | 'collections' | 'assets' | 'authors'
 > & {
   manifest: Omit<ProjectManifest, 'workingCopyName' | 'editingMode' | 'publishPostsLive' | 'generatedPackageName'>;
+  /** The author directory's public fields (#4327): never the WordPress user a profile was imported from. */
+  authors?: Omit<AuthorsDoc, 'authors'> & { authors: Record<string, LiveAuthorProfile> };
   components: Record<string, Omit<ComponentDefinition, 'sourcePath' | 'source'>>;
   collections: Record<string, Omit<Collection, 'entries'> & { entries: Record<string, Omit<EntryDoc, 'source' | 'imported'>> }>;
   assets: Omit<AssetsDoc, 'assets'> & { assets: Record<string, Omit<AssetRecord, 'originalName' | 'edit'>> };
@@ -302,6 +314,23 @@ export function withFontNotices<T extends Pick<LiveProjectSnapshot, 'state'>>(sn
   return snapshot;
 }
 
+/** What guests are given of an author's profile: what the website may show of them, and whether they are retired. */
+export type LiveAuthorProfile = Pick<AuthorProfile, 'id' | 'name' | 'slug' | 'role' | 'bio' | 'avatar' | 'url' | 'sameAs' | 'retired'>;
+
+/** The fields of a profile a guest is given, by name: an allowlist, so a field added later stays the host's until named. */
+const LIVE_AUTHOR_FIELDS = ['id', 'name', 'slug', 'role', 'bio', 'avatar', 'url', 'sameAs', 'retired'] as const;
+
+/** The author directory as guests get it (#4327): each profile's public fields, never where an import found it. */
+const shareAuthors = (doc: AuthorsDoc): NonNullable<LiveProjectState['authors']> => ({
+  schemaVersion: doc.schemaVersion,
+  authors: Object.fromEntries(
+    Object.entries(doc.authors ?? {}).map(([id, a]) => [
+      id,
+      Object.fromEntries(LIVE_AUTHOR_FIELDS.filter((k) => a?.[k] !== undefined).map((k) => [k, a[k]])) as LiveAuthorProfile
+    ])
+  )
+});
+
 // Where an entry was synced or imported from (a Markdown file's name in the host's folder) is the host's own.
 const shareCollection = (c: Collection): LiveProjectState['collections'][string] => ({
   ...c,
@@ -323,6 +352,7 @@ export function liveSnapshot(source: LiveSnapshotSource, hostPaths: readonly str
     components,
     collections,
     assets,
+    authors,
     ...documents
   } = source.state;
   // The host's own Content mode (#2403) is the host's: its check refuses a guest's design edits all the same.
@@ -340,7 +370,8 @@ export function liveSnapshot(source: LiveSnapshotSource, hostPaths: readonly str
     manifest: sharedManifest,
     components: Object.fromEntries(Object.entries(components).map(([id, def]) => [id, shareComponent(def)])),
     collections: Object.fromEntries(Object.entries(collections).map(([id, c]) => [id, shareCollection(c)])),
-    assets: shareAssets(assets)
+    assets: shareAssets(assets),
+    ...(authors ? { authors: shareAuthors(authors) } : {})
   };
   const pattern = hostPathPattern(hostPaths);
   return {

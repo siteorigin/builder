@@ -7,6 +7,7 @@
  * target or the preview's address; a picture is written as its caption or description, since its file is not in the
  * copy, and `mediaOmitted` says so.
  */
+import { entryByline } from '@shared/authors';
 import type { ProjectState, RichText } from '@shared/types';
 import { entryRoute, isDraftEntry } from '@shared/collections';
 import { isCalendarDate } from '@shared/dates';
@@ -60,7 +61,9 @@ export function entryMarkdown(state: ProjectState, collectionId: string, entryId
   if (isCalendarDate(entry.publishedAt)) front.push(`date: ${yamlString(entry.publishedAt)}`);
   front.push(`draft: ${isDraftEntry(entry) ? 'true' : 'false'}`);
   if (isCalendarDate(entry.updatedAt)) front.push(`updated: ${yamlString(entry.updatedAt)}`);
-  if (entry.author?.trim()) front.push(`author: ${yamlString(entry.author.trim())}`);
+  // The byline as one line (#4327): a Markdown import reads it back as one name written out.
+  const byline = entryByline(state, entry);
+  if (byline) front.push(`author: ${yamlString(byline)}`);
   if (entry.excerpt?.trim()) front.push(`excerpt: ${yamlString(entry.excerpt.trim())}`);
   for (const key of ['categories', 'tags']) {
     const labels = entryTermLabels(collection, entry, key);

@@ -103,4 +103,9 @@ export interface ApplyContext {
    * a component that was already in the project keeps what it has. Unset, the batch is the user's.
    */
   author?: 'user' | 'ai';
+  /**
+   * The batch is a live session guest's (the main process's word, never an operation's): an entry it adds takes no
+   * author of the directory it was not given, a collection's default author included (#4327).
+   */
+  guest?: boolean;
 }

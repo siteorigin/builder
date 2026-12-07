@@ -2,7 +2,7 @@ import type { ExportNote } from '@shared/api';
 import { ASSET_ALT_UNCHECKED, altUnchecked } from '@shared/asset-alt';
 import { isLinkedFileKind } from '@shared/document-files';
 import { isCalendarDate } from '@shared/dates';
-import { projectAuthors } from '@shared/authors';
+import { danglingAuthorReferences, projectAuthors } from '@shared/authors';
 import { isLocalHostname, localAddressIn } from '@shared/local-address';
 import { storedCanonical } from '@shared/seo';
 import { findEntry } from '@shared/collections';
@@ -1615,6 +1615,19 @@ function defaultDiagnostics(state: ProjectState): Diagnostic[] {
   picture(state.site.identity?.logo, 'The site’s logo', 'logo');
   for (const p of Object.values(state.pages))
     picture(p.seo?.socialImage, `${p.title}: the page’s sharing image`, 'socialImage', { kind: 'page', id: p.id });
+  // Each author a post credits, or a collection gives its new posts, is in the directory (#4327): no edit leaves one
+  // out (applyOperations), but a hand edit or a document copied in from elsewhere can.
+  for (const r of danglingAuthorReferences(state))
+    out.push({
+      severity: 'warning',
+      code: 'AUTHOR_MISSING',
+      message:
+        r.kind === 'entry'
+          ? `“${r.title}” credits an author the site’s author directory does not have (${r.authorId}), so its byline leaves them out. Credit someone else.`
+          : `${r.name} gives new entries an author the site’s author directory does not have (${r.authorId}). Choose another default author.`,
+      owner: r.kind === 'entry' ? { kind: 'entry', id: r.entryId } : { kind: 'collection', id: r.collectionId },
+      site: r.kind === 'entry' ? `authors:${r.authorId}` : `defaultAuthorId:${r.authorId}`
+    });
   // Each author's portrait (#4325): a picture of the library's, so one whose image has gone is a problem too (an AI
   // turn undone on its own that added it, a library changed outside the app).
   for (const a of Object.values(projectAuthors(state))) {

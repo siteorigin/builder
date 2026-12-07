@@ -956,7 +956,7 @@ describe('upsert_collection_entry with custom fields and groupings', () => {
       ).ok
     ).toBe(true);
     expect(now().collections.team.entries.en_ana).toMatchObject({
-      author: 'Ana Reyes',
+      authors: [{ credit: 'Ana Reyes' }],
       updatedAt: '2026-03-04',
       draft: before.draft,
       body: before.body,
@@ -970,7 +970,7 @@ describe('upsert_collection_entry with custom fields and groupings', () => {
       true
     );
     const cleared = now().collections.team.entries.en_ana;
-    expect(cleared).not.toHaveProperty('author');
+    expect(cleared).not.toHaveProperty('authors');
     expect(cleared).not.toHaveProperty('updatedAt');
     expect(cleared).toMatchObject({ draft: before.draft, body: before.body });
     const read = (await tool(h, 'read_collection_entry', { collectionId: 'team', entryId: 'en_ana' })).content as Record<string, unknown>;

@@ -113,7 +113,7 @@ describe('planning a sync', () => {
       slug: first.collections.team.entries[id1].slug,
       source: { syncedAt: LATER, contentHash: recordHash(rec('1', { title: 'Person One' })) }
     });
-    expect(next.collections.team.entries[id1].author).toBeUndefined();
+    expect(next.collections.team.entries[id1].authors).toBeUndefined();
     expect(next.collections.team.entries[id1].excerpt).toBeUndefined();
     // Not written at all: the very same entry, provenance and all.
     expect(next.collections.team.entries[id2]).toEqual(first.collections.team.entries[id2]);
