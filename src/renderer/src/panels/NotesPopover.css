@@ -338,6 +338,14 @@
     background: color-mix(in srgb, var(--accent-text) 16%, transparent);
     color: var(--accent-text);
   }
+  .notes-popover .composer-chip[aria-disabled='true'] {
+    cursor: default;
+  }
+  @media (forced-colors: active) {
+    .notes-popover .composer-chip[aria-pressed='true'] {
+      border: 1px solid Highlight;
+    }
+  }
   .notes-popover .composer-chip.set {
     flex: 0 1 auto;
     min-width: 0;

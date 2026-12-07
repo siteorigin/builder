@@ -1,4 +1,4 @@
-import type { ElementRef, ProjectState } from '@shared/types';
+import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import type { LiveNote, LiveNoteResult, NoteDraft } from '@shared/live/notes';
 import { VIEWPORT_PRESET_NAMES, presetForWidth } from '@shared/styles';
 import { api, getState, setState, setViewport, showLayer, toast, type State } from '../store';
@@ -104,8 +104,18 @@ export function notePlaceNow(
   return page(hostPresenceOf(s).pageId);
 }
 
-/** Leave a note where the editor is now. True once it is kept. */
-export async function addNote(text: string): Promise<boolean> {
+/**
+ * What a note's choice of the whole page over the selected element is made for (#4034): that element on that page, as a
+ * header's element is selected on many. Null where no element is selected to choose against.
+ */
+export const noteElementKey = (place: NotePlaceNow | null): string | null =>
+  place && 'pageId' in place && place.target ? `${place.pageId} ${refKey(place.target)}` : null;
+
+/**
+ * Leave a note where the editor is now: on the page alone when `wholePage` names the element selected there. True once
+ * it is kept.
+ */
+export async function addNote(text: string, wholePage: string | null = null): Promise<boolean> {
   const s = getState();
   const opening = s.snapshot?.workspaceKey;
   const place = notePlaceNow(s);
@@ -118,7 +128,12 @@ export async function addNote(text: string): Promise<boolean> {
   const draft: NoteDraft =
     'previewPath' in place && place.previewPath !== undefined
       ? { text, previewPath: place.previewPath, target: null, viewportWidth: s.viewport }
-      : { text, ...place, viewportWidth: s.viewport };
+      : {
+          text,
+          ...place,
+          ...(wholePage !== null && noteElementKey(place) === wholePage ? { target: null } : {}),
+          viewportWidth: s.viewport
+        };
   return took(await api.notes.add(opening, draft).catch(failed), opening);
 }
 

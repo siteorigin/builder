@@ -7,6 +7,7 @@ import {
   Circle,
   CircleCheck,
   Ellipsis,
+  File,
   ListChecks,
   ListPlus,
   Lock,
@@ -41,6 +42,7 @@ import {
   editNote,
   jumpToNote,
   noteAge,
+  noteElementKey,
   notePlaceLabel,
   notePlaceNow,
   noteRights,
@@ -58,28 +60,36 @@ export type NotesView = 'tasks' | 'notes';
 
 /**
  * Where a new note pins, as the composer's foot says it: the selected element on its page, the page shown, or the
- * collection's entry the Posts workspace shows (#4035), which has no part of its own to select.
+ * collection's entry the Posts workspace shows (#4035), which has no part of its own to select. `element` is what a
+ * choice of the whole page is made against (#4034); with that choice, `wholePage`, the label is the page's.
  */
-function useNoteWhere(): { label: string; entry: boolean } | null {
-  // One read of the place for both, which in a post's preview gone elsewhere walks every entry's address.
-  const [label, entry] = useStore(
-    useShallow((s): [string | null, boolean] => {
+function useNoteWhere(wholePage: string | null): { label: string; entry: boolean; element: string | null } | null {
+  // One read of the place for all, which in a post's preview gone elsewhere walks every entry's address.
+  const [label, entry, element] = useStore(
+    useShallow((s): [string | null, boolean, string | null] => {
       const place = notePlaceNow(s);
       const st = s.snapshot?.state;
-      if (!place || !st) return [null, false];
-      if (!('pageId' in place)) return [notePlaceLabel(st, place), true];
+      if (!place || !st) return [null, false, null];
+      if (!('pageId' in place)) return [notePlaceLabel(st, place), true, null];
       const page = st.pages[place.pageId]?.title || 'Untitled page';
-      return [place.target ? `${refLabel(st, place.target)} on ${page}` : page, false];
+      const key = noteElementKey(place);
+      return [place.target && key !== wholePage ? `${refLabel(st, place.target)} on ${page}` : page, false, key];
     })
   );
-  return label === null ? null : { label, entry };
+  return label === null ? null : { label, entry, element };
 }
 
 /** A note being written, kept while the popover is closed and opened again within the same opening of a project. */
 export interface NoteDraft {
   text: string;
   sending: boolean;
+  /** The selected element it was chosen to pin to the whole page instead of (lib/notes noteElementKey). */
+  wholePage: string | null;
+  /** Where the send in flight went, which the selection may have left since. */
+  sentTo?: string | null;
 }
+
+const NO_NOTE: NoteDraft = { text: '', sending: false, wholePage: null };
 
 /**
  * Notes & tasks in the toolbar, right of Redo (#770, #2890, #2962): the shown project's pinned notes and (for the
@@ -126,19 +136,30 @@ export function NotesControl({ compact = false }: { compact?: boolean }) {
   );
   const [noteByOpening, setNoteByOpening] = useState<{ opening: string | null; draft: NoteDraft }>({
     opening: null,
-    draft: { text: '', sending: false }
+    draft: NO_NOTE
   });
-  const noteDraft = noteByOpening.opening === opening ? noteByOpening.draft : { text: '', sending: false };
+  const noteDraft = noteByOpening.opening === opening ? noteByOpening.draft : NO_NOTE;
   const setNoteDraft = useCallback(
     (next: Partial<NoteDraft>) =>
-      setNoteByOpening((prev) => ({
-        opening,
-        draft: { ...(prev.opening === opening ? prev.draft : { text: '', sending: false }), ...next }
-      })),
+      setNoteByOpening((prev) => {
+        // A send answered after another project took over leaves the note being written there alone.
+        if (prev.opening !== opening && prev.opening === (getState().snapshot?.workspaceKey ?? null)) return prev;
+        return { opening, draft: { ...(prev.opening === opening ? prev.draft : NO_NOTE), ...next } };
+      }),
     [opening]
   );
+  const place = useNoteWhere(noteDraft.wholePage);
+  // The whole page is chosen for one note on one element: another selection or page, a window closed with nothing
+  // written, or Pin a note… on the canvas goes back to the element (#4034).
+  if (
+    noteDraft.wholePage !== null &&
+    (noteDraft.wholePage !== place?.element ||
+      (!open && !noteDraft.text.trim()) ||
+      (focusRequest?.element && focusRequest.opening === opening))
+  )
+    setNoteDraft({ wholePage: null });
   // A note being written when the live session ends is offered back to copy (see registerUnsent), open or closed.
-  const where = useNoteWhere()?.label ?? null;
+  const where = (noteDraft.sending ? noteDraft.sentTo : place?.label) ?? null;
   const unsent = useRef({ draft: noteDraft, where });
   unsent.current = { draft: noteDraft, where };
   useEffect(
@@ -489,7 +510,7 @@ function NotesPopover({
   const open = list.filter((n) => !n.resolved);
   const done = list.filter((n) => n.resolved);
   const panel = `${id}-${view}`;
-  const where = useNoteWhere();
+  const where = useNoteWhere(noteDraft.wholePage);
   // Who wrote what is worth a face only once more than one person has written.
   const authors = new Set(list.map((n) => n.authorName)).size > 1;
   const notesView = (
@@ -516,7 +537,7 @@ function NotesPopover({
               {remote
                 ? 'Notes the host and guests pin to the site show here.'
                 : where
-                  ? `Type above and press Enter to pin one to ${where.label}.${where.entry ? '' : ' To pin to part of the page, select it first.'}`
+                  ? `Type above and press Enter to pin one to ${where.label}.${where.entry || where.element ? '' : ' To pin to part of the page, select it first.'}`
                   : 'Open a page or entry to pin a note to it.'}
             </p>
           </div>
@@ -729,7 +750,7 @@ function TabLabel({ text, count }: { text: string; count: number }) {
   );
 }
 
-/** A note to pin to what is selected now, or to the page shown. */
+/** A note to pin to what is selected now, or to the page shown; with something selected, either (#4034). */
 function NoteForm({
   locked,
   draft,
@@ -739,10 +760,12 @@ function NoteForm({
   draft: NoteDraft;
   onDraftChange: (next: Partial<NoteDraft>) => void;
 }) {
-  const { text, sending } = draft;
+  const { text, sending, wholePage } = draft;
   const formId = useId();
   const field = useRef<HTMLTextAreaElement>(null);
-  const where = useNoteWhere()?.label ?? null;
+  const place = useNoteWhere(wholePage);
+  const where = place?.label ?? null;
+  const element = place?.element ?? null;
   // A guest pins to the host's pages alone, never to an entry it writes or previews.
   const nowhere = useStore(isRemoteShell) ? 'page' : 'page or entry';
   const length = [...text.normalize('NFC').replace(/\s+/gu, ' ').trim()].length;
@@ -753,10 +776,10 @@ function NoteForm({
   const near = length >= NOTE_TEXT_MAX * 0.8;
   const send = async () => {
     if (locked || !usable || sending) return;
-    onDraftChange({ sending: true });
+    onDraftChange({ sending: true, sentTo: where });
     const from = document.activeElement;
-    const kept = await addNote(text);
-    onDraftChange(kept ? { sending: false, text: '' } : { sending: false });
+    const kept = await addNote(text, wholePage);
+    onDraftChange(kept ? { sending: false, text: '', wholePage: null } : { sending: false });
     if (!kept) return;
     // Pinned with the button, which goes with the text: the field takes focus for the next, as after Enter.
     requestAnimationFrame(() => {
@@ -802,13 +825,31 @@ function NoteForm({
           <span id={`${formId}-where`} className="notes-where">
             <MapPin aria-hidden="true" />
             {where ? (
-              <span>
-                Pins to <b>{where}</b>
-              </span>
+              <Tooltip label={`Pins to ${where}`} clipped>
+                <span>
+                  Pins to <b>{where}</b>
+                </span>
+              </Tooltip>
             ) : (
               `No ${nowhere} shown`
             )}
           </span>
+          {element && !locked && (
+            <button
+              type="button"
+              className="composer-chip"
+              aria-pressed={wholePage === element}
+              aria-disabled={sending || undefined}
+              // A click leaves the caret where it was, so the note is typed on.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                if (!sending) onDraftChange({ wholePage: wholePage === element ? null : element });
+              }}
+            >
+              <File aria-hidden="true" />
+              Whole page
+            </button>
+          )}
           <span id={`${formId}-limit`} className="sr-only">
             Up to {NOTE_TEXT_MAX} characters.
           </span>
