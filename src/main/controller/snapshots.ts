@@ -2,6 +2,7 @@
  * What the editor and a live session's guests are shown of the open project, moved out of the Controller (#3716): the
  * snapshot and the change feed the editor is sent, the copy of the project guests are given, and the edits they make.
  */
+import { shownSyncStatus } from '../sources/sync-status';
 import type { WebContents } from 'electron';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -172,7 +173,7 @@ export class SnapshotFeed {
       ...(this.peers.exports.websiteBaseline ? { unexported: this.peers.exports.unexported(s) } : {}),
       // Another app may be publishing a project open read-only, so nothing is said of its live site.
       ...this.peers.exports.shownPublishStatus(s),
-      sourceSyncStatus: this.peers.sources.sourceSyncStatus,
+      sourceSyncStatus: shownSyncStatus(this.peers.sources.sourceSyncStatus),
       performance: this.peers.exports.performanceStatus(),
       saveFailure: s.saveFailure,
       ...(this.peers.lifecycle.keptPage ? { keptPage: this.peers.lifecycle.keptPage } : {}),

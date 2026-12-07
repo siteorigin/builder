@@ -14,7 +14,7 @@ import { effectiveMapping, graphqlReadProblem, holdsSecretValue } from '@shared/
 import { fillSecrets, fillSecretsJson } from '@shared/source-paths';
 import { recordHash } from './hash';
 import { AdapterError, type AdapterEnv, type SourceAdapter } from './registry';
-import { createTransport, type Fetch } from './transport';
+import { createTransport, NotModified, type Fetch, type Validators } from './transport';
 import { mappingFieldsProblem, mapRecord, MappingError, missingTermsDetail, MissingTermsError, shapeConverted } from './mapping';
 import { ConverterError, runConverter } from './converter';
 import { replyPreview } from './reply-preview';
@@ -258,6 +258,13 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   // The links in records' text that keep only their words, said beside the records (never in them: a record is what
   // its entry is, and what it is hashed by).
   const dropped: DroppedLinks = { count: 0, records: 0, first: [] };
+  /**
+   * Whether this sync is one a `304` can answer (#4558): a kind read with one GET request, by its mapping (a converter
+   * may ask more of the source), and the validators it was sent with. `replied`: its reply's, to send on the next.
+   */
+  const conditional =
+    (req.mode ?? 'sync') === 'sync' && typeof req.converter !== 'string' && !adapter.read && !!adapter.conditional?.(req.config);
+  let replied: Validators | undefined;
   try {
     // A reader that puts its records in shape itself has no records as sent to show.
     if (adapter.read && req.mode === 'inspect') return failed('adapter-unavailable');
@@ -266,7 +273,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       if (!adapter.items || !adapter.origin) return failed('adapter-unavailable');
       const origin = adapter.origin(req.config, deps.env ?? {});
       own = loopbackOrigin(origin) ?? undefined;
-      const transport = createTransport(origin, signal, deps.fetch);
+      const transport = createTransport(origin, signal, deps.fetch, conditional ? req.conditional : undefined);
       const headers = () => adapter.headers?.(req.config, given) ?? {};
       // What a converter is given never holds a secret the source was sent (a server echoing its token): a converter
       // could change it past knowing, then write it out.
@@ -357,6 +364,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
         const wrong = mappingFieldsProblem(mapping, fields, req.taxonomies ?? {});
         if (wrong) return failed('invalid', wrong);
         read = await items();
+        if (conditional) replied = transport.validators();
         if (Array.isArray(read)) fetched = read;
         try {
           shaped = read.map((item, i) => {
@@ -389,6 +397,9 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       if (req.imagesFromRecords && typeof req.converter === 'string') sent = read;
     }
   } catch (e) {
+    // The source has what the last sync read: nothing to put in shape, and no picture to fetch.
+    if (e instanceof NotModified && conditional && req.conditional)
+      return { id: req.id, ok: true, records: [], images: [], notModified: true };
     // What a reader throws is never passed on as it is: it may hold what the server echoed back.
     if (e instanceof ConverterError) return failed('converter', e.message);
     if (e instanceof MappingError) return failed('invalid', e.message);
@@ -497,5 +508,12 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
     if (size > MAX_IMAGE_BYTES || total > MAX_IMAGES_BYTES) return failed('too-large', 'its pictures are too large to sync');
     images.push(spool !== undefined ? { key, mime, ext, size } : { key, mime, ext, size, bytes: got.bytes });
   }
-  return { id: req.id, ok: true, records, images, ...(dropped.count ? { droppedLinks: dropped } : {}) };
+  return {
+    id: req.id,
+    ok: true,
+    records,
+    images,
+    ...(dropped.count ? { droppedLinks: dropped } : {}),
+    ...(replied ? { validators: replied } : {})
+  };
 }

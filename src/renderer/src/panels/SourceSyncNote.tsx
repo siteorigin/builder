@@ -2,14 +2,39 @@ import { AlertTriangle, Plug } from 'lucide-react';
 import type { SourceSyncStatus } from '@shared/api';
 import { SOURCE_SYNC_FAILURES, sourceSyncFailureCode } from '@shared/sources';
 import { Spinner } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { syncCountsText } from '../lib/sources';
 
 /** A sync's time as the author reads it: the day and the time, in their own locale. */
+function syncTimeText(at: string): string {
+  const d = new Date(at);
+  return Number.isNaN(d.getTime()) ? at : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
 /** A sync's time, as this computer writes dates, kept machine-readable. */
 export function SyncTime({ at }: { at: string }) {
-  const d = new Date(at);
+  return <time dateTime={at}>{syncTimeText(at)}</time>;
+}
+
+/** What Sync now says while a cooldown holds it back (#4558): the whole seconds left. */
+export const syncAgainLabel = (seconds: number) => `Sync again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;
+
+/**
+ * The quiet badge in a synced collection's head while its last sync failed (#4558): its entries are those the last
+ * sync that succeeded brought, and stay until another does. Its tooltip says when that was and why the last one failed.
+ * Through a retry too: only a sync that succeeds takes it away.
+ */
+export function SourceStaleBadge({ status, attached }: { status: SourceSyncStatus | undefined; attached: boolean }) {
+  const failure = status?.lastFailure;
+  if (!attached || !failure) return null;
+  const success = status?.lastSuccessAt;
+  const state = `${success ? `Last synced on ${syncTimeText(success)}.` : 'Its entries are from an earlier sync.'} The sync on ${syncTimeText(failure.at)} failed. ${SOURCE_SYNC_FAILURES[sourceSyncFailureCode(failure.code)]}`;
   return (
-    <time dateTime={at}>{Number.isNaN(d.getTime()) ? at : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time>
+    <Tooltip state={state}>
+      <span className="badge amber source-stale" tabIndex={0} data-testid="source-stale-badge">
+        Not updated
+      </span>
+    </Tooltip>
   );
 }
 
@@ -27,6 +52,7 @@ export function SourceSyncNote({
   syncing,
   status,
   canSync,
+  cooldown = 0,
   onSync
 }: {
   name: string | undefined;
@@ -35,6 +61,8 @@ export function SourceSyncNote({
   syncing: boolean;
   status: SourceSyncStatus | undefined;
   canSync: boolean;
+  /** The whole seconds before it may be synced again (#4558): its button counts them down, and waits. */
+  cooldown?: number;
   onSync?: () => void;
 }) {
   if (syncing)
@@ -57,8 +85,8 @@ export function SourceSyncNote({
   const success = status?.lastSuccessAt;
   // Offered wherever the collection can sync, not only before its first sync or after a failure (#3064).
   const action = onSync && (
-    <button type="button" className="btn btn-sm posts-source-sync" disabled={!canSync} onClick={onSync}>
-      {failure ? 'Try again' : 'Sync now'}
+    <button type="button" className="btn btn-sm posts-source-sync" disabled={!canSync || cooldown > 0} onClick={onSync}>
+      {cooldown > 0 ? syncAgainLabel(cooldown) : failure ? 'Try again' : 'Sync now'}
     </button>
   );
   if (failure)

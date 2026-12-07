@@ -17,8 +17,9 @@ type Result =
       removed: number;
       kept: number;
       images: number;
+      cooldownUntil?: number;
     }
-  | { ok: false; message: string };
+  | { ok: false; message: string; code?: string; cooldownUntil?: number };
 type Source = {
   schemaVersion: number;
   id: string;
@@ -53,7 +54,14 @@ vi.stubGlobal('window', {
 
 /** Renderer code, outside the Node type-check project: loaded by path at run time. */
 const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
-let store: { getState: () => { sourceSyncing: Slot; toasts: Array<{ text: string }> }; setState: (s: object) => void };
+let store: {
+  getState: () => {
+    sourceSyncing: Slot;
+    toasts: Array<{ text: string; kind?: string }>;
+    sourceSyncCooldowns: Record<string, { opening: string; until: number }>;
+  };
+  setState: (s: object) => void;
+};
 let sync: {
   syncSourceNow: (collectionId: string, sourceId: string, name: string) => Promise<void>;
   syncSavedAction: (saved: Source, opening: string) => Action;
@@ -83,7 +91,7 @@ const said = () => store.getState().toasts.map((t) => t.text);
 beforeEach(() => {
   calls.length = 0;
   settles.length = 0;
-  store.setState({ toasts: [], sourceSyncing: null });
+  store.setState({ toasts: [], sourceSyncing: null, sourceSyncCooldowns: {} });
   open('a');
 });
 
@@ -131,6 +139,39 @@ describe('syncing a source now', () => {
     await later;
     expect(store.getState().sourceSyncing).toBeNull();
     expect(said()).toEqual(['The source could not be reached.']);
+  });
+});
+
+describe('a sync asked again within its cooldown (#4558)', () => {
+  it('keeps when the source may sync again, and says so instead of asking it until then', async () => {
+    const until = Date.now() + 30_000;
+    const run = sync.syncSourceNow('team', 'team-api', 'Team API');
+    settles[0]({ ...ok, cooldownUntil: until });
+    await run;
+    expect(store.getState().sourceSyncCooldowns).toEqual({ 'team-api': { opening: 'a', until } });
+    await sync.syncSourceNow('team', 'team-api', 'Team API');
+    expect(calls).toHaveLength(1);
+    expect(said()[1]).toMatch(/^Wait (2\d|30) seconds before syncing “Team API” again\.$/);
+    // Another source, or this one in another project, is not held back.
+    void sync.syncSourceNow('events', 'events-api', 'Events API');
+    expect(calls).toHaveLength(2);
+  });
+
+  it('takes the main process’s cooldown refusal as a notice, never as a failure', async () => {
+    const first = sync.syncSourceNow('team', 'team-api', 'Team API');
+    settles[0]({ ok: false, message: 'HTTP 503', cooldownUntil: Date.now() - 1 });
+    await first;
+    const again = sync.syncSourceNow('team', 'team-api', 'Team API');
+    const until = Date.now() + 10_000;
+    settles[1]({
+      ok: false,
+      code: 'cooldown',
+      message: 'Wait 10 seconds before syncing “Team API” again.',
+      cooldownUntil: until
+    });
+    await again;
+    expect(store.getState().toasts.map((t) => [t.text, t.kind])).toEqual([['Wait 10 seconds before syncing “Team API” again.', 'info']]);
+    expect(store.getState().sourceSyncCooldowns['team-api']).toEqual({ opening: 'a', until });
   });
 });
 

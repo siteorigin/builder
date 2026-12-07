@@ -155,6 +155,7 @@ const samePage = (a: unknown[] | null, b: unknown[]) => !!a && a.length === b.le
 
 const rest: SourceAdapter = {
   origin: (config) => originOf(config.url),
+  conditional: (config) => (config.pagination?.type ?? 'none') === 'none' && (config.method ?? 'GET') === 'GET',
   headers: (config, secrets) => filledMap(config.headers, secrets),
   async items({ config, secrets, transport }) {
     const pagination: SourcePagination = config.pagination ?? { type: 'none' };
@@ -500,6 +501,7 @@ const sanityApi = (config: SourceConfig) => !!config.credentials?.token || confi
 
 const sanity: SourceAdapter = {
   origin: (config, env) => originOf(sanityBase(config, env, sanityApi(config))),
+  conditional: () => true,
   headers: (config, secrets) => bearer(slotSecret(config, 'token', secrets)),
   async items({ config, secrets, transport, env }) {
     const token = slotSecret(config, 'token', secrets);

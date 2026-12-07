@@ -7,7 +7,13 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { keptSyncResult, readSourceSyncStatus, withSyncResult, writeSourceSyncStatus } from '../../src/main/sources/sync-status';
+import {
+  keptSyncResult,
+  readSourceSyncStatus,
+  shownSyncStatus,
+  withSyncResult,
+  writeSourceSyncStatus
+} from '../../src/main/sources/sync-status';
 import { denyAccess } from './deny-access';
 
 const dirs: string[] = [];
@@ -56,6 +62,42 @@ describe('a source’s sync status', () => {
     expect(keptSyncResult({ ok: false, code: 'stopped', message: '' })).toBe(false);
     expect(keptSyncResult({ ok: false, code: 'stale', message: '' })).toBe(true);
     expect(keptSyncResult({ ok: false, message: '' })).toBe(true);
+    // Held back by the editor's cooldown (#4558): it never ran.
+    expect(keptSyncResult({ ok: false, code: 'cooldown', message: '' })).toBe(false);
+  });
+
+  it('keeps the validators a success read, beside a failure since, and none a success without them left (#4558)', async () => {
+    const known = new Set(['stock']);
+    const T1 = '2026-12-01T10:00:00.000Z';
+    const T2 = '2026-12-01T11:00:00.000Z';
+    const cache = { etag: '"v1"', lastModified: 'Tue, 01 Dec 2026 10:00:00 GMT', basis: 'a'.repeat(64), records: 1 };
+    let s = withSyncResult({}, known, 'stock', { ...ok, cache }, T1);
+    expect(s.stock).toEqual({ lastSuccessAt: T1, lastCounts: counts, cache });
+    s = withSyncResult(s, known, 'stock', { ok: false, code: 'network', message: 'down' }, T2);
+    expect(s.stock).toEqual({ lastSuccessAt: T1, lastCounts: counts, cache, lastFailure: { at: T2, code: 'network' } });
+    // The editor is shown none of it.
+    expect(shownSyncStatus(s)).toEqual({ stock: { lastSuccessAt: T1, lastCounts: counts, lastFailure: { at: T2, code: 'network' } } });
+    expect(s.stock.cache).toEqual(cache);
+
+    const path = local();
+    await writeSourceSyncStatus(path, s);
+    expect(await readSourceSyncStatus(path)).toEqual({ statuses: s });
+    // Validators that do not read as such are let go as the file is read; the rest of the status stands.
+    writeFileSync(
+      path,
+      JSON.stringify({
+        sources: { stock: { lastSuccessAt: '2026-11-28T09:30:00.000Z', cache: { ...cache, etag: 'v1', lastModified: 'soon' } } }
+      })
+    );
+    expect(await readSourceSyncStatus(path)).toEqual({ statuses: { stock: { lastSuccessAt: '2026-11-28T09:30:00.000Z' } } });
+    writeFileSync(
+      path,
+      JSON.stringify({ sources: { stock: { lastSuccessAt: '2026-11-28T09:30:00.000Z', cache: { ...cache, basis: 'short' } } } })
+    );
+    expect(await readSourceSyncStatus(path)).toEqual({ statuses: {} });
+
+    // A success that read no validators leaves none.
+    expect(withSyncResult(s, known, 'stock', ok, 't3').stock).toEqual({ lastSuccessAt: 't3', lastCounts: counts });
   });
 
   it('reads back what it wrote, and none from a missing, damaged or linked file', async () => {

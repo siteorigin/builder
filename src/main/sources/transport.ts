@@ -31,9 +31,53 @@ export interface RequestInit {
   errorBody?: boolean;
 }
 
+/**
+ * The validators a reply came with (#4558): its `ETag` and `Last-Modified`, as the server wrote them, sent back on the
+ * next sync as `If-None-Match` and `If-Modified-Since`. Only ones that read as such are kept (validators below).
+ */
+export interface Validators {
+  etag?: string;
+  lastModified?: string;
+}
+
+/** The most a validator kept is: an `ETag` a server sends is a short digest or version. */
+export const MAX_VALIDATOR = 128;
+const ETAG = /^(?:W\/)?"[\x21\x23-\x7e]*"$/;
+/** An HTTP date (RFC 9110 IMF-fixdate), as `Last-Modified` writes one. */
+const HTTP_DATE =
+  /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+
+/** `v` with only the validators that read as such, or undefined when none does. */
+export function validators(v: { etag?: unknown; lastModified?: unknown } | null | undefined): Validators | undefined {
+  const etag = typeof v?.etag === 'string' && v.etag.length <= MAX_VALIDATOR && ETAG.test(v.etag) ? v.etag : undefined;
+  const lastModified =
+    typeof v?.lastModified === 'string' && HTTP_DATE.test(v.lastModified) && !Number.isNaN(Date.parse(v.lastModified))
+      ? v.lastModified
+      : undefined;
+  return etag || lastModified ? { ...(etag ? { etag } : {}), ...(lastModified ? { lastModified } : {}) } : undefined;
+}
+
+/** Whether `headers` hold a condition of their own (`If-None-Match`, `If-Modified-Since` and the rest), in any case. */
+const ownCondition = (headers: Record<string, string> | undefined) => Object.keys(headers ?? {}).some((k) => /^if-/i.test(k));
+
+/**
+ * Thrown by a read whose first request was answered `304 Not Modified` to the validators it was sent with: what the
+ * source has is what the last sync read, so nothing more is read.
+ */
+export class NotModified extends Error {
+  constructor() {
+    super('not-modified');
+  }
+}
+
 /** A source's server, as its reader asks it. */
 export interface Transport {
   readonly origin: string;
+  /**
+   * The validators the read's one reply came with (#4558): only when the read so far is exactly one GET request,
+   * answered at the address it was asked, with no redirect. Undefined otherwise.
+   */
+  validators(): Validators | undefined;
   json(url: string, init?: RequestInit): Promise<JsonReply>;
   /**
    * A reply of JSON values one to a line (NDJSON, as Sanity's history sends), asked with GET: every line read, each a
@@ -99,10 +143,21 @@ function statusError(status: number): AdapterError {
   return new AdapterError('failed', `the server answered ${status}`);
 }
 
-/** A transport to `origin` (as `new URL(...).origin` writes it). */
-export function createTransport(origin: string, signal: AbortSignal, doFetch: Fetch = fetch as unknown as Fetch): Transport {
+/**
+ * A transport to `origin` (as `new URL(...).origin` writes it). `conditional`: the validators the last sync's reply
+ * came with, sent with the read's first request, and only it: a `304` to that request throws NotModified. Any other
+ * request, a redirect's included, is asked whole.
+ */
+export function createTransport(
+  origin: string,
+  signal: AbortSignal,
+  doFetch: Fetch = fetch as unknown as Fetch,
+  conditional?: Validators
+): Transport {
   let requests = 0;
   let total = 0;
+  /** The first reply's validators, while the read is that one GET request and nothing else. */
+  let first: Validators | undefined;
   // One request at a time (a converter may ask several at once), so what they bring together is counted as it comes.
   let queue: Promise<unknown> = Promise.resolve();
   const ask = async (url: string, init: RequestInit & { lines?: number }): Promise<JsonReply> => {
@@ -118,6 +173,11 @@ export function createTransport(origin: string, signal: AbortSignal, doFetch: Fe
         accept: init.lines !== undefined ? 'application/x-ndjson' : 'application/json',
         ...(init.headers ?? {})
       };
+      // Only the read's very first request, as it was asked: never a redirect's next address, nor a later page, nor one
+      // whose settings send a condition of their own, which a 304 could answer instead.
+      const asking = requests === 1 && method === 'GET' && conditional && !ownCondition(init.headers) ? conditional : undefined;
+      if (asking?.etag) headers['if-none-match'] = asking.etag;
+      if (asking?.lastModified) headers['if-modified-since'] = asking.lastModified;
       if (method === 'POST' && init.body !== undefined) headers['content-type'] ??= 'application/json';
       res = await doFetch(address, {
         method,
@@ -129,6 +189,11 @@ export function createTransport(origin: string, signal: AbortSignal, doFetch: Fe
       }).catch(() => {
         throw new AdapterError('network');
       });
+      // Not modified since the validators it was sent with: what the source has is what the last sync read.
+      if (res.status === 304 && asking) {
+        await res.body?.cancel().catch(() => undefined);
+        throw new NotModified();
+      }
       const next = REDIRECTS.has(res.status) ? res.headers.get('location') : null;
       if (!next) break;
       // What is posted is never sent on, to another address of the server or as anything else.
@@ -153,6 +218,10 @@ export function createTransport(origin: string, signal: AbortSignal, doFetch: Fe
     }
     const text = await readCapped(res, Math.min(MAX_REPLY_BYTES, MAX_TOTAL_BYTES - total));
     total += Buffer.byteLength(text);
+    first =
+      requests === 1 && method === 'GET' && address === url && !ownCondition(init.headers)
+        ? validators({ etag: res.headers.get('etag'), lastModified: res.headers.get('last-modified') })
+        : undefined;
     if (init.lines !== undefined) {
       const lines = text.split('\n');
       // A reply ends with its last line's newline, or with that line itself: nothing after it.
@@ -178,6 +247,7 @@ export function createTransport(origin: string, signal: AbortSignal, doFetch: Fe
   };
   return {
     origin,
+    validators: () => (requests === 1 ? first : undefined),
     json(url, init = {}) {
       return queued(() => ask(url, init));
     },

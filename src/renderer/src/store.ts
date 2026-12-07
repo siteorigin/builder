@@ -836,6 +836,11 @@ export interface State {
   /** The external source syncing now, in the project opening it was asked in (lib/source-sync.ts, #3064). */
   sourceSyncing: { opening: string; collectionId: string; sourceId: string } | null;
   /**
+   * When each source may be synced from the editor again (lib/source-sync.ts, #4558), by source ID: in the project
+   * opening it was synced in, as milliseconds since the epoch.
+   */
+  sourceSyncCooldowns: Record<string, { opening: string; until: number }>;
+  /**
    * The posts import being read for a review, in the project opening it was asked in (lib/post-read.ts, #3691): what it
    * reads, and how far it has got (null: read, and its review being prepared). Set once the reader first reports.
    */
@@ -1212,6 +1217,7 @@ const live = create<State>((set) => ({
   shareStartFailure: null,
   hostingRun: null,
   sourceSyncing: null,
+  sourceSyncCooldowns: {},
   postRead: null,
   publishOpen: false,
   publishAskedAgain: 0,

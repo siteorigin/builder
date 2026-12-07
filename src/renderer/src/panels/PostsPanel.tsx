@@ -86,11 +86,11 @@ import {
   takesNewEntry
 } from '../lib/new-entry';
 import { AddCollection } from './AddCollection';
-import { SourceSyncNote } from './SourceSyncNote';
+import { SourceStaleBadge, SourceSyncNote } from './SourceSyncNote';
 import { exportCollectionCsv } from './RecordImportDialog';
 import { importHint, offersEmptyImport } from '../lib/entry-list';
 import { detachOps, sourceOfCollection } from '../lib/sources';
-import { syncSourceNow } from '../lib/source-sync';
+import { syncSourceNow, useSyncCooldown } from '../lib/source-sync';
 import { boundSite } from '../lib/publish-changes';
 import { editsDrafts, sourceFingerprint } from '@shared/sources';
 import {
@@ -1220,6 +1220,8 @@ export function PostsPanel() {
   // and sorts and finds them; the collections themselves, imports, groupings, publishing and deleting are the host's.
   const role = useStore(shellRole);
   const held = useStore(guestHeld);
+  /** The seconds before its source may be synced from here again (#4558): asked before anything can return early. */
+  const cooldown = useSyncCooldown(state && collection ? sourceOfCollection(state, collection.settings.id)?.id : undefined);
   if (!snap || !state) return null;
   const all = collection ? Object.keys(collection.entries).length : 0;
   // The status filter counts what the other filters leave (the words found, the term chosen), so a pill never
@@ -2493,6 +2495,12 @@ export function PostsPanel() {
           <Tooltip label={heading} skip={untruncated}>
             <h3 className="ellipsis">{heading}</h3>
           </Tooltip>
+          <SourceStaleBadge
+            attached={synced && !!source && !orphaned}
+            status={
+              source && !orphaned && Object.hasOwn(snap.sourceSyncStatus ?? {}, source.id) ? snap.sourceSyncStatus![source.id] : undefined
+            }
+          />
           {!canDraft || (!all && !resumes) ? (
             synced ? (
               <span className="badge posts-readonly">Read-only</span>
@@ -2542,6 +2550,7 @@ export function PostsPanel() {
             source && !orphaned && Object.hasOwn(snap.sourceSyncStatus ?? {}, source.id) ? snap.sourceSyncStatus![source.id] : undefined
           }
           canSync={!syncing && !snap.readOnly && !guest}
+          cooldown={cooldown}
           onSync={
             source && !orphaned && !snap.readOnly && !guest ? () => void syncNow(collection.settings.id, source.id, source.name) : undefined
           }

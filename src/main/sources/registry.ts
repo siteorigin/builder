@@ -42,6 +42,12 @@ export interface SourceAdapter {
    * goes there and nowhere else.
    */
   origin?(config: SourceConfig, env: AdapterEnv): string;
+  /**
+   * Whether the source's records are read with one GET request and no other, so a `304 Not Modified` to it says the
+   * whole source is as the last sync read it (#4558). A kind that may read more than one page never is: a page past the
+   * first may change while the first does not.
+   */
+  conditional?(config: SourceConfig): boolean;
   /** The headers every request carries: its credentials, filled in. */
   headers?(config: SourceConfig, secrets: Readonly<Record<string, string>>): Record<string, string>;
   /**

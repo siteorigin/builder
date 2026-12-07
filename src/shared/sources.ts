@@ -897,6 +897,15 @@ export const SOURCE_SYNC_FAILURES: Readonly<Record<string, string>> = {
   failed: 'The source could not be read.'
 };
 
+/** How long after a sync from the editor asked its source before it may be synced from the editor again (#4558). */
+export const SOURCE_SYNC_COOLDOWN_MS = 30_000;
+
+/** What a sync from the editor asked again within its cooldown says (#4558), `seconds` before it may be. */
+export function syncCooldownMessage(name: string, seconds: number): string {
+  const n = Math.max(1, Math.ceil(seconds));
+  return `Wait ${n} ${n === 1 ? 'second' : 'seconds'} before syncing “${name}” again.`;
+}
+
 /** The code a failed sync is kept under: its own when SOURCE_SYNC_FAILURES has words for it, else `failed`. */
 export const sourceSyncFailureCode = (code: string | undefined): string =>
   code && Object.hasOwn(SOURCE_SYNC_FAILURES, code) ? code : 'failed';

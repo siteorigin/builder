@@ -19,12 +19,17 @@ type Props = {
   syncing: boolean;
   status: SourceSyncStatus | undefined;
   canSync: boolean;
+  cooldown?: number;
   onSync?: () => void;
 };
 let SourceSyncNote: FunctionComponent<Props>;
+let SourceStaleBadge: FunctionComponent<{ status: SourceSyncStatus | undefined; attached: boolean }>;
 
 beforeAll(async () => {
-  ({ SourceSyncNote } = (await import(/* @vite-ignore */ NOTE_PATH)) as { SourceSyncNote: typeof SourceSyncNote });
+  ({ SourceSyncNote, SourceStaleBadge } = (await import(/* @vite-ignore */ NOTE_PATH)) as {
+    SourceSyncNote: typeof SourceSyncNote;
+    SourceStaleBadge: typeof SourceStaleBadge;
+  });
 });
 
 const OK = '2026-11-28T09:30:00.000Z';
@@ -100,9 +105,39 @@ describe('a synced collection’s note', () => {
     expect(m).not.toContain('<button');
   });
 
+  it('counts down the seconds before it may sync again, and waits till then (#4558)', () => {
+    const m = html({ status: { lastSuccessAt: OK }, cooldown: 24 });
+    expect(m).toMatch(/<button[^>]*disabled=""[^>]*>Sync again in 24 seconds<\/button>/);
+    expect(text(html({ status: { lastSuccessAt: OK }, cooldown: 1 }))).toMatch(/Sync again in 1 second$/);
+    expect(text(html({ status: { lastSuccessAt: OK, lastFailure: { at: FAILED, code: 'network' } }, cooldown: 0 }))).toMatch(/Try again$/);
+  });
+
   it('offers no retry where the project cannot sync, and holds it while another sync runs', () => {
     const failed: SourceSyncStatus = { lastFailure: { at: FAILED, code: 'network' } };
     expect(html({ status: failed, onSync: undefined })).not.toContain('<button');
     expect(html({ status: failed, canSync: false })).toMatch(/<button[^>]*disabled=""/);
+  });
+});
+
+describe('a synced collection’s Not updated badge (#4558)', () => {
+  const badge = (status: SourceSyncStatus | undefined, attached = true) =>
+    renderToStaticMarkup(createElement(SourceStaleBadge, { status, attached }));
+
+  it('shows while its last sync failed, saying when it last synced and why the sync since failed', () => {
+    const m = badge({ lastSuccessAt: OK, lastFailure: { at: FAILED, code: 'network' } });
+    expect(text(m)).toBe('Not updated');
+    expect(m).toContain('tabindex="0"');
+    expect(m).toMatch(
+      /aria-description="Last synced on [^"]+\. The sync on [^"]+ failed\. The source could not be reached, or did not send its records\."/
+    );
+    expect(badge({ lastFailure: { at: FAILED, code: 'auth' } })).toMatch(
+      /aria-description="Its entries are from an earlier sync\. The sync on [^"]+ failed\. The source refused its credentials\."/
+    );
+  });
+
+  it('is not there once a sync succeeds, nor for a collection only connected', () => {
+    expect(badge({ lastSuccessAt: OK })).toBe('');
+    expect(badge(undefined)).toBe('');
+    expect(badge({ lastFailure: { at: FAILED, code: 'network' } }, false)).toBe('');
   });
 });
