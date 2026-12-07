@@ -193,6 +193,8 @@ const LOOK: Record<OperationType, Look> = {
   'asset.relink': 'none',
   'asset.edit': 'none',
   'asset.convert': 'none',
+  // A use's alt text changes nothing a preview shows.
+  'asset.fillAlt': 'none',
   'collection.create': 'fields',
   'collection.update': 'lists',
   'collection.remove': 'lists',
