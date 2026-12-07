@@ -224,7 +224,9 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       // By class: the open menu hides the rest of the page from role queries.
       expect(await page.locator('.pages-head-options').getAttribute('aria-expanded')).toBe('true');
       expect(await item(page).textContent()).toContain('Import…');
-      expect(await item(page).textContent()).toContain('A WordPress export’s pages come in as pages of the site, and its posts into Posts');
+      expect(await item(page).textContent()).toContain(
+        'A WordPress export’s pages, or a website folder’s, come in as pages of the site; an export’s posts go into Posts'
+      );
       await item(page).click();
       await importDialog(page).waitFor();
       expect(await importDialog(page).getByText('Into the site’s pages, with any posts into Posts').count()).toBe(1);

@@ -1319,7 +1319,7 @@ export function PagesPanel() {
           id: 'import',
           label: 'Import…',
           icon: <FileDown />,
-          description: `A WordPress export’s pages come in as pages of the site, and its posts into ${importBlogName(snap.state)}`,
+          description: `A WordPress export’s pages, or a website folder’s, come in as pages of the site; an export’s posts go into ${importBlogName(snap.state)}`,
           onSelect: () => void importPages()
         }
       ]

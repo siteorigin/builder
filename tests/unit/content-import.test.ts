@@ -68,21 +68,21 @@ describe('importOffer (#3695)', () => {
     expect(importOffer(synced, { collectionId: null })).toEqual(importOffer(synced, { collectionId: 'posts' }));
   });
 
-  it('from Pages, offers a Markdown folder only when Posts can take its posts', () => {
+  it('from Pages, offers a Markdown folder only when Posts can take its posts, and a website’s folder always (#4562)', () => {
     expect(importOffer(starter, { collectionId: null, pages: true })).toEqual({
-      formats: ['wordpress', 'markdown'],
+      formats: ['wordpress', 'markdown', 'static-site'],
       note: null,
       refused: false
     });
     expect(importOffer(withPosts, { collectionId: null, pages: true })).toEqual({
-      formats: ['wordpress', 'markdown'],
+      formats: ['wordpress', 'markdown', 'static-site'],
       note: null,
       refused: false
     });
     const textless = changed(withPosts, 'posts', { hasBody: false });
     expect(importOffer(textless, { collectionId: null, pages: true })).toEqual({
-      formats: ['wordpress'],
-      note: expect.stringMatching(/no text of their own.* A WordPress export’s pages still come in as pages of the site\.$/),
+      formats: ['wordpress', 'static-site'],
+      note: expect.stringMatching(/no text of their own.* A WordPress export’s pages, or a website’s, still come in as pages of the site\.$/),
       refused: false
     });
   });
