@@ -136,14 +136,17 @@ export function SavedVersionView({
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const measure = () => setRoom({ w: el.clientWidth, h: el.clientHeight });
+    // A moment with no size (laid out again, or its tab hidden) keeps the last room: the frame stays, and its page with it.
+    const measure = () => {
+      if (el.clientWidth > 0 && el.clientHeight > 0) setRoom({ w: el.clientWidth, h: el.clientHeight });
+    };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
   // A room not laid out yet (its tab hidden) has no size to fit the page to: the frame waits for one.
-  const fits = !!room && room.w > 0 && room.h > 0;
+  const fits = !!room;
   const scale = fits ? Math.min(1, room.w / width) : 1;
 
   const starting = runtime.state === 'starting' || runtime.state === 'preparing';

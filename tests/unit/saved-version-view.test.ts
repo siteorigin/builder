@@ -171,7 +171,7 @@ describe('the media a saved page shows', () => {
       // A name written as it is, ended by a typographic quote; and the one missing when it was saved, named all the same.
       [
         'd.css',
-        `.y { background: url(/brand/été.png); } .j { background: url(/brand/人々.png); } /* “/brand/logo.svg” */ .z { background: url(/assets/gone-22222222.png); }`
+        `.y { background: url(/brand/été.png); } .j { background: url(/brand/人々.png); } .k { background: url('/brand/東京・ロゴ.svg'); } /* “/brand/logo.svg” */ .z { background: url(/assets/gone-22222222.png); }`
       ]
     ]);
     const media = {
@@ -187,6 +187,7 @@ describe('the media a saved page shows', () => {
       'static/assets/elsewhere-11111111.png': 'h7',
       'static/brand/été.png': 'h8',
       'static/brand/人々.png': 'h10',
+      'static/brand/東京・ロゴ.svg': 'h11',
       'static/brand/logo.svg': 'h9'
     };
     expect(referencedMedia(files, media)).toEqual([
@@ -197,6 +198,7 @@ describe('the media a saved page shows', () => {
       'static/brand/logo.svg',
       'static/brand/été.png',
       'static/brand/人々.png',
+      'static/brand/東京・ロゴ.svg',
       'static/fonts/brand-9a9a9a9a.woff2'
     ]);
     expect(referencedMedia(files, {})).toEqual([]);
