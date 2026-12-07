@@ -6,13 +6,19 @@
  * (DNS rebinding) never leads to this computer or the local network. Redirects are never followed: a request carries
  * credentials, and none may go to another address. Every request has a deadline, and every transfer an idle timeout.
  */
+import { lookup as dnsLookup } from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import { isIP, type LookupFunction } from 'node:net';
 import { Readable, Transform } from 'node:stream';
 import { imageAddressProblem } from '../sources/protocol';
-import { systemLookup, type Lookup } from '../sources/fetch-image';
 import { mayConnect } from '../public-address';
+
+/** What a name resolves to. */
+export type Lookup = (host: string) => Promise<Array<{ address: string; family: number }>>;
+
+/** The system's own lookup, every answer, in the order given. */
+export const systemLookup: Lookup = (host) => dnsLookup(host, { all: true, verbatim: true });
 
 /** How long a request that sends or lists little may take, from its lookup to its last byte. */
 export const MEDIA_HOST_REQUEST_MS = 15_000;

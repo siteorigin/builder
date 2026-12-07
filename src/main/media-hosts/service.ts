@@ -43,7 +43,6 @@ import {
 } from '@shared/media-hosts';
 import { openRegularFile } from '../regular-file';
 import { sniffImageType } from '../project/photo-metadata';
-import { systemLookup, type Lookup } from '../sources/fetch-image';
 import { mayConnect } from '../public-address';
 import { isPrivateFileName } from '../project/private-files';
 import { errorText } from '../main-errors';
@@ -51,7 +50,15 @@ import { MediaHostError, type MediaHostAdapter } from './adapter';
 import { createBunnyAdapter, BUNNY_ZONE_RE, discoverBunnyZones } from './bunny';
 import { discoverR2Buckets, R2_ACCOUNT_RE } from './r2';
 import { createS3Adapter, r2Endpoint, S3_BUCKET_RE, S3_REGION_RE, S3_VIRTUAL_BUCKET_RE } from './s3';
-import { createMediaTransport, MEDIA_HOST_REQUEST_MS, MediaHostNetError, mediaAddressProblem, type MediaTransport } from './net';
+import {
+  createMediaTransport,
+  MEDIA_HOST_REQUEST_MS,
+  MediaHostNetError,
+  mediaAddressProblem,
+  systemLookup,
+  type Lookup,
+  type MediaTransport
+} from './net';
 import { MediaHostCredentialError, type MediaHostOwner, type MediaHostPlace, type MediaHostSecret, type MediaHostStore } from './store';
 
 /** How long a discovered bucket or zone may be connected to before Discover is asked again. */
