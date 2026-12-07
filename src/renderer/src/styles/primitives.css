@@ -2202,6 +2202,25 @@
     font-weight: 600;
     color: var(--text);
   }
+  /* A title with a quiet line under it (Modal's `subtitle`): what the dialog is about, as its row in a list says it. */
+  .modal-titles {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .modal-titles > h2 {
+    line-height: 20px;
+  }
+  .modal-subtitle {
+    margin: 0;
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   /* The title icon names the dialog quietly in --text-2; only a meaning hue, set by the dialog (red danger,
      amber trust, plum component), colours it. Blue stays for the dialog's own controls. */
   .modal-head > svg {

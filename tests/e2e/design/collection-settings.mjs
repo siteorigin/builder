@@ -128,9 +128,9 @@ async function clip(sel, margin = 24) {
   };
 }
 
-/** Capture the dialog in each theme; `check` must be visible inside it at the moment of capture. */
-async function shot(state, check, themes = BOTH) {
-  const box = win.locator('.modal').last();
+/** Capture `within` (the dialog by default) in each theme; `check` must be visible inside it at the moment of capture. */
+async function shot(state, check, themes = BOTH, within = '.modal') {
+  const box = win.locator(within).last();
   await box.waitFor({ timeout: 15000 });
   for (const theme of themes) {
     await win.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
@@ -145,7 +145,7 @@ async function shot(state, check, themes = BOTH) {
     )
       throw new Error(`"${state}" (${theme}): "${check}" is not on screen; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
-    await win.screenshot({ path, clip: await clip('.modal') });
+    await win.screenshot({ path, clip: await clip(within) });
     written.push(path);
     console.log('wrote', path);
   }
@@ -256,12 +256,41 @@ await body().locator('section[aria-labelledby$="-seo"] select').first().selectOp
 await pause(300);
 await scrollBody('end');
 await shot('projects-seo', 'text=Prices are in');
+// An address the engine refuses (Home's): said at the Address field, which takes focus, with the footer pointing to it.
+await body().getByLabel('Address', { exact: true }).fill('/');
+await win.locator('[data-testid="schema-save"]').click();
+await pause(500);
+await shot('projects-address-refused', 'section[aria-labelledby$="-pages"] [aria-invalid="true"]', LIGHT);
 await dismiss();
 
 // ---- Articles: the site's blog ----
 await openSchema('posts');
 await shot('articles-top', 'input[maxlength="80"]', LIGHT);
 await dismiss();
+
+// ---- A new collection of the author's own, from the Content sidebar's Add a collection ----
+if (await win.locator('.posts-back').count()) await win.locator('.posts-back').click();
+await win.locator('.posts-panel .posts-head-add').click();
+await win.locator('.posts-panel .content-starter-custom').click();
+const custom = win.locator('.posts-panel form[aria-label="New collection"]');
+await custom.waitFor();
+await custom.locator('input').first().fill('Events');
+await custom.locator('input').nth(1).fill('Event');
+await pause(300);
+await shot('add-custom', 'form[aria-label="New collection"] input', BOTH, '.side-panel');
+await custom.locator('input').first().press('Escape');
+await pause(300);
+if (await win.locator('.posts-panel .content-add-cancel').count()) await win.locator('.posts-panel .content-add-cancel').click();
+
+// ---- For comparison: the Pages sidebar's Collections section and a Site settings card, the treatments to match ----
+await win.locator('.rail [aria-label="Pages"]').click();
+await win.locator('.side-panel-view:not([hidden]) .pages-collections').waitFor({ timeout: 15000 });
+await pause(400);
+await shot('ref-pages-collections', '.pages-collections', LIGHT, '.side-panel');
+if (!(await win.locator('.site-settings-view').isVisible())) await win.locator('[data-rail="site"]').first().click();
+await win.locator('.site-settings-view .ssv-group:not([hidden])').waitFor({ timeout: 15000 });
+await pause(400);
+await shot('ref-site-settings', '.ssv-card, .section', LIGHT, '.site-settings-view .ssv-group:not([hidden])');
 
 if (errors.length) throw new Error(`page errors: ${errors.join('\n')}`);
 await win.evaluate(() => window.builder.projects.close());
