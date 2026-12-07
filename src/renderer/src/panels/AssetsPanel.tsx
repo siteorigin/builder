@@ -2884,14 +2884,20 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                     aria-describedby="asset-alt-unchecked-note"
                     disabled={!!snap.readOnly}
                     onFocus={() => (confirmFocused.current = true)}
-                    // Focus taken by another control; one lost as the note goes is handed to the words above.
-                    onBlur={(e) => e.relatedTarget && (confirmFocused.current = false)}
+                    // Focus moved anywhere else; focus lost as the note goes (Confirm out of the page) goes to the words.
+                    onBlur={(e) => e.currentTarget.isConnected && (confirmFocused.current = false)}
                     onClick={() => {
                       // Only the words as saved are confirmed: a change still in the field (saved as it was left, held
                       // while the AI works, or refused) is no check of them, and new words clear the mark themselves.
                       const field = document.getElementById('asset-alt-suggestion');
                       if (field instanceof HTMLTextAreaElement && lineText(field.value) !== lineText(sel.altSuggestion ?? '')) return;
-                      void applyOps([{ type: 'asset.update', assetId: sel.id, altSuggestionUnchecked: false }], 'Confirm alt suggestion');
+                      // And only the words shown: AI's newer words, still on their way here, are never checked unseen.
+                      void applyOps(
+                        [{ type: 'asset.update', assetId: sel.id, altSuggestionUnchecked: false }],
+                        'Confirm alt suggestion',
+                        undefined,
+                        snap.revision
+                      );
                     }}
                   >
                     <Check /> Confirm

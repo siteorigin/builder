@@ -38,14 +38,19 @@ const ENTRY = [
   '};'
 ].join('\n');
 
-/** Every call to main answers nothing, but an edit, which is recorded in `window.applied` and answered as applied. */
+/**
+ * Every call to main answers nothing, but an edit, which is recorded in `window.applied` (with the revision it was made
+ * at in `window.revisions`) and answered as applied.
+ */
 const BRIDGE = `
   window.applied = [];
+  window.revisions = [];
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
       if (path === 'project.apply') {
         window.applied.push(args[0].operations);
+        window.revisions.push(args[0].expectedRevision);
         return Promise.resolve({ ok: true, revision: 2, results: [] });
       }
       return path === 'on' ? () => {} : Promise.resolve(undefined);
@@ -165,6 +170,8 @@ describe.skipIf(!browserInstalled)('AI-written alt text to check, in Assets (#42
     expect(await field.getAttribute('aria-describedby')).toContain('asset-alt-unchecked-note');
     await note.getByRole('button', { name: 'Confirm' }).click();
     await expect.poll(applied).toEqual([[confirm]]);
+    // Only on the project as it was shown: newer words on their way are never checked unseen.
+    expect(await page.evaluate('window.revisions')).toEqual([1]);
     // Checked, as main sends it back: the note goes, the words stay and take the focus Confirm had.
     await receive(applyOperations(state, [confirm]).state, 2);
     await expect.poll(() => note.count()).toBe(0);
