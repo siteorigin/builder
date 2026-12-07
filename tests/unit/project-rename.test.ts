@@ -116,6 +116,22 @@ describe('a project’s own name, in a project session', () => {
     await s.close();
   });
 
+  it('stays cleared through an undo and redo of a rename made while a working copy still had its own name', async () => {
+    const dir = temp('copy');
+    const start = createStarterState('blank', 'Harbor Press', false);
+    start.manifest.workingCopyName = 'Harbor Press copy';
+    const s = await ProjectSession.create(dir, start);
+    expect((await s.apply({ operations: [{ type: 'site.update', name: 'Harbor Books' }] }, { label: 'Rename site' })).ok).toBe(true);
+    expect(await s.setProjectName('')).toMatchObject({ ok: true });
+    expect((await s.undo()).error).toBeUndefined();
+    expect(s.state.manifest).not.toHaveProperty('workingCopyName');
+    expect((await s.redo()).error).toBeUndefined();
+    expect(s.state.manifest).not.toHaveProperty('workingCopyName');
+    expect(manifestOn(dir)).not.toHaveProperty('workingCopyName');
+    expect(projectDisplayName(s.state)).toBe('Harbor Books');
+    await s.close();
+  });
+
   it('is kept when the project is opened again', async () => {
     const { dir, s } = await open();
     await s.setProjectName('Spring refresh');
@@ -155,6 +171,19 @@ describe('a project’s own name, through the Controller', () => {
       true
     );
     await vi.waitFor(async () => expect(await recentName()).toBe('Harbor Books'));
+  });
+
+  it('names a live session’s room after the site, never the author’s own name for the project', async () => {
+    const dir = temp('project');
+    mkdirSync(dir, { recursive: true });
+    await (await ProjectSession.create(dir, createStarterState('blank', 'Harbor Press', false))).close();
+    const c = new Controller(() => null);
+    c.send = () => undefined;
+    controllers.push(c);
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    expect(await c.setProjectName(c.openingKey!, 'Confidential acquisition')).toEqual({ ok: true });
+    const live = c.live as unknown as { ctx: { opening(): { projectName: string } | null } };
+    expect(live.ctx.opening()?.projectName).toBe('Harbor Press');
   });
 
   it('renames a working copy made by Duplicate project, and clears its name so it follows the site', async () => {

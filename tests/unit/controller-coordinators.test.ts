@@ -108,6 +108,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'unlock',
       'setEditingMode',
       'setPublishPostsLive',
+      'setProjectName',
       'compareConflict',
       'compareCloudCopy',
       'resolveCloudCopy',
