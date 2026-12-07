@@ -122,6 +122,16 @@ export function parseInviteLink(text: unknown): InviteLink | null {
 }
 
 /**
+ * The relay and room of an invite link as a person pastes it: exactly what parseInviteLink takes, or that link
+ * without its scheme, as a chat or mail client often shows it (`siteorigin.link/s/<roomId>`), which is the https one.
+ * Text that names a scheme of its own is never given another.
+ */
+export function parsePastedInviteLink(text: unknown): InviteLink | null {
+  const link = typeof text === 'string' ? text.trim() : '';
+  return parseInviteLink(link) ?? (/^[a-z][a-z0-9+.-]*:\/\//i.test(link) ? null : parseInviteLink(`https://${link}`));
+}
+
+/**
  * A room's preview origin: the host's site at its own root, on `p-<label>.<relay host>` with the relay's scheme and
  * port (see previewHostLabel). The relay's host is the viewer's, so the two are the same site and the preview cookie
  * (SameSite=Lax, host-only) goes with the viewer's iframe in every browser, Safari included. That needs a relay host
