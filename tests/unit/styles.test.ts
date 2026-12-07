@@ -1700,7 +1700,7 @@ describe('winningRival', () => {
     const own = { base: { gridTemplate: '2fr 1fr' }, desktop: { columns: 2, gridTemplate: '1fr 1fr 1fr' } } as ResponsiveStyles;
     expect(winningRival('columns', 'desktop', own)).toBe('gridTemplate');
     const unset = { desktop: { gridTemplate: '1fr 2fr' } } as ResponsiveStyles;
-    expect(winningRival('columns', 'desktop', unset)).toBeUndefined();
+    expect(winningRival('columns', 'desktop', unset)).toBe('gridTemplate');
     expect(winningRival('gridTemplate', 'desktop', { desktop: { columns: 2 } } as ResponsiveStyles)).toBe('columns');
   });
 });
