@@ -126,5 +126,7 @@ export async function stageSubmission(deps: IntakeDeps, copy: WorkingCopy, incom
     throw e;
   }
   await staging.putReceipt(receipt);
+  // Even a slot an earlier, broken-off try had written is on the disk for good before the relay is told.
+  await staging.settle();
   return { status: 'stored', receipt };
 }

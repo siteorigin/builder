@@ -42,6 +42,10 @@ async function frames(buf: Buffer, mediaType: AttachmentMediaType): Promise<{ wi
   return ok(width) && ok(height) && ok(pages) ? { width, height, pages } : null;
 }
 
+/** Whether two readings of a picture's size agree, whichever way round its EXIF turns it. */
+const sameSize = (a: { width: number; height: number }, b: { width: number; height: number }) =>
+  Math.min(a.width, a.height) === Math.min(b.width, b.height) && Math.max(a.width, a.height) === Math.max(b.width, b.height);
+
 /** `buf`, attached as `mediaType`, made safe to stage, or why not. Never throws. */
 export async function sanitizeContributorPicture(buf: Buffer, mediaType: string): Promise<SanitizeResult> {
   try {
@@ -54,19 +58,24 @@ export async function sanitizeContributorPicture(buf: Buffer, mediaType: string)
     const header = imageInfo(buf, mediaType);
     if (!header) return refuse('The picture could not be read.');
     if (header.width * header.height > MAX_ATTACHMENT_PIXELS) return refuse(TOO_LARGE);
-    const before = await frames(buf, mediaType).catch(() => null);
-    if (!before) return refuse('The picture could not be read.');
-    // Every frame counted before anything is decoded.
-    if (before.width * before.height * before.pages > MAX_ATTACHMENT_PIXELS) return refuse(TOO_LARGE);
+    // Cleaned before the decoder reads anything of it, so it never sees what is taken out (a gain map included).
     const cleaned = cleanPhoto(buf, { embedded: false });
     // Null never means there was nothing to remove: such a file is never staged as it is.
     if (!cleaned) return refuse('The picture’s private details, such as where it was taken, could not be removed.');
     const data = cleaned.data;
-    if (sniffImageType(data) !== mediaType || imageProblem(data, mediaType) || (mediaType === 'image/png' && isAnimatedPng(data)))
+    const kept = imageInfo(data, mediaType);
+    if (
+      sniffImageType(data) !== mediaType ||
+      imageProblem(data, mediaType) ||
+      (mediaType === 'image/png' && isAnimatedPng(data)) ||
+      !kept ||
+      !sameSize(kept, header)
+    )
       return refuse('The picture could not be read.');
     const after = await frames(data, mediaType).catch(() => null);
-    if (!after || after.width !== before.width || after.height !== before.height || after.pages !== before.pages)
-      return refuse('The picture could not be read.');
+    if (!after) return refuse('The picture could not be read.');
+    // Every frame counted before anything is decoded.
+    if (after.width * after.height * after.pages > MAX_ATTACHMENT_PIXELS) return refuse(TOO_LARGE);
     // Every pixel of every frame of the very bytes to be staged, at full size: never a shrunk decode, which reads less
     // of a JPEG than is there, nor the first frame alone. The decoder holds to the same ceiling itself. A JPEG decoder
     // only warns of a scan that ends early, and makes up the rest: for a stranger's picture, that is a failure too.

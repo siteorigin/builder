@@ -214,7 +214,8 @@ async function holdsProject(dir: string, projectId: string): Promise<'yes' | 'no
  */
 async function folderIdentity(dir: string): Promise<string | null> {
   try {
-    return (await fs.stat(dir, { bigint: true })).ino.toString();
+    // Unsigned: Windows reports a high file index as a negative number.
+    return BigInt.asUintN(64, (await fs.stat(dir, { bigint: true })).ino).toString();
   } catch {
     return null;
   }
@@ -236,8 +237,8 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
    * The file as stored. Only a file that is not there is an empty store: one that cannot be read, or is damaged, stops
    * the read, so the next change never writes over every other mailbox's keys.
    */
-  const read = async (): Promise<EditorialKeysFile> => {
-    const raw = await readCredentialFile(file()).catch((e: unknown) =>
+  const read = async (path = file()): Promise<EditorialKeysFile> => {
+    const raw = await readCredentialFile(path).catch((e: unknown) =>
       Promise.reject(new EditorialKeyError(unreadableCredentials('Your contributor link keys', e)))
     );
     if (raw === null) return { mailboxes: [] };
@@ -258,8 +259,10 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
   const change = <T>(f: (all: EditorialKeysFile) => Promise<T>): Promise<T> => {
     const path = file();
     const write = (queues.get(path) ?? Promise.resolve()).then(async () => {
-      const all = await read();
+      const all = await read(path);
       const result = await f(all);
+      // Never a file the next read would call damaged: that would shut every mailbox out, not just this one.
+      if (!FILE_SCHEMA.safeParse(all).success) throw new EditorialKeyError('That change cannot be kept.');
       await writeCredentialFile(path, JSON.stringify(all));
       return result;
     });
@@ -283,7 +286,9 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
     // backup restored, which lacks what the bound one took in. Unreadable is taken for the same.
     const id = await folderIdentity(bound.dir);
     const replaced = id !== null && id !== bound.folder;
-    if (canonicalDir(copy.dir) === bound.dir)
+    const here = canonicalDir(copy.dir);
+    // The bound place itself, or a link left there to where the folder went.
+    if (here === bound.dir || here === canonicalDir(bound.dir))
       return replaced ? not('moved') : id ? { state: 'bound', mailboxId: m.mailboxId } : not('copied');
     const there = await holdsProject(bound.dir, bound.projectId);
     return not(there === 'no' || (there === 'yes' && replaced) ? 'moved' : 'copied');

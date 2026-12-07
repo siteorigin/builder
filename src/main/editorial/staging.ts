@@ -22,12 +22,13 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { canonicalJson, readCanonicalJson } from '@shared/editorial/bytes';
 import { ATTACHMENT_META_SCHEMA, BRIEF_SCHEMA, SUBMISSION_BODY_SCHEMA } from '@shared/editorial/briefs';
 import { ATTACHMENT_MEDIA_TYPES, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from '@shared/editorial/limits';
 import { DIGEST_SCHEMA, ID_SCHEMA, SUBMISSION_CONTEXT_SCHEMA } from '@shared/editorial/wire';
+import { canonicalDir } from '../../runtime/policy';
 import { syncDir } from '../project/fsutil';
 import { openRegularFile, readAtMost } from '../regular-file';
 
@@ -146,7 +147,8 @@ export interface EditorialStaging {
   received(ref: ReceiptRef): Promise<boolean>;
   /**
    * Once the writes under way here are done, make what is staged survive a power cut: every folder's entries are
-   * synced. A delivery found consumed is acknowledged only after this, as it may have been written moments before.
+   * synced, whichever write made them and whether or not it finished. A delivery is acknowledged only after this.
+   * Rejects when a folder a receipt needs is not there.
    */
   settle(): Promise<void>;
   /** A staged proposal, or null when there is none (or none that can be read). */
@@ -280,7 +282,8 @@ export function createEditorialStaging(dir: string): EditorialStaging {
     return kept.proposal;
   };
 
-  const queueKey = resolve(root);
+  // By the folder's real path, so a project opened through a link shares the queue of the one opened where it is.
+  const queueKey = join(canonicalDir(dir), EDITORIAL_DIR);
   const serial = <T>(f: () => Promise<T>): Promise<T> => {
     const run = (queues.get(queueKey) ?? Promise.resolve()).then(f);
     const tail = run.then(
@@ -349,9 +352,9 @@ export function createEditorialStaging(dir: string): EditorialStaging {
     },
     settle() {
       return serial(async () => {
-        const kinds = (Object.keys(KINDS) as Kind[]).map(folderOf);
-        for (const at of [dir, join(dir, '.siteorigin'), root, ...kinds])
-          await syncDir(at).catch((e: unknown) => (missing(e) ? undefined : Promise.reject(e as Error)));
+        for (const at of [dir, join(dir, '.siteorigin'), root, folderOf('proposals'), folderOf('receipts')]) await syncDir(at);
+        // A submission without pictures leaves no folder for them.
+        await syncDir(folderOf('media')).catch((e: unknown) => (missing(e) ? undefined : Promise.reject(e as Error)));
       });
     },
     async proposal(ref) {

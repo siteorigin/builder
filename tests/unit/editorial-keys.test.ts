@@ -4,7 +4,18 @@
  * consume the mailbox. A copy of that folder reads what it carries and takes nothing; a moved project takes its binding
  * along only when the author says so.
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -193,6 +204,22 @@ describe('a copied or moved project folder', () => {
     expect((await store().binding(moved)).state).toBe('bound');
     expect((await store().binding(site)).state).toBe('copied');
     await expect(store().rebind(site)).rejects.toThrow(/copy of the project/);
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps the binding of a folder moved with a link left where it was', async () => {
+    const site = project('site');
+    const box = mailbox(await newOwnerKeys());
+    await store().enroll(site, box);
+    const moved = { ...site, dir: join(root, 'moved') };
+    renameSync(site.dir, moved.dir);
+    symlinkSync(moved.dir, site.dir, 'dir');
+    expect(await store().binding(moved)).toEqual({ state: 'bound', mailboxId: box.mailboxId });
+    expect(await store().binding(site)).toEqual({ state: 'bound', mailboxId: box.mailboxId });
+    // A copy the link is pointed at instead is not the bound folder.
+    cpSync(moved.dir, join(root, 'copy'), { recursive: true });
+    rmSync(site.dir);
+    symlinkSync(join(root, 'copy'), site.dir, 'dir');
+    expect((await store().binding({ ...site, dir: join(root, 'copy') })).state).toBe('moved');
   });
 
   it('counts the bound folder holding another project as moved', async () => {

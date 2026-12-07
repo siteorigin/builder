@@ -192,11 +192,14 @@ describe('a contributor’s picture', () => {
       const full = await sharp(noise, { raw: { width: 300, height: 200, channels: 3 } })
         .jpeg({ progressive })
         .toBuffer();
-      const cut = Buffer.concat([full.subarray(0, Math.floor(full.length * 0.6)), Buffer.from([0xff, 0xd9])]);
-      expect(await sanitizeContributorPicture(cut, 'image/jpeg'), `progressive: ${progressive}`).toEqual({
-        ok: false,
-        reason: 'The picture could not be decoded.'
-      });
+      // Cut well before the end, and in the very last rows.
+      for (const kept of [0.6, 0.995]) {
+        const cut = Buffer.concat([full.subarray(0, Math.floor((full.length - 2) * kept)), Buffer.from([0xff, 0xd9])]);
+        expect(await sanitizeContributorPicture(cut, 'image/jpeg'), `progressive: ${progressive}, kept: ${kept}`).toEqual({
+          ok: false,
+          reason: 'The picture could not be decoded.'
+        });
+      }
     }
   });
 
