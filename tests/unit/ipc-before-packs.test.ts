@@ -4,6 +4,8 @@
  * verified. Welcome's own requests are among those that do not wait (#958): it shows, with its recent projects, while
  * the packs are verified, and none of them reaches a pack: the newest project's card reads the picture kept of its first
  * page (projects:recentPicture) from the app's own store of them, without checking it against the project or its theme.
+ * A siteorigin:// link can arrive at app start, and a link held unanswered would drop every link after it, so its answer
+ * (app:answerDeepLink, #4578) never waits either; it reaches no pack.
  */
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
@@ -39,7 +41,7 @@ function channels(): Map<string, boolean> {
 }
 
 describe('requests answered before the theme packs are verified', () => {
-  it('are exactly the failure screens’, Welcome’s and the menu button’s, none of which reaches a pack', () => {
+  it('are exactly the failure screens’, Welcome’s, the menu button’s and a deep link’s answer, none of which reaches a pack', () => {
     const all = channels();
     expect(all.size).toBeGreaterThan(50);
     expect(
@@ -48,6 +50,7 @@ describe('requests answered before the theme packs are verified', () => {
         .map(([c]) => c)
         .sort()
     ).toEqual([
+      'app:answerDeepLink',
       'app:buildDetails',
       'app:info',
       'app:openExternal',
