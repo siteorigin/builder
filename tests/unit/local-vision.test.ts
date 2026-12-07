@@ -18,6 +18,7 @@ import type { CanonicalItem, CanonicalModelRequest, ModelEvent, ToolDefinition, 
 import type { WebsiteDesign, WebsitePageResult } from '@shared/website-design';
 import { ProjectSession } from '../../src/main/project/session';
 import { createWebPageHost } from '../../src/main/web-page/host';
+import { inProcessParser } from './web-page-parser';
 import { envelopeReply, MockOpenAIServer, renderStrictTemplate, textReply, toolCallReply } from './mock-openai-server';
 
 const TOOLS: ToolDefinition[] = [
@@ -344,7 +345,7 @@ describe('inspect_website on a local model', () => {
       compileAll: async () => [],
       inspectLayout: async () => ({ issues: [] }),
       onBusyChange: (b) => (busy = b),
-      webPages: (signal) => createWebPageHost(signal),
+      webPages: (signal) => createWebPageHost(signal, { parser: inProcessParser }),
       inspectWebsite
     });
     const ctx: ChatContext = {

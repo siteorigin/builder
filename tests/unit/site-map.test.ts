@@ -10,6 +10,7 @@ import type { SiteMapRead } from '@agent/site-map-tool';
 import { fetchPage } from '../../src/main/web-page/fetch';
 import { createWebPageHost } from '../../src/main/web-page/host';
 import { MAX_SITEMAPS } from '../../src/main/web-page/sitemap';
+import { inProcessParser } from './web-page-parser';
 
 const servers: Server[] = [];
 afterEach(async () => {
@@ -39,7 +40,12 @@ async function sites(routes: Record<string, Reply | ((path: string) => Reply)>) 
   const lookup = vi.fn(async (host: string) => [{ address: host === 'private.com' ? '10.0.0.8' : '127.0.0.1', family: 4 }]);
   const port = (server.address() as AddressInfo).port;
   const host = (named: string) => {
-    const h = createWebPageHost(new AbortController().signal, { port, lookup, isPublic: (ip) => ip === '127.0.0.1' });
+    const h = createWebPageHost(new AbortController().signal, {
+      port,
+      lookup,
+      isPublic: (ip) => ip === '127.0.0.1',
+      parser: inProcessParser
+    });
     h.name(named);
     return h;
   };
@@ -175,7 +181,7 @@ describe('mapping a site', () => {
       kind: 'refused',
       message: expect.stringMatching(/private network/)
     });
-    expect(await createWebPageHost(new AbortController().signal).map('http://localhost/')).toMatchObject({ ok: false, kind: 'refused' });
+    expect(await createWebPageHost(new AbortController().signal, { parser: inProcessParser }).map('http://localhost/')).toMatchObject({ ok: false, kind: 'refused' });
     expect(env.asked).toEqual([]);
   });
 
@@ -211,6 +217,7 @@ describe('mapping a site', () => {
       port: Number(new URL(`http://x:${(servers[0].address() as AddressInfo).port}`).port),
       lookup: env.lookup,
       isPublic: () => true,
+      parser: inProcessParser,
       maxBytes: 2000
     });
     host.name('http://acme.com');
@@ -280,6 +287,7 @@ describe('a map that falls short', () => {
       port: (servers[0].address() as AddressInfo).port,
       lookup: async () => new Promise(() => undefined),
       isPublic: () => true,
+      parser: inProcessParser,
       mapMs: 50
     });
     slow.name('http://acme.com');
