@@ -55,7 +55,7 @@ import { copyPasteItems } from '../CopyPaste';
 import { copySelection, pasteFromMenu } from '../../lib/clipboard';
 import { askAiHint } from '../../lib/ask-ai-key';
 import { keys } from './shortcut-text';
-import { moveWords, type MoveAxis } from './move-direction';
+import type { MoveAxis } from './move-direction';
 import { chromeLabel, siblings } from './SelectionChrome';
 
 /** What openCanvasContextMenu reaches in the canvas, bound for the render that calls it. */
@@ -205,16 +205,20 @@ export function openCanvasContextMenu(
               ...(reorderable || !locked || (create && !fixed) ? [{ separator: true }] : []),
               ...(reorderable
                 ? [
-                    ...([-1, 1] as const).map((dir) => {
-                      const { label, arrow } = moveWords(moveAxis, dir);
-                      return {
-                        label,
-                        icon: { up: <ArrowUp />, down: <ArrowDown />, left: <ArrowLeft />, right: <ArrowRight /> }[arrow],
-                        shortcut: keys(dir < 0 ? '⇧⌘↑' : '⇧⌘↓'),
-                        disabled: dir < 0 ? sib!.index === 0 : sib!.index >= sib!.count - 1,
-                        onSelect: on(() => announcedMove(() => moveSelection(dir)))
-                      };
-                    })
+                    {
+                      label: moveAxis === 'vertical' ? 'Move up' : moveAxis === 'ltr' ? 'Move left' : 'Move right',
+                      icon: moveAxis === 'vertical' ? <ArrowUp /> : moveAxis === 'ltr' ? <ArrowLeft /> : <ArrowRight />,
+                      shortcut: keys('⇧⌘↑'),
+                      disabled: sib!.index === 0,
+                      onSelect: on(() => announcedMove(() => moveSelection(-1)))
+                    },
+                    {
+                      label: moveAxis === 'vertical' ? 'Move down' : moveAxis === 'ltr' ? 'Move right' : 'Move left',
+                      icon: moveAxis === 'vertical' ? <ArrowDown /> : moveAxis === 'ltr' ? <ArrowRight /> : <ArrowLeft />,
+                      shortcut: keys('⇧⌘↓'),
+                      disabled: sib!.index >= sib!.count - 1,
+                      onSelect: on(() => announcedMove(() => moveSelection(1)))
+                    }
                   ]
                 : []),
               ...(wraps.length ? [...(reorderable ? [{ separator: true }] : []), ...wraps, { separator: true }] : []),

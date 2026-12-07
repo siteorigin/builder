@@ -1559,6 +1559,8 @@ export const INTERACTIONS: Interaction[] = [
       'item:Layers:Move down',
       'item:context-menu:Move up',
       'item:context-menu:Move down',
+      'item:context-menu:Move left',
+      'item:context-menu:Move right',
       'item:Layers:Move into…',
       'item:Layers:Move within…',
       'item:Layers:Before *',
