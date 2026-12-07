@@ -320,6 +320,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repairedOpen]);
 
+  // File → Open Recent's handler (below), read through a ref so the menu's listener, added once, sees the list as it is now.
+  const openRecent = useRef<(dir: string) => void>(() => undefined);
   useEffect(() => {
     refresh(takeEarlyRecents());
     const onCmd = (e: Event) => {
@@ -459,9 +461,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     }
   };
 
-  // File → Open Recent's project (#4146), opened as its card would: a missing one by Find folder… (#217). Read through a
-  // ref, so the menu's listener, added once, sees the list as it is now.
-  const openRecent = useRef<(dir: string) => void>(() => undefined);
+  // File → Open Recent's project (#4146), opened as its card would: a missing one by Find folder… (#217).
   openRecent.current = (dir: string) => {
     const listed = recents?.find((r) => r.dir === dir);
     void (listed?.missing ? open(undefined, { folder: true, replaces: dir }) : open(dir));
