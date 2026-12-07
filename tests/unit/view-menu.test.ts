@@ -53,6 +53,7 @@ describe('View menu snapshot validation (#2889)', () => {
     expect(isEditorViewMenuSnapshot({ ...valid, ai: null })).toBe(false);
     expect(isEditorViewMenuSnapshot({ ...valid, mode: 'seo' })).toBe(false);
     expect(isEditorViewMenuSnapshot({ ...valid, findBlocked: true })).toBe(true);
+    expect(isEditorViewMenuSnapshot({ ...valid, findBlocked: false })).toBe(true);
     expect(isEditorViewMenuSnapshot({ ...valid, findBlocked: 'yes' })).toBe(false);
     for (const key of ['target', 'sidebar', 'rightPanel', 'ai', 'mode'] as const) {
       const missing = { ...valid } as Record<string, unknown>;
@@ -436,6 +437,7 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     expect(store.getState().modal).toBe(open);
     store.setState({ modal: null });
     expect(viewMenu.runViewMenuAction('find-replace', 'other-opening')).toBe(false);
+    expect(store.getState().modal).toBe(null);
     store.setState({ leaving: true });
     expect(viewMenu.runViewMenuAction('find-replace', target)).toBe(false);
     expect(store.getState().modal).toBe(null);
@@ -467,9 +469,13 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     openMenus.count++;
     refused('a menu is open');
     openMenus.count--;
-    store.setState({ regionCapture: true });
+    store.setState({ regionCapture: { conversationId: 'c1', workspaceKey: target } });
     refused('the screenshot selector');
-    store.setState({ regionCapture: false });
+    store.setState({ regionCapture: null });
+    // The editor is held while the project is being left.
+    store.setState({ leaving: true });
+    refused('leaving the project');
+    store.setState({ leaving: false });
     expect(blocked()).toBe(false);
   });
 

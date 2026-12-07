@@ -18,12 +18,12 @@ import { runPhase } from './savestate';
 import { activeWorkspace, canvasCovered } from './workspace';
 
 /**
- * Whether something other than a dialog holds Cmd/Ctrl+Shift+F back from Find and replace: a menu or the screenshot
- * selector has the keyboard, or focus is in a frame whose Find key the editor does not take (text being typed on the
+ * Whether something other than a dialog holds Cmd/Ctrl+Shift+F back from Find and replace: the project is being left,
+ * a menu or the screenshot selector has the keyboard, or focus is in a frame whose Find key the editor does not take (text being typed on the
  * page, a theme component shown on its own).
  */
-function findReplaceBlocked(s: Pick<State, 'regionCapture' | 'mode'>): boolean {
-  if (s.regionCapture || openMenus.count) return true;
+function findReplaceBlocked(s: Pick<State, 'leaving' | 'regionCapture' | 'mode'>): boolean {
+  if (s.leaving || s.regionCapture || openMenus.count) return true;
   const el = typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null);
   if (el?.tagName !== 'IFRAME') return false;
   const focus = focusedSurface(el);
@@ -41,19 +41,26 @@ export function watchViewMenuHolders(fn: () => void): () => void {
   const later = () => {
     timer ??= setTimeout(() => {
       timer = null;
+      // A focused frame that is replaced takes focus with it, with no event to say so: watched for while one has it.
+      removal.disconnect();
+      if (document.activeElement?.tagName === 'IFRAME') removal.observe(document.body, { childList: true, subtree: true });
       fn();
     });
   };
+  const removal = new MutationObserver(later);
   const off = [watchMenus(later), watchInlineEdit(later)];
   // Focus going into a frame blurs the window; coming back focuses it, or a control in it.
   window.addEventListener('blur', later);
   window.addEventListener('focus', later);
   document.addEventListener('focusin', later);
+  document.addEventListener('focusout', later);
   return () => {
     for (const stop of off) stop();
     window.removeEventListener('blur', later);
     window.removeEventListener('focus', later);
     document.removeEventListener('focusin', later);
+    document.removeEventListener('focusout', later);
+    removal.disconnect();
     if (timer !== null) clearTimeout(timer);
   };
 }
@@ -75,6 +82,7 @@ export function editorViewMenuSnapshot(
     | 'postView'
     | 'focusWriting'
     | 'regionCapture'
+    | 'leaving'
   >
 ): EditorViewMenuSnapshot | null {
   if (s.screen !== 'editor' || !s.snapshot?.workspaceKey) return null;

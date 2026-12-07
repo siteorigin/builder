@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  MOD,
   answerChoosers,
   chooseMenu,
   choosersShown,
@@ -297,6 +298,10 @@ await findOffered(false, 'is unavailable over its own dialog');
 await win.keyboard.press('Escape');
 await findDialog().waitFor({ state: 'detached' });
 await findOffered(true, 'is offered again once the dialog has gone');
+await win.keyboard.press(`${MOD}+Shift+F`);
+await findDialog().waitFor();
+await win.keyboard.press('Escape');
+await findDialog().waitFor({ state: 'detached' });
 
 step('a project: Settings… opens the Settings dialog over the editor, which takes no command, and Export comes back after it');
 await chooseMenu(app, SETTINGS);

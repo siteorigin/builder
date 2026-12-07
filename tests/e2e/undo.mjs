@@ -222,15 +222,17 @@ const h1 = frame.locator('h1').first();
 const original = await h1.innerText();
 await clickPreview(win, h1);
 await settle();
+// Shift+Cmd/Ctrl+F does nothing while text is typed on the page, so Edit > Find and Replace… is unavailable (#4141).
+// Looked at before anything is typed: starting the edit alone takes the item away.
+const findOffered = async () => (await menuItem(app, 'Edit', 'Find and Replace…')).enabled;
+await eventually(async () => assert.equal(await findOffered(), true, 'Find and Replace… with the heading only selected'));
 await clickPreview(win, h1, { clickCount: 2 });
 await eventually(async () => assert.ok(await h1.getAttribute('contenteditable'), 'the heading is being edited'));
+await eventually(async () => assert.equal(await findOffered(), false, 'no Find and Replace… while the heading is edited'));
 // A double-click starts at the word clicked; Select All takes the whole heading.
 await win.keyboard.press(`${MOD}+a`);
 await win.keyboard.type('Fresh copy');
 await textHistory('inline heading', h1, () => h1.innerText(), 'Fresh copy', original);
-// Shift+Cmd/Ctrl+F does nothing while text is typed on the page, so Edit > Find and Replace… is unavailable (#4141).
-const findOffered = async () => (await menuItem(app, 'Edit', 'Find and Replace…')).enabled;
-await eventually(async () => assert.equal(await findOffered(), false, 'no Find and Replace… while the heading is edited'));
 await win.keyboard.press('Escape');
 await eventually(async () => assert.equal(await h1.innerText(), original, 'Escape cancels the inline edit'));
 await eventually(async () => assert.equal(await findOffered(), true, 'Find and Replace… is back once the edit ends'));
