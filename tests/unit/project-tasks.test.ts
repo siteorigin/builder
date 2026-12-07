@@ -15,9 +15,8 @@ const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => env.userData, isPackaged: false } }));
 
 const { validateOperation } = await import('@shared/ops');
-const { MAX_TASKS, TASKS_FILE, isTaskOp, newTaskId, notesTickedOff, taskFromNote, taskTargetFound, tasksDocProblem } = await import(
-  '@shared/tasks'
-);
+const { MAX_TASKS, TASKS_FILE, isTaskOp, newTaskId, notesTickedOff, taskFromNote, taskTargetFound, tasksDocProblem } =
+  await import('@shared/tasks');
 const { TEXT_LIMITS } = await import('@shared/text-limits');
 const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@pipeline/apply');

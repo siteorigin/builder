@@ -582,8 +582,13 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
       expect(task, action).toMatchObject({ title: 'Swap this hero photo', done: false, sourceNoteId: 'n1' });
       expect(task.queued, action).toBe(queued ? true : undefined);
       // The note stays open, so no guest is told it was dealt with yet; nothing resolved it.
-      expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-row:has-text("Swap this hero photo")').count(), action).toBe(1);
-      expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'notes.resolve'), action).toEqual([]);
+      expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-row:has-text("Swap this hero photo")').count(), action).toBe(
+        1
+      );
+      expect(
+        (await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'notes.resolve'),
+        action
+      ).toEqual([]);
       // The note and its task are one piece of work: the toolbar counts them once, as the task; each tab counts its own.
       expect(await badge(), action).toBe('1');
       expect(await label(), action).toBe('Notes & tasks, 1 task to do');

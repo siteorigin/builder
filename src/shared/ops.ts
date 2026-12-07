@@ -2327,7 +2327,9 @@ export const OPERATION_SCHEMAS = {
     note: TASK_NOTE.optional(),
     target: TASK_TARGET.optional(),
     queued: z.boolean().optional().describe('Internal: added lined up for the AI. Not offered to the model.'),
-    sourceNoteId: TASK_SOURCE_NOTE.optional().describe('Internal: the pinned note the task is made from (#4040). Not offered to the model.'),
+    sourceNoteId: TASK_SOURCE_NOTE.optional().describe(
+      'Internal: the pinned note the task is made from (#4040). Not offered to the model.'
+    ),
     beforeId: TASK_ID.optional().describe('The task the new one goes before; the end of the list without one.')
   }),
   'task.update': z.object({

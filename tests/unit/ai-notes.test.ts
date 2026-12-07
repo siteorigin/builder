@@ -816,7 +816,10 @@ describe('ticking off a task made from a pinned note resolves the note (#4040)',
     Object.fromEntries((await env.stored()).map((n) => [n.id, n.resolved]));
 
   it('leaves the note open when it is made a task, resolves it with the tick, and Undo reopens it as Redo resolves it', async () => {
-    const env = await setup([], (s) => [guestNote('n-photo001', home(s), 'Swap the hero photo'), guestNote('n-other001', home(s), 'Fix the menu')]);
+    const env = await setup([], (s) => [
+      guestNote('n-photo001', home(s), 'Swap the hero photo'),
+      guestNote('n-other001', home(s), 'Fix the menu')
+    ]);
     await withTask(env, 'n-photo001');
     await env.settle();
     expect(await resolvedNow(env)).toEqual({ 'n-photo001': false, 'n-other001': false });
