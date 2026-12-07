@@ -67,7 +67,7 @@ function go(id: FirstStepId) {
     if (h)
       return keepingPages(() =>
         openEditorDestination(
-          { kind: 'prop', owner: { kind: 'page', id: h.pageId }, nodeId: h.nodeId, prop: h.prop, control: 'text' },
+          { kind: 'prop', owner: { kind: 'page', id: h.pageId }, nodeId: h.nodeId, prop: h.prop, control: 'replace' },
           'pages'
         )
       );

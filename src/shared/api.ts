@@ -1209,7 +1209,7 @@ export type EditorDestination =
    * text. `control` lands on an image's description (`alt`) rather than its picker, or on rich text's words (`text`) rather
    * than its formatting buttons.
    */
-  | { kind: 'prop'; owner: OwnerRef; nodeId: string; prop: string; itemId?: string; field?: string; control?: 'alt' | 'text' }
+  | { kind: 'prop'; owner: OwnerRef; nodeId: string; prop: string; itemId?: string; field?: string; control?: 'alt' | 'text' | 'replace' }
   /**
    * An element's Style: a placement's part (`partId`, 'root' for the placement itself) or a basic element's own, at
    * the size (`scope`) its colour was set for, with its Text color or Background row focused when one is named.

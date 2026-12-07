@@ -73,7 +73,7 @@ const DESTINATION = z.discriminatedUnion('kind', [
       prop: ID,
       itemId: ID.optional(),
       field: ID.optional(),
-      control: z.enum(['alt', 'text']).optional()
+      control: z.enum(['alt', 'text', 'replace']).optional()
     })
     .strict(),
   z
