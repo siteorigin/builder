@@ -83,8 +83,16 @@ export interface DraftContext {
   /** Where a record the query gives has its title, for the list. */
   titlePath: string;
   transport: Transport;
+  /**
+   * A transport to read a document again with once a change was made, with a short deadline of its own: what Sanity
+   * confirmed is answered before the request's own deadline ends the worker. The request's transport when not given.
+   */
+  settle?: () => Transport;
   env: AdapterEnv;
 }
+
+/** How long reading a document again after a change it made may take, before it is shown as not read. */
+const SETTLE_MS = 15_000;
 
 /** The Sanity project's API, never its cache: a document just changed is read as it is now. */
 export const sanityDraftOrigin = (config: SourceConfig, env: AdapterEnv) =>
@@ -115,6 +123,15 @@ function asDraftError(e: unknown, sent: boolean): DraftError {
   return new DraftError('failed');
 }
 
+/**
+ * A read's failure, where a document not there is an empty answer, never a 404: a 404 there is the dataset or the
+ * project, a failure of the source and never a document gone.
+ */
+function asReadError(e: unknown): DraftError {
+  const d = asDraftError(e, false);
+  return d.code === 'missing' ? new DraftError('failed') : d;
+}
+
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** A document of the pair as read: its ID and revision are the ones asked for, or it is none. */
@@ -136,7 +153,7 @@ async function readPair(
       await ctx.transport.json(address(ctx, `data/doc/${dataset(ctx)}/${ids.map(encodeURIComponent).join(',')}`), { headers: auth(ctx) })
     ).body;
   } catch (e) {
-    throw asDraftError(e, false);
+    throw asReadError(e);
   }
   const docs = readPath(body, 'documents');
   if (!Array.isArray(docs)) throw new DraftError('invalid');
@@ -329,7 +346,7 @@ async function list(ctx: DraftContext): Promise<{ rows: DraftListRow[]; total: n
       if (!Array.isArray(result)) throw new DraftError('invalid');
       return result;
     } catch (e) {
-      throw asDraftError(e, false);
+      throw asReadError(e);
     }
   };
   const rows = new Map<string, DraftListRow>();
@@ -340,7 +357,8 @@ async function list(ctx: DraftContext): Promise<{ rows: DraftListRow[]; total: n
       const id = raw.startsWith('drafts.') ? raw.slice('drafts.'.length) : raw;
       if (!isSanityDocumentId(id) || rows.has(id)) continue;
       const title = readPath(record, ctx.titlePath);
-      rows.set(id, { id, title: typeof title === 'string' ? title.slice(0, 200) : '', published: false, draft: false });
+      // A title too long to show is left out, never cut: a cut one could show most of a secret the whole would be refused for.
+      rows.set(id, { id, title: typeof title === 'string' && title.length <= 200 ? title : '', published: false, draft: false });
       if (rows.size > MAX_RECORDS) throw new DraftError('too-large');
     }
   // Which versions each has, read as they are stored: a query's own projection may leave their IDs out.
@@ -359,7 +377,7 @@ async function list(ctx: DraftContext): Promise<{ rows: DraftListRow[]; total: n
         'result'
       );
     } catch (e) {
-      throw asDraftError(e, false);
+      throw asReadError(e);
     }
     if (!Array.isArray(found)) throw new DraftError('invalid');
     for (const d of found) {
@@ -441,7 +459,7 @@ export async function runDraft(action: DraftAction, ctx: DraftContext): Promise<
   const reread = async (): Promise<DraftPayload> => {
     // What was sent is done: the document is read again to show it, and a read that fails shows it as unknown.
     try {
-      const pair = await readPair(ctx, id);
+      const pair = await readPair(ctx.settle ? { ...ctx, transport: ctx.settle() } : ctx, id);
       // Its only version discarded: the document is gone, which is no failure to read it. After any other change, a
       // document with no version is one changed again meanwhile, shown as not read.
       if (!pair.published && !pair.draft)
@@ -569,7 +587,7 @@ export async function runDraft(action: DraftAction, ctx: DraftContext): Promise<
  */
 export async function runDraftRequest(
   req: DraftRequest,
-  deps: { fetch?: Fetch; env?: AdapterEnv; signal?: AbortSignal } = {}
+  deps: { fetch?: Fetch; env?: AdapterEnv; signal?: AbortSignal; rereadMs?: number } = {}
 ): Promise<DraftReply> {
   const fail = (e: unknown): DraftReply => {
     const d = asDraftError(e, false);
@@ -581,13 +599,15 @@ export async function runDraftRequest(
       return { id: req.id, ok: false, code: 'invalid' };
     const env = deps.env ?? {};
     const origin = new URL(sanityDraftOrigin(req.config, env)).origin;
-    const transport = createTransport(origin, deps.signal ?? new AbortController().signal, deps.fetch);
+    const signal = deps.signal ?? new AbortController().signal;
+    const transport = createTransport(origin, signal, deps.fetch);
     const draft = await runDraft(req.action, {
       config: req.config,
       token: tokens[0],
       fields: req.fields,
       titlePath: req.titlePath,
       transport,
+      settle: () => createTransport(origin, AbortSignal.any([signal, AbortSignal.timeout(deps.rereadMs ?? SETTLE_MS)]), deps.fetch),
       env
     });
     return { id: req.id, ok: true, draft };

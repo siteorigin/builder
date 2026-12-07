@@ -337,10 +337,39 @@ export class SourceCoordinator {
       )
         return ended();
       if (kept === null)
-        return { ok: false, code: 'secrets', message: 'Your saved secrets could not be read to check what came back, so it is not shown.' };
+        return withheld
+          ? bare(withheld)
+          : { ok: false, code: 'secrets', message: 'Your saved secrets could not be read to check what came back, so it is not shown.' };
       const all = [...new Set([...guarded, ...kept])];
       if (!ending && !holdsSecret(JSON.stringify(r), all)) return r;
-      return withheld && !holdsSecret(JSON.stringify(withheld), all) ? withheld : leaked;
+      if (!withheld) return leaked;
+      return holdsSecret(JSON.stringify(withheld), all) ? bare(withheld) : withheld;
+    };
+    /**
+     * A change made, said with nothing in it but fixed words: when what else came back (the collection sync's message)
+     * cannot be checked or holds a secret, the change is still reported as made.
+     */
+    const bare = (withheld: SanityDraftResult): SanityDraftResult => {
+      const synced =
+        'synced' in withheld && withheld.synced
+          ? withheld.synced.ok
+            ? { ok: true as const }
+            : { ok: false as const, message: 'The collection could not be synced. Sync it from its menu.' }
+          : undefined;
+      if (withheld.ok)
+        return withheld.kind === 'committed'
+          ? {
+              ok: true,
+              kind: 'committed',
+              action: withheld.action,
+              document: null,
+              ...(withheld.gone ? { gone: true as const } : {}),
+              ...(synced ? { synced } : {})
+            }
+          : leaked;
+      // Only a change refused or whose answer was lost is withheld, and their words name nothing of the source.
+      const code = withheld.code as DraftRunError['code'];
+      return { ok: false, code, message: draftFailureMessage('', code, ''), document: null, ...(synced ? { synced } : {}) };
     };
     // Settings changed outside the app (where it points, which detail is read from where) never edit anything.
     if (!secret || !(await stores.approvals.approved(projectId, source, { write: true }).catch(() => false)))
@@ -395,7 +424,9 @@ export class SourceCoordinator {
      */
     const follow = async (): Promise<{ ok: true } | { ok: false; message: string } | undefined> => {
       if (!current()) return undefined;
-      const r = await this.syncBound(sourceId, opening, binding);
+      // A sync that throws is still only the sync's failure: the change was made either way.
+      const r = await this.syncBound(sourceId, opening, binding).catch(() => null);
+      if (!r) return { ok: false, message: 'The collection could not be synced. Sync it from its menu.' };
       return r.ok ? { ok: true } : { ok: false, message: redactSecrets(r.message, guarded) };
     };
     const listed = `${opening}\n${sourceId}\n${writingFingerprint(source)}`;

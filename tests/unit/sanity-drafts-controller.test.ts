@@ -62,6 +62,7 @@ const { createSecretStore } = await import('../../src/main/sources/secrets');
 import type { EditOperation } from '@shared/ops';
 import { sourceFingerprint } from '@shared/sources';
 import type { SourceSettingsDraft } from '@shared/api';
+import { createBridge } from '../../src/preload/bridge';
 
 const dirs: string[] = [];
 const tmp = (prefix: string) => {
@@ -232,6 +233,31 @@ describe('editing a Sanity source’s drafts', () => {
     expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-3' }, o.c.openingKey!)).toMatchObject({ ok: false, code: 'failed' });
     env.draft = () => ({ ok: false, code: 'too-large' });
     expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-3' }, o.c.openingKey!)).toMatchObject({ ok: false, code: 'too-large' });
+    // A worker that ended with no answer to the list read nothing: never said as a change whose document was read again.
+    env.draft = () => ({ crash: true });
+    expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-3' }, o.c.openingKey!)).toMatchObject({ ok: false, code: 'failed' });
+  });
+
+  it('says a Publish Sanity confirmed was made when the secrets to check what came back cannot be read', async () => {
+    const o = await savedToEdit();
+    env.draft = () => ({
+      ok: true,
+      draft: { kind: 'list', rows: [{ id: 'post-1', title: 'Draft', published: true, draft: true }], total: 1 }
+    });
+    await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!);
+    env.draft = (m) => {
+      // Damaged as Sanity answers: nothing that came back can be checked, the collection's sync included.
+      if (m.action?.kind === 'publish') writeFileSync(join(env.userData, 'source-secrets.json'), '{ damaged');
+      return { ok: true, draft: { kind: 'committed', document: doc('d2') } };
+    };
+    const r = await o.c.sanityDraft('posts', { kind: 'publish', id: 'post-1', base: { published: 'p1', draft: 'd1' } }, o.c.openingKey!);
+    expect(r).toEqual({
+      ok: true,
+      kind: 'committed',
+      action: 'publish',
+      document: null,
+      synced: { ok: false, message: 'The collection could not be synced. Sync it from its menu.' }
+    });
   });
 
   it('refuses to save an editing secret linked to an endpoint variable, which the site’s code reads', async () => {
@@ -473,11 +499,14 @@ describe('editing a Sanity source’s drafts', () => {
 });
 
 describe('the IPC', () => {
-  it('hands only a well-formed request to the controller, on a channel of its own; a live session’s guest edits nothing', () => {
-    const preload = readFileSync('src/preload/index.ts', 'utf8');
+  it('hands only a well-formed request to the controller, on a channel of its own; a live session’s guest edits nothing', async () => {
+    const calls: unknown[][] = [];
+    const bridge = createBridge(async (...sent) => void calls.push(sent));
+    const request = { kind: 'read' as const, id: 'post-1' };
+    await bridge.namespace('project').sanityDraft('posts', request, 'opening');
+    expect(calls).toEqual([['project:sanityDraft', 'posts', request, 'opening']]);
     const main = readFileSync('src/main/index.ts', 'utf8');
     const guest = readFileSync('src/renderer/src/lib/remote-session.ts', 'utf8');
-    expect(preload).toContain("    sanityDraft: invoke('project:sanityDraft'),");
     const at = main.indexOf("handle('project:sanityDraft'");
     expect(at).toBeGreaterThan(-1);
     const body = main.slice(at, main.indexOf('handle(', at + 1)).replace(/\s+/g, ' ');

@@ -42,11 +42,16 @@ async function sanity(
     after?: Doc[];
     /** The draft as it was at a revision, beyond its own ID and revision. */
     was?: Record<string, unknown>;
+    /** Once a change was made, reading documents never answers. */
+    hangAfter?: boolean;
+    /** The dataset is not there: reading documents and querying answer 404. */
+    noDataset?: boolean;
   } = {}
 ) {
   const seen: Seen[] = [];
   /** What it holds now: `after` once a change was made. */
   let held = docs;
+  let changed = false;
   let origin = '';
   const s = createServer((req, res) => {
     let body = '';
@@ -64,13 +69,16 @@ async function sanity(
   const answer = (method: string, url: URL, body: string, res: ServerResponse) => {
     const path = url.pathname.replace(`/${SANITY_DRAFT_API}/`, '');
     if (method === 'POST' && opts.dropPost) return void res.destroy();
+    if (opts.noDataset && (path.startsWith('data/doc/') || path.startsWith('data/query/'))) return send(res, { error: 'not found' }, 404);
     if (path.startsWith('data/doc/production/')) {
+      if (opts.hangAfter && changed) return;
       const ids = decodeURIComponent(path.slice('data/doc/production/'.length)).split(',');
       return send(res, { documents: held.filter((d) => ids.includes(d._id)), omitted: opts.omitted ?? [] });
     }
     if (path === 'data/mutate/production' || path === 'data/actions/production') {
       if (opts.refuse) return send(res, { error: { description: `Document revision mismatch; token ${TOKEN}` } }, 409);
       if (opts.after) held = opts.after;
+      changed = true;
       return send(res, { transactionId: 'tx-after', results: [] });
     }
     if (path === 'data/query/production') {
@@ -113,7 +121,7 @@ const FIELDS: DraftField[] = [
   { key: 'description', label: 'Search description', kind: 'paragraph', path: 'seo.description', required: false }
 ];
 
-const run = (origin: string, action: DraftAction, fields = FIELDS): Promise<DraftReply> =>
+const run = (origin: string, action: DraftAction, fields = FIELDS, deps: { rereadMs?: number } = {}): Promise<DraftReply> =>
   runDraftRequest(
     {
       id: 1,
@@ -130,7 +138,7 @@ const run = (origin: string, action: DraftAction, fields = FIELDS): Promise<Draf
       titlePath: 'title',
       action
     },
-    { env: { endpoints: { sanity: origin } } }
+    { env: { endpoints: { sanity: origin } }, ...deps }
   );
 
 const body = (r: Seen) => JSON.parse(r.body) as Record<string, unknown>;
@@ -228,6 +236,21 @@ describe('saving a draft', () => {
     for (const id of ['drafts.post-1', 'versions.r1.post-1', '../x'])
       expect(await run(api.origin, { kind: 'read', id })).toMatchObject({ ok: false, code: 'invalid' });
     expect(api.seen).toEqual([]);
+  });
+});
+
+describe('a change Sanity confirmed', () => {
+  it('is answered as made when reading the document again never answers, before the request’s own deadline', async () => {
+    const api = await sanity([published, draft], { hangAfter: true });
+    const r = await run(
+      api.origin,
+      { kind: 'save', id: 'post-1', base: { published: 'p1', draft: 'd1' }, values: { title: 'New' } },
+      FIELDS,
+      {
+        rereadMs: 200
+      }
+    );
+    expect(r).toEqual({ id: 1, ok: true, draft: { kind: 'committed', document: null } });
   });
 });
 
@@ -367,6 +390,19 @@ describe('reading', () => {
       ],
       total: 2
     });
+  });
+
+  it('never takes a dataset that is not there (404) for a document gone', async () => {
+    const api = await sanity([published, draft], { noDataset: true });
+    expect(await run(api.origin, { kind: 'read', id: 'post-1' })).toEqual({ id: 1, ok: false, code: 'failed' });
+    expect(await run(api.origin, { kind: 'list' })).toEqual({ id: 1, ok: false, code: 'failed' });
+  });
+
+  it('leaves out a title too long to show rather than cutting it, so no part of a longer text is shown', async () => {
+    const long = 'x'.repeat(201);
+    const api = await sanity([published], { queries: { drafts: [], published: [{ _id: 'post-1', title: long }] } });
+    const r = await run(api.origin, { kind: 'list' });
+    expect(r.ok && r.draft.kind === 'list' && r.draft.rows[0].title).toBe('');
   });
 
   it('reads a document’s versions, keeping a detail it holds in a shape it cannot edit as shown only', async () => {
