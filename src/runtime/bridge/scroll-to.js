@@ -131,6 +131,8 @@ export function settleShown() {
   const moved = Math.abs(scrollY - h.lastY) > 0.5;
   h.lastY = scrollY;
   h.still = moved ? 0 : h.still + 1;
+  // A reveal's scroll is over once the page is still: a smooth scroll after it is someone else's (endRevealing).
+  if (h.change && h.still >= STILL_FRAMES) revealUntil = 0;
   const target = shownTarget(h.desc);
   const r = target && target.getBoundingClientRect();
   // Once it showed, the page scrolled with nothing on it moving (a scrollbar dragged, a search in the page, the site's
@@ -290,7 +292,8 @@ let tookOverAt = 0;
 let revealUntil = 0;
 /**
  * Ends a smooth scroll the reveal of the step before started, still on its way: the page may have moved past that step
- * (its hold let go) before this one is asked. A scroll anything else started since goes on.
+ * (its hold let go) before this one is asked. One that has come to rest, or that the author has taken over, is over, and
+ * a scroll anything else started since (the author's own, the site's) goes on.
  */
 export function endRevealing() {
   if (revealUntil && revealUntil === smoothUntil) endScrolling();
@@ -371,6 +374,7 @@ export function installScrollTo() {
   // editor made before it and sends after (showChange).
   const tookOver = () => {
     tookOverAt = Date.now();
+    revealUntil = 0;
     stopShowing();
   };
   for (const type of ['wheel', 'touchstart', 'pointerdown']) window.addEventListener(type, tookOver, { capture: true, passive: true });

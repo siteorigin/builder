@@ -365,6 +365,20 @@ describe.skipIf(!browserInstalled)('showing the section the editor asks for once
       ).toBeGreaterThanOrEqual(299);
     });
 
+    it('leaves the site’s own smooth scroll alone once a reveal has come to rest', async () => {
+      await atContact();
+      await send('showChange', { descs: [sel('hero')] });
+      await scrolled();
+      expect(await inView('hero')).toBe(true);
+      // Still within the reveal's settling time, the site sets off down the page as the next step's request arrives (for
+      // a change still on its way to the page).
+      await page.evaluate(
+        `frames[0].scrollTo({ top: 1500, behavior: 'smooth' }); window.post('showChange', ${JSON.stringify({ descs: [sel('gone')] })});`
+      );
+      await scrolled();
+      expect(await scrollY()).toBe(1500);
+    });
+
     it('shows the first change the page shows, past one it does not', async () => {
       await send('track', { selected: null, hovered: null });
       await send('showChange', { descs: [sel('gone'), sel('faq'), sel('footer')] });
