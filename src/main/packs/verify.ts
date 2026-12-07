@@ -211,9 +211,17 @@ export async function checkPackFiles({ dir, files }: FilesInput): Promise<FilesR
     return null;
   };
   for (let start = 0; start < files.length; start += FILES_AT_ONCE) {
-    const problems = await Promise.all(files.slice(start, start + FILES_AT_ONCE).map(check));
+    // Every file of the group settles, one that throws as well, so the first in order decides, as one at a time would.
+    const problems = await Promise.all(
+      files.slice(start, start + FILES_AT_ONCE).map((f) =>
+        check(f).then(
+          (refusal): PackProblem | null => (refusal === null ? null : { refusal }),
+          (e: unknown): PackProblem => ({ error: (e as Error).message })
+        )
+      )
+    );
     const i = problems.findIndex((p) => p !== null);
-    if (i >= 0) return { ...done, failure: { at: start + i, refusal: problems[i]! } };
+    if (i >= 0) return { ...done, failure: { at: start + i, ...problems[i]! } };
   }
   return done;
 }

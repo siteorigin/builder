@@ -538,28 +538,33 @@ describe('trim', () => {
     const { pool, threads, spawn, run } = setup({ size: 3 });
     const first = run('a');
     const second = run('b');
+    const third = run('c');
     await tick();
     threads[0].reply('a');
+    threads[2].reply('c');
     await expect(first).resolves.toBe('a');
+    await expect(third).resolves.toBe('c');
     pool.trim();
-    // The thread that answered ends; the one still running its task does not, nor does a thread that was never started.
-    expect(threads.map((t) => t.terminated)).toEqual([true, false]);
+    // Both threads that answered end; the one still running its task does not.
+    expect(threads.map((t) => t.terminated)).toEqual([true, false, true]);
     threads[0].emit('exit', 1);
+    threads[2].emit('exit', 1);
     threads[1].reply('b');
     await expect(second).resolves.toBe('b');
     // The running thread is free again and takes the next task, so nothing new starts.
-    const third = run('c');
-    await tick();
-    expect(spawn).toHaveBeenCalledTimes(2);
-    threads[1].reply('c');
-    await expect(third).resolves.toBe('c');
-    pool.trim();
-    threads[1].emit('exit', 1);
     const fourth = run('d');
     await tick();
     expect(spawn).toHaveBeenCalledTimes(3);
-    threads[2].reply('d');
+    threads[1].reply('d');
     await expect(fourth).resolves.toBe('d');
+    pool.trim();
+    expect(threads[1].terminated).toBe(true);
+    threads[1].emit('exit', 1);
+    const fifth = run('e');
+    await tick();
+    expect(spawn).toHaveBeenCalledTimes(4);
+    threads[3].reply('e');
+    await expect(fifth).resolves.toBe('e');
   });
 });
 

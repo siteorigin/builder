@@ -2026,12 +2026,18 @@ describe('signed releases (packs/signing.ts) and installing from a file (packs/i
         });
       writeFileSync(out, await zipEntries(entries));
     };
+    // A file the manifest does not list rides along in the archive, and is left out of the installed theme.
+    writeFileSync(join(dir, 'notes.txt'), 'Not listed.');
     const file = join(src, 'studio.sopack');
     await zip(dir, file);
     const themes = tmp();
     const r = await installPackFile(file, themes, new Set());
     expect(r).toMatchObject({ ok: true, id: 'studio', signed: false, replaced: null });
     expect(readFileSync(join(themes, 'studio', 'pack.json'), 'utf8')).toBe(readFileSync(join(dir, 'pack.json'), 'utf8'));
+    expect(existsSync(join(themes, 'studio', 'notes.txt'))).toBe(false);
+    const listed = Object.keys((JSON.parse(readFileSync(join(dir, 'pack.json'), 'utf8')) as { files: object }).files);
+    expect(listed.length).toBeGreaterThan(0);
+    for (const rel of listed) expect(readFileSync(join(themes, 'studio', rel))).toEqual(readFileSync(join(dir, rel)));
     // An older release than the one installed is refused.
     expect(await installPackFile(file, themes, new Set(), { inUse: (id) => (id === 'studio' ? 'In use.' : null) })).toMatchObject({
       ok: false,
