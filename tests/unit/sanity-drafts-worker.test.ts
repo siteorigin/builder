@@ -8,7 +8,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { afterEach, describe, expect, it } from 'vitest';
 import { detailsPatch, publishedCopy, runDraftRequest, SANITY_DRAFT_API, type DraftAction } from '../../src/main/sources/sanity-drafts';
 import type { DraftReply } from '../../src/main/sources/protocol';
-import { MAX_DETAIL_TEXT, type DraftField } from '@shared/sanity-drafts';
+import { MAX_DETAIL_TEXT, type DraftField, type DraftRichText } from '@shared/sanity-drafts';
 
 const TOKEN = 'sk-editor-7f6e5d4c3b2a1908';
 const servers: Server[] = [];
@@ -507,7 +507,7 @@ describe('a document’s text (#4652)', () => {
   });
   const picture = { _type: 'image', _key: 'img', asset: { _ref: 'image-a-1x1-png', _type: 'reference' }, alt: 'A heron' };
   const text = [words('a', 'Opening words', ['h']), picture, words('b', 'Closing words')];
-  const shown = {
+  const shown: DraftRichText = {
     runs: [[{ type: 'p', spans: [{ text: 'Opening words' }] }], [{ type: 'p', spans: [{ text: 'Closing words' }] }]],
     kept: [{ key: 'img', label: 'Picture: A heron' }]
   };

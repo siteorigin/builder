@@ -438,7 +438,13 @@ describe('the settings form', () => {
     expect(formText(held)).toBe('Before\n\n[Picture: A heron]\n\nOne');
     const edited = { runs: ['**Before**, and [more](https://example.com)', '- One\n- Two'], kept };
     expect(changedKeys([field], { body: edited }, { body: held })).toEqual(['body']);
-    expect(changedKeys([field], { body: { ...held, runs: [...(held as { runs: string[] }).runs] } }, { body: held })).toEqual([]);
+    expect(
+      changedKeys(
+        [field],
+        { body: { ...(held as { runs: string[]; kept: typeof kept }), runs: [...(held as { runs: string[] }).runs] } },
+        { body: held }
+      )
+    ).toEqual([]);
     expect(saveValues([field], { body: edited }, { body: held }, [])).toEqual({
       values: {
         body: {
