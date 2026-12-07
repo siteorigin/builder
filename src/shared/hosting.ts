@@ -1141,7 +1141,8 @@ export type WebServerBindingResult =
   | HostingFailure
   | WebServerTrustFailure
   | WebServerMissingFolderFailure
-  | WebServerNodeUnavailableFailure;
+  | WebServerNodeUnavailableFailure
+  | WebServerReportedFailure;
 
 /**
  * A site with a server refused for a server Test and connect found to run no Node.js apps (#3343): `message` says why
@@ -1150,6 +1151,14 @@ export type WebServerBindingResult =
 export interface WebServerNodeUnavailableFailure {
   ok: false;
   code: 'unsupported-target';
+  message: string;
+  hostReport: WebServerHostReport;
+}
+
+/** A test that stopped at the folder after finding what the server runs (#4241): `message` is the folder error, `hostReport` is offered beside it. */
+export interface WebServerReportedFailure {
+  ok: false;
+  code: Exclude<HostingErrorCode, 'unsupported-target'>;
   message: string;
   hostReport: WebServerHostReport;
 }

@@ -97,6 +97,11 @@ export function WebServerHostReport({ binding }: { binding: HostingBinding }) {
   const workspace = useStore((s) => s.snapshot?.workspaceKey);
   const last = useSyncExternalStore(subscribe, kept);
   const report = last && last.key === hostReportKey(binding) && last.workspace === workspace ? last.report : null;
+  return <HostReportCopy report={report} />;
+}
+
+/** The host report to copy, for a report found: beside a saved target, or beside the error a test stopped with (#4241). */
+export function HostReportCopy({ report }: { report: HostReport | null }) {
   /** What the latest Copy host report came to: said until the next, and “copied” for three seconds. */
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
   /** Shown once copying failed, to select and copy by hand. */

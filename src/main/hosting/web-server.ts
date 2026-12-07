@@ -81,6 +81,8 @@ export interface WebServerIdentity {
 }
 
 export class WebServerError extends HostingError {
+  /** What Test and connect found of the server before it stopped, to copy beside the error (#4241). */
+  readonly hostReport?: WebServerHostReport;
   constructor(
     code: HostingErrorCode,
     message: string,
@@ -88,9 +90,10 @@ export class WebServerError extends HostingError {
     /** Set with the code `untrusted-server`: what to show the author to accept. */
     readonly identity?: WebServerIdentity,
     /** `live`: the files went into place before it failed (HostingError.live). */
-    opts: { live?: boolean } = {}
+    opts: { live?: boolean; hostReport?: WebServerHostReport } = {}
   ) {
     super(code, message, opts);
+    this.hostReport = opts.hostReport;
     this.name = 'WebServerError';
   }
 }
@@ -810,7 +813,7 @@ export async function testWebServer(
       // On a server found to run no Node.js apps, that is why it isn't there (#3343), and the report says so.
       const report = await reported(runs, false, { name: 'The app’s folder', outcome: 'not found, so Test and connect stopped there' });
       if (report.status === 'unavailable') throw new NodeAppsUnavailableError(report);
-      throw new WebServerError('not-found', host?.why ?? appFolderMissingMessage(folder), 'folder');
+      throw new WebServerError('not-found', host?.why ?? appFolderMissingMessage(folder), 'folder', undefined, { hostReport: report });
     }
     if (!root) {
       const missing = await missingFolder(remote, folder);

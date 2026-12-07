@@ -34,7 +34,12 @@ import {
   type WebServerProtocol
 } from '@shared/hosting';
 import { NODE_SERVER_MIN_VERSION } from '@shared/deploy-target';
-import { WEB_SERVER_STARTUP_FILE, webServerAppSetupValues, webServerNodeUnavailableMessage } from '@shared/web-server-app';
+import {
+  WEB_SERVER_STARTUP_FILE,
+  webServerAppSetupValues,
+  webServerNodeUnavailableMessage,
+  type WebServerHostReport as WebServerHostReportData
+} from '@shared/web-server-app';
 import { checkPublicUrl, checkSiteUrl } from '@shared/public-url';
 import { api, applyOps, getState, useStore } from '../store';
 import { CodeArea, Segmented, Spinner } from '../components/ui';
@@ -43,7 +48,7 @@ import { TOKEN_KEPT } from './HostPanelParts';
 import { CopyText } from '../components/CopyText';
 import { Disclosure } from '../components/Disclosure';
 import { Tooltip } from '../components/Tooltip';
-import { rememberHostReport, rememberNodeApps, useNodeAppsUnavailable, WebServerHostReport } from './WebServerHostReport';
+import { HostReportCopy, rememberHostReport, rememberNodeApps, useNodeAppsUnavailable, WebServerHostReport } from './WebServerHostReport';
 import { WebServerAppSetupSteps } from './WebServerAppSetup';
 import './WebServerPanel.css';
 
@@ -149,6 +154,8 @@ export function WebServerPanel({
   const [draft, setDraft] = useState<Draft>(fresh);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState('');
+  /** The host report found before the test stopped at `problem` (#4241): shown with that message alone. */
+  const [problemReport, setProblemReport] = useState<{ message: string; report: WebServerHostReportData } | null>(null);
   /** The server refused the sign-in (#3161): said at the sign-in fields rather than under the button. */
   const [refused, setRefused] = useState(false);
   // The saved password or key was the one refused: it is no longer offered as kept, and a new one is asked for.
@@ -471,6 +478,7 @@ export function WebServerPanel({
     setWorking(true);
     setSaving(true);
     setProblem('');
+    setProblemReport(null);
     setRefused(false);
     setNote('');
     try {
@@ -479,6 +487,12 @@ export function WebServerPanel({
         // A server found to run no Node.js apps (#3343): said here while the form names its account, and on the card of a
         // full site's target already there.
         // Said by the form's own note for that account alone, so it goes once another account is typed.
+        if ('hostReport' in r && r.code !== 'unsupported-target') {
+          // Stopped at the folder with what the server runs found: the error, with the host report to copy beside it.
+          if (!mounted.current) return;
+          setProblem(r.message);
+          return void setProblemReport({ message: r.message, report: r.hostReport });
+        }
         if ('hostReport' in r) {
           rememberNodeApps(
             {
@@ -583,6 +597,7 @@ export function WebServerPanel({
       <CircleAlert size={13} aria-hidden /> <span>{problem}</span>
     </p>
   ) : null;
+  const shownProblemReport = problem && problemReport?.message === problem ? <HostReportCopy report={problemReport.report} /> : null;
   // A refused sign-in, said at the sign-in fields with what to check (WCAG 3.3.1, 3.3.3).
   const secret = draft.auth === 'key' ? 'key' : 'password';
   const refusedText = `The server refused this user name or ${secret}. Check both with your host.${draft.auth === 'key' ? ' The key must be one added to this account.' : ''}`;
@@ -1094,6 +1109,7 @@ export function WebServerPanel({
         </form>
       )}
       {shownProblem}
+      {shownProblemReport}
     </div>
   );
 }
