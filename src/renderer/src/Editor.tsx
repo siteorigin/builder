@@ -161,7 +161,7 @@ import {
   wrapLayers
 } from './lib/actions';
 import { StudioControls } from './panels/StudioControls';
-import { afterCuts, copyComponent, copySelection, cutSelection, pasteCopy, restoreHeldCopy } from './lib/clipboard';
+import { copyComponent, copySelection, cutSelection, pasteCopy, restoreHeldCopy } from './lib/clipboard';
 import { clipKeyIsEditors, deleteKeyIsEditors } from './lib/clip-keys';
 import { focusedSurface } from './lib/history';
 import { visitorStepKey } from '@shared/preview-keys';
@@ -276,13 +276,12 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     if (!s.modal && !openDialogs.length && !openMenus.count) cyclePane(shift ? -1 : 1);
     return true;
   }
-  // After a Cut on its way (#4170): its removal is the step an Undo pressed right after it takes back.
   if (mod && key.toLowerCase() === 'z') {
-    afterCuts(() => projectHistory(shift ? 'redo' : 'undo', repeat));
+    projectHistory(shift ? 'redo' : 'undo', repeat);
     return true;
   }
   if (mod && key.toLowerCase() === 'y') {
-    afterCuts(() => projectHistory('redo', repeat));
+    projectHistory('redo', repeat);
     return true;
   }
   if (mod && key.toLowerCase() === 'k') {

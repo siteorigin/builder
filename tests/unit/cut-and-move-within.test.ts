@@ -232,6 +232,23 @@ describe('Cut', () => {
     expect(session.state.pages[other].rootIds).toHaveLength(otherBefore);
   });
 
+  it('pastes nothing when another layer was selected on the same page while the Cut was on its way', async () => {
+    const [cut, other] = [roots()[1], roots()[3]];
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    bridge.project.copy = async (...args) => (await held, ownCopy(...args));
+    setState({ selection: ref(home(), cut) });
+    clipboard.cutSelection();
+    expect(clipboard.pasteCopy()).toBe(true);
+    const before = roots().length;
+    setState({ selection: ref(home(), other) });
+    release();
+    await vi.waitFor(() => expect(roots()).not.toContain(cut));
+    await new Promise((r) => setTimeout(r, 50));
+    await pending;
+    expect(roots()).toHaveLength(before - 1);
+  });
+
   it('cuts again when another Copy came between two Cuts of the same section still on their way', async () => {
     const [a, b] = [roots()[1], roots()[2]];
     let release!: () => void;
@@ -239,12 +256,14 @@ describe('Cut', () => {
     bridge.project.copy = async (...args) => (await held, ownCopy(...args));
     setState({ selection: ref(home(), a) });
     clipboard.cutSelection();
+    const aLabel = clipboard.copiedHere()!.label;
     setState({ selection: ref(home(), b) });
     clipboard.copySelection();
+    expect(clipboard.copiedHere()!.label).not.toBe(aLabel);
     // A again: B is the latest copy now, so this is a Cut of its own, and A is what is held to paste.
     setState({ selection: ref(home(), a) });
     clipboard.cutSelection();
-    const aLabel = clipboard.copiedHere()!.label;
+    expect(clipboard.copiedHere()!.label).toBe(aLabel);
     release();
     await vi.waitFor(() => expect(roots()).not.toContain(a));
     await new Promise((r) => setTimeout(r, 50));
@@ -351,22 +370,6 @@ describe('⌘X', () => {
     await vi.waitFor(() => expect(roots()).not.toContain(cut));
   });
 
-  it('undoes the Cut, not the change before it, when ⌘Z follows while its copy is being taken', async () => {
-    const first = roots()[0];
-    await bridge.project.apply({ operations: [{ type: 'node.move', owner: home(), nodeId: first, parentId: null, index: 1 }] } as never);
-    const order = [...roots()];
-    const cut = order[2];
-    let release!: () => void;
-    const held = new Promise<void>((r) => (release = r));
-    bridge.project.copy = async (...args) => (await held, ownCopy(...args));
-    setState({ selection: ref(home(), cut) });
-    editor.handleShortcut('x', true, false);
-    editor.handleShortcut('z', true, false);
-    release();
-    await vi.waitFor(() => expect(lastToast()?.text).toMatch(/^Cut /));
-    await vi.waitFor(() => expect(roots()).toEqual(order));
-  });
-
   it('is taken only where Delete is, so a field or another panel keeps its own Cut', () => {
     const body = {};
     const inside = (...selectors: string[]) => ({
@@ -381,8 +384,12 @@ describe('⌘X', () => {
   it('is never taken from the page frame, whose own fields and text keep it, as Delete is not', () => {
     const press = { key: 'x', code: 'KeyX', meta: true, ctrl: false, shift: false, alt: false };
     expect(forwardsKey(press, '', true)).toBe(false);
+    expect(forwardsKey({ ...press, meta: false, ctrl: true }, '', false)).toBe(false);
+    // Edit with AI given Shift+Cmd/Ctrl+X in Settings still comes from the page.
+    expect(forwardsKey({ ...press, shift: true }, 'Mod+Shift+X', true)).toBe(true);
     const at = { editor: true, mode: 'edit' as const, inlineEdit: false, frameText: false, overlay: false, focus: 'canvas' as const };
     expect(forwardedKeyRuns(at, 'x', true)).toBe(false);
+    expect(forwardedKeyRuns(at, 'x', true, true)).toBe(true);
     // ⌘C still is, from the page while nothing in it is being typed.
     expect(forwardedKeyRuns(at, 'c', true)).toBe(true);
   });

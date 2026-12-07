@@ -32,6 +32,7 @@ import {
 import { markArrival } from './arrival';
 import { isRemoteShell, structureOffered } from './remote-session';
 import { contentMode } from './content-mode';
+import { activeWorkspace } from './workspace';
 import { isVersionOf, originOf, themeCopyHere, themeCopyRefusal } from '@shared/component-lineage';
 import { catalogueDefinition } from '@engine/install';
 import { insertAt, insertOps, insertRole, insertSelection, placeRefusal, placementOf, specPlace } from '@shared/insert-at';
@@ -236,15 +237,14 @@ export function copySelection(plan: LayersPlan | null = planLayers()): boolean {
   return true;
 }
 
-/** The Cuts on their way, by the layers each is for: its copy being taken, then its layers removed. A Paste and an
- *  Undo from the keys wait for them (afterCuts), so what was cut has gone first; a second Cut of the same layers
- *  meanwhile, while its copy is still the latest, is the same Cut. */
+/** The Cuts on their way, by the layers each is for: its copy being taken, then its layers removed. A Paste waits for
+ *  them (cutsSettled), so what was cut has gone first; a second Cut of the same layers meanwhile, while its copy is
+ *  still the latest, is the same Cut. */
 const cutting = new Map<string, { entry: ElementCopied; run: Promise<unknown> }>();
 
-/** Run `fn` once every Cut on its way has settled: at once when there is none. */
-export function afterCuts(fn: () => void): void {
-  if (!cutting.size) return fn();
-  void Promise.allSettled([...cutting.values()].map((c) => c.run)).then(() => afterCuts(fn));
+/** Once every Cut on its way has settled, those started while waiting included. */
+async function cutsSettled(): Promise<void> {
+  while (cutting.size) await Promise.allSettled([...cutting.values()].map((c) => c.run));
 }
 
 /**
@@ -437,6 +437,25 @@ export function pasteFromMenu(follow = false) {
  *  null when it was refused. */
 const taken = (entry: Copied): Promise<string | ComponentCopy | null> => (entry.kind === 'element' ? entry.clipboardId : entry.copy);
 
+/** Whether nothing but a Cut has changed where the author is since `s` (a Paste pressed then, waiting for the Cut):
+ *  the same opening, view and page (or component, or layout), still editing, with the same layers selected or none (a
+ *  Cut lets go of what it removes) and the same slot picked. */
+function unmovedSince(s: State, owner: InsertAt['owner'] | null, opening: string): boolean {
+  const here = getState();
+  const now = currentOwner();
+  return (
+    openingNow() === opening &&
+    here.mode === 'edit' &&
+    activeWorkspace(here) === activeWorkspace(s) &&
+    here.definitionMode?.studio?.board === s.definitionMode?.studio?.board &&
+    now?.kind === owner?.kind &&
+    now?.id === owner?.id &&
+    (here.selection === s.selection || here.selection === null) &&
+    here.layerSet === s.layerSet &&
+    here.slotTarget === s.slotTarget
+  );
+}
+
 /** Selected only while the author is still where they pressed it (`s`): the same page, or the same component edited
  *  everywhere, with nothing else selected or picked (another slot for Insert, say) meanwhile. */
 function stillWhere(s: State, opening: string, owner: InsertAt['owner']): boolean {
@@ -463,10 +482,10 @@ async function pasteCopied(latest: Copied, opening: string, follow: boolean) {
   // Pressed while a Cut is on its way: pasted where the page is once what was cut has gone, never at a place counted
   // with it still there; and only while the author is still on the page (or component) they pressed it on, editing.
   if (cutting.size) {
-    const pressed = currentOwner();
-    await new Promise<void>((done) => afterCuts(done));
-    const now = currentOwner();
-    if (openingNow() !== opening || getState().mode !== 'edit' || now?.kind !== pressed?.kind || now?.id !== pressed?.id) return;
+    const pressed = getState();
+    const owner = currentOwner();
+    await cutsSettled();
+    if (!unmovedSince(pressed, owner, opening)) return;
   }
   const s = getState();
   const plan = planLayers(s);
