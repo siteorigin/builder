@@ -202,8 +202,9 @@ export class EditorialService {
   async revoke(s: ProjectSession, ref: GrantRef): Promise<void> {
     this.fence.revoke(ref.grantId, ref.generation);
     const running = this.runningFor(s);
-    this.links.delete(ref.grantId);
     await this.keys.updateGrant(running.copy, ref.grantId, ref.generation, (g) => void (g.revoked = true));
+    // Only its own secret goes: one a reissue made since stays, refused above all the same.
+    if (this.links.get(ref.grantId)?.generation === ref.generation) this.links.delete(ref.grantId);
     // Told to the relay by the sync, now and on every pass until the relay has it.
     running.sync.wake();
   }

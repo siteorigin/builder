@@ -37,7 +37,16 @@ import type { SigningKeyPair } from '../../src/shared/editorial/signatures';
 import { signingKeyId } from '../../src/shared/editorial/signatures';
 import { submissionCipherBytes, type SubmissionEnvelope } from '../../src/shared/editorial/wire';
 import { documentPageBrief, entryBrief, makeWorld, pageCopyBrief, type World } from './editorial-fixtures';
-import { claimFor, decisionAbout, frames64, lookupIdOf, newLink, photoSubmission, writerSubmission } from './mailbox-fixtures';
+import {
+  claimFor,
+  decisionAbout,
+  frames64,
+  lookupIdOf,
+  newLink,
+  photoSubmission,
+  relayTransport,
+  writerSubmission
+} from './mailbox-fixtures';
 import {
   admittedGuest,
   configWithoutBlobs,
@@ -868,41 +877,6 @@ describe('the owner’s wakeup socket', () => {
       }
   });
 });
-
-/** The owner's Builder's way to the relay: its requests and its wakeup socket, through the simulator. */
-function relayTransport(relay: Relay): MailboxTransport {
-  return {
-    fetch: (url, init) =>
-      relay.fetch(url, { method: init.method, headers: { ...init.headers, 'cf-connecting-ip': randomAddress() }, body: init.body }),
-    socket(url, events) {
-      let ws: NonNullable<Awaited<ReturnType<Relay['fetch']>>['webSocket']> | null = null;
-      let closed = false;
-      void relay.fetch(url.replace(/^ws/, 'http'), { headers: { upgrade: 'websocket' } }).then(
-        (response) => {
-          const socket = response.webSocket!;
-          ws = socket;
-          socket.accept();
-          socket.addEventListener('message', (e) => events.message(String(e.data)));
-          socket.addEventListener('close', (e) => events.close(e.code, e.reason));
-          if (closed) socket.close();
-          else events.open();
-        },
-        (e: unknown) => events.close(1006, String(e))
-      );
-      return {
-        send: (text) => ws?.send(text),
-        close: () => {
-          closed = true;
-          try {
-            ws?.close();
-          } catch {
-            // Closed already.
-          }
-        }
-      };
-    }
-  };
-}
 
 /** Wait for `check` to hold, a little at a time. */
 async function until(check: () => Promise<boolean> | boolean, ms = 10_000): Promise<void> {

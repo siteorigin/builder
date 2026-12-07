@@ -29,6 +29,7 @@ import { quietFocus, Tooltip } from '../components/Tooltip';
 import { InfoTip, openMenus, Segmented, Spinner, SwitchRow, useDialogOpen, useMenu } from '../components/ui';
 import { cancelStart, copiedAtStart, copyInvite, liveCommand, onStartCopied, shownLive, startLive } from '../lib/live-host';
 import { selectPage } from '../lib/actions';
+import { openContributors } from './ContributorsDialog';
 import { livePeers, peerColor } from '../lib/live-marks';
 import { presenceWhere } from '../lib/remote-view';
 import {
@@ -400,6 +401,21 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
           }}
         >
           Client review pages…
+        </button>
+      </p>
+      <p className="share-hint share-review-hint">
+        Writers can draft posts and pages from a personal link, and send them while Builder is closed.{' '}
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost share-review-link"
+          onClick={() => {
+            // As above: focus goes back to Share first, so the dialog returns there when it closes.
+            if (trigger.current) quietFocus(trigger.current, { preventScroll: true });
+            setState({ shareOpen: false });
+            openContributors();
+          }}
+        >
+          Contributor links…
         </button>
       </p>
       {failure && (

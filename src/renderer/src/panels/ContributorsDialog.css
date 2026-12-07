@@ -1,0 +1,138 @@
+@layer components {
+  /* Contributor links (#4344): the project's links, each a row with its writer, role, state and controls, and the form a
+     new one is made in. Type follows the dialogs': names 13px, secondary lines 12/16. */
+  .contributors,
+  .contributors-form,
+  .contributors-intro {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .contributors-intro p,
+  .contributors p {
+    margin: 0;
+  }
+  .contributors-loading {
+    display: flex;
+    justify-content: center;
+    padding: 24px 0;
+  }
+  .contributors-problem {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .contributors-error {
+    margin: 0;
+    color: var(--red-ink);
+  }
+  .contributors-note {
+    padding: 8px 10px;
+    border-radius: var(--r-sm);
+    background: var(--amber-soft);
+    color: var(--text);
+  }
+  .contributors-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 16px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--r-md);
+    color: var(--text-2);
+  }
+  .contributors-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .contributors-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel);
+  }
+  .contributors-row.fresh {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .contributors-row.ended {
+    background: var(--panel-2);
+  }
+  .contributors-row.ended .contributors-name {
+    color: var(--text-2);
+  }
+  .contributors-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .contributors-name {
+    font-size: 13px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .contributors-assignments {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .contributors-row .facts {
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .contributors-trust {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+  }
+  .contributors-closed {
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .contributors-chosen {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0 0 6px;
+    padding: 0;
+    list-style: none;
+  }
+  .contributors-chosen li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 4px 4px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+  }
+  .contributors-chosen li > span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .contributors-new-page {
+    display: flex;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .contributors-new-page .input {
+    flex: 1;
+    min-width: 0;
+  }
+}

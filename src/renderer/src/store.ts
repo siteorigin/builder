@@ -218,6 +218,8 @@ export type Modal =
       focus?: 'developer-mode' | 'git-snapshots' | 'keyboard-shortcuts' | 'ai-features';
     }
   | { kind: 'export'; section?: 'review'; tab?: PublishTab; /** What it opens at, from Publish changes (#2650). */ focus?: PublishFocus }
+  /** Contributor links (#4344), of the project open as `opening`; from Content, with a collection's new entries chosen. */
+  | { kind: 'contributors'; opening: string; collectionId?: string }
   | { kind: 'source'; definitionId: string }
   /**
    * The code workspace, opened at one of the project's own files (`file`) or a code component (`component`, its

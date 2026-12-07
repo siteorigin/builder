@@ -10,7 +10,7 @@
  *
  * A reissue (a writer who moved to another browser, or a link the owner wants to replace) gives the same things again:
  * each assignment under its own ID and wording, its brief read afresh from the project, under the next generation, a
- * new grant key and a new link (reissueDraft).
+ * new grant key and a new link (reissueAssignments).
  */
 import { projectAuthors } from '@shared/authors';
 import type { Brief, InvitationPayload } from '@shared/editorial/briefs';
@@ -19,6 +19,7 @@ import { LABEL_MAX } from '@shared/editorial/content';
 import { newRecipientKey } from '@shared/editorial/envelope';
 import { EDITORIAL_VERSION } from '@shared/editorial/limits';
 import type { ContributorTargets, InviteDraft, InviteTarget } from '@shared/editorial/management';
+import { slugify } from '@shared/routes';
 import type { ProjectState } from '@shared/types';
 import { documentPageRegions, extractDocumentPageBrief, extractPageCopyBrief, pageCopySlots } from '@engine/editorial-pages';
 import { entryBriefProblem, issueEntryBrief } from '@pipeline/editorial-entries';
@@ -108,7 +109,10 @@ async function briefFor(state: ProjectState, a: Assignment, authorId: string | u
           ...(authorId ? { authorId } : {})
         });
       case 'new-page':
-        return await extractDocumentPageBrief(state, { ...base, template: { title: a.target.title.trim() } });
+        return await extractDocumentPageBrief(state, {
+          ...base,
+          template: { title: a.target.title.trim(), routeHint: `/${slugify(a.target.title) || 'page'}/` }
+        });
       case 'prose-page':
         return await extractDocumentPageBrief(state, { ...base, pageId: a.target.pageId, ...(a.regions ? { regions: a.regions } : {}) });
       case 'page-copy':
