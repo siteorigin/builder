@@ -403,7 +403,10 @@ describe('a new element selected as the canvas shows it', () => {
       .historyInfo()
       .entries.filter((e) => e.applied)
       .map((e) => e.label.split(' ')[0]);
-    expect(labels.slice(-3)).toEqual(['Duplicate', 'Paste', 'Cut']);
+    // The Paste lands before the Cut takes its turn; the Cut, planned on the page as it was before the Paste, then
+    // removes nothing, as a Cut pressed right after a Paste does.
+    expect(labels.slice(labels.lastIndexOf('Duplicate'))).toEqual(['Duplicate', 'Paste']);
+    expect(children(stack)).toHaveLength(4);
   });
 
   it('lets go of the slot picked for Insert when it is gone by the time what was inserted there is not made', async () => {
