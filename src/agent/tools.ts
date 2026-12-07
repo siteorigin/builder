@@ -28,6 +28,7 @@ import {
   namedIn
 } from './editor-nav';
 import type { ApplyResult, EditOperation, ToolError } from '@shared/ops';
+import { withoutStartStyles } from '@shared/start-styles';
 import {
   CODE_PROPERTIES_HELP,
   EditOperationSchema,
@@ -4393,7 +4394,9 @@ async function runTool(
           owner: a.owner,
           // Full props, with a table too large to show whole given every row ID and its cells shortened.
           node:
-            n.kind === 'instance' ? { ...n, props: agentProps(state.components[n.definitionId], n.props, state.pages, true) } : { ...n },
+            n.kind === 'instance'
+              ? { ...n, props: agentProps(state.components[n.definitionId], n.props, state.pages, true) }
+              : { ...withoutStartStyles(n) },
           // Props shown from the component's default, which follow it when it changes (instance.resetProp restores that).
           ...(n.kind === 'instance' && inheritedProps(state.components[n.definitionId], n.props).length
             ? { inheritsDefault: inheritedProps(state.components[n.definitionId], n.props) }

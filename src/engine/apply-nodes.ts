@@ -1206,21 +1206,22 @@ export function nodePaste(state: ProjectState, op: Op<'node.paste'>, clip: Clipb
       if (n.itemOverrides && !Object.keys(n.itemOverrides).length) delete n.itemOverrides;
     }
     for (const t of styleTokens(n)) if (!tokens.has(t)) gone(`uses the site style "${t}"`);
-    // How it started names a site style this project lacks: its reset could not bring that back, so every rule it has
+    // A rule it started with that names a site style this project lacks could not come back: it goes, so that rule
     // counts as a change here (#4172).
-    if (
-      n.kind !== 'instance' &&
-      Object.values(n.startStyles ?? {}).some((sc) =>
-        Object.values(sc ?? {}).some(
-          (v) =>
-            !!v &&
+    if (n.kind !== 'instance' && n.startStyles) {
+      for (const [key, sc] of Object.entries(n.startStyles)) {
+        for (const [prop, v] of Object.entries(sc ?? {}))
+          if (
+            v &&
             typeof v === 'object' &&
             typeof (v as { token?: unknown }).token === 'string' &&
             !tokens.has((v as { token: string }).token)
-        )
-      )
-    )
-      delete n.startStyles;
+          )
+            delete sc![prop];
+        if (!Object.keys(sc ?? {}).length) delete n.startStyles[key as StyleScopeKey];
+      }
+      if (!Object.keys(n.startStyles).length) delete n.startStyles;
+    }
   }
   // Several copied together go in their order, from the place asked for (or each at the end).
   const nodeIds = tree.rootIds.map(

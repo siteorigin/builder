@@ -70,10 +70,24 @@ export function startStylesOf(node: GraphNode | undefined): ResponsiveStyles | u
  */
 export function withStartStyles<N extends GraphNode>(node: N): N {
   if (node.kind === 'instance' || node.kind === 'repeat' || node.kind === 'slot') return node;
-  const styles = node.styles;
-  if (styles && Object.values(styles).some((sc) => sc && Object.keys(sc).length)) node.startStyles = structuredClone(styles);
+  // A background picture is a library image, which the library replaces, crops and removes wherever it shows: it
+  // stays a change of its own rather than a value a reset could bring back after the picture is gone.
+  const start: ResponsiveStyles = {};
+  for (const [key, sc] of Object.entries(node.styles ?? {})) {
+    const kept = Object.entries(sc ?? {}).filter(([prop]) => prop !== 'backgroundImage');
+    if (kept.length) start[key as StyleScopeKey] = structuredClone(Object.fromEntries(kept));
+  }
+  if (Object.keys(start).length) node.startStyles = start;
   else delete node.startStyles;
   return node;
+}
+
+/** A node as the assistant reads it: its styles in effect, without what it started with (kept for the editor's reset). */
+export function withoutStartStyles<N extends GraphNode>(node: N): N {
+  if (!('startStyles' in node)) return node;
+  const { startStyles: _start, ...rest } = node;
+  void _start;
+  return rest as N;
 }
 
 /** Marks every node of a tree as starting with the styles it has (see withStartStyles). */

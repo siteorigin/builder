@@ -11,7 +11,7 @@ import type { ThemePack } from '@catalogue/pack';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { pageLayout, pattern } from '@catalogue/content-dsl';
-import { applyOperations } from '@pipeline/apply';
+import { applyOperations, captureClipboard } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { generateProject } from '@generator/index';
 import { tokenUsageCounts } from '@engine/tokens';
@@ -57,16 +57,18 @@ const set = (owner: OwnerRef, nodeId: string, property: string, value: unknown, 
 describe('a basic element straight from Insert', () => {
   it('starts with no style changes, every element and column layout of Insert → Elements, its starting values in effect', () => {
     const { s: start, owner } = blank();
+    let styled = 0;
     for (const basic of BASICS) {
-      if (basic.primitive === 'slot' || basic.primitive === 'repeat') continue;
       const { s, id } = insertBasic(start, owner, basic.id);
       for (const n of made(s, id)) {
+        if (n.styles) styled++;
         expect(changesOf(n), `${basic.name}: ${n.name ?? n.kind}`).toBe(0);
         // What it starts with is what it shows: its styles still hold every rule.
         expect(n.startStyles, `${basic.name}: ${n.name ?? n.kind}`).toEqual(n.styles);
       }
       expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
     }
+    expect(styled).toBeGreaterThan(BASICS.length / 2);
   });
 
   it('starts a Heading at Heading 2, and a 2 columns layout with its columns, with nothing to reset', () => {
@@ -77,8 +79,11 @@ describe('a basic element straight from Insert', () => {
     expect(layout.startStyles).toEqual(layout.styles);
     const [first, second] = layout.children;
     expect(node(s, first)).toMatchObject({ name: 'Column 1', styles: { base: { layout: 'stack', gap: { token: 'space.md' } } } });
-    expect(changesOf(node(s, first))).toBe(0);
-    expect(changesOf(node(s, second))).toBe(0);
+    expect(node(s, second)).toMatchObject({ name: 'Column 2', styles: { base: { layout: 'stack', gap: { token: 'space.md' } } } });
+    for (const cell of [first, second]) {
+      expect(node(s, cell).startStyles).toEqual(node(s, cell).styles);
+      expect(changesOf(node(s, cell))).toBe(0);
+    }
     const r = applyOperations(s, [{ type: 'node.insert', owner, parentId: first, primitive: 'heading', text: 'Hello' }]);
     s = r.state;
     const heading = node(s, r.results[0].nodeId as string);
@@ -96,11 +101,16 @@ describe('a basic element straight from Insert', () => {
     const sidebar = node(s, (node(s, grid) as ElementNode).children[1]);
     expect(sidebar.name).toBe('Sidebar');
     expect(sidebar.startStyles?.desktop).toMatchObject({ position: 'sticky' });
+    // The bento's featured tile starts with its span, as no change.
+    const { s: bento, id: tiles } = insertBasic(start, owner, 'bento');
+    const featured = node(bento, (node(bento, tiles) as ElementNode).children[0]);
+    expect(featured.startStyles).toEqual(featured.styles);
+    expect(featured.startStyles).toMatchObject({ desktop: { columnSpan: '2' } });
   });
 
   it('counts only what the author changes, and nothing for a value set back to how it started', () => {
     const { s: start, owner } = blank();
-    const r = applyOperations(start, [{ type: 'node.insert', owner, ...at(owner), primitive: 'heading' }]);
+    const r = applyOperations(start, [{ type: 'node.insert', ...at(owner), primitive: 'heading' }]);
     const id = r.results[0].nodeId as string;
     let s = applyOperations(r.state, [set(owner, id, 'color', { token: 'color.brand' })]).state;
     expect(styleChanges(node(s, id).styles, node(s, id).startStyles)).toEqual([{ key: 'base', prop: 'color' }]);
@@ -121,6 +131,13 @@ describe('a basic element straight from Insert', () => {
     s = applyOperations(s, [{ type: 'node.resetStyles', owner, nodeId: id }]).state;
     expect(node(s, id).styles?.base).toMatchObject({ gap: { token: 'space.md' } });
     expect(changesOf(node(s, id))).toBe(0);
+    // A Heading with its only rule gone has no styles left at all, and its reset still brings that rule back.
+    const { s: heading, id: h } = insertBasic(start, owner, 'heading');
+    s = applyOperations(heading, [set(owner, h, 'textStyle', null)]).state;
+    expect(node(s, h).styles).toBeUndefined();
+    expect(changesOf(node(s, h))).toBe(1);
+    s = applyOperations(s, [{ type: 'node.resetStyles', owner, nodeId: h }]).state;
+    expect(node(s, h).styles).toEqual({ base: { textStyle: { token: 'text.h2' } } });
   });
 
   it('resets to how it was inserted: a 2 columns layout keeps its columns, a Container its stacking, an Image its corners', () => {
@@ -139,8 +156,10 @@ describe('a basic element straight from Insert', () => {
       const reset = applyOperations(edited, [{ type: 'node.resetStyles', owner, nodeId: id }]);
       expect(node(reset.state, id).styles, basic).toEqual(before);
       expect(changesOf(node(reset.state, id)), basic).toBe(0);
-      // One undo puts the edits back, as for any reset.
-      expect(reset.state).not.toBe(edited);
+      // What it was reset to is its own copy: a later edit leaves how it started as it was.
+      const again = applyOperations(reset.state, [set(owner, id, 'opacity', 0.3)]).state;
+      expect(node(again, id).startStyles, basic).toEqual(before);
+      expect(changesOf(node(again, id)), basic).toBe(1);
     }
   });
 
@@ -163,12 +182,26 @@ describe('a basic element straight from Insert', () => {
     ]).state;
     expect(changesOf(node(s, id))).toBe(1);
     expect(node(s, id).styles?.desktop).toEqual({ columns: 3 });
+    // A starting rule for a state comes back with that state's reset, and the resting rules are left alone.
+    const r = applyOperations(start, [
+      { type: 'node.insert', ...at(owner), primitive: 'stack', startStyles: { 'base:hover': { opacity: 0.9 } } }
+    ]);
+    const stack = r.results[0].nodeId as string;
+    s = applyOperations(r.state, [
+      { type: 'node.setStyle', owner, nodeId: stack, scope: 'base', state: 'hover', property: 'opacity', value: 0.5 },
+      set(owner, stack, 'opacity', 0.7)
+    ]).state;
+    expect(changesOf(node(s, stack))).toBe(2);
+    s = applyOperations(s, [{ type: 'node.resetStyles', owner, nodeId: stack, state: 'hover' }]).state;
+    expect(node(s, stack).styles?.['base:hover']).toEqual({ opacity: 0.9 });
+    expect(node(s, stack).styles?.base).toMatchObject({ opacity: 0.7 });
+    expect(changesOf(node(s, stack))).toBe(1);
   });
 
   it('exports the same site as before: what it started with is the editor’s alone', () => {
     const { s: start, owner } = blank();
     const { s } = insertBasic(start, owner, 'columns-2');
-    const withStart = applyOperations(s, [{ type: 'node.insert', owner, ...at(owner), primitive: 'badge', text: 'New' }]).state;
+    const withStart = applyOperations(s, [{ type: 'node.insert', ...at(owner), primitive: 'badge', text: 'New' }]).state;
     const without = structuredClone(withStart);
     for (const n of Object.values(nodes(without))) delete n.startStyles;
     const files = (st: ProjectState) => Object.fromEntries(generateProject(st));
@@ -190,9 +223,33 @@ describe('a basic element straight from Insert', () => {
     expect(node(s, copy).styles?.desktop).toEqual({ columns: 2 });
   });
 
+  it('pastes a copy whose starting rule names a site style since removed, with only that rule counted as a change', () => {
+    const { s: start, owner } = blank();
+    const r = applyOperations(start, [{ type: 'token.create', group: 'space', label: 'Roomy', value: '3rem' }]);
+    const roomy = r.results[0].tokenId as string;
+    const { s: inserted, id } = insertBasic(r.state, owner, 'stack');
+    expect(node(inserted, id).startStyles?.base).toMatchObject({ layout: 'stack', gap: { token: 'space.md' } });
+    // It started with a gap of Roomy, since changed to Small: only how it started names Roomy when it is copied.
+    let s = structuredClone(inserted);
+    nodes(s)[id].startStyles!.base!.gap = { token: roomy };
+    s = applyOperations(s, [set(owner, id, 'gap', { token: 'space.sm' })]).state;
+    const clip = captureClipboard(s, s.site.homePageId, id);
+    s = applyOperations(s, [{ type: 'token.remove', tokenId: roomy }]).state;
+    const pasted = applyOperations(s, [{ type: 'node.paste', clipboardId: clip.id, toOwner: owner, parentId: SECTION, slot: 'content' }], {
+      clipboards: [clip]
+    });
+    const copy = node(pasted.state, pasted.results[0].nodeId as string);
+    // The rule naming Roomy goes; the rest of how it started stays, so its reset keeps it a stack.
+    expect(copy.startStyles?.base).toEqual({ layout: 'stack' });
+    expect(styleChanges(copy.styles, copy.startStyles)).toEqual([{ key: 'base', prop: 'gap' }]);
+    expect(validateState(pasted.state).filter((d) => d.severity === 'error')).toEqual([]);
+    const reset = applyOperations(pasted.state, [{ type: 'node.resetStyles', owner, nodeId: copy.id }]).state;
+    expect(node(reset, copy.id).styles).toEqual({ base: { layout: 'stack' } });
+  });
+
   it('starts an element the assistant inserts the same way, and keeps the styles it sets after as its changes', () => {
     const { s: start, owner } = blank();
-    const r = applyOperations(start, [{ type: 'node.insert', owner, ...at(owner), primitive: 'grid' }]);
+    const r = applyOperations(start, [{ type: 'node.insert', ...at(owner), primitive: 'grid' }]);
     const id = r.results[0].nodeId as string;
     expect(changesOf(node(r.state, id))).toBe(0);
     const s = applyOperations(r.state, [set(owner, id, 'columns', 2, 'desktop')]).state;
@@ -202,15 +259,13 @@ describe('a basic element straight from Insert', () => {
   it('takes starting styles only for a basic element, checked as the Inspector checks a style', () => {
     const { s, owner } = blank();
     expect(() =>
-      applyOperations(s, [
-        { type: 'node.insert', owner, ...at(owner), componentId: 'layout.section', startStyles: { base: { gap: '1rem' } } }
-      ])
+      applyOperations(s, [{ type: 'node.insert', ...at(owner), componentId: 'layout.section', startStyles: { base: { gap: '1rem' } } }])
     ).toThrow(/Only a basic element starts with styles/);
     expect(() =>
-      applyOperations(s, [{ type: 'node.insert', owner, ...at(owner), primitive: 'grid', startStyles: { base: { columns: 'lots' } } }])
+      applyOperations(s, [{ type: 'node.insert', ...at(owner), primitive: 'grid', startStyles: { base: { columns: 'lots' } } }])
     ).toThrow();
     expect(() =>
-      applyOperations(s, [{ type: 'node.insert', owner, ...at(owner), primitive: 'grid', startStyles: { sideways: { columns: 2 } } }])
+      applyOperations(s, [{ type: 'node.insert', ...at(owner), primitive: 'grid', startStyles: { sideways: { columns: 2 } } }])
     ).toThrow(/not a size/);
   });
 
@@ -223,6 +278,19 @@ describe('a basic element straight from Insert', () => {
     const odd = structuredClone(inserted);
     (nodes(odd)[id] as unknown as { startStyles: unknown }).startStyles = { base: 'h2' };
     expect(validateState(odd).filter((d) => d.code === 'START_STYLES_INVALID')).toHaveLength(1);
+    // Nor a size that isn't one, a site style the site lacks, or a background picture the library may take away.
+    for (const startStyles of [
+      { sideways: { textStyle: { token: 'text.h2' } } },
+      { base: { textStyle: { token: 'text.missing' } } },
+      { base: { backgroundImage: { assetId: 'as_gone' } } }
+    ]) {
+      const bad = structuredClone(inserted);
+      (nodes(bad)[id] as unknown as { startStyles: unknown }).startStyles = startStyles;
+      expect(
+        validateState(bad).filter((d) => d.code === 'START_STYLES_INVALID'),
+        JSON.stringify(startStyles)
+      ).toHaveLength(1);
+    }
   });
 });
 
@@ -254,10 +322,22 @@ describe('site styles an element started with', () => {
     nodes(s)[id].startStyles!.base!.gap = { token: roomy };
     expect(tokenUsageCounts(s)[roomy] ?? 0).toBe(0);
     s = applyOperations(s, [{ type: 'token.remove', tokenId: roomy }]).state;
+    expect(tokenUsageCounts(s)).not.toHaveProperty(roomy);
+    expect(JSON.stringify(s.tokens)).not.toContain(roomy);
     expect(node(s, id).startStyles?.base?.gap).toBe('3rem');
     s = applyOperations(s, [{ type: 'node.resetStyles', owner, nodeId: id }]).state;
     expect(node(s, id).styles?.base?.gap).toBe('3rem');
     expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('leave an unused site style that refers to one gone free to be removed', () => {
+    const { s: start } = blank();
+    const r = applyOperations(start, [{ type: 'token.create', group: 'space', label: 'Broken', value: '3rem' }]);
+    const broken = r.results[0].tokenId as string;
+    const s = structuredClone(r.state);
+    s.tokens.custom.find((t) => t.id === broken)!.value = { token: 'space.gone' } as never;
+    const removed = applyOperations(s, [{ type: 'token.remove', tokenId: broken }]).state;
+    expect(removed.tokens.custom.some((t) => t.id === broken)).toBe(false);
   });
 });
 
@@ -280,7 +360,9 @@ describe('content from a theme', () => {
               pageLayouts: [
                 ...(p.pageLayouts ?? []),
                 pageLayout({ id: 'loose-page', name: 'Loose', description: 'A heading.', category: 'other' }, (b) => [
-                  b.text('h', 'h1', 'Hello', { styles: { textStyle: { token: 'text.h1' } } })
+                  b.el('band', 'div', { styles: { layout: 'stack', gap: { token: 'space.lg' } } }, [
+                    b.text('h', 'h1', 'Hello', { styles: { textStyle: { token: 'text.h1' } } })
+                  ])
                 ])
               ]
             }
@@ -312,9 +394,33 @@ describe('content from a theme', () => {
     for (const n of template) expect(changesOf(n)).toBe(0);
     r = applyOperations(r.state, [{ type: 'page.create', title: 'Loose', route: '/loose/', layoutId: 'loose-page' }]);
     const page = r.state.pages[r.results[0].pageId as string];
-    const heading = page.nodes[page.rootIds[0]];
+    const band = page.nodes[page.rootIds[0]] as ElementNode;
+    expect(band.styles).toEqual({ base: { layout: 'stack', gap: { token: 'space.lg' } } });
+    expect(changesOf(band)).toBe(0);
+    const heading = page.nodes[band.children[0]];
     expect(heading.styles).toEqual({ base: { textStyle: { token: 'text.h1' } } });
     expect(changesOf(heading)).toBe(0);
+  });
+
+  it('starts a new record layout as it is finished, its tighter band on a phone and its fields included, with no changes', () => {
+    const s = createStarterState('blank', 'Test Studio', false, 'foundation');
+    const r = applyOperations(s, [
+      {
+        type: 'collection.create',
+        collectionId: 'team',
+        kind: 'structured',
+        singularName: 'Team member',
+        route: '/team/',
+        pages: { detail: true, archive: false },
+        fields: { role: { type: 'string', label: 'Role' }, website: { type: 'link', label: 'Website' } }
+      }
+    ]);
+    const layout = Object.values(r.state.collections.team.settings.template?.nodes ?? {});
+    const styled = layout.filter((n) => n.kind !== 'instance' && n.styles);
+    // The band the name and facts sit in gets a smaller padding on a phone once the layout is put together.
+    expect(styled.some((n) => n.styles?.phone?.paddingBlock)).toBe(true);
+    for (const n of styled) expect(changesOf(n), n.name ?? n.kind).toBe(0);
+    for (const n of styled) expect(n.startStyles, n.name ?? n.kind).toEqual(n.styles);
   });
 
   it('places a pattern’s elements with their styles as changes, as before', () => {

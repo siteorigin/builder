@@ -528,14 +528,17 @@ export function StyleControls({
   const focusNext = (...selectors: string[]) => {
     if (root.current?.contains(document.activeElement)) pendingFocus.current = selectors;
   };
-  // Group states are offered inside a group, or where one already holds changes.
-  const groupOffered = !!states && (!!grouped || hasGroupStyles(styles));
+  // Group states are offered inside a group, or where one already holds changes or a rule the element started with
+  // (one taken away stays offered, for its reset).
+  const groupOffered = !!states && (!!grouped || hasGroupStyles(styles) || hasGroupStyles(start));
   const listed = withGridChildProps(allowed, !!gridChild);
   const candidates = listed?.length ? listed : STYLE_PROPS.map((p) => p.id);
   // Hover, focus and pressed states are offered where a property a state can change is, or where one is already set.
   const statesOffered =
     states &&
-    (candidates.some((p) => isStateStyleProp(p) || (groupOffered && isStateStyleProp(p, 'groupHover'))) || hasStateStyles(styles));
+    (candidates.some((p) => isStateStyleProp(p) || (groupOffered && isStateStyleProp(p, 'groupHover'))) ||
+      hasStateStyles(styles) ||
+      hasStateStyles(start));
   // A group state chosen for another element is no state of this one.
   const state = statesOffered && (!isGroupStyleState(chosenState) || groupOffered) ? chosenState : null;
   // A value set outside the offered controls (by the AI, say) still gets a row, so it can be seen and reset.
@@ -842,6 +845,7 @@ export function StyleControls({
               describedBy={lines.length ? sourceId : undefined}
               onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
               onPreview={onPreview && !state ? (v) => onPreview(p.id, v) : undefined}
+              changed={changed}
             />
           )}
         </div>
@@ -1153,7 +1157,8 @@ function Control({
   state: styleState,
   describedBy,
   onSet,
-  onPreview
+  onPreview,
+  changed
 }: {
   def: StylePropDef;
   label: string;
@@ -1173,6 +1178,8 @@ function Control({
   onSet: (v: StyleValue | null) => void;
   /** A colour picked, before its save is sent (see StyleControls). */
   onPreview?: (v: StyleValue) => void;
+  /** False for a value the element started with (#4172): it shows in effect, untinted, as no change. */
+  changed?: boolean;
 }) {
   // Choosing "Custom value…" opens an editor first; nothing is written until a value is entered, and the
   // stored value (a site style, a preset) stays in place until then.
@@ -1197,7 +1204,7 @@ function Control({
   const setDrafting = (on: boolean) => setDraftingAt(on ? here : null);
   const tokOpts = tokenOptions(tokens, def.tokenGroup, def.containerTokens);
   const set = value !== undefined;
-  const state = set ? ' is-set' : ' is-inherited';
+  const state = !set ? ' is-inherited' : changed === false ? ' is-start' : ' is-set';
   // A colour showing through at a strength is named alone: its Strength field, right under it, says how strong.
   const underTok = def.kind === 'color' && !set && isToken(under) && partStrength(under) ? under : undefined;
   const ghostText = underTok ? tokenText(def, tokens, underTok.token) : underText || 'Default';
@@ -1453,7 +1460,7 @@ function Control({
           </span>
           <span className="focus-number">
             <DraftInput
-              className={`input sm style-input${strengthHere ? ' is-set' : ' is-inherited'}`}
+              className={`input sm style-input${strengthHere ? (changed === false ? ' is-start' : ' is-set') : ' is-inherited'}`}
               value={strengthHere ? strengthText(value).slice(0, -1) : ''}
               placeholder={strengthText(strength).slice(0, -1)}
               ariaLabel={`${label} strength, 0 to 100%`}
@@ -1510,7 +1517,7 @@ function Control({
             // Each size and state has its own field: text refused in one never shows, or saves, in another.
             key={`${scope}:${styleState ?? ''}`}
             def={def}
-            className={`input sm grow style-input${def.kind === 'color' ? ' mono' : ''}${literal ? ' is-set' : ''}`}
+            className={`input sm grow style-input${def.kind === 'color' ? ' mono' : ''}${literal ? (changed === false ? ' is-start' : ' is-set') : ''}`}
             value={literal ? String(value) : ''}
             placeholder={currentText ?? (def.kind === 'color' ? '#1c2742' : def.placeholder ? `For example ${def.placeholder}` : undefined)}
             autoFocus={!literal && !project}

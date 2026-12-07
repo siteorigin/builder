@@ -42,8 +42,7 @@ export function themeArticleTemplate(state: ProjectState): NodeTree {
   // Placed as any theme content is: new IDs, and the components it places installed from the theme that ships it.
   const tree = placeTree(state, source.pack, source.layout.tree, { siteName: state.site.name }, `Collection layout ${source.layout.name}`);
   for (const n of Object.values(tree.nodes)) if (n.styles) n.styles = keptStyles(n.styles, tokens);
-  // What a new collection's layout starts as is no change of the author's (#4172).
-  return withStartTree(tree);
+  return tree;
 }
 
 /** Styles without the values that name a site style the site lacks (a theme pack's template written for others). */
@@ -621,8 +620,9 @@ function collapseWhenEmpty(tree: NodeTree) {
 
 /** The layout a collection of these settings starts with: a record's for records, the theme's article for articles with text. */
 export function defaultLayout(state: ProjectState, settings: Pick<CollectionDoc, 'kind' | 'fields' | 'hasBody' | 'taxonomies'>): NodeTree {
-  if (collectionKind(settings) === 'structured') return recordTemplate(state, settings);
-  return collectionHasBody(settings) ? themeArticleTemplate(state) : structuredClone(EMPTY);
+  // What a new collection's layout starts as, finished, is no change of the author's (#4172).
+  if (collectionKind(settings) === 'structured') return withStartTree(recordTemplate(state, settings));
+  return withStartTree(collectionHasBody(settings) ? themeArticleTemplate(state) : structuredClone(EMPTY));
 }
 
 /**

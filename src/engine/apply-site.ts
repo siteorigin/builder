@@ -56,7 +56,8 @@ import {
   literalTokenUses,
   tokenPropUsageCounts,
   darkBlocksKeep,
-  forEachTokenRef
+  forEachTokenRef,
+  type TokenRefSite
 } from './tokens';
 import { hasDarkPalette, deriveDarkPalette } from '@shared/color-scheme';
 import type { OpResult } from './apply-types';
@@ -420,11 +421,19 @@ export function tokenRemove(state: ProjectState, op: Op<'token.remove'>): OpResu
     });
   } else {
     // Only what elements started with names it (#4172): they keep its value, so a reset never brings back a style the
-    // site no longer has. A text style has no plain value, so its rule goes.
-    const literal = t.group === 'text' ? undefined : resolvedTokenValue(state, t.id);
+    // site no longer has. A text style has no plain value, nor a style whose value can't be worked out: their rules go.
+    const starts: TokenRefSite[] = [];
     forEachTokenRef(state, (id, site) => {
-      if (id === t.id && site.start) site.replace(literal === undefined ? undefined : clone(literal));
+      if (id === t.id && site.start) starts.push(site);
     });
+    let literal: TokenValue | undefined;
+    if (starts.length && t.group !== 'text')
+      try {
+        literal = resolvedTokenValue(state, t.id);
+      } catch {
+        literal = undefined;
+      }
+    for (const site of starts) site.replace(literal === undefined ? undefined : clone(literal));
   }
   state.tokens.custom = state.tokens.custom.filter((x) => x.id !== t.id);
   delete state.tokens.overrides[t.id];

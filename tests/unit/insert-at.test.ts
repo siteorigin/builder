@@ -550,6 +550,8 @@ describe('a column layout comes with its empty columns, in one change (#514)', (
       expect(new Set(grid.children).size).toBe(n);
       expect(columns.map((c) => c.name)).toEqual(Array.from({ length: n }, (_, i) => `Column ${i + 1}`));
       for (const c of columns) expect(c).toMatchObject({ kind: 'element', children: [], styles: { base: { layout: 'stack' } } });
+      // Each starts as it was made, so none of it is a change (#4172).
+      for (const c of [grid, ...columns]) expect(c.startStyles).toEqual(c.styles);
       expect(validateState(state).filter((d) => d.severity === 'error')).toEqual([]);
       // The first column is what Insert selects, so the next element fills it rather than adding a fourth cell.
       expect(insertSelection(ops, 'n_columns')).toBe(grid.children[0]);
@@ -833,6 +835,11 @@ describe('the uneven layout starters come with their empty cells, in one change 
       'Tile 3',
       'Tile 4'
     ]);
+    // Its tiles start with their spans, as no change (#4172).
+    const [featured, tall] = bento.children.map((id) => page.nodes[id]);
+    expect(featured.styles?.desktop).toEqual({ columnSpan: '2' });
+    expect(tall.styles?.desktop).toEqual({ rowSpan: '2' });
+    for (const id of [bento.id, ...bento.children]) expect(page.nodes[id].startStyles).toEqual(page.nodes[id].styles);
     expect(insertSelection(ops, 'n_bento')).toBe(bento.children[0]);
     expect(insertOps(at, { primitive: 'grid', starter: 'toString' as LayoutStarter }, 'element')).toEqual([
       { type: 'node.insert', owner: p.owner, parentId: p.intro, slot: 'content', index: undefined, primitive: 'grid' }

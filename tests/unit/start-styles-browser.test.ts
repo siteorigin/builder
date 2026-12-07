@@ -152,10 +152,13 @@ describe.skipIf(!browserInstalled)('starting styles in the Inspector (#4172)', {
   it('shows a new Heading, a new 2 columns layout and its column with no changes, their starting values in effect', async () => {
     for (const id of ['n_heading01', 'n_columns01', column]) {
       await show(id);
-      await expect.poll(() => row('layout').or(row('textStyle')).count(), id).toBeGreaterThan(0);
+      await expect.poll(() => row('layout').or(row('textStyle')).count(), { message: id }).toBeGreaterThan(0);
       expect(await count().count(), id).toBe(0);
       expect(await scopes().locator('.style-scope-dot').count(), id).toBe(0);
+      expect(await page.locator('.style-state-picker .style-scope-dot').count(), id).toBe(0);
       expect(await page.locator('.reset-dot').count(), id).toBe(0);
+      // Its starting values read plainly, without the tint of a change.
+      expect(await page.locator('.style-select.is-set, .style-input.is-set').count(), id).toBe(0);
       expect(await page.locator('.style-row.set').count(), id).toBe(0);
       expect(await page.getByRole('button', { name: /^Reset .*change/ }).count(), id).toBe(0);
     }
@@ -174,6 +177,8 @@ describe.skipIf(!browserInstalled)('starting styles in the Inspector (#4172)', {
     await textStyle.selectOption('token:text.h3');
     await expect.poll(async () => home(await project()).nodes.n_heading01.styles).toEqual({ base: { textStyle: { token: 'text.h3' } } });
     await expect.poll(() => count().textContent()).toBe('1 change');
+    await expect.poll(() => row('textStyle').evaluate((el) => el.classList.contains('set'))).toBe(true);
+    expect(await row('textStyle').locator('.style-select.is-set').count()).toBe(1);
     expect(
       await scopes()
         .getByRole('radio', { name: /^All sizes/ })
