@@ -1567,7 +1567,7 @@ export function ExportModal() {
     if (document.activeElement === document.body) firstControl()?.focus();
     // The count line goes too once Project health has nothing left, which can change without the project (a missing
     // file restored on disk).
-  }, [availability, longLinks, state, health?.seo, health?.other, health?.samples]);
+  }, [availability, longLinks, state, health?.problems, health?.warnings, health?.seo, health?.other, health?.samples]);
   const resultRef = useRef<HTMLDivElement>(null);
   const buttons = useRef<Record<ExportKind, HTMLButtonElement | null>>({ static: null, source: null });
   // Where focus goes once the job ends: the result when there is one to read, else back on the button used.

@@ -434,7 +434,12 @@ describe('the export result in the dialog’s words (#884)', () => {
       '2 search and sharing suggestions are in Project health.',
       '6 warnings to check are in Project health.'
     ]);
-    expect(dialogFixes({ samples: [], seo: 0, problems: 1 })).toEqual(['1 problem to check is in Project health.']);
+    expect(dialogFixLines({ samples: [], seo: 0, warnings: 1 })).toEqual([
+      { kind: 'warnings', text: '1 warning to check is in Project health.' }
+    ]);
+    expect(dialogFixLines({ samples: [], seo: 0, problems: 1 })).toEqual([
+      { kind: 'warnings', text: '1 problem to check is in Project health.' }
+    ]);
     expect(dialogFixLines({ samples: [], seo: 0, problems: 1, warnings: 3 })).toEqual([
       { kind: 'warnings', text: '1 problem and 3 warnings to check are in Project health.' }
     ]);
@@ -617,7 +622,8 @@ describe('the rest of Project health, as one counted line (#1288)', () => {
   });
 
   it('leads with the project’s own problems and warnings, never counting them as notes (#4050)', () => {
-    // The issue's case: a blank page and two empty sections beside four search suggestions and four other notes.
+    // The issue's kind of case: a blank page and two empty sections beside a search finding to fix, two search
+    // suggestions and two notes of the project's own.
     const notes = healthNotes({
       seo: [finding('SEO_TIP', 'info'), finding('SEO_TIP', 'info', { site: 'favicon' }), finding('SEO_DESC', 'warning')],
       diagnostics: [
@@ -643,6 +649,10 @@ describe('the rest of Project health, as one counted line (#1288)', () => {
     });
     expect(mixed).toEqual({ seo: 0, other: 0, problems: 1, warnings: 2, samples: 0, atSeo: false, atWarnings: false });
     expect(healthNotesText(mixed)).toBe('1 problem and 2 warnings.');
+    // Every count says itself, search and sharing findings beside them too.
+    expect(healthNotesText({ seo: 2, other: 1, problems: 1, warnings: 3 })).toBe(
+      '1 problem, 3 warnings, 2 search and sharing suggestions and 1 more note.'
+    );
     // A note of the project's own alone is still a note: Project health opens at its summary, as before.
     const quiet = healthNotes({ seo: [], diagnostics: [diag('IMAGE_ALT', 'info')], shown: [] });
     expect(quiet).toEqual({ seo: 0, other: 1, problems: 0, warnings: 0, samples: 0, atSeo: false, atWarnings: false });
@@ -675,8 +685,11 @@ describe('Before you publish, folded to one line (#4050)', () => {
     expect(checks.kinds).toBe(3);
     // Six image fields still empty on the Business starter: warnings, not notes.
     expect(publishChecksText({ ...none, warnings: 6 }).lead).toBe('6 warnings.');
-    // A problem of the project's own leads, in the status bar's words.
+    // A problem of the project's own leads, in the status bar's words, and alone still carries a warning's weight.
     expect(publishChecksText({ ...none, problems: 1, warnings: 3, seo: 2 }).lead).toBe('1 problem and 3 warnings.');
+    expect(publishChecksText({ ...none, problems: 1 })).toMatchObject({ lead: '1 problem.', advisory: true, kinds: 1 });
+    // What keeps visitors away keeps its weight too.
+    expect(publishChecksText({ ...none, localUrls: 1 }).advisory).toBe(true);
     // Beside what keeps visitors from reaching the author: both named.
     expect(publishChecksText({ ...none, warnings: 3, forms: 1 }).lead).toBe('3 warnings and 1 form visitors can’t send yet.');
   });
@@ -687,12 +700,16 @@ describe('Before you publish, folded to one line (#4050)', () => {
     expect(bakery.lead).toBe('1 form visitors can’t send yet and 99 sample items to replace or keep.');
     expect(bakery.also).toEqual(['1 search suggestion']);
     expect(bakery.advisory).toBe(true);
+    expect(bakery.kinds).toBe(3);
     expect(publishChecksText({ ...none, warnings: 3, samples: 99 }).lead).toBe('3 warnings and 99 sample items to replace or keep.');
     // Sample content alone leads, before the search suggestions, and is not a warning.
     const samples = publishChecksText({ ...none, samples: 99, seo: 4, other: 2 });
     expect(samples.lead).toBe('99 sample items to replace or keep.');
     expect(samples.also).toEqual(['4 search suggestions', '2 notes']);
     expect(samples.advisory).toBe(false);
+    expect(samples.kinds).toBe(3);
+    // Alone, it is still a kind to check: the card shows.
+    expect(publishChecksText({ ...none, samples: 1 })).toMatchObject({ lead: '1 sample item to replace or keep.', kinds: 1 });
   });
 
   it('leads with the first suggestion when nothing else is named, calmly', () => {
@@ -700,6 +717,7 @@ describe('Before you publish, folded to one line (#4050)', () => {
     expect(quiet.lead).toBe('4 search suggestions.');
     expect(quiet.also).toEqual(['7 notes']);
     expect(quiet.advisory).toBe(false);
+    expect(publishChecksText({ ...none, other: 2 })).toMatchObject({ lead: '2 notes.', kinds: 1, advisory: false });
     expect(publishChecksText(none)).toEqual({ kinds: 0, lead: '', also: [], text: '', advisory: false });
   });
 });

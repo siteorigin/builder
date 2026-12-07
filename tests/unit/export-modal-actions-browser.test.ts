@@ -1661,8 +1661,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
 
   it('leads Before you publish with Project health’s warnings, as warnings, and opens Project health at them (#4050)', async () => {
     await open(1480, 920, { quiet: true, bridge: CANCEL_BRIDGE });
-    // The issue's case: a blank page linked in the menu and two empty sections, beside a note and the sample content
-    // the pages still show, as the project's findings bring them.
+    // Findings as the project's snapshot brings them, for the issue's kind of case: a blank page and two empty
+    // sections, a note, and sample content the pages still show.
     const owner = { kind: 'page', id: 'pg_home' };
     const diagnostics = [
       { severity: 'warning', code: 'PAGE_EMPTY', message: 'Menu: the page is blank.', owner },
@@ -1671,29 +1671,48 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       { severity: 'info', code: 'IMAGE_ALT', message: 'An image has no description.' },
       { severity: 'warning', code: 'SAMPLE_STARTER_COPY', message: 'Home: starter copy.', owner, nodeId: 'n_copy' }
     ];
-    await page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, diagnostics: ${JSON.stringify(diagnostics)} } }))`);
+    const send = (found: object[]) =>
+      page.evaluate(
+        `window.__store.setState((s) => ({ modal: { kind: 'export', tab: 'files' }, snapshot: { ...s.snapshot, diagnostics: ${JSON.stringify(found)} } }))`
+      );
+    // The ink a warning's mark takes, as the theme resolves it, and the ink an element has.
+    const amber = () =>
+      page.evaluate<string>(
+        `(() => { const el = document.createElement('span'); el.style.color = 'var(--amber)'; document.querySelector('.modal').append(el); const c = getComputedStyle(el).color; el.remove(); return c; })()`
+      );
+    const ink = (selector: string) => page.evaluate<string>(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).color`);
+    await send(diagnostics);
     const checks = page.getByTestId('publish-checks');
+    const toggle = checks.locator('.publish-checks-toggle');
     const lead = checks.locator('#publish-checks-line .publish-checks-lead');
-    // Folded, the line leads with the warnings, and names the sample content too, with a warning's mark.
+    const mark = checks.locator('.publish-checks-mark');
+    // Folded, the line leads with the warnings, and names the sample content too, with a warning's mark in amber.
     await expect.poll(() => lead.innerText()).toBe('3 warnings and 1 sample item to replace or keep.');
+    expect(await toggle.getAttribute('aria-expanded')).toBe('false');
     expect(await page.getByTestId('publish-checks-optional').innerText()).toBe('Optional, with more suggestions inside.');
     expect(await checks.getAttribute('class')).toContain('is-advisory');
+    expect(await mark.getAttribute('class')).toContain('lucide-triangle-alert');
+    expect(await ink('.publish-checks-mark')).toBe(await amber());
     // Open, the counted line leads with them too, with the same mark, and never calls them notes.
     await openChecks(page);
     const health = page.getByTestId('export-health-summary');
     expect(await health.innerText()).toMatch(/^3 warnings and 1 more note\.\s*Review in Project health$/);
-    expect(await health.locator('.export-health-mark').count()).toBe(1);
+    expect(await health.locator('.export-health-mark.lucide-triangle-alert').count()).toBe(1);
+    expect(await ink('.export-health-mark')).toBe(await amber());
     await health.getByRole('button', { name: 'Review in Project health' }).click();
     await expect.poll(() => page.evaluate(`window.__modal`)).toEqual({ kind: 'health', section: 'warnings' });
-    // Notes alone carry no mark, and still open Project health where they are.
-    await page.evaluate(
-      `window.__store.setState((s) => ({ modal: { kind: 'export', tab: 'files' }, snapshot: { ...s.snapshot, diagnostics: ${JSON.stringify(diagnostics.slice(3, 4))} } }))`
-    );
+    // Notes alone carry no mark, and open Project health at its summary, as before.
+    await send(diagnostics.slice(3, 4));
     await expect.poll(() => health.innerText()).toMatch(/^1 note\.\s*Review in Project health$/);
     expect(await health.locator('.export-health-mark').count()).toBe(0);
     expect(await checks.getAttribute('class')).not.toContain('is-advisory');
-    // After an export, the result calls them warnings, as the status bar and Project health do.
-    await page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, diagnostics: ${JSON.stringify(diagnostics)} } }))`);
+    expect(await mark.getAttribute('class')).toContain('lucide-list-checks');
+    await health.getByRole('button', { name: 'Review in Project health' }).click();
+    await expect.poll(() => page.evaluate(`window.__modal`)).toEqual({ kind: 'health' });
+    // A problem of the project's own (a link to a removed section) leads, in the status bar's words, and after an
+    // export the result calls them problems and warnings, as the status bar and Project health do.
+    await send([...diagnostics, { severity: 'error', code: 'LINK_SECTION_MISSING', message: 'Home: a link goes to a removed section.' }]);
+    await expect.poll(() => lead.evaluate((el) => el.textContent)).toBe('1 problem, 3 warnings and 1 sample item to replace or keep.');
     await page.locator('.export-card:not(.secondary)').click();
     await expect.poll(() => page.evaluate('typeof window.__settle')).toBe('function');
     await page.evaluate(
@@ -1701,7 +1720,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     );
     const result = page.locator('.export-result');
     await expect.poll(() => result.count()).toBe(1);
-    expect(await result.innerText()).toContain('3 warnings to check are in Project health.');
+    expect(await result.innerText()).toContain('1 problem and 3 warnings to check are in Project health.');
     expect(await result.innerText()).not.toMatch(/notes? to check/);
     expect(errors).toEqual([]);
   });

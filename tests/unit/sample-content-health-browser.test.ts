@@ -257,6 +257,8 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     await open(false, { section: 'warnings' });
     await expect.poll(focused).toBe('warnings');
     expect(await page.evaluate('document.activeElement?.tagName')).toBe('H3');
+    // The next open starts its own list of page errors: this one's are read before it goes.
+    expect(errors).toEqual([]);
     await page.context().close();
     // A problem is listed above the warnings: the summary, which leads to both, takes focus instead.
     const problem = { severity: 'error', code: 'LINK_SECTION_MISSING', message: 'Home: a link goes to a section that was removed.' };
