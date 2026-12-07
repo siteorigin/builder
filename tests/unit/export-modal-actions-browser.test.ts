@@ -8587,6 +8587,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         .poll(() => cf.getByTestId('cloudflare-sign-in').innerText())
         .toContain('Waiting for you to sign in to Cloudflare in your browser');
       await expect.poll(hostsPinned).toBe(true);
+      expect(await cf.getByTestId('cloudflare-sign-in').innerText()).not.toContain('Deny');
       // The token steps fold away meanwhile (Paste a token instead calls the sign-in off first), so the two never race.
       expect(await cf.locator('.host-panel-form').count()).toBe(0);
       expect(await cf.getByRole('button', { name: 'Paste a token instead' }).count()).toBe(1);
@@ -9054,6 +9055,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
       // The way out of a Deny is named by the button it goes back to (#4429).
       expect(await nf.locator('.host-sign-in-waiting-note').innerText()).toContain('Cancel takes you straight back to Sign in again.');
+      await nf.getByTestId('netlify-sign-in').getByRole('button', { name: 'Cancel' }).click();
+      await nf.getByRole('button', { name: 'Sign in again' }).waitFor();
+      expect(await nf.locator('.host-sign-in-waiting-note').count()).toBe(0);
     });
 
     it('still says a token’s disconnect changed nothing at Netlify', async () => {
