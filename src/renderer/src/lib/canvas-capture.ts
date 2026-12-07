@@ -91,11 +91,18 @@ const frameLive = (frame: HTMLIFrameElement | null | undefined): frame is HTMLIF
 function canvasUncovered(): boolean {
   const frame = surface?.frame();
   const area = canvasArea();
-  if (!frameLive(frame) || !area) return false;
-  const hit = document.elementFromPoint(area.x + area.width / 2, area.y + area.height / 2);
+  return frameLive(frame) && !!area && showsPage(frame, area.x + area.width / 2, area.y + area.height / 2);
+}
+
+/** Whether the window shows `frame` at the point, or the editor's marks over it: the selector itself looked through. */
+function showsPage(frame: HTMLIFrameElement, x: number, y: number): boolean {
+  const hit = document.elementsFromPoint(x, y).find((el) => !el.closest('.region-capture'));
   const wrap = frame.closest('.frame-wrap');
   return !!hit && (hit === frame || (!!wrap && wrap.contains(hit) && !hit.closest('.kept-page')));
 }
+
+const sameRect = (a: ScreenshotRect | null, b: ScreenshotRect | null) =>
+  !!a && !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /** Open the region selector for the open conversation's message, or say why it can't open. */
 export function startRegionCapture(): boolean {
@@ -143,14 +150,41 @@ function shownPage(): ChatScreenshot['page'] {
 
 const DROPPED = 'The conversation changed, so the screenshot was not added.';
 const MOVED = 'The canvas changed while the screenshot was being taken, so nothing was taken. Try again.';
-/** How long a capture may take, from the window's pixels to the file kept of them, before the selector gives up on it. */
-export const CAPTURE_TIMEOUT_MS = 15_000;
-const TOO_SLOW = 'The screenshot took too long to keep, so nothing was added. Try again.';
+const COVERED = 'Something opened over the page while the screenshot was being taken, so nothing was taken.';
+/** How long the selector waits for a capture to be kept (another project write can be ahead of it) before it goes. */
+export const CAPTURE_WAIT_MS = 15_000;
+const SLOW = 'The screenshot is taking a while to keep. It’s added to your message once it is.';
+
+type Taken = Awaited<ReturnType<typeof api.ai.captureScreenshot>>;
+type Asked = NonNullable<ReturnType<typeof getState>['regionCapture']>;
 
 /** `p`, or what `late` says once `ms` have passed without it. */
-function within<T>(p: Promise<T>, ms: number, late: () => T): Promise<T> {
+function within<T, L>(p: Promise<T>, ms: number, late: () => L): Promise<T | L> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([p, new Promise<T>((resolve) => (timer = setTimeout(() => resolve(late()), ms)))]).finally(() => clearTimeout(timer));
+  return Promise.race([p, new Promise<L>((resolve) => (timer = setTimeout(() => resolve(late()), ms)))]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Attach what was taken to the unsent message of the conversation it was asked in, while that project and
+ * conversation are still the open ones and the AI is on; `focus` then gives the message box the keyboard.
+ */
+function attach(asked: Asked, r: Taken, focus: boolean): boolean {
+  if (!r.ok) return (toast(r.message, 'error'), false);
+  const s = getState();
+  if (s.snapshot?.workspaceKey !== asked.workspaceKey || s.settings?.ai?.enabled === false) return false;
+  if (s.conversation?.id !== asked.conversationId) return (toast(DROPPED, 'info'), false);
+  const added = attachScreenshot(s.chatScreenshots, asked.conversationId, r.screenshot);
+  if (added.outcome === 'full') {
+    toast(`A message can carry up to ${MAX_CHAT_SCREENSHOTS} screenshots. Remove one from the message first.`, 'info');
+    return false;
+  }
+  setState({ chatScreenshots: added.shots, aiOpen: true });
+  if (focus)
+    requestAnimationFrame(() => {
+      if (getState().conversation?.id === asked.conversationId)
+        document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea')?.focus();
+    });
+  return true;
 }
 
 /**
@@ -170,7 +204,10 @@ export async function captureRegion(drag: ScreenshotRect, hide: () => void, show
   };
   // A message sent from here on would leave without it.
   capturing++;
-  let r: Awaited<ReturnType<typeof api.ai.captureScreenshot>>;
+  let taking: Promise<Taken> | null = null;
+  let r: Taken | null = null;
+  /** A dialog or menu opened over the canvas while it was taken: the selector goes, leaving it to the author. */
+  let covered = false;
   try {
     // Where the page is scrolled, as it says; then the canvas measured again, as it is once it has said.
     const scroll = await surface?.scroll();
@@ -179,7 +216,7 @@ export async function captureRegion(drag: ScreenshotRect, hide: () => void, show
     const area = canvasArea();
     const rect = area && clipRect(drag, area);
     const frame = surface?.frame();
-    if (!frameLive(frame) || !takesRegion(rect)) return false;
+    if (!frameLive(frame) || !rect || !takesRegion(rect)) return false;
     const f = frame.getBoundingClientRect();
     // The page's own width and height, and the scale the canvas draws it at.
     const width = frame.offsetWidth || getState().viewport;
@@ -198,54 +235,46 @@ export async function captureRegion(drag: ScreenshotRect, hide: () => void, show
       await nextFrame();
       await nextFrame();
       if (!current()) return false;
-      // What is taken is what was measured: the same frame, where it was, at its width, showing the same page. An AI
-      // turn showing another page or width, or the window resized, meanwhile takes nothing.
+      // What is taken is what was measured, and only the page: nothing opened over it (Settings from the application
+      // menu, say), and the same frame, where it was, at its width, showing the same page, in as much of the canvas.
+      // An AI turn showing another page or width, a panel opening beside the canvas or the window resized meanwhile
+      // takes nothing.
+      const s = getState();
+      if (s.modal || openDialogs.length || openMenus.count || !showsPage(frame, rect.x + rect.width / 2, rect.y + rect.height / 2)) {
+        covered = true;
+        return (toast(COVERED, 'info'), false);
+      }
       const now = surface?.frame();
-      const g = now?.getBoundingClientRect();
+      const g = now?.getBoundingClientRect() ?? null;
+      const areaNow = canvasArea();
       if (
         now !== frame ||
         !frameLive(now) ||
-        !g ||
-        g.x !== f.x ||
-        g.y !== f.y ||
-        g.width !== f.width ||
-        g.height !== f.height ||
-        (now.offsetWidth || getState().viewport) !== width ||
-        shownPage()?.id !== request.page?.id
+        !sameRect(g, f) ||
+        (now.offsetWidth || s.viewport) !== width ||
+        shownPage()?.id !== request.page?.id ||
+        !sameRect(areaNow && clipRect(drag, areaNow), rect)
       )
         return (toast(MOVED, 'info'), false);
-      r = await within(
-        api.ai.captureScreenshot(request, asked.workspaceKey).catch((e: unknown) => ({
-          ok: false as const,
-          message: e instanceof Error && e.message ? e.message : 'The screenshot couldn’t be taken.'
-        })),
-        CAPTURE_TIMEOUT_MS,
-        () => ({ ok: false as const, message: TOO_SLOW })
-      );
+      taking = api.ai.captureScreenshot(request, asked.workspaceKey).catch((e: unknown) => ({
+        ok: false as const,
+        message: e instanceof Error && e.message ? e.message : 'The screenshot couldn’t be taken.'
+      }));
+      r = await within(taking, CAPTURE_WAIT_MS, () => null);
     } finally {
       showChrome();
       show();
     }
   } finally {
     capturing--;
+    // Closed without giving the keyboard back: what opened over it has it now.
+    if (covered && current()) (setState({ regionCapture: null }), (returnFocus = null));
   }
-  if (!current()) return false;
+  if (!current() || !taking) return false;
   setState({ regionCapture: null });
   returnFocus = null;
-  if (!r.ok) return (toast(r.message, 'error'), false);
-  const s = getState();
-  // Only into the unsent message of the conversation it was asked in, while it is still the one open and the AI is on.
-  if (s.settings?.ai?.enabled === false) return false;
-  if (s.conversation?.id !== asked.conversationId) return (toast(DROPPED, 'info'), false);
-  const added = attachScreenshot(s.chatScreenshots, asked.conversationId, r.screenshot);
-  if (added.outcome === 'full') {
-    toast(`A message can carry up to ${MAX_CHAT_SCREENSHOTS} screenshots. Remove one from the message first.`, 'info');
-    return false;
-  }
-  setState({ chatScreenshots: added.shots, aiOpen: true });
-  requestAnimationFrame(() => {
-    if (getState().conversation?.id === asked.conversationId)
-      document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea')?.focus();
-  });
-  return true;
+  if (r) return attach(asked, r, true);
+  // Taken, but still being kept: the selector goes now, and the screenshot joins the message once it is kept.
+  toast(SLOW, 'info');
+  return attach(asked, await taking, false);
 }
