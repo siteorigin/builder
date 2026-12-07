@@ -6,6 +6,8 @@ import { isShopifyConnection, shopifyBindingProblem, type ShopifyBinding } from 
 import type { CatalogueKind } from '@shared/storefront/routes';
 import type { ProjectState, ShopifyBindingProp } from '@shared/types';
 import { Spinner, useLockedFields } from '../components/ui';
+import { contentMode } from '../lib/content-mode';
+import { openSiteSettings, SITE_SETTINGS_CONTENT_MODE, siteSettingsGroupShown } from '../lib/site-settings';
 import { api, getState, useStore, type PendingEdit } from '../store';
 
 type Item = Extract<ShopifyCatalogueResult, { ok: true }>['items'][number];
@@ -22,12 +24,51 @@ let asked = 0;
 /** A choice and a Clear are each an undo step of their own, however soon after the other, unlike typing. */
 const OWN_STEP: PendingEdit = { operations: [], separate: true };
 
+/** Where Site settings' Shopify store lands to connect one: the chosen way to start (Demo store at first), its tab stop. */
+const CONNECT_CONTROL = '.shopify-connect [role="radio"][aria-checked="true"]';
+
+/**
+ * What a Shopify product or collection field, or a list of them, says while the site has no store (#4225): where one is
+ * connected, and a way straight there while this editor can open it. A live session's guest never can (the store is kept
+ * on the host's computer), Content mode keeps Site settings shut (and says why, as Site settings itself would), and a
+ * read-only project can't connect one, so those are told where alone. `id` names the words, which describe the control
+ * they are for; `before` comes ahead of them.
+ */
+export function ConnectStoreNote({ id, then, before }: { id?: string; then: string; before?: string }) {
+  const guest = useStore((s) => s.remote.phase === 'admitted');
+  const locked = useStore((s) => contentMode(s.snapshot));
+  const opens = useStore((s) => !s.snapshot?.readOnly && siteSettingsGroupShown('commerce', s));
+  return (
+    <p className="field-hint insp-note">
+      <span id={id}>
+        {before}
+        {guest
+          ? `Ask the host to connect a Shopify store to the site and ${then}.`
+          : `Connect a Shopify store to the site in Site settings > Shopify store, then ${then}.`}
+        {!guest && locked && ` ${SITE_SETTINGS_CONTENT_MODE}`}
+      </span>
+      {opens && (
+        <>
+          {' '}
+          <button
+            type="button"
+            className="link-btn shopify-connect-open"
+            onClick={() => void openSiteSettings(null, { section: 'site-shopify', control: CONNECT_CONTROL })}
+          >
+            Open Shopify store settings
+          </button>
+        </>
+      )}
+    </p>
+  );
+}
+
 /**
  * The control for one Shopify product or collection (#3220): what is chosen (its title once the store has given it,
  * else its handle) and its store, and a list of the store's own to choose from, searched by title. The list is read by
  * the main process with the project's own connection; it shows no pictures, which would come from the store's servers.
  * A choice of another store is kept and shown as one to make again. With no store connected there is nothing to choose
- * from, and it says so; what is chosen can still be cleared. `everywhere`: in a component's design, which never starts
+ * from, and it says where one is connected, with a way there (#4225); what is chosen can still be cleared. `everywhere`: in a component's design, which never starts
  * with one store's product, it only says where it is chosen. In the Product template (`template`), a product left empty
  * is each product page's own, and it says that instead (#3533).
  */
@@ -87,7 +128,7 @@ export function ShopifyBindingField({
     );
   if (everywhere) return <p className="field-hint insp-note">{`Each placement chooses its own ${kind} in the Inspector.`}</p>;
   const note = !connection
-    ? `${bound ? `This ${kind} is from a store the site is not connected to. ` : ''}Connect a Shopify store to the site first, then choose a ${kind}.`
+    ? null
     : elsewhere
       ? `This ${kind} is from another store. Choose it again from ${connection.shopDomain}.`
       : damaged
@@ -102,12 +143,17 @@ export function ShopifyBindingField({
           className="input shopify-binding-btn"
           id={id}
           aria-label={id ? undefined : `${label}: ${shown}`}
-          aria-describedby={[describedBy, id ? `${panelId}-cur` : '', note ? `${panelId}-note` : ''].filter(Boolean).join(' ') || undefined}
+          aria-describedby={
+            [describedBy, id ? `${panelId}-cur` : '', note || !connection ? `${panelId}-note` : ''].filter(Boolean).join(' ') || undefined
+          }
           aria-invalid={invalid || elsewhere || damaged || undefined}
           aria-expanded={open && !!connection}
           aria-controls={open && connection ? panelId : undefined}
-          disabled={!connection || locked}
-          onClick={() => setOpen(!open)}
+          // With no store it stays focusable, described by where to connect one, so Open in inspector lands on it rather
+          // than on Clear beside it (#4225).
+          aria-disabled={!connection && !locked ? true : undefined}
+          disabled={locked}
+          onClick={() => connection && setOpen(!open)}
         >
           <span className="shopify-binding-text" id={`${panelId}-cur`}>
             <span className={`ellipsis${bound ? '' : ' faint'}`}>{shown}</span>
@@ -132,10 +178,18 @@ export function ShopifyBindingField({
           </button>
         )}
       </div>
-      {note && (
-        <p className={elsewhere || damaged ? 'field-error' : 'field-hint insp-note'} id={`${panelId}-note`}>
-          {note}
-        </p>
+      {!connection ? (
+        <ConnectStoreNote
+          id={`${panelId}-note`}
+          before={bound ? `This ${kind} is from a store the site is not connected to. ` : undefined}
+          then={`choose a ${kind}`}
+        />
+      ) : (
+        note && (
+          <p className="field-error" id={`${panelId}-note`}>
+            {note}
+          </p>
+        )
       )}
       {open && connection && !locked && (
         <Catalogue

@@ -166,8 +166,10 @@ import {
   placeKey,
   treeShopifyBindings,
   unresolvedBindingMessage,
-  unresolvedShopifyBindings
+  unresolvedShopifyBindings,
+  unusedShopifyPlace
 } from '@engine/shopify-bindings';
+import { productGridHiddenProps } from '@shared/product-grid';
 import { verificationProblems } from '@shared/site-verification';
 import {
   formConnectionProblem,
@@ -414,7 +416,8 @@ export function coreValidation(state: ProjectState, cache?: ValidationCache): Co
     ...allTrees(state).flatMap((t) => keep.tree(t, 'shopifyBindings', () => treeShopifyBindings(t))),
     ...keep.shared('shopifyBindingDefaults', () => definitionShopifyBindings(state))
   ];
-  for (const use of unresolvedShopifyBindings(state, bindings))
+  // One a placement's settings leave unused (a Product grid's other source) shows nothing from any store: not flagged.
+  for (const use of unresolvedShopifyBindings(state, bindings).filter((u) => !unusedShopifyPlace(state, u.place)))
     out.push({
       severity: 'warning',
       code: 'SHOPIFY_BINDING_UNRESOLVED',
@@ -1484,7 +1487,11 @@ function shopifyBindingDiagnostics(state: ProjectState, n: InstanceNode, owner: 
         site
       });
   };
-  for (const [k, schema] of Object.entries(state.components[n.definitionId]?.properties ?? {})) {
+  const def = state.components[n.definitionId];
+  // The source a Product grid is not reading changes nothing, and its Content leaves it out (#4225).
+  const unused = productGridHiddenProps(def, n.props);
+  for (const [k, schema] of Object.entries(def?.properties ?? {})) {
+    if (unused.includes(k)) continue;
     // What the placement shows: its own value, or the default it follows.
     const v = Object.hasOwn(n.props, k) ? n.props[k] : schema.default;
     check(schema, v, `${n.id}|${k}`);

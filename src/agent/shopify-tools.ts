@@ -21,6 +21,7 @@ import {
   shopifyBindingUses,
   unresolvedBindingMessage,
   unresolvedShopifyBindings,
+  unusedShopifyPlace,
   type EmptyShopifyChoice
 } from '@engine/shopify-bindings';
 import type { ToolHost, ToolOutcome } from './tools';
@@ -554,7 +555,8 @@ export function runInspectUnresolvedShopify(a: z.infer<typeof INSPECT_UNRESOLVED
   const state = host.state();
   const connection = connectionOf(state);
   const uses = shopifyBindingUses(state);
-  const unresolved = unresolvedShopifyBindings(state, uses);
+  // As Project health says them: not one in a setting the placement leaves unused (a Product grid's other source).
+  const unresolved = unresolvedShopifyBindings(state, uses).filter((u) => !unusedShopifyPlace(state, u.place));
   const from = Math.min(a.offset ?? 0, unresolved.length);
   const page = unresolved.slice(from, from + UNRESOLVED_PAGE);
   const findings = page.map((u) => {
