@@ -3,7 +3,15 @@
  * window showed from the click on the project's card, and hands over to a card for any wait with something to say.
  */
 import { describe, expect, it } from 'vitest';
-import { outlinesFirstPage, showsKeptPage, type FirstPageWait } from '../../src/renderer/src/lib/first-page';
+import {
+  STARTUP_PHASES,
+  outlinesFirstPage,
+  showsKeptPage,
+  startupProgress,
+  type FirstPageWait,
+  type StartupProgress
+} from '../../src/renderer/src/lib/first-page';
+import { PREVIEW_START_STEPS, type PreviewStartMark } from '../../src/shared/preview-start';
 import type { KeptFrame, KeptPageInfo } from '../../src/shared/kept-page';
 
 const wait = (over: Partial<FirstPageWait>): FirstPageWait => ({
@@ -142,5 +150,101 @@ describe('a new project’s page as its starter made it, in the outline’s plac
   it('leaves every other project’s setup to its card', () => {
     expect(outlinesFirstPage(wait({ runtime: 'preparing' }))).toBe(false);
     expect(outlinesFirstPage(wait({ runtime: 'preparing', standIn: false }))).toBe(false);
+  });
+});
+
+describe('the progress shown over a project’s first page (#4403)', () => {
+  const marks = (...steps: PreviewStartMark['step'][]): PreviewStartMark[] => steps.map((step, i) => ({ step, at: 1000 + i * 100 }));
+  const phase = (p: StartupProgress | null) => p?.phase ?? null;
+
+  it('is shown for exactly the wait the outline is, the picture standing in for it included', () => {
+    for (const w of [
+      wait({ runtime: 'idle' }),
+      wait({ runtime: 'starting' }),
+      wait({ runtime: 'ready', frameShown: true }),
+      wait({ runtime: 'preparing', standIn: true })
+    ]) {
+      expect(outlinesFirstPage(w)).toBe(true);
+      expect(startupProgress(w)).not.toBeNull();
+    }
+  });
+
+  it('says the start as a whole until its process reports a step, then the step it is on, by the start’s own words', () => {
+    // A start not spoken for yet (an early start whose process the opening has not taken over): no steps at all.
+    expect(startupProgress(wait({ runtime: 'idle' }))).toMatchObject({ phase: 'starting', label: 'Starting preview' });
+    expect(startupProgress(wait({ runtime: 'starting' }))).toMatchObject({ phase: 'starting', label: 'Starting preview' });
+    expect(startupProgress(wait({ runtime: 'starting' }), { steps: [] })).toMatchObject({ phase: 'starting', label: 'Starting preview' });
+    expect(startupProgress(wait({ runtime: 'starting' }), { steps: marks('process') })).toMatchObject({
+      phase: 'process',
+      label: 'Starting the preview process'
+    });
+    expect(startupProgress(wait({ runtime: 'starting' }), { steps: marks('process', 'natives', 'loading') })).toMatchObject({
+      phase: 'loading',
+      label: 'Loading Vite'
+    });
+    expect(
+      startupProgress(wait({ runtime: 'starting' }), { steps: marks('process', 'loading', 'creating', 'listening', 'first-page') })
+    ).toMatchObject({
+      phase: 'first-page',
+      label: 'Waiting for the home page'
+    });
+    // Steps belong to a start: a preview not started yet, or a ready one, never reads them.
+    expect(phase(startupProgress(wait({ runtime: 'idle' }), { steps: marks('process', 'loading') }))).toBe('starting');
+    expect(phase(startupProgress(wait({ runtime: 'ready', frameShown: true }), { steps: marks('process') }))).toBe('opening');
+  });
+
+  it('says a new project’s website tools are being set up while its starter’s page stands in (#3832)', () => {
+    expect(startupProgress(wait({ runtime: 'preparing', standIn: true }))).toMatchObject({
+      phase: 'setup',
+      label: 'Setting up website tools'
+    });
+  });
+
+  it('opens the page once the frame has it, through the picture’s wait for its first screen, until the page is ready', () => {
+    expect(startupProgress(wait({ runtime: 'ready', frameShown: true }))).toMatchObject({ phase: 'opening', label: 'Opening page' });
+    expect(startupProgress(wait({ runtime: 'ready', frameShown: true }), { holding: true })).toMatchObject({
+      phase: 'drawing',
+      label: 'Opening page'
+    });
+    expect(startupProgress(wait({ runtime: 'ready', frameShown: true, frameReady: true }), { holding: true })).toBeNull();
+    expect(startupProgress(wait({ runtime: 'ready', frameShown: true, frameReady: true }))).toBeNull();
+    // A ready server with no page given to the frame yet is no wait the canvas outlines.
+    expect(startupProgress(wait({ runtime: 'ready', frameShown: false }))).toBeNull();
+  });
+
+  it('moves only forward through a wait, from the setup to the page drawn, short of done', () => {
+    const sequence = [
+      startupProgress(wait({ runtime: 'preparing', standIn: true })),
+      startupProgress(wait({ runtime: 'idle' })),
+      ...PREVIEW_START_STEPS.map((_, i) =>
+        startupProgress(wait({ runtime: 'starting' }), { steps: marks(...PREVIEW_START_STEPS.slice(0, i + 1)) })
+      ),
+      startupProgress(wait({ runtime: 'ready', frameShown: true })),
+      startupProgress(wait({ runtime: 'ready', frameShown: true }), { holding: true })
+    ];
+    expect(sequence.map(phase)).toEqual([...STARTUP_PHASES]);
+    const done = sequence.map((p) => p!.done);
+    for (let i = 1; i < done.length; i++) expect(done[i]).toBeGreaterThan(done[i - 1]);
+    expect(done[0]).toBeGreaterThan(0);
+    expect(done.at(-1)).toBeLessThan(1);
+  });
+
+  it('gives way to the card for a wait with something to say, and is gone for a retry, another mode or a guest’s view', () => {
+    for (const w of [
+      wait({ runtime: 'starting', slow: true }),
+      wait({ runtime: 'idle', slow: true }),
+      wait({ runtime: 'preparing', standIn: true, slow: true }),
+      wait({ runtime: 'error' }),
+      wait({ runtime: 'error', standIn: true }),
+      wait({ runtime: 'unavailable' }),
+      // Setting up the tools for a project with no picture standing in has its card.
+      wait({ runtime: 'preparing' }),
+      // A retry, a page problem, the first page already shown, or a project followed from another computer (Canvas
+      // `pending`), and Preview, a layout or Studio (`onPage`).
+      wait({ runtime: 'ready', frameShown: true, pending: false }),
+      wait({ runtime: 'starting', pending: false }),
+      wait({ runtime: 'starting', onPage: false })
+    ])
+      expect(startupProgress(w, { steps: marks('process'), holding: true })).toBeNull();
   });
 });
