@@ -246,9 +246,8 @@ describe('what the website publishes', () => {
     ]);
   });
 
-  // Release gap: publicationPlan (src/generator/checks.ts, codeLinks) reports every link of the release's Gallery as a
-  // draft link, though a photo follows its link only while its action is link.
-  it.fails('checks the shipped theme’s gallery photo’s link only while the photo follows it (#75)', () => {
+  // A photo follows its link only while its action is link, and the Inspector shows the link only then (#4093).
+  it('checks the shipped theme’s gallery photo’s link only while the photo follows it (#75)', () => {
     const { s, draft } = withDraft();
     const home = s.pages[s.site.homePageId];
     const gallery = Object.values(home.nodes).find(

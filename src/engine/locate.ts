@@ -273,11 +273,17 @@ export function locateField(state: ProjectState, target: FieldTarget, currentPag
   if (index < 0)
     return { ok: false, message: `${schema.label} in ${name} no longer has that ${schema.itemLabel.toLowerCase()}.`, hint: listed };
   // An item's link its click action doesn't follow has no field in its row (#4093).
-  const rowFields = fieldsOf(schema.fields, itemActionHidden(def, prop, items[index]));
+  const unused = itemActionHidden(def, prop, items[index]);
+  const rowFields = unused.length ? fieldsOf(schema.fields, unused) : itemFields;
   const itemGroup = rowFields.find((g) => g.items.some((i) => i.key === target.field));
   const itemInner = itemGroup?.groups?.find((g) => g.items.some((i) => i.key === target.field));
   const field = itemGroup?.items.find((i) => i.key === target.field);
-  if (!itemGroup || !field) return { ok: false, message: `A ${schema.itemLabel.toLowerCase()} has no such field.`, hint: listed };
+  if (!itemGroup || !field)
+    return {
+      ok: false,
+      message: `A ${schema.itemLabel.toLowerCase()} has no such field.`,
+      hint: rowFields === itemFields ? listed : `Fields of this ${schema.itemLabel.toLowerCase()}: ${keys(rowFields)}.`
+    };
   // A page list's card field that follows its page reads as the page's value, as the card shows it.
   const item = items[index];
   const itemValue = has(effectiveItem(state, schema, item), target.field);

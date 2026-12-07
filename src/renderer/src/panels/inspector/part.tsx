@@ -7,7 +7,7 @@ import { findEntry } from '@shared/collections';
 import { usePanelHidden } from '../../lib/hideable';
 import { partStyleControls } from '@shared/styles';
 import { enclosingRepeatProp, itemLinkPairs, codeTakesOverrides, codeImportantProps, isHeaderMenuList } from '@engine/tree';
-import { itemActionHiddenFields } from '@engine/item-actions';
+import { itemActionHidden, itemActionHiddenFields } from '@engine/item-actions';
 import { templateKindOf } from '@engine/storefront-templates';
 import { listEditLabel } from '../../lib/list-editor';
 import { subjectWords, refTo, fieldLabel, styleLabel, forLabel } from '../../lib/edit-label';
@@ -527,6 +527,8 @@ export function PartInspector({
                 const field = listSchema.fields[b.item!];
                 const item = listItems.find((x) => x.id === itemId);
                 if (!field || !item) return null;
+                // A link the item's click action doesn't follow changes nothing; its action, beside it, brings it back (#4093).
+                if (itemActionHidden(def, listProp, item).includes(b.item!)) return null;
                 const edit = (v: unknown, pending?: PendingEdit) =>
                   void claim(listProp, { itemId, field: b.item! }, () =>
                     applyWith(

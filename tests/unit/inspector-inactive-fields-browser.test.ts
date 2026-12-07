@@ -163,12 +163,11 @@ describe.skipIf(!browserInstalled)('inactive Embed and Video settings (#2176)', 
   });
 
   it('shows a Gallery image’s Link only while clicking it follows the link, with the link it had (#4093)', async () => {
-    const link = { type: 'url', target: 'https://example.com/case-study' };
     const row = (id: string, caption: string, action?: string) => ({
       id,
       image: { assetId: null, alt: '' },
       caption,
-      link,
+      link: { type: 'url', target: `https://example.com/${id}` },
       ...(action ? { action } : {})
     });
     /** The labels and the Link field's text in each item's open row, every row opened. */
@@ -190,13 +189,16 @@ describe.skipIf(!browserInstalled)('inactive Embed and Video settings (#2176)', 
       return out;
     };
     // Show full image (the default, set or not) and Nothing leave the link out; Follow link shows it, kept as it was.
+    // Each row by its own action, whichever comes first.
     for (const action of [undefined, 'image', 'none']) {
-      const shown = await rows([row('a', 'Kitchen', action), row('b', 'Loft', 'link')]);
+      const shown = await rows([row('b', 'Loft', 'link'), row('a', 'Kitchen', action), row('c', 'Porch', 'link')]);
       expect(shown.a.labels).toContain('When clicked');
       expect(shown.a).toMatchObject({ field: false, link: null });
-      expect(shown.b).toMatchObject({ field: true, link: 'https://example.com/case-study' });
+      expect(shown.b).toMatchObject({ field: true, link: 'https://example.com/b' });
+      expect(shown.c).toMatchObject({ field: true, link: 'https://example.com/c' });
     }
-    const back = await rows([row('a', 'Kitchen', 'link')]);
-    expect(back.a).toMatchObject({ field: true, link: 'https://example.com/case-study' });
+    const back = await rows([row('a', 'Kitchen', 'link'), row('d', 'Garden', 'image')]);
+    expect(back.a).toMatchObject({ field: true, link: 'https://example.com/a' });
+    expect(back.d).toMatchObject({ field: false, link: null });
   });
 });

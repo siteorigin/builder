@@ -7,22 +7,27 @@
  * Read from the definition's own design: a managed tree, or for a code section exactly as a bundled theme ships it,
  * the outline its theme declares of its markup (docs/themes.md, tests/unit/shipped-outlines.test.ts holds it to the
  * markup). A destination counts only when every element that reads it does so through an item action (ElementNode's
- * `action` and `link`, both the item's own fields); anything else that reads it (a Read more button, a condition)
- * keeps the field, as does a code component no outline describes.
+ * `action` and `link`, both the item's own fields); anything else that reads it (a Read more button, a condition, a
+ * nested component in a slot or handed the whole list) keeps the field, as does a code component no outline describes.
  */
 import type { ComponentDefinition, GraphNode, ListItem, ListProp, NodeTree } from '@shared/types';
 import { isBinding, repeatProp } from '@shared/types';
 import { outlineTree } from '@shared/section-outline';
+import { packsGeneration } from '@catalogue/index';
 import { bundledRendering } from './shipped-copy';
 import { bindingSites } from './schema';
+import { childLists } from './tree';
 
 /** By an item's link field, the item's action fields that gate it. */
 export type ItemActionLinks = ReadonlyMap<string, readonly string[]>;
 
 /** Outline trees, made once per shipped definition. */
 const outlineTrees = new WeakMap<ComponentDefinition, NodeTree | null>();
-/** The answer, per definition object (a change replaces it) and list. */
-const found = new WeakMap<ComponentDefinition, Map<string, ItemActionLinks>>();
+/**
+ * The answer, per definition object (a change replaces it) and list, under the packs it was worked out from: a code
+ * section's answer comes from the release it renders as, which replacing the packs can change.
+ */
+const found = new WeakMap<ComponentDefinition, { packs: number; lists: Map<string, ItemActionLinks> }>();
 
 function designTree(def: ComponentDefinition): NodeTree | undefined {
   if (def.kind === 'managed') return def.tree;
@@ -42,10 +47,10 @@ function itemLists(tree: NodeTree): Map<string, string | undefined> {
     if (out.has(id)) return;
     out.set(id, list);
     const n = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
-    const children = (n as { children?: unknown } | undefined)?.children;
-    if (!Array.isArray(children)) return;
-    const inner = n?.kind === 'repeat' ? repeatProp(n) : list;
-    for (const c of children) if (typeof c === 'string') walk(c, inner);
+    if (!n) return;
+    const inner = n.kind === 'repeat' ? repeatProp(n) : list;
+    // A nested component's slots render with the item still in scope, as its children do.
+    for (const { ids } of childLists(n)) for (const c of ids) if (typeof c === 'string') walk(c, inner);
   };
   for (const r of tree.rootIds) walk(r, undefined);
   return out;
@@ -60,16 +65,21 @@ export function itemActionLinks(def: ComponentDefinition | undefined, listProp: 
   if (!def) return empty;
   const schema = Object.hasOwn(def.properties, listProp) ? def.properties[listProp] : undefined;
   if (schema?.type !== 'list') return empty;
-  let lists = found.get(def);
-  const known = lists?.get(listProp);
+  const packs = packsGeneration();
+  let cached = found.get(def);
+  if (cached?.packs !== packs) found.set(def, (cached = { packs, lists: new Map() }));
+  const known = cached.lists.get(listProp);
   if (known) return known;
   const tree = designTree(def);
   const result = new Map<string, string[]>();
   if (tree) {
     const lists = itemLists(tree);
     const free = new Set<string>();
+    let forwarded = false;
     for (const site of bindingSites({ ...def, kind: 'managed', tree })) {
       const b = site.binding;
+      // The whole list handed to a nested component, which may follow every destination whatever the action says.
+      if (isBinding(b) && '$prop' in b && b.$prop === listProp && site.field !== 'list') forwarded = true;
       if (!isBinding(b) || !('$item' in b) || lists.get(site.node.id) !== listProp) continue;
       const field = b.$item;
       const action = gatingAction(site.node, site.field);
@@ -79,14 +89,14 @@ export function itemActionLinks(def: ComponentDefinition | undefined, listProp: 
     }
     for (const [link, actions] of result) {
       const ok =
+        !forwarded &&
         !free.has(link) &&
         schema.fields[link]?.type === 'link' &&
         actions.every((a) => Object.hasOwn(schema.fields, a) && schema.fields[a].type === 'enum');
       if (!ok) result.delete(link);
     }
   }
-  if (!lists) found.set(def, (lists = new Map()));
-  lists.set(listProp, result);
+  cached.lists.set(listProp, result);
   return result;
 }
 

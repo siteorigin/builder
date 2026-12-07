@@ -14,12 +14,12 @@ function gallery() {
   const node: InstanceNode = makeInstance(def, {});
   page.nodes[node.id] = node;
   page.rootIds.push(node.id);
-  const link = { type: 'url', target: 'https://example.com/case-study' };
+  const link = (slug: string) => ({ type: 'url', target: `https://example.com/${slug}` });
   node.props.images = [
-    { id: 'full', image: { assetId: null, alt: '' }, caption: 'Kitchen', action: 'image', link },
-    { id: 'follow', image: { assetId: null, alt: '' }, caption: 'Loft', action: 'link', link },
-    { id: 'none', image: { assetId: null, alt: '' }, caption: 'Porch', action: 'none', link },
-    { id: 'unset', image: { assetId: null, alt: '' }, caption: 'Garden', link }
+    { id: 'full', image: { assetId: null, alt: '' }, caption: 'Kitchen', action: 'image', link: link('kitchen') },
+    { id: 'follow', image: { assetId: null, alt: '' }, caption: 'Loft', action: 'link', link: link('loft') },
+    { id: 'none', image: { assetId: null, alt: '' }, caption: 'Porch', action: 'none', link: link('porch') },
+    { id: 'unset', image: { assetId: null, alt: '' }, caption: 'Garden', link: link('garden') }
   ];
   return { state, page, def, node, link };
 }
@@ -72,6 +72,30 @@ describe('item action links (#4093)', () => {
     // One whose action is fixed on something else never follows it, and changes nothing.
     const still = { ...card, id: 'still', action: 'image' } as unknown as GraphNode;
     expect(itemActionHidden(managed(def, [still]), 'images', item)).toEqual(['link']);
+    // A nested component in a slot renders with the item in scope: a button there follows the link too.
+    const more = { ...button, id: 'slotted' } as GraphNode;
+    const nested = { id: 'nested', kind: 'instance', definitionId: 'x', props: {}, slots: { body: ['slotted'] } } as unknown as GraphNode;
+    const slotted = managed(def, [nested]);
+    slotted.tree!.nodes.slotted = more;
+    expect(itemActionLinks(slotted, 'images').size).toBe(0);
+    // So may a nested component handed the whole list.
+    const handed = managed(def);
+    handed.tree!.nodes.list = {
+      id: 'list',
+      kind: 'instance',
+      definitionId: 'x',
+      props: { items: { $prop: 'images' } }
+    } as unknown as GraphNode;
+    handed.tree!.rootIds.push('list');
+    expect(itemActionLinks(handed, 'images').size).toBe(0);
+  });
+
+  it('reads the shipped Gallery’s photo link in its click action alone, as its outline says', () => {
+    // The outline records what the markup shows; this holds the markup to following the link only through SoAction.
+    const { def } = gallery();
+    const source = def.source ?? '';
+    expect(source.match(/\bitem\??\.link\b/g)).toEqual(['item.link']);
+    expect(source).toMatch(/<SoAction\s+mode=\{item\.action\}\s+link=\{item\.link\}/);
   });
 
   it('pairs nothing in a Gallery whose code is no longer the shipped one', () => {
@@ -88,7 +112,11 @@ describe('item action links (#4093)', () => {
     expect(at('unset', 'link').ok).toBe(false);
     expect(at('full', 'action').ok).toBe(true);
     const follow = at('follow', 'link');
-    expect(follow.ok && follow.value).toEqual(link);
+    expect(follow.ok && follow.value).toEqual(link('loft'));
+    // The hint names what the row does have.
+    const missing = at('full', 'link');
+    expect(!missing.ok && missing.hint).not.toMatch(/\blink\b/);
+    expect(!missing.ok && missing.hint).toMatch(/\baction\b/);
     expect(follow.ok && follow.path.slice(-2)).toEqual(['Loft', 'Link']);
   });
 });
