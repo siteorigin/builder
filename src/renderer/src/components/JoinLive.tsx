@@ -92,7 +92,8 @@ function JoinLiveForm() {
   const [problemSaid, setProblemSaid] = useState('');
   const [shown, setShown] = useState<{ link?: string; name?: string }>({});
   const [failure, setFailure] = useState<string | null>(null);
-  const declined = !!failure && remote.phase === 'idle' && remote.ended?.reason === 'declined';
+  // Only the host's decline itself is followed by the hint: not a later attempt's own failure while it is still the last ending.
+  const declined = !!failure && remote.phase === 'idle' && remote.ended?.reason === 'declined' && failure === remote.ended.message;
   const [submitting, setSubmitting] = useState(false);
   // Each Ask to join that finds something to fix: the first such field then takes focus, once it is marked invalid.
   const [fixes, setFixes] = useState(0);

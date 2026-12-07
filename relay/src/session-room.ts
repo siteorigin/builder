@@ -257,14 +257,10 @@ export class SessionRoom extends DurableObject<Env> {
     return this.accept(roomId, 'creating');
   }
 
-  /**
-   * A host reconnecting, or a guest joining, on the room's own socket. A room that is not here is said by closing the
-   * socket with NO_ROOM: a refused upgrade's status never reaches a WebSocket client, which could not tell it from a
-   * relay it never reached (#4209).
-   */
+  /** A host reconnecting, or a guest joining, on the room's own socket. The Worker says a 404 here as NO_ROOM (index.ts connect). */
   private openRoomSocket(roomId: string): Response {
     this.expireDue(Date.now());
-    if (!this.room || this.room.roomId !== roomId) return noRoomSocket();
+    if (!this.room || this.room.roomId !== roomId) return textResponse(404, 'There is no live session here. It may have ended.');
     return this.accept(roomId, 'unclassified');
   }
 
@@ -1175,15 +1171,4 @@ export class SessionRoom extends DurableObject<Env> {
  */
 function pageHeaders(kind: RefusalKind, refused = false): Record<string, string> {
   return { [INTERNAL_HEADERS.page]: kind, ...(refused ? { [INTERNAL_HEADERS.refused]: '1' } : {}) };
-}
-
-/**
- * A socket to a room that is not here, closed with NO_ROOM as soon as it is open. It is never one of the room's own
- * (ctx.acceptWebSocket): it holds no place, takes no handshake slot and sets no alarm.
- */
-function noRoomSocket(): Response {
-  const [client, server] = Object.values(new WebSocketPair());
-  server.accept();
-  server.close(LIVE_CLOSE_CODES.NO_ROOM, 'There is no live session here. It may have ended.');
-  return new Response(null, { status: 101, webSocket: client });
 }

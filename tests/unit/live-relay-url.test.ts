@@ -152,7 +152,8 @@ describe('invite links', () => {
     expect(parsePastedInviteLink(`  SiteOrigin.link/s/${ROOM}/  `)).toEqual(relay);
     // A development relay, which only ever runs on a localhost name, is plain http.
     expect(parsePastedInviteLink(`relay.localhost:8787/s/${ROOM}`)).toEqual({ relayUrl: 'http://relay.localhost:8787', roomId: ROOM });
-    expect(parsePastedInviteLink(`localhost:8787/s/${ROOM}`)).toEqual({ relayUrl: 'http://localhost:8787', roomId: ROOM });
+    expect(parsePastedInviteLink(`RELAY.LocalHost:8787/s/${ROOM}`)).toEqual({ relayUrl: 'http://relay.localhost:8787', roomId: ROOM });
+    expect(parsePastedInviteLink(`relay.notlocalhost/s/${ROOM}`)).toEqual({ relayUrl: 'https://relay.notlocalhost', roomId: ROOM });
     expect(parsePastedInviteLink(`notlocalhost.link/s/${ROOM}`)).toEqual({ relayUrl: 'https://notlocalhost.link', roomId: ROOM });
     expect(parsePastedInviteLink(`siteorigin.link:8443/s/${ROOM}`)).toEqual({ relayUrl: 'https://siteorigin.link:8443', roomId: ROOM });
     // A whole link is read as it is, on its own scheme.
@@ -171,6 +172,11 @@ describe('invite links', () => {
       `wss://siteorigin.link/s/${ROOM}`,
       `ftp://siteorigin.link/s/${ROOM}`,
       `javascript:siteorigin.link/s/${ROOM}`,
+      `javascript:/s/${ROOM}`,
+      `data:/s/${ROOM}`,
+      `siteorigin.link:/s/${ROOM}`,
+      // A relay's previews need a host name with a dot, so a bare name is never one.
+      `localhost:8787/s/${ROOM}`,
       `https:siteorigin.link/s/${ROOM}`,
       `user@siteorigin.link/s/${ROOM}`,
       `siteorigin.link/s/${ROOM}?utm_source=chat`,

@@ -812,16 +812,27 @@ describe('ending', () => {
     expect(g.manager.state).toMatchObject({ phase: 'idle', ended: { reason: 'missing' } });
   });
 
-  it('ends a place it held, rather than trying again, when the relay no longer has its room', async () => {
-    const g = guest();
-    await inRoom(g);
-    g.socket().drop(1006);
-    await until(() => g.sockets.length === 2, 'the reconnect');
-    g.socket().drop(LIVE_CLOSE_CODES.NO_ROOM);
-    expect(g.manager.state).toMatchObject({ phase: 'idle', ended: { reason: 'ended' } });
-    await new Promise((r) => setTimeout(r, 60));
-    expect(g.sockets).toHaveLength(2);
-  });
+  for (const held of ['waiting', 'admitted'] as const)
+    it(`ends a place it held while ${held}, rather than trying again, when the relay no longer has its room`, async () => {
+      const g = guest();
+      if (held === 'admitted') await inRoom(g);
+      else {
+        const joined = g.manager.join({ inviteLink: INVITE, displayName: 'Sarah' });
+        await until(() => g.sockets.length, 'the socket');
+        g.socket().open();
+        g.socket().receive(pending);
+        expect((await joined).ok).toBe(true);
+      }
+      g.socket().drop(1006);
+      await until(() => g.sockets.length === 2, 'the reconnect');
+      g.socket().open();
+      g.socket().drop(LIVE_CLOSE_CODES.NO_ROOM);
+      // It ended while this computer was away, for a reason the relay no longer has: not "the host ended it".
+      expect(g.manager.state).toEqual({ phase: 'idle', ended: { reason: 'gone', message: ENDING_MESSAGES.gone } });
+      expect(ENDING_MESSAGES.gone).not.toContain('host');
+      await new Promise((r) => setTimeout(r, 60));
+      expect(g.sockets).toHaveLength(2);
+    });
 
   it('keeps a Leave made before the relay says the room is not there', async () => {
     const g = guest();

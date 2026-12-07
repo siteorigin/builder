@@ -523,6 +523,27 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     }
   });
 
+  it('says a session that ended while the guest was away is not available, and lets go of its place (#4209)', async () => {
+    const s = await scene();
+    try {
+      const guestId = await ask(s);
+      await admit(s, guestId);
+      // The guest's tab goes elsewhere, keeping its place, and the host ends the room meanwhile.
+      await s.tab.goto('about:blank');
+      s.host.send('host-to-relay', { type: 'room:end' });
+      await s.host.closed();
+      // Back on the invite link, the relay has no room to give the place back in: said at once, not retried.
+      await s.tab.goto(`${origin}/s/${s.room.roomId}`);
+      await s.tab.waitForSelector('[data-phase="unavailable"]', { timeout: 5000 });
+      expect(await s.tab.textContent('#screen-title')).toBe('This session isn’t available');
+      // The place went with the room: a reload asks for a name rather than trying to take it back.
+      await s.tab.reload();
+      await s.tab.waitForSelector('[data-phase="name"]', { timeout: 5000 });
+    } finally {
+      await s.done();
+    }
+  });
+
   it('turns the guest away from a locked room, and lets them ask again after a decline', async () => {
     const s = await scene();
     try {

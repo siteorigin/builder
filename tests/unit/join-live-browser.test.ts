@@ -13,6 +13,10 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://join-live.test';
 const ROOM = 'abcdefghijkmnpqrstuvwxyz';
 const UNREACHABLE = 'The live session could not be reached. Check the invite link and your connection, then try again.';
+const DECLINED = 'The host declined your request to join.';
+const KEPT_OPEN = 'The open project was kept open, so the live session was not joined.';
+/** The main process says the join ended in a decline. */
+const DECLINE = `window.store.setState({ remote: { phase: 'idle', ended: { reason: 'declined', message: ${JSON.stringify(DECLINED)} } } })`;
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 
 const ENTRY = [
@@ -131,21 +135,33 @@ describe.skipIf(!browserInstalled)('Join live session’s form', { timeout: 30_0
     expect(await page.evaluate('window.joins.length')).toBe(1);
   });
 
-  it('lets go of the last attempt’s failure once the link is edited, and never brings it back', async () => {
-    await failOnce();
-    // The main process says the same ending again (another window's state, a reload): the dialog said it already.
-    await page.evaluate(
-      `window.store.setState({ remote: { phase: 'idle', ended: { reason: 'unavailable', message: ${JSON.stringify(UNREACHABLE)} } } })`
-    );
-    await expect.poll(said).toEqual([UNREACHABLE]);
+  it('says how a join ended, lets go of it once the link is edited, and never brings it back', async () => {
+    // The request is sent and answered; the host's decline arrives afterwards as the session's state, the only place
+    // the dialog can hear of it.
+    await page.evaluate('window.joinAnswer = { ok: true }');
+    await link().fill(`https://siteorigin.link/s/${ROOM}`);
+    await name().fill('Sarah');
+    await ask();
+    await expect.poll(() => page.evaluate('window.joins.length')).toBe(1);
+    expect(await said()).toEqual([]);
+    await page.evaluate(DECLINE);
+    await expect.poll(said).toEqual([`${DECLINED} You can ask again, or check with the host first.`]);
+    // Edited, the link lets the ending go; the same ending said again (a reload, another window's state) stays gone.
     await link().press('End');
     await page.keyboard.type('x');
     await expect.poll(said).toEqual([]);
-    await page.evaluate(
-      `window.store.setState({ remote: { phase: 'idle', ended: { reason: 'unavailable', message: ${JSON.stringify(UNREACHABLE)} } } })`
-    );
+    await page.evaluate(DECLINE);
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
     expect(await said()).toEqual([]);
+    // A later attempt that fails on its own while the decline is still the last ending is said without its hint.
+    await page.evaluate(`window.joinAnswer = { ok: false, message: ${JSON.stringify(KEPT_OPEN)} }`);
+    await link().fill(`https://siteorigin.link/s/${ROOM}`);
+    await ask();
+    await expect.poll(said).toEqual([KEPT_OPEN]);
+  });
+
+  it('says only what is wrong now when a failed link is edited into one that is not a link', async () => {
+    await failOnce();
     // The link edited into something that is not one, and asked with: only what is wrong now is said.
     await link().fill('not a link');
     await ask();

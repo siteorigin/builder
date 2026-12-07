@@ -536,7 +536,7 @@ describe('ending a live session', () => {
     expect(h.states.some((state) => 'roomId' in state)).toBe(false);
     await until(() => h.sockets[0].socket.readyState === WebSocket.CLOSED, 'the connection closed');
     expect(roomId).not.toBeNull();
-    expect(await relay.noRoomAnswer(roomId)).toBe(LIVE_CLOSE_CODES.NO_ROOM);
+    expect(await relay.noRoomAnswer(roomId!)).toBe(LIVE_CLOSE_CODES.NO_ROOM);
   });
 
   it('asks for no room when stopped before the connection opens', async () => {
