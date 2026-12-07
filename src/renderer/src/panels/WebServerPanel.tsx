@@ -27,6 +27,7 @@ import {
   webServerHost,
   webServerPortField,
   webServerPortOnProtocol,
+  webServerAddressProblem,
   webServerPublicUrl,
   type WebServerBindingRequest,
   type WebServerBrowseRequest,
@@ -131,7 +132,9 @@ export function WebServerPanel({
   hold,
   setWorking,
   subfolder,
-  subfolderTaken
+  subfolderTaken,
+  changeAddress,
+  changeAddressTaken
 }: HostPanelProps) {
   const ids = useId();
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
@@ -254,6 +257,24 @@ export function WebServerPanel({
     requestAnimationFrame(() => folderRef.current?.focus());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subfolder]);
+
+  // Asked to change the folder's address from Publish (#4728): the form opens on Website address, saying why when the
+  // saved one is a stand-in. Taken once, as a subfolder is.
+  useEffect(() => {
+    if (!changeAddress || !server) return;
+    changeAddressTaken?.();
+    closeBrowse();
+    setDraft(fresh());
+    setOffer(null);
+    setNewIn(null);
+    setEditing(true);
+    setProblem('');
+    setNote('');
+    const stand = webServerAddressProblem(server.publicUrl, app);
+    setFieldProblem(stand ? { field: 'url', message: stand } : null);
+    requestAnimationFrame(() => urlRef.current?.focus());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [changeAddress]);
 
   // Saved or cancelled, the form that held focus goes: focus comes back to Change, when it is still shown and focus
   // was left with nowhere to be.
@@ -453,11 +474,15 @@ export function WebServerPanel({
     // The project the form was saved in: an answer that comes once another is open changes nothing of that one.
     const opening = getState().snapshot?.workspaceKey;
     const url = checkPublicUrl(draft.publicUrl);
-    if (!url.ok || !url.url) {
+    // A placeholder or local address is never one a folder publishes at (#4728): refused here, as a port is.
+    const stand = url.ok && url.url ? webServerAddressProblem(url.url, app) : null;
+    if (!url.ok || !url.url || stand) {
       setProblem('');
       setFieldProblem({
         field: 'url',
-        message: url.ok ? `Enter the address visitors reach the ${app ? 'app' : 'folder'} at, starting with https://.` : url.message
+        message: !url.ok
+          ? url.message
+          : (stand ?? `Enter the address visitors reach the ${app ? 'app' : 'folder'} at, starting with https://.`)
       });
       return void requestAnimationFrame(() => urlRef.current?.focus());
     }
@@ -648,7 +673,7 @@ export function WebServerPanel({
       type="url"
       autoComplete="off"
       spellCheck={false}
-      placeholder="https://example.com"
+      placeholder="https://www.yourbusiness.com"
       value={draft.publicUrl}
       readOnly={off}
       aria-invalid={fieldProblem?.field === 'url' || undefined}

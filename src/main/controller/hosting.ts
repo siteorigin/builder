@@ -200,6 +200,8 @@ import {
   webServerFolder,
   webServerHost,
   webServerPublicUrl,
+  webServerAddressProblem,
+  webServerAddressStandIn,
   webServerSiteName,
   webServerUsernameOk,
   type WebServerBackup,
@@ -2055,6 +2057,9 @@ export class HostingPublishing {
           ? 'Enter the address visitors reach the app at, starting with https://.'
           : 'Enter the address visitors reach that folder at, starting with https://.'
       );
+    // A placeholder or local address counts as no Public URL at publish, so a folder saved at one could never publish (#4728).
+    const stand = webServerAddressProblem(address, full);
+    if (stand) return invalid(stand);
     if (full && !webServerAppAddress(address))
       return invalid(
         'Enter the address the app is reached at as cPanel’s Setup Node.js App shows it: https://, its domain and the path it is mounted at, with no port.'
@@ -3814,6 +3819,10 @@ export class HostingPublishing {
 
   /** Why a site can't be published to `server` as it is: its Public URL (Site details) is not the address the folder is reached at. */
   private static webServerUrlStop(site: Parameters<typeof publicUrl>[0], server: WebServerFolder): string | null {
+    // A stand-in address is never one to publish at (#4728), whatever the Public URL: it is changed where it is set.
+    const stand = webServerAddressStandIn(server.publicUrl);
+    if (stand)
+      return `The web server folder is reached at ${server.publicUrl}, and ${stand}, so nothing was published. Change its Website address under Web server, then publish again.`;
     const own = publicUrl(site) ?? '';
     if (own === server.publicUrl) return null;
     // A folder set alone (#2916) is a Public URL with no address in it.

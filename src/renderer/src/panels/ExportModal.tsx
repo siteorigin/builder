@@ -1310,6 +1310,8 @@ export function ExportModal() {
   const env = useHostingEnv(workspaceKey, hosting, mode);
   // The target's address, to set or check the Public URL against (#2641): read while its host can be asked.
   const boundConnection = hosting.binding ? hosting.connections?.find((c) => c.provider === hosting.binding!.provider) : undefined;
+  // Each time the address question asks for the web server folder's Website address to change (#4728).
+  const [changeAddress, setChangeAddress] = useState(0);
   const publicAddress = usePublicAddress(
     workspaceKey,
     hosting.binding,
@@ -2753,6 +2755,7 @@ export function ExportModal() {
         disabled={locked || hosting.held || domainRemoving}
         publishing={tab === 'publish'}
         onPublish={(resume) => publishLatest.current({}, resume)}
+        onChangeAddress={() => setChangeAddress((n) => n + 1)}
       />
       {!locked && (checks.kinds > 0 || samplesKept.length > 0 || (plan && pagesText?.long && !held && tab === 'publish')) ? (
         <section
@@ -3173,6 +3176,8 @@ export function ExportModal() {
                     outcomeRef={publishOutcomeRef}
                     gitBusy={!!gitBusy}
                     afterTarget={targetFirst ? afterTarget : null}
+                    changeAddress={changeAddress}
+                    changeAddressTaken={() => setChangeAddress(0)}
                     git={
                       state
                         ? (shown, onConnected) => (

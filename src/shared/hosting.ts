@@ -8,7 +8,7 @@
  */
 import type { ExportBrowserCheck, ExportNote } from './api';
 import { withArticle } from './collections';
-import { checkPublicUrl } from './public-url';
+import { checkPublicUrl, placeholderHost } from './public-url';
 import type { WebServerHostReport, WebServerNodeApp } from './web-server-app';
 
 /**
@@ -780,6 +780,25 @@ export function webServerPublicUrl(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   const check = checkPublicUrl(v);
   return check.ok && check.url ? check.url : null;
+}
+
+/**
+ * What a web server folder's Website address is when it is a stand-in (#4728), or null when it is not one: a placeholder
+ * or test host (`example.com`, `studio.test`) is nobody's website, and `localhost` is each visitor's own computer. Such
+ * an address counts as no Public URL at publish, so a folder saved at one could never be published there.
+ */
+export function webServerAddressStandIn(address: string): string | null {
+  const stand = placeholderHost(address);
+  if (!stand) return null;
+  return stand.kind === 'local'
+    ? `${stand.host} is this computer, which each visitor’s own computer answers instead`
+    : `${stand.host} is a placeholder address that is nobody’s website`;
+}
+
+/** Why Website address can't be `address` (as webServerPublicUrl gives it), said under the field; null when it can. */
+export function webServerAddressProblem(address: string, app = false): string | null {
+  const what = webServerAddressStandIn(address);
+  return what ? `${what}. Enter the address visitors reach the ${app ? 'app' : 'folder'} at, such as https://www.yourbusiness.com.` : null;
 }
 
 /** Whether `v` is a web server folder as the app writes one. */
