@@ -98,7 +98,8 @@ import {
   type TokenVarTarget
 } from '@shared/token-refs';
 import { TokenPicker, tokenDetail, tokenRows, type TokenRow } from './TokenPicker';
-import { TokenExprField, type ChipInfo, type TokenExprHandle } from './TokenExprField';
+import type { ChipInfo, TokenExprHandle } from './TokenExprField';
+import { deferred } from '../lib/deferred';
 import { ColorChip, ColorPick, opacityWords } from '../components/ColorPick';
 import { FocusEditor, type FocusImage } from './FocusEditor';
 import { BackgroundImageControl, describeBackgroundImage, overlayPaint } from './BackgroundImageControl';
@@ -140,6 +141,24 @@ import { readComputedStyle } from '../lib/computed-style';
 import { HoverPresetField, type HoverPresetsAt } from './HoverPresets';
 import { isSpacingRow, showSpacingHint } from '../lib/spacing-hint';
 import { styleRowGroups, withChildProps } from '../lib/grid-child';
+
+// The chip field is built on CodeMirror, whose code loads the first time a value reading a site style shows, so opening
+// the Inspector (or a test rendering these controls outside a browser) never evaluates it. Until then the value stands
+// in, in words.
+const TokenExprField = deferred(
+  () => import('./TokenExprField').then((m) => m.TokenExprField),
+  (p, load) => (
+    <div className={`${p.className} token-expr`} aria-busy={!load.failed} aria-label={p.ariaLabel}>
+      {load.failed ? (
+        <button type="button" className="style-scope-link" onClick={load.retry}>
+          Couldn’t load this field. Try again
+        </button>
+      ) : (
+        p.words(p.value)
+      )}
+    </div>
+  )
+);
 
 type Size = Exclude<ResponsiveScope, 'base'>;
 const SIZES: Size[] = ['phone', 'tablet', 'desktop'];
