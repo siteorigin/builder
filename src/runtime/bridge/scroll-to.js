@@ -117,13 +117,22 @@ function shownTop(target, r, show, clear) {
 export function settleShown() {
   const h = bridge.shownHold;
   if (!h) return;
-  if (performance.now() > h.until || bridge.mode !== 'edit' || bridge.editing || bridge.reveal || bridge.pendingScroll) {
+  if (
+    performance.now() > h.until ||
+    bridge.mode !== 'edit' ||
+    bridge.editing ||
+    bridge.reveal ||
+    bridge.pendingScroll ||
+    passed(h.change)
+  ) {
     bridge.shownHold = null;
     return;
   }
   const moved = Math.abs(scrollY - h.lastY) > 0.5;
   h.lastY = scrollY;
   h.still = moved ? 0 : h.still + 1;
+  // A reveal's scroll is over once the page is still: a smooth scroll after it is someone else's (endRevealing).
+  if (h.change && h.still >= STILL_FRAMES) revealUntil = 0;
   const target = shownTarget(h.desc);
   const r = target && target.getBoundingClientRect();
   // Once it showed, the page scrolled with nothing on it moving (a scrollbar dragged, a search in the page, the site's
@@ -139,8 +148,9 @@ export function settleShown() {
   const now = clearTop(target);
   const clear = (h.clear = Math.max(h.clear, now));
   const top = shownTop(target, r, h.show, clear);
-  // In view, or already where the page can show it best (the end of the page, or one taller than the frame).
-  if (comfortable(r, now) || Math.abs(top - scrollY) <= 2) {
+  // In view, or already where the page can show it best (the end of the page, or one taller than the frame). What an Undo
+  // or Redo changed is in view as showChange judges it, so a section the page shifts a little is not centred again.
+  if ((h.change ? inSight(target) : comfortable(r, now)) || Math.abs(top - scrollY) <= 2) {
     h.at = r.top + scrollY;
     return;
   }
@@ -253,10 +263,78 @@ export function scrollToDesc(desc, show, waiting = false, moved = false) {
   scrollShown(target, show, matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
   return true;
 }
+/**
+ * Whether `target` shows enough of itself for a change in it to be seen: all of it, or, for one taller than half the
+ * room below the site's header, at least half that room. What shows is what the frame shows below that header (only
+ * the header itself: the room an element shown under it is given is no part of seeing it), across as well as down,
+ * and inside any box of the page that clips it (a carousel's slide scrolled aside shows nothing).
+ */
+function inSight(target) {
+  const r = target.getBoundingClientRect();
+  let { top, bottom, left, right } = r;
+  for (let a = target.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+    const style = getComputedStyle(a);
+    if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+    const b = a.getBoundingClientRect();
+    if (style.overflowX !== 'visible') [left, right] = [Math.max(left, b.left), Math.min(right, b.right)];
+    if (style.overflowY !== 'visible') [top, bottom] = [Math.max(top, b.top), Math.min(bottom, b.bottom)];
+  }
+  const covered = heldInFrame(target) ? 0 : coveredTop();
+  const seen = Math.min(bottom, innerHeight) - Math.max(top, covered);
+  const across = Math.min(right, innerWidth) - Math.max(left, 0);
+  return across > 0 && seen >= 0 && seen >= Math.min(r.height, (innerHeight - covered) / 2) - 1;
+}
+/** Whether the page has moved past the step a request for what an Undo or Redo changed is about (showChange). */
+const passed = (change) => !!change && change.rev > 0 && bridge.revision > change.rev;
+/** When the author last scrolled or clicked in the page (Date.now()). */
+let tookOverAt = 0;
+/** smoothUntil as the last reveal of what an Undo or Redo changed set it: the smooth scroll on its way is that one's. */
+let revealUntil = 0;
+/**
+ * Ends a smooth scroll the reveal of the step before started, still on its way: the page may have moved past that step
+ * (its hold let go) before this one is asked. One that has come to rest, or that the author has taken over, is over, and
+ * a scroll anything else started since (the author's own, the site's) goes on.
+ */
+export function endRevealing() {
+  if (revealUntil && revealUntil === smoothUntil) endScrolling();
+  revealUntil = 0;
+}
+/** Whether the author has scrolled or clicked in the page since `at` (Date.now()), or in the same millisecond. */
+export const tookOverSince = (at) => tookOverAt >= at;
+/**
+ * Brings what an Undo or Redo changed into view (#4060): the first of the elements `descs` names that shows decides.
+ * In sight already, the author sees the change and the page stays; otherwise it is shown, from its top when it is too
+ * tall for the frame, and kept there while the page settles as any element shown is. The selection stays as it is.
+ * False while none of them shows and one is not on the page yet (one brought back, still mounting), or while `waiting`
+ * for one; those on the page without a box (hidden at this width, in a closed disclosure) have nothing to show.
+ */
+export function showChange(descs, change, waiting = false) {
+  let missing = false;
+  for (const desc of descs) {
+    const target = shownTarget(desc);
+    if (!target) {
+      const all = findAll(desc);
+      if (!all.length || all.some((e) => getComputedStyle(e).display === 'contents')) missing = true;
+      continue;
+    }
+    if (inSight(target)) return true;
+    // Shown in place of anything else asked for: a scroll still waiting for its element would end this one's hold.
+    stopShowing();
+    stopKeeping();
+    const clear = clearTop(target);
+    bridge.shownHold = { desc, show: true, until: performance.now() + SHOWN_SETTLE_MS, still: 0, lastY: scrollY, at: null, clear, change };
+    scheduleRects();
+    scrollShown(target, true, matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+    revealUntil = smoothUntil;
+    return true;
+  }
+  return !waiting && !missing;
+}
 /** Tried again each time the page changes or is measured, until the element shows or the wait is over. */
 export function retryScroll() {
   const p = bridge.pendingScroll;
   if (!p) return;
+  if (p.change) return retryChange(p);
   if (performance.now() > p.until || bridge.mode !== 'edit') bridge.pendingScroll = null;
   else if (p.after > bridge.revision) return;
   // An item opened in the inspector, or text being edited, meanwhile: the page shows that instead.
@@ -269,6 +347,20 @@ export function retryScroll() {
   } else if (scrollToDesc(p.desc, p.show, true)) bridge.pendingScroll = null;
 }
 /**
+ * retryScroll for what an Undo or Redo changed (showChange): shown once the page has the step's revision, and never
+ * once it has moved past it, where another change (the next Undo, an edit) may have moved or taken it.
+ */
+function retryChange(p) {
+  if (performance.now() > p.until || bridge.mode !== 'edit' || passed(p.change)) bridge.pendingScroll = null;
+  else if (p.after > bridge.revision) return;
+  // An item opened in the inspector, or text being edited, meanwhile: the page shows that instead.
+  else if (bridge.reveal || bridge.editing) bridge.pendingScroll = null;
+  else if (p.after) {
+    bridge.pendingScroll = null;
+    if (!showChange(p.descs, p.change)) bridge.pendingScroll = { ...p, until: performance.now() + SCROLL_WAIT_MS, after: 0 };
+  } else if (showChange(p.descs, p.change, true)) bridge.pendingScroll = null;
+}
+/**
  * The keys that scroll the page, or move focus to what the page then scrolls to (Tab). A modifier alone (Shift as a
  * shortcut begins) moves nothing, and with Ctrl, Alt or Command held they are the editor's shortcuts.
  */
@@ -278,12 +370,18 @@ export function installScrollTo() {
   // A press on a page still scrolling to what the editor asked to show stops it where it is (issue #1109): what is
   // under the pointer stays there, so a double-click's second press lands on the word its first did.
   window.addEventListener('pointerdown', endScrolling, { capture: true, passive: true });
-  // The author's own scrolling, or a click in the page: the page stays where the author has it.
-  for (const type of ['wheel', 'touchstart', 'pointerdown']) window.addEventListener(type, stopShowing, { capture: true, passive: true });
+  // The author's own scrolling, or a click in the page: the page stays where the author has it, also for a request the
+  // editor made before it and sends after (showChange).
+  const tookOver = () => {
+    tookOverAt = Date.now();
+    revealUntil = 0;
+    stopShowing();
+  };
+  for (const type of ['wheel', 'touchstart', 'pointerdown']) window.addEventListener(type, tookOver, { capture: true, passive: true });
   window.addEventListener(
     'keydown',
     (e) => {
-      if (SCROLL_KEYS.has(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) stopShowing();
+      if (SCROLL_KEYS.has(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) tookOver();
     },
     { capture: true, passive: true }
   );

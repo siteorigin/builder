@@ -118,6 +118,7 @@ import { NEW_STUDIO, StudioLoads, studioBoard, studioSpec, swapHold } from '@sha
 import { StudioBoard } from './StudioBoard';
 import { ComponentPreviewPane } from './ComponentPreviewPane';
 import { componentPreviewShown } from '../lib/component-open';
+import { pageInSight } from '../lib/history-notice';
 import { titleOnlyPage } from '../lib/page-start';
 import { chipLeft } from '../lib/chip-place';
 import {
@@ -235,6 +236,7 @@ export function Canvas() {
   const typedText = useStore((s) => s.typedText);
   const showSelection = useStore((s) => s.showSelection);
   const showMoved = useStore((s) => s.showMoved);
+  const showChange = useStore((s) => s.showChange);
   const inspectorShown = useStore((s) => s.dockOpen && s.rightTab === 'inspect');
   const runStatus = useStore((s) => s.runStatus);
   // Write with AI, only where the AI column is (AI features on, #3385).
@@ -1873,6 +1875,43 @@ export function Canvas() {
     if (!desc) return;
     post('scrollTo', shownRevision.current >= showMoved.revision ? { desc } : { desc, revision: showMoved.revision });
   }, [showMoved]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // What an Undo or Redo changed on the page shown is brought into view, unless the first of it that shows is in sight
+  // already (#4060): the page waits for the step's revision, and leaves the selection where the author has it. Asked
+  // once, of the page as the step left it, when the frame is ready there (a page still loading, or still on its way
+  // from the page before, is asked once it arrives); one that has moved on since (another change, another page,
+  // Preview, another pick) or waited too long is not asked.
+  useEffect(() => {
+    if (!showChange) return;
+    const s = getState();
+    const { picked } = showChange;
+    const stale =
+      s.mode !== 'edit' ||
+      (s.selection ? refKey(s.selection) : null) !== (picked.selection ? refKey(picked.selection) : null) ||
+      s.layerSet !== picked.layerSet ||
+      s.slotTarget !== picked.slotTarget ||
+      s.showSelection !== picked.showSelection ||
+      s.snapshot?.workspaceKey !== showChange.workspaceKey ||
+      s.snapshot.revision !== showChange.revision ||
+      !pageInSight(s, showChange.pageId) ||
+      componentPreviewShown(s) ||
+      Date.now() - showChange.asked > HISTORY_CHANGE_MS;
+    if (stale) return void setState({ showChange: null });
+    if (!ready || !view?.route || !samePath(view.route, frameAt.current)) return;
+    setState({ showChange: null });
+    const descs = showChange.refs.map((ref) => descFor(ref)).filter((d): d is BridgeDesc => !!d);
+    if (!descs.length) return;
+    post('showChange', {
+      descs,
+      // With the selection as the editor has it: one the step let go of may reach the page just after this.
+      selected: descFor(s.selection),
+      // The step's own revision, which a page past it has moved on from; waited for only when the page is known not to
+      // have it yet (a page just loaded shows the editor's revision before its bridge hears of any).
+      revision: showChange.revision,
+      wait: shownRevision.current < showChange.revision,
+      asked: showChange.asked
+    });
+  }, [showChange, ready, frameReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * The list item open in the inspector, revealed on the page while it is edited (see lib/reveal): only while
@@ -4914,6 +4953,8 @@ const OUTLINE_FADE_MS = 150;
 const KEPT_HOLD_MS = 2000;
 /** How long the page shown must stay as it is before it is pictured for the project's next opening (#1766). */
 const KEPT_REPORT_MS = 1200;
+/** How long after an Undo or Redo was sent its change may still be brought into view, as a page still loading arrives. */
+const HISTORY_CHANGE_MS = 10_000;
 
 /** How far down the pasteboard starts under a collection layout's band (8px above it, 42px high), in screen pixels. */
 const TEMPLATE_BAND_ROOM = 50;

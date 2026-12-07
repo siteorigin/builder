@@ -23,7 +23,19 @@ import { marksOf, sameMarks, scheduleRects, sendRects } from './rects.js';
 import { clearSpacing, measureSpace, settleSpacing, showSpacing, spacingShown } from './spacing.js';
 import { clearStyle, stylePreviewMessage } from './style-preview.js';
 import { stopKeeping } from './keep-in-view.js';
-import { clearTop, comfortable, landsAt, REVISION_WAIT_MS, SCROLL_WAIT_MS, scrollToDesc, shownTarget, stopShowing } from './scroll-to.js';
+import {
+  clearTop,
+  comfortable,
+  endRevealing,
+  landsAt,
+  REVISION_WAIT_MS,
+  SCROLL_WAIT_MS,
+  scrollToDesc,
+  showChange,
+  shownTarget,
+  stopShowing,
+  tookOverSince
+} from './scroll-to.js';
 import { applyOverlaysShown } from './overlays.js';
 import { reconcileReveal, setReveal, setTyped } from './reveal.js';
 import { liveTestForm } from './forms.js';
@@ -113,9 +125,11 @@ export function installCommands() {
         if (!sameDesc(was.selected, bridge.selected)) stopReplay();
         // The page's outline is of what was selected: the editor draws the new selection's own.
         if (!sameDesc(was.selected, bridge.selected)) dropGhost();
-        // The author selected something else meanwhile: the element asked for is no longer the one to show.
-        if (bridge.pendingScroll && !sameDesc(bridge.pendingScroll.desc, bridge.selected)) bridge.pendingScroll = null;
-        if (bridge.shownHold && !sameDesc(bridge.shownHold.desc, bridge.selected)) bridge.shownHold = null;
+        // The author selected something else meanwhile: the element asked for is no longer the one to show. What an Undo
+        // or Redo changed (showChange) is shown whatever is selected, until the author selects something else.
+        const kept = (p) => (p.change ? sameDesc(p.change.selected, bridge.selected) : sameDesc(p.desc, bridge.selected));
+        if (bridge.pendingScroll && !kept(bridge.pendingScroll)) bridge.pendingScroll = null;
+        if (bridge.shownHold && !kept(bridge.shownHold)) bridge.shownHold = null;
         if (m.payload.hovered !== undefined) bridge.hovered = m.payload.hovered;
         bridge.trackedSlots = Array.isArray(m.payload.slots)
           ? m.payload.slots.filter((d) => d && typeof d.slot === 'string').slice(0, 50)
@@ -174,6 +188,32 @@ export function installCommands() {
         if (wanted && after > bridge.revision) bridge.pendingScroll = { desc, show, until: performance.now() + REVISION_WAIT_MS, after };
         else if (!scrollToDesc(desc, show) && wanted)
           bridge.pendingScroll = { desc, show, until: performance.now() + SCROLL_WAIT_MS, after: 0 };
+        break;
+      }
+      case 'showChange': {
+        // What an Undo or Redo changed, to bring into view unless the first of it that shows is in sight (#4060): asked
+        // about a page this frame has since left, it is not this page's change.
+        if (leftBehind(m)) break;
+        const descs = (Array.isArray(m.payload.descs) ? m.payload.descs : [])
+          .filter((d) => d && typeof d.ctx === 'string' && typeof d.node === 'string')
+          .slice(0, 20);
+        const rev = Number.isSafeInteger(m.payload.revision) ? m.payload.revision : 0;
+        const asked = Number.isFinite(m.payload.asked) ? m.payload.asked : 0;
+        // Not while the page is previewed, edited in place or showing an item from the inspector; not once the page has
+        // moved past the step (another change may have moved or taken what it changed); and not once the author has
+        // scrolled or clicked in the page since the step was asked for, which has the last word. Any scroll on its way
+        // then goes on: this request has nothing to say about it.
+        if (bridge.mode !== 'edit' || bridge.editing || bridge.reveal || !descs.length) break;
+        if ((rev && bridge.revision > rev) || (asked && tookOverSince(asked))) break;
+        // What was shown for the step before goes no further, a smooth scroll to it included: this one replaces it.
+        if (bridge.shownHold?.change || bridge.pendingScroll?.change) stopShowing();
+        endRevealing();
+        // Under the selection the editor has, which may reach the page just after this (one the step let go of).
+        const change = { selected: 'selected' in m.payload ? (m.payload.selected ?? null) : bridge.selected, rev };
+        // One about a revision the page is known not to have yet waits for it.
+        if (m.payload.wait === true && rev > bridge.revision)
+          bridge.pendingScroll = { descs, change, until: performance.now() + REVISION_WAIT_MS, after: rev };
+        else if (!showChange(descs, change)) bridge.pendingScroll = { descs, change, until: performance.now() + SCROLL_WAIT_MS, after: 0 };
         break;
       }
       case 'navigate': {

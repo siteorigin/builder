@@ -125,6 +125,7 @@ import type { HostingRunView } from './lib/hosting-run';
 import type { PublishFocus } from './lib/publish-readiness';
 import { notePlace, type PagePlaces } from './lib/page-place';
 import { changedPages, historyNotice, pageInSight } from './lib/history-notice';
+import { historyChangeRefs, SITE_DOC } from './lib/history-change';
 import { templateOwner, type TemplateMode } from '@shared/template-view';
 import type { DefinitionMode } from '@shared/studio';
 import type { ChatFocusRequest } from './lib/page-start';
@@ -738,6 +739,21 @@ export interface State {
    * is the same, so nothing else asks the page or the tree to scroll to it.
    */
   showMoved: { ref: ElementRef; revision: number; dir: -1 | 1 } | null;
+  /**
+   * The elements an Undo or Redo just changed on the page the canvas shows (#4060, lib/history-change), to be brought
+   * into view once the page has the step's `revision`, unless the first that shows is in sight already. `asked` is
+   * when the step was sent (Date.now()): the author scrolling the page since keeps it where it is. `picked` is what was
+   * selected once the step showed: another pick before the canvas asks the page has the last word. Taken once by the
+   * canvas.
+   */
+  showChange: {
+    workspaceKey: string;
+    pageId: string;
+    revision: number;
+    refs: ElementRef[];
+    asked: number;
+    picked: Pick<State, 'selection' | 'layerSet' | 'slotTarget' | 'showSelection'>;
+  } | null;
   /** Bumped when the personal component library changes (#372), so Insert lists it again. */
   libraryVersion: number;
   pendingSave: number;
@@ -1078,6 +1094,7 @@ const live = create<State>((set) => ({
   typedText: null,
   showSelection: 0,
   showMoved: null,
+  showChange: null,
   libraryVersion: 0,
   pendingSave: 0,
   modal: null,
@@ -1968,17 +1985,20 @@ function sendHistory(
   // An Undo of a deletion made here selects what it brings back (#4199); a Redo of one lets it go, as any change does.
   if (action === 'undo')
     followRestore(before, confirmed?.entryId ?? expected?.entryId ?? (before ? historyEntryFor('undo', before) : undefined), run);
+  const sentFrom = placeSent();
   historyBusy = true;
   historyQueue ??= [];
   void run.then(
     (r) => {
       if (expected && r?.error?.code === 'STALE_REVISION') return;
       if (r && !r.ok && r.error) toast(r.error.message, 'error');
-      else if (r?.ok && before)
+      else if (r?.ok && before) {
         void noticeElsewhere(action, r, before).then((said) => {
           if (!said && confirmed && getState().snapshot?.workspaceKey === confirmed.workspaceKey)
             historyToast(`Undid “${confirmed.label}”.`);
         });
+        void showHistoryChange(r, before, sentFrom);
+      }
     },
     (e: unknown) => toast(errorText(e), 'error')
   );
@@ -2131,6 +2151,65 @@ async function noticeElsewhere(action: 'undo' | 'redo', r: ApplyResult, before: 
     show && { opening, pageId: show.pageId }
   );
   return true;
+}
+
+/** The page the canvas showed, what was selected, and when, as an Undo or Redo was sent (showHistoryChange). */
+interface SentFrom {
+  pageId: string | null;
+  selection: ElementRef | null;
+  layerSet: LayerSet | null;
+  slotTarget: SlotTarget | null;
+  showSelection: number;
+  /** Date.now(): the page's own scrolling since then has the last word (the bridge's showChange). */
+  at: number;
+}
+const placeSent = (): SentFrom => {
+  const s = getState();
+  return {
+    pageId: s.pageId,
+    selection: s.selection,
+    layerSet: s.layerSet,
+    slotTarget: s.slotTarget,
+    showSelection: s.showSelection,
+    at: Date.now()
+  };
+};
+
+/**
+ * Whether the author has picked something else since `sent`: another element, layers or slot, or nothing in place of
+ * an element still there. One the step itself took away (its selection let go as the change showed) is no pick.
+ */
+function pickedSince(s: State, sent: SentFrom, state: ProjectState): boolean {
+  // Layers asked to show the selection, also the one selected already.
+  if (s.showSelection !== sent.showSelection) return true;
+  // The same element leading other layers picked with it, or alone now, is another pick too.
+  if (s.selection) return !sent.selection || refKey(s.selection) !== refKey(sent.selection) || s.layerSet !== sent.layerSet;
+  if (sent.selection && refExists(state, sent.selection)) return true;
+  return (!!s.layerSet && s.layerSet !== sent.layerSet) || (!!s.slotTarget && s.slotTarget !== sent.slotTarget);
+}
+
+/**
+ * Brings what an Undo or Redo changed on the page the canvas shows into view (#4060), as the step shows: on a long page
+ * a change out of sight would look like nothing happened. Asked only while the canvas shows that page, as `sent`
+ * found it, with nothing in front of it, and only of the step alone: nothing else saved with it or since, which the
+ * elements would be read off too. The author picking something else meanwhile has the last word, and so does what a
+ * step selected itself (an Undo of a delete, #4199), which the canvas shows as any selection. A change on a page out of
+ * sight is said by its notice (noticeElsewhere).
+ */
+async function showHistoryChange(r: ApplyResult, before: ProjectSnapshot, sent: SentFrom): Promise<void> {
+  const { pageId } = sent;
+  const opening = before.workspaceKey;
+  if (!pageId || r.revision !== before.revision + 1) return;
+  if (!changedPages(r.changed).includes(pageId) && !r.changed?.includes(SITE_DOC)) return;
+  if (!(await shownAt(r.revision, opening))) return;
+  const s = getState();
+  const snap = s.snapshot;
+  if (snap?.workspaceKey !== opening || snap.revision !== r.revision || s.mode !== 'edit') return;
+  if (s.pageId !== pageId || !pageInSight(s, pageId) || pickedSince(s, sent, snap.state)) return;
+  const refs = historyChangeRefs(before.state, snap.state, pageId, r.changed);
+  if (!refs.length) return;
+  const picked = { selection: s.selection, layerSet: s.layerSet, slotTarget: s.slotTarget, showSelection: s.showSelection };
+  setState({ showChange: { workspaceKey: opening, pageId, revision: r.revision, refs, asked: sent.at, picked } });
 }
 
 /** The page the latest History notice offers to show, until it is shown. */
@@ -3723,6 +3802,7 @@ export function undoAction(r: { entryId?: string; revision: number; workspaceKey
     undoes: { entryId, workspaceKey, revision: r.revision },
     run: () => {
       const before = getState().snapshot;
+      const sentFrom = placeSent();
       const run = trackHistory(() => api.project.undoEntry(entryId, workspaceKey));
       // A deletion's notice brings back what it took selected (#4199), as Undo does.
       if (before?.workspaceKey === workspaceKey) followRestore(before, entryId, run);
@@ -3731,8 +3811,10 @@ export function undoAction(r: { entryId?: string; revision: number; workspaceKey
           if (!res.ok)
             toast(res.error?.message ?? 'That change could not be undone.', 'error', res.error?.code === 'CONFLICT' ? history : undefined);
           // Its notice has gone with the click: one on another page by now says where it was undone (#903).
-          else if (before?.workspaceKey === workspaceKey)
+          else if (before?.workspaceKey === workspaceKey) {
             void noticeElsewhere('undo', res, before, before.history?.entries.find((e) => e.id === entryId)?.label);
+            void showHistoryChange(res, before, sentFrom);
+          }
         },
         () => toast('That change could not be undone.', 'error', history)
       );
