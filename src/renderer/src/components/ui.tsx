@@ -2928,6 +2928,11 @@ function DraftField({
       mark(text !== value);
       composing.current = (e.nativeEvent as InputEvent).isComposing === true;
       if (!composing.current) scheduleAutosave();
+      // A suggestion chosen from the field's list (`list`) is a whole answer: it is saved as it is picked, not on a second Enter.
+      if (list && (e.nativeEvent as InputEvent).inputType === 'insertReplacementText') {
+        const input = e.target;
+        setTimeout(() => input.blur(), 0);
+      }
       if (tooLongRef.current) stash(text, startedAt.current);
       else if (kept.current) stash(text, startedAt.current, 'check');
       onLive?.(text);
