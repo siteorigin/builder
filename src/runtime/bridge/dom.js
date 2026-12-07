@@ -388,14 +388,17 @@ function boxHost(el) {
   while (p && getComputedStyle(p).display === 'contents') p = p.parentElement;
   return p;
 }
+/** How many siblings flowNeighbour looks through at each level: a long run of empty ones (copies of an empty part) is
+ *  not searched to its end for every copy on every frame. */
+const NEIGHBOUR_LOOK = 50;
 /** The box beside `el` in the flow of `host`, before it (`dir` -1) or after it (1): the nearest sibling with a box that
  *  is not taken out of the flow, through the wrappers around `el` that are laid out as their children. */
 function flowNeighbour(el, host, dir) {
   for (let n = el; n && n !== host; n = n.parentElement)
     for (
-      let s = dir < 0 ? n.previousElementSibling : n.nextElementSibling;
-      s;
-      s = dir < 0 ? s.previousElementSibling : s.nextElementSibling
+      let s = dir < 0 ? n.previousElementSibling : n.nextElementSibling, k = 0;
+      s && k < NEIGHBOUR_LOOK;
+      s = dir < 0 ? s.previousElementSibling : s.nextElementSibling, k++
     ) {
       const position = getComputedStyle(s).position;
       if (position === 'absolute' || position === 'fixed') continue;
