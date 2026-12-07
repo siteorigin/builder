@@ -209,6 +209,7 @@ function showStyle(id, seq, m) {
     typeof m.important !== 'boolean' ||
     typeof m.cls !== 'string' ||
     !STYLE_CLASS.test(m.cls) ||
+    (m.rule !== undefined && m.rule !== null && (typeof m.rule !== 'string' || !SPACING_MEDIA.test(m.rule))) ||
     !fits ||
     !desc ||
     typeof desc.ctx !== 'string' ||
@@ -228,6 +229,7 @@ function showStyle(id, seq, m) {
     times,
     important: m.important,
     cls: m.cls,
+    rule: m.rule,
     media,
     el,
     until: null,
@@ -248,6 +250,63 @@ function showStyle(id, seq, m) {
  */
 const holdOf = (p) =>
   ['', '::before', '::after'].map((pseudo) => `${markOf(p)}:not(#so-sp-hold):not(#so-sp-hold):not(#so-sp-hold)${pseudo}`).join(', ');
+/**
+ * The site's stylesheet's rules, by where they are (a size's query, or none for All sizes) and their selector, read once
+ * per stylesheet: the page's next update of it is a stylesheet of its own, read afresh.
+ */
+const siteIndexes = new WeakMap();
+function siteIndex(sheet) {
+  let index = siteIndexes.get(sheet);
+  if (index) return index;
+  index = new Map();
+  const add = (where, rule) => {
+    const key = `${where}|${rule.selectorText}`;
+    const list = index.get(key);
+    list ? list.push(rule) : index.set(key, [rule]);
+  };
+  for (const rule of sheet.cssRules) {
+    if (rule instanceof CSSStyleRule) add('', rule);
+    else if (rule instanceof CSSMediaRule) for (const r of rule.cssRules) if (r instanceof CSSStyleRule) add(rule.media.mediaText, r);
+  }
+  siteIndexes.set(sheet, index);
+  return index;
+}
+/** A declaration as a stylesheet gives it back once parsed, to compare with what the site's stylesheet holds. */
+let scratch = null;
+function parsed(prop, value) {
+  scratch ??= document.createElement('div').style;
+  scratch.cssText = '';
+  scratch.setProperty(prop, value);
+  return scratch.getPropertyValue(prop);
+}
+/**
+ * Whether the page has the pick's save: the site's stylesheet holds its rule (the class as many times, where the size
+ * says) with the pick's declarations, as important, and every element the pick shows on carries that class. Null where
+ * the stylesheet cannot be read, or the pick never said where its rule is: then the page is read with and without it.
+ */
+function savedHas(p, els) {
+  if (p.rule === undefined) return null;
+  const site = [...document.querySelectorAll(SITE_SHEET)].pop();
+  let index = null;
+  try {
+    index = site && site.sheet ? siteIndex(site.sheet) : null;
+  } catch {
+    index = null;
+  }
+  if (!index) return null;
+  if (!els.every((el) => el.classList.contains(p.cls))) return false;
+  const rules = index.get(`${p.rule === null ? '' : matchMedia(p.rule).media}|${`.${p.cls}`.repeat(p.times)}`);
+  if (!rules) return false;
+  return p.decls.every(([prop, value]) => {
+    // The last of the rules that writes it, as the page takes it.
+    const rule = rules.findLast((r) => r.style.getPropertyValue(prop) !== '');
+    return (
+      !!rule &&
+      rule.style.getPropertyValue(prop) === parsed(prop, value) &&
+      (rule.style.getPropertyPriority(prop) === 'important') === p.important
+    );
+  });
+}
 /**
  * Hand a pick over to its save: once the page has the revision the save made, the pick steps aside as soon as its
  * elements show the same without it, read with their transitions held within one task, so the page never paints
@@ -275,6 +334,13 @@ function settleStyle(id) {
       });
     // Elements being replaced (a re-render): wait for the ones that take their place, rather than compare nothing.
     if (!els.length) {
+      p.raf = requestAnimationFrame(() => settleStyle(id));
+      return;
+    }
+    // The save is on the page as the pick shows it: it steps aside with nothing to change. Not yet: kept.
+    const saved = savedHas(p, els);
+    if (saved !== null) {
+      if (saved) return clearStyle(id);
       p.raf = requestAnimationFrame(() => settleStyle(id));
       return;
     }

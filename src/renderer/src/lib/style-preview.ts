@@ -116,6 +116,8 @@ export interface StyleShow {
   important: boolean;
   /** The class it names: an element that carries another placement style's class may take that one's rule instead. */
   cls: string;
+  /** Where the site's stylesheet keeps the saved rule: the query of the size it is for, null for All sizes. */
+  rule: string | null;
 }
 
 /** A declaration's property and value, split as `styleToCss` writes it ("color: var(--so-color-accent)"). */
@@ -309,7 +311,8 @@ export function stylePreview(p: StylePick): StyleShow | null {
     base: base as Array<[string, string]>,
     times: t.times,
     important: t.important,
-    cls: t.cls
+    cls: t.cls,
+    rule: p.scope === 'base' ? null : MEDIA_QUERIES[p.scope as keyof typeof MEDIA_QUERIES]
   };
 }
 

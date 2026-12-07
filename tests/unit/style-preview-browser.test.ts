@@ -17,7 +17,7 @@ body{margin:0;font:16px/20px sans-serif;color:rgb(0, 0, 0)}
 .so-part--motion.so-part--motion.so-part--motion{transition-property:color !important;transition-duration:2s !important}
 </style><style id="site" data-vite-dev-id="/site/src/lib/siteorigin/styles/site.css"></style><style id="global"></style></head><body>
 <div style="display:contents" data-so-ctx="page:p" data-so-node="hero" data-so-code="true">
-  <section id="root" class="so-code-root"><h1 id="h" class="hero__heading so-part--heading">Hi</h1><h2 id="marked" data-so-part="heading">Marked</h2><p id="p" class="so-part--lede" style="color: rgb(9, 9, 9)">Lede</p><a id="two" class="so-part--link so-part--linkCurrent">Here</a><a id="one" class="so-part--link">There</a><span id="slow" class="slow so-part--slow">Slow</span><span id="motion" class="so-part--motion">Motion</span><b id="both" class="so-part--both so-o-hero-root">Both</b><i id="card-a" class="so-part--card so-oi-aaaa">A</i><i id="card-b" class="so-part--card so-oi-bbbb">B</i></section>
+  <section id="root" class="so-code-root"><h1 id="h" class="hero__heading so-part--heading so-o-hero-heading">Hi</h1><h2 id="marked" data-so-part="heading">Marked</h2><p id="p" class="so-part--lede" style="color: rgb(9, 9, 9)">Lede</p><a id="two" class="so-part--link so-part--linkCurrent">Here</a><a id="one" class="so-part--link">There</a><span id="slow" class="slow so-part--slow">Slow</span><span id="motion" class="so-part--motion">Motion</span><b id="both" class="so-part--both so-o-hero-root">Both</b><i id="card-a" class="so-part--card so-oi-aaaa">A</i><i id="card-b" class="so-part--card so-oi-bbbb">B</i></section>
 </div>
 <div id="outer" style="--_so-translate-y: 30px"><div id="box" class="so-n-box" data-so-ctx="page:p" data-so-node="box">Box</div></div>
 <div id="wrap" class="so-n-wrap" data-so-ctx="page:p" data-so-node="wrap"><div id="kid" class="so-n-kid" data-so-ctx="page:p" data-so-node="kid">Kid</div></div>
@@ -72,7 +72,7 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
     inFrame<number>(`return doc.querySelectorAll('style[data-so-style-preview]').length + doc.querySelectorAll('[data-so-sp]').length;`);
   /** A code part's pick, as strong as its saved override (three classes, important). */
   const show = (id: string, seq: number, p: string, decls: Array<[string, string]>, media = WIDE) =>
-    send('stylePreview', { id, seq, desc: part(p), decls, base: [], times: 3, important: true, cls: `so-o-hero-${p}`, media });
+    send('stylePreview', { id, seq, desc: part(p), decls, base: [], times: 3, important: true, cls: `so-o-hero-${p}`, rule: null, media });
   /** A page element's pick, as strong as its saved rule (its one class). */
   const showOwn = (id: string, seq: number, node: string, decls: Array<[string, string]>, more: object = {}) =>
     send('stylePreview', {
@@ -84,6 +84,7 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
       times: 1,
       important: false,
       cls: `so-n-${node}`,
+      rule: null,
       media: WIDE,
       ...more
     });
@@ -115,7 +116,7 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
     expect(await css('h', 'color')).toBe('rgb(0, 0, 255)');
     expect(await shown()).toBe(2);
     await inFrame(
-      `doc.getElementById('site').textContent = '.so-part--heading.so-part--heading.so-part--heading{color:var(--so-color-accent) !important}';`
+      `doc.getElementById('site').textContent = '.so-o-hero-heading.so-o-hero-heading.so-o-hero-heading{color:var(--so-color-accent) !important}';`
     );
     await settle();
     expect(await shown()).toBe(0);
@@ -213,22 +214,57 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
   });
 
   it('hands a pick over only once its save shows with the other picks shown too, not just without them', async () => {
-    await inFrame(`doc.getElementById('site').textContent = '.so-n-wrap{width:300px}';`);
-    // A child picked as wide as its parent is, then the parent picked wider: the child, filling it, would follow.
-    await showOwn('k', 1, 'kid', [['width', '300px']]);
-    await showOwn('w', 1, 'wrap', [['width', '400px']]);
-    await send('stylePreview', { id: 'k', seq: 1, handoff: revision + 1 });
+    // Read from the site's stylesheet, and (for a pick that does not say where its rule is) from the page itself.
+    for (const [n, rule] of [
+      [1, null],
+      [2, undefined]
+    ] as const) {
+      await inFrame(`doc.getElementById('site').textContent = '.so-n-wrap{width:300px}';`);
+      // A child picked as wide as its parent is, then the parent picked wider: the child, filling it, would follow.
+      await showOwn('k', n, 'kid', [['width', '300px']], { rule });
+      await showOwn('w', n, 'wrap', [['width', '400px']], { rule });
+      await send('stylePreview', { id: 'k', seq: n, handoff: revision + n });
+      await send('revision', { revision: revision + n });
+      await settle();
+      // The child's save is not on the page yet: it keeps its width rather than grow with the parent's pick.
+      expect(await css('kid', 'width'), String(rule)).toBe('300px');
+      expect(await shown(), String(rule)).toBe(4);
+      await inFrame(`doc.getElementById('site').textContent = '.so-n-wrap{width:300px} .so-n-kid{width:300px}';`);
+      await settle();
+      expect(await shown(), String(rule)).toBe(2);
+      expect(await css('kid', 'width'), String(rule)).toBe('300px');
+      await send('stylePreview', { id: 'w', seq: n, clear: true });
+      expect(await shown(), String(rule)).toBe(0);
+    }
+  });
+
+  it('hands a pick over once the site’s stylesheet has its rule where its size keeps it, on an element that takes it', async () => {
+    // A rule for the desktop width alone, which the site's stylesheet keeps inside that width's query.
+    await showOwn('a', 1, 'box', [['padding-block-start', '20px']], { rule: WIDE });
+    await send('stylePreview', { id: 'a', seq: 1, handoff: revision + 1 });
     await send('revision', { revision: revision + 1 });
-    await settle();
-    // The child's save is not on the page yet: it keeps its width rather than grow with the parent's pick.
-    expect(await css('kid', 'width')).toBe('300px');
-    expect(await shown()).toBe(4);
-    await inFrame(`doc.getElementById('site').textContent = '.so-n-wrap{width:300px} .so-n-kid{width:300px}';`);
+    // The same declaration for All sizes is not the save's rule.
+    await inFrame(`doc.getElementById('site').textContent = '.so-n-box{padding-block-start:20px}';`);
     await settle();
     expect(await shown()).toBe(2);
-    expect(await css('kid', 'width')).toBe('300px');
-    await send('stylePreview', { id: 'w', seq: 1, clear: true });
+    await inFrame(`doc.getElementById('site').textContent = '@media ${WIDE} { .so-n-box{padding-block-start:20px} }';`);
+    await settle();
     expect(await shown()).toBe(0);
+    // A part's first style: the site's stylesheet has the rule before the page gives the part its class. Kept until it does.
+    await show('b', 1, 'lede', [['color', 'rgb(255, 0, 0)']]);
+    await send('stylePreview', { id: 'b', seq: 1, handoff: revision + 2 });
+    await send('revision', { revision: revision + 2 });
+    await inFrame(
+      `doc.getElementById('site').textContent = '.so-o-hero-lede.so-o-hero-lede.so-o-hero-lede{color:rgb(255, 0, 0) !important}';`
+    );
+    await settle();
+    expect(await shown()).toBe(2);
+    expect(await css('p', 'color')).toBe('rgb(255, 0, 0)');
+    await inFrame(`doc.getElementById('p').classList.add('so-o-hero-lede');`);
+    await settle();
+    expect(await shown()).toBe(0);
+    expect(await css('p', 'color')).toBe('rgb(255, 0, 0)');
+    await inFrame(`doc.getElementById('p').classList.remove('so-o-hero-lede');`);
   });
 
   it('starts a shift’s other axis at zero beneath every rule, as the saved stylesheet does', async () => {

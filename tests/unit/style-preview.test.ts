@@ -305,6 +305,8 @@ describe('style preview: the box’s layout, spacing, size and resting transform
     for (const [label, st, own, nodeId, partId, property, value, scope] of cases) {
       const show = stylePreview({ ...pick(st, own, nodeId), partId, property, value, scope });
       expect(show, `${label}: ${property}`).not.toBeNull();
+      // Where the page finds the saved rule to hand over to: the size's query, or none for All sizes.
+      expect(show!.rule, label).toBe(at(scope));
       const saved = applyOperations(st, [
         { type: 'node.setStyle', owner: own, nodeId, ...(partId ? { partId } : {}), scope, property, value }
       ]).state;
@@ -450,7 +452,7 @@ describe('style preview: handed to its save', () => {
   const decls: Array<[string, string]> = [['color', 'red']];
   /** A pick as stylePreview gives one, of a part's styles. */
   const on = (r: typeof ref | null, d: Array<[string, string]> = decls): StyleShow | null =>
-    r && { ref: r, target: `page:p/h/${r.partId}`, decls: d, base: [], times: 3, important: true, cls: `so-o-h-${r.partId}` };
+    r && { ref: r, target: `page:p/h/${r.partId}`, decls: d, base: [], times: 3, important: true, cls: `so-o-h-${r.partId}`, rule: null };
 
   it('hands the pick to the revision its save made, and ends it when the save is refused or fails', async () => {
     const { calls } = sink();
