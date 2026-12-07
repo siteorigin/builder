@@ -222,8 +222,7 @@ function FramePicker({ rec }: { rec: CanvasRecordingState }) {
             {playing ? <Pause /> : <Play />}
           </button>
           <span className="frame-position">
-            Frame {current + 1} of {count}
-            <span className="frame-time">{secondsLabel(at)}</span>
+            Frame {current + 1} of {count} <span className="frame-time">at {secondsLabel(at)}</span>
           </span>
           <span className="grow" />
           <button type="button" className="btn btn-sm" aria-pressed={picked} aria-keyshortcuts="Enter" onClick={() => toggle(current)}>
