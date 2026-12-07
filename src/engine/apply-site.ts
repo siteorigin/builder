@@ -69,7 +69,7 @@ import { own } from './apply-helpers';
 // Tokens and site
 // ---------------------------------------------------------------------------
 
-function assertNoTokenCycles(state: ProjectState) {
+export function assertNoTokenCycles(state: ProjectState) {
   if (findTokenCycleIn(state, 'light')) fail('That change would make site styles refer to each other in a loop.');
   const dark = findTokenCycleIn(state, 'dark');
   if (dark)
@@ -186,6 +186,8 @@ function madeDarkPalette(state: ProjectState) {
 export function tokenResetAll(state: ProjectState): OpResult {
   for (const t of getTheme(state.site.themeId).tokens) delete state.tokens.overrides[t.id];
   delete state.tokens.motion;
+  // The theme's own values are the look now, not a variation's.
+  delete state.tokens.variation;
   if (state.tokens.darkOverrides && !state.tokens.darkPending) state.tokens.darkOverrides = madeDarkPalette(state);
   assertNoTokenCycles(state);
   return {};

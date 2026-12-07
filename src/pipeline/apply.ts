@@ -128,6 +128,7 @@ import {
   tokenRemove,
   tokenReplace,
   tokenResetAll,
+  assertNoTokenCycles,
   tokenSet,
   tokenSetColorScheme,
   tokenSetDark,
@@ -561,6 +562,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'theme.applyVariation': {
       const pack = getTheme(state.site.themeId);
       applyVariation(state, pack, op.variationId);
+      // The theme's own value of a token a variation set can link to a style that now links back.
+      assertNoTokenCycles(state);
       return {};
     }
     case 'pattern.insert':

@@ -13,6 +13,7 @@ import { kitMedia } from '@pipeline/site-kits';
 import { carryOver } from '@engine/redesign';
 import { layoutNote } from '../../src/renderer/src/lib/theme-content';
 import { validateState } from '@pipeline/validate';
+import { generateTokensCss } from '@generator/tokens';
 import { restorePacks } from './fixtures/packs';
 
 const CONTENT: ThemeContent = {
@@ -407,6 +408,46 @@ describe('style variations, one after another', () => {
     expect(s.tokens.overrides['color.surface']).toBe('#fafaf5');
     expect(Object.hasOwn(s.tokens.overrides, 'color.brand')).toBe(false);
     expect(s.tokens.overrides['space.section']).toBe('6rem');
+  });
+});
+
+describe('the variation a site’s styles start from (#4064)', () => {
+  it('is recorded with the values it gave, by Site styles and by New project, and changes nothing in the exported CSS', () => {
+    const applied = applyOperations(blank(), [{ type: 'theme.applyVariation', variationId: 'ink' }]).state;
+    expect(applied.tokens.variation).toEqual({ id: 'ink', name: 'Ink', tokens: { 'color.brand': '#112233' } });
+    const created = createStarterState('blank', 'Kowhai Studio', false, 'foundation', 'ink');
+    expect(created.tokens.variation).toEqual(applied.tokens.variation);
+    const bare = structuredClone(applied);
+    delete bare.tokens.variation;
+    expect(generateTokensCss(applied)).toBe(generateTokensCss(bare));
+  });
+
+  it('a kit’s own variation is the one its site starts from', () => {
+    expect(createStarterState('mini', 'Kowhai Studio', false, 'foundation').tokens.variation?.id).toBe('ink');
+  });
+
+  it('goes back to the theme’s own look with a null variation, keeping the site’s other changes', () => {
+    let s = blank();
+    s.tokens.overrides['space.section'] = '6rem';
+    s = applyOperations(s, [{ type: 'theme.applyVariation', variationId: 'ink' }]).state;
+    s = applyOperations(s, [{ type: 'theme.applyVariation', variationId: null }]).state;
+    expect(Object.hasOwn(s.tokens.overrides, 'color.brand')).toBe(false);
+    expect(s.tokens.variation).toBeUndefined();
+    expect(s.tokens.overrides['space.section']).toBe('6rem');
+  });
+
+  it('puts back the tokens of a recorded variation the theme no longer offers', () => {
+    const s = blank();
+    s.tokens.overrides['color.accent'] = '#445566';
+    s.tokens.variation = { id: 'retired', name: 'Retired', tokens: { 'color.accent': '#445566' } };
+    const r = applyOperations(s, [{ type: 'theme.applyVariation', variationId: 'paper' }]).state;
+    expect(Object.hasOwn(r.tokens.overrides, 'color.accent')).toBe(false);
+    expect(r.tokens.variation?.id).toBe('paper');
+  });
+
+  it('is gone once every style is reset to the theme', () => {
+    const s = applyOperations(blank(), [{ type: 'theme.applyVariation', variationId: 'ink' }]).state;
+    expect(applyOperations(s, [{ type: 'token.resetAll' }]).state.tokens.variation).toBeUndefined();
   });
 });
 

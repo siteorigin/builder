@@ -1526,6 +1526,13 @@ export interface TokensDoc {
    * section and container shows only the entrance it or its design chooses.
    */
   motion?: SiteMotion;
+  /**
+   * The theme style variation the site's styles were last set from (theme.applyVariation, or New project): its ID and name,
+   * and the values it gave, which are also in `overrides`. Site styles counts the site's changes from these values, not
+   * the theme's, so a variation's own values are never shown as the author's edits. Absent: the site starts from its
+   * theme's own look. Removed by token.resetAll and a switch of theme.
+   */
+  variation?: { id: string; name: string; tokens: Record<string, TokenValue> };
 }
 
 // ---------------------------------------------------------------------------
