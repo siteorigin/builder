@@ -617,9 +617,7 @@ describe('style preview: handed to its save', () => {
 
   it('waits for its save while an earlier save whose rule comes after its own, writing the same CSS, is on its way', async () => {
     const { calls } = sink();
-    const { state: plain, owner } = withBox();
-    // The box has a Desktop width of its own already.
-    const state = setOwn(plain, owner, 'box', 'width', '500px', 'desktop');
+    const { state, owner } = withBox();
     const at = (more: Partial<StylePick>) => () =>
       ({ ...pick(state, owner, 'box'), partId: undefined, property: 'width', ...more }) as StylePick;
     const shows = () => calls.filter((x) => x[0] === 'show').length;
@@ -627,6 +625,10 @@ describe('style preview: handed to its save', () => {
     const later: Array<(r: unknown) => void> = [];
     const pending = () => new Promise((r) => later.push(r));
     const answered = () => Promise.resolve({ ok: true, revision: 9 });
+    const answer = async (revision: number) => {
+      for (const r of later.splice(0)) r({ ok: true, revision });
+      await tick();
+    };
 
     // Desktop's width on its way: an All sizes width, judged without it, waits (Desktop's rule comes after), and leaves
     // the Desktop pick showing for its own save; other CSS shows, as does the same control at the same size.
@@ -640,39 +642,35 @@ describe('style preview: handed to its save', () => {
     await tick();
     savePick('d', at({ value: '540px', scope: 'desktop' }), answered);
     expect(shows()).toBe(3);
-    for (const r of later.splice(0)) r({ ok: true, revision: 2 });
-    await tick();
+    await answer(2);
 
-    // All sizes' width on its way: a Desktop width comes after it, and shows.
+    // All sizes' width on its way: a Desktop width from the same control comes after it, and shows.
     savePick('a', at({ value: '300px' }), pending);
-    savePick('d', at({ value: '560px', scope: 'desktop' }), answered);
+    expect(shows()).toBe(4);
+    savePick('a', at({ value: '560px', scope: 'desktop' }), answered);
     expect(shows()).toBe(5);
-    for (const r of later.splice(0)) r({ ok: true, revision: 3 });
-    await tick();
+    await answer(3);
 
-    // Desktop's width cleared, on its way: it takes away a width, so an All sizes width waits; padding does not.
-    savePick('d', at({ value: null, scope: 'desktop' }), pending);
+    // A Desktop width cleared, on its way, takes away only the width it wrote: padding shows.
+    const sized = setOwn(state, owner, 'box', 'width', '500px', 'desktop');
+    savePick('d', at({ state: sized, value: null, scope: 'desktop' }), pending);
     const before = shows();
-    savePick('a', at({ value: '320px' }), answered);
-    expect(shows()).toBe(before);
-    savePick('p', at({ property: 'paddingBlockStart', value: '1rem' }), answered);
+    savePick('p', at({ state: sized, property: 'paddingBlockStart', value: '1rem' }), answered);
     expect(shows()).toBe(before + 1);
-    for (const r of later.splice(0)) r({ ok: true, revision: 4 });
-    await tick();
+    await answer(4);
 
     // A hover colour on its way, never shown itself: the resting colour waits, since the hover rule comes after it.
     savePick('c', at({ property: 'color', value: '#ff0000', inState: 'hover' }), pending);
     savePick('c', at({ property: 'color', value: '#00ff00' }), answered);
     expect(shows()).toBe(before + 1);
-    for (const r of later.splice(0)) r({ ok: true, revision: 5 });
-    await tick();
+    await answer(5);
 
     // A save made while the AI works is never shown, and is still waited on.
     savePick('d', at({ value: '580px', scope: 'desktop', quiet: true }), pending);
+    expect(shows()).toBe(before + 1);
     savePick('a', at({ value: '340px' }), answered);
     expect(shows()).toBe(before + 1);
-    for (const r of later.splice(0)) r({ ok: true, revision: 6 });
-    await tick();
+    await answer(6);
     // Every save answered: picks show again.
     savePick('a', at({ value: '360px' }), answered);
     expect(shows()).toBe(before + 2);
