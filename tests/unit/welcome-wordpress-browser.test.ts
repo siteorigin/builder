@@ -282,8 +282,8 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
   const fromWebsite = () => page.getByRole('dialog', { name: 'New project from a website' });
 
   it('offers Start from a website folder, which chooses a folder and opens New project from a website for it, as a drop does (#4562)', async () => {
-    const start = page.getByRole('button', { name: /Start from a website folder/ });
-    expect((await start.innerText()).replace(/\s+/g, ' ')).toContain('index.html');
+    const start = page.getByRole('button', { name: /Website folder/ });
+    expect((await start.innerText()).replace(/\s+/g, ' ')).toContain('plain HTML site');
     await start.click();
     await expect.poll(() => calls('chooseWebsiteFolder')).toHaveLength(1);
     expect(await start.isDisabled()).toBe(true);
