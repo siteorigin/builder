@@ -1438,9 +1438,6 @@ export class ProjectLifecycle {
     dirArg: string | undefined,
     opts: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean }
   ): Promise<OpenResult> {
-    // Chosen from Open Recent (#4146): a listed folder that no longer holds a project (moved, renamed, deleted, or a file
-    // now where it was) is not opened, nor read as a ZIP file; the screen looks for it as Find folder… does (#217).
-    if (opts.recent && dirArg !== undefined && (await recentUnavailable(dirArg))) return { ok: false, missing: true };
     // Called off from the start, so a window that goes while its picker is up never gets a ZIP file unpacked for it.
     const abort = new AbortController();
     this.openAborts.add(abort);
@@ -1449,6 +1446,11 @@ export class ProjectLifecycle {
     const warm = this.takeWarm(dirArg, opts);
     // Every exit is a structured result: a thrown error would reject the IPC call and leave the Welcome screen busy.
     try {
+      // Chosen from Open Recent (#4146): a listed folder that no longer holds a project (moved, renamed, deleted, a file
+      // now where it was, or a share that has stopped answering) is not opened, nor read as a ZIP file; the screen looks
+      // for it as Find folder… does (#217). Nor is anything opened for a window that went while it was checked.
+      if (opts.recent && dirArg !== undefined && (await recentUnavailable(dirArg))) return { ok: false, missing: true };
+      if (abort.signal.aborted) return { ok: false };
       return await this.openChosen(dirArg, opts.folder === true, abort, opts.replaces, warm, opts.dropped === true, opts.recent === true);
     } catch (e) {
       return { ok: false, message: openFailure(e, dirArg) ?? `Could not open the project: ${(e as Error).message}` };
