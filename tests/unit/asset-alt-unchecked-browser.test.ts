@@ -164,7 +164,7 @@ describe.skipIf(!browserInstalled)('AI-written alt text to check, in Assets (#42
     expect(await note.locator('span').first().textContent()).toBe(
       'Written by AI, not checked yet. New places start with it and sharing cards show it as it is. Change it, or confirm it if it’s right.'
     );
-    const field = page.getByLabel('Suggested alt text');
+    const field = page.getByLabel('Suggested alt text', { exact: true });
     expect(await field.inputValue()).toBe(GUESS);
     // The field names the note for whoever hears it rather than sees it.
     expect(await field.getAttribute('aria-describedby')).toContain('asset-alt-unchecked-note');
@@ -182,7 +182,7 @@ describe.skipIf(!browserInstalled)('AI-written alt text to check, in Assets (#42
     await page.getByRole('button', { name: 'All images' }).click();
     for (const id of ['a_sign', 'a_shelf']) {
       await page.evaluate(`so.show(${JSON.stringify(id)})`);
-      await page.getByLabel('Suggested alt text').waitFor();
+      await page.getByLabel('Suggested alt text', { exact: true }).waitFor();
       expect(await note.count()).toBe(0);
       await page.locator('.asset-back').click();
     }
@@ -192,7 +192,7 @@ describe.skipIf(!browserInstalled)('AI-written alt text to check, in Assets (#42
     const state = studio();
     await mount(state);
     await page.evaluate('so.show("a_door")');
-    const field = page.getByLabel('Suggested alt text');
+    const field = page.getByLabel('Suggested alt text', { exact: true });
     await field.fill('Hannah Wells, our founder, at the door');
     // Tab saves the words and lands on Confirm; Confirm then is no check of words the author has just replaced.
     await field.press('Tab');

@@ -75,6 +75,8 @@ const BRIDGE = `
       window.described.requests.push(request);
       window.described.answer = resolve;
     }),
+    // No model named: these cases are about the field, not the notice, which asset-alt-writer-browser covers.
+    describerChoice: () => Promise.resolve({ ok: false, unavailable: 'no-vision-model', message: 'No model.' }),
     cancelDescribeImage: (id) => {
       window.described.cancels.push(id);
       window.described.answer?.({ ok: false, reason: 'cancelled', message: 'Canceled' });
