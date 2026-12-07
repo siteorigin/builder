@@ -141,9 +141,7 @@ export function describeFilter(v: unknown): string {
   if (!isFilterValue(v) || !v.layers.length) return 'No filter';
   return v.layers
     .map((l) =>
-      l && (FILTER_KINDS as readonly string[]).includes(l.kind)
-        ? `${FILTER_NAMES[l.kind]} ${filterAmountText(l)}${l.hidden ? ' (hidden)' : ''}`
-        : 'Unknown filter'
+      filterLayerError(l, () => true) ? 'Unreadable filter' : `${FILTER_NAMES[l.kind]} ${filterAmountText(l)}${l.hidden ? ' (hidden)' : ''}`
     )
     .join(', ');
 }

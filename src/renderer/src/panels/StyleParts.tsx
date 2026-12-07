@@ -192,10 +192,13 @@ export function PartColor({
   paint,
   draft,
   describedBy,
+  propId = 'color',
   onPreview,
   onPick,
   onChoose
 }: {
+  /** Whose grammar the picker checks a typed colour by. */
+  propId?: string;
   label: string;
   written: string;
   colors: TokenDef[];
@@ -216,7 +219,7 @@ export function PartColor({
           className="md"
           value={site ? paint(site.id) : written}
           label={`${label} custom color`}
-          propId="color"
+          propId={propId}
           onPreview={onPreview}
           onPick={onPick}
         />

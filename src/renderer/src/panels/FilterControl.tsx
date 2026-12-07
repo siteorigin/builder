@@ -64,9 +64,10 @@ export function FilterControl({
   const nextKey = useRef(0);
   // A list never sent from here (a reset, an undo, another edit) has no layer known to be one of these: they are all
   // new, so nothing typed in one is saved on another.
-  const seen = useRef(saved);
-  if (seen.current !== saved) {
-    seen.current = saved;
+  const source = saved || JSON.stringify(under ?? null);
+  const seen = useRef(source);
+  if (seen.current !== source) {
+    seen.current = source;
     if (!sent.current.includes(saved)) keys.current = [];
   }
   useEffect(() => {
@@ -84,6 +85,7 @@ export function FilterControl({
   while (keys.current.length < layers.length) keys.current.push(nextKey.current++);
   keys.current.length = layers.length;
 
+  const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const focus = (selector: string) => requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(selector)?.focus());
 
@@ -91,7 +93,8 @@ export function FilterControl({
   // meanwhile takes them along, so none is written over or lost.
   const picked = useRef(new Map<number, string>());
 
-  const save = (changed: FilterLayer[]) => {
+  // `restructured`: layers were added, moved or removed, so a refusal leaves no layer's key known to be its own.
+  const save = (changed: FilterLayer[], restructured = false) => {
     const next = changed.map((l, i) => {
       const color = picked.current.get(keys.current[i]);
       return color !== undefined && l.kind === 'drop-shadow' ? { ...l, color } : l;
@@ -112,7 +115,7 @@ export function FilterControl({
       const at = sent.current.indexOf(text);
       if (at < 0) return;
       sent.current.splice(at, 1);
-      keys.current = [];
+      if (restructured) keys.current = [];
       setPending(sent.current.at(-1) ?? null);
     };
     const result = onSet(list);
@@ -138,7 +141,7 @@ export function FilterControl({
     const next = [...latest.current];
     [next[at], next[to]] = [next[to], next[at]];
     [keys.current[at], keys.current[to]] = [keys.current[to], keys.current[at]];
-    save(next);
+    save(next, true);
     focus(`[data-layer="${key}"] [data-move="${by < 0 ? 'up' : 'down'}"]`);
   };
   const remove = (key: number) => {
@@ -147,7 +150,7 @@ export function FilterControl({
     const next = latest.current.filter((_, i) => i !== at);
     keys.current.splice(at, 1);
     const after = keys.current[Math.min(at, keys.current.length - 1)];
-    save(next);
+    save(next, true);
     focus(after === undefined ? '[data-filter-add]' : `[data-layer="${after}"] [data-remove]`);
   };
 
@@ -178,8 +181,12 @@ export function FilterControl({
             paint={paint}
             draft={draft}
             describedBy={describedBy}
+            // The strict grammar, so a colour the layer cannot hold is refused in the picker, with the reason.
+            propId="outlineColor"
             onPreview={(next) => {
-              picked.current.set(key, next);
+              // Only a colour the layer can hold is ever taken along by another change.
+              if (isStrictColor(next)) picked.current.set(key, next);
+              else picked.current.delete(key);
             }}
             // False for a pick another change has already taken along, or replaced.
             onPick={(next) => (picked.current.get(key) === next ? change(key, { color: next }) : false)}
@@ -205,7 +212,7 @@ export function FilterControl({
           {layers.map((layer, i) => {
             const key = keys.current[i];
             const problem = filterLayerError(layer, isStrictColor);
-            const kind = FILTER_NAMES[layer?.kind as FilterKind] ?? 'Unknown filter';
+            const kind = Object.hasOwn(FILTER_NAMES, String(layer?.kind)) ? FILTER_NAMES[layer.kind] : 'Unknown filter';
             // Two of a kind are told apart by their place.
             const name = layers.filter((l) => l?.kind === layer?.kind).length > 1 ? `${kind} ${i + 1}` : kind;
             return (
@@ -272,7 +279,7 @@ export function FilterControl({
         onChange={(e) => {
           if (!e.target.value) return;
           const next = [...latest.current, startingFilterLayer(e.target.value as FilterKind)];
-          save(next);
+          save(next, true);
           // The full list's menu is disabled, so focus goes to the layer just added.
           if (next.length >= MAX_FILTER_LAYERS) focus('li:last-child [data-remove]');
         }}
@@ -314,7 +321,7 @@ function Amount({
       const n = s.replace(layer.kind === 'hue-rotate' ? /\s*(deg|°)$/ : /\s*%$/, '');
       if (!bare.test(n)) return null;
       // Checked as typed, so rounding never brings an amount past its limit back inside it.
-      if (layer.kind !== 'hue-rotate' && Number(n) > FILTER_FACTORS[layer.kind].max * 100) return null;
+      if (layer.kind !== 'hue-rotate' && (Number(n) < 0 || Number(n) > FILTER_FACTORS[layer.kind].max * 100)) return null;
       amount = layer.kind === 'hue-rotate' ? Number(n) : Math.round(Number(n) * 10) / 1000;
     }
     return filterLayerError({ kind: layer.kind, amount }, isStrictColor) ? null : amount;
