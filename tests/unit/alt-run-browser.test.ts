@@ -196,8 +196,16 @@ describe.skipIf(!browserInstalled)('writing missing alt text for many images (#4
     expect(await dialog().getByRole('button', { name: 'Retry Kiln' }).count()).toBe(1);
     // Nothing is applied until it is accepted; edited words are what is applied.
     expect(await dialog().getByRole('button', { name: 'Apply accepted' }).isDisabled()).toBe(true);
-    await text.fill('A red front door');
     await dialog().getByRole('button', { name: 'Accept', exact: true }).click();
+    // Accepted and then emptied, it is neither applied nor discarded: Apply waits for words or a discard.
+    await text.fill('');
+    await dialog().getByText('Write alt text for the accepted image left blank, or discard it.').waitFor();
+    expect(
+      await dialog()
+        .getByRole('button', { name: /^Apply/ })
+        .isDisabled()
+    ).toBe(true);
+    await text.fill('A red front door');
     await dialog().getByRole('button', { name: 'Apply 1 accepted text' }).click();
     await expect
       .poll(() => page.evaluate<EditOperation[][]>('window.applied'))

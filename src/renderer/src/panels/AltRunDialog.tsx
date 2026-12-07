@@ -195,6 +195,8 @@ function Review({ onClose }: { onClose: () => void }) {
   const failed = run.rows.filter((r) => r.state.kind === 'failed');
   const accepted = altRun.operations().length;
   const undecided = written.filter((r) => r.state.kind === 'alt' && !r.state.decision).length;
+  // Accepted, then emptied: neither applied nor discarded, so it is decided only once it has words or is discarded.
+  const emptied = written.filter((r) => r.state.kind === 'alt' && r.state.decision === 'accept' && !r.state.draft.trim()).length;
   const apply = async () => {
     const ops = altRun.operations();
     if (!ops.length) return;
@@ -232,7 +234,9 @@ function Review({ onClose }: { onClose: () => void }) {
         ? 'Apply what you accept once every image is described, or cancel the run.'
         : undecided
           ? `Accept or discard ${undecided === 1 ? 'the last text' : `the ${undecided} texts left`} first, so everything is applied as one change.`
-          : null);
+          : emptied
+            ? `Write alt text for ${emptied === 1 ? 'the accepted image left blank' : `the ${emptied} accepted images left blank`}, or discard ${emptied === 1 ? 'it' : 'them'}.`
+            : null);
   return (
     <Modal
       title="Write missing alt text"
