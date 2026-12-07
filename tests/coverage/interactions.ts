@@ -945,6 +945,34 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'layers.find-fold',
+    area: 'layers',
+    intent: 'Find a layer by its name, type or words in Layers, and open or close every branch at once',
+    start: 'A page with nested layers, Layers showing',
+    routes: ['item:Layers:Expand all', 'item:Layers:Collapse all'],
+    outcome:
+      'The find lists every layer whose name, type or words have the words typed, with the layers holding it opened for it, counts and announces the matches, and gives back the tree as it was on Escape; nothing is dragged and no hidden layer is picked while finding. Layers options open or close every branch, those holding the selection too',
+    scenario: 'unit fixtures · none',
+    proof: [
+      {
+        test: 'tests/unit/layers-panel-browser.test.ts',
+        kind: 'unit',
+        step: 'finds a layer inside a closed section, counts it, and gives back the tree as it was'
+      },
+      {
+        test: 'tests/unit/layers-panel-browser.test.ts',
+        kind: 'unit',
+        step: 'never selects together the matches and a layer between them that the find leaves out'
+      },
+      {
+        test: 'tests/unit/layers-panel-browser.test.ts',
+        kind: 'unit',
+        step: 'closes every branch with Collapse all, those holding the selection too, and opens them with Expand all'
+      },
+      { test: 'tests/unit/layer-rows.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'pages.fold',
     area: 'pages',
     intent: 'Fold a page’s subpages away in Pages, and open them again',
