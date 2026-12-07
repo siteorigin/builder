@@ -224,6 +224,7 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     await page.keyboard.press('Enter');
     await page.keyboard.type('Between');
     expect(await read()).toEqual([quote('A'), p('Between'), quote('B')]);
+    expect(await html()).toBe('<blockquote>A</blockquote><p>Between</p><blockquote>B</blockquote>');
   });
 
   it.each<[string, RichSpan[]]>([
@@ -252,6 +253,18 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     await page.keyboard.press('Enter');
     await page.keyboard.type('After');
     expect(await html()).toBe('<p>Before</p><p>After</p>');
+    // A last line of only a space is empty too, and a mark the line's breaks were in goes when it is left empty.
+    for (const [markup, at] of [
+      ['<blockquote>A<br>&nbsp;<br></blockquote>', "document.querySelector('blockquote'), 3"],
+      ['<blockquote>A<br>&nbsp;<br></blockquote>', "document.querySelector('blockquote'), 2"],
+      ['<blockquote>A<em><br><br></em></blockquote>', "document.querySelector('em'), 1"]
+    ]) {
+      await writer({ html: markup });
+      await page.evaluate(`getSelection().collapse(${at})`);
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('After');
+      expect(await html()).toBe('<blockquote>A</blockquote><p>After</p>');
+    }
   });
 
   it("adds a quote line on Enter in a quote's words, and keeps an empty line with words after it", async () => {
@@ -270,9 +283,18 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     await page.evaluate(`getSelection().collapse(document.querySelector('blockquote'), 2)`);
     await page.keyboard.press('Enter');
     expect(await html()).not.toContain('<p>');
-    // Words chosen in a quote are replaced as Enter always does.
+    // Nor is an empty line with another empty line after it.
+    await writer({ html: '<blockquote>One<br><br><br></blockquote>' });
+    await page.evaluate(`getSelection().collapse(document.querySelector('blockquote'), 2)`);
+    await page.keyboard.press('Enter');
+    expect(await html()).not.toContain('<p>');
+    // Words or a break chosen in a quote are replaced as Enter always does.
     await writer({ html: '<blockquote>One</blockquote>' });
     await page.evaluate(`getSelection().selectAllChildren(document.querySelector('blockquote'))`);
+    await page.keyboard.press('Enter');
+    expect(await html()).not.toContain('<p>');
+    await writer({ html: '<blockquote>One<br><br></blockquote>' });
+    await page.evaluate(`{ const q = document.querySelector('blockquote'); getSelection().setBaseAndExtent(q, 1, q, 2); }`);
     await page.keyboard.press('Enter');
     expect(await html()).not.toContain('<p>');
   });
@@ -295,6 +317,23 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     expect(await marks('Body')).toEqual({ bold: false, italic: false });
     expect(await marks('it')).toEqual({ bold: false, italic: true });
     expect(await marks('strong')).toEqual({ bold: true, italic: false });
+    // Words chosen from plain ones into italic ones in a quote are not italic, whichever end the choice was started at
+    // (macOS reads chosen words from their first, elsewhere from all of them: both agree here).
+    const choose = (from: string, to: string) =>
+      page.evaluate(`{
+        const text = (w) => [...document.querySelectorAll('blockquote, blockquote *')].flatMap((e) => [...e.childNodes]).find((n) => n.nodeType === 3 && n.data.includes(w));
+        const a = text(${JSON.stringify(from)}), b = text(${JSON.stringify(to)});
+        getSelection().setBaseAndExtent(a, a.data.indexOf(${JSON.stringify(from)}), b, b.data.indexOf(${JSON.stringify(to)}) + ${to.length});
+        postDom.marksAtCaret(document.getElementById('body')).italic;
+      }`);
+    expect(await choose('Plain', 'slanted')).toBe(false);
+    expect(await page.evaluate(`getSelection().toString()`)).toBe('Plain slanted');
+    expect(await page.evaluate(`document.getElementById('body').className`)).toBe('post-body');
+    // Started at its end, in the italic words.
+    await page.evaluate(`{ const s = getSelection(); s.setBaseAndExtent(s.focusNode, s.focusOffset, s.anchorNode, s.anchorOffset); }`);
+    expect(await page.evaluate(`getSelection().anchorNode.parentElement.tagName`)).toBe('EM');
+    expect(await page.evaluate(`postDom.marksAtCaret(document.getElementById('body')).italic`)).toBe(false);
+    expect(await choose('slanted', 'slanted')).toBe(true);
   });
 
   it("makes a quote's plain words italic with Italic, and takes italic off the words that carry it", async () => {

@@ -2,7 +2,9 @@
  * The article writer's word count and reading time (#3029), in the real writer, store and stylesheet in a real browser,
  * over a stand-in for the preload bridge: counted once the writer shows, again once typing pauses (never on each key),
  * after Undo and Redo, and when the saved text replaces what was typed. Never a live region; not shown for entries
- * without text; and whole on one line at the foot of the paper, however narrow the writer.
+ * without text; and whole on one line at the foot of the paper, however narrow the writer. In the same writer, Enter on
+ * a quote's empty last line leaves the quote, with Undo bringing the line back, and Italic lights in a quote only on
+ * words made italic (#4076).
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -294,6 +296,40 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
     expect(await page.locator('#writer .post-title-input').inputValue()).toBe('Ann');
     expect(await readout().count()).toBe(0);
     expect(await page.locator('#writer .post-body').count()).toBe(0);
+  });
+
+  it('leaves a quote on Enter on its empty last line, Undo bringing the line back, and lights Italic only on italic words in it', async () => {
+    const quote = [{ type: 'blockquote' as const, spans: [{ text: 'A five-gallon pot' }] }];
+    await open(quote);
+    await caretAtEnd();
+    const italic = page.getByRole('button', { name: 'Italic', exact: true });
+    // The writer draws quotes in italics, but none of these words is italic.
+    await expect.poll(() => italic.getAttribute('aria-pressed')).toBe('false');
+    await page.keyboard.press('Shift+Enter');
+    await expect.poll(saved).toContain('A five-gallon pot\\n');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Read our soil guide.');
+    await expect.poll(saved).toBe(JSON.stringify([...quote, ...para('Read our soil guide.')]));
+    expect(await page.locator('#writer .post-body').innerHTML()).toBe(
+      '<blockquote>A five-gallon pot</blockquote><p>Read our soil guide.</p>'
+    );
+    // Undo takes back the words typed after it, then puts the quote's line back.
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(saved).toBe(JSON.stringify(quote));
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(saved).toContain('A five-gallon pot\\n');
+    // Words of the quote made italic, from the key, light it.
+    await page.evaluate(`{
+      const t = document.querySelector('#writer .post-body blockquote').firstChild;
+      const r = document.createRange();
+      r.setStart(t, 2);
+      r.setEnd(t, 6);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+    }`);
+    await page.keyboard.press('ControlOrMeta+i');
+    await expect.poll(async () => JSON.parse(await saved())[0].spans).toContainEqual({ text: 'five', em: true });
+    await expect.poll(() => italic.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('stays whole on one line at the foot of the paper, under the text, as the writer narrows', async () => {

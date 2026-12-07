@@ -1288,42 +1288,56 @@ export function blockAtCaret(root: HTMLElement): HTMLElement | null {
 }
 
 /**
- * On the writer's root while Italic runs: its quotes drawn upright for that moment (PostsPanel.css), so the browser's
- * command, which goes by how the words look, makes and takes off the italic words carry of their own.
+ * On the writer's root while Italic runs or is read for chosen words: its quotes drawn upright for that moment
+ * (PostsPanel.css), so the browser, which goes by how the words look, reads and changes only the italic they carry.
  */
 const UPRIGHT_QUOTES = 'post-body--upright';
 
-/**
- * The browser's Italic on the selection, going by the marks the words carry: in a quote, which the writer draws in
- * italics, plain words are made italic rather than drawn upright with a style the post does not keep.
- */
-export function toggleItalic(root: HTMLElement): boolean {
+/** `run`, with the writer's quotes drawn upright (see UPRIGHT_QUOTES) when the selection takes in any of them. */
+function uprightQuotes<T>(root: HTMLElement, run: () => T): T {
+  const sel = root.ownerDocument.getSelection();
+  const range = sel?.rangeCount ? sel.getRangeAt(0) : null;
+  const quoted =
+    !!range &&
+    (range.collapsed
+      ? blockAtCaret(root)?.tagName === 'BLOCKQUOTE'
+      : [...root.children].some((b) => b.tagName === 'BLOCKQUOTE' && range.intersectsNode(b)));
+  if (!quoted) return run();
   root.classList.add(UPRIGHT_QUOTES);
   try {
-    return root.ownerDocument.execCommand('italic');
+    return run();
   } finally {
     root.classList.remove(UPRIGHT_QUOTES);
   }
 }
 
 /**
- * Bold and Italic as the toolbar shows them at the caret: by the marks the words carry, not only by how they are drawn.
- * The browser reads both from how the text looks, and the writer draws headings bold and quotes in italics (Chromium
- * calls anything set at 600 or heavier bold), so in a heading only a bold mark lights Bold, and in a quote only an
- * italic mark lights Italic.
+ * The browser's Italic on the selection, going by the marks the words carry: in a quote, which the writer draws in
+ * italics, plain words are made italic rather than drawn upright with a style the post does not keep.
+ */
+export function toggleItalic(root: HTMLElement): boolean {
+  return uprightQuotes(root, () => root.ownerDocument.execCommand('italic'));
+}
+
+/**
+ * Bold and Italic as the toolbar shows them: by the marks the words carry, not only by how they are drawn. The browser
+ * reads both from how the text looks, and the writer draws headings bold and quotes in italics (Chromium calls anything
+ * set at 600 or heavier bold), so in a heading only a bold mark lights Bold, and in a quote only an italic mark lights
+ * Italic. Words chosen in a quote are read as Italic would act on them, with the quotes drawn upright.
  */
 export function marksAtCaret(root: HTMLElement): { bold: boolean; italic: boolean } {
   const doc = root.ownerDocument;
+  const sel = doc.getSelection();
   const tag = blockAtCaret(root)?.tagName ?? '';
-  const at = doc.getSelection()?.anchorNode ?? null;
+  const at = sel?.anchorNode ?? null;
   const marked = (marks: string) => {
     const mark = (at instanceof Element ? at : at?.parentElement)?.closest(marks);
     return !!mark && root.contains(mark);
   };
-  return {
-    bold: doc.queryCommandState('bold') && (!/^H[1-6]$/.test(tag) || marked('strong, b')),
-    italic: doc.queryCommandState('italic') && (tag !== 'BLOCKQUOTE' || marked('em, i'))
-  };
+  const italic =
+    doc.queryCommandState('italic') &&
+    (sel?.isCollapsed ? tag !== 'BLOCKQUOTE' || marked('em, i') : uprightQuotes(root, () => doc.queryCommandState('italic')));
+  return { bold: doc.queryCommandState('bold') && (!/^H[1-6]$/.test(tag) || marked('strong, b')), italic };
 }
 
 /**
@@ -1845,8 +1859,8 @@ export function quoteEnter(root: HTMLElement): (() => boolean) | null {
   const after = doc.createRange();
   after.setStart(sel.focusNode!, sel.focusOffset);
   after.setEnd(block, block.childNodes.length);
-  // Nothing after the caret but the break that holds an empty last line open.
-  if (after.toString() || after.cloneContents().querySelectorAll('br').length > 1) return null;
+  // Nothing after the caret but spaces and the break that holds an empty last line open.
+  if (/\S/.test(after.toString()) || after.cloneContents().querySelectorAll('br').length > 1) return null;
   const before = doc.createRange();
   before.setStart(block, 0);
   before.setEnd(sel.focusNode!, sel.focusOffset);
@@ -1855,20 +1869,22 @@ export function quoteEnter(root: HTMLElement): (() => boolean) | null {
   const walk = doc.createTreeWalker(before.cloneContents(), NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   for (let n = walk.nextNode(); n; n = walk.nextNode())
     lead += n.nodeName === 'BR' ? '\n' : n.nodeType === Node.TEXT_NODE ? (n as Text).data : '';
-  // The line the caret is on has no words: the whole quote is empty, or the caret is on the line after its last break.
-  if (lead !== '' && !lead.endsWith('\n')) return null;
-  const breaks = [...block.querySelectorAll('br')];
-  const lastBreak = breaks.filter((br) => before.intersectsNode(br)).at(-1);
-  const holding = breaks.find((br) => after.intersectsNode(br));
+  // The caret's line has no words (spaces at most): the whole quote is empty, or the line after its last break is.
+  const lineStart = lead.lastIndexOf('\n');
+  if (/\S/.test(lead.slice(lineStart + 1))) return null;
+  const lastBreak = [...block.querySelectorAll('br')].filter((br) => before.intersectsNode(br)).at(-1);
   return () => {
     if (lastBreak) {
-      // Only the break that opened the empty line: a line left empty before it stays.
+      // The empty line goes, from the break that opened it to the end of the quote, with any mark left empty by it.
       const line = doc.createRange();
       line.setStartBefore(lastBreak);
-      line.setEnd(before.endContainer, before.endOffset);
+      line.setEnd(block, block.childNodes.length);
       line.deleteContents();
-      // The quote's last line has words now: the break that held an empty one open goes too.
-      if (holding && !lead.slice(0, -1).endsWith('\n')) holding.remove();
+      const emptied = (n: ChildNode | null) =>
+        !!n && n.nodeName !== 'BR' && !n.textContent && !(n instanceof Element && n.querySelector('br, img'));
+      while (emptied(block.lastChild)) block.lastChild!.remove();
+      // A line left empty before it is still the quote's: a break holds it open.
+      if (lead.slice(0, lineStart).endsWith('\n')) block.appendChild(doc.createElement('br'));
     }
     const p = emptyParagraph(doc);
     // A quote with no words left is not kept (nor stored): the paragraph takes its place.
