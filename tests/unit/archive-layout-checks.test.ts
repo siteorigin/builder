@@ -59,7 +59,7 @@ describe('a link to a draft in a collection’s archive layout', () => {
     expect(generateProject(s).get('src/routes/notes/+page.svelte')).toContain('/soon/');
     const links = publicationPlan(s).draftLinks.filter((l) => l.owner.kind === 'archive');
     expect(links).toEqual([expect.objectContaining({ owner: ARCHIVE, nodeId: 'n_soonbanner', pageId: 'pg_soon', label: 'Coming soon' })]);
-    expect(describeDraftLink(s, links[0])).toMatch(/^Notes archive layout · .+: “Coming soon” goes to Soon \(\/soon\/\)$/);
+    expect(describeDraftLink(s, links[0])).toMatch(/^.+ on Notes archive layout: “Coming soon” goes to Soon \(\/soon\/\)$/);
     const stop = draftLinksStop(s)!;
     expect(stop.message).toBe(
       'A collection layout links to Soon, which is a draft and is left out of the website. Change the link or publish the page, then export again.'

@@ -143,7 +143,7 @@ function PlatformCard({ platform, card, gone }: { platform: (typeof SHARE_PLATFO
       style={{ width: layout.width }}
     >
       <p className="share-sample-name">
-        {platform.place} · {platform.name}
+        {platform.place} ({platform.name})
       </p>
       <div className="share-card-fit">
         <div

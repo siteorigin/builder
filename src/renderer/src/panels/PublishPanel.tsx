@@ -1689,7 +1689,7 @@ export function PublishPanel({
                   line={
                     binding?.id === outcome.bindingId
                       ? undefined
-                      : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)}`
+                      : `${outcome.siteName} was published ${publishedOn(outcome.receipt.publishedAt)}`
                   }
                 >
                   {outcome.unverified && (
@@ -1732,7 +1732,7 @@ export function PublishPanel({
                   line={
                     binding?.id === outcome.bindingId
                       ? undefined
-                      : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)}`
+                      : `${outcome.siteName} was published ${publishedOn(outcome.receipt.publishedAt)}`
                   }
                 >
                   {outcome.unverified && (

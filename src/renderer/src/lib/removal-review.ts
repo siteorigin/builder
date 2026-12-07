@@ -23,7 +23,7 @@ export interface PlacementRow {
   nodeId: string;
   /** Where it is, as the library's menu names it: a page's title (with its address when another page shares the title), "Shared header", a collection's layout, "Inside Pricing table". */
   place: string;
-  /** Told apart from others in the same place, in the order they appear there: "in Team · 2 of 3". */
+  /** Told apart from others in the same place, in the order they appear there: "in Team, 2 of 3". */
   where?: string;
 }
 
@@ -84,7 +84,7 @@ export function placementRows(
       owner: g.owner,
       nodeId,
       place,
-      where: `${tree ? `${whereIn(state, g.owner, tree, nodeId)} · ` : ''}${i + 1} of ${ids.length}`
+      where: `${tree ? `${whereIn(state, g.owner, tree, nodeId)}, ` : ''}${i + 1} of ${ids.length}`
     }));
   });
 }

@@ -20,7 +20,7 @@ import { RSS_HREF } from '@shared/rss-files';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { api, getState, openPage, setState, toast, undoAction, useStore } from '../store';
 import { openSiteSettings } from '../lib/site-settings';
-import { Modal, Spinner } from '../components/ui';
+import { Facts, Modal, Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { flushOpenPost, saveOpenPost } from '../lib/post-draft';
 import { postReadProgressText } from '../lib/post-read';
@@ -115,14 +115,11 @@ function wpMenusSaid(r: Pick<PostImportResult, 'menus'>): string {
 function PostMeta({ p, language }: { p: PostImportPreviewPost; language?: string }) {
   return (
     <span className="import-review-meta">
-      {[
-        p.dateAssigned ? `Dated on import, ${formatCalendarDate(p.date, language)}` : formatCalendarDate(p.date, language),
-        p.route,
-        oldOf(p).length ? `was ${oldOf(p).join(', ')}` : '',
-        p.pictures ? plural(p.pictures, 'picture', 'pictures') : ''
-      ]
-        .filter(Boolean)
-        .join(' · ')}
+      <Facts>
+        {p.dateAssigned ? `Dated on import, ${formatCalendarDate(p.date, language)}` : formatCalendarDate(p.date, language)}
+        {oldOf(p).length ? `${p.route} (was ${oldOf(p).join(', ')})` : p.route}
+        {p.pictures ? plural(p.pictures, 'picture', 'pictures') : ''}
+      </Facts>
     </span>
   );
 }
@@ -173,7 +170,9 @@ function PlainPostRow({ p, language, full }: { p: PostImportPreviewPost; languag
         </span>
       ) : (
         <span className="import-review-meta">
-          {p.dateAssigned ? `Dated on import, ${formatCalendarDate(p.date, language)}` : formatCalendarDate(p.date, language)} · {p.route}
+          {/* One line cut short at its end: the address in its own type, a comma only a screen reader hears. */}
+          {p.dateAssigned ? `Dated on import, ${formatCalendarDate(p.date, language)}` : formatCalendarDate(p.date, language)}
+          <span className="sr-only">,</span> <span className="mono">{p.route}</span>
         </span>
       )}
     </li>
@@ -234,6 +233,11 @@ const SETTING_LABELS: Record<PostImportSettingKey, string> = {
   icon: 'Site icon',
   logo: 'Logo'
 };
+/** The settings an import fills in, as a phrase: "Site name, tagline and site icon". */
+const settingsSaid = (labels: string[]) => {
+  const said = labels.map((l, i) => (i ? l.charAt(0).toLowerCase() + l.slice(1) : l));
+  return said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}` : said.join('');
+};
 const isPicture = (key: PostImportSettingKey) => key === 'icon' || key === 'logo';
 /** A setting's value as the review shows it: text in quotes, a language or a picture's file as it is. */
 const settingShown = (key: PostImportSettingKey, value: string) => (key === 'name' || key === 'tagline' ? `“${value}”` : value);
@@ -270,7 +274,7 @@ function importedLabel(made: number, updated: number, pages = 0, updatedPages = 
 const pageNeedsCheck = (p: PostImportPreviewPage) => !!(p.draftReason || p.lostAddress || p.notes.length);
 
 /** A page's new address, and the old one it keeps working when that is another. */
-const pageMeta = (p: PostImportPreviewPage) => [p.route, p.redirectFrom ? `was ${p.redirectFrom}` : ''].filter(Boolean).join(' · ');
+const pageMeta = (p: PostImportPreviewPage) => (p.redirectFrom ? `${p.route} (was ${p.redirectFrom})` : p.route);
 
 /** A page with something to read: its title and state, its address, then each change on the way in. */
 function PageRow({ p }: { p: PostImportPreviewPage }) {
@@ -332,12 +336,14 @@ function OldSiteLinks({ links, site }: { links: PostImportPreview['oldSiteLinks'
       <ul className="import-names single" data-testid="post-import-old-links">
         {links.map((l) => (
           <li key={l.url}>
-            <b>{l.url}</b> ·{' '}
-            {[l.posts ? plural(l.posts, 'post', 'posts') : '', l.pages ? plural(l.pages, 'page', 'pages') : ''].filter(Boolean).join(' · ')}
+            <b>{l.url}</b>, linked from{' '}
+            {[l.posts ? plural(l.posts, 'post', 'posts') : '', l.pages ? plural(l.pages, 'page', 'pages') : '']
+              .filter(Boolean)
+              .join(' and ')}
             {l.to
               ? l.pending
-                ? ` · sends visitors to ${l.to} once ${l.post ? 'that post' : `a post ${/\/tag\/[^/]+\/$/.test(l.to) ? 'with that tag' : 'filed under that category'}`} is published`
-                : ` · kept working: it sends visitors to ${l.to}`
+                ? `, and sends visitors to ${l.to} once ${l.post ? 'that post' : `a post ${/\/tag\/[^/]+\/$/.test(l.to) ? 'with that tag' : 'filed under that category'}`} is published`
+                : `, kept working: it sends visitors to ${l.to}`
               : ''}
           </li>
         ))}
@@ -673,7 +679,7 @@ export function PostImportReviewModal({
     <ul className="import-names single">
       {missing.map((m, i) => (
         <li key={i}>
-          <b>{m.post}</b> · {m.ref.split('/').pop() || m.ref}: {m.problem}.<span className="import-review-ref">{m.ref}</span>
+          {m.ref.split('/').pop() || m.ref} in <b>{m.post}</b>: {m.problem}.<span className="import-review-ref">{m.ref}</span>
         </li>
       ))}
     </ul>
@@ -682,7 +688,7 @@ export function PostImportReviewModal({
     <ul className="import-names single">
       {filesLeft.map((m, i) => (
         <li key={i}>
-          <b>{m.post}</b> · {m.ref.split(/[?#]/)[0].split('/').pop() || m.ref}: {m.problem}.
+          {m.ref.split(/[?#]/)[0].split('/').pop() || m.ref} in <b>{m.post}</b>: {m.problem}.
           <span className="import-review-ref">{m.ref}</span>
         </li>
       ))}
@@ -1362,12 +1368,12 @@ export function PostImportReviewModal({
         : ''
     ]
       .filter(Boolean)
-      .join(' · ');
+      .join(', ');
     // None kept at all, only lost: the loss says it whole rather than after a "None keep working".
     // The old feed says itself on its own line (#3660).
     if (!now && !later) return addressesLost || chosen.archiveRedirects.feed ? '' : 'None keep working';
     return now
-      ? `${plural(now, 'keeps', 'keep')} working${later ? ` · ${later}` : ''}`
+      ? `${plural(now, 'keeps', 'keep')} working${later ? `, ${later}` : ''}`
       : `${later.charAt(0).toUpperCase()}${later.slice(1)}`;
   })();
   // The pages a choice puts the export's over: Home, and the starter's pages it replaces (#2155, #3097).
@@ -1595,7 +1601,7 @@ export function PostImportReviewModal({
                   }
                 />{' '}
                 {f.label}{' '}
-                <span className="muted">{`${FIELD_KINDS[f.type]}${f.existing ? ', fills its field' : ''} · ${f.count.toLocaleString()}`}</span>
+                <span className="muted">{`${FIELD_KINDS[f.type]} in ${plural(f.count, 'post', 'posts')}${f.existing ? ', fills its field' : ''}`}</span>
               </label>
             </Tooltip>
           ))}
@@ -1737,7 +1743,7 @@ export function PostImportReviewModal({
               <span className="post-import-wpmenu-name" id={`${id}-title`}>
                 {`“${m.name}”`}
                 {m.locations.length > 0 && (
-                  <span className="muted">{` · ${m.locations.length === 1 ? 'its theme location' : 'its theme locations'}: ${m.locations.join(', ')}`}</span>
+                  <span className="muted">{` (${m.locations.length === 1 ? 'its theme location' : 'its theme locations'}: ${m.locations.join(', ')})`}</span>
                 )}
               </span>
               <span className="post-import-options" role="radiogroup" aria-labelledby={`${id}-title`}>
@@ -2017,7 +2023,7 @@ export function PostImportReviewModal({
                   <>
                     {[plural(n - drafts, 'published', 'published'), drafts ? plural(drafts, 'draft', 'drafts') : '']
                       .filter(Boolean)
-                      .join(' · ')}
+                      .join(' and ')}
                     {heldBack > 0 &&
                       (preview.kind === 'wordpress' ? (
                         <span className="import-summary-replaced">{`, ${heldBack === drafts ? (heldBack === 1 ? 'it' : 'all') : `${heldBack.toLocaleString()} of them`} published on the old site`}</span>
@@ -2040,7 +2046,7 @@ export function PostImportReviewModal({
                         pageDrafts ? plural(pageDrafts, 'draft', 'drafts') : ''
                       ]
                         .filter(Boolean)
-                        .join(' · ')}
+                        .join(' and ')}
                 </span>
               ]
           ],
@@ -2100,8 +2106,8 @@ export function PostImportReviewModal({
                 )}
                 {missing.length > 0 && (
                   <>
+                    {', '}
                     <span className="import-summary-loss">
-                      {'\u00a0· '}
                       {jump(
                         'post-import-missing',
                         `${lostCount.toLocaleString()} ${missing.every((m) => m.notFound) ? 'missing' : 'left out'}`,
@@ -2110,7 +2116,7 @@ export function PostImportReviewModal({
                     </span>
                     {offered > 0 && !blocked && (
                       <>
-                        {' · '}
+                        {', and '}
                         {jump(
                           'post-import-missing',
                           `${offered === lostCount + fileLostCount ? (offered === 1 ? 'it' : 'all') : offered.toLocaleString()} may be downloaded from ${hosts.join(', ')}`,
@@ -2127,9 +2133,9 @@ export function PostImportReviewModal({
               'Linked files',
               <>
                 {chosen.files ? `${chosen.files.toLocaleString()} found` : 'None found'}
+                {filesLeft.length > 0 && ', '}
                 {filesLeft.length > 0 && (
                   <span className="import-summary-loss">
-                    {'\u00a0· '}
                     {jump(
                       'post-import-files',
                       `${(fileLostCount || filesLeft.length).toLocaleString()} not imported`,
@@ -2137,7 +2143,7 @@ export function PostImportReviewModal({
                     )}
                     {!missing.length && offered > 0 && !blocked && (
                       <>
-                        {' · '}
+                        {', and '}
                         {jump(
                           'post-import-missing',
                           `${offered.toLocaleString()} may be downloaded from ${hosts.join(', ')}`,
@@ -2161,8 +2167,8 @@ export function PostImportReviewModal({
                 {addressesSaid}
                 {addressesLost > 0 && (
                   <>
+                    {addressesSaid ? ', ' : ''}
                     <span className="import-summary-loss">
-                      {addressesSaid ? '\u00a0· ' : ''}
                       {lostAt
                         ? jump(
                             lostAt,
@@ -2212,10 +2218,22 @@ export function PostImportReviewModal({
             settingRows.length > 0 && [
               'Site settings',
               <span data-testid="post-import-settings-summary">
-                {settingsReady.length ? settingsReady.map((x) => SETTING_LABELS[x.key]).join(' · ') : 'Left as they are'}
+                {settingsReady.length ? settingsSaid(settingsReady.map((x) => SETTING_LABELS[x.key])) : 'Left as they are'}
               </span>
             ],
-            newTerms.length > 0 && ['New categories and tags', newTerms.join(' · ')],
+            // Each kind as a labelled pair on its own line: the names hold commas of their own.
+            newTerms.length > 0 && [
+              'New categories and tags',
+              newTerms.length === 1 ? (
+                newTerms[0]
+              ) : (
+                <ul className="import-summary-list">
+                  {newTerms.map((t) => (
+                    <li key={t}>{t}</li>
+                  ))}
+                </ul>
+              )
+            ],
             // A WordPress site's SEO plugin keeps each post's and page's search title and description: the review says whether they came.
             preview.kind === 'wordpress' &&
               (n > 0 || newPages.length > 0) && [

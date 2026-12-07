@@ -119,12 +119,12 @@ describe('qualifying places that share a title', () => {
         s,
         findContent(s, 'Intake checklist').map((m) => m.field)
       );
-    expect([...qualified().values()].sort()).toEqual(['/help/first-visit/', 'Desk notes · first-visit']);
+    expect([...qualified().values()].sort()).toEqual(['/help/first-visit/', 'first-visit in Desk notes']);
     s = applyOperations(s, [entry('old-notes', 'en_note00002')]).state;
     expect(Object.fromEntries(qualified())).toEqual({
       'entry:en_guide0001': '/help/first-visit/',
-      'entry:en_note00001': 'Desk notes · first-visit · notes',
-      'entry:en_note00002': 'Desk  notes · first-visit · old-notes'
+      'entry:en_note00001': 'first-visit in Desk notes (notes)',
+      'entry:en_note00002': 'first-visit in Desk  notes (old-notes)'
     });
   });
 });

@@ -15,7 +15,7 @@ const browserInstalled = existsSync(chromium.executablePath());
 
 // The markup ReplyTurn renders: the outcome's icon and words, with the step count and caret when there are details.
 const label = (words: string) => `<span class="reply-icon" aria-hidden="true"><svg></svg></span><span class="reply-label">${words}</span>`;
-const toggle = `<button class="reply-toggle" aria-expanded="false">${label('Answered · site unchanged')}<span class="reply-count"><span aria-hidden="true"> · </span><span class="sr-only">, </span>10 steps</span><svg class="caret" aria-hidden="true"></svg></button>`;
+const toggle = `<button class="reply-toggle" aria-expanded="false">${label('<span class="reply-outcome-label">Answered, site unchanged</span>, 10 steps')}<svg class="caret" aria-hidden="true"></svg></button>`;
 const outcome = `<span class="reply-outcome">${label('No changes made')}</span>`;
 const usage = (text: string) => `<span class="result-usage">${text}</span>`;
 // CopyText, compact: a 24px glyph button and its status line for screen readers.

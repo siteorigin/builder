@@ -148,7 +148,10 @@ export function SeoPanel() {
               <LayoutList aria-hidden="true" />
               <span className="ellipsis">Overview</span>
             </span>
-            <span className="seo-row-meta">{toFix ? `${plural(toFix, noun.one, noun.many)} to fix` : 'Nothing to fix'}</span>
+            <span className="seo-row-meta">
+              <span className="sr-only">, </span>
+              {toFix ? `${plural(toFix, noun.one, noun.many)} to fix` : 'Nothing to fix'}
+            </span>
           </button>
         </div>
         {filtering && !found && <p className="seo-note">No {noun.one} matches.</p>}

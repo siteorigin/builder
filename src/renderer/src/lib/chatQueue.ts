@@ -135,20 +135,26 @@ export function queuedTarget(ctx: ChatContext): string {
   const ask = ctx.mode === 'ask';
   const named = ctx.post ? ctx.post.title || 'Untitled' : ctx.template ? ctx.template.name : ctx.component ? ctx.component.name : null;
   // Whole site chosen with a post, layout or component design open (#1961) still names what it is from.
-  const about =
+  const about = named ?? (ctx.selection && ctx.selectionLabel ? `${ctx.pageTitle} → ${ctx.selectionLabel}` : ctx.pageTitle);
+  const head =
     ctx.scope === 'site' && !ask
       ? named
-        ? `Whole site from ${named}`
-        : 'Whole site'
-      : (named ?? (ctx.selection && ctx.selectionLabel ? `${ctx.pageTitle} → ${ctx.selectionLabel}` : ctx.pageTitle));
-  const parts = [ask ? 'Question' : 'Edit', about].filter(Boolean);
+        ? `Edit to the whole site, from ${named}`
+        : 'Edit to the whole site'
+      : about
+        ? `${ask ? 'Question about' : 'Edit to'} ${about}`
+        : ask
+          ? 'Question'
+          : 'Edit';
   const images = ctx.assetIds?.length ?? 0;
   const files = ctx.textFiles?.length ?? 0;
   const shots = ctx.screenshots?.length ?? 0;
-  if (images) parts.push(images === 1 ? '1 image' : `${images} images`);
-  if (files) parts.push(files === 1 ? '1 text file' : `${files} text files`);
-  if (shots) parts.push(shots === 1 ? '1 screenshot' : `${shots} screenshots`);
-  return parts.join(' · ');
+  const attached = [
+    images ? (images === 1 ? '1 image' : `${images} images`) : '',
+    files ? (files === 1 ? '1 text file' : `${files} text files`) : '',
+    shots ? (shots === 1 ? '1 screenshot' : `${shots} screenshots`) : ''
+  ].filter(Boolean);
+  return attached.length ? `${head}, with ${attached.join(' and ')}` : head;
 }
 
 /**

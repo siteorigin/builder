@@ -1127,6 +1127,11 @@
   .version-rename:focus {
     outline-offset: -1px;
   }
+  .version-text small .badge {
+    height: 16px;
+    padding: 0 5px;
+    font-size: 10.5px;
+  }
   .version-pinned {
     color: var(--accent-text);
     font-weight: 500;

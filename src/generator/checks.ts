@@ -5202,7 +5202,7 @@ function linksOfSite(state: ProjectState): SiteLink[] {
 
 /**
  * A draft link in words an author can find it by: where it is (the page or Header/Footer, and the component holding
- * it), the words on it, and the draft it goes to. "Home · Feature cards: “See the winter stock” goes to Winter stock
+ * it), the words on it, and the draft it goes to. "Feature cards on Home: “See the winter stock” goes to Winter stock
  * preview (/winter-stock-preview/)".
  */
 export function describeDraftLink(state: ProjectState, l: DraftLink): string {
@@ -5229,7 +5229,7 @@ export function describeDraftLink(state: ProjectState, l: DraftLink): string {
           ? `${entry.entry.title} (${entry.collection.settings.name})`
           : (state.pages[l.owner.id]?.title ?? 'A page');
   const node = tree?.nodes[l.nodeId];
-  const where = node && node.kind === 'instance' ? `${place} · ${displayName(state, node)}` : place;
+  const where = node && node.kind === 'instance' ? `${displayName(state, node)} on ${place}` : place;
   const draft = draftTarget(state, l);
   const to = draft ? `${draft.title} (${draft.route}${l.anchor ? `#${l.anchor}` : ''})` : 'a draft page';
   return `${where}: ${l.label ? `“${l.label}”` : l.inText ? 'a link in the text' : 'a link'} goes to ${to}`;

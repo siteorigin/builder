@@ -676,22 +676,26 @@ function richWords(v: unknown[]): string {
         : '';
   return v.map(words).filter(Boolean).join(' ¶ ');
 }
+/** A list field's rows, each by its cells' words and pictures, a comma between cells. */
+function rowCells(v: unknown[]): string[] {
+  return v.map((r) =>
+    r && typeof r === 'object'
+      ? Object.entries(r)
+          .flatMap(([k, c]) => (k === 'id' || isEmpty(c) ? [] : [shown(c)]))
+          .join(', ') || 'Empty'
+      : shown(r)
+  );
+}
 /** A value in an entry as text: a picture by its address, formatted text by its words and size, a list's rows (`rows`) by their cells, anything else as written. */
 function shown(v: unknown, rows = false): string {
   if (typeof v === 'string') return v;
   if (typeof v === 'number' || typeof v === 'boolean') return typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v);
   if (v && typeof v === 'object' && '$image' in v) return String((v as { $image?: { url?: unknown } }).$image?.url ?? '');
-  // A list field's rows: each by its cells' words and pictures.
+  // A list field's rows are as text, each is its cells, numbered.
   if (rows && Array.isArray(v) && v.length)
-    return `${v
-      .map((r) =>
-        r && typeof r === 'object'
-          ? Object.entries(r)
-              .flatMap(([k, c]) => (k === 'id' || isEmpty(c) ? [] : [shown(c)]))
-              .join(', ') || 'Empty'
-          : shown(r)
-      )
-      .join(' · ')} (${v.length} ${v.length === 1 ? 'row' : 'rows'})`;
+    return rowCells(v)
+      .map((r, i) => `Row ${i + 1}: ${r}`)
+      .join('. ');
   if (Array.isArray(v))
     return v.length && typeof v[0] === 'object'
       ? `${richWords(v)} (formatted, ${v.length} ${v.length === 1 ? 'block' : 'blocks'})`

@@ -1,6 +1,6 @@
 /**
  * A long entry title gives way inside the composer's scope chip, not the suffix that says what the scope is (#1334), in
- * a real browser with the real Chat.css: "Buying Historic Stone Houses in the Luberon · this post" keeps "this post"
+ * a real browser with the real Chat.css: "Buying Historic Stone Houses in the Luberon" beside "this post" keeps "this post"
  * whole, while a selection's long page name still gives way before its short "everywhere" suffix is cut.
  */
 import { existsSync, readFileSync } from 'node:fs';

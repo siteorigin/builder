@@ -211,7 +211,7 @@ await note.waitFor();
 const pagesOrder = async () => (await snapshot()).state.site.pageOrder.map((id) => s1.state.pages[id]?.title ?? 'Notes');
 assert.deepEqual(await pagesOrder(), ['Home', 'About', 'Works', 'Contact', 'Notes']);
 assert.match(await note.innerText(), /Moved in Pages only/);
-assert.match(await note.innerText(), /Home · About · Contact · Shop · Lookbook/);
+assert.match(await note.innerText(), /Home, About, Contact, Shop and Lookbook/);
 assert.deepEqual(await menu(), ['Home', 'About', 'Contact', 'Shop', 'Lookbook'], 'the menu is unchanged by the move');
 
 step('match the header menu: page links follow Pages, the external link stays, Notes stays out');
@@ -302,8 +302,20 @@ const followButton = note.getByRole('button', { name: 'Always follow page order'
 await followButton.click();
 const ask = win.getByRole('dialog', { name: 'Make the header menu follow the page order?' });
 await ask.waitFor();
-assert.match(await ask.innerText(), /Now: Home · About · Contact · Shop · Lookbook/);
-assert.match(await ask.innerText(), /After: Home · About · Lookbook · Shop · Contact/);
+assert.deepEqual(await ask.getByRole('list', { name: 'Current order' }).getByRole('listitem').allInnerTexts(), [
+  'Home',
+  'About',
+  'Contact',
+  'Shop',
+  'Lookbook'
+]);
+assert.deepEqual(await ask.getByRole('list', { name: 'New order' }).getByRole('listitem').allInnerTexts(), [
+  'Home',
+  'About',
+  'Lookbook',
+  'Shop',
+  'Contact'
+]);
 await ask.getByRole('button', { name: 'Keep own order' }).click();
 await ask.waitFor({ state: 'detached' });
 assert.equal(await following(), false, 'Cancel keeps the menu’s own order');

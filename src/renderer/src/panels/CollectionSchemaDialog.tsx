@@ -42,7 +42,7 @@ import {
 } from '@shared/entry-structured-data';
 import { RECORD_CARD_FACTS, isFactField } from '@shared/entry-feed';
 import { claimRefusals, commitOps, confirmDialog, getState, useStore } from '../store';
-import { ChoiceField, Field, Modal, SwitchRow, useMenu } from '../components/ui';
+import { ChoiceField, Facts, Field, Modal, SwitchRow, useMenu } from '../components/ui';
 import { DisclosureMark } from '../components/Disclosure';
 import { Tooltip } from '../components/Tooltip';
 import {
@@ -128,7 +128,7 @@ function collectionMeta(collection: Collection, sourceName: string | undefined, 
   if (place) parts.push(place);
   if (pending) parts.push(pending);
   if (isSyncedCollection(collection.settings)) parts.push(`Synced from ${sourceName ?? 'an external source'}`);
-  return parts.join(' · ');
+  return parts.join(', ');
 }
 
 export function CollectionSchemaDialog({
@@ -561,7 +561,7 @@ export function CollectionSchemaDialog({
                           ) : (
                             summary && !isOpen && <span className="cs-field-sum">{summary}</span>
                           )}
-                          {flags.length > 0 && <span className="cs-field-flags">{flags.join(' · ')}</span>}
+                          {flags.length > 0 && <Facts className="cs-field-flags">{flags}</Facts>}
                           {problem && !isOpen && <span className="field-error cs-field-problem">{problem}</span>}
                         </span>
                         {f.added ? (
@@ -652,7 +652,7 @@ export function CollectionSchemaDialog({
                                     <>
                                       {' '}
                                       <span className="cs-check-why" id={`${bodyId}-full`}>
-                                        · Cards show {listed(chosen)} already, {RECORD_CARD_FACTS} at most
+                                        (cards show {listed(chosen)} already, {RECORD_CARD_FACTS} at most)
                                       </span>
                                     </>
                                   )}
@@ -1057,7 +1057,7 @@ function fieldSummary(row: FieldRow, collections: Array<{ id: string; name: stri
       ?.schema.label.trim();
     parts.push(count(rowCells(row).length, 'field') + (titled ? `, titled by ${titled}` : ''));
   }
-  return parts.join(' · ');
+  return parts.join(', ');
 }
 
 /** One field's settings: its label (its name follows it until saved), kind, and what that kind takes, each labelled. */
@@ -1220,7 +1220,7 @@ function FieldSettings({
                     }
                   />
                   <span>
-                    Can name several entries <span className="cs-check-why">· It stays as chosen once the field is saved</span>
+                    Can name several entries <span className="cs-check-why">(it stays as chosen once the field is saved)</span>
                   </span>
                 </label>
               )}

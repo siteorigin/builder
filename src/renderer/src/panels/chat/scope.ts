@@ -5,7 +5,7 @@ import { refLabel, resolveRef } from '@shared/model';
 import { selectsWholePlacement } from '@shared/part-selection';
 import { layoutName, seoViewName, targetOf } from '../../lib/chatTarget';
 
-/** The entry or collection layout a request was sent with open, as "Whole site · from …" names it. */
+/** The entry or collection layout a request was sent with open, as "Whole site, from …" names it. */
 export function openFrom(ctx: ChatContext, state?: ProjectState): string | null {
   if (ctx.post && typeof ctx.post === 'object' && typeof ctx.post.title === 'string')
     return entryLabel(ctx.post.title, postEntryNoun(ctx.post, state));
@@ -29,7 +29,7 @@ export function scopeOf(ctx?: ChatContext | null, state?: ProjectState): string 
   // Whole site, chosen with an entry, a layout or a component's design open (#1961), from what was open.
   if (ctx.mode !== 'ask' && ctx.scope === 'site' && !ctx.selection) {
     const from = openFrom(ctx, state) ?? (typeof ctx.component?.name === 'string' ? ctx.component.name : null);
-    if (from) return `Whole site · from ${from}`;
+    if (from) return `Whole site, from ${from}`;
   }
   // An entry's request reaches that entry alone, which its target names.
   if (ctx.post !== undefined)
@@ -40,10 +40,13 @@ export function scopeOf(ctx?: ChatContext | null, state?: ProjectState): string 
   if (ctx.template && typeof ctx.template === 'object') return targetOf(ctx, state);
   // One sent from the SEO view's Overview or an archive reaches the whole site, from what the view showed (#1962).
   const seo = seoViewName(ctx.seo);
-  if (seo) return ctx.mode === 'ask' ? seo : `Whole site · ${seo}`;
+  if (seo) {
+    const view = ctx.seo?.view === 'archive' ? `${seo} archive` : seo;
+    return ctx.mode === 'ask' ? view : `Whole site, from the ${view}`;
+  }
   const inComponent = typeof ctx.component?.name === 'string';
   if (ctx.mode !== 'ask' && !ctx.selectionLabel && !inComponent && ctx.pageTitle)
-    return ctx.scope === 'page' ? `This page · ${ctx.pageTitle}` : `Whole site · from ${ctx.pageTitle}`;
+    return ctx.scope === 'page' ? `This page: ${ctx.pageTitle}` : `Whole site, from ${ctx.pageTitle}`;
   // An element inside a placed component is limited by the placement, or by the part of it selected (agent/scope.ts),
   // which is the real boundary. One in the shared header or footer reaches every page, so it is named by that, as the
   // Layers panel names it.
@@ -123,9 +126,19 @@ export function widenNoteFor(question: Pick<ChatQuestion, 'choices'>, guest: boo
   return single ? `${whole} ${single} allows that page alone, for this request only.` : whole;
 }
 
-/** What a request was about, as its caption says it: a question, and what the AI was allowed to change. */
+/** What a request was about, as its caption says it: a read-only question and what it was about, or what the AI was
+ * allowed to change. */
 export function captionOf(m: ChatMessage | undefined, state: ProjectState | undefined): string {
   if (!m) return '';
-  const ask = m.context?.mode === 'ask';
-  return [ask ? 'Question · read only' : '', scopeOf(m.context, state)].filter(Boolean).join(' · ');
+  const ctx = m.context;
+  const scope = scopeOf(ctx, state);
+  if (ctx?.mode !== 'ask') return scope;
+  return scope ? readOnlyAbout(ctx, scope) : 'Read-only question';
+}
+
+/** A read-only question's line, for its caption and the run strip alike. A view or a layout is "the" one, as its edit
+ * caption says it ("Whole site, from the SEO overview"). */
+export function readOnlyAbout(ctx: ChatContext, scope: string): string {
+  const view = !ctx.selection && !ctx.selectionLabel && (!!seoViewName(ctx.seo) || (!!ctx.template && typeof ctx.template === 'object'));
+  return `Read-only question about ${view ? `the ${scope}` : scope}`;
 }

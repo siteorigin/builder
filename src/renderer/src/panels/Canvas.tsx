@@ -4177,14 +4177,8 @@ export function Canvas() {
   const customWidth = viewport !== VIEWPORT_PRESETS.desktop && viewport !== VIEWPORT_PRESETS.tablet && viewport !== VIEWPORT_PRESETS.phone;
   const fullLabel = (
     <>
-      <b>{viewport}</b>&nbsp;px<span className="sep">·</span>
-      {device}
-      {scalePct !== 100 && (
-        <>
-          <span className="sep">·</span>
-          {scalePct}% zoom
-        </>
-      )}
+      <b>{viewport}</b>&nbsp;px, {device.toLowerCase()}
+      {scalePct !== 100 && `, ${scalePct}% zoom`}
     </>
   );
   const noteLabel = <>{device}</>;
@@ -4513,7 +4507,7 @@ export function Canvas() {
             >
               {insertDrop.refused ? <Ban /> : insertDrop.moving ? <GripVertical /> : <Plus />}
               <span className="what">{insertDrop.label}</span>
-              <span className="sep">·</span>
+              <span className="sr-only">, </span>
               <span className="hint">Esc to cancel</span>
             </div>
           )}
@@ -4526,7 +4520,7 @@ export function Canvas() {
             >
               {imageDrop.refused ? <Ban /> : <Image />}
               <span className="what">{imageDrop.label}</span>
-              <span className="sep">·</span>
+              <span className="sr-only">, </span>
               <span className="hint">Esc to cancel</span>
             </div>
           )}
@@ -4539,7 +4533,6 @@ export function Canvas() {
             >
               {reorder.refused ? <Ban /> : <GripVertical />}
               <span className="what">{reorder.refused ? `Can’t move ${reorder.name} here` : `Moving ${reorder.name}`}</span>
-              <span className="sep">·</span>
               <span className="hint">Esc to cancel</span>
             </div>
           )}

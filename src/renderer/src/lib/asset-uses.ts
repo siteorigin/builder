@@ -23,7 +23,7 @@ export interface PlaceLabel {
   icon: 'page' | 'shell' | 'component' | 'post';
   /** The page, shared part, component or post it is in. */
   where: string;
-  /** The element, and the list row when it is in one ("Gallery · Image 2: Studio front"). */
+  /** The element, and the list row when it is in one ("Gallery (Image 2: Studio front)"). */
   what: string;
   /** The element to show it at: in a project component's design, in Component Studio. None in a component's starting
    *  value, which belongs to no one element, nor in a theme component's design, which can't be changed. */
@@ -59,7 +59,7 @@ function rowLabel(state: ProjectState, node: GraphNode, path: ReadonlyArray<stri
 
 /**
  * A background image's place in words: which part of a placement, for which item and size, or which option of the
- * design ("Background image, Card, phone", "Background image, Dark tone").
+ * design ("background image, Card, phone", "background image, Dark tone"), said after the element in parentheses.
  */
 function backgroundLabel(state: ProjectState, node: GraphNode, path: ReadonlyArray<string | number>, owner: OwnerRef): string {
   const def =
@@ -84,7 +84,7 @@ function backgroundLabel(state: ProjectState, node: GraphNode, path: ReadonlyArr
   } else if (path[0] === 'overrides') bits = [partName(path[1]), size(path[2])];
   else if (path[0] === 'itemOverrides') bits = [partName(path[1]), 'one item', size(path[4])];
   else bits = [size(path[1])];
-  return ['Background image', ...bits.filter(Boolean)].join(', ');
+  return ['background image', ...bits.filter(Boolean)].join(', ');
 }
 
 /**
@@ -131,9 +131,9 @@ export function describePlace(
   if (!t || !node) return null;
   const row = rowLabel(state, node, place.path);
   const what = isBackgroundPath(place.path)
-    ? `${displayName(state, node)} · ${backgroundLabel(state, node, place.path, place.owner)}`
+    ? `${displayName(state, node)} (${backgroundLabel(state, node, place.path, place.owner)})`
     : row
-      ? `${displayName(state, node)} · ${row}`
+      ? `${displayName(state, node)} (${row})`
       : displayName(state, node);
   const field = fieldOf(node, place.path);
   const at = { owner: t.owner, nodeId: node.id };
@@ -208,73 +208,123 @@ export interface ImageUseRow extends Omit<PlaceLabel, 'icon'> {
 /** Every use of an image, one row each, in the order a replacement changes them. */
 export function imageUseRows(state: ProjectState, assetId: string): ImageUseRow[] {
   const trees = new Map(allTrees(state).map((t) => [`${t.owner.kind}/${t.owner.id}`, t]));
-  return imageUses(state, assetId).map((u, i): ImageUseRow => {
-    const t = u.target;
-    const key = t ? useKey(t) : `unnamed:${i}`;
-    if (u.entry) {
-      const e = u.entry;
-      // A gallery's photo by its field and its own ID, so the row stays the same while the gallery is reordered.
-      // A list's row by its field, its own ID and the picture cell, for the same reason, and a list cell's default by its field and cell.
-      const key = JSON.stringify([
-        'entry',
-        e.collectionId,
-        e.entryId,
-        e.field,
-        e.field === 'gallery' || e.cell !== undefined ? (e.name ?? '') : (e.label ?? ''),
-        e.field === 'gallery' ? (e.photo ?? '') : e.cell !== undefined ? `${e.photo ?? ''}/${e.cell}` : (e.n ?? 0)
-      ]);
-      const what =
-        e.field === 'featured'
-          ? 'Featured image'
-          : e.field === 'sharing'
-            ? 'Sharing image'
-            : e.field === 'body'
-              ? `Picture ${e.n} in the text`
-              : e.field === 'default'
-                ? `${e.label}: starting picture for new entries`
-                : e.field === 'gallery'
-                  ? `${e.label ?? 'Gallery'}: photo ${e.n}`
-                  : e.field === 'list'
-                    ? `${e.label ?? 'List'}: row ${e.n}`
-                    : (e.label ?? 'Picture');
-      // A collection's default is in no one entry: there is no post to open for it.
-      if (e.field === 'default') return { key, target: null, icon: 'post', where: e.title, what };
-      // A gallery's photo or a list's row opens its entry; `n` names a picture in the text, which neither is.
-      if (e.field === 'gallery' || e.field === 'list')
-        return { key, target: null, icon: 'post', where: e.title, what, post: { collectionId: e.collectionId, entryId: e.entryId } };
-      return {
-        key,
-        target: null,
-        icon: 'post',
-        where: e.title,
-        what,
-        post: { collectionId: e.collectionId, entryId: e.entryId, ...(e.n ? { n: e.n } : {}) }
-      };
-    }
-    if (!u.place) {
-      if (t?.kind === 'pageSharing')
-        return { key, target: t, icon: 'page', where: state.pages[t.pageId].title, what: 'Sharing image', setting: { pageId: t.pageId } };
-      // An author's portrait (#4325): no editor shows the author directory yet, so there is nowhere to open.
-      if (t?.kind === 'authorAvatar')
-        return { key, target: t, icon: 'site', where: projectAuthors(state)[t.authorId]?.name || 'Author', what: 'Author portrait' };
-      const what =
-        t?.kind === 'site' && t.field === 'favicon'
-          ? 'Browser tab icon'
-          : t?.kind === 'site' && t.field === 'logo'
-            ? 'Publisher logo'
-            : 'Sharing image';
-      return { key, target: t, icon: 'site', where: 'Site', what, setting: 'site' };
-    }
-    const label = describePlace(state, u.place, trees) ?? { icon: 'component' as const, where: 'Site', what: 'Image' };
-    // A background image describes nothing, so it has no description to show or check; nor does an icon.
-    if (u.background) return { ...label, key, target: t, background: true };
-    if (u.icon) return { ...label, key, target: t, asIcon: true };
-    return {
-      ...label,
-      key,
-      target: t,
-      alt: typeof u.value.alt === 'string' ? u.value.alt : '',
-      ...(u.value.decorative ? { decorative: true } : {})
-    };
+  return numberAlike(
+    apartPages(
+      state,
+      imageUses(state, assetId).map((u, i): ImageUseRow => {
+        const t = u.target;
+        const key = t ? useKey(t) : `unnamed:${i}`;
+        if (u.entry) {
+          const e = u.entry;
+          // A gallery's photo by its field and its own ID, so the row stays the same while the gallery is reordered.
+          // A list's row by its field, its own ID and the picture cell, for the same reason, and a list cell's default by its field and cell.
+          const key = JSON.stringify([
+            'entry',
+            e.collectionId,
+            e.entryId,
+            e.field,
+            e.field === 'gallery' || e.cell !== undefined ? (e.name ?? '') : (e.label ?? ''),
+            e.field === 'gallery' ? (e.photo ?? '') : e.cell !== undefined ? `${e.photo ?? ''}/${e.cell}` : (e.n ?? 0)
+          ]);
+          const what =
+            e.field === 'featured'
+              ? 'Featured image'
+              : e.field === 'sharing'
+                ? 'Sharing image'
+                : e.field === 'body'
+                  ? `Picture ${e.n} in the text`
+                  : e.field === 'default'
+                    ? `${e.label}: starting picture for new entries`
+                    : e.field === 'gallery'
+                      ? `${e.label ?? 'Gallery'}: photo ${e.n}`
+                      : e.field === 'list'
+                        ? `${e.label ?? 'List'}: row ${e.n}`
+                        : (e.label ?? 'Picture');
+          // A collection's default is in no one entry: there is no post to open for it.
+          if (e.field === 'default') return { key, target: null, icon: 'post', where: e.title, what };
+          // A gallery's photo or a list's row opens its entry; `n` names a picture in the text, which neither is.
+          if (e.field === 'gallery' || e.field === 'list')
+            return { key, target: null, icon: 'post', where: e.title, what, post: { collectionId: e.collectionId, entryId: e.entryId } };
+          return {
+            key,
+            target: null,
+            icon: 'post',
+            where: e.title,
+            what,
+            post: { collectionId: e.collectionId, entryId: e.entryId, ...(e.n ? { n: e.n } : {}) }
+          };
+        }
+        if (!u.place) {
+          if (t?.kind === 'pageSharing')
+            return {
+              key,
+              target: t,
+              icon: 'page',
+              where: state.pages[t.pageId].title,
+              what: 'Sharing image',
+              setting: { pageId: t.pageId }
+            };
+          // An author's portrait (#4325): no editor shows the author directory yet, so there is nowhere to open.
+          if (t?.kind === 'authorAvatar')
+            return { key, target: t, icon: 'site', where: projectAuthors(state)[t.authorId]?.name || 'Author', what: 'Author portrait' };
+          const what =
+            t?.kind === 'site' && t.field === 'favicon'
+              ? 'Browser tab icon'
+              : t?.kind === 'site' && t.field === 'logo'
+                ? 'Publisher logo'
+                : 'Sharing image';
+          return { key, target: t, icon: 'site', where: 'Site', what, setting: 'site' };
+        }
+        const label = describePlace(state, u.place, trees) ?? { icon: 'component' as const, where: 'Site', what: 'Image' };
+        // A background image describes nothing, so it has no description to show or check; nor does an icon.
+        if (u.background) return { ...label, key, target: t, background: true };
+        if (u.icon) return { ...label, key, target: t, asIcon: true };
+        return {
+          ...label,
+          key,
+          target: t,
+          alt: typeof u.value.alt === 'string' ? u.value.alt : '',
+          ...(u.value.decorative ? { decorative: true } : {})
+        };
+      })
+    )
+  );
+}
+
+/** Two pages with one title (an About in each language) are told apart by their addresses: "About (/de/about/)". */
+function apartPages<T extends { where: string; at?: { owner: OwnerRef }; setting?: { pageId: string } | 'site' }>(
+  state: ProjectState,
+  rows: T[]
+): T[] {
+  // The page a row is on: a placement's owner, or the page whose own setting (its sharing image) it is.
+  const pageOf = (r: T) => (r.at?.owner.kind === 'page' ? r.at.owner.id : r.setting && r.setting !== 'site' ? r.setting.pageId : undefined);
+  const pagesNamed = new Map<string, Set<string>>();
+  for (const r of rows) {
+    const id = pageOf(r);
+    if (id) pagesNamed.set(r.where, (pagesNamed.get(r.where) ?? new Set()).add(id));
+  }
+  return rows.map((r) => {
+    const id = pageOf(r);
+    const route = id && (pagesNamed.get(r.where)?.size ?? 0) > 1 ? state.pages[id]?.route : undefined;
+    return route ? { ...r, where: `${r.where} (${route})` } : r;
+  });
+}
+
+/**
+ * Rows that would read the same (one picture three times in a section on one page) say which use each is, in order:
+ * "Split hero (use 2 of 3)", or inside a qualifier already there, "Gallery (Image 2, use 2 of 3)".
+ */
+function numberAlike<T extends { where: string; what: string }>(rows: T[]): T[] {
+  const key = (r: T) => `${r.where}\u0000${r.what}`;
+  const total = new Map<string, number>();
+  for (const r of rows) total.set(key(r), (total.get(key(r)) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return rows.map((r) => {
+    const n = total.get(key(r))!;
+    if (n < 2) return r;
+    const i = (seen.get(key(r)) ?? 0) + 1;
+    seen.set(key(r), i);
+    const what = r.what.endsWith(')') ? `${r.what.slice(0, -1)}, use ${i} of ${n})` : `${r.what} (use ${i} of ${n})`;
+    return { ...r, what };
   });
 }

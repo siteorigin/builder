@@ -25,7 +25,7 @@ import { projectDisplayName } from '@shared/project-name';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { applyOps, getState, projectHistory, setState, toast, useStore } from '../store';
 import { quietFocus, Tooltip } from '../components/Tooltip';
-import { openDialogs, openMenus, Segmented, TOOLBAR_MOVED, useDialogOpen, useMenu, type MenuItem } from '../components/ui';
+import { Facts, openDialogs, openMenus, Segmented, TOOLBAR_MOVED, useDialogOpen, useMenu, type MenuItem } from '../components/ui';
 import { shownLive } from '../lib/live-host';
 import { focusedSurface } from '../lib/history';
 import { aiHandoffOffered, guestAiWaits, isRemoteShell } from '../lib/remote-session';
@@ -1137,18 +1137,16 @@ function NoteRow({
           }}
         >
           <span className="notes-body">{note.text}</span>
-          {/* Where it leads first, as a task's link does; then when, who (if not you), and a width other than the desktop's. */}
-          <span className="notes-meta">
+          {/* Where it leads first, as a task's link does; then when and by whom (if not you), and a width other than the
+              desktop's. */}
+          <Facts className="notes-meta">
             <span className="notes-place">
               <MapPin aria-hidden="true" />
               {place}
             </span>
-            {` · ${noteAge(note.createdAt)}`}
-            {byline && ` · ${byline}`}
-            {note.viewportWidth !== undefined &&
-              note.viewportWidth !== VIEWPORT_PRESETS.desktop &&
-              ` · ${noteWidthLabel(note.viewportWidth)}`}
-          </span>
+            {byline ? `${noteAge(note.createdAt)} by ${byline}` : noteAge(note.createdAt)}
+            {note.viewportWidth !== undefined && note.viewportWidth !== VIEWPORT_PRESETS.desktop && noteWidthLabel(note.viewportWidth)}
+          </Facts>
         </button>
       )}
       <div className="row-actions">

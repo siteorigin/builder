@@ -79,9 +79,9 @@ try {
   const email = review.getByTestId('export-sample-email');
   const phone = review.getByTestId('export-sample-phone');
   const address = review.getByTestId('export-sample-address');
-  assert.match(await email.innerText(), /hello@example\.com · 5 places on Contact and the shared footer/);
-  assert.match(await phone.innerText(), /\+1 555 0134 · 4 places on Contact and the shared footer/);
-  assert.match(await address.innerText(), /12 Harbor Lane, Millbrook · 2 places on Contact and the shared footer/);
+  assert.match(await email.innerText(), /hello@example\.com is in 5 places on Contact and the shared footer/);
+  assert.match(await phone.innerText(), /\+1 555 0134 is in 4 places on Contact and the shared footer/);
+  assert.match(await address.innerText(), /12 Harbor Lane, Millbrook is in 2 places on Contact and the shared footer/);
   assert.equal(await review.evaluate((el) => !!el.closest('[role="alert"]')), false, 'a review, not an error');
   assert.equal(await websiteButton.getAttribute('aria-disabled'), null, 'the review never stops the website export');
   assert.equal(await websiteButton.isDisabled(), false, 'the website export can be started while details are under review');

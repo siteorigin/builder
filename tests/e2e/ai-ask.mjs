@@ -108,9 +108,9 @@ try {
   await win.locator('.chat').screenshot({ path: join(SHOTS, 'ai-ask-reading.png') });
 
   step('the answer quotes the hours and names the Inspector path, with nothing changed');
-  await log().getByText('Answered · site unchanged').waitFor({ timeout: 30000 });
+  await log().getByText('Answered, site unchanged').waitFor({ timeout: 30000 });
   assert.match(await log().innerText(), new RegExp(HOURS));
-  assert.match(await log().locator('.msg-user').last().innerText(), /Question · read only/);
+  assert.match(await log().locator('.msg-user').last().innerText(), /Read-only question/);
   assert.equal(await log().locator('.locations .location-path').innerText(), PATH);
 
   step('the Markdown in the answer reads as what it stands for, never as typed');

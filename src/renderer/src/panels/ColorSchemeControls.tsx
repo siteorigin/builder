@@ -59,7 +59,7 @@ function Verdict({
         <strong>{name}:</strong> {v.text}
         {onShow && v.icon !== 'pass' ? (
           <>
-            {' · '}
+            {'. '}
             <button type="button" className="link-btn" onClick={onShow}>
               Show {name.toLowerCase()} colors
             </button>
@@ -68,7 +68,7 @@ function Verdict({
           onJump &&
           first && (
             <>
-              {' · '}
+              {'. '}
               <button type="button" className="link-btn" onClick={() => onJump(owner ?? first.pair.fg, !!owner)}>
                 {owner ? 'Show the fix' : 'Show the first'}
                 <span className="sr-only"> {owner ? 'for the first pair' : 'pair'} that is hard to read</span>

@@ -723,7 +723,7 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
                 {(cleared > 0 || (listed.length > 0 && skipped.length > 0)) && (
                   <span className="paste-heading-note">
                     {cleared > 0 && `${plural(cleared, 'value')} cleared`}
-                    {cleared > 0 && listed.length > 0 && skipped.length > 0 && ' · '}
+                    {cleared > 0 && listed.length > 0 && skipped.length > 0 && ', '}
                     {listed.length > 0 && skipped.length > 0 && (
                       <button type="button" className="paste-heading-link" aria-controls={skippedId} onClick={showSkippedList}>
                         {skipped.length} not pasted
@@ -741,7 +741,7 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
                         {view.sectionWide && (
                           <PartHeading className="paste-target">
                             {where}
-                            {view.reachOf(where) && <span className="paste-reach"> · {view.reachOf(where)}</span>}
+                            {view.reachOf(where) && <span className="paste-reach"> on {view.reachOf(where)}</span>}
                           </PartHeading>
                         )}
                         <ul className="paste-list">{list.map((r) => changeRow(i, view, r))}</ul>

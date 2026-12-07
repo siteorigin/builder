@@ -175,7 +175,7 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
     expect(stage.height).toBeGreaterThan(stage.width);
     expect(crop).toEqual(stage);
     await expect.poll(size).toBe('300 × 400');
-    expect(await status()).toBe('Rotated 90° right · from the 400 × 300 original');
+    expect(await status()).toBe('Rotated 90° right, from the 400 × 300 original');
     await apply().click();
     expect(await applied()).toEqual([{ rotate: 90 }]);
   });
@@ -184,19 +184,19 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
     await open(photo());
     await page.getByRole('radio', { name: '16:9' }).click();
     await expect.poll(size).toBe('400 × 225');
-    expect(await status()).toBe('16:9 · from the 400 × 300 original');
+    expect(await status()).toBe('16:9, from the 400 × 300 original');
     // Only corners resize a held shape.
     expect(await page.locator('.crop-dialog-handle').count()).toBe(4);
     await page.getByRole('radio', { name: 'Tall' }).click();
     await expect.poll(size).toBe('169 × 300');
     // Held tall, the shape is written the way it is held, in the tray and the status alike.
-    expect(await status()).toBe('9:16 · from the 400 × 300 original');
+    expect(await status()).toBe('9:16, from the 400 × 300 original');
     expect(await page.getByRole('radio', { name: '9:16' }).getAttribute('aria-checked')).toBe('true');
     // Turned, a tall crop of the wide picture is a wide crop of the tall one.
     await page.getByRole('button', { name: 'Rotate left' }).click();
     expect(await page.getByRole('radio', { name: 'Wide' }).getAttribute('aria-checked')).toBe('true');
     await expect.poll(size).toBe('300 × 169');
-    expect(await status()).toBe('16:9 · rotated 90° left · from the 400 × 300 original');
+    expect(await status()).toBe('16:9, rotated 90° left, from the 400 × 300 original');
     // A square, as large as the turned picture holds, centred where the crop was.
     await page.getByRole('radio', { name: '1:1' }).click();
     await apply().click();
@@ -376,7 +376,7 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
     // The source is shown, never the edited picture.
     expect(loaded).toEqual(['/assets/team-1a2b3c4d.jpg']);
     await expect.poll(size).toBe('200 × 100');
-    expect(await status()).toBe('As it is now · 2:1 · rotated 90° right · from the 400 × 300 original');
+    expect(await status()).toBe('As it is now, 2:1, rotated 90° right, from the 400 × 300 original');
     expect(await apply().isDisabled()).toBe(true);
     await page.getByRole('button', { name: 'Restore original' }).click();
     expect(await applied()).toEqual([null]);

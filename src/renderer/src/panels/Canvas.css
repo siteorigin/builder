@@ -144,10 +144,6 @@
     color: var(--text);
     font-weight: 600;
   }
-  .frame-width-label .sep {
-    margin: 0 5px;
-    color: var(--text-3);
-  }
   /* While the frame is resized, the readout is the feedback (at Fit the page edge may not move): it takes the accent. */
   .frame-width-label.live,
   .frame-width-label.live b {
@@ -1325,13 +1321,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .ov-moving .hint,
-  .ov-moving .sep {
+  /* "Esc to cancel" is set off by its lighter weight and a wider gap, not a character. */
+  .ov-moving .hint {
     flex: none;
+    margin-left: 4px;
     font-weight: 400;
-  }
-  .ov-moving .sep {
-    margin: 0 -1px;
   }
   /* While dragging a section or a frame edge, the pointer keeps the gesture's cursor wherever it goes. */
   .canvas.reordering,

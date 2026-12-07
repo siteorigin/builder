@@ -281,7 +281,7 @@ function fieldLabel(state: ProjectState, tree: NodeTree, c: RenderedContent): { 
   const def = node.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
   const schema = def ? own(def.properties, s.prop) : undefined;
   if (!schema) return { label: s.prop };
-  // A table's column name, or a cell by its column and its row's name ("Table › Price › Monday · Clay").
+  // A table's column name, or a cell by its column and its row's name ("Table › Price › Monday, Clay").
   if (s.kind === 'tableColumn' || s.kind === 'tableCell') {
     if (schema.type !== 'table' || node.kind !== 'instance') return { label: schema.label };
     const table = readTable(own(node.props, s.prop) ?? schema.default, schema.default);
@@ -789,7 +789,7 @@ function placeAddress(state: ProjectState, owner: ContentOwner): string | undefi
   if (owner.kind !== 'entry') return undefined;
   const c = own(state.collections ?? {}, owner.collectionId);
   const entry = c && own(c.entries, owner.id);
-  return entry ? (entryRoute(c, entry) ?? `${c.settings.name} · ${entry.slug}`) : undefined;
+  return entry ? (entryRoute(c, entry) ?? `${entry.slug} in ${c.settings.name}`) : undefined;
 }
 
 /**
@@ -813,7 +813,7 @@ export function placeQualifiers(state: ProjectState, fields: ContentField[]): Ma
       if (!at) continue;
       // Compared as they are read: two collection names may differ only in their spacing.
       const same = f.owner.kind === 'entry' && found.filter((x) => x.at && titleAs(x.at) === titleAs(at)).length > 1;
-      out.set(placeKey(f), same && f.owner.kind === 'entry' ? `${at} · ${f.owner.collectionId}` : at);
+      out.set(placeKey(f), same && f.owner.kind === 'entry' ? `${at} (${f.owner.collectionId})` : at);
     }
   }
   return out;
@@ -2186,7 +2186,8 @@ export interface PlacedSection {
  */
 export function placedSections(state: ProjectState): PlacedSection[] {
   const out: PlacedSection[] = [];
-  const add = (owner: OwnerRef, tree: NodeTree, pageId: string | null, where: string) => {
+  // `at` says where in words, after the section's name: "on About", "in the header".
+  const add = (owner: OwnerRef, tree: NodeTree, pageId: string | null, where: string, at: string) => {
     const seen = new Set<string>();
     const visit = (id: string, top: boolean) => {
       const n = own(tree.nodes, id);
@@ -2196,7 +2197,7 @@ export function placedSections(state: ProjectState): PlacedSection[] {
         const def = n.kind === 'instance' ? own(state.components, n.definitionId) : undefined;
         const name = displayName(state, n);
         out.push({
-          label: `${name} · ${where}`,
+          label: `${name} ${at}`,
           terms: [name, def?.name ?? '', where].join(' '),
           pageId,
           ref: { owner, instancePath: [], nodeId: id }
@@ -2206,9 +2207,10 @@ export function placedSections(state: ProjectState): PlacedSection[] {
     };
     for (const id of tree.rootIds) visit(id, true);
   };
-  for (const id of state.site.pageOrder) if (own(state.pages, id)) add({ kind: 'page', id }, state.pages[id], id, state.pages[id].title);
-  if (pagesShowing(state, 'header').length) add({ kind: 'shell', id: 'header' }, state.site.shell.header, null, 'Header');
-  if (pagesShowing(state, 'footer').length) add({ kind: 'shell', id: 'footer' }, state.site.shell.footer, null, 'Footer');
+  for (const id of state.site.pageOrder)
+    if (own(state.pages, id)) add({ kind: 'page', id }, state.pages[id], id, state.pages[id].title, `on ${state.pages[id].title}`);
+  if (pagesShowing(state, 'header').length) add({ kind: 'shell', id: 'header' }, state.site.shell.header, null, 'Header', 'in the header');
+  if (pagesShowing(state, 'footer').length) add({ kind: 'shell', id: 'footer' }, state.site.shell.footer, null, 'Footer', 'in the footer');
   return out;
 }
 

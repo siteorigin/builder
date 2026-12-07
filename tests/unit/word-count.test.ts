@@ -19,16 +19,16 @@ describe('the writer’s word count and reading time', () => {
 
   it('reads a single word as one word and a minute', () => {
     expect(wordCount(words(1))).toBe(1);
-    expect(wordCountLabel(1)).toBe('1 word · 1 min read');
+    expect(wordCountLabel(1)).toBe('1 word, 1 min read');
   });
 
   it('rounds up at 200 words a minute, as the site does', () => {
     expect(readingMinutes(words(200))).toBe(1);
     expect(readingMinutes(words(201))).toBe(2);
-    expect(wordCountLabel(200)).toBe('200 words · 1 min read');
-    expect(wordCountLabel(201)).toBe('201 words · 2 min read');
-    expect(wordCountLabel(400)).toBe('400 words · 2 min read');
-    expect(wordCountLabel(1201)).toBe('1,201 words · 7 min read');
+    expect(wordCountLabel(200)).toBe('200 words, 1 min read');
+    expect(wordCountLabel(201)).toBe('201 words, 2 min read');
+    expect(wordCountLabel(400)).toBe('400 words, 2 min read');
+    expect(wordCountLabel(1201)).toBe('1,201 words, 7 min read');
     for (const n of [0, 1, 199, 200, 201, 400, 401, 1000]) expect(minutesForWords(wordCount(words(n)))).toBe(readingMinutes(words(n)));
   });
 

@@ -1,7 +1,7 @@
 import { LANGUAGE_SUGGESTIONS } from './site-details';
 
 /** The label a suggested language shows beside its code: its English name, then its own when that differs. */
-export const suggestionLabel = (l: { name: string; ownName: string | null }) => (l.ownName ? `${l.name} · ${l.ownName}` : l.name);
+export const suggestionLabel = (l: { name: string; ownName: string | null }) => (l.ownName ? `${l.name} (${l.ownName})` : l.name);
 
 /**
  * The languages a language field suggests as it is typed, by English name, own name or code: each option's value is

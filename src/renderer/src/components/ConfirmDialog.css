@@ -101,6 +101,24 @@
     margin: 3px 0 0;
     flex: none;
   }
+  /* Two orders side by side, so a link that moves is seen in both places at once. */
+  .confirm-compare {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 8px 20px;
+  }
+  .confirm-compare-label {
+    margin-bottom: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .confirm-compare ol {
+    margin: 0;
+    padding-left: 1.5em;
+    color: var(--text);
+    line-height: 1.5;
+  }
   .confirm-details {
     margin: 0;
     padding: 0;

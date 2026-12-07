@@ -172,7 +172,7 @@ await eventually(async () => assert.equal(await win.locator('.font-family').coun
 await eventually(async () =>
   assert.match(
     await family('Lora').locator('.font-family-head').innerText(),
-    /In use\s+3 files\s+· \d+(?:\.\d+)? KB\s+Used for Display font/
+    /In use\s+3 files,\s+\d+(?:\.\d+)? KB\s+Used for Display font/
   )
 );
 assert.match(await family('Plus Jakarta Sans').locator('.font-family-head').innerText(), /In use[\s\S]*Used for Body font/);
@@ -183,12 +183,12 @@ for (const name of ['Lora', 'Plus Jakarta Sans']) {
   assert.equal(await toggle.getAttribute('aria-expanded'), 'true', `${name} opens`);
 }
 const row = (id) => win.locator(`.font-face[data-font-file="${assets[id].file.split('/').pop()}"]`);
-await eventually(async () => assert.match(await row(ids.loraLatin).locator('.font-face-title').innerText(), /^Upright\s+· Latin$/));
-await eventually(async () => assert.match(await row(ids.loraCyrillic).locator('.font-face-title').innerText(), /^Upright\s+· Cyrillic$/));
-await eventually(async () => assert.match(await row(ids.loraItalic).locator('.font-face-title').innerText(), /^Italic\s+· Latin$/));
-assert.match(await row(ids.loraItalic).locator('.font-face-meta').innerText(), /Weights 400–700\s+· [\d.]+ KB/);
-await eventually(async () => assert.match(await row(ids.sans).locator('.font-face-title').innerText(), /^Upright\s+· Latin$/));
-assert.match(await row(ids.sans).locator('.font-face-meta').innerText(), /Weights 200–800\s+· [\d.]+ KB/);
+await eventually(async () => assert.match(await row(ids.loraLatin).locator('.font-face-title').innerText(), /^Upright,\s+Latin$/));
+await eventually(async () => assert.match(await row(ids.loraCyrillic).locator('.font-face-title').innerText(), /^Upright,\s+Cyrillic$/));
+await eventually(async () => assert.match(await row(ids.loraItalic).locator('.font-face-title').innerText(), /^Italic,\s+Latin$/));
+assert.match(await row(ids.loraItalic).locator('.font-face-meta').innerText(), /Weights 400–700,\s+[\d.]+ KB/);
+await eventually(async () => assert.match(await row(ids.sans).locator('.font-face-title').innerText(), /^Upright,\s+Latin$/));
+assert.match(await row(ids.sans).locator('.font-face-meta').innerText(), /Weights 200–800,\s+[\d.]+ KB/);
 assert.equal(
   await row(ids.loraCyrillic).locator('.font-face-file').innerText(),
   'lora-cyrillic-wght-normal.woff2',

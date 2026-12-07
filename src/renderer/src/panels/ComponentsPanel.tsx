@@ -209,9 +209,9 @@ function CardPlaces({
           const at = (turn[key] ?? 0) % p.nodeIds.length;
           const many = p.nodeIds.length > 1;
           const action = many ? `Show placement ${at + 1} of ${p.nodeIds.length}` : placeAction(p);
-          // Once stepping, the row says which placement it last showed: "About · 2 of 3".
+          // Once stepping, the row says which placement it last showed: "About, 2 of 3 placements".
           const shownAt = turn[key] ? ((turn[key] - 1) % p.nodeIds.length) + 1 : 0;
-          const text = many && shownAt ? `${p.label.replace(/ · \d+ placements$/, '')} · ${shownAt} of ${p.nodeIds.length}` : p.label;
+          const text = many && shownAt ? `${p.place}, ${shownAt} of ${p.nodeIds.length} placements` : p.label;
           const show = () => {
             if (p.unavailable) return toast(p.unavailable, 'info');
             if (showOverviewPlace(def.id, { owner: p.owner, nodeId: p.nodeIds[at] }, 'components'))
@@ -1289,7 +1289,7 @@ export function ComponentsPanel() {
               Copied {copied}
               {copiedWhich && <span className="cmp-copied-which"> ({copiedWhich})</span>}
             </span>
-            <span className="cmp-copied-hint">Paste on any page · {pasteKeys}</span>
+            <span className="cmp-copied-hint">Paste on any page with {pasteKeys}</span>
           </span>
         </p>
       )}

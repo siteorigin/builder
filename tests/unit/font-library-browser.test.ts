@@ -279,9 +279,9 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     // A shipped family whose included copy has every script Fontsource lists is the app's own, offline.
     await expect
       .poll(() => dialog.locator('[data-font-library="fira-code"] .font-library-detail').textContent())
-      .toContain('Works offline');
+      .toContain('works offline');
     expect(await dialog.locator('[data-font-library="source-code-pro"] .font-library-detail').textContent()).toContain(
-      'More scripts online'
+      'more scripts online'
     );
     // The theme's own Inter is served already, and says so: choosing it uses the theme's stack and adds nothing.
     await expect.poll(() => dialog.locator('[data-font-library="inter"] .badge').textContent()).toBe('In your theme');

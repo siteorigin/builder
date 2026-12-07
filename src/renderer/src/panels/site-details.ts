@@ -265,7 +265,7 @@ export function directionHint(site: Pick<SiteDoc, 'language' | 'direction'>, sho
   const own = explicit
     ? 'Other-language pages keep their direction'
     : languageDirection(language) === 'rtl'
-      ? `${namedLanguage(language) ?? language} · right to left`
+      ? `${namedLanguage(language) ?? language}, written right to left`
       : '';
   if (!shown) return own;
   const page = pageLanguage(site, shown);

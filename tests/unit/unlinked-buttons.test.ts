@@ -729,8 +729,8 @@ describe('reporting buttons without a destination', () => {
       { nodeId: hero.id, label: 'See our work', link: { prop: 'secondaryLink' }, hide: { prop: 'secondaryLabel' } }
     ]);
     expect(unlinkedButtonWarnings(s).filter((w) => w.includes('Centered hero'))).toEqual([
-      'Home · Centered hero: “Book a Private Consultation”',
-      'Home · Centered hero: “See our work”'
+      'Centered hero on Home: “Book a Private Consultation”',
+      'Centered hero on Home: “See our work”'
     ]);
     // Hiding clears the label the shipped code shows the button for, and the finding goes with it.
     const found = unlinkedAt(s, owner, hero.id);
@@ -807,9 +807,9 @@ describe('reporting buttons without a destination', () => {
     const { s, pricing } = withPricing(true);
     expect(unlinkedButtonWarnings(s)).toEqual([
       '4 buttons have no link, so they were left out of the site. Choose where each one goes in the editor, or hide it:',
-      'Home · Pricing: “Book a session”',
-      'Home · Pricing: “Start a project”',
-      'Home · Pricing: “Talk to us”',
+      'Pricing on Home: “Book a session”',
+      'Pricing on Home: “Start a project”',
+      'Pricing on Home: “Talk to us”',
       'Home: “Call us today”'
     ]);
     linkPlan(s, pricing, 0, { type: 'page', target: pageNamed(s, 'About').id });

@@ -915,8 +915,7 @@ export function Toolbar() {
                   {/* A working copy shows its site's name too, so two copies of different sites never read alike. */}
                   {projectName !== siteName && (
                     <span className="brand ellipsis">
-                      <span aria-hidden="true">· </span>
-                      <span className="sr-only">site name </span>
+                      <span className="sr-only">, site name </span>
                       {siteName}
                     </span>
                   )}

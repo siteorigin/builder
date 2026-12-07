@@ -107,8 +107,9 @@ export function HandoverCard() {
               {published.kind === 'site' ? 'site' : HOSTING_KIND_LABELS[published.kind]} {published.siteName}
               {published.url ? (
                 <>
-                  {' · '}
+                  {' ('}
                   <bdi dir="ltr">{published.url}</bdi>
+                  {')'}
                 </>
               ) : null}
             </span>

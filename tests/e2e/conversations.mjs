@@ -134,7 +134,7 @@ try {
   // A title cut from the first request gives way to the whole request, on the title's line.
   assert.equal(await row(keeperId).locator('.conversation-title').innerText(), KEEPER);
   assert.equal(await row(secondId).locator('.conversation-title').innerText(), SECOND);
-  assert.match(await row(experimentId).innerText(), /1 request · Last active \d{1,2}[:.]\d{2}/);
+  assert.match(await row(experimentId).innerText(), /1 request, last active \d{1,2}[:.]\d{2}/);
   assert.equal(await manager().locator('.history-day-head').first().innerText(), 'Today');
 
   step('the list is one Tab stop: arrow keys move between conversations and along their actions');

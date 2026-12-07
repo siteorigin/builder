@@ -452,14 +452,7 @@ export function SelectionChip({
         <span className="name">
           <Pencil />
           <span className="label">Editing {what}</span>
-          {hint && (
-            <>
-              <span className="dot" aria-hidden="true">
-                ·
-              </span>
-              <span className="of">Esc to cancel</span>
-            </>
-          )}
+          {hint && <span className="of">Esc to cancel</span>}
         </span>
         <button className="chip-text raised" aria-keyshortcuts={ariaKeys('Meta+Enter')} onClick={onDone}>
           <Check /> Done {hint && <kbd>{keys('⌘↩')}</kbd>}
@@ -502,7 +495,7 @@ export function SelectionChip({
         {/* The part in every card (picked in Layers): say so. One card picked on the page says which, beside it. */}
         {!item && repeats > 1 && (
           <span className="of">
-            · all {repeats} {repeatsLabel}
+            in all {repeats} {repeatsLabel}
           </span>
         )}
         {others > 0 && <span className="of">and {others} more</span>}

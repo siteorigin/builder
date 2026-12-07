@@ -48,7 +48,7 @@ export function StorefrontTemplates({ state }: { state: ProjectState }) {
             <span className="pages-collection-meta">
               <span>{ABOUT[kind]}</span>
               <span className="pages-collection-route">
-                <span className="pages-collection-path">/{CATALOGUE_FOLDERS[kind]}/…</span>
+                at <span className="pages-collection-path">/{CATALOGUE_FOLDERS[kind]}/…</span>
               </span>
             </span>
             {!guest && (

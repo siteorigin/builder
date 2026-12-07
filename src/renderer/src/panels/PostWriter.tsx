@@ -103,6 +103,7 @@ import {
   AutosaveFields,
   ChoiceField,
   DraftInput,
+  Facts,
   Field,
   LockedFields,
   Modal,
@@ -2584,7 +2585,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     { id: 'blockquote', label: 'Quote' },
     { id: 'pre', label: 'Code block' }
   ];
-  const styleName = `${blockLabel[pressed.block] ?? 'Paragraph'}${pressed.lang ? ` · ${pressed.lang}` : ''}`;
+  const styleName = `${blockLabel[pressed.block] ?? 'Paragraph'}${pressed.lang ? ` (${pressed.lang})` : ''}`;
   /** Open the text styles under their button. From a click, the text takes the focus back once one is chosen; from the keyboard, the button does (APG menu button). */
   const openStyles = (byPointer: boolean) => {
     const btn = pageRef.current?.querySelector<HTMLElement>('.post-tools [data-tool="style"]');
@@ -2700,14 +2701,16 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // What needs everything saved first (Publish, Save draft, Move to drafts, Preview) is off while something cannot be,
   // or is not yet (the AI working: the text saves once it finishes).
   const held = !!problem || fieldHeld;
-  // A short scope for the closed details: when, by whom, and what it is filed under. The address is inside.
-  const detailsScope = [
-    formatCalendarDate(entry.publishedAt, collectionLanguage(state, collection.settings)),
-    entryByline(state, entry),
-    filedUnder.join(', ')
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  // A short scope for the closed details: when, by whom, and what it is filed under. The address is inside. Laid out as
+  // a line of facts, since a date and a list of terms hold commas of their own.
+  const byline = entryByline(state, entry);
+  const detailsScope = (
+    <Facts>
+      {formatCalendarDate(entry.publishedAt, collectionLanguage(state, collection.settings))}
+      {byline}
+      {filedUnder.join(', ')}
+    </Facts>
+  );
   const hasFields = Object.keys(collection.settings.fields ?? {}).length > 0;
   // From deep in a long article back to its details: opens them if closed, brings them under the bar and focuses them.
   const showDetails = () => {
@@ -3055,9 +3058,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                   id={structured ? 'post-record-publishing' : 'post-details'}
                   title={structured ? 'Publishing' : `${noun} details`}
                   scope={
-                    structured
-                      ? [formatCalendarDate(entry.publishedAt, state.site.language), paged ? route : ''].filter(Boolean).join(' · ')
-                      : detailsScope
+                    structured ? (
+                      <Facts>
+                        {formatCalendarDate(entry.publishedAt, state.site.language)}
+                        {paged ? route : ''}
+                      </Facts>
+                    ) : (
+                      detailsScope
+                    )
                   }
                   level={2}
                   defaultOpen={false}
@@ -4145,7 +4153,7 @@ function PostTranslations({
     .flatMap((c) => orderedEntries(c).map((e) => ({ collection: c, entry: e })));
   const link = (to: string | null, collectionId: string, entryId: string, label: string) =>
     void applyOps([{ type: 'entry.update', collectionId, entryId, linkTranslationTo: to }], label);
-  const scope = peers.length ? `${languageName(own)} · ${peers.length} translation${peers.length === 1 ? '' : 's'}` : languageName(own);
+  const scope = peers.length ? `${languageName(own)} with ${peers.length} translation${peers.length === 1 ? '' : 's'}` : languageName(own);
   // A site in one language has nothing to link here (no versions, no entry in another language): the heading would
   // only repeat its collection's language, a row of chrome above the text with nothing behind it.
   if (!peers.length && !candidates.length) return null;
@@ -4160,7 +4168,7 @@ function PostTranslations({
             {peers.map((p) => (
               <div key={p.entry.id} className="post-translation">
                 <span>
-                  {p.entry.title} · {languageOf(p.collection)} ({p.collection.settings.name})
+                  {p.entry.title} in {languageOf(p.collection)} ({p.collection.settings.name})
                 </span>
                 {/* A synced version is its source's: this entry leaves the set instead. */}
                 <button
@@ -4187,7 +4195,7 @@ function PostTranslations({
                   <option value="">Choose an entry…</option>
                   {candidates.map((c) => (
                     <option key={c.entry.id} value={c.entry.id}>
-                      {c.entry.title} · {languageOf(c.collection)} ({c.collection.settings.name})
+                      {c.entry.title} in {languageOf(c.collection)} ({c.collection.settings.name})
                     </option>
                   ))}
                 </select>

@@ -278,7 +278,7 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
         checked={rules.noAiMeta}
         onChange={(v) => save({ noAiMeta: v })}
         label="Ask AI services not to train on pages"
-        hint={rules.noAiMeta ? 'A request · keeps no crawler out' : undefined}
+        hint={rules.noAiMeta ? 'A request that keeps no crawler out' : undefined}
         info={
           rules.noAiMeta
             ? `Adds ${NOAI_META} to every page. Some AI services honor it.`

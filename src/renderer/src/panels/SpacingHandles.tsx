@@ -98,7 +98,7 @@ interface Grip {
   scale: Scale | null;
   /** Its size when the press began, in frame pixels, for the HUD until the drag moves. */
   start: number;
-  /** The value it has now, in words ("Large · 24px", "60% · 40%"): the readout before a drag moves, and "was" after. */
+  /** The value it has now, in words ("Large (24px)", "60%, 40%"): the readout before a drag moves, and "was" after. */
   rest: string;
   /** The pointer's travel along its axis that makes the value larger (a column divider: moves it right). */
   dir: 1 | -1;
@@ -1291,7 +1291,7 @@ export function SpacingHandles({
               )}
             </span>
           )}
-          {live?.keyboard && <span className="hint">Enter saves · Esc cancels</span>}
+          {live?.keyboard && <span className="hint">Enter to save, Esc to cancel</span>}
           {peek === 'focus' && (
             <span className="hint">
               Arrow keys, <kbd>{altName}</kbd>+arrow for 1{active.kind === 'split' ? '%' : 'px'}

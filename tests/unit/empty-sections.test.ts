@@ -70,11 +70,11 @@ describe('sections with no content (#881)', () => {
     ]);
     expect(emptySectionWarnings(s)).toEqual([
       '5 sections have nothing to show visitors. Give each one content, or remove it (Project health leads to each):',
-      'Home · Gallery: “Recent projects” has no images',
-      'Home · Carousel: “Featured projects” has no slides',
-      'Home · Video: “Take a look around” has no video',
-      'Home · Entry list: “Latest news” has no posts',
-      'Home · Page list: “Selected work” has no pages'
+      'Gallery on Home: “Recent projects” has no images',
+      'Carousel on Home: “Featured projects” has no slides',
+      'Video on Home: “Take a look around” has no video',
+      'Entry list on Home: “Latest news” has no posts',
+      'Page list on Home: “Selected work” has no pages'
     ]);
   });
 
@@ -158,7 +158,7 @@ describe('sections with no content (#881)', () => {
     ]);
     expect(emptySectionWarnings(s)).toEqual([
       'A section has nothing to show visitors. Give it content, or remove it (Project health leads to it):',
-      'Home · Carousel: has no slides'
+      'Carousel on Home has no slides'
     ]);
   });
 
@@ -279,11 +279,11 @@ describe('shipped Foundation sections with an empty list (#1780)', () => {
     const { s, placed } = emptied(componentId, list);
     expect(health(s).map((d) => [d.nodeId, d.message])).toEqual([[placed[0].id, message]]);
     const name = s.components[placed[0].definitionId].name;
-    const heading = typeof placed[0].props.heading === 'string' && placed[0].props.heading ? `“${placed[0].props.heading}” has` : 'has';
+    const heading = typeof placed[0].props.heading === 'string' && placed[0].props.heading ? `: “${placed[0].props.heading}”` : '';
     const what = emptySections(s, home(s))[0].what;
     expect(emptySectionWarnings(s)).toEqual([
       'A section has nothing to show visitors. Give it content, or remove it (Project health leads to it):',
-      `Home · ${name}: ${heading} no ${what}`
+      `${name} on Home${heading} has no ${what}`
     ]);
   });
 

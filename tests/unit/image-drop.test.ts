@@ -215,7 +215,7 @@ describe('the image a drop changes (#505)', () => {
       unfilled: true,
       box: { node: 'member', items: b },
       field: { nodeId: s.team, prop: 'people', itemId: b, field: 'portrait' },
-      label: 'Portrait · Marcus Lee in Team'
+      label: 'Portrait (Marcus Lee) in Team'
     });
     expect(pick(s.state, targets, chain(s.state, s.owner, s.team, 'name', [b], 'h3'))).toEqual({ target: portrait, direct: false });
     s.step(imageDropOps(s.owner, portrait.field!, studio.id));
@@ -875,7 +875,7 @@ describe('a Foundation section’s filled picture (#1386)', () => {
       direct: true,
       target: { unfilled: false, field: { nodeId: s.gallery, prop: 'images', itemId: second.id, field: 'image' } }
     });
-    expect(hit!.target.label).toBe(`Image${second.caption ? ` · ${second.caption}` : ''} in Gallery`);
+    expect(hit!.target.label).toBe(`Image${second.caption ? ` (${second.caption})` : ''} in Gallery`);
     // Not a picture the Gallery draws, or no picture at all: no item.
     expect(pick(s.state, targets, on(s.owner, s.gallery), { src: s.file(second.image.assetId!), own: false })).toBeNull();
     expect(pick(s.state, targets, on(s.owner, s.gallery))).toBeNull();

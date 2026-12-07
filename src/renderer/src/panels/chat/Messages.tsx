@@ -172,7 +172,7 @@ export const AssistantMessage = memo(function AssistantMessage({
               <span className="sr-only">{r && !recipient.unanswered ? 'Handled by ' : 'Sent to '}</span>
               {turnModelText(recipient)}
               {/* The tier automatic routing chose, and the one that tried first when it escalated (#3866). */}
-              {turnTierText(recipient) ? ` · ${turnTierText(recipient)}` : ''}
+              {turnTierText(recipient) ? ` on the ${turnTierText(recipient)}` : ''}
             </span>
           </Tooltip>
         </div>

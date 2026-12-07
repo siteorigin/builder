@@ -21,6 +21,7 @@ import { LanguageSuggestions } from '../LanguageSuggestions';
 import { pageAlive } from '../../lib/page-settings';
 import { LEVEL, Section } from './chrome';
 import { focusName } from './reveal';
+import { listOf } from '../../lib/list-of';
 
 /** The language a page is written in, and the same page in other languages. */
 export function PageLanguage({ page, state }: { page: PageDoc; state: ProjectState }) {
@@ -62,11 +63,23 @@ export function PageLanguage({ page, state }: { page: PageDoc; state: ProjectSta
     void applyOps([{ type: 'page.update', pageId, linkTranslationTo: to }], label).then((r) => !r && (refocus.current = false));
   // Closed until wanted: its heading says what the page is written in and how many versions it has.
   const name = languageName(own || site);
-  const summary = peers.length
-    ? `${name} · ${peers.length} translation${peers.length === 1 ? '' : 's'}`
-    : own
-      ? name
-      : `${name} · site language`;
+  // With translations, a long language name gives way before their count does: the count says what opening it shows.
+  const summary = peers.length ? (
+    <span className="scope-split">
+      <span className="scope-lead">{name} </span>
+      <span className="scope-tail">
+        with {peers.length} translation{peers.length === 1 ? '' : 's'}
+      </span>
+    </span>
+  ) : own ? (
+    name
+  ) : (
+    // Following the site: a long name gives way before the words that say so.
+    <span className="scope-split">
+      <span className="scope-lead">{name} </span>
+      <span className="scope-tail">(site language)</span>
+    </span>
+  );
   // When nothing can be linked only because every other page is in a language this set has (a site in one language,
   // the usual case), one line says so in place of the button: a menu of refusals would say it once a row.
   const open = candidates.filter((c) => !c.reason);
@@ -84,14 +97,14 @@ export function PageLanguage({ page, state }: { page: PageDoc; state: ProjectSta
   // A page with versions of its own brings them along: said on its row, before it is chosen.
   const joins = (p: PageDoc) => {
     const theirs = translationPeers(state, p).map((t) => pageLanguageName(state, t));
-    return theirs.length ? ` · Also links its ${theirs.join(' and ')} version${theirs.length === 1 ? '' : 's'}` : '';
+    return theirs.length ? `, with its ${listOf(theirs)} version${theirs.length === 1 ? '' : 's'}` : '';
   };
   // Two rows that read alike (same title, same language) each add the page's address, so the one meant can be told.
   const alike = lookAlikePages(
     state,
     candidates.map((c) => c.page)
   );
-  const at = (p: PageDoc) => (alike.has(p.id) ? ` · ${p.route}` : '');
+  const at = (p: PageDoc) => (alike.has(p.id) ? ` at ${p.route}` : '');
   // The pages that can be linked first, each with its language; then those that can't, each saying why.
   const items = (): MenuItem[] => {
     return [
@@ -99,11 +112,17 @@ export function PageLanguage({ page, state }: { page: PageDoc; state: ProjectSta
       ...open.map(({ page: p }) => ({
         id: p.id,
         label: p.title,
-        description: `${pageLanguageName(state, p)}${isDraftPage(state, p) ? ' · Draft' : ''}${at(p)}${joins(p)}`,
+        description: `${isDraftPage(state, p) ? `Draft in ${pageLanguageName(state, p)}` : pageLanguageName(state, p)}${at(p)}${joins(p)}`,
         onSelect: () => ((refocus.current = p.id), link(page.id, p.id, 'Link translation'))
       })),
       ...(open.length && refused.length ? [{ heading: 'Can’t be linked' }] : []),
-      ...refused.map(({ page: p, reason }) => ({ id: p.id, label: p.title, description: `${reason!}${at(p)}`, disabled: true }))
+      ...refused.map(({ page: p, reason }) => ({
+        id: p.id,
+        label: p.title,
+        // The address leads, so it is read as the candidate's own, never as this page's.
+        description: alike.has(p.id) ? `At ${p.route}. ${reason!}` : reason!,
+        disabled: true
+      }))
     ];
   };
   return (
@@ -141,7 +160,7 @@ export function PageLanguage({ page, state }: { page: PageDoc; state: ProjectSta
                   <span className="insp-translation-title">{p.title}</span>
                   <span className="insp-translation-meta">
                     {pageLanguageName(state, p)}
-                    {isDraftPage(state, p) ? ' · Draft' : ''}
+                    {isDraftPage(state, p) && <span className="badge">Draft</span>}
                   </span>
                 </button>
                 <button
@@ -208,8 +227,7 @@ export function TranslationReview({ page, state }: { page: PageDoc; state: Proje
   const entries = translationReview(state, page);
   if (!entries.length) return null;
   const pending = entries.filter((e) => e.state === 'pending').map((e) => e.page.title);
-  const names = (titles: string[]) =>
-    titles.length > 1 ? `${titles.slice(0, -1).join(', ')} and ${titles[titles.length - 1]}` : titles[0];
+  const names = listOf;
   return (
     <Section title="Translation review" id="page-translation-review" level={LEVEL} scope={pending.length ? 'Needs review' : 'Edited since'}>
       <p className="muted insp-note">
@@ -232,7 +250,8 @@ export function TranslationReview({ page, state }: { page: PageDoc; state: Proje
             >
               <span className="insp-translation-title">{p.title}</span>
               <span className="insp-translation-meta">
-                {pageLanguageName(state, p)} · {at === 'pending' ? 'Changed' : 'Edited since'}
+                {pageLanguageName(state, p)}
+                <span className={at === 'pending' ? 'badge amber' : 'badge'}>{at === 'pending' ? 'Changed' : 'Edited since'}</span>
               </span>
             </button>
           </li>
@@ -279,7 +298,7 @@ function PageLanguageField({ page, state }: { page: PageDoc; state: ProjectState
       hint={
         own ? (
           <>
-            <strong className="insp-lang-name">{shown}</strong> · clear for the site language
+            <strong className="insp-lang-name">{shown}</strong> for this page. Clear the field to use the site language.
           </>
         ) : undefined
       }

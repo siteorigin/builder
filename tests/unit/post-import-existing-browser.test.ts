@@ -357,7 +357,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     await open(p);
     await page.getByText(/^2 keep working$/).waitFor();
     await page.getByTestId('post-import-update').check();
-    await page.getByText(/^3 keep working · 1 once a post filed under its category or tag is published\s· 1 can’t/).waitFor();
+    await page.getByText(/^3 keep working, 1 once a post filed under its category or tag is published, 1 can’t/).waitFor();
     expect(await page.getByTestId('post-import-archives-lost').textContent()).toBe(
       '/tag/rye/ can’t keep working: it is the address of the page “Rye”.'
     );
@@ -391,7 +391,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     await open(p);
     const offer = page.getByTestId('post-import-download');
     expect(await offer.getByRole('heading').textContent()).toContain('1 picture will be left out');
-    expect(await offer.textContent()).toContain('Autumn · a.jpg: it is not in the chosen folder.');
+    expect(await offer.textContent()).toContain('a.jpg in Autumn: it is not in the chosen folder.');
     expect(await offer.textContent()).toContain(
       'It may still be on riverside.example. Downloading asks that site for this picture only, over a secure connection'
     );
@@ -405,7 +405,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     );
     // Each picture is listed under the post or page that shows it (#2783).
     expect(await offer.getByRole('heading').textContent()).toContain('2 pictures will be left out');
-    expect(await offer.textContent()).toContain('Winter · b.jpg: it is not in the chosen folder.');
+    expect(await offer.textContent()).toContain('b.jpg in Winter: it is not in the chosen folder.');
     const after = preview([post('Autumn'), post('Winter', { existing: true })], {
       id: 'r2',
       postTypes,
@@ -460,7 +460,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     });
     await open(p, 'post-import-download');
     // The picture is listed under the page that shows it (#2783).
-    expect(await page.getByTestId('post-import-download').textContent()).toContain('Autumn · a.jpg: it is not in the chosen folder.');
+    expect(await page.getByTestId('post-import-download').textContent()).toContain('a.jpg in Autumn: it is not in the chosen folder.');
     await page.evaluate(
       (r) => void ((globalThis as unknown as { __refresh: unknown }).__refresh = { ok: true, preview: r }),
       preview([post('Autumn')], {
@@ -522,8 +522,8 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     });
     p.update!.posts = 1;
     await open(p);
-    expect(await page.getByTestId('post-import-pages-count').textContent()).toBe('2 published · 1 draft');
-    await page.getByText(/^1 keeps working · 1 once its page is published\s· 1 can’t$/).waitFor();
+    expect(await page.getByTestId('post-import-pages-count').textContent()).toBe('2 published and 1 draft');
+    await page.getByText(/^1 keeps working, 1 once its page is published, 1 can’t$/).waitFor();
     // The page whose old address another holds is shown with why, and so is the draft; the rest come in as they are.
     await page.getByRole('heading', { name: 'Check these 2 pages' }).waitFor();
     const rows = page.getByTestId('post-import-page-row');
@@ -645,7 +645,9 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       }
     ];
     await open(preview([post('Open day'), post('Night walk')], { customFields: fields }), 'post-import-fields');
-    expect(await page.getByTestId('post-import-fields').textContent()).toBe(' Capacity Number · 2 Venue website Link, fills its field · 1');
+    expect(await page.getByTestId('post-import-fields').textContent()).toBe(
+      ' Capacity Number in 2 posts Venue website Link in 1 post, fills its field'
+    );
     expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 2 posts');
     // Ticked, the review is read again before anything imports.
     await page.getByRole('checkbox', { name: 'Capacity' }).check();
@@ -735,7 +737,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(await settings.getByRole('checkbox', { name: 'Language: en' }).isDisabled()).toBe(true);
     expect(await settings.getByText('The project has this already.').count()).toBe(1);
     expect(await settings.getByText('It becomes the favicon. Now: none.').count()).toBe(1);
-    expect(await page.getByTestId('post-import-settings-summary').textContent()).toBe('Site name · Tagline · Site icon');
+    expect(await page.getByTestId('post-import-settings-summary').textContent()).toBe('Site name, tagline and site icon');
     // The old front page showed the latest posts: Home can show them.
     expect(await page.getByText('The newest posts of Posts go at the top of Home, above its 3 sections, which all stay.').count()).toBe(1);
     // The tagline left out, read again: focus goes back to its box.

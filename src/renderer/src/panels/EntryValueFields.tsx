@@ -457,10 +457,8 @@ const MANY_ENTRIES = 12;
 interface Named {
   id: string;
   title: string;
-  /** What tells it from another of its title (a date, or an address), or ''. */
+  /** What tells it from another of its title (a date, or an address), or '': quiet words after the title. */
   which: string;
-  /** Quiet words after the title, or ''. */
-  more: string;
   draft: boolean;
   gone: boolean;
 }
@@ -476,12 +474,52 @@ function namesFor(entries: EntryDoc[], language: string | undefined): Map<string
     const sameDay = twins.filter((t) => t.publishedAt === e.publishedAt).length > 1;
     const which = twins.length > 1 ? (sameDay ? e.slug : formatCalendarDate(e.publishedAt, language)) : '';
     const draft = isDraftEntry(e);
-    out.set(e.id, { id: e.id, title: e.title, which, more: [which, draft ? 'Draft' : ''].filter(Boolean).join(' · '), draft, gone: false });
+    out.set(e.id, { id: e.id, title: e.title, which, draft, gone: false });
   }
   return out;
 }
 
-const goneEntry = (id: string): Named => ({ id, title: 'Deleted entry', which: '', more: '', draft: false, gone: true });
+const goneEntry = (id: string): Named => ({ id, title: 'Deleted entry', which: '', draft: false, gone: true });
+/**
+ * A chosen entry's chip, cut short at its end: Draft before the title so the ellipsis never hides it, then what tells
+ * it apart in quiet type.
+ */
+function ChipName({ n }: { n: Named }) {
+  return (
+    <span className="ellipsis">
+      {n.draft && 'Draft: '}
+      {n.title}
+      {n.which && (
+        <>
+          <span className="sr-only">,</span>
+          <span className="entry-ref-more"> {n.which}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
+/** An entry's row to choose it by: its title, what tells it apart in quiet type, and a Draft badge. */
+function RowName({ n }: { n: Named }) {
+  return (
+    <span className="entry-ref-name">
+      {n.title}
+      {n.which && (
+        <>
+          <span className="sr-only">,</span>
+          <span className="entry-ref-more"> {n.which}</span>
+        </>
+      )}
+      {n.draft && (
+        <>
+          {' '}
+          <span className="badge">Draft</span>
+        </>
+      )}
+    </span>
+  );
+}
+
 /** The one line a select's option or a screen reader gets. */
 const plain = (n: Named) => {
   const more = [n.which, n.draft ? 'draft' : ''].filter(Boolean).join(', ');
@@ -596,10 +634,7 @@ function ReferenceValue({
               <ol className="post-term-chips entry-ref-chips" aria-label={`${schema.label}, chosen`}>
                 <li className={`post-term-chip${n.gone ? ' gone' : ''}`}>
                   <Tooltip label={plain(n)} skip={untruncated}>
-                    <span className="ellipsis">
-                      {n.title}
-                      {n.more && <span className="entry-ref-more"> · {n.more}</span>}
-                    </span>
+                    <ChipName n={n} />
                   </Tooltip>
                   <Tooltip label="Choose None">
                     <button type="button" className="icon-btn sm" aria-label="Choose None" onClick={() => onSet('')}>
@@ -618,10 +653,7 @@ function ReferenceValue({
                   <li key={o.id}>
                     <label>
                       <input type="radio" name={`${uid}-ref`} checked={current === o.id} onChange={() => onSet(o.id)} />
-                      <span className="entry-ref-name">
-                        {m.title}
-                        {m.more && <span className="entry-ref-more"> {m.more}</span>}
-                      </span>
+                      <RowName n={m} />
                     </label>
                   </li>
                 );
@@ -724,10 +756,7 @@ function ReferenceValue({
         return (
           <li key={id} className={`post-term-chip${n.gone ? ' gone' : ''}`}>
             <Tooltip label={plain(n)} skip={untruncated}>
-              <span className="ellipsis">
-                {n.title}
-                {n.more && <span className="entry-ref-more"> · {n.more}</span>}
-              </span>
+              <ChipName n={n} />
             </Tooltip>
             {/* A deleted one goes with the error's Remove (any change takes every deleted one out). */}
             {!disabled && !n.gone && (
@@ -751,10 +780,7 @@ function ReferenceValue({
           <li key={o.id}>
             <label>
               <input type="checkbox" checked={on} disabled={full && !on} onChange={(e) => toggle(o.id, e.target.checked)} />
-              <span className="entry-ref-name">
-                {n.title}
-                {n.more && <span className="entry-ref-more"> {n.more}</span>}
-              </span>
+              <RowName n={n} />
             </label>
           </li>
         );

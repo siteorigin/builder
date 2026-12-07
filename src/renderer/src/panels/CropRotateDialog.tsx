@@ -453,8 +453,9 @@ export function CropRotateDialog({
         rotate ? turnWords(rotate) : null,
         `from the ${source.width} × ${source.height} original`
       ]
-        .filter(Boolean)
-        .join(' · ')
+        .filter((t): t is string => !!t)
+        .map((t, i) => (i && /^[A-Z][a-z]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t))
+        .join(', ')
         .replace(/^./, (c) => c.toUpperCase());
   const name = asset.name.trim();
 

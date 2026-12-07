@@ -557,7 +557,7 @@ export function ConversationsModal({
                                 </span>
                               )}
                               <span>
-                                {plural(c.prompts.length, 'request', 'requests')} · Last active{' '}
+                                {plural(c.prompts.length, 'request', 'requests')}, last active{' '}
                                 <Tooltip label={fullWhen(c.updatedAt)}>
                                   <time dateTime={c.updatedAt}>{clock(c.updatedAt)}</time>
                                 </Tooltip>

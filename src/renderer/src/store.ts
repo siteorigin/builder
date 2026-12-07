@@ -4546,6 +4546,8 @@ export interface ConfirmRequest {
   details?: ConfirmDetail[];
   /** The app's review of an AI change to where contact forms send: each form, before and after (#1130). */
   formRouting?: FormRoutingPrompt;
+  /** Two orders to compare (a menu now and after), each a labelled numbered list, side by side. */
+  compare?: { label: string; items: string[] }[];
   /** Names a question its asker may take back unanswered (withdrawConfirm), once it no longer needs an answer. */
   key?: string;
   /**

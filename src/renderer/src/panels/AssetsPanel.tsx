@@ -698,8 +698,7 @@ function DocumentPlaces({
                   <span className="where">{p.where}</span>
                   {p.what && (
                     <>
-                      {' '}
-                      <span className="what">{p.what}</span>
+                      <span className="sr-only">,</span> <span className="what">{p.what}</span>
                     </>
                   )}
                 </span>
@@ -2211,7 +2210,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       )}
       <p className={filtering && shown.length ? 'asset-result' : 'sr-only'} role="status">
         {filtering
-          ? `${shown.length} of ${mode === 'unused' ? plural(unused.length, 'unused image', 'unused images') : mode === 'missing' ? plural(damaged.length, 'image with missing files', 'images with missing files') : mode === 'unchecked' ? plural(unchecked.length, 'image with alt text to check', 'images with alt text to check') : plural(assets.length - (replacing ? 1 : 0), 'image', 'images')}${series.key ? ` · ${series.label}` : ''}`
+          ? `${series.key ? `${shown.length}${needle ? ' match' : ''} in the ${series.label} series, out of` : `${shown.length} of`} ${mode === 'unused' ? plural(unused.length, 'unused image', 'unused images') : mode === 'missing' ? plural(damaged.length, 'image with missing files', 'images with missing files') : mode === 'unchecked' ? plural(unchecked.length, 'image with alt text to check', 'images with alt text to check') : plural(assets.length - (replacing ? 1 : 0), 'image', 'images')}`
           : mode === 'missing'
             ? `${plural(shown.length, 'image has', 'images have')} missing files`
             : mode === 'unchecked'
@@ -2366,12 +2365,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 'Tick the places to change, then pick the image to show there.'
               ) : only ? (
                 <>
-                  Pick the image to show in{' '}
-                  <b>
-                    {only.where}
-                    {only.what ? ` · ${only.what}` : ''}
-                  </b>{' '}
-                  instead.
+                  Pick the image to show in <b>{only.what ? `${only.what} on ${only.where}` : only.where}</b> instead.
                 </>
               ) : n === 1 ? (
                 'Pick the image to show in its place instead.'
@@ -2399,7 +2393,6 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               {places.map((u) => {
                 const Icon = PLACE_ICON[u.icon];
                 const go = showUse(snap.state, u);
-                const label = `${u.where} · ${u.what}`;
                 return (
                   <li key={u.key}>
                     <label className="asset-use">
@@ -2412,6 +2405,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                       <Icon aria-hidden="true" />
                       <span className="asset-choose-place">
                         <span className="where">{u.where}</span>
+                        <span className="sr-only">, </span>
                         <span className="what">{u.what}</span>
                       </span>
                       {!u.target && <span className="asset-use-hint">Only Replace everywhere can change this one.</span>}
@@ -2464,6 +2458,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         <>
           <Icon aria-hidden="true" />
           <span className="where">{p.where}</span>
+          <span className="sr-only">, </span>
           <span className="what">{p.what}</span>
           {go && <ChevronRight className="go" aria-hidden="true" />}
         </>
@@ -2478,7 +2473,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             </Tooltip>
           ) : (
             // A theme component's design or starting image can't be opened: say how it is changed.
-            <Tooltip side="right" label={`${p.what} · ${p.where}`} clipped>
+            <Tooltip side="right" label={`${p.what} on ${p.where}`} clipped>
               <span className="asset-use static">
                 {inner}
                 {hint && <span className="asset-use-hint">{hint}</span>}
@@ -2562,7 +2557,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           <p className="asset-meta">
             {[sel.width && sel.height ? `${sel.width} × ${sel.height}` : '', formatBytes(sel.bytes), formatType(sel.mime)]
               .filter(Boolean)
-              .join(' · ')}
+              .join(', ')}
           </p>
           {typeof sel.originalName === 'string' && sel.originalName.trim() && sel.originalName !== nameOf(sel) && (
             <p className="asset-meta asset-original" data-testid="asset-original-name">
@@ -2803,6 +2798,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                       <>
                         <Icon aria-hidden="true" />
                         <span className="where">{c.where}</span>
+                        <span className="sr-only">, </span>
                         <span className="what">{c.what}</span>
                         {go && <ChevronRight className="go" aria-hidden="true" />}
                       </>
@@ -2861,7 +2857,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 {webPlan === undefined
                   ? ''
                   : offer
-                    ? `${sameSize ? `A ${offer.format} copy at the same ${offer.width} × ${offer.height} is far lighter.` : `A web-sized copy (${offer.format} · ${offer.width} × ${offer.height}) keeps it light.`} ${used ? `It takes this one’s ${onePlace ? 'place' : 'places'}; the original stays in Assets.` : 'It’s added beside this one, which you can then remove.'}`
+                    ? `${sameSize ? `A ${offer.format} copy at the same ${offer.width} × ${offer.height} is far lighter.` : `A web-sized copy (${offer.format}, ${offer.width} × ${offer.height}) keeps it light.`} ${used ? `It takes this one’s ${onePlace ? 'place' : 'places'}; the original stays in Assets.` : 'It’s added beside this one, which you can then remove.'}`
                     : webPlan
                       ? 'A web-sized copy would be less than a third lighter, so none is offered.'
                       : used

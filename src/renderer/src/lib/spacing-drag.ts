@@ -148,7 +148,7 @@ export function dragValue(px: number, stops: SpaceStop[], exact: boolean, signed
 /** The HUD's words for where a drag is: the site style's name and its size in whole pixels, or the size alone. */
 export function dragLabel(v: DragValue): string {
   const px = `${Math.round(v.px)}px`;
-  return v.stop ? `${v.stop.label} · ${px}` : px;
+  return v.stop ? `${v.stop.label} (${px})` : px;
 }
 
 /**

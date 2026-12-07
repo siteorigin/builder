@@ -64,7 +64,7 @@ export function CopyInspector({
   if (page)
     return (
       <div className="panel-body insp">
-        <Header title={page.title} kind="Page · copy editing" icon={<FileText />} />
+        <Header title={page.title} kind="Page (copy editing)" icon={<FileText />} />
         {note}
         <LockedFields value={grant.paused}>
           <Section title="Search & sharing" id="page-seo" level={LEVEL} scope={searchSummary(page)}>
@@ -92,7 +92,7 @@ export function CopyInspector({
     <div className="panel-body insp">
       <Header
         title={title}
-        kind={def ? `${def.name} · copy editing` : `${elementKind(node).name} · copy editing`}
+        kind={`${def ? def.name : elementKind(node).name} (copy editing)`}
         icon={def ? <Component /> : elementKind(node).icon}
       />
       {note}

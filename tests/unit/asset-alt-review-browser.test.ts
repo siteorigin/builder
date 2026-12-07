@@ -29,7 +29,7 @@ const ROWS: Row[] = [
   { where: 'Home', what: 'Content with image', alt: 'No alt text', go: true },
   {
     where: 'Header and footer on every page',
-    what: 'Gallery with captions · Photo 12 of the renovated kitchen',
+    what: 'Gallery with captions (Photo 12 of the renovated kitchen)',
     alt: 'Kept its own: “A bright kitchen with oak cupboards and a long stone worktop”',
     go: true
   },

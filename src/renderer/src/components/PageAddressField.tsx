@@ -16,8 +16,8 @@ function addressNote(published: boolean, inside: number): string | undefined {
     inside ? `moves ${inside === 1 ? '1 page' : `${inside} pages`} inside` : ''
   ].filter(Boolean);
   if (!parts.length) return undefined;
-  const line = parts.join(' · ');
-  return line.charAt(0).toUpperCase() + line.slice(1);
+  // Two separate facts, so two sentences.
+  return parts.map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join('. ');
 }
 
 /**
@@ -55,7 +55,7 @@ function AddressField({ page, state, upd, id, lockedBecause }: Props) {
     folder ? `A name alone stays inside ${folder}` : ''
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join('. ');
   const hint = isHome ? 'The home page is always at /' : (lockedBecause ?? (note || undefined));
   return (
     <Field

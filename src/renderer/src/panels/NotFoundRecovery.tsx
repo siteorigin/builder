@@ -427,7 +427,7 @@ export function NotFoundFields({
           <select className="select" value={language} onChange={(e) => setChosen(e.target.value)}>
             {choices.map((c, i) => (
               <option key={c.language} value={c.language}>
-                {pickerName(c.language)} · {i === 0 ? 'everywhere else' : `under ${under(c.under)}`}
+                {pickerName(c.language)} {i === 0 ? 'everywhere else' : `under ${under(c.under)}`}
               </option>
             ))}
           </select>

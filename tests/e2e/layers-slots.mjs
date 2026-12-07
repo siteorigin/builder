@@ -165,7 +165,7 @@ assert.deepEqual(
   [split, two, three, four],
   'and gone from beside the Split'
 );
-assert.deepEqual((await history()).slice(applied), ['Move Text · First note on Home'], 'one change');
+assert.deepEqual((await history()).slice(applied), ['Move Text “First note” on Home'], 'one change');
 // Layers shows the move once the save has landed and the editor has heard of it, which on a slow disk is after the
 // project's own snapshot has it.
 await eventually(async () =>

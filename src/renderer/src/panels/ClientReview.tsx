@@ -87,7 +87,7 @@ export function captureStatus(p: ReviewCaptureStep | null, stopping: boolean): s
   if (stopping) return 'Stopping the capture…';
   if (!p || p.phase === 'build') return 'Building the website…';
   if (p.phase === 'saving') return `Keeping the edition of ${p.total} ${p.total === 1 ? 'picture' : 'pictures'}…`;
-  return `Picturing ${p.title || p.route} at ${p.label} · ${p.done} of ${p.total} done`;
+  return `Picturing ${p.title || p.route} at ${p.label}, ${p.done} of ${p.total} done`;
 }
 
 function editionSummary(m: ReviewEditionManifest): string {
@@ -97,7 +97,7 @@ function editionSummary(m: ReviewEditionManifest): string {
   const taken = m.captures.filter((c) => c.status === 'captured').length;
   const shots =
     m.captures.length === taken ? `${taken} ${taken === 1 ? 'picture' : 'pictures'}` : `${taken} of ${m.captures.length} pictures taken`;
-  return `${pages} · ${shots}`;
+  return `${pages}, ${shots}`;
 }
 
 /** Every picture an edition does not hold, named, so a partial edition is never saved or shared unawares (#1849). */
@@ -343,7 +343,7 @@ export function ClientReview({
       title: 'Delete review edition?',
       body: 'Its pictures are removed from the project.',
       subject: m.round ?? made,
-      subjectNote: m.round ? `${made} · ${m.editionId}` : m.editionId,
+      subjectNote: m.round ? `Edition ${m.editionId}, made ${made.replace(/^Today/, 'today')}` : m.editionId,
       details: [
         { kind: 'keep', text: 'Review files already saved from it stay where they are.' },
         { kind: 'final', text: 'This can’t be undone.' }
@@ -457,7 +457,7 @@ export function ClientReview({
                       setWidthsTicked(e.target.checked ? [...widthsTicked, w.width] : widthsTicked.filter((x) => x !== w.width))
                     }
                   />
-                  {w.label} · {w.width} px
+                  {w.label} ({w.width} px)
                 </label>
               ))}
               <label>

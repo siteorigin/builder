@@ -374,9 +374,9 @@ describe.skipIf(!browserInstalled)('the Tile option in the panel (#1137)', { tim
 
   it('names a tiled picture in its summary, with the width when one is set', async () => {
     const described = (value: BackgroundImageValue) => page.evaluate<string>(`window.__describe(${JSON.stringify(value)})`);
-    expect(await described({ assetId: 'a_grain', size: 'tile' })).toBe('Picture · tiled · no overlay');
-    expect(await described({ assetId: 'a_grain', size: 'tile', tileSize: 24 })).toBe('Picture · tiled at 24px · no overlay');
-    expect(await described({ assetId: 'a_grain', tileSize: 24 })).toBe('Picture · filling · no overlay');
+    expect(await described({ assetId: 'a_grain', size: 'tile' })).toBe('Picture, tiled, no overlay');
+    expect(await described({ assetId: 'a_grain', size: 'tile', tileSize: 24 })).toBe('Picture, tiled at 24px, no overlay');
+    expect(await described({ assetId: 'a_grain', tileSize: 24 })).toBe('Picture, filling, no overlay');
   });
 
   it('shows an inherited tile’s width as it comes through', async () => {

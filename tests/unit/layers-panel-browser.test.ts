@@ -258,13 +258,13 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     await expect.poll(tag).toEqual(['Fade']);
     expect(await name()).toBe(`${plain}, Fade entrance set here`);
     // Keyboard focus shows a tagged row's entrance beside the sidebar, as the tag's tooltip does for the pointer.
-    expect(await detail()).toBe('Fade · set here');
+    expect(await detail()).toBe('Fade, set here');
     // The site's own entrance, chosen here: tagged, since it no longer follows the site.
     await edit("touch().appear = 'lift'");
     await expect.poll(name).toBe(`${plain}, Lift entrance set here`);
     expect(await tag()).toEqual(['Lift']);
     await row.locator('.layer-entrance').hover();
-    await expect.poll(() => page.locator('.tip').innerText()).toContain('Lift · set here');
+    await expect.poll(() => page.locator('.tip').innerText()).toContain('Lift, set here');
     await edit("touch().appear = 'none'");
     await expect.poll(tag).toEqual(['No entrance']);
     expect(await name()).toBe(`${plain}, entrance turned off here`);
@@ -284,7 +284,7 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     expect(await page.locator('.panel-head h3').innerText()).toBe('Home');
     await subject().click();
     const rows = await switcherRows();
-    expect(rows.find((r) => r.name.startsWith('Home'))).toEqual({ name: 'HomeHome page · /', checked: 'true' });
+    expect(rows.find((r) => r.name.startsWith('Home'))).toEqual({ name: 'HomeHome page at /', checked: 'true' });
     expect(rows.find((r) => r.name.startsWith('About'))).toEqual({ name: 'About/about/', checked: 'false' });
     await page.locator('[role="menu"] [role^="menuitem"]', { hasText: 'About' }).click();
     await expect.poll(() => storeRead<string>('s.pageId')).toBe(about);

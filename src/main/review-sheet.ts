@@ -99,7 +99,7 @@ figure img{display:block;max-width:100%;height:auto;border:1px solid var(--line)
 
 /** One page at one width: its picture, scaled to fit, or what kept it from being taken. */
 async function figure(c: ReviewCapture, label: string, title: string, picture: (c: Captured) => Promise<Buffer>): Promise<string> {
-  const caption = `<figcaption>${escapeHtml(label)} <span>· ${c.width} px</span></figcaption>`;
+  const caption = `<figcaption>${escapeHtml(label)} <span>(${c.width} px)</span></figcaption>`;
   if (c.status === 'captured') {
     const png = await picture(c);
     // Shown no wider than it was taken, so a phone picture reads as a phone.
@@ -136,7 +136,7 @@ async function pageCopy(
   }
   if (!chosen) return `${open}<p class="copy-from">${label}: not recorded, as no picture of this page could be taken.</p></div>`;
   const { copy } = chosen;
-  const width = `${escapeHtml(widths[chosen.at].label)} · ${widths[chosen.at].width} px`;
+  const width = `${escapeHtml(widths[chosen.at].label)} (${widths[chosen.at].width} px)`;
   if (!copy) return `${open}<p class="copy-from">${label}: its text could not be read at ${width}. The picture shows it.</p></div>`;
   if (!copy.blocks.length && copy.complete)
     return `${open}<p class="copy-from">${label}: no text was found in the page’s main content at ${width}.</p></div>`;
@@ -191,7 +191,7 @@ export async function* reviewSheet(
     '<main>',
     `<h1>${escapeHtml(name)}</h1>`,
     ...(m.round ? [`<p class="round" dir="auto">${escapeHtml(m.round)}</p>`] : []),
-    `<p class="meta">Review edition <code>${escapeHtml(m.editionId)}</code> · made ${escapeHtml(madeAt(m.createdAt))} · ${m.routes.length} ${m.routes.length === 1 ? 'page' : 'pages'}, ${shots} ${shots === 1 ? 'picture' : 'pictures'}</p>`,
+    `<p class="meta">Review edition <code>${escapeHtml(m.editionId)}</code>, made ${escapeHtml(madeAt(m.createdAt))}: ${m.routes.length} ${m.routes.length === 1 ? 'page' : 'pages'}, ${shots} ${shots === 1 ? 'picture' : 'pictures'}</p>`,
     ...(m.note
       ? [
           `<div class="reviewer-note" role="note" aria-label="Note for reviewers"><strong>Note for reviewers</strong><p dir="auto">${escapeHtml(m.note)}</p></div>`
@@ -209,7 +209,7 @@ export async function* reviewSheet(
     yield `</div>${await pageCopy(i + 1, title, m.captures.slice(i * n, i * n + n), m.widths, readCopy)}</section>\n`;
   }
   yield [
-    `<p class="ident">Edition <code>${escapeHtml(m.editionId)}</code> · revision ${m.revision} · content digest <code>${escapeHtml(m.contentDigest)}</code>. Quote the edition ID when you reply, so your notes are matched to exactly these pictures.</p>`,
+    `<p class="ident">Edition <code>${escapeHtml(m.editionId)}</code>, revision ${m.revision}, content digest <code>${escapeHtml(m.contentDigest)}</code>. Quote the edition ID when you reply, so your notes are matched to exactly these pictures.</p>`,
     '</main>',
     '</body>',
     '</html>',

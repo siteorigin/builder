@@ -147,7 +147,7 @@ export function RepeatAsListModal({ target, workspaceKey }: { target: ElementRef
             name={st && def && node ? displayName(st, node, def) : name}
             note={
               def
-                ? `${def.name} · ${placements === 0 ? 'Not placed anywhere' : placements === 1 ? '1 placement' : `${placements} placements`}`
+                ? `${def.name}, ${placements === 0 ? 'not placed anywhere' : placements === 1 ? '1 placement' : `${placements} placements`}`
                 : undefined
             }
             tone="definition"

@@ -244,7 +244,7 @@ try {
   assert.deepEqual(await win.getByRole('menuitemradio').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))), [
     'Only Heading 1, in Split hero everywhere it is used',
     'All of Split hero, everywhere it is used',
-    'Whole site · from Split hero'
+    'Whole site, from Split hero'
   ]);
   await win.keyboard.press('Escape');
   const ask = async (text) => {
@@ -268,7 +268,7 @@ try {
   await chips().locator('.scope-chip').click();
   await win.getByRole('menuitemradio', { name: 'All of Split hero, everywhere it is used' }).click();
   await eventually(async () =>
-    assert.match(await chips().locator('.scope-chip').getAttribute('aria-label'), /: Split hero · 1 placement on 1 page$/)
+    assert.match(await chips().locator('.scope-chip').getAttribute('aria-label'), /: Split hero, 1 placement on 1 page$/)
   );
   const whole = await ask('Tighten the spacing');
   assert.equal(whole.selection, null);

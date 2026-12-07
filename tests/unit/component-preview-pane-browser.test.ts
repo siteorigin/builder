@@ -181,7 +181,7 @@ describe.skipIf(!browserInstalled)('a theme component opened from the Components
     await card(`def:${installed.id}`).click();
     await pane().waitFor();
     expect(await pane().getByRole('heading', { level: 2 }).textContent()).toBe(installed.name);
-    expect(await pane().locator('.cmp-preview-kind').textContent()).toBe('Theme component preview · read-only');
+    expect(await pane().locator('.cmp-preview-kind').textContent()).toBe('Read-only preview of a theme component');
     expect(await pane().locator('.cmp-preview-where').textContent()).toMatch(/^Used (once|\d+ times): /);
     // Where Insert here puts it, the page first.
     expect(await pane().locator('.cmp-preview-landing').textContent()).toMatch(/^Goes /);

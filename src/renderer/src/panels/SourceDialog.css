@@ -720,11 +720,6 @@
     font-weight: 400;
     color: var(--text-2);
   }
-  .sd-fold-name::before {
-    content: '·';
-    margin: 0 6px 0 2px;
-    color: var(--text-3);
-  }
   .sd-fold-note {
     display: inline-flex;
     align-items: center;
@@ -983,6 +978,14 @@
     overflow-wrap: anywhere;
     font-weight: 500;
     color: var(--text);
+  }
+  .sd-entry-count {
+    display: block;
+    color: var(--text-3);
+  }
+  .sd-entry-rows {
+    margin: 0;
+    padding-left: 1.5em;
   }
   .sd-entry-none {
     font-weight: 400;

@@ -275,9 +275,9 @@ describe('searchSummary', () => {
     kitchens.seo.socialImage = 'a_kitchen';
     expect(searchSummary(kitchens)).toBe('Own sharing image');
     kitchens.seo.noindex = true;
-    expect(searchSummary(kitchens)).toBe('Own sharing image · Not in search engines');
+    expect(searchSummary(kitchens)).toBe('Not in search engines, own sharing image');
     kitchens.seo.searchHidden = true;
-    expect(searchSummary(kitchens)).toBe('Own sharing image · Hidden from all search');
+    expect(searchSummary(kitchens)).toBe('Hidden from all search, own sharing image');
     delete kitchens.seo.socialImage;
     expect(searchSummary(kitchens)).toBe('Hidden from all search');
     delete kitchens.seo.searchHidden;

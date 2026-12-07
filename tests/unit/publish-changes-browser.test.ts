@@ -207,7 +207,7 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     await expect.poll(() => popover().getAttribute('data-outcome')).toBe('live');
     expect(await popover().getByRole('heading').innerText()).toBe('Your changes are live');
     expect(await page.getByTestId('publish-toolbar-status').innerText()).toBe('Your changes are live on Netlify (Studio).');
-    expect(await popover().innerText()).toMatch(/Published (a moment ago|today at .+|on \w+ \d+ at .+) · Netlify/);
+    expect(await popover().innerText()).toMatch(/Published (a moment ago|today at .+|on \w+ \d+ at .+) on Netlify/);
     expect((await button().innerText()).trim()).toBe('Publish changes');
     await popover().getByRole('button', { name: 'Open live site' }).click();
     expect(await page.evaluate('window.__calls')).toEqual([['open', RECEIPT.url]]);
@@ -410,7 +410,7 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     expect(await popover().getAttribute('data-view')).toBe('site');
     expect(await state.getAttribute('aria-expanded')).toBe('true');
     expect(await popover().getByRole('heading').innerText()).toBe('You have edits that aren’t live yet');
-    expect(await page.getByTestId('publish-popover-site').innerText()).toMatch(/Last published (today at .+|on .+) · Netlify/);
+    expect(await page.getByTestId('publish-popover-site').innerText()).toMatch(/Last published to Netlify (today at .+|on .+)/);
     expect(await page.evaluate('window.__publishes.length')).toBe(0);
     // The blank starter has nothing worth checking: no line at all.
     expect(await page.getByTestId('publish-worth-checking').count()).toBe(0);

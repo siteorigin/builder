@@ -229,19 +229,19 @@ const longError = {
 };
 const working = {
   label: 'Heading',
-  place: 'Home · Hero',
+  place: 'Hero on Home',
   text: 'Spaces made for the way you live, and the way you will',
   phase: 'waiting'
 };
 const notes = {
   label: 'Working notes',
-  place: 'About · Our story',
+  place: 'Our story on About',
   text: 'Started in 2009 with one van and a borrowed table saw.\nNow a team of twelve: designers, joiners, tilers and two electricians.\nEvery job has one project lead from first visit to handover.\nWe still answer the phone ourselves.\nMost of our work comes from neighbours of past clients.',
   phase: 'waiting'
 };
 const elsewhere = {
   label: 'Button label',
-  place: 'Contact · Form',
+  place: 'Form on Contact',
   text: 'Send my enquiry',
   phase: 'changed',
   cause: 'elsewhere',
@@ -303,7 +303,7 @@ await shot(
 
 // More than fits: four kept edits, the offer and two notices in the smallest window. The stack stops short of the
 // toolbar and scrolls.
-const more = [working, notes, elsewhere, { ...working, label: 'Button label', place: 'Home · Hero', text: 'Book a visit' }];
+const more = [working, notes, elsewhere, { ...working, label: 'Button label', place: 'Hero on Home', text: 'Book a visit' }];
 await shot(
   'crowded',
   '.toasts[data-crowded]',

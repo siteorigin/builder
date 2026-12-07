@@ -265,7 +265,7 @@ interface SummaryPart {
   error?: boolean;
 }
 const summaryText = (parts: SummaryPart[]) =>
-  parts.map((p) => `${p.key ? `${p.key} ` : ''}${p.quoted ? `“${p.value}”` : p.value}`).join(' · ');
+  parts.map((p) => `${p.key ? `${p.key} ` : ''}${p.quoted ? `“${p.value}”` : p.value}`).join(', ');
 
 /** What a row's closed settings hold, so a property can be read without opening it. */
 function settingsSummary(s: Record<string, unknown>, tokens: TokenDef[], fieldCount?: number): SummaryPart[] {
@@ -345,6 +345,8 @@ function Summary({ lead, parts }: { lead: ReactNode; parts: SummaryPart[] }) {
             key={i}
             className={`schema-sum-part${p.long || parts.length === 1 ? ' long' : ''}${p.error ? ' error' : p.quiet ? ' quiet' : ''}`}
           >
+            {/* Told apart by the gap alone (docs/ui-copy.md); a screen reader hears a comma. */}
+            {i > 0 && <span className="sr-only">, </span>}
             {p.key && <span className="schema-sum-key">{p.key}</span>}
             {p.quoted && <span className="schema-sum-quote">“</span>}
             <span className="schema-sum-value">{p.value}</span>

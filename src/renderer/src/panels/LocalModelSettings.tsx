@@ -438,12 +438,16 @@ export function LocalModelSettings({
   // The field's own address, as the app presets compare: a preset is pressed only while the field holds its address.
   const fieldURL = offMachine.ok ? offMachine.url : null;
   const active = settings.ai.provider === 'local';
-  // Named rather than flagged: what in the closed options differs from its default.
-  const customizedParts = [
-    local.toolMode === 'constrained-json' ? 'Constrained JSON' : local.toolMode === 'native' ? 'Native tool calls' : null,
+  // Named rather than flagged: what in the closed options differs from its default, as one phrase ("Native tool calls,
+  // 8,192 tokens, server key").
+  const customizedText = [
+    local.toolMode === 'constrained-json' ? 'constrained JSON' : local.toolMode === 'native' ? 'native tool calls' : null,
     local.contextWindow !== null ? `${local.contextWindow.toLocaleString('en-US')} tokens` : null,
-    keySaved ? 'Server key' : null
-  ].filter(Boolean);
+    keySaved ? 'server key' : null
+  ]
+    .filter(Boolean)
+    .join(', ')
+    .replace(/^./, (c) => c.toUpperCase());
 
   return (
     <section className="settings-card" aria-label="Local model connection">
@@ -574,7 +578,7 @@ export function LocalModelSettings({
         summary={
           <>
             Advanced server options
-            {!advanced && customized && <span className="settings-advanced-flag">{customizedParts.join(' · ')}</span>}
+            {!advanced && customized && <span className="settings-advanced-flag">{customizedText}</span>}
           </>
         }
       >

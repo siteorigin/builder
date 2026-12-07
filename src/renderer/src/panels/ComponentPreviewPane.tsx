@@ -214,7 +214,7 @@ export function ComponentPreviewPane({
           </Tooltip>
           <div className="cmp-preview-title">
             <h2 id={headingId}>{def.name}</h2>
-            <span className="cmp-preview-kind">Theme component preview · read-only</span>
+            <span className="cmp-preview-kind">Read-only preview of a theme component</span>
           </div>
           {/* Each action with what it needs or where it goes under it, so neither note can be read as the other's. */}
           <span className="cmp-preview-actions">

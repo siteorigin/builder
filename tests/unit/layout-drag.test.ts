@@ -399,7 +399,7 @@ describe('planGap: what a gap handle writes', () => {
     // From a 16px gap, 9 screen pixels at half zoom is 18 page pixels: 34px, nearest the XL style.
     const v = dragValue(draggedSize(16, 9, 0.5, 1), SCALE, false);
     expect(v).toMatchObject({ value: { token: 'space.xl' }, px: 32 });
-    expect(dragLabel(v)).toBe('XL · 32px');
+    expect(dragLabel(v)).toBe('XL (32px)');
     expect(dragValue(draggedSize(16, 9, 0.5, 1), SCALE, true).value).toBe('34px');
     // At twice the size, the same page distance takes twice the travel.
     expect(dragValue(draggedSize(16, 36, 2, 1), SCALE, false).value).toEqual({ token: 'space.xl' });
@@ -453,7 +453,7 @@ describe('max width handles', () => {
     expect(widthDragValue(draggedSize(800, 30 * 2, 1, -1), WIDTHS, false, reach)).toEqual({ value: '744px', px: 744 });
     expect(widthDragValue(651, WIDTHS, false, reach)).toEqual({ value: '648px', px: 648 });
     expect(widthDragValue(651.4, WIDTHS, true, reach)).toEqual({ value: '651px', px: 651 });
-    expect(dragLabel(widthDragValue(726, WIDTHS, false, reach))).toBe('Reading width · 720px');
+    expect(dragLabel(widthDragValue(726, WIDTHS, false, reach))).toBe('Reading width (720px)');
   });
 
   it('stop at the width the container gives, where a style wider than it counts as that wide', () => {

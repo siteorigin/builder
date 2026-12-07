@@ -62,7 +62,7 @@ function GeneratedFileRow({ file }: { file: ChatGeneratedFile }) {
       <span className="generated-file-text">
         <span className="generated-file-name">{file.name}</span>{' '}
         <span className="generated-file-meta">
-          {format} · {sizeLabel(file.bytes)}
+          {format}, {sizeLabel(file.bytes)}
         </span>
       </span>
       {/* Held, not disabled, while the chooser is open: the button keeps focus for when it closes. */}

@@ -22,8 +22,8 @@ describe('telling apart images with the same name', () => {
     const a = image('a_1r6vtfw1', 'Hero', 1_600_000, '2026-11-03T10:00:00.000Z');
     const b = image('a_2x', 'hero', 240_000, '2026-11-20T10:00:00.000Z');
     const labels = sameNameLabels([a, b, image('a_3', 'Team', 1000, '2026-11-03T10:00:00.000Z')], { a_1r6vtfw1: 2 }, key);
-    expect(labels.get('a_1r6vtfw1')).toBe(`1.5 MB · added ${day('2026-11-03T10:00:00.000Z')} · used in 2 places`);
-    expect(labels.get('a_2x')).toBe(`234 KB · added ${day('2026-11-20T10:00:00.000Z')} · not used`);
+    expect(labels.get('a_1r6vtfw1')).toBe(`1.5 MB, added ${day('2026-11-03T10:00:00.000Z')}, used in 2 places`);
+    expect(labels.get('a_2x')).toBe(`234 KB, added ${day('2026-11-20T10:00:00.000Z')}, not used`);
     // An image whose name no other has needs nothing.
     expect(labels.has('a_3')).toBe(false);
     for (const label of labels.values()) expect(label).not.toMatch(/a_/);
@@ -42,8 +42,8 @@ describe('telling apart images with the same name', () => {
       {},
       key
     );
-    expect(labels.get('a_y')).toBe('6 KB · image 2 of 3');
-    expect(labels.get('a_z')).toBe('6 KB · image 3 of 3');
+    expect(labels.get('a_y')).toBe('6 KB, image 2 of 3');
+    expect(labels.get('a_z')).toBe('6 KB, image 3 of 3');
     expect(labels.get('a_x')).toBe('88 KB');
   });
 

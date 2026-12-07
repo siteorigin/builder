@@ -116,7 +116,7 @@ step('the toolbar and the Inspector speak of the post, never of Home under the w
 const noPageSettings = async (where) => {
   const text = await inspector.innerText();
   assert.ok(!text.includes(sectionName), `${where}: Home's section is out of the Inspector`);
-  assert.ok(!/Home page · \//.test(text), `${where}: Home's page settings are out of the Inspector`);
+  assert.ok(!/Home page at \//.test(text), `${where}: Home's page settings are out of the Inspector`);
   assert.equal(
     await inspector.locator('input, textarea, select, [contenteditable="true"]').count(),
     0,
@@ -330,7 +330,7 @@ await eventually(async () =>
   assert.equal(await dockShown(), true, 'the right panel is back for the post on the canvas, as for a page (#2899)')
 );
 await eventually(async () =>
-  assert.match(await inspector.locator('.insp-kind-label').innerText(), /Draft post · preview/, 'the Inspector names the previewed post')
+  assert.match(await inspector.locator('.insp-kind-label').innerText(), /Draft post \(preview\)/, 'the Inspector names the previewed post')
 );
 assert.equal(await inspected.innerText(), 'Opening the kiln');
 await noPageSettings('previewing');
@@ -390,7 +390,7 @@ const visit = async (link, to) => {
 await visit(article.locator('.so-rich a', { hasText: 'studio hours' }), about.route);
 await eventually(async () => assert.equal(await placeShown.innerText(), about.title, 'the toolbar names About, where the visitor is'));
 await eventually(async () => assert.equal(await inspected.innerText(), about.title, 'and so does the Inspector'));
-assert.equal(await inspector.locator('.insp-kind-label').innerText(), 'Page · preview');
+assert.equal(await inspector.locator('.insp-kind-label').innerText(), 'Page (preview)');
 await noPageSettings('a visitor on About');
 assert.deepEqual(await checkedPages(), [about.title], 'the toolbar menu checks About');
 await win.getByRole('group', { name: 'Preview', exact: true }).getByRole('button', { name: 'Back', exact: true }).click();
@@ -400,7 +400,7 @@ await eventually(async () => assert.equal(await inspected.innerText(), 'Opening 
 assert.equal(await checkedPages(), null, 'and has no page list');
 // The site's own link home, then the Inspector's way back to the writer, which brings the sidebar back with it.
 await visit(frame.locator('header.so-header a[href="/"]').first(), '/');
-await eventually(async () => assert.match(await inspector.locator('.insp-kind-label').innerText(), /^Home page · preview$/));
+await eventually(async () => assert.match(await inspector.locator('.insp-kind-label').innerText(), /^Home page \(preview\)$/));
 await noPageSettings('a visitor on Home');
 await inspector.getByRole('button', { name: 'Back to writing' }).click();
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'the writer shows again'));
@@ -701,12 +701,16 @@ for (const field of ['Search title', 'Description']) {
   assert.equal(await seoBox.getByRole('button', { name: `Write with AI: ${field}`, exact: true }).isEnabled(), true);
 }
 await eventually(async () =>
-  assert.match(await postMeter('title').innerText(), /^Default · \d+ characters · too long$/, 'the title meter measures the default title')
+  assert.match(
+    await postMeter('title').innerText(),
+    /^Default: too long for results \(\d+ characters\)$/,
+    'the title meter measures the default title'
+  )
 );
-assert.match(await postMeter('description').innerText(), /^Default ·/, 'the description meter measures the excerpt it falls back to');
+assert.match(await postMeter('description').innerText(), /^Default:/, 'the description meter measures the excerpt it falls back to');
 await postTitleBox.fill('Raku notes');
 await eventually(async () =>
-  assert.equal(await postMeter('title').innerText(), '10 characters · aim for 15–60', 'the meter follows the title as it is typed')
+  assert.equal(await postMeter('title').innerText(), 'Short (10 characters, aim for 15–60)', 'the meter follows the title as it is typed')
 );
 await eventually(async () =>
   assert.equal(
@@ -717,7 +721,7 @@ await eventually(async () =>
 );
 assert.equal(savedSeo().title, undefined, 'nothing is saved while it is typed');
 await postTitleBox.press('Escape');
-await eventually(async () => assert.match(await postMeter('title').innerText(), /^Default ·/, 'Escape puts the default back'));
+await eventually(async () => assert.match(await postMeter('title').innerText(), /^Default:/, 'Escape puts the default back'));
 // An address that is not one stays in the writer, with its note: the view, which would show the saved address, waits.
 await postCanonical.fill('journal.example/raku');
 // Pressed without taking focus from the field (as a click that takes none would): the button leaves it itself, and

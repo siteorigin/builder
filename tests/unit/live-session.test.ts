@@ -87,7 +87,7 @@ describe('the pill', () => {
     const state = room();
     expect(livePill(state, T0 + HOUR)).toEqual({
       kind: 'live',
-      text: 'Live · 1h 00m left',
+      text: 'Live, 1h 00m left',
       label: 'Share: live session, 1 guest, 1 waiting to join, 1 hour left'
     });
     expect(livePill(room({ duration: 'project', expiresAt: T0 + 24 * HOUR }), T0)).toMatchObject({

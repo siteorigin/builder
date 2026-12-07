@@ -11,9 +11,9 @@ const entry = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-/** The size shown beside the table's label: "3 columns · 4 rows". */
+/** The size shown beside the table's label: "3 columns, 4 rows". */
 export function tableCount(t: TableValue): string {
-  return `${plural(t.columns.length, 'column')} · ${plural(t.rows.length, 'row')}`;
+  return `${plural(t.columns.length, 'column')}, ${plural(t.rows.length, 'row')}`;
 }
 
 /** A cell in the text form its field edits: **bold**, *italic* and [label](/route/) links. */

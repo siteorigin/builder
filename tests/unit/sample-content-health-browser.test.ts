@@ -260,7 +260,7 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     await page.evaluate(`window.__project = ${json(withPosts)}; window.__send(${json(diagnostics)})`);
     const problems = page.locator('[data-group="problems"] .health-list');
     const places = problems.locator(':scope > .health-place');
-    await expect.poll(() => places.locator('h4').allTextContents()).toEqual(['Reading page', `Monthly digest · ${posts}`]);
+    await expect.poll(() => places.locator('h4').allTextContents()).toEqual(['Reading page', `Monthly digest (${posts})`]);
     // Each place holds only its own findings.
     expect(await places.nth(0).locator('.health-row .health-text').allTextContents()).toEqual([
       expect.stringMatching(/^A link in the text goes to Workshop count/)

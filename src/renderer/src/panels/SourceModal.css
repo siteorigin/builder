@@ -504,12 +504,8 @@
     font-weight: 600;
   }
   .code-problems-count {
+    position: relative;
     color: var(--text-2);
-  }
-  .code-problems-count::before {
-    content: '·';
-    margin-right: 8px;
-    color: var(--text-3);
   }
   .code-problems-list {
     margin: 0;

@@ -54,9 +54,9 @@ export function remotePill(remote: AdmittedRemote, now = Date.now()): RemotePill
     };
   return {
     kind: 'live',
-    text: `${role} · ${formatSpan(left)} left`,
+    text: `${role}, ${formatSpan(left)} left`,
     label: `Connected to ${remote.projectName} as ${role}, ${spanWords(left)} left`,
-    detail: `${role} · ${spanWords(left)} left`,
+    detail: `${role}, ${spanWords(left)} left`,
     announce: `Connected to ${remote.projectName} as ${role}.`
   };
 }

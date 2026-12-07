@@ -29,7 +29,7 @@ describe('page switchers', () => {
     const opened: string[] = [];
     const rows = pageMenuItems(s, a, (id) => opened.push(id));
     expect(rows.map((r) => r.id)).toEqual(s.site.pageOrder);
-    expect(rows.find((r) => r.id === s.site.homePageId)).toMatchObject({ hint: 'Home page · /', checked: false });
+    expect(rows.find((r) => r.id === s.site.homePageId)).toMatchObject({ hint: 'Home page at /', checked: false });
     expect(rows.find((r) => r.id === a)).toMatchObject({ label: 'Portfolio', hint: '/lookbook/', checked: true });
     expect(rows.find((r) => r.id === b)).toMatchObject({ label: 'Portfolio', hint: '/portfolio-archive/', checked: false });
     rows.find((r) => r.id === b)!.onSelect!();

@@ -89,7 +89,7 @@ export function AssetOrderControls({ series, value, onSeries }: { series: AssetS
             Series
           </label>
           {/* The whole name when the closed menu has to cut it. */}
-          <Tooltip side="right" label={chosen ? `${chosen.label} · ${countWords(chosen.count)}` : undefined} clipped>
+          <Tooltip side="right" label={chosen ? `${chosen.label} (${countWords(chosen.count)})` : undefined} clipped>
             <select
               id={`${id}-series`}
               className={`select sm asset-series${chosen ? ' active' : ''}`}

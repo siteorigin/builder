@@ -53,13 +53,13 @@ export function entryListView(
   return { rows, counts, totals, showStatus: totals.drafts > 0 || status !== 'all', filtered: finding || status !== 'all' };
 }
 
-/** The line under the list's heading: how many entries, and how many of them are drafts ("12 team members · 3 drafts"). */
+/** The line under the list's heading: how many entries, and how many of them are drafts ("12 team members, including 3 drafts"). */
 export function entryListCountLine(collection: Collection, totals: Record<PostStatus, number>): string {
   const all = entriesCount(collection, totals.all);
   if (!totals.drafts || !totals.all) return all;
   return totals.drafts === totals.all
-    ? `${all} · ${totals.all === 1 ? 'a draft' : 'all drafts'}`
-    : `${all} · ${totals.drafts} ${totals.drafts === 1 ? 'draft' : 'drafts'}`;
+    ? `${all}, ${totals.all === 1 ? 'a draft' : 'all drafts'}`
+    : `${all}, including ${totals.drafts} ${totals.drafts === 1 ? 'draft' : 'drafts'}`;
 }
 
 /** The entries a status filter keeps, in the collection's own noun ("draft team members", "published posts"). */

@@ -104,7 +104,10 @@ export function sharingView(state: ProjectState, page: PageDoc): SharingView {
   };
 }
 
-/** What a page's Search & sharing heading says while it is closed: its own sharing image, and where it is kept out of search. */
+/** A heading's short run of facts, as a phrase: "Own sharing image, not in search engines" (sentence case after a comma). */
+const factRun = (facts: readonly string[]): string => facts.map((f, i) => (i ? f.charAt(0).toLowerCase() + f.slice(1) : f)).join(', ');
+
+/** What a page's Search & sharing heading says while it is closed: where it is kept out of search, then its own settings. */
 export function searchSummary(page: PageDoc): string | undefined {
   return seoSummary(page.seo);
 }
@@ -116,10 +119,11 @@ export function seoSummary(seo: PageSeo | EntrySeo | undefined): string | undefi
   const siteSearch = !!own.searchHidden;
   const hidden =
     noindex && siteSearch ? 'Hidden from all search' : noindex ? 'Not in search engines' : siteSearch ? 'Not in site search' : undefined;
-  const parts = [own.socialImage ? 'Own sharing image' : undefined, own.canonical ? 'Own canonical URL' : undefined, hidden].filter(
-    Boolean
+  // Where it is kept out of search leads, as in an entry's: a narrow heading cuts the end of the line, never that.
+  const parts = [hidden, own.canonical ? 'Own canonical URL' : undefined, own.socialImage ? 'Own sharing image' : undefined].filter(
+    (f): f is string => !!f
   );
-  return parts.length ? parts.join(' · ') : undefined;
+  return parts.length ? factRun(parts) : undefined;
 }
 
 /**
@@ -147,5 +151,5 @@ export function entrySeoSummary(state: ProjectState, collectionId: string, entry
         : source === 'field'
           ? 'Shared with its card picture'
           : 'Site’s sharing image';
-  return [hidden, storedCanonical(own.canonical) ? 'Own canonical URL' : undefined, words, image].filter(Boolean).join(' · ');
+  return factRun([hidden, storedCanonical(own.canonical) ? 'Own canonical URL' : undefined, words, image].filter((f): f is string => !!f));
 }

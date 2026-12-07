@@ -111,7 +111,7 @@ const added = await design();
   assert.deepEqual(added.tree.nodes.body.children, [placeholder.id], 'inside Body');
 }
 const slotGroup = inspector.locator('[data-slot="buttons"]');
-await eventually(async () => assert.match(await slotGroup.innerText(), /Takes anything · No limit/, 'the section lists it'));
+await eventually(async () => assert.match(await slotGroup.innerText(), /Takes anything, no limit/, 'the section lists it'));
 await undoRedo(`${MOD}+z`);
 await eventually(async () => assert.deepEqual(await design(), before, 'one Undo takes back the slot and its placeholder'));
 await undoRedo(`${MOD}+Shift+z`);
@@ -144,7 +144,7 @@ await eventually(async () => {
 assert.equal((await snapshot()).revision, configuring + 1, 'in one change');
 await form.waitFor({ state: 'detached' });
 await eventually(async () =>
-  assert.match(await inspector.locator('[data-slot="buttons"]').innerText(), /Takes media components and text · At most 1/)
+  assert.match(await inspector.locator('[data-slot="buttons"]').innerText(), /Takes media components and text, at most 1/)
 );
 
 step('Insert offers the placeholder of a slot the design no longer shows, and only then');

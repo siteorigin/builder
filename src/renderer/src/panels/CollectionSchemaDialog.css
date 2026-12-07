@@ -282,9 +282,8 @@
     flex: none;
     white-space: nowrap;
   }
-  .cs-field-sum + .cs-field-flags::before {
-    content: '·';
-    margin-right: 8px;
+  .cs-field-sum + .cs-field-flags {
+    margin-left: 8px;
   }
   /* A long layout name wraps in its column rather than losing its end: it is what a layout is written against. */
   .cs-field-key {

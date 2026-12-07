@@ -19,8 +19,10 @@ export interface OverviewPlace {
   owner: PlacementRow['owner'];
   /** The placement a link goes to: the place's first, in the order they appear there. */
   nodeId: string;
-  /** The link's words: the place, with how many placements it holds when more than one ("Home · 3 placements"). */
+  /** The link's words: the place, with how many placements it holds when more than one ("Home, 3 placements"). */
   label: string;
+  /** The place alone ("Home"), for words of its own such as which placement was shown last. */
+  place: string;
   /** How many placements of the component the place holds. */
   count: number;
   /** Every placement the place holds, in the order they appear there: the first is `nodeId`. */
@@ -64,14 +66,15 @@ export function overviewPlaces(state: ProjectState, def: Pick<ComponentDefinitio
     if (last && r.owner.kind !== 'shell' && last.owner.kind === r.owner.kind && last.owner.id === r.owner.id) {
       last.count++;
       last.nodeIds.push(r.nodeId);
-      last.label = `${r.place} · ${last.count} placements`;
+      last.label = `${r.place}, ${last.count} placements`;
       continue;
     }
     const unavailable = guest ? placeRefusal(state, r) : archiveRefusal(state, r.owner);
     out.push({
       owner: r.owner,
       nodeId: r.nodeId,
-      label: r.owner.kind === 'shell' && r.where ? `${r.place} · ${r.where}` : r.place,
+      label: r.owner.kind === 'shell' && r.where ? `${r.place}, ${r.where}` : r.place,
+      place: r.place,
       count: 1,
       nodeIds: [r.nodeId],
       ...(unavailable ? { unavailable } : {})

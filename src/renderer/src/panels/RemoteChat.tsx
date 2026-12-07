@@ -89,8 +89,8 @@ function aboutOf(turn: LiveAiTurn): About | null {
   const a: LiveAiAbout | undefined = turn.about;
   if (!a) return null;
   // Once the guest lets it change more, it may change the whole site.
-  if (turn.widened || a.scope === 'site') return { text: a.page ? `Whole site · from ${a.page}` : 'Whole site', reach: 'site' };
-  if (a.scope === 'page') return { text: turn.ask ? a.page : `This page · ${a.page}`, reach: '' };
+  if (turn.widened || a.scope === 'site') return { text: a.page ? `Whole site, from ${a.page}` : 'Whole site', reach: 'site' };
+  if (a.scope === 'page') return { text: turn.ask ? a.page : `This page: ${a.page}`, reach: '' };
   const where = a.shell === 'footer' ? 'Shared footer' : a.shell === 'header' ? 'Shared header' : a.page;
   return { text: `${where} → ${a.selection ?? 'Selection'}`, reach: a.shell && !turn.ask ? 'shared' : '' };
 }
@@ -216,7 +216,7 @@ export function RemoteChat() {
       lastRun.current = null;
       say(
         `${ended.runId}:end`,
-        `${ended.ask ? 'Your question' : 'Your request'}: ${outcome({ status: ended.result.status, ask: !!ended.ask, incomplete: !!ended.result.incomplete }).label.replace(' · ', ', ')}.`
+        `${ended.ask ? 'Your question' : 'Your request'}: ${outcome({ status: ended.result.status, ask: !!ended.ask, incomplete: !!ended.result.incomplete }).label}.`
       );
       return;
     }
@@ -468,7 +468,7 @@ export function RemoteChat() {
           label: 'This page',
           description: `${page.title}: its sections and settings`,
           icon: <FileText />,
-          title: `This page · ${page.title}`,
+          title: `This page: ${page.title}`,
           chip: page.title
         },
         {
@@ -476,7 +476,7 @@ export function RemoteChat() {
           label: 'Whole site',
           description: 'Any page, the header and footer, and styles',
           icon: <Globe />,
-          title: `Whole site · from ${page.title}`,
+          title: `Whole site, from ${page.title}`,
           chip: 'Whole site',
           where: `from ${page.title}`
         }
@@ -500,13 +500,13 @@ export function RemoteChat() {
             label: 'This page',
             description: '',
             icon: <FileText />,
-            title: `This page · ${page.title}`,
+            title: `This page: ${page.title}`,
             chip: page.title
           }
         : null
     : (choices.find((c) => c.value === target) ?? choices.find((c) => c.value === 'page') ?? null);
   if (current?.value === 'site' && fromPage && fromPage.title !== page?.title)
-    current = { ...current, title: `Whole site · from ${fromPage.title}`, where: `from ${fromPage.title}` };
+    current = { ...current, title: `Whole site, from ${fromPage.title}`, where: `from ${fromPage.title}` };
   // Words that wait to be about something again still say what they were written about, never what is shown now, by
   // the names those things had when the guest started writing.
   const pinnedPage =
@@ -519,7 +519,7 @@ export function RemoteChat() {
             label: 'Whole site',
             description: '',
             icon: <Globe />,
-            title: `Whole site · from ${pinnedPage}`,
+            title: `Whole site, from ${pinnedPage}`,
             chip: 'Whole site',
             where: `from ${pinnedPage}`
           }
@@ -538,7 +538,7 @@ export function RemoteChat() {
               label: 'This page',
               description: '',
               icon: <FileText />,
-              title: `This page · ${pinnedPage}`,
+              title: `This page: ${pinnedPage}`,
               chip: pinnedPage
             };
   // The chip says how far an edit reaches in the house hues, always with its words: amber for the whole site, green
@@ -547,7 +547,7 @@ export function RemoteChat() {
   const shared_ = blocked && pinned ? pinned.shell : !!shell;
   const tone = ask || !current ? '' : current.value === 'site' ? ' site' : current.value === 'selection' && shared_ ? ' shared' : '';
   const scopeName = current
-    ? `${ask ? 'Your question is about' : 'What the AI may change'}: ${current.chip}${current.where ? ` · ${current.where}` : ''}`
+    ? `${ask ? 'Your question is about' : 'What the AI may change'}: ${current.chip}${current.where ? `, ${current.where}` : ''}`
     : '';
   const openScopeMenu = (el: HTMLElement, focusLast = false) =>
     scopeMenu.openAt(
@@ -671,7 +671,7 @@ export function RemoteChat() {
     const phase = stopping
       ? runAsk
         ? 'Stopping'
-        : 'Stopping · undoing changes'
+        : 'Stopping and undoing changes'
       : waiting
         ? answerPending === answerKey
           ? 'Sending your answer…'
@@ -690,7 +690,7 @@ export function RemoteChat() {
           <span className={`run-target${about.reach ? ` ${about.reach}` : ''}`}>
             <span className="sr-only">{runAsk ? 'About: ' : 'May change: '}</span>
             <StripParts
-              text={runAsk ? `Read only · ${about.text}` : about.text}
+              text={runAsk ? `Read-only question about ${about.text}` : about.text}
               lead={
                 about.reach === 'site' ? (
                   <Globe aria-hidden="true" />
@@ -1011,6 +1011,7 @@ export function RemoteChat() {
                     <span className="sr-only">{ask ? 'Your question is about: ' : 'What the AI may change: '}</span>
                     {current.icon}
                     <span className="ellipsis">{current.chip}</span>
+                    {current.where && <span className="sr-only">, </span>}
                     {current.where && <span className="scope-where ellipsis">{current.where}</span>}
                   </span>
                 </Tooltip>
@@ -1153,7 +1154,8 @@ function TurnLog({
  */
 function Turn({ turn, latest, onContinue }: { turn: LiveAiTurn; latest: boolean; onContinue?: (() => void) | null }) {
   const ended = !!turn.result || (turn.status !== null && LIVE_AI_TERMINAL.includes(turn.status));
-  const caption = [turn.ask ? 'Question · read only' : '', aboutOf(turn)?.text ?? ''].filter(Boolean).join(' · ');
+  const about = aboutOf(turn)?.text ?? '';
+  const caption = turn.ask ? (about ? `Read-only question about ${about}` : 'Read-only question') : about;
   return (
     <>
       <div className="msg-user">

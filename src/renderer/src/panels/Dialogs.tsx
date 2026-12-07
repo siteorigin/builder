@@ -63,7 +63,7 @@ import {
   toast,
   useStore
 } from '../store';
-import { Field, Modal, openMenus, openSection, Tabs } from '../components/ui';
+import { Facts, Field, Modal, openMenus, openSection, Tabs } from '../components/ui';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import {
   BlockedNote,
@@ -877,7 +877,7 @@ export function MakeUniqueModal({ owner, nodeId, definitionId }: { owner: OwnerR
             name={def.name}
             note={
               st
-                ? `${placeOf(st, owner)}${whereItShows(st, owner)} · ${reach && reach.placements > 1 ? `1 of ${reach.placements} placements` : 'its only placement'}`
+                ? `${placeOf(st, owner)}${whereItShows(st, owner)}, ${reach && reach.placements > 1 ? `1 of ${reach.placements} placements` : 'its only placement'}`
                 : undefined
             }
           />
@@ -2758,10 +2758,10 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
           icon={isHome ? <House /> : <FileText />}
           name={page.title}
           note={
-            <>
+            <Facts>
               <span className="page-dialog-address">{page.route}</span>
-              {isHome ? ' · Home page' : draft ? ' · Draft' : ''}
-            </>
+              {isHome ? <span className="badge">Home page</span> : draft ? <span className="badge">Draft</span> : ''}
+            </Facts>
           }
         />
         {isHome && (
@@ -2814,9 +2814,9 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
                 const shared = others.some((o) => o !== id && st.pages[o].title.trim().toLowerCase() === p.title.trim().toLowerCase());
                 return (
                   <option key={id} value={id}>
-                    {/* Links sent to a draft stop the website export until it is published. */}
+                    {/* Links sent to a draft stop the website export until it is published: said first, so a cut-short title keeps it. */}
+                    {isDraftPage(st, p) ? 'Draft: ' : ''}
                     {shared ? `${p.title} (${p.route})` : p.title}
-                    {isDraftPage(st, p) ? ' · draft' : ''}
                   </option>
                 );
               })}
@@ -2956,7 +2956,7 @@ export function SetHomeModal({ pageId }: { pageId: string }) {
       }
       const part = l.part === 'header' ? 'Header' : 'Footer';
       const n = st.site.shell[l.part].nodes[l.nodeId];
-      rows.set(key, { link: l, where: owners.get(l.part)!.size > 1 && n ? `${part} · ${displayName(st, n)}` : part, count: 1 });
+      rows.set(key, { link: l, where: owners.get(l.part)!.size > 1 && n ? `${displayName(st, n)} in the ${l.part}` : part, count: 1 });
     }
     return { moves, to: new Map(moves.map((m) => [m.pageId, m.to])), first: links[0], rows: [...rows.values()], total: links.length };
   }, [st, page, gone, pageId, keep]);
@@ -3337,7 +3337,7 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
           icon={<Component />}
           tone="definition"
           name={def.name}
-          note={isTheme ? `Foundation theme · ${note}` : note}
+          note={isTheme ? `From the Foundation theme, ${note.charAt(0).toLowerCase()}${note.slice(1)}` : note}
         />
         {(count > 1 || wide) && (
           <div className="placement-block">
@@ -3352,7 +3352,7 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
                   </span>
                   <span className="grow">
                     {placeName(p)}
-                    {reachOfPlace(p) && <span className="placement-reach"> · {reachOfPlace(p)}</span>}
+                    {reachOfPlace(p) && <span className="placement-reach">, {reachOfPlace(p)}</span>}
                   </span>
                   <span className="placement-count">{plural(p.nodeIds.length, 'placement')}</span>
                 </li>
@@ -3883,9 +3883,7 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
       : cursor === 0
         ? `${undoneCount === 1 ? 'the change' : `all ${undoneCount} changes`} undone`
         : `${undoneCount} newer ${undoneCount === 1 ? 'change' : 'changes'} undone`
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  ].filter((w): w is string => !!w);
   // Who made a change is said only when someone other than you has made one; a run's chevron, or another's glyph,
   // takes a slot at the row's start, kept on every row so the names line up.
   const others = all.some((e) => e.source !== 'user' || !!e.guestName);
@@ -3915,9 +3913,14 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
     const who = whoOf(e);
     // Inside an open run, every change is told to the second once any two of them share a minute.
     const sameMinute = !!inRun && new Set(all.slice(inRun.from, inRun.to + 1).map((n) => clock(n.time))).size < inRun.size;
-    const when = [!e.applied && 'Undone', who, whole ? span(whole) : sameMinute ? clockSeconds(e.time) : clock(e.time)]
+    // A short comma list; a change from outside the app reads as words after "Undone", where a name keeps its capital.
+    const when = [
+      !e.applied && 'Undone',
+      !e.applied && e.source === 'system' ? 'outside the app' : who,
+      whole ? span(whole) : sameMinute ? clockSeconds(e.time) : clock(e.time)
+    ]
       .filter(Boolean)
-      .join(' · ');
+      .join(', ');
     const said = `${whole ? `${whole.size} changes, ${isOpen(whole) ? 'shown below' : 'Right arrow shows each'}, ` : ''}${e.source === 'ai' ? (e.guestName ? `by AI, for ${e.guestName}, a guest` : 'by AI') : e.source === 'system' ? 'from outside the app' : e.guestName ? `by ${e.guestName}, a guest` : 'by you'}, ${whole ? `${fullWhen(all[whole.from].time)} to ${fullWhen(all[whole.to].time)}` : fullWhen(e.time)}${e.applied ? '' : ', undone'}`;
     return (
       <button
@@ -4046,7 +4049,7 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
               </p>
             </Tooltip>
             <p className="history-now-where">
-              <span>{nowWhere.charAt(0).toUpperCase() + nowWhere.slice(1)}</span>
+              <Facts>{nowWhere.map((w, i) => (i ? w : w.charAt(0).toUpperCase() + w.slice(1)))}</Facts>
               <button type="button" className="history-now-go" hidden={nowSeen} onClick={showNow}>
                 Show current position
               </button>

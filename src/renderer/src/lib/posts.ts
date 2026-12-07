@@ -424,7 +424,7 @@ export function postRows(
 
 /** A record's line under its title in the list (#2869): its card's facts, short on screen and labelled when spoken. */
 export interface PostSummary {
-  /** The values as the row shows them ("English · 90"). */
+  /** The values as the row shows them, one line cut short at its end ("English, 90"). */
   text: string;
   /** Each value with its field's label ("Language: English, Duration: 90"), for the row's description. */
   spoken: string;
@@ -469,7 +469,7 @@ export function postSummarizer(state: ProjectState, collection: Collection): (id
     if (!entry || typeof entry !== 'object') return undefined;
     const facts = recordFacts(state, read, entry);
     return facts.length
-      ? { text: facts.map((f) => f.value).join(' · '), spoken: facts.map((f) => `${f.label}: ${f.value}`).join(', ') }
+      ? { text: facts.map((f) => f.value).join(', '), spoken: facts.map((f) => `${f.label}: ${f.value}`).join(', ') }
       : undefined;
   };
 }

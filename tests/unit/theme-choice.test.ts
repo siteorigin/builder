@@ -14,21 +14,21 @@ const plain = { ...foundation, siteKits: [], styleVariations: [] };
 
 describe('theme switcher copy', () => {
   it('keeps each fact whole, breaking only between them', () => {
-    expect(metaOf(foundation)).toMatch(/^\d+\u00a0site\u00a0kits · \d+\u00a0styles$/);
+    expect(metaOf(foundation)).toMatch(/^\d+\u00a0site\u00a0kits, \d+\u00a0styles$/);
   });
 
   it('counts what a theme comes with', () => {
-    expect(themeMeta(foundation)).toBe(`${foundation.siteKits!.length} site kits · ${foundation.styleVariations!.length} styles`);
+    expect(themeMeta(foundation)).toBe(`${foundation.siteKits!.length} site kits, ${foundation.styleVariations!.length} styles`);
     expect(themeMeta({ siteKits: foundation.siteKits!.slice(0, 1), styleVariations: foundation.styleVariations!.slice(0, 1) })).toBe(
-      '1 site kit · 1 style'
+      '1 site kit, 1 style'
     );
-    expect(themeMeta(plain)).toBe('Blank site only · No style variations');
-    expect(themeMeta({})).toBe('Blank site only · No style variations');
+    expect(themeMeta(plain)).toBe('Blank site only, no style variations');
+    expect(themeMeta({})).toBe('Blank site only, no style variations');
     // A theme with styles but no kits never says it has none of them.
     expect(themeMeta({ styleVariations: foundation.styleVariations })).toBe(
-      `Blank site only · ${foundation.styleVariations!.length} styles`
+      `Blank site only, ${foundation.styleVariations!.length} styles`
     );
-    expect(metaOf({})).toBe('Blank\u00a0site\u00a0only · No\u00a0style\u00a0variations');
+    expect(metaOf({})).toBe('Blank\u00a0site\u00a0only, no\u00a0style\u00a0variations');
   });
 
   it('mentions style variations only for a theme that has them', () => {

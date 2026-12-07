@@ -96,7 +96,7 @@ assert.ok(start[0] > 40, `the hero starts with room above its content: ${start}`
 
 step('drag the top padding toward 25px: it snaps to Large (24px) on both sides as it moves, and nothing is saved yet');
 await dragTopTo(25);
-await eventually(async () => assert.match(await hud.innerText(), /Vertical padding\s*Large · 24px/));
+await eventually(async () => assert.match(await hud.innerText(), /Vertical padding\s*Large \(24px\)/));
 await eventually(async () => assert.deepEqual(await padding(), [24, 24], 'the page shows the snapped padding while dragging'));
 const held = await snap();
 assert.equal(held.revision, before.revision, 'nothing is saved mid-drag');
@@ -157,7 +157,7 @@ await eventually(async () => assert.deepEqual(await padding(), [24, 24]), 15000)
 
 step('Escape mid-drag puts the page back and saves nothing');
 await dragTopTo(70);
-await eventually(async () => assert.match(await hud.innerText(), /3XL · 72px/));
+await eventually(async () => assert.match(await hud.innerText(), /3XL \(72px\)/));
 await eventually(async () => assert.deepEqual(await padding(), [72, 72]));
 await win.keyboard.press('Escape');
 // Still holding the mouse: Escape alone ends the drag.
