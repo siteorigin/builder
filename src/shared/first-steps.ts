@@ -122,11 +122,11 @@ function colorsOf(tokens: TokensDoc, ids: string[]): string {
 }
 
 /** The site as it is now, to measure later changes against. `colorIds` are its theme's colour tokens. */
-export function firstStepsStart(state: ProjectState, colorIds: string[]): FirstStepsStart {
+export function firstStepsStart(state: ProjectState, colorIds: string[], baseTokens: TokensDoc = state.tokens): FirstStepsStart {
   return {
     themeId: state.site.themeId,
     colorIds,
-    colors: colorsOf(state.tokens, colorIds),
+    colors: colorsOf(baseTokens, colorIds),
     pages: [...state.site.pageOrder],
     heading: homeHeading(state),
     headings: [

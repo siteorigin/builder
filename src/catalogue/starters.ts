@@ -234,3 +234,17 @@ export function createStarterState(
   s.manifest.starterSite = starterSiteMark(s);
   return s;
 }
+
+/**
+ * The site's tokens as the starter makes them with no style variation chosen: the theme's own values, and the kit's own
+ * variation when it has one. Get started measures the brand color step against these, so a variation chosen in New
+ * project counts as the author's change of colour.
+ */
+export function starterBaseTokens(state: ProjectState, starter: StarterId): ProjectState['tokens'] {
+  const pack = getTheme(state.site.themeId);
+  const base = { ...state, tokens: { ...state.tokens, overrides: { ...state.tokens.overrides } } };
+  for (const v of pack.styleVariations ?? []) for (const id of Object.keys(v.tokens)) delete base.tokens.overrides[id];
+  const own = starter === 'blank' || starter === 'showcase' ? undefined : findKit(pack, starter).variation;
+  if (own) applyVariation(base, pack, own);
+  return base.tokens;
+}

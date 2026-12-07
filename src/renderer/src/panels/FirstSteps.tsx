@@ -66,7 +66,10 @@ function go(id: FirstStepId) {
     // The list is in the Pages view, which stays while the field opens in the Inspector.
     if (h)
       return keepingPages(() =>
-        openEditorDestination({ kind: 'prop', owner: { kind: 'page', id: h.pageId }, nodeId: h.nodeId, prop: h.prop }, 'pages')
+        openEditorDestination(
+          { kind: 'prop', owner: { kind: 'page', id: h.pageId }, nodeId: h.nodeId, prop: h.prop, control: 'replace' },
+          'pages'
+        )
       );
     // No section on the home page has a heading now: the page opens, with Insert ready to add one, as the empty
     // page's own Add a section does. A project that takes no new section (read-only, or in Content mode, which has no

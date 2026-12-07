@@ -1,16 +1,18 @@
 // Finding a content field the Inspector shows, and bringing it to the author's attention ("Open in inspector").
 import { fieldControl } from './inspector-focus';
+import { selectContents } from './select-contents';
 
 /**
  * What names a content field: the component's property, and for a list item or a table cell, the item (row) and field
- * (column); and which of its controls to land on, when not its first (`alt`: an image's description, not its picker).
+ * (column); and which of its controls to land on, when not its first (`alt`: an image's description, not its picker; `replace`: the text control, selected so typing replaces it).
  */
-export type FieldRequest = { prop: string; itemId?: string; field?: string; control?: 'alt' | 'text' };
+export type FieldRequest = { prop: string; itemId?: string; field?: string; control?: 'alt' | 'text' | 'replace' };
 
 /** The controls a request can name within a field. */
 const CONTROLS: Record<NonNullable<FieldRequest['control']>, string> = {
   alt: 'textarea.insp-alt',
-  text: 'textarea, [contenteditable="true"]'
+  text: 'textarea, [contenteditable="true"]',
+  replace: 'textarea, [contenteditable="true"], input:not([type="hidden"])'
 };
 
 /** Bring a content field into view, put focus on its control and ring it briefly. Nothing is clicked or changed. */
@@ -22,6 +24,8 @@ export function revealField(slot: HTMLElement, control?: FieldRequest['control']
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   box.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
   target?.focus({ preventScroll: true });
+  // Only when the author is to write over what is there (Get started's heading): a rich-text field keeps its caret for link commands.
+  if (control === 'replace') selectContents(target);
   box.classList.remove('field-located');
   // Restarts the ring when the same field is opened again.
   void box.offsetWidth;
