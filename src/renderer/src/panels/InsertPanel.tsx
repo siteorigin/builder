@@ -40,7 +40,7 @@ import { dependentsOf } from '@engine/definitions';
 import { catalogueComponent, CATEGORY_LABELS } from '@catalogue/index';
 import type { PackTree } from '@catalogue/content';
 import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
-import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '../lib/bridge';
+import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
 import { perfMark, perfOn, picturesOf } from '../lib/perf';
 import { copyComponent } from '../lib/clipboard';
 import { isRemoteShell } from '../lib/remote-session';

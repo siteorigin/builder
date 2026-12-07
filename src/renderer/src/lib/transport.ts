@@ -235,11 +235,12 @@ export function createTransport(local: () => BuilderApi): Transport {
     },
     ...namespaces,
     on,
-    inspectResult: (...args: Parameters<BuilderApi['inspectResult']>) => local().inspectResult(...args),
     componentPreviewResult: (...args: Parameters<BuilderApi['componentPreviewResult']>) => local().componentPreviewResult(...args),
     previewControlResult: (...args: Parameters<BuilderApi['previewControlResult']>) => local().previewControlResult(...args),
     // This computer's own window: a guest in a live session previews the host's site here too.
     setPreviewReducedMotion: (on: boolean) => local().setPreviewReducedMotion(on),
+    // The palette this computer's canvas previews, for the layout checks this computer's main process measures.
+    setPreviewScheme: (scheme: Parameters<BuilderApi['setPreviewScheme']>[0]) => local().setPreviewScheme(scheme),
     trace: (area: string, message: string) => local().trace?.(area, message),
     zoomFactor: () => {
       const zoom: unknown = local().zoomFactor;

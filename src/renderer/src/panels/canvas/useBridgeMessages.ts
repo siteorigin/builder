@@ -29,7 +29,7 @@ import {
   viewAfter,
   type BridgeMessage,
   type FrameView
-} from '../../lib/bridge';
+} from '@shared/bridge';
 import {
   bindDescOf,
   chainOf,

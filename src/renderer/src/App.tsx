@@ -20,7 +20,8 @@ import {
   toast,
   transport,
   useStore,
-  whenThemesReady
+  whenThemesReady,
+  type PreviewScheme
 } from './store';
 import { cleanDrafts, cleanGrants, cleanImages, cleanTextFiles, moveDraft, moveImages, moveTextFiles, restorePlan } from './lib/chatDrafts';
 import { readFirstSteps } from '@shared/first-steps';
@@ -78,6 +79,19 @@ function historyContext(): HistoryContext {
     overlay: openDialogs.length > 0 || openMenus.count > 0,
     focus: focusedSurface(document.activeElement as HTMLElement | null)
   };
+}
+
+/** Tell the main process the palette the canvas previews now, and again whenever it changes. */
+function followPreviewScheme(): () => void {
+  let said: PreviewScheme | null = null;
+  const say = () => {
+    const scheme = getState().previewScheme;
+    if (scheme === said) return;
+    said = scheme;
+    api.setPreviewScheme(scheme);
+  };
+  say();
+  return useStore.subscribe(say);
 }
 
 export function App() {
@@ -267,14 +281,6 @@ export function App() {
       // the request it cancels). Answered whatever happens: an editor whose code could not be loaded says so, rather
       // than leave the assistant waiting for an answer.
       api.on(
-        'inspect:request',
-        (req) =>
-          void loadEditor().then(
-            (m) => m.runInspection(req),
-            () => api.inspectResult(req.requestId, { error: 'The editor could not be loaded, so the preview could not be checked.' })
-          )
-      ),
-      api.on(
         'component-preview:request',
         (req) =>
           void loadEditor().then(
@@ -361,6 +367,8 @@ export function App() {
       }),
       useStore.subscribe(persistChatState),
       useStore.subscribe(persistPlaces),
+      // The palette the canvas previews, which the AI's layout checks (measured in the main process) show too (#4279).
+      followPreviewScheme(),
       // The live session this opening hosts, and where the host is for guests following it (#764).
       ...followLive(),
       syncPresence(),

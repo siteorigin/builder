@@ -12,7 +12,7 @@ import { executeTool, type ToolHost } from '@agent/tools';
 import { InspectionLog } from '@agent/report';
 import { activityLabel } from '@agent/activity-label';
 import { publishedEntryAt } from '@shared/inspect-target';
-import { elsewhere, measuredTree, missingImages, missingSections, staleImages } from '../../src/renderer/src/lib/inspect-check';
+import { elsewhere, measuredTree, missingImages, missingSections, staleImages } from '../../src/shared/inspect-check';
 
 const asset = (id: string, file: string): EditOperation =>
   ({

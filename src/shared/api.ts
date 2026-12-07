@@ -98,7 +98,7 @@ import type { DictationEvent, DictationModelChange, DictationSettings, Dictation
 import type { EditorViewMenuSnapshot, ViewMenuAction } from './view-menu';
 import type { FirstStepsRecord } from './first-steps';
 import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep, PreparedComponentPreview } from './component-preview';
-import type { PreviewControlRequest, PreviewControlResult } from './preview-control';
+import type { PreviewControlRequest, PreviewControlResult, PreviewSchemeChoice } from './preview-control';
 import type { PreviewStartMark } from './preview-start';
 import type { ComponentThumb } from './component-thumbs';
 import type { ProjectChange } from './project-feed';
@@ -4264,12 +4264,6 @@ export interface BuilderApi {
   on(channel: 'dictation:models', cb: (change: DictationModelChange) => void): () => void;
   /** A dictation session's words, a slow-decode notice, or its end (#4535). */
   on(channel: 'dictation:event', cb: (event: DictationEvent) => void): () => void;
-  /** `targets`: measure only these elements of the page and what is inside them (inspect_layout with refs); `focus`: list only the findings on these elements (validate_project narrowed to them). */
-  /** `revision`: the project revision the page is measured at, which the editor shows before it loads the page. */
-  on(
-    channel: 'inspect:request',
-    cb: (req: { requestId: string; pageId: string; width: number; revision?: number } & InspectLayoutOptions) => void
-  ): () => void;
   /** Show components in isolated preview frames, step by step, and answer with componentPreviewResult. */
   on(
     channel: 'component-preview:request',
@@ -4325,7 +4319,6 @@ export interface BuilderApi {
   on(channel: 'library:changed', cb: () => void): () => void;
   /** The window's previews no longer show reduced motion though it was on (#3491): a session that could not go on. */
   on(channel: 'preview:reduced-motion-lost', cb: () => void): () => void;
-  inspectResult(requestId: string, report: unknown): void;
   componentPreviewResult(requestId: string, results: ComponentPreviewResult[]): void;
   previewControlResult(requestId: string, result: PreviewControlResult): void;
   /**
@@ -4334,6 +4327,11 @@ export interface BuilderApi {
    * they show it now: false when it could not be turned on.
    */
   setPreviewReducedMotion(on: boolean): Promise<boolean>;
+  /**
+   * The palette the canvas previews a site with a dark palette in (`system` follows this computer), said whenever it
+   * changes: the AI's layout checks, measured in the main process, show the page in the same one (#4279).
+   */
+  setPreviewScheme(scheme: PreviewSchemeChoice): void;
   /** One step of the editor's, for the app's trace on this computer (src/main/trace.ts): short text, never sent anywhere. */
   trace(area: string, message: string): void;
   /** The screen shown now listens for File menu commands (menu:command): one waiting for the editor is sent. */

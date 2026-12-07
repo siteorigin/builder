@@ -30,7 +30,7 @@ const FONT_MS = 5000;
 const QUIET_MS = 150;
 /** The requests a picture waits for: a missing one leaves a hole, an unstyled page or a fallback font. */
 const AWAITED = new Set(['Document', 'Stylesheet', 'Image', 'Font', 'Script']);
-/** The bridge's protocol (src/renderer/src/lib/bridge.ts PROTOCOL). */
+/** The bridge's protocol (src/shared/bridge.ts PROTOCOL). */
 const BRIDGE_PROTOCOL = 1;
 
 /**

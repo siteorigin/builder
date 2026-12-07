@@ -56,7 +56,7 @@ import {
   type Rect
 } from '../store';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
-import { newSessionId, postToFrame, type BridgeMessage, type FrameView } from '../lib/bridge';
+import { newSessionId, postToFrame, type BridgeMessage, type FrameView } from '@shared/bridge';
 import { selectedTextsOf, measuredRects, pointedAt, spaceSizes } from '../lib/payload';
 import { dropLineBox, edgeSpeed, type EdgeView } from '../lib/edge-scroll';
 import { createPageGate, failedWithRevision, PAGE_CATCH_UP_MS, type PageGate, type SeenFailure } from '../lib/page-gate';

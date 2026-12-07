@@ -13,7 +13,7 @@ import { createStarterState } from '@catalogue/starters';
 import { executeTool, type ToolHost } from '@agent/tools';
 import { InspectionLog } from '@agent/report';
 import { PreviewCheck, schemesOf } from '@agent/preview-check';
-import { measuringScheme, withMeasuredScheme } from '../../src/renderer/src/lib/measuring-frame';
+import { measuringScheme, withMeasuredScheme } from '../../src/shared/measuring-frame';
 
 const dual = (state: ProjectState, mode: 'system' | 'toggle' = 'system'): ProjectState => ({
   ...state,

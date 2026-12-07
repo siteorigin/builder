@@ -12,7 +12,7 @@ import {
   viewAfter,
   type BridgeMessage,
   type FrameView
-} from '../../src/renderer/src/lib/bridge';
+} from '../../src/shared/bridge';
 
 const ORIGIN = 'http://127.0.0.1:5173';
 const SESSION = 'so-1-2-3';

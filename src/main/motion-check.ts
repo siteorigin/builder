@@ -44,7 +44,7 @@ export interface MotionCheckOptions {
 }
 
 const PASS_MS = 20000;
-/** The bridge's protocol (src/renderer/src/lib/bridge.ts PROTOCOL). */
+/** The bridge's protocol (src/shared/bridge.ts PROTOCOL). */
 const BRIDGE_PROTOCOL = 1;
 /** The most pieces of content a pass reads, and the most named in a finding. */
 const MAX_ITEMS = 400;
