@@ -911,7 +911,16 @@ describe('making a web-sized copy of a large library image', () => {
         (
           await c.session!.apply(
             {
-              operations: [{ type: 'asset.update', assetId: bigId, description: 'Our front room', altSuggestion: 'The front room at dusk' }]
+              // AI's words no one has checked yet (#4263): the copy still needs them checked.
+              operations: [
+                {
+                  type: 'asset.update',
+                  assetId: bigId,
+                  description: 'Our front room',
+                  altSuggestion: 'The front room at dusk',
+                  altSuggestionUnchecked: true
+                }
+              ]
             },
             { label: 'Describe', source: 'user' }
           )
@@ -940,7 +949,8 @@ describe('making a web-sized copy of a large library image', () => {
         width: 2560,
         height: 1707,
         description: 'Our front room',
-        altSuggestion: 'The front room at dusk'
+        altSuggestion: 'The front room at dusk',
+        altSuggestionUnchecked: true
       });
       expectCopies(copy, 'jpg', [160, 480, 960, 1440], 2560);
       expect(existsSync(join(dir, copy.file))).toBe(true);

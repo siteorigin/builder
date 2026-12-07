@@ -361,6 +361,30 @@ describe('component packages: export and import (#371)', () => {
     await Promise.all([src.s.close(), dest.close()]);
   });
 
+  it('carries a picture’s AI-written alt text, still marked unchecked, to the project it lands in (#4263)', async () => {
+    const src = await pricingCard();
+    const words = 'Blue waves under a cloudy sky';
+    ok(
+      await src.s.apply(
+        { operations: [{ type: 'asset.update', assetId: src.imageId, altSuggestion: words, altSuggestionUnchecked: true }] },
+        { label: 'Describe' }
+      )
+    );
+    const { path } = await exportTo(src.s, src.rootId);
+    const pkg = JSON.parse(readFileSync(path, 'utf8')) as ComponentPackage;
+    expect(pkg.images[0]).toMatchObject({ altSuggestion: words, altSuggestionUnchecked: true });
+    const dest = await blank('Destination');
+    ok(await importInto(dest, path, { codeAllowed: false }));
+    const landed = Object.values(dest.state.assets.assets).filter((a) => a.hash === src.s.state.assets.assets[src.imageId].hash);
+    expect(landed).toEqual([expect.objectContaining({ altSuggestion: words, altSuggestionUnchecked: true })]);
+    // Checked before it goes, it lands checked.
+    ok(await src.s.apply({ operations: [{ type: 'asset.update', assetId: src.imageId, altSuggestionUnchecked: false }] }, { label: 'Confirm' }));
+    const checked = JSON.parse(readFileSync((await exportTo(src.s, src.rootId)).path, 'utf8')) as ComponentPackage;
+    expect(checked.images[0].altSuggestion).toBe(words);
+    expect(checked.images[0]).not.toHaveProperty('altSuggestionUnchecked');
+    await Promise.all([src.s.close(), dest.close()]);
+  });
+
   it('lands a slot naming a component the package brings under that component’s new ID, and a theme contract as it is (#660)', async () => {
     const src = await pricingCard();
     // A card the design never places, but names for its slot, goes with it.
