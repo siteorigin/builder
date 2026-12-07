@@ -158,8 +158,7 @@ describe.skipIf(!browserInstalled)("a collection list's visitor browsing switch"
     return { s, owner, grid, loop };
   };
   const saved = () => page.evaluate<EditOperation[]>('window.saved');
-  const toggle = (area: string) =>
-    page.getByRole('region', { name: area }).getByRole('switch', { name: 'Visitors can search, filter and sort' });
+  const toggle = (area: string) => page.getByRole('region', { name: area }).getByRole('switch', { name: 'Let visitors browse this list' });
 
   it('turns browsing on beside the query of a connected list and of a loop, leaving the query as it is', async () => {
     const { owner, grid, loop } = await show(false);
@@ -237,6 +236,7 @@ describe.skipIf(!browserInstalled)("a collection list's visitor browsing switch"
     await expect(field('Grid').inputValue()).resolves.toBe('Nobody yet.');
     await toggle('Grid').click();
     await page.getByRole('region', { name: 'Loop' }).getByLabel('Show at most').fill('2');
+    await page.getByRole('region', { name: 'Loop' }).getByLabel('Show at most').press('Enter');
     await field('Loop').fill('   ');
     await field('Loop').press('Enter');
     await expect.poll(() => saved().then((ops) => ops.length)).toBe(3);
@@ -258,7 +258,7 @@ describe.skipIf(!browserInstalled)("a collection list's visitor browsing switch"
     ]);
   });
 
-  it('compares a date filter with today however the word is typed, and says it can (#2266)', async () => {
+  it('compares a date filter with today from its Today choice, and says what today means (#2266)', async () => {
     const { s, owner, grid, loop } = project(false);
     const fixed = { ...QUERY, where: [{ field: 'field.opens', op: 'gte', value: '2026-05-01' }] };
     s.pages[owner.id].nodes[loop] = {
@@ -267,14 +267,18 @@ describe.skipIf(!browserInstalled)("a collection list's visitor browsing switch"
     } as (typeof s.pages)[string]['nodes'][string];
     await page.evaluate(`window.show(${JSON.stringify(s)}, ${JSON.stringify(owner)}, ${JSON.stringify(grid)}, ${JSON.stringify(loop)})`);
     const loop$ = page.getByRole('region', { name: 'Loop' });
-    const value = loop$.getByRole('textbox', { name: 'Filter 1 value' });
-    // The filter's test, its value and Remove share one height (#3389).
     await page.addStyleTag({ content: appCss('panels/CollectionListControls.css') });
-    expect(await controlHeights(loop$.locator('.cq-clause-line:not(.cq-caption)'))).toEqual([26, 26, 26]);
-    await expect(value.getAttribute('placeholder')).resolves.toBe('YYYY-MM-DD or today');
-    await expect(loop$.getByText('A date written as 2026-05-01, or today for the date the list is seen on.').count()).resolves.toBe(1);
-    await value.fill(' Today ');
-    await value.press('Enter');
+    // A finished filter rests as its sentence, and opens to its field, test and value.
+    const filter = loop$.getByRole('group', { name: 'Filter 1' });
+    const head = filter.locator('.list-editor-head > button.title');
+    await expect(head.getAttribute('aria-expanded')).resolves.toBe('false');
+    await head.click();
+    await expect(head.getAttribute('aria-expanded')).resolves.toBe('true');
+    // Its field, its test and its value share one height (#3389).
+    expect(await controlHeights(filter.locator('.cq-filter-body'))).toEqual([26, 26, 26]);
+    const date = filter.getByLabel('Filter 1 value', { exact: true });
+    await expect(date.inputValue()).resolves.toBe('2026-05-01');
+    await filter.getByRole('radiogroup', { name: 'Filter 1 compares with' }).getByRole('radio', { name: 'Today' }).click();
     await expect.poll(() => saved().then((ops) => ops.length)).toBe(1);
     expect(await saved()).toEqual([
       {

@@ -10,13 +10,7 @@ import type { ArchiveSort, CollectionDoc } from '@shared/types';
 import { useState } from 'react';
 import { commitOps, getState, useStore } from '../store';
 import { Field } from '../components/ui';
-
-/** Each direction, as a field of that kind reads it. */
-const DIRECTION_LABEL = {
-  text: { asc: 'A to Z', desc: 'Z to A' },
-  number: { asc: 'Smallest first', desc: 'Largest first' },
-  date: { asc: 'Earliest first', desc: 'Latest first' }
-} as const;
+import { SORT_DIRECTION_WORDS as DIRECTION_LABEL } from '../lib/sort-words';
 
 export function CollectionIndexSort(props: { collectionId: string; name: string; settings: CollectionDoc }) {
   const { collectionId, name, settings } = props;

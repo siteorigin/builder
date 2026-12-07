@@ -1898,9 +1898,7 @@ describe('posts in an AI turn', () => {
       expect(system, label).toMatch(
         /add the collection's list element from Insert \(named after the collection, such as Posts list\)[\s\S]*under Entries in the Inspector while it is selected \(later, select it in Layers, where it is called Repeated items unless renamed\)/
       );
-      expect(system, label).toMatch(
-        /\(Add a filter\), sets Order by \(Publication date, say\) with Direction Ascending for oldest first or Descending for newest first/
-      );
+      expect(system, label).toMatch(/\(Add a filter\), sets Sort entries by \(Publication date, say\) with Earliest first or Latest first/);
       expect(system, label).toMatch(/Drafts are always left out/);
       expect(system, label).toMatch(
         /the list follows its filters, order and limit as entries are published \(on the published website, the next time it is published\)/
@@ -1951,7 +1949,7 @@ describe('posts in an AI turn', () => {
       expect(browse, label).toMatch(new RegExp(`up to ${MAX_BROWSE_KEYS} filter(?: fields|s) and ${MAX_BROWSE_KEYS} sort(?: fields|s)`));
       expect(browse, label).toMatch(/list of the page's entries/);
       expect(browse, label).toMatch(
-        /(?:connected list or collection query loop|Connected lists and collection loops)[^.]*(?:selected entries|entries its query selects)[^.]*Visitors can search, filter and sort[^.]*What visitors can use/
+        /(?:connected list or collection query loop|Connected lists and collection loops)[^.]*(?:selected entries|entries its query selects)[^.]*Let visitors browse this list[^.]*What visitors can use/
       );
       expect(browse, label).toContain('Inspector');
       expect(browse, label).toMatch(/without arrows/);
