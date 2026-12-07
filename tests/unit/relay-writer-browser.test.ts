@@ -227,8 +227,8 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       ]);
       const copy = JSON.parse(readFileSync((await download.path())!, 'utf8'));
       expect(copy).toMatchObject({ format: 'siteorigin-editorial-submission', mailboxId: world.mailboxId, envelope });
-      // Every part of the photo, as the mailbox holds it.
-      expect(copy.attachments.map((frames: string[]) => frames.length)).toEqual(envelope.attachments.map((a) => a.totalChunks));
+      // Every part of the photo, exactly as the mailbox holds it.
+      expect(copy.attachments).toEqual(frames.map((chunks) => chunks.map((f) => toBase64Url(f))));
       expect(JSON.stringify(copy)).not.toContain('Spring open day');
       expect(download.suggestedFilename().toLowerCase()).not.toContain('spring');
       expect(problems).toEqual([]);

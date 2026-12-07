@@ -408,7 +408,8 @@ export async function entryWriter(client: MailboxClient, grant: GrantRecord, bri
         const dropped = [...dropping];
         const next: DraftRecord = {
           ...record,
-          draft: collect(),
+          // A copy: the controls keep editing their own values, never the saved revision.
+          draft: structuredClone(collect()),
           note: note.value,
           attachments: [...attachments],
           revision: record.revision + 1,
@@ -496,11 +497,30 @@ export async function entryWriter(client: MailboxClient, grant: GrantRecord, bri
   }
 
   async function sendNow(): Promise<void> {
-    // Only what is saved is sent, and only once all of it is: never an older revision under newer edits.
-    if (!(await flush())) {
-      if (!conflict) progress.textContent = 'Not sent: the draft could not be saved in this browser first.';
+    // One send at a time, and none once the link has ended (the button may not have caught up with the clock).
+    if (sending || grant.claim.expiresAt <= Date.now()) {
+      updateSend();
       return;
     }
+    sending = true;
+    updateSend();
+    let outcome: string | null = null;
+    try {
+      outcome = await sealAndSend();
+    } catch (error) {
+      outcome = error instanceof Error ? error.message : 'The draft could not be sealed.';
+    } finally {
+      sending = false;
+    }
+    await refresh();
+    // Until the next refresh, when the list of what was sent says where it is.
+    if (outcome !== null) progress.textContent = outcome;
+  }
+
+  /** What the send bar says after sending, or null when the draft could not go (its problems are shown instead). */
+  async function sealAndSend(): Promise<string | null> {
+    // Only what is saved is sent, and only once all of it is: never an older revision under newer edits.
+    if (!(await flush())) return conflict ? null : 'Not sent: the draft could not be saved in this browser first.';
     // The revision saved now, whatever the writer types while it is sealed and sent.
     const saved = record;
     issues.hidden = true;
@@ -508,31 +528,20 @@ export async function entryWriter(client: MailboxClient, grant: GrantRecord, bri
     const missing = brief.fields.some((f) => f.required && fieldEmpty(f, saved.draft.values[f.name]));
     if (found.length || missing) {
       showIssues(found);
-      return;
+      return null;
     }
     showIssues([]);
     issues.hidden = true;
-    sending = true;
-    updateSend();
     progress.textContent = 'Sealing…';
-    let outcome: string;
-    try {
-      const sealed = await sealDraft(grant, brief, saved);
-      sentRevisions.add(saved.revision);
-      await refresh();
-      progress.textContent = 'Sending…';
-      const result = await send(client, grant, sealed, ({ sent, total }) => {
-        progress.textContent = total ? `Sending photos: ${sent} of ${total} parts` : 'Sending…';
-      });
-      outcome = result.receipt ? 'Queued for the site owner.' : (result.problem ?? '');
-      announce(result.receipt ? 'Sent. It is queued for the site owner.' : (result.problem ?? 'Not sent yet.'));
-    } catch (error) {
-      outcome = error instanceof Error ? error.message : 'The draft could not be sealed.';
-    }
-    sending = false;
+    const sealed = await sealDraft(grant, brief, saved);
+    sentRevisions.add(saved.revision);
     await refresh();
-    // Until the next refresh, when the list of what was sent says where it is.
-    progress.textContent = outcome;
+    progress.textContent = 'Sending…';
+    const result = await send(client, grant, sealed, ({ sent, total }) => {
+      progress.textContent = total ? `Sending photos: ${sent} of ${total} parts` : 'Sending…';
+    });
+    announce(result.receipt ? 'Sent. It is queued for the site owner.' : (result.problem ?? 'Not sent yet.'));
+    return result.receipt ? 'Queued for the site owner.' : (result.problem ?? '');
   }
 
   // ---- The page ----

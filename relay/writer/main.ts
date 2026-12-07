@@ -4,7 +4,7 @@ import './jitless';
 
 import type { Brief } from '../../src/shared/editorial/briefs';
 import { MailboxClient } from './api';
-import { CLAIM_RETRIES, claimLink, finishClaim, pendingClaims, type ClaimFailure } from './claim';
+import { CLAIM_ENDS, claimLink, finishClaim, pendingClaims, type ClaimFailure } from './claim';
 import { all, askToPersist, forgetGrant, remove, type ClaimRecord, type GrantRecord } from './db';
 import { confirmDialog } from './dialogs';
 import { h, icon, ICONS } from './dom';
@@ -113,7 +113,7 @@ async function openHeld(): Promise<void> {
   const stalled: ClaimRecord[] = [];
   for (const pending of await pendingClaims(mailboxId)) {
     const outcome = await finishClaim(client, pending);
-    if (!outcome.ok && CLAIM_RETRIES.has(outcome.reason)) stalled.push(pending);
+    if (!outcome.ok && !CLAIM_ENDS.has(outcome.reason)) stalled.push(pending);
   }
   const grants = (await all('grants')).filter((g) => g.mailboxId === mailboxId);
   if (!current(nav)) return;
@@ -135,8 +135,9 @@ async function openHeld(): Promise<void> {
               class: 'button danger',
               on: {
                 click: async () => {
+                  const at = navigation;
                   for (const pending of stalled) await remove('claims', pending.lookupId);
-                  void openHeld();
+                  if (current(at)) void openHeld();
                 }
               }
             },
@@ -274,14 +275,14 @@ async function removeGrant(grant: GrantRecord): Promise<void> {
     true
   );
   if (!confirmed) return;
-  begin();
+  const nav = begin();
   stopSync();
   view?.dispose();
   view = null;
   // Anything still running for the link (a photo being kept, a submission being sealed or sent) checks that this
   // browser holds the link before it writes, and stops once it does not.
   await forgetGrant(grant.key);
-  show(card('Removed', 'Nothing of this link is left in this browser.'));
+  if (current(nav)) show(card('Removed', 'Nothing of this link is left in this browser.'));
 }
 
 // ---- Keeping up with the mailbox ----

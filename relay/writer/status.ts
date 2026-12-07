@@ -57,7 +57,8 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', tim
 export const formatDate = (ms: number): string => dateFormat.format(ms);
 export const formatTime = (ms: number): string => timeFormat.format(ms);
 
-export function submissionStatus(record: StatusInput, now = Date.now()): SubmissionStatus {
+/** `linkEndsAt`: when the writer's link ends, after which nothing more can be sent under it. */
+export function submissionStatus(record: StatusInput, now = Date.now(), linkEndsAt = Infinity): SubmissionStatus {
   const decision = record.decision;
   const by = decision?.by === 'editor' ? 'An editor' : 'The site owner';
   if (decision?.decision === 'request-changes')
@@ -119,6 +120,13 @@ export function submissionStatus(record: StatusInput, now = Date.now()): Submiss
     };
   }
   if (record.refused) return { label: 'Not sent', tone: 'danger', detail: record.problem ?? 'The mailbox refused it.', urgeDownload: true };
+  if (linkEndsAt <= now)
+    return {
+      label: 'Not sent',
+      tone: 'danger',
+      detail: 'The link ended before this was sent. Download the encrypted copy and send it to the site owner.',
+      urgeDownload: true
+    };
   return {
     label: record.state === 'uploading' ? 'Sending' : 'Waiting to send',
     tone: 'neutral',

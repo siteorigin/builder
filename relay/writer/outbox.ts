@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { verifyGrantDevice } from '../../src/shared/editorial/bootstrap';
 import { SUBMISSION_BODY_SCHEMA, submissionProblem, type EntryBrief, type SubmissionBody } from '../../src/shared/editorial/briefs';
 import { fromBase64Url, toBase64Url } from '../../src/shared/editorial/bytes';
-import { openDecision, recipientKeyId, sealSubmission, submissionDigest } from '../../src/shared/editorial/envelope';
+import { decisionDigest, openDecision, recipientKeyId, sealSubmission, submissionDigest } from '../../src/shared/editorial/envelope';
 import { importHpkePrivateKey } from '../../src/shared/editorial/hpke';
 import { EDITORIAL_VERSION } from '../../src/shared/editorial/limits';
 import {
@@ -17,6 +17,7 @@ import {
   type SubmissionPackage
 } from '../../src/shared/editorial/mailbox';
 import { signingKeyId } from '../../src/shared/editorial/signatures';
+import type { DecisionEnvelope } from '../../src/shared/editorial/wire';
 import { transient, type DeviceIdentity, type Failure, type MailboxClient } from './api';
 import { all, get, keepSealed, update, type DraftRecord, type GrantRecord, type SealedRecord, type SubmissionRecord } from './db';
 
@@ -219,7 +220,10 @@ export async function send(
     let record: SubmissionRecord = stored;
     const identity = deviceIdentity(grant);
     const total = sealed.attachments.reduce((n, frames) => n + frames.length, 0);
-    const stop = async (failure: Failure) => save({ ...record, ...stopped(failure) });
+    // Asked just before each request goes: a submission removed from this browser (with its link) sends nothing more.
+    const still = () => held(record.submissionId);
+    const stop = async (failure: Failure) =>
+      (await still()) ? save({ ...record, ...stopped(failure) }) : { ...record, problem: REMOVED, refused: true };
     const queued = async (receipt: Receipt) => {
       if (receipt.messageId !== record.submissionId || receipt.digest !== (await submissionDigest(record.envelope)))
         return save({ ...record, problem: 'The mailbox answered for another submission.', refused: true });
@@ -231,7 +235,8 @@ export async function send(
         identity,
         'submissions',
         { envelope: record.envelope, body: sealed.body.map((f) => toBase64Url(f)) },
-        RESPONSE
+        RESPONSE,
+        still
       );
       if (!opened.ok) return stop(opened);
       if ('seq' in opened.body) return queued(opened.body);
@@ -248,10 +253,9 @@ export async function send(
           const frame = sealed.attachments[at]?.[index];
           if (!frame)
             return save({ ...record, problem: 'The mailbox asked for part of a photo this submission does not have.', refused: true });
-          if (!(await held(record.submissionId))) return { ...record, problem: REMOVED, refused: true };
           const data = { submissionId: record.submissionId, uploadId: status.uploadId, attachmentId, index, frame: toBase64Url(frame) };
           for (let busy = 0; ; busy++) {
-            const put = await client.asDevice(identity, 'submissions/chunk', data, UPLOAD_STATUS_SCHEMA);
+            const put = await client.asDevice(identity, 'submissions/chunk', data, UPLOAD_STATUS_SCHEMA, still);
             if (put.ok) {
               status = put.body;
               onProgress({ sent: total - status.missing.reduce((n, m) => n + m.indices.length, 0), total });
@@ -269,13 +273,13 @@ export async function send(
       }
       if (restart) continue;
 
-      if (!(await held(record.submissionId))) return { ...record, problem: REMOVED, refused: true };
       for (let busy = 0; ; busy++) {
         const commit = await client.asDevice(
           identity,
           'submissions/commit',
           { submissionId: record.submissionId, uploadId: status.uploadId },
-          RECEIPT_SCHEMA
+          RECEIPT_SCHEMA,
+          still
         );
         if (commit.ok) return queued(commit.body);
         // Chunks still missing (one the mailbox found bad on reading it back), or the upload gone: ask again.
@@ -342,9 +346,19 @@ export async function refreshDecisions(client: MailboxClient, grant: GrantRecord
         // Tried again from here next time, unless it is gone for good.
         if (!fetched.ok && fetched.error !== 'not_found') return changed;
         if (fetched.ok) {
-          // The reply fetched must be the one listed, or the cursor would pass a reply never read.
+          // The reply fetched must be exactly the one listed (its receipt, and the decision the receipt digests), or the
+          // cursor would pass a reply never read.
           const got = fetched.body.receipt;
-          if (got.seq !== receipt.seq || got.messageId !== receipt.messageId || got.digest !== receipt.digest) return changed;
+          const envelope = fetched.body.envelope;
+          if (
+            got.seq !== receipt.seq ||
+            got.messageId !== receipt.messageId ||
+            got.digest !== receipt.digest ||
+            !('subject' in envelope.context) ||
+            envelope.context.decisionId !== receipt.messageId ||
+            (await decisionDigest(envelope as DecisionEnvelope)) !== receipt.digest
+          )
+            return changed;
           reader ??= await importHpkePrivateKey(fromBase64Url(invitation.grantKey)!);
           const opened = await openReply(grant, fetched.body, receipt.seq, reader, scope.keyId);
           if (opened) changed.push(opened);

@@ -234,9 +234,10 @@ describe('what the writer is told about a submission', () => {
       label: 'Queued for owner',
       urgeDownload: false
     });
-    expect(submissionStatus(record({ state: 'received', receipt: receipt(NOW + 30 * DAY), receivedAt: NOW }), NOW).label).toBe(
-      'Received in Builder'
-    );
+    const received = submissionStatus(record({ state: 'received', receipt: receipt(NOW + 30 * DAY), receivedAt: NOW }), NOW);
+    expect(received.label).toBe('Received in Builder');
+    // The mailbox's word, not a receipt the owner signed: the writer is told whose word it is.
+    expect(received.detail).toMatch(/^The site’s mailbox reports that/);
     const decided = (decision: 'accept' | 'reject' | 'request-changes') =>
       submissionStatus(record({ state: 'received', decision: { decision, feedback: 'Why.', decidedAt: NOW, seq: 2, by: 'owner' } }), NOW);
     expect(decided('request-changes')).toMatchObject({ label: 'Changes requested', feedback: 'Why.' });
@@ -254,6 +255,12 @@ describe('what the writer is told about a submission', () => {
       label: 'Expired uncollected',
       urgeDownload: true
     });
+  });
+
+  it('says one never sent will not be once the link has ended, and leaves one already queued as it is', () => {
+    expect(submissionStatus(record({ state: 'uploading' }), NOW, NOW)).toMatchObject({ label: 'Not sent', urgeDownload: true });
+    expect(submissionStatus(record({ state: 'uploading' }), NOW, NOW + DAY).label).toBe('Sending');
+    expect(submissionStatus(record({ state: 'queued', receipt: receipt(NOW + 30 * DAY) }), NOW, NOW).label).toBe('Queued for owner');
   });
 
   it('names an encrypted copy by its day and ID, never its title', () => {

@@ -50,23 +50,29 @@ export class MailboxClient {
     return this.post(operation, data, schema);
   }
 
-  /** An operation the grant's bound device calls, with a proof made for exactly this request. */
+  /**
+   * An operation the grant's bound device calls, with a proof made for exactly this request. `proceed`, when given, is
+   * asked last, just before the request goes: false stops it there (as if offline), for work that may have been
+   * called off while its challenge was on the way.
+   */
   async asDevice<T extends z.ZodType>(
     identity: DeviceIdentity,
     operation: MailboxOperation,
     data: unknown,
-    schema: T
+    schema: T,
+    proceed?: () => Promise<boolean>
   ): Promise<Answer<z.infer<T>>> {
-    const answer = await this.proven(identity, operation, data, schema);
+    const answer = await this.proven(identity, operation, data, schema, proceed);
     // A challenge used after it lapsed (a tab asleep in between) is refused: asked for once more, fresh.
-    return !answer.ok && answer.error === 'unauthenticated' ? this.proven(identity, operation, data, schema) : answer;
+    return !answer.ok && answer.error === 'unauthenticated' ? this.proven(identity, operation, data, schema, proceed) : answer;
   }
 
   private async proven<T extends z.ZodType>(
     identity: DeviceIdentity,
     operation: MailboxOperation,
     data: unknown,
-    schema: T
+    schema: T,
+    proceed?: () => Promise<boolean>
   ): Promise<Answer<z.infer<T>>> {
     const principal: Principal = {
       kind: 'device',
@@ -88,6 +94,7 @@ export class MailboxClient {
     )
       return { ok: false, status: issued.status, error: 'malformed' };
     const signature = await signDeviceChallenge(identity.device, challenge);
+    if (proceed && !(await proceed())) return { ok: false, status: 0, error: 'offline' };
     return this.post(operation, { proof: { kind: 'device', challenge, signature }, data }, schema);
   }
 

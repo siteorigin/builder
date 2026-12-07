@@ -225,27 +225,49 @@ export async function update<S extends StoreName>(
   return next ?? current;
 }
 
-/** Store a claimed grant and forget the claim that made it, together. */
-export async function completeClaim(grant: GrantRecord): Promise<void> {
+/**
+ * Store a claimed grant and forget the claim that made it, together, only while the claim is still stored: false when
+ * it is not (another tab finished it first, or it was removed from this browser), so a grant removed meanwhile is
+ * never stored again.
+ */
+export async function completeClaim(grant: GrantRecord): Promise<boolean> {
   const db = await openDb();
   const tx = db.transaction(['grants', 'claims'], 'readwrite');
+  const pending = await done(tx.objectStore('claims').getKey(grant.lookupId));
+  if (pending === undefined) {
+    tx.abort();
+    await finished(tx).catch(() => {});
+    return false;
+  }
   tx.objectStore('grants').put(grant);
   tx.objectStore('claims').delete(grant.lookupId);
   await finished(tx);
+  return true;
+}
+
+/** What this browser holds for a link's lookup ID, read together: its grant once claimed, or the claim under way. */
+export async function claimState(lookupId: string): Promise<{ grant?: GrantRecord; claim?: ClaimRecord }> {
+  const db = await openDb();
+  const tx = db.transaction(['grants', 'claims']);
+  const grants = (await done(tx.objectStore('grants').getAll())) as GrantRecord[];
+  const claim = (await done(tx.objectStore('claims').get(lookupId))) as ClaimRecord | undefined;
+  const grant = grants.find((g) => g.lookupId === lookupId);
+  return { ...(grant ? { grant } : {}), ...(claim ? { claim } : {}) };
 }
 
 /**
- * Store a claim this browser is beginning, unless one for the same link is already stored (another tab began it
- * first): the claim that is stored, which every tab then finishes with the same device key.
+ * Store a claim this browser is beginning, unless this browser already holds the link (another tab began or finished
+ * claiming it first): the claim that is stored, which every tab then finishes with the same device key, or the grant.
  */
-export async function insertClaim(claim: ClaimRecord): Promise<ClaimRecord> {
+export async function insertClaim(claim: ClaimRecord): Promise<{ claim: ClaimRecord } | { grant: GrantRecord }> {
   const db = await openDb();
-  const tx = db.transaction('claims', 'readwrite');
-  const s = tx.objectStore('claims');
-  const held = (await done(s.get(claim.lookupId))) as ClaimRecord | undefined;
-  if (!held) s.add(claim);
+  const tx = db.transaction(['grants', 'claims'], 'readwrite');
+  const grants = (await done(tx.objectStore('grants').getAll())) as GrantRecord[];
+  const held = (await done(tx.objectStore('claims').get(claim.lookupId))) as ClaimRecord | undefined;
+  const grant = grants.find((g) => g.lookupId === claim.lookupId);
+  if (!grant && !held) tx.objectStore('claims').add(claim);
   await finished(tx);
-  return held ?? claim;
+  return grant ? { grant } : { claim: held ?? claim };
 }
 
 /**

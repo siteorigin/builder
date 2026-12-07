@@ -44,7 +44,7 @@ export async function historyList(
 }
 
 function historyItem(client: MailboxClient, grant: GrantRecord, record: SubmissionRecord, onChange: () => void): HTMLElement {
-  const status = submissionStatus(record);
+  const status = submissionStatus(record, Date.now(), grant.claim.expiresAt);
   // Once the link has ended the mailbox takes nothing more from it: the copy is what is left to do.
   const retry =
     !record.receipt && !record.refused && grant.claim.expiresAt > Date.now()
@@ -56,7 +56,7 @@ function historyItem(client: MailboxClient, grant: GrantRecord, record: Submissi
             on: {
               click: async (e) => {
                 (e.currentTarget as HTMLButtonElement).disabled = true;
-                await send(client, grant, record);
+                if (grant.claim.expiresAt > Date.now()) await send(client, grant, record);
                 onChange();
               }
             }

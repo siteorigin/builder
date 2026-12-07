@@ -15,7 +15,7 @@ import {
 } from '../../src/shared/editorial/mailbox';
 import { ed25519FromSeed, generateSigningKeyPair, signingKeyId } from '../../src/shared/editorial/signatures';
 import type { Failure, MailboxClient } from './api';
-import { all, completeClaim, get, insertClaim, put, remove, type ClaimRecord, type GrantRecord } from './db';
+import { all, claimState, completeClaim, get, insertClaim, put, remove, type ClaimRecord, type GrantRecord } from './db';
 
 /**
  * Claiming a contributor link on this device. The link's fragment yields its lookup ID and keys (bootstrap.ts); the
@@ -33,8 +33,12 @@ export type ClaimFailure =
   'bad-link' | 'closed' | 'used' | 'ended' | 'unknown' | 'tampered' | 'offline' | 'busy' | 'unavailable' | 'browser' | 'storage';
 export type ClaimOutcome = { ok: true; grant: GrantRecord } | { ok: false; reason: ClaimFailure };
 
-/** A claim that stopped for one of these may finish if it is tried again; any other ends it. */
-export const CLAIM_RETRIES: ReadonlySet<ClaimFailure> = new Set(['offline', 'busy', 'unavailable']);
+/**
+ * A claim that stopped for one of these cannot finish: the link was claimed by another browser, withdrawn or ended,
+ * or the mailbox no longer knows it. Any other stop (offline, a busy mailbox, an answer that did not check out) may
+ * have come after the mailbox bound this browser's key, so the claim is kept to finish with that key.
+ */
+export const CLAIM_ENDS: ReadonlySet<ClaimFailure> = new Set(['used', 'ended', 'unknown']);
 
 /** The grant this browser already holds for a link's lookup ID, if it claimed it before. */
 async function heldGrant(lookupId: string): Promise<GrantRecord | undefined> {
@@ -47,6 +51,8 @@ function reasonFor(failure: Failure): ClaimFailure {
       return 'offline';
     case 'challenges_full':
     case 'rate_limited':
+    // A challenge used after it lapsed: a fresh one is asked for next time.
+    case 'unauthenticated':
       return 'busy';
     case 'mailbox_unavailable':
     case 'storage_unavailable':
@@ -97,10 +103,9 @@ export async function claimLink(client: MailboxClient, fragment: string): Promis
     const opened = await client.call('invites/open', { lookupId: keys.lookupId }, INVITE_RESPONSE_SCHEMA);
     if (!opened.ok) {
       // Another tab of this browser may have claimed it meanwhile.
-      const won = await heldGrant(keys.lookupId);
-      if (won) return { ok: true, grant: won };
-      const begun = await get('claims', keys.lookupId);
-      if (begun) return finishClaim(client, begun);
+      const state = await claimState(keys.lookupId);
+      if (state.grant) return { ok: true, grant: state.grant };
+      if (state.claim) return finishClaim(client, state.claim);
       // A link already claimed opens nothing, nor one that has ended: the mailbox does not say which.
       return { ok: false, reason: opened.error === 'not_found' ? 'closed' : reasonFor(opened) };
     }
@@ -128,7 +133,9 @@ export async function claimLink(client: MailboxClient, fragment: string): Promis
     };
     try {
       // Two tabs opening the link at once both get here: the first claim stored is the one both finish.
-      pending = await insertClaim(begun);
+      const stored = await insertClaim(begun);
+      if ('grant' in stored) return { ok: true, grant: stored.grant };
+      pending = stored.claim;
     } catch {
       // Nothing is claimed: the link is still good in a browser that can keep it.
       return { ok: false, reason: 'storage' };
@@ -140,11 +147,11 @@ export async function claimLink(client: MailboxClient, fragment: string): Promis
 /**
  * Finish a claim this browser began: a fresh challenge, signed with the link's claim key and the device's own. A claim
  * that cannot finish (the link was claimed by another browser, withdrawn or ended) is forgotten, with the invitation
- * and keys it kept; one that stopped on the way (offline, a busy mailbox) is kept to try again.
+ * and keys it kept; any other stop (offline, a busy mailbox) keeps it, to try again with the same key.
  */
 export async function finishClaim(client: MailboxClient, pending: ClaimRecord): Promise<ClaimOutcome> {
   const outcome = await attemptClaim(client, pending);
-  if (!outcome.ok && !CLAIM_RETRIES.has(outcome.reason)) await remove('claims', pending.lookupId);
+  if (!outcome.ok && CLAIM_ENDS.has(outcome.reason)) await remove('claims', pending.lookupId);
   return outcome;
 }
 
@@ -184,8 +191,10 @@ async function attemptClaim(client: MailboxClient, pending: ClaimRecord): Promis
     claim: bound,
     device: pending.device
   };
-  await completeClaim(grant);
-  return { ok: true, grant };
+  if (await completeClaim(grant)) return { ok: true, grant };
+  // Finished by another tab first, or removed from this browser meanwhile: whichever it was, this browser's state says.
+  const state = await claimState(pending.lookupId);
+  return state.grant ? { ok: true, grant: state.grant } : { ok: false, reason: 'closed' };
 }
 
 /** The claims this browser began for a mailbox and has not finished. */
