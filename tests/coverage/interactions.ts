@@ -887,7 +887,7 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'pages.add',
     area: 'pages',
-    intent: 'Add a page, from a blank page or a ready-made layout, with a link in the header menu',
+    intent: 'Add a page, from a blank page or a ready-made layout, with a link in the header menu, the footer links, both or neither',
     start: 'Business or Blank site open, Pages showing',
     routes: [
       'tab:pages',
@@ -895,10 +895,11 @@ export const INTERACTIONS: Interaction[] = [
       'command:newpage',
       'item:Toolbar:Add page…',
       'dialog:Add page › Add to header menu',
+      'dialog:Add page › Add to footer links',
       'dialog:Add page › Starter'
     ],
     outcome:
-      'The page is in Pages and the project with its link in the header menu; Blank makes a page with no sections; each starter brings its page, sections and header link in one step that one Undo takes away; a title over the limit is kept whole in the form with the reason',
+      'The page is in Pages and the project with its link in the header menu; Blank makes a page with no sections; each starter brings its page, sections and header link in one step that one Undo takes away; a title over the limit is kept whole in the form with the reason; the header menu and footer links are chosen apart, and a locked menu is not offered, with the reason',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'add Lookbook from Pages with Add to header menu checked' },

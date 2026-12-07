@@ -652,13 +652,25 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
     withPanel(async (page) => {
       await openNewPage(page);
       const boxes = menuBoxes(page);
+      const inSection = page.getByRole('checkbox', { name: /Add to header menu/ });
       await boxes.footer.uncheck();
       await page.getByLabel('Inside').selectOption(idOf('About'));
       expect(await boxes.footer.count()).toBe(0);
-      expect(await page.getByRole('checkbox', { name: /Add to header menu/ }).isChecked()).toBe(false);
+      expect(await inSection.isChecked()).toBe(false);
       await page.getByLabel('Inside').selectOption('');
       expect(await boxes.header.isChecked()).toBe(true);
       expect(await boxes.footer.isChecked()).toBe(false);
+      // The header choice made by the author stays through a section, which would otherwise leave it unchecked.
+      await boxes.header.uncheck();
+      await boxes.header.check();
+      await page.getByLabel('Inside').selectOption(idOf('About'));
+      expect(await inSection.isChecked()).toBe(true);
+      // Closed and opened again, both start as they did.
+      await page.getByLabel('Inside').selectOption('');
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await openNewPage(page);
+      expect(await boxes.header.isChecked()).toBe(true);
+      expect(await boxes.footer.isChecked()).toBe(true);
     }));
 
   for (const part of ['header', 'footer'] as const)
@@ -677,6 +689,19 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
         await expect.poll(() => page.evaluate<number>(`window.calls.length`)).toBe(1);
         expect(await sentMenus(page)).toEqual(part === 'header' ? { addToFooter: true } : { addToNavigation: true, addToFooter: false });
       }));
+
+  it('lets the footer links be left out where they are the only menu offered (#4086)', () =>
+    withPanel(async (page) => {
+      await page.evaluate(
+        `window.store.setState((s) => { const state = structuredClone(s.snapshot.state); const shell = state.site.shell.header; shell.nodes[shell.rootIds[0]].locked = true; return { snapshot: { ...s.snapshot, state } }; })`
+      );
+      await openNewPage(page);
+      await menuBoxes(page).footer.uncheck();
+      expect(await menuBoxes(page).footer.isChecked()).toBe(false);
+      await page.getByLabel('New page title').press('Enter');
+      await expect.poll(() => page.evaluate<number>(`window.calls.length`)).toBe(1);
+      expect(await sentMenus(page)).toEqual({});
+    }));
 
   it('folds from the row’s options, and a click on the row just before still opens its page', () =>
     withPanel(async (page) => {

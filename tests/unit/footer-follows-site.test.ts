@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { InstanceNode, LinkValue, ProjectState } from '@shared/types';
-import type { EditOperation } from '@shared/ops';
+import { validateOperation, type EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { shellMenu } from '@engine/tree';
@@ -64,6 +64,12 @@ describe('pages and collections added to the site menus', () => {
     expect(services.results[0]).not.toHaveProperty('addedToFooter');
     expect(labels(services.state, 'header')).toContain('Services');
     expect(links(services.state, 'footer')).toEqual(links(s, 'footer'));
+
+    // Either value passes the check every edit goes through before it is applied.
+    for (const addToFooter of [true, false]) {
+      const op = { type: 'page.create', title: 'Terms', addToFooter };
+      expect(validateOperation(op)).toMatchObject({ ok: true, op: { addToFooter } });
+    }
   });
 
   it('puts a page inside another in no footer list, even when the footer is asked for', () => {
@@ -290,9 +296,12 @@ describe('what the AI’s preview check counts as reaching the shared parts', ()
   it('counts a page added to the footer links alone, which every page shows (#4086)', () => {
     const s = createStarterState('business', 'Riverside Studio', false);
     const op: EditOperation = { type: 'page.create', title: 'Privacy Policy', addToFooter: true };
-    expect(visibleReach([op], s).shared).toBe(true);
+    expect(visibleReach([op], s)).toMatchObject({ shared: true, everywhere: true });
     expect(pagesTouched([op], s)).toBe('all');
-    expect(visibleReach([{ type: 'page.create', title: 'Privacy Policy', addToFooter: false }], s).shared).toBe(false);
+    const header: EditOperation = { type: 'page.create', title: 'Services', addToNavigation: true, addToFooter: false };
+    expect(visibleReach([header], s)).toMatchObject({ shared: true, everywhere: true });
+    const neither: EditOperation = { type: 'page.create', title: 'Privacy Policy', addToFooter: false };
+    expect(visibleReach([neither], s)).toMatchObject({ shared: false, everywhere: false });
   });
 
   it('counts a collection added to the menus, and a description the footer’s tagline shows', () => {
