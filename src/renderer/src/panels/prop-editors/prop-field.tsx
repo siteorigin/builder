@@ -58,7 +58,8 @@ function PropFieldBody({
   copyOnly,
   sameTab,
   typedAt,
-  tooLong
+  tooLong,
+  undescribed
 }: {
   name: string;
   schema: PropSchema;
@@ -129,6 +130,8 @@ function PropFieldBody({
   typedAt?: ElementRef;
   /** For a text property with a length limit: what to say about text over it in place of the count (see DraftInput). */
   tooLong?: (text: string) => string | undefined;
+  /** For an image: why a picture in it needs no description (see ImageEditor). */
+  undescribed?: string;
 }) {
   // Any feed set at all, even a hand-edited one this version does not have, is never offered as items to write.
   if (schema.type === 'list' && schema.feed !== undefined)
@@ -212,6 +215,7 @@ function PropFieldBody({
       onLive={onLive}
       onRevert={onRevert}
       tooLong={tooLong}
+      undescribed={undescribed}
     />
   );
   const shown =

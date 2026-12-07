@@ -3,7 +3,7 @@
 	"packs": {
 		"foundation": {
 			"version": "0.1.0",
-			"digest": "ddf108e6286584f405ccf8697782b9b52fd1b3ffa09d772e25fea8d97b912e89",
+			"digest": "2e6ddacd360b4a7ef289ed81cbdd1b2d3266ec3b938dfea4bd714889350ecbe7",
 			"staticHtml": {
 				"hero.centered": {
 					"check": "static",
@@ -189,7 +189,7 @@
 		},
 		"foundation-alt": {
 			"version": "0.1.0",
-			"digest": "bdaefdef35d0fda0e2162a345e1e2f83b42b5151a7a8607d4a210ee711bc49fc",
+			"digest": "b824186da14f773b1d63f3d779620d60600079d9913e1214741db22252abc180",
 			"staticHtml": {
 				"hero.centered": {
 					"check": "static",

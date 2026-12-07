@@ -78,7 +78,7 @@ import { cardToReturnTo, closeComponentPreview, componentPreviewShown } from './
 import { Inspector } from './panels/Inspector';
 import { SiteStyles } from './panels/SiteStyles';
 import { HandoverCard, useHandoverWelcome } from './components/HandoverCard';
-import { dismissTooltip, Tooltip } from './components/Tooltip';
+import { dismissTooltip, quietFocus, Tooltip } from './components/Tooltip';
 import { usePublishingRecovery } from './lib/publishing-recovery';
 import { Chat } from './panels/Chat';
 import { SettingsModal } from './panels/SettingsModal';
@@ -137,6 +137,7 @@ import {
   openPost,
   openSeoView,
   openSiteStyles,
+  placementToReturnTo,
   planLayers,
   setMode,
   setStudioView,
@@ -214,7 +215,16 @@ function leaveDefinitionMode() {
   // Entered from a card in the Components tab (#3470), focus goes back to that card while the tab still lists it.
   const card = d.studio ? cardToReturnTo(d.definitionId) : null;
   if (d.studio) leaveStudioToEdit();
-  else setState({ definitionMode: null, pageId: d.returnPageId, selection: null });
+  else setState({ definitionMode: null, pageId: d.returnPageId, selection: placementToReturnTo(d) });
+  // A placement selected again is named in the Inspector, where focus goes; with the Inspector hidden, to the page switcher.
+  if (!card && getState().selection)
+    return void requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const name = document.querySelector<HTMLElement>('#dock-panel-inspect .insp-name h3');
+        if (name) quietFocus(name);
+        else document.querySelector<HTMLElement>('.toolbar button.toolbar-page')?.focus();
+      })
+    );
   requestAnimationFrame(() =>
     ((card?.isConnected ? card : null) ?? document.querySelector<HTMLElement>('.toolbar button.toolbar-page'))?.focus()
   );

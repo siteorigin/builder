@@ -249,6 +249,17 @@ describe('loading a theme pack release', () => {
     expect(files.get(firstFont(dir))!.sha256).toBe(fileSource(join(dir, firstFont(dir))).sha256);
   });
 
+  it('loads the thumbnails drawn in a style variation, which count as used (#4053)', async () => {
+    const root = tmp();
+    const dir = await release(root);
+    const night = { night: { variants: { tone: { inverse: 'previews/hero.split--tone-inverse.webp' } } } };
+    edit(dir, (m) => (m.previews!['hero.split'].variations = night));
+    // Nothing else names the inverse thumbnail once the theme's own variant forgets it: the variation's use keeps it listed.
+    edit(dir, (m) => delete m.previews!['hero.split'].variants);
+    const { pack } = await loadPackDir(dir, user(root));
+    expect(pack.previews!['hero.split'].variations).toEqual(night);
+  });
+
   it('loads the motion style a pack declares as its default, and a pack without one has none (#3510)', async () => {
     const root = tmp();
     const plain = await release(root);
@@ -446,6 +457,28 @@ describe('loading a theme pack release', () => {
       'a preview for a component the pack does not have',
       (d) => edit(d, (m) => (m.previews!['ghost.section'] = { default: 'previews/hero.split.webp' })),
       /preview for ghost\.section, which the pack does not have/
+    ],
+    [
+      'a preview drawn in a style variation the pack does not have (#4053)',
+      (d) => edit(d, (m) => (m.previews!['hero.split'].variations = { ghost: { default: 'previews/hero.split--tone-inverse.webp' } })),
+      /preview of hero\.split is drawn in a style variation, ghost, which the pack does not have/
+    ],
+    [
+      'a style variation’s preview that is not listed (#4053)',
+      (d) =>
+        edit(
+          d,
+          (m) =>
+            (m.previews!['hero.split'].variations = {
+              night: { variants: { tone: { inverse: 'previews/night_hero.split--tone-inverse.webp' } } }
+            })
+        ),
+      /previews\/night_hero\.split--tone-inverse\.webp is used but not listed/
+    ],
+    [
+      'a style variation’s preview outside the previews folder (#4053)',
+      (d) => edit(d, (m) => (m.previews!['hero.split'].variations = { night: { default: firstFont(d) } })),
+      /is not a \.webp image in the previews folder/
     ],
     [
       'UI state with a name that cannot be an identifier',

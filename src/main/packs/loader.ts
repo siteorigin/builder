@@ -29,6 +29,7 @@ import {
   PACK_ID_RE,
   PACK_MANIFEST,
   PACK_VERSION_RE,
+  previewFiles,
   type PackManifest,
   type ThemePack
 } from '@catalogue/pack';
@@ -248,7 +249,12 @@ const component = z
   })
   .loose();
 
-const previews = z.strictObject({ default: file, variants: z.record(z.string(), z.record(z.string(), file)).optional() });
+const previewVariants = z.record(z.string(), z.record(z.string(), file));
+const previews = z.strictObject({
+  default: file,
+  variants: previewVariants.optional(),
+  variations: z.record(z.string(), z.strictObject({ default: file.optional(), variants: previewVariants.optional() })).optional()
+});
 
 /** Theme content (catalogue/content.ts): the shapes the loader relies on; what each node holds is checked when placed. */
 const CONTENT_ID = z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/);
@@ -975,7 +981,10 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
   const componentIds = new Set(m.components.map((c) => c.componentId));
   for (const [componentId, p] of Object.entries(m.previews ?? {})) {
     if (!componentIds.has(componentId)) refuse(`There is a preview for ${componentId}, which the pack does not have.`);
-    for (const f of [p.default, ...Object.values(p.variants ?? {}).flatMap((o) => Object.values(o))]) {
+    for (const v of Object.keys(p.variations ?? {}))
+      if (!(m.styleVariations ?? []).some((x) => x.id === v))
+        refuse(`The preview of ${componentId} is drawn in a style variation, ${v}, which the pack does not have.`);
+    for (const f of previewFiles(p)) {
       if (!f.startsWith('previews/') || !f.endsWith('.webp'))
         refuse(`The preview of ${componentId} names ${f}, which is not a .webp image in the previews folder.`);
       used.add(f);

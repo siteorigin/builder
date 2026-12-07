@@ -31,6 +31,7 @@ import type {
 } from '@shared/types';
 import { isBinding, styleScopeKey } from '@shared/types';
 import { contentHiddenProps } from '@shared/hidden-fields';
+import { logoUndescribed } from '@shared/header-logo';
 import { sectionHiddenAxes } from '@shared/section-position';
 import { isVideoContract, videoFieldNotes, checkVideoValue } from '@shared/video';
 import { isMapContract, mapFieldNotes, MAP_PLACE_PROPS, pastedMapProps, type MapPlaceProp } from '@shared/map';
@@ -1044,6 +1045,7 @@ export function InstanceInspector({
                     sameTab={key === 'redirect' && isFormDefinition(def)}
                     linkPairs={schema.type === 'list' ? itemLinkPairs(def, key) : undefined}
                     error={found ? unlinkedNote({ hide: own?.hide }) : fieldNote(key)?.error}
+                    undescribed={logoUndescribed(def, node.props, key)}
                     action={
                       hideAction(own) ?? (schema.type === 'image' ? framingAction(key, node.props[key] ?? schema.default) : undefined)
                     }

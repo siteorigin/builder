@@ -4,7 +4,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { coveredTop } from './inline-text.js';
+import { coveredTop } from './header.js';
 import { caretRect } from './toolbar.js';
 
 /** The editor's own controls on the page (the link field, the formatting toolbar): presses there are for them. */
