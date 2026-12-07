@@ -190,6 +190,8 @@ describe('the application menu (#810)', () => {
       // Nor where the key would not reach it: a menu or the screenshot selector holds the keyboard, or leaving.
       expect(commandMenu({ view: { ...open, commandMenuBlocked: true } })?.enabled, p).toBe(false);
       expect(commandMenu({ view: { ...open, findBlocked: true } })?.enabled, p).toBe(true);
+      // The Command menu open alone does not lift that: the selector or menu still has the key.
+      expect(commandMenu({ view: { ...open, commandMenuBlocked: true }, dialogOpen: true, commandMenuOpen: true })?.enabled, p).toBe(false);
       expect(commandMenu({ view: open, dialogOpen: true })?.enabled, p).toBe(false);
       // The Command menu open alone: choosing the item closes it, as the key does. Nothing else in View is offered.
       const over = menu(p, 'View', false, a, { view: open, dialogOpen: true, commandMenuOpen: true })!;

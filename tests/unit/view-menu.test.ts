@@ -55,6 +55,8 @@ describe('View menu snapshot validation (#2889)', () => {
     expect(isEditorViewMenuSnapshot({ ...valid, findBlocked: true })).toBe(true);
     expect(isEditorViewMenuSnapshot({ ...valid, findBlocked: false })).toBe(true);
     expect(isEditorViewMenuSnapshot({ ...valid, findBlocked: 'yes' })).toBe(false);
+    expect(isEditorViewMenuSnapshot({ ...valid, commandMenuBlocked: true })).toBe(true);
+    expect(isEditorViewMenuSnapshot({ ...valid, commandMenuBlocked: 1 })).toBe(false);
     for (const key of ['target', 'sidebar', 'rightPanel', 'ai', 'mode'] as const) {
       const missing = { ...valid } as Record<string, unknown>;
       delete missing[key];
@@ -78,6 +80,8 @@ describe('View menu snapshot validation (#2889)', () => {
     expect(sameEditorViewMenuSnapshot(a, { ...a, mode: 'preview' })).toBe(false);
     expect(sameEditorViewMenuSnapshot(a, { ...a, findBlocked: true })).toBe(false);
     expect(sameEditorViewMenuSnapshot(a, { ...a, findBlocked: false })).toBe(true);
+    expect(sameEditorViewMenuSnapshot(a, { ...a, commandMenuBlocked: true })).toBe(false);
+    expect(sameEditorViewMenuSnapshot(a, { ...a, commandMenuBlocked: false })).toBe(true);
   });
 });
 
