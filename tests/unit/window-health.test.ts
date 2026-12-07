@@ -3,15 +3,15 @@
  * 60 seconds; past that, a crash loop, the recovery screen shows and nothing is loaded on its own until the person
  * asks. Every event goes to the crash log, which stays bounded.
  */
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createMainLog } from '../../src/main/main-log';
 import { createWindowHealth, loggedUrl, type HealthFailure, type HealthLogEntry } from '../../src/main/window-health';
-import { describeFailure, recoveryPage, recoveryReloadUrl, crashQuestion, RECOVERY_BUTTONS } from '../../src/main/recovery-page';
+import { describeFailure, recoveryPage, recoveryReloadUrl, crashQuestion } from '../../src/main/recovery-page';
 
-function rig(opts: { hangMs?: number; killWaitMs?: number } = {}) {
+function rig(opts: { hangMs?: number; killWaitMs?: number; confirmHang?: () => Promise<boolean> } = {}) {
   let clock = 0;
   const timers = new Map<number, { at: number; fn: () => void }>();
   let nextTimer = 1;
@@ -59,8 +59,20 @@ function rig(opts: { hangMs?: number; killWaitMs?: number } = {}) {
     health.gone({ reason: 'crashed', exitCode: 11 });
     nextTurn();
   };
-  return { health, done, shown, log, state, nextTurn, advance, crash, timers };
+  /** Four crashes, each loaded again but the last: the recovery screen shows. */
+  const loop = () => {
+    for (let i = 0; i < 4; i++) {
+      crash();
+      if (!health.halted) health.editorLoaded();
+    }
+  };
+  return { health, done, shown, log, state, nextTurn, advance, crash, loop, timers };
 }
+
+/** Let the hang check's answer arrive. */
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+const EDITOR = 'app://editor/index.html';
 
 describe('window health (#4570)', () => {
   it('loads the editor again a turn after a crash, not at once', () => {
@@ -72,32 +84,36 @@ describe('window health (#4570)', () => {
     expect(log.at(-1)).toMatchObject({ event: 'gone', outcome: 'reload', attempt: 1, of: 3, reason: 'crashed', exitCode: 11 });
   });
 
-  it('ignores a clean exit (the window closing)', () => {
+  it('ignores a clean exit (the window closing), by its reason and not its exit code', () => {
     const { health, done, log, nextTurn } = rig();
-    health.gone({ reason: 'clean-exit', exitCode: 0 });
+    health.gone({ reason: 'clean-exit', exitCode: 1 });
     nextTurn();
     expect(done).toEqual([]);
-    expect(log).toEqual([{ event: 'gone', outcome: 'ignored', reason: 'clean-exit', exitCode: 0 }]);
+    expect(log).toEqual([{ event: 'gone', outcome: 'ignored', reason: 'clean-exit', exitCode: 1 }]);
+    health.gone({ reason: 'crashed', exitCode: 0 });
+    nextTurn();
+    expect(done).toEqual(['reload']);
   });
 
-  it('loads a main-frame load failure again, but ignores an aborted load (-3)', () => {
+  it('loads a main-frame load failure again, but ignores an aborted load (-3) by its code', () => {
     const { health, done, log, nextTurn } = rig();
-    health.loadFailed({ code: -3, description: 'ERR_ABORTED', url: 'app://editor/index.html', editor: true });
+    health.loadFailed({ code: -3, description: '', url: EDITOR, editor: true });
     nextTurn();
     expect(done).toEqual([]);
     expect(log[0]).toMatchObject({ event: 'load-failed', outcome: 'ignored', code: -3 });
-    health.loadFailed({ code: -6, description: 'ERR_FILE_NOT_FOUND', url: 'app://editor/index.html?x=1#y', editor: true });
+    health.loadFailed({ code: -2, description: 'ERR_ABORTED', url: 'app://editor/index.html?x=1#y', editor: true });
     nextTurn();
     expect(done).toEqual(['reload']);
-    expect(log.at(-1)).toMatchObject({ event: 'load-failed', outcome: 'reload', code: -6, url: 'app://editor/index.html' });
+    expect(log.at(-1)).toMatchObject({ event: 'load-failed', outcome: 'reload', code: -2, url: 'app://editor/index.html' });
   });
 
   it('reloads 3 times in 60 seconds, then halts on the 4th failure and shows the recovery screen with what went wrong', () => {
-    const { health, done, shown, log, crash, advance } = rig();
+    const { health, done, shown, log, crash, advance, nextTurn } = rig();
     crash();
     advance(1000);
     health.editorLoaded();
-    crash();
+    health.loadFailed({ code: -6, description: 'ERR_FILE_NOT_FOUND', url: EDITOR, editor: true });
+    nextTurn();
     advance(1000);
     health.editorLoaded();
     crash();
@@ -107,16 +123,17 @@ describe('window health (#4570)', () => {
     crash();
     expect(done).toEqual(['reload', 'reload', 'reload', 'recovery']);
     expect(health.halted).toBe(true);
+    expect(health.needsEditor).toBe(true);
     expect(shown[0].failure).toEqual({ kind: 'gone', reason: 'crashed', exitCode: 11 });
-    expect(shown[0].recent).toHaveLength(4);
+    expect(shown[0].recent.map((f) => f.kind)).toEqual(['gone', 'load-failed', 'gone', 'gone']);
     expect(log.at(-1)).toMatchObject({ event: 'gone', outcome: 'halted', attempt: 4, of: 3 });
     // Halted: nothing more is loaded on its own.
-    health.gone({ reason: 'crashed', exitCode: 11 });
-    health.loadFailed({ code: -2, description: 'ERR_FAILED', url: 'app://editor/index.html', editor: true });
+    health.loadFailed({ code: -2, description: 'ERR_FAILED', url: EDITOR, editor: true });
+    nextTurn();
     expect(done.filter((d) => d === 'reload')).toHaveLength(3);
   });
 
-  it('starts the allowance afresh once its loads are more than 60 seconds old', () => {
+  it('starts the allowance afresh once its loads are more than 60 seconds old, one by one', () => {
     const { health, done, crash, advance } = rig();
     for (let i = 0; i < 3; i++) {
       crash();
@@ -134,25 +151,29 @@ describe('window health (#4570)', () => {
       second.health.editorLoaded();
       second.advance(10_000);
     }
-    // The first load is now a full minute old: it no longer counts, so the editor is loaded again.
+    // The first load is now a full minute old: it no longer counts, so the editor is loaded again; the other two still do.
     second.advance(30_000);
     second.crash();
+    second.health.editorLoaded();
     expect(second.done).toEqual(['reload', 'reload', 'reload', 'reload']);
+    second.crash();
+    expect(second.done.at(-1)).toBe('recovery');
   });
 
-  it("the person's Reload resets the allowance", () => {
-    const { health, done, log, crash } = rig();
-    for (let i = 0; i < 4; i++) {
-      crash();
-      if (!health.halted) health.editorLoaded();
-    }
+  it("the person's Reload loads the editor at once and resets the allowance", () => {
+    const { health, done, log, crash, loop } = rig();
+    loop();
     expect(health.halted).toBe(true);
+    done.length = 0;
     expect(health.manualReload()).toBe(true);
+    expect(done).toEqual(['reload']);
     expect(log.at(-1)).toEqual({ event: 'reload', outcome: 'person' });
-    expect(health.halted).toBe(false);
-    // Loading: a second press does nothing.
+    // The recovery screen shows until the editor commits; a second press meanwhile does nothing.
+    expect(health.halted).toBe(true);
     expect(health.manualReload()).toBe(false);
     health.editorLoaded();
+    expect(health.halted).toBe(false);
+    expect(health.manualReload()).toBe(false);
     done.length = 0;
     for (let i = 0; i < 3; i++) {
       crash();
@@ -161,135 +182,253 @@ describe('window health (#4570)', () => {
     expect(done).toEqual(['reload', 'reload', 'reload']);
   });
 
-  it('a File command while a crash waits loads the editor at once, and the crash is not loaded again after it', () => {
-    const { health, done, nextTurn } = rig();
-    health.gone({ reason: 'oom', exitCode: 0 });
+  it('a Reload whose load was called off can be pressed again, the recovery screen still showing', () => {
+    const { health, done, loop } = rig();
+    loop();
+    done.length = 0;
     expect(health.manualReload()).toBe(true);
-    nextTurn();
-    expect(done).toEqual(['reload']);
+    // A redirect refused before the editor committed: the recovery screen is still there.
+    health.loadFailed({ code: -3, description: 'ERR_ABORTED', url: EDITOR, editor: true });
+    expect(health.halted).toBe(true);
+    expect(health.manualReload()).toBe(true);
+    expect(done).toEqual(['reload', 'reload']);
   });
 
-  it('counts a load failure and the crash behind it once', () => {
+  it('a File command while a crash waits loads the editor at once, and the crash is not loaded again after it', () => {
     const { health, done, log, nextTurn } = rig();
-    health.loadFailed({ code: -2, description: 'ERR_FAILED', url: 'app://editor/index.html', editor: true });
-    health.gone({ reason: 'crashed', exitCode: 11 });
+    health.gone({ reason: 'oom', exitCode: 0 });
+    expect(health.needsEditor).toBe(true);
+    expect(health.manualReload()).toBe(true);
+    expect(done).toEqual(['reload']);
     nextTurn();
     expect(done).toEqual(['reload']);
-    expect(log.map((e) => e.outcome)).toEqual(['coalesced', 'reload']);
+    // The crash is still in the log.
+    expect(log.map((e) => [e.event, e.outcome])).toEqual([
+      ['reload', 'person'],
+      ['gone', 'superseded']
+    ]);
   });
 
-  it('does nothing for a failure when the window is closing or the app quitting, and the window can still be recovered', () => {
+  it('counts a load failure and the crash behind it once, in either order', () => {
+    const a = rig();
+    a.health.loadFailed({ code: -2, description: 'ERR_FAILED', url: EDITOR, editor: true });
+    a.health.gone({ reason: 'crashed', exitCode: 11 });
+    a.nextTurn();
+    expect(a.done).toEqual(['reload']);
+    expect(a.log.map((e) => e.outcome)).toEqual(['coalesced', 'reload']);
+    const b = rig();
+    b.health.gone({ reason: 'crashed', exitCode: 11 });
+    b.health.loadFailed({ code: -2, description: 'ERR_FAILED', url: EDITOR, editor: true });
+    b.nextTurn();
+    expect(b.done).toEqual(['reload']);
+    // Reported for a crashed page, a load failure is part of the crash.
+    const c = rig();
+    c.health.loadFailed({ code: -2, description: 'ERR_FAILED', url: EDITOR, editor: true, crashed: true });
+    c.nextTurn();
+    expect(c.done).toEqual([]);
+    expect(c.log).toEqual([expect.objectContaining({ event: 'load-failed', outcome: 'coalesced' })]);
+  });
+
+  it('does nothing for a failure when the window is closing, and deals with the next one if the window stays', () => {
     const { health, done, log, state, nextTurn } = rig();
-    health.gone({ reason: 'crashed', exitCode: 11 });
+    health.loadFailed({ code: -2, description: 'ERR_FAILED', url: EDITOR, editor: true });
     state.stays = false;
     nextTurn();
     expect(done).toEqual([]);
     expect(log.at(-1)).toMatchObject({ outcome: 'skipped' });
-    // The person kept the window after all, and chose a File command.
+    // The person kept the window after all: a File command reaches it, as does a later failure.
     state.stays = true;
-    expect(health.manualReload()).toBe(true);
+    expect(health.needsEditor).toBe(true);
+    health.loadFailed({ code: -2, description: 'ERR_FAILED', url: EDITOR, editor: true });
+    nextTurn();
     expect(done).toEqual(['reload']);
   });
 
   it('does nothing for a failure a new editor page took over before its turn (the dev server reloading)', () => {
-    const { health, done, nextTurn } = rig();
+    const { health, done, log, nextTurn } = rig();
     health.gone({ reason: 'crashed', exitCode: 11 });
     health.editorLoaded();
     nextTurn();
     expect(done).toEqual([]);
+    expect(log.at(-1)).toMatchObject({ event: 'gone', outcome: 'superseded' });
+    // A failure after it is its own.
+    health.gone({ reason: 'crashed', exitCode: 11 });
+    nextTurn();
+    expect(done).toEqual(['reload']);
   });
 
   describe('a page that stops responding', () => {
-    it('is ended after 30 seconds without responding, and loaded again once its end is reported', () => {
-      const { health, done, log, advance, nextTurn } = rig();
+    it('is ended after 30 seconds without responding, and loaded again once its end is reported', async () => {
+      const { health, done, log, advance, nextTurn, timers } = rig();
       health.unresponsive();
       expect(log.at(-1)).toEqual({ event: 'unresponsive', outcome: 'watching', ms: 30_000 });
       advance(29_999);
+      await settle();
       expect(done).toEqual([]);
-      // Reported again while hung: the threshold runs from the first.
+      // Reported again while hung: the threshold runs from the first, and only one is timed.
       health.unresponsive();
       advance(1);
+      await settle();
       expect(done).toEqual(['kill']);
       // The end it was asked for is the hang, counted once.
       health.gone({ reason: 'killed', exitCode: 9 });
       nextTurn();
       expect(done).toEqual(['kill', 'reload']);
       expect(log.at(-1)).toMatchObject({ event: 'hang', outcome: 'reload', attempt: 1, ms: 30_000 });
+      health.editorLoaded();
+      expect(timers.size).toBe(0);
+      advance(60_000);
+      await settle();
+      expect(done).toEqual(['kill', 'reload']);
     });
 
-    it('is left alone when it responds again before the threshold', () => {
+    it('is left alone when it responds again before the threshold', async () => {
       const { health, done, advance } = rig();
       health.unresponsive();
       advance(20_000);
       health.responsive();
       advance(60_000);
+      await settle();
       expect(done).toEqual([]);
     });
 
-    it('is taken as ended when its end is never reported', () => {
+    it('is taken as ended when its end is not reported within 5 seconds, and its late end counts for nothing', async () => {
       const { health, done, advance, nextTurn } = rig();
       health.unresponsive();
       advance(30_000);
-      advance(5_000);
+      await settle();
+      expect(done).toEqual(['kill']);
+      advance(4_999);
+      nextTurn();
+      expect(done).toEqual(['kill']);
+      advance(1);
       nextTurn();
       expect(done).toEqual(['kill', 'reload']);
+      health.editorLoaded();
+      health.gone({ reason: 'killed', exitCode: 9 });
+      nextTurn();
+      expect(done).toEqual(['kill', 'reload']);
+      // A crash after it is its own.
+      health.gone({ reason: 'killed', exitCode: 9 });
+      nextTurn();
+      expect(done).toEqual(['kill', 'reload', 'reload']);
     });
 
-    it('is not ended while the window is closing', () => {
+    it('ignores a clean exit while ending it', async () => {
+      const { health, done, advance, nextTurn } = rig();
+      health.unresponsive();
+      advance(30_000);
+      await settle();
+      health.gone({ reason: 'clean-exit', exitCode: 0 });
+      nextTurn();
+      expect(done).toEqual(['kill']);
+    });
+
+    it('is not ended while the window may be closing, and is watched again in case it stays', async () => {
       const { health, done, state, log, advance } = rig();
       health.unresponsive();
       state.stays = false;
       advance(30_000);
+      await settle();
       expect(done).toEqual([]);
       expect(log.at(-1)).toMatchObject({ event: 'hang', outcome: 'skipped' });
+      // The person chose Wait: the window stays, still not responding.
+      state.stays = true;
+      advance(30_000);
+      await settle();
+      expect(done).toEqual(['kill']);
     });
 
-    it('stops being timed when a new editor page commits or the window goes', () => {
+    it('is not ended when the editor itself still runs (a frame of another process hung)', async () => {
+      let editorHung = false;
+      const { health, done, log, advance } = rig({ confirmHang: async () => editorHung });
+      health.unresponsive();
+      advance(30_000);
+      await settle();
+      expect(done).toEqual([]);
+      expect(log.at(-1)).toMatchObject({ event: 'hang', outcome: 'ignored', page: 'frame' });
+      // Watched again while the window says it does not respond: the editor hangs too.
+      editorHung = true;
+      advance(30_000);
+      await settle();
+      expect(done).toEqual(['kill']);
+    });
+
+    it('stops being timed when a new editor page commits or the window goes', async () => {
       const a = rig();
       a.health.unresponsive();
       a.health.editorLoaded();
       a.advance(60_000);
+      await settle();
       expect(a.done).toEqual([]);
       const b = rig();
       b.health.unresponsive();
+      b.advance(30_000);
+      await settle();
+      expect(b.done).toEqual(['kill']);
       b.health.dispose();
       expect(b.timers.size).toBe(0);
       b.advance(60_000);
-      expect(b.done).toEqual([]);
+      b.nextTurn();
+      expect(b.done).toEqual(['kill']);
     });
   });
 
   it('logs another process ending and leaves the window alone', () => {
     const { health, done, log, nextTurn } = rig();
-    health.childGone({ type: 'GPU', reason: 'crashed', exitCode: 5 });
+    health.childGone({ type: 'Utility', reason: 'crashed', exitCode: 5, name: 'Audio Service', serviceName: 'audio.mojom.AudioService' });
     nextTurn();
     expect(done).toEqual([]);
-    expect(log).toEqual([{ event: 'child-gone', outcome: 'logged', type: 'GPU', reason: 'crashed', exitCode: 5 }]);
+    expect(log).toEqual([
+      {
+        event: 'child-gone',
+        outcome: 'logged',
+        type: 'Utility',
+        reason: 'crashed',
+        exitCode: 5,
+        name: 'Audio Service',
+        serviceName: 'audio.mojom.AudioService'
+      }
+    ]);
   });
 
   it('shows the recovery screen once more when its own page fails, then asks natively, then stops', () => {
-    const { health, done, crash, nextTurn } = rig();
-    for (let i = 0; i < 4; i++) {
-      crash();
-      if (!health.halted) health.editorLoaded();
-    }
+    const { health, done, log, loop, nextTurn } = rig();
+    loop();
     done.length = 0;
+    // The screen's load failed, and the crash it failed in: one failure of that load.
+    health.loadFailed({ code: -2, description: 'ERR_FAILED', url: 'app://recovery/index.html', editor: false });
     health.gone({ reason: 'launch-failed', exitCode: 1 });
     nextTurn();
     expect(done).toEqual(['recovery']);
-    health.loadFailed({ code: -2, description: 'ERR_FAILED', url: 'app://recovery/index.html', editor: false });
+    health.gone({ reason: 'launch-failed', exitCode: 1 });
     nextTurn();
     expect(done).toEqual(['recovery', 'fallback']);
     health.gone({ reason: 'launch-failed', exitCode: 1 });
     nextTurn();
     expect(done).toEqual(['recovery', 'fallback']);
+    expect(log.at(-1)).toMatchObject({ event: 'gone', outcome: 'coalesced', page: 'recovery' });
+  });
+
+  it('shows nothing for the recovery screen failing once the app is quitting', () => {
+    const { health, done, state, loop, nextTurn } = rig();
+    loop();
+    done.length = 0;
+    health.gone({ reason: 'crashed', exitCode: 11 });
+    state.stays = false;
+    nextTurn();
+    expect(done).toEqual([]);
   });
 
   it('does nothing and logs nothing once the window has gone', () => {
     const { health, done, log, nextTurn } = rig();
     health.dispose();
     health.gone({ reason: 'crashed', exitCode: 11 });
+    health.loadFailed({ code: -2, description: 'ERR_FAILED', url: EDITOR, editor: true });
     health.unresponsive();
+    health.responsive();
+    health.childGone({ type: 'GPU', reason: 'crashed', exitCode: 5 });
+    health.editorLoaded();
     nextTurn();
     expect(done).toEqual([]);
     expect(log).toEqual([]);
@@ -298,6 +437,7 @@ describe('window health (#4570)', () => {
 
   it('keeps going when the crash log throws', () => {
     let reloads = 0;
+    let tried = 0;
     const health = createWindowHealth({
       mayRecover: () => true,
       reload: () => reloads++,
@@ -305,45 +445,54 @@ describe('window health (#4570)', () => {
       showRecovery: () => undefined,
       fallback: () => undefined,
       log: () => {
+        tried++;
         throw new Error('disk full');
       },
       defer: (fn) => fn()
     });
     health.gone({ reason: 'crashed', exitCode: 11 });
+    expect(tried).toBe(1);
     expect(reloads).toBe(1);
   });
 
   it('keeps no query or fragment of a URL in the log', () => {
     expect(loggedUrl('http://localhost:5173/index.html?project=/Users/me/site#x')).toBe('http://localhost:5173/index.html');
+    expect(loggedUrl('http://localhost:5173/index.html#/Users/me/site')).toBe('http://localhost:5173/index.html');
     expect(loggedUrl('data:text/html,<p>secret</p>')).toBe('data:');
-    expect(loggedUrl('not a url?q=1')).toBe('not a url');
+    expect(loggedUrl('not a url#frag')).toBe('not a url');
   });
 
-  it('keeps the crash log bounded in the profile', () => {
+  it('keeps the crash log bounded in the profile, with every kind of event in it', () => {
     const dir = mkdtempSync(join(tmpdir(), 'crash-log-'));
     try {
       const file = join(dir, 'logs', 'crashes.log');
       const crashLog = createMainLog({ file, maxBytes: 4096 });
-      const { health, crash } = (() => {
-        const h = createWindowHealth({
-          mayRecover: () => true,
-          reload: () => undefined,
-          kill: () => undefined,
-          showRecovery: () => undefined,
-          fallback: () => undefined,
-          log: (e) => crashLog.write('health', JSON.stringify(e)),
-          defer: (fn) => fn()
-        });
-        return { health: h, crash: () => h.gone({ reason: 'crashed', exitCode: 11 }) };
-      })();
+      const health = createWindowHealth({
+        mayRecover: () => true,
+        reload: () => undefined,
+        kill: () => undefined,
+        showRecovery: () => undefined,
+        fallback: () => undefined,
+        log: (e) => crashLog.write('health', JSON.stringify(e)),
+        defer: (fn) => fn()
+      });
       for (let i = 0; i < 500; i++) {
-        crash();
-        health.manualReload();
+        health.gone({ reason: 'crashed', exitCode: 11 });
+        // Every fourth crash halts, and the person reloads: the editor commits, and the allowance starts afresh.
+        if (health.manualReload()) health.editorLoaded();
       }
+      health.childGone({ type: 'GPU', reason: 'crashed', exitCode: 5 });
       expect(statSync(file).size).toBeLessThanOrEqual(4096 + 512);
       expect(statSync(`${file}.1`).size).toBeLessThanOrEqual(4096 + 512);
-      const last = readFileSync(file, 'utf8').trim().split('\n').at(-1) ?? '';
-      expect(JSON.parse(last.slice(last.indexOf('] ') + 2))).toEqual({ event: 'reload', outcome: 'person' });
+      expect(existsSync(`${file}.2`)).toBe(false);
+      const entries = (readFileSync(`${file}.1`, 'utf8') + readFileSync(file, 'utf8'))
+        .trim()
+        .split('\n')
+        .filter((l) => l.includes(' [health] '))
+        .map((l) => JSON.parse(l.slice(l.indexOf('] ') + 2)) as HealthLogEntry);
+      expect(new Set(entries.map((e) => `${e.event}:${e.outcome}`))).toEqual(
+        new Set(['gone:reload', 'gone:halted', 'reload:person', 'loaded:logged', 'child-gone:logged'])
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -355,25 +504,33 @@ describe('the recovery screen (#4570)', () => {
 
   it('says what went wrong, escaped, with Reload going to its own token', () => {
     const html = recoveryPage({
-      failure: { kind: 'load-failed', code: -2, description: '<script>alert(1)</script>', url: 'app://editor/' },
-      recent: [failure, { kind: 'hang', ms: 30_000 }],
+      failure,
+      recent: [
+        { kind: 'load-failed', code: -2, description: '<script>alert(1)</script>', url: 'app://editor/' },
+        failure,
+        { kind: 'hang', ms: 30_000 }
+      ],
       projectOpen: true,
       reloadHref: recoveryReloadUrl('tok"en'),
       build: 'SiteOrigin Builder 1.0.0'
     });
     expect(html).toContain('<h1>The editor stopped working</h1>');
     expect(html).toContain('href="app://recovery/reload?t=tok%22en"');
-    expect(html).toContain('1. The editor&#39;s page ran out of memory (oom, exit code 5).');
-    expect(html).toContain('2. The editor stopped responding for 30 seconds.');
+    expect(html).toContain('1. The editor could not be loaded (&lt;script&gt;alert(1)&lt;/script&gt;, error -2).');
+    expect(html).toContain('2. The editor&#39;s page ran out of memory (oom, exit code 5).');
+    expect(html).toContain('3. The editor stopped responding for 30 seconds.');
     expect(html).toContain('Build: SiteOrigin Builder 1.0.0');
     expect(html).toContain('Your work is safe.');
-    expect(html).not.toContain('<script>');
+    expect(html).not.toContain('<script');
     expect(html).toContain('default-src &#39;none&#39;');
   });
 
   it('describes each kind of failure', () => {
     expect(describeFailure({ kind: 'load-failed', code: -102, description: 'ERR_CONNECTION_REFUSED', url: '' })).toBe(
       'The editor could not be loaded (ERR_CONNECTION_REFUSED, error -102).'
+    );
+    expect(describeFailure({ kind: 'load-failed', code: -6, description: '', url: '' })).toBe(
+      'The editor could not be loaded (no description, error -6).'
     );
     expect(describeFailure({ kind: 'gone', reason: 'something-new', exitCode: 3 })).toBe(
       "The editor's page ended (something-new, exit code 3)."
@@ -382,7 +539,7 @@ describe('the recovery screen (#4570)', () => {
 
   it('asks natively, as the last way back, with Reload Editor as the default and Esc', () => {
     const q = crashQuestion(false, failure);
-    expect(q.buttons).toEqual([...RECOVERY_BUTTONS]);
+    expect(q.buttons).toEqual(['Reload Editor', 'Close Window']);
     expect(q.defaultId).toBe(0);
     expect(q.cancelId).toBe(0);
     expect(q.detail).toContain('Your projects are safe.');

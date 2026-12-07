@@ -11,7 +11,8 @@
  * - A main-frame load that fails is a failure, but not Chromium's -3 (ERR_ABORTED), which is one load replacing another.
  * - A page that ends is a failure, but not a clean exit (the window closing).
  * - A page that stops responding and is still not responding after the hang threshold (30 s) is ended, and the end of
- *   it is the failure: one failure for the hang, however its end is reported.
+ *   it is the failure: one failure for the hang, however (and however late) its end is reported. The window says it
+ *   stopped responding for a hung frame of another process too (the preview): the editor's own page is asked first.
  * - Another process of the app that ends (the GPU, a utility) is recorded and nothing more: the window is not touched.
  *
  * Every event goes to the crash log, with what was done about it. No electron import: the caller passes the window's
@@ -50,9 +51,11 @@ export type HealthLogEntry = {
    * coalesced: part of a failure already being dealt with. reload: the editor is loaded again on its own.
    * halted: past the allowance, the recovery screen shows. recovery: the recovery screen is shown again.
    * fallback: the recovery screen failed again, and the native question is asked.
-   * skipped: the window is going, nothing is done. person: the person asked for the editor again.
+   * skipped: the window is going, nothing is done. person: the person asked for the editor again. superseded: a new
+   * editor page, or the person, dealt with it before its turn.
    */
-  outcome: 'ignored' | 'logged' | 'watching' | 'coalesced' | 'reload' | 'halted' | 'recovery' | 'fallback' | 'skipped' | 'person';
+  outcome:
+    'ignored' | 'logged' | 'watching' | 'coalesced' | 'reload' | 'halted' | 'recovery' | 'fallback' | 'skipped' | 'person' | 'superseded';
   /** The automatic load this was, of the allowance (reload and halted). */
   attempt?: number;
   of?: number;
@@ -65,6 +68,10 @@ export interface WindowHealthOptions {
   reload: () => void;
   /** End the window's page (it hung): its end is reported to `gone`. */
   kill: () => void;
+  /**
+   * Whether the editor's own page is what stopped responding (not a frame of another process in it). Default: it is.
+   */
+  confirmHang?: () => Promise<boolean>;
   /** Show the recovery screen, for the failure that stopped the automatic loads and the ones before it. */
   showRecovery: (failure: HealthFailure, recent: readonly HealthFailure[]) => void;
   /**
@@ -134,11 +141,24 @@ export function createWindowHealth(opts: WindowHealthOptions) {
   let recent: HealthFailure[] = [];
   /** Counts failures, so a deferred one that something else dealt with meanwhile does nothing. */
   let failures = 0;
+  /** A pending failure's turn is still to come (not skipped because the window was going). */
+  let queued = false;
   let hangTimer: unknown = null;
   let killTimer: unknown = null;
-  /** How often the recovery screen's own page failed: shown again once, then the native question, never in a loop. */
-  let recoveryFailures = 0;
+  /** Counts the times a hang stopped mattering (the page responded, or a new one came), for a check still answering. */
+  let hangEpoch = 0;
+  /** Until when the late end of a hung page given up on is expected, and taken as part of that hang. */
+  let lateKillUntil = -Infinity;
+  /** The failure the recovery screen is for. */
   let halting: HealthFailure | null = null;
+  /** The recovery screen is what the window shows: from its first load until an editor page commits again. */
+  let screenUp = false;
+  /** The person's load of the editor is under way (a second Reload does nothing meanwhile). */
+  let personLoading = false;
+  /** Each load of the recovery screen; the one whose failure was counted; and how many of them failed. */
+  let recoveryLoads = 0;
+  let recoveryLoadFailed = 0;
+  let recoveryFailures = 0;
 
   const stopHangTimer = () => {
     if (hangTimer !== null) clearTimer(hangTimer);
@@ -148,17 +168,33 @@ export function createWindowHealth(opts: WindowHealthOptions) {
     if (killTimer !== null) clearTimer(killTimer);
     killTimer = null;
   };
+  /** Leaving a hang whose end was not reported yet: its end, when it comes, is not a failure of its own. */
+  const leaveKilling = () => {
+    if (phase === 'killing') lateKillUntil = now() + windowMs;
+  };
+  const showRecovery = () => {
+    if (!halting) return;
+    recoveryLoads++;
+    screenUp = true;
+    opts.showRecovery(halting, recent);
+  };
 
   /** A failure of the editor: dealt with a turn later, unless something else dealt with it first. */
   const fail = (failure: HealthFailure) => {
     const n = ++failures;
     phase = 'pending';
+    queued = true;
+    personLoading = false;
     stopHangTimer();
     stopKillTimer();
     defer(() => {
-      if (phase !== 'pending' || n !== failures) return;
+      if (n === failures) queued = false;
+      if (phase !== 'pending' || n !== failures) {
+        if (phase !== 'disposed') log({ event: failure.kind, outcome: 'superseded', ...failureDetails(failure) });
+        return;
+      }
       if (!opts.mayRecover()) {
-        // The window is going. Left pending: a File command can still load the editor if it stays after all.
+        // The window is going. Left pending: a later failure or a File command can still load the editor if it stays.
         log({ event: failure.kind, outcome: 'skipped', ...failureDetails(failure) });
         return;
       }
@@ -176,49 +212,101 @@ export function createWindowHealth(opts: WindowHealthOptions) {
       recoveryFailures = 0;
       halting = failure;
       log({ event: failure.kind, outcome: 'halted', attempt: reloads.length + 1, of: maxReloads, ...failureDetails(failure) });
-      opts.showRecovery(failure, recent);
+      showRecovery();
     });
   };
 
   /** The recovery screen's own page failed: shown once more, then the native question, then left. */
   const recoveryFailed = (event: HealthLogEntry['event'], details: Record<string, string | number | undefined>) => {
+    // A load that failed and the crash it failed in are one failure of that load.
+    if (recoveryLoadFailed === recoveryLoads) return log({ event, outcome: 'coalesced', page: 'recovery', ...details });
+    recoveryLoadFailed = recoveryLoads;
     const shown = halting;
     if (!shown || recoveryFailures >= 2 || !opts.mayRecover()) return log({ event, outcome: 'logged', page: 'recovery', ...details });
     const n = ++recoveryFailures;
     log({ event, outcome: n === 1 ? 'recovery' : 'fallback', page: 'recovery', ...details });
     defer(() => {
-      if (phase !== 'recovery' || halting !== shown) return;
-      if (n === 1) opts.showRecovery(shown, recent);
+      if (phase !== 'recovery' || halting !== shown || !opts.mayRecover()) return;
+      if (n === 1) showRecovery();
       else opts.fallback(shown);
     });
   };
 
+  /** Whether a failure of the editor is already being dealt with. */
+  const dealtWith = () => (phase === 'pending' && queued) || phase === 'killing';
+
+  const onHangDeadline = () => {
+    hangTimer = null;
+    if (phase !== 'editor') return;
+    if (!opts.mayRecover()) {
+      // The window may be going (a close waiting on the person): watched again, in case it stays.
+      log({ event: 'hang', outcome: 'skipped', ms: hangMs });
+      hangTimer = setTimer(onHangDeadline, hangMs);
+      return;
+    }
+    const epoch = hangEpoch;
+    void (opts.confirmHang?.() ?? Promise.resolve(true)).then(
+      (hung) => {
+        if (phase !== 'editor' || epoch !== hangEpoch || hangTimer !== null) return;
+        if (!hung) {
+          // A frame of another process hung, not the editor: it is left, and watched again while the window says so.
+          log({ event: 'hang', outcome: 'ignored', ms: hangMs, page: 'frame' });
+          hangTimer = setTimer(onHangDeadline, hangMs);
+          return;
+        }
+        phase = 'killing';
+        log({ event: 'hang', outcome: 'logged', ms: hangMs });
+        // Ended pages report it (`gone`); one that never does is taken as ended.
+        killTimer = setTimer(() => {
+          killTimer = null;
+          if (phase !== 'killing') return;
+          leaveKilling();
+          fail({ kind: 'hang', ms: hangMs });
+        }, killWaitMs);
+        opts.kill();
+      },
+      () => undefined
+    );
+  };
+
   return {
-    /** A main-frame load failed. `editor`: it was the editor's page loading, not the recovery screen's. */
-    loadFailed(f: { code: number; description: string; url: string; editor: boolean }) {
+    /**
+     * A main-frame load failed. `editor`: it was the editor's page loading, not the recovery screen's. `crashed`: the
+     * page crashed, which is reported (and dealt with) as its own event.
+     */
+    loadFailed(f: { code: number; description: string; url: string; editor: boolean; crashed?: boolean }) {
       if (phase === 'disposed') return;
       const failure: HealthFailure = { kind: 'load-failed', code: f.code, description: f.description, url: f.url };
-      if (f.code === LOAD_ABORTED) return log({ event: 'load-failed', outcome: 'ignored', ...failureDetails(failure) });
+      if (f.code === LOAD_ABORTED) {
+        // A load called off (a redirect refused, or another load replacing it): a Reload can be pressed again.
+        if (f.editor) personLoading = false;
+        return log({ event: 'load-failed', outcome: 'ignored', ...failureDetails(failure) });
+      }
+      if (f.crashed) return log({ event: 'load-failed', outcome: 'coalesced', ...failureDetails(failure) });
       if (!f.editor) {
         if (phase === 'recovery') return recoveryFailed('load-failed', failureDetails(failure));
         return log({ event: 'load-failed', outcome: 'logged', ...failureDetails(failure) });
       }
-      if (phase === 'pending' || phase === 'recovery')
-        return log({ event: 'load-failed', outcome: 'coalesced', ...failureDetails(failure) });
+      if (dealtWith() || phase === 'recovery') return log({ event: 'load-failed', outcome: 'coalesced', ...failureDetails(failure) });
       fail(failure);
     },
     /** The window's page ended. */
     gone(d: { reason: string; exitCode: number }) {
       if (phase === 'disposed') return;
       const failure: HealthFailure = { kind: 'gone', reason: d.reason, exitCode: d.exitCode };
+      if (d.reason === 'clean-exit') return log({ event: 'gone', outcome: 'ignored', ...failureDetails(failure) });
       if (phase === 'killing') {
         // The end of the hung page it was asked for: the hang is the failure.
         log({ event: 'gone', outcome: 'coalesced', ...failureDetails(failure) });
         return fail({ kind: 'hang', ms: hangMs });
       }
-      if (d.reason === 'clean-exit') return log({ event: 'gone', outcome: 'ignored', ...failureDetails(failure) });
+      if (d.reason === 'killed' && now() < lateKillUntil) {
+        // The late end of a hung page already given up on and loaded again.
+        lateKillUntil = -Infinity;
+        return log({ event: 'gone', outcome: 'coalesced', ...failureDetails(failure) });
+      }
       if (phase === 'recovery') return recoveryFailed('gone', failureDetails(failure));
-      if (phase === 'pending') return log({ event: 'gone', outcome: 'coalesced', ...failureDetails(failure) });
+      if (dealtWith()) return log({ event: 'gone', outcome: 'coalesced', ...failureDetails(failure) });
       fail(failure);
     },
     /** The window's page stopped responding: timed, and ended if it has not come back by the threshold. */
@@ -226,25 +314,14 @@ export function createWindowHealth(opts: WindowHealthOptions) {
       if (phase === 'disposed') return;
       if (phase !== 'editor' || hangTimer !== null) return log({ event: 'unresponsive', outcome: 'logged' });
       log({ event: 'unresponsive', outcome: 'watching', ms: hangMs });
-      hangTimer = setTimer(() => {
-        hangTimer = null;
-        if (phase !== 'editor') return;
-        if (!opts.mayRecover()) return log({ event: 'hang', outcome: 'skipped', ms: hangMs });
-        phase = 'killing';
-        log({ event: 'hang', outcome: 'logged', ms: hangMs });
-        // Ended pages report it (`gone`); one that never does is taken as ended.
-        killTimer = setTimer(() => {
-          killTimer = null;
-          if (phase === 'killing') fail({ kind: 'hang', ms: hangMs });
-        }, killWaitMs);
-        opts.kill();
-      }, hangMs);
+      hangTimer = setTimer(onHangDeadline, hangMs);
     },
     /** The window's page responds again. */
     responsive() {
       if (phase === 'disposed') return;
       const timed = hangTimer !== null;
       stopHangTimer();
+      hangEpoch++;
       log({ event: 'responsive', outcome: timed ? 'ignored' : 'logged' });
     },
     /** Another process of the app ended: recorded, and the window is left as it is. */
@@ -255,34 +332,48 @@ export function createWindowHealth(opts: WindowHealthOptions) {
     /** A new editor page committed (an automatic load, a person's, or the dev server's): any failure before it is over. */
     editorLoaded() {
       if (phase === 'disposed') return;
+      leaveKilling();
       stopHangTimer();
       stopKillTimer();
-      if (phase !== 'editor') log({ event: 'loaded', outcome: 'logged', was: phase });
+      hangEpoch++;
+      if (phase !== 'editor' || screenUp) log({ event: 'loaded', outcome: 'logged', was: phase });
       failures++;
+      queued = false;
       phase = 'editor';
       halting = null;
+      screenUp = false;
+      personLoading = false;
     },
     /**
      * The person asked for the editor again (the recovery screen's Reload, or a File command while the editor is
-     * crashed or the recovery screen shows): the allowance starts afresh. Says whether it loaded the editor; never
-     * while the editor is already there or loading.
+     * crashed, being dealt with, or the recovery screen shows): the allowance starts afresh. Says whether it loaded the
+     * editor; never while the editor is there, or while the person's last load of it is still under way.
      */
     manualReload(): boolean {
-      if (phase === 'editor' || phase === 'disposed') return false;
+      if (phase === 'disposed' || personLoading) return false;
+      if (phase === 'editor' && !screenUp) return false;
+      leaveKilling();
       stopHangTimer();
       stopKillTimer();
+      hangEpoch++;
       failures++;
+      queued = false;
       phase = 'editor';
       reloads = [];
       recent = [];
       halting = null;
+      personLoading = true;
       log({ event: 'reload', outcome: 'person' });
       opts.reload();
       return true;
     },
-    /** Whether the recovery screen is what the window shows. */
+    /** Whether the recovery screen is what the window shows (until an editor page commits). */
     get halted() {
-      return phase === 'recovery';
+      return phase === 'recovery' || screenUp;
+    },
+    /** Whether the window has no working editor that a File command could reach: one is to be loaded. */
+    get needsEditor() {
+      return phase === 'pending' || phase === 'killing' || phase === 'recovery' || screenUp;
     },
     get phase() {
       return phase;
@@ -291,8 +382,10 @@ export function createWindowHealth(opts: WindowHealthOptions) {
     dispose() {
       stopHangTimer();
       stopKillTimer();
+      hangEpoch++;
       failures++;
       phase = 'disposed';
+      screenUp = false;
     }
   };
 }
