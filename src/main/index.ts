@@ -1491,7 +1491,7 @@ function registerIpc() {
     if (link) await shell.openExternal(link);
   });
   handle('dictation:check', () => dictation().check());
-  handle('dictation:start', () => dictation().start());
+  handle('dictation:start', (options: unknown) => dictation().start(options));
   handle('dictation:stop', (session: unknown, mode: unknown) => dictation().stop(session, mode));
   handle('app:setCredentialProtection', async (on: unknown) => {
     const dir = app.getPath('userData');

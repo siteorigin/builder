@@ -115,8 +115,12 @@ export function createDictation(opts: DictationOptions) {
       opts.reveal(models.root);
     },
     check: (): Promise<EngineCheck> => engine.check(),
-    /** Start a dictation with the tier and language in Settings: its session, or why it cannot start. */
-    async start(): Promise<DictationStart> {
+    /**
+     * Start a dictation with the tier and language in Settings: its session, or why it cannot start. With `previews`, it
+     * also says what the stretch being spoken says so far.
+     */
+    async start(options?: unknown): Promise<DictationStart> {
+      const previews = !!(options && typeof options === 'object' && (options as { previews?: unknown }).previews === true);
       const mine = ++starts;
       const lifetime = editor;
       const { tier, language } = await opts.settings();
@@ -153,7 +157,7 @@ export function createDictation(opts: DictationOptions) {
       // Removed while the system was asked about the microphone.
       const after = removedSince();
       if (after) return after;
-      const started = await engine.start({ tier, language, paths });
+      const started = await engine.start({ tier, language, paths, previews });
       return started.ok ? started : { ok: false, reason: 'engine', message: started.message };
     },
     audio: (session: unknown, samples: unknown) => {

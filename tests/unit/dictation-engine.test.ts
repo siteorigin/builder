@@ -213,8 +213,16 @@ class FakeVad implements VadLike {
   };
 }
 
-function fakeSherpa(opts: { text?: (samples: Float32Array) => string; decodeMs?: number; clock?: { t: number } } = {}) {
-  const made = { recognizers: [] as object[], vads: [] as FakeVad[], decoded: [] as number[] };
+function fakeSherpa(
+  opts: {
+    text?: (samples: Float32Array) => string;
+    decodeMs?: number | ((samples: Float32Array) => number);
+    clock?: { t: number };
+    /** Holds a decode until it settles. */
+    hold?: (samples: Float32Array) => Promise<void> | undefined;
+  } = {}
+) {
+  const made = { recognizers: [] as object[], vads: [] as FakeVad[], decoded: [] as number[], running: 0, mostAtOnce: 0 };
   const sherpa: SherpaLike = {
     Vad: class {
       constructor() {
@@ -238,8 +246,15 @@ function fakeSherpa(opts: { text?: (samples: Float32Array) => string; decodeMs?:
       }
       async decodeAsync(stream: { samples: Float32Array }) {
         made.decoded.push(stream.samples.length);
-        if (opts.clock) opts.clock.t += opts.decodeMs ?? 0;
-        return { text: opts.text?.(stream.samples) ?? 'Make the heading bigger.', ys_log_probs: [] };
+        made.mostAtOnce = Math.max(made.mostAtOnce, ++made.running);
+        try {
+          await opts.hold?.(stream.samples);
+          const ms = typeof opts.decodeMs === 'function' ? opts.decodeMs(stream.samples) : (opts.decodeMs ?? 0);
+          if (opts.clock) opts.clock.t += ms;
+          return { text: opts.text?.(stream.samples) ?? 'Make the heading bigger.', ys_log_probs: [] };
+        } finally {
+          made.running--;
+        }
       }
     } as unknown as SherpaLike['OfflineRecognizer']
   };
@@ -488,5 +503,112 @@ describe('a dictation session', () => {
     const events: DictationEvent[] = [];
     start(new DictationEngine(sherpa, (e) => events.push(e)), 4);
     expect(events).toEqual([{ session: 4, type: 'ended', error: expect.stringMatching(/couldn’t be loaded: bad model/) }]);
+  });
+});
+
+describe('previews of the stretch being spoken (#4536)', () => {
+  const previewing = (engine: DictationEngine, session: number) =>
+    engine.start({ session, tier: 'balanced', language: '', paths: PATHS, threads: 2, previews: true });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('says what a long stretch says so far about once a second, then its final words, and nothing of it after', async () => {
+    const { sherpa } = fakeSherpa({ text: (samples) => `${Math.round(samples.length / RATE)} s heard.` });
+    const events: DictationEvent[] = [];
+    const engine = new DictationEngine(sherpa, (e) => events.push(e));
+    previewing(engine, 1);
+    // Fed a second at a time, as the editor sends it, so each preview is decoded before the next is due.
+    const said = join(tone(300, -70), speech(3500), tone(600, -80));
+    for (let at = 0; at < said.length; at += RATE) {
+      feed(engine, 1, said.slice(at, at + RATE));
+      await settle();
+    }
+    await engine.finish(1);
+    const kinds = events.map((e) => e.type);
+    const partials = events.filter((e) => e.type === 'partial');
+    expect(partials.length).toBeGreaterThanOrEqual(2);
+    // Each preview is of the stretch so far, longer each time, and its pre-roll included.
+    const seconds = partials.map((e) => Number((e as { text: string }).text.split(' ')[0]));
+    expect(seconds).toEqual([...seconds].sort((a, b) => a - b));
+    expect(kinds.lastIndexOf('partial')).toBeLessThan(kinds.indexOf('text'));
+    expect(events.filter((e) => e.type === 'text')).toHaveLength(1);
+    expect(kinds.at(-1)).toBe('ended');
+  });
+
+  it('says no previews for a session that did not ask for them', async () => {
+    const { sherpa } = fakeSherpa();
+    const events: DictationEvent[] = [];
+    const engine = new DictationEngine(sherpa, (e) => events.push(e));
+    start(engine, 1);
+    const said = join(speech(3500), tone(600, -80));
+    for (let at = 0; at < said.length; at += RATE) {
+      feed(engine, 1, said.slice(at, at + RATE));
+      await settle();
+    }
+    await engine.finish(1);
+    expect(events.map((e) => e.type)).toEqual(['listening', 'text', 'ended']);
+  });
+
+  it('decodes one thing at a time: the final words wait for a preview under way, which then says nothing', async () => {
+    let release: () => void = () => {};
+    const first = new Promise<void>((resolve) => (release = resolve));
+    let held = false;
+    const { sherpa, made } = fakeSherpa({
+      text: (samples) => (samples.length < 2 * RATE ? 'Make the' : 'Make the heading bigger.'),
+      // The first preview is held until the stretch has ended.
+      hold: () => (held ? undefined : ((held = true), first))
+    });
+    const events: DictationEvent[] = [];
+    const engine = new DictationEngine(sherpa, (e) => events.push(e));
+    previewing(engine, 1);
+    feed(engine, 1, join(speech(2500), tone(600, -80)));
+    await settle();
+    // The stretch has ended and its final decode is queued behind the preview.
+    expect(made.decoded).toHaveLength(1);
+    release();
+    await engine.finish(1);
+    expect(made.mostAtOnce).toBe(1);
+    expect(events.filter((e) => e.type === 'partial')).toEqual([]);
+    expect(events.filter((e) => e.type === 'text')).toEqual([{ session: 1, type: 'text', text: 'Make the heading bigger.' }]);
+  });
+
+  it('takes a preview away when its stretch’s final words are refused', async () => {
+    const { sherpa } = fakeSherpa({
+      // The stretch whole, with the pause that ends it, is longer than any preview of it.
+      text: (samples) => (samples.length <= 2 * RATE ? 'Make the heading' : 'Thanks for watching!')
+    });
+    const events: DictationEvent[] = [];
+    const engine = new DictationEngine(sherpa, (e) => events.push(e));
+    previewing(engine, 1);
+    const said = join(speech(2000), tone(600, -80));
+    for (let at = 0; at < said.length; at += RATE / 2) {
+      feed(engine, 1, said.slice(at, at + RATE / 2));
+      await settle();
+    }
+    await engine.finish(1);
+    const partials = events.filter((e) => e.type === 'partial').map((e) => (e as { text: string }).text);
+    expect(partials[0]).toBe('Make the heading');
+    expect(partials.at(-1)).toBe('');
+    expect(events.filter((e) => e.type === 'text')).toEqual([]);
+  });
+
+  it('stops previews for a session on a computer too slow for them, its final words still said', async () => {
+    const clock = { t: 0 };
+    const { sherpa, made } = fakeSherpa({ clock, decodeMs: () => 2000 });
+    const events: DictationEvent[] = [];
+    const engine = new DictationEngine(
+      sherpa,
+      (e) => events.push(e),
+      () => clock.t
+    );
+    previewing(engine, 1);
+    const said = join(speech(5000), tone(600, -80));
+    for (let at = 0; at < said.length; at += RATE / 2) {
+      feed(engine, 1, said.slice(at, at + RATE / 2));
+      await settle();
+    }
+    await engine.finish(1);
+    // One preview, which took too long, then only the final decode.
+    expect(made.decoded).toHaveLength(2);
+    expect(events.filter((e) => e.type === 'text')).toHaveLength(1);
   });
 });

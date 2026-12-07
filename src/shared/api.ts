@@ -110,7 +110,15 @@ import type {
 } from './code-workspace';
 import type { CodeIntelQuery, CodeIntelReply } from './code-intel';
 import type { ShortcutSettings } from './shortcuts';
-import type { DictationEvent, DictationModelChange, DictationSettings, DictationStart, DictationStatus, DictationTier } from './dictation';
+import type {
+  DictationEvent,
+  DictationModelChange,
+  DictationSettings,
+  DictationStart,
+  DictationStartOptions,
+  DictationStatus,
+  DictationTier
+} from './dictation';
 import type { EditorViewMenuSnapshot, ViewMenuAction } from './view-menu';
 import type { FirstStepsRecord } from './first-steps';
 import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep, PreparedComponentPreview } from './component-preview';
@@ -3455,9 +3463,10 @@ export interface BuilderApi {
     check(): Promise<{ ok: true } | { ok: false; message: string }>;
     /**
      * Start dictating with the tier and language in Settings. With a session, open the microphone and send its audio
-     * with `audio`; the session's words and its end come as `dictation:event`.
+     * with `audio`; the session's words and its end come as `dictation:event`, and with `previews` what the stretch
+     * being spoken says so far too.
      */
-    start(): Promise<DictationStart>;
+    start(options?: DictationStartOptions): Promise<DictationStart>;
     /** A batch of the session's mono 16 kHz audio, up to two seconds of it. */
     audio(session: number, samples: Float32Array): void;
     /** Stop the session: `finish` decodes what was said first, `discard` ends it at once. */
