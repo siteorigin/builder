@@ -1,8 +1,8 @@
 /**
  * The canvas's keys (#4198): ⇧⌘9 and ⇧⌘8 zoom it a step in and out, ⇧⌘1 fits it to the window, ⇧⌘0 shows it at 100%,
- * and ⇧⌘P switches it between Edit and Preview, from the editor and from the preview frame alike, never from text being
- * typed, while app zoom keeps ⌘+, ⌘− and ⌘0. Each is listed in the keyboard shortcuts reference, and Edit with AI can't
- * be recorded on one.
+ * ⇧⌘P switches it between Edit and Preview, and ⇧⌘7 shows or hides its column grid in Edit (#4514), from the editor and
+ * from the preview frame alike, never from text being typed, while app zoom keeps ⌘+, ⌘− and ⌘0. Each is listed in the
+ * keyboard shortcuts reference, and Edit with AI can't be recorded on one.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CANVAS_SHORTCUTS, canvasCommandKey, shortcutConflict, type CanvasCommand, type ShortcutChord } from '@shared/shortcuts';
@@ -51,9 +51,14 @@ describe('the canvas’s keys', () => {
     expect(canvasCommandKey(chord({ key: '!', code: 'Digit1' }), true)).toBe('zoom-fit');
     expect(canvasCommandKey(chord({ key: ')', code: 'Digit0' }), true)).toBe('zoom-100');
     expect(canvasCommandKey(chord({ key: 'P', code: 'KeyP' }), true)).toBe('switch-mode');
+    expect(canvasCommandKey(chord({ key: '&', code: 'Digit7' }), true)).toBe('column-grid');
     // AZERTY types the number itself with Shift held; German puts "=" on Shift+0.
     expect(canvasCommandKey(chord({ key: '9', code: 'Digit9' }), true)).toBe('zoom-in');
     expect(canvasCommandKey(chord({ key: '=', code: 'Digit0' }), true)).toBe('zoom-100');
+    expect(canvasCommandKey(chord({ key: '7', code: 'Digit7' }), true)).toBe('column-grid');
+    expect(canvasCommandKey(chord({ key: '&', code: 'Digit7', meta: false, ctrl: true }), false)).toBe('column-grid');
+    // Without Shift, ⌘7 is no canvas key.
+    expect(canvasCommandKey(chord({ key: '7', code: 'Digit7', shift: false }), true)).toBeNull();
     // Ctrl is the modifier off macOS, and only there.
     expect(canvasCommandKey(chord({ meta: false, ctrl: true }), false)).toBe('zoom-in');
     expect(canvasCommandKey(chord({ meta: false, ctrl: true }), true)).toBeNull();
@@ -79,8 +84,9 @@ describe('the canvas’s keys', () => {
         expect(shortcutConflict(binding, p), `${p} ${binding}`).toBe(`It’s already the shortcut for ${name}.`);
     }
     expect(shortcutConflict('Mod+Shift+P', 'darwin')).toBe('It’s already the shortcut for switching between Edit and Preview.');
+    expect(shortcutConflict('Mod+Shift+7', 'linux')).toBe('It’s already the shortcut for showing or hiding the column grid.');
     // Its neighbours are still free.
-    expect(shortcutConflict('Mod+Shift+7', 'darwin')).toBeNull();
+    expect(shortcutConflict('Mod+Shift+2', 'darwin')).toBeNull();
     expect(shortcutConflict('Mod+P', 'darwin')).toBeNull();
   });
 });
@@ -169,6 +175,31 @@ describe('a canvas command', () => {
     expect(getState().mode).toBe('edit');
   });
 
+  it('shows and hides the column grid in Edit, once per press, and leaves Preview’s and Component Studio’s key alone', () => {
+    setState({ columnGridShown: false });
+    // A held key turns nothing on either.
+    expect(runCanvasCommand('column-grid', true)).toBe(true);
+    expect(getState().columnGridShown).toBe(false);
+    expect(runCanvasCommand('column-grid')).toBe(true);
+    expect(getState().columnGridShown).toBe(true);
+    // Held down, it doesn't flicker on and off.
+    expect(runCanvasCommand('column-grid', true)).toBe(true);
+    expect(getState().columnGridShown).toBe(true);
+    expect(runCanvasCommand('column-grid')).toBe(true);
+    expect(getState().columnGridShown).toBe(false);
+    // Preview shows the page as a visitor sees it: the grid is not the key's there.
+    setState({ mode: 'preview' });
+    expect(runCanvasCommand('column-grid')).toBe(false);
+    expect(getState().columnGridShown).toBe(false);
+    // Component Studio shows a component on its own, with no page's columns to draw.
+    setState({ mode: 'edit', definitionMode: { definitionId: 'c1', studio: {} } });
+    expect(runCanvasCommand('column-grid')).toBe(false);
+    expect(getState().columnGridShown).toBe(false);
+    setState({ definitionMode: null });
+    // Nothing about it is kept for the project.
+    expect(saveLocalState).not.toHaveBeenCalled();
+  });
+
   it('does nothing while another workspace covers the canvas, or the project is being left, and lets the key go on', () => {
     setState({ leftTab: 'seo' });
     for (const c of Object.keys(CANVAS_SHORTCUTS) as CanvasCommand[]) expect(runCanvasCommand(c), c).toBe(false);
@@ -210,6 +241,7 @@ describe('the canvas’s keys from the preview frame', () => {
     // From the page: kept from the page and the menu, and sent to the editor.
     expect(canvasKeyRoute(chord(), true, true)).toBe('forward');
     expect(canvasKeyRoute(chord({ key: 'P', code: 'KeyP' }), true, true)).toBe('forward');
+    expect(canvasKeyRoute(chord({ key: '&', code: 'Digit7' }), true, true)).toBe('forward');
     expect(canvasKeyRoute(chord({ meta: false, ctrl: true, key: ')', code: 'Digit0' }), false, true)).toBe('forward');
     // From the editor's own document: no copy, which focus moving into the page could run a second time.
     expect(canvasKeyRoute(chord(), true, false)).toBe('editor');
@@ -248,19 +280,22 @@ describe('the canvas’s keys in the reference and on controls', () => {
       { action: 'Zoom in or out', keys: ['⇧⌘9', '⇧⌘8'], join: 'or' },
       { action: 'Fit to window', keys: ['⇧⌘1'], join: 'or' },
       { action: 'Zoom to 100%', keys: ['⇧⌘0'], join: 'or' },
-      { action: 'Switch between Edit and Preview', keys: ['⇧⌘P'], join: 'or' }
+      { action: 'Switch between Edit and Preview', keys: ['⇧⌘P'], join: 'or' },
+      { action: 'Show or hide the column grid', keys: ['⇧⌘7'], join: 'or' }
     ]);
     expect(rows('win32')?.map((r) => r.keys)).toEqual([
       ['Ctrl+Shift+9', 'Ctrl+Shift+8'],
       ['Ctrl+Shift+1'],
       ['Ctrl+Shift+0'],
-      ['Ctrl+Shift+P']
+      ['Ctrl+Shift+P'],
+      ['Ctrl+Shift+7']
     ]);
     expect(rows('linux')?.map((r) => r.keys)).toEqual([
       ['Ctrl+Shift+9', 'Ctrl+Shift+8'],
       ['Ctrl+Shift+1'],
       ['Ctrl+Shift+0'],
-      ['Ctrl+Shift+P']
+      ['Ctrl+Shift+P'],
+      ['Ctrl+Shift+7']
     ]);
   });
 
@@ -271,5 +306,6 @@ describe('the canvas’s keys in the reference and on controls', () => {
     expect(controlShortcut('zoomOut', 'darwin', 'Mod+J')).toMatchObject({ keys: ['⇧⌘8'], aria: 'Meta+Shift+8' });
     expect(controlShortcut('zoomFit', 'linux', 'Mod+J')).toMatchObject({ keys: ['Ctrl+Shift+1'], aria: 'Control+Shift+1' });
     expect(controlShortcut('zoom100', 'darwin', 'Mod+J')).toMatchObject({ keys: ['⇧⌘0'], aria: 'Meta+Shift+0' });
+    expect(controlShortcut('columnGrid', 'win32', 'Mod+J')).toMatchObject({ keys: ['Ctrl+Shift+7'], aria: 'Control+Shift+7' });
   });
 });

@@ -69,6 +69,7 @@ import { WideMonitor } from '../components/WideMonitor';
 import { dismissTooltip, Tooltip } from '../components/Tooltip';
 import { useRoutingReviewShown, useRoutingReviewSubject } from '../components/FormRoutingHost';
 import { openAddPage, selectPage, setMode } from '../lib/actions';
+import { runCanvasCommand } from '../lib/canvas-commands';
 import { pageMenuItems } from '../lib/page-switch';
 import { templateOwner } from '@shared/template-view';
 import { previewAddress, previewPlace } from '../lib/preview-place';
@@ -156,6 +157,8 @@ export function Toolbar() {
   const fitScale = useStore((s) => s.fitScale);
   const previewScheme = useStore((s) => s.previewScheme);
   const reducedMotion = useStore((s) => s.previewReducedMotion);
+  // The column grid over the page (#4514): Edit's alone, so Zoom notes it only there.
+  const gridShown = useStore((s) => s.columnGridShown);
   const mode = useStore((s) => s.mode);
   // Comment pin mode (#4547), and the pins of the page shown.
   const pinsOn = useStore(commentModeOn);
@@ -732,10 +735,29 @@ export function Toolbar() {
       toggle: true,
       description: 'Show the site as visitors who ask for less motion see it.',
       onSelect: () => setState({ previewReducedMotion: !reducedMotion })
-    }
+    },
+    // Columns drawn over the page in Edit to check what lines up (#4514): the editor's view only, never the site's.
+    { separator: true },
+    {
+      id: 'column-grid',
+      label: 'Column grid',
+      checked: gridShown,
+      toggle: true,
+      shortcut: canvasKeys('column-grid'),
+      disabled: mode !== 'edit' || !!definitionMode?.studio,
+      description:
+        mode !== 'edit'
+          ? 'Shown in Edit only.'
+          : definitionMode?.studio
+            ? 'Shown over pages, not in Component Studio.'
+            : 'Columns over the page, never part of the website.',
+      onSelect: () => void runCanvasCommand('column-grid')
+    },
+    { id: 'column-grid-settings', label: 'Column grid settings…', onSelect: () => setState({ modal: { kind: 'column-grid' } }) }
   ];
-  // What Zoom's trigger says beside the scale while the canvas shows reduced motion.
-  const motionNote = reducedMotion ? '; reduced motion' : '';
+  // What Zoom's trigger says beside the scale while the canvas shows reduced motion, or the column grid in Edit.
+  const gridOn = gridShown && mode === 'edit' && !definitionMode?.studio;
+  const motionNote = `${reducedMotion ? '; reduced motion' : ''}${gridOn ? '; column grid' : ''}`;
   const openSettings = () => setState({ modal: { kind: 'settings' } });
   // The field shows four digits, and no width past four is allowed: a longer draft scrolls inside it, so it is refused
   // as it is typed, before its hidden digits can pass for a width ("11280" showing "1280").
@@ -1122,11 +1144,13 @@ export function Toolbar() {
               <Tooltip
                 label="Zoom"
                 state={
-                  [zoom === 'fit' ? 'Fit to window' : '', reducedMotion ? 'Reduced motion' : ''].filter(Boolean).join('; ') || undefined
+                  [zoom === 'fit' ? 'Fit to window' : '', reducedMotion ? 'Reduced motion' : '', gridOn ? 'Column grid' : '']
+                    .filter(Boolean)
+                    .join('; ') || undefined
                 }
               >
                 <button
-                  className={`btn btn-sm btn-ghost zoom-btn${reducedMotion ? ' noted' : ''}`}
+                  className={`btn btn-sm btn-ghost zoom-btn${reducedMotion || gridOn ? ' noted' : ''}`}
                   {...menu.triggerProps('zoom')}
                   aria-label={`Zoom: ${zoomName}${motionNote}`}
                   onClick={(e) => menu.openAt(e.currentTarget, () => zoomRows.current, 'Zoom')}
@@ -1155,10 +1179,10 @@ export function Toolbar() {
               <Tooltip
                 key="more"
                 label="Zoom and preview colors"
-                state={`${zoom === 'fit' ? `Fit to window; preview colors: ${schemeLabel.toLowerCase()}` : `Preview colors: ${schemeLabel.toLowerCase()}`}${reducedMotion ? '; reduced motion' : ''}`}
+                state={`${zoom === 'fit' ? `Fit to window; preview colors: ${schemeLabel.toLowerCase()}` : `Preview colors: ${schemeLabel.toLowerCase()}`}${motionNote}`}
               >
                 <button
-                  className={`btn btn-sm btn-ghost zoom-btn toolbar-more${reducedMotion || previewScheme !== 'system' ? ' noted' : ''}`}
+                  className={`btn btn-sm btn-ghost zoom-btn toolbar-more${reducedMotion || gridOn || previewScheme !== 'system' ? ' noted' : ''}`}
                   {...menu.triggerProps('more')}
                   aria-label={`Zoom: ${zoomName}; preview colors: ${schemeLabel.toLowerCase()}${motionNote}`}
                   onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'Zoom and preview colors')}

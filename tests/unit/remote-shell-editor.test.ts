@@ -1682,7 +1682,7 @@ describe('the host’s AI (#769)', () => {
   });
 
   it('lets a guest open the Command Menu and Project health, and still none of the host’s own dialogs (#1853)', () => {
-    for (const kind of ['cmdk', 'health', 'settings', 'find']) expect(session.REMOTE_MODALS.has(kind), kind).toBe(true);
+    for (const kind of ['cmdk', 'health', 'settings', 'find', 'column-grid']) expect(session.REMOTE_MODALS.has(kind), kind).toBe(true);
     for (const kind of [
       'export',
       'history',
@@ -1721,6 +1721,8 @@ describe('the host’s AI (#769)', () => {
       'zoom-out',
       'zoom-fit',
       'zoom-100',
+      'column-grid',
+      'column-grid-settings',
       'outline',
       'sidebar',
       'dock',
@@ -1769,6 +1771,8 @@ describe('the host’s AI (#769)', () => {
       'zoom-out',
       'zoom-fit',
       'zoom-100',
+      'column-grid',
+      'column-grid-settings',
       'outline',
       'sidebar',
       'dock',

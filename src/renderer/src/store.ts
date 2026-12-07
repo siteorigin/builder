@@ -74,6 +74,7 @@ import {
 import { renameLabels, type RenameLabel } from './lib/page-navigation';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
+import { parseColumnGridSettings, type ColumnGridSettings } from './lib/column-grid';
 import { waitingQuestion } from './lib/chatQuestions';
 import {
   attachImage,
@@ -287,7 +288,9 @@ export type Modal =
   | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string }
   | { kind: 'handover'; opening: string }
   /** Write missing alt text with AI for many library images, and review it (#4266). */
-  | { kind: 'alt-run'; opening: string };
+  | { kind: 'alt-run'; opening: string }
+  /** How the canvas's column grid is drawn (#4514). */
+  | { kind: 'column-grid' };
 
 /** Settings → General, on the keyboard shortcuts reference (#2267): Cmd/Ctrl+/ and the command menu's Keyboard shortcuts. */
 export const KEYBOARD_SHORTCUTS: Modal = { kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' };
@@ -674,6 +677,13 @@ export interface State {
    * off, as that setting says. Never saved: each opening starts off.
    */
   previewReducedMotion: boolean;
+  /**
+   * The canvas's column grid is on (#4514): drawn over the page in Edit, hidden in Preview. Never saved: each opening
+   * starts with it off.
+   */
+  columnGridShown: boolean;
+  /** How the column grid is drawn, kept on this computer across projects (see setColumnGrid). */
+  columnGrid: ColumnGridSettings;
   /** Whether the canvas shows the page with reduced motion, as its page last said: the Inspector's Replay is off then. */
   canvasReducedMotion: boolean;
   zoom: number | 'fit';
@@ -1047,6 +1057,16 @@ function savedAssetSort(): AssetSort {
   }
 }
 
+/** How the canvas's column grid is drawn is remembered the same way. */
+const COLUMN_GRID_KEY = 'siteorigin.columnGrid';
+function savedColumnGrid(): ColumnGridSettings {
+  try {
+    return parseColumnGridSettings(JSON.parse(globalThis.localStorage?.getItem(COLUMN_GRID_KEY) ?? 'null'));
+  } catch {
+    return parseColumnGridSettings(null);
+  }
+}
+
 /** Which results page is previewed (a computer's or a phone's, light or dark) is remembered the same way. */
 function savedSerpView(): SerpView {
   try {
@@ -1134,6 +1154,8 @@ const live = create<State>((set) => ({
   viewport: 1280,
   previewScheme: 'system',
   previewReducedMotion: false,
+  columnGridShown: false,
+  columnGrid: savedColumnGrid(),
   canvasReducedMotion: false,
   zoom: 'fit',
   fitScale: null,
@@ -1366,6 +1388,17 @@ export function setSerpView(change: Partial<SerpView>) {
     globalThis.localStorage?.setItem(SERP_VIEW_KEY, JSON.stringify(serpView));
   } catch {
     // Not remembered: the choice still holds until the editor closes.
+  }
+}
+
+/** Changes how the canvas's column grid is drawn, and remembers it where storage allows. */
+export function setColumnGrid(change: Partial<ColumnGridSettings>) {
+  const columnGrid = parseColumnGridSettings({ ...useStore.getState().columnGrid, ...change });
+  useStore.setState({ columnGrid });
+  try {
+    globalThis.localStorage?.setItem(COLUMN_GRID_KEY, JSON.stringify(columnGrid));
+  } catch {
+    // Not remembered: the grid still draws this way until the editor closes.
   }
 }
 

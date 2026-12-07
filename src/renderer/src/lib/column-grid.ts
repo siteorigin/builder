@@ -1,0 +1,132 @@
+// The canvas’s column grid (#4514): columns drawn over the page to check what lines up with what at each preview
+// width. The editor's own view, never part of the site. Pure and DOM-free, so the unit tests compile it as it is.
+
+import { scopeForWidth } from '@shared/styles';
+
+/**
+ * How the grid is drawn. A null size follows the site: its widest content (`container.content`) for the max width,
+ * and the space it keeps between the content and the window's edge (`container.gutter`) for the margin and the gutter,
+ * each as the page works it out at the width it is previewed at. A null count follows the width too (autoColumns).
+ */
+export interface ColumnGridSettings {
+  columns: number | null;
+  gutter: number | null;
+  margin: number | null;
+  maxWidth: number | null;
+  /** A colour as `#rrggbb`. */
+  color: string;
+  /** How strongly the columns are tinted, in percent. */
+  opacity: number;
+  /** Each column's number at its top. */
+  numbers: boolean;
+}
+
+export const COLUMN_GRID_DEFAULTS: ColumnGridSettings = {
+  columns: null,
+  gutter: null,
+  margin: null,
+  maxWidth: null,
+  color: '#ff4d6d',
+  opacity: 12,
+  numbers: false
+};
+
+/** What each setting may be. A size is in CSS pixels at the page's own scale, whatever the zoom. */
+export const COLUMN_GRID_LIMITS = {
+  columns: { min: 1, max: 24 },
+  gutter: { min: 0, max: 200 },
+  margin: { min: 0, max: 400 },
+  maxWidth: { min: 200, max: 4000 },
+  opacity: { min: 5, max: 100 }
+} as const;
+
+type Sized = 'columns' | 'gutter' | 'margin' | 'maxWidth';
+
+/** The count a width gets when none is set: 12 columns on a desktop, 8 on a tablet and 4 on a phone. */
+export function autoColumns(width: number): number {
+  const size = scopeForWidth(width);
+  return size === 'desktop' ? 12 : size === 'tablet' ? 8 : 4;
+}
+
+const HEX = /^#[0-9a-f]{6}$/i;
+
+/** One size as kept: a whole number in its range, or null (from the site) for anything else. */
+function sizeOf(key: Sized, value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const { min, max } = COLUMN_GRID_LIMITS[key];
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+/** Settings read back from storage, or from a hand edit: whatever is missing or malformed takes its default. */
+export function parseColumnGridSettings(raw: unknown): ColumnGridSettings {
+  const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const { min, max } = COLUMN_GRID_LIMITS.opacity;
+  return {
+    columns: sizeOf('columns', o.columns),
+    gutter: sizeOf('gutter', o.gutter),
+    margin: sizeOf('margin', o.margin),
+    maxWidth: sizeOf('maxWidth', o.maxWidth),
+    color: typeof o.color === 'string' && HEX.test(o.color) ? o.color.toLowerCase() : COLUMN_GRID_DEFAULTS.color,
+    opacity:
+      typeof o.opacity === 'number' && Number.isFinite(o.opacity)
+        ? Math.min(max, Math.max(min, Math.round(o.opacity)))
+        : COLUMN_GRID_DEFAULTS.opacity,
+    numbers: typeof o.numbers === 'boolean' ? o.numbers : COLUMN_GRID_DEFAULTS.numbers
+  };
+}
+
+/** The site's own sizes as the page works them out at the width it is previewed at, in CSS pixels; null where the
+ *  page has none (or has not said yet). */
+export interface SiteContainer {
+  /** `--so-container-content`: the widest the content gets. */
+  content: number | null;
+  /** `--so-container-gutter`: the space between the content and the window's edge. */
+  gutter: number | null;
+}
+
+/** The custom properties the page is asked for, in SiteContainer's order. */
+export const SITE_CONTAINER_VARS = ['--so-container-content', '--so-container-gutter'] as const;
+
+/** What the grid uses where the site has said nothing: Foundation's content width, and a common margin and gutter. */
+export const SITE_CONTAINER_FALLBACK = { content: 1200, gutter: 24 } as const;
+
+export interface ColumnGridLayout {
+  /** The content box the columns fill: from the page's left edge, and its width. */
+  left: number;
+  width: number;
+  /** The space between columns, and each column's left edge and width, from the page's left edge. */
+  gutter: number;
+  columns: Array<{ left: number; width: number }>;
+}
+
+/**
+ * Where the columns fall on a page `width` CSS pixels wide, as a site's container lays its content out: centred, as
+ * wide as the max width allows within the margins on either side, and shared between the columns with a gutter between
+ * each two. A gutter too wide for the columns to show is narrowed until each keeps a pixel; a page narrower than its
+ * margins has none.
+ */
+export function columnGridLayout(width: number, settings: ColumnGridSettings, site: SiteContainer): ColumnGridLayout | null {
+  if (!Number.isFinite(width) || width <= 0) return null;
+  const fromSite = (v: number | null, fallback: number) => (v !== null && Number.isFinite(v) && v >= 0 ? v : fallback);
+  const margin = settings.margin ?? fromSite(site.gutter, SITE_CONTAINER_FALLBACK.gutter);
+  const maxWidth = settings.maxWidth ?? fromSite(site.content, SITE_CONTAINER_FALLBACK.content);
+  const count = settings.columns ?? autoColumns(width);
+  const inner = Math.min(maxWidth, width - 2 * margin);
+  if (!(inner > 0) || count < 1) return null;
+  const left = (width - inner) / 2;
+  const asked = settings.gutter ?? fromSite(site.gutter, SITE_CONTAINER_FALLBACK.gutter);
+  const gutter = count > 1 ? Math.max(0, Math.min(asked, (inner - count) / (count - 1))) : 0;
+  const col = (inner - gutter * (count - 1)) / count;
+  return {
+    left,
+    width: inner,
+    gutter,
+    columns: Array.from({ length: count }, (_, i) => ({ left: left + i * (col + gutter), width: col }))
+  };
+}
+
+/** `#rrggbb` at `alpha` (0 to 1), as `rgb(r g b / a)`: the tint each column is drawn in. */
+export function gridFill(color: string, alpha: number): string {
+  const n = Number.parseInt(color.slice(1), 16);
+  return `rgb(${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255} / ${Math.round(alpha * 1000) / 1000})`;
+}

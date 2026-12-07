@@ -3772,6 +3772,29 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'preview.column-grid',
+    area: 'preview',
+    intent: 'Check what lines up against a column grid over the page',
+    start: 'Business site open in Edit',
+    routes: [
+      'toolbar:Zoom',
+      'item:Toolbar:Column grid',
+      'item:Toolbar:Column grid settings…',
+      'command:column-grid',
+      'command:column-grid-settings'
+    ],
+    outcome:
+      'Column grid (⇧⌘7, Ctrl+Shift+7 elsewhere, from the page too) draws columns over the page in Edit and never in Preview or Component Studio: by default 12, 8 or 4 across the site’s content width at the previewed width, with the site’s margin as the gutter, following a width or site style change; its settings set the count, sizes, color, opacity and numbers, are kept on this computer and show the grid; nothing of it is part of the website',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/unit/column-grid.test.ts', kind: 'unit' },
+      { test: 'tests/unit/column-grid-bridge.test.ts', kind: 'unit' },
+      { test: 'tests/unit/column-grid-canvas-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/toolbar-zoom-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/canvas-keys.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'preview.journey',
     area: 'preview',
     intent: 'Click through the site as a visitor, and back',

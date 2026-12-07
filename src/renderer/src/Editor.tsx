@@ -126,6 +126,7 @@ import {
   SwapComponentModal,
   SwitchPlacementsModal
 } from './panels/Dialogs';
+import { ColumnGridDialog } from './panels/ColumnGridDialog';
 import { RemovalReviewModal } from './panels/RemovalReview';
 import { AltRunDialog } from './panels/AltRunDialog';
 import { RepeatAsListModal } from './panels/RepeatAsList';
@@ -1874,6 +1875,7 @@ export function Editor() {
       {modal?.kind === 'edit-definition' && <EditDefinitionModal target={modal.ref} />}
       {modal?.kind === 'history' && <HistoryModal />}
       {modal?.kind === 'health' && <HealthModal />}
+      {modal?.kind === 'column-grid' && <ColumnGridDialog />}
       {modal?.kind === 'packages' && devMode && opening && !isRemoteOpening(opening) && <PackagesDialog key={opening} />}
       {modal?.kind === 'import-review' && <ImportReviewModal key={modal.id} id={modal.id} rows={modal.rows} />}
       {modal?.kind === 'import' && (
