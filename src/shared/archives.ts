@@ -9,6 +9,7 @@
  * line agrees about it.
  */
 import type { Collection, EntryDoc, LinkValue, ProjectState } from './types';
+import type { SeoDescriptionSource } from './seo';
 import { STOREFRONT_LINK_PREFIX, type RichRoutes } from './richtext';
 import { isLinkedFileKind } from './document-files';
 import { isShopifyConnection } from './shopify/connection';
@@ -300,12 +301,12 @@ export function archiveNoindex(state: Pick<ProjectState, 'collections'>, archive
  * What one archive page is called and says of itself, in the site's language: its heading (the collection's name, or
  * the term's), its name in a trail (the heading, then its page number after the first), its browser title (that name
  * and the site's), and its description for search engines and link previews: the collection's or the term's own,
- * else the default (defaultArchiveDescription). Every page of a series says the same.
+ * else the default (defaultArchiveDescription), with where it comes from. Every page of a series says the same.
  */
 export function archiveWords(
   state: Pick<ProjectState, 'site' | 'pages' | 'collections'>,
   archive: Pick<ArchivePage, 'collectionId' | 'term' | 'page' | 'pages'>
-): { heading: string; name: string; title: string; description: string } {
+): { heading: string; name: string; title: string; description: string; descriptionSource: SeoDescriptionSource } {
   const site = state.site;
   const collection = Object.hasOwn(state.collections ?? {}, archive.collectionId) ? state.collections[archive.collectionId] : undefined;
   const language = collectionLanguage(state, collection?.settings);
@@ -324,7 +325,9 @@ export function archiveWords(
     heading,
     name,
     title: `${name} · ${siteNameIn(site, language)}`,
-    description: own || defaultArchiveDescription(state, archive.collectionId, term)
+    description: own || defaultArchiveDescription(state, archive.collectionId, term),
+    // As defaultArchiveDescription chooses: an index shows the site's description when there is one.
+    descriptionSource: own ? 'own' : !term && ownText(siteDescriptionIn(site, language)) ? 'site' : 'written'
   };
 }
 

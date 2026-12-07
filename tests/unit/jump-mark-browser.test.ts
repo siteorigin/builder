@@ -100,7 +100,7 @@ const ENTRY = [
   "  const { here, jump, panel } = useJumpMark(IDS, '.ss-head');",
   '  return h("div", { className: "panel-body ss", id: "box", style: { height: "400px", overflow: "auto" }, ...panel },',
   '    h("div", { className: "insp-head ss-head", style: { position: "sticky", top: 0, zIndex: 2, padding: "12px 14px", background: "white" } },',
-  '      h("nav", { className: "insp-jump" }, JUMPS.map((j, i) => h("button", { key: j.id, id: "j" + i, "aria-current": here === i ? "location" : undefined, onClick: () => jump(i) }, j.label)))),',
+  '      h("nav", { className: "insp-jump" }, JUMPS.map((j, i) => h("button", { key: j.id, id: "j" + i, "aria-current": here === i ? "location" : undefined, onClick: () => jump(i) }, h("span", { className: "ss-jump-label", "data-label": j.label }, j.label))))),',
   '    JUMPS.map((j, i) => h(Section, { key: j.id, id: j.id, title: j.label, remember: false }, h("div", { style: { height: HEIGHTS[i] + "px" } }, h("input", { id: "f" + i, "aria-label": j.label })))));',
   '}',
   "createRoot(document.getElementById('root')).render(h(Panel));",
@@ -302,30 +302,33 @@ describe.skipIf(!browserInstalled)('the jump links in a browser', { timeout: 30_
     expect(await marked()).toEqual(['Site']);
   });
 
+  /** A link's mark (the accent bar under its word, its colour and weight) and its face (the hover tile behind it). */
   const look = (id: string) =>
-    page.evaluate<{ background: string; color: string; weight: string }>(
-      `(() => { const s = getComputedStyle(document.getElementById(${JSON.stringify(id)})); return { background: s.backgroundColor, color: s.color, weight: s.fontWeight }; })()`
+    page.evaluate<{ bar: string; face: string; color: string; weight: string }>(
+      `(() => { const b = document.getElementById(${JSON.stringify(id)}); const s = getComputedStyle(b); return { bar: getComputedStyle(b.querySelector('.ss-jump-label'), '::before').backgroundColor, face: getComputedStyle(b, '::before').backgroundColor, color: s.color, weight: s.fontWeight }; })()`
     );
 
   it('gives a hovered link a look of its own, apart from the current one', async () => {
     const current = await look('j0');
     const resting = await look('j4');
-    // The current link is marked by a fill, the accent and weight, apart from one at rest.
-    expect(current.background).not.toBe(resting.background);
+    // The current link is marked by the accent bar, its colour and weight, apart from one at rest.
+    expect(current.bar).not.toBe(resting.bar);
     expect(current.color).not.toBe(resting.color);
     expect(current.weight).not.toBe(resting.weight);
     await page.hover('#j4');
     const hovered = await look('j4');
-    expect(hovered.background).not.toBe(current.background);
-    expect(hovered.color).not.toBe(current.color);
+    // A hovered link takes neither the bar nor the weight, so only one link reads as current.
+    expect(hovered.bar).not.toBe(current.bar);
     expect(hovered.weight).not.toBe(current.weight);
     // Hover still answers the pointer.
-    expect(hovered.background).not.toBe(resting.background);
+    expect(hovered.face).not.toBe(resting.face);
   });
 
   it('keeps the current link marked while the pointer is over it', async () => {
-    const before = await look('j0');
+    const { face: _face, ...before } = await look('j0');
     await page.hover('#j0');
-    expect(await look('j0')).toEqual(before);
+    const { face, ...after } = await look('j0');
+    expect(after).toEqual(before);
+    expect(face).not.toBe(_face);
   });
 });

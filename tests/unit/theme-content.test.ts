@@ -8,10 +8,9 @@ import { collectionLink, kitPage, pageLayout, pageLink, pattern, sampleImage, si
 import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { createStarterState, startersFor, starterProblem } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { placeTree, resolveRefs, sampleAssetId } from '@engine/theme-content';
+import { placeTree, resolveRefs, sampleAssetId, samplesWanted } from '@engine/theme-content';
 import { kitMedia } from '@pipeline/site-kits';
 import { carryOver } from '@engine/redesign';
-import { afterSamples } from '../../src/renderer/src/lib/theme-content';
 import { validateState } from '@pipeline/validate';
 import { restorePacks } from './fixtures/packs';
 
@@ -370,13 +369,30 @@ describe('redesign (engine/redesign.ts)', () => {
   });
 });
 
-describe('adding a page after its sample pictures (renderer/lib/theme-content.ts afterSamples)', () => {
-  it('sends the page against the revision the pictures moved the project to, and only from the one it was worked out at', () => {
-    expect(afterSamples(4, { from: 4, to: 5 })).toBe(5);
-    // Something else changed the project first: the edit is still checked against what it was worked out from.
-    expect(afterSamples(4, { from: 6, to: 7 })).toBe(4);
-    expect(afterSamples(4, undefined)).toBe(4);
-    expect(afterSamples(undefined, { from: 4, to: 5 })).toBeUndefined();
+describe('the sample pictures a batch places (engine/theme-content.ts samplesWanted, #4055)', () => {
+  it('names each picture a layout or pattern shows that the library lacks, once, and nothing for content it cannot find', () => {
+    const s = blank();
+    const page = { kind: 'page' as const, id: s.site.homePageId };
+    const about = { type: 'page.create', title: 'About', route: '/about/', layoutId: 'about-test' };
+    const wanted = (ops: unknown[], st = s) => samplesWanted(st, ops).map(({ pack, media }) => [pack.id, media]);
+    expect(wanted([about, { ...about, route: '/about-2/' }])).toEqual([['foundation', ['room']]]);
+    // A layout with no pictures, a pattern with none, and content or a theme the project can't find add none.
+    expect(
+      wanted([
+        { type: 'page.create', title: 'Intro', route: '/intro/', layoutId: 'intro' },
+        { type: 'pattern.insert', owner: page, parentId: null, patternId: 'cta-pair' },
+        { ...about, layoutId: 'missing' },
+        { ...about, layoutTheme: 'not-installed' },
+        { type: 'page.create', title: 'Plain', route: '/plain/' },
+        null
+      ])
+    ).toEqual([]);
+    // One already in the library is not wanted again.
+    const room = sampleAssetId('foundation', 'room');
+    const held = { ...s, assets: { ...s.assets, assets: { ...s.assets.assets, [room]: { id: room } as never } } };
+    expect(wanted([about], held)).toEqual([]);
+    // So is one the batch adds itself.
+    expect(wanted([{ type: 'asset.add', asset: { id: room } }, about])).toEqual([]);
   });
 });
 

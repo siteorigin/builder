@@ -8,7 +8,14 @@ import type { Diagnostic, ProjectSnapshot, PublishStatus } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { validateState } from '@pipeline/validate';
-import { healthDiagnostics, neverPublished, reviewBeforePublishing, statusTallies } from '../../src/renderer/src/lib/sample-review';
+import { isSampleFinding } from '@pipeline/sample-content';
+import {
+  healthDiagnostics,
+  neverPublished,
+  reviewBeforePublishing,
+  splitWarnings,
+  statusTallies
+} from '../../src/renderer/src/lib/sample-review';
 
 type Shown = Pick<ProjectSnapshot, 'state' | 'publishStatus' | 'unexported'>;
 
@@ -110,5 +117,21 @@ describe('review before publishing (#3763)', () => {
     expect(statusTallies([contact], { state: blank, unexported: null })).toEqual({ warnings: 1, review: false });
     // Sample images switched off leave empty placeholder boxes on the preview: those are warnings still.
     expect(bar(createStarterState('business', 'Test Studio', false)).warnings).toContain('IMAGE_UNFILLED');
+  });
+
+  it('has Project health count the same warnings as the status bar, its review items a group of their own (#4080)', () => {
+    const state = createStarterState('business', 'Test Studio', true);
+    const listed = healthDiagnostics(state, validateState(state), []).filter((d) => d.code !== 'CONFLICT' && !isSampleFinding(d));
+    // Never published: the sample contact details are review, not warnings, and the two places agree.
+    const fresh = { state } as Shown;
+    const split = splitWarnings(listed, fresh);
+    expect(split.warnings).toHaveLength(statusTallies(listed, fresh).warnings);
+    expect(split.review.map((d) => d.code)).toEqual(['SAMPLE_CONTACT', 'SAMPLE_CONTACT', 'SAMPLE_CONTACT']);
+    // Published: they are warnings in both.
+    const out = { state, publishStatus: live } as Shown;
+    const after = splitWarnings(listed, out);
+    expect(after.review).toHaveLength(0);
+    expect(after.warnings).toHaveLength(statusTallies(listed, out).warnings);
+    expect(after.warnings.length).toBe(split.warnings.length + 3);
   });
 });

@@ -506,6 +506,16 @@ export function shellMenus(state: ProjectState, part: 'header' | 'footer'): Arra
 }
 
 /**
+ * Whether `prop` of node `nodeId` in `owner` is a header menu's list: the shared header's, or a language's own header's
+ * (shellMenus). The Inspector moves its links with their submenus (#4084).
+ */
+export function isHeaderMenuList(state: ProjectState, owner: OwnerRef, nodeId: string, prop: string): boolean {
+  return (
+    owner.kind === 'shell' && owner.id === 'header' && prop === 'links' && shellMenus(state, 'header').some((m) => m.node.id === nodeId)
+  );
+}
+
+/**
  * A part of the shared header or footer as a page in `language` shows it (src/shared/shell-languages.ts): the
  * top-level nodes it shows and every node under them. The tree itself while none of its top-level nodes is marked.
  */

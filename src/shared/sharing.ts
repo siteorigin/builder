@@ -15,6 +15,8 @@ export interface PageSharing {
   title: string;
   /** The page's description, else the site's in the page's language; empty when neither has one. */
   description: string;
+  /** Whose words `description` is: the page's own, or the site's. */
+  descriptionSource: 'page' | 'site';
   /** The ID the page is shared with: its own when it has one, else the site's. */
   imageId: string | null;
   /** That image, when the library still has it as a picture (a font or a document is no image to share). */
@@ -45,6 +47,7 @@ export function pageSharing(state: ProjectState, page: PageDoc): PageSharing {
   return {
     title: seo.title || defaultPageTitle(state, page),
     description: seo.description || siteDescriptionIn(site, pageLanguage(site, page)),
+    descriptionSource: seo.description ? 'page' : 'site',
     imageId,
     image: found?.kind === 'image' ? found : undefined,
     // A page's own choice stands even when its image has gone from the library: the page is not quietly given the site's.

@@ -3,7 +3,7 @@
  * memoized and read only whether they are, or hold, the selection), and picking a row again still puts the tree's one
  * tab stop back on it, as it did when every row rendered again with each pick.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
@@ -469,5 +469,38 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     await store(`{ layersView: 'layers' }`);
     await page.evaluate(`window.openOutline()`);
     expect(await storeRead('[s.templateMode?.collectionId, s.layersView]')).toEqual(['posts', 'outline']);
+  });
+  it('keeps the selection bar’s count and noun whole at any width, dropping "selected" first (#4174)', async () => {
+    await page.addStyleTag({ content: readFileSync(resolve('src/renderer/src/panels/LayersPanel.css'), 'utf8') + '.grow{flex:1 1 0}' });
+    // Sixteen sections, all picked together.
+    await page.evaluate(`(() => {
+      const { snapshot } = window.store.getState();
+      const state = structuredClone(snapshot.state);
+      const tree = state.pages[window.home];
+      const first = tree.rootIds[0];
+      for (let i = 0; tree.rootIds.length < 16; i++) {
+        const id = 'extra' + i;
+        tree.nodes[id] = { ...structuredClone(tree.nodes[first]), id };
+        tree.rootIds.push(id);
+      }
+      const owner = { kind: 'page', id: window.home };
+      window.store.setState({ snapshot: { ...snapshot, state, revision: 2 }, selection: { owner, instancePath: [], nodeId: first }, layerSet: { owner, ids: [...tree.rootIds], anchor: first } });
+    })()`);
+    const noun = page.locator('.layers-picked-noun');
+    await noun.waitFor();
+    expect(await noun.textContent()).toBe('16 sections');
+    for (const width of [420, 320, 260, 230, 210, 200]) {
+      await page.evaluate(`document.querySelector('.layers-foot').style.width = '${width}px'`);
+      const fit = await page.evaluate<{ nounRight: number; countRight: number; wordHidden: boolean; gap: number }>(`(() => {
+        const count = document.querySelector('.layers-picked-count').getBoundingClientRect();
+        const noun = document.querySelector('.layers-picked-noun').getBoundingClientRect();
+        const word = document.querySelector('.layers-picked-word').getBoundingClientRect();
+        return { nounRight: noun.right, countRight: count.right, wordHidden: word.top >= count.bottom - 1 || word.right > count.right, gap: word.left - noun.right };
+      })()`);
+      expect(fit.nounRight, `${width}px`).toBeLessThanOrEqual(fit.countRight + 0.5);
+      // At the roomiest width the whole phrase shows; narrower, "selected" is what gives way.
+      if (width === 420) expect(fit.wordHidden).toBe(false);
+    }
+    expect(await page.locator('.layers-picked-count').textContent()).toBe('16 sections selected');
   });
 });

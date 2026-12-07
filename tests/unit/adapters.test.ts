@@ -9,6 +9,8 @@ import { expandRepeats } from '@agent/wire-schema';
 import { AnthropicAdapter, testAnthropic } from '@agent/anthropic';
 import { fixComponentSource } from '@agent/fixer';
 import type { CanonicalModelRequest, ModelEvent, ToolDefinition } from '@agent/types';
+import { readImage } from '@agent/read-image';
+import { noVisionMessage } from '@agent/models';
 import { MockOpenAIServer } from './mock-openai-server';
 
 type Sse = { event?: string; data: unknown };
@@ -1099,5 +1101,212 @@ describe('a picture beside a tool result (#3273)', () => {
     expect(new AnthropicAdapter('sk-ant-test', 'claude-haiku-5-5').capabilities().vision).toBe(true);
     expect(new OpenAIAdapter('sk-test', 'my-fine-tune').capabilities().vision).toBe(false);
     expect(new AnthropicAdapter('sk-ant-test', 'claude-custom').capabilities().vision).toBe(false);
+  });
+});
+
+describe('a picture in a request of its own (#4261)', () => {
+  const PNG = { mediaType: 'image/png' as const, data: 'iVBORw0K' };
+  const JPEG = { mediaType: 'image/jpeg' as const, data: '/9j/4AAQ' };
+  const INSTRUCTION = 'Describe this picture for its alt text.';
+  const ask = (image: typeof PNG | typeof JPEG = PNG) => ({ instruction: INSTRUCTION, image });
+  const openaiDelta = (delta: string) =>
+    `event: response.output_text.delta\ndata: ${JSON.stringify({ type: 'response.output_text.delta', delta, item_id: 'msg_1', output_index: 0, content_index: 0 })}\n\n`;
+  const anthropicDelta = (text: string) =>
+    [
+      `event: message_start\ndata: ${JSON.stringify({ type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 9, output_tokens: 1 } } })}\n\n`,
+      `event: content_block_start\ndata: ${JSON.stringify({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } })}\n\n`,
+      `event: content_block_delta\ndata: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } })}\n\n`
+    ].join('');
+
+  /**
+   * A fetch whose answer sends its first words, then stays open until the request's own signal aborts it: it never
+   * ends or fails by itself, so only the adapter passing the caller's signal on can close it.
+   */
+  function heldOpen(first: string) {
+    const seen = { requests: 0, aborted: false };
+    const fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      seen.requests++;
+      const enc = new TextEncoder();
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(enc.encode(first));
+          const stop = () => {
+            seen.aborted = true;
+            c.error(Object.assign(new Error('This operation was aborted'), { name: 'AbortError' }));
+          };
+          if (init?.signal?.aborted) stop();
+          else init?.signal?.addEventListener('abort', stop, { once: true });
+        }
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }) as typeof globalThis.fetch;
+    return { fetch, seen };
+  }
+
+  it.each([PNG, JPEG])('goes to OpenAI as one user message, the instruction then the picture, and returns the text: %o', async (image) => {
+    const { fetch, bodies } = scripted([openaiTurn([message('A red door in a stone wall.')], { text: 'A red door in a stone wall.' })]);
+    const adapter = new OpenAIAdapter('sk-test', 'gpt-6-luna', { fetch });
+    const reading = await readImage({ adapter, model: 'gpt-6-luna', provider: 'openai' }, ask(image), new AbortController().signal);
+    expect(reading).toEqual({ ok: true, text: 'A red door in a stone wall.', usage: { inputTokens: 120, outputTokens: 30 } });
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].model).toBe('gpt-6-luna');
+    expect(bodies[0].input).toEqual([
+      {
+        role: 'user',
+        content: [
+          { type: 'input_text', text: INSTRUCTION },
+          { type: 'input_image', image_url: `data:${image.mediaType};base64,${image.data}`, detail: 'auto' }
+        ]
+      }
+    ]);
+    expect(bodies[0]).not.toHaveProperty('tools');
+    expect(bodies[0].max_output_tokens).toBe(4096);
+  });
+
+  it.each([PNG, JPEG])(
+    'goes to Anthropic as one user message, the picture then the instruction, with nothing kept in its cache: %o',
+    async (image) => {
+      const { fetch, bodies } = scripted([anthropicTurn([{ type: 'text', text: 'A red door in a stone wall.' }], 'end_turn')]);
+      const adapter = new AnthropicAdapter('sk-ant-test', 'claude-haiku-5-5', { fetch });
+      const reading = await readImage(
+        { adapter, model: 'claude-haiku-5-5', provider: 'anthropic' },
+        ask(image),
+        new AbortController().signal
+      );
+      expect(reading).toMatchObject({ ok: true, text: 'A red door in a stone wall.' });
+      expect(bodies).toHaveLength(1);
+      expect(bodies[0].model).toBe('claude-haiku-5-5');
+      expect(bodies[0].messages).toEqual([
+        {
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.data } },
+            { type: 'text', text: INSTRUCTION }
+          ]
+        }
+      ]);
+      expect(bodies[0]).not.toHaveProperty('system');
+      expect(bodies[0]).not.toHaveProperty('tools');
+      expect(bodies[0]).not.toHaveProperty('cache_control');
+      expect(bodies[0].max_tokens).toBe(4096);
+    }
+  );
+
+  it('is refused, with nothing sent, for a model the app cannot tell sees pictures, through readImage or the adapter', async () => {
+    for (const [provider, model, make] of [
+      ['openai', 'my-fine-tune', (fetch: typeof globalThis.fetch) => new OpenAIAdapter('sk-test', 'my-fine-tune', { fetch })],
+      ['anthropic', 'claude-custom', (fetch: typeof globalThis.fetch) => new AnthropicAdapter('sk-ant-test', 'claude-custom', { fetch })]
+    ] as const) {
+      const { fetch, bodies } = scripted([]);
+      const adapter = make(fetch);
+      expect(adapter.capabilities().vision).toBe(false);
+      expect(await readImage({ adapter, model, provider }, ask(), new AbortController().signal)).toEqual({
+        ok: false,
+        reason: 'no-vision',
+        message: `${model} can’t read images.`
+      });
+      // A caller that goes around readImage gets the same refusal, not the instruction sent alone, wherever the picture is.
+      const events = await collect(
+        adapter.streamTurn(
+          request({
+            model,
+            system: '',
+            tools: [],
+            items: [
+              { kind: 'user', text: 'Earlier words.' },
+              { kind: 'user', text: INSTRUCTION, image: PNG }
+            ]
+          }),
+          new AbortController().signal
+        )
+      );
+      expect(events).toEqual([{ type: 'error', code: 'invalid_request', message: `${model} can’t read images.`, noVision: true }]);
+      expect(bodies).toHaveLength(0);
+    }
+  });
+
+  it('names a listed model by its label when refusing', () => {
+    expect(noVisionMessage('openai', 'gpt-6-luna')).toBe('GPT-6 Luna can’t read images.');
+    expect(noVisionMessage('anthropic', 'claude-haiku-5-5')).toBe('Claude Haiku 5.5 can’t read images.');
+    expect(noVisionMessage('openai', 'my-fine-tune')).toBe('my-fine-tune can’t read images.');
+    expect(noVisionMessage('siteorigin', 'anything')).toMatch(/free SiteOrigin AI model reads text only/);
+  });
+
+  it('fails, rather than returning half an answer, when the output runs out or a filter stops it', async () => {
+    const { fetch } = scripted([
+      openaiTurn([message('A red')], { text: 'A red', incomplete: 'max_output_tokens' }),
+      openaiTurn([message('A red')], { text: 'A red', incomplete: 'content_filter' })
+    ]);
+    const opened = { adapter: new OpenAIAdapter('sk-test', 'gpt-6-luna', { fetch }), model: 'gpt-6-luna', provider: 'openai' as const };
+    expect(await readImage(opened, ask(), new AbortController().signal)).toMatchObject({
+      ok: false,
+      reason: 'failed',
+      message: expect.stringMatching(/ran out of room/)
+    });
+    expect(await readImage(opened, ask(), new AbortController().signal)).toMatchObject({
+      ok: false,
+      reason: 'failed',
+      message: expect.stringMatching(/declined/)
+    });
+  });
+
+  it('keeps a picture the provider rejects as an ordinary failure of a model that sees', async () => {
+    const { fetch, bodies } = scripted([
+      json(400, { type: 'error', error: { type: 'invalid_request_error', message: 'Could not process image' } })
+    ]);
+    const adapter = new AnthropicAdapter('sk-ant-test', 'claude-haiku-5-5', { fetch });
+    expect(
+      await readImage({ adapter, model: 'claude-haiku-5-5', provider: 'anthropic' }, ask(), new AbortController().signal)
+    ).toMatchObject({ ok: false, reason: 'failed', code: 'invalid_request', message: expect.stringMatching(/Could not process image/) });
+    expect(bodies).toHaveLength(1);
+    expect((bodies[0].messages as Array<{ content: Array<{ type: string }> }>)[0].content.map((b) => b.type)).toEqual(['image', 'text']);
+  });
+
+  it('is cancelled by its signal before it is sent, on both providers', async () => {
+    const stopped = new AbortController();
+    stopped.abort();
+    for (const [provider, model] of [
+      ['openai', 'gpt-6-luna'],
+      ['anthropic', 'claude-haiku-5-5']
+    ] as const) {
+      const none = scripted([]);
+      const adapter =
+        provider === 'openai'
+          ? new OpenAIAdapter('sk-test', model, { fetch: none.fetch })
+          : new AnthropicAdapter('sk-ant-test', model, { fetch: none.fetch });
+      expect(await readImage({ adapter, model, provider }, ask(), stopped.signal)).toEqual({
+        ok: false,
+        reason: 'failed',
+        code: 'cancelled',
+        message: 'Canceled'
+      });
+      expect(none.bodies).toHaveLength(0);
+    }
+  });
+
+  it('is cancelled by its signal while the answer streams, closing the request, on both providers', async () => {
+    for (const [provider, model, first] of [
+      ['openai', 'gpt-6-luna', openaiDelta('A red')],
+      ['anthropic', 'claude-haiku-5-5', anthropicDelta('A red')]
+    ] as const) {
+      const { fetch, seen } = heldOpen(first);
+      const adapter =
+        provider === 'openai' ? new OpenAIAdapter('sk-test', model, { fetch }) : new AnthropicAdapter('sk-ant-test', model, { fetch });
+      // The adapter itself reports the stop, once its first words have arrived.
+      const ctl = new AbortController();
+      const events: ModelEvent[] = [];
+      for await (const ev of adapter.streamTurn(
+        { model, system: '', items: [{ kind: 'user', text: INSTRUCTION, image: PNG }], tools: [], maxOutputTokens: 4096, once: true },
+        ctl.signal
+      )) {
+        events.push(ev);
+        if (ev.type === 'text') ctl.abort();
+      }
+      expect(events).toEqual([
+        { type: 'text', delta: 'A red' },
+        { type: 'error', code: 'cancelled', message: 'Canceled' }
+      ]);
+      expect(seen).toEqual({ requests: 1, aborted: true });
+    }
   });
 });

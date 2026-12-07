@@ -12,6 +12,10 @@ import {
   type MoveDirection,
   moveFocusTarget,
   moveAnnouncement,
+  moveStep,
+  moveSteps,
+  dropSlot,
+  planRowMove,
   addLimitNote,
   topLevelFullNote,
   removeLimitNote,
@@ -78,7 +82,9 @@ const listWords = (names: string[]) =>
  * opens with its row focused and is announced, and removing an item moves focus to the row that takes its place (or
  * to Add when the list is empty) while a notice offers Undo. A row moves one place with its buttons, or anywhere by
  * dragging it; a moved item keeps focus on the button that moved it, and on its own disclosure once that button is
- * disabled at the end of the list, and the new position (and any link that changed submenu with it) is announced.
+ * disabled at the end of the list, and the new position (and any link that changed submenu with it) is announced. In a
+ * menu with submenus whose host makes such edits (`submenus`), a top-level link moves with the links under it and
+ * passes each top-level link with its submenu, and each top-level link can take a new link at the end of its submenu.
  * The limits are stated where they bite: the count shows the maximum, and Add and Remove stay focusable with the
  * reason once the list is full or at its minimum. While the order is set elsewhere the rows have no moves at all,
  * and the note above them says why.
@@ -102,6 +108,7 @@ export function ListEditor({
   pickOnly,
   fill,
   order,
+  submenus,
   refused,
   error
 }: {
@@ -123,6 +130,11 @@ export function ListEditor({
   /** Rows come only from Choose images… (an entry's gallery, whose every photo has its picture): no row to fill in by hand. */ pickOnly?: boolean;
   fill?: ListFill;
   order?: ListOrder;
+  /**
+   * The host moves a menu link with the links under it and adds a link into a submenu (ListOp move's `with` and `top`,
+   * and an insert's `index`, each held to its `revision`): the Inspector does, for a header menu's links.
+   */
+  submenus?: boolean;
   refused?: (at: { field?: string; itemId?: string }) => string | undefined;
   /** A problem with the list as a whole (a required list with no items, or a refused removal of its last). */ error?: string;
 }) {
@@ -152,6 +164,8 @@ export function ListEditor({
         title: string;
         at: number;
         parents: Map<string, string | null>;
+        /** The rows that went with it, in order. */
+        with: string[];
       }
     | null
   >(null);
@@ -169,6 +183,8 @@ export function ListEditor({
   const lockedNoteId = useId();
   // Rows whose order is set elsewhere stay where they are, and their move buttons say why.
   const locked = order?.locked ?? null;
+  // A menu with submenus, in a host that moves a link with its submenu: a top-level link moves as a whole (#4084).
+  const grouped = !!submenus && menuGroups(schema);
   // While a fill is being applied it can't be asked for again.
   const [filling, setFilling] = useState(false);
   const fillId = fill?.id;
@@ -207,9 +223,10 @@ export function ListEditor({
       // request is old, it was rejected or overtaken: it is dropped, so it can't claim a later change such as Undo.
       const at = items.findIndex((x) => x.id === a.id);
       if (Date.now() - a.at > MOVE_PENDING_MS || (at !== a.index && at !== a.from)) after.current = null;
-      if (at !== a.index) return;
+      // Landed with the rows that went with it, as the move put them.
+      if (at !== a.index || a.with.some((id, k) => items[at + 1 + k]?.id !== id)) return;
       after.current = null;
-      const target = moveFocusTarget(a.direction, a.index, items.length);
+      const target = moveFocusTarget(a.direction, moveStep(items, grouped, at, a.direction));
       requestAnimationFrame(() => {
         // Only put focus back where it was taken from: still on the button that moved the item, or on the page body
         // (that button was moved in the DOM or went disabled). Someone who has tabbed elsewhere keeps their place.
@@ -223,7 +240,7 @@ export function ListEditor({
       // Links whose submenu changed with the move: the one moved, or the ones after it it took into or out of a submenu.
       const regrouped = [...parents.current].filter(([id, under]) => a.parents.has(id) && a.parents.get(id) !== under);
       const moved = [
-        moveAnnouncement(nameOf(items[at], at), a.index, items.length),
+        moveAnnouncement(nameOf(items[at], at), a.index, items.length, a.with.length, schema.itemLabel),
         ...regrouped.map(([id, under]) => {
           const t = titleOf(
             items.find((x) => x.id === id)!,
@@ -278,7 +295,8 @@ export function ListEditor({
     return typeof t === 'string' ? t.trim() : '';
   };
   // In a menu with submenus, the link each item shows under (null for a top-level one), so the rows show the
-  // grouping the website will: moving or removing a link can regroup the ones after it.
+  // grouping the website will: removing a link can regroup the ones after it, and so can moving one where the host
+  // moves single rows only (without `submenus`).
   const underOf: Array<string | null> = [];
   const underId: Array<string | null> = [];
   if (menuGroups(schema)) {
@@ -336,21 +354,43 @@ export function ListEditor({
   const [searching, setSearching] = useState<string | null | undefined>(undefined);
   const adding = addable.includes(toAdd) ? toAdd : (addable[0] ?? '');
   const L = onList;
+  // Where each row's Move up and Move down take it (null: already first or last).
+  const steps = moveSteps(items, grouped);
+  // Moved as planned on the rows shown now, of the project's revision now (one that groups links): a change that
+  // lands first refuses it, rather than leaving a link behind in another submenu.
   const moveTo = (it: ListItem, i: number, index: number) => {
-    if (locked || index === i || index < 0 || index >= items.length) return;
-    after.current = {
-      kind: 'moved',
+    // A second move planned on the same rows would be refused once the first lands: it waits for the first to show.
+    const pending = after.current;
+    if (grouped && pending?.kind === 'moved' && Date.now() - pending.at <= MOVE_PENDING_MS) return;
+    const plan = locked ? null : planRowMove(items, grouped, i, index);
+    if (!plan) return;
+    const moved = {
+      kind: 'moved' as const,
       id: it.id,
-      direction: index < i ? 'up' : 'down',
+      direction: (index < i ? 'up' : 'down') as MoveDirection,
       index,
       from: i,
       title: titleOf(it, i),
       at: Date.now(),
-      parents: new Map(parents.current)
+      parents: new Map(parents.current),
+      with: plan.with
     };
-    L({ kind: 'move', itemId: it.id, index });
+    after.current = moved;
+    const sent = L(
+      grouped
+        ? { kind: 'move', itemId: it.id, index, with: plan.with, top: plan.top, revision: snapshot?.revision }
+        : { kind: 'move', itemId: it.id, index }
+    );
+    // A move refused claims nothing later, such as an Undo that happens to put the row there.
+    void Promise.resolve(sent).then(
+      (r) => r === null && after.current === moved && (after.current = null),
+      () => undefined
+    );
   };
-  const move = (it: ListItem, i: number, direction: MoveDirection) => moveTo(it, i, direction === 'up' ? i - 1 : i + 1);
+  const move = (it: ListItem, i: number, direction: MoveDirection) => {
+    const to = steps[i]?.[direction] ?? null;
+    if (to !== null) moveTo(it, i, to);
+  };
   // Dragging a row: rows drag by their head, as layers do, and only within their own list. The line shows between
   // rows where it will land; the move buttons stay the way to do it without dragging.
   const canDrag = !locked && items.length > 1;
@@ -362,7 +402,7 @@ export function ListEditor({
   // Where a held row would land, from the pointer's height over the rows: before the first row whose middle is below
   // it. Over the rows, the 4px between them and a nested row's indent alike; off them (the order control, Add, the
   // notes, or past either end) nothing would land. `null` is no move: off the rows, or where the row already is.
-  const slotAt = (e: React.DragEvent): { at: number; top: number } | 'off' | null => {
+  const slotAt = (e: React.DragEvent): { at: number; index: number; top: number } | 'off' | null => {
     if (!drag || !e.dataTransfer.types.includes(LIST_DRAG)) return 'off';
     const rows = [...(rootRef.current?.querySelectorAll<HTMLElement>(':scope .list-editor > .list-editor-item') ?? [])];
     const first = rows[0]?.getBoundingClientRect();
@@ -377,9 +417,11 @@ export function ListEditor({
       return b.top + b.height / 2 < e.clientY;
     }).length;
     const from = items.findIndex((x) => x.id === drag.id);
-    if (from < 0 || at === from || at === from + 1) return null;
-    const near = rows[Math.min(at, rows.length - 1)];
-    return { at, top: at < rows.length ? near.offsetTop - 3 : near.offsetTop + near.offsetHeight + 1 };
+    // A top-level link with its submenu lands only between top-level links' groups (dropSlot): the line shows there.
+    const slot = from < 0 ? null : dropSlot(items, grouped, from, at);
+    if (!slot) return null;
+    const near = rows[Math.min(slot.at, rows.length - 1)];
+    return { ...slot, top: slot.at < rows.length ? near.offsetTop - 3 : near.offsetTop + near.offsetHeight + 1 };
   };
   const dragOver = (e: React.DragEvent) => {
     const slot = slotAt(e);
@@ -395,7 +437,7 @@ export function ListEditor({
     const slot = slotAt(e);
     if (slot !== 'off') e.preventDefault();
     const from = items.findIndex((x) => x.id === drag.id);
-    if (from >= 0 && slot && slot !== 'off') moveTo(items[from], from, slot.at > from ? slot.at - 1 : slot.at);
+    if (from >= 0 && slot && slot !== 'off') moveTo(items[from], from, slot.index);
     setDrag(null);
     setDropTop(null);
   };
@@ -405,7 +447,9 @@ export function ListEditor({
   const addNote =
     addLimitNote(items.length, schema.itemLabel, schema.max, schema.min) ??
     (room ? topLevelFullNote(room.topLevel, room.maxTopLevel, schema.itemLabel, room.sub) : null);
-  const addUnder = !!room && !room.top && room.sub;
+  // In a header menu each link at the top level takes a new one at the end of its submenu while the menu has room for
+  // another link, whether or not its top level is full (#4084); in another menu, once its top level is full.
+  const addUnder = grouped ? menuRoom(schema, items).sub : !!room && !room.top && room.sub;
   const removeNote = removeLimitNote(items.length, schema.itemLabel, schema.min, schema.max);
   // A fixed-size list gives one reason for both actions.
   const removeNoteShared = removeNote !== null && removeNote === addNote;
@@ -627,31 +671,32 @@ export function ListEditor({
                   reaches an end keeps the focus and says why the move is off. */}
                 {canDrag && (
                   <>
-                    <Tooltip label={i === 0 ? 'Already first' : 'Move up'}>
+                    {/* A top-level link that takes a submenu along is last once its submenu ends the list. */}
+                    <Tooltip label={steps[i].up === null ? 'Already first' : 'Move up'}>
                       <button
                         className="icon-btn sm"
                         aria-label={`Move ${nameOf(it, i)} up`}
                         id={`list-up-${it.id}`}
-                        aria-disabled={i === 0 || undefined}
-                        onClick={() => i > 0 && move(it, i, 'up')}
+                        aria-disabled={steps[i].up === null || undefined}
+                        onClick={() => move(it, i, 'up')}
                       >
                         <ArrowUp />
                       </button>
                     </Tooltip>
-                    <Tooltip label={i === items.length - 1 ? 'Already last' : 'Move down'}>
+                    <Tooltip label={steps[i].down === null ? 'Already last' : 'Move down'}>
                       <button
                         className="icon-btn sm"
                         aria-label={`Move ${nameOf(it, i)} down`}
                         id={`list-down-${it.id}`}
-                        aria-disabled={i === items.length - 1 || undefined}
-                        onClick={() => i < items.length - 1 && move(it, i, 'down')}
+                        aria-disabled={steps[i].down === null || undefined}
+                        onClick={() => move(it, i, 'down')}
                       >
                         <ArrowDown />
                       </button>
                     </Tooltip>
                   </>
                 )}
-                {/* A full top level still takes a link under each link there: at the end of its submenu. */}
+                {/* Each link at the top level takes a link under it, at the end of its submenu, full top level or not. */}
                 {addUnder && underId[i] === null && (
                   <Tooltip label={`Add a ${schema.itemLabel.toLowerCase()} under this one`}>
                     <button
@@ -664,8 +709,14 @@ export function ListEditor({
                         setAsked(ids);
                         let end = i + 1;
                         while (end < items.length && underId[end] !== null) end++;
-                        after.current = { kind: 'added', before: items.map((x) => x.id) };
-                        L({ kind: 'insert', item: { sub: true }, index: end });
+                        const added = { kind: 'added' as const, before: items.map((x) => x.id) };
+                        after.current = added;
+                        const sent = L({ kind: 'insert', item: { sub: true }, index: end, revision: snapshot?.revision });
+                        // Refused (the project moved on), it claims no link added later, by anyone.
+                        void Promise.resolve(sent).then(
+                          (r) => r === null && after.current === added && (after.current = null),
+                          () => undefined
+                        );
                       }}
                     >
                       <Plus />

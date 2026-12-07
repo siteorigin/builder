@@ -3,10 +3,11 @@
 //
 //   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/pages-collections.mjs
 //
-// Drives the real (built) app: a business starter gets three collections through the real apply seam (a blog with
-// categories and its own index description, an events collection whose index has its own design and a long name, and a
-// data-only team list with no pages of its own). Captures are cropped to the rail and sidebar (`panel-*`) or to the
-// block alone (`block-*`, for legibility); `context` is the whole window. Every capture checks its state on screen after
+// Drives the real (built) app: a business starter first gets a lone data-only team list (`*-lists-only`), then, through
+// the same apply seam, three more collections (a blog with categories and its own index description, an events
+// collection whose index has its own design and a long name, and case studies with entry pages but no index). Captures
+// are cropped to the rail and sidebar (`panel-*`) or to the block alone (`block-*`, for legibility); `context` is the
+// whole window. Every capture checks its state on screen after
 // it settles and throws rather than writing a wrong image. Files are named `{state}--{theme}.png`.
 import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
@@ -115,6 +116,19 @@ const events = [
   ['Colour workshop for renters', '2026-12-11'],
   ['Kitchen planning clinic', '2027-01-15']
 ];
+// First a site whose one collection has no pages of its own (a team list): the block at its smallest.
+await apply(
+  [
+    { type: 'collection.create', collectionId: 'team', name: 'Team', pages: { detail: false, archive: false }, hasBody: false },
+    { type: 'entry.create', collectionId: 'team', entryId: 'en_team01', title: 'Hannah Wells', draft: false }
+  ],
+  'Add the team'
+);
+await pause(800);
+await showPages();
+await shot('panel-lists-only', '.pages-collections');
+await shot('block-lists-only', '.pages-collections', LIGHT, { clip: 'block' });
+
 await apply(
   [
     { type: 'collection.create', collectionId: 'posts', name: 'Journal', route: '/journal/' },
@@ -176,8 +190,6 @@ await apply(
       draft: false,
       body: ['A calm flat.']
     },
-    { type: 'collection.create', collectionId: 'team', name: 'Team', pages: { detail: false, archive: false }, hasBody: false },
-    { type: 'entry.create', collectionId: 'team', entryId: 'en_team01', title: 'Hannah Wells', draft: false },
     { type: 'entry.create', collectionId: 'team', entryId: 'en_team02', title: 'Marcus Lee', draft: false }
   ],
   'Add the collections'
@@ -189,19 +201,23 @@ await showPages();
 await shot('panel-rest', '.pages-collections');
 await shot('block-rest', '.pages-collections', BOTH, { clip: 'block' });
 
-// Every index's settings open (any disclosure the block has), the state the remaining captures keep.
-const closed = block.locator('.pages-collection-toggle[aria-expanded="false"]');
-for (let i = 0; i < 10 && (await closed.count()); i++) await closed.first().click();
-await pause(300);
+// An index's settings open (one at a time: opening one closes the other), the Journal's first.
+const openIndex = async (name) => {
+  const toggle = block.getByRole('button', { name: `Index settings of ${name}` });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await pause(300);
+};
+await openIndex('Journal');
 await block.scrollIntoViewIfNeeded();
 await shot('block-settings', '.pages-collections', BOTH, { clip: 'block' });
 // Each open index's whole settings at once, in a window tall enough to hold them: the form's rhythm, top to bottom.
 await win.setViewportSize({ width: 1440, height: 2400 });
 await pause(400);
-for (const [state, id] of [
-  ['form-journal', 'posts'],
-  ['form-events', 'events']
+for (const [state, id, name] of [
+  ['form-journal', 'posts', 'Journal'],
+  ['form-events', 'events', 'Workshops & open studio evenings']
 ]) {
+  await openIndex(name);
   const row = win.locator('.pages-collection', { has: win.locator(`#pages-collection-index-${id}`) });
   await row.scrollIntoViewIfNeeded();
   for (const theme of BOTH) {
@@ -255,6 +271,13 @@ await pause(1500);
 await shot('context-layout-open', '[data-testid="template-strip"]', LIGHT, { clip: 'full' });
 await showPages();
 await shot('block-layout-open', '.pages-collections', BOTH, { clip: 'block' });
+// Folded while the layout is open: the heading still names the collection open on the canvas.
+const groupToggle = win.locator('#pages-collections-head');
+await groupToggle.click();
+await pause(300);
+await shot('block-folded-open', '.pages-group-current', LIGHT, { clip: 'block' });
+await groupToggle.click();
+await pause(300);
 // Back out of the layout.
 await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
 const done = win.locator('[data-testid="template-strip"] button', { hasText: 'Done' });

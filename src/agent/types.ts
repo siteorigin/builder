@@ -27,12 +27,20 @@ export interface ModelCapabilities {
 export type ToolSelection = 'all' | 'intelligent';
 
 /**
- * A picture a tool's result carries for a model that can see it (#3273): a small JPEG of a website inspect_website
- * opened, as base64. Sent beside the result's text, never inside it, and never written to a record of the run.
+ * A picture for a model that can see it, as base64 (#4261): JPEG, or PNG to keep transparency. Never written to a
+ * record of the run.
  */
-export interface ToolImage {
-  mediaType: 'image/jpeg';
+export interface ModelImage {
+  mediaType: 'image/jpeg' | 'image/png';
   data: string;
+}
+
+/**
+ * A picture a tool's result carries for a model that can see it (#3273): a small JPEG of a website inspect_website
+ * opened. Sent beside the result's text, never inside it.
+ */
+export interface ToolImage extends ModelImage {
+  mediaType: 'image/jpeg';
   width: number;
   height: number;
   bytes: number;
@@ -57,7 +65,8 @@ export interface ToolCall {
 }
 
 export type CanonicalItem =
-  | { kind: 'user'; text: string }
+  /** `image`: a picture the message shows beside its text (#4261), for a model that can see it; refused by one that can't. */
+  | { kind: 'user'; text: string; image?: ModelImage }
   | { kind: 'assistant'; text: string; toolCalls: ToolCall[]; providerData?: unknown }
   | { kind: 'tool_result'; callId: string; name: string; content: string; isError?: boolean; image?: ToolImage };
 
@@ -114,6 +123,10 @@ export type ModelEvent =
    * `stalled`: the model stopped answering (no first token, or a long gap in the reply); `malformed`: its replies were
    * not actions the app could use, however it was corrected. Either is the model's, which a stronger tier may not do (#3866).
    */
+  /**
+   * `noVision`: the model can't see the picture the request carried (#4261), so the request was not sent, or a local
+   * server would not take it. Sending the same request again will not help.
+   */
   | {
       type: 'error';
       code: ModelErrorCode;
@@ -125,6 +138,7 @@ export type ModelEvent =
       resetAt?: string;
       stalled?: true;
       malformed?: true;
+      noVision?: true;
     };
 
 /**

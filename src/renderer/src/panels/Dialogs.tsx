@@ -2004,7 +2004,7 @@ export function SwitchPlacementsModal({
                     : 'None of its placements can switch.'}
                 </span>
               </div>
-              <ul className="switch-rows" aria-label={`Placements of ${original.name}`}>
+              <ul className="placement-rows" aria-label={`Placements of ${original.name}`}>
                 {rows.map((r) => {
                   const leaves = r.plan.restyled.length ? `leaves behind ${plural(r.plan.restyled.length, 'setting')}` : '';
                   const kept = r.plan.dropped.length
@@ -2016,7 +2016,7 @@ export function SwitchPlacementsModal({
                   return (
                     <li
                       key={r.key}
-                      className="switch-row"
+                      className="placement-row"
                       data-switch-row={r.key}
                       data-fit={r.refusal ? 'unfit' : r.plan.dropped.length ? 'lose' : 'keep'}
                     >
@@ -2028,10 +2028,10 @@ export function SwitchPlacementsModal({
                           aria-describedby={`${id}-${r.key}`}
                           onChange={(e) => toggle(r, e.target.checked)}
                         />
-                        <span className="switch-row-text">
-                          <span className="switch-row-where">{r.where}</span>
-                          {r.name !== original.name && <span className="switch-row-name">{r.name}</span>}
-                          <span id={`${id}-${r.key}`} className="switch-row-fit">
+                        <span className="placement-row-text">
+                          <span className="placement-row-where">{r.where}</span>
+                          {r.name !== original.name && <span className="placement-row-name">{r.name}</span>}
+                          <span id={`${id}-${r.key}`} className="placement-row-fit">
                             {fit}
                           </span>
                         </span>

@@ -65,7 +65,9 @@ export default defineConfig({
           'compile-worker': resolve('src/main/compile-worker.ts'),
           'posts-import-worker': resolve('src/main/posts-import/worker.ts'),
           'source-sync-worker': resolve('src/main/sources/worker.ts'),
-          'git-worker': resolve('src/main/git/worker.ts')
+          'git-worker': resolve('src/main/git/worker.ts'),
+          // The main process's task threads (src/main/thread-pool.ts); each task is a chunk of its own, loaded on use.
+          'thread-worker': resolve('src/main/thread-worker.ts')
         },
         // Not minified, so its JSDoc comments would stay in the script the main process holds: they are left out.
         output: {

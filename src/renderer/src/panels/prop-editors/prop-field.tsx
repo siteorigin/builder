@@ -52,6 +52,7 @@ function PropFieldBody({
   pickOnly,
   fill,
   order,
+  submenus,
   refused,
   setProps,
   copyOnly,
@@ -108,6 +109,8 @@ function PropFieldBody({
   fill?: ListFill;
   /** For a list: its order, when that is chosen elsewhere. */
   order?: ListOrder;
+  /** For a header menu's list: its host moves a link with its submenu and adds a link into one (see ListEditor). */
+  submenus?: boolean;
   /**
    * Why the last edit of the property, one field of an object (`field`) or one field of a list item (`itemId` and
    * `field`) was refused, said at that field in place of an error toast (see claimRefusals).
@@ -153,6 +156,7 @@ function PropFieldBody({
           pickOnly={pickOnly}
           fill={fill}
           order={order}
+          submenus={submenus}
           refused={refused}
           error={refused?.({}) ?? missingNote(schema, value)}
         />

@@ -1,15 +1,14 @@
 /**
  * Theme content as the editor offers it (catalogue/content.ts): page layouts in Add page, patterns in Insert, style
  * variations in Site styles. The site's own theme comes first; any other installed theme's content can be placed too,
- * its components installed from that theme. A layout or pattern that shows sample pictures has them imported into
- * the project's library first (importThemeSamples), so the content shows them as it is placed.
+ * its components installed from that theme. A layout or pattern that shows sample pictures adds them to the project's
+ * library in the same change as the content (the main process's LibraryCoordinator.saveWithSamples), so the content
+ * shows them as it is placed and one Undo takes them back together.
  */
 import type { ProjectState } from '@shared/types';
-import type { BuilderApi } from '@shared/api';
 import type { ThemePack } from '@catalogue/pack';
 import type { PageLayout, Pattern, PackTree } from '@catalogue/content';
 import { findTheme, listThemes } from '@catalogue/index';
-import { contentMedia } from '@engine/theme-content';
 
 /** One theme's content of a kind, with the theme it comes from. */
 export interface ThemeOffer<T> {
@@ -43,35 +42,6 @@ export const offerKey = (packId: string, id: string) => `${packId}/${id}`;
 export function parseOfferKey(key: string): { packId: string; id: string } | null {
   const at = key.indexOf('/');
   return at > 0 ? { packId: key.slice(0, at), id: key.slice(at + 1) } : null;
-}
-
-type SampleApi = Pick<BuilderApi['project'], 'importThemeSamples'>;
-
-/**
- * Import the sample pictures `tree` shows into the project's library before it is placed. Answers with a reason when
- * they could not be imported; the content is then placed without them (its pictures left empty), never refused.
- */
-export async function prepareSamples(
-  project: SampleApi,
-  pack: ThemePack,
-  tree: PackTree
-): Promise<{ problem: string | null; revision?: { from: number; to: number } }> {
-  const ids = contentMedia(tree);
-  if (!ids.length) return { problem: null };
-  try {
-    const r = await project.importThemeSamples(pack.id, ids);
-    return r.ok ? { problem: null, revision: r.revision } : { problem: r.message };
-  } catch (e) {
-    return { problem: (e as Error).message || 'The sample pictures could not be added.' };
-  }
-}
-
-/**
- * The revision to send an edit worked out at `base` against, once prepareSamples ran: the pictures' own commit moved
- * the project on, which says nothing about whether what the edit was worked out from has changed.
- */
-export function afterSamples(base: number | undefined, revision?: { from: number; to: number }): number | undefined {
-  return base !== undefined && revision && revision.from === base ? revision.to : base;
 }
 
 /** The names of the sections a layout or pattern places, in order, as Insert names the components. */

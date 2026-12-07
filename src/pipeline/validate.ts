@@ -1722,7 +1722,8 @@ function unfilledImageDiagnostics(state: ProjectState, keep: Keeper): Diagnostic
           message: `${t.label}: ${what} with no picture chosen, so visitors see an empty placeholder box. Choose a picture for it, or remove it.`,
           owner: t.owner,
           nodeId: img.nodeId,
-          site: img.site
+          site: img.site,
+          ...withField(img.field)
         };
       })
     )

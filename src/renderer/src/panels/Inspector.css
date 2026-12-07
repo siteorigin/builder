@@ -17,25 +17,6 @@
     flex-direction: column;
     gap: 6px;
   }
-  .insp-jump {
-    display: flex;
-    gap: 4px;
-    margin-top: 2px;
-  }
-  .insp-jump button {
-    height: 24px;
-    padding: 0 8px;
-    border: 0;
-    border-radius: 99px;
-    background: var(--active);
-    color: var(--text-2);
-    font-size: 12px;
-    font-weight: 500;
-  }
-  .insp-jump button:hover {
-    background: var(--accent-soft);
-    color: var(--accent-text);
-  }
   .insp-title {
     display: flex;
     align-items: center;
@@ -50,15 +31,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  /* Scope notes say who a change affects. Each scope has its own hue, icon and words. */
-  .insp-jump button {
-    background: transparent;
-    color: var(--accent-text);
-    padding: 0 6px;
-  }
-  .insp-jump button:hover {
-    background: var(--accent-soft);
   }
 
   /* ---------- Inspector: selection header and content (scoped to .insp, the Inspector tab's body) ----------
@@ -160,6 +132,7 @@
   .insp-actions:has(> .icon-btn:last-child) {
     margin-right: -4px;
   }
+  /* Scope notes say who a change affects. Each scope has its own hue, icon and words. */
   .insp-scope {
     display: flex;
     align-items: flex-start;
@@ -2190,11 +2163,21 @@
   }
   .action-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
   }
   .action-grid .btn {
     justify-content: flex-start;
+    min-width: 0;
+    height: auto;
+    min-height: 28px;
+    padding-block: 4px;
+    white-space: normal;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .action-grid .btn svg {
+    flex: none;
   }
   .empty-insp {
     padding: 40px 24px;

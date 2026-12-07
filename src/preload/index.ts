@@ -187,7 +187,6 @@ const api: BuilderApi = {
     addLibraryFont: invoke('project:addLibraryFont'),
     fontLibraryPreview: invoke('project:fontLibraryPreview'),
     fontsourceFamilies: invoke('project:fontsourceFamilies'),
-    importThemeSamples: invoke('project:importThemeSamples'),
     testSource: invoke('project:testSource'),
     saveSource: invoke('project:saveSource'),
     syncSource: invoke('project:syncSource'),

@@ -89,6 +89,7 @@ import { openEditorDestination } from '../lib/open-destination';
 import { PostReadStatus } from './PostReadStatus';
 import {
   healthDiagnostics,
+  splitWarnings,
   sampleGroups,
   statusTallies,
   sampleInventory,
@@ -135,6 +136,8 @@ import {
   seoReadiness,
   seoSeverityChoices,
   SEO_PILLAR_NAMES,
+  sharedRuns,
+  sharedValue,
   type SeoAuditResult,
   type SeoPillarFilter,
   type SeoSeverityFilter
@@ -219,8 +222,12 @@ function useHealthAnnouncement(quietConflicts: () => boolean, quietSamples?: (co
         conflicts +
         (broken ? 1 : 0) +
         (s.snapshot?.saveFailure ? 1 : 0),
-      (tallies ? tallies.warnings : d.filter((x) => x.severity === 'warning' && !isSampleFinding(x)).length) +
-        (s.snapshot?.cloudCopies?.length ?? 0),
+      (tallies
+        ? tallies.warnings
+        : splitWarnings(
+            d.filter((x) => !isSampleFinding(x)),
+            s.snapshot
+          ).warnings.length) + (s.snapshot?.cloudCopies?.length ?? 0),
       conflicts,
       phase,
       d.filter(isSampleFinding).length,
@@ -1135,30 +1142,6 @@ function SeoRow({ finding: f, state }: { finding: SeoFinding; state: ProjectStat
   );
 }
 
-/** What a "same description as" finding says: whose, which field, and the words they share. Null for any other finding. */
-function sharedValue(f: SeoFinding): { name: string; what: string; value: string } | null {
-  if (!f.code.endsWith('_DUPLICATE')) return null;
-  const m = /^(.+?) has the same (.+?) as .+?: “(.*)”\.?$/su.exec(f.message);
-  return m ? { name: m[1], what: m[2], value: m[3] } : null;
-}
-
-/** A pillar's findings in order, the pages sharing one description (or title) collected into one run. */
-function sharedRuns(findings: SeoFinding[]): SeoFinding[][] {
-  const runs: SeoFinding[][] = [];
-  const byValue = new Map<string, SeoFinding[]>();
-  for (const f of findings) {
-    const v = sharedValue(f);
-    const key = v && `${f.code}\n${v.value}`;
-    const run = key ? byValue.get(key) : undefined;
-    if (run) run.push(f);
-    else {
-      runs.push([f]);
-      if (key) byValue.set(key, runs[runs.length - 1]);
-    }
-  }
-  return runs;
-}
-
 /**
  * Pages that share one description: one item, said once with the words they share, and each page's way to its own
  * fix below it. The audit still counts one finding per page, since each page is fixed on its own.
@@ -1938,7 +1921,9 @@ export function HealthModal() {
   // with what it sets apart as review before publishing counted here too.
   const listedDiagnostics = diagnostics.filter((d) => d.code !== 'CONFLICT' && !isSampleFinding(d));
   const errors = listedDiagnostics.filter((d) => d.severity === 'error');
-  const warnings = listedDiagnostics.filter((d) => d.severity === 'warning');
+  // What the status bar sets apart as review before publishing (#3763, #4080) is its own group here, not warnings, so the
+  // warning count and headline are the status bar's.
+  const { warnings, review: reviewItems } = splitWarnings(listedDiagnostics, snap);
   // Cloud drives' conflict copies (#3836), each a choice, listed with the warnings and counted with them.
   const copies = snap.cloudCopies ?? [];
   const warned = warnings.length + copies.length;
@@ -1966,13 +1951,14 @@ export function HealthModal() {
   const seoLine = seoDue.length ? ` Search & AI readiness has ${seoCountsText(seoDue)} worth fixing before you publish.` : '';
   // So is the sample content the website still shows, which is the author's to replace or keep rather than a fault.
   const sampleLine = samples.length ? ` The website still shows ${plural(samples.length, 'sample item')} to replace or keep.` : '';
+  const reviewLine = reviewItems.length ? ` ${plural(reviewItems.length, 'item')} to review before you publish.` : '';
   const headline = problems
     ? `${plural(problems, 'problem')}${warned ? ` and ${plural(warned, 'warning')}` : ''}`
     : warned
       ? plural(warned, 'warning')
       : starting
         ? 'No problems so far'
-        : seoDue.length || samples.length
+        : seoDue.length || samples.length || reviewItems.length
           ? 'No problems in the project'
           : 'No problems found';
   const guidance = problems
@@ -1988,11 +1974,11 @@ export function HealthModal() {
       : starting
         ? 'The preview is still starting. This list updates once it’s running.'
         : phase === 'unavailable'
-          ? `Nothing in the project needs fixing, but the preview can’t run here: ${runtime.state === 'unavailable' ? runtime.message : ''}${seoLine}${sampleLine}`
+          ? `Nothing in the project needs fixing, but the preview can’t run here: ${runtime.state === 'unavailable' ? runtime.message : ''}${seoLine}${sampleLine}${reviewLine}`
           : phase === 'stopped'
-            ? `Nothing in the project needs fixing. The preview is paused; it starts again when you edit a page.${seoLine}${sampleLine}`
-            : seoLine || sampleLine
-              ? `Every page, component and style in this project checks out.${seoLine}${sampleLine}`
+            ? `Nothing in the project needs fixing. The preview is paused; it starts again when you edit a page.${seoLine}${sampleLine}${reviewLine}`
+            : seoLine || sampleLine || reviewLine
+              ? `Every page, component and style in this project checks out.${seoLine}${sampleLine}${reviewLine}`
               : updates.length || saved.length
                 ? `Nothing needs fixing. Everything below is optional${notes.length ? ', or for your information' : ''}.`
                 : notes.length
@@ -2002,6 +1988,7 @@ export function HealthModal() {
   const jumps = [
     { key: 'problems', label: 'Problems', count: problems, tone: 'danger' },
     { key: 'warnings', label: 'Warnings', count: warned, tone: 'warn' },
+    { key: 'review', label: 'Review before publishing', count: reviewItems.length, tone: 'quiet' },
     { key: 'notes', label: 'Notes', count: notes.length, tone: 'quiet' },
     // What needs fixing is counted while there is any; the notes are counted only when they are all there is.
     { key: 'seo', label: 'Search & AI', count: seoDue.length || seoFindings.length, tone: seoDue.length ? 'warn' : 'quiet' },
@@ -2244,7 +2231,7 @@ export function HealthModal() {
       title="Project health"
       icon={<Stethoscope />}
       onClose={() => close()}
-      wide={problems + warned + notes.length + samples.length + updates.length + saved.length + seoFindings.length > 0}
+      wide={problems + warned + reviewItems.length + notes.length + samples.length + updates.length + saved.length + seoFindings.length > 0}
       footer={
         <>
           {/* Untimed: the last keep of sample content can be taken back until the next one, here or after reopening. */}
@@ -2301,7 +2288,7 @@ export function HealthModal() {
                 {status && ` ${status}`}
               </span>
             </p>
-            {(jumps.length > 1 || jumps[0]?.key === 'seo' || jumps[0]?.key === 'samples') && (
+            {(jumps.length > 1 || jumps[0]?.key === 'seo' || jumps[0]?.key === 'samples' || jumps[0]?.key === 'review') && (
               <div className="health-jumps" role="group" aria-label="Go to">
                 {jumps.map((j) => (
                   <button key={j.key} className={`health-jump ${j.tone}`} onClick={() => jumpTo(j.key)}>
@@ -2460,6 +2447,11 @@ export function HealthModal() {
                 </ul>
               </li>
             )}
+          </HealthGroup>
+        )}
+        {reviewItems.length > 0 && (
+          <HealthGroup title="Review before publishing" count={reviewItems.length} tone="quiet" anchor="review">
+            {diagnosticRows(reviewItems, 'r')}
           </HealthGroup>
         )}
         {notes.length > 0 && (

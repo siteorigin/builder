@@ -8,6 +8,7 @@ import {
   listEditLabel,
   moveAnnouncement,
   moveFocusTarget,
+  moveStep,
   removeLimitNote,
   topLevelCountLabel,
   topLevelCountText,
@@ -72,21 +73,33 @@ describe('list capacity', () => {
 });
 
 describe('focus after a move', () => {
+  const five = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id }));
+  const again = (direction: 'up' | 'down', at: number, list: ReadonlyArray<{ id: string }> = five) =>
+    moveFocusTarget(direction, moveStep(list, false, at, direction));
   it('stays on the button while it still works', () => {
-    expect(moveFocusTarget('up', 2, 5)).toBe('up');
-    expect(moveFocusTarget('down', 2, 5)).toBe('down');
-    expect(moveFocusTarget('up', 1, 5)).toBe('up');
-    expect(moveFocusTarget('down', 3, 5)).toBe('down');
+    expect(again('up', 2)).toBe('up');
+    expect(again('down', 2)).toBe('down');
+    expect(again('up', 1)).toBe('up');
+    expect(again('down', 3)).toBe('down');
   });
   it('goes to the disclosure at either boundary, in either direction', () => {
-    expect(moveFocusTarget('up', 0, 5)).toBe('head');
-    expect(moveFocusTarget('down', 4, 5)).toBe('head');
-    expect(moveFocusTarget('up', 0, 2)).toBe('head');
-    expect(moveFocusTarget('down', 1, 2)).toBe('head');
+    expect(again('up', 0)).toBe('head');
+    expect(again('down', 4)).toBe('head');
+    expect(again('up', 0, five.slice(0, 2))).toBe('head');
+    expect(again('down', 1, five.slice(0, 2))).toBe('head');
   });
-  it('announces the new position', () => {
+  it('goes to the disclosure once a menu link’s submenu ends the list (#4084)', () => {
+    const menu = [{ id: 'A' }, { id: 'B' }, { id: 'b1', sub: true }];
+    expect(moveFocusTarget('down', moveStep(menu, true, 1, 'down'))).toBe('head');
+    expect(moveFocusTarget('up', moveStep(menu, true, 0, 'up'))).toBe('head');
+    expect(moveFocusTarget('up', moveStep(menu, true, 1, 'up'))).toBe('up');
+    expect(moveFocusTarget('down', moveStep(menu, true, 0, 'down'))).toBe('down');
+  });
+  it('announces the new position, and the links that went with it', () => {
     expect(moveAnnouncement('Materials & colour', 0, 4)).toBe('Materials & colour moved to position 1 of 4');
     expect(moveAnnouncement('Planning', 2, 4)).toBe('Planning moved to position 3 of 4');
+    expect(moveAnnouncement('Services', 1, 9, 1, 'Link')).toBe('Services moved to position 2 of 9, with the link under it');
+    expect(moveAnnouncement('Services', 1, 9, 3, 'Link')).toBe('Services moved to position 2 of 9, with the 3 links under it');
   });
 });
 
@@ -143,6 +156,15 @@ describe('History and Undo wording for a list edit', () => {
     expect(label({ kind: 'insert', item: { title: 'About' } })).toBe('Add “About” to Cards (Services on Home)');
     expect(label({ kind: 'move', itemId: 'i1', index: 2 })).toBe('Move “Planning & layout” from 1 to 3 in Cards (Services on Home)');
     expect(label({ kind: 'move', itemId: 'i1', index: 99 })).toContain('from 1 to 3 in Cards');
+  });
+
+  it('names the rows a move took along (#4084)', () => {
+    expect(label({ kind: 'move', itemId: 'i1', index: 1, with: ['i2'] })).toBe(
+      'Move “Planning & layout” and the card under it from 1 to 2 in Cards (Services on Home)'
+    );
+    expect(label({ kind: 'move', itemId: 'i1', index: 0, with: ['i2', 'i3'] })).toBe(
+      'Move “Planning & layout” and the 2 cards under it in Cards (Services on Home)'
+    );
   });
 
   it('tells an add from a remove, a move and a field edit made close together', () => {

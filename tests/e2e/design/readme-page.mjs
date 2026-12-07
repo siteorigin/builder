@@ -6,7 +6,7 @@
 //
 // Writes `readme-full--{theme}.png` (the whole page) and `readme-{n}--{theme}.png` (one screen at a time, 1280x900,
 // the way a visitor scrolls it). Images load from the working tree, so retaken screenshots show before they are
-// committed. Mermaid diagrams stay as code, because GitHub draws them in the browser.
+// committed. Mermaid diagrams are drawn in the page with Mermaid itself, as GitHub draws them in the browser.
 import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -40,9 +40,22 @@ const page = `<!doctype html><html><head><meta charset="utf-8"><base href="${pat
 <style>${css}
 body { margin: 0; background: var(--bgColor-default, #fff); }
 @media (prefers-color-scheme: dark) { body { background: #0d1117; } }
+section[data-type="mermaid"] { margin-bottom: 16px; text-align: center; }
 .frame { box-sizing: border-box; width: 1012px; margin: 24px auto; padding: 32px; border: 1px solid #d1d9e0; border-radius: 6px; }
 @media (prefers-color-scheme: dark) { .frame { border-color: #3d444d; } }
-</style></head><body><div class="frame"><article class="markdown-body">${html}</article></div></body></html>`;
+</style></head><body><div class="frame"><article class="markdown-body">${html}</article></div>
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+  for (const section of document.querySelectorAll('section[data-type="mermaid"]')) {
+    const pre = document.createElement('pre');
+    pre.className = 'mermaid';
+    pre.textContent = section.querySelector('[data-plain]').getAttribute('data-plain');
+    section.replaceChildren(pre);
+  }
+  mermaid.initialize({ startOnLoad: false, theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'default' });
+  await mermaid.run();
+  document.body.dataset.mermaid = 'drawn';
+</script></body></html>`;
 const file = join(OUT, 'readme.html');
 writeFileSync(file, page);
 
@@ -52,6 +65,7 @@ for (const theme of ['light', 'dark']) {
   const tab = await ctx.newPage();
   await tab.goto(pathToFileURL(file).href);
   await tab.waitForLoadState('networkidle');
+  if (html.includes('data-type="mermaid"')) await tab.waitForSelector('body[data-mermaid="drawn"]', { timeout: 30000 });
   const broken = await tab.evaluate(() =>
     [...document.images].filter((i) => !i.complete || i.naturalWidth === 0).map((i) => i.getAttribute('src'))
   );

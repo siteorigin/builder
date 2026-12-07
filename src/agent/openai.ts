@@ -12,7 +12,7 @@ import type {
 import { checkFailure, classifyHttpError, classifyProviderCode, errorCodes, systemParts, withoutEnv } from './types';
 import type { ProviderTestResult } from '@shared/api';
 import { wireSchema } from './wire-schema';
-import { modelInfo, modelSees } from './models';
+import { modelInfo, modelSees, noVisionMessage } from './models';
 
 /** Smallest output budget the Responses API accepts; used by the connection ping. */
 const PING_TOKENS = 16;
@@ -82,7 +82,19 @@ export class OpenAIAdapter implements AgentModelAdapter {
     const sees = modelSees('openai', req.model);
     const input: unknown[] = [];
     for (const it of req.items) {
-      if (it.kind === 'user') input.push({ role: 'user', content: it.text });
+      if (it.kind === 'user')
+        // A picture the message shows (#4261) follows its text, as OpenAI's own examples send one; streamTurn refuses one
+        // this model can't see.
+        input.push({
+          role: 'user',
+          content:
+            it.image && sees
+              ? [
+                  { type: 'input_text', text: it.text },
+                  { type: 'input_image', image_url: `data:${it.image.mediaType};base64,${it.image.data}`, detail: 'auto' }
+                ]
+              : it.text
+        });
       else if (it.kind === 'assistant') {
         if (Array.isArray(it.providerData)) {
           // Without encrypted content a reasoning item cannot be replayed statelessly, so it is left out.
@@ -165,6 +177,11 @@ export class OpenAIAdapter implements AgentModelAdapter {
   }
 
   async *streamTurn(req: CanonicalModelRequest, signal: AbortSignal, note?: (n: AdapterNote) => void): AsyncIterable<ModelEvent> {
+    // A picture the message shows is refused, never sent as its text alone, to a model the app can't tell sees it (#4261).
+    if (req.items.some((it) => it.kind === 'user' && it.image) && !modelSees('openai', req.model)) {
+      yield { type: 'error', code: 'invalid_request', message: noVisionMessage('openai', req.model), noVision: true };
+      return;
+    }
     let stream: AsyncIterable<unknown> | undefined;
     for (let attempt = 0; !stream; attempt++) {
       const params = this.params(req);

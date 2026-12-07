@@ -157,7 +157,7 @@ await setSerp('desktop', true);
 await shot('new-search-dark-results', `${view} .serp-page[data-serp-theme="dark"]`);
 await setSerp('desktop', false);
 // The narrower window, where the settings go under the previews.
-await shot('new-search-narrow', `${view} .serp-page`, { width: 1440 });
+await shot('new-search-narrow', `${view} .serp-page`, { width: 1200 });
 await choose('Link preview');
 await shot('new-link', `${view} .share-preview`);
 await choose('Structured data');

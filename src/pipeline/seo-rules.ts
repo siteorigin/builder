@@ -9,7 +9,7 @@
  * product or event is judged on the facts its structured data needs.
  */
 import type { EditorDestination } from '@shared/api';
-import type { EffectiveSeo, SeoFinding, SeoPillar } from '@shared/seo';
+import type { ArchiveSeo, EffectiveSeo, SeoFinding, SeoPillar } from '@shared/seo';
 import { checkCanonicalUrl, seoText, siteNoindex } from '@shared/seo';
 import { lengthStatus, rangeFor, serpLength } from '@shared/serp';
 import type { Collection, EntryDoc, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
@@ -30,7 +30,7 @@ import {
   type CrawlerRules
 } from '@shared/crawler-policy';
 import { pagesShowing, SHELL_PARTS } from '@shared/page-shell';
-import { pageLanguage } from '@shared/languages';
+import { isHomeVersion, pageLanguage } from '@shared/languages';
 import { pageShell } from '@engine/tree';
 import { searchPageRoute } from '@generator/structured-data';
 import { ownSiteAddress, redirectKey, websiteShowsText, type SiteLink } from '@generator/checks';
@@ -251,6 +251,94 @@ export function seoDuplicateKey(d: Pick<EffectiveSeo, 'language' | 'title' | 'de
   return value ? `${d.language.toLowerCase()}\n${value.toLowerCase()}` : '';
 }
 
+/** A document as the description rule weighs it (descriptionRepeats). */
+export interface DescriptionCandidate {
+  /** Tells documents apart: none repeats itself. */
+  id: string;
+  /** What its description shares with others' (seoDuplicateKey); empty when it has none. */
+  key: string;
+  /** It shows the site's description, having none of its own. */
+  borrowed: boolean;
+  /** It is Home, or Home in another language, showing the site's description: the words Home is described by. */
+  home: boolean;
+}
+
+/** A page, an entry or a collection's index as the description rule weighs it. */
+export function descriptionCandidate(
+  state: ProjectState,
+  id: string,
+  d: Pick<EffectiveSeo, 'language' | 'title' | 'description' | 'descriptionSource'> & { subject: (EffectiveSeo | ArchiveSeo)['subject'] }
+): DescriptionCandidate {
+  const borrowed = d.descriptionSource === 'site';
+  return {
+    id,
+    key: seoDuplicateKey(d, 'description'),
+    borrowed,
+    home: borrowed && d.subject.kind === 'page' && isHomeVersion(state, d.subject.pageId)
+  };
+}
+
+/**
+ * Which of the listed documents a document's description repeats (#4212), for the audit and the SEO view to judge
+ * alike. The site's description is the one Home is described by: Home showing it repeats nothing. Any other document
+ * showing it has no words of its own, and repeats every listed document with the same words, Home included: it is the
+ * one to fix. Words written for a document repeat the words written for another, and what Home shows, but never a
+ * document left to the site's description: that one is at fault, not the words it happens to match. Asked of a
+ * document search engines can't list (a draft), it says what that document would repeat once listed.
+ */
+export function descriptionRepeats(listed: readonly DescriptionCandidate[]): (d: DescriptionCandidate) => DescriptionCandidate[] {
+  const all = new Map<string, DescriptionCandidate[]>();
+  const standing = new Map<string, DescriptionCandidate[]>();
+  const add = (groups: Map<string, DescriptionCandidate[]>, d: DescriptionCandidate) => {
+    const group = groups.get(d.key);
+    if (group) group.push(d);
+    else groups.set(d.key, [d]);
+  };
+  for (const d of listed) {
+    if (!d.key) continue;
+    add(all, d);
+    if (!d.borrowed || d.home) add(standing, d);
+  }
+  return (d) => (!d.key || d.home ? [] : ((d.borrowed ? all : standing).get(d.key) ?? []).filter((p) => p.id !== d.id));
+}
+
+/**
+ * The first page of each collection's index the website publishes and search engines may list: what the index says of
+ * itself, as the SEO view lists it, judged on its description beside the pages and entries. Its later pages say the
+ * same, and a term's archive never shows the site's description.
+ */
+export function listedIndexes(state: ProjectState): ArchiveSeo[] {
+  return archivePages(publishedState(state))
+    .filter((p) => p.page === 1 && p.term === undefined)
+    .map((p) => archiveMetadata(state, p))
+    .filter((m) => m.visibility.website && m.visibility.indexable);
+}
+
+/** How the audit tells a page, an entry and a collection's index apart, as the SEO view does (seoSubjectKey). */
+export const seoDocumentId = (subject: (EffectiveSeo | ArchiveSeo)['subject']): string =>
+  subject.kind === 'page'
+    ? `page:${subject.pageId}`
+    : subject.kind === 'entry'
+      ? `entry:${subject.collectionId}:${subject.entryId}`
+      : `archive:${subject.collectionId}${subject.term ? `:${subject.term.taxonomy}:${subject.term.id}` : ''}`;
+
+/** A collection's index as a finding names it: “Posts” (index). */
+const namedIndex = (state: ProjectState, collectionId: string) =>
+  `“${seoText(state.collections[collectionId]?.settings.name) || collectionId}” (index)`;
+
+/** "1 other page", "2 other pages": how many documents show the words a finding quotes, whether written or borrowed. */
+const otherPages = (n: number) => (n === 1 ? '1 other page' : `${n} other pages`);
+
+/** Quoted words that end a sentence: one full stop, never a second after the closing quote. */
+const quotedEnd = (value: string) => `“${value}”${/[.!?…]$/.test(value) ? '' : '.'}`;
+
+const REPEATED_DESCRIPTION =
+  'Search engines tell pages apart by their descriptions; pages that share one compete with each other, and the wrong one may be shown.';
+const INHERITED_DESCRIPTION =
+  'Search engines tell pages apart by their descriptions. A page with none of its own shows the site’s, so it competes with every other page showing the same words, and the wrong one may be shown. Write one of its own.';
+/** Where an index's description is written, said after why it matters: it has no field to lead to from here. */
+const INDEX_DESCRIPTION_AT = ' An index’s description is written in the SEO view: choose the index in its list.';
+
 /** Missing, repeated and too short or too long titles or descriptions, on the documents search engines may list. */
 function textRule(id: string, field: 'title' | 'description'): SeoAuditRule {
   const what = field === 'title' ? 'browser title' : 'description';
@@ -261,11 +349,44 @@ function textRule(id: string, field: 'title' | 'description'): SeoAuditRule {
     check({ state, documents }) {
       const out: SeoFinding[] = [];
       const listed = documents.filter((d) => d.visibility.indexable);
+      // Titles: every document sharing one repeats the others.
       const groups = new Map<string, EffectiveSeo[]>();
-      for (const d of listed) {
-        const key = seoDuplicateKey(d, field);
-        if (key) groups.set(key, [...(groups.get(key) ?? []), d]);
-      }
+      if (field === 'title')
+        for (const d of listed) {
+          const key = seoDuplicateKey(d, field);
+          if (key) groups.set(key, [...(groups.get(key) ?? []), d]);
+        }
+      // Descriptions: as descriptionRepeats judges them, the collections' indexes among them.
+      const indexes = field === 'description' ? listedIndexes(state) : [];
+      const weighed = (field === 'description' ? [...listed, ...indexes] : []).map((d) => ({
+        d,
+        c: descriptionCandidate(state, seoDocumentId(d.subject), d)
+      }));
+      const candidateOf = new Map<EffectiveSeo | ArchiveSeo, DescriptionCandidate>(weighed.map(({ d, c }) => [d, c]));
+      const byId = new Map(weighed.map(({ d, c }) => [c.id, d]));
+      const repeats = descriptionRepeats(weighed.map(({ c }) => c));
+      const nameOf = (d: EffectiveSeo | ArchiveSeo) =>
+        d.subject.kind === 'archive' ? namedIndex(state, d.subject.collectionId) : named(state, d as EffectiveSeo);
+      /** What a document's or an index's description repeats, said as a finding still to be placed; null when nothing. */
+      const repeated = (d: EffectiveSeo | ArchiveSeo, value: string, index: boolean) => {
+        const c = candidateOf.get(d)!;
+        const peers = repeats(c);
+        if (!peers.length) return null;
+        const at = index ? INDEX_DESCRIPTION_AT : '';
+        return c.borrowed
+          ? {
+              severity: 'warning' as const,
+              code: 'SEO_DESCRIPTION_INHERITED',
+              message: `${nameOf(d)} has no description of its own, so it shows the site’s, the same words as ${otherPages(peers.length)}: ${quotedEnd(value)}`,
+              explanation: INHERITED_DESCRIPTION + at
+            }
+          : {
+              severity: 'warning' as const,
+              code: 'SEO_DESCRIPTION_DUPLICATE',
+              message: `${nameOf(d)} has the same description as ${nameOf(byId.get(peers[0].id)!)}${peers.length > 1 ? ` and ${peers.length - 1} more` : ''}: ${quotedEnd(value)}`,
+              explanation: REPEATED_DESCRIPTION + at
+            };
+      };
       for (const d of listed) {
         const value = seoText(d[field]);
         const where = { owner: ownerOf(d), site: field, ...fieldFix(state, d, field) };
@@ -284,18 +405,23 @@ function textRule(id: string, field: 'title' | 'description'): SeoAuditRule {
           );
           continue;
         }
-        const peers = groups.get(seoDuplicateKey(d, field))!;
-        if (peers.length > 1) {
-          const other = peers.find((p) => p !== d)!;
-          out.push(
-            finding('content', {
-              severity: 'warning',
-              code: `${CODE}_DUPLICATE`,
-              message: `${named(state, d)} has the same ${what} as ${named(state, other)}${peers.length > 2 ? ` and ${peers.length - 2} more` : ''}: “${value}”${/[.!?…]$/.test(value) ? '' : '.'}`,
-              explanation: `Search engines tell pages apart by their ${what}s; pages that share one compete with each other, and the wrong one may be shown.`,
-              ...where
-            })
-          );
+        if (field === 'description') {
+          const f = repeated(d, value, false);
+          if (f) out.push(finding('content', { ...f, ...where }));
+        } else {
+          const peers = groups.get(seoDuplicateKey(d, field))!;
+          if (peers.length > 1) {
+            const other = peers.find((p) => p !== d)!;
+            out.push(
+              finding('content', {
+                severity: 'warning',
+                code: `${CODE}_DUPLICATE`,
+                message: `${named(state, d)} has the same ${what} as ${named(state, other)}${peers.length > 2 ? ` and ${peers.length - 2} more` : ''}: ${quotedEnd(value)}`,
+                explanation: `Search engines tell pages apart by their ${what}s; pages that share one compete with each other, and the wrong one may be shown.`,
+                ...where
+              })
+            );
+          }
         }
         const length = serpLength(value);
         const status = lengthStatus(range, length);
@@ -314,6 +440,23 @@ function textRule(id: string, field: 'title' | 'description'): SeoAuditRule {
             })
           );
         }
+      }
+      // A collection's index is judged on whether its description repeats another's, as a page is; its length and its
+      // title are the SEO view's to say.
+      for (const index of indexes) {
+        const value = seoText(index.description);
+        const { collectionId } = index.subject;
+        const f = value ? repeated(index, value, true) : null;
+        if (f)
+          out.push(
+            finding('content', {
+              ...f,
+              owner: { kind: 'collection', id: collectionId },
+              site: 'description',
+              // The AI writes an index's description (update_archive_seo), except a synced collection's.
+              aiFixable: !isSyncedCollection(state.collections[collectionId]?.settings)
+            })
+          );
       }
       return out;
     }

@@ -12,6 +12,7 @@
 // Anthropic's addresses itself (Connect's check), with the local server's tests answered by a fixture there too, so
 // nothing is sent to a provider. The local model server is a fixture on loopback.
 import { _electron as electron } from 'playwright';
+import { openAppSettings } from '../harness.mjs';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -189,9 +190,15 @@ async function closeSettings() {
   await win.locator('.modal').waitFor({ state: 'detached' });
   await pause(150);
 }
+/** Open a provider's setup in the providers list, unless it is already open. */
 async function chooseProvider(name) {
-  await button(name).click();
+  const toggle = win
+    .locator('.modal .settings-provider-toggle')
+    .filter({ has: win.locator('.settings-provider-name', { hasText: new RegExp(`^\\s*${name}\\s*$`) }) })
+    .first();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
   await pause(450);
+  await toggle.scrollIntoViewIfNeeded();
 }
 /** Type an address and commit it, as pressing Enter in the field does. */
 async function typeServer(url) {
@@ -203,6 +210,14 @@ async function typeServer(url) {
 // ---- General ----
 await openSettings();
 await shot('general', '.modal [role="switch"]');
+
+// ---- Themes ----
+await tab('Themes').click();
+await win.locator('.modal .my-theme').first().waitFor();
+await pause(400);
+await shot('themes', '.modal .my-theme');
+await tab('General').click();
+await pause(250);
 // Always at least one real Tab press: focus placed when a click opened the dialog does not show a ring.
 for (let i = 0; i < 12; i++) {
   await win.keyboard.press('Tab');
@@ -266,6 +281,22 @@ await win.locator('.modal button', { hasText: 'Remove' }).first().waitFor({ time
 await statusSays('Connected to OpenAI');
 await shot('openai-saved', '.settings-key-saved');
 
+// The default model, automatic routing and the frontier model it may escalate to, from the top of the section.
+await win.locator('.modal .settings-panel:not([hidden])').evaluate((el) => void (el.scrollTop = 0));
+await pause(200);
+await shot('ai-models', '#settings-default-model-select', BOTH, { keepFocus: true });
+const defaultModelSelect = win.locator('#settings-default-model-select');
+const fixedDefault = await defaultModelSelect.inputValue();
+await defaultModelSelect.selectOption({ label: 'Automatic routing' });
+await win.locator('#settings-frontier-model-select').waitFor();
+await win.locator('#settings-frontier-model-select').selectOption('openai');
+await pause(300);
+await shot('ai-routing-on', '#settings-frontier-model-select', LIGHT, { keepFocus: true });
+await win.locator('#settings-frontier-model-select').selectOption('');
+await defaultModelSelect.selectOption(fixedDefault);
+await win.locator('#settings-frontier-model-select').waitFor({ state: 'detached' });
+await pause(300);
+
 // Replacing a saved key opens the field again, with a way back.
 await win.locator('#settings-key-replace').click();
 await keyInput.waitFor();
@@ -313,17 +344,12 @@ await pause(300);
 await shot('local-unreachable', PROBLEM);
 
 await typeServer(FIXTURE_URL);
-await win.locator(`#settings-local-model option[value="${LOCAL_MODELS[0]}"]`).waitFor({ state: 'attached', timeout: 20000 });
+await win
+  .locator('#settings-local-models-note', { hasText: /3 models|models/ })
+  .first()
+  .waitFor({ timeout: 20000 });
 await pause(400);
-await win.locator('#settings-local-model').selectOption(LOCAL_MODELS[0]);
-await pause(300);
-await shot('local-connected', `#settings-local-model`);
-await testAnswers({ ok: true, message: `Connected. ${LOCAL_MODELS[0]} is available.` });
-await statusSays('Server reachable');
-await testButton.click();
-await statusSays('Connection test passed');
-await pause(250);
-await shot('local-test-ok', STATUS, LIGHT, { full: true });
+await shot('local-connected', '#settings-local-models-label');
 
 // The advanced server options, opened.
 await win.locator('.settings-advanced > summary').click();
@@ -342,34 +368,12 @@ await pause(250);
 await win.locator('.settings-advanced > summary').click();
 await pause(200);
 
-// The chosen model is no longer on the server.
-serverModels = LOCAL_MODELS.slice(1);
-await win.locator('.modal button', { hasText: /^\s*Refresh\s*$/ }).click();
-await statusSays('isn’t on this server');
-await pause(300);
-await shot('local-model-missing', '#settings-local-model', LIGHT);
-serverModels = LOCAL_MODELS;
-await win.locator('.modal button', { hasText: /^\s*Refresh\s*$/ }).click();
-await pause(800);
-await win.locator('#settings-local-model').selectOption(LOCAL_MODELS[0]);
-await pause(300);
-
 // The same dialog in a small window.
 await win.setViewportSize({ width: 860, height: 600 });
 await pause(300);
 await shot('compact-local', '#settings-local-url', LIGHT);
 await win.setViewportSize({ width: 1280, height: 900 });
 await pause(300);
-
-// A server with nothing loaded.
-serverModels = [];
-await win.locator('#settings-local-model').selectOption('');
-await pause(250);
-await win.locator('.modal button', { hasText: /^\s*Refresh\s*$/ }).click();
-await statusSays('No models loaded');
-await pause(300);
-await shot('local-no-models', PROBLEM, LIGHT);
-serverModels = LOCAL_MODELS;
 
 // An address that is not one.
 await urlInput.fill('not a server address');
@@ -405,11 +409,37 @@ await closeSettings();
 await win.evaluate(() => window.builder.ai.setKey('openai', null));
 await app.evaluate((_electron, key) => void (process.env.OPENAI_API_KEY = key), PLACEHOLDER_KEY);
 await openSettings('AI assistant');
+await chooseProvider('OpenAI');
 await win.locator('.settings-key-saved').waitFor();
 await pause(300);
 await shot('openai-environment', '.settings-key-saved', LIGHT);
-await app.evaluate(() => void (process.env.OPENAI_API_KEY = ''));
+
+// SiteOrigin AI, the free provider that needs nothing set up, opened.
+await chooseProvider('SiteOrigin AI');
+await win.locator('#settings-provider-siteorigin').waitFor();
+await pause(300);
+await shot('siteorigin-open', '#settings-provider-siteorigin', BOTH);
 await closeSettings();
+
+// ---- From inside a project ----
+// The editor brings stylesheets of its own (Dialogs.css among them), so Settings is captured over an open project too:
+// a rule there that reaches Settings' rows only shows here.
+const made = await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'blank', sampleImages: false }),
+  WORK
+);
+if (!made.ok) throw new Error(`project creation failed: ${made.message ?? JSON.stringify(made)}`);
+await win.waitForSelector('.editor');
+await pause(1500);
+await openAppSettings(win);
+await win.locator('.modal').waitFor();
+await pause(300);
+await shot('in-project-general', '.modal [role="switch"]', BOTH, { keepFocus: true });
+await tab('AI assistant').click();
+await pause(300);
+await shot('in-project-ai', '#settings-default-model-select', LIGHT, { keepFocus: true });
+await closeSettings();
+await app.evaluate(() => void (process.env.OPENAI_API_KEY = ''));
 
 await app.close();
 server.close();

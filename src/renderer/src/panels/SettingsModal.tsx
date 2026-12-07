@@ -83,6 +83,8 @@ const hostOf = (url: string) => {
 export const DEVELOPER_MODE_SWITCH = 'settings-developer-mode';
 /** The AI features switch (#3385), which the way back to AI (AI assistant settings… with AI off) opens Settings at. */
 export const AI_FEATURES_SWITCH = 'settings-ai-features';
+/** The Default model menu's value for automatic routing (#3866), which no model's key can be. */
+const AUTOMATIC_ROUTING = 'automatic-routing';
 const focusById = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
 /** Focuses a select and opens its list, where the platform allows it. */
 const openPicker = (id: string) => {
@@ -966,8 +968,8 @@ export function SettingsModal() {
                 id="settings-status-action"
                 className={`btn${primary ? ' btn-primary' : ''}`}
                 aria-disabled={busy || undefined}
-                // A two-answer question: each answer is read with the question it answers.
-                aria-describedby={keep ? 'settings-connection' : undefined}
+                // Read with the status it acts on, and in a two-answer question, with the question it answers.
+                aria-describedby="settings-connection"
                 // An Enter still held from the address field must not answer the question it just moved to.
                 onKeyDown={(e) => e.key === 'Enter' && e.repeat && e.preventDefault()}
                 onClick={busy ? undefined : action.run}
@@ -1106,15 +1108,16 @@ export function SettingsModal() {
       <Shield aria-hidden="true" />
       <span>
         {provider === 'siteorigin' ? (
-          'Your requests and the relevant page text go to SiteOrigin, over the internet.'
+          'Your messages, the project content the assistant reads and its tool results go to SiteOrigin, over the internet.'
         ) : !isLocal ? (
-          `Your requests and the relevant page text go to ${label}.`
+          `Your messages, the project content the assistant reads and its tool results go to ${label}, over the internet.`
         ) : localRemoteHost ? (
           <>
-            Your requests and page content go to <strong className="settings-host">{localRemoteHost}</strong>.
+            Your messages, the project content the assistant reads and its tool results go to{' '}
+            <strong className="settings-host">{localRemoteHost}</strong>.
           </>
         ) : (
-          'Your requests and page content stay on this computer.'
+          'Your messages, the project content the assistant reads and its tool results stay on this computer.'
         )}
       </span>
     </div>
@@ -1124,7 +1127,7 @@ export function SettingsModal() {
       <Info aria-hidden="true" />
       <span>
         {provider === 'siteorigin'
-          ? 'Free, within its usage limits: nothing is billed. '
+          ? 'The free tier has usage limits, and nothing is billed. '
           : !isLocal && `${label} bills your account for usage. `}
         {AI_TEXT_FILE_PRIVACY} {AI_IMAGE_PRIVACY}
       </span>
@@ -1230,11 +1233,12 @@ export function SettingsModal() {
         ? `New chats start with ${defaultName ?? 'this model'} once your saved keys can be read. The locked-keys message is under ${nameOf(defaultModel.provider)} below.`
         : defaultModel.provider === 'local' && !defaultModel.id && firstLocal
           ? `New chats start with the local server’s first model, now ${localModelName(firstLocal)}. Any chat can switch in its own model menu.`
-          : 'New chats start with this model. Any chat can switch in its own model menu.';
+          : 'New chats start with this model, or choose Automatic routing to pick one for each request. Any chat can switch.';
   // With automatic routing on (#3866), new chats route: this model waits for routing to be turned off, so nothing
   // about it stops a chat starting. Choosing one here starts new chats with it, as the composer's menu does.
   const routingOn = settings.ai.routing === 'automatic';
-  const routedHint = 'New chats route automatically. Choose a model here to start them with it instead, which turns automatic routing off.';
+  const routedHint =
+    'Routine edits go to SiteOrigin AI or your fine-tuned local model, bigger work to the frontier model. Choosing one model turns routing off.';
   const defaultError =
     !defaultBroken || routingOn
       ? null
@@ -1246,6 +1250,7 @@ export function SettingsModal() {
             ? null
             : `${nameOf(defaultModel.provider)} isn’t set up, so new chats can’t start. Choose another model, or set ${nameOf(defaultModel.provider)} up below.`));
   const chooseDefault = (key: string) => {
+    if (key === AUTOMATIC_ROUTING) return saveRouting({ ai: { routing: 'automatic' } });
     const row = pickerRows.find((r) => optionKey(r) === key);
     const patch = row && routingOn ? { ...row.patch, ai: { ...row.patch.ai, routing: 'fixed' as const } } : row?.patch;
     if (patch) void update(patch).catch((e: unknown) => toast(`The default model couldn’t be changed: ${errorText(e)}`, 'error'));
@@ -1261,17 +1266,19 @@ export function SettingsModal() {
     >
       <select
         id="settings-default-model-select"
-        className="select settings-default-model"
+        className="select settings-model-select"
         aria-describedby="settings-default-model-note"
         aria-invalid={defaultError ? true : undefined}
         disabled={noneReady}
-        value={noneReady ? '' : optionKey(defaultModel)}
+        value={noneReady ? '' : routingOn ? AUTOMATIC_ROUTING : optionKey(defaultModel)}
         onChange={(e) => chooseDefault(e.target.value)}
       >
         {noneReady ? (
           <option value="">{unlistedDefault ? unlistedDefault.label : 'No model yet'}</option>
         ) : (
           <>
+            {/* Automatic routing (#3866) is the first choice for new chats, as it is in a chat's own model menu. */}
+            <option value={AUTOMATIC_ROUTING}>Automatic routing</option>
             {groups.map((g) => (
               <optgroup key={g.provider.id} label={g.provider.label}>
                 {unlistedDefault && unlistedDefault.provider === g.provider.id && (
@@ -1301,52 +1308,56 @@ export function SettingsModal() {
     const p = providers.find((x) => x.id === id);
     const model = settings.ai.models[id]?.trim();
     const label = `${p?.label ?? nameOf(id)} · ${p?.models.find((m) => m.id === model)?.label ?? model}`;
-    return { id, label, ready: !!p?.configured };
+    // Why routing can't use it now, in the words its row in Providers uses.
+    const trouble = !p
+      ? 'no key'
+      : p.keysProblem
+        ? 'key can’t be read'
+        : !p.configured
+          ? 'no key'
+          : keyKnownBroken(p)
+            ? p.keyCheck?.billing
+              ? 'needs credit'
+              : p.keyCheck?.reason === 'access'
+                ? 'key not allowed'
+                : 'key refused'
+            : null;
+    return { id, label, ready: !trouble, trouble };
   };
   const frontierChoices = FRONTIER_PROVIDERS.map(frontierOption);
   const frontierSaved = settings.ai.frontier ? frontierChoices.find((c) => c.id === settings.ai.frontier) : undefined;
   const saveRouting = (patch: SettingsPatch) =>
     void update(patch).catch((e: unknown) => toast(`Automatic routing couldn’t be changed: ${errorText(e)}`, 'error'));
-  const routingRows = (
-    <>
-      <div className="settings-row">
-        <SwitchRow
-          id="settings-ai-routing"
-          checked={settings.ai.routing === 'automatic'}
-          onChange={(v) => saveRouting({ ai: { routing: v ? 'automatic' : 'fixed' } })}
-          label="Automatic routing for new chats"
-          hint="Each request goes to the model that suits it: SiteOrigin AI, or a fine-tuned local model, for routine edits, and the frontier model below for whole-site, component and code work, or when a smaller model’s attempt fails, after its changes are undone. Any chat can choose Automatic or one model in its own model menu."
-        />
-      </div>
-      <InlineRow
-        id="settings-frontier-model"
-        controlId="settings-frontier-model-select"
-        label="Frontier model"
-        hint="Automatic routing never sends a request to a paid provider unless one is chosen here. None keeps every request on SiteOrigin AI and your fine-tuned local model, and turns off escalation to a frontier model."
-        error={
-          frontierSaved && !frontierSaved.ready
-            ? `${nameOf(frontierSaved.id)} has no key, so automatic routing won’t use it. Add one below, or choose another.`
-            : null
-        }
-        live
+  // The frontier model is routing's alone, so it shows only while routing is on; its choice is kept while it is off.
+  const routingRows = routingOn && (
+    <InlineRow
+      id="settings-frontier-model"
+      controlId="settings-frontier-model-select"
+      label="Frontier model"
+      hint="Whole-site, component and code work, and retries when a smaller model fails. Choose None to keep to free and local models."
+      error={
+        frontierSaved && !frontierSaved.ready
+          ? `${nameOf(frontierSaved.id)}: ${frontierSaved.trouble}, so automatic routing won’t use it. See ${nameOf(frontierSaved.id)} ${where}, or choose another.`
+          : null
+      }
+      live
+    >
+      <select
+        id="settings-frontier-model-select"
+        className="select settings-model-select"
+        aria-describedby="settings-frontier-model-note"
+        aria-invalid={frontierSaved && !frontierSaved.ready ? true : undefined}
+        value={settings.ai.frontier ?? ''}
+        onChange={(e) => saveRouting({ ai: { frontier: isFrontierProvider(e.target.value) ? e.target.value : null } })}
       >
-        <select
-          id="settings-frontier-model-select"
-          className="select"
-          aria-describedby="settings-frontier-model-note"
-          aria-invalid={frontierSaved && !frontierSaved.ready ? true : undefined}
-          value={settings.ai.frontier ?? ''}
-          onChange={(e) => saveRouting({ ai: { frontier: isFrontierProvider(e.target.value) ? e.target.value : null } })}
-        >
-          <option value="">None: never escalate automatically</option>
-          {frontierChoices.map((c) => (
-            <option key={c.id} value={c.id} disabled={!c.ready && c.id !== settings.ai.frontier}>
-              {c.ready ? c.label : `${c.label} (no key)`}
-            </option>
-          ))}
-        </select>
-      </InlineRow>
-    </>
+        <option value="">None</option>
+        {frontierChoices.map((c) => (
+          <option key={c.id} value={c.id} disabled={!c.ready && c.id !== settings.ai.frontier}>
+            {c.ready ? c.label : `${c.label} (${c.trouble})`}
+          </option>
+        ))}
+      </select>
+    </InlineRow>
   );
 
   /**
@@ -1755,6 +1766,7 @@ export function SettingsModal() {
       type="button"
       className={`btn${primary && !checkingSaved ? ' btn-primary' : ''}`}
       aria-disabled={checkingSaved || keyBusy || undefined}
+      aria-describedby="settings-connection"
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && e.repeat && e.preventDefault()}
       onClick={checkingSaved || keyBusy ? undefined : () => void checkSavedKey()}
     >
@@ -1956,10 +1968,17 @@ export function SettingsModal() {
                         checked={settings.gitSnapshots}
                         onChange={(v) => void update({ gitSnapshots: v })}
                         label="Git snapshots"
-                        hint="Saved versions keep a snapshot of the whole site in a Git repository inside the project, made with the Git built into SiteOrigin Builder. Restoring one brings back its pages, settings and media, and its review names any other files that differ. Versions saved before stay listed and can still be restored."
+                        hint="Saved versions also keep a snapshot of the whole site in a Git repository inside the project, using the Git built into SiteOrigin Builder. Restoring one brings back its pages, settings and media."
                       />
                       {settings.gitSnapshots && <GitStatus />}
                     </div>
+                  </div>
+                  <div className="settings-aside">
+                    <History aria-hidden="true" />
+                    <span>
+                      Each project keeps its last 100 changes, so Undo works even after you reopen it. This history stays on your computer
+                      and is never exported.
+                    </span>
                   </div>
                   <h3 className="settings-group-title">Saved keys and passwords</h3>
                   <div className="settings-group">
@@ -1979,13 +1998,6 @@ export function SettingsModal() {
                     </div>
                   )}
                   <ShortcutReference askAi={settings.shortcuts.askAi} ai={aiFeaturesOn({ settings })} />
-                  <div className="settings-aside">
-                    <History aria-hidden="true" />
-                    <span>
-                      Each project keeps its last 100 changes, so Undo works even after you reopen it. This history stays on your computer
-                      and is never exported.
-                    </span>
-                  </div>
                 </>
               )
             },
@@ -2009,7 +2021,7 @@ export function SettingsModal() {
                         checked={aiOn}
                         onChange={(v) => void setAiFeatures(v)}
                         label="AI features"
-                        hint="The AI assistant and Edit with AI. Off hides every AI control and sends nothing to an AI provider. Your sites don’t change, and your keys and settings are kept for when you turn it back on."
+                        hint="The AI assistant and Edit with AI. Off hides every AI control and sends nothing to an AI provider; your keys and settings are kept."
                       />
                     </div>
                   </div>
@@ -2018,20 +2030,30 @@ export function SettingsModal() {
                       {/* Nothing set up yet, there is no model to choose: the providers come first (#3772). The list
                           keeps its place either way, so connecting one leaves its open setup where it is. */}
                       {!firstVisit && (
-                        <div className="settings-group">
-                          {defaultRow}
-                          {routingRows}
-                        </div>
+                        <>
+                          <h3 className="settings-group-title" id="settings-new-chats-title">
+                            New chats
+                          </h3>
+                          <div className="settings-group" role="group" aria-labelledby="settings-new-chats-title">
+                            {defaultRow}
+                            {routingRows}
+                          </div>
+                        </>
                       )}
                       <h3 className="settings-group-title" id="settings-providers-title">
                         Providers
                       </h3>
                       {providersList()}
                       {firstVisit && (
-                        <div className="settings-group">
-                          {defaultRow}
-                          {routingRows}
-                        </div>
+                        <>
+                          <h3 className="settings-group-title" id="settings-new-chats-title">
+                            New chats
+                          </h3>
+                          <div className="settings-group" role="group" aria-labelledby="settings-new-chats-title">
+                            {defaultRow}
+                            {routingRows}
+                          </div>
+                        </>
                       )}
                     </>
                   )}
@@ -2109,7 +2131,7 @@ function CredentialProtectionRow() {
         disabled={!now?.available}
         onChange={(on) => void change(on)}
         label={store.label}
-        hint={`Encrypts the API keys, hosting sign-ins, server passwords and source secrets saved on this computer ${store.hint} While it’s off, they’re kept in files in your user account. A project’s .env file isn’t changed.`}
+        hint={`Encrypts the API keys, sign-ins, server passwords and source secrets saved on this computer ${store.hint} Off, they’re kept in files in your user account.`}
       />
       {/* Always there, so a screen reader hears its words change. */}
       <span className="sr-only" role="status">
