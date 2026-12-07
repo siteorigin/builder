@@ -4522,6 +4522,19 @@ export function Canvas() {
                   </span>
                 );
               })}
+              {/* A Style panel spacing row's sides, under the handles. */}
+              {selBoxes.length > 0 && spaceFor && !!state && !reorder && !dragging && (
+                <SpacingHints
+                  state={state}
+                  selection={selection!}
+                  box={toBox(rects.selected[0])}
+                  clipNow={hintClip}
+                  scroller={scrollRef.current}
+                  spacing={spacing!}
+                  zoom={z}
+                  viewport={viewport}
+                />
+              )}
               {spaceShown && (
                 <SpacingHandles
                   // A drag belongs to one selection, at one size, zoom and page: any change ends it.
@@ -4539,17 +4552,6 @@ export function Canvas() {
                   focusCanvas={() => canvasRef.current?.focus({ preventScroll: true })}
                   pageBehind={pageBehind}
                   applied={applied}
-                />
-              )}
-              {selBoxes.length > 0 && spaceFor && !!state && !reorder && !dragging && (
-                <SpacingHints
-                  state={state}
-                  selection={selection!}
-                  box={toBox(rects.selected[0])}
-                  clip={hintClip()}
-                  spacing={spacing!}
-                  zoom={z}
-                  viewport={viewport}
                 />
               )}
               {reorder?.refused &&

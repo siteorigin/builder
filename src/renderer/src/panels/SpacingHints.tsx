@@ -1,15 +1,14 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useReducer, useSyncExternalStore } from 'react';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { scopeForWidth } from '@shared/styles';
 import type { FrameSpacing } from '../lib/payload';
-import { chosenReach, reachVersion, subscribeReach } from '../lib/item-reach';
 import { groupTokens, spacingTarget } from '../lib/spacing-drag';
-import { shownSpacing } from '../lib/layout-drag';
 import {
   clipBand,
   hintBand,
   hintSides,
   hintText,
+  shownSide,
   spacingHint,
   spacingHintVersion,
   subscribeSpacingHint,
@@ -32,7 +31,8 @@ export function SpacingHints({
   state,
   selection,
   box,
-  clip,
+  clipNow,
+  scroller,
   spacing,
   zoom,
   viewport
@@ -41,19 +41,29 @@ export function SpacingHints({
   selection: ElementRef;
   /** The selected element's border box on screen, inside the overlay. */
   box: Rect;
-  /** What the canvas shows of the page, from the overlay's origin: bands and their tags are kept inside it. */
-  clip: Clip;
+  /** What the canvas shows of the page now, from the overlay's origin: bands and their tags are kept inside it. */
+  clipNow: () => Clip;
+  /** The canvas's scrolling area: what it shows of the page changes as it scrolls, without a new report from the page. */
+  scroller: HTMLElement | null;
   spacing: FrameSpacing;
   zoom: number;
   viewport: number;
 }) {
   useSyncExternalStore(subscribeSpacingHint, spacingHintVersion);
-  useSyncExternalStore(subscribeReach, reachVersion);
   const prop = spacingHint();
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (!prop || !scroller) return;
+    scroller.addEventListener('scroll', redraw, { passive: true });
+    return () => scroller.removeEventListener('scroll', redraw);
+  }, [prop, scroller]);
   if (!prop) return null;
+  const clip = clipNow();
   const sides = hintSides(prop, spacing.rtl);
   if (!sides.length) return null;
-  const target = spacingTarget(state, selection, chosenReach);
+  // The copy the page measured: a card picked in a list shows its own styles over the shared ones, whichever reach
+  // the inspector writes at.
+  const target = spacingTarget(state, selection, () => 'item');
   const shown = scopeForWidth(viewport);
   const names = [...groupTokens(state, 'space'), ...groupTokens(state, 'container')];
   return (
@@ -62,7 +72,7 @@ export function SpacingHints({
         const band = clipBand(hintBand(box, spacing, zoom, s), clip);
         if (!band) return null;
         const px = s.box === 'padding' ? spacing.padding[s.side] : spacing.margin[s.side];
-        const text = hintText(target ? shownSpacing(state, target, shown, s.properties) : undefined, px, names);
+        const text = hintText(target ? shownSide(state, target, shown, s) : undefined, px, names);
         // A side with no space is drawn as a line along its edge, as the handles draw one.
         const edge =
           band.width < 2 ? { ...band, left: band.left - 1, width: 2 } : band.height < 2 ? { ...band, top: band.top - 1, height: 2 } : null;

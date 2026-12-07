@@ -322,8 +322,7 @@
   }
   .overlay-layer.paged .ov-add-at:not(:focus-within) > *,
   .overlay-layer.paged .ov-space-group:not(:focus-within),
-  .overlay-layer.paged:not(:has(.ov-space-group:focus-within)) .ov-space-band,
-  .overlay-layer.paged .ov-space-tag {
+  .overlay-layer.paged:not(:has(.ov-space-group:focus-within)) :is(.ov-space-band, .ov-space-tag) {
     opacity: 0;
   }
   .overlay-layer.paged .ov-add-at:not(:focus-within) > *,
@@ -567,7 +566,8 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     pointer-events: none;
-    z-index: 2;
+    /* Under a handle's own readout, which says more. */
+    z-index: 1;
     box-shadow: 0 0 0 1px #fff;
   }
   .ov-space-hud {

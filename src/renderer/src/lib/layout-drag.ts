@@ -360,7 +360,7 @@ export const MIN_SPLIT = 0.05;
 export const WIDE_MEDIA = '(min-width: 768px)';
 
 /** The rules on a target, weakest first, as the stylesheet cascades them: its design's, then its own. */
-function targetLayers(state: ProjectState, target: SpacingTarget): StyleLayer[] {
+export function targetLayers(state: ProjectState, target: SpacingTarget): StyleLayer[] {
   if (!target.partId) return [{ styles: target.styles, strength: 1 }];
   const node = treeFor(state, target.owner)?.nodes[target.nodeId];
   if (node?.kind !== 'instance') return [];

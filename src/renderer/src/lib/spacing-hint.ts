@@ -1,5 +1,9 @@
+import type { ProjectState, ResponsiveScope, StyleValue } from '@shared/types';
+import { CONTAINER_SCOPES } from '@shared/types';
+import { cascadeStyles, pairSidesOverridden } from '@shared/styles';
 import type { FrameSpacing } from './payload';
-import type { SpacingBox, SpacingSide } from './spacing-drag';
+import { customSets, type SpacingBox, type SpacingSide, type SpacingTarget } from './spacing-drag';
+import { targetLayers } from './layout-drag';
 
 /**
  * The padding or margin row the Style panel has under the pointer or keyboard focus (#4512), so the canvas can mark the
@@ -73,8 +77,10 @@ export const isSpacingRow = (prop: string) => Object.hasOwn(ROWS, prop);
 export interface HintSide {
   box: SpacingBox;
   side: SpacingSide;
-  /** The styles whose value the side shows, strongest first: its own, then its pair's. */
+  /** The styles whose value the side shows: its own, then its pair's. */
   properties: string[];
+  /** The CSS names Custom CSS could set it with: the shorthand, its axis and its own logical name. */
+  css: string[];
 }
 
 /** The physical sides a spacing row sets, on a box written left to right or (`rtl`) right to left. */
@@ -87,10 +93,12 @@ export function hintSides(prop: string, rtl: boolean): HintSide[] {
     inlineStart: rtl ? 'right' : 'left',
     inlineEnd: rtl ? 'left' : 'right'
   };
+  const kebab = (l: Logical) => l.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
   return row.sides.map((l) => ({
     box: row.box,
     side: physical[l],
-    properties: [PROP[row.box][l], ...(row.pair ? [row.pair] : [])]
+    properties: [PROP[row.box][l], ...(row.pair ? [row.pair] : [])],
+    css: [row.box, `${row.box}-${l.startsWith('block') ? 'block' : 'inline'}`, `${row.box}-${kebab(l)}`]
   }));
 }
 
@@ -163,4 +171,31 @@ export function hintText(stored: unknown, px: number, names: Array<{ token: stri
   const named = token ? names.find((n) => n.token === token) : undefined;
   const size = `${Math.round(px)}px`;
   return named ? `${named.label} · ${size}` : size;
+}
+
+/**
+ * The style a side shows at a size, as the stylesheet cascades the selection's rules (its design's, the placement's, a
+ * card's own): its own value or its pair's, whichever wins there. Undefined when neither sets it, or when Custom CSS or
+ * a container width's rule could set it instead, which the canvas cannot tell: then no style is named.
+ */
+export function shownSide(
+  state: ProjectState,
+  target: SpacingTarget,
+  shown: Exclude<ResponsiveScope, 'base'>,
+  s: Pick<HintSide, 'properties' | 'css'>
+): StyleValue | undefined {
+  const layers = targetLayers(state, target);
+  const at = cascadeStyles(layers)[shown] ?? {};
+  if (customSets(at.customCss, s.css)) return undefined;
+  const ranged = layers.some((l) =>
+    CONTAINER_SCOPES.some((c) => {
+      const r = l.styles?.[c];
+      return !!r && (s.properties.some((p) => r[p] !== undefined) || customSets(r.customCss, s.css));
+    })
+  );
+  if (ranged) return undefined;
+  const [own, pair] = s.properties;
+  if (pair === undefined || at[pair] === undefined) return at[own];
+  if (at[own] === undefined) return at[pair];
+  return pairSidesOverridden(layers, pair)[shown]?.includes(own) ? at[own] : at[pair];
 }

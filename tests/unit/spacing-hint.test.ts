@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import type { ProjectState, ResponsiveStyles } from '@shared/types';
+import type { SpacingTarget } from '../../src/renderer/src/lib/spacing-drag';
 import {
   clipBand,
   hintBand,
   hintSides,
   hintText,
   isSpacingRow,
+  shownSide,
   showSpacingHint,
   spacingHint,
   spacingHintVersion,
@@ -38,6 +41,37 @@ describe('Style panel spacing hints (#4512)', () => {
     expect(hintSides('marginInline', false)).toEqual([]);
     expect(isSpacingRow('gap')).toBe(false);
     expect(isSpacingRow('paddingBlockEnd')).toBe(true);
+    // What Custom CSS could set each with.
+    expect(hintSides('paddingInlineEnd', true)[0].css).toEqual(['padding', 'padding-inline', 'padding-inline-end']);
+    expect(hintSides('marginBlockStart', false)[0].css).toEqual(['margin', 'margin-block', 'margin-block-start']);
+  });
+
+  it('names the style that wins on a side as the stylesheet cascades it, and none where it cannot tell', () => {
+    const lg = { token: 'space.lg' };
+    const sm = { token: 'space.sm' };
+    const on = (styles: ResponsiveStyles): SpacingTarget =>
+      ({
+        owner: { kind: 'page', id: 'p' },
+        nodeId: 'n',
+        styles,
+        offered: [],
+        everyItem: false
+      }) as unknown as SpacingTarget;
+    const top = hintSides('paddingBlock', false)[0];
+    const st = {} as ProjectState;
+    // A side's own value for every size, beaten on desktop by the pair set there.
+    const both = on({ base: { paddingBlockStart: lg }, desktop: { paddingBlock: sm } });
+    expect(shownSide(st, both, 'desktop', top)).toEqual(sm);
+    expect(shownSide(st, both, 'phone', top)).toEqual(lg);
+    // In one rule the side wins over its pair.
+    expect(shownSide(st, on({ base: { paddingBlock: sm, paddingBlockStart: lg } }), 'tablet', top)).toEqual(lg);
+    expect(shownSide(st, on({ base: { paddingBlock: sm } }), 'tablet', top)).toEqual(sm);
+    expect(shownSide(st, on({}), 'tablet', top)).toBeUndefined();
+    // Custom CSS or a container width could set it instead: no style is named.
+    expect(shownSide(st, on({ base: { paddingBlock: sm, customCss: 'padding-block-start: 32px' } }), 'tablet', top)).toBeUndefined();
+    expect(shownSide(st, on({ base: { paddingBlock: sm }, 'cq-narrow': { paddingBlockStart: lg } }), 'tablet', top)).toBeUndefined();
+    // Custom CSS on the other side leaves this one named.
+    expect(shownSide(st, on({ base: { paddingBlock: sm, customCss: 'padding-block-end: 32px' } }), 'tablet', top)).toEqual(sm);
   });
 
   it('draws padding inside the border and margin outside the box, at the zoom shown', () => {
@@ -102,5 +136,15 @@ describe('Style panel spacing hints (#4512)', () => {
     expect(spacingHintVersion()).toBeGreaterThan(v);
     expect(calls).toBe(6);
     stop();
+  });
+
+  it('keeps the pointer’s row over a row focused after it', () => {
+    const pointer = showSpacingHint('marginBlockStart', 'pointer');
+    const focus = showSpacingHint('paddingBlock', 'focus');
+    expect(spacingHint()).toBe('marginBlockStart');
+    pointer();
+    expect(spacingHint()).toBe('paddingBlock');
+    focus();
+    expect(spacingHint()).toBeNull();
   });
 });

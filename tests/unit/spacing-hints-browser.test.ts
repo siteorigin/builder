@@ -10,6 +10,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
+import type { InstanceNode } from '@shared/types';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://spacing-hints.test';
@@ -30,7 +31,7 @@ const ENTRY = [
   'const spacing = { padding: sides(10, 20, 30, 40), border: sides(0, 0, 0, 0), margin: sides(16, 0, 0, 0), rtl: !!window.__rtl, desc: {}, layout: null };',
   'const box = { left: 100, top: 20, width: 400, height: 150 };',
   'const clip = window.__clip;',
-  "const selection = { owner: { kind: 'page', id: 'none' }, nodeId: 'none', instancePath: [] };",
+  "const selection = window.__sel ?? { owner: { kind: 'page', id: 'none' }, nodeId: 'none', instancePath: [] };",
   'function Host() {',
   '  const [styles, setStyles] = useState({});',
   '  const onSet = (prop, value) => { window.sets.push([prop, value]); setStyles((s) => ({ base: { ...(s.base ?? {}), [prop]: value } })); };',
@@ -38,7 +39,7 @@ const ENTRY = [
   '  return h("div", null,',
   "    h('div', { id: 'panel' }, h(StyleControls, { styles, inherited: undefined, allowed, tokens: window.__theme.tokens, onSet, spacingHints: window.__hints })),",
   "    h('div', { id: 'canvas', style: { position: 'relative', width: '600px', height: '400px' } },",
-  '      h(SpacingHints, { state, selection, box, clip, spacing, zoom: 1, viewport: 1280 })));',
+  '      h(SpacingHints, { state, selection, box, clipNow: () => clip, scroller: null, spacing, zoom: 1, viewport: 1280 })));',
   '}',
   "createRoot(document.getElementById('root')).render(h(Host));"
 ].join('\n');
@@ -83,7 +84,7 @@ describe.skipIf(!browserInstalled)('Style panel spacing rows mark their sides on
   let page: Page;
   let errors: string[];
   const state = createStarterState('business', 'Spacing', false);
-  const project = JSON.stringify(state).replace(/</g, '\\u003c');
+  const projectJson = JSON.stringify(state).replace(/</g, '\\u003c');
   const theme = JSON.stringify(findTheme(state.site.themeId)).replace(/</g, '\\u003c');
 
   beforeAll(async () => {
@@ -92,7 +93,13 @@ describe.skipIf(!browserInstalled)('Style panel spacing rows mark their sides on
   afterAll(async () => {
     await browser?.close();
   }, 60_000);
-  const open = async ({ hints = true, rtl = false, clip = { left: 0, top: 0, right: 600, bottom: 400 } } = {}) => {
+  const open = async ({
+    hints = true,
+    rtl = false,
+    clip = { left: 0, top: 0, right: 600, bottom: 400 },
+    project = projectJson,
+    sel = null as unknown
+  } = {}) => {
     page = await (await browser.newContext()).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -101,7 +108,7 @@ describe.skipIf(!browserInstalled)('Style panel spacing rows mark their sides on
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><style>body{margin:0}.ov-space-band,.ov-space-tag{position:absolute}</style><body><div id="root"></div><script>${BRIDGE}window.__theme = ${theme}; window.__project = ${project}; window.__hints = ${hints}; window.__rtl = ${rtl}; window.__clip = ${JSON.stringify(clip)};</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><style>body{margin:0}.ov-space-band,.ov-space-tag{position:absolute}</style><body><div id="root"></div><script>${BRIDGE}window.__theme = ${theme}; window.__project = ${project}; window.__hints = ${hints}; window.__rtl = ${rtl}; window.__clip = ${JSON.stringify(clip)}; window.__sel = ${JSON.stringify(sel)};</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -114,10 +121,10 @@ describe.skipIf(!browserInstalled)('Style panel spacing rows mark their sides on
 
   /** The bands drawn now: which side, where, and what its tag says. */
   const bands = () =>
-    page.locator('#canvas [data-side]').evaluateAll((els) =>
-      els.map((el) => {
-        const band = el.querySelector<HTMLElement>('.ov-space-band')!;
-        const tag = el.querySelector<HTMLElement>('.ov-space-tag')!;
+    page.evaluate<Array<{ side: string; band: string; tag: string; tagAt: number[] }>>(`
+      [...document.querySelectorAll('#canvas [data-side]')].map((el) => {
+        const band = el.querySelector('.ov-space-band');
+        const tag = el.querySelector('.ov-space-tag');
         return {
           side: el.getAttribute('data-side'),
           band: [band.style.left, band.style.top, band.style.width, band.style.height].join(' '),
@@ -125,7 +132,7 @@ describe.skipIf(!browserInstalled)('Style panel spacing rows mark their sides on
           tagAt: [parseFloat(tag.style.left), parseFloat(tag.style.top)]
         };
       })
-    );
+    `);
   const control = (prop: string) => page.locator(`[data-prop="${prop}"] .style-control`);
 
   /** Somewhere off the panel. */
@@ -187,6 +194,24 @@ describe.skipIf(!browserInstalled)('Style panel spacing rows mark their sides on
     await open({ rtl: true });
     await control('paddingInline').hover();
     expect((await bands()).map((b) => b.side)).toEqual(['padding-right', 'padding-left']);
+  });
+
+  it('names the site style a side is linked to, with the size the page measured', async () => {
+    // A placed section whose Vertical padding is a site spacing style for every size.
+    const st = createStarterState('business', 'Spacing', true);
+    const home = st.pages[st.site.homePageId];
+    const n = home.rootIds
+      .map((id) => home.nodes[id] as InstanceNode)
+      .find((x) => st.components[x.definitionId]?.componentId === 'hero.split')!;
+    const token = findTheme(st.site.themeId)!.tokens.find((t) => t.group === 'space')!;
+    n.overrides = { ...n.overrides, root: { base: { paddingBlock: { token: token.id } } } };
+    const sel = { owner: { kind: 'page', id: home.id }, instancePath: [], nodeId: n.id };
+    await open({ project: JSON.stringify(st).replace(/</g, '\\u003c'), sel });
+    await control('paddingBlock').hover();
+    expect((await bands()).map((b) => b.tag)).toEqual([`${token.label} · 10px`, `${token.label} · 30px`]);
+    // Space above is set nowhere: its size alone.
+    await control('marginBlockStart').hover();
+    expect((await bands()).map((b) => b.tag)).toEqual(['16px']);
   });
 
   it('marks nothing from controls that are not the selected element’s own styles', async () => {

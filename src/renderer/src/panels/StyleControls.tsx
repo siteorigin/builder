@@ -129,10 +129,16 @@ export const styleLabel = (id: string, fallback: string) => (Object.hasOwn(STYLE
 function HintedControl({ prop, children }: { prop: string | null; children: ReactNode }) {
   const [pointed, setPointed] = useState(false);
   const [focused, setFocused] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => (prop && pointed ? showSpacingHint(prop, 'pointer') : undefined), [prop, pointed]);
   useLayoutEffect(() => (prop && focused ? showSpacingHint(prop, 'focus') : undefined), [prop, focused]);
+  // A focused field the update just removed (its value now a site style's menu) takes its focus with it, unannounced.
+  useLayoutEffect(() => {
+    if (focused && !ref.current?.contains(document.activeElement)) setFocused(false);
+  });
   return (
     <div
+      ref={ref}
       className="style-control"
       onPointerEnter={() => setPointed(true)}
       onPointerLeave={() => setPointed(false)}
