@@ -4793,6 +4793,9 @@ export function Canvas() {
     const to = canvasStep(st, lists, s.selection, how, s.definitionMode);
     if (!to) return;
     showLayer(to);
+    // Picked on the page as a click picks: Site styles, which draws no selection, gives way to the Inspector.
+    const panel = clickPickPanel(getState());
+    if (panel) setState(panel);
     setAnnouncement(`${refLabel(st, to)} selected.`);
   };
 

@@ -4,9 +4,10 @@
  * the top level), → into it (a placed component's first part, else its first layer) and ← out to what holds it.
  * Slot rows are places to insert, not selections, so they are passed over.
  */
-import type { ElementRef, ProjectState } from '@shared/types';
+import type { ElementRef, NodeTree, ProjectState } from '@shared/types';
 import { refKey } from '@shared/types';
-import { isSelectedRow, selectionKeysOf } from '@shared/layers';
+import { resolveRef } from '@shared/model';
+import { isSelectedRow, parentOf, selectionKeysOf } from '@shared/layers';
 import { flattenLayers, isItem, parentKeyOf, type ItemRow, type LayerList } from './layer-rows';
 
 export type CanvasStep = 'previous' | 'next' | 'in' | 'out';
@@ -20,14 +21,47 @@ function rowRef(st: ProjectState, r: ItemRow): ElementRef | null {
   return p ? { owner: r.owner, instancePath: [r.id], nodeId: p.nodeId, partId: r.pid } : null;
 }
 
-/** Whether `r` is the selection's row, as Layers marks it (a repeated item's path aside). */
+/** Whether `r` is the selection's row, as Layers marks it, also when it was picked in one repeated item. */
 function isRowOf(st: ProjectState, r: ItemRow, sel: ElementRef, definitionMode: unknown): boolean {
   const ref = rowRef(st, r);
   if (!ref) return false;
   if (r.kind === 'part') return sel.instancePath[0] === r.id && selectionKeysOf(sel).bare === refKey(ref);
   if (sel.nodeId !== r.id) return false;
+  if (selectionKeysOf(sel).bare === refKey(ref)) return true;
   const isDefRoot = r.owner.kind === 'component' && st.components[r.owner.id]?.tree?.rootIds[0] === r.id;
   return isSelectedRow(sel, definitionMode, refKey(ref), r.owner, r.id, isDefRoot);
+}
+
+/** The repeats above `id` in `tree`, outermost first. */
+function repeatsAbove(tree: NodeTree, id: string): string[] {
+  const out: string[] = [];
+  const seen = new Set([id]);
+  for (let p = parentOf(tree, id); p?.parentId && !seen.has(p.parentId); p = parentOf(tree, p.parentId)) {
+    seen.add(p.parentId);
+    if (tree.nodes[p.parentId]?.kind === 'repeat') out.push(p.parentId);
+  }
+  return out.reverse();
+}
+
+/**
+ * `to`, in the repeated item `from` was picked in as far as `to` is inside it (a card's title to its text, in the same
+ * card), as the breadcrumb keeps it. Inside a repeat `from` is not in, it is every item's, as Layers selects it.
+ */
+function inItem(st: ProjectState, from: ElementRef, to: ElementRef | null): ElementRef | null {
+  const sameTree =
+    !!to &&
+    from.owner.kind === to.owner.kind &&
+    from.owner.id === to.owner.id &&
+    from.instancePath.length === to.instancePath.length &&
+    from.instancePath.every((id, i) => id === to.instancePath[i]);
+  if (!to || !sameTree || !from.itemPath?.length) return to;
+  const tree = resolveRef(st, to).tree;
+  if (!tree) return to;
+  const a = repeatsAbove(tree, from.nodeId);
+  const b = repeatsAbove(tree, to.nodeId);
+  let k = 0;
+  while (k < a.length && k < b.length && a[k] === b[k]) k++;
+  return k && k === b.length ? { ...to, itemPath: from.itemPath.slice(0, k) } : to;
 }
 
 /**
@@ -50,18 +84,17 @@ export function canvasStep(
     .filter(isItem)
     .filter((r) => r.kind !== 'slot');
   const at = sel ? rows.findIndex((r) => isRowOf(st, r, sel, definitionMode)) : -1;
-  // A selection deeper than Layers lists (a part of a part) steps from the placement holding it.
-  const from =
-    at >= 0 || !sel
-      ? at
-      : rows.findIndex(
-          (r) =>
-            r.kind === 'layer' &&
-            r.owner.kind === sel.owner.kind &&
-            r.owner.id === sel.owner.id &&
-            r.id === (sel.instancePath[0] ?? sel.nodeId)
-        );
-  const ref = (r: ItemRow | undefined) => (r ? rowRef(st, r) : null);
+  let from = at;
+  if (from < 0 && sel) {
+    // A selection deeper than Layers lists steps from the nearest row holding it: the placed component inside the
+    // placement that is a part of it (a part of a part), else the placement.
+    const anchor = sel.instancePath[0] ?? sel.nodeId;
+    const mine = (r: ItemRow) => r.owner.kind === sel.owner.kind && r.owner.id === sel.owner.id && r.id === anchor;
+    if (sel.instancePath.length > 1)
+      from = rows.findIndex((r) => r.kind === 'part' && mine(r) && rowRef(st, r)?.nodeId === sel.instancePath[1]);
+    if (from < 0) from = rows.findIndex((r) => r.kind === 'layer' && mine(r));
+  }
+  const ref = (r: ItemRow | undefined) => (r ? (sel ? inItem(st, sel, rowRef(st, r)) : rowRef(st, r)) : null);
   if (from < 0) {
     const top = rows.filter((r) => r.depth === 0);
     return step === 'next' ? ref(top[0]) : step === 'previous' ? ref(top[top.length - 1]) : null;

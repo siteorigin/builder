@@ -122,7 +122,10 @@ describe.skipIf(!browserInstalled)('focus after the command menu selects somethi
   });
 
   const search = () => page.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
-  const focused = () => page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName || '');
+  const focused = () =>
+    page.evaluate<string>(
+      `document.activeElement?.getAttribute('role') === 'combobox' ? 'search' : document.activeElement?.id || document.activeElement?.tagName || ''`
+    );
   const modal = () => page.evaluate<string | null>('window.__store.getState().modal?.kind ?? null');
   /** The menu opened from the toolbar, with `query` typed and the keyboard's highlight moved to `option`. */
   const openAt = async (query: string, option: (p: Page) => ReturnType<Page['locator']>) => {
@@ -136,26 +139,20 @@ describe.skipIf(!browserInstalled)('focus after the command menu selects somethi
     expect(await search().getAttribute('aria-activedescendant')).toBe(id);
   };
   const frames = (n = 3) =>
-    page.evaluate(
-      (k) =>
-        new Promise<void>((r) => {
-          const next = (left: number) => (left ? requestAnimationFrame(() => next(left - 1)) : r());
-          next(k);
-        }),
-      n
+    page.evaluate<void>(
+      `new Promise((r) => { const next = (left) => (left ? requestAnimationFrame(() => next(left - 1)) : r()); next(${n}); })`
     );
   /** The nodes the first insert made. */
   const made = () => page.evaluate<string[]>('window.__applies[0].operations.flatMap((op) => (op.newNodeId ? [op.newNodeId] : []))');
   /** The selection's toolbar, drawn on the canvas for the selection as it is now. */
   const drawToolbar = () =>
-    page.evaluate(() => {
-      const w = globalThis as unknown as { __store: { getState(): { selection: unknown } }; __refKey(r: unknown): string };
+    page.evaluate(`(() => {
       const chip = document.createElement('div');
       chip.className = 'ov-chip';
-      chip.dataset.selection = w.__refKey(w.__store.getState().selection);
+      chip.dataset.selection = window.__refKey(window.__store.getState().selection);
       chip.innerHTML = '<button id="chip-edit" tabindex="0">Edit text</button><button tabindex="-1">Duplicate</button>';
-      document.getElementById('chips')!.append(chip);
-    });
+      document.getElementById('chips').append(chip);
+    })()`);
 
   it('takes a section found on the site to the canvas, then to its toolbar, not back to the toolbar it was opened from', async () => {
     await openAt('services', (p) => p.getByRole('group', { name: 'On the site', exact: true }).getByRole('option'));
@@ -181,17 +178,32 @@ describe.skipIf(!browserInstalled)('focus after the command menu selects somethi
     await frames();
     // Still open, and still the keyboard's: a second Enter makes nothing more.
     expect(await modal()).toBe('cmdk');
-    expect(await focused()).not.toBe('opener');
+    expect(await focused()).toBe('search');
     await page.keyboard.press('Enter');
     await frames();
     expect(await page.evaluate<number>('window.__applies.length')).toBe(1);
     await page.evaluate('window.__release()');
     await expect.poll(modal).toBeNull();
-    // Selected: what the insert made (a heading on the page's top level comes in a Section made for it).
-    expect(await made()).toContain(await page.evaluate('window.__store.getState().selection?.nodeId'));
+    // Selected: the Heading it made (on the page's top level it comes in a Section made for it).
+    expect(
+      await page.evaluate(
+        'window.__applies[0].operations.find((op) => op.newNodeId === window.__store.getState().selection?.nodeId)?.primitive'
+      )
+    ).toBe('heading');
     await expect.poll(focused).toBe('canvas');
     await drawToolbar();
     await expect.poll(focused).toBe('chip-edit');
+    expect(errors).toEqual([]);
+  });
+
+  it('gives focus back to where the menu was opened when no canvas takes the selection (Preview)', async () => {
+    await page.evaluate(`window.__store.setState({ mode: 'preview' }); delete document.getElementById('canvas').dataset.keys`);
+    await openAt('services', (p) => p.getByRole('group', { name: 'On the site', exact: true }).getByRole('option'));
+    await page.keyboard.press('Enter');
+    await expect.poll(modal).toBeNull();
+    await expect.poll(focused).toBe('opener');
+    await frames(6);
+    expect(await focused()).toBe('opener');
     expect(errors).toEqual([]);
   });
 
@@ -209,6 +221,25 @@ describe.skipIf(!browserInstalled)('focus after the command menu selects somethi
     await expect.poll(async () => ids.includes(await page.evaluate<string>('window.__store.getState().selection?.nodeId'))).toBe(true);
     await frames(6);
     expect(await focused()).toBe('opener');
+    expect(errors).toEqual([]);
+  });
+
+  it('leaves a menu opened again meanwhile open and focused when an earlier insert lands', async () => {
+    await openAt('insert heading', (p) =>
+      p.getByRole('group', { name: 'Insert', exact: true }).getByRole('option', { name: /^Insert Heading\b/ })
+    );
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate<number>('window.__applies.length')).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect.poll(modal).toBeNull();
+    await page.evaluate(`window.__store.setState({ modal: { kind: 'cmdk' } })`);
+    await expect.poll(focused).toBe('search');
+    await page.evaluate('window.__release()');
+    const ids = await made();
+    await expect.poll(async () => ids.includes(await page.evaluate<string>('window.__store.getState().selection?.nodeId'))).toBe(true);
+    await frames(6);
+    expect(await modal()).toBe('cmdk');
+    expect(await focused()).toBe('search');
     expect(errors).toEqual([]);
   });
 });

@@ -44,7 +44,11 @@ describe('moving the selection from the canvas', () => {
 
   it('steps through the top level across the shared header, the page and the shared footer', () => {
     expect(lists.map((l) => l.key)).toEqual(['header', 'page', 'footer']);
-    expect(top.length).toBeGreaterThan(roots.length);
+    // The shared header's layers, then the page's, then the shared footer's, each in its own order.
+    const shell = (part: 'header' | 'footer') => s.site.shell[part].rootIds.map((id) => at({ kind: 'shell', id: part }, id));
+    expect(shell('header').length).toBeGreaterThan(0);
+    expect(shell('footer').length).toBeGreaterThan(0);
+    expect(top).toEqual([...shell('header'), ...roots.map((id) => at(owner, id)), ...shell('footer')]);
     for (let i = 0; i < top.length - 1; i++) {
       expect(step(top[i], 'next')).toEqual(top[i + 1]);
       expect(step(top[i + 1], 'previous')).toEqual(top[i]);
@@ -109,6 +113,35 @@ describe('moving the selection from the canvas', () => {
     expect(go(part(0), 'in')).toBeNull();
     // The same part picked in one repeated item is still that part's row.
     expect(go({ ...part(0), itemPath: ['item-2'] }, 'out')).toEqual(at(homeOwner, placed!));
+  });
+
+  it('keeps the repeated item a layer was picked in while it steps inside that item', () => {
+    let r = createStarterState('business', 'Test Studio', false);
+    const pageId = 'pg_items';
+    const items: OwnerRef = { kind: 'page', id: pageId };
+    const run = (ops: EditOperation[]) => (r = applyOperations(r, ops).state);
+    run([
+      { type: 'collection.create', collectionId: 'team' } as EditOperation,
+      { type: 'page.create', pageId, title: 'Items', route: '/items/' } as EditOperation
+    ]);
+    run([{ type: 'node.insert', owner: items, parentId: null, index: 0, primitive: 'stack', newNodeId: 'n_list' }]);
+    run([
+      { type: 'node.insert', owner: items, parentId: 'n_list', primitive: 'repeat', newNodeId: 'n_loop', query: { collectionId: 'team' } }
+    ]);
+    run([
+      { type: 'node.insert', owner: items, parentId: 'n_loop', index: 0, primitive: 'heading', newNodeId: 'n_name', text: 'Name' },
+      { type: 'node.insert', owner: items, parentId: 'n_loop', index: 1, primitive: 'paragraph', newNodeId: 'n_role', text: 'Role' }
+    ]);
+    const go = (sel: ElementRef, how: Parameters<typeof canvasStep>[3]) =>
+      canvasStep(r, layerLists(r, pageId, items, null, null, null), sel, how);
+    const inItem = (nodeId: string): ElementRef => ({ ...at(items, nodeId), itemPath: ['e2'] });
+    // Picked in the second item: its siblings there, in that item too.
+    expect(go(inItem('n_name'), 'next')).toEqual(inItem('n_role'));
+    expect(go(inItem('n_role'), 'previous')).toEqual(inItem('n_name'));
+    // Out to the list that repeats them, which is every item's.
+    expect(go(inItem('n_name'), 'out')).toEqual(at(items, 'n_loop'));
+    // Picked in no one item (from Layers), it stays every item's.
+    expect(go(at(items, 'n_name'), 'next')).toEqual(at(items, 'n_role'));
   });
 
   it('steps from the placement holding a selection no row stands for', () => {

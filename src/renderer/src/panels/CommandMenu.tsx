@@ -76,7 +76,7 @@ import {
   Percent
 } from 'lucide-react';
 import { claimDialogFocus, useDialogFocus, sendCommand } from '../components/ui';
-import { focusSelection } from '../lib/selection-focus';
+import { canvasTakesSelection, focusSelection } from '../lib/selection-focus';
 import type { ElementRef } from '@shared/types';
 import { closeProject } from '../lib/leave';
 import {
@@ -585,8 +585,14 @@ export function CommandMenu() {
           icon: e.icon ? <LucideIcon name={e.icon} /> : e.kind === 'Code component' ? <Code /> : <Component />,
           inserts: true,
           ...('where' in at ? { action: `Insert ${at.where}` } : { refused: at.refused }),
-          // Resolved once the insert has landed and selected what it made, when it has.
-          selects: async () => ((await insert(e.spec, e.name)) ? useStore.getState().selection : null)
+          // Resolved once the insert has landed, to what it made when it selected that (a live session's guest gets
+          // no history entry back, so the selection says).
+          selects: async () => {
+            const before = useStore.getState().selection;
+            await insert(e.spec, e.name);
+            const after = useStore.getState().selection;
+            return after !== before ? after : null;
+          }
         };
       }),
       { id: 'newpage', label: 'Add page…', keywords: 'new create', action: 'Add a page', group: 'Page', icon: <Plus />, run: openAddPage },
@@ -1705,8 +1711,9 @@ export function CommandMenu() {
           selecting.current = false;
           // Closed meanwhile (Escape): what it selected stays selected, and focus where the menu put it back.
           if (!open.current || useStore.getState().modal?.kind !== 'cmdk') return;
-          // Focus goes to the selection, not back to where the menu was opened (see useDialogFocus).
-          if (ref) claimDialogFocus();
+          // Focus goes to the selection on the Edit canvas, not back to where the menu was opened (see useDialogFocus);
+          // with none (Preview), it goes back there first, and on to the Inspector when it can be reached.
+          if (ref && canvasTakesSelection()) claimDialogFocus();
           setState({ modal: null });
           if (ref) focusSelection(ref);
         });

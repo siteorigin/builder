@@ -29,19 +29,28 @@ let pending: (() => void) | null = null;
  * its sections on the site), so it can be acted on straight away. On the Edit canvas that is the canvas at once (Delete,
  * Copy and the canvas's arrows take the selection from there), then the selection's toolbar once it shows for `ref`;
  * with no canvas for it (Preview, or a view over the page), the Inspector. Given up once the selection changes, a
- * dialog or menu opens or focus moves on from where it was put, and after `ms` focus stays where it is. Returns the
- * cancel; a later hand-off cancels this one.
+ * dialog or menu opens or the author moves focus on from where it was left (by this, or by the dialog that closed), and
+ * after `ms` focus stays where it is. Returns the cancel; a later hand-off cancels this one.
  */
 export function focusSelection(ref: ElementRef, ms = 3000): () => void {
   pending?.();
   const key = refKey(ref);
   const until = performance.now() + ms;
+  // Where focus was left: put on the canvas here, or put back by the dialog that closed. Anywhere else is the author's.
+  let held: Element | null = null;
+  const moved = () => {
+    const a = document.activeElement;
+    if (!a || a === document.body) return false;
+    if (held && a !== held) return true;
+    held = a;
+    return false;
+  };
   const still = () => {
     const s = getState();
-    return !!s.selection && refKey(s.selection) === key && !s.modal && !openDialogs.length && !openMenus.count;
+    return !!s.selection && refKey(s.selection) === key && !s.modal && !openDialogs.length && !openMenus.count && !moved();
   };
   let frame = 0;
-  let put: Element | null = null;
+  let put = false;
   let inspector: (() => void) | null = null;
   const cancel = () => {
     cancelAnimationFrame(frame);
@@ -50,15 +59,13 @@ export function focusSelection(ref: ElementRef, ms = 3000): () => void {
   };
   const step = () => {
     if (!still()) return cancel();
-    // The author has moved focus on since it was put on the canvas: it stays where they took it.
-    const active = document.activeElement;
-    if (put && active !== put && active !== document.body) return cancel();
     const canvas = document.querySelector<HTMLElement>(CANVAS_KEYS);
     const stop = canvas && selectionToolbarStop(canvas, key);
     if (stop) return void (stop.focus({ preventScroll: true }), cancel());
     if (canvas && !put && canFocus(canvas)) {
       canvas.focus({ preventScroll: true });
-      put = canvas;
+      put = true;
+      held = canvas;
     }
     // Nothing on the canvas takes it: the Inspector does.
     if (!put && (getState().mode !== 'edit' || performance.now() >= until)) {
@@ -72,3 +79,6 @@ export function focusSelection(ref: ElementRef, ms = 3000): () => void {
   pending = cancel;
   return cancel;
 }
+
+/** Whether a hand-off to the selection (focusSelection) has a canvas to start from: the Edit canvas, its keys on. */
+export const canvasTakesSelection = () => !!document.querySelector(CANVAS_KEYS);

@@ -41,6 +41,8 @@ const ENTRY = [
   '  select: (ref) => flushSync(() => useStore.setState({ selection: ref })),',
   '  selection: () => useStore.getState().selection,',
   '  mode: (mode) => flushSync(() => useStore.setState({ mode })),',
+  '  rightTab: (rightTab) => flushSync(() => useStore.setState({ rightTab })),',
+  '  panel: () => useStore.getState().rightTab,',
   '  focusSelection: (ref) => void focusSelection(ref)',
   '};'
 ].join('\n');
@@ -93,6 +95,8 @@ type So = {
   select(r: unknown): void;
   selection(): ElementRef | null;
   mode(m: string): void;
+  rightTab(t: string): void;
+  panel(): string;
   focusSelection(r: unknown): void;
 };
 
@@ -182,7 +186,7 @@ describe.skipIf(!browserInstalled)('the keyboard and the canvas selection (#4151
       hoveredDesc: null,
       selectedDesc: desc
     });
-    await page.locator('.ov-chip[data-selection]').waitFor();
+    await page.locator('.ov-chip[data-selection]:not([data-stale])').waitFor();
   };
   const selectDrawn = async (ref: ElementRef) => {
     await selectTracked(ref);
@@ -192,25 +196,23 @@ describe.skipIf(!browserInstalled)('the keyboard and the canvas selection (#4151
   const focusCanvas = () => canvas().evaluate((el) => (el as unknown as { focus(): void }).focus());
   /** What has focus: the canvas, a control of the selection's toolbar (by its label), the page, or something else. */
   const focused = () =>
-    page.evaluate(() => {
-      const a = document.activeElement as HTMLElement | null;
+    page.evaluate<string>(`(() => {
+      const a = document.activeElement;
       if (!a) return 'none';
       if (a.matches('main.canvas')) return 'canvas';
-      if (a.closest('.ov-chip')) return `toolbar:${a.getAttribute('aria-label') ?? a.textContent}`;
+      if (a.closest('.ov-chip')) return 'toolbar:' + (a.getAttribute('aria-label') ?? a.textContent);
       if (a.tagName === 'IFRAME') return 'page';
       return a.id || a.tagName;
-    });
+    })()`);
 
   it('reaches the selection’s toolbar from the canvas with one Tab, before the page’s own links', async () => {
     await selectDrawn(top[2]);
     expect(await canvas().getAttribute('data-keys')).toBe('selection');
     // In the order Tab takes, the toolbar comes before the page.
     expect(
-      await page.evaluate(() => {
-        const chip = document.querySelector('.ov-chip')!;
-        const frame = document.querySelector('iframe[title="Website preview"]')!;
-        return !!(chip.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING);
-      })
+      await page.evaluate<boolean>(
+        `!!(document.querySelector('.ov-chip').compareDocumentPosition(document.querySelector('iframe[title="Website preview"]')) & Node.DOCUMENT_POSITION_FOLLOWING)`
+      )
     ).toBe(true);
     await focusCanvas();
     await page.keyboard.press('Tab');
@@ -218,8 +220,13 @@ describe.skipIf(!browserInstalled)('the keyboard and the canvas selection (#4151
     // The toolbar's own keys still move along it.
     const first = await focused();
     await page.keyboard.press('ArrowRight');
-    expect(await focused()).toMatch(/^toolbar:/);
-    expect(await focused()).not.toBe(first);
+    const moved = await focused();
+    expect(moved).toMatch(/^toolbar:/);
+    expect(moved).not.toBe(first);
+    // Back on the canvas, Tab comes back to where along the toolbar it was left.
+    await focusCanvas();
+    await page.keyboard.press('Tab');
+    expect(await focused()).toBe(moved);
     // On from the toolbar, the page.
     await page.keyboard.press('Tab');
     expect(await focused()).toBe('page');
@@ -227,9 +234,12 @@ describe.skipIf(!browserInstalled)('the keyboard and the canvas selection (#4151
 
   it('moves the selection from the canvas with the arrows, as Layers lists it, keeping focus on the canvas', async () => {
     await selectDrawn(top[2]);
+    // Site styles draws no selection: picked from the keyboard as by a click, the Inspector comes forward.
+    await so('rightTab', 'styles');
     await focusCanvas();
     await page.keyboard.press('ArrowDown');
     expect(await so('selection')).toEqual(top[3]);
+    expect(await so('panel')).toBe('inspect');
     // The canvas says so, and asks the page to show it.
     await expect
       .poll(() => page.locator('main.canvas p[role="status"]').allTextContents())
@@ -251,9 +261,11 @@ describe.skipIf(!browserInstalled)('the keyboard and the canvas selection (#4151
     await so('select', top[placed]);
     await focusCanvas();
     await page.keyboard.press('ArrowRight');
-    const inside = await so('selection');
-    expect(inside).not.toEqual(top[placed]);
-    expect(inside?.instancePath[0] ?? null).toBe(top[placed].nodeId);
+    // Its first part, as Layers lists it.
+    const placedNode = state.pages[state.site.homePageId].nodes[top[placed].nodeId];
+    if (placedNode?.kind !== 'instance') throw new Error('not a placement');
+    const [partId, part] = Object.entries(state.components[placedNode.definitionId].parts).find(([p, v]) => p !== 'root' && !!v)!;
+    expect(await so('selection')).toEqual({ owner: top[placed].owner, instancePath: [top[placed].nodeId], nodeId: part!.nodeId, partId });
     await page.keyboard.press('ArrowLeft');
     expect(await so('selection')).toEqual(top[placed]);
     // Out of the top level goes nowhere; Escape is what lets it go.
@@ -280,8 +292,14 @@ describe.skipIf(!browserInstalled)('the keyboard and the canvas selection (#4151
   it('hands focus to a selection made elsewhere: the canvas at once, then its toolbar once it shows', async () => {
     await page.locator('#elsewhere').focus();
     await selectTracked(top[1]);
+    // A toolbar still drawn for another selection is not the one focus waits for.
+    await page.evaluate(
+      `document.querySelector('.overlay-layer').insertAdjacentHTML('afterbegin', '<div class="ov-chip" data-stale data-selection="other"><button tabindex="0">Stale</button></div>')`
+    );
     await so('focusSelection', top[1]);
     await expect.poll(focused).toBe('canvas');
+    await page.waitForTimeout(100);
+    expect(await focused()).toBe('canvas');
     await draw();
     await expect.poll(focused).toMatch(/^toolbar:/);
   });
@@ -291,8 +309,11 @@ describe.skipIf(!browserInstalled)('the keyboard and the canvas selection (#4151
     await so('focusSelection', top[1]);
     await expect.poll(focused).toBe('canvas');
     await page.locator('#elsewhere').focus();
+    await page.waitForTimeout(100);
+    // Given up for good: back on the canvas, the toolbar showing does not take focus from it.
+    await focusCanvas();
     await draw();
     await page.waitForTimeout(200);
-    expect(await focused()).toBe('elsewhere');
+    expect(await focused()).toBe('canvas');
   });
 });

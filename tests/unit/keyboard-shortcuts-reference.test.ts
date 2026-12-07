@@ -193,14 +193,16 @@ describe('the reference', () => {
   });
 
   it('lists the canvas’s own keys, which reach and move the selection (#4151)', () => {
-    for (const platform of ['darwin', 'win32']) {
-      const r = rows(platform);
-      expect(r.get('Go to the selection’s toolbar')).toBe('Tab');
-      expect(r.get('Select the next or previous section or element')).toBe('↓ or ↑');
-      expect(r.get('Select the first thing inside the selection')).toBe('→');
-      expect(r.get('Select what holds the selection')).toBe('←');
+    for (const platform of ['darwin', 'win32', 'linux']) {
+      // In a group of their own, as the canvas takes them only while editing.
+      const group = shortcutReference(platform, 'Mod+J').find((g) => g.title === 'The canvas, while editing');
+      expect(group?.rows.map((r) => [r.action, r.keys.join(' or ')])).toEqual([
+        ['Go to the selection’s toolbar', 'Tab'],
+        ['Select the next or previous section or element', '↓ or ↑'],
+        ['Select the first thing inside the selection', '→'],
+        ['Select what holds the selection', '←']
+      ]);
     }
-    expect(shortcutReference('darwin', 'Mod+J').map((g) => g.title)).toContain('The canvas, while editing');
   });
 
   it('lists each action once in a group, with keys', () => {
