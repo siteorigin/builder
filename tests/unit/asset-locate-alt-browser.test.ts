@@ -286,7 +286,7 @@ describe.skipIf(!browserInstalled)('Locate file with a different picture, in the
     await receive(relinked.state, { revision: 2, assetUsage: { a_tide: 3 }, history: history(true) });
     await page.getByTestId('asset-alt-review').waitFor();
     // The button stays, and has focus again once the reply is in.
-    await expect.poll(() => page.evaluate(() => document.activeElement?.textContent ?? '')).toBe('Replace file…');
+    await expect.poll(() => page.evaluate(() => document.activeElement?.textContent?.trim() ?? '')).toBe('Replace file…');
   });
 
   it('refuses a drop of more than 100 files at once, before looking at any of them', async () => {
