@@ -69,7 +69,11 @@ async function parse(argv: readonly string[], io: CliIo): Promise<Parsed | { hel
     if (!shape[key]) throw new CliError('USAGE', `Unknown option --${flag} for \`${found.name.replace('.', ' ')}\`.`);
     const kind = flagKind(shape[key]);
     if (kind === 'boolean') {
-      args[key] = inline === undefined ? !negated : inline !== 'false';
+      // A switch takes no value, or exactly true or false: anything else (an empty variable, `--apply=0`) is a mistake,
+      // never a yes.
+      if (inline !== undefined && (negated || (inline !== 'true' && inline !== 'false')))
+        throw new CliError('USAGE', `--${flag} takes no value${negated ? '' : ', or true or false'}.`);
+      args[key] = inline === undefined ? !negated : inline === 'true';
       continue;
     }
     const value = inline ?? found.rest[++i];

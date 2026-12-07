@@ -79,6 +79,7 @@ import {
   stateToAuthoredSources,
   stateToDocs
 } from './documents';
+import { CLI_CHANGE_CUT_SHORT, cliChangeCutShort } from '../project-cli/transaction';
 import { perf, perfNow, timed } from '../perf';
 import { svelteCompiler } from '../lazy-packages';
 import { checkHeld, readFields, sameValue } from '@shared/held';
@@ -852,6 +853,7 @@ export class ProjectSession extends EventEmitter {
       );
     if (await there(join(dir, LOCAL_DIR, 'journal.json'))) return 'an interrupted save is to be finished';
     if (await there(join(dir, LOCAL_DIR, 'sessions', 'active-run.json'))) return 'an interrupted assistant run is to be finished';
+    if (await cliChangeCutShort(dir)) return 'a change made with the siteorigin CLI is to be put back';
     if (await there(join(dir, DRAFT_ASSETS_DIR))) return 'library files kept aside for drafts are to be put back';
     // Only a document that is a file of its own: never read through a link (a pipe at its end would hold this forever).
     const doc = async (rel: string): Promise<unknown> => {
@@ -940,6 +942,8 @@ export class ProjectSession extends EventEmitter {
     const recovering = perf.span('session.open.recover');
     await s.loadSavedCopies();
     await s.loadConflicts();
+    // A change the project CLI (#4576) left part way is the CLI's to put back: opened, its files would read as an edit.
+    if (await cliChangeCutShort(dir)) throw new ProjectFormatError(CLI_CHANGE_CUT_SHORT);
     // Both recoveries run before the documents are first read: a file a crash left broken may be one they restore.
     await s.recoverJournal();
     await s.recoverInterruptedRun();

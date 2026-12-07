@@ -5,7 +5,8 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -18,7 +19,21 @@ import { runCli } from '../../src/main/project-cli/cli';
 import { COMMANDS } from '../../src/main/project-cli/commands';
 import { CliError, EXIT } from '../../src/main/project-cli/envelope';
 import { readSnapshot } from '../../src/main/project-cli/plan';
-import { checkUnchanged, commit, JOURNAL_DIR, MAX_ENTRIES, pushEntry, readHistory } from '../../src/main/project-cli/transaction';
+import {
+  checkUnchanged,
+  CLI_CHANGE_CUT_SHORT,
+  commit,
+  JOURNAL_DIR,
+  MAX_ENTRIES,
+  pushEntry,
+  readHistory
+} from '../../src/main/project-cli/transaction';
+
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getPath: () => tmpdir(), getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
+  utilityProcess: { fork: () => new EventEmitter() }
+}));
+const { ProjectSession } = await import('../../src/main/project/session');
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -242,12 +257,51 @@ describe('project CLI: golden envelopes and exit codes', () => {
   it('refuses what the save gate refuses, with its diagnostics, and writes nothing', async () => {
     const { dir, state } = project();
     const before = tree(dir);
+    const owner = { kind: 'page', id: homeOf(state).id };
+    // A card renders as its plain container once something interactive is inside it: the pipeline takes the batch,
+    // and the save gate refuses what it leaves.
+    const ops = [
+      { type: 'node.insert', owner, parentId: null, primitive: 'row', newNodeId: 'n_card01' },
+      { type: 'node.setContent', owner, nodeId: 'n_card01', field: 'link', value: { type: 'url', target: 'https://example.com' } },
+      { type: 'node.insert', owner, parentId: 'n_card01', primitive: 'button', newNodeId: 'n_cardbtn' }
+    ];
+    for (const apply of [[], ['--apply']]) {
+      const r = await cli(['apply', '--ops', JSON.stringify(ops), '--project', dir, '--json', ...apply]);
+      expect(r.code).toBe(EXIT.REFUSED);
+      expect(r.env).toMatchObject({ ok: false, exitCode: 4, error: { code: 'VALIDATION_REFUSED' } });
+      expect((r.env!.diagnostics as Array<{ code: string }>).map((d) => d.code)).toContain('CARD_LINK_INTERACTIVE');
+    }
+    // An engine refusal: removing a page others link to needs somewhere for those links to go.
     const about = Object.values(state.pages).find((p) => p.route === '/about/')!;
-    // Removing a page others link to needs somewhere for those links to go.
     const r = await cli(['pages', 'delete', about.id, '--project', dir, '--json', '--apply', '--yes']);
-    expect(r.code).toBe(EXIT.REFUSED);
-    expect(r.env).toMatchObject({ ok: false, exitCode: 4, error: { code: expect.stringMatching(/^(REFUSED|VALIDATION_REFUSED)$/) } });
+    expect(r.env).toMatchObject({ exitCode: 4, error: { code: 'REFUSED' } });
     expect(tree(dir)).toEqual(before);
+  });
+
+  it.each([['--apply='], ['--apply=0'], ['--no-apply=true'], ['--apply', '--yes=0']])(
+    'a switch given a value other than true or false (%s) is a usage error, never a yes',
+    async (...flags) => {
+      const { dir, state } = project();
+      const about = Object.values(state.pages).find((p) => p.route === '/about/')!;
+      const before = tree(dir);
+      const r = await cli(['pages', 'delete', about.id, '--replacement', homeOf(state).id, '--project', dir, '--json', ...flags]);
+      expect(r.code).toBe(EXIT.USAGE);
+      expect(r.env).toMatchObject({ error: { code: 'USAGE' } });
+      expect(tree(dir)).toEqual(before);
+    }
+  );
+
+  it('a change that empties something out of a document needs --yes, and so does undoing an insert', async () => {
+    const { dir, state } = project();
+    const owner = { kind: 'page', id: homeOf(state).id };
+    const insert = JSON.stringify([{ type: 'node.insert', owner, parentId: null, primitive: 'container', newNodeId: 'n_box01' }]);
+    const made = await cli(['apply', '--ops', insert, '--project', dir, '--apply', '--json']);
+    expect(made.env).toMatchObject({ result: { status: 'applied', requiresYes: false } });
+    // Undoing it takes the node back out of a page that stays: no file goes, yet something is removed.
+    const plan = await cli(['undo', '--project', dir, '--json']);
+    expect(plan.env).toMatchObject({ result: { action: 'undo', requiresYes: true, files: [{ change: 'update' }] } });
+    expect((await cli(['undo', '--project', dir, '--apply', '--json'])).env).toMatchObject({ error: { code: 'CONFIRMATION_REQUIRED' } });
+    expect((await cli(['undo', '--project', dir, '--apply', '--yes'])).code).toBe(0);
   });
 
   it('leaves to the app what needs it: a library file, a paste, code', async () => {
@@ -525,7 +579,62 @@ describe('project CLI: undo', () => {
       expect((await cli(['site', 'update', '--name', `Name ${i}`, '--project', dir, '--apply'])).code).toBe(0);
     const history = await readHistory(dir);
     expect(history.entries).toHaveLength(MAX_ENTRIES);
+    // The newest are kept: the oldest left is the second change, made over the first one's name.
+    const site = history.entries[0].files.find((f) => f.path === 'siteorigin/site.json')!;
+    expect(JSON.parse(Buffer.from(site.before!, 'base64').toString()).name).toBe('Name 0');
     // The journal is the user's own: private to them.
     if (process.platform !== 'win32') expect(statSync(join(dir, JOURNAL_DIR, 'history.json')).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe('project CLI: review fixes', () => {
+  it('a document that stops reading between the plan and the write is a conflict (exit 5), not a damaged project', async () => {
+    const { dir } = project();
+    const snap = await readSnapshot(dir);
+    writeFileSync(join(dir, 'siteorigin/tokens.json'), '{');
+    await expect(checkUnchanged(snap)).rejects.toMatchObject({ code: 'CONFLICT', extra: { paths: ['siteorigin/tokens.json'] } });
+  });
+
+  it('a lock file a killed command left empty is taken over once it has sat for a minute', async () => {
+    const { dir } = project();
+    mkdirSync(join(dir, '.siteorigin'), { recursive: true });
+    const lock = join(dir, '.siteorigin/lock.json');
+    writeFileSync(lock, '');
+    expect((await cli(['site', 'update', '--name', 'X', '--project', dir, '--apply'])).code).toBe(EXIT.LOCKED);
+    const old = new Date(Date.now() - 120_000);
+    utimesSync(lock, old, old);
+    expect((await cli(['site', 'update', '--name', 'X', '--project', dir, '--apply'])).code).toBe(0);
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it('undo stops where Content mode was turned on', async () => {
+    const { dir } = project();
+    expect((await cli(['tokens', 'set', 'color.brand', '#123456', '--project', dir, '--apply'])).code).toBe(0);
+    const manifest = join(dir, 'siteorigin.project.json');
+    writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest, 'utf8')), editingMode: 'content' }, null, 2));
+    const r = await cli(['undo', '--project', dir, '--apply', '--json']);
+    expect(r.code).toBe(EXIT.REFUSED);
+    expect(r.env).toMatchObject({ error: { code: 'REFUSED', message: expect.stringContaining('Content mode') } });
+    expect((await readHistory(dir)).entries).toHaveLength(1);
+  });
+
+  it('the app will not open, or start a preview for, a project with a CLI change cut short', async () => {
+    const { dir } = project();
+    const site = readFileSync(join(dir, 'siteorigin/site.json'));
+    mkdirSync(join(dir, JOURNAL_DIR), { recursive: true });
+    writeFileSync(
+      join(dir, JOURNAL_DIR, 'pending.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'cafef00d',
+        action: 'apply',
+        files: [{ path: 'siteorigin/site.json', before: site.toString('base64'), beforeSha256: sha(site), afterSha256: sha(site) }]
+      })
+    );
+    expect(await ProjectSession.previewBeforeOpen(dir)).toMatch(/CLI/);
+    await expect(ProjectSession.open(dir, 'test')).rejects.toThrow(CLI_CHANGE_CUT_SHORT);
+    // Put back, it opens.
+    expect((await cli(['undo', '--project', dir, '--apply'])).code).toBe(0);
+    expect(await ProjectSession.previewBeforeOpen(dir)).not.toMatch(/CLI/);
   });
 });

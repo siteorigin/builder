@@ -15,7 +15,8 @@ import { randomBytes } from 'node:crypto';
 import { promises as fs, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { isCanonicalPath, DOC_DIR } from '../project/documents';
-import { atomicWrite, removeEmptyDirs, safeJoin, sha, stageWrite, syncDir, toJson, type StagedWrite } from '../project/fsutil';
+import { atomicWrite, ensureDir, removeEmptyDirs, safeJoin, sha, stageWrite, syncDir, toJson, type StagedWrite } from '../project/fsutil';
+import { contentModeOn } from '@shared/content-mode';
 import { CliError } from './envelope';
 import { diskBytes, gate, readSnapshot, shaOf, type FileChange, type Snapshot } from './plan';
 import { LOCAL_DIR } from './lock';
@@ -40,6 +41,8 @@ interface JournalEntry {
   command: string;
   operations: string[];
   at: string;
+  /** Whether the project was in Content mode when the change was made. */
+  contentMode?: boolean;
   files: JournalFile[];
 }
 
@@ -156,11 +159,11 @@ export async function refusePending(dir: string): Promise<void> {
   );
 }
 
-/** The files and folders a removed document leaves: its folder, when the document was all it held (a component's). */
+/** Remove a document, durably, and the folder it leaves empty (a component's). */
 async function removeFile(dir: string, rel: string): Promise<void> {
   const abs = safeJoin(dir, rel);
   await fs.rm(abs, { force: true });
-  await syncDir(dirname(abs)).catch(() => undefined);
+  await syncDir(dirname(abs));
   await removeEmptyDirs(dirname(abs), join(dir, DOC_DIR)).catch(() => undefined);
 }
 
@@ -178,8 +181,12 @@ async function rollBack(dir: string, files: readonly JournalFile[]): Promise<str
       continue;
     }
     const was = beforeBytes(f);
-    if (was === null) await removeFile(dir, f.path);
-    else await atomicWrite(safeJoin(dir, f.path), was);
+    // Still what the transaction wrote at the moment it is replaced: an edit saved meanwhile is kept.
+    const ours = async () => shaOf(await diskBytes(dir, f.path).catch(() => null)) === f.afterSha256;
+    if (was === null) {
+      if (await ours()) await removeFile(dir, f.path);
+      else conflicts.push(f.path);
+    } else if (!(await atomicWrite(safeJoin(dir, f.path), was, { beforeReplace: ours, retryCheck: ours }))) conflicts.push(f.path);
   }
   return conflicts.sort();
 }
@@ -217,30 +224,45 @@ export async function commit(
     const history = await readHistory(dir);
     const id = randomBytes(8).toString('hex');
     const journal = files.map(journalFile);
-    await fs.mkdir(join(dir, JOURNAL_DIR), { recursive: true });
+    const lost = () => new CliError('LOCKED', 'Another app took the project over part way through the change, so it was put back.');
+    if (!(await owned())) throw lost();
+    // Made durably, each folder recorded in its parent, before any document is replaced: the record must survive what they do.
+    await ensureDir(join(dir, JOURNAL_DIR), { durable: true });
     await writeJournal(dir, PENDING_FILE, { schemaVersion: JOURNAL_SCHEMA, id, action, files: journal } satisfies Pending);
     const staged = new Map<string, StagedWrite>();
     const done: JournalFile[] = [];
     try {
       for (const f of files) if (f.after !== null) staged.set(f.path, await stageWrite(safeJoin(dir, f.path), f.after));
       for (const [i, f] of files.entries()) {
-        if (!(await owned()))
-          throw new CliError('LOCKED', 'Another app took the project over part way through the change, so it was put back.');
+        if (!(await owned())) throw lost();
         const unchanged = async () => shaOf(await diskBytes(dir, f.path)) === shaOf(f.before);
         if (f.after === null) {
           if (!(await unchanged())) throw conflict(f.path);
+          // Counted as done before its folder's flush, which may fail with the file already gone.
+          done.push(journal[i]);
           await removeFile(dir, f.path);
-        } else if (!(await staged.get(f.path)!.replace(unchanged))) throw conflict(f.path);
-        done.push(journal[i]);
+        } else {
+          if (!(await staged.get(f.path)!.replace(unchanged))) throw conflict(f.path);
+          done.push(journal[i]);
+        }
       }
       for (const s of staged.values()) if (s.replaced) await syncDir(dirname(s.path));
+      if (!(await owned())) throw lost();
       // The moment the change counts as done.
       await writeJournal(dir, HISTORY_FILE, nextHistory({ ...history, lastTransactionId: id }, id));
     } catch (e) {
       await Promise.all([...staged.values()].map((s) => s.discard()));
-      // A history written whole before the error (its folder's flush failed, say) means the change is done.
-      if ((await readHistory(dir).catch(() => null))?.lastTransactionId === id) {
-        await fs.rm(journalPath(dir, PENDING_FILE), { force: true });
+      // A history written whole before the error (its folder's flush failed, say) means the change is done. One that
+      // cannot be read leaves it unknown: the record stays, for `undo --apply` to settle.
+      const after = await readHistory(dir).catch(() => null);
+      if (!after)
+        throw new CliError(
+          'INTERRUPTED',
+          `The change failed part way (${(e as Error).message}), and whether it was made cannot be told. Run \`siteorigin undo --apply\` to put its files back.`,
+          { paths: journal.map((f) => f.path).sort() }
+        );
+      if (after.lastTransactionId === id) {
+        await fs.rm(journalPath(dir, PENDING_FILE), { force: true }).catch(() => undefined);
         return;
       }
       const conflicts = await rollBack(dir, done);
@@ -253,7 +275,8 @@ export async function commit(
         );
       throw e;
     }
-    await fs.rm(journalPath(dir, PENDING_FILE), { force: true });
+    // Done once the history has it: a record left behind is recognised as done and removed by the next change.
+    await fs.rm(journalPath(dir, PENDING_FILE), { force: true }).catch(() => undefined);
   });
 }
 
@@ -264,7 +287,12 @@ const conflict = (path: string) =>
 
 /** The project as `snapshot` read it, still: no document added, removed or changed since. */
 export async function checkUnchanged(snapshot: Snapshot): Promise<void> {
-  const now = await readSnapshot(snapshot.dir);
+  const now = await readSnapshot(snapshot.dir).catch((e: unknown) => {
+    // A document that no longer reads was changed since the plan read it: a conflict, not a damaged project.
+    if (e instanceof CliError && e.code === 'INVALID_PROJECT')
+      throw new CliError('CONFLICT', `The project changed after it was read: ${e.message} Nothing was changed.`, { paths: e.extra.paths });
+    throw e;
+  });
   const paths = [...new Set([...snapshot.raw.keys(), ...now.raw.keys()])].sort();
   const moved = paths.filter((p) => snapshot.raw.get(p) !== now.raw.get(p));
   if (moved.length)
@@ -318,12 +346,19 @@ export async function planUndo(dir: string): Promise<UndoPlan> {
   const entry = history.entries.at(-1);
   if (!entry) return { kind: 'nothing' };
   const files = await restoring(dir, entry.files, true);
-  // Put back, the project must still pass the save gate: a later change (in the app, say) may have come to need what
-  // the undo would take away, such as a component the CLI made that a page now places.
   const current = await readSnapshot(dir);
+  // As the editor's Undo, never past the moment Content mode was turned on.
+  if (contentModeOn(current.state) && !entry.contentMode)
+    throw new CliError(
+      'REFUSED',
+      'Content mode was turned on after this change was made, so it cannot be undone. Turn Content mode off in SiteOrigin Builder first.'
+    );
+  // Put back, the project must still pass the save gate: a later change (in the app, say) may have come to need what
+  // the undo would take away, such as a component the CLI made that a page now places. The bytes put back are ones the
+  // project had: code among them is put back as it was, not authored.
   const overlay = new Map(files.map((f) => [f.path, f.after === null ? null : f.after.toString('utf8')] as const));
   const after = await readSnapshot(dir, { overlay });
-  gate(current.state, after.state, []);
+  gate(current.state, after.state, [], { code: false });
   return { kind: 'undo', entry, files };
 }
 
@@ -342,10 +377,33 @@ export async function recover(dir: string, pending: Pending, owned: () => Promis
   });
 }
 
-/** The newest entry is still `entry` (no other change was made or undone meanwhile). */
-export async function checkHead(dir: string, entry: JournalEntry): Promise<void> {
-  if ((await readHistory(dir)).entries.at(-1)?.id !== entry.id)
-    throw new CliError('CONFLICT', 'The CLI history changed after it was read, so nothing was undone. Run the undo again.');
+/** Whether two undo plans are the same: the same change, putting the same files from the same bytes to the same bytes. */
+export function sameUndo(a: UndoPlan, b: UndoPlan): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'nothing') return true;
+  const id = (p: UndoPlan) => (p.kind === 'undo' ? p.entry.id : p.kind === 'recover' ? p.pending.id : '');
+  const files = (p: UndoPlan) =>
+    p.kind === 'nothing' ? '' : JSON.stringify(p.files.map((f) => [f.path, shaOf(f.before), shaOf(f.after)]));
+  return id(a) === id(b) && files(a) === files(b);
+}
+
+/** What the app says when it will not open a project the CLI left a change part way in. */
+export const CLI_CHANGE_CUT_SHORT =
+  'A change made to this project with the siteorigin command-line tool was cut short. Run `siteorigin undo --apply` in the project folder to put its files back, then open it again.';
+
+/**
+ * Whether the CLI left a change of its own cut short in `dir` (its record there, the change never completed), for the
+ * app to refuse to open the project over: a record that cannot be read counts.
+ */
+export async function cliChangeCutShort(dir: string): Promise<boolean> {
+  let pending: Pending | null;
+  try {
+    pending = await readPending(dir);
+  } catch {
+    return true;
+  }
+  if (!pending) return false;
+  return (await readHistory(dir).catch(() => null))?.lastTransactionId !== pending.id;
 }
 
 /** The history without its newest entry, which an undo just put back. */

@@ -14,7 +14,8 @@ import { themePinProblem } from '@catalogue/index';
 import { CliError, EXIT, okEnvelope, type Envelope, type WriteResult } from './envelope';
 import { appOnlyOperations, parseOperations, planOperations, readSnapshot, removesSomething, summarize, type FileChange } from './plan';
 import { withProjectLock } from './lock';
-import { checkHead, checkUnchanged, commit, planUndo, popEntry, pushEntry, recover, refuseAppPending, refusePending } from './transaction';
+import { checkUnchanged, commit, planUndo, popEntry, pushEntry, recover, refuseAppPending, refusePending, sameUndo } from './transaction';
+import { contentModeOn } from '@shared/content-mode';
 
 const project = z.string().default('.').describe('The project folder (default: the current folder).');
 const apply = z.boolean().default(false).describe('Write the change. Without it, the change is only planned.');
@@ -80,7 +81,10 @@ async function edit(
       dir,
       plan.files,
       'apply',
-      pushEntry({ command: name, operations: result.operations, at: new Date().toISOString() }, plan.files),
+      pushEntry(
+        { command: name, operations: result.operations, at: new Date().toISOString(), contentMode: contentModeOn(snapshot.state) },
+        plan.files
+      ),
       owned
     );
   });
@@ -347,7 +351,7 @@ export const COMMANDS: CommandSpec[] = [
       const result: WriteResult = {
         action: plan.kind,
         status: 'planned',
-        requiresYes: plan.kind === 'undo' && removesSomething([], files),
+        requiresYes: removesSomething([], files),
         operations: plan.kind === 'undo' ? plan.entry.operations : [],
         results: [],
         files: files.map(summarize)
@@ -358,11 +362,17 @@ export const COMMANDS: CommandSpec[] = [
           result
         });
       await withProjectLock(dir, async (owned) => {
-        if (plan.kind === 'recover') return recover(dir, plan.pending, owned);
         refuseAppPending(dir);
-        await refusePending(dir);
-        await checkHead(dir, plan.entry);
-        await commit(dir, files, 'undo', popEntry, owned);
+        // Planned again under the lock, its checks with it (the save gate on the project as it is now): anything that
+        // changed since the plan was shown (another change made, or completed, or the project edited) is a conflict.
+        const again = await planUndo(dir);
+        if (!sameUndo(plan, again))
+          throw new CliError(
+            'CONFLICT',
+            'The project or the CLI history changed after the undo was planned, so nothing was undone. Run it again.'
+          );
+        if (again.kind === 'recover') return recover(dir, again.pending, owned);
+        if (again.kind === 'undo') await commit(dir, again.files, 'undo', popEntry, owned);
       });
       return okEnvelope('undo', { ...result, status: 'applied' });
     }

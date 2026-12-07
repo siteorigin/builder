@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
-import { toJson } from '../project/fsutil';
+import { ensureDir, toJson } from '../project/fsutil';
 import {
   claimLock,
   createExclusive,
@@ -40,7 +40,7 @@ interface Held {
 
 async function acquire(dir: string): Promise<Held> {
   const path = lockPathOf(dir);
-  await fs.mkdir(join(dir, LOCAL_DIR), { recursive: true });
+  await ensureDir(join(dir, LOCAL_DIR), { durable: true });
   const instance = `cli-${randomBytes(6).toString('hex')}`;
   const token = randomBytes(8).toString('hex');
   const body = toJson({ pid: process.pid, host: hostname(), instance, token, started: new Date().toISOString(), tool: 'siteorigin-cli' });
@@ -53,7 +53,7 @@ async function acquire(dir: string): Promise<Held> {
     }
     const seen = await readLock(path);
     if (!seen) continue; // let go of meanwhile
-    const verdict = strictLockVerdict(path, seen, instance);
+    const verdict = verdictOf(path, seen, instance);
     if (!verdict.stale) throw new CliError('LOCKED', lockedMessage(verdict.owner.host));
     // Left by a process on this computer that is gone: taken over as the app takes one, under that generation's claim.
     const claim = await claimLock(path, verdict.generation, { holder: token, waitMs: Math.max(0, deadline - performance.now()) });
@@ -71,12 +71,28 @@ async function acquire(dir: string): Promise<Held> {
   if (!taken) throw new CliError('LOCKED', lockedMessage('this computer'));
   // Our own generation's claim, held for the whole write: a takeover waits for it.
   const claim = await claimLock(path, token, { holder: token, waitMs: 1000 });
-  if (!claim) {
-    await release({ path, token, claim: '' });
+  const held = { path, token, claim: claim ?? '' };
+  // Taken over between creating the lock and claiming it (an Unlock in the app): the claim is of a lock no longer ours.
+  if (!claim || !(await stillHeld(held))) {
+    await release(held);
     throw new CliError('LOCKED', lockedMessage('this computer'));
   }
-  return { path, token, claim };
+  return held;
 }
+
+/**
+ * strictLockVerdict, and also a lock file that has held no owner for a minute: one a command was killed between
+ * creating and writing (createExclusive writes it after making it), which no owner will ever come back to.
+ */
+function verdictOf(path: string, seen: LockSeen, instance: string) {
+  const verdict = strictLockVerdict(path, seen, instance);
+  if (!verdict.stale && !parseLock(seen.text) && Date.now() - seen.mtimeMs > UNWRITTEN_LOCK_MS) return { ...verdict, stale: true };
+  return verdict;
+}
+const UNWRITTEN_LOCK_MS = 60_000;
+
+/** How often a held lock and its claim are touched: well inside the five seconds an Unlock waits on a quiet owner's claim. */
+const FRESH_MS = 1000;
 
 /** Is the lock still this process's own? */
 async function stillHeld(held: Pick<Held, 'path' | 'token'>): Promise<boolean> {
@@ -85,10 +101,30 @@ async function stillHeld(held: Pick<Held, 'path' | 'token'>): Promise<boolean> {
 }
 
 async function release(held: Held): Promise<void> {
-  if (held.claim) await fs.rm(held.claim, { force: true }).catch(() => undefined);
+  // Let go of under the claim, so no takeover lands between the check and the removal; never another's lock.
   const seen: LockSeen | null = await readLock(held.path).catch(() => null);
-  // Never another's: a lock taken over meanwhile stays its new owner's.
   if (seen && parseLock(seen.text)?.token === held.token) await removeIfUnchanged(held.path, seen).catch(() => undefined);
+  if (held.claim) await fs.rm(held.claim, { force: true }).catch(() => undefined);
+}
+
+/**
+ * Keep the lock and its claim visibly alive while the write runs: an app judges a lock or claim that stops changing
+ * as left behind (an Unlock after five seconds of a quiet claim), so both are touched every FRESH_MS.
+ */
+function keepFresh(held: Held): () => Promise<void> {
+  let busy: Promise<unknown> = Promise.resolve();
+  const timer = setInterval(() => {
+    const now = new Date();
+    busy = Promise.all([
+      fs.utimes(held.claim, now, now).catch(() => undefined),
+      stillHeld(held).then((mine) => mine && fs.utimes(held.path, now, now))
+    ]).catch(() => undefined);
+  }, FRESH_MS);
+  timer.unref();
+  return async () => {
+    clearInterval(timer);
+    await busy;
+  };
 }
 
 /**
@@ -97,9 +133,11 @@ async function release(held: Held): Promise<void> {
  */
 export async function withProjectLock<T>(dir: string, write: (owned: () => Promise<boolean>) => Promise<T>): Promise<T> {
   const held = await acquire(dir);
+  const stop = keepFresh(held);
   try {
     return await write(() => stillHeld(held));
   } finally {
+    await stop();
     await release(held);
   }
 }

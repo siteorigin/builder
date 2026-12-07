@@ -5,7 +5,7 @@
  */
 import { promises as fs, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ProjectState } from '@shared/types';
+import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { Diagnostic } from '@shared/api';
 import { validateOperation, type EditOperation, type OperationType } from '@shared/ops';
 import { formatRefusal } from '@shared/format';
@@ -91,6 +91,11 @@ async function changedFiles(snapshot: Snapshot, next: ProjectState): Promise<Fil
     const text = after.get(path);
     const then = text === undefined ? null : Buffer.from(text, 'utf8');
     if (now === null ? then === null : then !== null && now.equals(then)) continue;
+    // A file there that the project was not read from (a cloud drive's conflict copy, say) is never written over.
+    if (now !== null && !snapshot.raw.has(path))
+      throw new CliError('CONFLICT', `${path} is there, but is not part of the project as it reads, so the CLI does not write over it.`, {
+        paths: [path]
+      });
     out.push({ path, before: now, after: then });
   }
   return out;
@@ -104,7 +109,10 @@ const NEEDS_APP: Partial<Record<OperationType, string>> = {
   'component.import': 'lands a component package the app has read and checked',
   'component.upsert': 'builds a design the app compiles before saving it',
   'node.paste': "places what the editor copied, which the CLI doesn't have",
-  'theme.refresh': 'updates components from a theme release the app installs'
+  'theme.refresh': 'updates components from a theme release the app installs',
+  'asset.remove': 'removes a library item, whose file the app keeps for its own undo and then clears away',
+  'asset.replace': 'swaps library files, which the app keeps for its own undo and then clears away',
+  'source.upsert': 'sets up an external source, which the app tries out before it saves it'
 };
 
 /** The operations that need the app, by type, for `schema`. */
@@ -113,11 +121,44 @@ export const appOnlyOperations = () =>
     .map(([type, why]) => ({ type, why: why! }))
     .sort((a, b) => (a.type < b.type ? -1 : 1));
 
-/** Does `type` remove something? Such a change, and any that deletes a file, needs `--yes` to be applied. */
+/** Operation types that remove something by their name. */
 const REMOVES = /remove|clear|resetAll/i;
 
-export const removesSomething = (types: readonly string[], files: readonly FileChange[]) =>
-  types.some((t) => REMOVES.test(t)) || files.some((f) => f.after === null);
+/** What a document holds that has an identity of its own: every object's `id`, and the keys of every node map. */
+function identities(bytes: Buffer | null): Set<string> {
+  const out = new Set<string>();
+  if (bytes === null) return out;
+  let doc: unknown;
+  try {
+    doc = JSON.parse(bytes.toString('utf8'));
+  } catch {
+    return out; // Code, not a document.
+  }
+  const walk = (v: unknown, depth: number) => {
+    if (!v || typeof v !== 'object' || depth > 64) return;
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, depth + 1));
+    const o = v as Record<string, unknown>;
+    if (typeof o.id === 'string') out.add(o.id);
+    if (o.nodes && typeof o.nodes === 'object' && !Array.isArray(o.nodes)) for (const k of Object.keys(o.nodes)) out.add(`node:${k}`);
+    for (const x of Object.values(o)) walk(x, depth + 1);
+  };
+  walk(doc, 0);
+  return out;
+}
+
+/**
+ * Does the change remove something, so that applying it needs `--yes`? It does when an operation is a removal by its
+ * type, when a file goes, or when something with an identity of its own (a node, a token, a menu link, a task) is in a
+ * document before and not after: a container emptied into a slot, a node an undo takes back out.
+ */
+export function removesSomething(types: readonly string[], files: readonly FileChange[]): boolean {
+  if (types.some((t) => REMOVES.test(t)) || files.some((f) => f.after === null)) return true;
+  return files.some((f) => {
+    const after = identities(f.after);
+    for (const id of identities(f.before)) if (!after.has(id)) return true;
+    return false;
+  });
+}
 
 /**
  * The code a change writes: a project component's source or a source's converter that is new or different. The app
@@ -127,8 +168,17 @@ export const removesSomething = (types: readonly string[], files: readonly FileC
 function writesCode(before: ProjectState, next: ProjectState): string | null {
   const shipped = (id: string, source: string) =>
     listThemes().some((t) => t.components.some((c) => c.id === id && c.kind === 'code' && c.source === source));
+  // What the code is held to of its manifest: its properties, the props its variant axes arrive in, its slots and parts.
+  const contract = (d: ComponentDefinition) =>
+    JSON.stringify([d.properties ?? {}, d.variantAxes ?? null, d.slots ?? null, d.parts ?? null]);
   for (const def of Object.values(next.components)) {
-    if (def.source === undefined || before.components[def.id]?.source === def.source) continue;
+    if (def.source === undefined) continue;
+    const was = before.components[def.id];
+    if (was?.source === def.source) {
+      // Unchanged code held to a changed contract is checked again by the app, against what the code reads.
+      if (def.owner === 'project' && contract(was) !== contract(def)) return `what the code of “${def.name}” takes`;
+      continue;
+    }
     if (def.owner === 'theme' && shipped(def.id, def.source)) continue;
     return `the code of “${def.name}”`;
   }
@@ -144,10 +194,10 @@ const savingProblems = (state: ProjectState): Diagnostic[] => coreValidation(sta
  * The app's save gate: what stops `next` from being saved that `before` did not have already, as an edit in the app is
  * refused for what it brings, not for an older problem it leaves as it was.
  */
-export function gate(before: ProjectState, next: ProjectState, ops: readonly EditOperation[]): void {
+export function gate(before: ProjectState, next: ProjectState, ops: readonly EditOperation[], opts: { code?: boolean } = {}): void {
   const pin = themePinProblem(next);
   if (pin) throw new CliError('THEME_UNAVAILABLE', pin);
-  const code = writesCode(before, next);
+  const code = opts.code === false ? null : writesCode(before, next);
   if (code) throw new CliError('UNSUPPORTED_OPERATION', `The change writes ${code}. Change code in SiteOrigin Builder, which checks it.`);
   const asked: ReadonlyArray<{ type: string; definitionId?: unknown }> = ops;
   const introduced = introducedDiagnostics(savingProblems(before), savingProblems(next)).filter(

@@ -45,6 +45,7 @@ function project(name: string) {
 describe('siteorigin.mjs', () => {
   it('starts with its shebang and imports nothing but Node', () => {
     const text = readFileSync(script, 'utf8');
+    expect(text.startsWith('#!/usr/bin/env node\n')).toBe(true);
     expect(text.startsWith(PROJECT_CLI_BANNER)).toBe(true);
     expect(text).not.toMatch(/from\s*["']electron["']/);
   });
@@ -72,7 +73,10 @@ describe('siteorigin.mjs', () => {
       json: { error: { code: 'CONFIRMATION_REQUIRED' } }
     });
     expect(run(['undo', '--project', dir, '--apply', '--yes']).status).toBe(0);
-    expect(run(['list', 'pages', '--project', dir]).stdout).not.toContain('/services/');
+    const after = run(['list', 'pages', '--project', dir]);
+    expect(after.status).toBe(0);
+    expect(after.stdout).toContain('/about/');
+    expect(after.stdout).not.toContain('/services/');
 
     writeFileSync(join(dir, 'siteorigin/site.json'), '{');
     const broken = run(['doctor', '--project', dir]);
