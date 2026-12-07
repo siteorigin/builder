@@ -2101,6 +2101,8 @@ function Control({
   // connect button: then a choice goes into its text, else it links the whole value.
   const expr = useRef<TokenExprHandle | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  // A press on this field's own Cancel, closing a picker, takes the draft away rather than saving it.
+  const discards = (press?: EventTarget | null) => press instanceof Node && !!cancelRef.current?.contains(press);
   const armed = useRef(false);
   // A chip in the text is swapped for a style of its own kind (a text style by the same metric), whatever the value
   // takes as a whole: Size reading a spacing size inside calc() swaps it for another spacing size.
@@ -2473,8 +2475,6 @@ function Control({
   };
   // While a custom value is drafted over a stored or inherited one, that one still applies until the draft commits.
   const keeps = set ? describeStyleValue(def, value, tokens, properties) : underText;
-  // A press on this field's own Cancel, closing a picker, takes the draft away rather than saving it.
-  const discards = (press?: EventTarget | null) => press instanceof Node && !!cancelRef.current?.contains(press);
   const cancelDraft = () => {
     setDrafting(false);
     requestAnimationFrame(() => picker.current?.focus());
@@ -2912,9 +2912,10 @@ function TokenValueInput({
   // field that takes over once the text is saved with a style in it.
   const caret = useRef<{ from: number; to: number; lead: number } | null>(null);
   // The saved text is trimmed: the selection moves with it.
+  const shift = caret.current ? caret.current.lead - (field.value.length - field.value.trimStart().length) : 0;
   const handed = caret.current && {
-    from: Math.max(0, caret.current.from - caret.current.lead),
-    to: Math.max(0, caret.current.to - caret.current.lead)
+    from: Math.max(0, caret.current.from - shift),
+    to: Math.max(0, caret.current.to - shift)
   };
   if (draft || hasTokenRefs(field.value, index))
     return (
@@ -2985,6 +2986,10 @@ function insertsAt(propId: string, text: string, sel: { from: number; to: number
     const n = after.trimStart().slice(0, 1);
     // The end of the text counts: an expression still being typed (`calc(1rem + |`) takes its next operand there.
     if (!/[(,+\-*/]/.test(p) || (n && !/[),+\-*/]/.test(n))) return null;
+    // A selection replaced whole keeps the brackets balanced: never `2rem)` with the bracket closing the expression.
+    let open = 0;
+    for (const ch of text.slice(sel.from, sel.to)) if ((open += ch === '(' ? 1 : ch === ')' ? -1 : 0) < 0) return null;
+    if (open) return null;
     return [spaced(prev) || prev === '(' || prev === ',' ? '' : ' ', spaced(next) || next === ')' || next === ',' ? '' : ' '];
   }
   if (propId !== 'inset' || !text.trim()) return null;

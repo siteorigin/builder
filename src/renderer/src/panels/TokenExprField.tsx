@@ -174,7 +174,11 @@ export function TokenExprField({
     setProblem(null);
     // On one line, as anything typed or pasted is (a new state skips the filter that joins lines).
     const text = value.replace(/\s*[\r\n]+\s*/g, ' ');
-    v.setState(EditorState.create({ doc: text, selection: { anchor: Math.min(at, text.length) }, extensions: extensionsRef.current }));
+    // Never inside a chip: one the caret falls in has it moved to its end.
+    let anchor = Math.min(at, text.length);
+    const inside = findTokenRefs(text, live.current.index).find((r) => anchor > r.from && anchor < r.to);
+    if (inside) anchor = inside.to;
+    v.setState(EditorState.create({ doc: text, selection: { anchor }, extensions: extensionsRef.current }));
   };
   const commit = (v: EditorView) => {
     const edit = pending.current;

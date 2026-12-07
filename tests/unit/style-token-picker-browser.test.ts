@@ -341,4 +341,25 @@ describe.skipIf(!browserInstalled)('Site styles in Style values (#4530)', { time
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await sets()).at(-1)).toEqual(['paddingBlock', `calc(1rem + var(${varOf(size.id)}))`]);
   });
+
+  it('saves a draft left for a chip’s picker when the picker is dismissed elsewhere', async () => {
+    const size = spacing[0];
+    await page.evaluate(`window.change('minHeight', ${JSON.stringify(`calc(var(${varOf(size.id)}) + 1rem)`)})`);
+    const expr = page.locator('.token-expr');
+    await expr.waitFor();
+    // Edit the number, then open the chip's choice with the draft unsaved.
+    await expr.locator('.cm-content').click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('2rem');
+    await expr.locator('.token-chip').click();
+    await picker('Min height').waitFor();
+    await page.mouse.click(5, 5);
+    await expect.poll(async () => (await sets()).at(-1)).toEqual(['minHeight', `calc(var(${varOf(size.id)}) + 2rem)`]);
+    expect(errors).toEqual([]);
+  });
 });
