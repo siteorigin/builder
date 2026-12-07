@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ComponentDefinition, GraphNode, InstanceNode, OwnerRef, ProjectState, StyleScope, StyleValue } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -665,17 +665,56 @@ describe('style preview: handed to its save', () => {
     expect(shows()).toBe(before + 1);
     await answer(5);
 
-    // A save made while the AI works is never shown, and is still waited on.
-    savePick('d', at({ value: '580px', scope: 'desktop', quiet: true }), pending);
-    expect(shows()).toBe(before + 1);
-    savePick('a', at({ value: '340px' }), answered);
-    expect(shows()).toBe(before + 1);
+    // A Desktop hover opacity on its way: its rule never applies at a phone-sized canvas, so a resting opacity shows.
+    let now = shows();
+    savePick('o', at({ property: 'opacity', value: 0.5, scope: 'desktop', inState: 'hover' }), pending);
+    savePick('o', at({ property: 'opacity', value: 0.8, size: 'phone' }), answered);
+    expect(shows()).toBe(now + 1);
     await answer(6);
-    // Every save answered: picks show again.
+
+    // Another style of a picture on its way can change the frame its Auto width is written for: Auto waits, a length
+    // does not.
+    now = shows();
+    savePick('po', at({ nodeId: 'pic', property: 'opacity', value: 0.5 }), pending);
+    savePick('pw', at({ nodeId: 'pic', value: 'auto' }), answered);
+    expect(shows()).toBe(now + 1);
+    savePick('pw', at({ nodeId: 'pic', value: '300px' }), answered);
+    expect(shows()).toBe(now + 2);
+    await answer(7);
+
+    // A save made while the AI works is never shown, and is still waited on.
+    now = shows();
+    savePick('d', at({ value: '580px', scope: 'desktop', quiet: true }), pending);
+    savePick('a', at({ value: '340px' }), answered);
+    expect(shows()).toBe(now);
+    await answer(8);
+    // Every save answered: picks show again, Auto width included.
     savePick('a', at({ value: '360px' }), answered);
-    expect(shows()).toBe(before + 2);
+    savePick('pw', at({ nodeId: 'pic', value: 'auto' }), answered);
+    expect(shows()).toBe(now + 2);
     await tick();
     setStylePreviewSink(null);
+  });
+
+  it('lets a pick whose save never answers go when the page does, and stops waiting on that save', () => {
+    vi.useFakeTimers();
+    try {
+      const { calls } = sink();
+      const { state, owner } = withBox();
+      const at = (more: Partial<StylePick>) => () =>
+        ({ ...pick(state, owner, 'box'), partId: undefined, property: 'width', ...more }) as StylePick;
+      const shows = () => calls.filter((x) => x[0] === 'show').length;
+      savePick('d', at({ value: '520px', scope: 'desktop' }), () => new Promise(() => {}));
+      expect(shows()).toBe(1);
+      savePick('a', at({ value: '300px' }), () => Promise.resolve({ ok: true, revision: 3 }));
+      expect(shows()).toBe(1);
+      vi.advanceTimersByTime(15000);
+      savePick('a', at({ value: '300px' }), () => Promise.resolve({ ok: true, revision: 4 }));
+      expect(shows()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+      setStylePreviewSink(null);
+    }
   });
 
   it('shows nothing without a canvas to show it, or one that cannot now', () => {

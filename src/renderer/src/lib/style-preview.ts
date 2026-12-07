@@ -360,6 +360,8 @@ let seq = 0;
  * CSS properties it writes there, and whether it was shown for a save of its own (rather than as a colour was dragged).
  */
 const shownNow = new Map<string, { n: number; target: string; props: Set<string>; forSave: boolean }>();
+/** How long a save is waited on at most: as long as the page shows a pick whose save never answers. */
+const SAVE_WAIT_MS = 15000;
 
 /** Take a control's pick off the canvas, if it shows one: a save of it that cannot be shown early is on its way. */
 export function endPick(id: string): void {
@@ -372,8 +374,11 @@ export function endPick(id: string): void {
 /** Hand pick `n` of control `id` over to `saved` as it settles (see previewPick). */
 function handOver(id: string, n: number, saved: unknown): void {
   const done = () => {
+    clearTimeout(timer);
     if (shownNow.get(id)?.n === n) shownNow.delete(id);
   };
+  // A save that never answers: the page lets its pick go by then, and so does this.
+  const timer = setTimeout(done, SAVE_WAIT_MS);
   void Promise.resolve(saved).then(
     (r) => {
       done();
@@ -438,8 +443,6 @@ interface Way {
   props: Set<string> | null;
 }
 const onTheWay = new Set<Way>();
-/** How long a save is waited on at most, as long as the page shows a pick whose save never answers. */
-const ON_THE_WAY_MS = 15000;
 function wayOf(p: StylePick): Way {
   let value: unknown = p.value;
   // A style cleared writes nothing: what changes is what the value it had wrote.
@@ -460,18 +463,27 @@ function wayOf(p: StylePick): Way {
 /**
  * Whether a save on its way writes a rule that comes after the pick's where the canvas is (see the generator's
  * emitRules): a state's or a container width's after every resting rule, the shown size's own after All sizes', and
- * another style in the same rule in whichever order the rule writes them. Not the same style at the same size, which
- * the pick takes the place of, nor another size's, nor All sizes' under a size's own.
+ * another style in the same rule in whichever order the rule writes them. Not one for another size, whose rule never
+ * applies at the canvas's width, nor the same style at the same size, which the pick takes the place of, nor All
+ * sizes' under a size's own.
  */
 function comesAfter(o: Way, p: StylePick): boolean {
+  if (o.scope !== 'base' && !isContainerScope(o.scope) && o.scope !== p.size) return false;
   if (o.inState || isContainerScope(o.scope)) return true;
   if (o.scope === p.scope) return o.property !== p.property;
   return p.scope === 'base' && o.scope === p.size;
 }
 function awaited(p: StylePick): boolean {
   const way = wayOf(p);
+  // Auto width is written for the frame the element is drawn in (see ruleFrame), which another of its styles can change
+  // at any size: it waits for every other one.
+  const framed = p.value !== null && styleToCss(p.property, p.value).includes('width: auto');
   return [...onTheWay].some(
-    (o) => o.target === way.target && comesAfter(o, p) && (!o.props || !way.props || [...o.props].some((k) => way.props!.has(k)))
+    (o) =>
+      o.target === way.target &&
+      (framed
+        ? !(o.scope === p.scope && !o.inState && o.property === p.property)
+        : comesAfter(o, p) && (!o.props || !way.props || [...o.props].some((k) => way.props!.has(k))))
   );
 }
 
@@ -481,12 +493,12 @@ export function showPick(id: string, p: StylePick | null, forSave = false): ((sa
   return p && pick ? previewPick(id, pick, MEDIA_QUERIES[p.size], forSave) : null;
 }
 
-/** Note a save on its way until it is answered (see onTheWay), or at most ON_THE_WAY_MS. */
+/** Note a save on its way until it is answered (see onTheWay), or at most SAVE_WAIT_MS. */
 function onItsWay(p: StylePick | null, saved: unknown): void {
   if (!p) return;
   const way = wayOf(p);
   onTheWay.add(way);
-  const timer = setTimeout(() => onTheWay.delete(way), ON_THE_WAY_MS);
+  const timer = setTimeout(() => onTheWay.delete(way), SAVE_WAIT_MS);
   const done = () => {
     clearTimeout(timer);
     onTheWay.delete(way);
