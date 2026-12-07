@@ -539,7 +539,7 @@ function keepArchiveAddresses(
     // An author's page was what the website had at its address: an old address kept there for another author who
     // had it before gives way (#4333).
     const dormant =
-      !!p.authorId && held?.kind === 'redirect' && held.archiveOf === collectionId && held.to !== undefined && held.entryId === undefined;
+      !!p.authorId && held?.kind === 'redirect' && 'archiveOf' in held && held.archiveOf === collectionId && typeof held.to === 'string';
     if (held && !dormant) continue;
     if (dormant) {
       const i = list.findIndex(
