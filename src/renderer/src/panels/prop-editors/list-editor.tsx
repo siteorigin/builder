@@ -84,7 +84,7 @@ const FIRST_CONTROL =
 function firstControl(body: HTMLElement): HTMLElement | null {
   return (
     [...body.querySelectorAll<HTMLElement>(FIRST_CONTROL)].find(
-      (el) => el.getAttribute('aria-disabled') !== 'true' && !el.closest('.field-head, [role="toolbar"]')
+      (el) => el.getAttribute('aria-disabled') !== 'true' && !el.closest('.field-head, .switch-row-head, [role="toolbar"]')
     ) ?? null
   );
 }
@@ -99,8 +99,8 @@ function scrollRowIntoView(head: HTMLElement, body: HTMLElement) {
   if (height > view) head.scrollIntoView({ block: 'start' });
   else {
     // The heading too, so the Inspector's scroll margin (its sticky header) is kept clear of it.
-    body.scrollIntoView({ block: 'nearest' });
     head.scrollIntoView({ block: 'nearest' });
+    body.scrollIntoView({ block: 'nearest' });
   }
 }
 
