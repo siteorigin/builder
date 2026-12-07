@@ -117,10 +117,10 @@ describe.skipIf(!browserInstalled)('the offer of a rename while the author is ou
   const card = () => page.locator('.toast.rename-offer');
   /** Calls the page's hooks (ENTRY's window.so). */
   const so = (name: 'reset' | 'save' | 'workspace' | 'offer', ...args: unknown[]) =>
-    page.evaluate(
-      ([name, args]) => (window as unknown as { so: Record<string, (...a: unknown[]) => unknown> }).so[name](...args),
-      [name, args] as const
-    );
+    page.evaluate(([name, args]) => (window as unknown as { so: Record<string, (...a: unknown[]) => unknown> }).so[name](...args), [
+      name,
+      args
+    ] as const);
 
   it('is out of sight in Site settings and back in the page editor, with what the author ticked', async () => {
     await expect.poll(() => card().getByRole('checkbox').count()).toBe(2);
