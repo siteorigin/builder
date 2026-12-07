@@ -18,6 +18,7 @@ import type { ShopifyConnection } from '@shared/shopify/connection';
 import multiVariant from './fixtures/shopify/product.multi-variant.json';
 import cartCreated from './fixtures/shopify/cart.create.json';
 import collectionFixture from './fixtures/shopify/collection.json';
+import { bridge } from './bridge-script';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'https://shop-site.test';
@@ -60,8 +61,9 @@ function site(shopify?: ShopifyConnection): ProjectState {
   return s;
 }
 
-async function bundle(state: ProjectState, instrument: boolean): Promise<string> {
-  const files = generateProject(state, { instrument });
+/** With `alone`, as the editor draws a component on its own (Insert's previews and thumbnails, Component Studio). */
+async function bundle(state: ProjectState, instrument: boolean, alone = false): Promise<string> {
+  const files = generateProject(state, { instrument, ...(alone ? { shopSamples: true } : {}) });
   const of = (id: string) => defFile(Object.values(state.components).find((c) => c.componentId === id)!);
   const ids = ['shop.product-details', 'shop.product-grid', 'shop.collection-filters', 'shop.search', 'shop.price'];
   // The site's real shared cart around the components, as its layout makes it, when the site has one and the page asks.
@@ -215,8 +217,14 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
   let website: string;
   let editor: string;
   let editorWithStore: string;
+  let editorAlone: string;
   beforeAll(async () => {
-    [website, editor, editorWithStore] = await Promise.all([bundle(site(MOCK), false), bundle(site(), true), bundle(site(MOCK), true)]);
+    [website, editor, editorWithStore, editorAlone] = await Promise.all([
+      bundle(site(MOCK), false),
+      bundle(site(), true),
+      bundle(site(MOCK), true),
+      bundle(site(), true, true)
+    ]);
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   }, 120_000);
   afterAll(async () => {
@@ -877,6 +885,99 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
       await alone.page.close();
     }
   });
+
+  const NOTICE = '[data-so-shop-samples]';
+  const STORE_BUTTON = '[data-so-shopify-settings]';
+
+  it('says on each section that its products are samples while the site has no store (#4224)', async () => {
+    const grid = await open('grid', {}, () => null, { script: editor });
+    const details = await open('details', {}, () => null, { script: editor });
+    try {
+      for (const { page } of [grid, details]) {
+        await page.locator('.shop-note__sample').first().waitFor();
+        expect(await page.locator(NOTICE).count()).toBe(1);
+        expect(await page.locator(NOTICE).innerText()).toBe(
+          'These are sample products. Visitors will see none until a Shopify store is connected in Site settings > Shopify store.'
+        );
+        // A page opened on its own has no editor to open Site settings in.
+        expect(await page.locator(STORE_BUTTON).count()).toBe(0);
+      }
+    } finally {
+      await grid.page.close();
+      await details.page.close();
+    }
+  });
+
+  it('says nothing of samples with a store, or in a component shown on its own', async () => {
+    for (const script of [editorWithStore, editorAlone]) {
+      const { page } = await open('grid', {}, () => null, { script });
+      try {
+        expect(await page.locator('.shop-card__title').first().innerText()).toBe('Sample product one');
+        expect(await page.locator(NOTICE).count()).toBe(0);
+      } finally {
+        await page.close();
+      }
+    }
+  });
+
+  it('leads to the store from the canvas in Edit and in Preview, selecting nothing', async () => {
+    const SESSION = 'so-test';
+    const page = await browser.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== ORIGIN) return route.abort();
+      if (url.pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript', body: editor });
+      if (url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
+      if (url.pathname === '/site')
+        return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en-US"><body><div id="app"></div></body></html>' });
+      // A stand-in editor, keeping what the page tells it.
+      return route.fulfill({
+        contentType: 'text/html',
+        body: `<!doctype html><title>Editor</title><script>window.sent = []; addEventListener('message', (e) => window.sent.push(e.data));</script><iframe name="${SESSION}" src="/site" style="width:1000px;height:700px;border:0"></iframe>`
+      });
+    });
+    const sent = (): Promise<string[]> => page.evaluate('window.sent.map((m) => m.type)');
+    const mode = async (to: 'edit' | 'preview') => {
+      await page.evaluate(
+        `document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: SESSION, type: 'mode', payload: { mode: to } })}, '*')`
+      );
+      await frame.waitForFunction(`document.documentElement.getAttribute('data-so-bridge') === ${JSON.stringify(to)}`);
+    };
+    await page.goto(`${ORIGIN}/`);
+    await expect.poll(() => page.frame({ name: SESSION })?.url()).toBe(`${ORIGIN}/site`);
+    const frame = page.frame({ name: SESSION })!;
+    await frame.waitForLoadState();
+    try {
+      await frame.addScriptTag({ url: '/app.js', type: 'module' });
+      await frame.waitForFunction('typeof window.show === "function"');
+      await frame.evaluate(`window.show('grid', {})`);
+      await frame.addScriptTag({ url: '/bridge.js', type: 'module' });
+      await frame.waitForFunction('window.__siteoriginBridge === true');
+      for (const to of ['edit', 'preview'] as const) {
+        await mode(to);
+        const button = frame.locator(STORE_BUTTON);
+        // Shown in Preview too: the samples are, and visitors will not see them.
+        expect(await frame.locator(NOTICE).isVisible(), to).toBe(true);
+        expect(await button.innerText()).toBe('Connect a store');
+        const before = (await sent()).length;
+        await button.click();
+        await expect.poll(async () => (await sent()).slice(before), to).toContain('openShopifySettings');
+        expect((await sent()).slice(before), to).not.toContain('select');
+      }
+      // A double-click on it starts no edit of the page's text.
+      await mode('edit');
+      const before = (await sent()).length;
+      await frame.locator(STORE_BUTTON).dblclick();
+      await expect.poll(async () => (await sent()).slice(before).filter((t) => t === 'openShopifySettings').length).toBe(2);
+      expect((await sent()).slice(before)).not.toContain('dblclick');
+      expect((await sent()).slice(before)).not.toContain('select');
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 });
 
 describe('the shop components in an exported website', () => {
@@ -909,10 +1010,16 @@ describe('the shop components in an exported website', () => {
     const shop = [...files].filter(([path]) => path.startsWith(`${RUNTIME_DIR}/Shop`) || path.startsWith(`${RUNTIME_DIR}/shop`));
     expect(shop.length).toBeGreaterThan(10);
     for (const [path, source] of shop) {
-      expect(source, path).not.toMatch(/data-so-editor-only|Sample product|<!-- \/?editor|\/\* \/?editor/);
+      expect(source, path).not.toMatch(/data-so-editor-only|data-so-shop|Sample product|<!-- \/?editor|\/\* \/?editor/);
       for (const m of source.matchAll(/from '([^']+)'/g)) expect(m[1], path).toMatch(/^(?:svelte$|\.{1,2}\/|\$app\/)/);
     }
     expect(files.get(`${RUNTIME_DIR}/shop-connection.js`)).toContain('export const samples = null;');
+    // Nor with no store: the sections show nothing then, and say nothing of samples (#4224).
+    const storeless = generateProject(site());
+    for (const [path, source] of storeless)
+      if (path.startsWith(`${RUNTIME_DIR}/Shop`) || path.startsWith(`${RUNTIME_DIR}/shop`))
+        expect(source, path).not.toMatch(/data-so-shop|Shopify store is connected/);
+    expect(storeless.get(`${RUNTIME_DIR}/ShopNote.svelte`)).not.toContain('shop-connection');
     // Nor in any component or page written from the theme.
     for (const [path, source] of files)
       if (/\.(?:svelte|js|ts)$/.test(path)) expect(source, path).not.toMatch(/data-so-editor-only|Sample product/);

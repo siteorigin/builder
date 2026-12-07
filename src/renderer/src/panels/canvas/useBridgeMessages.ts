@@ -48,6 +48,7 @@ import type { RevealTarget } from '../../lib/reveal';
 import { arrivalShown, takeArrival } from '../../lib/arrival';
 import { externalLink } from '@shared/links';
 import { confirmOpenExternal } from '../../lib/open-external';
+import { openEditorDestination } from '../../lib/open-destination';
 import { richTextToMarkdown } from '@shared/richtext';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { codeTextTarget, computedAt, inDefinition, resolveRef, type BridgeDesc, type CodeTextTarget } from '@shared/model';
@@ -1039,6 +1040,13 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             `Visitors open the site’s RSS feed (${path}) from this link, or add it to their feed reader. The preview shows pages, so it stays here.`,
             'info'
           );
+          break;
+        }
+        case 'openShopifySettings': {
+          // A shop section's way to the store the site lacks (#4224, generator/commerce/ShopNote.svelte): Site settings >
+          // Shopify store, where Project health's finding about it leads too. Only while the canvas is the page in view.
+          if (!s.frameReady || leavingForPage() || canvasCovered(activeWorkspace(s))) break;
+          openEditorDestination({ kind: 'siteSection', section: 'site-shopify' });
           break;
         }
         case 'componentLeave': {

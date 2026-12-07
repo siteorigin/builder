@@ -165,6 +165,7 @@ import {
   unresolvedBindingMessage,
   unresolvedShopifyBindings
 } from '@engine/shopify-bindings';
+import { shopSectionsIn } from '@engine/shop-sections';
 import { verificationProblems } from '@shared/site-verification';
 import {
   formConnectionProblem,
@@ -1313,6 +1314,7 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
         ? layoutPinProblems(state, tree)
         : [])
       out.push({ severity: 'warning', code: 'SECTION_EMPTY', message: `${label}: ${emptySectionMessage(e)}`, owner, nodeId: e.nodeId });
+    append(out, shopUnconnectedDiagnostics(state, owner, tree, label));
   }
   // Theme definitions are fixed theme data; a project component's own forms are checked like a page's.
   const inTheme = owner.kind === 'component' && state.components[owner.id]?.owner === 'theme';
@@ -1396,6 +1398,35 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
     }
   }
   return out;
+}
+
+/** Project health's finding for a shop section on a site with no Shopify store to read (#4224). */
+export const SHOPIFY_UNCONNECTED = 'SHOPIFY_UNCONNECTED';
+
+/**
+ * The shop sections a tree places while the site has no Shopify store it can read (#4224), each its own finding: the
+ * editor shows sample products in them, and the website shows visitors none. A section in a design is found where the
+ * design is placed, once for each place it shows one (`site` names the way to it). They go once a store is connected.
+ */
+function shopUnconnectedDiagnostics(state: ProjectState, owner: OwnerRef, tree: NodeTree, label: string): Diagnostic[] {
+  if (isShopifyConnection(state.site.shopify)) return [];
+  const store =
+    state.site.shopify === undefined ? 'the site is not connected to a Shopify store' : 'the site’s Shopify connection cannot be used';
+  return Object.values(tree.nodes).flatMap((n) =>
+    n.kind === 'instance' && Object.hasOwn(state.components, n.definitionId)
+      ? shopSectionsIn(state, state.components[n.definitionId]).map(({ path, def }): Diagnostic => {
+          const where = path.length ? `${def.name} in ${displayName(state, n)}` : displayName(state, n);
+          return {
+            severity: 'warning',
+            code: SHOPIFY_UNCONNECTED,
+            message: `${label}: ${store}, so visitors will see no products in ${where}. The editor shows sample products there until a store is connected in Site settings > Shopify store.`,
+            owner,
+            nodeId: n.id,
+            ...(path.length ? { site: `${n.id}|${path.join('|')}` } : {})
+          };
+        })
+      : []
+  );
 }
 
 /**

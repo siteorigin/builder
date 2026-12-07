@@ -15,7 +15,7 @@ import { publicUrl } from '@shared/public-url';
 import { searchService } from '@shared/site-search';
 import { TURNSTILE_PROP, formFieldsAsSent, formKeyClashes, formServiceSetup, formUnchoosable, isFormContract } from '@shared/form-contract';
 import { withChoiceSources } from '@shared/form-choice-sources';
-import { LOCAL_URL_CODE, websiteTrees } from '@pipeline/validate';
+import { LOCAL_URL_CODE, SHOPIFY_UNCONNECTED, websiteTrees } from '@pipeline/validate';
 import { serviceOf } from '@pipeline/website-forms';
 import { hostRuleMessages } from '@generator/host-redirects';
 import { collectionRouteOwner } from '@shared/collections';
@@ -89,6 +89,8 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
   // A page behind a newer version of it in another language: its Translation review, with the versions to check.
   if (d.code === TRANSLATION_REVIEW_CODE && d.owner?.kind === 'page' && Object.hasOwn(state.pages, d.owner.id))
     return { kind: 'pageSeo', pageId: d.owner.id, field: 'translationReview' };
+  // A shop section that shows visitors nothing while the site has no store: the store is connected in Site settings.
+  if (d.code === SHOPIFY_UNCONNECTED) return { kind: 'siteSection', section: 'site-shopify' };
   // An image with no description, a button with no link, a link to a draft: the field that holds it, in the Inspector.
   const field = fieldDestination(state, d);
   if (field) return field;
@@ -376,7 +378,11 @@ export function destinationLabel(dest: EditorDestination): string {
         verification: 'Go to Search engine verification'
       }[dest.field];
     case 'siteSection':
-      return dest.section === 'site-deployment' ? 'Go to Deployment' : 'Go to API endpoints';
+      return dest.section === 'site-deployment'
+        ? 'Go to Deployment'
+        : dest.section === 'site-shopify'
+          ? 'Go to Shopify store'
+          : 'Go to API endpoints';
     case 'pageSeo':
       return dest.field === 'translationReview'
         ? 'Go to Translation review'

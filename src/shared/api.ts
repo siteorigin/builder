@@ -1125,9 +1125,9 @@ export type EditorDestination =
     }
   /**
    * A section of Site settings that shows only with Developer mode (or, for Deployment, a site built as a Node.js server):
-   * reached by turning Developer mode on first when it is off (#2141).
+   * reached by turning Developer mode on first when it is off (#2141). Or the Shopify store the site sells from (#4224).
    */
-  | { kind: 'siteSection'; section: 'site-deployment' | 'site-endpoints' }
+  | { kind: 'siteSection'; section: 'site-deployment' | 'site-endpoints' | 'site-shopify' }
   /** A page's own setting, shown when the page itself is selected: Search & sharing, Structured data, Page, Header & footer, or its Translation review. */
   | {
       kind: 'pageSeo';

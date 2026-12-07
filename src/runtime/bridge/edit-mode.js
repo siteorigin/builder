@@ -59,6 +59,15 @@ export function installEditMode() {
         e.stopPropagation();
         return;
       }
+      // A shop section's own way to the store it lacks (#4224, generator/commerce/ShopNote.svelte), in Edit and Preview
+      // alike: it opens Site settings > Shopify store in the editor, and selects nothing.
+      if (e.target.closest && e.target.closest('[data-so-shopify-settings]')) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (bridge.editing) commitEdit();
+        send('openShopifySettings', {});
+        return;
+      }
       if (bridge.mode !== 'edit') {
         const a = e.target.closest && e.target.closest('a[href]');
         if (a && a.origin !== location.origin) {
@@ -116,6 +125,8 @@ export function installEditMode() {
       if (bridge.mode !== 'edit' || bridge.editing) return;
       e.preventDefault();
       e.stopPropagation();
+      // The shop section's way to its store is a button, with no text to edit: each of its clicks has answered.
+      if (e.target.closest && e.target.closest('[data-so-shopify-settings]')) return;
       bridge.pendingHit = { id: String(++hitCount), target: new WeakRef(e.target), at: textAt(e.clientX, e.clientY) };
       const bind = textBindAt(e.target);
       send('dblclick', { chain: chainFrom(e.target, true), hit: bridge.pendingHit.id, ...(bind ? { bind } : {}) });
