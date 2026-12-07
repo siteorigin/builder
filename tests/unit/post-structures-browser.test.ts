@@ -1,14 +1,15 @@
 /**
  * The Posts writer's code, blocks of code, tables, horizontal rules and lists inside list items (#1880), in a real
  * browser: drawn as the site draws them and read back to the same stored text, and made and changed with the toolbar's
- * commands and the keys PostWriter gives them (Enter, Tab and Shift+Tab).
+ * commands and the keys PostWriter gives them (Enter, Tab and Shift+Tab). Quotes too: Enter on an empty last line
+ * leaves one, and the toolbar's Bold and Italic follow the marks a heading's or a quote's words carry (#4076).
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { RichText } from '../../src/shared/types';
+import type { RichSpan, RichText } from '../../src/shared/types';
 
 const browserInstalled = existsSync(chromium.executablePath());
 
@@ -48,7 +49,7 @@ async function writer(content: { body?: RichText; html?: string }, at?: string) 
   el.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === 'Enter' && !e.shiftKey) {
-      const run = postDom.codeEnter(el) ?? postDom.enterShortcut(el) ?? postDom.headingEnter(el);
+      const run = postDom.codeEnter(el) ?? postDom.enterShortcut(el) ?? postDom.headingEnter(el) ?? postDom.quoteEnter(el);
       if (run) return void (e.preventDefault(), run());
     }
     const where = postDom.blockAtCaret(el)?.tagName;
@@ -80,6 +81,30 @@ const html = () => page.evaluate<string>(`document.getElementById('body').innerH
 const run = (call: string) => page.evaluate<boolean>(`postDom.${call}`);
 
 const p = (text: string) => ({ type: 'p' as const, spans: [{ text }] });
+const quote = (text: string) => ({ type: 'blockquote' as const, spans: [{ text }] });
+
+/** The writer's text drawn with the app's own styles (PostsPanel.css): quotes in italics, headings bold. */
+const drawnAsTheWriter = async () => {
+  await page.addStyleTag({ path: resolve('src/renderer/src/panels/PostsPanel.css') });
+  await page.evaluate(`document.getElementById('body').classList.add('post-body')`);
+};
+
+/** Put the caret `offset` characters into the first text holding `words` (or, with `block`, into that block of the text). */
+const caretAt = (words: string | null, offset = 0, block = -1) =>
+  page.evaluate(`{
+    const el = document.getElementById('body');
+    const r = document.createRange();
+    if (${block} >= 0) r.setStart(el.children[${block}], 0);
+    else {
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let t = w.nextNode();
+      while (t && !t.data.includes(${JSON.stringify(words)})) t = w.nextNode();
+      r.setStart(t, t.data.indexOf(${JSON.stringify(words)}) + ${offset});
+    }
+    r.collapse(true);
+    getSelection().removeAllRanges();
+    getSelection().addRange(r);
+  }`);
 
 describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists in the post writer', () => {
   beforeAll(async () => {
@@ -182,6 +207,122 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     await writer({ html: '<h2>Title<br><br></h2>' }, 'Title');
     await page.keyboard.press('Enter');
     expect(await html()).not.toMatch(/<\/h2><p>/);
+  });
+
+  it('leaves a quote on Enter on its empty last line, for a plain paragraph after it', async () => {
+    // As typed in #4076: a quote from "> ", then Enter, Enter and the words that follow it.
+    await writer({ html: '<p>Before</p><p><br></p>' });
+    await page.keyboard.type('> A five-gallon fabric pot');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Read our soil guide for more tips.');
+    expect(await read()).toEqual([p('Before'), quote('A five-gallon fabric pot'), p('Read our soil guide for more tips.')]);
+    expect(await html()).toBe('<p>Before</p><blockquote>A five-gallon fabric pot</blockquote><p>Read our soil guide for more tips.</p>');
+    // An empty quote line between two quotes becomes the paragraph between them.
+    await writer({ html: '<blockquote>A</blockquote><blockquote><br></blockquote><blockquote>B</blockquote>' });
+    await caretAt(null, 0, 1);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Between');
+    expect(await read()).toEqual([quote('A'), p('Between'), quote('B')]);
+  });
+
+  it.each<[string, RichSpan[]]>([
+    ['plain words', [{ text: 'Read more' }]],
+    ['italic words', [{ text: 'Read ' }, { text: 'more', em: true }]],
+    ['a link', [{ text: 'Read ' }, { text: 'more', link: { type: 'page', target: 'about' } }]]
+  ])('takes a line Shift+Enter opened at the end of a quote off it on Enter (%s)', async (_name, spans) => {
+    await writer({ body: [{ type: 'blockquote', spans }] }, 'more');
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('After');
+    expect(await read()).toEqual([{ type: 'blockquote', spans }, p('After')]);
+    expect(await html()).toMatch(/^<blockquote>(?:(?!<br>).)*<\/blockquote><p>After<\/p>$/);
+  });
+
+  it('takes only the empty last line off a quote that has an empty line before it, and drops a quote left with no words', async () => {
+    await writer({ html: '<blockquote><em>Read more<br></em><br><br></blockquote>' });
+    await page.evaluate(`getSelection().collapse(document.querySelector('blockquote'), 2)`);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('After');
+    // The empty line before the caret's stays in the quote.
+    expect(await html()).toBe('<blockquote><em>Read more<br></em><br></blockquote><p>After</p>');
+    // A quote of only spaces and an empty line: nothing of it is stored, and the paragraph takes its place.
+    await writer({ html: '<p>Before</p><blockquote>&nbsp;<br><br></blockquote>' });
+    await page.evaluate(`getSelection().collapse(document.querySelector('blockquote'), 2)`);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('After');
+    expect(await html()).toBe('<p>Before</p><p>After</p>');
+  });
+
+  it('adds a quote line on Enter in a quote\'s words, and keeps an empty line with words after it', async () => {
+    await writer({ html: '<blockquote>One</blockquote>' }, 'One');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Two');
+    expect(await read()).toEqual([quote('One'), quote('Two')]);
+    // Inside the words, the quote splits as it always has.
+    await writer({ html: '<blockquote>One two</blockquote>' });
+    await caretAt('two');
+    await page.keyboard.press('Enter');
+    expect(await read()).toEqual([quote('One'), quote('two')]);
+    // An empty line with more of the quote after it is not the quote's last.
+    await writer({ html: '<blockquote>One<br><br>Two</blockquote>' });
+    await caretAt(null, 0, 0);
+    await page.evaluate(`getSelection().collapse(document.querySelector('blockquote'), 2)`);
+    await page.keyboard.press('Enter');
+    expect(await html()).not.toContain('<p>');
+    // Words chosen in a quote are replaced as Enter always does.
+    await writer({ html: '<blockquote>One</blockquote>' });
+    await page.evaluate(`getSelection().selectAllChildren(document.querySelector('blockquote'))`);
+    await page.keyboard.press('Enter');
+    expect(await html()).not.toContain('<p>');
+  });
+
+  it('presses Italic in a quote and Bold in a heading only on words marked so, not on how they are drawn', async () => {
+    await writer({
+      html: '<blockquote>Plain <em>slanted</em> words</blockquote><h2>Head <b>bold</b></h2><p>Body <i>it</i> and <strong>strong</strong></p>'
+    });
+    await drawnAsTheWriter();
+    const marks = (words: string) => caretAt(words, 1).then(() => page.evaluate(`postDom.marksAtCaret(document.getElementById('body'))`));
+    // The browser reads the quote's plain words as italic, and the heading's as bold.
+    await caretAt('Plain', 1);
+    expect(await page.evaluate(`[document.queryCommandState('italic'), document.queryCommandState('bold')]`)).toEqual([true, false]);
+    await caretAt('Head', 1);
+    expect(await page.evaluate(`document.queryCommandState('bold')`)).toBe(true);
+    expect(await marks('Plain')).toEqual({ bold: false, italic: false });
+    expect(await marks('slanted')).toEqual({ bold: false, italic: true });
+    expect(await marks('Head')).toEqual({ bold: false, italic: false });
+    expect(await marks('bold')).toEqual({ bold: true, italic: false });
+    expect(await marks('Body')).toEqual({ bold: false, italic: false });
+    expect(await marks('it')).toEqual({ bold: false, italic: true });
+    expect(await marks('strong')).toEqual({ bold: true, italic: false });
+  });
+
+  it('makes a quote\'s plain words italic with Italic, and takes italic off the words that carry it', async () => {
+    await writer({ html: '<blockquote>A five gallon pot</blockquote><blockquote>Read <em>more</em> tips</blockquote>' });
+    await drawnAsTheWriter();
+    const italic = () => run(`toggleItalic(document.getElementById('body'))`);
+    await page.evaluate(`{
+      const t = document.querySelector('blockquote').firstChild;
+      const r = document.createRange();
+      r.setStart(t, 2);
+      r.setEnd(t, 6);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+    }`);
+    await italic();
+    expect(await read()).toEqual([
+      { type: 'blockquote', spans: [{ text: 'A ' }, { text: 'five', em: true }, { text: ' gallon pot' }] },
+      { type: 'blockquote', spans: [{ text: 'Read ' }, { text: 'more', em: true }, { text: ' tips' }] }
+    ]);
+    expect(await page.evaluate(`postDom.marksAtCaret(document.getElementById('body')).italic`)).toBe(true);
+    // And off again, leaving the quote drawn as it was.
+    await italic();
+    expect((await read())[0]).toEqual(quote('A five gallon pot'));
+    expect(await html()).not.toContain('style=');
+    await page.evaluate(`getSelection().selectAllChildren(document.querySelector('blockquote:nth-child(2) em'))`);
+    await italic();
+    expect((await read())[1]).toEqual(quote('Read more tips'));
+    expect(await page.evaluate(`document.getElementById('body').className`)).toBe('post-body');
   });
 
   it('makes a horizontal rule from --- and Enter, and from the toolbar', async () => {

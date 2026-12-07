@@ -1288,6 +1288,45 @@ export function blockAtCaret(root: HTMLElement): HTMLElement | null {
 }
 
 /**
+ * On the writer's root while Italic runs: its quotes drawn upright for that moment (PostsPanel.css), so the browser's
+ * command, which goes by how the words look, makes and takes off the italic words carry of their own.
+ */
+export const UPRIGHT_QUOTES = 'post-body--upright';
+
+/**
+ * The browser's Italic on the selection, going by the marks the words carry: in a quote, which the writer draws in
+ * italics, plain words are made italic rather than drawn upright with a style the post does not keep.
+ */
+export function toggleItalic(root: HTMLElement): boolean {
+  root.classList.add(UPRIGHT_QUOTES);
+  try {
+    return root.ownerDocument.execCommand('italic');
+  } finally {
+    root.classList.remove(UPRIGHT_QUOTES);
+  }
+}
+
+/**
+ * Bold and Italic as the toolbar shows them at the caret: by the marks the words carry, not only by how they are drawn.
+ * The browser reads both from how the text looks, and the writer draws headings bold and quotes in italics (Chromium
+ * calls anything set at 600 or heavier bold), so in a heading only a bold mark lights Bold, and in a quote only an
+ * italic mark lights Italic.
+ */
+export function marksAtCaret(root: HTMLElement): { bold: boolean; italic: boolean } {
+  const doc = root.ownerDocument;
+  const tag = blockAtCaret(root)?.tagName ?? '';
+  const at = doc.getSelection()?.anchorNode ?? null;
+  const marked = (marks: string) => {
+    const mark = (at instanceof Element ? at : at?.parentElement)?.closest(marks);
+    return !!mark && root.contains(mark);
+  };
+  return {
+    bold: doc.queryCommandState('bold') && (!/^H[1-6]$/.test(tag) || marked('strong, b')),
+    italic: doc.queryCommandState('italic') && (tag !== 'BLOCKQUOTE' || marked('em, i'))
+  };
+}
+
+/**
  * The block of the writer's root a drop at height `y` on screen lands in (a direct child of `root`), without moving
  * the caret: the one beside the point, or in a gap or the margin below, the one above it. Null above the first block,
  * or in empty text.
@@ -1786,6 +1825,54 @@ export function headingEnter(root: HTMLElement): (() => boolean) | null {
   return () => {
     const p = emptyParagraph(root.ownerDocument);
     block.after(p);
+    caretTo(p, 0);
+    scrollToSelection(p);
+    return true;
+  };
+}
+
+/**
+ * What Enter does on an empty last line of a quote: the quote ends there and the text goes on in a plain paragraph after
+ * it, as a list's Enter on an empty item leaves the list. The empty line goes with it: a quote line Enter left with no
+ * words becomes the paragraph, and a line Shift+Enter opened at the end of a quote's words is taken off them. Null
+ * anywhere else, so Enter in a quote's words adds a line to it as it always does.
+ */
+export function quoteEnter(root: HTMLElement): (() => boolean) | null {
+  const block = blockAtCaret(root);
+  const sel = root.ownerDocument.getSelection();
+  if (!block || block.tagName !== 'BLOCKQUOTE' || !sel?.rangeCount || !sel.isCollapsed || block.querySelector('img')) return null;
+  const doc = root.ownerDocument;
+  const after = doc.createRange();
+  after.setStart(sel.focusNode!, sel.focusOffset);
+  after.setEnd(block, block.childNodes.length);
+  // Nothing after the caret but the break that holds an empty last line open.
+  if (after.toString() || after.cloneContents().querySelectorAll('br').length > 1) return null;
+  const before = doc.createRange();
+  before.setStart(block, 0);
+  before.setEnd(sel.focusNode!, sel.focusOffset);
+  // The words before the caret, a line break counting as "\n".
+  let lead = '';
+  const walk = doc.createTreeWalker(before.cloneContents(), NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) lead += n.nodeName === 'BR' ? '\n' : n.nodeType === Node.TEXT_NODE ? (n as Text).data : '';
+  // The line the caret is on has no words: the whole quote is empty, or the caret is on the line after its last break.
+  if (lead !== '' && !lead.endsWith('\n')) return null;
+  const breaks = [...block.querySelectorAll('br')];
+  const lastBreak = breaks.filter((br) => before.intersectsNode(br)).at(-1);
+  const holding = breaks.find((br) => after.intersectsNode(br));
+  return () => {
+    if (lastBreak) {
+      // Only the break that opened the empty line: a line left empty before it stays.
+      const line = doc.createRange();
+      line.setStartBefore(lastBreak);
+      line.setEnd(before.endContainer, before.endOffset);
+      line.deleteContents();
+      // The quote's last line has words now: the break that held an empty one open goes too.
+      if (holding && !lead.slice(0, -1).endsWith('\n')) holding.remove();
+    }
+    const p = emptyParagraph(doc);
+    // A quote with no words left is not kept (nor stored): the paragraph takes its place.
+    if (!(block.textContent ?? '').trim()) block.replaceWith(p);
+    else block.after(p);
     caretTo(p, 0);
     scrollToSelection(p);
     return true;

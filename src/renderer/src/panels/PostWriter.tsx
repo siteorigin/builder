@@ -153,6 +153,9 @@ import {
   codeTyping,
   enterShortcut,
   headingEnter,
+  quoteEnter,
+  marksAtCaret,
+  toggleItalic,
   figureElement,
   fillFigure,
   indentItem,
@@ -289,13 +292,6 @@ function linkAtCaret(root: HTMLElement): boolean {
  * caret, so the link holding it comes off all its words, as in Edit link, and the caret stays where it was.
  */
 /** Whether the caret or the selection's start is inside a bold mark of the text (not just bold-looking text). */
-function boldMarkAtCaret(root: HTMLElement): boolean {
-  const at = document.getSelection()?.anchorNode ?? null;
-  const el = at instanceof Element ? at : at?.parentElement;
-  const mark = el?.closest('strong, b');
-  return !!mark && root.contains(mark);
-}
-
 function unlinkSelection(root: HTMLElement): void {
   const sel = document.getSelection();
   const range = selRange();
@@ -1051,11 +1047,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (!el || !sel?.anchorNode || !el.contains(sel.anchorNode)) return;
     const block = blockAtCaret(el);
     const tag = block?.tagName.toLowerCase() ?? 'p';
-    // Chromium calls anything set at 600 or heavier bold, so a plain heading would light Bold: in one, only a bold mark does.
-    const bold = document.queryCommandState('bold') && (!/^h[1-6]$/.test(tag) || boldMarkAtCaret(el));
+    // A plain heading is drawn bold and a plain quote in italics: neither lights its button without a mark of its own.
+    const { bold, italic } = marksAtCaret(el);
     const now = {
       bold,
-      italic: document.queryCommandState('italic'),
+      italic,
       code: codeAtCaret(el),
       block: tag === 'ul' && block?.classList.contains('so-rich--check') ? 'check' : tag,
       lang: tag === 'pre' ? (block?.dataset.lang ?? '') : '',
@@ -1187,6 +1183,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     }
   };
   commandRef.current = command;
+  /** Italic, by the marks on the words: a quote's own slant neither presses it nor keeps it from making words italic. */
+  const italic = () => void (root.current && toggleItalic(root.current));
   /**
    * Paste and Match Style: the clipboard's words as written, Markdown marks and all, where the selection was. Nothing
    * goes in when the text lost the focus or the selection moved while the clipboard was read.
@@ -1793,7 +1791,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       return;
     }
     if (mod && !e.shiftKey && !e.altKey && k === 'b') return void (e.preventDefault(), command(() => document.execCommand('bold')));
-    if (mod && !e.shiftKey && !e.altKey && k === 'i') return void (e.preventDefault(), command(() => document.execCommand('italic')));
+    if (mod && !e.shiftKey && !e.altKey && k === 'i') return void (e.preventDefault(), command(italic));
     if (mod && !e.shiftKey && !e.altKey && k === 'k') return void (e.preventDefault(), e.stopPropagation(), openLink());
     if (mod && e.shiftKey && !e.altKey && k === 'c') return void (e.preventDefault(), codeCommand());
     // Paste and Match Style by its keys (Shift+Cmd+V, Ctrl+Shift+V off macOS); the Edit menu's Option+Shift+Cmd+V comes
@@ -1802,9 +1800,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const el = root.current;
     if (!el || mod || e.altKey) return;
     // Enter in a block of code is a new line (or, on its empty last line, a paragraph after it); in a paragraph of only
-    // "```" or "---", it makes a block of code or a rule; at the end of a heading, it starts a plain paragraph.
+    // "```" or "---", it makes a block of code or a rule; at the end of a heading, it starts a plain paragraph; on a
+    // quote's empty last line, it ends the quote with a plain paragraph.
     if (e.key === 'Enter' && !e.shiftKey) {
-      const run = codeEnter(el) ?? enterShortcut(el) ?? headingEnter(el);
+      const run = codeEnter(el) ?? enterShortcut(el) ?? headingEnter(el) ?? quoteEnter(el);
       if (run) return void (e.preventDefault(), command(() => void run()));
     }
     // Tab moves between a table's cells and puts a list item inside the one before it; Shift+Tab takes it out again.
@@ -2443,7 +2442,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       keys: '⌘I',
       icon: <Italic />,
       on: pressed.italic,
-      run: () => command(() => document.execCommand('italic'))
+      run: () => command(italic)
     },
     { id: 'code', label: 'Code', keys: '⇧⌘C', icon: <Code />, on: pressed.code, run: codeCommand },
     { id: 'ul', label: 'Bulleted list', icon: <List />, on: pressed.block === 'ul', run: () => list('ul'), gap: true },
