@@ -235,6 +235,19 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       await expect.poll(() => reads(page)).toEqual([['w1', PAGES, { choose: 'file' }, expect.stringMatching(/^post-read-/)]]);
     }));
 
+  it('names the Journal starter’s Journal as where an export’s posts go, not Posts (#4200)', () =>
+    withPanel(
+      async (page) => {
+        await options(page).click();
+        expect(await item(page).textContent()).toContain('A WordPress export’s pages come in as pages of the site, and its posts into Journal');
+        await item(page).click();
+        await importDialog(page).waitFor();
+        expect(await importDialog(page).getByText('Into the site’s pages, with any posts into Journal').count()).toBe(1);
+        expect(await importDialog(page).locator('.import-dialog-formats').textContent()).toContain('They come in as posts in Journal.');
+      },
+      createStarterState('journal', 'Kitchen notes', false)
+    ));
+
   it('says it is reading while what was chosen is read, and cannot start another', () =>
     withPanel(async (page) => {
       await options(page).click();
