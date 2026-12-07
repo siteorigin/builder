@@ -735,8 +735,14 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     // A narrow window's App menu carries it with the project's other actions.
     await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
     await expect.poll(() => project().isVisible()).toBe(false);
-    expect(await openMenu(mark())).toContain('Code workspace…');
-    await page.keyboard.press('Escape');
+    // The App menu takes the rows on once the layout has been observed.
+    await expect
+      .poll(async () => {
+        const rows = await openMenu(mark());
+        await page.keyboard.press('Escape');
+        return rows;
+      })
+      .toContain('Code workspace…');
     await set({ remote: { phase: 'joining' } });
     expect(await openMenu(mark())).not.toContain('Code workspace…');
   });

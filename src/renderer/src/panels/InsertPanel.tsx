@@ -1771,7 +1771,8 @@ export function InsertPanel() {
   const results = searchItems([...mine, ...savedItems, ...allSections, ...patternItems, ...slotItems, ...elements], query, shown);
   // New code component is found by search too (#4120), listed after what can be inserted, so Enter's default stays an
   // insert while there is one. Not for a live session's guest, who writes no code, nor over a read-only project.
-  const offersCode = dev && !guest && !snap.readOnly && searchItems([NEW_CODE_SEARCH], query).length > 0;
+  const writesCode = dev && !guest && !snap.readOnly;
+  const offersCode = writesCode && searchItems([NEW_CODE_SEARCH], query).length > 0;
   const total = results.length + (offersCode ? 1 : 0);
   const at = Math.min(active, total - 1);
   const codeActive = offersCode && at === results.length;
@@ -1964,20 +1965,19 @@ export function InsertPanel() {
       e.preventDefault();
       e.stopPropagation();
       setQ('');
-    } else if (e.key === 'Enter' && codeActive) {
-      e.preventDefault();
-      if (!e.repeat) writeCode();
-    } else if (e.key === 'Enter' && current) {
+    } else if (e.key === 'Enter' && total) {
       e.preventDefault();
       // Scrolled out of view, the highlighted result is shown first rather than added unseen.
-      const row = document.getElementById(`${id}-r${results.indexOf(current)}`);
+      const row = document.getElementById(`${id}-r${at}`);
       const box = row?.getBoundingClientRect();
       const view = bodyRef.current?.getBoundingClientRect();
       if (row && box && view && (box.top < view.top - 1 || box.bottom > view.bottom + 1)) {
         row.scrollIntoView({ block: 'nearest' });
         return;
       }
-      if (!e.repeat) void add(current);
+      if (e.repeat) return;
+      if (current) void add(current);
+      else writeCode();
     } else if (query && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault();
       setActive((a) => Math.max(0, Math.min(total - 1, a + (e.key === 'ArrowDown' ? 1 : -1))));
@@ -2587,7 +2587,7 @@ export function InsertPanel() {
       <strong>Create component</strong>
     </button>
   );
-  const newCode = dev && !guest && (
+  const newCode = writesCode && (
     <button className="insert-tile new" data-kind="new" data-key="new" onClick={writeCode} {...hover('new')}>
       <span className="ico">
         <Code />
@@ -2622,7 +2622,7 @@ export function InsertPanel() {
       hint: getState().settings?.ai?.enabled === false ? 'Blank, ready for elements' : 'Blank or built by AI',
       onSelect: () => setState({ modal: { kind: 'new-component' } })
     },
-    ...(dev && !guest
+    ...(writesCode
       ? [
           {
             label: 'New code component',

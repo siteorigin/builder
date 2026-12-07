@@ -338,9 +338,35 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
     await editCode.press('Enter');
     expect((await view()).modal).toEqual({ kind: 'source', definitionId: ticker });
 
+    // Nor to change from a read-only project's header, where the Component section keeps the way to read it.
+    await set({ modal: null, snapshot: { workspaceKey: 'w', revision: 1, state: r.state, readOnly: { reason: 'Held.' } } });
+    await expect.poll(() => head.getByRole('button', { name: 'Edit code', exact: true }).count()).toBe(0);
+    await set({ snapshot: { workspaceKey: 'w', revision: 1, state: r.state } });
+
+    // A theme's code component is not the project's own.
+    const themed = structuredClone(r.state);
+    themed.components[ticker] = { ...themed.components[ticker], owner: 'theme' };
+    await set({ snapshot: { workspaceKey: 'w', revision: 1, state: themed } });
+    await expect.poll(() => head.getByRole('button', { name: 'Edit code', exact: true }).count()).toBe(0);
+    await set({ snapshot: { workspaceKey: 'w', revision: 1, state: r.state } });
+
     // A design of elements has no code to edit there.
     await set({ modal: null, selection: aboutRef });
     await expect.poll(() => editCode.count()).toBe(0);
+  });
+
+  it('offers Edit code on a code component placed in a design, selected in Component Studio (#4120)', async () => {
+    let r = applyOperations(s, [{ type: 'component.createCode', name: 'Ticker', source: '<p>Tick</p>\n' }]);
+    const ticker = r.results[0].definitionId as string;
+    const owner = { kind: 'component' as const, id: definitionId };
+    const design = r.state.components[definitionId];
+    if (design.kind !== 'managed') throw new Error('a design of elements');
+    r = applyOperations(r.state, [{ type: 'node.insert', owner, parentId: design.tree.rootIds[0], slot: 'content', definitionId: ticker }]);
+    const nodeId = r.results[0].nodeId as string;
+    await show(r.state, { definitionMode: { definitionId, returnPageId: about }, selection: { owner, instancePath: [], nodeId } });
+    await developer(true);
+    await page.locator('#dock-panel-inspect .insp-head').getByRole('button', { name: 'Edit code', exact: true }).click();
+    expect((await view()).modal).toEqual({ kind: 'source', definitionId: ticker });
   });
 
   it('offers New code component in Create component, in Developer mode (#4120)', async () => {
@@ -349,6 +375,7 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
     await dialog.waitFor();
     await developer(false);
     expect(await dialog.getByRole('button', { name: 'New code component' }).count()).toBe(0);
+    expect(await dialog.getByText('Writing the Svelte yourself?').count()).toBe(0);
     await developer(true);
     await dialog.getByRole('button', { name: 'New code component' }).click();
     expect(((await view()).modal as { kind: string }).kind).toBe('new-code');

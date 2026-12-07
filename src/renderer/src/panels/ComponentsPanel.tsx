@@ -1080,7 +1080,9 @@ export function ComponentsPanel() {
   );
   const group = (g: ComponentsGroup): ReactNode => {
     // The theme's code components can fill the Code filter while the site has none of its own: said, with the way in.
-    if (g.id === 'own' && shownFilter === 'code' && !q.trim() && !g.rows.length && !nothingFound && !guest)
+    // A copy of the header or footer in code is the site's own too, listed in its own group.
+    const ownCode = () => library.some((e) => e.kind === 'code' && e.source !== 'saved' && e.def.owner === 'project');
+    if (g.id === 'own' && shownFilter === 'code' && !q.trim() && !nothingFound && !guest && !ownCode())
       return section(
         g,
         <div className="cmp-empty" data-empty="code">

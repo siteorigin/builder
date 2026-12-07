@@ -645,8 +645,17 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     // The theme's code components fill the list, and the site's own group says it has none.
     const own = page.locator('.cmp-group[data-group="own"]');
     await expect.poll(() => own.textContent()).toContain('This site has no code components of its own.');
+    expect(await page.getByRole('button', { name: 'New code component' }).count()).toBe(1);
     await own.getByRole('button', { name: 'New code component' }).click();
     expect(await page.evaluate('window.store.getState().modal')).toEqual({ kind: 'new-code' });
+    // Not while a search narrows the list to matches.
+    await search().fill('hero');
+    await expect.poll(() => page.getByRole('button', { name: 'New code component' }).count()).toBe(0);
+    // Not over a read-only project, where the button is there to be seen but does nothing.
+    await search().fill('');
+    await page.evaluate(`window.store.setState((s) => ({ modal: null, snapshot: { ...s.snapshot, readOnly: { reason: 'Held.' } } }))`);
+    await expect.poll(() => own.getByRole('button', { name: 'New code component' }).isDisabled()).toBe(true);
+    await page.evaluate('window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: undefined } }))');
     // A search the Code filter finds nothing for offers it too.
     await search().fill('nothing like this');
     const empty = page.locator('.cmp-empty[data-empty="search"]');
@@ -657,6 +666,16 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     // Another filter's empty list offers no code.
     await filter('ai');
     await expect.poll(() => empty.textContent()).toContain('made with AI');
+    expect(await page.getByRole('button', { name: 'New code component' }).count()).toBe(0);
+  });
+
+  it('counts a code header or footer of the site’s own as its code (#4120)', async () => {
+    const state = createStarterState('blank', 'Acme', false);
+    const header = Object.values(state.components).find((d) => d.kind === 'code' && d.category === 'shell')!;
+    state.components.pc_shell = { ...structuredClone(header), id: 'pc_shell', name: 'My header', owner: 'project' };
+    await load(state, { dev: true, saved: [] });
+    await filter('code');
+    await expect.poll(() => cards('Header and footer')).toContain('My header');
     expect(await page.getByRole('button', { name: 'New code component' }).count()).toBe(0);
   });
 

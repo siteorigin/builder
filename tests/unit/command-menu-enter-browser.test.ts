@@ -244,6 +244,8 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
     await open(true, true);
     await option.waitFor();
     expect(await option.getAttribute('aria-disabled')).toBe('true');
+    await page.keyboard.press('Enter');
+    expect(await page.evaluate('window.__store.getState().modal?.kind')).toBe('cmdk');
     await open(true, false);
     await option.waitFor();
     await page.keyboard.press('Enter');

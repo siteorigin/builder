@@ -220,6 +220,8 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
     const count = await options.count();
     expect(count).toBeGreaterThan(1);
     expect(await options.last().getAttribute('data-key')).toBe('new');
+    // Enter's default stays the first insert.
+    expect(await options.first().getAttribute('aria-selected')).toBe('true');
     expect(await codeRow().getAttribute('aria-selected')).toBe('false');
     for (let i = 1; i < count; i++) await search().press('ArrowDown');
     await expect.poll(() => codeRow().getAttribute('aria-selected')).toBe('true');
@@ -232,12 +234,23 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
   it('opens the code editor from the only result by pointer, and from Enter (#4120)', async () => {
     await show();
     await developer();
+    // Only a search for it offers it.
+    await search().fill('hero');
+    await expect.poll(() => panel().locator('[role="option"]').count()).toBeGreaterThan(0);
+    expect(await codeRow().count()).toBe(0);
     await search().fill('new code component');
     await expect.poll(() => codeRow().getAttribute('aria-selected')).toBe('true');
+    expect(await search().getAttribute('aria-expanded')).toBe('true');
     await codeRow().click();
     expect(await modal()).toEqual({ kind: 'new-code' });
     await page.evaluate(() => (globalThis as unknown as Store).store.setState({ modal: null }));
     await search().press('Enter');
     expect(await modal()).toEqual({ kind: 'new-code' });
+    // A read-only project writes none.
+    await page.evaluate(() => {
+      const { store } = globalThis as unknown as { store: { setState: (f: (s: { snapshot: object }) => object) => void } };
+      store.setState((s) => ({ modal: null, snapshot: { ...s.snapshot, readOnly: { reason: 'Held.' } } }));
+    });
+    await expect.poll(() => codeRow().count()).toBe(0);
   });
 });

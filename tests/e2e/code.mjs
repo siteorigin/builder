@@ -47,7 +47,7 @@ if (process.platform === 'darwin') {
 await win.keyboard.press('Escape');
 await win.locator('.modal').waitFor({ state: 'detached' });
 
-step('Create component hands over to the code editor, and Escape returns to what opened it (#4120)');
+step('Create component hands over to the code editor, and closing it returns to what opened it (#4120)');
 await win.locator('.rail [aria-label="Components"]').click();
 const newComponent = win.locator('.components-panel [data-cmp-new]');
 await newComponent.click();
