@@ -861,12 +861,18 @@ const noteEdits = new Map<string, { text: string; base: string }>();
 function NoteEditor({
   note,
   edit,
+  focus,
   onChange,
+  onSaved,
   onDone
 }: {
   note: LiveNote;
   edit: { text: string; base: string };
+  /** Take the focus on opening: when the host chose to edit, not when a draft came back with the window. */
+  focus: boolean;
   onChange: (text: string) => void;
+  /** The text kept: the draft is let go of unless words were typed since in a row that came back. */
+  onSaved: (kept: string) => void;
   onDone: () => void;
 }) {
   const { text, base } = edit;
@@ -875,6 +881,7 @@ function NoteEditor({
   const field = useRef<HTMLTextAreaElement>(null);
   // The menu that opened this puts its focus back on its button as it closes: taken once that is done.
   useEffect(() => {
+    if (!focus) return;
     let second = 0;
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => field.current?.focus());
@@ -883,7 +890,7 @@ function NoteEditor({
       cancelAnimationFrame(first);
       cancelAnimationFrame(second);
     };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, as it opens
   const length = [...text.normalize('NFC').replace(/\s+/gu, ' ').trim()].length;
   const over = length > NOTE_TEXT_MAX;
   const usable = normalizeNoteText(text) !== null;
@@ -894,7 +901,7 @@ function NoteEditor({
     setSaving(true);
     const ok = await editNote(note.id, text);
     setSaving(false);
-    if (ok) onDone();
+    if (ok) onSaved(text);
   };
   return (
     <form
@@ -994,6 +1001,16 @@ function NoteRow({
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? '');
   const editKey = `${opening}:${note.id}`;
   const [editing, setEditingNow] = useState<{ text: string; base: string } | null>(() => noteEdits.get(editKey) ?? null);
+  const opened = useRef(false);
+  const finish = () => {
+    // Not through this row's state alone: it may have gone with the list it was in.
+    noteEdits.delete(editKey);
+    setEditingNow(null);
+    requestAnimationFrame(() => {
+      const row = rowRef.current;
+      (row?.querySelector<HTMLElement>('.note-more') ?? row?.querySelector<HTMLElement>('.notes-jump'))?.focus();
+    });
+  };
   const setEditing = (next: { text: string; base: string } | null) => {
     if (next) noteEdits.set(editKey, next);
     else noteEdits.delete(editKey);
@@ -1088,7 +1105,14 @@ function NoteRow({
       ...(canEdit
         ? [
             ...(canFix || (tasksOpen && !note.resolved) ? [{ separator: true } as MenuItem] : []),
-            { label: 'Edit note', icon: <Pencil />, onSelect: () => setEditing({ text: note.text, base: note.text }) } as MenuItem
+            {
+              label: 'Edit note',
+              icon: <Pencil />,
+              onSelect: () => {
+                opened.current = true;
+                setEditing({ text: note.text, base: note.text });
+              }
+            } as MenuItem
           ]
         : []),
       ...(manage
@@ -1124,16 +1148,15 @@ function NoteRow({
         <NoteEditor
           note={note}
           edit={editing}
+          focus={opened.current}
           onChange={(text) => setEditing({ ...editing, text })}
-          onDone={() => {
-            // Not through this row's state: it may have gone with the list it was in.
-            noteEdits.delete(editKey);
-            setEditingNow(null);
-            requestAnimationFrame(() => {
-              const row = rowRef.current;
-              (row?.querySelector<HTMLElement>('.note-more') ?? row?.querySelector<HTMLElement>('.notes-jump'))?.focus();
-            });
+          onSaved={(kept) => {
+            // A window closed and reopened during the save has this note's draft in a row of its own, kept if it has more.
+            const now = noteEdits.get(editKey);
+            if (now && now.text !== kept) return;
+            finish();
           }}
+          onDone={finish}
         />
       ) : (
         /* No tooltip: the row already prints where it goes, and one would only cover the next row. */

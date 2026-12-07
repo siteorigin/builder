@@ -336,6 +336,12 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await page.locator('.notes-row[data-note="h1"] .notes-edit').waitFor({ state: 'detached' });
     expect(await page.locator('.notes-popover').count()).toBe(1);
     expect(await page.evaluate<number>('window.__calls.length')).toBe(2);
+    // Enter on words left as they were sends nothing.
+    await page.locator('.notes-row[data-note="h1"] .note-more').click();
+    await page.getByRole('menuitem', { name: 'Edit note' }).click();
+    await page.getByRole('textbox', { name: 'Edit note' }).press('Enter');
+    await page.locator('.notes-row[data-note="h1"] .notes-edit').waitFor({ state: 'detached' });
+    expect(await page.evaluate<number>('window.__calls.length')).toBe(2);
     // Escape puts the edit away without sending anything.
     await noteMenu('Typo here');
     await page.locator('.notes-row:has-text("Typo here") .note-more').click();
