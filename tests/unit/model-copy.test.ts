@@ -183,7 +183,8 @@ describe('a model’s copy of a library image', () => {
     ] as const) {
       const copy = await renderModelCopy(svgOf(attrs), 'image/svg+xml');
       expect(Math.abs(longest(copy) - 1024), attrs).toBeLessThanOrEqual(2);
-      expect(copy.width / copy.height, attrs).toBeCloseTo(shape, shape > 100 ? -2 : 1);
+      // Within the pixel a thin side rounds to.
+      expect(Math.abs(Math.log(copy.width / copy.height / shape)), attrs).toBeLessThan(0.12);
       // Filled to its edges: drawn at its own shape, with no bands from a viewport of another.
       expect((await pixel(copy.data, 0, 0)).r, attrs).toBeGreaterThan(200);
       expect((await pixel(copy.data, copy.width - 1, copy.height - 1)).r, attrs).toBeGreaterThan(200);
