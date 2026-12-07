@@ -32,24 +32,37 @@ export function clearTop(el) {
 export function comfortable(r, clear) {
   return r.top >= Math.max(60, clear) && r.bottom <= innerHeight - 20;
 }
-/** Whether box `r` shows from its top: one asked for in so many words (`show`) too tall to show whole below `clear`. */
+/**
+ * Whether box `r` shows from its top, too tall to show whole below `clear`: one asked for in so many words (`show`),
+ * and under the site's header any one, whose top centring it would leave under the header.
+ */
 function fromTop(r, show, clear) {
-  return show && r.height > innerHeight - 20 - Math.max(60, clear);
+  return (show || clear > 0) && r.height > innerHeight - 20 - Math.max(60, clear);
+}
+/** A length of the page's own scroll padding in pixels: a percentage of the frame's height; `auto`, or one not read, 0. */
+function paddingPx(value) {
+  const n = parseFloat(value);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  if (value.endsWith('%')) return (n * document.documentElement.clientHeight) / 100;
+  return value.endsWith('px') ? n : 0;
 }
 /**
  * Where `target` (box `r`) is shown (scrollShown): `top`, how far down the frame its top lands, and `pad`, the page's
  * scroll padding at its top that has the browser land it there. On a page without a header (`clear` 0), its middle
  * at the frame's middle, or its top at the frame's top (`start`), as the browser puts it by itself. Under a header,
- * centred in the part of the frame below `clear`, or its top at `clear`: the site's own scroll margin round it (the
- * room a jump link leaves under the header) counts, and only ever adds room.
+ * where the browser puts it with that padding raised just enough to keep it below `clear`: its top there, or centred
+ * below it. The site's own scroll padding and the scroll margin round the element (the room a jump link leaves under
+ * the header) still count, and only ever add room.
  */
 function landing(target, r, start, clear) {
   if (!clear) return { top: start ? 0 : innerHeight / 2 - r.height / 2, pad: 0 };
-  const s = getComputedStyle(target);
-  const above = parseFloat(s.scrollMarginTop) || 0;
-  const below = start ? 0 : parseFloat(s.scrollMarginBottom) || 0;
-  const roof = Math.max(clear, above - below);
-  return { top: start ? roof : (roof + innerHeight - r.height) / 2, pad: roof - above + below };
+  const page = getComputedStyle(document.documentElement);
+  const own = getComputedStyle(target);
+  const above = parseFloat(own.scrollMarginTop) || 0;
+  const below = start ? 0 : parseFloat(own.scrollMarginBottom) || 0;
+  const pad = Math.max(paddingPx(page.scrollPaddingTop), clear - above + below);
+  const foot = start ? 0 : paddingPx(page.scrollPaddingBottom);
+  return { top: start ? pad + above : (pad + above - below + innerHeight - foot - r.height) / 2, pad };
 }
 /** How far down the frame the top of `target` (box `r`) lands when it is shown, wherever the page can scroll. */
 export function landsAt(target, r, show, clear = clearTop(target)) {
@@ -137,7 +150,7 @@ export function scrollShown(target, show, behavior) {
   }
   const { pad } = landing(target, r, start, clear);
   if (!padSheet) padSheet = new CSSStyleSheet();
-  padSheet.replaceSync(`:root{scroll-padding-top:${pad}px!important;scroll-padding-bottom:0!important}`);
+  padSheet.replaceSync(`:root{scroll-padding-top:${pad}px!important}`);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, padSheet];
   try {
     target.scrollIntoView({ block, behavior });
@@ -188,8 +201,9 @@ export function scrollToDesc(desc, show, waiting = false, moved = false) {
     target = next;
   }
   const r = target.getBoundingClientRect();
-  // Shown from Layers (`show`), one taller than the frame shows from its top (scrollShown). A pick on the page itself
-  // keeps its place on the page. Either is in view only clear of the site's header.
+  // Shown from Layers (`show`), one taller than the frame shows from its top (scrollShown), as does any one too tall
+  // for the frame below the site's header. A pick on the page itself keeps its place on the page. Either is in view
+  // only clear of that header.
   const fits = comfortable(r, clearTop(target));
   // Asked for in so many words (`show`: the command menu, Layers) or just moved, one in view already is still kept
   // there while the page settles: from where it shows now, so the author's own scrolling ends that at once.

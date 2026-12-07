@@ -20,7 +20,8 @@ const ADD_CLEAR = 19;
 const ROOM = 48;
 
 type Kind = 'published' | 'sticky' | 'fixed' | 'none';
-const HEIGHTS: Record<string, number> = { hero: 500, about: 450, clients: 900, faq: 500, contact: 450, footer: 300 };
+// `story` fits the frame but not the part of it below the header.
+const HEIGHTS: Record<string, number> = { hero: 500, about: 450, clients: 900, faq: 500, story: 580, contact: 450, footer: 300 };
 const section = (node: string) =>
   node === 'clients'
     ? `<section id="clients" data-so-ctx="page:p" data-so-node="clients" style="height:${HEIGHTS.clients}px">Client notes` +
@@ -183,24 +184,59 @@ describe.skipIf(!browserInstalled)('showing an element clear of the header that 
     expect(await scrollY()).toBe(0);
   });
 
-  it('counts the room the site’s own scroll margin leaves, and keeps the site’s scroll padding as it was', async () => {
+  it('shows a section too tall for the part of the frame below the header from its top, even unasked from Layers', async () => {
+    // The selection chip's Reveal asks without `show`: centred, its top would land under the header.
     await use('published');
-    // Foundation's jump-link room under its header, larger here than the bridge's, and a padding of the site's own.
+    await send('track', { selected: sel('story'), hovered: null });
+    await send('scrollTo', { desc: sel('story') });
+    await scrolled();
+    await clearOfHeader('story');
+  });
+
+  /** Gives the page the site's own CSS `css` while `run` runs. */
+  const withCss = async (css: string, run: () => Promise<void>) => {
     await inFrame(
-      `const s = doc.createElement('style'); s.id = 'site-scroll'; s.textContent = 'html{scroll-padding-top:30px}#clients{scroll-margin-top:calc(var(--so-header-offset) + 2.5rem)}'; doc.head.append(s);`
+      `const s = doc.createElement('style'); s.id = 'site-scroll'; s.textContent = ${JSON.stringify(css)}; doc.head.append(s);`
     );
     try {
-      await send('track', { selected: sel('clients'), hovered: null });
-      await send('scrollTo', { desc: sel('clients'), show: true });
-      await scrolled();
-      expect(Math.round((await box('clients')).top)).toBe(HEADER + 40);
-      const at = await scrollY();
-      await page.waitForTimeout(600);
-      expect(await scrollY()).toBe(at);
-      expect(await inFrame<string>(`return win.getComputedStyle(doc.documentElement).scrollPaddingTop;`)).toBe('30px');
+      await run();
     } finally {
       await inFrame(`doc.getElementById('site-scroll').remove();`);
     }
+  };
+  const paddingTop = () => inFrame<string>(`return win.getComputedStyle(doc.documentElement).scrollPaddingTop;`);
+
+  it('lands where the site’s own scroll padding and margin put it when they leave more room, and keeps them as they were', async () => {
+    await use('published');
+    // Foundation's jump-link room under its header, larger here than the bridge's, and a padding of the site's own.
+    await withCss('html{scroll-padding-top:30px}#clients{scroll-margin-top:calc(var(--so-header-offset) + 2.5rem)}', async () => {
+      await send('track', { selected: sel('clients'), hovered: null });
+      await send('scrollTo', { desc: sel('clients'), show: true });
+      await scrolled();
+      expect(Math.round((await box('clients')).top)).toBe(30 + HEADER + 40);
+      const at = await scrollY();
+      await page.waitForTimeout(600);
+      expect(await scrollY()).toBe(at);
+      expect(await paddingTop()).toBe('30px');
+    });
+  });
+
+  it('keeps the larger room a site’s own scroll padding leaves, from Layers and from the inspector', async () => {
+    await use('published');
+    // A bar of the site's own fixed under its header, which the site's padding clears and the bridge knows nothing of.
+    await withCss('html{scroll-padding-top:152px}', async () => {
+      await send('track', { selected: sel('clients'), hovered: null });
+      await send('scrollTo', { desc: sel('clients'), show: true });
+      await scrolled();
+      expect(Math.round((await box('clients')).top)).toBe(152);
+      const at = await scrollY();
+      await page.waitForTimeout(600);
+      expect(await scrollY()).toBe(at);
+      await send('reveal', { target: { ctx: 'page:p|clients', list: 'cards', items: 'c1', nodes: ['card'], within: { card: 0 } } });
+      await scrolled();
+      expect(Math.round((await box('card')).top)).toBe(152);
+      expect(await paddingTop()).toBe('152px');
+    });
   });
 
   it('shows an item opened in the inspector below the header', async () => {
