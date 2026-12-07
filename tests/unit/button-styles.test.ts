@@ -387,6 +387,12 @@ describe.runIf(BROWSER)('a button in a browser', () => {
   });
 
   type Secondary = { color: string; edge: string; width: string; height: number; paddingTop: string };
+  /** A colour the browser computed, as 0-255 channels and an alpha: its float precision differs from one Chromium to the next. */
+  const channels = (css: string) => {
+    const n = (css.match(/[\d.]+/g) ?? []).map(Number);
+    const srgb = css.startsWith('color(srgb');
+    return [...n.slice(0, 3).map((x) => Math.round(srgb ? x * 255 : x)), n[3] ?? 1];
+  };
   /**
    * A secondary button on the page, on a dark band, on a light card inside that band, on a brand band, and one the
    * Inspector coloured, with a primary button beside the first, under the stylesheets a site loads.
@@ -418,7 +424,8 @@ describe.runIf(BROWSER)('a button in a browser', () => {
   it('draws a secondary button as it always did until Buttons is changed', async () => {
     const b = await secondaries(starter());
     // The text around it, an edge of that text at 52%, 1px, and the size of a primary button.
-    expect(b.page).toMatchObject({ color: 'rgb(10, 20, 30)', edge: 'color(srgb 0.0392157 0.0784314 0.117647 / 0.52)', width: '1px' });
+    expect(b.page).toMatchObject({ color: 'rgb(10, 20, 30)', width: '1px' });
+    expect(channels(b.page.edge)).toEqual([10, 20, 30, 0.52]);
     expect(b.page.height).toBe(b.primary);
     expect(b.band).toMatchObject({ color: 'rgb(240, 240, 230)', width: '1px' });
     expect(b.card.color).toBe('rgb(25, 26, 24)');
@@ -437,8 +444,10 @@ describe.runIf(BROWSER)('a button in a browser', () => {
     // A light card in a dark band starts afresh, with the site's colours.
     expect(b.card).toMatchObject({ color: 'rgb(31, 90, 76)', edge: 'rgb(217, 143, 72)', width: '3px' });
     // On the dark band and the brand one it follows their text, edge and all, and keeps the width.
-    expect(b.band).toMatchObject({ color: 'rgb(240, 240, 230)', edge: 'color(srgb 0.941176 0.941176 0.901961 / 0.52)', width: '3px' });
-    expect(b.brand).toMatchObject({ color: 'rgb(255, 255, 255)', edge: 'color(srgb 1 1 1 / 0.52)', width: '3px' });
+    expect(b.band).toMatchObject({ color: 'rgb(240, 240, 230)', width: '3px' });
+    expect(channels(b.band.edge)).toEqual([240, 240, 230, 0.52]);
+    expect(b.brand).toMatchObject({ color: 'rgb(255, 255, 255)', width: '3px' });
+    expect(channels(b.brand.edge)).toEqual([255, 255, 255, 0.52]);
     // A colour the Inspector gives a button still wins.
     expect(b.styled.color).toBe('rgb(200, 0, 0)');
   });

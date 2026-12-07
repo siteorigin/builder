@@ -399,10 +399,10 @@ describe('values that cannot be known', () => {
       ] as Array<[string, unknown]>
     ],
     [
-      'currentcolor',
+      'a currentcolor ground',
       [
-        ['color.fg', 'currentcolor'],
-        ['color.bg', '#ffffff']
+        ['color.fg', '#000000'],
+        ['color.bg', 'currentcolor']
       ] as Array<[string, unknown]>
     ],
     [
@@ -414,6 +414,25 @@ describe('values that cannot be known', () => {
     ]
   ])('reports %s as unknown, never as a pass or a fail', (_, list) => {
     expect(evaluatePairs(mini(list), [pair])[0].status).toBe('unknown');
+  });
+
+  // A foreground that follows the text around it (a theme's secondary button until the site colours it, #4184) has no
+  // colour of its own: the text's own pairs check it, so its pair is left out rather than reported as unknown.
+  it.each([
+    ['currentcolor', 'currentcolor'],
+    ['currentColor through a link', { token: 'color.text' }],
+    ['a shade of it', 'color-mix(in srgb, currentColor 52%, transparent)']
+  ] as Array<[string, unknown]>)('leaves out a pair whose foreground follows the text around it: %s', (_, fg) => {
+    const tokens = mini([
+      ['color.fg', fg],
+      ['color.text', 'currentColor'],
+      ['color.bg', '#ffffff']
+    ]);
+    expect(evaluatePairs(tokens, [pair, { ...pair, id: 'other', fg: 'color.bg', bg: 'color.bg' }]).map((r) => r.pair.id)).toEqual([
+      'other'
+    ]);
+    // Given a colour of its own, it is measured again.
+    expect(evaluatePairs(tokens, [pair], undefined, { 'color.fg': '#555555' })[0]).toMatchObject({ status: 'pass' });
   });
 
   it('reads colors through the reader it is given, and keeps a bare keyword and padded values', () => {
@@ -514,6 +533,15 @@ describe('what ships', () => {
     'muted-background',
     'muted-surface',
     'muted-surface-alt',
+    'secondary-button-background',
+    'secondary-button-edge-background',
+    'secondary-button-edge-surface',
+    'secondary-button-edge-surface-alt',
+    'secondary-button-hover-background',
+    'secondary-button-hover-surface',
+    'secondary-button-hover-surface-alt',
+    'secondary-button-surface',
+    'secondary-button-surface-alt',
     'text-background',
     'text-surface',
     'text-surface-alt'
