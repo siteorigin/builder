@@ -639,6 +639,27 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     ).toBe(0);
   });
 
+  it('starts a first code component from the Code filter, empty of the site’s own or empty altogether (#4120)', async () => {
+    await load(createStarterState('blank', 'Acme', false), { dev: true, saved: [] });
+    await filter('code');
+    // The theme's code components fill the list, and the site's own group says it has none.
+    const own = page.locator('.cmp-group[data-group="own"]');
+    await expect.poll(() => own.textContent()).toContain('This site has no code components of its own.');
+    await own.getByRole('button', { name: 'New code component' }).click();
+    expect(await page.evaluate('window.store.getState().modal')).toEqual({ kind: 'new-code' });
+    // A search the Code filter finds nothing for offers it too.
+    await search().fill('nothing like this');
+    const empty = page.locator('.cmp-empty[data-empty="search"]');
+    await expect.poll(() => empty.textContent()).toContain('No code components match');
+    await page.evaluate('window.store.setState({ modal: null })');
+    await empty.getByRole('button', { name: 'New code component' }).click();
+    expect(await page.evaluate('window.store.getState().modal')).toEqual({ kind: 'new-code' });
+    // Another filter's empty list offers no code.
+    await filter('ai');
+    await expect.poll(() => empty.textContent()).toContain('made with AI');
+    expect(await page.getByRole('button', { name: 'New code component' }).count()).toBe(0);
+  });
+
   it('says when a search finds nothing, offers to build it with the AI, and Clear search and Show all each undo their own', async () => {
     await load(withComponents());
     await filter('ai');

@@ -30,7 +30,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { Inspector } from ${renderer('panels/Inspector')};`,
-  `import { MakeUniqueModal } from ${renderer('panels/Dialogs')};`,
+  `import { MakeUniqueModal, NewComponentModal } from ${renderer('panels/Dialogs')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { keepViewValid } from ${JSON.stringify(resolve('src/shared/model'))};`,
   `import { applyOperations } from ${JSON.stringify(resolve('src/pipeline/apply'))};`,
@@ -39,7 +39,7 @@ const ENTRY = [
   'window.packs = (list) => registerPacks(list);',
   "const root = createRoot(document.getElementById('root'));",
   // The Make unique dialog, opened as the Inspector opens it.
-  "function Modals() { const m = useStore((s) => s.modal); return m?.kind === 'make-unique' ? h(MakeUniqueModal, m) : null; }",
+  "function Modals() { const m = useStore((s) => s.modal); return m?.kind === 'make-unique' ? h(MakeUniqueModal, m) : m?.kind === 'new-component' ? h(NewComponentModal) : null; }",
   'window.view = () => { const s = useStore.getState(); const d = s.definitionMode && s.snapshot.state.components[s.definitionMode.definitionId]; return { modal: s.modal, definitionMode: s.definitionMode, selection: s.selection, rightTab: s.rightTab, copy: d ? { name: d.name, root: d.tree?.rootIds[0] } : null }; };',
   // An edit as the editor sees it: the project that changed arrives first, with the view kept to what it still has
   // (App.tsx, project:changed), and then the answer.
@@ -53,6 +53,7 @@ const ENTRY = [
   '  return { ok: true, revision: 2, results: r.results };',
   '};',
   'window.select = (selection) => flushSync(() => useStore.setState({ selection }));',
+  'window.set = (patch) => flushSync(() => useStore.setState(patch));',
   'window.pickSlot = (slotTarget) => flushSync(() => useStore.setState({ slotTarget }));',
   'window.slot = () => useStore.getState().slotTarget;',
   // A later change arriving before the answer does, as an Undo can.
@@ -311,5 +312,45 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
         .getByRole('button', { name: /^Edit everywhere/ })
         .count()
     ).toBe(0);
+  });
+
+  const set = (patch: Record<string, unknown>) =>
+    page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
+  const developer = (on: boolean) => set({ settings: { developerMode: on, ai: { enabled: true } } });
+
+  it('offers Edit code in the header of a selected code component of the project’s own, in Developer mode (#4120)', async () => {
+    let r = applyOperations(s, [{ type: 'component.createCode', name: 'Ticker', source: '<p>Tick</p>\n' }]);
+    const ticker = r.results[0].definitionId as string;
+    r = applyOperations(r.state, [{ type: 'node.insert', owner: { kind: 'page', id: about }, parentId: null, definitionId: ticker }]);
+    const nodeId = r.results[0].nodeId as string;
+    await show(r.state, { selection: { owner: { kind: 'page', id: about }, instancePath: [], nodeId } });
+    const head = page.locator('#dock-panel-inspect .insp-head');
+    const editCode = page.getByRole('button', { name: 'Edit code', exact: true });
+    await developer(false);
+    expect(await editCode.count()).toBe(0);
+
+    await developer(true);
+    await expect.poll(() => head.getByRole('button', { name: 'Edit code', exact: true }).count()).toBe(1);
+    // One button, with the Component section open too.
+    const section = page.locator('#dock-panel-inspect .section').filter({ has: page.locator('.section-head', { hasText: /^Component/ }) });
+    await section.locator('.section-head').first().click();
+    expect(await editCode.count()).toBe(1);
+    await editCode.press('Enter');
+    expect((await view()).modal).toEqual({ kind: 'source', definitionId: ticker });
+
+    // A design of elements has no code to edit there.
+    await set({ modal: null, selection: aboutRef });
+    await expect.poll(() => editCode.count()).toBe(0);
+  });
+
+  it('offers New code component in Create component, in Developer mode (#4120)', async () => {
+    await show(s, { modal: { kind: 'new-component' } });
+    const dialog = page.getByRole('dialog', { name: 'Create component' });
+    await dialog.waitFor();
+    await developer(false);
+    expect(await dialog.getByRole('button', { name: 'New code component' }).count()).toBe(0);
+    await developer(true);
+    await dialog.getByRole('button', { name: 'New code component' }).click();
+    expect(((await view()).modal as { kind: string }).kind).toBe('new-code');
   });
 });

@@ -245,7 +245,7 @@ export type Modal =
   | { kind: 'delete-page'; pageId: string }
   | { kind: 'set-home'; pageId: string }
   | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; versionId?: string; opening?: string }
-  | { kind: 'new-code' }
+  | { kind: 'new-code'; /** The dialog's opener, when Create component hands over to it. */ opener?: HTMLElement | null }
   | {
       kind: 'new-component';
       /** Asked to build one with the AI (the Components tab, #3469): Build with AI is its main action. */ build?: true;

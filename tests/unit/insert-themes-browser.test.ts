@@ -33,6 +33,7 @@ const ENTRY = [
   'window.packs = (list) => registerPacks(list);',
   "const root = createRoot(document.getElementById('root'));",
   'window.view = () => useStore.getState().snapshot.state;',
+  'window.store = useStore;',
   'window.sent = [];',
   'window.engineApply = async ({ operations }) => {',
   '  window.sent.push(...operations);',
@@ -198,5 +199,45 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
     const st = await state();
     const home = st.pages[st.site.homePageId];
     expect(home.rootIds.map((id) => (home.nodes[id] as InstanceNode).definitionId)).toContain(`${ALT}.hero.split`);
+  });
+
+  type Store = { store: { getState: () => { modal: unknown }; setState: (p: unknown) => void } };
+  const search = () => panel().getByRole('combobox', { name: 'Search items to add' });
+  const codeRow = () => panel().getByRole('option', { name: /^New code component/ });
+  const modal = () => page.evaluate(() => (globalThis as unknown as Store).store.getState().modal);
+  const developer = () =>
+    page.evaluate(() => (globalThis as unknown as Store).store.setState({ settings: { developerMode: true, ai: { enabled: true } } }));
+
+  it('offers New code component to a search for code in Developer mode, after what can be inserted (#4120)', async () => {
+    await show();
+    await search().fill('code');
+    await expect.poll(() => panel().locator('[role="option"]').count()).toBeGreaterThan(0);
+    expect(await codeRow().count()).toBe(0);
+
+    await developer();
+    await expect.poll(() => codeRow().count()).toBe(1);
+    const options = panel().locator('[role="option"]');
+    const count = await options.count();
+    expect(count).toBeGreaterThan(1);
+    expect(await options.last().getAttribute('data-key')).toBe('new');
+    expect(await codeRow().getAttribute('aria-selected')).toBe('false');
+    for (let i = 1; i < count; i++) await search().press('ArrowDown');
+    await expect.poll(() => codeRow().getAttribute('aria-selected')).toBe('true');
+    expect(await search().getAttribute('aria-activedescendant')).toBe(await codeRow().getAttribute('id'));
+    await search().press('Enter');
+    expect(await modal()).toEqual({ kind: 'new-code' });
+    expect(await page.evaluate(() => (globalThis as unknown as { sent: unknown[] }).sent)).toEqual([]);
+  });
+
+  it('opens the code editor from the only result by pointer, and from Enter (#4120)', async () => {
+    await show();
+    await developer();
+    await search().fill('new code component');
+    await expect.poll(() => codeRow().getAttribute('aria-selected')).toBe('true');
+    await codeRow().click();
+    expect(await modal()).toEqual({ kind: 'new-code' });
+    await page.evaluate(() => (globalThis as unknown as Store).store.setState({ modal: null }));
+    await search().press('Enter');
+    expect(await modal()).toEqual({ kind: 'new-code' });
   });
 });

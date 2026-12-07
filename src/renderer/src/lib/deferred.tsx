@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentType, type ReactNode, useContext } from 'react';
 import { DialogHandoff, dialogOpener, openDialogs, watchDialogs } from '../components/ui';
 
 /** What a skeleton is told: whether the load failed, and how to try it again. */
@@ -40,7 +40,8 @@ export function deferred<P extends object>(
     const [shown, setShown] = useState<ComponentType<P> | null>(() => loaded);
     // What opened a dialog that begins as its skeleton, taken before the skeleton moves the focus: the dialog takes the
     // skeleton's place without an entrance, and gives the focus back there.
-    const [opener] = useState(() => (opts.dialog && !loaded ? dialogOpener() : null));
+    const handed = useContext(DialogHandoff);
+    const [opener] = useState(() => (opts.dialog && !loaded ? (handed ?? dialogOpener()) : null));
     const [failed, setFailed] = useState(false);
     const [attempt, setAttempt] = useState(0);
     // The skeleton's own dialog: the newest open as this mounts, its Modal's effect having run before this one's.
