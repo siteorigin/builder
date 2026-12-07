@@ -1,0 +1,531 @@
+/**
+ * The headless project CLI (#4576): read commands, write commands that only plan unless `--apply` is given, writes
+ * through the app's own pipeline and save gate under the project lock, digest checks, rollback, the undo journal and
+ * the recovery of a change cut short. The golden cases pin the JSON envelope and the exit codes scripts rely on.
+ */
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { hostname, tmpdir } from 'node:os';
+import { dirname, join, relative } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
+import { OPERATION_SCHEMAS } from '@shared/ops';
+import type { ProjectState } from '@shared/types';
+import { stateToDocs } from '../../src/main/project/documents';
+import { runCli } from '../../src/main/project-cli/cli';
+import { COMMANDS } from '../../src/main/project-cli/commands';
+import { CliError, EXIT } from '../../src/main/project-cli/envelope';
+import { readSnapshot } from '../../src/main/project-cli/plan';
+import { checkUnchanged, commit, JOURNAL_DIR, MAX_ENTRIES, pushEntry, readHistory } from '../../src/main/project-cli/transaction';
+
+vi.setConfig({ testTimeout: 60_000 });
+
+const dirs: string[] = [];
+afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+const sha = (b: string | Buffer) => createHash('sha256').update(b).digest('hex');
+const HEX = expect.stringMatching(/^[0-9a-f]{64}$/);
+
+function writeDocs(dir: string, docs: Map<string, string>) {
+  for (const [p, t] of docs) {
+    mkdirSync(dirname(join(dir, p)), { recursive: true });
+    writeFileSync(join(dir, p), t);
+  }
+}
+
+/** A starter project on disk, as the app writes one. */
+function project(): { dir: string; state: ProjectState } {
+  const dir = mkdtempSync(join(tmpdir(), 'so-cli-'));
+  dirs.push(dir);
+  const state = createStarterState('business', 'Harbour', false);
+  writeDocs(dir, stateToDocs(state));
+  return { dir, state };
+}
+
+/** Every file under `dir` with its content's hash. */
+function tree(dir: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (d: string) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else out[relative(dir, p)] = sha(readFileSync(p));
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+async function cli(argv: string[], stdin = '') {
+  let out = '';
+  let err = '';
+  const code = await runCli(argv, { stdout: (t) => (out += t), stderr: (t) => (err += t), stdin: async () => stdin });
+  let env: Record<string, unknown> | null = null;
+  try {
+    env = JSON.parse(out);
+  } catch {
+    env = null;
+  }
+  return { code, out, err, env };
+}
+
+const homeOf = (state: ProjectState) => Object.values(state.pages).find((p) => p.route === '/')!;
+
+describe('project CLI: golden envelopes and exit codes', () => {
+  it('plans a change without writing anything, and says exactly which file it would change', async () => {
+    const { dir } = project();
+    const before = tree(dir);
+    const r = await cli(['site', 'update', '--name', 'Harbour Studio', '--project', dir, '--json']);
+    expect(r.code).toBe(EXIT.OK);
+    expect(r.env).toEqual({
+      schemaVersion: 1,
+      command: 'site.update',
+      ok: true,
+      dryRun: true,
+      exitCode: 0,
+      result: {
+        action: 'apply',
+        status: 'planned',
+        requiresYes: false,
+        operations: ['site.update'],
+        results: [expect.any(Object)],
+        // The project's own name follows the site's.
+        files: [
+          {
+            path: 'siteorigin.project.json',
+            change: 'update',
+            beforeSha256: sha(readFileSync(join(dir, 'siteorigin.project.json'))),
+            afterSha256: HEX
+          },
+          {
+            path: 'siteorigin/site.json',
+            change: 'update',
+            beforeSha256: sha(readFileSync(join(dir, 'siteorigin/site.json'))),
+            afterSha256: HEX
+          }
+        ]
+      },
+      diagnostics: [],
+      error: null
+    });
+    expect(tree(dir)).toEqual(before);
+    expect(existsSync(join(dir, '.siteorigin'))).toBe(false);
+  });
+
+  it('applies the change it planned, and the envelope says it was written', async () => {
+    const { dir } = project();
+    const planned = await cli(['site', 'update', '--name', 'Harbour Studio', '--project', dir, '--json']);
+    const r = await cli(['site', 'update', '--name', 'Harbour Studio', '--project', dir, '--json', '--apply']);
+    expect(r.code).toBe(EXIT.OK);
+    expect(r.env).toEqual({ ...planned.env, dryRun: false, result: { ...(planned.env!.result as object), status: 'applied' } });
+    const file = readFileSync(join(dir, 'siteorigin/site.json'));
+    const files = (planned.env!.result as { files: Array<{ path: string; afterSha256: string }> }).files;
+    expect(sha(file)).toBe(files.find((f) => f.path === 'siteorigin/site.json')!.afterSha256);
+    expect(JSON.parse(file.toString()).name).toBe('Harbour Studio');
+    // The lock is let go.
+    expect(existsSync(join(dir, '.siteorigin/lock.json'))).toBe(false);
+  });
+
+  it('reads the project: list pages', async () => {
+    const { dir, state } = project();
+    const r = await cli(['list', 'pages', '--project', dir, '--json']);
+    expect(r.code).toBe(0);
+    expect(r.env).toEqual({
+      schemaVersion: 1,
+      command: 'list.pages',
+      ok: true,
+      dryRun: false,
+      exitCode: 0,
+      result: {
+        items: Object.values(state.pages)
+          .map((p) => ({ id: p.id, title: p.title, route: p.route, draft: false }))
+          .sort((a, b) => (a.route < b.route ? -1 : 1))
+      },
+      diagnostics: [],
+      error: null
+    });
+  });
+
+  it('refuses to remove without --yes, carrying the plan, and writes nothing', async () => {
+    const { dir, state } = project();
+    const about = Object.values(state.pages).find((p) => p.route === '/about/')!;
+    const before = tree(dir);
+    const r = await cli(['pages', 'delete', about.id, '--replacement', homeOf(state).id, '--project', dir, '--json', '--apply']);
+    expect(r.code).toBe(EXIT.REFUSED);
+    expect(r.env).toMatchObject({
+      schemaVersion: 1,
+      command: 'pages.delete',
+      ok: false,
+      dryRun: false,
+      exitCode: 4,
+      result: { action: 'apply', status: 'planned', requiresYes: true, operations: ['page.remove'] },
+      error: { code: 'CONFIRMATION_REQUIRED', message: expect.stringContaining('--yes'), paths: [] }
+    });
+    expect((r.env!.result as { files: Array<{ path: string; change: string }> }).files).toContainEqual(
+      expect.objectContaining({ path: `siteorigin/pages/${about.id}.json`, change: 'delete' })
+    );
+    expect(tree(dir)).toEqual(before);
+    const yes = await cli(['pages', 'delete', about.id, '--replacement', homeOf(state).id, '--project', dir, '--apply', '--yes']);
+    expect(yes.code).toBe(0);
+    expect(existsSync(join(dir, `siteorigin/pages/${about.id}.json`))).toBe(false);
+  });
+
+  it('a raw batch needs --yes exactly as the command for the same change does', async () => {
+    const { dir, state } = project();
+    const about = Object.values(state.pages).find((p) => p.route === '/about/')!;
+    const ops = JSON.stringify([{ type: 'page.remove', pageId: about.id, replacementPageId: homeOf(state).id }]);
+    const raw = await cli(['apply', '--ops', ops, '--project', dir, '--json']);
+    const named = await cli(['pages', 'delete', about.id, '--replacement', homeOf(state).id, '--project', dir, '--json']);
+    expect((raw.env!.result as { requiresYes: boolean }).requiresYes).toBe(true);
+    expect((raw.env!.result as { files: unknown }).files).toEqual((named.env!.result as { files: unknown }).files);
+  });
+
+  it('doctor on a damaged document: exit 3, naming the file', async () => {
+    const { dir, state } = project();
+    const page = `siteorigin/pages/${homeOf(state).id}.json`;
+    writeFileSync(join(dir, page), '{"id": ');
+    const r = await cli(['doctor', '--project', dir, '--json']);
+    expect(r.code).toBe(EXIT.INVALID_PROJECT);
+    expect(r.env).toEqual({
+      schemaVersion: 1,
+      command: 'doctor',
+      ok: false,
+      dryRun: false,
+      exitCode: 3,
+      result: null,
+      diagnostics: [],
+      error: { code: 'INVALID_PROJECT', message: expect.stringContaining(page), paths: [page] }
+    });
+  });
+
+  it('doctor on a project whose documents break its rules: exit 3, with the errors', async () => {
+    const { dir, state } = project();
+    const ok = await cli(['doctor', '--project', dir, '--json']);
+    expect(ok.code).toBe(0);
+    expect(ok.env).toMatchObject({ command: 'doctor', ok: true, exitCode: 0, error: null, result: { counts: { error: 0 } } });
+    // Two pages at one address.
+    const about = Object.values(state.pages).find((p) => p.route === '/about/')!;
+    writeFileSync(join(dir, `siteorigin/pages/${about.id}.json`), JSON.stringify({ ...about, route: '/contact/' }, null, 2));
+    const r = await cli(['doctor', '--project', dir, '--json']);
+    expect(r.code).toBe(EXIT.INVALID_PROJECT);
+    expect(r.env).toMatchObject({ command: 'doctor', ok: false, exitCode: 3, error: null });
+    expect((r.env!.result as { counts: { error: number } }).counts.error).toBeGreaterThan(0);
+    expect((r.env!.diagnostics as Array<{ severity: string }>)[0].severity).toBe('error');
+    const words = await cli(['doctor', '--project', dir]);
+    expect(words.code).toBe(3);
+    expect(words.out).toMatch(/^error: /m);
+  });
+
+  it.each([
+    [['frobnicate'], EXIT.USAGE, 'USAGE'],
+    [['pages', 'create', '--bogus', 'x'], EXIT.USAGE, 'USAGE'],
+    [['apply', '--ops', '[{"type":"nope"}]'], EXIT.USAGE, 'INVALID_OPERATION'],
+    [['apply', '--ops', 'not json'], EXIT.USAGE, 'INVALID_OPERATION'],
+    [['apply', '--ops', '[{"type":"page.create","title":"x","__proto__":{}}]'], EXIT.USAGE, 'INVALID_OPERATION']
+  ])('usage: %j exits %i', async (argv, exit, code) => {
+    const { dir } = project();
+    const r = await cli([...argv, '--project', dir, '--json']);
+    expect(r.code).toBe(exit);
+    expect(r.env).toMatchObject({ schemaVersion: 1, ok: false, exitCode: exit, error: { code } });
+  });
+
+  it('a folder that is no project: exit 3', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-cli-empty-'));
+    dirs.push(dir);
+    const r = await cli(['list', 'pages', '--project', dir, '--json']);
+    expect(r.code).toBe(EXIT.INVALID_PROJECT);
+    expect(r.env).toMatchObject({ command: 'list.pages', error: { code: 'INVALID_PROJECT' } });
+  });
+
+  it('refuses what the save gate refuses, with its diagnostics, and writes nothing', async () => {
+    const { dir, state } = project();
+    const before = tree(dir);
+    const about = Object.values(state.pages).find((p) => p.route === '/about/')!;
+    // Removing a page others link to needs somewhere for those links to go.
+    const r = await cli(['pages', 'delete', about.id, '--project', dir, '--json', '--apply', '--yes']);
+    expect(r.code).toBe(EXIT.REFUSED);
+    expect(r.env).toMatchObject({ ok: false, exitCode: 4, error: { code: expect.stringMatching(/^(REFUSED|VALIDATION_REFUSED)$/) } });
+    expect(tree(dir)).toEqual(before);
+  });
+
+  it('leaves to the app what needs it: a library file, a paste, code', async () => {
+    const { dir } = project();
+    const add = await cli([
+      'apply',
+      '--ops',
+      JSON.stringify([
+        {
+          type: 'asset.add',
+          asset: { id: 'a1', name: 'x', file: 'static/assets/x.png', mime: 'image/png', bytes: 1, hash: 'h', kind: 'image', createdAt: '' }
+        }
+      ]),
+      '--project',
+      dir,
+      '--json'
+    ]);
+    expect(add.code).toBe(EXIT.REFUSED);
+    expect(add.env).toMatchObject({ error: { code: 'UNSUPPORTED_OPERATION' } });
+    const code = await cli([
+      'apply',
+      '--ops',
+      JSON.stringify([{ type: 'component.createCode', name: 'Widget', source: '<p>hi</p>', properties: {} }]),
+      '--project',
+      dir,
+      '--json'
+    ]);
+    expect(code.code).toBe(EXIT.REFUSED);
+    expect(code.env).toMatchObject({ error: { code: 'UNSUPPORTED_OPERATION', message: expect.stringContaining('code') } });
+  });
+
+  it('reads operations from a file or standard input', async () => {
+    const { dir } = project();
+    const ops = JSON.stringify([{ type: 'site.update', name: 'From stdin' }]);
+    const r = await cli(['apply', '--file', '-', '--project', dir, '--apply', '--json'], ops);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')).name).toBe('From stdin');
+    const file = join(dir, '..', `${relative(tmpdir(), dir)}-ops.json`);
+    writeFileSync(file, JSON.stringify([{ type: 'site.update', name: 'From a file' }]));
+    dirs.push(file);
+    expect((await cli(['apply', '--file', file, '--project', dir, '--apply'])).code).toBe(0);
+    expect(JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')).name).toBe('From a file');
+  });
+
+  it('a change that changes nothing writes nothing and journals nothing', async () => {
+    const { dir, state } = project();
+    const r = await cli(['site', 'update', '--name', state.site.name, '--project', dir, '--apply', '--json']);
+    expect(r.code).toBe(0);
+    expect(r.env).toMatchObject({ result: { status: 'unchanged', files: [] } });
+    expect(existsSync(join(dir, JOURNAL_DIR))).toBe(false);
+  });
+});
+
+describe('project CLI: schema', () => {
+  it('lists every command and every operation type', async () => {
+    const r = await cli(['schema', '--json']);
+    expect(r.code).toBe(0);
+    const result = r.env!.result as {
+      commands: Array<{ name: string; access: string }>;
+      operations: string[];
+      appOnly: Array<{ type: string }>;
+    };
+    expect(result.commands.map((c) => c.name)).toEqual(COMMANDS.map((c) => c.name));
+    expect(result.commands.find((c) => c.name === 'undo')?.access).toBe('write');
+    expect(result.operations).toEqual(Object.keys(OPERATION_SCHEMAS).sort());
+    expect(result.appOnly.map((a) => a.type)).toContain('asset.add');
+  });
+
+  it('gives one operation as JSON Schema', async () => {
+    const r = await cli(['schema', 'page.create', '--json']);
+    expect(r.code).toBe(0);
+    expect(r.env).toMatchObject({
+      command: 'schema',
+      result: {
+        operation: 'page.create',
+        jsonSchema: { type: 'object', properties: { type: { const: 'page.create' } }, required: expect.arrayContaining(['type', 'title']) }
+      }
+    });
+    expect((await cli(['schema', 'page.nope', '--json'])).code).toBe(EXIT.USAGE);
+  });
+});
+
+describe('project CLI: the lock', () => {
+  const lockAt = (dir: string, pid: number, host = hostname()) => {
+    mkdirSync(join(dir, '.siteorigin'), { recursive: true });
+    writeFileSync(
+      join(dir, '.siteorigin/lock.json'),
+      JSON.stringify({ pid, host, instance: 'app-1', token: 'abcdef0123456789', started: new Date().toISOString() })
+    );
+  };
+
+  it('a project open in the app: exit 6, nothing written, the lock left as it was', async () => {
+    const { dir } = project();
+    lockAt(dir, process.pid);
+    const before = tree(dir);
+    const r = await cli(['site', 'update', '--name', 'Locked', '--project', dir, '--apply', '--json']);
+    expect(r.code).toBe(EXIT.LOCKED);
+    expect(r.env).toMatchObject({ ok: false, exitCode: 6, error: { code: 'LOCKED' } });
+    expect(tree(dir)).toEqual(before);
+    // Reading and planning need no lock.
+    expect((await cli(['site', 'update', '--name', 'Locked', '--project', dir])).code).toBe(0);
+  });
+
+  it('another computer’s lock, however old, is never taken', async () => {
+    const { dir } = project();
+    lockAt(dir, 1, 'some-other-host.invalid');
+    expect((await cli(['site', 'update', '--name', 'Locked', '--project', dir, '--apply'])).code).toBe(EXIT.LOCKED);
+  });
+
+  it('a lock left by a process on this computer that is gone is taken over', async () => {
+    const { dir } = project();
+    const gone = Number(execFileSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }));
+    lockAt(dir, gone);
+    const r = await cli(['site', 'update', '--name', 'Recovered', '--project', dir, '--apply']);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')).name).toBe('Recovered');
+    expect(existsSync(join(dir, '.siteorigin/lock.json'))).toBe(false);
+  });
+
+  it('an interrupted save of the app’s own: exit 7, nothing written', async () => {
+    const { dir } = project();
+    mkdirSync(join(dir, '.siteorigin'), { recursive: true });
+    writeFileSync(join(dir, '.siteorigin/journal.json'), '{}');
+    const r = await cli(['site', 'update', '--name', 'X', '--project', dir, '--apply', '--json']);
+    expect(r.code).toBe(EXIT.INTERRUPTED);
+    expect(r.env).toMatchObject({ error: { code: 'INTERRUPTED' } });
+  });
+});
+
+describe('project CLI: transactions', () => {
+  it('writes only while every file is what the plan read; one that is not puts back the others (CONFLICT)', async () => {
+    const { dir } = project();
+    const snap = await readSnapshot(dir);
+    const site = readFileSync(join(dir, 'siteorigin/site.json'));
+    const tokens = readFileSync(join(dir, 'siteorigin/tokens.json'));
+    const before = tree(dir);
+    const files = [
+      { path: 'siteorigin/site.json', before: site, after: Buffer.from('{"changed":1}\n') },
+      // Planned from bytes that are not what is on disk.
+      { path: 'siteorigin/tokens.json', before: Buffer.from('stale'), after: Buffer.from('{"changed":2}\n') }
+    ];
+    const err = await commit(dir, files, 'apply', pushEntry({ command: 't', operations: [], at: '' }, files), async () => true).catch(
+      (e) => e
+    );
+    expect(err).toBeInstanceOf(CliError);
+    expect((err as CliError).code).toBe('CONFLICT');
+    expect((err as CliError).extra.paths).toEqual(['siteorigin/tokens.json']);
+    expect(readFileSync(join(dir, 'siteorigin/site.json'))).toEqual(site);
+    expect(readFileSync(join(dir, 'siteorigin/tokens.json'))).toEqual(tokens);
+    expect((await readHistory(dir)).entries).toEqual([]);
+    expect(existsSync(join(dir, JOURNAL_DIR, 'pending.json'))).toBe(false);
+    void snap;
+    const after = tree(dir);
+    for (const k of Object.keys(after)) if (!k.startsWith('.siteorigin')) expect(after[k]).toBe(before[k]);
+  });
+
+  it('a lock lost part way puts back what was written (LOCKED)', async () => {
+    const { dir } = project();
+    const site = readFileSync(join(dir, 'siteorigin/site.json'));
+    const tokens = readFileSync(join(dir, 'siteorigin/tokens.json'));
+    const files = [
+      { path: 'siteorigin/site.json', before: site, after: Buffer.from('{"changed":1}\n') },
+      { path: 'siteorigin/tokens.json', before: tokens, after: Buffer.from('{"changed":2}\n') }
+    ];
+    let asked = 0;
+    const err = await commit(
+      dir,
+      files,
+      'apply',
+      pushEntry({ command: 't', operations: [], at: '' }, files),
+      async () => ++asked < 2
+    ).catch((e) => e);
+    expect((err as CliError).code).toBe('LOCKED');
+    expect(readFileSync(join(dir, 'siteorigin/site.json'))).toEqual(site);
+    expect(readFileSync(join(dir, 'siteorigin/tokens.json'))).toEqual(tokens);
+  });
+
+  it('a project changed anywhere after it was read is a conflict, even a file the change does not write', async () => {
+    const { dir, state } = project();
+    const snap = await readSnapshot(dir);
+    await expect(checkUnchanged(snap)).resolves.toBeUndefined();
+    const contact = Object.values(state.pages).find((p) => p.route === '/contact/')!;
+    writeFileSync(join(dir, `siteorigin/pages/${contact.id}.json`), JSON.stringify({ ...contact, title: 'Elsewhere' }, null, 2));
+    await expect(checkUnchanged(snap)).rejects.toMatchObject({
+      code: 'CONFLICT',
+      extra: { paths: [`siteorigin/pages/${contact.id}.json`] }
+    });
+  });
+
+  it('a change cut short is reported (exit 7) until undo --apply puts its files back', async () => {
+    const { dir } = project();
+    const site = readFileSync(join(dir, 'siteorigin/site.json'));
+    const written = Buffer.from('{"half":"written"}\n');
+    // What a process killed after its first replacement leaves.
+    mkdirSync(join(dir, JOURNAL_DIR), { recursive: true });
+    writeFileSync(
+      join(dir, JOURNAL_DIR, 'pending.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'deadbeef',
+        action: 'apply',
+        files: [{ path: 'siteorigin/site.json', before: site.toString('base64'), beforeSha256: sha(site), afterSha256: sha(written) }]
+      })
+    );
+    writeFileSync(join(dir, 'siteorigin/site.json'), written);
+    const blocked = await cli(['pages', 'create', '--title', 'New', '--project', dir, '--json']);
+    expect(blocked.code).toBe(EXIT.INTERRUPTED);
+    expect(blocked.env).toMatchObject({ error: { code: 'INTERRUPTED', paths: ['siteorigin/site.json'] } });
+    const doctor = await cli(['doctor', '--project', dir, '--json']);
+    expect(doctor.code).toBe(EXIT.INTERRUPTED);
+    const plan = await cli(['undo', '--project', dir, '--json']);
+    expect(plan.code).toBe(0);
+    expect(plan.env).toMatchObject({
+      dryRun: true,
+      result: { action: 'recover', status: 'planned', files: [{ path: 'siteorigin/site.json', change: 'update' }] }
+    });
+    expect(readFileSync(join(dir, 'siteorigin/site.json'))).toEqual(written);
+    expect((await cli(['undo', '--project', dir, '--apply'])).code).toBe(0);
+    expect(readFileSync(join(dir, 'siteorigin/site.json'))).toEqual(site);
+    expect(existsSync(join(dir, JOURNAL_DIR, 'pending.json'))).toBe(false);
+    expect((await cli(['pages', 'create', '--title', 'New', '--project', dir])).code).toBe(0);
+  });
+});
+
+describe('project CLI: undo', () => {
+  it('puts back the exact bytes the change replaced, newest first', async () => {
+    const { dir } = project();
+    // Formatted by hand: an undo puts back these bytes, not the app's formatting of them.
+    const site = join(dir, 'siteorigin/site.json');
+    writeFileSync(site, JSON.stringify(JSON.parse(readFileSync(site, 'utf8'))));
+    const start = tree(dir);
+    expect((await cli(['site', 'update', '--name', 'One', '--project', dir, '--apply'])).code).toBe(0);
+    expect((await cli(['tokens', 'set', 'color.brand', '#123456', '--project', dir, '--apply'])).code).toBe(0);
+    expect((await readHistory(dir)).entries.map((e) => e.command)).toEqual(['site.update', 'tokens.set']);
+    const undoTokens = await cli(['undo', '--project', dir, '--apply', '--json']);
+    expect(undoTokens.env).toMatchObject({ result: { action: 'undo', status: 'applied', operations: ['token.set'] } });
+    expect((await cli(['undo', '--project', dir, '--apply'])).code).toBe(0);
+    const after = tree(dir);
+    for (const k of Object.keys(start)) expect(after[k]).toBe(start[k]);
+    const none = await cli(['undo', '--project', dir, '--json']);
+    expect(none.env).toMatchObject({ ok: true, result: { status: 'nothingToUndo' } });
+  });
+
+  it('refuses (exit 5) when a file was changed since, and keeps the entry', async () => {
+    const { dir } = project();
+    expect((await cli(['site', 'update', '--name', 'One', '--project', dir, '--apply'])).code).toBe(0);
+    const site = join(dir, 'siteorigin/site.json');
+    writeFileSync(site, readFileSync(site, 'utf8').replace('"One"', '"Two"'));
+    const r = await cli(['undo', '--project', dir, '--apply', '--json']);
+    expect(r.code).toBe(EXIT.CONFLICT);
+    expect(r.env).toMatchObject({ error: { code: 'CONFLICT', paths: ['siteorigin/site.json'] } });
+    expect((await readHistory(dir)).entries).toHaveLength(1);
+  });
+
+  it('refuses an undo the project has come to depend on (a component placed since it was made)', async () => {
+    const { dir } = project();
+    const made = await cli(['components', 'create', '--name', 'Note', '--project', dir, '--apply', '--json']);
+    expect(made.code).toBe(0);
+    const definitionId = (made.env!.result as { results: Array<{ definitionId: string }> }).results[0].definitionId;
+    // The app places it on a page, writing only that page.
+    const { state } = await readSnapshot(dir);
+    const home = homeOf(state);
+    const placed = applyOperations(state, [{ type: 'node.insert', owner: { kind: 'page', id: home.id }, definitionId }]).state;
+    const path = `siteorigin/pages/${home.id}.json`;
+    writeFileSync(join(dir, path), stateToDocs(placed).get(path)!);
+    const r = await cli(['undo', '--project', dir, '--apply', '--yes', '--json']);
+    expect(r.code).toBe(EXIT.REFUSED);
+    expect(r.env).toMatchObject({ error: { code: 'VALIDATION_REFUSED' } });
+    expect(existsSync(join(dir, `siteorigin/components/${definitionId}/component.json`))).toBe(true);
+  });
+
+  it(`keeps the last ${MAX_ENTRIES} changes`, async () => {
+    const { dir } = project();
+    for (let i = 0; i <= MAX_ENTRIES; i++)
+      expect((await cli(['site', 'update', '--name', `Name ${i}`, '--project', dir, '--apply'])).code).toBe(0);
+    const history = await readHistory(dir);
+    expect(history.entries).toHaveLength(MAX_ENTRIES);
+    // The journal is the user's own: private to them.
+    if (process.platform !== 'win32') expect(statSync(join(dir, JOURNAL_DIR, 'history.json')).mode & 0o777).toBe(0o600);
+  });
+});

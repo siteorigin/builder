@@ -350,9 +350,3 @@ export async function checkHead(dir: string, entry: JournalEntry): Promise<void>
 
 /** The history without its newest entry, which an undo just put back. */
 export const popEntry = (h: History) => ({ ...h, entries: h.entries.slice(0, -1) });
-
-/** Does a change cut short wait to be put back? (`pending.json` there, and its change never completed.) */
-export async function pendingRecord(dir: string): Promise<Pending | null> {
-  const pending = await readPending(dir);
-  return pending && (await readHistory(dir)).lastTransactionId !== pending.id ? pending : null;
-}

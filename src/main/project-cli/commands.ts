@@ -14,18 +14,7 @@ import { themePinProblem } from '@catalogue/index';
 import { CliError, EXIT, okEnvelope, type Envelope, type WriteResult } from './envelope';
 import { appOnlyOperations, parseOperations, planOperations, readSnapshot, removesSomething, summarize, type FileChange } from './plan';
 import { withProjectLock } from './lock';
-import {
-  checkHead,
-  checkUnchanged,
-  commit,
-  pendingRecord,
-  planUndo,
-  popEntry,
-  pushEntry,
-  recover,
-  refuseAppPending,
-  refusePending
-} from './transaction';
+import { checkHead, checkUnchanged, commit, planUndo, popEntry, pushEntry, recover, refuseAppPending, refusePending } from './transaction';
 
 const project = z.string().default('.').describe('The project folder (default: the current folder).');
 const apply = z.boolean().default(false).describe('Write the change. Without it, the change is only planned.');
@@ -65,9 +54,10 @@ async function edit(
   ops: (state: ProjectState) => unknown[]
 ): Promise<Envelope> {
   const dir = resolve(args.project);
-  const snapshot = await readSnapshot(dir);
+  // Before the project is read: a change cut short can leave it unreadable, and is to be put back first.
   refuseAppPending(dir);
   await refusePending(dir);
+  const snapshot = await readSnapshot(dir);
   const plan = await planOperations(snapshot, parseOperations(ops(snapshot.state)));
   const result: WriteResult = {
     action: 'apply',
@@ -115,15 +105,11 @@ export const COMMANDS: CommandSpec[] = [
     args: z.object({ project }),
     run: async (args) => {
       const dir = resolve(args.project);
+      // A change cut short says so first: the project may not read as one until its files are put back.
+      await refusePending(dir);
       const { state } = await readSnapshot(dir);
       const pin = themePinProblem(state);
       const diagnostics: Diagnostic[] = pin ? [{ severity: 'error', code: 'THEME_UNAVAILABLE', message: pin }] : validateState(state);
-      if (await pendingRecord(dir))
-        diagnostics.push({
-          severity: 'error',
-          code: 'CLI_CHANGE_INTERRUPTED',
-          message: 'A change made with the CLI was cut short. Run `siteorigin undo --apply` to put its files back.'
-        });
       const counts = { error: 0, warning: 0, info: 0 };
       for (const d of diagnostics) counts[d.severity]++;
       return okEnvelope(
