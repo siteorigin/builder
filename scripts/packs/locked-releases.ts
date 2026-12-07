@@ -43,6 +43,7 @@ const FOUNDATION_STATIC_HTML: Readonly<Record<string, StaticHtmlCheck>> = {
   'content.text': 'static',
   'content.media': 'static',
   'content.steps': 'static',
+  'content.schedule': 'static',
   'features.grid': 'static',
   'features.bento': 'static',
   'features.alternating': 'static',

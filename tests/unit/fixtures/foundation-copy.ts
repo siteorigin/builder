@@ -25,6 +25,8 @@ export const FOUNDATION_COPY: Readonly<Record<string, readonly string[]>> = {
   'media.carousel': ['eyebrow', 'lead'],
   'content.steps-media': [...INTRO, 'steps.title', 'steps.description', 'steps.image'],
   'content.steps': [...INTRO, 'steps.title', 'steps.description', 'actionLabel'],
+  // An item's day is read by its code, which starts a heading wherever it changes from the item before.
+  'content.schedule': [...INTRO, 'items.time', 'items.title', 'items.details', 'items.place', 'actionLabel'],
   'stats.row': [...INTRO, 'note', 'items.value', 'items.unit', 'items.label', 'items.context'],
   'testimonials.grid': [...INTRO, 'items.quote', 'items.name', 'items.role', 'items.source', 'items.portrait'],
   'team.grid': [...INTRO, 'people.name', 'people.role', 'people.bio', 'people.portrait'],

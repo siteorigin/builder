@@ -120,6 +120,7 @@ describe('authoring a pack', () => {
       'features.alternating',
       'tabs.showcase',
       'content.steps-media',
+      'content.schedule',
       'content.steps',
       'content.text',
       'stats.row',

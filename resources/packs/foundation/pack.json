@@ -5293,6 +5293,76 @@
 				}
 			},
 			{
+				"id": "content-schedule-conference",
+				"componentId": "content.schedule",
+				"keywords": [
+					"schedule",
+					"agenda",
+					"itinerary",
+					"programme",
+					"program",
+					"timetable",
+					"running",
+					"order",
+					"event",
+					"conference",
+					"wedding",
+					"times",
+					"day"
+				],
+				"description": "An event schedule: each item a time or time range with a title, optional details and place; give items a day to list them under day headings",
+				"props": {
+					"eyebrow": "Programme",
+					"heading": "Two days at the museum",
+					"lead": "All talks are in the lecture theatre unless a room is named.",
+					"items": [
+						{
+							"day": "Friday",
+							"time": "9:00",
+							"title": "Registration and coffee",
+							"place": "Main entrance"
+						},
+						{
+							"day": "Friday",
+							"time": "9:30–10:15",
+							"title": "What a small museum learned from its visitors"
+						},
+						{
+							"day": "Friday",
+							"time": "10:30–12:00",
+							"title": "Workshops",
+							"details": "Choose one when you register.",
+							"place": "Rooms 1 to 3"
+						},
+						{
+							"day": "Friday",
+							"time": "12:00–13:00",
+							"title": "Lunch",
+							"place": "Courtyard café"
+						},
+						{
+							"day": "Saturday",
+							"time": "10:00–11:00",
+							"title": "Behind the scenes in the stores",
+							"details": "Book a place when you register.",
+							"place": "Meet at the main entrance"
+						},
+						{
+							"day": "Saturday",
+							"time": "11:30–12:30",
+							"title": "Panel: running events on a small budget"
+						},
+						{
+							"day": "Saturday",
+							"time": "13:00",
+							"title": "Close"
+						}
+					],
+					"actionLabel": "Register",
+					"actionLink": "/contact/"
+				}
+			},
+			{
 				"id": "tabs-showcase-services",
 				"componentId": "tabs.showcase",
 				"keywords": [
@@ -11735,6 +11805,410 @@
 				"pack": "foundation",
 				"packVersion": "0.1.0",
 				"componentId": "content.steps-media"
+			},
+			"license": "MIT-0"
+		},
+		{
+			"schemaVersion": 19,
+			"componentId": "content.schedule",
+			"contractVersion": 1,
+			"name": "Schedule",
+			"description": "An event's running order: each item with its time beside its title, optional details and place, grouped under day headings such as Saturday and Sunday, in the order the author sets. For a conference agenda, a wedding day, a retreat's itinerary or a day of classes; for \"how it works\" steps without times use Process steps.",
+			"category": "content",
+			"tags": [
+				"schedule",
+				"agenda",
+				"itinerary",
+				"timeline",
+				"programme",
+				"program",
+				"running order",
+				"order of the day",
+				"event",
+				"conference",
+				"wedding",
+				"festival",
+				"workshop",
+				"times"
+			],
+			"icon": "calendar-clock",
+			"properties": {
+				"eyebrow": {
+					"type": "string",
+					"label": "Eyebrow",
+					"default": "Open studio",
+					"group": "Text",
+					"sampleDefault": true
+				},
+				"heading": {
+					"type": "string",
+					"label": "Heading",
+					"default": "The weekend, hour by hour",
+					"group": "Text",
+					"sampleDefault": true
+				},
+				"headingLevel": {
+					"type": "enum",
+					"label": "Heading level",
+					"default": "h2",
+					"options": [
+						{
+							"value": "h1",
+							"label": "Heading 1 (page title)"
+						},
+						{
+							"value": "h2",
+							"label": "Heading 2"
+						},
+						{
+							"value": "h3",
+							"label": "Heading 3"
+						},
+						{
+							"value": "h4",
+							"label": "Heading 4"
+						},
+						{
+							"value": "h5",
+							"label": "Heading 5"
+						},
+						{
+							"value": "h6",
+							"label": "Heading 6"
+						}
+					],
+					"description": "Where this heading sits in the page outline that screen readers navigate. Use Heading 1 for the page title only. It does not change how the heading looks.",
+					"group": "Text"
+				},
+				"lead": {
+					"type": "string",
+					"label": "Supporting text",
+					"default": "Two days of short talks, sample browsing and free fifteen-minute sessions with a designer. Come for an hour or stay all day.",
+					"multiline": true,
+					"group": "Text",
+					"sampleDefault": true
+				},
+				"items": {
+					"type": "list",
+					"label": "Items",
+					"itemLabel": "Item",
+					"fields": {
+						"day": {
+							"type": "string",
+							"label": "Day",
+							"default": "",
+							"description": "Each run of items in a row with the same day is listed under it as a heading, in the order the items are in. Items without one are listed without a heading."
+						},
+						"time": {
+							"type": "string",
+							"label": "Time or time range",
+							"default": "09:00",
+							"description": "As visitors should read it, such as 9:00, 10:30–11:15 or Evening.",
+							"sampleDefault": true,
+							"required": true
+						},
+						"title": {
+							"type": "string",
+							"label": "Title",
+							"default": "Session title",
+							"required": true,
+							"sampleDefault": true
+						},
+						"details": {
+							"type": "string",
+							"label": "Details",
+							"default": "",
+							"multiline": true
+						},
+						"place": {
+							"type": "string",
+							"label": "Place",
+							"default": "",
+							"description": "Where it happens, such as a room or a stage. Leave it empty to show none."
+						}
+					},
+					"default": [
+						{
+							"id": "item-1",
+							"day": "Saturday 14 June",
+							"time": "10:00",
+							"title": "Doors open",
+							"details": "Coffee in the front room, and the floor plans of this year's projects laid out to browse.",
+							"place": "Front room"
+						},
+						{
+							"id": "item-2",
+							"day": "Saturday 14 June",
+							"time": "10:30–11:15",
+							"title": "Small rooms, more space",
+							"details": "A short talk on storage, light and furniture that earns its floor area, with questions after.",
+							"place": "Studio"
+						},
+						{
+							"id": "item-3",
+							"day": "Saturday 14 June",
+							"time": "11:30–13:00",
+							"title": "Ask a designer",
+							"details": "Bring a photo or a rough plan of your room. Fifteen minutes each, first come, first served.",
+							"place": "Studio"
+						},
+						{
+							"id": "item-4",
+							"day": "Saturday 14 June",
+							"time": "14:00–15:30",
+							"title": "Fabric and finish library",
+							"details": "Handle the samples behind our recent projects and take swatches home.",
+							"place": "Library"
+						},
+						{
+							"id": "item-5",
+							"day": "Saturday 14 June",
+							"time": "16:00",
+							"title": "Doors close",
+							"details": "",
+							"place": ""
+						},
+						{
+							"id": "item-6",
+							"day": "Sunday 15 June",
+							"time": "11:00–11:45",
+							"title": "Planning a kitchen",
+							"details": "How a kitchen project runs from the first visit to handover, and where its budget goes.",
+							"place": "Studio"
+						},
+						{
+							"id": "item-7",
+							"day": "Sunday 15 June",
+							"time": "12:00–13:30",
+							"title": "Ask a designer",
+							"details": "Fifteen-minute sessions, as on Saturday.",
+							"place": "Studio"
+						},
+						{
+							"id": "item-8",
+							"day": "Sunday 15 June",
+							"time": "14:00–15:00",
+							"title": "Walk-through of a finished home",
+							"details": "A guided visit to a finished home nearby, with the owners' permission. Sign up at the front desk on the day.",
+							"place": "Meet at the front room"
+						}
+					],
+					"max": 80,
+					"titleField": "title",
+					"sampleDefault": true
+				},
+				"actionLabel": {
+					"type": "string",
+					"label": "Action label",
+					"default": "",
+					"group": "Action"
+				},
+				"actionLink": {
+					"type": "link",
+					"label": "Action link",
+					"default": {
+						"type": "none",
+						"target": ""
+					},
+					"group": "Action"
+				}
+			},
+			"copyFields": [
+				"eyebrow",
+				"heading",
+				"lead",
+				"items.time",
+				"items.title",
+				"items.details",
+				"items.place",
+				"actionLabel"
+			],
+			"outline": {
+				"buttonsOnly": true,
+				"root": {
+					"kind": "element",
+					"id": "root",
+					"tag": "section",
+					"children": [
+						{
+							"kind": "link",
+							"id": "action",
+							"link": {
+								"$prop": "actionLink"
+							},
+							"label": {
+								"$prop": "actionLabel"
+							},
+							"appearance": "primary",
+							"when": {
+								"$prop": "actionLabel"
+							}
+						}
+					]
+				}
+			},
+			"parts": {
+				"root": {
+					"nodeId": "root",
+					"label": "Section",
+					"styleControls": [
+						"paddingBlock",
+						"background"
+					]
+				},
+				"heading": {
+					"nodeId": "heading",
+					"label": "Heading",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"day": {
+					"nodeId": "day",
+					"label": "Day headings",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"item": {
+					"nodeId": "item",
+					"label": "Items",
+					"styleControls": [
+						"paddingBlock"
+					]
+				},
+				"time": {
+					"nodeId": "time",
+					"label": "Times",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"title": {
+					"nodeId": "title",
+					"label": "Item titles",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"action": {
+					"nodeId": "action",
+					"label": "Action"
+				}
+			},
+			"variantAxes": {
+				"tone": {
+					"label": "Tone",
+					"prop": "variant_tone",
+					"default": "default",
+					"options": {
+						"default": {
+							"label": "Default"
+						},
+						"muted": {
+							"label": "Soft background"
+						},
+						"inverse": {
+							"label": "Dark"
+						}
+					}
+				}
+			},
+			"examples": [
+				{
+					"description": "A small one-day conference's agenda",
+					"props": {
+						"eyebrow": "Programme",
+						"heading": "Agenda",
+						"lead": "All talks are in the main hall and are recorded.",
+						"items": [
+							{
+								"time": "8:30",
+								"title": "Registration and coffee",
+								"place": "Foyer"
+							},
+							{
+								"time": "9:15–9:30",
+								"title": "Welcome",
+								"details": "Housekeeping and the day ahead."
+							},
+							{
+								"time": "9:30–10:15",
+								"title": "Opening talk: what a small museum learned from its visitors"
+							},
+							{
+								"time": "10:30–12:00",
+								"title": "Workshops",
+								"details": "Choose one when you register.",
+								"place": "Rooms 1 to 3"
+							},
+							{
+								"time": "12:00–13:00",
+								"title": "Lunch",
+								"place": "Courtyard"
+							},
+							{
+								"time": "13:00–14:30",
+								"title": "Panel: running events on a small budget"
+							},
+							{
+								"time": "15:00",
+								"title": "Close"
+							}
+						],
+						"actionLabel": "Register"
+					}
+				},
+				{
+					"description": "A wedding day's order of the day",
+					"props": {
+						"eyebrow": "Saturday 6 September",
+						"heading": "Order of the day",
+						"lead": "",
+						"items": [
+							{
+								"time": "13:30",
+								"title": "Guests arrive",
+								"place": "St Mary's Church"
+							},
+							{
+								"time": "14:00",
+								"title": "Ceremony"
+							},
+							{
+								"time": "15:00",
+								"title": "Drinks and photographs",
+								"place": "The Old Barn, garden"
+							},
+							{
+								"time": "17:00",
+								"title": "Wedding breakfast",
+								"place": "The Old Barn"
+							},
+							{
+								"time": "20:00",
+								"title": "Evening guests and dancing"
+							},
+							{
+								"time": "Midnight",
+								"title": "Carriages"
+							}
+						]
+					}
+				}
+			],
+			"id": "foundation.content.schedule",
+			"kind": "code",
+			"owner": "theme",
+			"source": "<script>\n\t/**\n\t * Schedule: an event's running order. Each item is a row of its time, set in a narrow rail at the start, and its\n\t * title, details and place beside it, hung on one hairline with a dot per item. Items that name a day are grouped\n\t * under it as a heading, so a weekend reads as Saturday then Sunday in one section. The time stays beside its item\n\t * on a phone too, in a narrower rail.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport SoLink from '../runtime/Link.svelte';\n\n\tlet {\n\t\teyebrow = 'Open studio',\n\t\theading = 'The weekend, hour by hour',\n\t\theadingLevel = 'h2',\n\t\tlead = 'Two days of short talks, sample browsing and free fifteen-minute sessions with a designer. Come for an hour or stay all day.',\n\t\titems,\n\t\tactionLabel = '',\n\t\tactionLink = null,\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n\t/** Each day's heading sits one level below the section's (Heading 6 at most), so the page's outline skips none. */\n\tconst dayHeading = $derived(`h${Math.min(Number(/^h([1-6])$/.exec(headingLevel)?.[1] ?? 2) + 1, 6)}`);\n\t/** A value's words, a number a collection's field gives among them. */\n\tconst words = (value) => (value && (typeof value === 'string' || typeof value === 'number') ? String(value).trim() : '');\n\t/**\n\t * The items in the author's order, in runs of the same day (\"Saturday\" and \" saturday\" are one, spelt as the run's\n\t * first item has it), each run under its day's heading. A day that comes back after another starts a run of its own,\n\t * so moving an item moves it on the page; items that name no day run under no heading. An item with no words of its\n\t * own shows nothing.\n\t */\n\tconst days = $derived.by(() => {\n\t\tconst runs = [];\n\t\tfor (const item of Array.isArray(items) ? items : []) {\n\t\t\tif (!has(words(item?.time)) && !has(words(item?.title)) && !has(words(item?.details)) && !has(words(item?.place))) continue;\n\t\t\tconst label = words(item.day);\n\t\t\tconst last = runs.at(-1);\n\t\t\tif (last && last.key === label.toLowerCase()) last.items.push(item);\n\t\t\telse runs.push({ id: item.id, key: label.toLowerCase(), label, items: [item] });\n\t\t}\n\t\treturn runs;\n\t});\n</script>\n\n<section\n\tclass={['schedule', 'so-section', `schedule--tone-${variant_tone}`, so_o?.root, className]}\n\tid={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}\n>\n\t<div class=\"schedule__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"schedule__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"schedule__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t<svelte:element data-so-text={so_text?.('heading')} this={headingLevel} class={['schedule__heading', so_o?.heading]}>{heading}</svelte:element>\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"schedule__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t{#if has(days) || has(actionLabel)}\n\t\t\t<div class=\"schedule__body\">\n\t\t\t\t{#each days as day (day.id)}\n\t\t\t\t\t<div class=\"schedule__day\">\n\t\t\t\t\t\t{#if has(day.label)}\n\t\t\t\t\t\t\t<svelte:element this={dayHeading} class={['schedule__day-heading', so_o?.day]}>{day.label}</svelte:element>\n\t\t\t\t\t\t{/if}\n\t\t\t\t\t\t<!-- Each item's time comes first in it, so a screen reader reads the time, then the title it belongs to. -->\n\t\t\t\t\t\t<ol class=\"schedule__items\" role=\"list\">\n\t\t\t\t\t\t\t{#each day.items as item (item.id)}\n\t\t\t\t\t\t\t\t<li class={['schedule__item', so_o?.item]}>\n\t\t\t\t\t\t\t\t\t<!-- A time reads in its own direction, so \"10:30–11:15\" never runs backwards in right-to-left text. -->\n\t\t\t\t\t\t\t\t\t{#if has(words(item.time))}<p class={['schedule__time', so_o?.time]}><bdi data-so-text={so_text?.('items.time', item.id)}>{item.time}</bdi></p>{/if}\n\t\t\t\t\t\t\t\t\t<div class=\"schedule__text\">\n\t\t\t\t\t\t\t\t\t\t{#if has(words(item.title))}<p data-so-text={so_text?.('items.title', item.id)} class={['schedule__title', so_o?.title]}>{item.title}</p>{/if}\n\t\t\t\t\t\t\t\t\t\t{#if has(words(item.details))}<p data-so-text={so_text?.('items.details', item.id)} class=\"schedule__details\">{item.details}</p>{/if}\n\t\t\t\t\t\t\t\t\t\t{#if has(words(item.place))}<p data-so-text={so_text?.('items.place', item.id)} class=\"schedule__place\">{item.place}</p>{/if}\n\t\t\t\t\t\t\t\t\t</div>\n\t\t\t\t\t\t\t\t</li>\n\t\t\t\t\t\t\t{/each}\n\t\t\t\t\t\t</ol>\n\t\t\t\t\t</div>\n\t\t\t\t{/each}\n\t\t\t\t<!-- The button alone, with nothing around it: one with nowhere to go renders nothing and leaves no gap. -->\n\t\t\t\t{#if has(actionLabel)}\n\t\t\t\t\t<SoLink data-so-text={so_text?.('actionLabel')} link={actionLink} appearance=\"primary\" class={['schedule__action', so_o?.action]}>{actionLabel}</SoLink>\n\t\t\t\t{/if}\n\t\t\t</div>\n\t\t{/if}\n\t</div>\n</section>\n\n<style>\n\t.schedule {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.schedule:where(.schedule--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.schedule:where(.schedule--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.schedule__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t.schedule__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmax-width: 760px;\n\t}\n\t.schedule__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.schedule--tone-inverse) .schedule__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.schedule__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t.schedule__lead {\n\t\tmargin-block-start: var(--so-space-xs);\n\t\tmax-width: 620px;\n\t\tfont-family: var(--so-text-lead-family);\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tfont-weight: var(--so-text-lead-weight);\n\t\tletter-spacing: var(--so-text-lead-tracking);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.schedule--tone-inverse) .schedule__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.schedule__body {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\tmin-width: 0;\n\t\tmax-width: 52rem;\n\t}\n\t.schedule__day {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-md);\n\t\tmin-width: 0;\n\t}\n\t.schedule__day-heading {\n\t\tfont-family: var(--so-text-h3-family);\n\t\tfont-size: var(--so-text-h3-size);\n\t\tline-height: var(--so-text-h3-line-height);\n\t\tfont-weight: var(--so-text-h3-weight);\n\t\tletter-spacing: var(--so-text-h3-tracking);\n\t\ttext-transform: var(--so-text-h3-transform, none);\n\t}\n\n\t/* The times share one rail at the start, as wide as a range like 10:30–11:15 needs on a phone; a longer one\n\t   wraps inside it rather than pushing its item along. */\n\t.schedule__items {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tmin-width: 0;\n\t}\n\t.schedule__item {\n\t\tdisplay: grid;\n\t\tgrid-template-columns: minmax(0, 6.5em) minmax(0, 1fr);\n\t\tcolumn-gap: var(--so-space-md);\n\t\tmin-width: 0;\n\t}\n\t.schedule__time {\n\t\tpadding-block: var(--so-space-md);\n\t\tfont-family: var(--so-text-body-family);\n\t\tfont-size: var(--so-text-body-size);\n\t\tline-height: var(--so-text-body-line-height);\n\t\tfont-weight: 600;\n\t\tletter-spacing: var(--so-text-body-tracking);\n\t\tfont-variant-numeric: tabular-nums;\n\t\toverflow-wrap: anywhere;\n\t}\n\t/* The running order's line: a hairline down the items with a dot at each one's first line. */\n\t.schedule__text {\n\t\tposition: relative;\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xs);\n\t\tmin-width: 0;\n\t\t/* Always beside the rail, so an item with no time, or with its time hidden, keeps its place on the line. */\n\t\tgrid-column: 2;\n\t\tpadding-block: var(--so-space-md);\n\t\tpadding-inline-start: var(--so-space-lg);\n\t\tborder-inline-start: 1px solid var(--so-color-border);\n\t\t/* Its line is the title's, so the dot below sits on the title's first line. */\n\t\tfont-size: var(--so-text-body-size);\n\t\tline-height: var(--so-text-body-line-height);\n\t}\n\n\t:where(.schedule--tone-inverse) .schedule__text {\n\t\tborder-inline-start-color: color-mix(in srgb, currentColor 30%, transparent);\n\t}\n\t.schedule__text::before {\n\t\tcontent: '';\n\t\tposition: absolute;\n\t\tinset-block-start: calc(var(--so-space-md) + 0.5lh - 4px);\n\t\tinset-inline-start: -5px;\n\t\twidth: 9px;\n\t\theight: 9px;\n\t\tborder-radius: 50%;\n\t\tbackground: var(--so-color-brand);\n\t\tbox-shadow: 0 0 0 3px var(--so-color-background);\n\t}\n\t:where(.schedule--tone-muted) .schedule__text::before {\n\t\tbox-shadow: 0 0 0 3px var(--so-color-surface-alt);\n\t}\n\t:where(.schedule--tone-inverse) .schedule__text::before {\n\t\tbackground: var(--so-color-accent);\n\t\tbox-shadow: 0 0 0 3px var(--so-color-inverse);\n\t}\n\t.schedule__title {\n\t\tfont-family: var(--so-text-body-family);\n\t\tfont-size: var(--so-text-body-size);\n\t\tline-height: var(--so-text-body-line-height);\n\t\tfont-weight: 600;\n\t\tletter-spacing: var(--so-text-body-tracking);\n\t\toverflow-wrap: anywhere;\n\t}\n\t.schedule__details {\n\t\tmax-width: 34em;\n\t\tfont-family: var(--so-text-body-family);\n\t\tfont-size: var(--so-text-body-size);\n\t\tline-height: var(--so-text-body-line-height);\n\t\tfont-weight: var(--so-text-body-weight);\n\t\tletter-spacing: var(--so-text-body-tracking);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t.schedule__place {\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: 500;\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\tcolor: var(--so-color-muted);\n\t\toverflow-wrap: anywhere;\n\t}\n\t:where(.schedule--tone-inverse) .schedule__details {\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t:where(.schedule--tone-inverse) .schedule__place {\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t:where(.schedule__body) :global(.schedule__action) {\n\t\talign-self: flex-start;\n\t}\n\n\t@media screen and (min-width: 768px) {\n\t\t.schedule__item {\n\t\t\tgrid-template-columns: minmax(0, 9em) minmax(0, 1fr);\n\t\t\tcolumn-gap: var(--so-space-lg);\n\t\t}\n\t}\n\n\t/* Printed, a day's heading stays with its first items and an item is never split over two sheets. */\n\t@media print {\n\t\t.schedule__day-heading {\n\t\t\tbreak-after: avoid;\n\t\t}\n\t\t.schedule__item {\n\t\t\tbreak-inside: avoid;\n\t\t}\n\t}\n</style>\n",
+			"provenance": {
+				"pack": "foundation",
+				"packVersion": "0.1.0",
+				"componentId": "content.schedule"
 			},
 			"license": "MIT-0"
 		},
@@ -26183,6 +26657,15 @@
 				}
 			}
 		},
+		"content.schedule": {
+			"default": "previews/content.schedule.webp",
+			"variants": {
+				"tone": {
+					"muted": "previews/content.schedule--tone-muted.webp",
+					"inverse": "previews/content.schedule--tone-inverse.webp"
+				}
+			}
+		},
 		"content.steps": {
 			"default": "previews/content.steps.webp",
 			"variants": {
@@ -27512,6 +27995,18 @@
 		"previews/content.pages.webp": {
 			"size": 2528,
 			"sha256": "27f4616382617e2f97d0ba4a9740bb912eb9495199286bb63fada4f72595b39a"
+		},
+		"previews/content.schedule--tone-inverse.webp": {
+			"size": 5996,
+			"sha256": "5c8fd529909b55f7103c080ca84cea7b18d4f526da90953fe16b87fbe9095766"
+		},
+		"previews/content.schedule--tone-muted.webp": {
+			"size": 5510,
+			"sha256": "666018e14448a7e04dbde66bedea2f270c79be3dbeeb441f35b823ac552092ad"
+		},
+		"previews/content.schedule.webp": {
+			"size": 5624,
+			"sha256": "1d247cd43d2287748f4a102dfc75173ab8496f1747fa7a78d0d356be024336ab"
 		},
 		"previews/content.steps--layout-split.webp": {
 			"size": 5056,

@@ -21,6 +21,7 @@ import { applyOperations } from '@pipeline/apply';
 import { getTheme } from '@catalogue/index';
 import { checkSvelteSource } from '../../src/main/codecheck';
 import { menuSection } from '@generator/menu-section';
+import { scheduleSection } from '@generator/schedule-section';
 import { TABLE_SVELTE } from '@generator/table';
 import { addEntryList, addPosts } from './fixtures/entry-list-design';
 import { entryRoute } from '@shared/collections';
@@ -38,6 +39,7 @@ const COMPONENTS = [
   'pricing.plans',
   'faq.list',
   'pricing.menu',
+  'content.schedule',
   'contact.details',
   'hero.centered',
   'hero.split',
@@ -338,6 +340,93 @@ describe('pricing.menu (#2283)', () => {
     for (const items of [null, [], [null, 'x', { id: 'a' }]])
       expect(() => html('pricing.menu', { items }), JSON.stringify(items)).not.toThrow();
     expect(html('pricing.menu', { items: [] })).not.toContain('<ul');
+  });
+});
+
+describe('content.schedule (#4206)', () => {
+  /** An author's order: an undated item between two days, and Saturday again after Sunday. */
+  const ROWS = [
+    { id: 'a', day: 'Saturday', time: '23:30', title: 'Last set', details: 'Bring a coat', place: 'Garden' },
+    { id: 'b', day: 'Sunday', time: '00:15', title: 'Silent disco', details: '', place: '' },
+    { id: 'c', day: '', time: 'After the talk', title: 'Questions', details: '', place: 'Bar' },
+    { id: 'd', day: ' saturday ', time: '23:45', title: 'Encore', details: '', place: '' },
+    { id: 'e', day: 'Saturday', time: '', title: 'Late bus', details: '', place: '' },
+    { id: 'f', day: 'Sunday', time: ' ', title: ' ', details: '', place: '' }
+  ];
+  const text = (s: string) => s.replace(/<[^>]+>/g, '').trim();
+  /** Each run as the page shows it: its day's heading, then each item's words in the order they are read. */
+  const runs = (out: string) =>
+    out
+      .split(/<div class="schedule__day\b[^>]*>/)
+      .slice(1)
+      .map((g) => ({
+        label: text(/<h3\b[^>]*>([\s\S]*?)<\/h3>/.exec(g)?.[1] ?? ''),
+        items: [...g.matchAll(/<li class="schedule__item\b[^>]*>([\s\S]*?)<\/li>/g)].map((m) =>
+          [...m[1].matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/g)].map((p) => text(p[1]))
+        )
+      }));
+
+  it('lists the items in the author’s order, a day’s heading over each run of it, each item’s time read before its title', () => {
+    const out = authoredHtml('content.schedule', { heading: 'Late programme', items: ROWS });
+    expect(runs(out)).toEqual([
+      { label: 'Saturday', items: [['23:30', 'Last set', 'Bring a coat', 'Garden']] },
+      { label: 'Sunday', items: [['00:15', 'Silent disco']] },
+      { label: '', items: [['After the talk', 'Questions', 'Bar']] },
+      { label: 'saturday', items: [['23:45', 'Encore'], ['Late bus']] }
+    ]);
+    // Each list is an ordered list a screen reader announces as one, and each time is isolated from the text around it.
+    expect(out.match(/<ol class="schedule__items\b[^>]*role="list"/g)).toHaveLength(4);
+    expect([...out.matchAll(/<p class="schedule__time\b[^>]*><bdi>([^<]*)<\/bdi>/g)].map((m) => m[1])).toEqual([
+      '23:30',
+      '00:15',
+      'After the talk',
+      '23:45'
+    ]);
+  });
+
+  it('puts the day headings one level below its own', () => {
+    for (const [own, day] of [
+      ['h1', 'h2'],
+      ['h2', 'h3'],
+      ['h5', 'h6'],
+      ['h6', 'h6']
+    ])
+      expect(authoredHtml('content.schedule', { headingLevel: own, items: ROWS }), own).toMatch(
+        new RegExp(`<${own}[^>]*>[\\s\\S]*<${day}[^>]*>Saturday</${day}>`)
+      );
+  });
+
+  it('is read by the Markdown, search and checks exactly as its code lists it', () => {
+    const def = bundle.defs['content.schedule'];
+    const node: InstanceNode = { id: 'n_test', kind: 'instance', definitionId: def.id, props: { items: ROWS } };
+    const read = scheduleSection(def, { items: ROWS }, node);
+    expect(
+      read.days.map((d) => ({ label: d.label, items: d.items.map((i) => [i.time, i.title, i.details, i.place].filter(Boolean)) }))
+    ).toEqual(runs(authoredHtml('content.schedule', { items: ROWS })));
+    expect(read.dayLevel).toBe(3);
+  });
+
+  it('holds a two-day programme of 80 items, the most its list takes', () => {
+    const def = bundle.defs['content.schedule'];
+    const list = def.properties.items;
+    expect(list).toMatchObject({ type: 'list', max: 80 });
+    const items = Array.from({ length: 80 }, (_, i) => ({
+      id: `i${i}`,
+      day: i < 40 ? 'Saturday' : 'Sunday',
+      time: `${i}`,
+      title: `Item ${i}`
+    }));
+    const shown = runs(authoredHtml('content.schedule', { items }));
+    expect(shown.map((r) => [r.label, r.items.length])).toEqual([
+      ['Saturday', 40],
+      ['Sunday', 40]
+    ]);
+  });
+
+  it('shows no list for a damaged or missing one', () => {
+    for (const items of [null, [], [null, 'x', { id: 'a' }]])
+      expect(() => html('content.schedule', { items }), JSON.stringify(items)).not.toThrow();
+    expect(html('content.schedule', { items: [] })).not.toContain('<ol');
   });
 });
 

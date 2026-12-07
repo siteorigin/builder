@@ -45,6 +45,7 @@ import { findEntry } from '@shared/collections';
 import { cellSpans, columnAlign } from '@shared/table-cells';
 import { codePartsHidden, evaluate, hiddenInDesignEverywhere, shippedCode, walkRendered, type Scope } from './checks';
 import { isMenuSection, menuSection } from './menu-section';
+import { isScheduleSection, scheduleSection } from './schedule-section';
 import { hiddenLayers, shippedCodeHidden } from './search';
 import { resolveLink, sortedBrokenCards } from './index';
 import { cardKey, isCardLink } from '@engine/card-links';
@@ -563,6 +564,37 @@ export function pageMarkdown(
     addPlain(props.note);
   };
 
+  /**
+   * Foundation's Schedule, as the release shows it: its introduction, then each run of items under its day's heading,
+   * each item with its time first, then its title, details and place, then its button.
+   */
+  const schedule = (def: ComponentDefinition, props: Record<string, unknown>, n: InstanceNode) => {
+    const { heading, dayLevel, days } = scheduleSection(def, props, n);
+    addPlain(props.eyebrow);
+    addPlain(heading, TAG_LEVEL[String(props.headingLevel)] ?? 2);
+    addPlain(props.lead);
+    for (const day of days) {
+      addPlain(day.label, dayLevel);
+      const rows = day.items.map((it) => {
+        const time = inline(it.time);
+        const place = inline(it.place);
+        return escapeLineStart(
+          [[time && `**${time}**`, inline(it.title)].filter(Boolean).join(' — '), inline(it.details), place && `(${place})`]
+            .filter(Boolean)
+            .join(' ')
+        );
+      });
+      add(
+        rows
+          .filter(Boolean)
+          .map((row) => `- ${row}`)
+          .join('\n')
+      );
+    }
+    if (!codePartsHidden(def, n, ['action']))
+      addLink(inline(typeof props.actionLabel === 'string' ? props.actionLabel.trim() : ''), props.actionLink as LinkValue | undefined);
+  };
+
   /** What the theme's own code components show: their words around the table, form, video or recording, and a table's cells. */
   const code = (def: ComponentDefinition, props: Record<string, unknown>, n: InstanceNode, scope: Scope) => {
     // Hidden whole by its placement inside a design (a page's own placements are left out before they are walked).
@@ -575,6 +607,7 @@ export function pageMarkdown(
     }
     if (def.componentId === 'pricing.compare' && rendersAsShipped(def)) return compare(def, props, n, scope);
     if (isMenuSection(def)) return menu(def, props, n);
+    if (isScheduleSection(def)) return schedule(def, props, n);
     // The compact video's only words are its caption, and it shows nothing while it has no video to play (#4676).
     if (which === 'block.video') return void (checkVideoValue(props.url, state.assets.assets).status === 'ok' && addPlain(props.caption));
     // A map's place: its address and a link to directions, which work without the map. An embed's content is

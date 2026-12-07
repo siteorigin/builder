@@ -109,6 +109,26 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, readonly string[
       '“items” at line 41 is used in a ConditionalExpression, not only repeated.'
     ]
   },
+  'content.schedule': {
+    // The items run under the day each names (#4206), each shown by its own words: its time, title, details and place
+    // are only tested for being set, so rewording one never moves an item to another day.
+    'items.time': [
+      '“items” at line 41 is used in a CallExpression, not only repeated.',
+      '“items” at line 41 is used in a ConditionalExpression, not only repeated.'
+    ],
+    'items.title': [
+      '“items” at line 41 is used in a CallExpression, not only repeated.',
+      '“items” at line 41 is used in a ConditionalExpression, not only repeated.'
+    ],
+    'items.details': [
+      '“items” at line 41 is used in a CallExpression, not only repeated.',
+      '“items” at line 41 is used in a ConditionalExpression, not only repeated.'
+    ],
+    'items.place': [
+      '“items” at line 41 is used in a CallExpression, not only repeated.',
+      '“items” at line 41 is used in a ConditionalExpression, not only repeated.'
+    ]
+  },
   'features.grid': {
     // `wide()` reads only the picture's width and height, to choose whether it runs across the card or stands as a
     // mark: its class and `sizes`, which follow the picture a copy editor chooses and never change its words (#3284).
@@ -131,6 +151,14 @@ const REVIEWED_HELPERS: Readonly<Record<string, readonly string[]>> = {
     'const label = words(item.category);',
     'const key = label.toLowerCase();',
     'let group = key ? named.find((g) => g.key === key) : plain;'
+  ],
+  'content.schedule': [
+    "const words = (value) => (value && (typeof value === 'string' || typeof value === 'number') ? String(value).trim() : '');",
+    'if (!has(words(item?.time)) && !has(words(item?.title)) && !has(words(item?.details)) && !has(words(item?.place))) continue;',
+    'const label = words(item.day);',
+    'const last = runs.at(-1);',
+    'if (last && last.key === label.toLowerCase()) last.items.push(item);',
+    'else runs.push({ id: item.id, key: label.toLowerCase(), label, items: [item] });'
   ],
   'tabs.showcase': ['const label = (tab, i) => (has(tab.label) ? tab.label : `Tab ${i + 1}`);'],
   'contact.details': [

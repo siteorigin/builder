@@ -48,6 +48,7 @@ const DECLARED: Record<string, Record<string, TextShownWhen | TextShownWhen[]>> 
   'features.alternating': { 'items.linkLabel': inParts('root', 'rows') },
   'tabs.showcase': { 'tabs.actionLabel': inParts('root', 'panels') },
   'content.steps': { actionLabel: inParts('root', 'action') },
+  'content.schedule': { actionLabel: inParts('root', 'action') },
   'team.grid': { 'people.name': [{ has: ['people.link'] }, { lacks: ['people.link'] }] },
   'pricing.plans': { 'plans.actionLabel': inParts('root', 'grid', 'plan') },
   'pricing.toggle': { 'plans.actionLabel': inParts('root', 'grid', 'plan') },
