@@ -264,3 +264,19 @@ export function cleanRichText(blocks: EditorialRichText): EditorialRichText {
   }
   return out;
 }
+
+/** How a link reads to the writer: where it goes. */
+export function describeLink(link: EditorialLink): string {
+  switch (link.type) {
+    case 'email':
+      return `Email ${link.target}`;
+    case 'tel':
+      return `Call ${link.target}`;
+    case 'anchor':
+      return `Section ${link.target}`;
+    case 'url':
+      return link.target;
+    default:
+      return `A link on the site (${link.type})`;
+  }
+}

@@ -109,7 +109,8 @@ async function grantPublicKey(grantKey: string): Promise<string> {
 /**
  * Why an invitation's payload does not belong with its header, or null when it does: the same mailbox, exactly the
  * grant scope the relay holds, the grant key the scope names, each assignment's brief in the scope's order with the
- * reviewers it names and their keys, base digests that match their briefs, and briefs to review only for an Editor.
+ * reviewers it names and their keys, base digests that match their briefs, and briefs to review (and the names of
+ * the writers who answer them) only for an Editor.
  */
 export async function invitationProblem(header: InviteHeader, payload: InvitationPayload): Promise<string | null> {
   if (payload.mailboxId !== header.mailboxId) return 'The invitation is for another mailbox.';
@@ -129,7 +130,7 @@ export async function invitationProblem(header: InviteHeader, payload: Invitatio
     }
     if (!(await checkBriefDigest(brief))) return 'A brief’s base digest is not its own.';
   }
-  if (payload.reviewing.length && scope.role !== 'editor') return 'Only an Editor reviews.';
+  if ((payload.reviewing.length || payload.writers?.length) && scope.role !== 'editor') return 'Only an Editor reviews.';
   for (const brief of payload.reviewing) if (!(await checkBriefDigest(brief))) return 'A brief’s base digest is not its own.';
   return null;
 }

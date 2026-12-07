@@ -1,6 +1,6 @@
 import { LINK_SCHEMA, type EditorialLink, type EditorialRun } from '../../src/shared/editorial/content';
 import { h } from './dom';
-import { normalizeRun, type Span } from './runs';
+import { describeLink, normalizeRun, type Span } from './runs';
 
 /**
  * One editable run of text on the page: a paragraph, a heading, a list item or a table cell. The browser edits it as
@@ -121,22 +121,6 @@ function pointAt(el: HTMLElement, offset: number): [Node, number] {
     last = node;
   }
   return last ? [last, last.nodeValue?.length ?? 0] : [el, 0];
-}
-
-/** How a link reads to the writer: where it goes. */
-export function describeLink(link: EditorialLink): string {
-  switch (link.type) {
-    case 'email':
-      return `Email ${link.target}`;
-    case 'tel':
-      return `Call ${link.target}`;
-    case 'anchor':
-      return `Section ${link.target}`;
-    case 'url':
-      return link.target;
-    default:
-      return `A link on the site (${link.type})`;
-  }
 }
 
 /** The kinds of link a writer can make here: the others name things on the site this page cannot see. */

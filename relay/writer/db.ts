@@ -1,9 +1,9 @@
-import type { InvitationPayload } from '../../src/shared/editorial/briefs';
+import type { InvitationPayload, SubmissionBody } from '../../src/shared/editorial/briefs';
 import type { WriterDraft } from './drafts';
-import type { ClaimResponse } from '../../src/shared/editorial/mailbox';
+import type { ClaimResponse, Receipt } from '../../src/shared/editorial/mailbox';
 import type { SigningKeyPair } from '../../src/shared/editorial/signatures';
-import type { AttachmentMediaType } from '../../src/shared/editorial/limits';
-import type { GrantRegistration, SignedDeviceClaim, SubmissionEnvelope } from '../../src/shared/editorial/wire';
+import type { AttachmentMediaType, GrantRole, ReviewDecision } from '../../src/shared/editorial/limits';
+import type { DecisionEnvelope, GrantRegistration, SignedDeviceClaim, SubmissionEnvelope } from '../../src/shared/editorial/wire';
 import type { StatusInput } from './status';
 
 export type { WriterDraft } from './drafts';
@@ -27,11 +27,17 @@ export type { WriterDraft } from './drafts';
  * - `sealed`: each sealed submission's encrypted chunks, written with its `outbox` record before any of it is sent,
  *   so a closed tab or a lost connection resumes the upload with the same bytes, and the writer can keep a copy of
  *   the ciphertext.
+ * - `reviews`: for an Editor's link, each submission it opened to review (review.ts), by `<grant key>/<submission
+ *   ID>`: what the writer sent, in the clear, once its signature, its writer's grant and its brief all checked out, so
+ *   it can still be read and compared with a later revision after the owner's Builder has collected it from the
+ *   mailbox; and the Editor's sealed decision about it, kept before it is sent so a retry sends the same decision.
+ * - `reviewPhotos`: each of those submissions' photos, by `<review key>/<attachment ID>`, apart from the review so
+ *   listing the queue never loads every photo.
  * - `meta`: small records, such as how far the replies have been read.
  */
 
 const DB_NAME = 'siteorigin-writer';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export interface DeviceKey extends SigningKeyPair {}
 
@@ -115,6 +121,60 @@ export interface SealedRecord {
   attachments: Uint8Array[][];
 }
 
+/** A photo of a submission under review, as the review names it; its file is in `reviewPhotos`. */
+export interface ReviewPhoto {
+  attachmentId: string;
+  name: string;
+  mediaType: AttachmentMediaType;
+  bytes: number;
+  /** What the photo is: SHA-256 of its file, so the same file is told apart from another under the same ID. */
+  key: string;
+}
+
+/** An Editor's decision about a submission: what it decided, and the sealed message saying so, kept before it is sent. */
+export interface ReviewDecisionRecord {
+  decisionId: string;
+  decision: ReviewDecision;
+  feedback: string;
+  decidedAt: number;
+  envelope: DecisionEnvelope;
+  body: Uint8Array[];
+  /** The mailbox's receipt for it: only then has it reached the owner and the writer. */
+  receipt?: Receipt;
+  /** Why the last attempt to send it stopped; cleared when one succeeds. */
+  problem?: string;
+  /** True once the mailbox refused it for good. */
+  refused?: boolean;
+}
+
+/** A submission an Editor opened to review, with the facts it was checked against. */
+export interface ReviewRecord {
+  /** `<grant key>/<submissionId>`. */
+  key: string;
+  /** The Editor's grant. */
+  grantKey: string;
+  submissionId: string;
+  assignmentId: string;
+  /** The mailbox's receipt for the submission: its place in the mailbox orders the revisions. */
+  receipt: Receipt;
+  envelope: SubmissionEnvelope;
+  /** The envelope's digest, which a decision about exactly this revision names. */
+  digest: string;
+  body: SubmissionBody;
+  /** The writer's grant, as the owner registered it: whom a decision is also sealed to. */
+  writer: { grantId: string; generation: number; keyId: string; encryptionKey: string; role: GrantRole };
+  photos: ReviewPhoto[];
+  openedAt: number;
+  decision?: ReviewDecisionRecord;
+}
+
+export interface ReviewPhotoRecord {
+  /** `<review key>/<attachmentId>`. */
+  key: string;
+  grantKey: string;
+  blob: Blob;
+}
+
 export interface MetaRecord {
   key: string;
   value: unknown;
@@ -127,6 +187,8 @@ type Stores = {
   photos: PhotoRecord;
   outbox: SubmissionRecord;
   sealed: SealedRecord;
+  reviews: ReviewRecord;
+  reviewPhotos: ReviewPhotoRecord;
   meta: MetaRecord;
 };
 export type StoreName = keyof Stores;
@@ -137,19 +199,28 @@ let opening: Promise<IDBDatabase> | null = null;
 export function openDb(): Promise<IDBDatabase> {
   opening ??= new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = (event) => {
       const db = request.result;
-      db.createObjectStore('claims', { keyPath: 'lookupId' });
-      db.createObjectStore('grants', { keyPath: 'key' });
-      const drafts = db.createObjectStore('drafts', { keyPath: 'key' });
-      drafts.createIndex('grantKey', 'grantKey');
-      const photos = db.createObjectStore('photos', { keyPath: 'attachmentId' });
-      photos.createIndex('grantKey', 'grantKey');
-      const outbox = db.createObjectStore('outbox', { keyPath: 'submissionId' });
-      outbox.createIndex('grantKey', 'grantKey');
-      const sealed = db.createObjectStore('sealed', { keyPath: 'submissionId' });
-      sealed.createIndex('grantKey', 'grantKey');
-      db.createObjectStore('meta', { keyPath: 'key' });
+      // What a browser that opened an earlier version of the writer holds stays: only the stores it lacks are made.
+      if (event.oldVersion < 1) {
+        db.createObjectStore('claims', { keyPath: 'lookupId' });
+        db.createObjectStore('grants', { keyPath: 'key' });
+        const drafts = db.createObjectStore('drafts', { keyPath: 'key' });
+        drafts.createIndex('grantKey', 'grantKey');
+        const photos = db.createObjectStore('photos', { keyPath: 'attachmentId' });
+        photos.createIndex('grantKey', 'grantKey');
+        const outbox = db.createObjectStore('outbox', { keyPath: 'submissionId' });
+        outbox.createIndex('grantKey', 'grantKey');
+        const sealed = db.createObjectStore('sealed', { keyPath: 'submissionId' });
+        sealed.createIndex('grantKey', 'grantKey');
+        db.createObjectStore('meta', { keyPath: 'key' });
+      }
+      if (event.oldVersion < 2) {
+        const reviews = db.createObjectStore('reviews', { keyPath: 'key' });
+        reviews.createIndex('grantKey', 'grantKey');
+        const reviewPhotos = db.createObjectStore('reviewPhotos', { keyPath: 'key' });
+        reviewPhotos.createIndex('grantKey', 'grantKey');
+      }
     };
     request.onsuccess = () => {
       const db = request.result;
@@ -338,15 +409,59 @@ export async function saveDraft(next: DraftRecord, dropPhotos: readonly string[]
 }
 
 /**
- * Forget a claimed link on this browser: its grant with its device key, every draft and photo written under it, and
- * every submission it sealed. What was already sent stays in the owner's mailbox; this browser can no longer read
- * the replies or send anything under the link.
+ * Keep a submission opened for review with its photos, unless this browser already holds it (another tab opened it
+ * first, and may have decided on it since) or the Editor's grant was removed meanwhile. Whether it is held now.
+ */
+export async function keepReview(record: ReviewRecord, photos: readonly ReviewPhotoRecord[]): Promise<boolean> {
+  return withGrant(record.grantKey, ['reviews', 'reviewPhotos'], (tx) => {
+    const reviews = tx.objectStore('reviews');
+    const request = reviews.getKey(record.key);
+    request.onsuccess = () => {
+      if (request.result !== undefined) return;
+      reviews.put(record);
+      for (const photo of photos) tx.objectStore('reviewPhotos').put(photo);
+    };
+  });
+}
+
+/**
+ * Store an Editor's decision about a review, only while the review is held and has none yet, and `allowed` (given
+ * every review of the grant, as stored now) does not stop it: so two tabs deciding at once store one decision, and
+ * a revision that another tab learnt was superseded is not decided. What is stored now, and whether this one was.
+ */
+export async function installDecision(
+  grantKey: string,
+  key: string,
+  decision: ReviewDecisionRecord,
+  allowed: (review: ReviewRecord, all: readonly ReviewRecord[]) => boolean
+): Promise<{ installed: boolean; review: ReviewRecord | undefined }> {
+  let review: ReviewRecord | undefined;
+  let installed = false;
+  const held = await withGrant(grantKey, ['reviews'], (tx) => {
+    const reviews = tx.objectStore('reviews');
+    const request = reviews.index('grantKey').getAll(grantKey);
+    request.onsuccess = () => {
+      const stored = request.result as ReviewRecord[];
+      review = stored.find((r) => r.key === key);
+      if (!review || review.decision || !allowed(review, stored)) return;
+      review = { ...review, decision };
+      reviews.put(review);
+      installed = true;
+    };
+  });
+  return held ? { installed, review } : { installed: false, review: undefined };
+}
+
+/**
+ * Forget a claimed link on this browser: its grant with its device key, every draft and photo written under it,
+ * every submission it sealed, and every submission it opened to review with its photos. What was already sent stays
+ * in the owner's mailbox; this browser can no longer read the replies or send anything under the link.
  */
 export async function forgetGrant(grantKey: string): Promise<void> {
   const db = await openDb();
-  const tx = db.transaction(['grants', 'drafts', 'photos', 'outbox', 'sealed', 'meta'], 'readwrite');
+  const tx = db.transaction(['grants', 'drafts', 'photos', 'outbox', 'sealed', 'reviews', 'reviewPhotos', 'meta'], 'readwrite');
   tx.objectStore('grants').delete(grantKey);
-  for (const name of ['drafts', 'photos', 'outbox', 'sealed'] as const) {
+  for (const name of ['drafts', 'photos', 'outbox', 'sealed', 'reviews', 'reviewPhotos'] as const) {
     const index = tx.objectStore(name).index('grantKey');
     const keys = (await done(index.getAllKeys(grantKey))) as IDBValidKey[];
     for (const key of keys) tx.objectStore(name).delete(key);

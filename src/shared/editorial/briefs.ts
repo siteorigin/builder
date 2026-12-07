@@ -28,6 +28,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENT_TOTAL_BYTES,
   MAX_ATTACHMENTS,
+  MAX_GRANTS,
   MAX_REVIEWERS_PER_ASSIGNMENT,
   REVIEW_DECISIONS,
   type BriefTarget
@@ -376,7 +377,7 @@ export type DecisionBody = z.infer<typeof DECISION_BODY_SCHEMA>;
  * the owner knows the writer by, and the site author its work may be credited to), the grant's own X25519 private key
  * (submissions it reviews and decisions about its work are sealed to it), the owner's public keys, each assignment's
  * brief with the Editor reviewers the owner named for it and their public keys, and, for an Editor, the briefs of the
- * assignments it reviews.
+ * assignments it reviews and the names of the writers whose work it reviews.
  */
 export const INVITATION_PAYLOAD_SCHEMA = z.strictObject({
   v: VERSION_SCHEMA,
@@ -395,6 +396,17 @@ export const INVITATION_PAYLOAD_SCHEMA = z.strictObject({
     )
     .max(MAX_ASSIGNMENTS_PER_GRANT),
   reviewing: z.array(BRIEF_SCHEMA).max(MAX_ASSIGNMENTS_PER_GRANT * 4),
+  /**
+   * For an Editor, the names the owner knows the writers it reviews by, by their grants' IDs and generations: who a
+   * submission is from, in the owner's words, since a writer's own name is sealed in that writer's invitation alone. A
+   * reissued link may be someone else's, so a name holds for one generation; a writer it does not name is shown
+   * without one.
+   */
+  writers: z
+    .array(z.strictObject({ grantId: ID_SCHEMA, generation: GENERATION_SCHEMA, name: label }))
+    .max(MAX_GRANTS)
+    .refine((w) => unique(w.map((x) => `${x.grantId}/${x.generation}`)), 'A writer is named twice.')
+    .optional(),
   issuedAt: TIME_SCHEMA
 });
 export type InvitationPayload = z.infer<typeof INVITATION_PAYLOAD_SCHEMA>;
