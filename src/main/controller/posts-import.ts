@@ -576,8 +576,8 @@ export class PostsImport {
         s,
         opening,
         'backup' in read
-          ? { kind, file, collectionId, backup: { ...read.backup, site: siteId } }
-          : { kind, file, collectionId, dump: { ...read.dump, site: siteId } },
+          ? { kind, file, collectionId, pages: read.pages, backup: { ...read.backup, site: siteId } }
+          : { kind, file, collectionId, pages: read.pages, dump: { ...read.dump, site: siteId } },
         undefined,
         () => choice.generation === this.postReviews && this.siteChoice === choice,
         undefined,
