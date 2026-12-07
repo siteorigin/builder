@@ -87,7 +87,6 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
   // selection's outline (#4074), still reaches this window; and Escape meanwhile cancels as it does once it runs, with
   // the keys this window's from the press on. Let go, the page has the pointer back at once.
   const holder = {};
-  const source = s.selection ? refKey(s.selection) : '';
   let released = false;
   const unlisten = () => {
     window.removeEventListener('pointerup', earlyUp);
