@@ -192,6 +192,9 @@ import { LibraryCoordinator } from './controller/library';
 import { PostsImport } from './controller/posts-import';
 import { SourceCoordinator } from './controller/sources';
 import { MediaHostCoordinator } from './controller/media-hosts';
+import { applyPageProposal, type NewPageOverrides, type PageApplyResult } from './editorial/apply-pages';
+import type { SubmissionRef } from './editorial/staging';
+import { importPackageImage } from './project/assets';
 export { resourcesDir, isInside } from './controller/shared';
 export { BAD_SOURCE_EXPORT_OPTIONS, sourceExportOptions, publicEnvMissingNote, unredirectedAddress } from './controller/export';
 export type { SourceExportOptions } from './controller/export';
@@ -662,6 +665,38 @@ export class Controller {
 
   applyGuest(opening: string, guest: LiveGuestEdit, batch: LiveEditBatch): Promise<LiveApplyResult> {
     return this.snapshots.applyGuest(opening, guest, batch);
+  }
+
+  /**
+   * Accept a contributor's staged page proposal (#4337) into the project open as `opening`, once its owner approved it:
+   * a new prose page as a draft, a revised one, or a page's copy, with the pictures it places, as one History step
+   * (editorial/apply-pages.ts). Refused while the AI is making changes or the project is read-only.
+   */
+  applyEditorialPageProposal(opening: string, ref: SubmissionRef, overrides?: NewPageOverrides): Promise<PageApplyResult> {
+    const s = this.session;
+    const open = () => !!s && this.session === s && opening === this.lifecycle.workspaceKey && !this.lifecycle.closing;
+    const refuse = (reason: string) => Promise.resolve<PageApplyResult>({ status: 'refused', reason });
+    if (!s || !open()) return refuse('The project is not open.');
+    if (s.readOnly) return refuse(s.readOnly.reason);
+    if (this.aiBusy()) return refuse('The AI is making changes. Try again once it has finished.');
+    const createdAt = new Date().toISOString();
+    // The pictures are written before their records exist, so the session holds off sweeping meanwhile.
+    return this.assets.serialImport(() =>
+      s.withImport(() =>
+        applyPageProposal(
+          {
+            dir: s.dir,
+            state: () => s.state,
+            revision: () => s.revision,
+            open: () => open() && !this.aiBusy(),
+            importPicture: (image, known) => importPackageImage(s.dir, image, known, this.assets.writeFence(s), createdAt),
+            apply: (batch, opts) => s.apply(batch, { ...opts, source: 'user', codeAllowed: false })
+          },
+          ref,
+          overrides
+        )
+      )
+    );
   }
 
   // -------------------------------------------------------------------------

@@ -99,9 +99,15 @@ describe('base digests', () => {
               kind: 'cell',
               label: 'Adult',
               value: [{ text: '$10' }],
-              locator: { at: 'table-cell', nodeId: 'n2', rowId: 'r1', columnId: 'c2' }
+              locator: { at: 'table-cell', nodeId: 'n2', prop: 'table', rowId: 'r1', columnId: 'c2' }
             },
-            { fieldId: 'f4', kind: 'text', label: 'Column', value: 'Price', locator: { at: 'table-column', nodeId: 'n2', columnId: 'c2' } },
+            {
+              fieldId: 'f4',
+              kind: 'text',
+              label: 'Column',
+              value: 'Price',
+              locator: { at: 'table-column', nodeId: 'n2', prop: 'table', columnId: 'c2' }
+            },
             {
               fieldId: 'f5',
               kind: 'text',
@@ -200,10 +206,11 @@ describe('page-copy fields', () => {
   it('hold only the kinds their place holds, and a current value of their kind', () => {
     const field = { fieldId: 'f', label: 'L', value: 'x' };
     expect(
-      COPY_FIELD_SCHEMA.safeParse({ ...field, kind: 'text', locator: { at: 'table-column', nodeId: 'n', columnId: 'c' } }).success
+      COPY_FIELD_SCHEMA.safeParse({ ...field, kind: 'text', locator: { at: 'table-column', nodeId: 'n', prop: 't', columnId: 'c' } })
+        .success
     ).toBe(true);
     // Each value here is a good one of its kind: only the place refuses the kind.
-    const cell = { at: 'table-cell', nodeId: 'n', rowId: 'r', columnId: 'c' };
+    const cell = { at: 'table-cell', nodeId: 'n', prop: 't', rowId: 'r', columnId: 'c' };
     const image = { source: null, alt: '' };
     expect(
       COPY_FIELD_SCHEMA.safeParse({ ...field, kind: 'image', value: image, locator: { at: 'prop', nodeId: 'n', prop: 'p' } }).success
@@ -218,7 +225,7 @@ describe('page-copy fields', () => {
         ...field,
         kind: 'cell',
         value: 'x',
-        locator: { at: 'table-cell', nodeId: 'n', rowId: 'r', columnId: 'c' }
+        locator: { at: 'table-cell', nodeId: 'n', prop: 't', rowId: 'r', columnId: 'c' }
       }).success
     ).toBe(false);
     expect(COPY_FIELD_SCHEMA.safeParse({ ...field, kind: 'text', locator: { at: 'page', field: 'slug' } }).success).toBe(false);
