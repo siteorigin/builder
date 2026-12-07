@@ -2,6 +2,8 @@
  * The selection's actions as the Command menu offers them (#4196): each runs what its shortcut runs (Editor
  * handleShortcut), on the layers selected together in Layers or on the selection alone, and says why when it can't.
  */
+import { lockedAt } from '@engine/locks';
+import { treeFor } from '@shared/model';
 import type { State } from '../store';
 import {
   deleteLayers,
@@ -35,7 +37,8 @@ export function selectionRefusal(s: State, command: SelectionCommand): string | 
   if (snap.readOnly) return 'Read-only';
   if (contentMode(snap)) return 'Locked in Content mode';
   const selection = s.selection;
-  if (!selection) return 'Nothing selected';
+  // A slot picked in Layers or by its empty box leaves nothing selected (store slotTarget).
+  if (!selection) return s.slotTarget ? 'A slot is selected' : 'Nothing selected';
   if (selection.slot !== undefined) return 'A slot is selected';
   const plan = planLayers(s);
   if (!plan) {
@@ -49,11 +52,18 @@ export function selectionRefusal(s: State, command: SelectionCommand): string | 
   const moving = command === 'moveUp' || command === 'moveDown';
   // What the shared header and footer hold can be moved among its neighbours, and nothing else.
   if (group.owner.kind === 'shell' && !moving) return 'Not in the header or footer';
-  // A copy of a locked layer is the author's; every other action would move or remove it.
-  if (command !== 'duplicate' && heldByLock(snap.state, selection, group)) return 'Locked';
+  // A copy of a locked layer is the author's, unless it would land inside a locked one; every other action would move
+  // or remove what is locked.
+  const tree = treeFor(snap.state, group.owner);
+  const locked =
+    command === 'duplicate' ? !!tree && !!group.parentId && !!lockedAt(tree, group.parentId) : heldByLock(snap.state, selection, group);
+  if (locked) return 'Locked';
   if (moving && !moveStepOps(group, command === 'moveUp' ? -1 : 1)) return command === 'moveUp' ? 'Already first' : 'Already last';
   if (command === 'wrap' && !wrapOffers(plan).wrap) return 'Not for a whole section';
-  if (command === 'ungroup' && !wrapOffers(plan).ungroup) return 'Nothing to ungroup';
+  // Layers picked apart in Layers can be moved, copied and deleted together, but not wrapped or ungrouped as one.
+  const apart = group.indexes.some((at, i) => at !== group.indexes[0] + i);
+  if ((command === 'wrap' || command === 'ungroup') && apart) return 'Not next to each other';
+  if (command === 'ungroup' && !wrapOffers(plan).ungroup) return 'Can’t be ungrouped';
   return undefined;
 }
 

@@ -17,7 +17,7 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://command-menu-selection-actions.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 
-/** A blank site: a Section on Home holding a heading, a Stack of two buttons and a paragraph, then a second Section. */
+/** A blank site: a Section on Home holding a heading, a Stack of two buttons and a paragraph, a second Section, a hero. */
 function project() {
   const state = createStarterState('blank', 'Blank', false);
   const owner = { kind: 'page' as const, id: state.site.homePageId };
@@ -28,11 +28,14 @@ function project() {
     { ...inside, newNodeId: 'n_book', primitive: 'button', text: 'Book' },
     { ...inside, newNodeId: 'n_call', primitive: 'button', text: 'Call' },
     { ...inside, newNodeId: 'n_after', primitive: 'paragraph', text: 'Open daily' },
-    { type: 'node.insert', newNodeId: 'n_other', owner, componentId: 'layout.section' }
+    { type: 'node.insert', newNodeId: 'n_other', owner, componentId: 'layout.section' },
+    { type: 'node.insert', newNodeId: 'n_hero', owner, componentId: 'hero.centered' },
+    { type: 'instance.setProp', owner, nodeId: 'n_hero', prop: 'eyebrow', value: 'Studio' }
   ];
   const built = applyOperations(state, ops).state;
   const wrapped = applyOperations(built, [{ type: 'node.wrap', owner, nodeIds: ['n_book', 'n_call'], primitive: 'stack' }]);
-  return { state: wrapped.state, stack: wrapped.results[0].nodeId as string };
+  const eyebrow = wrapped.state.components['foundation.hero.centered'].parts.eyebrow.nodeId;
+  return { state: wrapped.state, stack: wrapped.results[0].nodeId as string, eyebrow };
 }
 
 // The menu over a toolbar button and a Layers row it can be opened from.
@@ -101,6 +104,16 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   return { script: chunk.code, styles };
 }
 
+/** Each action's keys as the menu writes them off macOS (the bridge names no platform). */
+const KEYS: Record<string, string> = {
+  Duplicate: 'Ctrl+D',
+  Delete: 'Del',
+  'Move up': 'Ctrl+Shift+↑',
+  'Move down': 'Ctrl+Shift+↓',
+  'Wrap in a Stack': 'Ctrl+G',
+  Ungroup: 'Ctrl+Shift+G'
+};
+
 describe.skipIf(!browserInstalled)('the selection’s actions in the command menu (#4196)', { timeout: 60_000 }, () => {
   let browser: Browser;
   let built: { script: string; styles: string };
@@ -159,7 +172,7 @@ describe.skipIf(!browserInstalled)('the selection’s actions in the command men
     const target = row(label);
     await target.waitFor();
     expect(await search().getAttribute('aria-activedescendant')).toBe(await target.getAttribute('id'));
-    expect(await target.locator('kbd').count()).toBe(1);
+    expect(await target.locator('kbd').textContent()).toBe(KEYS[label]);
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await applies()).length).toBe(before + 1);
     return (await applies())[before].operations;
@@ -173,11 +186,12 @@ describe.skipIf(!browserInstalled)('the selection’s actions in the command men
     expect(await target.getAttribute('aria-disabled')).toBe('true');
     const before = (await applies()).length;
     await target.click({ force: true });
+    await page.keyboard.press('Enter');
     expect((await applies()).length).toBe(before);
     await set({ modal: null });
     await search().waitFor({ state: 'detached' });
   };
-  const ALL = ['Duplicate', 'Delete', 'Move up', 'Move down', 'Wrap in a Stack', 'Ungroup'];
+  const ALL = Object.keys(KEYS);
 
   it('moves the selection up and down as its keys do', async () => {
     await select('n_heading');
@@ -185,31 +199,78 @@ describe.skipIf(!browserInstalled)('the selection’s actions in the command men
     expect(await run('Move down')).toMatchObject([{ type: 'node.move', nodeId: 'n_heading', index: 1 }]);
     await select('n_after');
     await refused('Move down', 'Already last');
+    expect(await run('Move up')).toMatchObject([{ type: 'node.move', nodeId: 'n_after', index: 1 }]);
+    await select(fixture.stack, 'n_after');
+    expect(await run('Move up')).toMatchObject([
+      { nodeId: fixture.stack, index: 0 },
+      { nodeId: 'n_after', index: 1 }
+    ]);
+    expect(errors).toEqual([]);
   });
 
   it('duplicates and deletes the layers selected together, each as one change', async () => {
     await select('n_heading');
     expect(await run('Duplicate')).toMatchObject([{ type: 'node.duplicate', nodeId: 'n_heading' }]);
-    await select('n_heading', fixture.stack);
-    expect((await run('Duplicate')).map((op) => op.type)).toEqual(['node.duplicate', 'node.duplicate']);
-    await select('n_heading', fixture.stack);
-    expect(await run('Delete')).toMatchObject([
-      { type: 'node.remove', nodeId: expect.any(String) },
-      { type: 'node.remove', nodeId: expect.any(String) }
-    ]);
+    await select('n_heading');
+    expect(await run('Delete')).toMatchObject([{ type: 'node.remove', nodeId: 'n_heading' }]);
+    for (const [label, type] of [
+      ['Duplicate', 'node.duplicate'],
+      ['Delete', 'node.remove']
+    ]) {
+      await select('n_heading', fixture.stack);
+      const ops = await run(label);
+      expect(ops.map((op) => op.type)).toEqual([type, type]);
+      expect(ops.map((op) => op.nodeId).sort()).toEqual(['n_heading', fixture.stack].sort());
+    }
+    expect(errors).toEqual([]);
+  });
+
+  it('deletes an optional part of a placed section by emptying it, and offers it nothing else', async () => {
+    await set({ selection: { owner, instancePath: ['n_hero'], nodeId: fixture.eyebrow, partId: 'eyebrow' }, layerSet: null });
+    await refused('Duplicate', 'Part of a component');
+    expect(await run('Delete')).toMatchObject([{ type: 'instance.setProp', nodeId: 'n_hero', prop: 'eyebrow', value: '' }]);
     expect(errors).toEqual([]);
   });
 
   it('wraps and ungroups from the menu', async () => {
     await select('n_heading');
     expect(await run('Wrap in a Stack')).toMatchObject([{ type: 'node.wrap', nodeIds: ['n_heading'], primitive: 'stack' }]);
+    await select(fixture.stack, 'n_after');
+    expect(await run('Wrap in a Stack')).toMatchObject([{ type: 'node.wrap', nodeIds: [fixture.stack, 'n_after'] }]);
     await select(fixture.stack);
     expect(await run('Ungroup')).toMatchObject([{ type: 'node.unwrap', nodeIds: [fixture.stack] }]);
     await select('n_heading');
-    await refused('Ungroup', 'Nothing to ungroup');
+    await refused('Ungroup', 'Can’t be ungrouped');
+    await select('n_heading', 'n_after');
+    await refused('Wrap in a Stack', 'Not next to each other');
+    await refused('Ungroup', 'Not next to each other');
     await select('n_section');
     await refused('Wrap in a Stack', 'Not for a whole section');
     expect(errors).toEqual([]);
+  });
+
+  it('refuses what a lock holds and a slot picked for Insert', async () => {
+    await page.evaluate(`window.__store.setState((s) => {
+      const state = structuredClone(s.snapshot.state);
+      state.pages[state.site.homePageId].nodes['${fixture.stack}'].locked = true;
+      return { snapshot: { ...s.snapshot, state } };
+    })`);
+    await select(fixture.stack);
+    for (const label of ['Delete', 'Move up', 'Wrap in a Stack', 'Ungroup']) await refused(label, 'Locked');
+    // A copy of the locked layer is allowed; one made inside it is not.
+    expect(await run('Duplicate')).toMatchObject([{ type: 'node.duplicate', nodeId: fixture.stack }]);
+    await select('n_book');
+    await refused('Duplicate', 'Locked');
+    await set({ selection: null, layerSet: null, slotTarget: { owner, nodeId: 'n_section', slot: 'content' } });
+    await refused('Duplicate', 'A slot is selected');
+    expect(errors).toEqual([]);
+  });
+
+  it('never runs Delete for a search that only holds part of one of its words', async () => {
+    await select('n_section');
+    await open('move');
+    await row('Move down').waitFor();
+    expect(await row('Delete').count()).toBe(0);
   });
 
   it('hands focus on to what it made when opened from Layers', async () => {
@@ -239,7 +300,8 @@ describe.skipIf(!browserInstalled)('the selection’s actions in the command men
     const right = () => page.evaluate('[window.__store.getState().rightTab, window.__store.getState().dockOpen]');
     for (const from of [
       { rightTab: 'styles', dockOpen: true },
-      { rightTab: 'inspect', dockOpen: false }
+      { rightTab: 'inspect', dockOpen: false },
+      { rightTab: 'inspect', dockOpen: false, aiOpen: true }
     ]) {
       await set(from);
       await open('inspector');
@@ -249,6 +311,10 @@ describe.skipIf(!browserInstalled)('the selection’s actions in the command men
     }
     await open('inspector');
     await expect.poll(() => row('Inspector').locator('.hint').allTextContents()).toEqual(['Already open']);
+    // Nothing else answers the word, so Enter never hides the panel asked for.
+    expect(await row('Hide the right panel').count()).toBe(0);
+    await page.keyboard.press('Enter');
+    expect(await right()).toEqual(['inspect', true]);
     expect(errors).toEqual([]);
   });
 });

@@ -170,12 +170,13 @@ import { VIEWPORT_PRESETS } from '@shared/styles';
 const DESIGN_COMMANDS: ReadonlySet<string> = new Set(['newpage', 'newcomponent', 'styles', 'paste', 'panel:insert', 'panel:components']);
 /** The selection's actions (#4196), in the order their shortcuts are listed in Settings. */
 const SELECTION_COMMANDS: ReadonlyArray<{ command: SelectionCommand; label: string; keywords: string; icon: ReactElement }> = [
-  { command: 'duplicate', label: 'Duplicate', keywords: 'copy clone selected section element layer', icon: <CopyPlus /> },
-  { command: 'wrap', label: 'Wrap in a Stack', keywords: 'group selected element layer container', icon: <Group /> },
-  { command: 'ungroup', label: 'Ungroup', keywords: 'unwrap selected container layer stack', icon: <Ungroup /> },
-  { command: 'moveUp', label: 'Move up', keywords: 'reorder earlier selected section element layer', icon: <ArrowUp /> },
-  { command: 'moveDown', label: 'Move down', keywords: 'reorder later selected section element layer', icon: <ArrowDown /> },
-  { command: 'delete', label: 'Delete', keywords: 'remove selected section element layer', icon: <Trash2 /> }
+  { command: 'duplicate', label: 'Duplicate', keywords: 'clone', icon: <CopyPlus /> },
+  { command: 'wrap', label: 'Wrap in a Stack', keywords: 'group container', icon: <Group /> },
+  { command: 'ungroup', label: 'Ungroup', keywords: 'unwrap', icon: <Ungroup /> },
+  { command: 'moveUp', label: 'Move up', keywords: 'reorder', icon: <ArrowUp /> },
+  { command: 'moveDown', label: 'Move down', keywords: 'reorder', icon: <ArrowDown /> },
+  // Never a word another search holds ("remove" holds "move"): Enter on it would delete.
+  { command: 'delete', label: 'Delete', keywords: 'trash erase', icon: <Trash2 /> }
 ];
 /** The AI's own commands, which AI features off take away (#3385). The working notes stay saved in Site settings. */
 const AI_COMMANDS: ReadonlySet<string> = new Set(['ai', 'ai:new', 'ai:manage', 'ai:ask', 'ai:site', 'brief-notes']);
@@ -1167,7 +1168,7 @@ export function CommandMenu() {
         id: 'dock',
         shortcut: 'toggleRightPanel',
         label: dockOpen ? 'Hide the right panel' : 'Show the right panel',
-        keywords: 'show hide right panel inspector',
+        keywords: 'show hide right panel',
         group: 'View',
         icon: <PanelRight />,
         run: toggleRightPanel
