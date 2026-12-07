@@ -12,7 +12,14 @@ import { themeUpdates } from '@engine/theme-updates';
 import { generateProject } from '@generator/index';
 import { formFieldKey } from '@shared/form-contract';
 import { getTheme } from '@catalogue/index';
-import { formFieldSettingsHidden, formRefusesUnchoosable, formUnchoosable, offersFormChoices } from '@shared/form-contract';
+import {
+  formFieldSettingsHidden,
+  formLimitNote,
+  formRefusesUnchoosable,
+  formUnchoosable,
+  hintsEveryField,
+  offersFormChoices
+} from '@shared/form-contract';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
@@ -335,18 +342,32 @@ describe('editing a form’s questions', () => {
   });
 
   it('shows each type of field only the settings it uses, and offers the new types only where the form renders them', () => {
-    // Only a file chooser takes the kinds of file it accepts and a hint under it (issue #1914).
+    // Only a file chooser takes the kinds of file it accepts (issue #1914); only a date takes earliest and latest dates,
+    // and only a number a minimum and a maximum (issue #4133).
+    const dates = ['minDate', 'maxDate'];
+    const numbers = ['minNumber', 'maxNumber'];
+    const limits = [...dates, ...numbers];
+    // A form from before #4133 shows a hint under a file chooser alone.
     const file = ['accept', 'hint'];
-    for (const type of ['choice', 'checkboxes']) expect(formFieldSettingsHidden({ type })).toEqual(['placeholder', 'value', ...file]);
+    for (const type of ['choice', 'checkboxes'])
+      expect(formFieldSettingsHidden({ type })).toEqual(['placeholder', 'value', ...file, ...limits]);
     // A dropdown's placeholder is what it shows until an answer is picked (issue #1337).
-    expect(formFieldSettingsHidden({ type: 'select' })).toEqual(['value', ...file]);
-    for (const type of ['checkbox', 'date', 'time'])
-      expect(formFieldSettingsHidden({ type })).toEqual(['placeholder', 'options', 'value', ...file]);
-    expect(formFieldSettingsHidden({ type: 'file' })).toEqual(['placeholder', 'options', 'value']);
+    expect(formFieldSettingsHidden({ type: 'select' })).toEqual(['value', ...file, ...limits]);
+    for (const type of ['checkbox', 'time'])
+      expect(formFieldSettingsHidden({ type })).toEqual(['placeholder', 'options', 'value', ...file, ...limits]);
+    expect(formFieldSettingsHidden({ type: 'date' })).toEqual(['placeholder', 'options', 'value', ...file, ...numbers]);
+    expect(formFieldSettingsHidden({ type: 'file' })).toEqual(['placeholder', 'options', 'value', ...limits]);
     // A hidden field sends its value, and there is nothing for a visitor to fill in or leave out.
-    expect(formFieldSettingsHidden({ type: 'hidden' })).toEqual(['placeholder', 'options', 'required', ...file]);
-    for (const type of ['text', 'email', 'tel', 'url', 'number', 'textarea', undefined])
-      expect(formFieldSettingsHidden({ type })).toEqual(['options', 'value', ...file]);
+    expect(formFieldSettingsHidden({ type: 'hidden' })).toEqual(['placeholder', 'options', 'required', ...file, ...limits]);
+    for (const type of ['text', 'email', 'tel', 'url', 'textarea', undefined])
+      expect(formFieldSettingsHidden({ type })).toEqual(['options', 'value', ...file, ...limits]);
+    expect(formFieldSettingsHidden({ type: 'number' })).toEqual(['options', 'value', ...file, ...dates]);
+    // The theme's form shows a hint under every visible field (issue #4133); a hidden field still has none.
+    expect(hintsEveryField(contactForm)).toBe(true);
+    for (const type of ['text', 'tel', 'textarea', 'select', 'choice', 'checkboxes', 'checkbox', 'date', 'time', 'number', 'file'])
+      expect(formFieldSettingsHidden({ type }, contactForm)).not.toContain('hint');
+    expect(formFieldSettingsHidden({ type: 'tel' }, contactForm)).toEqual(['options', 'value', 'accept', ...limits]);
+    expect(formFieldSettingsHidden({ type: 'hidden' }, contactForm)).toContain('hint');
     expect(offersFormChoices(contactForm)).toBe(true);
     expect(offersFormChoices(withoutChoices)).toBe(false);
     // Choices to hold are not enough without a type that asks for one.
@@ -388,6 +409,83 @@ describe('editing a form’s questions', () => {
       expect(offersFormChoices(def)).toBe(true);
       expect(formRefusesUnchoosable(def)).toBe(true);
     }
+  });
+
+  it('gives the contact form’s dates and numbers limits and every field a hint, each kept through a switch of type (issue #4133)', () => {
+    const fields = contactForm.properties.fields;
+    if (fields?.type !== 'list') throw new Error('contact.form has no fields list');
+    expect(fields.fields.minDate).toMatchObject({ type: 'string', default: '', label: 'Earliest date' });
+    expect(fields.fields.maxDate).toMatchObject({ type: 'string', default: '', label: 'Latest date', format: 'date' });
+    expect(fields.fields.minNumber).toMatchObject({ type: 'string', default: '', label: 'Minimum' });
+    expect(fields.fields.maxNumber).toMatchObject({ type: 'string', default: '', label: 'Maximum' });
+    // The signup keeps its file-only hint until its own form shows one for every field.
+    const signup = getTheme('foundation').components.find((c) => c.componentId === 'block.signup')!;
+    expect(hintsEveryField(signup)).toBe(false);
+    expect(formFieldSettingsHidden({ type: 'tel' }, signup)).toContain('hint');
+
+    const { s, nodeId } = withForm([
+      { id: 'f1', label: 'Arrival', name: 'arrival', type: 'date', required: true, placeholder: '' },
+      { id: 'f2', label: 'Phone', name: 'phone', type: 'tel', required: false, placeholder: '', hint: 'Zanzibar quill' }
+    ]);
+    let next = edit(
+      s,
+      nodeId,
+      { type: 'instance.setProp', itemId: 'f1', field: 'minDate', value: 'today' },
+      { type: 'instance.setProp', itemId: 'f1', field: 'maxDate', value: '2027-12-31' },
+      { type: 'instance.setProp', itemId: 'f1', field: 'type', value: 'number' },
+      { type: 'instance.setProp', itemId: 'f1', field: 'minNumber', value: '1' },
+      { type: 'instance.setProp', itemId: 'f1', field: 'type', value: 'date' }
+    );
+    expect(fieldNamed(next, nodeId, 'Arrival')).toMatchObject({ type: 'date', minDate: 'today', maxDate: '2027-12-31', minNumber: '1' });
+    // A latest date is a calendar day or nothing.
+    rejects(() => edit(next, nodeId, { type: 'instance.setProp', itemId: 'f1', field: 'maxDate', value: 'next week' }), /date|YYYY/i);
+    // A hint is the page's words where the field shows it; a limit never is, and nor is a hidden field's hint.
+    const words = (state: ProjectState) =>
+      renderedContent(state, home(state))
+        .filter((c) => ['Zanzibar quill', 'today', '2027-12-31', '1', '9'].includes(String(c.value)))
+        .map((c) => c.source);
+    expect(words(next)).toEqual([{ kind: 'prop', prop: 'fields', itemId: 'f2', field: 'hint' }]);
+    // A number's own limits are not the page's words either.
+    next = edit(
+      next,
+      nodeId,
+      { type: 'instance.setProp', itemId: 'f1', field: 'type', value: 'number' },
+      { type: 'instance.setProp', itemId: 'f1', field: 'maxNumber', value: '9' }
+    );
+    expect(words(next)).toEqual([{ kind: 'prop', prop: 'fields', itemId: 'f2', field: 'hint' }]);
+    next = edit(next, nodeId, { type: 'instance.setProp', itemId: 'f2', field: 'type', value: 'hidden' });
+    expect(words(next)).toEqual([]);
+    // Kept while hidden, and shown again as the page's words once the field is visible.
+    next = edit(next, nodeId, { type: 'instance.setProp', itemId: 'f2', field: 'type', value: 'tel' });
+    expect(fieldNamed(next, nodeId, 'Phone').hint).toBe('Zanzibar quill');
+    expect(words(next)).toEqual([{ kind: 'prop', prop: 'fields', itemId: 'f2', field: 'hint' }]);
+  });
+
+  it('says under a limit the form cannot read why the form leaves it out (issue #4133)', () => {
+    const date = (minDate: string, maxDate = '') => formLimitNote({ type: 'date', minDate, maxDate });
+    const number = (minNumber: string, maxNumber = '') => formLimitNote({ type: 'number', minNumber, maxNumber });
+    for (const ok of [
+      date(''),
+      date(' Today ', '2027-01-01'),
+      date('2027-01-01', '2027-01-01'),
+      number('2', '10'),
+      number('2', '2'),
+      number('-1.5e2'),
+      number('', '.5')
+    ])
+      expect(ok).toBeUndefined();
+    expect(date('next week')).toMatchObject({ field: 'minDate', error: expect.stringContaining('2026-03-14') });
+    expect(date('2027-02-30')?.field).toBe('minDate');
+    expect(date('2027-03-01', '2027-02-01')).toMatchObject({ field: 'maxDate', error: expect.stringContaining('leaves out both') });
+    // Today can pass a latest date only once the site is live; it is no mistake of the author's.
+    expect(date('today', '2020-01-01')).toBeUndefined();
+    expect(number('4 dogs')).toMatchObject({ field: 'minNumber', error: expect.stringContaining('minimum') });
+    expect(number('1', '0x10')).toMatchObject({ field: 'maxNumber', error: expect.stringContaining('maximum') });
+    expect(number('1', '1e999')?.field).toBe('maxNumber');
+    // As numbers, not as words: 10 is more than 2.
+    expect(number('10', '2')).toMatchObject({ field: 'maxNumber', error: expect.stringContaining('leaves out both') });
+    // Another type's limits are not this field's business.
+    expect(formLimitNote({ type: 'text', minNumber: 'x', minDate: 'y' })).toBeUndefined();
   });
 
   it('adds a dropdown and a hidden field, keeping the dropdown’s choices and the hidden value through a switch of type (issue #1337)', () => {

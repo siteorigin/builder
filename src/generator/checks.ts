@@ -3019,7 +3019,7 @@ export function renderedContentKnown(
           // of a hidden field, whose label only names it in the editor.
           const unused =
             isFormContract(which) && key === 'fields' && offersFormChoices(def)
-              ? [...formFieldSettingsHidden(item), ...(item.type === 'hidden' ? ['label'] : [])]
+              ? [...formFieldSettingsHidden(item, def), ...(item.type === 'hidden' ? ['label'] : [])]
               : [];
           for (const f of Object.keys(schema.fields)) {
             const source = !rows && field && !field.itemId && itemId ? { prop: field.prop, itemId, field: f } : undefined;

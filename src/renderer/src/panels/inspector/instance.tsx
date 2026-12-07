@@ -55,6 +55,8 @@ import { catalogueComponent } from '@catalogue/index';
 import {
   formFieldsAsSent,
   formKeyNote,
+  formLimitNote,
+  hintsEveryField,
   type FormServiceSetup,
   formServiceSetup,
   namesFormFields,
@@ -818,10 +820,13 @@ export function InstanceInspector({
     const content = contentNotes(key);
     const pictures = pictureNotes(key);
     if (!content && !pictures) return undefined;
+    // A form field's limits the form cannot read, said under the setting to fix (#4133).
+    const limits = key === 'fields' && hintsEveryField(def);
     return (item: ListItem, i: number): ListItemNotes => {
       const note = content?.(item, i);
+      const limit = limits ? formLimitNote(item) : undefined;
       const said = pictures?.(item);
-      return { fields: [...(note ? [note] : []), ...(said?.fields ?? [])], meta: said?.meta };
+      return { fields: [...(note ? [note] : []), ...(limit ? [limit] : []), ...(said?.fields ?? [])], meta: said?.meta };
     };
   };
   // Buttons whose link this placement cannot set (it comes from the design or a component inside it).
@@ -1165,7 +1170,7 @@ export function InstanceInspector({
                     annotate={notes(key)}
                     hiddenFields={
                       key === 'fields' && offersFormChoices(def)
-                        ? formFieldSettingsHidden
+                        ? (item: ListItem) => formFieldSettingsHidden(item, def)
                         : schema.type === 'list'
                           ? itemActionHiddenFields(def, key)
                           : undefined

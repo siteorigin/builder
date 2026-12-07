@@ -1778,6 +1778,277 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       );
     }, 40_000);
 
+    describe('limits on dates and numbers, and a hint on any field (issue #4133)', () => {
+      const SIZES = [
+        { id: 's1', label: 'Small', value: 'small' },
+        { id: 's2', label: 'Large', value: 'large' }
+      ];
+      /** A booking: fixed limits, today as the earliest date, limits that are not limits, and a hint on each kind of field. */
+      const BOOKING = [
+        {
+          id: 'l1',
+          label: 'Arrival',
+          name: 'arrival',
+          type: 'date',
+          required: true,
+          placeholder: '',
+          minDate: '2026-03-14',
+          maxDate: '2026-04-30',
+          hint: 'Weekdays only.'
+        },
+        { id: 'l2', label: 'Dogs', name: 'dogs', type: 'number', required: true, placeholder: '', minNumber: '2', maxNumber: '10' },
+        { id: 'l3', label: 'Walk day', name: 'walk', type: 'date', required: false, placeholder: '', minDate: ' Today ', maxDate: '' },
+        {
+          id: 'l4',
+          label: 'Weight',
+          name: 'weight',
+          type: 'number',
+          required: false,
+          placeholder: '',
+          minNumber: '0.5',
+          maxNumber: '2 dogs'
+        },
+        {
+          id: 'l5',
+          label: 'Return',
+          name: 'return',
+          type: 'date',
+          required: false,
+          placeholder: '',
+          minDate: '2026-05-01',
+          maxDate: '2026-04-01'
+        },
+        {
+          id: 'l6',
+          label: 'Phone',
+          name: 'phone',
+          type: 'tel',
+          required: false,
+          placeholder: '',
+          minNumber: '3',
+          hint: 'We will text to confirm.'
+        },
+        {
+          id: 'l7',
+          label: 'Notes',
+          name: 'notes',
+          type: 'textarea',
+          required: false,
+          placeholder: '',
+          hint: 'Allergies, leads, the gate code.'
+        },
+        {
+          id: 'l8',
+          label: 'Size',
+          name: 'size',
+          type: 'select',
+          required: false,
+          placeholder: '',
+          options: SIZES,
+          hint: 'Ask us if unsure.'
+        },
+        {
+          id: 'l9',
+          label: 'Length',
+          name: 'length',
+          type: 'choice',
+          required: false,
+          placeholder: '',
+          options: SIZES,
+          hint: 'Longer walks go to the hills.'
+        },
+        {
+          id: 'l10',
+          label: 'Social',
+          name: 'social',
+          type: 'checkbox',
+          required: false,
+          placeholder: '',
+          hint: 'If not, we walk them alone.'
+        },
+        {
+          id: 'l11',
+          label: 'Listing',
+          name: 'listing',
+          type: 'hidden',
+          required: false,
+          placeholder: '',
+          value: 'oak',
+          hint: 'Never shown'
+        },
+        { id: 'l12', label: 'Name', name: 'name', type: 'text', required: false, placeholder: '' }
+      ];
+      /** The visitor's date in the page, as a date field writes it. */
+      const pageDay = (page: Page, days = 0) =>
+        page.evaluate<string>(
+          `(() => { const d = new Date(); d.setDate(d.getDate() + ${days}); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n, k) => String(n).padStart(k ? 2 : 4, '0')).join('-'); })()`
+        );
+      /** A field's control as these tests read it in the page (the Node project has no DOM types). */
+      type Control = {
+        getAttribute(name: string): string | null;
+        validationMessage: string;
+        validity: { rangeUnderflow: boolean };
+        parentElement: { className: string };
+        closest(selector: string): { children: { length: number } };
+        ownerDocument: { getElementById(id: string): { innerText: string } | null };
+      };
+      /** A control's limits and what describes it, by its label. */
+      const described = (page: Page, label: string) =>
+        page
+          .locator('form')
+          .getByLabel(label)
+          .first()
+          .evaluate((el) => ({
+            min: (el as unknown as Control).getAttribute('min'),
+            max: (el as unknown as Control).getAttribute('max'),
+            description: ((el as unknown as Control).getAttribute('aria-describedby') ?? '')
+              .split(' ')
+              .filter(Boolean)
+              .map((id) => (el as unknown as Control).ownerDocument.getElementById(id)?.innerText ?? `missing ${id}`)
+          }));
+
+      it('writes fixed limits as the browser’s own, which hold back a post without JavaScript', async () => {
+        const html = rendered({ provider: 'endpoint', endpoint: ENDPOINT, fields: BOOKING });
+        // Today is the visitor's day, which a page rendered ahead of time cannot know.
+        expect(html).not.toMatch(/min="\d{4}-\d{2}-\d{2}"[^>]*name="walk"|name="walk"[^>]*min=/);
+        const context = await browser.newContext({ javaScriptEnabled: false });
+        try {
+          const page = await context.newPage();
+          const posts: Array<Array<[string, string]>> = [];
+          await page.route(`${ORIGIN}/**`, async (route) => {
+            const request = route.request();
+            if (request.method() === 'GET')
+              return route.fulfill({
+                contentType: 'text/html; charset=utf-8',
+                body: `<!doctype html><html><head><meta charset="utf-8"></head><body><main>${html}</main></body></html>`
+              });
+            const data = await new Response(request.postDataBuffer(), {
+              headers: { 'content-type': request.headers()['content-type'] ?? '' }
+            }).formData();
+            posts.push([...data].map(([k, v]) => [k, String(v)]));
+            return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><p>Received</p>' });
+          });
+          await page.goto(`${ORIGIN}/contact/`);
+          const field = (label: string) => page.locator('form').getByLabel(label);
+          expect(await described(page, 'Arrival')).toEqual({ min: '2026-03-14', max: '2026-04-30', description: ['Weekdays only.'] });
+          // Compared as numbers: 2 is less than 10.
+          expect(await described(page, 'Dogs')).toEqual({ min: '2', max: '10', description: [] });
+          expect(await described(page, 'Walk day')).toEqual({ min: null, max: null, description: [] });
+          // A limit that is not a number is left out; its partner still holds.
+          expect(await described(page, 'Weight')).toEqual({ min: '0.5', max: null, description: [] });
+          // Fixed dates the wrong way round would refuse every date: neither is written.
+          expect(await described(page, 'Return')).toEqual({ min: null, max: null, description: [] });
+          // A limit belongs to a date or a number alone.
+          expect(await described(page, 'Phone')).toEqual({ min: null, max: null, description: ['We will text to confirm.'] });
+          // A field with none of these settings is as it was: no limits, nothing describing it, no wrapper around it.
+          expect(await described(page, 'Name')).toEqual({ min: null, max: null, description: [] });
+          expect(await field('Name').evaluate((el) => (el as unknown as Control).parentElement.className)).toMatch(/^so-form__field\b/);
+          // A hidden field shows nothing, its hint included.
+          expect(html).not.toContain('Never shown');
+
+          const button = page.getByRole('button', { name: 'Send message' });
+          await field('Arrival').fill('2026-03-13');
+          await field('Dogs').fill('11');
+          await button.click();
+          await page.waitForTimeout(250);
+          expect(posts).toEqual([]);
+          expect(await page.locator('input:invalid').count()).toBe(2);
+          await field('Arrival').fill('2026-04-30');
+          await field('Dogs').fill('1');
+          await button.click();
+          await page.waitForTimeout(250);
+          expect(posts).toEqual([]);
+          await field('Dogs').fill('2');
+          await field('Weight').fill('0.75');
+          await Promise.all([page.waitForURL(ENDPOINT), button.click()]);
+          expect(posts.map((p) => p.filter(([k]) => ['arrival', 'dogs', 'weight'].includes(k)))).toEqual([
+            [
+              ['arrival', '2026-04-30'],
+              ['dogs', '2'],
+              ['weight', '0.75']
+            ]
+          ]);
+        } finally {
+          await context.close();
+        }
+      }, 30_000);
+
+      it('says under the field what is out of range, takes today as the visitor’s day, and reads every hint with its control', async () => {
+        await withForm(
+          { provider: 'endpoint', endpoint: ENDPOINT, fields: BOOKING },
+          async ({ page, field, button, nextPost, fetches }) => {
+            const today = await pageDay(page);
+            expect(await described(page, 'Walk day')).toEqual({ min: today, max: null, description: [] });
+            // Each kind of field reads its hint with it: a text field, a long one, a dropdown, a choice and a checkbox.
+            expect((await described(page, 'Phone')).description).toEqual(['We will text to confirm.']);
+            expect((await described(page, 'Notes')).description).toEqual(['Allergies, leads, the gate code.']);
+            expect((await described(page, 'Size')).description).toEqual(['Ask us if unsure.']);
+            expect((await described(page, 'Small')).description).toEqual(['Longer walks go to the hills.']);
+            expect((await described(page, 'Large')).description).toEqual(['Longer walks go to the hills.']);
+            expect((await described(page, 'Social')).description).toEqual(['If not, we walk them alone.']);
+            // A hint shares its control's row (a date, a text field, a long one and a dropdown here): label, control and hint, error.
+            expect(await page.locator('.so-form__hinted .so-form__hint').count()).toBe(4);
+            expect(await field('Phone').evaluate((el) => (el as unknown as Control).closest('.so-form__field').children.length)).toBe(2);
+
+            await field('Arrival').fill('2026-03-13');
+            await field('Dogs').fill('11');
+            await field('Walk day').fill(await pageDay(page, -1));
+            await button.click();
+            await page.waitForTimeout(250);
+            expect(await fetches()).toBe(0);
+            // The browser's own words for each, under the field and read after its hint.
+            for (const label of ['Arrival', 'Dogs', 'Walk day']) {
+              const message = await field(label).evaluate((el) => (el as unknown as Control).validationMessage);
+              expect(message).not.toBe('');
+              const { description } = await described(page, label);
+              expect(description.at(-1)).toBe(message);
+            }
+            expect((await described(page, 'Arrival')).description[0]).toBe('Weekdays only.');
+            expect(await page.evaluate<string | null>(`document.activeElement?.getAttribute('name') ?? null`)).toBe('arrival');
+            // Put right, each loses its message.
+            await field('Arrival').fill('2026-03-16');
+            expect((await described(page, 'Arrival')).description).toEqual(['Weekdays only.']);
+            await field('Dogs').fill('4');
+            await field('Walk day').fill(today);
+            await field('Weight').fill('0.75');
+            await button.click();
+            const post = await nextPost();
+            expect(post.entries.filter(([k]) => ['arrival', 'dogs', 'walk', 'weight'].includes(k))).toEqual([
+              ['arrival', '2026-03-16'],
+              ['dogs', '4'],
+              ['walk', today],
+              ['weight', '0.75']
+            ]);
+            await post.respond(200);
+          }
+        );
+      }, 30_000);
+
+      it('moves today on when the form is sent, or the date focused, after midnight', async () => {
+        const fields = [BOOKING[2]];
+        await withForm({ provider: 'endpoint', endpoint: ENDPOINT, fields }, async ({ page, field, button, fetches }) => {
+          const today = await pageDay(page);
+          await field('Walk day').fill(today);
+          // The tab stays open into the next day, and the visitor sends without touching the field again.
+          const [y, m, d] = today.split('-').map(Number);
+          await page.clock.setFixedTime(new Date(y, m - 1, d + 1, 0, 5));
+          await button.click();
+          await page.waitForTimeout(250);
+          expect(await fetches()).toBe(0);
+          expect((await described(page, 'Walk day')).min).toBe(await pageDay(page));
+          expect(await field('Walk day').evaluate((el) => (el as unknown as Control).validity.rangeUnderflow)).toBe(true);
+          expect(await field('Walk day').getAttribute('aria-invalid')).toBe('true');
+          // A day later still, focusing the field moves its earliest date on before the picker opens.
+          await page.clock.setFixedTime(new Date(y, m - 1, d + 2, 9));
+          const later = await pageDay(page);
+          expect((await described(page, 'Walk day')).min).not.toBe(later);
+          await field('Walk day').blur();
+          await field('Walk day').focus();
+          expect((await described(page, 'Walk day')).min).toBe(later);
+        });
+      }, 30_000);
+    });
+
     it('posts a Netlify form without JavaScript to the page after sending below the site’s path, as a path from the site’s root', async () => {
       // SvelteKit renders a site path relative to the page it renders (here /studio/contact/, its resolve() giving
       // ../thanks/); Netlify reads the action as a path from the site's root.

@@ -154,6 +154,8 @@ describe('finding content', () => {
     expect(named(contact.id, added.results[0].nodeId as string)).toEqual([
       'errorMessage',
       'eyebrow',
+      // Every visible field's hint, under its control (#4133).
+      'fields.hint',
       'fields.label',
       'fields.placeholder',
       'heading',
