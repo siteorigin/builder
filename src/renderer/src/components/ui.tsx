@@ -1682,6 +1682,24 @@ export function ChoiceField<T extends string>({
   );
 }
 
+/**
+ * A line of short facts about one thing ("1024 × 1280", "185 KB", "WebP"), told apart by spacing rather than a
+ * character between them (docs/ui-copy.md). A screen reader hears a comma between each, and empty facts are left out.
+ */
+export function Facts({ children, className }: { children: ReactNode; className?: string }) {
+  const facts = Children.toArray(children).filter((c) => c !== '');
+  return (
+    <span className={className ? `facts ${className}` : 'facts'}>
+      {facts.map((f, i) => (
+        <span key={i} className="fact">
+          {f}
+          {i < facts.length - 1 && <span className="sr-only">, </span>}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /** Said after a field's name when its component requires a value there: in its label, so its accessible name says so too. */
 export function RequiredMark() {
   return (
@@ -3292,7 +3310,7 @@ function UnsentRow({ u }: { u: UnsentCard }) {
       <Pencil />
       <div className="grow held-body">
         <span className="held-where">
-          {u.label} · {u.project}
+          {u.label}, in {u.project}
         </span>
         <span id={whyId}>{notSentReport(u.why, u.uncertain)}</span>
         <q className="held-text">{u.text}</q>

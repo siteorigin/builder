@@ -245,8 +245,8 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
     expect(fits).toBe(true);
     // What each comes with, read with its name.
     expect(await long.getAttribute('aria-describedby')).toBe('theme-harbor-meta');
-    expect(await meta('harbor')).toBe('1 site kit · No style variations');
-    expect(await meta('foundation')).toMatch(/^\d+ site kits · \d+ styles$/);
+    expect(await meta('harbor')).toBe('1 site kit, no style variations');
+    expect(await meta('foundation')).toMatch(/^\d+ site kits, \d+ styles$/);
     // A sample in each theme's own colours and display face.
     expect(await sample('foundation')).toEqual({
       bg: 'rgb(251, 250, 247)',

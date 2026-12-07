@@ -191,7 +191,7 @@ await win.locator('.toast', { hasText: 'Copied Pricing card' }).waitFor();
 await eventually(async () =>
   assert.match(
     await win.locator('.cmp-copied').innerText(),
-    /^Copied Pricing card\s+Paste on any page\s+·\s+\S+V$/,
+    /^Copied Pricing card\s+Paste on any page with \S+V$/,
     'the tab names the copy and gives its paste shortcut'
   )
 );

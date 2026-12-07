@@ -201,7 +201,7 @@ export function proveJourney(record: JourneyRecord, expect: JourneyExpectations)
       return (
         answerSha === null &&
         present(e) &&
-        (/^Answered · site unchanged/.test(arg(e, 'name')) || /^Answered · site unchanged/.test(String(summary(e).name ?? '')))
+        (/^Answered, site unchanged/.test(arg(e, 'name')) || /^Answered, site unchanged/.test(String(summary(e).name ?? '')))
       );
     },
     expect.answer === undefined ? 'no wait saw the question answered' : `no wait saw the question answered with “${expect.answer}”`

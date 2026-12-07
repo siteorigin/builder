@@ -3248,7 +3248,7 @@ export function unlinkedButtonWarnings(state: ProjectState): string[] {
   for (const { tree, label } of siteTrees(state)) {
     for (const b of unlinkedButtons(state, tree)) {
       const node = tree.nodes[b.nodeId];
-      const where = node && node.kind === 'instance' ? `${label} · ${displayName(state, node)}` : label;
+      const where = node && node.kind === 'instance' ? `${displayName(state, node)} on ${label}` : label;
       found.push(`${where}: “${b.label}”`);
     }
   }
@@ -3279,7 +3279,7 @@ export function unlinkedMenuLinkWarnings(state: ProjectState): string[] {
  */
 export function emptySectionWarnings(state: ProjectState): string[] {
   const found = siteTrees(state).flatMap(({ tree, label }) =>
-    emptySections(state, tree).map((e) => `${label} · ${e.name}: ${e.heading ? `“${e.heading}” has` : 'has'} no ${e.what}`)
+    emptySections(state, tree).map((e) => `${e.name} on ${label}${e.heading ? `: “${e.heading}”` : ''} has no ${e.what}`)
   );
   if (!found.length) return [];
   const lead =

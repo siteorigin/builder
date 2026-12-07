@@ -124,7 +124,7 @@ describe('Style panel spacing hints (#4512)', () => {
 
   it('says the size the page computed, after the site style it is linked to', () => {
     const names = [{ token: 'space.lg', label: 'Large' }];
-    expect(hintText({ token: 'space.lg' }, 23.6, names)).toBe('Large · 24px');
+    expect(hintText({ token: 'space.lg' }, 23.6, names)).toBe('Large (24px)');
     // A size written in pixels says what the page shows, not what was written for another width.
     expect(hintText('48px', 16, names)).toBe('16px');
     expect(hintText(undefined, 0, names)).toBe('0px');

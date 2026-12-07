@@ -170,7 +170,7 @@ describe.skipIf(!browserInstalled)('a record’s facts on its Content row (#2869
     let s = project();
     s = run(s, { type: 'collection.update', collectionId: 'tours', cardFields: ['locale', 'pairKey', 'durationMinutes'] } as EditOperation);
     await mount(s, 'tours');
-    await expect.poll(() => row('en_en').locator('.post-summary').textContent()).toBe('English · old-town · 90');
+    await expect.poll(() => row('en_en').locator('.post-summary').textContent()).toBe('English, old-town, 90');
     expect(await row('en_en').getAttribute('aria-description')).toMatch(/^Language: English, Pair: old-town, Duration: 90\. /);
     // The draft keeps its badge, and its long line stays one line, cut, inside the row.
     const fr = row('en_fr');

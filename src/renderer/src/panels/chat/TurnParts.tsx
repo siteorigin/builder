@@ -87,7 +87,7 @@ export function HandledBy({ recipient }: { recipient: TurnModel }) {
         <span>
           {recipient.unanswered ? 'Sent to ' : 'Handled by '}
           {turnModelText(recipient)}
-          {turnTierText(recipient) ? ` · ${turnTierText(recipient)}` : ''}
+          {turnTierText(recipient) ? ` on the ${turnTierText(recipient)}` : ''}
         </span>
       </Tooltip>
     </p>

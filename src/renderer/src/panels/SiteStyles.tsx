@@ -59,7 +59,7 @@ import { settleEdits } from '../lib/leave';
 import { ColorPick, opacityWords } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { OPEN_SECTION_EVENT } from '../lib/open-section';
-import { Disclosure, DisclosureMark, DraftInput, Field, InfoTip, Segmented, Tabs, openSection } from '../components/ui';
+import { Disclosure, DisclosureMark, DraftInput, Facts, Field, InfoTip, Segmented, Tabs, openSection } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { SHOW_COLORS_EVENT, type ShowColors } from '../lib/open-destination';
 import { measuringScheme } from '@shared/measuring-frame';
@@ -1675,9 +1675,10 @@ export function SiteStyles() {
           </div>
           {(desc || opacity) && (
             <div className="ss-desc">
-              {desc}
-              {desc && opacity && ' · '}
-              {opacity && <span className="ss-nowrap">{opacity}</span>}
+              <Facts>
+                {desc}
+                {opacity && <span className="ss-nowrap">{opacity}</span>}
+              </Facts>
             </div>
           )}
         </div>
@@ -1720,7 +1721,6 @@ export function SiteStyles() {
             {/* With nothing to keep (the colour it followed is gone), the way out is to choose another colour in its details. */}
             {lost && !open && (
               <>
-                <span aria-hidden="true">·</span>
                 <button
                   className="link-btn"
                   aria-controls={compact ? undefined : detailId}
@@ -1738,7 +1738,6 @@ export function SiteStyles() {
             )}
             {value && (
               <>
-                <span aria-hidden="true">·</span>
                 <button
                   className="link-btn"
                   onClick={(e) => {
@@ -1929,7 +1928,7 @@ export function SiteStyles() {
             <select id={id} className="select sm" value={v.weight} onChange={(e) => set(t.id, { weight: Number(e.target.value) })}>
               {weights.map(([n, name]) => (
                 <option key={n} value={n}>
-                  {name === String(n) ? n : `${n} · ${name}`}
+                  {name === String(n) ? n : `${name} (${n})`}
                 </option>
               ))}
             </select>
@@ -2015,7 +2014,7 @@ export function SiteStyles() {
           </button>
           {changed(t.id) && <ResetDot label={t.label} theme="text style" onReset={() => set(t.id, null)} />}
           <span className="ss-text-meta" id={`${bodyId}-meta`}>
-            {friendlySize(v.size)} · {weightWords(v.weight)} · {famLabel}
+            {friendlySize(v.size)}, {weightWords(v.weight).toLowerCase()}, {famLabel}
           </span>
         </div>
         <div className="ss-text-body" id={bodyId} role="group" aria-labelledby={nameId} hidden={!open}>
@@ -2125,7 +2124,7 @@ export function SiteStyles() {
             <Link2 aria-hidden="true" />
             <span>
               Same as {follows}
-              {value && g !== 'shadow' && g !== 'border' && <span className="faint"> · {show(g, null, value)}</span>}
+              {value && g !== 'shadow' && g !== 'border' && <span className="faint"> ({show(g, null, value)})</span>}
             </span>
             {(value || typeof themeValue(t.id) === 'string') && (
               <button
@@ -2559,7 +2558,7 @@ export function SiteStyles() {
                                 {d.nowColor && <span className="ss-chip" style={{ background: d.nowColor }} aria-hidden="true" />}
                                 {d.now}
                                 <span className="ss-review-was">
-                                  {' · theme '}
+                                  {' instead of the theme’s '}
                                   {d.wasColor && <span className="ss-chip" style={{ background: d.wasColor }} aria-hidden="true" />}
                                   {d.was}
                                 </span>
@@ -2585,7 +2584,7 @@ export function SiteStyles() {
                         </button>
                         <span className="ss-review-vals">
                           {describeMotion(ownMotion)}
-                          <span className="ss-review-was">{` · theme ${themeMotionWords}`}</span>
+                          <span className="ss-review-was">{` instead of the theme’s ${themeMotionWords}`}</span>
                         </span>
                         <ResetDot label="Motion" theme={`motion, ${themeMotionWords}`} onReset={resetSiteMotion} />
                       </li>

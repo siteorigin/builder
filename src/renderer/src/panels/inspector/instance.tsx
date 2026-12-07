@@ -849,7 +849,7 @@ export function InstanceInspector({
     <>
       <Header
         title={title}
-        kind={`${what} · ${origin.charAt(0).toLowerCase()}${origin.slice(1)}`}
+        kind={`${what}${origin.startsWith('From ') ? ' ' : ', '}${origin.charAt(0).toLowerCase()}${origin.slice(1)}`}
         tone={shell || owner.kind === 'template' ? 'shared' : 'local'}
         icon={shell ? owner.id === 'footer' ? <PanelBottom /> : <PanelTop /> : <Component />}
         actions={
@@ -1251,7 +1251,7 @@ export function InstanceInspector({
           id="style"
           defaultOpen={false}
           level={LEVEL}
-          scope={rootOverrides ? `${whole} · ${changes(rootOverrides)}` : whole}
+          scope={rootOverrides ? `${whole}, ${changes(rootOverrides)}` : whole}
         >
           {rootCode && <CodeImportantNote name={rootCode.name} props={codeImportantProps(rootCode)} />}
           {partIds.length > 0 && (
@@ -1309,7 +1309,7 @@ export function InstanceInspector({
               overrides ? changes(overrides) : ''
             ]
               .filter(Boolean)
-              .join(' · ') || undefined
+              .join(', ') || undefined
           }
         >
           {Object.keys(def.parts).length > 1 && (
@@ -1327,7 +1327,7 @@ export function InstanceInspector({
                 >
                   {Object.entries(def.parts).map(([id, p]) => (
                     <option key={id} value={id}>
-                      {`${id === 'root' ? `Whole ${def.name.toLowerCase()}` : p.label}${partChanges[id] ? ` · ${changes(partChanges[id])}` : ''}`}
+                      {`${id === 'root' ? `Whole ${def.name.toLowerCase()}` : p.label}${partChanges[id] ? `, ${changes(partChanges[id])}` : ''}`}
                     </option>
                   ))}
                 </select>
@@ -1452,7 +1452,7 @@ export function InstanceInspector({
         id="advanced"
         defaultOpen={false}
         level={LEVEL}
-        scope={[node.anchor && `#${node.anchor}`, entrance && appearSummary(state, owner, node)].filter(Boolean).join(' · ') || undefined}
+        scope={[node.anchor && `#${node.anchor}`, entrance && appearSummary(state, owner, node)].filter(Boolean).join(', ') || undefined}
       >
         <Field label="Layer name">
           <DraftInput
@@ -1492,7 +1492,7 @@ export function InstanceInspector({
         {webMcpOn(state.site) && isWebMcpForm(def) && <FormToolFields state={state} owner={owner} node={node} def={def} />}
         {dev && (
           <p className="mono faint insp-note" style={{ userSelect: 'text' }}>
-            {node.id} · {def.id}
+            Node {node.id}, component {def.id}
           </p>
         )}
       </Section>

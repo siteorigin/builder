@@ -237,7 +237,15 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
       setAnnounce('');
       said = requestAnimationFrame(() =>
         setAnnounce(
-          [req.title, req.body, req.subject, req.subjectNote, ...routingText(req), ...(req.details ?? []).map((d) => d.text)]
+          [
+            req.title,
+            req.body,
+            req.subject,
+            req.subjectNote,
+            ...routingText(req),
+            ...(req.compare ?? []).map((c) => `${c.label}: ${c.items.join(', ')}.`),
+            ...(req.details ?? []).map((d) => d.text)
+          ]
             .filter(Boolean)
             .join(' ')
         )
@@ -339,6 +347,22 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
           </div>
         )}
         {req.formRouting && <FormRoutingList prompt={req.formRouting} />}
+        {req.compare && req.compare.length > 0 && (
+          <div className="confirm-compare">
+            {req.compare.map((c, i) => (
+              <div key={c.label}>
+                <div className="confirm-compare-label" id={`confirm-compare-${req.id}-${i}`}>
+                  {c.label}
+                </div>
+                <ol aria-labelledby={`confirm-compare-${req.id}-${i}`}>
+                  {c.items.map((item, i) => (
+                    <li key={i}>{item}</li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+          </div>
+        )}
         {req.details && req.details.length > 0 && (
           <ul className="confirm-details">
             {req.details.map((d, i) => (

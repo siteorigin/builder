@@ -205,9 +205,6 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
-  .find-fact-sep {
-    color: var(--text-3);
-  }
   .find-fact-chosen {
     color: var(--text);
     font-weight: 600;

@@ -16,16 +16,16 @@ export const PHASE: Record<string, string> = {
 
 /**
  * A line of the run strip in its parts, so a wrap falls between them: before an arrow ("Contact" / "→ Page
- * introduction") and after a dot ("OpenAI ·" / "GPT-6.1 Sol"). The first part flows like any words, so a long one
- * ("Testimonial card everywhere") leaves room on its last line for the next; each later part is kept whole where it
- * fits. The space between parts is its own text, outside them, where a line keeps it. `lead` (a reach's icon) is kept
- * with the first word.
+ * introduction") and after a scope's lead ("Whole site," / "from Home", "This page:" / "Home"). The first part flows
+ * like any words, so a long one ("Testimonial card everywhere") leaves room on its last line for the next; each later
+ * part is kept whole where it fits. The space between parts is its own text, outside them, where a line keeps it.
+ * `lead` (a reach's icon) is kept with the first word.
  */
 export function StripParts({ text, lead }: { text: string; lead?: ReactNode }) {
-  return text.split(/ (?=→ )|(?<= ·) /).map((part, i) => {
-    // A part's own words (which a reach colours) and the dot after them, which stays neutral.
-    const dot = part.endsWith(' ·');
-    const words = dot ? part.slice(0, -2) : part;
+  return text.split(/ (?=→ )|(?<=^(?:Whole site,|This page:)) /).map((part, i) => {
+    // A part's own words (which a reach colours) and the comma or colon after a scope's lead, which stays neutral.
+    const mark = !i && /^(?:Whole site,|This page:)$/.test(part) ? part.slice(-1) : '';
+    const words = mark ? part.slice(0, -1) : part;
     const gap = words.indexOf(' ');
     return (
       <Fragment key={i}>
@@ -44,7 +44,7 @@ export function StripParts({ text, lead }: { text: string; lead?: ReactNode }) {
               words
             )}
           </span>
-          {dot ? ' ·' : null}
+          {mark || null}
         </span>
       </Fragment>
     );
@@ -78,10 +78,10 @@ export function TokenCount({ usage }: { usage: NonNullable<NonNullable<ChatMessa
 /** How a finished turn is headed: one icon and one word per outcome, never color alone. */
 export function outcome(r: Pick<NonNullable<ChatMessage['result']>, 'status' | 'ask' | 'incomplete' | 'versionsSaved'>) {
   // A question read the site and could not change it, which is what its heading says.
-  if (r.ask && r.status === 'no-changes') return { icon: <BookOpen />, label: 'Answered · site unchanged' };
+  if (r.ask && r.status === 'no-changes') return { icon: <BookOpen />, label: 'Answered, site unchanged' };
   if (r.status === 'no-changes' && r.incomplete) return { icon: <CircleDashed />, label: 'Not finished' };
   // A saved version changes nothing in the site, and is no change to undo: the card says what it did (#1406).
-  if (r.status === 'no-changes' && r.versionsSaved?.length) return { icon: <CircleCheck />, label: 'Version saved · site unchanged' };
+  if (r.status === 'no-changes' && r.versionsSaved?.length) return { icon: <CircleCheck />, label: 'Version saved, site unchanged' };
   switch (r.status) {
     case 'completed':
       return { icon: <CircleCheck />, label: 'Completed' };

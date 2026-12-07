@@ -1083,12 +1083,12 @@ await titleBox.pressSequentially('Glaze');
 await eventually(async () =>
   assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Glaze', 'the result follows the title as it is typed')
 );
-assert.equal(await viewMeter('title').innerText(), '5 characters · aim for 15–60', 'and so does the meter');
+assert.equal(await viewMeter('title').innerText(), 'Short (5 characters, aim for 15–60)', 'and so does the meter');
 await titleBox.pressSequentially(' weekend');
 await peekScreen('Phone');
 await eventually(async () => assert.equal(await result('mobile').locator('.serp-title').innerText(), 'Glaze weekend'));
 await peekScreen('Computer');
-assert.equal(await viewMeter('title').innerText(), '13 characters · aim for 15–60');
+assert.equal(await viewMeter('title').innerText(), 'Short (13 characters, aim for 15–60)');
 assert.equal((await entryNow('en_spring')).seo.title, 'Spring open studio at Riverside', 'nothing is saved while it is typed');
 await titleBox.press('Escape');
 await eventually(async () =>
@@ -1097,7 +1097,7 @@ await eventually(async () =>
 await eventually(async () =>
   assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Spring open studio at Riverside', 'in the result too')
 );
-assert.match(await viewMeter('title').innerText(), /^31 characters/);
+assert.match(await viewMeter('title').innerText(), /\(31 characters/);
 // Saved as the writer saves it: trimmed, as a step named as the writer names it.
 await titleBox.fill('  Glaze weekend at Riverside  ');
 await titleBox.press('Enter');
@@ -1114,7 +1114,7 @@ await eventually(async () =>
     'the result follows the description as it is typed'
   )
 );
-assert.equal(await viewMeter('description').innerText(), '42 characters · aim for 50–160');
+assert.equal(await viewMeter('description').innerText(), 'Short (42 characters, aim for 50–160)');
 assert.match(
   (await entryNow('en_spring')).seo.description,
   /^Throw, glaze and fire with us at the spring open studio/,
@@ -1226,7 +1226,7 @@ await eventually(async () => assert.equal(await view.locator('.seo-title').inner
 await eventually(async () => assert.equal(await titleBox.inputValue(), '', 'Winter’s title field shows its own title, none'));
 assert.equal(await titleBox.getAttribute('aria-invalid'), null);
 assert.match(await result('desktop').locator('.serp-title').innerText(), /^Winter hours/, 'its result shows its own default title');
-assert.match(await viewMeter('title').innerText(), /^Default ·/);
+assert.match(await viewMeter('title').innerText(), /^Default:/);
 assert.equal(await descriptionBox.inputValue(), '', 'and its own description, none');
 assert.equal((await entryNow('en_spring')).seo.title, 'Glaze weekend at Riverside', 'the text too long to save was never saved');
 await row('Spring open studio').click();
@@ -1617,12 +1617,12 @@ await title.pressSequentially('Pot');
 await eventually(async () =>
   assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Pot', 'the result follows each keystroke')
 );
-assert.match(await meter('title').innerText(), /^3 characters/, 'and so does the title’s meter');
+assert.match(await meter('title').innerText(), /\(3 characters/, 'and so does the title’s meter');
 await title.pressSequentially('tery classes by the river');
 await peekScreen('Phone');
 await eventually(async () => assert.equal(await result('mobile').locator('.serp-title').innerText(), 'Pottery classes by the river'));
 await peekScreen('Computer');
-assert.match(await meter('title').innerText(), /^28 characters/);
+assert.match(await meter('title').innerText(), /\(28 characters/);
 assert.equal((await aboutPage()).seo.title, documents[0].seoTitle, 'nothing is saved while it is typed');
 await title.press('Escape');
 await eventually(async () =>
@@ -1640,7 +1640,7 @@ await eventually(async () =>
     'the description being typed shows in the result'
   )
 );
-assert.match(await meter('description').innerText(), /^45 characters/);
+assert.match(await meter('description').innerText(), /\(45 characters/);
 await description.press('Escape');
 await eventually(async () =>
   assert.ok(
@@ -1847,11 +1847,11 @@ assert.equal(
   1,
   'Write with AI is on the description'
 );
-assert.equal(await inspMeter('title').innerText(), 'Default · 27 characters · fits everywhere', 'the Inspector keeps the title meter');
-assert.match(await inspMeter('description').innerText(), /^Default · \d+ characters/, 'and the description meter');
+assert.equal(await inspMeter('title').innerText(), 'Default: fits in results (27 characters)', 'the Inspector keeps the title meter');
+assert.match(await inspMeter('description').innerText(), /^Default: .+ \(\d+ characters/, 'and the description meter');
 await inspField('title').fill('Kitchens in oak');
 await eventually(async () =>
-  assert.equal(await inspMeter('title').innerText(), '15 characters · fits everywhere', 'the meter follows the title as it is typed')
+  assert.equal(await inspMeter('title').innerText(), 'Fits in results (15 characters)', 'the meter follows the title as it is typed')
 );
 await eventually(async () =>
   assert.equal(
@@ -1861,7 +1861,7 @@ await eventually(async () =>
   )
 );
 await inspField('title').press('Escape');
-await eventually(async () => assert.match(await inspMeter('title').innerText(), /^Default ·/));
+await eventually(async () => assert.match(await inspMeter('title').innerText(), /^Default:/));
 await openInView.click();
 await eventually(async () =>
   assert.equal(await view.locator('.seo-title').innerText(), 'Kitchens', 'Open in SEO view opens the view on the page')
@@ -1880,10 +1880,10 @@ await eventually(async () =>
   )
 );
 assert.equal(await result('desktop').locator('.serp-url').innerText(), 'riverside.example › kitchens', 'under its public address');
-assert.equal(await meter('title').innerText(), 'Default · 27 characters · fits everywhere', 'the meter measures the default title');
+assert.equal(await meter('title').innerText(), 'Default: fits in results (27 characters)', 'the meter measures the default title');
 assert.match(
   await meter('description').innerText(),
-  /^Default · \d+ characters/,
+  /^Default: .+ \(\d+ characters/,
   'and the site’s description, which the page falls back to'
 );
 const kitchensTitle = 'Kitchens in oak, steel and stone, designed and built by hand in our Riverside workshop';
@@ -1895,11 +1895,11 @@ await eventually(async () =>
     'the title being typed is cut short with an ellipsis'
   )
 );
-assert.equal(await meter('title').innerText(), `${kitchensTitle.length} characters · too long`);
+assert.equal(await meter('title').innerText(), `Too long for results (${kitchensTitle.length} characters)`);
 assert.equal(await meter('title').getAttribute('data-tone'), 'cut');
 assert.equal((await kitchensSeo()).title, undefined, 'nothing is saved while it is typed');
 await title.press('Escape');
-await eventually(async () => assert.match(await meter('title').innerText(), /^Default ·/, 'Escape puts the default back'));
+await eventually(async () => assert.match(await meter('title').innerText(), /^Default:/, 'Escape puts the default back'));
 await screen('Phone').click();
 const phoneTitle = () => result('mobile').locator('.serp-title').innerText();
 await eventually(async () => assert.equal(await phoneTitle(), 'Kitchens · Riverside Studio'));
@@ -1925,10 +1925,10 @@ await eventually(async () =>
     'the description being typed shows in the result'
   )
 );
-assert.equal(await meter('description').innerText(), '55 characters · fits everywhere', 'and is what the meter measures');
+assert.equal(await meter('description').innerText(), 'Fits in results (55 characters)', 'and is what the meter measures');
 assert.equal((await kitchensSeo()).description, undefined, 'nothing is saved while it is typed');
 await description.press('Escape');
-await eventually(async () => assert.match(await meter('description').innerText(), /^Default ·/, 'Escape puts the fallback back'));
+await eventually(async () => assert.match(await meter('description').innerText(), /^Default:/, 'Escape puts the fallback back'));
 await win.screenshot({ path: join(SHOTS, 'seo-view-kitchens-search-result.png') });
 
 step('the structured data follows the title and canonical URL as they are typed (#597)');
@@ -2000,14 +2000,14 @@ await eventually(async () => assert.equal(await title.inputValue(), refusedTitle
 await eventually(async () =>
   assert.equal(
     await meter('title').innerText(),
-    `${refusedTitle.trim().length} characters · too long`,
+    `Too long for results (${refusedTitle.trim().length} characters)`,
     'and the meter measures what the field shows'
   )
 );
 await title.click();
 await title.press('Escape');
 await eventually(async () =>
-  assert.match(await meter('title').innerText(), /^\d+ characters · fits everywhere$/, 'Escape puts the saved title back in the meter')
+  assert.match(await meter('title').innerText(), /^Fits in results \(\d+ characters\)$/, 'Escape puts the saved title back in the meter')
 );
 assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Oak and steel kitchens · Riverside');
 
@@ -2068,16 +2068,20 @@ await eventually(async () =>
     'the long default title is cut short with an ellipsis'
   )
 );
-assert.match(await viewMeter('title').innerText(), /^Default · \d+ characters · too long$/, 'the meter measures the default title');
+assert.match(
+  await viewMeter('title').innerText(),
+  /^Default: too long for results \(\d+ characters\)$/,
+  'the meter measures the default title'
+);
 assert.match(await result('desktop').locator('.serp-date').innerText(), /2025 — $/, 'a dated post opens its description with its date');
 await postTitle.fill('Raku notes');
 await eventually(async () =>
   assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Raku notes', 'the result follows the title as it is typed')
 );
-assert.equal(await viewMeter('title').innerText(), '10 characters · aim for 15–60');
+assert.equal(await viewMeter('title').innerText(), 'Short (10 characters, aim for 15–60)');
 assert.equal((await rakuSeo()).title, undefined, 'nothing is saved while it is typed');
 await postTitle.press('Escape');
-await eventually(async () => assert.match(await viewMeter('title').innerText(), /^Default ·/, 'Escape puts the default back'));
+await eventually(async () => assert.match(await viewMeter('title').innerText(), /^Default:/, 'Escape puts the default back'));
 await screen('Phone').click();
 await eventually(async () => assert.match(await phoneTitle(), /^Winter light on the water [\s\S]*…$/));
 await postTitle.fill('Glaze diary');
@@ -2096,10 +2100,10 @@ await eventually(async () =>
     'the description being typed follows the date in the result'
   )
 );
-assert.equal(await viewMeter('description').innerText(), '36 characters · aim for 50–160');
+assert.equal(await viewMeter('description').innerText(), 'Short (36 characters, aim for 50–160)');
 assert.equal((await rakuSeo()).description, undefined, 'nothing is saved while it is typed');
 await postDescription.press('Escape');
-await eventually(async () => assert.match(await viewMeter('description').innerText(), /^Default ·/, 'Escape puts the fallback back'));
+await eventually(async () => assert.match(await viewMeter('description').innerText(), /^Default:/, 'Escape puts the fallback back'));
 await surface('Link preview').click();
 await eventually(async () =>
   assert.equal(

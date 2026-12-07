@@ -168,7 +168,7 @@ export function resizePanel(side: PanelSide, requested: number, windowWidth: num
  * panels (#2966).
  *
  * A live session widens the toolbar's end (#1342): a host's Share pill says how long is left, who is in and
- * who waits (about 1440px in all), and a guest has Notes, the session pill ("Collaborator · 2h 00m left") and
+ * who waits (about 1440px in all), and a guest has Notes, the session pill ("Collaborator, 2h 00m left") and
  * Leave session in place of Share and Export (about 1480px; a guest has no SEO view), so each gets the full
  * toolbar only once that fits. On macOS the compact toolbar fits the author's own and a guest's at the 1100px
  * minimum, with the names shortened. A host's needs about 1105px, so it takes the overflow tier below 1120px.

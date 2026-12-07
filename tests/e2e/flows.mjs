@@ -428,7 +428,7 @@ step('narrow container padding from the Inspector (#2339)');
   await eventually(async () =>
     assert.match(
       (await win.locator('.style-scope-note').first().innerText()).replace(/\s+/g, ' '),
-      /Narrow container only · under 480px wide\s*, inside a query container, at every screen size/,
+      /Narrow container only, under 480px wide\s*, inside a query container, at every screen size/,
       'the scope says where a narrow container value applies'
     )
   );
@@ -793,7 +793,7 @@ await win.locator('.rail [aria-label="Assets"]').click();
 await win.locator(`[data-asset="${READING}"]`).click();
 // Its Gallery use names the row and selects the Gallery on Home with that row open at its image (#228): the copy
 // goes right after the Gallery, in a section of its own.
-await win.locator('button.asset-use', { has: win.locator('.what', { hasText: 'Gallery · Image 3: Reading room, Old Mill' }) }).click();
+await win.locator('button.asset-use', { has: win.locator('.what', { hasText: 'Gallery (Image 3: Reading room, Old Mill)' }) }).click();
 // The row's ID is the one the placed Gallery gave it, not the starter's.
 const readingRow = await win.evaluate(async (reading) => {
   const snap = await window.builder.project.snapshot();
@@ -1579,11 +1579,11 @@ await tableEd.getByLabel('Column 3 name').fill('Class');
 await win.keyboard.press('Enter');
 await eventually(async () => assert.deepEqual(await headers(), ['Day', 'Start time', 'Class'], 'a renamed column keeps its cells'));
 // Remove row (in the open row's tools) takes the row out and focus moves to the next row; Undo brings it back.
-await tableEd.getByRole('button', { name: 'Wednesday · 18:30', exact: true }).click();
-await tableEd.getByRole('button', { name: 'Remove row Wednesday · 18:30' }).click();
+await tableEd.getByRole('button', { name: 'Wednesday, 18:30', exact: true }).click();
+await tableEd.getByRole('button', { name: 'Remove row Wednesday, 18:30' }).click();
 await eventually(async () => assert.equal(await previewRows().count(), 3, 'Remove row takes the row out'));
 await eventually(async () =>
-  assert.equal(await win.evaluate(() => document.activeElement?.textContent?.trim()), 'Saturday · 09:30', 'focus moves to the next row')
+  assert.equal(await win.evaluate(() => document.activeElement?.textContent?.trim()), 'Saturday, 09:30', 'focus moves to the next row')
 );
 await win.locator('[aria-label^="Undo"]').first().click();
 await eventually(async () =>

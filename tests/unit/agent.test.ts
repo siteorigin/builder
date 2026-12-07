@@ -2167,7 +2167,7 @@ describe('listing and capturing client review editions from Chat (#1984)', () =>
     expect(result).toMatchObject({ status: 'no-changes', changes: [], canUndo: false, reviewEdition: { captured: 1, total: 2 } });
     expect(result?.checks).toContainEqual({
       status: 'issue',
-      text: 'Not pictured in the review edition: Home (/) at Desktop · 1440 px: A font did not load.'
+      text: 'Not pictured in the review edition: Home (/) at Desktop (1440 px): A font did not load.'
     });
     expect(answerOnly(result!, false)).toBe(false);
     // A sign-off snapshot is no saved version.

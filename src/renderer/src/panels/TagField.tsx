@@ -75,7 +75,7 @@ export function TagField({
             <optgroup key={g.label} label={g.label}>
               {g.options.map((o) => (
                 <option key={o.tag} value={o.tag} disabled={!!o.problem}>
-                  {o.name} ({o.tag}){o.problem ? ' · can’t go here' : ''}
+                  {o.name} ({o.tag}){o.problem ? ', can’t go here' : ''}
                 </option>
               ))}
             </optgroup>

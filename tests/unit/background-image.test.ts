@@ -648,9 +648,9 @@ describe('the library tracks background images as image uses', () => {
     const rows = imageUseRows(s, 'a_hero');
     // The band (a section element), the section placement's root on phones on hover, and the design's Dark option.
     expect(rows.map((r) => r.what).sort()).toEqual([
-      'Box · Background image, Dark tone',
-      'Section · Background image',
-      'Section · Background image, phone on hover'
+      'Box (background image, Dark tone)',
+      'Section (background image)',
+      'Section (background image, phone on hover)'
     ]);
     expect(rows.every((r) => r.background && r.alt === undefined)).toBe(true);
     // The variant's use is replaced only with every other one.

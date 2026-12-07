@@ -5,7 +5,7 @@ import { ArchiveRestore, ArrowLeft, Bookmark, BookmarkPlus, Check, CircleAlert, 
 import type { RestoreVersionResult, SavedVersionInfo, VersionReview } from '@shared/api';
 import { contentModeOn, CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { api, confirmDialog, getState, setState, toast, undoAction, useStore } from '../store';
-import { Spinner } from '../components/ui';
+import { Facts, Spinner } from '../components/ui';
 import { quietFocus, Tooltip, untruncated } from '../components/Tooltip';
 import { BlockedNote, BlockedStatus, projectBlock, type Blocked } from '../components/BlockedNote';
 import { settleEdits } from '../lib/leave';
@@ -582,18 +582,26 @@ export function SavedVersionsPanel({
                         )}
                         <Tooltip label={fullWhen(v.time)}>
                           <small>
-                            {v.pinned && (
-                              <span className="version-pinned">
-                                <Pin aria-hidden="true" /> Pinned ·{' '}
-                              </span>
-                            )}
-                            {v.restored ? 'Saved automatically after a restore · ' : v.auto ? 'Saved automatically · ' : ''}
-                            {/* Versions sharing a name are told apart by the second each was saved. */}
-                            {twin ? savedAt(v.time).replace(/\d{1,2}:\d{2}(\s?[AP]M)?$/i, twin.precise) : savedAt(v.time)} ·{' '}
-                            {plural(v.pages, 'page', 'pages')}
-                            {inGit(v) ? ' · In Git' : ''}
-                            {twin ? ` · ${twin.place}` : ''}
-                            {v.missing.length ? ` · ${plural(v.missing.length, 'file', 'files')} missing` : ''}
+                            {/* The facts hold commas of their own (“Today, 2:34 PM”), so they are laid out apart. */}
+                            <Facts>
+                              {/* A version that can't be restored whole says so first, as a warning. */}
+                              {v.missing.length ? (
+                                <span className="badge amber">{`${plural(v.missing.length, 'file', 'files')} missing`}</span>
+                              ) : (
+                                ''
+                              )}
+                              {v.pinned && (
+                                <span className="version-pinned">
+                                  <Pin aria-hidden="true" /> Pinned
+                                </span>
+                              )}
+                              {v.restored ? 'Saved automatically after a restore' : v.auto ? 'Saved automatically' : ''}
+                              {/* Versions sharing a name are told apart by the second each was saved. */}
+                              {twin ? savedAt(v.time).replace(/\d{1,2}:\d{2}(\s?[AP]M)?$/i, twin.precise) : savedAt(v.time)}
+                              {plural(v.pages, 'page', 'pages')}
+                              {inGit(v) ? 'In Git' : ''}
+                              {twin ? twin.place : ''}
+                            </Facts>
                           </small>
                         </Tooltip>
                       </span>

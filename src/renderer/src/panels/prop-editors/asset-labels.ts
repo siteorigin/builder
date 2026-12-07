@@ -59,7 +59,7 @@ export function twinDetails(images: readonly AssetRecord[]): Map<string, string>
     const second = (a: AssetRecord) => (a.originalName ? `${a.originalName}, ${added(a.createdAt, true)}` : added(a.createdAt, true));
     const once = unique(group, first);
     const twice = unique(group, second);
-    for (const a of group) out.set(a.id, once(a) ? first(a) : twice(a) ? second(a) : `${second(a)} · ${a.id}`);
+    for (const a of group) out.set(a.id, once(a) ? first(a) : twice(a) ? second(a) : `${second(a)} (${a.id})`);
   }
   return out;
 }

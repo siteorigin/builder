@@ -164,7 +164,7 @@ await deepPick(frame.getByText('Materials & color', { exact: true }).first());
 await chipSays('of 3');
 await shot('card-picked', '.ov-chip [data-testid="chip-item-pos"]');
 
-// 6. Editing text on the page: "Editing heading · Esc to cancel", Done.
+// 6. Editing text on the page: "Editing heading", then "Esc to cancel", Done.
 await clearSelection();
 await frame.locator('h1').first().dblclick();
 await frame.locator('h1[contenteditable]').first().waitFor({ timeout: 8000 });

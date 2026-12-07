@@ -52,7 +52,7 @@ describe('the pictures a review edition is missing (#1849)', () => {
   });
 
   it('says it the way the author reads it', () => {
-    expect(reviewMissingPictures(edition()).map(missingPictureWords)).toEqual([`Visitor guide (/guide/) at Phone · 390 px: ${TALL}`]);
+    expect(reviewMissingPictures(edition()).map(missingPictureWords)).toEqual([`Visitor guide (/guide/) at Phone (390 px): ${TALL}`]);
   });
 
   it('is empty for an edition that holds every picture', () => {
@@ -70,6 +70,6 @@ describe('the pictures a review edition is missing (#1849)', () => {
       ['/about/', 1440],
       ['/guide/', 390]
     ]);
-    expect(missingPictureWords(missing[0])).toBe(`/about/ at Desktop · 1440 px: ${REVIEW_REASON_WORDS.fonts}`);
+    expect(missingPictureWords(missing[0])).toBe(`/about/ at Desktop (1440 px): ${REVIEW_REASON_WORDS.fonts}`);
   });
 });

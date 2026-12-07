@@ -1146,8 +1146,8 @@ describe('saving a review edition as its offline sheet (#1134)', () => {
     expect(html).toContain(`<meta name="siteorigin-review-edition" content="${edition.editionId}">`);
     expect(html).toContain('<h1>Bookshop</h1>');
     for (const title of ['Home', 'About']) expect(html).toContain(`<h2>${title}</h2>`);
-    expect(html).toContain('Desktop <span>· 1440 px</span>');
-    expect(html).toContain('Phone <span>· 390 px</span>');
+    expect(html).toContain('Desktop <span>(1440 px)</span>');
+    expect(html).toContain('Phone <span>(390 px)</span>');
     // Each captured picture's own bytes, and the one that could not be taken said as such.
     for (const cap of edition.captures.filter((x) => x.status === 'captured'))
       expect(html).toContain(`data:image/png;base64,${readFileSync(join(path, cap.file)).toString('base64')}`);
@@ -1155,10 +1155,10 @@ describe('saving a review edition as its offline sheet (#1134)', () => {
     expect(html).toContain('Not pictured. A font did not load.');
     // Each page's words beside its pictures, as text (#1863).
     expect(html).toContain(
-      '<strong id="copy-1">Text of Home</strong>, as shown at Desktop · 1440 px:</p><h3>Page /</h3><p>Words at 1440</p>'
+      '<strong id="copy-1">Text of Home</strong>, as shown at Desktop (1440 px):</p><h3>Page /</h3><p>Words at 1440</p>'
     );
     expect(html).toContain(
-      '<strong id="copy-2">Text of About</strong>, as shown at Desktop · 1440 px:</p><h3>Page /about/</h3><p>Words at 1440</p>'
+      '<strong id="copy-2">Text of About</strong>, as shown at Desktop (1440 px):</p><h3>Page /about/</h3><p>Words at 1440</p>'
     );
     expect(html).toContain('Links, menus, forms and anything else that moves or responds only work in a live preview');
     // The project is only read.

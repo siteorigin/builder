@@ -156,7 +156,7 @@ async function setTable(columns, rows, aligns = {}) {
     }
     throw new Error('no data table on any page');
   }, value);
-  const count = `${columns.length} column${columns.length === 1 ? '' : 's'} · ${rows.length} row${rows.length === 1 ? '' : 's'}`;
+  const count = `${columns.length} column${columns.length === 1 ? '' : 's'}, ${rows.length} row${rows.length === 1 ? '' : 's'}`;
   await until(async () => (await tableEd.locator('.insp-count').first().innerText()).trim() === count, `the table to show ${count}`);
   await pause(300);
 }

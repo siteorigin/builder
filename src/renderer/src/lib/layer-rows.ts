@@ -353,7 +353,7 @@ export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, pat
           into.push(item);
           items.push(item);
           last = 'row';
-        } else label(`slot:${list}`, l.shown ? (l.ids.length ? l.label : `${l.label} · Empty`) : `${l.label} · Not in the design`);
+        } else label(`slot:${list}`, l.shown ? (l.ids.length ? l.label : `${l.label} (empty)`) : `${l.label} (not in the design)`);
       } else if ((parts.length > 0 || slotLists.length > 1) && l.label) label(`slot:${list}`, l.label);
       // Slot content hidden by a part of this component (a wrapper with no row of its own here), asked of the layers
       // above its first layer, so a first layer that also hides itself still finds the part.

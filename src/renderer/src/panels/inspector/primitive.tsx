@@ -150,7 +150,7 @@ export function PrimitiveInspector({
     <>
       <Header
         title={title}
-        kind={title.toLowerCase().startsWith(kind.name.toLowerCase()) ? 'Basic element' : `${kind.name} · basic element`}
+        kind={title.toLowerCase().startsWith(kind.name.toLowerCase()) ? 'Basic element' : `Basic ${kind.name.toLowerCase()} element`}
         tone={owner.kind === 'shell' || owner.kind === 'template' ? 'shared' : owner.kind === 'component' ? 'definition' : 'local'}
         icon={kind.icon}
         actions={
@@ -364,7 +364,7 @@ export function PrimitiveInspector({
               appearSummary(state, owner, node as ElementNode | ImageNode | TextNode)
           ]
             .filter(Boolean)
-            .join(' · ') || undefined
+            .join(', ') || undefined
         }
       >
         <Field label="Anchor ID" hint="Lets links jump straight to this element, as #services.">

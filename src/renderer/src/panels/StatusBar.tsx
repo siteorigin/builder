@@ -127,6 +127,7 @@ import { HeldStyle } from './StylePaste';
 import {
   Disclosure as Fold,
   DisclosureMark,
+  Facts,
   Modal,
   Spinner,
   claimDialogFocus,
@@ -755,7 +756,7 @@ type PlaceKind = 'page' | 'component' | 'entry';
 /**
  * The page, component or collection entry a diagnostic is about, when its message opens with that name ("About: …"):
  * such rows are listed under it. An entry is named either way its checks name it, “Title (Collection): …” or
- * “Collection: “Title”: …”, and headed “Title · Collection” (#2821), so a post's findings never read as the page's above.
+ * “Collection: “Title”: …”, and headed “Title (Collection)” (#2821), so a post's findings never read as the page's above.
  */
 function diagnosticPlace(state: ProjectState, d: Diagnostic): { kind: PlaceKind; id: string; name: string; rest: string } | null {
   const { kind, id } = d.owner ?? {};
@@ -767,7 +768,7 @@ function diagnosticPlace(state: ProjectState, d: Diagnostic): { kind: PlaceKind;
     const collection = found?.collection.settings?.name;
     if (typeof title !== 'string' || !title || typeof collection !== 'string' || !collection) return null;
     const left = rest(`${title} (${collection})`) ?? rest(`${collection}: “${title}”`);
-    return left ? { kind, id, name: `${title} · ${collection}`, rest: left } : null;
+    return left ? { kind, id, name: `${title} (${collection})`, rest: left } : null;
   }
   if (kind !== 'page' && kind !== 'component') return null;
   const name =
@@ -1341,16 +1342,14 @@ function PerformanceRow({ finding: f }: { finding: PerformanceFinding }) {
   );
 }
 
-/** A page's download by kind, as one line: "Scripts 120 KB · Styles 30 KB · …", the kinds over budget said so. */
-function pageBytes(p: PagePerformance, budgets: PerformanceStatus['report']['budgets']): string {
+/** A page's download by kind, one fact each for a line of Facts: "Scripts 120 KB", "Styles 30 KB", the kinds over budget said so. */
+function pageBytes(p: PagePerformance, budgets: PerformanceStatus['report']['budgets']): string[] {
   // Other files (a video, a document) only when the page downloads any.
   const kinds = [...BUDGETED_KINDS, 'html' as const, ...(p.totals.other ? (['other'] as const) : [])];
-  return kinds
-    .map(
-      (k) =>
-        `${KIND_NAMES[k]} ${bytesText(p.totals[k])}${k !== 'html' && k !== 'other' && p.totals[k] > budgets[k] ? ` (over ${bytesText(budgets[k])})` : ''}`
-    )
-    .join(' · ');
+  return kinds.map(
+    (k) =>
+      `${KIND_NAMES[k]} ${bytesText(p.totals[k])}${k !== 'html' && k !== 'other' && p.totals[k] > budgets[k] ? ` (over ${bytesText(budgets[k])})` : ''}`
+  );
 }
 
 /** One page of the report: its download by kind, and below it, its findings, largest files and fonts. */
@@ -1402,8 +1401,10 @@ function PerformancePage({ page: p, budgets }: { page: PagePerformance; budgets:
       <strong>{name}</strong>
       {!p.complete && ' (measured in part: some files were still arriving, or its pictures could not be read)'}
       <span className="health-hint">
-        {pageBytes(p, budgets)}
-        {warnings.length > 0 && ` · ${warnings.length === 1 ? '1 warning' : `${warnings.length} warnings`}`}
+        <Facts>
+          {pageBytes(p, budgets)}
+          {warnings.length > 0 && (warnings.length === 1 ? '1 warning' : `${warnings.length} warnings`)}
+        </Facts>
       </span>
     </HealthRow>
   );

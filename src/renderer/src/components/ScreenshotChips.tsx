@@ -97,7 +97,7 @@ function ScreenshotChip({ shot, n, onRemove }: { shot: ChatScreenshot; n: number
               <img src={url} alt={`${name}: ${caption}`} />
             </div>
             <p className="image-preview-meta">
-              {caption} · the region {shot.region.width} × {shot.region.height} px at {shot.region.x}, {shot.region.y} of the page
+              {caption}: the region {shot.region.width} × {shot.region.height} px at {shot.region.x}, {shot.region.y} of the page
             </p>
           </div>
         </Modal>

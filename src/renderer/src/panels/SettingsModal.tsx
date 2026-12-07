@@ -1312,7 +1312,7 @@ export function SettingsModal() {
   const frontierOption = (id: FrontierProvider) => {
     const p = providers.find((x) => x.id === id);
     const model = settings.ai.models[id]?.trim();
-    const label = `${p?.label ?? nameOf(id)} · ${p?.models.find((m) => m.id === model)?.label ?? model}`;
+    const label = `${p?.models.find((m) => m.id === model)?.label ?? model} (${p?.label ?? nameOf(id)})`;
     // Why routing can't use it now, in the words its row in Providers uses.
     const trouble = !p
       ? 'no key'
@@ -1375,7 +1375,7 @@ export function SettingsModal() {
     if (p.id === 'siteorigin') {
       const said = serviceStatus(p.serviceCheck);
       return {
-        text: p.serviceCheck ? said.title : 'Free · no key',
+        text: p.serviceCheck ? said.title : 'Free, no key needed',
         problem: said.tone === 'problem' && chosen === 'siteorigin',
         action: 'Edit'
       };

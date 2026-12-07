@@ -384,7 +384,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await files.waitFor();
     // A question that made a file reads as its answer, with the file offered under it.
     expect(await live.locator('.reply').count()).toBe(1);
-    expect(await files.getByRole('listitem').innerText()).toMatch(/seo\.csv\s+CSV · 2 KB/);
+    expect(await files.getByRole('listitem').innerText()).toMatch(/seo\.csv\s+CSV, 2 KB/);
     await live.getByRole('button', { name: 'Save seo.csv…' }).click();
     await expect.poll(() => page.evaluate('so.toasts()')).toContain('Saved “seo.csv”.');
     expect(await page.evaluate('so.calls("ai.saveGeneratedFile")')).toEqual([['c_r', 'gf_seo1', 'w']]);
@@ -392,7 +392,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await page.evaluate('so.madeFile(true)');
     await live.locator('.result-body').getByRole('button', { name: 'Save checklist.md…' }).waitFor();
     expect(await live.getByRole('list', { name: 'Files to save' }).getByRole('listitem').innerText()).toMatch(
-      /checklist\.md\s+Markdown · 620 bytes/
+      /checklist\.md\s+Markdown, 620 bytes/
     );
   });
 
@@ -826,7 +826,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       // Out of the box and onto its card, with Edit and Cancel; nothing is sent yet, and nothing is said to wait.
       expect(await page.evaluate<string>('so.draft()')).toBe('');
       expect(await card().innerText()).toContain('Now the footer');
-      expect(await card().locator('.queued-target').innerText()).toBe('Question · Home');
+      expect(await card().locator('.queued-target').innerText()).toBe('Question about Home');
       expect(await card().getByRole('button', { name: 'Edit' }).count()).toBe(1);
       expect(await card().getByRole('button', { name: 'Cancel' }).count()).toBe(1);
       expect(await card().getByRole('button', { name: 'Send now' }).count()).toBe(0);

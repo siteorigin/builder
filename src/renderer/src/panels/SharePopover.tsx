@@ -758,7 +758,7 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
               <Tooltip label={spanWords(left)}>
                 <strong>{formatSpan(left)}</strong>
               </Tooltip>{' '}
-              <span className="share-quiet">· {clockTime(live, live.expiresAt)}</span>
+              <span className="share-quiet">at {clockTime(live, live.expiresAt)}</span>
             </span>
           ) : (
             <span className="share-time-open">
@@ -1175,9 +1175,9 @@ function GuestRow({
     ) : !ai?.allowed ? (
       'AI off'
     ) : ai.turnLimit === null ? (
-      `AI on · ${ai.turnsUsed} used`
+      `AI on, ${ai.turnsUsed} used`
     ) : (
-      `AI on · ${ai.turnsUsed} of ${ai.turnLimit} used`
+      `AI on, ${ai.turnsUsed} of ${ai.turnLimit} used`
     );
   return (
     <li ref={rowRef} className={`live-row${joined ? ' joined' : ''}${expanded ? ' expanded' : ''}`} data-guest={guest.guestId}>
@@ -1187,7 +1187,11 @@ function GuestRow({
         </span>
         <span className="live-name">
           <strong>{guest.displayName}</strong>
-          {asked && asked !== guest.role && <span className="share-quiet live-left"> · Updating…</span>}
+          {asked && asked !== guest.role && (
+            <span className="share-quiet live-left">
+              <span className="sr-only">,</span> Updating…
+            </span>
+          )}
         </span>
         {/* While the session reconnects a role can't change: it is said as a fact in the role's column, not offered as a
             field that won't open. */}
@@ -1405,16 +1409,21 @@ function GuestWhere({
   const peer =
     livePeers({ live, livePresence, snapshot, remote: getState().remote, remotePresence: null }).find((p) => p.key === guest.guestId) ??
     null;
-  // Each fact is kept whole and the line breaks only between them, after a separator, never inside "AI off".
-  const line = (...parts: ReactNode[]) => (
-    <span className="live-where">
-      {parts.filter(Boolean).map((part, i) => (
-        <span key={i} className="live-part">
-          {part}
-        </span>
-      ))}
-    </span>
-  );
+  // Each fact is kept whole and the line breaks only between them, never inside "AI off". Space tells them apart, with a
+  // comma only a screen reader hears.
+  const line = (...parts: ReactNode[]) => {
+    const shown = parts.filter(Boolean);
+    return (
+      <span className="live-where">
+        {shown.map((part, i) => (
+          <span key={i} className="live-part">
+            {part}
+            {i < shown.length - 1 && <span className="sr-only">, </span>}
+          </span>
+        ))}
+      </span>
+    );
+  };
   const time = left && <span className="live-left">{left}</span>;
   if (!guest.connected)
     return line(

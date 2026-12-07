@@ -460,10 +460,10 @@ const roundIn = (n: number, pair: number) => {
 /** Column sizes as written: each share as fr. */
 export const sharesText = (shares: number[]) => shares.map((n) => `${n}fr`).join(' ');
 
-/** Column sizes as a person reads them: each column's part of the row, in whole percent ("60% · 40%"). */
+/** Column sizes as a person reads them: each column's part of the row, in whole percent ("60%, 40%"). */
 export function sharesPercent(shares: number[]): string {
   const total = sum(shares);
-  return total > 0 ? shares.map((n) => `${Math.round((n / total) * 100)}%`).join(' · ') : '';
+  return total > 0 ? shares.map((n) => `${Math.round((n / total) * 100)}%`).join(', ') : '';
 }
 
 /**

@@ -224,7 +224,7 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     });
     expect(turn?.unanswered).toBeUndefined();
     expect(msg.activities?.[0]?.label).toMatch(
-      /^SiteOrigin AI · .+ could not finish: its changes failed their checks\. Its changes were undone, and the request went to OpenAI · GPT-6\.2 Sol\.$/
+      /^.+ \(SiteOrigin AI\) could not finish: its changes failed their checks\. Its changes were undone, and the request went to GPT-6\.2 Sol \(OpenAI\)\.$/
     );
     expect((await env.orch.undoTurn(runId)).ok).toBe(true);
     expect(hero(env.session.state).props.heading).toBe(env.original);
@@ -336,7 +336,7 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     expect(env.top.requests).toHaveLength(0);
     expect(result).toMatchObject({
       status: 'failed',
-      summary: expect.stringMatching(/^Automatic routing no longer offers OpenAI · GPT-6\.2 Sol, so the request was not sent to it\./)
+      summary: expect.stringMatching(/^Automatic routing no longer offers GPT-6\.2 Sol \(OpenAI\), so the request was not sent to it\./)
     });
     // The project is given back.
     expect(await env.session.beginRun('run_after')).toBeNull();

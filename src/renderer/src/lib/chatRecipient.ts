@@ -43,7 +43,7 @@ export function nextRecipient(
   };
 }
 
-/** "OpenAI · GPT-6.2 Sol", or "Local model · server's model" when the server picks. */
+/** "GPT-6.2 Sol (OpenAI)", or "server's model (Local model)" when the server picks. */
 export function recipientText(r: Pick<NextRecipient, 'provider' | 'label' | 'localServer'>): string {
   return turnModelText(r);
 }

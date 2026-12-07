@@ -106,6 +106,7 @@ import { ComponentThumb, SavedComponentThumb } from '../components/ComponentThum
 import { useSavedLibrary } from '../lib/use-saved-library';
 import { axesOf } from '@shared/variants';
 import './InsertPanel.css';
+import { listOf } from '../lib/list-of';
 
 /**
  * A small wireframe of a section's layout, drawn with the same bars as the New project starters, so a
@@ -438,7 +439,7 @@ interface Item {
   preview?: { pack: string; file: string };
   /** A section shown in one of its variants: the option's name ("Dark"), and its axis ("Tone"). */
   variant?: { option: string; axis: string };
-  /** A section as the theme ships it, in Variants: the default options that have names of their own ("Soft background"). */
+  /** A section as the theme ships it, in Variants: the default options that have names of their own, as a list ("Left and Soft background"). */
   defaults?: string;
   icon?: string;
   code?: boolean;
@@ -771,7 +772,9 @@ export function LivePreview({
         <span className="insert-live-wait">
           {fallback}
           <span className="insert-peek-note">
-            {live.phase === 'loading' ? 'Loading preview' : `Layout sketch · ${label ? `${label} preview` : 'preview'} unavailable`}
+            {live.phase === 'loading'
+              ? 'Loading preview'
+              : `Layout sketch, since the ${label ? `${label} preview` : 'preview'} is unavailable`}
           </span>
         </span>
       )}
@@ -861,7 +864,7 @@ function LibraryPeek({
       </span>
       <span className="insert-peek-kind">
         {def.kind === 'code' ? <Code /> : <Component />}
-        <span>{lineage ? `${what} · ${lineage}` : what}</span>
+        <span>{lineage ? `${what}, ${afterComma(lineage)}` : what}</span>
       </span>
       {it.description && <span className="insert-peek-desc">{it.description}</span>}
       {usage && (
@@ -1004,6 +1007,8 @@ const ADDED_MS = 6000;
 
 /** A section's choice in Variants: its option, or the section as the theme ships it. */
 const optionLabel = (it: Item) => it.variant?.option ?? 'Theme default';
+/** A capitalised word as it reads after a comma ("Used once" becomes "used once"); an acronym ("CTA") keeps its case. */
+const afterComma = (t: string) => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
 /** The name an inserted item is called by in history and the confirmation: "Centered hero (Dark)". */
 const fullName = (it: Item) => (it.variant ? `${it.name} (${it.variant.option})` : it.name);
 
@@ -1257,13 +1262,19 @@ function editEverywhere(definitionId: string) {
   if (sel && sel.nodeId === first.nodeIds[0]) setState({ modal: { kind: 'edit-definition', ref: sel } });
 }
 
-/** The place part of a usage line: the place's name gives way before its "+N" does. */
-function InsertItemLocation({ text }: { text: string }) {
+/**
+ * The place part of a usage line: the place's name gives way before its "+N" does. After the line's words it follows a
+ * comma (`lead`); after a chip, which sets itself apart, a space.
+ */
+function InsertItemLocation({ text, lead = ', ' }: { text: string; lead?: string }) {
   if (!text) return null;
   const more = / \+\d+$/.exec(text)?.[0];
   return (
     <span className="at">
-      <span className="nm"> · {more ? text.slice(0, -more.length) : text}</span>
+      <span className="nm">
+        {lead}
+        {more ? text.slice(0, -more.length) : text}
+      </span>
       {more && <span className="more">{more}</span>}
     </span>
   );
@@ -1717,7 +1728,7 @@ export function InsertPanel() {
       .map(([, a]) => a.options[a.default]?.label)
       .filter((l): l is string => !!l && l.trim().toLowerCase() !== 'default');
     return [
-      options.length && named.length ? { ...base, defaults: named.join(' · '), hay: `${base.hay} ${named.join(' ')}`.toLowerCase() } : base,
+      options.length && named.length ? { ...base, defaults: listOf(named), hay: `${base.hay} ${named.join(' ')}`.toLowerCase() } : base,
       ...options
     ];
   });
@@ -2228,7 +2239,7 @@ export function InsertPanel() {
       const ids = [...p.nodeIds].sort((a, b) => order.indexOf(a) - order.indexOf(b));
       return ids.map((nodeId, i) => ({
         id: `${p.owner.kind}:${p.owner.id}:${nodeId}`,
-        label: tree ? `${label} · ${whereIn(st, p.owner, tree, nodeId)}` : label,
+        label: tree ? `${label}, ${whereIn(st, p.owner, tree, nodeId)}` : label,
         icon,
         hint: `${i + 1} of ${ids.length}`,
         onSelect: () => void showPlacement(def.id, p.owner, nodeId)
@@ -2471,7 +2482,7 @@ export function InsertPanel() {
     return bands;
   };
   // In search, where every theme's components are listed together, the site theme's are named by it too.
-  const groupLine = (it: Item) => (it.theme?.own && otherThemes.length ? `${it.group} · ${it.theme.name}` : it.group);
+  const groupLine = (it: Item) => (it.theme?.own && otherThemes.length ? `${it.group} from ${it.theme.name}` : it.group);
   const found = query
     ? results.length
       ? `${results.length} result${results.length === 1 ? '' : 's'} for ${q.trim()}`
@@ -2650,14 +2661,15 @@ export function InsertPanel() {
     if (it.variant) return `${it.variant.axis} option`;
     const u = it.usage;
     // Where it is used comes first; in Variants, the look it has by default; a theme copy says so once it has no place to name.
-    const after = u?.status === 'used' ? u.where : it.copyOf ? `Copy of ${it.copyOf}` : it.themeCopy ? 'Theme copy' : '';
+    const after = u?.status === 'used' ? u.where : it.copyOf ? `copy of ${it.copyOf}` : it.themeCopy ? 'theme copy' : '';
     return (
       <>
         <span className="insert-lib-kind" aria-hidden="true">
           {justAdded(it) ? <Check /> : it.code ? <Code /> : <Component />}
         </span>
         <span className="use">{u?.short ?? 'Not used'}</span>
-        <InsertItemLocation text={after} />
+        {/* Where it is used reads as the count's value, as the peek says it ("Used twice: Home +1"). */}
+        <InsertItemLocation lead={u?.status === 'used' ? ': ' : ', '} text={after} />
       </>
     );
   };
@@ -2814,7 +2826,12 @@ export function InsertPanel() {
     </span>
   );
   const savedWho = (it: Item) =>
-    [it.code ? 'saved code component' : 'saved component', it.saved?.from ? `from ${it.saved.from}` : ''].filter(Boolean).join(' ');
+    [
+      it.code ? 'saved code component' : it.saved?.role === 'element' ? 'saved element' : 'saved section',
+      it.saved?.from ? `from ${it.saved.from}` : ''
+    ]
+      .filter(Boolean)
+      .join(' ');
   const savedGroup = (
     <section className="insert-group" data-kind="saved" aria-labelledby={`${id}-saved`}>
       <h4 className="insert-head" id={`${id}-saved`}>
@@ -2854,9 +2871,10 @@ export function InsertPanel() {
                 {savedPic(it)}
                 <span className="txt">
                   <strong>{it.name}</strong>
-                  <small className="insert-lib-meta">
+                  {/* Said once, in words, by the line after it: the chip and the place are for the eye. */}
+                  <small className="insert-lib-meta" aria-hidden="true">
                     <span className="insert-lib-chip">{it.code ? 'Code' : it.saved?.role === 'element' ? 'Element' : 'Section'}</span>
-                    <InsertItemLocation text={it.saved?.from ? `From ${it.saved.from}` : ''} />
+                    <InsertItemLocation lead=" " text={it.saved?.from ? `From ${it.saved.from}` : ''} />
                   </small>
                   <span className="sr-only">, {savedWho(it)}</span>
                 </span>
@@ -2957,7 +2975,7 @@ export function InsertPanel() {
         <label className="insert-theme">
           <span>Sections from</span>
           <select className="select sm" value={view} onChange={(e) => setThemeView({ view: e.target.value, for: themeScope })}>
-            <option value={SITE_VIEW}>Site theme · {offered.find((p) => p.id === st.site.themeId)?.name ?? st.site.themeId}</option>
+            <option value={SITE_VIEW}>{offered.find((p) => p.id === st.site.themeId)?.name ?? st.site.themeId} (site theme)</option>
             <option value={ALL_VIEW}>All themes</option>
             {otherThemes.map((p) => (
               <option key={p.id} value={p.id}>
@@ -3060,7 +3078,7 @@ export function InsertPanel() {
                 <Tooltip
                   side="right"
                   key={it.key}
-                  label={peekable(it.kind) ? undefined : it.variant ? `${it.name} · ${optionLabel(it)}` : it.name}
+                  label={peekable(it.kind) ? undefined : it.variant ? `${it.name} (${optionLabel(it)})` : it.name}
                   clipped
                   state={refusalOf(it) ?? (!fromTheme(it) && it.description ? it.description : undefined)}
                 >
@@ -3110,36 +3128,51 @@ export function InsertPanel() {
                       iconFor(it)
                     )}
                     <span className="txt">
-                      <strong>{(fromTheme(it) && showVariants) || it.variant ? `${it.name} · ${optionLabel(it)}` : it.name}</strong>
+                      <strong>{(fromTheme(it) && showVariants) || it.variant ? `${it.name} (${optionLabel(it)})` : it.name}</strong>
                       <small>
+                        {/* Read after the name with a pause, never run into it. */}
+                        <span className="sr-only">, </span>
                         {fromTheme(it) ? (
                           it.variant ? (
-                            `${groupLine(it)} · ${it.variant.axis}`
+                            `${groupLine(it)}, ${afterComma(it.variant.axis)} option`
                           ) : showVariants && it.defaults ? (
-                            `${groupLine(it)} · ${it.defaults}`
+                            `${groupLine(it)}, defaults to ${it.defaults}`
                           ) : (
                             groupLine(it)
                           )
                         ) : it.kind === 'element' ? (
                           'Basic element'
                         ) : it.kind === 'saved' ? (
-                          [SAVED_GROUP, it.code ? 'Code' : '', it.saved?.from ? `From ${it.saved.from}` : ''].filter(Boolean).join(' · ')
+                          // What it is and where it was saved from, in words, as its browse card says it.
+                          `S${savedWho(it).slice(1)}`
                         ) : (
                           <span className="insert-lib-meta">
                             <span className="use">
-                              {[it.code ? 'Code' : '', it.variant ? `${it.variant.axis} option` : (it.usage?.short ?? '')]
+                              {[
+                                it.code ? 'Code' : '',
+                                // A component of the site's own that is placed nowhere says so, as its browse card does.
+                                it.variant
+                                  ? `${it.variant.axis} option`
+                                  : (it.usage?.short ??
+                                    (it.kind === 'component' && !it.code && !it.themeCopy && !it.copyOf ? 'Not used' : ''))
+                              ]
                                 .filter(Boolean)
-                                .join(' · ')}
+                                .map((t, i) => (i ? afterComma(t) : t))
+                                .join(', ')}
                             </span>
+                            {/* After what it is and how it is used, a comma; alone on the line, it starts it. */}
                             {!it.variant && (
                               <InsertItemLocation
+                                lead={it.usage?.status === 'used' ? ': ' : it.code || it.usage?.short ? ', ' : ''}
                                 text={
                                   it.usage?.status === 'used'
                                     ? it.usage.where
                                     : it.themeCopy
-                                      ? 'Theme copy'
+                                      ? it.code || it.usage?.short
+                                        ? 'theme copy'
+                                        : 'Theme copy'
                                       : it.copyOf
-                                        ? `Copy of ${it.copyOf}`
+                                        ? `${it.code || it.usage?.short ? 'copy' : 'Copy'} of ${it.copyOf}`
                                         : ''
                                 }
                               />
@@ -3148,7 +3181,8 @@ export function InsertPanel() {
                         )}
                       </small>
                       {it.kind === 'component' && <span className="sr-only">, {libraryWho(it)}. Shift F10 to manage it</span>}
-                      {it.kind === 'saved' && <span className="sr-only">, {savedWho(it)}. Shift F10 to manage it</span>}
+                      {/* Its subtitle already says where it was saved from. */}
+                      {it.kind === 'saved' && <span className="sr-only">. Shift F10 to manage it</span>}
                     </span>
                     {description(it)}
                   </div>
@@ -3258,7 +3292,7 @@ export function InsertPanel() {
           it={peekItem}
           anchor={peek.rect}
           panel={panelRect}
-          option={showVariants || peekItem.variant ? `${optionLabel(peekItem)}${peekItem.defaults ? ` · ${peekItem.defaults}` : ''}` : null}
+          option={showVariants || peekItem.variant ? `${optionLabel(peekItem)}${peekItem.defaults ? `: ${peekItem.defaults}` : ''}` : null}
           map={refusalOf(peekItem) || wrapped(planOf(peekItem)) ? null : neighboursAt(st, planOf(peekItem).at)}
           placement={wrappedPlacement(peekItem)}
           refused={refusalOf(peekItem)}

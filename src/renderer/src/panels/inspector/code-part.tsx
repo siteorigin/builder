@@ -193,9 +193,9 @@ export function CodePartInspector({
             </Tooltip>
             {listSchema && (canStyleItem || !itemId) ? (
               <>
-                {' '}
+                ,{' '}
                 <span className="insp-kind-pos">
-                  · {canStyleItem ? `${itemLabel} ${itemIndex + 1} of ${n}` : n === 1 ? `the one ${itemLabel}` : `every ${itemLabel}`}
+                  {canStyleItem ? `${itemLabel} ${itemIndex + 1} of ${n}` : n === 1 ? `the one ${itemLabel}` : `every ${itemLabel}`}
                 </span>
               </>
             ) : null}
@@ -279,7 +279,7 @@ export function CodePartInspector({
         scope={
           [listSchema ? styleReach.charAt(0).toUpperCase() + styleReach.slice(1) : '', overrides ? changes(overrides) : '']
             .filter(Boolean)
-            .join(' · ') || undefined
+            .join(', ') || undefined
         }
       >
         {allowed !== null && canStyleItem && (

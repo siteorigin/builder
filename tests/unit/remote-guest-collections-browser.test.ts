@@ -147,7 +147,7 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
     await load(role);
     expect(await rows()).toEqual(['News', 'Quotes', 'Team']);
     expect(await buttons()).toEqual(['View index of News']);
-    expect(await page.locator('.pages-collection-route', { hasText: 'Lists only' }).count()).toBe(1);
+    expect(await page.locator('.pages-collection-route', { hasText: 'lists only' }).count()).toBe(1);
     expect(await page.locator('.pages-collections').getByText(NOTE).count()).toBe(1);
     expect(await page.locator('.pages-collections :is(input, select, textarea)').count()).toBe(0);
   });

@@ -40,6 +40,7 @@ import {
   renameStateOp,
   stateUseWords
 } from '@shared/ui-state';
+import { listOf } from '../lib/list-of';
 
 /** The longest labels the operations take: a state's, and one option's. */
 const LABEL_MAX = 80;
@@ -141,7 +142,7 @@ function StateGroup({ def, name }: { def: ComponentDefinition; name: string }) {
               <Disclosure
                 className="contract-uses"
                 summaryId={`${id}-uses`}
-                summary={`Used by ${uses.length} elements · ${KIND_WORDS[s.type]}`}
+                summary={`${KIND_WORDS[s.type]}, used by ${uses.length} elements`}
               >
                 <ul className="contract-meta">
                   {uses.map((u) => (
@@ -151,7 +152,7 @@ function StateGroup({ def, name }: { def: ComponentDefinition; name: string }) {
               </Disclosure>
             ) : (
               <span className="contract-meta" id={`${id}-uses`}>
-                {KIND_WORDS[s.type]} · {uses.length ? `used by ${uses.join(', ')}` : 'not used yet'}
+                {KIND_WORDS[s.type]}, {uses.length ? `used by ${listOf(uses)}` : 'not used yet'}
               </span>
             )}
             {uses.length > 0 && (

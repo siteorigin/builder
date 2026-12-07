@@ -2,7 +2,7 @@ import { Fragment, useId, useState, type KeyboardEvent, type ReactNode } from 'r
 import { ArrowRight, ImagePlus, TriangleAlert } from 'lucide-react';
 import type { ImportReviewRow } from '@shared/api';
 import { getState, setState } from '../store';
-import { Disclosure, Modal } from '../components/ui';
+import { Disclosure, Facts, Modal } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { settleImportReview } from '../lib/import-review';
 import { fromFolders } from '../lib/import-folder';
@@ -16,14 +16,13 @@ const fileSize = (b: number) =>
     : b >= 1024
       ? `${Math.round(b / 1024)} KB`
       : `${b} ${b === 1 ? 'byte' : 'bytes'}`;
-/** "HEIC · 3,024 × 4,032 · 2.1 MB" */
+/** "HEIC", "3,024 × 4,032", "2.1 MB": shown as a line of facts, since the sizes hold commas of their own. */
 const describe = (r: ImportReviewRow) =>
   // A file that can't be added and could not be read as a picture is not named by the format its name claims.
-  [r.action === 'refuse' && !r.width ? '' : r.format, size(r.width, r.height), r.format || r.bytes ? fileSize(r.bytes) : '']
-    .filter(Boolean)
-    .join(' · ');
-/** "JPEG · 1,920 × 2,560", or the most it can be when the photo's size could not be read. */
-const describeCopy = (c: NonNullable<ImportReviewRow['copy']>) => `${c.format} · ${c.width ? size(c.width, c.height) : 'up to 2,560 px'}`;
+  [r.action === 'refuse' && !r.width ? '' : r.format, size(r.width, r.height), r.format || r.bytes ? fileSize(r.bytes) : ''].filter(Boolean);
+/** "JPEG at 1,920 × 2,560", or the most it can be when the photo's size could not be read ("JPEG up to 2,560 px"). */
+const describeCopy = (c: NonNullable<ImportReviewRow['copy']>) =>
+  `${c.format} ${c.width ? `at ${size(c.width, c.height)}` : 'up to 2,560 px'}`;
 const count = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 /** Enter toggles a checkbox once per press, as Space does natively: both keys work on every choice in these reviews. */
@@ -182,7 +181,7 @@ function Row({ r, folder, copy, onCopy }: { r: ImportReviewRow; folder: string; 
       <div className="import-review-name">
         <b id={`${id}-name`}>{r.name}</b>
         <span className="muted" id={`${id}-facts`}>
-          {describe(r)}
+          <Facts>{describe(r)}</Facts>
         </span>
         {/* Only where another file has the same name: its folder tells them apart. */}
         {folder && (
@@ -341,7 +340,7 @@ export function ImportReviewModal({ id, rows }: { id: number; rows: ImportReview
             // What comes in, and in what form.
             ['Added to Assets', adding ? count(adding, 'file', 'files') : 'Nothing'],
             // Kept while there are photos to change, so the rows below never move under the pointer.
-            changed.length > 0 && ['Changed on the way in', changes.length ? changes.join(' · ') : 'None'],
+            changed.length > 0 && ['Changed on the way in', changes.length ? changes.join(' and ') : 'None'],
             // Only beside what changes: alone, it would say again what Added to Assets says.
             adding > 0 &&
               changed.length > 0 &&

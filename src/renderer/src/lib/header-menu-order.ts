@@ -41,9 +41,11 @@ export async function setHeaderMenuOrder(mode: HeaderMenuOrder): Promise<boolean
       body: 'Its links to pages move into the same order as Pages now, and move with the pages from then on.',
       confirmLabel: 'Follow page order',
       cancelLabel: 'Keep own order',
+      compare: [
+        { label: 'Current order', items: preview.before },
+        { label: 'New order', items: preview.after }
+      ],
       details: [
-        { kind: 'note', text: `Now: ${preview.before.join(' · ')}` },
-        { kind: 'note', text: `After: ${preview.after.join(' · ')}` },
         { kind: 'keep', text: 'Other links stay where they are, and each submenu stays whole.' },
         { kind: 'undo', text: 'You can undo this.' }
       ]

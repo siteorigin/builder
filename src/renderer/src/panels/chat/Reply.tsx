@@ -53,13 +53,7 @@ export function Reply({
       </span>
       <span className="reply-label">
         <span className="reply-outcome-label">{head.label}</span>
-        {steps.length > 0 && (
-          <>
-            <span aria-hidden="true"> · </span>
-            <span className="sr-only">, </span>
-            {steps.length} {steps.length === 1 ? 'step' : 'steps'}
-          </>
-        )}
+        {steps.length > 0 && `, ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`}
       </span>
     </>
   );

@@ -7,9 +7,9 @@ type Entry = HistoryInfo['entries'][number];
 const q = (v: string) => `“${v}”`;
 const changes = (n: number) => `${n} change${n === 1 ? '' : 's'}`;
 
-/** One change as the review lists it: where, what, and the value it had and was given when there is one. */
+/** One change as the review lists it: what, where ("Link in Header"), and the value it had and was given when there is one. */
 export function stepChangeText(c: StepChange): string {
-  const what = `${c.owner} · ${c.property}`;
+  const what = `${c.property} in ${c.owner}`;
   if (c.before !== undefined && c.after !== undefined) return `${what}: ${q(c.before)} → ${q(c.after)}`;
   if (c.change === 'added') return c.after !== undefined ? `${what}: added ${q(c.after)}` : `${what}: added`;
   if (c.change === 'removed') return c.before !== undefined ? `${what}: removed ${q(c.before)}` : `${what}: removed`;

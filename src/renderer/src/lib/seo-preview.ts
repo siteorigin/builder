@@ -253,7 +253,9 @@ export function lengthMeter(kind: 'title' | 'description', preview: DocumentPrev
   const chars = length.chars;
   const range = kind === 'title' ? SEO_TITLE_RANGE : SEO_DESCRIPTION_RANGE;
   const own = preview.own[kind];
-  const from = own ? '' : 'Default · ';
+  // The verdict leads and the count follows in brackets, so the count never reads as where a cut falls. A default says
+  // so first, as a labelled value: "Default: fits in results (27 characters)".
+  const label = (text: string) => (own ? text : `Default: ${text.charAt(0).toLowerCase()}${text.slice(1)}`);
   const desktop = preview.serp.desktop[kind];
   const fill = desktop.max > 0 ? Math.min(1, desktop.width / desktop.max) : 1;
   if (!chars)
@@ -261,21 +263,22 @@ export function lengthMeter(kind: 'title' | 'description', preview: DocumentPrev
       chars,
       fill: 0,
       tone: 'none',
-      label: kind === 'title' ? 'No title · results show the address' : 'No description · search engines pick words',
+      label: kind === 'title' ? 'No title: results show the address' : 'No description: search engines pick words',
       cutOn: []
     };
   const cutOn = (['desktop', 'mobile'] as const).filter((d) => preview.serp[d][kind].cut);
   const count = `${chars} character${chars === 1 ? '' : 's'}`;
   if (cutOn.length) {
-    const where = cutOn.length === 2 ? 'too long' : cutOn[0] === 'desktop' ? 'cut on desktop' : 'cut on phones';
-    return { chars, fill, tone: 'cut', label: `${from}${count} · ${where}`, cutOn };
+    // Named as the preview's own switch names them (Computer, Phone).
+    const where = cutOn.length === 2 ? 'Too long for results' : cutOn[0] === 'desktop' ? 'May be cut on computers' : 'May be cut on phones';
+    return { chars, fill, tone: 'cut', label: label(`${where} (${count})`), cutOn };
   }
   if (lengthStatus(range, length) === 'short') {
     // The range in this text's own characters: a Japanese title's is 8–30, as each character takes the room of two.
     const aim = rangeFor(range, length);
-    return { chars, fill, tone: 'short', label: `${from}${count} · aim for ${aim.min}–${aim.max}`, cutOn };
+    return { chars, fill, tone: 'short', label: label(`Short (${count}, aim for ${aim.min}–${aim.max})`), cutOn };
   }
-  return { chars, fill, tone: 'good', label: `${from}${count} · fits everywhere`, cutOn };
+  return { chars, fill, tone: 'good', label: label(`Fits in results (${count})`), cutOn };
 }
 
 /** One line of where a document is published, and what is said of it. */

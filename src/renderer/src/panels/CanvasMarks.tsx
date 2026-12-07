@@ -190,7 +190,7 @@ export function PeerMarks({
                 data-peer={m.peer}
               >
                 {edge ? ARROWS[edge] : ''}
-                {m.kind === 'edit' ? `${m.who} edited` : m.editing ? `${m.who} · editing` : m.who}
+                {m.kind === 'edit' ? `${m.who} edited` : m.editing ? `${m.who} is editing` : m.who}
               </span>
             ))}
           </span>

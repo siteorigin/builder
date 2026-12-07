@@ -70,10 +70,10 @@ export const ENTRANCE_SOURCE_WORDS: Record<EntranceSource, string> = {
   site: 'from Site styles'
 };
 
-/** An entrance and its source ("Lift · from Site styles"); "None" when nothing chooses one. */
+/** An entrance and its source ("Lift, from Site styles"); "None" when nothing chooses one. */
 export function entranceWords({ preset, source }: EntranceResolution): string {
   const what = preset ? APPEAR_LABELS[preset] : 'None';
-  return source ? `${what} · ${ENTRANCE_SOURCE_WORDS[source]}` : what;
+  return source ? `${what}, ${ENTRANCE_SOURCE_WORDS[source]}` : what;
 }
 
 /**
@@ -144,7 +144,7 @@ function EntranceOptions({
   const shownDelay = delay ?? design.delay ?? 0;
   const said = [showFrom ? APPEAR_FROM_LABELS[shownFrom] : '', showDelay && shownDelay ? `waits ${APPEAR_DELAY_LABELS[shownDelay]}` : '']
     .filter(Boolean)
-    .join(' · ');
+    .join(', ');
   return (
     <Disclosure
       className="insp-entrance-more"

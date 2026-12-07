@@ -236,7 +236,7 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
 
   it('spreads cells pasted into a cell over the table, after showing where they go, in one step (#4127)', async () => {
     const { page, errors } = await open();
-    await page.getByRole('button', { name: 'Soup · £5', exact: true }).click();
+    await page.getByRole('button', { name: 'Soup, £5', exact: true }).click();
     await pasteInto(page, 'col_price', '£6\tNew\r\n£8\tLarge\r\n');
     const dialog = page.getByRole('dialog', { name: 'Paste cells into Table' });
     await dialog.waitFor();
@@ -277,7 +277,7 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
 
   it('puts a single pasted value in the cell as before, and a block there only when asked', async () => {
     const { page, errors } = await open();
-    await page.getByRole('button', { name: 'Soup · £5', exact: true }).click();
+    await page.getByRole('button', { name: 'Soup, £5', exact: true }).click();
     // A value with no line break is left to the browser, as it always was; one a spreadsheet ends with a line break
     // goes in on one line, as it always did.
     expect(await pasteInto(page, 'col_dish', 'Broth')).toBe(false);
@@ -297,7 +297,7 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
 
   it('says why a pasted block can’t go in, with nothing changed', async () => {
     const { page, errors } = await open();
-    await page.getByRole('button', { name: 'Soup · £5', exact: true }).click();
+    await page.getByRole('button', { name: 'Soup, £5', exact: true }).click();
     await pasteInto(page, 'col_dish', Array.from({ length: 13 }, (_, i) => `c${i}`).join('\t'));
     const dialog = page.getByRole('dialog', { name: 'Paste cells into Table' });
     expect(await dialog.getByTestId('table-paste-problem').textContent()).toContain('at most 12 columns');
@@ -313,18 +313,18 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
   it('duplicates the open row below itself and opens the copy', async () => {
     const { page, errors } = await open();
     await shot(page, 'editor');
-    await page.getByRole('button', { name: 'Soup · £5', exact: true }).click();
+    await page.getByRole('button', { name: 'Soup, £5', exact: true }).click();
     await shot(page, 'open-row');
     // Move up, Move down, Duplicate row and Remove row share one height (#3389).
     expect(await controlHeights(page.locator('.table-row-tools'))).toEqual([26, 26, 26, 26]);
     // A column's name, alignment, moves and Remove do too.
     expect(await controlHeights(page.locator('.table-col').first())).toEqual([26, 26, 26, 26, 26]);
-    await page.getByRole('button', { name: 'Duplicate row Soup · £5' }).click();
+    await page.getByRole('button', { name: 'Duplicate row Soup, £5' }).click();
     await expect.poll(() => page.locator('.table-grid-row').count()).toBe(2);
     await expect.poll(() => openAt(page)).toBe(1);
     await expect.poll(() => focused(page)).toBe('col_dish Soup');
     expect(await steps(page)).toEqual([{ action: 'duplicateRow', rowId: 'row_soup' }]);
-    expect(await said(page)).toContain('Row Soup · £5 duplicated');
+    expect(await said(page)).toContain('Row Soup, £5 duplicated');
     expect(errors).toEqual([]);
   });
 });

@@ -2462,7 +2462,7 @@ export const INTERACTIONS: Interaction[] = [
     start: 'Blank site with project components, Insert › Your components',
     routes: [
       'item:Insert:Rename',
-      'item:Insert:* · *',
+      'item:Insert:*, *',
       'item:Insert:Delete component',
       'item:Insert:Delete component…',
       'panel:Insert › Your components',

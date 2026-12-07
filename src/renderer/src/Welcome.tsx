@@ -601,7 +601,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
         className={`recent-item${r.missing ? ' missing' : ''}${isLatest ? ' latest' : ''}${icon ? ' has-icon' : ''}${enterTarget ? ' enter-target' : ''}`}
       >
         {/* A missing project's card finds it: the picker opens, and the same project found elsewhere takes over this entry (#217). */}
-        <Tooltip label={r.name} state={r.description ? `${r.description} · ${r.dir}` : r.dir} side="top">
+        <Tooltip label={r.name} state={r.description ? `${r.description}, in ${r.dir}` : r.dir} side="top">
           <button
             className="recent-card"
             data-dir={r.dir}

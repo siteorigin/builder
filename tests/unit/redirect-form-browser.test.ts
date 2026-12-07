@@ -162,7 +162,7 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     const row = page.locator('[data-from="/old-studio/"]');
     await row.waitFor();
     expect(await row.locator('.so-redirect-main').innerText()).toMatch(
-      /About \/about\/\s+Added by you · Permanent \(301\)\s+Draft “Studio rewrite” takes it over once published$/
+      /About \/about\/\s+Added by you, permanent \(301\)\s+Draft “Studio rewrite” takes it over once published$/
     );
   });
 
@@ -194,7 +194,7 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     await show(state);
     const text = (from: string) => page.locator(`[data-from="${from}"] .so-redirect-main`).innerText();
     expect(await text('/category/internal/')).toMatch(
-      /Added by you · Permanent \(301\) · not exported until a post is published in \/blog\/category\/internal\/$/
+      /Not exported until a post is published in \/blog\/category\/internal\/\s+Added by you, permanent \(301\)$/
     );
     expect(await text('/category/gone/')).not.toMatch(/not exported until/);
     await show(applyOperations(state, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_soon', draft: false }]).state);
@@ -230,7 +230,8 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
       w.after = s;
       w.take();
     }, state);
-    expect(await page.locator('[data-from="/latest/"] .so-redirect-meta').first().innerText()).toBe('Added by you Temporary (302)');
+    // Its words as read: the comma before the badge is for screen readers only.
+    expect(await page.locator('[data-from="/latest/"] .so-redirect-meta').first().textContent()).toBe('Added by you, Temporary (302)');
     await page.getByRole('button', { name: 'Edit the redirect from /latest/' }).click();
     expect(await page.getByRole('radio', { name: 'Temporary (302)' }).isChecked()).toBe(true);
     await page.getByRole('button', { name: 'Save' }).click();

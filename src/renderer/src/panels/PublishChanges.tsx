@@ -205,9 +205,9 @@ export function PublishControls({
               {!compact && (
                 <small>
                   {status.state === 'changes' && checkFailed
-                    ? `Check failed · ${status.host}`
+                    ? `Check failed on ${status.host}`
                     : status.publishedAt
-                      ? `${publishedWhen(status.publishedAt)} · ${status.host}`
+                      ? `${publishedWhen(status.publishedAt)} on ${status.host}`
                       : status.host}
                 </small>
               )}
@@ -579,7 +579,7 @@ function PublishPopover({
           <div className="publish-popover-outcome">
             <span className="publish-popover-when-row">
               <span className="share-quiet publish-popover-when">
-                {liveAt ? `Published ${liveAt} · ${host || live.host}` : host || live.host}
+                {liveAt ? `Published ${liveAt} on ${host || live.host}` : host || live.host}
               </span>
               {(live.unverified ||
                 live.upToDate ||
@@ -674,7 +674,7 @@ function PublishPopover({
           <div className="publish-popover-outcome" data-testid="publish-popover-site">
             <span className="publish-popover-when-row">
               <span className="share-quiet publish-popover-when">
-                {siteAt ? `Last published ${siteAt} · ${site.host}` : `Publishes to ${site.site} on ${site.host}`}
+                {siteAt ? `Last published to ${site.host} ${siteAt}` : `Publishes to ${site.site} on ${site.host}`}
               </span>
               {/* Up to date, there is nothing to send: publishing again is still a click away, quietly. */}
               {site.state === 'live' && !lookFirst && (

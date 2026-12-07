@@ -236,7 +236,7 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
   it('shows the host’s preview in the visitor’s mode, follows the viewer’s navigation and loads it again on each change', async () => {
     await open();
     expect(await page.getByRole('heading', { name: 'Harbour Lane Studio', level: 1 }).count()).toBe(1);
-    expect(await page.textContent('.remote-viewer-bar .remote-pill')).toMatch(/^Viewer · /);
+    expect(await page.textContent('.remote-viewer-bar .remote-pill')).toMatch(/^Viewer, /);
     expect(await page.getByRole('button', { name: 'Leave session' }).count()).toBe(1);
     // A viewer has no project on its way.
     expect(await page.locator('.remote-viewer-banner').count()).toBe(0);
@@ -444,7 +444,7 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
 
   it('lists the notes with where each is, and leaves one on the page the preview shows', async () => {
     await open();
-    await expect.poll(() => noteTexts(page.locator('.remote-viewer-note-list').first())).toEqual([['Swap this hero photo', 'Ann · Home']]);
+    await expect.poll(() => noteTexts(page.locator('.remote-viewer-note-list').first())).toEqual([['Swap this hero photo', 'Ann, Home']]);
     expect(await page.textContent('.remote-viewer-done summary')).toBe('Resolved (1)');
     await expect.poll(() => page.locator('.remote-viewer-note-form label').textContent()).toBe('Leave a note on this page (/)');
     const send = page.getByRole('button', { name: 'Send note' });
@@ -469,7 +469,7 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
     );
     await expect
       .poll(() => noteTexts(page.locator('.remote-viewer-note-list')))
-      .toEqual([['Swap the hero photo for the kiln', 'Ann · Home']]);
+      .toEqual([['Swap the hero photo for the kiln', 'Ann, Home']]);
     expect(await page.locator('.remote-viewer-note-form').count()).toBe(0);
     expect(await page.textContent('.remote-viewer-notes')).toContain('The host has turned off notes from guests.');
   });

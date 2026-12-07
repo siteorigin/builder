@@ -94,12 +94,12 @@ await chooseImport({ dialog: 'open', selection: 'file', paths: [join(wp, 'export
 await modal.getByRole('heading', { name: 'Import 3 posts and 1 page' }).waitFor({ timeout: 30000 });
 const summary = await modal.locator('.import-summary').innerText();
 for (const fact of [
-  /Posts\s+2 published\s·\s1 draft/,
-  /Pictures\s+3 found\s·\s1 missing/,
+  /Posts\s+2 published and 1 draft/,
+  /Pictures\s+3 found, 1 missing/,
   /Into\s+Posts, a new collection at \/blog\//,
   /From\s+export\.xml \(https:\/\/riverside\.example\)/,
-  /Old addresses\s+6 keep working\s·\s1 can’t/,
-  /Categories: News, Workshops\s·\sTag: Bread/,
+  /Old addresses\s+6 keep working, 1 can’t/,
+  /Categories: News, Workshops\s+Tag: Bread/,
   /Pages\s+1 published/
 ])
   assert.match(summary, fact, summary);
@@ -113,7 +113,7 @@ const winterRow = await modal.getByTestId('post-import-row').first().innerText()
 assert.match(winterRow, /was \/2019\/03\/winter-workshop\//, winterRow);
 assert.match(winterRow, /Removed a script\./, winterRow);
 assert.match(winterRow, /Left out an embedded frame or player \(https:\/\/ads\.example\/banner\)\./, winterRow);
-assert.match(await modal.locator('.post-import-missing').innerText(), /1 picture will be left out[^]*Summer plans · missing\.jpg/);
+assert.match(await modal.locator('.post-import-missing').innerText(), /1 picture will be left out[^]*missing\.jpg in Summer plans/);
 await modal.getByRole('button', { name: 'Cancel' }).click();
 await modal.waitFor({ state: 'detached' });
 assert.equal((await snapshot()).revision, before, 'a cancelled review changes nothing');

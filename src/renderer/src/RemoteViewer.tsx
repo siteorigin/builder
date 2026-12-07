@@ -409,7 +409,7 @@ function NoteItem({ note, place }: { note: LiveNote; place: string | null }) {
       <p>{note.text}</p>
       <span className="muted">
         {note.authorName}
-        {place ? ` · ${place}` : ''}
+        {place ? `, ${place}` : ''}
       </span>
     </li>
   );

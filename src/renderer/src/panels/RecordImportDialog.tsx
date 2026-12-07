@@ -257,7 +257,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
         ([group, names]) =>
           `${group}: ${names.slice(0, TERMS_SHOWN).join(', ')}${names.length > TERMS_SHOWN ? ` and ${(names.length - TERMS_SHOWN).toLocaleString()} more` : ''}`
       )
-      .join(' · ');
+      .join('; ');
   })();
   // Only updating meets these problems: skipping the entries already here is the other way past them, said as one.
   const skipBy =
@@ -480,7 +480,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
                 return (
                   <li key={r.row}>
                     {title}
-                    {status && <span className="muted">{` · ${status}`}</span>}
+                    {status && <span className="muted">{`, ${status}`}</span>}
                   </li>
                 );
               })}
@@ -586,7 +586,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
                       )}
                       {changing.length > 0 && (
                         <span data-testid="record-import-status-changes" className="import-summary-replaced">
-                          {` · ${changing.join(' and ')}`}
+                          {`, ${changing.join(' and ')}`}
                         </span>
                       )}
                       {plan.updates > 0 && plan.unchanged > 0 && `; ${unchangedText(plan.unchanged)}`}
@@ -624,7 +624,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
           ],
           [
             // Where from.
-            ['From', `${table.name} · ${rows}`]
+            ['From', `${table.name} (${rows})`]
           ]
         )}
       >

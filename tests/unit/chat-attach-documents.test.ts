@@ -112,7 +112,7 @@ describe('documents in the composer (#1924)', () => {
     const html = render({}, [], [terms]);
     expect(html).toContain('aria-label="Text files in your next message"');
     expect(html).toMatch(/class="image-chip document-chip text-file-chip removable" data-file-id="tf_terms01"/);
-    expect(html).toMatch(/class="image-chip-id">Markdown · 28 bytes</);
+    expect(html).toMatch(/class="image-chip-id">Markdown, 28 bytes</);
     expect(html).toContain('aria-label="Remove terms.md from the message"');
     const sent = render(
       {},

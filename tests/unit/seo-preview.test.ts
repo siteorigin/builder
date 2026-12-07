@@ -167,7 +167,7 @@ describe('lengthMeter', () => {
     const p = preview(state, POST);
     const title = lengthMeter('title', p);
     expect(title).toMatchObject({ tone: 'good', cutOn: [], chars: 'Spring pottery classes · Riverside Studio'.length });
-    expect(title.label).toBe(`Default · ${title.chars} characters · fits everywhere`);
+    expect(title.label).toBe(`Default: fits in results (${title.chars} characters)`);
     expect(title.fill).toBeGreaterThan(0);
     expect(title.fill).toBeLessThan(1);
     expect(title.fill).toBeCloseTo(p.serp.desktop.title.width / 600, 5);
@@ -177,11 +177,11 @@ describe('lengthMeter', () => {
     const { state } = seoSite();
     const excerpt = state.collections.posts.entries.en_spring.excerpt!;
     const own = preview(withTypedSeo(state, POST, { description: 'Six weeks at the wheel, with every glaze.' }), POST);
-    expect(lengthMeter('description', own).label).toBe('41 characters · aim for 50–160');
-    expect(lengthMeter('description', preview(state, POST)).label).toMatch(new RegExp(`^Default · ${excerpt.length} characters · `));
+    expect(lengthMeter('description', own).label).toBe('Short (41 characters, aim for 50–160)');
+    expect(lengthMeter('description', preview(state, POST)).label).toMatch(new RegExp(`^Default: .+ \\(${excerpt.length} characters`));
     const noExcerpt = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: null });
     expect(lengthMeter('description', preview(noExcerpt, POST)).label).toMatch(
-      new RegExp(`^Default · ${state.site.description.length} characters · `)
+      new RegExp(`^Default: .+ \\(${state.site.description.length} characters`)
     );
   });
 
@@ -194,21 +194,21 @@ describe('lengthMeter', () => {
     const t = lengthMeter('title', long);
     expect(t.tone).toBe('cut');
     expect(t.cutOn).toEqual(['desktop', 'mobile']);
-    expect(t.label).toMatch(/ · too long$/);
+    expect(t.label).toMatch(/^(Default: t|T)oo long for results \(\d+ characters\)$/);
     expect(t.fill).toBe(1);
     // Wide enough for a computer’s two lines but past a phone’s.
     const description =
       'Spring wheel classes open for bookings: six weeks of throwing, trimming and glazing, and every student leaves with a set of bowls and cups.';
     const d = lengthMeter('description', preview(withTypedSeo(state, PAGE, { description }), PAGE));
     expect(d).toMatchObject({ tone: 'cut', cutOn: ['mobile'] });
-    expect(d.label).toBe(`${description.length} characters · cut on phones`);
+    expect(d.label).toBe(`May be cut on phones (${description.length} characters)`);
   });
 
   it('says a short title is short, and what an empty description means', () => {
     const { state } = seoSite();
     expect(lengthMeter('title', preview(withTypedSeo(state, PAGE, { title: 'Classes' }), PAGE))).toMatchObject({
       tone: 'short',
-      label: '7 characters · aim for 15–60'
+      label: 'Short (7 characters, aim for 15–60)'
     });
     const bare = copy(state);
     bare.site.description = '';
@@ -224,12 +224,12 @@ describe('lengthMeter', () => {
     const meter = (kind: 'title' | 'description', text: string) =>
       lengthMeter(kind, preview(withTypedSeo(state, PAGE, { [kind]: text }), PAGE));
     // 48 full-width letters fill a phone's description (680px at 14px) without being cut, and say enough.
-    expect(meter('description', 'あ'.repeat(48))).toMatchObject({ tone: 'good', cutOn: [], label: '48 characters · fits everywhere' });
+    expect(meter('description', 'あ'.repeat(48))).toMatchObject({ tone: 'good', cutOn: [], label: 'Fits in results (48 characters)' });
     expect(meter('description', 'あ'.repeat(49))).toMatchObject({ tone: 'cut', cutOn: ['mobile'] });
     // Short is judged on the room the letters take: 20 of them is as little as 40 Latin letters.
-    expect(meter('description', 'あ'.repeat(20))).toMatchObject({ tone: 'short', label: '20 characters · aim for 25–80' });
+    expect(meter('description', 'あ'.repeat(20))).toMatchObject({ tone: 'short', label: 'Short (20 characters, aim for 25–80)' });
     expect(meter('description', 'あ'.repeat(25)).tone).toBe('good');
-    expect(meter('title', '日本'.repeat(3))).toMatchObject({ tone: 'short', label: '6 characters · aim for 8–30' });
+    expect(meter('title', '日本'.repeat(3))).toMatchObject({ tone: 'short', label: 'Short (6 characters, aim for 8–30)' });
     expect(meter('title', '日本'.repeat(5)).tone).toBe('good');
     // Where a results page cuts it is said before whether it is short: 49 "@" are 49 units but wider than a phone gives.
     expect(meter('description', '@'.repeat(49))).toMatchObject({ tone: 'cut', cutOn: ['mobile'] });

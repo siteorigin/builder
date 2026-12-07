@@ -16,7 +16,7 @@ import { instancesOf } from '@engine/tree';
 import { slotAccepts, slotDeclProblem } from '@engine/slots';
 import { applyOps, claimRefusals, confirmDialog, getState, setState, toast, useStore } from '../store';
 import { isRequiredRefusal } from '@shared/required';
-import { Disclosure, DraftInput, Field, Section, Segmented, Switch } from '../components/ui';
+import { Disclosure, DraftInput, Facts, Field, Section, Segmented, Switch } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { DefaultTableField } from './DefaultTableField';
 import { isImeComposing } from '../lib/ime';
@@ -570,7 +570,7 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
                 </div>
                 <div className="contract-row-line">
                   <span className="contract-meta">
-                    {TYPE_WORDS[schema.type] ?? schema.type} ·{' '}
+                    {TYPE_WORDS[schema.type] ?? schema.type},{' '}
                     {uses.length ? `shown by ${uses.join(', ')}` : <span className="contract-flag">not shown in the design</span>}
                   </span>
                   <RequiredSwitch
@@ -597,7 +597,7 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
                       {requirableFields(schema).map(([field, fs]) => (
                         <li key={field} className="contract-field" data-field={field}>
                           <span className="contract-field-name">
-                            {fs.label} <span className="faint">· {TYPE_WORDS[fs.type] ?? fs.type}</span>
+                            {fs.label} <span className="faint">({(TYPE_WORDS[fs.type] ?? fs.type).toLowerCase()})</span>
                           </span>
                           <RequiredSwitch
                             schema={schema}
@@ -1145,11 +1145,12 @@ function SlotGroup({
           <strong className="slot-name">{decl.label}</strong>
           {decl.description && <span className="contract-meta">{decl.description}</span>}
           <span className="contract-meta" data-slot-accepts>
-            {decl.max === 0 ? slotLimitWords(decl) : `Takes ${slotAccepts(decl, state)} · ${slotLimitWords(decl)}`}
+            {decl.max === 0 ? slotLimitWords(decl) : `Takes ${slotAccepts(decl, state)}, ${slotLimitWords(decl).toLowerCase()}`}
           </span>
-          <span className="contract-meta">
-            {shown} · {filled}
-          </span>
+          <Facts className="contract-meta">
+            {shown}
+            {filled}
+          </Facts>
         </div>
         <Tooltip label="Edit slot" state="Rename it, or change what it takes">
           <button

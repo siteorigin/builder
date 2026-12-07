@@ -324,7 +324,7 @@ export function ColumnLayout({
   if (!columns || !part) return null;
   const set = countStyles(node.overrides?.[columns.partId]);
   return (
-    <Section title="Column layout" id="columns" level={LEVEL} scope={[part.label, set ? changes(set) : ''].filter(Boolean).join(' · ')}>
+    <Section title="Column layout" id="columns" level={LEVEL} scope={[part.label, set ? changes(set) : ''].filter(Boolean).join(', ')}>
       <StyleControls
         styles={node.overrides?.[columns.partId]}
         inherited={designStyles(def, part.nodeId, variants)}

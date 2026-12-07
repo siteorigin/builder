@@ -679,7 +679,7 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await card('Promo').getByRole('button', { name: 'Copy Promo' }).click();
     await expect.poll(copies).toEqual([await idOf('Promo')]);
     await expect.poll(() => page.locator('.cmp-copied-name').textContent()).toBe('Copied Promo');
-    expect(await page.locator('.cmp-copied-hint').textContent()).toMatch(/^Paste on any page · /);
+    expect(await page.locator('.cmp-copied-hint').textContent()).toMatch(/^Paste on any page with /);
     await expect.poll(toasts).toContainEqual(expect.stringMatching(/^Copied Promo\. Paste it on any page/));
     // The card it was copied from is the one selected, and keeps the keyboard: the arrows go on from it.
     expect(await card('Promo').locator('.cmp-card').getAttribute('aria-pressed')).toBe('true');

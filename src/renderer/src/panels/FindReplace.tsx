@@ -21,7 +21,7 @@ import {
   SearchX,
   Undo2
 } from 'lucide-react';
-import { Modal, openSection } from '../components/ui';
+import { Facts, Modal, openSection } from '../components/ui';
 import { BlockedNote, BlockedStatus, projectBlock, type Blocked } from '../components/BlockedNote';
 import { api, commitOps, getState, setState, toast, trackHistory, undoAction, undoAvailable, useStore, type PostTextAt } from '../store';
 import { pageOutOfSight, selectPage } from '../lib/actions';
@@ -222,12 +222,15 @@ function lockedSay(g: { entry: boolean; matches: ContentMatch[] }, locked: numbe
 
 /** Where a field is shown: on its own page, on every page that shows the shared header or footer, or an entry's. */
 function reach(f: ContentField): string {
-  if (f.entry) return `${f.section} entry${f.entry.draft ? ' · draft' : ''}${f.entry.synced ? ' · synced' : ''}`;
+  if (f.entry) {
+    const state = [f.entry.draft && 'draft', f.entry.synced && 'synced'].filter(Boolean).join(', ');
+    return `${f.section} entry${state ? ` (${state})` : ''}`;
+  }
   if (f.owner.kind === 'site') return 'Whole site';
   if (f.owner.kind === 'template') return 'Every entry’s page';
   if (f.owner.kind === 'archive') return 'Index and category pages';
   if (f.sharedPages === undefined) return 'This page only';
-  return `Shared ${f.owner.id} · on ${f.sharedPages} page${f.sharedPages === 1 ? '' : 's'}`;
+  return `Shared ${f.owner.id} on ${f.sharedPages} page${f.sharedPages === 1 ? '' : 's'}`;
 }
 
 interface MatchGroup {
@@ -1048,19 +1051,13 @@ export function FindReplaceModal({
       <strong>{matchCount(matches.length)}</strong> {placesText(groups, !replacing, samePages)}.
       {facts.length > 0 && (
         <span className="find-facts">
-          {facts.map((f, i) => (
-            <span key={f} className={`find-fact${i === 0 && replaceable ? ' find-fact-chosen' : ''}`}>
-              {f}
-              {i < facts.length - 1 && (
-                <>
-                  <span className="find-fact-sep" aria-hidden>
-                    {' · '}
-                  </span>
-                  <span className="sr-only">, </span>
-                </>
-              )}
-            </span>
-          ))}
+          <Facts>
+            {facts.map((f, i) => (
+              <span key={f} className={`find-fact${i === 0 && replaceable ? ' find-fact-chosen' : ''}`}>
+                {f}
+              </span>
+            ))}
+          </Facts>
         </span>
       )}
     </>
@@ -1330,11 +1327,22 @@ export function FindReplaceModal({
                 <del>{finished.from}</del>
                 {finished.more > 0 && <span className="find-result-left"> and {finished.more} more</span>}
                 <Becomes to={finished.to} />
-                {finished.also > 0 && <span className="find-result-left"> · also {plural(finished.also, 'other field')}</span>}
-                {finished.leftOut > 0 && (
+                {/* What else the batch did, in one aside: the other fields changed, the matches left as they were. */}
+                {(finished.also > 0 || finished.leftOut > 0) && (
                   <span className="find-result-left">
                     {' '}
-                    · {finished.leftOut === 1 ? '1 match left as it was' : `${finished.leftOut} matches left as they were`}
+                    (
+                    {[
+                      finished.also > 0 ? `also in ${plural(finished.also, 'other field')}` : '',
+                      finished.leftOut > 0
+                        ? finished.leftOut === 1
+                          ? '1 match left as it was'
+                          : `${finished.leftOut} matches left as they were`
+                        : ''
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
+                    )
                   </span>
                 )}
               </span>
@@ -1504,7 +1512,7 @@ export function FindReplaceModal({
                 ? matchCount(g.matches.length)
                 : !eligible.length
                   ? lockedText
-                  : `${on} of ${eligible.length} chosen${locked ? ` · ${lockedText}` : ''}${refusedIn ? ` · ${refusedIn} ${refusedIn === 1 ? 'needs' : 'need'} an address` : ''}`;
+                  : `${on} of ${eligible.length} chosen${locked ? `, ${lockedText}` : ''}${refusedIn ? `, ${refusedIn} ${refusedIn === 1 ? 'needs' : 'need'} an address` : ''}`;
               const at = addresses.get(g.key);
               const GroupIcon = g.entry ? Newspaper : g.site ? Globe : !g.shared ? FileText : g.shell === 'footer' ? PanelBottom : PanelTop;
               // Held matches that are all held for the same reason say it once, under the heading, not on every row.
@@ -1638,17 +1646,32 @@ export function FindReplaceModal({
                           <div className="grow find-match-text" id={rowId}>
                             <span className="find-where">
                               <Path name={shownName} />
-                              {alike && <span className="find-nth">· {alike}</span>}
-                              {which && <span className="find-nth">· {which}</span>}
-                              {replacing && !m.blocked && !isOn && !follows && chosen.length > 0 && (
-                                <span className="find-nth">· Left as it is</span>
+                              {/* Where in the field, as one quieter phrase after the path; a screen reader hears a comma before it. */}
+                              {(alike || which) && (
+                                <span className="find-nth">
+                                  <span className="sr-only">, </span>
+                                  {[alike, which].filter(Boolean).join(', ')}
+                                </span>
                               )}
+                              {/* What was matched, then the row's state, each a chip with a pause before it when read. */}
                               {m.kind === 'link' && (
                                 <span className="find-kind">
+                                  <span className="sr-only">, </span>
                                   <Link2 aria-hidden /> Link address
                                 </span>
                               )}
-                              {m.id === recent && <span className="find-kind find-recent">Last opened</span>}
+                              {replacing && !m.blocked && !isOn && !follows && chosen.length > 0 && (
+                                <span className="find-kind">
+                                  <span className="sr-only">, </span>
+                                  Left as it is
+                                </span>
+                              )}
+                              {m.id === recent && (
+                                <span className="find-kind find-recent">
+                                  <span className="sr-only">, </span>
+                                  Last opened
+                                </span>
+                              )}
                             </span>
                             <Excerpt m={m} preview={showDiff} replacement={replacement} leaves={leaves} />
                             {same && <span className="find-note">Already reads this way.</span>}

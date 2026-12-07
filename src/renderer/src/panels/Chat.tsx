@@ -206,7 +206,7 @@ import { QuestionChoice } from '../components/QuestionChoice';
 import { attachTextFilesToChat, readDroppedTextFiles, splitDrop } from '../lib/chat-text-attach';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
 import { ConversationsModal } from './Conversations';
-import { activityHint, runLabel } from '../lib/conversations';
+import { activityHint, activityPhrase, runLabel } from '../lib/conversations';
 import {
   type TurnActions,
   requestBefore,
@@ -221,7 +221,7 @@ import {
 import { sizeToFit, FOLLOW_PX, reducedMotion, markScrolled, measureQuestion, RevealContext, FindContext, type Reveal } from './chat/layout';
 import { TranscriptFindBar, isFindKey, useTranscriptFind } from './chat/TranscriptFind';
 import { transcriptMarkdown, transcriptMatcher } from './chat/transcript';
-import { widenNote, scopeOf, openFrom, boundaryOf, selectsPart, reachesSite } from './chat/scope';
+import { widenNote, scopeOf, openFrom, boundaryOf, selectsPart, reachesSite, readOnlyAbout } from './chat/scope';
 import { ATTACHING_COPY, attachingCopyEnded, attachingCopyStarted, isAttachingCopy, putBackRequest } from './chat/putBack';
 import { UserMessage, AssistantMessage } from './chat/Messages';
 import { DeveloperModeOffer } from './chat/TurnParts';
@@ -1101,7 +1101,7 @@ export function Chat() {
         ? 'Stopping'
         : capturing
           ? 'Stopping the capture'
-          : 'Stopping · undoing changes'
+          : 'Stopping and undoing changes'
       : runStatus === 'awaiting-input'
         ? PHASE['awaiting-input']
         : askRun
@@ -1126,11 +1126,11 @@ export function Chat() {
         : '';
   const sentText = workingUser?.context
     ? widened && sentFrom
-      ? `Whole site · from ${sentFrom}`
+      ? `Whole site, from ${sentFrom}`
       : sentScope || scopeOf(workingUser.context, st)
     : '';
   // A question changes nothing, which its line says first, as its message's caption does.
-  const stripDetail = sentText && askRun ? `Read only · ${sentText}` : sentText;
+  const stripDetail = sentText && askRun && workingUser?.context ? readOnlyAbout(workingUser.context, sentText) : sentText;
   // How far an edit reaches, in the composer chip's house hues and with its icon, never in colour alone: amber and the
   // globe for the whole site, plum and the component mark for a component edited everywhere, green and the Layers
   // panel's mark for the shared header or footer. Read from the request as it was sent (and the widening allowed
@@ -1191,8 +1191,8 @@ export function Chat() {
       />
     </span>
   ) : null;
-  // The model it went to, when shown, in the quiet line a turn's model takes under the turn, beside Stop. It wraps as
-  // one piece, so "OpenAI ·" is never left at the end of a line without its model.
+  // The model it went to, when shown, in the quiet line a turn's model takes under the turn, beside Stop: "GPT-6.2 Sol
+  // (OpenAI)".
   const stripModel = inFlight ? (
     runModelShown ? (
       <Tooltip label={fullModelId(inFlight)}>
@@ -1393,14 +1393,14 @@ export function Chat() {
   const openNoun = scope.post ? entryNounLower(st.collections[scope.post.collectionId]) : entryNounLower(listedNow);
   // With none open, a change goes to the whole site (#1424): the chip says nothing is open, and its title how to change
   // one entry alone (open one from the collection shown; a synced one's entries are never changed here).
-  const emptyChip = listedNow ? `No ${openNoun} open` : 'Nothing open';
+  const emptyWhere = listedNow ? `no ${openNoun} open` : 'nothing open';
   // From the SEO view's Overview or an archive (#1962), the chip says which, and its title how to change one page alone.
   const seoName = seoViewName(scope.seo);
   const emptyTitle = seoName
-    ? `Whole site · from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}. To change one page or entry alone, choose it in the SEO list first`
+    ? `Whole site, from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}. To change one page or entry alone, choose it in the SEO list first`
     : listedNow && !isReadOnlyCollection(listedNow)
-      ? `Whole site · ${emptyChip}. To change one ${openNoun} alone, ${nothingOpenStep(listedNow)} first`
-      : `Whole site · ${emptyChip}`;
+      ? `Whole site, ${emptyWhere}. To change one ${openNoun} alone, ${nothingOpenStep(listedNow)} first`
+      : `Whole site, ${emptyWhere}`;
   // With a post, a layout or a component's design open, an edit keeps to it unless the author chooses the whole site
   // (#1961): what is open stays what "this" means. A question changes nothing, so it is never offered.
   const openName = scope.post
@@ -1419,7 +1419,7 @@ export function Chat() {
             label: 'Whole site',
             description: 'Any page, the header and footer, styles and collections',
             icon: <Globe />,
-            title: `Whole site · from ${openName}`,
+            title: `Whole site, from ${openName}`,
             chip: 'Whole site',
             where: `from ${openName}`
           }
@@ -1462,7 +1462,7 @@ export function Chat() {
                 icon: <Globe />,
                 title: emptyTitle,
                 chip: 'Whole site',
-                where: seoName ?? (listedNow ? `no ${openNoun} open` : 'nothing open')
+                where: seoName ?? emptyWhere
               }
         ]
       : scope.template
@@ -1545,7 +1545,7 @@ export function Chat() {
                   label: 'This page',
                   description: askMode ? `${page.title}, as a whole` : `${page.title}: its sections and settings`,
                   icon: <FileText />,
-                  title: `This page · ${page.title}`,
+                  title: `This page: ${page.title}`,
                   chip: page.title
                 },
                 ...(askMode
@@ -1556,7 +1556,7 @@ export function Chat() {
                         label: 'Whole site',
                         description: 'Any page, the header and footer, and styles',
                         icon: <Globe />,
-                        title: `Whole site · from ${page.title}`,
+                        title: `Whole site, from ${page.title}`,
                         chip: 'Whole site',
                         where: `from ${page.title}`
                       }
@@ -1623,7 +1623,7 @@ export function Chat() {
   const whereShown = scopeNow?.where && !(whereDroppable && dropWhere) ? scopeNow.where : '';
   /** The chip's name: its visible words first, then the full sentence of what it allows. */
   const scopeName = scopeNow
-    ? `${askMode ? 'Your question is about' : 'What the AI may change'}: ${scopeNow.chip}${scopeNow.where ? ` · ${scopeNow.where}` : ''}`
+    ? `${askMode ? 'Your question is about' : 'What the AI may change'}: ${scopeNow.chip}${scopeNow.where ? `, ${scopeNow.where}` : ''}`
     : '';
   const openScopeMenu = (el: HTMLElement, focusLast = false) =>
     scopeMenu.openAt(
@@ -1938,7 +1938,7 @@ export function Chat() {
           {routed
             ? 'Automatic'
             : next.id
-              ? `${remoteServerHost(next.localServer) ? 'Remote · ' : ''}${next.label}`
+              ? `${remoteServerHost(next.localServer) ? 'Remote: ' : ''}${next.label}`
               : providerLabel(next.provider, next.localServer)}
         </span>
         <ChevronDown className="caret" aria-hidden="true" />
@@ -2692,7 +2692,7 @@ export function Chat() {
                 label:
                   plainMentions(d.text).trim().split('\n')[0].slice(0, 60) ||
                   `Message with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}`,
-                hint: d.images ? `Draft · ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}` : 'Draft',
+                hint: d.images ? `Draft with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}` : 'Draft',
                 onSelect: () =>
                   show(
                     api.ai.newConversation(),
@@ -2715,17 +2715,16 @@ export function Chat() {
         ...(list.length
           ? [
               { heading: 'Recent conversations' },
-              ...list.map((c) => ({
-                label: c.title,
-                hint: [
-                  runLabel(c.id, { status: getState().runStatus, conversationId: getState().runConversationId }),
-                  activityHint(c.updatedAt, now)
-                ]
-                  .filter(Boolean)
-                  .join(' · '),
-                checked: c.id === conversation?.id,
-                onSelect: () => show(api.ai.openConversation(c.id))
-              }))
+              ...list.map((c) => {
+                // A request at work says so first, then when the conversation was last active, in words.
+                const run = runLabel(c.id, { status: getState().runStatus, conversationId: getState().runConversationId });
+                return {
+                  label: c.title,
+                  hint: run ? `${run}, last active ${activityPhrase(c.updatedAt, now)}` : activityHint(c.updatedAt, now),
+                  checked: c.id === conversation?.id,
+                  onSelect: () => show(api.ai.openConversation(c.id))
+                };
+              })
             ]
           : []),
         ...(list.length || unsent.length ? [{ separator: true }] : []),
@@ -3471,8 +3470,8 @@ export function Chat() {
           <span>
             <span className="queued-head">
               <strong>{queued.sending ? 'Sending' : queued.held ? 'Waiting for you' : 'Queued'}</strong>
-              {!queued.sending && !queued.held && ' · sent if this request finishes without a problem'}
-              {queued.held && !queued.sending && <span className="queued-why"> · {queued.held}</span>}
+              {!queued.sending && !queued.held && ' to send if this request finishes without a problem'}
+              {queued.held && !queued.sending && <span className="queued-why">: {queued.held}</span>}
             </span>
             <span className="queued-text">{queued.text.trim()}</span>
             <span className="queued-target">{queuedTarget(queued.context)}</span>
@@ -3808,6 +3807,7 @@ export function Chat() {
                         <span className="sr-only">{askMode ? 'Your question is about: ' : 'What the AI may change: '}</span>
                         {scopeNow.icon}
                         <span className="scope-label ellipsis">{scopeNow.chip}</span>
+                        {whereShown && <span className="sr-only">, </span>}
                         {whereShown && <span className="scope-where ellipsis">{whereShown}</span>}
                       </span>
                     </Tooltip>

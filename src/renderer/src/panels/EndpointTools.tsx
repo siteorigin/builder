@@ -30,7 +30,7 @@ import { secretEnvName } from '@shared/sources';
 import { credentialsChanged, onCredentialsChanged } from '../lib/credentials';
 import { api, confirmDialog, setState, useStore } from '../store';
 import { ENDPOINTS_SHOWN } from '../lib/site-settings';
-import { CodeArea, Field } from '../components/ui';
+import { CodeArea, Facts, Field } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 
 /** A route as a first address to test: its parameters (`[id]`, `[...rest]`) left for the author to fill in. */
@@ -341,10 +341,11 @@ export function EndpointTester({
               {answer.status >= 500 && <CircleAlert aria-hidden="true" />}
               {answer.status} {answer.statusText}
             </span>
-            <span className="ep-meta">
-              {answer.ms} ms · {size(answer.body, answer.truncated)}
-              {shown?.json ? ' · JSON' : ''}
-            </span>
+            <Facts className="ep-meta">
+              {`${answer.ms} ms`}
+              {size(answer.body, answer.truncated)}
+              {shown?.json ? 'JSON' : ''}
+            </Facts>
             <code className="ep-asked" title={asked}>
               {asked}
             </code>
@@ -863,7 +864,7 @@ export function EndpointVariables({
           g.variables.length > 0 && (
             <div key={g.kind} className="ep-var-group" data-testid={`ep-vars-${g.kind}`}>
               <div className="ep-var-group-label">
-                {g.label} <span className="ep-var-group-note">· {g.note}</span>
+                {g.label} <span className="ep-var-group-note">({g.note})</span>
               </div>
               <ul className="ep-vars" aria-label={`${g.label} environment variables`}>
                 {g.variables.map(row)}

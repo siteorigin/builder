@@ -139,8 +139,8 @@ try {
     ['terminal', 'no-changes', ANSWER],
     'the answer is the one the assistant gave'
   );
-  assert.equal(asked.shown.reply.result.heading, 'Answered · site unchanged');
-  await until('ui.present', editor('button', 'Answered · site unchanged', { exact: false }));
+  assert.equal(asked.shown.reply.result.heading, 'Answered, site unchanged');
+  await until('ui.present', editor('button', 'Answered, site unchanged', { exact: false }));
   assert.equal((await summary()).revision, revisionBeforeAsk, 'a question changes nothing');
 
   step('cancelled journey: an edit that needs more than the selection is declined, and the site keeps its name');

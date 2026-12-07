@@ -1827,9 +1827,6 @@ function NewProjectForm({
             </div>
             {oneTheme && (
               <p className="np-theme-note" id="new-project-theme-about">
-                <span className="np-theme-sep" aria-hidden="true">
-                  ·
-                </span>
                 <span className="np-theme-name">{theme.name} theme.</span> {theme.description}
               </p>
             )}

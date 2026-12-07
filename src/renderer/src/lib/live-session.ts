@@ -187,7 +187,7 @@ export function livePill(state: LiveHostState, at: number, waiting = waitingGues
         ...(state.locked ? ['locked'] : []),
         ...(timed ? [`${spanWords(left)} left`] : [])
       ];
-      return { kind: 'live', text: timed ? `Live · ${formatSpan(left)} left` : 'Live', label: `Share: live session, ${words.join(', ')}` };
+      return { kind: 'live', text: timed ? `Live, ${formatSpan(left)} left` : 'Live', label: `Share: live session, ${words.join(', ')}` };
     }
   }
 }

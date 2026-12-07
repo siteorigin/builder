@@ -310,7 +310,7 @@ function Shown({
           .filter(isClipped)
           .map((e) => e.textContent?.trim() ?? '')
           .filter(Boolean)
-          .join(' · ')
+          .join(', ')
       : '';
   /** Whether the name is cut: anywhere in the control, or in the parts a selector names. */
   const nameCut = (el: Element) => (typeof clipped === 'string' ? !!cutWords(el) : isClipped(el));

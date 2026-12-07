@@ -151,7 +151,7 @@ function StudioOverview({ state, def }: { state: ProjectState; def: ComponentDef
       {axes.length > 0 && (
         <section className="studio-overview-group" aria-labelledby={`${uid}-variants`}>
           <h3 id={`${uid}-variants`} className="studio-overview-head">
-            Variants <span className="faint">· preview only</span>
+            Variants <span className="faint">(preview only)</span>
           </h3>
           {axes.map(([axis, a]) => (
             <Field key={axis} label={a.label || axis} controlId={`${uid}-axis-${axis}`}>

@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import { api, commitOps, confirmDialog, getState, setState, toast, undoAction, useStore } from '../store';
 import { aiHandoffOffered, guestHeld, shellRole } from '../lib/remote-session';
-import { Field, Modal, Segmented, dialogOpener, useMenu, type MenuItem } from '../components/ui';
+import { Facts, Field, Modal, Segmented, dialogOpener, useMenu, type MenuItem } from '../components/ui';
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText';
@@ -2242,13 +2242,9 @@ export function PostsPanel() {
               const nounOf = entryNounLower(col);
               // The open entry's collection, as Pages marks it; with none open, focus says where Back came from.
               const current = post?.collectionId === c.id;
-              const facts = [
-                n.all ? `${n.all} ${n.all === 1 ? nounOf : pluralNoun(nounOf)}` : `No ${pluralNoun(nounOf)} yet`,
-                n.drafts > 0 && `${n.drafts} ${n.drafts === 1 ? 'draft' : 'drafts'}`,
-                c.synced && 'Synced'
-              ]
-                .filter(Boolean)
-                .join(' · ');
+              const facts = `${n.all ? `${n.all} ${n.all === 1 ? nounOf : pluralNoun(nounOf)}` : `No ${pluralNoun(nounOf)} yet`}${
+                n.drafts > 0 ? `, including ${n.drafts} ${n.drafts === 1 ? 'draft' : 'drafts'}` : ''
+              }`;
               return (
                 <li key={c.id}>
                   <button
@@ -2262,7 +2258,14 @@ export function PostsPanel() {
                     </span>
                     <span className="post-text">
                       <span className="post-title">{c.name}</span>
-                      <span className="post-meta">{facts}</span>
+                      <span className="post-meta">
+                        {c.synced && (
+                          <>
+                            <span className="badge">Synced</span>{' '}
+                          </>
+                        )}
+                        {facts}
+                      </span>
                     </span>
                     <ChevronRight className="content-collection-go" aria-hidden="true" />
                   </button>
@@ -2740,10 +2743,11 @@ export function PostsPanel() {
           <p className="posts-count" aria-hidden="true">
             {[
               (finding || groupKey) && `${rows.length} of ${all} ${plural(all)}`,
-              sort !== 'newest' && `Sorted by ${POST_SORTS.find((s) => s.id === sort)!.label.toLowerCase()}`
+              sort !== 'newest' &&
+                `${finding || groupKey ? 'sorted' : 'Sorted'} by ${POST_SORTS.find((s) => s.id === sort)!.label.toLowerCase()}`
             ]
               .filter(Boolean)
-              .join(' · ')}
+              .join(', ')}
           </p>
         )}
         {!readOnly && chosen.length > 0 && (
@@ -2782,11 +2786,16 @@ export function PostsPanel() {
             const pic = pictureOf(r.id);
             const when = dated && r.date ? shortDate(r.date, language, { withYear: true }) : null;
             const credits = entryByline(state ?? {}, entry);
-            const byline = [when, dated && credits && `By ${credits}`].filter(Boolean).join(' · ');
+            const author = dated && credits ? `By ${credits}` : '';
             const meta = (
               <>
                 <span className="badge">{POST_LIVE_WORDS[postLive(r.id, r.draft, snap?.publishStatus, snap?.unexported, false)]}</span>
-                {byline && <span>{byline}</span>}
+                {(when || author) && (
+                  <Facts>
+                    {when ?? ''}
+                    {author}
+                  </Facts>
+                )}
               </>
             );
             const text = (dated ? entry?.excerpt?.trim() : summaryOf(r.id)?.text) || undefined;

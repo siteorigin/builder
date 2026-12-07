@@ -276,7 +276,7 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
             name={st && def && node ? displayName(st, node, def) : name}
             note={
               shown.component
-                ? `${shown.component} · ${placedWord(shown.scope.placements)}${shown.scope.code.length ? ` · in the code of ${shown.scope.code.join(', ')}` : ''}`
+                ? `${shown.component}, ${placedWord(shown.scope.placements).toLowerCase()}${shown.scope.code.length ? `, used in the code of ${shown.scope.code.length > 1 ? `${shown.scope.code.slice(0, -1).join(', ')} and ${shown.scope.code.at(-1)}` : shown.scope.code[0]}` : ''}`
                 : undefined
             }
             tone="definition"

@@ -337,8 +337,7 @@ export function DefinitionNodeInspector({
       </Tooltip>
       {repeated ? (
         <>
-          {' '}
-          <span className="insp-kind-pos">· every {itemWord ?? 'item'}</span>
+          , <span className="insp-kind-pos">every {itemWord ?? 'item'}</span>
         </>
       ) : null}
     </>
@@ -472,9 +471,13 @@ export function DefinitionNodeInspector({
           title="Style"
           id="def-style"
           level={LEVEL}
-          scope={[look ? `${lookAxis!.label}: ${lookOption!.label}` : '', repeated ? `Every ${itemWord ?? 'item'}` : '', placements]
+          scope={[
+            look ? `${lookAxis!.label}: ${lookOption!.label}` : '',
+            repeated ? `${look ? 'every' : 'Every'} ${itemWord ?? 'item'}` : '',
+            placements
+          ]
             .filter(Boolean)
-            .join(' · ')}
+            .join(', ')}
         >
           <StyleTargetField
             def={def}

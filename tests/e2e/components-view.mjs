@@ -130,7 +130,7 @@ await catalogueCard.click();
 const preview = win.getByTestId('component-preview');
 await preview.waitFor();
 assert.equal(await preview.getByRole('heading', { level: 2 }).textContent(), catalogueName, 'the preview names it');
-assert.equal(await preview.locator('.cmp-preview-kind').textContent(), 'Theme component preview · read-only');
+assert.equal(await preview.locator('.cmp-preview-kind').textContent(), 'Read-only preview of a theme component');
 assert.equal(await preview.locator('.cmp-preview-where').textContent(), 'Not on this site yet');
 // Live: its isolated preview loads at the editor's width, and the page under it is out of reach.
 await eventually(
@@ -216,7 +216,7 @@ await band.waitFor();
 await composer.waitFor();
 await eventually(async () => assert.equal(await composer.evaluate((el) => el === document.activeElement), true, 'the composer has focus'));
 await eventually(async () =>
-  assert.match(await chip.getAttribute('aria-label'), /: Harbour band · 1 placement on 1 page$/, 'the chip says how far a change reaches')
+  assert.match(await chip.getAttribute('aria-label'), /: Harbour band, 1 placement on 1 page$/, 'the chip says how far a change reaches')
 );
 const mode = win.locator('.composer .composer-mode');
 assert.equal(await mode.getAttribute('aria-label'), 'What your next message does: Edit', 'the chat is in Edit');
@@ -230,7 +230,7 @@ await band.getByRole('button', { name: 'Edit with AI', exact: true }).click();
 await eventually(async () => assert.equal(await composer.evaluate((el) => el === document.activeElement), true, 'the composer has focus'));
 assert.equal(await composer.inputValue(), 'Make it warmer', 'the draft is kept');
 assert.equal(await mode.getAttribute('aria-label'), 'What your next message does: Edit', 'back in Edit');
-assert.match(await chip.getAttribute('aria-label'), /: Harbour band · 1 placement on 1 page$/, 'about the whole component');
+assert.match(await chip.getAttribute('aria-label'), /: Harbour band, 1 placement on 1 page$/, 'about the whole component');
 await composer.fill('');
 await band.getByRole('button', { name: 'Done editing', exact: true }).click();
 await eventually(async () => assert.equal(await win.locator('.mode-band').count(), 0, 'the studio is closed'));

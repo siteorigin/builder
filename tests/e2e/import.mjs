@@ -231,12 +231,12 @@ await win.getByRole('button', { name: 'Assets', exact: true }).click();
 const storage = win.getByTestId('asset-storage');
 const breakdown = storage.getByRole('button', { name: /^Storage/ });
 if ((await breakdown.getAttribute('aria-expanded')) === 'false') await breakdown.click();
-await storage.getByText(`${FILES} files · ${mb(importedBytes)}`).waitFor({ timeout: 15000 });
+await storage.getByText(`${FILES} files, ${mb(importedBytes)}`).waitFor({ timeout: 15000 });
 await win.getByRole('radio', { name: /^Unused/ }).click();
 await win.getByRole('button', { name: `Remove all ${PHOTOS}` }).click();
 await storage.getByText('Kept for Undo', { exact: true }).waitFor({ timeout: 15000 });
-await storage.getByText(`${FILES} files · ${mb(importedBytes)}`).waitFor({ timeout: 15000 });
-await storage.getByText('0 files · 0 bytes').waitFor();
+await storage.getByText(`${FILES} files, ${mb(importedBytes)}`).waitFor({ timeout: 15000 });
+await storage.getByText('0 files, 0 bytes').waitFor();
 assert.deepEqual(onDisk().sort(), imported.sort(), 'removing keeps every file for Undo');
 
 step('normal removal stays undoable');
@@ -337,13 +337,13 @@ const scanRow = await rows.filter({ hasText: 'field-scan.png' }).innerText();
 if (CONVERTS)
   assert.match(
     heicRow,
-    /IMG_0042\.heic[^]*HEIC · 1,200 × 1,600[^]*JPEG · 1,200 × 1,600/,
+    /IMG_0042\.heic[^]*HEIC[^]*1,200 × 1,600[^]*JPEG at 1,200 × 1,600/,
     'the HEIC photo becomes an upright JPEG of its displayed size'
   );
 else assert.match(heicRow, /Can’t be added: it is a HEIC photo[^]*JPEG/, 'without a converter the review says what to do instead');
 assert.match(
   scanRow,
-  /field-scan\.png[^]*PNG · 3,000 × 2,000[^]*web-sized copy instead: JPEG · 2,560 × 1,707/,
+  /field-scan\.png[^]*PNG[^]*3,000 × 2,000[^]*web-sized copy instead: JPEG at 2,560 × 1,707/,
   'the large PNG is offered a web-sized JPEG'
 );
 assert.ok(
@@ -460,7 +460,7 @@ const copyButton = win.locator('[data-testid="asset-web-copy"]');
 await copyButton.waitFor({ timeout: 30000 });
 assert.match(
   await win.locator('[data-testid="asset-large-note"]').innerText(),
-  /A web-sized copy \(JPEG · 2560 × 1920\) keeps it light\. It’s added beside this one, which you can then remove/
+  /A web-sized copy \(JPEG, 2560 × 1920\) keeps it light\. It’s added beside this one, which you can then remove/
 );
 await copyButton.click();
 await eventually(async () => assert.equal(await win.locator('.asset-detail h4').innerText(), 'camera (web-sized)'), 60000);

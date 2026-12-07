@@ -78,7 +78,7 @@ export function describeBackgroundImage(v: StyleValue | undefined): string {
   const preset = SCRIM_PRESETS.find((p) => p.value === v.scrim);
   const fill =
     v.size === 'contain' ? 'whole' : v.size === 'tile' ? (v.tileSize === undefined ? 'tiled' : `tiled at ${v.tileSize}px`) : 'filling';
-  return ['Picture', fill, v.scrim ? (preset ? preset.label.toLowerCase() : 'with an overlay') : 'no overlay'].join(' · ');
+  return ['Picture', fill, v.scrim ? (preset ? preset.label.toLowerCase() : 'with an overlay') : 'no overlay'].join(', ');
 }
 
 /** An overlay as a background layer: a gradient as it is, a colour as a flat gradient, so it can sit over another layer. */

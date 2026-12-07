@@ -197,7 +197,7 @@ describe('what the website publishes', () => {
     ]);
     expect(plan.draftLinks.every((l) => l.pageId === about)).toBe(true);
     const header = plan.draftLinks.find((l) => l.owner.id === 'header')!;
-    expect(describeDraftLink(s, header)).toMatch(/^Header · .+: “About” goes to About \(\/about\/\)$/);
+    expect(describeDraftLink(s, header)).toMatch(/^.+ on Header: “About” goes to About \(\/about\/\)$/);
   });
 
   it('checks a gallery photo’s link only while the photo follows it (#75)', () => {
@@ -351,10 +351,10 @@ describe('what the website publishes', () => {
       '4 links on published pages go to About, a draft the website leaves out. Change the links or publish the page, then export again.'
     );
     expect(stop.warnings).toEqual([
-      expect.stringMatching(/^Home · .+: “About the studio” goes to About \(\/about\/\)$/),
-      expect.stringMatching(/^Home · .+: “Meet the team” goes to About \(\/about\/\)$/),
-      expect.stringMatching(/^Header · .+: “About” goes to About \(\/about\/\)$/),
-      expect.stringMatching(/^Footer · .+: “About” goes to About \(\/about\/\)$/)
+      expect.stringMatching(/^.+ on Home: “About the studio” goes to About \(\/about\/\)$/),
+      expect.stringMatching(/^.+ on Home: “Meet the team” goes to About \(\/about\/\)$/),
+      expect.stringMatching(/^.+ on Header: “About” goes to About \(\/about\/\)$/),
+      expect.stringMatching(/^.+ on Footer: “About” goes to About \(\/about\/\)$/)
     ]);
     const contact = byTitle(s, 'Contact').id;
     s.pages[contact].draft = true;

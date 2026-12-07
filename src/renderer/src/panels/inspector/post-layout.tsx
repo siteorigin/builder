@@ -60,7 +60,7 @@ export function PostOverview({ state }: { state: ProjectState }) {
       <div className="panel-body insp" key={key}>
         <Header
           title={shown.title}
-          kind={`${shown.draft ? 'Draft' : 'Published'} ${entryNounLower(collection)} · preview`}
+          kind={`${shown.draft ? 'Draft' : 'Published'} ${entryNounLower(collection)} (preview)`}
           icon={isArticleCollection(collection) ? <Newspaper /> : <FileText />}
           actions={back}
         />
@@ -81,7 +81,7 @@ export function PostOverview({ state }: { state: ProjectState }) {
     <div className="panel-body insp" key={key}>
       <Header
         title={page ? page.title : shown.kind === 'address' ? shown.path : ''}
-        kind={page ? (home ? 'Home page · preview' : 'Page · preview') : 'Preview'}
+        kind={page ? (home ? 'Home page (preview)' : 'Page (preview)') : 'Preview'}
         icon={home ? <House /> : page ? <FileText /> : <Eye />}
         actions={back}
       />

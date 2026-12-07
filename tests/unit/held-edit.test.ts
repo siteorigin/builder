@@ -785,8 +785,8 @@ describe('heldHeading', () => {
     expect(heldHeading('Edit Heading in the Posts layout', 'Posts layout')).toBe('Edit Heading in the Posts layout');
   });
   it('adds the place when the label does not name it', () => {
-    expect(heldHeading('Edit heading', 'Home')).toBe('Edit heading · Home');
-    expect(heldHeading('Edit Hero on About', 'Home')).toBe('Edit Hero on About · Home');
+    expect(heldHeading('Edit heading', 'Home')).toBe('Edit heading (Home)');
+    expect(heldHeading('Edit Hero on About', 'Home')).toBe('Edit Hero on About (Home)');
   });
 });
 

@@ -192,7 +192,10 @@ function SaveProblems({
         <CircleAlert aria-hidden="true" />
         <strong>{heading}</strong>
         {faults.length > 0 && (
-          <span className="code-problems-count">{`${faults.length} ${noun}${faults.length === 1 ? '' : 's'} to fix`}</span>
+          <span className="code-problems-count">
+            <span className="sr-only">, </span>
+            {`${faults.length} ${noun}${faults.length === 1 ? '' : 's'} to fix`}
+          </span>
         )}
       </p>
       {faults.length > 0 && (

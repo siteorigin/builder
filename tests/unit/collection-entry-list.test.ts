@@ -136,11 +136,11 @@ describe('the collection entry list (Content’s main pane)', () => {
 
   it('says how many entries and drafts a collection holds, by its own noun', () => {
     const s = site();
-    expect(entryListCountLine(s.collections.team, { all: 3, published: 2, drafts: 1 })).toBe('3 team members · 1 draft');
-    expect(entryListCountLine(s.collections.team, { all: 5, published: 2, drafts: 3 })).toBe('5 team members · 3 drafts');
+    expect(entryListCountLine(s.collections.team, { all: 3, published: 2, drafts: 1 })).toBe('3 team members, including 1 draft');
+    expect(entryListCountLine(s.collections.team, { all: 5, published: 2, drafts: 3 })).toBe('5 team members, including 3 drafts');
     expect(entryListCountLine(s.collections.team, { all: 1, published: 1, drafts: 0 })).toBe('1 team member');
-    expect(entryListCountLine(s.collections.posts, { all: 2, published: 0, drafts: 2 })).toBe('2 posts · all drafts');
-    expect(entryListCountLine(s.collections.posts, { all: 1, published: 0, drafts: 1 })).toBe('1 post · a draft');
+    expect(entryListCountLine(s.collections.posts, { all: 2, published: 0, drafts: 2 })).toBe('2 posts, all drafts');
+    expect(entryListCountLine(s.collections.posts, { all: 1, published: 0, drafts: 1 })).toBe('1 post, a draft');
     expect(entryListCountLine(s.collections.posts, { all: 0, published: 0, drafts: 0 })).toBe('0 posts');
   });
 

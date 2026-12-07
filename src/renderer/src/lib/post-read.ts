@@ -7,8 +7,12 @@ import type { PostImportKind, PostReadProgress, PostReadProgressEvent } from '@s
 import { api, getState, setState } from '../store';
 
 const count = (n: number) => n.toLocaleString('en-US');
-const share = (p: PostReadProgress) => (p.total ? ` · ${Math.min(100, Math.floor((p.done / p.total) * 100))}%` : '');
-const outOf = (p: PostReadProgress) => (p.total ? `${count(p.done)} of ${count(p.total)}` : count(p.done));
+const share = (p: PostReadProgress) => (p.total ? `, ${Math.min(100, Math.floor((p.done / p.total) * 100))}% done` : '');
+/** "3 of 9 done", or "7 so far" when the step's size is not known. */
+const done = (p: PostReadProgress) => (p.total ? `${count(p.done)} of ${count(p.total)} done` : `${count(p.done)} so far`);
+/** "Reading 8 of 12 posts": the count tied to the work, or "Reading posts, 7 so far" when the step's size is not known. */
+const reading = (p: PostReadProgress, what: string) =>
+  p.total ? `Reading ${count(p.done)} of ${count(p.total)} ${what}` : `Reading ${what}, ${count(p.done)} so far`;
 
 /** How far a read has got, in words: the step it is on and how much of it is done. Null: read, the review being prepared. */
 export function postReadProgressText(p: PostReadProgress | null, kind: PostImportKind): string {
@@ -25,15 +29,15 @@ export function postReadProgressText(p: PostReadProgress | null, kind: PostImpor
     case 'keep':
       return `Keeping what was read for the review${share(p)}`;
     case 'items':
-      return `Reading ${kind === 'wordpress' ? 'posts and pages' : 'posts'} · ${outOf(p)}`;
+      return reading(p, kind === 'wordpress' ? 'posts and pages' : 'posts');
     case 'folder':
-      return `Looking through the folder · ${count(p.done)} ${p.done === 1 ? 'file or folder' : 'files and folders'}`;
+      return `Looking through the folder, ${count(p.done)} ${p.done === 1 ? 'file or folder' : 'files and folders'} so far`;
     case 'files':
-      return `Reading ${kind === 'static-site' ? 'pages' : 'post files'} · ${outOf(p)}`;
+      return reading(p, kind === 'static-site' ? 'pages' : 'post files');
     case 'index':
-      return `Sorting out what is there · ${outOf(p)}`;
+      return `Sorting out what is there, ${done(p)}`;
     case 'pictures':
-      return `Looking for the pictures · ${outOf(p)}`;
+      return `Looking for the pictures, ${done(p)}`;
   }
 }
 

@@ -35,7 +35,7 @@ export function sameNameLabels(images: AssetRecord[], usage: Record<string, numb
       telling
         .map((i) => f[i])
         .filter(Boolean)
-        .join(' · ')
+        .join(', ')
     );
     const at = (a: AssetRecord) => (typeof a.createdAt === 'string' ? Date.parse(a.createdAt) : NaN);
     const order = [...group].sort((a, b) => (at(a) || 0) - (at(b) || 0) || a.id.localeCompare(b.id));
@@ -43,7 +43,7 @@ export function sameNameLabels(images: AssetRecord[], usage: Record<string, numb
       // An image with nothing of its own to name (alike in all but a time no one can read) is numbered too.
       const alike = !labels[i] || labels.filter((l) => l === labels[i]).length > 1;
       const numbered = `image ${order.indexOf(a) + 1} of ${group.length}`;
-      out.set(a.id, alike ? [labels[i], numbered].filter(Boolean).join(' · ') : labels[i]);
+      out.set(a.id, alike ? [labels[i], numbered].filter(Boolean).join(', ') : labels[i]);
     });
   }
   return out;

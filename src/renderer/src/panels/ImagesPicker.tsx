@@ -413,7 +413,7 @@ export function ImagesPicker({
           )}
           <p className={(needle || series.key) && shown.length ? 'faint insp-note insp-pick-result' : 'sr-only'} role="status">
             {needle || series.key
-              ? `${shown.length} of ${images.length} ${images.length === 1 ? 'image' : 'images'}${series.key ? ` · ${series.label}` : ''}`
+              ? `${series.key ? `${shown.length}${needle ? ' match' : ''} in the ${series.label} series, out of` : `${shown.length} of`} ${images.length} ${images.length === 1 ? 'image' : 'images'}`
               : ''}
           </p>
           {samples.length > 0 && (

@@ -41,7 +41,7 @@ export interface ImageTarget {
    * content placed in a design's slot (an Image in a Section), that design.
    */
   scope: { ctx: string; rows: string[] };
-  /** How the drag names it: "Portrait · Hannah Wells in Team". */
+  /** How the drag names it: "Portrait (Hannah Wells) in Team". */
   label: string;
 }
 
@@ -130,7 +130,7 @@ export function imageDropTargets(state: ProjectState, pageId: string): ImageTarg
                 rows: r.shownIn.repeats.map((rep, i) => row(rep, encodeItemId(r.shownIn!.itemPath[i] ?? '')))
               }
             : { ctx: desc.ctx, rows: r.repeats.map((rep, i) => row(rep, encodeItemId(r.itemPath[i] ?? ''))) },
-        label: `${r.name}${r.item ? ` · ${r.item}` : ''}${where ? ` in ${where}` : owner.kind === 'shell' ? ` in the ${owner.id}` : ''}`
+        label: `${r.name}${r.item ? ` (${r.item})` : ''}${where ? ` in ${where}` : owner.kind === 'shell' ? ` in the ${owner.id}` : ''}`
       };
       const k = descKey(desc);
       const same = byDesc.get(k);

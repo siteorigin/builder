@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Ban, CircleMinus, HardDrive, Info, ShieldCheck, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
 import type { ReclaimPlan, StorageInfo } from '@shared/api';
 import { api, getState, toast, useStore } from '../store';
-import { DisclosureMark, Modal, Spinner } from '../components/ui';
+import { DisclosureMark, Facts, Modal, Spinner } from '../components/ui';
 import { describeTrim, formatBytes, freeingNote, plural, storageBreakdown, type TrimmedSide } from '../lib/storage';
 import '../components/ConfirmDialog.css';
 
@@ -103,7 +103,10 @@ export function StorageSummary({ info, onFree }: { info: StorageInfo; onFree: ()
             <div key={r.label}>
               <dt>{r.label}</dt>
               <dd>
-                {r.count} · {formatBytes(r.bytes)}
+                <Facts>
+                  {r.count}
+                  {formatBytes(r.bytes)}
+                </Facts>
               </dd>
             </div>
           ))}

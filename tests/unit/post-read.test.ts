@@ -53,24 +53,24 @@ const say = (e: PostReadProgressEvent) => [...bridge.listeners].forEach((l) => l
 describe('what the status bar says of a read', () => {
   it('names the step and how much of it is done', () => {
     const t = m.postReadProgressText;
-    expect(t({ phase: 'file', done: 30, total: 120 }, 'wordpress')).toBe('Opening the file · 25%');
-    expect(t({ phase: 'parse', done: 0, total: 10 }, 'wordpress')).toBe('Reading the export · 0%');
+    expect(t({ phase: 'file', done: 30, total: 120 }, 'wordpress')).toBe('Opening the file, 25% done');
+    expect(t({ phase: 'parse', done: 0, total: 10 }, 'wordpress')).toBe('Reading the export, 0% done');
     // A backup (#3703): walked header by header, then its database read.
-    expect(t({ phase: 'archive', done: 50, total: 200 }, 'wordpress')).toBe('Looking through the backup · 25%');
-    expect(t({ phase: 'database', done: 3, total: 4 }, 'wordpress')).toBe('Reading the site’s database · 75%');
-    expect(t({ phase: 'items', done: 1200, total: 2400 }, 'wordpress')).toBe('Reading posts and pages · 1,200 of 2,400');
-    expect(t({ phase: 'items', done: 3, total: 9 }, 'markdown')).toBe('Reading posts · 3 of 9');
-    expect(t({ phase: 'folder', done: 1 }, 'markdown')).toBe('Looking through the folder · 1 file or folder');
-    expect(t({ phase: 'folder', done: 1240 }, 'markdown')).toBe('Looking through the folder · 1,240 files and folders');
-    expect(t({ phase: 'files', done: 4, total: 8 }, 'markdown')).toBe('Reading post files · 4 of 8');
+    expect(t({ phase: 'archive', done: 50, total: 200 }, 'wordpress')).toBe('Looking through the backup, 25% done');
+    expect(t({ phase: 'database', done: 3, total: 4 }, 'wordpress')).toBe('Reading the site’s database, 75% done');
+    expect(t({ phase: 'items', done: 1200, total: 2400 }, 'wordpress')).toBe('Reading 1,200 of 2,400 posts and pages');
+    expect(t({ phase: 'items', done: 3, total: 9 }, 'markdown')).toBe('Reading 3 of 9 posts');
+    expect(t({ phase: 'folder', done: 1 }, 'markdown')).toBe('Looking through the folder, 1 file or folder so far');
+    expect(t({ phase: 'folder', done: 1240 }, 'markdown')).toBe('Looking through the folder, 1,240 files and folders so far');
+    expect(t({ phase: 'files', done: 4, total: 8 }, 'markdown')).toBe('Reading 4 of 8 post files');
     // A website's folder is read for its pages (#4562).
-    expect(t({ phase: 'files', done: 4, total: 8 }, 'static-site')).toBe('Reading pages · 4 of 8');
-    expect(t({ phase: 'index', done: 10, total: 30 }, 'wordpress')).toBe('Sorting out what is there · 10 of 30');
-    expect(t({ phase: 'keep', done: 1, total: 4 }, 'wordpress')).toBe('Keeping what was read for the review · 25%');
+    expect(t({ phase: 'files', done: 4, total: 8 }, 'static-site')).toBe('Reading 4 of 8 pages');
+    expect(t({ phase: 'index', done: 10, total: 30 }, 'wordpress')).toBe('Sorting out what is there, 10 of 30 done');
+    expect(t({ phase: 'keep', done: 1, total: 4 }, 'wordpress')).toBe('Keeping what was read for the review, 25% done');
     // A step whose size is not known says how much is done, never a share of nothing.
     expect(t({ phase: 'file', done: 30 }, 'wordpress')).toBe('Opening the file');
-    expect(t({ phase: 'items', done: 7 }, 'markdown')).toBe('Reading posts · 7');
-    expect(t({ phase: 'pictures', done: 2, total: 5 }, 'wordpress')).toBe('Looking for the pictures · 2 of 5');
+    expect(t({ phase: 'items', done: 7 }, 'markdown')).toBe('Reading posts, 7 so far');
+    expect(t({ phase: 'pictures', done: 2, total: 5 }, 'wordpress')).toBe('Looking for the pictures, 2 of 5 done');
     expect(t(null, 'wordpress')).toBe('Preparing the review');
   });
 });

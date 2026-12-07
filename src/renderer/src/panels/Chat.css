@@ -569,7 +569,8 @@
     font-weight: 600;
     color: var(--text);
   }
-  /* The outcome and its qualifiers wrap rather than clip, so "site unchanged" or "1 not checked" is never cut at 300px. */
+  /* The outcome and its qualifiers wrap rather than clip, so "site unchanged" or "1 not checked" is never cut
+     at 300px. */
   .result-title {
     min-width: 0;
     line-height: 18px;
@@ -1863,9 +1864,9 @@
   .composer .scope-chip.keep-where .scope-where {
     flex: 0 1 auto;
   }
-  .composer .scope-where::before {
-    content: '·';
-    margin-right: 5px;
+  /* Told apart from the name by space and its lighter weight, with nothing drawn between them (docs/ui-copy.md). */
+  .composer .scope-where {
+    margin-left: 3px;
   }
   /* A component's reach (#3471: "5 placements on 3 pages") is longer: the name gives way first, then the reach, which
      the chip's tooltip and name still give whole. */

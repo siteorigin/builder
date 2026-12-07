@@ -223,11 +223,11 @@ describe('queued follow-up messages (#1998)', () => {
 
   it('says what a queued message goes with, Whole site from a post or layout included (#1961)', () => {
     const page = queued().context;
-    expect(queuedTarget(page)).toBe('Edit · Home');
-    expect(queuedTarget({ ...page, scope: 'site' })).toBe('Edit · Whole site');
+    expect(queuedTarget(page)).toBe('Edit to Home');
+    expect(queuedTarget({ ...page, scope: 'site' })).toBe('Edit to the whole site');
     const post = { ...page, scope: undefined, post: { collectionId: 'blog', entryId: 'p1', title: 'Launch' } };
-    expect(queuedTarget(post)).toBe('Edit · Launch');
-    expect(queuedTarget({ ...post, scope: 'site', assetIds: ['a'] })).toBe('Edit · Whole site from Launch · 1 image');
-    expect(queuedTarget({ ...post, mode: 'ask' })).toBe('Question · Launch');
+    expect(queuedTarget(post)).toBe('Edit to Launch');
+    expect(queuedTarget({ ...post, scope: 'site', assetIds: ['a'] })).toBe('Edit to the whole site, from Launch, with 1 image');
+    expect(queuedTarget({ ...post, mode: 'ask' })).toBe('Question about Launch');
   });
 });

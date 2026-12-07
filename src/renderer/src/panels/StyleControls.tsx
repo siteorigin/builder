@@ -189,8 +189,8 @@ function tokenText(def: StylePropDef, tokens: TokenDef[], id: string): string {
   const t = tokenOf(tokens, id);
   if (!t) return id;
   const v = resolved(tokens, id);
-  if (def.kind === 'length' && typeof v === 'string' && v.length < 14) return `${t.label} · ${v}`;
-  if (def.kind === 'textStyle' && v && typeof v === 'object' && 'size' in v && v.size.length < 14) return `${t.label} · ${v.size}`;
+  if (def.kind === 'length' && typeof v === 'string' && v.length < 14) return `${t.label} (${v})`;
+  if (def.kind === 'textStyle' && v && typeof v === 'object' && 'size' in v && v.size.length < 14) return `${t.label} (${v.size})`;
   return t.label;
 }
 
@@ -723,8 +723,8 @@ export function StyleControls({
     const exceptions = scope === 'base' ? SIZES.filter((s) => (state ? styles?.[at(s)] : written?.[s])?.[p.id] !== undefined) : [];
     const lines: Array<{ text: string; previewed?: boolean; quiet?: boolean }> = [];
     // A size's own value, led by what it means for the canvas when that size is the one previewed.
-    // A value never breaks across its own separator ("2XS · 4px").
-    const whole = (v: StyleValue) => describeStyleValue(p, v, tokens, properties).replace(/ · /g, '\u00a0·\u00a0');
+    // A value never breaks before its own size ("2XS (4px)").
+    const whole = (v: StyleValue) => describeStyleValue(p, v, tokens, properties).replace(/ \(/g, '\u00a0(');
     const uses = (s: Size, v: StyleValue, from = '') => ({
       text: `${SCOPE_LABEL[s]}${s === preview ? ' preview' : ''} uses ${whole(v)}${from}`,
       previewed: s === preview

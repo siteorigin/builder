@@ -467,7 +467,7 @@ export function targetOf(ctx?: ChatContext | null, state?: ProjectState): string
   if (!ctx) return '';
   // A transcript is read back from disk: a malformed post is left out.
   if (ctx.post && typeof ctx.post === 'object' && typeof ctx.post.title === 'string')
-    return `${postEntryNoun(ctx.post, state)} · ${postTitle(ctx.post.title)}`;
+    return `${postEntryNoun(ctx.post, state)} “${postTitle(ctx.post.title)}”`;
   if (ctx.template && typeof ctx.template === 'object' && typeof ctx.template.collectionId === 'string') return layoutName(ctx.template);
   const seo = seoViewName(ctx.seo);
   if (seo) return seo;

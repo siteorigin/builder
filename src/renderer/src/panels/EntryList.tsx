@@ -569,7 +569,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                         ? { at: updated, text: shortDate(updated, language, { withYear: true }), label: 'Updated ' }
                         : null;
                   const excerpt = dated ? entry?.excerpt?.trim() : undefined;
-                  // A hit already in the row's own line is marked there, keeping its other facts ("Senior Architect ·
+                  // A hit already in the row's own line is marked there, keeping its other facts ("Senior Architect,
                   // Civic"); one in a field the line leaves out is said with its field's name.
                   const own = dated ? excerpt : summaries.get(r.id)?.text;
                   const inOwn = !!why && !!own && found(own, words).includes(true);

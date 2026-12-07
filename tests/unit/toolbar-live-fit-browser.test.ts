@@ -1,8 +1,8 @@
 /**
  * The toolbar keeps every control inside the window during a live session (#1342). In the remote shell its end holds
- * Notes, the live session pill ("Collaborator · 2h 00m left") and Leave session, which together take more room than
+ * Notes, the live session pill ("Collaborator, 2h 00m left") and Leave session, which together take more room than
  * the host's Share and Export, so at 1440px on macOS Leave session was pushed past the window's right edge; a host's
- * live Share pill ("Live · 2h 00m left", its people and waiting counts) is wider than Share too. The real toolbar and
+ * live Share pill ("Live, 2h 00m left", its people and waiting counts) is wider than Share too. The real toolbar and
  * the app's own styles run in a real browser, at the widths a laptop gives the window.
  */
 import { existsSync } from 'node:fs';
@@ -274,7 +274,7 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
     }
     await fit(1640, { publish });
     const state = page!.getByTestId('publish-state');
-    expect(await state.innerText()).toMatch(/^Edits waiting\n.*2025 · Cloudflare$/);
+    expect(await state.innerText()).toMatch(/^Edits waiting\n.*2025 on Cloudflare$/);
     expect(await state.getAttribute('title')).toBeNull();
     expect(await state.getAttribute('aria-label')).toContain(
       'Edits waiting. Cloudflare: https://a-rather-long-site-name.pages.dev/. Last published on '

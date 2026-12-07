@@ -149,9 +149,9 @@ describe('the offline review sheet', () => {
     expect(html).toContain('<h1>Tom &#38; Jerry’s &#60;Books&#62;</h1>');
     expect(html).toContain('<title>Tom &#38; Jerry’s &#60;Books&#62; – review 2026-11-27T10-00-00Z-0badc0de</title>');
     expect(html).toContain(
-      'Review edition <code>2026-11-27T10-00-00Z-0badc0de</code> · made November 27, 2026, 10:00 UTC · 2 pages, 2 pictures'
+      'Review edition <code>2026-11-27T10-00-00Z-0badc0de</code>, made November 27, 2026, 10:00 UTC: 2 pages, 2 pictures'
     );
-    expect(html).toContain(`revision 12 · content digest <code>${'b'.repeat(64)}</code>`);
+    expect(html).toContain(`revision 12, content digest <code>${'b'.repeat(64)}</code>`);
     expect(html).toContain(REVIEW_SHEET_NOTE);
     expect(REVIEW_SHEET_NOTE).toMatch(/links, menus, forms .* live preview/i);
   });
@@ -162,8 +162,8 @@ describe('the offline review sheet', () => {
     // In the edition's order, linked from the list of pages at the top.
     expect(html.indexOf('id="page-1"')).toBeLessThan(html.indexOf('id="page-2"'));
     expect(html).toContain('<li><a href="#page-1">Home &#34;first&#34;</a></li>');
-    expect(html).toContain('Wide &#60;desk&#62; <span>· 1440 px</span>');
-    expect(html).toContain('Tablet <span>· 768 px</span>');
+    expect(html).toContain('Wide &#60;desk&#62; <span>(1440 px)</span>');
+    expect(html).toContain('Tablet <span>(768 px)</span>');
     // Each page's address under its title, as text.
     expect(html).toContain('<h2>Home &#34;first&#34;</h2><span class="route">/</span>');
     expect(html).toContain('<span class="route">/a/&#60;script&#62;alert(1)&#60;/script&#62;/</span>');
@@ -201,7 +201,7 @@ describe('the offline review sheet', () => {
     const page1 = html.slice(html.indexOf('id="page-1"'), html.indexOf('id="page-2"'));
     // After the pictures, labelled with the page and the width the text was read at.
     expect(page1.indexOf('<div class="copy" role="region" aria-labelledby="copy-1">')).toBeGreaterThan(page1.lastIndexOf('<figure'));
-    expect(page1).toContain('<strong id="copy-1">Text of Home &#34;first&#34;</strong>, as shown at Wide &#60;desk&#62; · 1440 px:</p>');
+    expect(page1).toContain('<strong id="copy-1">Text of Home &#34;first&#34;</strong>, as shown at Wide &#60;desk&#62; (1440 px):</p>');
     // The page's headings under the page's own title (an h2): its h1 an h3, its h4 an h6. Each list its own, numbered
     // or not, closed at the end of the text too.
     expect(page1).toContain(
@@ -241,23 +241,23 @@ describe('the offline review sheet', () => {
       '<p class="copy-group"><strong>Header</strong></p><p>Site menu</p><p class="copy-group"><strong>Tab: Pricing</strong></p><p>Plans</p>'
     );
     expect(await sheet([unavailable, tablet])).toContain(
-      'Text of Home &#34;first&#34;</strong>, as shown at Tablet · 768 px:</p><p>Tablet words</p>'
+      'Text of Home &#34;first&#34;</strong>, as shown at Tablet (768 px):</p><p>Tablet words</p>'
     );
     // The first width with any text read, past one whose text could not be read, or that read none.
-    expect(await sheet([{ ...desk, copy: null }, tablet])).toContain('as shown at Tablet · 768 px:</p><p>Tablet words</p>');
-    expect(await sheet([{ ...desk, copy: empty }, tablet])).toContain('as shown at Tablet · 768 px:</p><p>Tablet words</p>');
+    expect(await sheet([{ ...desk, copy: null }, tablet])).toContain('as shown at Tablet (768 px):</p><p>Tablet words</p>');
+    expect(await sheet([{ ...desk, copy: empty }, tablet])).toContain('as shown at Tablet (768 px):</p><p>Tablet words</p>');
     expect(
       await sheet([
         { ...desk, copy: empty },
         { ...tablet, copy: empty }
       ])
-    ).toContain('</strong>: no text was found in the page’s main content at Wide &#60;desk&#62; · 1440 px.</p>');
+    ).toContain('</strong>: no text was found in the page’s main content at Wide &#60;desk&#62; (1440 px).</p>');
     expect(
       await sheet([
         { ...desk, copy: null },
         { ...tablet, copy: null }
       ])
-    ).toContain('</strong>: its text could not be read at Wide &#60;desk&#62; · 1440 px. The picture shows it.</p>');
+    ).toContain('</strong>: its text could not be read at Wide &#60;desk&#62; (1440 px). The picture shows it.</p>');
     expect(await sheet([{ ...desk, copy: cut }, tablet])).toContain(
       '<h3>Follow the covered route</h3><p class="copy-from">The page has more text than this edition keeps. The picture shows all of it.</p></div>'
     );

@@ -39,7 +39,7 @@ export function pageMenuItems(state: ProjectState, checked: string | null, open:
     id: p.id,
     label: p.title,
     checked: p.id === checked,
-    hint: p.home ? 'Home page · /' : p.address,
+    hint: p.home ? 'Home page at /' : p.address,
     onSelect: () => open(p.id)
   }));
 }

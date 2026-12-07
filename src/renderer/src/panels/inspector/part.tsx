@@ -218,8 +218,7 @@ export function PartInspector({
       </Tooltip>
       {itemPos ? (
         <>
-          {' '}
-          <span className="insp-kind-pos">· {itemPos}</span>
+          , <span className="insp-kind-pos">{itemPos}</span>
         </>
       ) : null}
     </>
@@ -652,7 +651,7 @@ export function PartInspector({
                 : ''
             ]
               .filter(Boolean)
-              .join(' · ') || undefined
+              .join(', ') || undefined
           }
         >
           {canStyleItem && (

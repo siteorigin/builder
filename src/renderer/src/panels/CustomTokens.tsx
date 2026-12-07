@@ -11,7 +11,7 @@ import { ColorPick, opacityWords, type ColorPreset } from '../components/ColorPi
 import { ColorTextInput } from '../components/ColorTextInput';
 import { colorFieldProblem } from '@shared/color';
 import { normalizeColorText } from '@shared/color-names';
-import { DisclosureMark, DraftInput, Field } from '../components/ui';
+import { DisclosureMark, DraftInput, Facts, Field } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { FontSelect, familyName } from './FontSelect';
 import { usePreviewStack } from '../lib/editor-fonts';
@@ -638,11 +638,7 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
                 )}
               </span>
               {/* Each part breaks whole, so a followed style's name and a size never split across lines. */}
-              <span className="ss-custom-meta">
-                {[groupLabel(t.group), ...(follows ? [`Same as ${follows}`] : []), ...shown].map((part, i) => (
-                  <span key={i}>{part}</span>
-                ))}
-              </span>
+              <Facts className="ss-custom-meta">{[groupLabel(t.group), ...(follows ? [`Same as ${follows}`] : []), ...shown]}</Facts>
             </span>
           </button>
         </Tooltip>

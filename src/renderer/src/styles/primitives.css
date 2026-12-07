@@ -1628,6 +1628,21 @@
     width: 11px;
     height: 11px;
   }
+  /* A line of short facts (the Facts component): spacing tells them apart, never a character between them, so a
+     wrapped line can't start with a stray separator. Each fact stays whole; the line wraps between facts. */
+  .facts {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 10px;
+    row-gap: 2px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .facts > .fact {
+    position: relative;
+    min-width: 0;
+  }
   .kbd {
     font-family: var(--font);
     font-size: 11px;

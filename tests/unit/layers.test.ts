@@ -73,7 +73,7 @@ describe('the breadcrumb shows every layer the selection sits in', () => {
   it('lists the section and the grid above a nested paragraph, in document order', () => {
     const t = nested();
     const crumbs = breadcrumb(t.s, t.at(t.para));
-    expect(labels(crumbs)).toEqual(['Home', 'Section', 'Grid', 'Text · Meet the makers. Download the exhibitor…']);
+    expect(labels(crumbs)).toEqual(['Home', 'Section', 'Grid', 'Text “Meet the makers. Download the exhibitor…”']);
     // Each crumb selects its own layer, in the page's own tree; the page itself selects nothing.
     expect(crumbs.map((c) => c.ref)).toEqual([null, t.at(t.section), t.at(t.grid), t.at(t.para)]);
     expect(crumbs[1]).toMatchObject({ component: 'theme', full: 'Section, component' });
@@ -151,7 +151,7 @@ describe('layer names', () => {
   it('tell unnamed text apart by its words, in full for assistive tech', () => {
     const t = nested();
     expect(layerLabel(t.s, t.node(t.para))).toEqual({
-      label: 'Text · Meet the makers. Download the exhibitor…',
+      label: 'Text “Meet the makers. Download the exhibitor…”',
       kind: 'Text',
       excerpt: 'Meet the makers. Download the exhibitor…',
       full: 'Text: Meet the makers. Download the exhibitor guide.'
@@ -162,7 +162,7 @@ describe('layer names', () => {
     const t = nested();
     t.run([{ type: 'node.insert', owner: t.owner, parentId: t.grid, primitive: 'button', text: 'Book a call' }]);
     const button = (t.node(t.grid) as { children: string[] }).children.at(-1)!;
-    expect(layerLabel(t.s, t.node(button))).toMatchObject({ label: 'Button · Book a call', kind: 'Button', excerpt: 'Book a call' });
+    expect(layerLabel(t.s, t.node(button))).toMatchObject({ label: 'Button “Book a call”', kind: 'Button', excerpt: 'Book a call' });
     const long = 'word '.repeat(80).trim();
     t.run([{ type: 'node.setContent', owner: t.owner, nodeId: t.para, field: 'text', value: long }]);
     const full = layerLabel(t.s, t.node(t.para)).full;
@@ -171,7 +171,7 @@ describe('layer names', () => {
     expect(full.length).toBeLessThanOrEqual('Text: '.length + 201);
   });
 
-  it('say a button that reads its own kind once, not "Button · Button" (#905)', () => {
+  it('say a button that reads its own kind once, not "Button “Button”" (#905)', () => {
     const t = nested();
     t.run([{ type: 'node.insert', owner: t.owner, parentId: t.grid, primitive: 'button', text: 'Button' }]);
     const button = (t.node(t.grid) as { children: string[] }).children.at(-1)!;
@@ -184,7 +184,7 @@ describe('layer names', () => {
     const t = nested();
     t.run([{ type: 'node.setContent', owner: t.owner, nodeId: t.para, field: 'text', value: '   ' }]);
     expect(layerLabel(t.s, t.node(t.para))).toEqual({
-      label: 'Text · empty',
+      label: 'Text (empty)',
       kind: 'Text',
       excerpt: 'empty',
       empty: true,
