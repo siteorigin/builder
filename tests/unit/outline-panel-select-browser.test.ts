@@ -226,6 +226,8 @@ describe.skipIf(!browserInstalled)('Layers → Headings follows the selection (#
     await expect.poll(current).toEqual([first.key, 'location', 0]);
     expect(await inView()).toBe(true);
     expect(await page.locator('.outline-row[aria-current]').getAttribute('aria-label')).toContain('First heading in the selection');
+    expect(await page.locator('.outline-row[aria-current] .outline-here').textContent()).toBe('In selection');
+    expect(await page.locator('.outline-row[tabindex="0"]').count()).toBe(1);
     // Marked, not selected.
     expect(await page.evaluate(`window.store.getState().selection`)).toEqual(section);
   });

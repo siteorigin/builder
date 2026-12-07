@@ -8,6 +8,7 @@ import {
   headingLevelOps,
   headingTarget,
   headingWords,
+  isSelectedHeading,
   levelField,
   pageOutline,
   selectionPlace,
@@ -258,7 +259,7 @@ export function OutlinePanel({
   };
 
   // The selected heading's row: the one picked here when it is among those that select it, else the first of them.
-  const matching = rows.filter((r) => sameRef(selection, headingTarget(state, r.heading)));
+  const matching = rows.filter((r) => isSelectedHeading(state, r.heading, selection));
   // The row picked here stays marked while the selection it made stands, also when that is its placement (editLevel).
   const pickedRow = picked?.selection === selection ? rows.find((r) => r.key === picked.key) : undefined;
   // Only while that row still selects it, or its level field's placement (editLevel): an edit can move the row's heading.
