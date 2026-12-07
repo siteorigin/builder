@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { chainFrom, pinChain, pointedAt, sameDesc, send, textBindAt } from './dom.js';
+import { chainFrom, eventTarget, pinChain, pointedAt, sameDesc, send, textBindAt } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { toggleOverlayShown } from './overlays.js';
 import { occurrence, revealOpened } from './reveal.js';
@@ -24,7 +24,7 @@ export function installEditMode() {
       // select) and sends it back with `track`, which is what gets outlined. While the pointer stays on the
       // same element nothing is reported, so the elements around it are only looked at once it reaches another.
       // A part a code component's author marked counts as an element of its own, so moving between two parts is news.
-      const at = pointedAt(e.target);
+      const at = pointedAt(eventTarget(e));
       const el = at ? at.el : null;
       const next = at ? at.desc : null;
       // Another element with the same descriptor is news too: the same part of a component placed in another list item
@@ -120,7 +120,7 @@ export function installEditMode() {
       // on a control reached with Tab (a click with no pointer type) or a click the page's own code made: those keep the
       // keyboard where it is on the page.
       send('select', {
-        chain: chainFrom(e.target, true),
+        chain: chainFrom(eventTarget(e), true),
         alt: e.altKey,
         meta: e.metaKey || e.ctrlKey,
         pointer: e.isTrusted && !!e.pointerType
@@ -140,7 +140,7 @@ export function installEditMode() {
       if (e.target.closest && e.target.closest('[data-so-shopify-settings]')) return;
       bridge.pendingHit = { id: String(++hitCount), target: new WeakRef(e.target), at: textAt(e.clientX, e.clientY) };
       const bind = textBindAt(e.target);
-      send('dblclick', { chain: chainFrom(e.target, true), hit: bridge.pendingHit.id, ...(bind ? { bind } : {}) });
+      send('dblclick', { chain: chainFrom(eventTarget(e), true), hit: bridge.pendingHit.id, ...(bind ? { bind } : {}) });
     },
     true
   );
@@ -154,7 +154,7 @@ export function installEditMode() {
       e.preventDefault();
       // Comment pin mode has no menu for the page's elements (#4547).
       if (bridge.comment) return;
-      send('contextmenu', { chain: chainFrom(e.target, true), x: e.clientX, y: e.clientY });
+      send('contextmenu', { chain: chainFrom(eventTarget(e), true), x: e.clientX, y: e.clientY });
     },
     true
   );

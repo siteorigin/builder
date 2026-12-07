@@ -221,6 +221,32 @@ export function partDesc(el) {
   const item = partItemOf(el, owner, part);
   return { ...descOf(owner), part, ...(item ? { partItem: item } : {}) };
 }
+const FRAME_TAGS = ['iframe', 'embed', 'object'];
+/**
+ * What a pointer event in Edit is on: its target, or the embedded frame (an iframe, embed or object) inside the target
+ * under the pointer. Edit takes the pointer from every frame (bridge.client.js), so an event over one lands on whatever
+ * is behind it, which need not be the frame's own placement: a code component whose root is the frame has a wrapper
+ * with no box (`display: contents`). Only a target with a frame inside it is measured.
+ */
+export function eventTarget(e) {
+  const target = e.target;
+  if (!(target instanceof Element)) return target;
+  let hit = null;
+  for (const tag of FRAME_TAGS) {
+    for (const frame of target.getElementsByTagName(tag)) {
+      const r = frame.getBoundingClientRect();
+      if (
+        e.clientX >= r.left &&
+        e.clientX < r.right &&
+        e.clientY >= r.top &&
+        e.clientY < r.bottom &&
+        (!hit || hit.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING)
+      )
+        hit = frame;
+    }
+  }
+  return hit || target;
+}
 /**
  * What the pointer is on, as the editor names it: the innermost marked part of a code placement or editor element
  * at `target`, with its descriptor; null when there is none.
