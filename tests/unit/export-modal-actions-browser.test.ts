@@ -6549,11 +6549,17 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   it('brings Client review pages’ first contents into view when it opens, asked for or toggled (#4210)', async () => {
     const inView = () =>
       page.evaluate(`(() => {
-        const legend = document.querySelector('.client-review-pages legend')?.getBoundingClientRect();
-        const intro = document.querySelector('.client-review-intro')?.getBoundingClientRect();
-        return !!legend && !!intro && intro.top >= 0 && legend.bottom <= innerHeight;
+        const legendEl = document.querySelector('.client-review-pages legend');
+        const introEl = document.querySelector('.client-review-intro');
+        if (!legendEl || !introEl) return false;
+        let box = introEl.parentElement;
+        while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+        const view = box ? box.getBoundingClientRect() : { top: 0, bottom: innerHeight };
+        const legend = legendEl.getBoundingClientRect();
+        const intro = introEl.getBoundingClientRect();
+        return intro.top >= view.top && legend.bottom <= Math.min(view.bottom, innerHeight);
       })()`);
-    for (const height of [900, 800]) {
+    for (const height of [640, 540]) {
       await open({ ask: { kind: 'export', section: 'review' }, height });
       await expect.poll(inView).toBe(true);
       expect(await page.evaluate('document.activeElement?.classList.contains("client-review-toggle")')).toBe(true);
