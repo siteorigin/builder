@@ -242,6 +242,7 @@ describe.skipIf(!browserInstalled)('the web server form refuses a stand-in Websi
     ] as const) {
       await render({});
       await page.getByRole('button', { name: 'Change', exact: true }).click();
+      await page.getByLabel('Password', { exact: true }).fill('secret');
       await address().fill(url);
       await page.locator('button[type="submit"]').click();
       await expect.poll(() => problem().innerText()).toContain(said);

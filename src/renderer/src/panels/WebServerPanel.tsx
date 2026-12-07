@@ -272,9 +272,14 @@ export function WebServerPanel({
     setNote('');
     const stand = webServerAddressProblem(server.publicUrl, app);
     setFieldProblem(stand ? { field: 'url', message: stand } : null);
-    requestAnimationFrame(() => urlRef.current?.focus());
+    setUrlAsked((n) => n + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [changeAddress]);
+  // Focused once the form it opens is drawn: the field isn't there until then.
+  const [urlAsked, setUrlAsked] = useState(0);
+  useEffect(() => {
+    if (urlAsked) urlRef.current?.focus();
+  }, [urlAsked]);
 
   // Saved or cancelled, the form that held focus goes: focus comes back to Change, when it is still shown and focus
   // was left with nowhere to be.
