@@ -194,6 +194,9 @@ export function queuedContext(
 type KeptLists = { drafts: ChatDrafts; images: ChatImages; files: ChatTextFiles; shots: ChatScreenshots };
 const keptMemo = new WeakMap<ChatQueue, KeptLists & { out: KeptLists }>();
 
+/** No screenshots, the same object each time, so a caller without them still meets the memo. */
+const NO_SHOTS: ChatScreenshots = {};
+
 /**
  * The unsent messages as they are saved with the opening: each conversation's draft with its queued message (this
  * opening's) put back in front of it, so a queued message closed or reloaded before it was sent comes back in the box
@@ -207,7 +210,7 @@ export function keptWithQueue(
   files: ChatTextFiles,
   queue: ChatQueue,
   workspaceKey: string | null | undefined,
-  shots: ChatScreenshots = {}
+  shots: ChatScreenshots = NO_SHOTS
 ): KeptLists {
   const kept = Object.values(queue).filter((q) => q.workspaceKey === workspaceKey);
   if (!kept.length) return { drafts, images, files, shots };

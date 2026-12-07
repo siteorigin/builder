@@ -400,7 +400,8 @@ describe('screenshots kept with an unsent message', () => {
 
   it('are saved with the opening and read back only as the editor made them', () => {
     const shots = withScreenshots({}, 'c_one', [a]);
-    expect(chatStatePatch({ key: 'w1', drafts: {}, shots: {}, conversationId: null }, { key: 'w1', drafts: {}, shots, conversationId: null })).toEqual({
+    const drafts = {};
+    expect(chatStatePatch({ key: 'w1', drafts, shots: {}, conversationId: null }, { key: 'w1', drafts, shots, conversationId: null })).toEqual({
       key: 'w1',
       patch: { chatScreenshots: shots }
     });
