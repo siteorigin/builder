@@ -140,6 +140,18 @@ export function SeoPanel() {
     rowsApi.current?.reveal(keys[n]);
     listRef.current?.querySelector<HTMLElement>(`[data-seo="${CSS.escape(keys[n])}"]`)?.focus();
   };
+  // A search or filter starts the list again at its first match: where it was scrolled to was a place in another list.
+  const narrowedBy = `${filter.scope}\n${filter.query}`;
+  const narrowedWas = useRef(narrowedBy);
+  // After every render, so a change made while the panel was hidden is acted on once it shows and can scroll. The
+  // chosen document's row stays in view.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list?.offsetParent || narrowedWas.current === narrowedBy) return;
+    narrowedWas.current = narrowedBy;
+    list.scrollTop = 0;
+    list.querySelector<HTMLElement>(`[data-seo="${CSS.escape(chosen)}"]`)?.scrollIntoView({ block: 'nearest' });
+  });
   // The chosen document's row is brought into view when another panel opens the view on it, without taking focus.
   useEffect(() => {
     if (!listRef.current?.offsetParent) return;

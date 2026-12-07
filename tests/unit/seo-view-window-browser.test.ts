@@ -383,6 +383,76 @@ describe.skipIf(!browserInstalled)('the SEO view of a large site (#4304)', { tim
     expect(Math.abs(now.top - was.top)).toBeLessThan(2);
   });
 
+  it('starts the sidebar again at its first match when the search or filter changes', async () => {
+    await mount();
+    const at = () => page.locator(LIST.scroller).evaluate((el) => (el as unknown as El).scrollTop);
+    for (const filter of [
+      { query: 'post ', scope: 'all' },
+      { query: '', scope: 'collection:posts' },
+      // The kind alone.
+      { query: '', scope: 'all' },
+      { query: '', scope: 'collection:posts' }
+    ]) {
+      await scroll(LIST, 'half');
+      await expect.poll(() => middleShown(LIST)).toBe(true);
+      await set({ seoFilter: { ...filter, workspaceKey: 'w' } });
+      await expect.poll(at).toBe(0);
+      const first = filter.query ? KEYS.find((k) => k.endsWith(id(POSTS)))! : filter.scope === 'all' ? KEYS[0] : 'archive:posts';
+      await expect.poll(() => inView(LIST, first)).toBe(true);
+    }
+    // An edit that leaves the filter alone leaves the list where it is.
+    await scroll(LIST, 'half');
+    await expect.poll(() => middleShown(LIST)).toBe(true);
+    const was = await at();
+    await set({ seoFilter: { query: '', scope: 'collection:posts', workspaceKey: 'w' } });
+    await frames();
+    expect(await at()).toBe(was);
+  });
+
+  it('applies a filter changed while the sidebar was hidden once it shows, keeping the chosen row in view', async () => {
+    await mount();
+    const at = () => page.locator(LIST.scroller).evaluate((el) => (el as unknown as El).scrollTop);
+    const hide = (v: boolean) => page.evaluate((v) => (globalThis as unknown as { setHidden(v: boolean): void }).setHidden(v), v);
+    const filter = (query: string) => ({ query, scope: 'all', workspaceKey: 'w' });
+    await scroll(LIST, 'half');
+    await expect.poll(() => middleShown(LIST)).toBe(true);
+    // Filtered while hidden: the list starts again once it shows.
+    await hide(true);
+    await set({ leftTab: 'layers', seoFilter: filter('post ') });
+    await set({ leftTab: 'seo' });
+    await hide(false);
+    await expect.poll(at).toBe(0);
+    await set({ seoSubject: { kind: 'entry', collectionId: 'posts', entryId: id(40) } });
+    await expect.poll(() => inView(LIST, entry(40))).toBe(true);
+    await hide(true);
+    await set({ seoFilter: filter('post') });
+    await hide(false);
+    await frames();
+    expect(await inView(LIST, entry(40))).toBe(true);
+  });
+
+  // A screen reader's cursor moves no focus: it scrolls what it is on into view. The next row is then in the page.
+  it('reaches every row of the table in turn by bringing each into view', async () => {
+    await mount();
+    const walked = await page.evaluate(async () => {
+      type Row = { scrollIntoView(o: unknown): void };
+      const w = globalThis as unknown as {
+        document: { querySelector(s: string): Row | null };
+        requestAnimationFrame(f: () => void): number;
+      };
+      const frame = () => new Promise<void>((r) => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
+      const at = (n: number) => w.document.querySelector(`.seo-ov-row[aria-rowindex="${n}"]`);
+      let n = 2;
+      for (let row = at(n); row; row = at(++n)) {
+        row.scrollIntoView({ block: 'nearest' });
+        await frame();
+      }
+      return n - 2;
+    });
+    expect(walked).toBe(await total());
+    expect(await focused()).toBe(null);
+  });
+
   it('keeps the sidebar’s place while hidden, and reveals a document chosen meanwhile', async () => {
     await mount();
     const at = () => page.locator(LIST.scroller).evaluate((el) => (el as unknown as El).scrollTop);
