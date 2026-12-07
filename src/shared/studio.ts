@@ -5,7 +5,7 @@
  * the value of each UI state variable) is the author's view, never saved: only edits to the design itself change the
  * project.
  */
-import type { BooleanProp, ComponentDefinition, EnumProp, NumberProp, OwnerRef, ProjectState, StringProp } from '@shared/types';
+import type { BooleanProp, ComponentDefinition, ElementRef, EnumProp, NumberProp, OwnerRef, ProjectState, StringProp } from '@shared/types';
 import { declaredState, stateValueFits } from '@engine/schema';
 import { DEFAULT_TEXT_MAX } from '@engine/values';
 import { isCalendarDate } from '@shared/dates';
@@ -50,8 +50,11 @@ export type StudioPropValue = string | number | boolean;
 /** The kinds of property Component Studio offers a preview value for. */
 export type StudioPropSchema = StringProp | NumberProp | BooleanProp | EnumProp;
 
-/** The component edited everywhere, the page that editing returns to, and (in Component Studio) how it is shown. */
-export type DefinitionMode = { definitionId: string; returnPageId: string; studio?: StudioView } | null;
+/**
+ * The component edited everywhere, the page that editing returns to, the placement it was entered from there (selected
+ * again on the way back, when it still exists), and (in Component Studio) how it is shown.
+ */
+export type DefinitionMode = { definitionId: string; returnPageId: string; returnSelection?: ElementRef; studio?: StudioView } | null;
 
 /** A placement of the component, by the tree it is in and its node there. */
 export type StudioPlacementRef = PlacementRef;
