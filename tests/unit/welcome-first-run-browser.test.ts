@@ -8,8 +8,8 @@ import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-// Imported only so a change to Welcome or its styles reaches this test through the import graph (CI runs the tests a
-// pull request's changes reach). Vitest imports a stylesheet as nothing, so the page reads them from disk below.
+// Imported only so a change to Welcome or its styles reaches this test through the import graph (test:changed runs the tests a
+// branch's changes reach). Vitest imports a stylesheet as nothing, so the page reads them from disk below.
 import '../../src/renderer/src/Welcome.css?raw';
 import '../../src/renderer/src/Welcome.tsx?raw';
 

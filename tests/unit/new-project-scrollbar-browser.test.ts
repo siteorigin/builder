@@ -7,8 +7,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-// Imported only so a change to the dialog or its styles reaches this test through the import graph (CI runs the tests a
-// pull request's changes reach); the page reads the stylesheet from disk below.
+// Imported only so a change to the dialog or its styles reaches this test through the import graph (test:changed runs the tests a
+// branch's changes reach); the page reads the stylesheet from disk below.
 import '../../src/renderer/src/components/ProjectDialogs.css?raw';
 import '../../src/renderer/src/components/ProjectDialogs.tsx?raw';
 

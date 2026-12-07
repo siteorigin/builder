@@ -16,8 +16,8 @@ import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { assetUsages } from '@pipeline/apply';
 import { run } from './fixtures/seo-site';
-// Imported only so a change to either panel reaches this test through the import graph (CI runs the tests a pull
-// request's changes reach). The page bundles them for the browser below.
+// Imported only so a change to either panel reaches this test through the import graph (test:changed runs the tests a
+// branch's changes reach). The page bundles them for the browser below.
 import '../../src/renderer/src/panels/PostsPanel.tsx?raw';
 import '../../src/renderer/src/panels/PostWriter.tsx?raw';
 import '../../src/renderer/src/lib/post-draft.ts?raw';

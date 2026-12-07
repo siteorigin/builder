@@ -20,7 +20,7 @@ export default defineConfig({
     include: ['tests/unit/**/*.test.ts'],
     environment: 'node',
     setupFiles: ['tests/unit/setup.ts'],
-    // A change to any of these runs the whole suite under `--changed`, as PR CI runs it (.github/workflows/ci.yml). The
+    // A change to any of these runs the whole suite under `--changed`, as scripts/test-changed.mjs selects it. The
     // committed theme releases and their lock are read from disk, not imported, so `--changed` would not follow them.
     forceRerunTriggers: [
       '**/package.json',

@@ -1,7 +1,7 @@
 /**
  * Native binaries kept once per Mac (#3436): each `.node` file a project's tools hold is a hard link to one stored copy
  * for its package, version and content, so macOS checks it once for every project. Hard links behave alike on Linux,
- * where CI runs these.
+ * where spotexec runs these.
  */
 import {
   chmodSync,

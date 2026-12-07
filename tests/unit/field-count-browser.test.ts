@@ -9,8 +9,8 @@ import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-// Imported only so a change to the field or its styles reaches this test through the import graph (CI runs the tests
-// a pull request's changes reach). Vitest imports a stylesheet as nothing, so the page reads them from disk below, and
+// Imported only so a change to the field or its styles reaches this test through the import graph (test:changed runs the tests
+// a branch's changes reach). Vitest imports a stylesheet as nothing, so the page reads them from disk below, and
 // the field itself is bundled for the browser.
 import '../../src/renderer/src/styles/tokens.css?raw';
 import '../../src/renderer/src/styles/reset.css?raw';

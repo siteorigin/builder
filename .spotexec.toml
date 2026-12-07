@@ -5,6 +5,10 @@
 #   sx test-all                       the whole unit suite, as `npm test` runs it
 #   sx typecheck                      the four tsc projects of `npm run typecheck`
 #
+# `npm run test:changed -- --sx` (scripts/test-changed.mjs) picks the tests a
+# branch can affect on this machine, which has the base to diff against, and
+# sends only those files to `sx test`. It is what pull request CI used to run.
+#
 # Only the unit tests and the type check run here. E2E, the build, packaged
 # smoke and the WebKit cases drive macOS and stay on the Mac (CLAUDE.md,
 # Testing).
@@ -37,8 +41,7 @@ exclude = [".env*", "!.env.example", "*.pem", "*.key"]
 # Tests ask git about the checkout (committed packs, snapshot inventory).
 git_seed = true
 
-# Mirrors CI's install (.github/workflows/ci.yml): `npm ci`, then Chromium for
-# the browser tests, which skip themselves when it is missing. The image sets
+# `npm ci`, then Chromium for the browser tests, which skip themselves when it is missing. The image sets
 # PLAYWRIGHT_BROWSERS_PATH=0, so Chromium lands inside node_modules and is
 # cached with it, keyed on the lockfile that pins Playwright.
 [deps]
@@ -54,8 +57,8 @@ dockerfile = ".spotexec/Dockerfile"
 run = "npx vitest run {args}"
 
 # `npm test`: the general suite in one run, then the filesystem-sensitive files
-# one at a time (scripts/test-unit.mjs), on a VM of its own. CI's runner takes
-# 45 minutes or more for the whole suite.
+# one at a time (scripts/test-unit.mjs), on a VM of its own. One GitHub runner
+# took 45 minutes or more for the whole suite.
 [tasks.test-all]
 run = "npm test"
 exclusive = true

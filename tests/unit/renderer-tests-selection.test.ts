@@ -1,5 +1,5 @@
 /**
- * PR CI's selection of the tests that build or read the renderer (scripts/renderer-tests.mjs): no import links a
+ * test:changed's selection of the tests that build or read the renderer (scripts/renderer-tests.mjs): no import links a
  * browser test to the panels it bundles, so `vitest --changed` alone ran none of them for a change to the renderer,
  * and they broke unseen on develop.
  */

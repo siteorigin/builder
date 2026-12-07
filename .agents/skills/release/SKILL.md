@@ -19,7 +19,7 @@ A clean release takes about an hour and a half from the question to all three fe
 
 So the whole skill is organised around two rules:
 
-1. **Find before tagging what only a tag run would find** (Phase 2). PR CI runs only the unit tests a change reaches, and the local stabilize pass covers e2e, the build and the packaged smoke on macOS. Neither runs the release workflows, so a packaging, signing or dependency change first meets them in a release.
+1. **Find before tagging what only a tag run would find** (Phase 2). A change runs only the unit tests it reaches (`npm run test:changed`, through spotexec), and the local stabilize pass covers e2e, the build and the packaged smoke on macOS. Neither runs the release workflows, so a packaging, signing or dependency change first meets them in a release.
 2. **If a tag run fails anyway, restart once.** Let every run finish, collect every failure, reproduce and fix them together, prove the fix, then restart (Phase 5 and `references/ci-and-recovery.md`).
 
 ## Files

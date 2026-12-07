@@ -12,7 +12,7 @@ How the release workflows fit together, how to wait on them, how to get from a r
 | Linux | `unit-tests` → `build` (60m, ubuntu: the x64 AppImage and `latest-linux.yml`) → `publish` | The AppImage carries its blockmap inside it |
 | Windows | `unit-tests` → `build` (60m, windows-latest: the x64 NSIS installer and `latest.yml`) → `publish` | Not Authenticode-signed yet: SmartScreen warns |
 
-The unit job is the whole suite, not the slice of it PR CI runs, without a browser (the tests that need Chromium skip themselves), with `--retry=3`: the suite has timing-sensitive tests that fail now and then on a busy runner. A clean run takes about 40 minutes on Linux and Windows and about an hour on macOS; a dry run takes the same minus publishing.
+The unit job is the whole suite, not the slice of it a change runs, without a browser (the tests that need Chromium skip themselves), with `--retry=3`: the suite has timing-sensitive tests that fail now and then on a busy runner. A clean run takes about 40 minutes on Linux and Windows and about an hour on macOS; a dry run takes the same minus publishing.
 
 What publishing does (`.github/actions/publish-release`): checks the four R2 secrets are set, checks the version is strictly greater than the live feed (`scripts/release/check-version-monotonic.ts`), uploads the installers to R2 first with immutable caching, checks each is served at its full size (`verify-r2-uploads.ts`), uploads the feed's metadata last with no-cache headers, checks the download domain serves exactly that file (`verify-r2-metadata.ts`), then notifies the website. Two consequences that shape every recovery decision:
 

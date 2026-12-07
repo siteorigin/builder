@@ -7,8 +7,8 @@ import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-// Imported only so a change to the section or its styles reaches this test through the import graph (CI runs the tests
-// a pull request's changes reach). The page reads the stylesheets from disk below, and the section is bundled.
+// Imported only so a change to the section or its styles reaches this test through the import graph (test:changed runs the tests
+// a branch's changes reach). The page reads the stylesheets from disk below, and the section is bundled.
 import '../../src/renderer/src/styles/tokens.css?raw';
 import '../../src/renderer/src/styles/reset.css?raw';
 import '../../src/renderer/src/styles/primitives.css?raw';

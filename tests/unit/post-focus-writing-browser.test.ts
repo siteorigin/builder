@@ -13,7 +13,7 @@ import type { RichText } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { run } from './fixtures/seo-site';
-// Imported only so a change to these reaches this test through the import graph (CI runs the tests a pull request's
+// Imported only so a change to these reaches this test through the import graph (test:changed runs the tests a branch's
 // changes reach). The page bundles the editor for the browser below.
 import '../../src/renderer/src/lib/focus-writing.ts?raw';
 import '../../src/renderer/src/panels/PostWriter.tsx?raw';

@@ -7,7 +7,7 @@
 //   OS needs one: nothing has proven the pipeline end to end on this tree;
 // - unit-test jobs whose last release run used most of their timeout.
 //
-// PR CI runs only the unit tests a change reaches, and the local stabilize pass
+// A change runs only the unit tests it reaches (scripts/test-changed.mjs), and the local stabilize pass
 // runs the rest (e2e, build, packaged smoke) on macOS. Neither runs the release
 // workflows, so a packaging or signing change first meets them here, as does a
 // change to the packaged smoke test the macOS and Windows builds run (#3877).

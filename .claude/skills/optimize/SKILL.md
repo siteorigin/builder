@@ -93,7 +93,7 @@ What it provides, and how this skill uses it:
 - Headless, always. No window shown, no focus taken. A headless launch never shows its window, so launch is timed to the window being ready to show and the renderer being interactive.
 - Native choosers are answered through the driver (`answerChoosers`, `desktop.setAnswers`), never by patching `dialog` or `shell`.
 - No live AI provider calls in a scenario. AI scenarios use the scripted model server (`MockOpenAIServer`, as `scripts/perf/README.md` says). A claim that needs a live provider (prompt cache hits, #977) gets at most a handful of calls outside the harness, named in the report.
-- Scratch output goes in `.tmp/`, never the repo root. Nothing here runs in pull request CI.
+- Scratch output goes in `.tmp/`, never the repo root. Nothing here runs in the tests a change triggers.
 
 ## Phases
 
@@ -200,7 +200,7 @@ The body, written plainly (use the `greg-priday-writing` skill), carries:
 - What was not measured, and the suspected causes from the issue that were left, with the numbers that justified leaving them.
 - `Resolves #N` when the issue's acceptance is met; `Part of #N` when causes remain, with a comment on the issue listing them.
 
-No AI attribution anywhere: no trailers, no generated-by line. Then watch the pull request's one check to a verdict (`gh pr checks <n> --watch`) and fix what the change broke; rerun only a clear flake. Do not merge.
+No AI attribution anywhere: no trailers, no generated-by line. Before the push, run the tests the branch can affect, `npm run test:changed -- --sx` (local Vitest without `--sx` when `spotexec supported` is false; exit 3 means it reaches the whole suite, so run `vitest related` on the changed files instead), and the type check (`sx typecheck`, or `npm run typecheck`), and fix what the change broke. There is no pull request CI to watch. Do not merge.
 
 ### 9. Report
 

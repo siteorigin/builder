@@ -8,8 +8,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-// Imported only so a change to these stylesheets reaches this test through the import graph (CI runs the tests a pull
-// request's changes reach). The page reads them from disk below.
+// Imported only so a change to these stylesheets reaches this test through the import graph (test:changed runs the tests a
+// branch's changes reach). The page reads them from disk below.
 import '../../src/renderer/src/styles/tokens.css?raw';
 import '../../src/renderer/src/styles/reset.css?raw';
 import '../../src/renderer/src/styles/primitives.css?raw';

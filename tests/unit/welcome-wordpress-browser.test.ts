@@ -9,7 +9,7 @@ import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-// Imported only so a change to these reaches this test through the import graph (CI runs the tests a pull request's
+// Imported only so a change to these reaches this test through the import graph (test:changed runs the tests a branch's
 // changes reach).
 import '../../src/renderer/src/Welcome.tsx?raw';
 import '../../src/renderer/src/lib/wordpress-start.ts?raw';

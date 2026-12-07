@@ -22,7 +22,7 @@ import {
 } from '../../src/main/project/media-client';
 
 /**
- * Each of these encodes and decodes several multi-megapixel images: a few seconds alone, but CI runs the suite with
+ * Each of these encodes and decodes several multi-megapixel images: a few seconds alone, but a busy runner runs the suite with
  * more workers than its runner has cores, and libvips's own threads then queue behind every other file's. Budgeted
  * for that, still short of anything that would hide a hang.
  */

@@ -1,0 +1,91 @@
+#!/usr/bin/env node
+/**
+ * The unit tests a branch can affect, picked here and run here or through spotexec. This is the check pull request CI
+ * used to run on GitHub, which no longer runs one (CLAUDE.md, Testing).
+ *
+ * The selection is Vitest's `--changed` against the branch's merge base with develop (the import graph from every
+ * changed file to the tests that import it, plus uncommitted and untracked files), and the tests that reach a changed
+ * file through the renderer code they name as strings (scripts/renderer-tests.mjs). It is worked out on this machine
+ * because a spotexec slot gets a one-commit `.git` that has no base to compare against; only the chosen files go to
+ * `sx test`.
+ *
+ * A change to a force-rerun trigger (package.json, the lockfile, the Vitest config, the setup file, the committed packs:
+ * vitest.config.ts) selects the whole suite. That is stabilize's job, so the script stops with exit 3 and says so,
+ * unless `--all` asks for it anyway.
+ *
+ * Usage: node scripts/test-changed.mjs [--base <ref>] [--sx] [--list] [--all]
+ *   --base  what to compare with (default: the merge base of HEAD and origin/develop)
+ *   --sx    run the tests through `sx test` instead of local Vitest
+ *   --list  print the selected test files, one a line, and run nothing
+ *   --all   run the selection even when it is the whole suite
+ * Exit: the test run's own status; 0 with nothing to run; 2 for bad usage or a failed selection; 3 when the selection
+ * is the whole suite and --all was not given.
+ */
+import { execFileSync, spawnSync } from 'node:child_process';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const flag = (name) => args.includes(name);
+const usage = () => {
+  console.error('Usage: node scripts/test-changed.mjs [--base <ref>] [--sx] [--list] [--all]');
+  process.exit(2);
+};
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === '--base') i++;
+  else if (!['--sx', '--list', '--all'].includes(args[i])) usage();
+}
+const baseAt = args.indexOf('--base');
+if (baseAt >= 0 && !args[baseAt + 1]) usage();
+
+const run = (cmd, cmdArgs) => execFileSync(cmd, cmdArgs, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+const lines = (text) =>
+  text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+// Vitest prints paths relative to the root; keep only test files, whatever else it logs.
+const testFiles = (text) => lines(text).filter((l) => /^tests\/unit\/.+\.test\.ts$/.test(l));
+
+let base;
+try {
+  base =
+    baseAt >= 0
+      ? run('git', ['rev-parse', '--verify', `${args[baseAt + 1]}^{commit}`]).trim()
+      : run('git', ['merge-base', 'HEAD', 'origin/develop']).trim();
+} catch {
+  console.error('test-changed: could not resolve the base. Fetch origin, or pass --base <ref>.');
+  process.exit(2);
+}
+
+let selected;
+let total;
+try {
+  const changed = testFiles(run('npx', ['vitest', 'list', '--filesOnly', '--changed', base]));
+  const renderer = testFiles(run('node', ['scripts/renderer-tests.mjs', base]));
+  selected = [...new Set([...changed, ...renderer])].sort();
+  total = testFiles(run('npx', ['vitest', 'list', '--filesOnly'])).length;
+} catch (error) {
+  console.error(`test-changed: the selection failed: ${error.message}`);
+  process.exit(2);
+}
+
+if (flag('--list')) {
+  process.stdout.write(selected.map((t) => `${t}\n`).join(''));
+  process.exit(0);
+}
+console.error(`test-changed: ${selected.length} of ${total} test files, against ${base.slice(0, 10)}.`);
+if (!selected.length) process.exit(0);
+if (selected.length >= total && !flag('--all')) {
+  console.error(
+    'test-changed: the change reaches the whole suite (a force-rerun trigger such as package.json changed). ' +
+      "That is the stabilize pass's job: run the tests for the files you changed instead, or pass --all."
+  );
+  process.exit(3);
+}
+
+// The files by path: never an empty list, which would run the whole suite.
+const [cmd, cmdArgs] = flag('--sx') ? ['sx', ['test', ...selected]] : ['npx', ['vitest', 'run', '--passWithNoTests', ...selected]];
+const result = spawnSync(cmd, cmdArgs, { cwd: root, stdio: 'inherit' });
+process.exit(result.status ?? 1);
