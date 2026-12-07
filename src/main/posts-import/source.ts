@@ -279,9 +279,27 @@ export interface WordPressBackup {
 /** The most sites of a network a backup's read offers (#3710): a choice longer than this is no choice. */
 export const MAX_NETWORK_SITES = 1000;
 
-/** A backup of a WordPress network read before a site was chosen (#3710): its sites, to choose one from. */
+/**
+ * A WordPress network's whole database dump (#4438), as its first read found it: the network's base prefix (`wp_`),
+ * the database its tables are in (null: the dump names none), and what the file was (archiveStamp), so that the site
+ * chosen of those it offered is read from that very file, as the very site offered.
+ */
+export interface DumpNetwork {
+  base: string;
+  schema: string | null;
+  stamp: string;
+}
+
+/** A WordPress database dump (#3701): `true` for its first read, or the site chosen of a network's (#4438), by its blog ID. */
+export type WordPressDump = true | (DumpNetwork & { site: string });
+
+/**
+ * A backup of a WordPress network, or a network's database dump (#4438), read before a site was chosen (#3710): its
+ * sites, to choose one from, and for a dump, where the network's tables are.
+ */
 export interface NetworkRead {
   sites: ImportSite[];
+  dump?: DumpNetwork;
 }
 
 /** A picture a post shows: the file found for it in the import's pictures (ParsedSource.pictures), or why there is none. */

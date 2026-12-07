@@ -31,10 +31,25 @@ port.on('message', async ({ data: m }) => {
         : m.backup
           ? await readBackup(m, m.backup, emit, progress)
           : m.dump
-            ? await readWordPressDump(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping)
+            ? await readWordPressDump(
+                m.path,
+                m.pages,
+                emit,
+                m.known,
+                !!m.withPages,
+                m.postTypes,
+                progress,
+                m.keeping,
+                undefined,
+                m.dump === true ? undefined : m.dump
+              )
             : await readWordPress(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, m.zip);
-    // A network's backup read for its sites (#3710): those, to choose one from.
-    port.postMessage('sites' in source ? { id: m.id, ok: true, sites: source.sites } : { id: m.id, ok: true, source });
+    // A network's backup or dump read for its sites (#3710, #4438): those, to choose one from.
+    port.postMessage(
+      'sites' in source
+        ? { id: m.id, ok: true, sites: source.sites, ...(source.dump ? { dump: source.dump } : {}) }
+        : { id: m.id, ok: true, source }
+    );
     // Read once the answer is sent, so the copy sending it made is in the peak.
     if (m.stats) port.postMessage({ id: m.id, stats: { ms: performance.now() - start, peakRss: process.resourceUsage().maxRSS * 1024 } });
   } catch (e) {

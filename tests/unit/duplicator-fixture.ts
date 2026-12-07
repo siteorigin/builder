@@ -202,8 +202,22 @@ function kitchenTables(f: DuplicatorFixture): Table[] {
     }));
 }
 
-/** Every table of the backup's database: the site's, then a network's second site's. */
-const allTables = (f: DuplicatorFixture): Table[] => [...tables(f), ...(f.network ? kitchenTables(f) : [])];
+/**
+ * A network's list of its sites (`wp_blogs`, #4438): its main site and KITCHEN, as WordPress keeps them, and a third
+ * site deleted from it, whose tables are gone.
+ */
+const blogsTable = (): Table => ({
+  name: 'blogs',
+  columns: cols('#blog_id #site_id domain path registered last_updated #public #archived #mature #spam #deleted #lang_id'),
+  rows: [
+    [1, 1, new URL(SITE).host, '/', '2026-01-01 00:00:00', '2026-03-01 10:00:00', 1, 0, 0, 0, 0, 0],
+    [2, 1, new URL(SITE).host, '/kitchen/', '2026-01-02 00:00:00', '2026-03-01 10:00:00', 1, 0, 0, 0, 0, 0],
+    [3, 1, new URL(SITE).host, '/gone/', '2026-01-03 00:00:00', '2026-03-01 10:00:00', 1, 0, 0, 0, 1, 0]
+  ]
+});
+
+/** Every table of the backup's database: the site's, then a network's list of sites and its second site's. */
+const allTables = (f: DuplicatorFixture): Table[] => [...tables(f), ...(f.network ? [blogsTable(), ...kitchenTables(f)] : [])];
 
 const value = (t: Table, v: Value, k: number, php: boolean) =>
   v === null

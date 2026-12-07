@@ -123,6 +123,25 @@ describe('a network site’s pictures, among every site’s in a backup (#3710)'
     ]);
   });
 
+  it('tells a folder’s marks apart without regard to case only for a folder beside a dump, never a backup’s exact members (#4438)', async () => {
+    const lookup: PictureLookup = {
+      ...BACKUP_WORDING,
+      origin: { kind: 'zip', place: BACKUP_WORDING.place, file: '/backup.zip', stamp: '1', prefix: '' },
+      find: async (segments) => ({ path: segments.join('/') })
+    };
+    const site = { id: '2', main: false };
+    const folder = networkScoped(networkScoped(lookup, site, [], true), site, ['wp-content'], true);
+    for (const path of ['WP-Content/Uploads/a.jpg', 'Uploads/a.jpg', 'uploads/Sites/3/a.jpg'])
+      expect(await folder.find(path.split('/'), 1024), path).toBeNull();
+    expect(await folder.find('uploads/SITES/2/a.jpg'.split('/'), 1024)).toEqual({ path: 'uploads/SITES/2/a.jpg' });
+    // A backup's member is the one its exact name names.
+    const backup = networkScoped(lookup, site, ['wp-content']);
+    expect(await backup.find('wp-content/Uploads/a.jpg'.split('/'), 1024)).toEqual({ path: 'wp-content/Uploads/a.jpg' });
+    expect(await networkScoped(lookup, { id: '1', main: true }, []).find('uploads/Sites/2/a.jpg'.split('/'), 1024)).toEqual({
+      path: 'uploads/Sites/2/a.jpg'
+    });
+  });
+
   it('looks up a file outside the site’s wp-content as before, unless it is marked as another site’s, and scopes every look', async () => {
     const asked: string[] = [];
     const lookup: PictureLookup = {

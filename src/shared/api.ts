@@ -2585,14 +2585,16 @@ export interface ImportSite {
 }
 
 /**
- * A backup of a whole WordPress network that Import read (#3710): the file's name (`source`) and its sites, one of
- * which the author chooses (chooseImportSite) to review as a backup of that site alone. `id` names the choice, which
+ * A backup or database dump (#4438) of a whole WordPress network that Import read (#3710): the file's name (`source`)
+ * and its sites, one of which the author chooses (chooseImportSite) to review as a backup of that site alone. `id` names the choice, which
  * holds until a site's review takes its place, it is cancelled (cancelPostImport), or another import begins.
  */
 export interface ImportSiteChoice {
   id: string;
   source: string;
   sites: ImportSite[];
+  /** The file is a database dump of the whole network (#4438) rather than a backup of it. */
+  dump?: true;
 }
 
 /**
@@ -3391,9 +3393,9 @@ export interface BuilderApi {
       requestId?: string
     ): Promise<ContentImportResult>;
     /**
-     * Review site `siteId` of the WordPress network backup Import offered as choice `choiceId` (#3710), as a backup of
-     * that site alone would be reviewed, for the same place Import was opened for: its posts' review takes the choice's
-     * place once it is ready. A site that can't be read says why, and the choice stays, for another. With `requestId`,
+     * Review site `siteId` of the WordPress network backup or dump (#4438) Import offered as choice `choiceId` (#3710),
+     * as a backup of that site alone would be reviewed, for the same place Import was opened for: its posts' review takes
+     * the choice's place once it is ready. A site that can't be read says why, and the choice stays, for another. With `requestId`,
      * the read's progress comes as `posts:readProgress` events carrying it, and stopPostRead(requestId) cancels it.
      */
     chooseImportSite(opening: string, choiceId: string, siteId: string, requestId?: string): Promise<ContentImportResult>;

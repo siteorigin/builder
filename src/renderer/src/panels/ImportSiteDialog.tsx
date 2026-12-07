@@ -7,8 +7,8 @@ import { cancelPostRead, postReadProgressText, withPostRead } from '../lib/post-
 import './ImportDialog.css';
 
 /**
- * Choose a site (#3710): a backup of a whole WordPress network holds every one of its sites, and Import reads one at a
- * time, as a backup of that site alone. The author picks one by its name and address, and its review takes this
+ * Choose a site (#3710): a backup or database dump (#4438) of a whole WordPress network holds every one of its sites,
+ * and Import reads one at a time, as a backup of that site alone. The author picks one by its name and address, and its review takes this
  * dialog's place once it has been read. A site that can't be read says why here, and another can be chosen; picking
  * another site later is another import.
  */
@@ -124,7 +124,7 @@ export function ImportSiteDialog({
       }
     >
       <p className="import-dialog-where" id={noteId}>
-        {choice.source} is a backup of a WordPress network of{' '}
+        {choice.source} is a {choice.dump ? 'database dump' : 'backup'} of a WordPress network of{' '}
         {choice.sites.length === 1 ? 'one site' : `${choice.sites.length.toLocaleString('en-US')} sites`}. Import brings one site at a time:
         choose the one to import.
       </p>
