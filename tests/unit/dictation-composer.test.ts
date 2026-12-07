@@ -3,7 +3,7 @@
 // said as a toast. The controller runs against a stand-in for the composer and the dictation session.
 import { describe, expect, it } from 'vitest';
 import type { DictationEvent, DictationModelChange, DictationStatus, DictationTier } from '@shared/dictation';
-import { joinDictated, lastClause, parseDictation } from '../../src/renderer/src/lib/dictation/commands';
+import { joinDictated, parseDictation } from '../../src/renderer/src/lib/dictation/commands';
 import { ComposerDictation, HOLD_MS, type ComposerDictationHost, type DictatedRange } from '../../src/renderer/src/lib/dictation/composer';
 import type { DictationHandlers, DictationStarted } from '../../src/renderer/src/lib/dictation/types';
 
@@ -45,8 +45,6 @@ describe('spoken commands', () => {
     expect(parseDictation('Send. Make it blue.')).toEqual([{ kind: 'text', text: 'Send. Make it blue.' }]);
     expect(parseDictation('Use the label e.g. Send.')).toEqual([{ kind: 'text', text: 'Use the label e.g. Send.' }]);
     expect(parseDictation('Make it blue; send.')).toEqual([{ kind: 'text', text: 'Make it blue; send.' }]);
-    expect(lastClause('Use the label: Send.')).toBe('Send.');
-    expect(lastClause('Send')).toBe('Send');
     expect(parseDictation('Is it blue? Send!')).toEqual([
       { kind: 'text', text: 'Is it blue?' },
       { kind: 'command', command: 'send' }
@@ -78,6 +76,8 @@ describe('spoken commands', () => {
     expect(joinDictated('Call it (', 'the hero')).toBe('the hero');
     expect(joinDictated('Call it “', 'the hero')).toBe('the hero');
     expect(joinDictated('Call it ‘', 'the hero')).toBe('the hero');
+    expect(joinDictated("Call it ('", 'the hero')).toBe('the hero');
+    expect(joinDictated("It's", 'blue')).toBe(' blue');
     expect(joinDictated('Make the', 'heading', 'bigger')).toBe(' heading ');
     expect(joinDictated('Make the', 'heading', '.')).toBe(' heading');
   });
@@ -431,6 +431,14 @@ describe('a dictation’s words in the composer', () => {
     bracket.say({ type: 'text', text: 'Send.' });
     expect(bracket.log.submitted).toEqual([]);
     expect(bracket.box.text).toBe('Use this label ("Send.');
+    // A space after the colon that is not a line break (pasted, say) still leads into it.
+    const spaced = stand();
+    spaced.d.toggle();
+    await spaced.listening();
+    spaced.box.text = 'Use the label:\u00a0';
+    spaced.box.caret = spaced.box.text.length;
+    spaced.say({ type: 'text', text: 'Send.' });
+    expect(spaced.log.submitted).toEqual([]);
   });
 
   it('writes nothing once cancelled, a final still on its way included', async () => {

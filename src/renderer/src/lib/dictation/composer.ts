@@ -18,7 +18,7 @@ import {
   type DictationStatus,
   type DictationTier
 } from '@shared/dictation';
-import { lastClause, parseDictation, type DictationPart } from './commands';
+import { parseDictation, type DictationPart } from './commands';
 import type { DictationHandlers, DictationSession, DictationStarted } from './types';
 
 /** A press held at least this long is hold-to-talk; a shorter one is a tap, which latches hands-free. */
@@ -85,7 +85,7 @@ const IDLE: ComposerDictationState = { phase: 'idle', mode: null, download: null
  * Words that lead into what follows them (a colon, an opening quote or bracket): a "send" after them is a word. A
  * straight quote opens only after a space or at the start; after a word it closes.
  */
-const opensQuote = (words: string) => /(?:[:“‘([{]|(?:^|[\s(\[{“‘])["'])[ \t]*$/u.test(words);
+const opensQuote = (words: string) => /(?:[:“‘([{]|(?:^|[\s(\[{“‘])["'])[^\S\r\n]*$/u.test(words);
 
 const progressOf = (s: DictationModelStatus) =>
   s.state === 'ready' ? 1 : s.state === 'none' || !s.total ? 0 : Math.min(1, s.received / s.total);
@@ -376,8 +376,9 @@ export class ComposerDictation {
         if (r) this.wrote(r, false);
       } else if (p.command === 'scratch') this.scratch();
       else if (!commandBefore && opensQuote(this.host.before())) {
-        // "Send" said just after words that lead into it ("Use the label:", "Call it “"): the word it is.
-        const r = this.host.write(lastClause(text));
+        // "Send" said just after words that lead into it ("Use the label:", "Call it “"): the word it is. Only a stretch
+        // that is "send" alone can be so (after other words in it, a send follows a full stop), so it is all written.
+        const r = this.host.write(text);
         if (r) this.wrote(r, true);
       } else {
         // "Send": listening ends, whatever is still being said, and the message goes as Enter sends it.

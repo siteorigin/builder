@@ -84,17 +84,6 @@ export function parseDictation(text: string): DictationPart[] {
   return parts;
 }
 
-/** The last clause of a stretch as Whisper wrote it: a "send" said in it, when it is to be written as words. */
-export function lastClause(text: string): string {
-  let rest = text;
-  let last = '';
-  for (let m = CLAUSE_END.exec(rest); m; m = CLAUSE_END.exec(rest)) {
-    last = rest.slice(0, m.index + m[0].length);
-    rest = rest.slice(m.index + m[0].length);
-  }
-  return (rest.trim() ? rest : last).trim();
-}
-
 /**
  * The words to write after `before` (the text up to the caret) and before `after`: a space between them and what is
  * already there unless a space, a line break or an opening bracket or quote is there already, and a capital where a
@@ -106,7 +95,7 @@ export function joinDictated(before: string, words: string, after = ''): string 
   const lead = before.trimEnd();
   const startsSentence = lead === '' || /[.!?…]$/u.test(lead) || /\n\s*$/u.test(before);
   if (startsSentence) out = out.charAt(0).toLocaleUpperCase() + out.slice(1);
-  if (before !== '' && !/[\s(\[{"“‘]$/u.test(before)) out = ` ${out}`;
+  if (before !== '' && !/(?:[\s(\[{"“‘]|(?:^|[\s(\[{])')$/u.test(before)) out = ` ${out}`;
   if (after !== '' && !/^[\s.,!?;:…)]/u.test(after)) out = `${out} `;
   return out;
 }

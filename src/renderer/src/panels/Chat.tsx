@@ -4312,13 +4312,8 @@ export function Chat() {
               }}
               aria-keyshortcuts={!asking && chipKeys ? 'Alt+ArrowDown' : undefined}
               onKeyDown={(e) => {
-                // A key before dictation's caret is put back after its words: it is put back now, for the key to act on.
-                const last = dictatedTo.current;
-                if (last?.pending) {
-                  last.pending = false;
-                  if (last.draft === selectChatDraft(getState()) && e.currentTarget.value === shownDraft(last.draft).text)
-                    e.currentTarget.setSelectionRange(last.at, last.at);
-                }
+                // A key in the box is the author's: their caret, not dictation's, is where the next words go.
+                if (dictatedTo.current) dictatedTo.current.pending = false;
                 if (!asking) mentionBox.keyDown(e);
                 // Alt+Down at a token or component chip opens its popover, as a click on it does (#4544).
                 if (
