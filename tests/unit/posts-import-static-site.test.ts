@@ -13,7 +13,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { redirectRecords } from '@shared/redirects';
-import { readStaticSite, decodePage, pageParts } from '../../src/main/posts-import/static-site';
+import { readStaticSite, decodePage, firstHeading, pageFiles, pageParts } from '../../src/main/posts-import/static-site';
 import { importedPageId, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
 import { postImportPreview } from '../../src/main/posts-import/preview';
 import { importedFolderId } from '../../src/main/posts-import/source';
@@ -198,13 +198,22 @@ describe('reading a plain static website (#4562)', () => {
       '<p>Shown</p>'
     );
     expect(pageParts('<body><script-x>Kept</script-x><p>Too</p></body>').body).toBe('<script-x>Kept</script-x><p>Too</p>');
+    // A quoted value may hold `<` or `>` (`x-if="a < b"`): the tag still ends at its own `>`.
+    expect(pageParts('<template x-if="a<b"><main>Hidden</main></template><main><p>Shown</p></main>').body).toBe('<p>Shown</p>');
+    expect(pageParts('<script data-x="a<b">const m = "<main>Hidden</main>";</script><main><p>Shown</p></main>').body).toBe('<p>Shown</p>');
+    expect(pageFiles('<script data-when="a>b" src="js/app.js"></script>').scripts).toEqual(['js/app.js']);
+    expect(firstHeading('<h1 title="1 > 0">One</h1><h1>Two</h1>')).toBe('One');
     // Templates nested deep, and a page of tags never closed, are read in about the time their length takes.
     const deep = `${'<template>'.repeat(20000)}x${'</template>'.repeat(20000)}<main><p>Shown</p></main>`;
-    const open = '<script '.repeat(100000);
     const started = performance.now();
     expect(pageParts(deep).body).toBe('<p>Shown</p>');
-    pageParts(open);
-    expect(performance.now() - started).toBeLessThan(2000);
+    for (const tag of ['<script ', '<nav>', '<head>', '<h1>', '<meta ', '<link ', '<template x="a<b">']) {
+      const page = tag.repeat(100000);
+      pageParts(page);
+      pageFiles(page);
+      firstHeading(page);
+    }
+    expect(performance.now() - started).toBeLessThan(3000);
     // In a folder too, `index.html` is its page before `index.htm`.
     const nested = mkdtempSync(join(scratch, 'nested-'));
     write(nested, 'index.html', '<p>Home</p>');

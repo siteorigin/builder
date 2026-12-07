@@ -107,14 +107,16 @@ function attributes(tag: string): Record<string, string> {
 
 /**
  * The end of a tag's name in a regular expression: a space, `/` or `>` (a custom element's `<main-nav>` or `<script-x>`
- * is another element), then its attributes to its `>`, never past the next `<` so a page of tags never closed takes no
- * longer to read than its length.
+ * is another element), then its attributes to its `>`, a quoted value holding `<` or `>` (`x-if="a < b"`) included. An
+ * unquoted `<` ends the search, and each part can be read only one way, so a page of tags never closed takes no longer
+ * to read than its length.
  */
-const TAG_END = '(?=[\\s/>])[^<>]*>';
+const TAG_END = `(?=[\\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>`;
+const tagPattern = (tag: string, flags: string) => new RegExp(`<${tag}${TAG_END}`, flags);
 
 /** The part of `html` between the first `<tag …>` and the `</tag>` after it, or null when it has none. */
 function inside(html: string, tag: string, last = false): string | null {
-  const open = new RegExp(`<${tag}${TAG_END}`, 'i').exec(html);
+  const open = tagPattern(tag, 'i').exec(html);
   if (!open) return null;
   const from = open.index + open[0].length;
   const rest = html.slice(from);
@@ -125,9 +127,36 @@ function inside(html: string, tag: string, last = false): string | null {
 
 const HIDDEN = new RegExp(`<!--[^]*?(?:-->|$)|(<(script|style|noscript)${TAG_END})[^]*?(?:</\\2\\s*>|$)`, 'gi');
 const SCRIPTS = new RegExp(`<!--[^]*?(?:-->|$)|(<(script)${TAG_END})[^]*?(?:</\\2\\s*>|$)`, 'gi');
-const TEMPLATE_TAG = new RegExp(`<(/?)template${TAG_END}`, 'gi');
-const HEAD = new RegExp(`<head${TAG_END}[^]*?</head\\s*>`, 'i');
-const NAV = new RegExp(`<nav${TAG_END}[^]*?</nav\\s*>`, 'gi');
+
+/**
+ * `text` less each outermost `<tag>` element and all it holds, counting how deep each tag is, in one pass. One never
+ * closed goes to the end with `drop`, and stays with `keep`.
+ */
+function withoutElements(text: string, tag: string, unclosed: 'drop' | 'keep'): string {
+  let out = '';
+  let depth = 0;
+  let from = 0;
+  let opened = 0;
+  for (const m of text.matchAll(tagPattern(`(/?)${tag}`, 'gi'))) {
+    if (!m[1]) {
+      if (depth++ === 0) {
+        out += text.slice(from, m.index);
+        opened = m.index;
+      }
+    } else if (depth > 0 && --depth === 0) from = m.index + m[0].length;
+  }
+  if (!depth) return out + text.slice(from);
+  return unclosed === 'drop' ? out : out + text.slice(opened);
+}
+
+/** The text of a page's first `<h1>`, or undefined when it has none, or none closed. */
+export function firstHeading(body: string): string | undefined {
+  const open = tagPattern('h1', 'i').exec(body);
+  if (!open) return undefined;
+  const rest = body.slice(open.index + open[0].length);
+  const close = /<\/h1\s*>/i.exec(rest);
+  return close ? rest.slice(0, close.index) : undefined;
+}
 
 /**
  * A page's markup less what is never its own markup: its comments and the text of its scripts, read from the start as a
@@ -138,17 +167,8 @@ const NAV = new RegExp(`<nav${TAG_END}[^]*?</nav\\s*>`, 'gi');
  */
 function ownMarkup(html: string, all: boolean): string {
   const text = html.replace(all ? HIDDEN : SCRIPTS, (_m, open: string | undefined, tag: string | undefined) => (!all && tag ? open! : ''));
-  if (!all) return text;
-  // Templates in one pass, counting how deep each tag is: what is inside the outermost goes, to its close or the end.
-  let out = '';
-  let depth = 0;
-  let from = 0;
-  for (const m of text.matchAll(TEMPLATE_TAG)) {
-    if (!m[1]) {
-      if (depth++ === 0) out += text.slice(from, m.index);
-    } else if (depth > 0 && --depth === 0) from = m.index + m[0].length;
-  }
-  return depth > 0 ? out : out + text.slice(from);
+  // Templates nest: each goes whole, and one never closed hides the rest, as it does in a browser.
+  return all ? withoutElements(text, 'template', 'drop') : text;
 }
 
 /** What a page holds for its import: its title, description, the HTML of its text, and where it sends visitors on. */
@@ -159,7 +179,7 @@ export function pageParts(html: string): { title: string; description: string; b
   const title = htmlToPlain(inside(head || text, 'title') ?? '', { autop: false });
   let description = '';
   let refresh: string | null = null;
-  for (const m of (head || text).matchAll(/<meta\b[^>]*>/gi)) {
+  for (const m of (head || text).matchAll(tagPattern('meta', 'gi'))) {
     const a = attributes(m[0]);
     if ((a.name ?? '').toLowerCase() === 'description' && !description) description = a.content?.replace(/\s+/g, ' ').trim() ?? '';
     if ((a['http-equiv'] ?? '').toLowerCase() === 'refresh') {
@@ -170,7 +190,7 @@ export function pageParts(html: string): { title: string; description: string; b
   // Its own text: its <main> when it marks one; else its <body> (or all of it, less its <head>), less its navigation,
   // which the site's menus are made of instead.
   const main = inside(text, 'main');
-  const body = main ?? (inside(text, 'body', true) ?? text.replace(HEAD, '')).replace(NAV, '');
+  const body = main ?? withoutElements(inside(text, 'body', true) ?? withoutElements(text, 'head', 'keep'), 'nav', 'keep');
   return { title, description: description.slice(0, 1000), body, refresh };
 }
 
@@ -178,17 +198,17 @@ export function pageParts(html: string): { title: string; description: string; b
  * The local files a page names in its markup beside its text: its stylesheets and its scripts, as written; and the
  * address it reads every other one from (`<base href>`), when it sets one.
  */
-function pageFiles(html: string): { stylesheets: string[]; scripts: string[]; base: string | null } {
+export function pageFiles(html: string): { stylesheets: string[]; scripts: string[]; base: string | null } {
   const text = ownMarkup(html, false);
   const stylesheets: string[] = [];
   const scripts: string[] = [];
-  const baseTag = /<base\b[^>]*>/i.exec(text);
+  const baseTag = tagPattern('base', 'i').exec(text);
   const base = baseTag ? (attributes(baseTag[0]).href?.trim() ?? null) || null : null;
-  for (const m of text.matchAll(/<link\b[^>]*>/gi)) {
+  for (const m of text.matchAll(tagPattern('link', 'gi'))) {
     const a = attributes(m[0]);
     if ((a.rel ?? '').toLowerCase().split(/\s+/).includes('stylesheet') && a.href) stylesheets.push(a.href.trim());
   }
-  for (const m of text.matchAll(/<script\b[^>]*>/gi)) {
+  for (const m of text.matchAll(tagPattern('script', 'gi'))) {
     const src = attributes(m[0]).src?.trim();
     if (src) scripts.push(src);
   }
@@ -216,7 +236,8 @@ function stylesheetRefs(css: string): { imports: string[]; urls: string[] } {
   const imports: string[] = [];
   for (const m of text.matchAll(/@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/gi)) imports.push(m[1]);
   const urls: string[] = [];
-  for (const m of text.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)/gi)) {
+  // An address unquoted holds no `(`: `url(url(url(` is read in one pass, not once from each.
+  for (const m of text.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^()\s]*))\s*\)/gi)) {
     const ref = (m[1] ?? m[2] ?? m[3] ?? '').trim();
     if (ref && !imports.includes(ref)) urls.push(ref);
   }
@@ -468,7 +489,7 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
     const stem = f.name.replace(PAGE, '');
     const slug = home ? 'home' : INDEX.test(f.name) ? (f.dir.at(-1) ?? 'home') : stem;
     // Its title, else its first heading, else its name.
-    const heading = /<h1\b[^>]*>([^]*?)<\/h1\s*>/i.exec(parts.body)?.[1];
+    const heading = firstHeading(parts.body);
     const title =
       parts.title ||
       (heading ? htmlToPlain(heading, { autop: false }) : '') ||
