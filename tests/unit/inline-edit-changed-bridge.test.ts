@@ -140,4 +140,26 @@ describe.skipIf(!browserInstalled)('an inline edit says when its text has change
     const commit = (await messages()).find((m) => m.type === 'textCommit') as unknown as { payload: { rich: unknown } };
     expect(JSON.stringify(commit.payload.rich)).toMatch(/"tag":"(b|strong)"|"b":true/);
   });
+
+  it('commits the casing typed under an uppercase, lowercase or capitalize style (#4057)', async () => {
+    await beginEdit('e');
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Bespoke interior architecture');
+    await post('commitTextEdit', {});
+    await expect.poll(ended).toEqual(['textCommit']);
+    const commit = (await messages()).find((m) => m.type === 'textCommit') as unknown as { payload: { text: string } };
+    expect(commit.payload.text).toBe('Bespoke interior architecture');
+    // The style is put back as the page had it.
+    expect(await frame.evaluate(`document.querySelector('[data-so-node="e"]').getAttribute('style')`)).toBe('text-transform: uppercase');
+    for (const style of ['lowercase', 'capitalize']) {
+      await frame.evaluate(`document.querySelector('[data-so-node="e"]').style.textTransform = '${style}'`);
+      await beginEdit('e');
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.type('Mixed CASE words');
+      await post('commitTextEdit', {});
+      await expect.poll(ended).toEqual(['textCommit']);
+      const c = (await messages()).find((m) => m.type === 'textCommit') as unknown as { payload: { text: string } };
+      expect(c.payload.text).toBe('Mixed CASE words');
+    }
+  });
 });

@@ -4,7 +4,7 @@
 
 import { bridge, parentWin, PROTOCOL, sessionId } from './state.js';
 import { ASKED_KEY, askedFor, leftBehind, shownPath } from './navigation.js';
-import { chainFrom, findAll, innermost, keepTyped, layoutItem, ownOrder, rectOf, sameDesc, send, setEmptySpace, TEXT_ATTR } from './dom.js';
+import { chainFrom, findAll, innermost, keepTyped, layoutItem, ownOrder, plainText, rectOf, sameDesc, send, setEmptySpace, TEXT_ATTR } from './dom.js';
 import { dropGhost, ghostSpecOf, ghostWanted } from './ghost.js';
 import { marksOf, sameMarks, scheduleRects, sendRects } from './rects.js';
 import { clearSpacing, measureSpace, settleSpacing, showSpacing, spacingShown } from './spacing.js';
@@ -257,7 +257,7 @@ export function installCommands() {
             bridge.editing.base = null;
             if (c.el.innerHTML === c.left) {
               c.el.innerHTML = c.original;
-              if (!bridge.editing.rich) bridge.editing.before = c.el.innerText.replace(/\s+/g, ' ').trim();
+              if (!bridge.editing.rich) bridge.editing.before = plainText(c.el).replace(/\s+/g, ' ').trim();
               bridge.editing.base = editedForm(c.el, bridge.editing.rich);
               // What is kept of the typing for a reused row is the saved text again, as the page shows.
               keepTyped();

@@ -116,7 +116,7 @@ export const markMoved = (e) => !!e.desc.bind && e.el.getAttribute(TEXT_ATTR) !=
  */
 export function keepTyped() {
   if (bridge.editing && bridge.editing.desc.bind && !markMoved(bridge.editing))
-    bridge.editing.typed = { el: bridge.editing.el.cloneNode(true), text: bridge.editing.el.innerText };
+    bridge.editing.typed = { el: bridge.editing.el.cloneNode(true), text: plainText(bridge.editing.el) };
 }
 /** Whether `el` is the text `desc` names: its marker, inside the markup of the code placement `desc` names. */
 export function marksText(el, desc) {
@@ -254,6 +254,21 @@ export function chainFrom(target, parts = false) {
     }
   }
   return chain;
+}
+/**
+ * The text of `el` as its words are, laid out (lines run apart as they show) but not as a style shows them: `innerText`
+ * applies `text-transform`, so an element shown in capitals would read, and be saved, in capitals (#4057). The style
+ * is set aside on the element and what is inside it for the reading and put back as it was, attribute and all.
+ */
+export function plainText(el) {
+  const all = [el, ...el.querySelectorAll('*')].filter((n) => n.style);
+  const saved = all.map((n) => n.getAttribute('style'));
+  try {
+    for (const n of all) n.style.setProperty('text-transform', 'none', 'important');
+    return el.innerText || '';
+  } finally {
+    all.forEach((n, i) => (saved[i] === null ? n.removeAttribute('style') : n.setAttribute('style', saved[i])));
+  }
 }
 export function textPreview(el) {
   const t = (el.innerText || '').trim().replace(/\s+/g, ' ');
