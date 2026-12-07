@@ -1,45 +1,51 @@
 <p align="center">
-  <img src="build/icon.png" width="64" height="64" alt="SiteOrigin Builder icon">
+  <img src="build/icon.png" width="80" height="80" alt="">
 </p>
 
 <h1 align="center">SiteOrigin Builder</h1>
 
 <p align="center">
-  <strong>Websites you own, built visually.</strong><br>
-  A free, open-source desktop editor, made first for business sites, blogs, portfolios and small publications, with room to grow into your own code, server endpoints, outside data and Git.<br>
-  Every site is a plain SvelteKit project in a folder you control. No account, and no Builder code in the published site.
+  <strong>Websites you own, built visually.</strong>
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-blue" alt="Licence: Apache-2.0"></a>
-  <img src="https://img.shields.io/badge/status-working%20towards%201.0-orange" alt="Status: working towards 1.0">
-  <img src="https://img.shields.io/badge/runs%20on-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-lightgrey" alt="Runs on macOS, Windows and Linux">
+  A free, open-source desktop app for designing, writing and publishing websites, from the makers of <a href="https://siteorigin.com/page-builder/">Page Builder by SiteOrigin</a>.<br>
+  Every site is a plain SvelteKit project in a folder you own: no account, no lock-in, no Builder code in the published site.
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#your-site-is-a-sveltekit-project">Your site, your code</a> ·
-  <a href="#how-it-works">How it works</a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-2f6fde" alt="Licence: Apache-2.0"></a>
+  <a href="#try-it"><img src="https://img.shields.io/badge/status-pre--1.0%2C%20run%20from%20source-a84813" alt="Status: pre-1.0, run from source"></a>
+  <a href="#try-it"><img src="https://img.shields.io/badge/desktop-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-334155" alt="Desktop app for macOS, Windows and Linux"></a>
+  <a href="#your-site-your-code"><img src="https://img.shields.io/badge/sites-SvelteKit-c93302" alt="Builds SvelteKit sites"></a>
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/editor-dark.webp">
-    <img src="docs/images/readme/editor-light.webp" alt="The SiteOrigin Builder editor with a pottery studio's home page on the canvas, its hero section selected in the Layers tree and open in the Inspector" width="100%">
-  </picture>
-  <br>
-  <sub>Editing the home page of Ember &amp; Clay, a made-up pottery studio. The canvas, the Layers tree and the Inspector share one selection.</sub>
+  <a href="#try-it"><strong>Try it</strong></a> ·
+  <a href="#a-tour">Tour</a> ·
+  <a href="#your-site-your-code">Your site, your code</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#contributing">Contributing</a>
 </p>
 
-You edit the site on the canvas, and you can ask the AI assistant when that's quicker, using a cloud model or one running on your own machine. Search previews, health checks and live sessions for walking a client through the site are built in. Builder comes from the makers of [Page Builder by SiteOrigin](https://siteorigin.com/page-builder/), and it's made for sites that publish content, not for web apps, online stores or sites with user accounts.
+<p align="center">
+  <img src="https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev/2026-12-07/readme/editor.webp" width="100%" alt="SiteOrigin Builder editing the home page of Ember & Clay, a pottery studio. The hero section is selected on the canvas, highlighted in the Layers tree on the left and open in the Inspector on the right, with its eyebrow, heading and supporting text">
+</p>
 
-> [!NOTE]
-> Builder is working towards 1.0. It already builds complete multi-page sites, but the project format can still change before then, so keep a project you care about in git. The screenshots are of the real app.
+<p align="center"><em>Layers on the left, the live page in the middle, the Inspector on the right. Every screenshot is the real app, editing Ember &amp; Clay, a fictional pottery studio; the AI request, the publish and the live session are staged examples.</em></p>
 
-## Quick start
+## Why Builder
 
-Installers come with 1.0. For now, run Builder from source with Node 24.15 or later in the 24 line (22.22.2+ and 26+ also work; see the [contributor guide](CONTRIBUTING.md#setup)):
+- **Edit the page itself.** Click anything on the canvas to change it. No code needed.
+- **Own the result.** An ordinary SvelteKit project you can open, keep in Git and host anywhere.
+- **Publish anywhere.** Cloudflare, Netlify, Vercel, your own web server or a Git repository, then one click for each update.
+- **Move from WordPress.** Pages, posts and layouts come over, and the old addresses keep working.
+- **An assistant that follows your rules.** Checked edits, one undo step per request, cloud or local models.
+- **Room to grow.** Collections, outside data, Shopify, live client sessions and your own Svelte code.
+
+## Try it
+
+Run Builder from source. You need Git and [Node.js](https://nodejs.org/) 24.15 or newer in the 24 line (22.22.2+ and 26+ also work):
 
 ```sh
 git clone https://github.com/siteorigin/builder.git
@@ -48,204 +54,208 @@ npm ci
 npm run dev
 ```
 
-Choose **New project**, pick the **Business** starter and start editing. **Export** gives you the finished site. The AI assistant is optional: add a key or point it at a local model in **Settings → AI assistant**. If something goes wrong, [report a problem](https://github.com/siteorigin/builder/issues/new).
+Choose **New project**, pick a starter (**Business**, **Studio**, **Journal** or **Blank site**) and click anything to change it. Coming from WordPress? Choose **Start from a WordPress site** instead. When you're ready, **Publish** puts the site online. The AI assistant is optional: connect a provider or a local model in **App settings › AI assistant**.
 
-## Features
+> [!NOTE]
+> Builder is pre-1.0. It builds and publishes complete sites today, but the project format still changes between versions, and a project made now may need recreating in a later one. Sites you've published or exported are plain SvelteKit and aren't affected. Installers for macOS, Windows and Linux, with automatic updates, arrive with the first release: choose **Watch › Custom › Releases** at the top of this page, or check [Releases](https://github.com/siteorigin/builder/releases), to hear when.
+
+Found a bug or have an idea? [Open an issue](https://github.com/siteorigin/builder/issues/new).
+
+## A tour
+
+[Design](#design-on-the-canvas) · [Publish](#publish-anywhere) · [WordPress](#bring-your-wordpress-site) · [Content](#posts-collections-and-outside-data) · [AI](#an-ai-assistant-that-works-like-you-do) · [SEO and health](#seo-and-project-health) · [Live sessions](#live-sessions-with-clients) · [Also included](#also-included)
 
 ### Design on the canvas
 
-Click an element to select it, and double-click text to change it right on the page. The Inspector shows the controls for whatever you picked, from text, links and images to layout, spacing, typography and appearance, and the toolbar switches the whole window between **Edit**, **Preview** and **SEO**.
+Click an element to select it, and double-click text to type straight onto the page. The **Inspector** shows the controls for whatever you picked, from text, links and images to layout, spacing, typography, motion and appearance. **Layers** shows the page as a tree, and **Insert** and **Components** hold everything you can add.
 
-- **Sections and layouts.** Insert sections from a library with live thumbnails, drag them into order, or wrap elements in a stack, row or grid.
-- **Reusable components.** Save a section as a component, edit it everywhere at once, or make one copy unique.
-- **Responsive overrides.** One page and one set of styles, with overrides for phone, tablet and desktop only where you need them.
-- **History and versions.** Undo survives a restart, and you can save named versions, keep them as Git snapshots, and restore any of them.
-
-One theme, **Foundation**, ships with Builder: 44 sections and blocks, from heroes, galleries and pricing tables to FAQs, contact forms and blog layouts. Colours, fonts, text styles, buttons and spacing live in **Site styles** as site-wide tokens. Change the brand colour once and every button and link that uses it follows, with contrast checked as you go.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/site-styles-dark.webp">
-    <img src="docs/images/readme/site-styles.webp" alt="Site styles open beside the canvas, showing the terracotta palette, its preview and the note that every colour pair in it is readable" width="100%">
-  </picture>
-  <br>
-  <sub>Site styles. Every pair in the palette's preview is checked for contrast, and the hero follows the brand colour.</sub>
-</p>
-
-### The AI assistant
-
-The assistant makes its changes through the same validated edit operations as the visual editor, so they behave exactly like yours. Ask for something and it reads the page, makes its changes, checks them and reports back. Each request lands as one undo step, and **Stop and undo** takes back a request that's still running.
-
-It works within strict limits:
-
-- **Scope is explicit.** A request scoped to the selected element can only change that element and what's inside it. One scoped to a page changes only that page, and can add links to it in the header or footer menu. Anything wider needs your approval, and the assistant asks for it.
-- **Builder's tools only.** It has no shell, filesystem or open network access. It acts through the editor's own tools, which can also read a sample from a data source you've connected.
-- **No image pixels go to the model.** Pictures you paste or drop into the chat are added to your Assets, and the model gets their name, alt text and description instead.
-- **No custom Svelte components unless Developer mode is on.** By default it works with theme components and site styles.
+- **A theme to start from.** Foundation ships with Builder: around 50 sections and blocks, from heroes, galleries and pricing tables to FAQs, forms and blog layouts, plus page layouts, patterns and four style variations. More themes install as packs.
+- **Site styles.** Colours, fonts, text styles, buttons, spacing and motion are site-wide tokens. Change the brand colour once and everything that uses it follows, with contrast checked as you go.
+- **Reusable components.** Save a section as a component and edit it everywhere at once, or make one copy unique. Component Studio lays every variant out side by side.
+- **Responsive by default.** One page and one set of styles, with tablet and phone overrides only where you need them.
+- **Undo that lasts.** Undo survives a restart, and named versions, optionally kept as Git snapshots, can be restored at any time.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/ai-dark.webp">
-    <img src="docs/images/readme/ai.webp" alt="The AI tab partway through a request: an earlier request has finished with a summary, and the current one has added a winter studio sale section, already visible on the canvas, while it checks the page at phone width. Stop and undo sits in the run's status row and in the notice over the canvas" width="100%">
-  </picture>
-  <br>
-  <sub>A request in progress. The new section is already on the page, and <strong>Stop and undo</strong> is one click away.</sub>
+  <img src="https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev/2026-12-07/readme/site-styles.webp" width="100%" alt="Site styles beside the canvas, on its Colors tab: the palette is marked Readable, with the terracotta brand colour, a darker brand shade for hover, white text on brand and an amber accent">
 </p>
+<p align="center"><em>Site styles. The palette is checked for readable contrast, and the page follows the brand colour.</em></p>
 
-Switch the composer to **Ask** for answers that change nothing, or have the assistant open a page, fill a collection or save a version. Page text and structure go to the provider you choose: **OpenAI**, **Anthropic**, or a **local model** through an OpenAI-compatible server, with presets for llama.cpp, Ollama, LM Studio and MLX. Run the model server on your own computer and the assistant's requests stay on that machine.
+### Publish anywhere
 
-### Content: posts, collections and outside data
+**Publish** in the toolbar builds the site and puts it online. Sign in to **Cloudflare**, **Netlify** or **Vercel** from your browser, upload to your own **web server** over SFTP or FTPS (or set it up as a cPanel Node.js app), or push to a **Git repository**. Once a host is set up, the toolbar button becomes **Publish changes** and sends each update in one click.
+
+- **Preview first.** On Cloudflare, Netlify and Vercel, publish to a preview address before anything goes live, and keep earlier deployments to roll back to.
+- **Check it on your phone.** A QR code opens the live site on your phone.
+- **Your own domain.** Connect it from the same dialog, with the DNS records set up for you where the host allows.
+- **Static or full site.** A static site works on any host. A full site runs as a Node.js server for API endpoints and other server features, with its pages still prerendered.
+- **Or export the files.** **Export files** saves the finished website, or the editable project, as a folder or a ZIP file.
+
+<p align="center">
+  <img src="https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev/2026-12-07/readme/publish.webp" width="600" alt="The Publish your website dialog after a publish: the website is live on Netlify at its address, with Open live site and Copy address, next steps to check it on a phone and connect a domain, and Publish again">
+</p>
+<p align="center"><em>An example publish to Netlify: the live address, next steps and <strong>Publish again</strong>.</em></p>
+
+### Bring your WordPress site
+
+**Start from a WordPress site** brings an existing site's pages, posts, layouts and media into a Builder project.
+
+- **Exports and backups.** A WordPress export (zipped with its uploads or not), a database dump, or a Duplicator or All-in-One WP Migration backup, including encrypted ones and single sites from a multisite.
+- **Layouts become sections.** Page Builder by SiteOrigin, Elementor and block editor layouts turn into sections you can edit.
+- **Pictures and addresses.** Media comes into your Assets, and the old addresses redirect to the new ones.
+- **Markdown too.** Archives from Jekyll, Hugo, Eleventy and Astro come in the same way.
+
+### Posts, collections and outside data
 
 Builder includes an optional flat-file CMS. A site that doesn't need it stays simple.
 
-- **Posts.** Categories, tags, archives and an RSS feed, with drafts, a writer of their own and bulk publish, file and delete.
-- **Collections.** Structured content like classes, team members or projects, each with its own fields, edited in **Content**, with an optional page per entry.
-- **Browsing for visitors.** A collection's index can let visitors search, filter and sort it, with no server.
-- **Loops and queries.** Any section can repeat over a collection with filters, sorting and limits. It all resolves to plain Svelte at build time.
-- **Outside sources.** Pull content read-only from WordPress, a headless CMS like Contentful, Sanity or Strapi, a GraphQL endpoint or your own REST API. API tokens stay in your user folder, never in the project or the export. An exported project can also fetch fresh content with `npm run sync`, in CI for example, reading tokens from environment variables; open it in Builder again to rebuild the pages before you publish.
+- **Posts.** Categories, tags, archives and an RSS feed, with drafts and a writing view of their own.
+- **Collections.** Structured content like classes, team members or projects, each with its own fields and an optional page per entry. Visitors can search, filter and sort them, with no server.
+- **Loops and queries.** Any section can repeat over a collection, with filters, sorting and limits, all resolved to plain Svelte when the site builds.
+- **Outside data.** Pull content from WordPress, Contentful, Sanity, Strapi, a GraphQL endpoint or your own REST API. Tokens stay in your user folder, never in the project.
+- **Shopify.** Connect a store for product and collection pages, shop sections and a cart, with checkout through Shopify.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/content-dark.webp">
-    <img src="docs/images/readme/content.webp" alt="The Wheel basics class from the Classes collection open in Content, with its start date, sessions, level, price, places and photo fields" width="80%">
-  </picture>
-  <br>
-  <sub>A class in the Classes collection. Its fields are the collection's own, and each class gets a page under /classes/.</sub>
+  <img src="https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev/2026-12-07/readme/content.webp" width="100%" alt="The Content workspace with the Classes collection listed on the left and the Wheel basics class open: its start date, sessions, level, price, places and photo with its description">
 </p>
+<p align="center"><em>A class in the Classes collection. Its fields are the collection's own, and each class gets a page under /classes/.</em></p>
 
-### Search and Project health
+### An AI assistant that works like you do
 
-**SEO** in the toolbar takes over the canvas. It opens on an overview of every page, post and collection entry with a page of its own, and flags the ones that still need a search title, description or sharing image. Choose one and you get a realistic results page, with your own result marked among sample results, and it updates as you type.
+Ask for something and the assistant reads the page, makes its changes, checks them at desktop and phone widths and tells you what it did. It edits through the same validated operations as the visual editor, so each request lands as one undo step, and **Stop and undo** takes back one that's still running.
 
-- **Search results and link previews.** Computer or phone, light or dark, plus each platform's share card, so you can see where a title gets cut short or an image is missing.
-- **Structured data in plain words.** What search engines are told about the page, with the raw JSON-LD tucked away.
-- **Built into the export.** `robots.txt` with a crawler policy and redirect rules for Cloudflare, Netlify or Vercel, plus `sitemap.xml`, canonical links and `hreflang` alternates once the site has its public address.
-- **Ready for AI agents.** `llms.txt` by default (unless Crawlers keeps AI search and assistants out), and optional Markdown copies of each page and WebMCP declarations for your forms and search.
+- **You set the scope.** A request works on the selected element or the current page, and it asks before changing anything wider.
+- **Builder's tools only.** No shell and no access to your files. It reads a public web page only when you name it.
+- **Your choice of model.** OpenAI, Anthropic, or a local model through an OpenAI-compatible server, with presets for llama.cpp, Ollama, LM Studio and MLX. With a cloud provider, your request and the page context it needs go to that provider; with a model on your own computer, they stay there.
+- **Ask, don't change.** Switch the composer to **Ask** for answers that change nothing.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/seo-dark.webp">
-    <img src="docs/images/readme/seo.webp" alt="The SEO view for the home page: Ember &amp; Clay is marked Your page among sample search results, beside its Search and sharing settings, with a note that its 12-character search title is short" width="100%">
-  </picture>
-  <br>
-  <sub>The SEO view. The home page's result is marked among sample results, and a note says its search title is short.</sub>
+  <img src="https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev/2026-12-07/readme/ai.webp" width="100%" alt="The AI panel partway through a request. An earlier request finished with a summary; the current one has added a winter studio sale section, already on the canvas, and is checking the page at phone width, with Stop and undo beside it">
 </p>
+<p align="center"><em>An example request in progress. The new section is already on the page, and <strong>Stop and undo</strong> is one click away.</em></p>
 
-**Project health** keeps watch while you work: broken links and links to drafts, missing images and alt text, unreadable text colours and other accessibility checks, sample copy left over from the starter, and each page's first-visit weight, measured at export.
+### SEO and Project health
+
+The **SEO** workspace lists every page, post and entry and flags those missing a search title, description or sharing image. Choose one to see your result among sample search results, and each platform's link preview, as you type. Every published site also gets a sitemap, canonical links, structured data, `robots.txt` with a crawler policy, redirects for your host, and `llms.txt` for AI agents.
+
+<details>
+<summary><strong>See the search preview</strong></summary>
+<br>
+<p align="center">
+  <img src="https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev/2026-12-07/readme/seo.webp" width="100%" alt="The SEO workspace for the home page: a note that its search title is short, then the search result preview with Ember & Clay marked Your page among sample results">
+</p>
+<p align="center"><em>The home page among sample search results, with a note about its short title.</em></p>
+</details>
+
+**Project health** keeps watch while you work: broken links and links to drafts, missing alt text, unreadable colours, sample copy left from the starter, and each page's weight. A problem holds back publishing until it's fixed, and many warnings can be fixed from the list.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/health-dark.webp">
-    <img src="docs/images/readme/health.webp" alt="Project health with one problem, a published journal post linking to a draft that stops the website export, then a warning for a photo with no alternative text and a Search and AI readiness warning that the site does not say who publishes it" width="100%">
-  </picture>
-  <br>
-  <sub>Project health. A published post links to a draft, which stops the website export until it's fixed.</sub>
+  <img src="https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev/2026-12-07/readme/health.webp" width="760" alt="Project health with one problem, a journal post linking to a draft that stops the website export, then warnings for an image with no alternative text and a site that does not say who publishes it">
 </p>
+<p align="center"><em>A link to a draft post stops publishing; a photo with no description is a warning.</em></p>
 
-### Working together
+### Live sessions with clients
 
-Click **Share**, then **Start live session**, and copy the invite link. Guests type a name in a waiting room, and you let them in. It's built for walking a client or a colleague through the site while you talk, so there's no chat.
+Click **Share**, start a live session and send the invite link. It's made for walking a client or a colleague through the site while you talk.
 
-- **Three roles.** **Viewers** watch the live site in any browser, with nothing to install and no account. **Copy editors** and **collaborators** join from their own copy of Builder: copy editors change the words and pictures, and collaborators can change layout and styles too.
-- **Your machine stays in charge.** It's the only place the project is written. Guests never see your files, settings, API keys or other projects, and you can let a trusted collaborator use AI, on your machine with your provider.
-- **Notes and time limits.** Guests can pin short notes that stay on your machine as a checklist. Sessions end after a time you pick, and you can lock one or remove anyone.
-- **An open relay.** The relay is an open-source Cloudflare Worker in this repository. It stores no project files and no accounts.
+- **Viewers** watch in any browser, with nothing to install and no account.
+- **Copy editors** change the words and pictures, and **collaborators** can change layout and styles too, from their own copy of Builder.
+- **Your computer stays in charge.** It's the only place the project is written, and guests never see your files, settings or keys.
+- **Notes.** Guests pin short notes that land on your list in **Notes &amp; tasks**.
+- **An open relay.** The relay is a Cloudflare Worker [in this repository](relay/). It stores no project files and no accounts.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/share-dark.webp">
-    <img src="docs/images/readme/share.webp" alt="The Live session popover with its invite link, one guest waiting to join, a copy editor and a viewer in the session, and the switches for locking the session and allowing guest notes" width="45%">
-  </picture>
-  <br>
-  <sub>A live session: one guest in the waiting room, a copy editor and a viewer already in.</sub>
+  <img src="https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev/2026-12-07/readme/share.webp" width="380" alt="The Live session popover: its invite link, Martha Lund waiting to join with Admit as viewer, Nell Ashby in the session as a copy editor and Tom Ellery as a viewer">
 </p>
-
-### Your site is a SvelteKit project
-
-Visual edits are saved as JSON documents under `siteorigin/`, and a generator turns them into ordinary Svelte and CSS. The exported site has no Builder runtime in it.
-
-```text
-ember-and-clay/
-├── siteorigin.project.json   # marks a Builder project
-├── siteorigin/               # pages, components, styles, collections (JSON)
-├── src/routes/               # generated SvelteKit routes
-├── src/lib/siteorigin/       # generated and custom components
-├── static/                   # images, sitemap, robots.txt, llms.txt
-└── .siteorigin/              # private editor state, never exported
-```
-
-**Export** offers two things, each as a folder or a ZIP file:
-
-- **The website, ready to publish.** Every published page prerendered and checked for editor-only markup, with photo location and camera data stripped. By default that's plain files for any static host; a site set to deploy as a **Node.js server** exports one instead, for API endpoints of its own, with its pages still prerendered.
-- **The editable project.** An exported folder or ZIP opens straight back up in Builder, for a backup or a handover, and it builds with plain `npm ci && npm run build` for anyone using standard developer tools. The private project brief and to-do list stay behind unless you ask to include them.
-
-Turn on **Developer mode** in Settings and the **Code workspace** opens the project's code beside a live preview: your own Svelte components and their properties, helpers in `src/lib/`, and pages and API endpoints in `src/routes/`. Every component save is checked to compile for browser and server and to avoid raw HTML and `eval`, and the project's Svelte check and tests run from the same window. Developer mode is off by default, because most people building a site like this never need it.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/code-dark.webp">
-    <img src="docs/images/readme/code.webp" alt="The Code workspace with a Kiln countdown Svelte component open in the editor, reporting no problems, and its live preview counting down to the next kiln opening" width="100%">
-  </picture>
-  <br>
-  <sub>The Code workspace. A Svelte 5 component of the site's own, checked as you type and previewed on its own.</sub>
-</p>
+<p align="center"><em>An example session: one guest waiting, two in the session, each with their own role.</em></p>
 
 ### Also included
 
-<details>
-<summary>Forms, images and fonts, languages, imports, site settings, client review and everyday tools</summary>
-<br>
-
 | Area | What you get |
-| --- | --- |
-| **Forms** | Contact and signup forms with text, choice, date, time and hidden fields, sent to Formspree, Basin, Getform, Web3Forms or Netlify Forms, so you don't need a server, with Cloudflare Turnstile against spam where the service verifies it. |
-| **Images and fonts** | AVIF and WebP copies made on import, a list of where each image is used, replace everywhere, and your own fonts, with TTF and OTF converted to WOFF2. |
-| **Languages** | Pages linked to their translations, right-to-left text, and `hreflang` in the export. |
-| **Imports** | Posts and pages from a WordPress export, with Yoast, Rank Math and SEOPress search settings and the old addresses kept working, or posts from a folder of Markdown (Jekyll, Hugo, Eleventy and Astro front matter). |
-| **Site settings** | Business details for contact sections, the footer and structured data, site search, analytics (Fathom, Plausible, Simple Analytics, Pirsch, Umami, Rybbit, GoatCounter, Cloudflare Web Analytics, Microsoft Clarity, Google Analytics, PostHog and Matomo), Google Ads conversion tracking, with an optional consent banner, and your own `<head>` code and CSS in Developer mode. |
+| :--- | :--- |
+| **Forms** | Contact and signup forms through five form services, including Netlify Forms, with Cloudflare Turnstile against spam. No server needed. |
+| **Motion** | Entrances, headings revealed word by word, gentle parallax and cross-fades between pages, all respecting reduced motion. |
+| **Images and fonts** | AVIF and WebP copies on import, crop and rotate, replace everywhere, a font library, and your own fonts converted to WOFF2. |
+| **Languages** | Pages and collections linked to their translations, right-to-left text, a language switcher and `hreflang`. |
+| **Analytics** | Twelve services, from Plausible and Fathom to Google Analytics and Matomo, with an optional consent banner. |
+| **Site settings** | Business details for contact sections and structured data, site search, redirects, password-protected sites, and your own `<head>` code. |
 | **Client review** | Chosen pages captured at desktop and phone widths into one HTML file a client can open without Builder. |
-| **Everyday tools** | Find and replace across pages and posts, a command menu (Cmd/Ctrl+K) and right-click spelling suggestions. |
+| **Everyday tools** | A command menu (Cmd/Ctrl+K), find and replace across the site, spelling suggestions, and Notes & tasks with a queue for the AI. |
 
-</details>
+## Your site, your code
+
+Your site is an ordinary SvelteKit 3 and Svelte 5 project, and the published site has no Builder runtime in it.
+
+```text
+ember-and-clay/
+├── package.json              # plain SvelteKit scripts and dependencies
+├── siteorigin.project.json   # marks a Builder project
+├── siteorigin/               # pages, components, styles, collections (JSON)
+├── src/routes/               # generated pages, plus your own routes and endpoints
+├── src/lib/siteorigin/       # generated and custom components
+├── static/                   # images, sitemap, robots.txt, llms.txt
+└── .siteorigin/              # private editor state, never published
+```
+
+The project builds with plain `npm ci && npm run build` and opens in any code editor. Builder regenerates its pages from `siteorigin/` and leaves the code you write yourself alone.
+
+Turn on **Developer mode** in App settings and the **Code workspace** opens the project's code beside a live preview: your own Svelte components and their properties, helpers in `src/lib/`, and pages and API endpoints in `src/routes/`. Every save is checked to compile for browser and server, and the project's own checks and tests run from the same window.
+
+<p align="center">
+  <img src="https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev/2026-12-07/readme/code.webp" width="100%" alt="The Code workspace with the site's own Kiln countdown Svelte component open, reporting no problems, beside a live preview counting down the days, hours and minutes to the next kiln opening">
+</p>
+<p align="center"><em>The Code workspace. A Svelte 5 component of the site's own, checked as you type and previewed beside it.</em></p>
 
 ## How it works
 
-Manual edits, assistant edits and collaborators' edits all go through one edit engine, which validates them and writes the project's JSON documents. A generator turns those documents into plain SvelteKit, and the project's own dev server shows it in the canvas.
+Your edits, the assistant's and your collaborators' all go through one edit engine, which validates them and writes the project's JSON documents under `siteorigin/`. A generator turns those into plain Svelte 5 and CSS, which the project's own dev server shows on the canvas and the build publishes.
 
 ```mermaid
 flowchart LR
-  Edits["You, the assistant<br/>and collaborators"] --> Engine["Edit engine<br/>validation, undo"]
-  Engine --> Docs[("siteorigin/<br/>JSON")]
-  Docs -->|generates| Src["src/<br/>SvelteKit"]
+  accTitle: How an edit becomes a website
+  accDescr: Edits from you, the AI assistant and collaborators go through the edit engine, which validates them and keeps undo. It writes JSON documents under siteorigin/, which generate the SvelteKit code in src/. That code drives the live preview and is what gets published or exported.
+  Edits["You, the assistant<br/>and collaborators"] --> Engine["Edit engine<br/>(validation, undo)"]
+  Engine --> Docs[("siteorigin/<br/>(JSON)")]
+  Docs -->|generates| Src["src/<br/>(SvelteKit)"]
   Src --> Preview["Live preview"]
+  Src --> Publish["Publish or export"]
 ```
 
 - **One edit pipeline.** Every change is an `EditOperation`, checked against the same schemas and scope rules before anything is written.
-- **Real preview.** The project's own Vite and SvelteKit dev server runs in an isolated utility process on loopback, so the canvas shows the actual site.
-- **Bundled runtime.** The packaged app ships its own Node and npm, and the website starter's tools ready installed, their native parts signed with the app on macOS. New projects are not set up from that copy yet, so for now the first project downloads its tools once.
+- **A real preview.** The site's own Vite and SvelteKit dev server runs in an isolated process on loopback, so the canvas shows the actual site.
+- **A bundled toolchain.** Builder carries its own Node.js runtime and website tools for the sites it makes, shared by every project, so a new project downloads nothing.
+- **Your keys stay yours.** API keys and host sign-ins live in files in the app's data folder that only your user account can read. Encrypting them with the OS keychain is an opt-in in App settings.
 
 ## Roadmap
 
-The long-term goal is a free, private website builder whose assistant runs on your own computer out of the box. We're aiming to ship our own local model in early 2027: Qwen3.5-2B under Apache-2.0, fine-tuned for Builder on real editor operations from synthetic or explicitly contributed examples. Training uses only those examples, never your projects or chats. Cloud providers keep working through the same adapter, as optional extras.
+- **1.0 and installers.** Installers for macOS (signed and notarised), Windows and Linux, with automatic updates. The release pipeline is built ([release checklist](docs/releasing.md)) and waits on the first tag.
+- **A bundled local model.** A small model fine-tuned for Builder's edits, so the assistant can work privately out of the box. It's trained only on synthetic or explicitly contributed examples, never on your projects or chats. Cloud providers and the local models you can connect today stay available.
+- **More themes**, installable as packs, and **SiteOrigin Hosting** for one-click publishing, with every other host and export still there.
 
-Also planned: **installers** for macOS, Windows and Linux, signed and notarized on macOS (see the [release checklist](docs/releasing.md)); **SiteOrigin Hosting** for one-click publishing, with export still the default; and **more themes**, installable as packs.
+## Contributing
 
-## Development
+Builder is built in the open, and contributions are welcome. The app is Electron, React and TypeScript, and the sites it makes are SvelteKit 3 and Svelte 5. The [contributor guide](CONTRIBUTING.md) covers setup, the checks every change needs and the house rules.
 
-The [contributor guide](CONTRIBUTING.md) has the full setup, the checks every change needs and the house rules. Some unit tests and the packaging commands also need Playwright's Chromium: `npx playwright install chromium` (on Linux add `--with-deps`).
+| Folder | What's in it |
+| :--- | :--- |
+| [`src/main/`](src/main/) | The Electron main process: projects, preview, publishing, imports |
+| [`src/renderer/`](src/renderer/) | The editor's interface, in React |
+| [`src/engine/`](src/engine/), [`src/generator/`](src/generator/) | Edit operations and validation; JSON to Svelte |
+| [`src/agent/`](src/agent/) | The AI assistant's tools and providers |
+| [`relay/`](relay/) | The live session relay, a Cloudflare Worker |
+| [`tests/`](tests/) | Unit tests (Vitest) and end-to-end scripts that drive the built app |
+
+After the setup in [Try it](#try-it):
 
 ```sh
-npm run dev                  # the app with hot reload
+npx playwright install chromium   # once; some unit tests run in Chromium (add --with-deps on Linux)
 npm run typecheck
-npm test                     # unit and integration tests
+npm test                          # unit and integration tests
 npm run build
-npm run test:e2e             # the built app, driven headless
-npm run eval:agent           # agent benchmark (--live costs money)
-npm run dist                 # installers: DMG, NSIS, AppImage
+node tests/e2e/smoke.mjs          # or whichever end-to-end script covers your change; all run headless
 ```
 
-End-to-end scripts run the real app headless, so nothing pops up while they run. API keys you save live in `api-keys.json` in the app's data folder, readable only by your user account on macOS and Linux, beside the files the app's other sign-ins are kept in. Encrypting all of them with a key kept by the macOS Keychain, Windows data protection or your Linux desktop's keyring is off until you turn it on in App settings › General; the app never touches the OS keychain before that, nor in an automated launch. The README's screenshots come from `tests/e2e/design/readme.mjs`.
+`npm run test:e2e` runs the whole end-to-end chain. The README's screenshots come from `tests/e2e/design/readme.mjs`.
 
 ## Licence
 
-SiteOrigin Builder is released under the [Apache License 2.0](LICENSE). The built-in theme is MIT-0, so the code it generates in your site is yours to do whatever you like with. Icons are from Lucide (ISC). The bundled fonts (DM Sans, Fraunces, Inter, Lora, Playfair Display, Plus Jakarta Sans and Space Grotesk) are under the SIL Open Font License 1.1. The themes' sample pictures are original, fictional, AI-generated images in the public domain (CC0-1.0); a source export that ships any carries a `SAMPLE-PICTURES-NOTICE.md` that says so.
+SiteOrigin Builder is released under the [Apache License 2.0](LICENSE). The bundled Foundation theme is MIT-0, so the code it generates in your site is yours to do whatever you like with. Icons are from Lucide (ISC), and bundled fonts are under the SIL Open Font License 1.1. The themes' sample pictures are original, fictional, AI-generated images in the public domain (CC0-1.0); a project export that includes any carries a `SAMPLE-PICTURES-NOTICE.md` that says so.
