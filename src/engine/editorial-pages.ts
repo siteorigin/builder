@@ -186,6 +186,31 @@ export interface CopySlot {
 const fits = (slot: CopySlot) => copyValueSchema(slot).safeParse(slot.value).success;
 
 /**
+ * Whether a worksheet's value shows something, as the Copy Editor check reads it (copy-editor.ts `present`): text of
+ * more than spaces, rich text with words or a picture in it, a picture that is in the library. A Copy Editor only ever
+ * rewords and replaces, never adds or clears, so a worksheet offers only copy that shows, and never takes one to none.
+ */
+function shows(kind: CopyKind, value: unknown, state: ProjectState): boolean {
+  switch (kind) {
+    case 'text':
+      return typeof value === 'string' && value.trim().length > 0;
+    case 'richtext':
+      return (
+        Array.isArray(value) &&
+        toRichText(fromEditorialRichText(value as EditorialRichText, (s) => ('assetId' in s ? s.assetId : 'pending'))).length > 0
+      );
+    case 'image': {
+      const source = (value as ImageRef | null)?.source;
+      return !!source && ('attachmentId' in source || own(state.assets.assets, source.assetId)?.kind === 'image');
+    }
+    case 'cell':
+      return true;
+  }
+}
+/** The places whose copy must keep showing: a page's search text and a table's cells may be left empty. */
+const mustShow = (l: CopyLocator) => l.at === 'node' || l.at === 'prop' || l.at === 'list-item' || l.at === 'table-column';
+
+/**
  * Every piece of copy a Copy Editor may change on page `pageId`, in the order the page shows it: each text element's
  * words, each property a design grants (text, rich text, a picture), each granted field of each item of a list the
  * placement holds, each column name and cell of a granted table, and the page's search title and description. Only what
@@ -205,7 +230,7 @@ export function pageCopySlots(state: ProjectState, pageId: string, editable: Cop
     const section = sectionOf(root);
     const push = (slot: Omit<CopySlot, 'section'>) => {
       const full = { ...slot, section };
-      if (fits(full)) out.push(full);
+      if (fits(full) && (!mustShow(full.locator) || shows(full.kind, full.value, state))) out.push(full);
     };
     if (node.kind === 'text') {
       if (isBinding(node.text)) continue;
@@ -746,6 +771,8 @@ function compilePageCopy(state: ProjectState, brief: PageCopyBrief, draft: PageC
       continue;
     }
     if (same(change.value, field.value)) continue;
+    if (mustShow(field.locator) && !shows(field.kind, change.value, state))
+      return { ok: false, problem: `“${field.label}” is left empty: a copy editor rewords and replaces, but does not clear.` };
     const op = copyOperation(state, owner, field, change.value, resolve);
     if (op === 'search') search[(field.locator as Extract<CopyLocator, { at: 'page' }>).field] = change.value as string;
     else copy.push(op);
