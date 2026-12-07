@@ -634,6 +634,8 @@ export interface PublishChecks {
   publicUrl?: boolean;
   /** Open tasks on the project's to-do list. */
   tasks: number;
+  /** Pinned notes not yet resolved (#4037). */
+  openNotes?: number;
   /** The project's own problems and warnings, as Project health and the status bar count them (#4050). */
   problems: number;
   warnings: number;
@@ -671,6 +673,7 @@ export function publishChecksText(c: PublishChecks): {
     c.notices ? count(c.notices, 'expired header notice') : '',
     c.publicUrl ? 'no usable Public URL' : '',
     c.tasks ? count(c.tasks, 'open task') : '',
+    c.openNotes ? count(c.openNotes, 'open pinned note') : '',
     c.seo ? count(c.seo, 'search suggestion') : '',
     c.other ? count(c.other, 'note') : ''
   ].filter(Boolean);

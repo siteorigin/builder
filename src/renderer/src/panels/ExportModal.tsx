@@ -73,7 +73,9 @@ import { publishedState } from '@engine/published-state';
 import { holdingStatus, isPasswordHost, passwordProtected, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { destinationLabel, entryTextDestination } from '../lib/destinations';
 import { todayDate } from '@shared/dates';
-import { showProjectTasks } from '../lib/project-tasks';
+import { showProjectNotes, showProjectTasks } from '../lib/project-tasks';
+import { openNotes } from '../lib/notes';
+import { refreshNotes } from '../lib/notes-feed';
 import { unexportedSentences } from '../lib/unexported';
 import { GO_TO_SITE_DETAILS, openEditorDestination, openPublisherField, SITE_SECTION_NAMES } from '../lib/open-destination';
 import { siteSectionShown } from '../lib/site-settings';
@@ -1209,6 +1211,8 @@ export function ExportModal() {
   const plan = readiness?.plan ?? null;
   const openTasks = state ? projectTasks(state).filter((t) => !t.done).length : 0;
   const holdsTasks = !!state && projectTasks(state).length > 0;
+  // The pinned notes still open, guests' feedback among them (#4037): only those read for this opening of the project.
+  const openNoteCount = useStore((s) => (s.notes && s.notes.opening === s.snapshot?.workspaceKey ? openNotes(s.notes.notes).length : 0));
   const draftLinks = plan?.draftLinks ?? [];
   // Coming soon or Maintenance (#2616): the website is the holding page alone, so nothing on the whole site's pages stops it.
   const held = readiness?.held ?? null;
@@ -1301,6 +1305,8 @@ export function ExportModal() {
   // How the Git section stops its publish, for Escape while it runs.
   const gitStop = useRef<(() => void) | null>(null);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
+  // Read again as the dialog opens, so a read that failed earlier doesn't leave the open notes unsaid.
+  useEffect(() => refreshNotes(), [workspaceKey]);
   // Publishing straight to a host (#2497): the hosts, the project's target, and the publish under way.
   // The way it publishes (#2525): Site settings › Deployment's, a site set to run as a server going out as a full site.
   const mode: HostingPublishMode = node ? 'full' : 'static';
@@ -1586,7 +1592,7 @@ export function ExportModal() {
     if (document.activeElement === document.body) firstControl()?.focus();
     // The count line goes too once Project health has nothing left, which can change without the project (a missing
     // file restored on disk).
-  }, [availability, longLinks, state, health?.problems, health?.warnings, health?.seo, health?.other, health?.samples]);
+  }, [availability, longLinks, state, openNoteCount, health?.problems, health?.warnings, health?.seo, health?.other, health?.samples]);
   const resultRef = useRef<HTMLDivElement>(null);
   const buttons = useRef<Record<ExportKind, HTMLButtonElement | null>>({ static: null, source: null });
   // Where focus goes once the job ends: the result when there is one to read, else back on the button used.
@@ -1790,6 +1796,7 @@ export function ExportModal() {
     sourceSyncs: sourceSyncs.length,
     publicUrl: tab === 'files' && !!publicUrlBefore,
     tasks: openTasks,
+    openNotes: openNoteCount,
     problems: health?.problems ?? 0,
     warnings: health?.warnings ?? 0,
     seo: health?.seo ?? 0,
@@ -2852,6 +2859,23 @@ export function ExportModal() {
                   onClick={() => (claimDialogFocus(), setState({ modal: null }), showProjectTasks(false))}
                 >
                   View tasks
+                  <ChevronRight size={13} aria-hidden />
+                </button>
+              </p>
+            )}
+            {openNoteCount > 0 && (
+              <p className="export-health" data-testid="export-notes-summary">
+                <span id="export-notes-line">
+                  {openNoteCount === 1 ? '1 pinned note is still open.' : `${openNoteCount} pinned notes are still open.`}
+                </span>
+                <button
+                  type="button"
+                  className="link-btn export-health-go"
+                  disabled={locked}
+                  aria-describedby="export-notes-line"
+                  onClick={() => (claimDialogFocus(), setState({ modal: null }), showProjectNotes())}
+                >
+                  View notes
                   <ChevronRight size={13} aria-hidden />
                 </button>
               </p>

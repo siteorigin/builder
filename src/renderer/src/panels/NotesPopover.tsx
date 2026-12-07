@@ -156,7 +156,7 @@ export function NotesControl({ compact = false }: { compact?: boolean }) {
   );
 
   // Which view shows: Tasks first for the project's own author, kept as last chosen within the opening; a request to
-  // open at the notes or at the tasks (the Command Menu, Publish's tasks line) shows that view.
+  // open at the notes or at the tasks (the Command Menu, Publish's tasks and notes lines) shows that view.
   const [viewByOpening, setViewByOpening] = useState<{ opening: string | null; view: NotesView }>({ opening: null, view: 'tasks' });
   let view: NotesView = remote ? 'notes' : viewByOpening.opening === opening ? viewByOpening.view : 'tasks';
   const requested: NotesView | null =

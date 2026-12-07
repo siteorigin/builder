@@ -186,12 +186,20 @@ export function taskLinkChoices(): {
  * (the Command Menu's "Add a project task…"). No-op in a live-session guest, where tasks are private to the host.
  */
 export function showProjectTasks(add: boolean): void {
+  showNotesAndTasks(add && !getState().snapshot?.readOnly ? 'new-task' : 'tasks');
+}
+
+/** Open the popover at the project's pinned notes (Publish's notes line, #4037). No-op in a live-session guest too. */
+export function showProjectNotes(): void {
+  showNotesAndTasks('notes');
+}
+
+function showNotesAndTasks(target: NotesFocusTarget): void {
   const s = getState();
   const snap = s.snapshot;
   if (!snap || isRemoteShell(s) || s.leaving) return;
   claimDialogFocus();
   refreshNotes();
-  const target: NotesFocusTarget = add && !snap.readOnly ? 'new-task' : 'tasks';
   setState({ notesOpen: true, notesFocusRequest: { opening: snap.workspaceKey, target } });
 }
 

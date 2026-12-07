@@ -132,6 +132,26 @@ assert.equal(await popover.locator('.task-title').first().inputValue(), taskTitl
 assert.equal(await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed'), 'true', 'Inspector stays active');
 await dismissPopover();
 
+// The same for the pinned notes: View notes closes Publish and opens the Notes tab with focus inside it (#4037).
+await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
+await modal.waitFor();
+await modal.getByRole('tab', { name: 'Export files' }).click();
+await openPublishChecks(modal);
+const notesLine = modal.getByTestId('export-notes-summary');
+await notesLine.waitFor();
+assert.match(await notesLine.locator('span').first().innerText(), /^10 pinned notes are still open\.$/);
+await notesLine.getByRole('button', { name: 'View notes' }).click();
+await modal.waitFor({ state: 'detached' });
+await eventually(async () =>
+  assert.equal(
+    await popover.evaluate((el) => !!document.activeElement?.closest('[data-notes-part]') && el.contains(document.activeElement)),
+    true,
+    'Publish View notes focuses the Notes view'
+  )
+);
+assert.equal(await popover.getByRole('tab', { name: /^Notes/ }).getAttribute('aria-selected'), 'true');
+await dismissPopover();
+
 assert.deepEqual(errors, [], 'no page errors');
 await app.close();
 cleanup();

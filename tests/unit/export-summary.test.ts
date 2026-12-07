@@ -778,6 +778,14 @@ describe('Before you publish, folded to one line (#4050)', () => {
     expect(publishChecksText({ ...none, warnings: 3, forms: 1 }).lead).toBe('3 warnings and 1 form visitors can’t send yet.');
   });
 
+  it('counts open pinned notes among the rest, apart from Project health’s notes (#4037)', () => {
+    expect(publishChecksText({ ...none, openNotes: 1 })).toMatchObject({ lead: '1 open pinned note.', advisory: false, kinds: 1 });
+    expect(publishChecksText({ ...none, warnings: 1, tasks: 2, openNotes: 3, other: 1 })).toMatchObject({
+      lead: '1 warning.',
+      also: ['2 open tasks', '3 open pinned notes', '1 note']
+    });
+  });
+
   it('names the sample content the pages still show, beside what else visitors would meet, without a warning’s weight', () => {
     // The bakery's case: one form not sending and 99 sample items, with a search suggestion behind the fold.
     const bakery = publishChecksText({ ...none, forms: 1, samples: 99, seo: 1 });
