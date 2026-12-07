@@ -29,6 +29,7 @@ import type { LiveGuestEdit } from '../live/host';
 import { perf } from '../perf';
 import { packsGeneration } from '@catalogue/index';
 import type { ControllerContext, Coordinators } from './context';
+import { VersionMatch } from './version-match';
 
 /** Project health's missing-file entries; a hand-edited project may not follow the shapes they are worked out from. */
 function safeMissingDiagnostics(s: ProjectSession) {
@@ -80,6 +81,8 @@ interface AdviceWait {
   turn: NodeJS.Immediate | null;
 }
 
+const matching = (ids: string[] | undefined): Pick<ProjectSnapshot, 'matchingVersions'> => (ids ? { matchingVersions: ids } : {});
+
 /** The open project as the editor and a live session's guests see it. */
 export class SnapshotFeed {
   /** What this sees of the Controller: read when needed, never a copy. */
@@ -90,6 +93,21 @@ export class SnapshotFeed {
   constructor(context: ControllerContext, peers: Coordinators) {
     this.context = context;
     this.peers = peers;
+    this.versionMatch = new VersionMatch(
+      () => this.context.session,
+      (s) => this.context.changeEpochs.get(s) ?? 0,
+      () => {
+        if (this.context.session) this.broadcast();
+      }
+    );
+  }
+
+  /** Which saved versions the site matches as it is now (#4216), worked out a moment after it last changed. */
+  readonly versionMatch: VersionMatch;
+
+  /** Files of the open project may have changed outside its documents: which versions it matches is worked out again. */
+  filesChanged() {
+    this.versionMatch.filesChanged();
   }
 
   /** The snapshot guests were last given, and what it was made from (guestSnapshot): a copy of the whole project, let
@@ -133,6 +151,7 @@ export class SnapshotFeed {
       revision: s.revision,
       history: s.historyInfo(),
       versions: s.versionsInfo(),
+      ...matching(this.versionMatch.ids(s)),
       // Missing image files are for the author, not the AI: it cannot bring them back, and its checks compare messages.
       diagnostics: [...this.healthOf(s, feed), ...safeMissingDiagnostics(s), ...s.refusedSourceDiagnostics()],
       runtime: this.peers.lifecycle.runtimeStatus(),

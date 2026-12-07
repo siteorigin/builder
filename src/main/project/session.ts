@@ -3179,6 +3179,10 @@ export class ProjectSession extends EventEmitter {
   savedVersionMedia(id: string, paths: readonly string[]): Promise<Map<string, Buffer> | null> {
     return savedVersions.savedVersionMedia(this.host, id, paths);
   }
+  /** The saved versions the site matches as it is now (#4216), by ID; null once `stop` says it is no longer wanted. */
+  matchingVersions(hashes: Map<string, { text: string; hash: string }>, stop: () => boolean): Promise<string[] | null> {
+    return savedVersions.matchingVersions(this.host, hashes, stop);
+  }
   restoreVersion(
     id: string,
     expectedRevision: number,

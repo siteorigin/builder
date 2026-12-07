@@ -5237,6 +5237,8 @@ export class ProjectLifecycle {
       // A preview at rest went with the project.
       this.previewRest = 'none';
       this.peers.snapshots.shared = null;
+      // Nor which saved versions it matched, nor its documents' hashes (#4216).
+      this.peers.snapshots.versionMatch.forget();
       // The editor's copy is let go of before the editor is told, so a send that fails cannot keep it.
       this.peers.snapshots.forgetEditorCopy();
       this.context.send('project:closed');

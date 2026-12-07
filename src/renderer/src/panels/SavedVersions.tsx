@@ -1,7 +1,7 @@
 import './SavedVersions.css';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArchiveRestore, ArrowLeft, Bookmark, BookmarkPlus, Check, CircleAlert, Eye, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import { ArchiveRestore, ArrowLeft, Bookmark, BookmarkPlus, Check, CircleAlert, CircleCheck, Eye, Globe, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import type { RestoreVersionResult, SavedVersionInfo, VersionReview } from '@shared/api';
 import { contentModeOn, CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { api, confirmDialog, getState, setState, toast, undoAction, useStore } from '../store';
@@ -72,6 +72,10 @@ export function SavedVersionsPanel({
   const inGit = (v: SavedVersionInfo) => v.bytes === null;
   const sayGit = gitOn !== undefined && !info?.problem && (gitOn || list.some(inGit));
   const twins = twinsOf(list);
+  // Which versions the site is as it is now, once that is known for it, and which one its publish target has (#4216).
+  const matching = snap?.matchingVersions;
+  const live = snap?.publishStatus?.liveVersion;
+  const movedOn = !!matching && matching.length === 0 && list.length > 0;
   const [name, setName] = useState('');
   const [busy, setBusyState] = useState(false);
   const setBusy = (b: boolean) => (setBusyState(b), onBusy(b));
@@ -534,7 +538,10 @@ export function SavedVersionsPanel({
             {info?.problem ? (
               <p className="history-intro">Your recent edits are still under Changes.</p>
             ) : (
-              <p className="history-intro">Save the site as it is now, to come back to later.</p>
+              <p className="history-intro">
+                Save the site as it is now, to come back to later.
+                {movedOn && ' No saved version holds it as it is now.'}
+              </p>
             )}
             <form className="version-save" hidden={!!info?.problem} onSubmit={(e) => void save(e)}>
               <input
@@ -586,6 +593,10 @@ export function SavedVersionsPanel({
                   const twin = twins.get(v.id);
                   // Versions sharing a name get the second and their place among them, in the row and in every action's name.
                   const who = twin ? `“${v.name}” (saved ${twin.precise}, ${twin.place})` : `“${v.name}”`;
+                  // The site is this version as it is now: there is nothing to restore, only its review to see.
+                  const current = !!matching?.includes(v.id);
+                  const isLive = live?.id === v.id;
+                  const marks = current || isLive ? `version-marks-${v.id}` : undefined;
                   return (
                     <li key={v.id} data-version={v.id} className={editing ? 'renaming' : undefined}>
                       {v.auto ? <ArchiveRestore aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
@@ -621,6 +632,21 @@ export function SavedVersionsPanel({
                           <Tooltip label={v.name} skip={untruncated}>
                             <span className="version-name">{v.name}</span>
                           </Tooltip>
+                        )}
+                        {marks && (
+                          // Said in words, as part of the row and of its Restore button's description.
+                          <span className="version-marks" id={marks}>
+                            {current && (
+                              <span className="version-mark current" data-testid="version-current">
+                                <CircleCheck aria-hidden="true" /> Matches your site
+                              </span>
+                            )}
+                            {isLive && (
+                              <span className="version-mark live" data-testid="version-live">
+                                <Globe aria-hidden="true" /> {live.by === 'git' ? 'Last published to Git' : `Live on ${live.site}`}
+                              </span>
+                            )}
+                          </span>
                         )}
                         <Tooltip label={fullWhen(v.time)}>
                           <small>
@@ -660,11 +686,12 @@ export function SavedVersionsPanel({
                       <button
                         className="btn btn-sm"
                         data-row-action="restore"
-                        aria-label={`${blocked ? 'Review' : 'Restore'} ${who}…`}
+                        aria-label={`${blocked || current ? 'Review' : 'Restore'} ${who}…`}
+                        aria-describedby={marks}
                         onClick={() => void review(v)}
                         disabled={busy}
                       >
-                        {blocked ? 'Review…' : 'Restore…'}
+                        {blocked || current ? 'Review…' : 'Restore…'}
                       </button>
                       <span className="version-tools">
                         {editing ? (

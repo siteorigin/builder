@@ -832,6 +832,11 @@ export interface ProjectSnapshot {
   performance?: PerformanceStatus | null;
   /** Named versions of the site saved in this project. */
   versions?: VersionsInfo;
+  /**
+   * The saved versions the site matches as it is now (#4216): those whose review would find nothing to restore, by ID.
+   * Empty when none does; absent while that is still being worked out for the site as it is now.
+   */
+  matchingVersions?: string[];
   /** A save that failed, until a later one succeeds (or, when unfinished, until the project is reopened). */
   saveFailure?: SaveFailure | null;
   /**
@@ -1667,6 +1672,12 @@ export interface PublishStatus {
    * but didn't answer as it should. Said until the next publish there, edits saved since or not.
    */
   checkFailed?: string;
+  /**
+   * The saved version holding what the project's publish target has now (#4216): the host's, or the Git repository's
+   * while no host is bound, with where that is. Absent while that isn't known: nothing published there with a version
+   * listed, a publish since that was never heard to finish, or a delivery there the record doesn't describe.
+   */
+  liveVersion?: { id: string; by: 'host' | 'git'; site: string };
 }
 
 /**

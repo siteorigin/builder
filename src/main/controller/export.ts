@@ -677,6 +677,8 @@ export class ExportCoordinator {
   private publishingTimer: NodeJS.Timeout | null = null;
 
   publishingWrites: Promise<unknown> = Promise.resolve();
+  /** Counts the writes of the records of what was published, so a read that one overtook is never shown (#4216). */
+  private publishWrites = 0;
 
   /** Openings whose export history file was there but could not be read: never written over. */
   exportHistoryUnread = new WeakSet<ProjectSession>();
@@ -3666,6 +3668,7 @@ export class ExportCoordinator {
     };
     // Written in turn with any record on its way, so what is read is what the last publish left.
     await this.publishingWrites;
+    const writes = this.publishWrites;
     const { records } = await readPublishRecords(s.local(PUBLISH_HISTORY_FILE));
     // Looked at only while there is something to compare them with.
     const asked = !!(records.host || records.hostFull || records.git);
@@ -3673,6 +3676,9 @@ export class ExportCoordinator {
     const authored = asked ? await s.authoredDigest(this.authoredHashes) : null;
     authoring();
     if (this.context.session !== s) return;
+    // The records were written again while the files were read (a publish began sending, say): what was read is older
+    // than what is shown, so it is read again rather than shown.
+    if (writes !== this.publishWrites) return void this.refreshPublishing(s);
     const before = JSON.stringify(this.publishStatusOf(s));
     this.publishState = { session: s, targets, records, authored };
     if (JSON.stringify(this.publishStatusOf(s)) !== before) this.context.broadcast();
@@ -3681,6 +3687,8 @@ export class ExportCoordinator {
   /** Files of the open project may have changed: look at its publishing state, and its endpoints, once they have settled. */
   publishingSoon() {
     this.endpointsSoon();
+    // So may the files a saved version holds besides its documents (#4216).
+    this.peers.snapshots.filesChanged();
     const s = this.context.session;
     if (
       !s ||
@@ -3702,6 +3710,7 @@ export class ExportCoordinator {
         const { records, unread } = await readPublishRecords(path);
         if (unread) return;
         const next = change(records);
+        if (next) this.publishWrites++;
         ok = !next || (await writePublishRecords(path, next));
       });
       return ok;
@@ -3735,6 +3744,8 @@ export class ExportCoordinator {
       const record: PublishRecord = {
         ...delivered,
         ...(again ? { publishedAt: old!.publishedAt } : {}),
+        // The version already listed for this delivery stays the one it is (#4216).
+        ...(listed && old!.version ? { version: old!.version } : {}),
         dir: canonicalDir(s.dir),
         print: sent.print,
         authored: sent.authored,
@@ -3744,16 +3755,18 @@ export class ExportCoordinator {
     });
     if (!kept) warn('The website was published, but the project could not record what was sent, so it may show changes as not published.');
     if (listed || !sent.milestone) return;
+    let row: { id: string };
     try {
-      await s.listPublished({ ...sent.milestone.version, name });
+      row = await s.listPublished({ ...sent.milestone.version, name });
     } catch (e) {
       warn(`The website was published, but it couldn’t be added to Saved versions as “${name}”: ${(e as Error).message}`);
       return;
     }
+    // Listed: the record names the row, so Versions can mark it as what the target has (#4216).
     await this.changePublishRecords(s, (records) => {
       if (records[slot]?.delivery !== delivered.delivery) return null;
       const { unlisted: _unlisted, ...record } = records[slot]!;
-      return { ...records, [slot]: record };
+      return { ...records, [slot]: { ...record, version: row.id } };
     });
   }
 
@@ -3768,6 +3781,14 @@ export class ExportCoordinator {
       marked = !!record && record.bindingId === bindingId && !record.unconfirmed;
       return marked ? { ...records, [by]: { ...record!, unconfirmed: true as const } } : null;
     });
+    // What the editor is shown says so at once: no version is said to be live there while the publish is out (#4216).
+    const shown = this.publishState;
+    const record = shown?.session === s ? shown.records[by] : undefined;
+    if (marked && record && record.bindingId === bindingId && !record.unconfirmed) {
+      const before = JSON.stringify(this.publishStatusOf(s));
+      this.publishState = { ...shown!, records: { ...shown!.records, [by]: { ...record, unconfirmed: true } } };
+      if (JSON.stringify(this.publishStatusOf(s)) !== before) this.context.broadcast();
+    }
     return async () => {
       if (!marked) return;
       await this.changePublishRecords(s, (records) => {
