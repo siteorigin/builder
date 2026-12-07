@@ -1398,9 +1398,10 @@ export function ExportModal() {
   // The settings a failed build names as the cause (#1867) lead, the most direct one as the primary action: a page it
   // was building is only where the build stopped, not what to change.
   const fix =
-    shown && !shown.ok && shown.refused && refusedTarget(shown.refused) ? (
-      // Text a field refused stopped it: the field, wherever it is (a panel that is closed, a page not selected), found
-      // again as it is chosen (its field may have handed over to its place since). Nothing is closed when none is left.
+    shown && !shown.ok && shown.refused?.draftKey !== undefined && refusedTarget(shown.refused) ? (
+      // Text a field refused and keeps stopped it: the field, wherever it is (a panel that is closed, a page not
+      // selected), found again as it is chosen (its field may have handed over to its place since). Nothing is closed
+      // when none is left. Text the project refused (no draft to follow) is put back once the export has stopped.
       <button
         className="btn btn-sm btn-primary export-fix"
         disabled={sideBusy}

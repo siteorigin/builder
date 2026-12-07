@@ -202,6 +202,10 @@ export function retainedField(draftKey: string): Refocusable | null {
   return drafts.has(draftKey) && kept?.field?.isConnected ? kept.field : null;
 }
 
+/** Whether `target` can still be gone back to: one with a draft while that draft keeps the text refused (its field, or
+ *  its place once the field has gone), else while it is in the page. */
+const reachable = (target: Refocusable): boolean => (target.draftKey !== undefined ? !!retainedField(target.draftKey) : target.isConnected);
+
 /**
  * Where text a field refused is gone back to now. `target`, found when it was refused, is followed through its draft:
  * to the field shown now, or its place once the field has gone, while the draft keeps the text refused. When that
@@ -415,7 +419,7 @@ export async function settle(deps: SettleDeps): Promise<Settled> {
     }
     // The barrier's answer is this settle's alone, kept out of what an overlapping one (a Close) copies.
     const problems = unconfirmed && !s.problems.includes(unconfirmed) ? [...s.problems, unconfirmed] : [...s.problems];
-    return { problems, refused: s.refused?.isConnected ? s.refused : null, finish };
+    return { problems, refused: s.refused && reachable(s.refused) ? s.refused : null, finish };
   } catch (e) {
     finish();
     throw e;

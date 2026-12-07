@@ -670,9 +670,13 @@ function SeoViewPostSettings({
 function reopenEntryAddress(post: { collectionId: string; entryId: string }) {
   const subject = { kind: 'entry' as const, ...post };
   if (!openSeoView(subject)) return;
-  const at = `.seo-view-holder:not([hidden]) [data-seo-doc="${CSS.escape(seoSubjectKey(subject))}"] #seo-view-address`;
+  const key = seoSubjectKey(subject);
+  const at = `.seo-view-holder:not([hidden]) [data-seo-doc="${CSS.escape(key)}"] #seo-view-address`;
   let frames = 30;
   const step = () => {
+    // Not once the view has gone on to something else meanwhile.
+    const s = getState();
+    if (s.workspace !== 'seo' || !s.seoSubject || seoSubjectKey(s.seoSubject) !== key) return;
     const el = document.querySelector<HTMLElement>(at);
     if (el) el.focus();
     else if (--frames > 0) requestAnimationFrame(step);

@@ -661,6 +661,34 @@ describe('text a field refused and keeps, out of sight (#4098)', () => {
     expect(retainedField('color')).toBeNull();
   });
 
+  it('hands back a refused field that went during the settle, through the place keeping its text', async () => {
+    const message = 'What you typed in Address can’t be saved.';
+    let there = true;
+    const field = {
+      focus: () => undefined,
+      get isConnected() {
+        return there;
+      },
+      draftKey: 'address'
+    };
+    const place = { ...target(), draftKey: 'address' };
+    setDraft('address', true);
+    const { problems, refused, finish } = await settle({
+      blur: () => {
+        retainRefused('address', message, field);
+        reportRefused(message, 'address', field);
+        // Another page selected meanwhile: the field goes, and its page's settings keep the text.
+        there = false;
+        retainRefused('address', message, place);
+      },
+      wait
+    });
+    finish();
+    expect(problems).toEqual([message]);
+    expect(refused).toBe(field);
+    expect(refusedTarget(refused)).toBe(place);
+  });
+
   it('follows a refusal through its draft as it is gone back to, else to another still kept', () => {
     const found = { ...target(false), draftKey: 'color' };
     const now = { ...target(), draftKey: 'color' };
