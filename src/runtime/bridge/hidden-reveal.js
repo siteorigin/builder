@@ -97,8 +97,7 @@ function reveal(a, kind) {
   else if (kind === 'overlay') {
     overlaysRevealed.add(a);
     applyOverlaysShown();
-  }
-  else if (kind === 'class') a.setAttribute(SHOWN_ATTR, '');
+  } else if (kind === 'class') a.setAttribute(SHOWN_ATTR, '');
   else if (kind === 'hidden') {
     const value = a.getAttribute('hidden');
     a.removeAttribute('hidden');
@@ -128,8 +127,7 @@ function putBack(a, r) {
   } else if (r.kind === 'overlay') {
     overlaysRevealed.delete(a);
     applyOverlaysShown();
-  }
-  else if (r.kind === 'class') a.removeAttribute(SHOWN_ATTR);
+  } else if (r.kind === 'class') a.removeAttribute(SHOWN_ATTR);
   else if (r.kind === 'hidden' && !a.hasAttribute('hidden')) a.setAttribute('hidden', r.value);
   return false;
 }
