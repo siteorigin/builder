@@ -19,7 +19,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { NewCodeComponentModal } from ${renderer('panels/SourceModal')};`,
   `import { useStore } from ${renderer('store')};`,
-  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'newCode' }, settings: { ai: {} }, providers: [] }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'newCode' }, settings: { ai: {}, developerMode: !!window.__dev }, providers: [] }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(NewCodeComponentModal)));"
 ].join('\n');
 
@@ -148,5 +148,32 @@ describe.skipIf(!browserInstalled)('declaring a new code component’s propertie
     expect(Object.keys(properties)).toEqual(['heading', 'monthly', 'discount']);
     expect(properties.heading.default).toBe('Simple pricing');
     expect(properties.monthly).toMatchObject({ type: 'number', label: 'Monthly', default: 29 });
+  });
+  it('explains the conventions in a Reference tab in Developer mode, and keeps the code as it was', async () => {
+    page = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' })).newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) => {
+      if (new URL(route.request().url()).pathname === '/app.js')
+        return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__dev = true; window.__taken = ${JSON.stringify(taken)}; window.__starter = ${JSON.stringify(starter)};</script><script src="/app.js"></script>`
+      });
+    });
+    await page.goto(`${SITE}/`);
+    await page.locator('.cm-content').waitFor();
+    const before = await page.locator('.cm-content').textContent();
+    // The starter shows a slot as well as a styleable part (#4121).
+    expect(before).toContain('{@render slot_content?.()}');
+    expect(before).toContain('data-so-part="heading"');
+    await page.getByRole('tab', { name: 'Reference' }).click();
+    const ref = page.getByRole('tabpanel', { name: 'Reference' });
+    for (const name of ['Properties and their defaults', 'Slots', 'Styleable parts', 'The root class', 'Site style variables'])
+      await ref.getByRole('heading', { name }).waitFor();
+    // No project here, so no variables to list.
+    await ref.getByText('Open a project to see its variables.').waitFor();
+    await page.getByRole('tab', { name: 'Svelte source' }).click();
+    expect(await page.locator('.cm-content').textContent()).toBe(before);
   });
 });

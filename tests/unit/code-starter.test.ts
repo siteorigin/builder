@@ -135,28 +135,6 @@ describe('the New code component starter', () => {
     }
   });
 
-  it('opens with a Reference tab in Developer mode that explains slots, parts, the root class and tokens', async () => {
-    vi.stubGlobal('window', {
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-      matchMedia: () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }),
-      builder: { platform: 'test' }
-    });
-    const storePath = '../../src/renderer/src/store';
-    const store = (await import(/* @vite-ignore */ storePath)) as { setState: (p: Record<string, unknown>) => void };
-    try {
-      const path = '../../src/renderer/src/panels/SourceModal';
-      const dialog = (await import(/* @vite-ignore */ path)) as { NewCodeComponentModal: () => ReactNode };
-      store.setState({ settings: { developerMode: true } });
-      const markup = renderToStaticMarkup(createElement(dialog.NewCodeComponentModal));
-      expect(markup).toContain('id="new-code-tab-reference"');
-      for (const said of ['slot_content', 'data-so-part', 'so_o', 'className', 'var(--so-space-section)']) expect(markup).toContain(said);
-    } finally {
-      store.setState({ settings: null });
-      vi.unstubAllGlobals();
-    }
-  });
-
   it('declares a heading part and a content slot, takes placement styles, and passes the code check with nothing to say', async () => {
     const { state, definitionId } = await placedTwice();
     const def = state.components[definitionId];
