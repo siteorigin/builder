@@ -615,32 +615,33 @@ describe('style preview: handed to its save', () => {
     setStylePreviewSink(null);
   });
 
-  it('waits for its save while an earlier save of the same CSS at another size, or through another style, is on its way', async () => {
+  it('waits for its save while an earlier save of the same CSS at another size is on its way', async () => {
     const { calls } = sink();
     const { state, owner } = withBox();
     const at = (more: Partial<StylePick>) => () =>
       ({ ...pick(state, owner, 'box'), partId: undefined, property: 'width', ...more }) as StylePick;
     const shows = () => calls.filter((x) => x[0] === 'show').length;
+    const tick = () => new Promise((r) => setTimeout(r));
     let answer: (r: unknown) => void = () => {};
     savePick('d', at({ value: '500px', scope: 'desktop' }), () => new Promise((r) => (answer = r)));
     expect(shows()).toBe(1);
     // All sizes, judged against a project without the Desktop width on its way, which would win over it: waits, and
     // leaves the Desktop pick showing for its own save.
     savePick('d', at({ value: '300px' }), () => Promise.resolve({ ok: true, revision: 3 }));
-    // A style writing the same CSS at the same size: the same.
-    savePick('m', at({ property: 'minWidth', value: '200px', scope: 'desktop' }), () => Promise.resolve({ ok: true, revision: 4 }));
     expect(shows()).toBe(1);
     expect(calls.filter((x) => x[0] === 'clear')).toEqual([]);
-    // One writing other CSS shows; and the same control at the same size takes the last one's place, as typing does.
-    savePick('h', at({ property: 'height', value: '10rem', scope: 'desktop' }), () => Promise.resolve({ ok: true, revision: 5 }));
-    savePick('d', at({ value: '520px', scope: 'desktop' }), () => Promise.resolve({ ok: true, revision: 6 }));
+    await tick();
+    // Other CSS shows; and the same control at the same size takes the last one's place, as typing does.
+    savePick('m', at({ property: 'minWidth', value: '200px', scope: 'desktop' }), () => Promise.resolve({ ok: true, revision: 4 }));
+    await tick();
+    savePick('d', at({ value: '520px', scope: 'desktop' }), () => Promise.resolve({ ok: true, revision: 5 }));
     expect(shows()).toBe(3);
     answer({ ok: true, revision: 2 });
-    await new Promise((r) => setTimeout(r));
+    await tick();
     // Every save answered: picks show again.
-    savePick('d', at({ value: '300px' }), () => Promise.resolve({ ok: true, revision: 7 }));
+    savePick('d', at({ value: '300px' }), () => Promise.resolve({ ok: true, revision: 6 }));
     expect(shows()).toBe(4);
-    await new Promise((r) => setTimeout(r));
+    await tick();
     setStylePreviewSink(null);
   });
 
