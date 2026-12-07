@@ -47,13 +47,25 @@ export interface StyleTarget {
 }
 /** One control of one set of styles: a later pick there takes the place of the one it shows. */
 const pickId = (t: StyleTarget, property: string) => JSON.stringify([t.owner.kind, t.owner.id, t.nodeId, t.partId ?? '', property]);
-/** A pick as lib/style-preview judges it, against the project now and the size the canvas shows; null when none can show. */
+/** A pick as lib/style-preview judges it, against the project now and the size the canvas shows; null without a project. */
 function pickAt(t: StyleTarget, scope: StyleScope, property: string, value: StyleValue | null, inState?: StyleState): StylePick | null {
   const s = getState();
   const state = s.snapshot?.state;
-  // Not while the AI is changing the project, nor over a state the canvas is made to show.
-  if (!state || s.snapshot?.aiBusy || s.styleState) return null;
-  return { state, owner: t.owner, nodeId: t.nodeId, partId: t.partId, scope, inState, property, value, size: scopeForWidth(s.viewport) };
+  if (!state) return null;
+  // Never shown while the AI is changing the project, nor over a state the canvas is made to show: only saved.
+  const quiet = !!(s.snapshot?.aiBusy || s.styleState);
+  return {
+    state,
+    owner: t.owner,
+    nodeId: t.nodeId,
+    partId: t.partId,
+    scope,
+    inState,
+    property,
+    value,
+    size: scopeForWidth(s.viewport),
+    quiet
+  };
 }
 /**
  * A style control's save that shows the style on the canvas the moment it is chosen, when it can be, before the save

@@ -98,6 +98,8 @@ export interface StylePick {
   value: StyleValue | null;
   /** The size the canvas shows (its width's: phone, tablet or desktop). */
   size: 'phone' | 'tablet' | 'desktop';
+  /** Saved without showing early (the AI is changing the project, or the canvas is made to show a state). */
+  quiet?: boolean;
 }
 
 /** What the page is told to show for a pick, and how strong to make it. */
@@ -424,43 +426,71 @@ export function previewPick(id: string, pick: StyleShow | null, media: string, f
 }
 
 /**
- * The Inspector's saves of styles still on their way to the project: the styles each changes, where (size and state),
- * the style, and the CSS it writes (null: any, for a style cleared). A pick is judged against the project as it was
- * before them, so one they could still change the outcome of (the same CSS at another size, or through another style)
- * waits for its save.
+ * The Inspector's saves of styles still on their way to the project, each with the styles it changes, where (size and
+ * state), the style, and the CSS it writes there (null: any, for custom CSS). A pick is judged against the project as
+ * it was before them, so one whose rule they could still come after at the width shown waits for its own save.
  */
-const onTheWay = new Set<{ target: string; at: string; property: string; props: Set<string> | null }>();
-function wayOf(p: StylePick) {
-  const out = p.value === null ? null : writes(p.property, p.value);
+interface Way {
+  target: string;
+  scope: StyleScope;
+  inState?: StyleState;
+  property: string;
+  props: Set<string> | null;
+}
+const onTheWay = new Set<Way>();
+/** How long a save is waited on at most, as long as the page shows a pick whose save never answers. */
+const ON_THE_WAY_MS = 15000;
+function wayOf(p: StylePick): Way {
+  let value: unknown = p.value;
+  // A style cleared writes nothing: what changes is what the value it had wrote.
+  if (value === null) {
+    const styles = previewTarget(p)?.styles;
+    const key = styleScopeKey(p.scope, p.inState);
+    value = styles && Object.hasOwn(styles, key) ? styles[key as keyof ResponsiveStyles]?.[p.property] : undefined;
+  }
+  const out = value === undefined || value === null ? [] : writes(p.property, value);
   return {
     target: `${p.owner.kind}:${p.owner.id}/${p.nodeId}/${p.partId ?? ''}`,
-    at: styleScopeKey(p.scope, p.inState),
+    scope: p.scope,
+    inState: p.inState,
     property: p.property,
     props: out ? new Set(out.flatMap(([k]) => longhands(k))) : null
   };
 }
+/**
+ * Whether a save on its way writes a rule that comes after the pick's where the canvas is (see the generator's
+ * emitRules): a state's or a container width's after every resting rule, the shown size's own after All sizes', and
+ * another style in the same rule in whichever order the rule writes them. Not the same style at the same size, which
+ * the pick takes the place of, nor another size's, nor All sizes' under a size's own.
+ */
+function comesAfter(o: Way, p: StylePick): boolean {
+  if (o.inState || isContainerScope(o.scope)) return true;
+  if (o.scope === p.scope) return o.property !== p.property;
+  return p.scope === 'base' && o.scope === p.size;
+}
 function awaited(p: StylePick): boolean {
   const way = wayOf(p);
   return [...onTheWay].some(
-    (o) =>
-      o.target === way.target &&
-      !(o.at === way.at && o.property === way.property) &&
-      (!o.props || !way.props || [...o.props].some((k) => way.props!.has(k)))
+    (o) => o.target === way.target && comesAfter(o, p) && (!o.props || !way.props || [...o.props].some((k) => way.props!.has(k)))
   );
 }
 
 /** Show a pick on the canvas now if it can be, at the size it was judged at (see previewPick). */
 export function showPick(id: string, p: StylePick | null, forSave = false): ((saved: unknown) => void) | null {
-  const pick = p && !awaited(p) ? stylePreview(p) : null;
+  const pick = p && !p.quiet && !awaited(p) ? stylePreview(p) : null;
   return p && pick ? previewPick(id, pick, MEDIA_QUERIES[p.size], forSave) : null;
 }
 
-/** Note a save on its way until it is answered (see onTheWay). */
+/** Note a save on its way until it is answered (see onTheWay), or at most ON_THE_WAY_MS. */
 function onItsWay(p: StylePick | null, saved: unknown): void {
   if (!p) return;
   const way = wayOf(p);
   onTheWay.add(way);
-  const done = () => void onTheWay.delete(way);
+  const timer = setTimeout(() => onTheWay.delete(way), ON_THE_WAY_MS);
+  const done = () => {
+    clearTimeout(timer);
+    onTheWay.delete(way);
+  };
   void Promise.resolve(saved).then(done, done);
 }
 
@@ -484,7 +514,7 @@ export function savePick(id: string, pick: () => StylePick | null, save: () => u
   }
   const p = pick();
   // One waiting on another save leaves the control's last pick showing: that one is its own save's, on its way.
-  const waits = !!p && awaited(p);
+  const waits = !!p && !p.quiet && awaited(p);
   const handOn = waits ? null : showPick(id, p, true);
   if (!handOn && !waits) endPick(id);
   sending = true;
