@@ -5,7 +5,7 @@ import { api, getState, setState, toast, useStore } from '../../store';
 import { fullModelId, turnModelText, turnTierText, type TurnModel } from '@shared/turn-model';
 import { Spinner } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
-import { useRevealOnOpen } from './layout';
+import { useFindOpens, useRevealOnOpen } from './layout';
 
 /** A turn's steps. A step that went wrong is marked in red only on a turn that failed: on any other it is a finding the
  *  turn worked past, said in the quiet ink its checks use. */
@@ -28,13 +28,15 @@ export function Steps({
   useRevealOnOpen(all, earlier, (t) => t.closest('ul'));
   // Folding a single step saves nothing, so at least two fold or none do.
   const extra = recent && items.length > recent + 1 ? items.length - recent : 0;
-  const hidden = all ? 0 : extra;
+  // Find in the transcript shows the earlier steps while one of them holds what it looks for (#4541).
+  const found = useFindOpens(() => items.slice(0, extra).flatMap((a) => [a.label, a.detail]));
+  const hidden = all || found ? 0 : extra;
   return (
     <ul className={`activity-list${failed ? ' failed' : ''}`} aria-label="Steps">
       {extra > 0 && (
         <li className="activity earlier">
-          <button ref={earlier} className="steps-earlier" aria-expanded={all} onClick={() => setAll(!all)}>
-            {all ? 'Hide earlier steps' : `Show ${extra} earlier ${extra === 1 ? 'step' : 'steps'}`}
+          <button ref={earlier} className="steps-earlier" aria-expanded={!hidden} onClick={() => setAll(!hidden)}>
+            {!hidden ? 'Hide earlier steps' : `Show ${extra} earlier ${extra === 1 ? 'step' : 'steps'}`}
             <ChevronDown aria-hidden="true" />
           </button>
         </li>

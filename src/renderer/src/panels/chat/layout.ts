@@ -27,6 +27,28 @@ export type Reveal = (trigger: HTMLElement, revealed: Element) => void;
 /** The log's reveal, which the AI panel provides around its turns; anywhere else a disclosure opens where it is. */
 export const RevealContext = createContext<Reveal | null>(null);
 
+/** Where a search finds its words in a run of text, as [start, end) offsets. */
+export type FindMatch = (text: string) => Iterable<[number, number]>;
+/** The transcript's Find while it has words to look for (#4541): a disclosure holding a match opens for it. */
+export const FindContext = createContext<FindMatch | null>(null);
+
+/** Whether any of the texts holds a match for the search. */
+export function anyMatch(match: FindMatch | null, texts: ReadonlyArray<string | undefined>): boolean {
+  if (!match) return false;
+  for (const t of texts) {
+    if (!t) continue;
+    for (const _ of match(t)) return true;
+  }
+  return false;
+}
+
+/** Whether a closed disclosure holding these texts opens while the transcript's Find looks for words in it. The reader's
+ * own open or closed stays as it was, and is back once Find stops. Texts are a function, read only while Find is on. */
+export function useFindOpens(texts: () => ReadonlyArray<string | undefined>): boolean {
+  const match = useContext(FindContext);
+  return !!match && anyMatch(match, texts());
+}
+
 /** Details the reader opens are brought into view when they opened out of sight, the toggle kept in view (#4188). Only
  * an opening counts, never the first render. What was revealed is the element the toggle's `aria-controls` names, unless
  * `revealed` finds it from the toggle. */
