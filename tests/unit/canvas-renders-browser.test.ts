@@ -56,6 +56,7 @@ const ENTRY = [
   "  serve: (url) => flushSync(() => useStore.setState({ runtime: { state: 'ready', url } })),",
   '  zoom: (zoom) => flushSync(() => useStore.setState({ zoom })),',
   '  selection: () => useStore.getState().selection,',
+  '  page: (id) => flushSync(() => useStore.setState({ pageId: id })),',
   '  unmount: () => flushSync(() => root.unmount())',
   '};'
 ].join('\n');
@@ -83,7 +84,9 @@ const BRIDGE = `
 const PAGE = `<!doctype html><meta charset="utf-8"><title>Home</title><body><script>
   window.got = [];
   addEventListener('message', (e) => window.got.push(e.data));
-  window.send = (type, payload, transfer = []) => parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: 'nav-1', revision: 1, type, payload }, '*', transfer);
+  // Each document its own, as the bridge names them: a page loaded again is another.
+  const doc = 'd' + Math.random().toString(36).slice(2);
+  window.send = (type, payload, transfer = []) => parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: doc + '.0', revision: 1, type, payload }, '*', transfer);
 </script></body>`;
 
 async function bundle(): Promise<string> {
@@ -215,6 +218,7 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     selectedDesc?: Desc | null;
     ghost?: string;
     spacing?: Record<string, unknown>;
+    viewport?: { width: number; height: number; scrollY: number };
   }) => send('rects', { hovered: [], selected: [], revealed: [], headers: [], hoveredDesc: null, selectedDesc: null, ...report });
   const hoverBox = () => page.locator('.ov-hover').first();
   const topOf = (locator: ReturnType<Page['locator']>) => locator.evaluate((el) => (el as unknown as { style: { top: string } }).style.top);
@@ -366,6 +370,56 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     const types = told.map((m) => m.type);
     expect(told.find((m) => m.type === 'chromeScale')?.payload.scale).toBe(0.55);
     expect(types.indexOf('chromeScale')).toBeLessThan(types.indexOf('scrollTo'));
+  });
+
+  it('takes a page loaded again back to where the author had it, not to the selection, and starts another page at its top (#4511)', async () => {
+    const home = state.pages[state.site.homePageId];
+    const other = Object.values(state.pages).find((p) => p.id !== home.id && p.route && p.route !== home.route)!;
+    expect(other).toBeDefined();
+    const restores = async () => (await got()).filter((m) => m.type === 'restoreScroll').map((m) => m.payload);
+    const scrolls = async () => (await got()).filter((m) => m.type === 'scrollTo');
+    /** The frame's document loaded again in place, as a recovery or a reload loads it. */
+    const reload = async () => {
+      await frame.evaluate('window.old = true; location.reload()');
+      await frame.waitForFunction("!window.old && typeof window.send === 'function'");
+    };
+    await select(refs[1]);
+    // The author scrolls the page down, as its reports say.
+    await rects({ viewport: { width: 900, height: 700, scrollY: 900 } });
+
+    // Loaded again in the same frame (the recovery from a load that failed): its top, reported before it says it is
+    // ready, is not where the author had it.
+    await reload();
+    await rects({ viewport: { width: 900, height: 700, scrollY: 0 } });
+    await send('ready', { path: home.route, title: 'Home', navType: 'reload' });
+    await expect.poll(restores).toEqual([{ y: 900 }]);
+    // Nor is it scrolled to the selection: the author had the page where they wanted it.
+    await page.waitForTimeout(400);
+    expect(await scrolls()).toEqual([]);
+    await send('scrollRestored', { y: 900 });
+
+    // The preview server started again: a new frame from it, in a new session, goes back there too.
+    await page.evaluate((at) => (globalThis as unknown as { so: { serve(u: string): void } }).so.serve(at), PREVIEW_AGAIN);
+    await page.locator(`iframe[src^="${PREVIEW_AGAIN}/"]`).waitFor({ state: 'attached' });
+    await open(PREVIEW_AGAIN);
+    await expect.poll(restores).toEqual([{ y: 900 }]);
+    await page.waitForTimeout(400);
+    expect(await scrolls()).toEqual([]);
+    await send('scrollRestored', { y: 900 });
+
+    // A page that came by Back or Forward is where the browser put it: scrolled to nothing, the selection shown as before.
+    await reload();
+    await send('ready', { path: home.route, title: 'Home', navType: 'back_forward' });
+    await expect.poll(async () => (await scrolls()).length).toBeGreaterThan(0);
+    expect(await restores()).toEqual([]);
+
+    // The author opens another page: it starts at its top, and so does the first, opened again after it.
+    await rects({ viewport: { width: 900, height: 700, scrollY: 600 } });
+    await page.evaluate((id) => (globalThis as unknown as { so: { page(id: string): void } }).so.page(id), other.id);
+    await reload();
+    await send('ready', { path: other.route, title: 'Other', navType: 'navigate' });
+    await page.waitForTimeout(400);
+    expect(await restores()).toEqual([]);
   });
 
   it('shows the next hover’s name after Escape hid the last one’s', async () => {

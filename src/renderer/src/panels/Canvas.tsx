@@ -97,6 +97,7 @@ import {
   type ImageTarget
 } from '../lib/image-drop';
 import { askFrame, newFrameNav, samePath, sendsFrame } from '../lib/frame-nav';
+import { arrivedRestored, documentOf, leaving, newScrollMemory } from '../lib/scroll-memory';
 import { revealTarget, sameTarget, typedTarget, type RevealTarget } from '../lib/reveal';
 import { setStylePreviewSink } from '../lib/style-preview';
 import { setTokenPreviewSink } from '../lib/token-preview';
@@ -561,6 +562,8 @@ export function Canvas() {
   const frameAt = useRef<string | null>(null);
   const frameLoadFailed = useRef(false);
   const recoverySeq = useRef(0);
+  /** Where the author last had the page scrolled while it worked, to take a page loaded again back there (#4511). */
+  const scrollMemory = useRef(newScrollMemory());
   /** The frame session whose page has said it is ready at least once. */
   const readySession = useRef<string | null>(null);
   const measureWaiters = useRef(new Map<string, (rects: unknown) => void>());
@@ -1784,6 +1787,7 @@ export function Canvas() {
   // Bridge messages
   useBridgeMessages({
     origin,
+    scrollMemory,
     practice,
     ready,
     session,
@@ -2250,7 +2254,9 @@ export function Canvas() {
     const key = selection ? refKey(selection) : null;
     if (show && !desc) showOnArrival.current = key;
     else if (desc || showOnArrival.current !== key) showOnArrival.current = null;
-    if (desc && (show || !quiet)) post('scrollTo', show ? { desc, show } : { desc });
+    // A page loaded again and taken back to where the author had it (#4511) stays there: only a Show asked for now moves it.
+    const restored = !show && !!desc && arrivedRestored(scrollMemory.current, documentOf(session, viewNow()?.navigationId), key);
+    if (desc && (show || !quiet) && !restored) post('scrollTo', show ? { desc, show } : { desc });
   }, [ready, selection && refKey(selection), showSelection, keptHolding]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A selection moved from the keyboard (issue #902) is shown where it went. The page may still show it in its old
@@ -2523,6 +2529,8 @@ export function Canvas() {
     setFrameError(null);
     setRetrying(false);
     if (document.activeElement === frameRef.current) canvasRef.current?.focus({ preventScroll: true });
+    // An address the author goes to starts at its top (#4511).
+    leaving(scrollMemory.current, path);
     const navId = askFrame(nav.current, viewKey(getState()) ?? '', path);
     frameAt.current = null;
     // Named once the frame is there (noteSitePreviewAt), not the address it is leaving.
@@ -2583,6 +2591,7 @@ export function Canvas() {
     setFrameError(null);
     setRetrying(false);
     if (document.activeElement === frameRef.current) canvasRef.current?.focus({ preventScroll: true });
+    leaving(scrollMemory.current, shown.route);
     const navId = askFrame(nav.current, shown.key, shown.route);
     recoverySeq.current++;
     frameAt.current = null;

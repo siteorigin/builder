@@ -1,0 +1,94 @@
+import { documentOf as documentOfNavigation } from '@shared/bridge';
+import { samePath } from './frame-nav';
+
+/**
+ * Where the author last had the canvas's page scrolled while it worked (#4511). A page loaded again on the same
+ * address (Try again, the recovery from a load that failed, the preview server started again, a reload) comes back
+ * there rather than at its top. One place is kept, the page the frame shows: asking the frame for another page forgets
+ * it, so a page the author opens starts at its top.
+ *
+ * A document is named by its frame's session and the id the bridge gives each document it runs in (its navigation
+ * id's document, shared/bridge), so a report from a page loaded since, or one that has not said it is ready, is never
+ * taken for the page that was working.
+ */
+export interface ScrollMemory {
+  /** The last healthy place: the workspace and the address it was on, and how far down the page was scrolled. */
+  kept: { workspace: string; path: string; y: number } | null;
+  /** The document whose reports are kept: the last one that said it was ready. */
+  current: string | null;
+  /** The document asked to scroll back, until it says it is done (or RESTORE_HOLD_MS has passed): what it reports
+   *  meanwhile is where it is on its way, not where the author left it. */
+  restoring: { doc: string; until: number } | null;
+  /** The document that arrived scrolled back, and the selection it arrived with (its key): that selection is not also
+   *  scrolled to as it arrives. One made since is. */
+  restored: { doc: string; selection: string | null } | null;
+}
+
+/** The longest the editor waits on a page's scroll back before it keeps what the page reports again. The page's own
+ *  wait (RESTORE_MS in the bridge's scroll-to.js) is shorter. */
+export const RESTORE_HOLD_MS = 4000;
+
+export const newScrollMemory = (): ScrollMemory => ({ kept: null, current: null, restoring: null, restored: null });
+
+/** The document a message came from, as `session:documentId`; null for a message with no navigation. */
+export function documentOf(session: string, navigationId: unknown): string | null {
+  if (typeof navigationId !== 'string' || !navigationId) return null;
+  return `${session}:${documentOfNavigation(navigationId)}`;
+}
+
+/**
+ * A page said it is ready (a new document, or the same one saying so again). Returns how far down to scroll it back,
+ * or null to leave it where it is: only a new document on the address the kept place is on, in the same workspace, that
+ * did not arrive by Back or Forward (the browser and the site put those back themselves) is scrolled back. One on
+ * another address forgets the kept place.
+ */
+export function arrived(
+  memory: ScrollMemory,
+  at: { doc: string; workspace: string; path: string; traversed: boolean; selection: string | null; now: number }
+): number | null {
+  const again = memory.current === at.doc;
+  memory.current = at.doc;
+  if (again) return null;
+  memory.restoring = null;
+  memory.restored = null;
+  const kept = memory.kept;
+  if (!kept || kept.workspace !== at.workspace || !samePath(at.path, kept.path)) {
+    memory.kept = null;
+    return null;
+  }
+  if (at.traversed) return null;
+  memory.restoring = { doc: at.doc, until: at.now + RESTORE_HOLD_MS };
+  memory.restored = { doc: at.doc, selection: at.selection };
+  return kept.y;
+}
+
+/** Whether a scroll back asked of `doc` is still on its way. */
+export const restoring = (memory: ScrollMemory, doc: string | null, now: number) =>
+  !!doc && memory.restoring?.doc === doc && now < memory.restoring.until;
+
+/**
+ * The page `doc` reports it is scrolled `y` down `path`: kept, when it is the document that last said it was ready,
+ * working (the caller says), and not on its way back to where it was.
+ */
+export function noteScroll(
+  memory: ScrollMemory,
+  at: { doc: string | null; workspace: string; path: string; y: unknown; now: number }
+): void {
+  if (!at.doc || at.doc !== memory.current || restoring(memory, at.doc, at.now)) return;
+  if (typeof at.y !== 'number' || !Number.isFinite(at.y) || at.y < 0) return;
+  memory.kept = { workspace: at.workspace, path: at.path, y: at.y };
+}
+
+/** The page `doc` finished scrolling back (it got there, the author took over, or its wait ran out). */
+export function restoreEnded(memory: ScrollMemory, doc: string | null): void {
+  if (doc && memory.restoring?.doc === doc) memory.restoring = null;
+}
+
+/** The editor asks the frame for `path`: the place kept on any other address is forgotten. */
+export function leaving(memory: ScrollMemory, path: string): void {
+  if (memory.kept && !samePath(path, memory.kept.path)) memory.kept = null;
+}
+
+/** Whether the selection `selection` (its key) arrived with `doc`, scrolled back: its arrival scrolls nowhere else. */
+export const arrivedRestored = (memory: ScrollMemory, doc: string | null, selection: string | null) =>
+  !!doc && memory.restored?.doc === doc && memory.restored.selection === selection;

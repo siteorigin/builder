@@ -219,7 +219,13 @@ if (!reloadMissingPage()) {
   const liveness = livenessPort();
   send(
     'ready',
-    { path: shownPath(), title: document.title, ...(previewAtStart ? { preview: previewAtStart } : {}) },
+    {
+      path: shownPath(),
+      title: document.title,
+      // How the document came: Back or Forward ('back_forward') puts its own scroll back, so the editor leaves it be (#4511).
+      navType: performance.getEntriesByType('navigation')[0]?.type ?? null,
+      ...(previewAtStart ? { preview: previewAtStart } : {})
+    },
     liveness ? [liveness] : []
   );
   // Whether the canvas shows reduced motion, for the Inspector's Replay (said again whenever it changes).

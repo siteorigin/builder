@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { anchorOf, findAll, rectOf } from './dom.js';
+import { anchorOf, findAll, rectOf, send } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { stopKeeping } from './keep-in-view.js';
 import { coveredTop, heldInFrame } from './header.js';
@@ -312,6 +312,46 @@ export function endRevealing() {
 }
 /** Whether the author has scrolled or clicked in the page since `at` (Date.now()), or in the same millisecond. */
 export const tookOverSince = (at) => tookOverAt >= at;
+
+/** How long a page loaded again keeps trying to get back to where the author had it (#4511): long enough for its
+ *  images and fonts to arrive and its layout to settle. */
+export const RESTORE_MS = 2500;
+/** How often it tries meanwhile. A timer, not an animation frame: a frame the window does not show draws none. */
+const RESTORE_STEP_MS = 40;
+/** The scroll back on its way: how far down, for which navigation, until when, and its next try. */
+let restore = null;
+/**
+ * Scrolls a page loaded again back to `y`, where the author had it before (#4511): Try again, the recovery from a load
+ * that failed, the preview server started again. Tried again as images arrive and the layout settles, since a page too
+ * short for `y` yet goes as far as it can. The author scrolling, clicking or pressing a key that moves the page (also
+ * before this was asked), anything the editor asks to show, or the page moving on ends it where the page is. The
+ * editor hears when it is over (`scrollRestored`), with where the page is then.
+ */
+export function restoreScroll(y) {
+  endRestore();
+  if (!Number.isFinite(y) || y < 0 || tookOverSince(performance.timeOrigin)) return void send('scrollRestored', { y: scrollY });
+  stopShowing();
+  stopKeeping();
+  restore = { y, navigationId: bridge.navigationId, until: performance.now() + RESTORE_MS, timer: 0 };
+  stepRestore();
+}
+function stepRestore() {
+  const r = restore;
+  if (!r) return;
+  if (bridge.navigationId !== r.navigationId || bridge.pendingScroll || bridge.shownHold || bridge.revealScroll) return endRestore();
+  // 'instant', not 'auto': a site's own smooth scrolling would otherwise animate it.
+  if (Math.abs(scrollY - r.y) > 0.5) window.scrollTo({ top: r.y, behavior: 'instant' });
+  if (performance.now() >= r.until) return endRestore();
+  r.timer = setTimeout(stepRestore, RESTORE_STEP_MS);
+}
+/** Ends a scroll back still on its way, where the page is now, and tells the editor. */
+export function endRestore() {
+  const r = restore;
+  if (!r) return;
+  restore = null;
+  clearTimeout(r.timer);
+  send('scrollRestored', { y: scrollY });
+}
 /**
  * Brings what an Undo or Redo changed into view (#4060): the first of the elements `descs` names that shows decides.
  * In sight already, the author sees the change and the page stays; otherwise it is shown, from its top when it is too
@@ -388,6 +428,7 @@ export function installScrollTo() {
     revealUntil = 0;
     stopShowing();
     endHiddenWait();
+    endRestore();
   };
   for (const type of ['wheel', 'touchstart', 'pointerdown']) window.addEventListener(type, tookOver, { capture: true, passive: true });
   window.addEventListener(
