@@ -11,6 +11,7 @@ import {
   isLiveNotes,
   MAX_NOTES,
   MAX_NOTES_BYTES,
+  NOTE_DRAFT_SCHEMA,
   NOTE_PLACE_MAX,
   NOTE_TEXT_MAX,
   normalizeNoteText,
@@ -87,6 +88,12 @@ describe('the notes contract', () => {
       [{ text: 'Hi', pageId: 'p1', target: { owner: { kind: 'page', id: 'p1' } } }]
     ])
       expect(checkRpcRequest('viewer', 'notes.add', args), JSON.stringify(args)).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_ARGUMENT' }
+      });
+    // A collection's entry is the host's editor's to name (#4035), whatever the guest's role.
+    for (const role of ['viewer', 'copy-editor', 'collaborator'] as const)
+      expect(checkRpcRequest(role, 'notes.add', [{ text: 'Hi', collectionId: 'posts', entryId: 'en_1' }]), role).toMatchObject({
         ok: false,
         error: { code: 'INVALID_ARGUMENT' }
       });
@@ -291,6 +298,38 @@ describe('where a note is', () => {
     // A published page there holds the address, and the index's series stops before it.
     state.pages.p_draft.draft = false;
     expect(notePlace(state, { text: 'x', previewPath: second })).toEqual({ pageId: 'p_draft', target: null });
+  });
+
+  // #4035: the host's editor names the post its writer or preview shows, which may be a draft or have no address.
+  it('keeps a note on the collection entry an editor names, whatever its address, and nothing else with it', () => {
+    const state = applyOperations(project().state, [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft', title: 'Secret plans', publishedAt: '2026-04-01', body: ['Shh.'] }
+    ] as EditOperation[]).state;
+    const { home } = project();
+    const draft = { text: 'Tighten the intro', collectionId: 'posts', entryId: 'en_draft' };
+    expect(NOTE_DRAFT_SCHEMA.safeParse(draft).success).toBe(true);
+    expect(NOTE_DRAFT_SCHEMA.safeParse({ ...draft, target: null }).success).toBe(true);
+    expect(notePlace(state, draft)).toEqual({ collectionId: 'posts', entryId: 'en_draft', target: null });
+    expect(notePlace(state, { ...draft, target: null })).toEqual({ collectionId: 'posts', entryId: 'en_draft', target: null });
+    const kept = makeNote(draft, { collectionId: 'posts', entryId: 'en_draft', target: null }, { name: 'Host', role: 'host' }, 5);
+    expect(kept).toMatchObject({ collectionId: 'posts', entryId: 'en_draft', target: null, authorRole: 'host' });
+    expect(kept).not.toHaveProperty('pageId');
+    expect(isLiveNotes({ notes: [kept], guestNotes: false })).toBe(true);
+    // Gone, or in another collection: refused.
+    expect(notePlace(state, { ...draft, entryId: 'en_gone' })).toBe('That entry is no longer in the site.');
+    expect(notePlace(state, { ...draft, collectionId: 'work' })).toBe('That entry is no longer in the site.');
+    // Exactly one place, the pair whole, and no element on an entry.
+    const element = { owner: { kind: 'page', id: home }, instancePath: [], nodeId: 'n1' };
+    for (const bad of [
+      { text: 'x', entryId: 'en_draft' },
+      { text: 'x', collectionId: 'posts' },
+      { text: 'x', collectionId: 'posts', pageId: home },
+      { ...draft, pageId: home },
+      { ...draft, previewPath: '/' },
+      { ...draft, target: element }
+    ])
+      expect(NOTE_DRAFT_SCHEMA.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
   });
 
   it('holds a note to exactly one place, and an element only on a page', () => {

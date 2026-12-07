@@ -5,6 +5,8 @@ import { api, getState, setState, setViewport, showLayer, toast, type State } fr
 import { VIEWPORT_LIMITS } from './layout';
 import { selectPage, setMode } from './actions';
 import { hostPresenceOf } from './live-host';
+import { postAt, postShown } from './posts';
+import { activeWorkspace } from './workspace';
 import { admittedRemote, isRemoteShell } from './remote-session';
 import { noteTargetShown as targetShown } from '@shared/noteHandoff';
 export { notePlaceLabel } from '@shared/noteHandoff';
@@ -47,10 +49,31 @@ const failed = (e: unknown): LiveNoteResult => ({
   message: `The notes could not be changed: ${e instanceof Error ? e.message : String(e)}`
 });
 
-/** Where a note left now is pinned: the page the canvas shows and, when one is selected there, the element. Null off any page. */
-export function notePlaceNow(s: Parameters<typeof hostPresenceOf>[0] = getState()): { pageId: string; target: ElementRef | null } | null {
+/** Where a note is left: a page and, when one is selected there, the element; or a collection's entry (#4035). */
+export type NotePlaceNow = { pageId: string; target: ElementRef | null } | { collectionId: string; entryId: string; target: null };
+
+/**
+ * Where a note left now is pinned: the page the canvas shows and, when one is selected there, the element; or, in the
+ * Posts workspace, the post its writer or preview shows (#4035), as the toolbar names it (lib/posts postShown), or the
+ * page its preview went on to. Null off any page or post: Site settings and the SEO view over the canvas, the writer
+ * with no post chosen, an address that is neither. A guest in the remote shell names pages alone, as the host takes them.
+ */
+export function notePlaceNow(s: Parameters<typeof hostPresenceOf>[0] & Pick<State, 'remote'> = getState()): NotePlaceNow | null {
+  const state = s.snapshot?.state;
+  if (!state || s.definitionMode) return null;
+  const workspace = activeWorkspace(s);
+  if (workspace === 'seo' || workspace === 'site') return null;
+  if (workspace === 'write' || workspace === 'preview') {
+    const shown = postShown(state, workspace, s.post, s.postPreviewAt);
+    if (shown.kind === 'address') return null;
+    if (shown.kind === 'post') {
+      const ref = shown.ref;
+      if (!ref || isRemoteShell(s) || !postAt(state, ref)) return null;
+      return { collectionId: ref.collectionId, entryId: ref.entryId, target: null };
+    }
+  }
   const at = hostPresenceOf(s);
-  if (!at.pageId || !s.snapshot?.state.pages[at.pageId]) return null;
+  if (!at.pageId || !Object.hasOwn(state.pages, at.pageId)) return null;
   return { pageId: at.pageId, target: at.selection };
 }
 
@@ -60,11 +83,11 @@ export async function addNote(text: string): Promise<boolean> {
   const opening = s.snapshot?.workspaceKey;
   const place = notePlaceNow(s);
   if (!opening || !place) {
-    toast('Open a page to leave a note on it.', 'error');
+    toast('Open a page or entry to leave a note on it.', 'error');
     return false;
   }
   // Written at the canvas's width, which whoever opens it is shown (#2188).
-  const draft: NoteDraft = { text, pageId: place.pageId, target: place.target, viewportWidth: s.viewport };
+  const draft: NoteDraft = { text, ...place, viewportWidth: s.viewport };
   return took(await api.notes.add(opening, draft).catch(failed), opening);
 }
 

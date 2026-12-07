@@ -174,7 +174,11 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
         contentType: 'text/html; charset=utf-8',
         body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__notes = ${JSON.stringify(notes)};
           window.__answer = (path, args) => {
-            if (path === 'notes.add') return { ok: true, notes: { notes: [{ id: 'n3', text: args[1].text, authorName: 'Host', authorRole: 'host', createdAt: Date.now(), pageId: args[1].pageId, target: args[1].target, resolved: false }, ...window.__notes.notes], guestNotes: true } };
+            if (path === 'notes.add') {
+              const { pageId, collectionId, entryId, target } = args[1];
+              const place = pageId !== undefined ? { pageId } : { collectionId, entryId };
+              return { ok: true, notes: { notes: [{ id: 'n3', text: args[1].text, authorName: 'Host', authorRole: 'host', createdAt: Date.now(), ...place, target: target ?? null, resolved: false }, ...window.__notes.notes], guestNotes: true } };
+            }
             if (path === 'notes.resolve') return { ok: true, notes: { notes: window.__notes.notes.map((n) => (n.id === args[1] ? { ...n, resolved: args[2] } : n)), guestNotes: true } };
             return { ok: true };
           };</script><script src="/app.js"></script>`
@@ -318,6 +322,57 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await page.waitForFunction(`${read}.toasts.some((t) => t.includes('index opens in it once it is ready'))`);
     expect(await page.evaluate(read)).toMatchObject({ mode: 'preview', post: null });
     expect(await page.evaluate('window.__store.getState().viewport')).toBe(390);
+  });
+
+  it('pins the host’s note to the post its writer or preview shows, and to nothing off any page or post (#4035)', async () => {
+    await open();
+    const name = state.collections.posts.settings.name;
+    const kiln = { collectionId: 'posts', entryId: 'en_kiln' };
+    const where = () => page.textContent('.notes-where');
+    const set = (patch: Record<string, unknown>) => page.evaluate(`window.__store.setState(${JSON.stringify(patch)})`);
+    await page.evaluate(`window.__store.setState({ conversation: { id: 'c1', title: '', messages: [] } })`);
+    // The post open in the writer.
+    await set({ workspace: 'posts', leftTab: 'posts', postView: 'write', post: kiln });
+    await openNotes();
+    expect(await where()).toBe(`Pins to New kiln in ${name}`);
+    expect(await page.getAttribute('.notes-form textarea', 'disabled')).toBeNull();
+    await page.fill('.notes-form textarea', 'Tighten the intro');
+    await page.keyboard.press('Enter');
+    const row = page.locator('.notes-list[aria-label="Open notes"] .notes-row:has-text("Tighten the intro")');
+    await row.waitFor();
+    expect(await page.evaluate<unknown[]>('window.__calls')).toEqual([
+      ['notes.add', 'w1', { text: 'Tighten the intro', ...kiln, target: null, viewportWidth: 1280 }]
+    ]);
+    expect(await row.locator('.notes-meta').textContent()).toContain(`New kiln in ${name}`);
+    // It asks the AI about the post, and makes a task linked to it.
+    expect(await noteMenu('Tighten the intro')).toEqual(['Fix with AI', 'Make a task', 'Make a task for AI', 'Delete note']);
+    // The post's preview pins to it too; one that went on to a page pins to that page; one at an address that is
+    // neither (an index, the not-found page) pins nowhere.
+    await set({ mode: 'preview', postView: 'preview', postPreviewAt: null });
+    expect(await where()).toBe(`Pins to New kiln in ${name}`);
+    await set({ postPreviewAt: state.pages[other].route });
+    expect(await where()).toBe(`Pins to ${state.pages[other].title}`);
+    await set({ postPreviewAt: '/no-such-page' });
+    expect(await where()).toBe('No page or entry shown');
+    // The writer with no post chosen (the Content list), Site settings and the SEO view over the canvas: nowhere to pin.
+    await set({ mode: 'edit', postView: 'write', post: null, postPreviewAt: null });
+    expect(await where()).toBe('No page or entry shown');
+    expect(await page.getAttribute('.notes-form textarea', 'placeholder')).toBe('Open a page or entry to leave a note on it');
+    expect(await page.getAttribute('.notes-form textarea', 'disabled')).not.toBeNull();
+    for (const workspace of ['site', 'seo']) {
+      await set({ workspace, leftTab: workspace, post: kiln });
+      expect(await where(), workspace).toBe('No page or entry shown');
+    }
+    // Back on the page, the page again.
+    await set({ workspace: null, leftTab: 'pages', post: null });
+    expect(await where()).toBe(`Pins to ${state.pages[home].title}`);
+    // The note opens its post in the preview, where it was left.
+    await page.click('.notes-jump >> text=Tighten the intro');
+    await page.waitForFunction(`window.__store.getState().postView === 'preview'`);
+    expect(await page.evaluate('(() => { const s = window.__store.getState(); return { mode: s.mode, post: s.post }; })()')).toEqual({
+      mode: 'preview',
+      post: kiln
+    });
   });
 
   it('opens the page alone, and says so, for an element its page no longer shows', async () => {

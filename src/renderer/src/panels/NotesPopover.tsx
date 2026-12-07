@@ -55,15 +55,24 @@ const countOf = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 export type NotesView = 'tasks' | 'notes';
 
-/** Where a new note pins: the selected element on its page, or the page shown, as the composer's foot says it. */
-function useNoteWhere(): string | null {
-  return useStore((s) => {
+/**
+ * Where a new note pins, as the composer's foot says it: the selected element on its page, the page shown, or the
+ * collection's entry the Posts workspace shows (#4035); and whether that is an entry, which has no part to select.
+ */
+function useNoteWhere(): { label: string; entry: boolean } | null {
+  const label = useStore((s) => {
     const place = notePlaceNow(s);
     const st = s.snapshot?.state;
     if (!place || !st) return null;
+    if (!('pageId' in place)) return notePlaceLabel(st, place);
     const page = st.pages[place.pageId]?.title || 'Untitled page';
     return place.target ? `${refLabel(st, place.target)} on ${page}` : page;
   });
+  const entry = useStore((s) => {
+    const place = notePlaceNow(s);
+    return !!place && !('pageId' in place);
+  });
+  return label === null ? null : { label, entry };
 }
 
 /** A note being written, kept while the popover is closed and opened again within the same opening of a project. */
@@ -121,7 +130,7 @@ export function NotesControl({ compact = false }: { compact?: boolean }) {
     [opening]
   );
   // A note being written when the live session ends is offered back to copy (see registerUnsent), open or closed.
-  const where = useNoteWhere();
+  const where = useNoteWhere()?.label ?? null;
   const unsent = useRef({ draft: noteDraft, where });
   unsent.current = { draft: noteDraft, where };
   useEffect(
@@ -489,13 +498,17 @@ function NotesPopover({
             <span className="notes-empty-tile" aria-hidden="true">
               <MapPin />
             </span>
-            <p className="notes-empty-title">{remote ? 'No notes yet' : 'Pin a note to this page'}</p>
+            <p className="notes-empty-title">
+              {remote ? 'No notes yet' : where?.entry ? 'Pin a note to this entry' : 'Pin a note to this page'}
+            </p>
             <p>
               {remote
                 ? 'Notes the host and guests pin to the site show here.'
-                : where
-                  ? `Type above and press Enter to pin one to ${where}. To pin to part of the page, select it first.`
-                  : 'Open a page to pin a note to it.'}
+                : where?.entry
+                  ? `Type above and press Enter to pin one to ${where.label}.`
+                  : where
+                    ? `Type above and press Enter to pin one to ${where.label}. To pin to part of the page, select it first.`
+                    : 'Open a page or entry to pin a note to it.'}
             </p>
           </div>
         ) : (
@@ -720,7 +733,7 @@ function NoteForm({
   const { text, sending } = draft;
   const formId = useId();
   const field = useRef<HTMLTextAreaElement>(null);
-  const where = useNoteWhere();
+  const where = useNoteWhere()?.label ?? null;
   const length = [...text.normalize('NFC').replace(/\s+/gu, ' ').trim()].length;
   const usable = normalizeNoteText(text) !== null;
   const over = length > NOTE_TEXT_MAX;
@@ -763,7 +776,7 @@ function NoteForm({
           value={text}
           // What is typed while a note is being sent would be lost when the field empties for it.
           readOnly={sending || locked}
-          placeholder={where ? 'New note' : 'Open a page to leave a note on it'}
+          placeholder={where ? 'New note' : 'Open a page or entry to leave a note on it'}
           disabled={!where}
           onChange={(e) => onDraftChange({ text: e.target.value })}
           onKeyDown={(e) => {
@@ -782,7 +795,7 @@ function NoteForm({
                 Pins to <b>{where}</b>
               </span>
             ) : (
-              'No page shown'
+              'No page or entry shown'
             )}
           </span>
           <span id={`${formId}-limit`} className="sr-only">

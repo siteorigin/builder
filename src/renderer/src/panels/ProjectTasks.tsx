@@ -127,7 +127,10 @@ function TaskList({ panelId, portalOwner, onNavigate, draft, onDraftChange, pend
     pageOnlyFor.set(opening, on);
     setPageOnlyNow(on);
   };
-  const pageId = useStore((s) => notePlaceNow(s)?.pageId ?? null);
+  const pageId = useStore((s) => {
+    const place = notePlaceNow(s);
+    return place && 'pageId' in place ? place.pageId : null;
+  });
   const pageName = useStore((s) => (pageId && s.snapshot?.state.pages[pageId]?.title) || 'Untitled page');
   const filtering = pageOnly && !!pageId;
   const onPage = (t: ProjectTask) => !!t.target && (t.target.kind === 'page' || t.target.kind === 'section') && t.target.pageId === pageId;
