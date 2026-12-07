@@ -156,6 +156,13 @@ export interface HostPanelProps {
   subfolder?: number;
   /** The web server's controls opened on the subfolder asked for: it isn't opened again until asked again. */
   subfolderTaken?(): void;
+  /**
+   * How many times the author asked, from Publish, to change the web server folder's Website address (#4728): the web
+   * server's controls open on it each time it goes up.
+   */
+  changeAddress?: number;
+  /** The web server's controls opened on Website address: it isn't opened again until asked again. */
+  changeAddressTaken?(): void;
   /** A site chosen here waits on the author's answer (it serves something else, #2656): that answer is the one primary. */
   asking?: boolean;
   /**
@@ -1199,9 +1206,13 @@ export function PublishPanel({
   outcomeRef,
   git,
   gitBusy,
-  afterTarget
+  afterTarget,
+  changeAddress,
+  changeAddressTaken
 }: {
   /** What the dialog says under the target card once there is one to publish to (#2866): the address question and the checks. */ afterTarget?: ReactNode;
+  /** Asked from the address question to change the web server folder's Website address (#4728): goes up each time. */ changeAddress?: number;
+  /** The web server's controls opened on it. */ changeAddressTaken?: () => void;
   hostPassword?: HostPasswordConfirmation | null;
   hosting: HostingState;
   env: HostingEnvState;
@@ -1424,6 +1435,15 @@ export function PublishPanel({
   // there is nothing to publish to yet, while it can't be published to (connect, replace a token), and while a
   // destination's controls are at work or waiting on the author.
   const [changing, setChanging] = useState(false);
+  // Asked to change the web server folder's Website address (#4728): its controls are opened from behind Change, as for a
+  // subfolder, and they take the ask once they show.
+  useEffect(() => {
+    if (!changeAddress || locked || binding?.provider !== 'web-server' || !binding.server) return;
+    setGitChosen(false);
+    setChosen('web-server');
+    setChanging(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [changeAddress]);
   // A web server's target is the same one over another protocol, port or way of signing in (#3294): saving that is
   // choosing it again, so the picker folds as for a new target.
   const boundKey = binding
@@ -2279,6 +2299,8 @@ export function PublishPanel({
                 setWorking={setWorking}
                 subfolder={subfolder}
                 subfolderTaken={() => setSubfolder(0)}
+                changeAddress={changeAddress}
+                changeAddressTaken={changeAddressTaken}
                 asking={!!pendingTarget}
                 gone={hosting.gone?.provider === shown ? hosting.gone : null}
                 settleGone={hosting.settleGone}

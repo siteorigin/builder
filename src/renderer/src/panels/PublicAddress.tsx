@@ -7,7 +7,13 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleCheck, Info, TriangleAlert } from 'lucide-react';
-import { HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingProductionUrlResult } from '@shared/hosting';
+import {
+  HOSTING_PROVIDER_LABELS,
+  webServerAddressStandIn,
+  webServerPublicUrl,
+  type HostingBinding,
+  type HostingProductionUrlResult
+} from '@shared/hosting';
 import { checkPublicUrl, hostPublicUrl, publicUrl, publicUrlStanding, publicUrlUnset, siteMount } from '@shared/public-url';
 import { api, applyOps, getState, keepPublicUrl, useStore } from '../store';
 import { contentMode } from '../lib/content-mode';
@@ -19,6 +25,8 @@ interface Answer {
   message: string;
   /** The project no longer publishes to the target asked about. */
   moved?: boolean;
+  /** The address the host gave when it is a stand-in (`https://example.com`, #4728), which `url` never is. */
+  standIn?: string;
 }
 
 const NOT_READ = 'The host didn’t say where the site is served.';
@@ -27,7 +35,9 @@ function answerOf(r: HostingProductionUrlResult | null): Answer {
   if (r?.ok !== true) return { url: null, message: typeof r?.message === 'string' ? r.message : NOT_READ, moved: r?.code === 'not-bound' };
   if (r.url === null) return { url: null, message: '' };
   const url = hostPublicUrl(r.url);
-  return { url, message: url ? '' : NOT_READ };
+  if (url) return { url, message: '' };
+  const given = webServerPublicUrl(r.url);
+  return { url: null, message: NOT_READ, ...(given && webServerAddressStandIn(given) ? { standIn: given } : {}) };
 }
 
 /** Why the author is asked for the address: what the host said of it, for the target asked about. */
@@ -100,6 +110,8 @@ export function usePublicAddress(
   const deployed = delivered ?? binding?.receipt?.deployId ?? '';
   const current = useRef(key);
   current.current = key;
+  const fixed = useRef(false);
+  fixed.current = !!binding?.server;
   const [read, setRead] = useState<(Answer & { key: string }) | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [told, setTold] = useState<{ key: string | null; url: string } | null>(null);
@@ -191,6 +203,12 @@ export function usePublicAddress(
       const latest = now.state.site.baseUrl ?? '';
       // Published elsewhere now: nothing is asked or set for the target shown, and main refuses the publish, saying so.
       if (answer.moved) return latest;
+      // A web server folder saved at a stand-in address publishes nowhere, whatever the Public URL (#4728): its Website
+      // address is what changes, so that is asked for.
+      if (fixed.current && answer.standIn) {
+        setAsk({ key: at, ...answer, ...(press ? { press } : {}) });
+        return null;
+      }
       if (!publicUrlUnset(latest)) {
         // The host serves the website from another folder than the one it is built for (#2916): its pages would load from
         // none, so nothing is published until the two agree.
@@ -342,6 +360,53 @@ function AskPublicUrl({
   );
 }
 
+/**
+ * A web server folder saved at a stand-in address (#4728): it publishes only there, and nothing can be published there,
+ * so no Public URL typed here or taken out would publish. Its Website address is changed instead, under Web server.
+ */
+function ChangeWebServerAddress({
+  address,
+  standIn,
+  disabled,
+  onChange
+}: {
+  address: PublicAddress;
+  standIn: string;
+  disabled: boolean;
+  onChange?: () => void;
+}) {
+  const ids = useId();
+  return (
+    <div className="scope-note info export-blocker" data-testid="publish-change-address">
+      <TriangleAlert aria-hidden />
+      <div className="export-note-body">
+        <span className="export-blocker-text" id={`${ids}-why`}>
+          <strong>
+            This website can’t be published at <bdi dir="ltr">{shortAddress(standIn)}</bdi>
+          </strong>
+          <span>
+            {address.host} reaches the folder at <bdi dir="ltr">{standIn}</bdi>, but {webServerAddressStandIn(standIn)}. Change Website
+            address to the address visitors use, then publish.
+          </span>
+        </span>
+        {onChange && (
+          <span className="export-blocker-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={disabled}
+              aria-describedby={`${ids}-why`}
+              onClick={() => (address.dismiss(), onChange())}
+            >
+              Change Website address
+            </button>
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** An address as an author reads it: no https://, no trailing slash (www.example.com, example.netlify.app/blog). */
 const shortAddress = (url: string): string => url.replace(/^https?:\/\//, '').replace(/\/$/, '');
 
@@ -355,13 +420,16 @@ export function PublicUrlNotes({
   editable,
   disabled,
   publishing,
-  onPublish
+  onPublish,
+  onChangeAddress
 }: {
   address: PublicAddress;
   editable: boolean;
   disabled: boolean;
   publishing: boolean;
   onPublish: (resume: PublishResume) => void;
+  /** Open the web server's controls on Website address, for a folder saved at a stand-in address (#4728). */
+  onChangeAddress?: () => void;
 }) {
   const saved = useStore((s) => s.snapshot?.state.site.baseUrl ?? '');
   const kept = useStore((s) => s.keptPublicUrl);
@@ -369,7 +437,9 @@ export function PublicUrlNotes({
   const ids = useId();
   const { live, ask, told, host, key, fixed } = address;
   if (!key) return null;
-  const asking = !!ask && publicUrlUnset(saved);
+  // A web server folder saved at a stand-in address: its own address is what changes, whatever the Public URL (#4728).
+  const standIn = fixed && ask?.standIn ? ask.standIn : null;
+  const asking = !!ask && (!!standIn || publicUrlUnset(saved));
   const other = !asking && !!live && publicUrlStanding(saved, live) === 'other';
   // A web server folder publishes only at its own address (#2659): another Public URL is never kept for it.
   const isKept = other && !fixed && kept?.url === saved && kept.live === live;
@@ -382,7 +452,10 @@ export function PublicUrlNotes({
   const moves = other && !!live && folder !== folderOf(live);
   return (
     <>
-      {asking && publishing && (
+      {asking && publishing && standIn && (
+        <ChangeWebServerAddress address={address} standIn={standIn} disabled={disabled} onChange={onChangeAddress} />
+      )}
+      {asking && publishing && !standIn && (
         <AskPublicUrl
           key={ask.key}
           address={address}

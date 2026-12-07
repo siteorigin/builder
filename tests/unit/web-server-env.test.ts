@@ -106,7 +106,7 @@ async function account(selector = fakeSelector(), opts: { published?: boolean } 
         files: SITE,
         signal: new AbortController().signal,
         app: true,
-        nodeApp: { wanted: nodeAppWanted(APP, 'https://books.example')!, owner: OWNER, approved: null, sure: true },
+        nodeApp: { wanted: nodeAppWanted(APP, 'https://books.co.za')!, owner: OWNER, approved: null, sure: true },
         existingSite: { owner: OWNER, replace: false, backup: async () => {} },
         selectorTimeouts: QUICK
       },
@@ -120,7 +120,7 @@ async function account(selector = fakeSelector(), opts: { published?: boolean } 
   const at = (extra: Partial<WebServerEnvAt> = {}): WebServerEnvAt => ({
     target,
     root: APP,
-    publicUrl: 'https://books.example',
+    publicUrl: 'https://books.co.za',
     owner: OWNER,
     connect,
     signal: new AbortController().signal,
@@ -377,9 +377,9 @@ describe('a full site’s variables on the app the selector keeps (#3342)', () =
   it('says where the author sets them where Builder can’t run the selector: over FTPS, with no commands, or no selector', async () => {
     let tried = 0;
     const ftps: WebServerEnvAt = {
-      target: { protocol: 'ftps', host: 'ftp.books.example', username: 'books', password: PASSWORD, folder: APP },
+      target: { protocol: 'ftps', host: 'ftp.books.co.za', username: 'books', password: PASSWORD, folder: APP },
       root: APP,
-      publicUrl: 'https://books.example',
+      publicUrl: 'https://books.co.za',
       owner: OWNER,
       connect: () => (tried++, Promise.reject(new Error('never connected'))),
       signal: new AbortController().signal
@@ -406,7 +406,7 @@ describe('a full site’s variables on the app the selector keeps (#3342)', () =
     expect(await changeWebServerEnv(none.at(), 'API_KEY', 'x')).toEqual({ setup: 'publish-first' });
 
     const hand: FakeApp = {
-      domain: 'books.example',
+      domain: 'books.co.za',
       uri: '',
       version: '22.18.0',
       startup: 'server.js',

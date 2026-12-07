@@ -62,7 +62,7 @@ describe('a full site’s target on a web server', () => {
     // The author's word for an app they set up (#3343), why its server can't run one, and a receipt whose check
     // expected the site's holding page, kept with what it expected.
     const receipt = {
-      url: 'https://books.example/',
+      url: 'https://books.co.za/',
       revision: 1,
       publishedAt: '2026-12-03T00:00:00.000Z',
       deployId: 'ws_0123456789abcdef',
@@ -101,7 +101,7 @@ describe('a full site’s target on a web server', () => {
     const app = webServerAppBinding();
     const folder = webServerStaticBinding();
     const receipt = {
-      url: 'https://books.example/',
+      url: 'https://books.co.za/',
       revision: 1,
       publishedAt: '2026-12-03T00:00:00.000Z',
       deployId: 'ws_0123456789abcdef',
@@ -118,9 +118,9 @@ describe('a full site’s target on a web server', () => {
       ['another site ID', { ...JAILED_APP_BINDING, siteId: JAILED_APP_BINDING.server!.folder }],
       ['a folder under another ID', { ...folder, siteId: 'elsewhere' }],
       ['an app at another host', { ...app, provider: 'cloudflare', kind: 'worker', server: undefined }],
-      ['an address with a port', webServerAppBinding({ publicUrl: 'https://books.example:8443' })],
+      ['an address with a port', webServerAppBinding({ publicUrl: 'https://books.co.za:8443' })],
       ['an app of a cloud host', { ...app, provider: 'netlify', server: undefined }],
-      ['another account', { ...app, accountId: 'sftp://x@ftp.books.example:22' }],
+      ['another account', { ...app, accountId: 'sftp://x@ftp.books.co.za:22' }],
       ['another name', { ...app, siteName: 'x.example' }],
       ['no folder', { ...app, server: { ...app.server!, folder: null as never } }],
       ['a startup file Passenger can’t load', webServerAppBinding({}, { startupFile: 'index.js' })],
@@ -183,15 +183,15 @@ describe('a full site’s target on a web server', () => {
         undefined
       ].map(webServerStartupFile)
     ).toEqual(Array(13).fill(null));
-    expect(webServerAppAddress('https://books.example')).toEqual({ domain: 'books.example', path: '' });
-    expect(webServerAppAddress('https://books.example/shop/uk')).toEqual({ domain: 'books.example', path: 'shop/uk' });
+    expect(webServerAppAddress('https://books.co.za')).toEqual({ domain: 'books.co.za', path: '' });
+    expect(webServerAppAddress('https://books.co.za/shop/uk')).toEqual({ domain: 'books.co.za', path: 'shop/uk' });
     expect(
       [
-        'https://books.example/',
-        'http://books.example',
-        'https://books.example:8443',
+        'https://books.co.za/',
+        'http://books.co.za',
+        'https://books.co.za:8443',
         'https://192.0.2.1',
-        'https://books.example/a/../b',
+        'https://books.co.za/a/../b',
         '',
         null,
         undefined
@@ -224,12 +224,12 @@ describe('a full site’s target on a web server', () => {
 
 describe('the Setup Node.js App step (#3343)', () => {
   it('gives cPanel’s form this site’s values: an app at the root of its domain', () => {
-    const app = webServerAppBinding({ publicUrl: 'https://books.example' });
+    const app = webServerAppBinding({ publicUrl: 'https://books.co.za' });
     expect(webServerAppSetupValues(app.app!, app.server!.publicUrl)).toEqual({
       minNode: NODE_SERVER_MIN_VERSION,
       mode: 'Production',
       root: 'apps/books',
-      domain: 'books.example',
+      domain: 'books.co.za',
       path: '',
       startupFile: 'app.cjs'
     });
@@ -240,7 +240,7 @@ describe('the Setup Node.js App step (#3343)', () => {
       minNode: NODE_SERVER_MIN_VERSION,
       mode: 'Production',
       root: 'apps/shop',
-      domain: 'books.example',
+      domain: 'books.co.za',
       path: 'shop',
       startupFile: 'app.cjs'
     });
@@ -252,27 +252,24 @@ describe('the Setup Node.js App step (#3343)', () => {
     });
     // Each value is this app's own: another startup file and Node.js version are given as they are.
     expect(
-      webServerAppSetupValues({ root: 'apps/shop', startupFile: 'server.cjs', minNode: '24.1.0' }, 'https://www.books.example/shop/uk')
+      webServerAppSetupValues({ root: 'apps/shop', startupFile: 'server.cjs', minNode: '24.1.0' }, 'https://www.books.co.za/shop/uk')
     ).toEqual({
       minNode: '24.1.0',
       mode: 'Production',
       root: 'apps/shop',
-      domain: 'www.books.example',
+      domain: 'www.books.co.za',
       path: 'shop/uk',
       startupFile: 'server.cjs'
     });
     // As the form holds them, typed: a folder with a slash after it is the same folder.
     expect(
-      webServerAppSetupValues(
-        { root: 'apps/shop/', startupFile: 'app.cjs', minNode: NODE_SERVER_MIN_VERSION },
-        'https://books.example/shop'
-      )
+      webServerAppSetupValues({ root: 'apps/shop/', startupFile: 'app.cjs', minNode: NODE_SERVER_MIN_VERSION }, 'https://books.co.za/shop')
     ).toMatchObject({ root: 'apps/shop' });
     // Nothing cPanel takes: no values.
     for (const [root, url] of [
-      ['', 'https://books.example'],
-      ['/', 'https://books.example'],
-      ['apps/shop', 'https://books.example:8443'],
+      ['', 'https://books.co.za'],
+      ['/', 'https://books.co.za'],
+      ['apps/shop', 'https://books.co.za:8443'],
       ['apps/shop', null],
       ['apps/shop', 'https://192.0.2.1']
     ])
@@ -301,7 +298,7 @@ describe('the Setup Node.js App step (#3343)', () => {
       { username: 'other' },
       { host: 'other.example' },
       { folder: 'apps/other' },
-      { publicUrl: 'https://books.example/shop' },
+      { publicUrl: 'https://books.co.za/shop' },
       { trustedFingerprint: `SHA256:${'B'.repeat(43)}` }
     ])
       expect(webServerAppSetupKey(webServerAppBinding(changed, { manualSetup: { confirmed: false } })), JSON.stringify(changed)).not.toBe(

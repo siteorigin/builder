@@ -242,7 +242,7 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
 
   it('reads an answer as long as the most it keeps in time, whatever it holds', () => {
     // As long as SELECTOR_MAX_BYTES allows, and shaped to make a careless pattern go back over it again and again.
-    const slashes = { domain: 'books.example', app_uri: `a${'/'.repeat(1_500_000)}b`, startup_file: 'app.cjs' };
+    const slashes = { domain: 'books.co.za', app_uri: `a${'/'.repeat(1_500_000)}b`, startup_file: 'app.cjs' };
     const app = JSON.stringify({
       result: 'success',
       available_versions: {
@@ -269,14 +269,14 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
       listing({
         '22.18.0': {
           status: 'enabled',
-          users: { books: { applications: { 'apps/shop': { domain: 'books.example', app_uri: `${'/'.repeat(1001)}shop/` } } } }
+          users: { books: { applications: { 'apps/shop': { domain: 'books.co.za', app_uri: `${'/'.repeat(1001)}shop/` } } } }
         }
       }).apps?.[0]
     ).toMatchObject({ path: 'shop' });
   });
 
   it('takes the apps of the user signed in as, wherever the selector puts its home folder, and no other user’s', () => {
-    const app = { domain: 'books.example', app_uri: 'shop', app_mode: 'production', startup_file: 'app.cjs', app_status: 'started' };
+    const app = { domain: 'books.co.za', app_uri: 'shop', app_mode: 'production', startup_file: 'app.cjs', app_status: 'started' };
     const answer = listing({
       '22.18.0': {
         status: 'enabled',
@@ -443,7 +443,7 @@ describe('probing a server over SFTP (#3336)', () => {
     expect(softwareOf('ftps', '---------- Welcome to Pure-FTPd [privsep] [TLS] ----------\nYou are user number 1 of 50 allowed.')).toBe(
       'FTP server Pure-FTPd'
     );
-    expect(softwareOf('ftps', 'ProFTPD 1.3.8b Server (books.example) [203.0.113.9]')).toBe('FTP server ProFTPD 1.3.8b');
+    expect(softwareOf('ftps', 'ProFTPD 1.3.8b Server (books.co.za) [203.0.113.9]')).toBe('FTP server ProFTPD 1.3.8b');
     expect(softwareOf('ftps', 'Books Hosting FTP')).toBeNull();
     expect(softwareOf('ftps', undefined)).toBeNull();
   });
@@ -471,9 +471,9 @@ describe('the host report (#3336)', () => {
         '- CloudLinux Node.js selector (cloudlinux-selector): found',
         '- Node.js versions offered: 18.20.8, 22.18.0, 24.5.0 (not enabled)',
         '- Node.js apps on the account: 3',
-        '  - apps/books: books.example, Node.js 22.18.0, startup file app.cjs, production, running',
-        '  - apps/shop: books.example/shop, Node.js 22.18.0, startup file app.cjs, production, running',
-        '  - old-api: api.books.example/v1, Node.js 18.20.8, startup file server.mjs, development, stopped',
+        '  - apps/books: books.co.za, Node.js 22.18.0, startup file app.cjs, production, running',
+        '  - apps/shop: books.co.za/shop, Node.js 22.18.0, startup file app.cjs, production, running',
+        '  - old-api: api.books.co.za/v1, Node.js 18.20.8, startup file server.mjs, development, stopped',
         '- Home folder: /home/books',
         '- Connected folder: public_html, in the home folder',
         ''
@@ -516,7 +516,7 @@ describe('the host report (#3336)', () => {
     const base64 = Buffer.from(credential.passphrase).toString('base64').replace(/=+$/, '');
     const shop = {
       root: 'apps/shop',
-      domain: 'books.example',
+      domain: 'books.co.za',
       path: encodeURIComponent(credential.password),
       version: '22.18.0',
       startupFile: `start-${base64}.cjs`,
@@ -537,11 +537,9 @@ describe('the host report (#3336)', () => {
       startReal: null
     };
     const text = hostReportText(probe, { ...at, credential });
-    expect(text).toContain(
-      '  - apps/shop: books.example/[secret], Node.js 22.18.0, startup file start-[secret].cjs, production, running\n'
-    );
-    expect(text).toContain('  - apps/[secret]: books.example/[secret], Node.js 22.18.0, startup file app.cjs, production, running\n');
-    expect(text).toContain('  - apps/mixed: books.example/[secret], Node.js 22.18.0, startup file app.cjs, production, running\n');
+    expect(text).toContain('  - apps/shop: books.co.za/[secret], Node.js 22.18.0, startup file start-[secret].cjs, production, running\n');
+    expect(text).toContain('  - apps/[secret]: books.co.za/[secret], Node.js 22.18.0, startup file app.cjs, production, running\n');
+    expect(text).toContain('  - apps/mixed: books.co.za/[secret], Node.js 22.18.0, startup file app.cjs, production, running\n');
     for (const leak of [
       credential.password,
       encodeURIComponent(credential.password),
@@ -592,7 +590,7 @@ describe('the host report (#3336)', () => {
   it('goes to the log whole, in parts on whole lines when it is longer than one entry holds', () => {
     const outputs: [string, string][] = [];
     const log = { output: (what: string, text: string) => outputs.push([what, text]) } as unknown as WebServerLog;
-    const long = `${Array.from({ length: 400 }, (_, i) => `  - apps/app-${i}: books.example/app-${i}, Node.js 22, startup file app.cjs, production, running`).join('\n')}\n`;
+    const long = `${Array.from({ length: 400 }, (_, i) => `  - apps/app-${i}: books.co.za/app-${i}, Node.js 22, startup file app.cjs, production, running`).join('\n')}\n`;
     logHostReport(log, long);
     expect(outputs.length).toBeGreaterThan(1);
     expect(outputs.map(([what]) => what)).toEqual(outputs.map((_, i) => `host report, part ${i + 1} of ${outputs.length}`));
