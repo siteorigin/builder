@@ -1,8 +1,25 @@
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { CircleAlert, ExternalLink, FileCode, Package, PackagePlus, Search, TriangleAlert, Wrench, X } from 'lucide-react';
+import {
+  Check,
+  CircleAlert,
+  ExternalLink,
+  FileCode,
+  Package,
+  PackagePlus,
+  RotateCcw,
+  Search,
+  TriangleAlert,
+  Wrench,
+  X
+} from 'lucide-react';
 import type {
   PackageCaution,
   PackageChange,
+  PackageChangePhase,
+  PackageChangeProgress,
+  PackageChangeResult,
+  PackageDiffEntry,
+  PackageReview,
   PackageRegistryDetails,
   PackageSearchHit,
   PackageSpot,
@@ -54,6 +71,26 @@ type Lookup =
 const lookupOf = (r: RegistryResult<PackageRegistryDetails>): Lookup =>
   r.ok ? { state: 'done', details: r.value } : { state: 'failed', message: r.message, retry: r.retry };
 const lookupFailed = (e: Error): Lookup => ({ state: 'failed', message: e.message || String(e), retry: true });
+
+/** Whether focus is nowhere the author can see: on nothing, on a control gone from the page, or in hidden content. */
+const focusLost = () => {
+  const at = document.activeElement;
+  return !at || at === document.body || !at.isConnected || !!at.closest('[hidden]');
+};
+
+/** A change to the packages (#4634): none, under way, or worked out and waiting to be applied. */
+type Flow =
+  | { stage: 'idle' }
+  | { stage: 'running'; id: string; title: string; kind: 'review' | 'apply' | 'rollback' }
+  | { stage: 'review'; review: PackageReview; fromAdd: boolean };
+/** The step work of each kind starts on, until the main process says where it is. */
+const FIRST_STEP: Record<Extract<Flow, { stage: 'running' }>['kind'], PackageChangePhase> = {
+  review: 'resolving',
+  apply: 'installing',
+  rollback: 'restoring'
+};
+/** How the last change ended, as the dialog says it. */
+type ChangeOutcome = Pick<PackageChangeResult, 'ok' | 'message' | 'undo' | 'problems'>;
 
 function TryAgain({ onClick }: { onClick: () => void }) {
   return (
@@ -221,6 +258,169 @@ function PackageUses({ name, opening }: { name: string; opening: string }) {
             ? 'Code can still load a package by a name it works out as it runs.'
             : 'Not all of the project’s code could be read here, so a use may be in a file or script that wasn’t read.'}
         </p>
+      )}
+    </section>
+  );
+}
+
+/** What each step of a change to the packages is called (#4634). */
+const STEP_LABELS: Record<PackageChangePhase, string> = {
+  resolving: 'Resolving',
+  installing: 'Installing tools',
+  verifying: 'Verifying',
+  restoring: 'Rolling back'
+};
+
+/** One side of a package's change: what package.json asks for, and what the lock settles on when that says more. */
+function Version({ wanted, resolved }: { wanted: string | null; resolved: string | null }) {
+  if (wanted === null) return <span className="packages-diff-none">None</span>;
+  return (
+    <>
+      <span className="mono">{wanted}</span>
+      {resolved && resolved !== wanted && <span className="packages-diff-locked">Locked at {resolved}</span>}
+    </>
+  );
+}
+
+const CHANGE_LABEL: Record<PackageDiffEntry['change'], string> = { added: 'Added', removed: 'Removed', changed: 'Changed' };
+
+/**
+ * A change to the packages as npm worked it out, before anything of the project changes (#4634): each package whose
+ * entry changes, what package.json asks for and the lock settles on before and after, with major updates marked.
+ */
+function ChangeReview({ review, onApply, onDismiss }: { review: PackageReview; onApply: () => void; onDismiss: () => void }) {
+  const majors = review.diff.filter((d) => d.major).length;
+  return (
+    <section className="packages-review" aria-labelledby="packages-review-head" data-testid="package-review">
+      <h3 id="packages-review-head" tabIndex={-1}>
+        {review.title}
+      </h3>
+      <p className="packages-note">npm worked this change out away from the project. Nothing in the project changes until you apply it.</p>
+      {review.diff.length ? (
+        <table className="packages-diff" aria-label="Version changes">
+          <thead>
+            <tr>
+              <th scope="col">Package</th>
+              <th scope="col">Now</th>
+              <th scope="col">After</th>
+            </tr>
+          </thead>
+          <tbody>
+            {review.diff.map((d) => (
+              <tr key={d.name} data-diff={d.name} data-change={d.change}>
+                <th scope="row">
+                  <span className="packages-diff-name">{d.name}</span>
+                  {d.change !== 'changed' && <span className="badge">{CHANGE_LABEL[d.change]}</span>}
+                  {d.major && <span className="badge packages-row-warn">Major update</span>}
+                  {d.fromSection && (
+                    <span className="packages-diff-locked">
+                      Moves from {d.fromSection} to {d.section}
+                    </span>
+                  )}
+                </th>
+                <td>
+                  <Version wanted={d.wantedBefore} resolved={d.resolvedBefore} />
+                </td>
+                <td>
+                  <Version wanted={d.wantedAfter} resolved={d.resolvedAfter} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="packages-note">No package the project names changes: only packages they use do, in package-lock.json.</p>
+      )}
+      {majors > 0 && (
+        <p className="packages-caution">
+          <TriangleAlert aria-hidden="true" />
+          <span>
+            {majors === 1 ? 'A major update' : `${majors} major updates`} can change how a package works. After applying, the code
+            components’ imports are checked, and the change rolls back if any no longer work.
+          </span>
+        </p>
+      )}
+      <div className="packages-actions">
+        <button type="button" className="btn btn-sm btn-primary" onClick={onApply} data-autofocus>
+          Apply change
+        </button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={onDismiss}>
+          Cancel
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Package work under way (#4634): its steps, the one it is on, a stop while one is taken, and npm's output to show
+ * or hide, as the main process sends it (cleaned of secrets, its newest 64 KiB).
+ */
+function ChangeProgress({
+  title,
+  steps,
+  progress,
+  cancelling,
+  onCancel
+}: {
+  title: string;
+  steps: PackageChangePhase[];
+  progress: { phase: PackageChangePhase; log: string; trimmed: boolean; cancellable: boolean };
+  cancelling: boolean;
+  onCancel: () => void;
+}) {
+  const [showLog, setShowLog] = useState(false);
+  const logId = useId();
+  const logRef = useRef<HTMLPreElement>(null);
+  const at = Math.max(0, steps.indexOf(progress.phase));
+  // The newest output stays in view as it comes, as a terminal shows it.
+  useEffect(() => {
+    const el = logRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [progress.log, showLog]);
+  return (
+    <section className="packages-progress" aria-labelledby="packages-progress-head" data-testid="package-progress" aria-busy="true">
+      <h3 id="packages-progress-head" tabIndex={-1}>
+        {title}
+      </h3>
+      <progress className="packages-progress-bar" max={steps.length} value={at} aria-label={`Step ${at + 1} of ${steps.length}`} />
+      <ol className="packages-steps">
+        {steps.map((step, i) => (
+          <li
+            key={step}
+            className={`packages-step${i < at ? ' done' : i === at ? ' active' : ''}`}
+            aria-current={i === at ? 'step' : undefined}
+            data-step={step}
+          >
+            <span className="packages-step-mark">{i < at ? <Check aria-hidden="true" /> : i === at ? <Spinner decorative /> : null}</span>
+            {i < at && <span className="sr-only">Done: </span>}
+            {STEP_LABELS[step]}
+          </li>
+        ))}
+      </ol>
+      <div className="packages-actions">
+        <button
+          type="button"
+          className="btn btn-sm"
+          aria-disabled={!progress.cancellable || cancelling || undefined}
+          onClick={() => progress.cancellable && !cancelling && onCancel()}
+        >
+          {cancelling ? 'Canceling…' : 'Cancel'}
+        </button>
+        <button type="button" className="link-btn" aria-expanded={showLog} aria-controls={logId} onClick={() => setShowLog((v) => !v)}>
+          {showLog ? 'Hide log' : 'Show log'}
+        </button>
+      </div>
+      {!progress.cancellable && progress.phase === 'restoring' && (
+        <p className="packages-note">The package files are being put back, which can’t be stopped.</p>
+      )}
+      {showLog && (
+        <div className="packages-log-wrap">
+          {progress.trimmed && <p className="packages-note">Older output isn’t shown.</p>}
+          <pre id={logId} ref={logRef} className="packages-log" aria-label="npm output" tabIndex={0}>
+            {progress.log || 'No output yet.'}
+          </pre>
+        </div>
       )}
     </section>
   );
@@ -568,7 +768,8 @@ const matches = (p: ProjectPackage, filter: string) =>
  * Packages (#4631), in Developer mode, for a project on this computer: the npm packages the project's code components
  * may import and the website's own tools, filtered by name, each with what its own files say and what may stop it
  * working; adding one, by searching the public npm registry once the author allows it for the project, or by name;
- * and updating or removing one, as Project health did (#1480).
+ * and updating, removing, or updating every one (#1480). Each change is shown as npm worked it out before it is made,
+ * then made step by step with a stop, its output to read, a check of the code's imports after, and a rollback (#4634).
  */
 export function PackagesDialog() {
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? '');
@@ -581,8 +782,16 @@ export function PackagesDialog() {
   const [filter, setFilter] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [working, setWorking] = useState<string | null>(null);
-  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  // A change to the packages (#4634): being worked out or made (`running`), or worked out and waiting to be applied.
+  const [flow, setFlow] = useState<Flow>({ stage: 'idle' });
+  const [progress, setProgress] = useState<PackageChangeProgress | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [result, setResult] = useState<ChangeOutcome | null>(null);
+  // Said apart from the last change's result, so a failed consent never takes its Rollback away.
+  const [consentError, setConsentError] = useState<string | null>(null);
+  // The work whose progress is shown: an event of any other is never shown.
+  const shownWork = useRef<string | null>(null);
+  const works = useRef(0);
   const asked = useRef(0);
   // Turned off here: nothing is asked again until the author allows it again, even when saving that failed.
   const turnedOff = useRef(false);
@@ -609,8 +818,22 @@ export function PackagesDialog() {
   };
   // Read again as the tools finish being set up, so the versions shown are the ones the preview runs.
   useEffect(() => void load(), [opening, runtimeState]);
-  // Nothing asked of the registry outlives the dialog.
-  useEffect(() => () => stopLookups(opening), [opening]);
+  // Nothing asked of the registry outlives the dialog, nor does a change waiting to be applied.
+  useEffect(
+    () => () => {
+      stopLookups(opening);
+      void api.project.cancelPackageChange(opening).catch(() => undefined);
+    },
+    [opening]
+  );
+  // Where the change shown has got to.
+  useEffect(
+    () =>
+      api.on('packages:progress', (p: PackageChangeProgress) => {
+        if (p.opening === opening && p.id === shownWork.current) setProgress(p);
+      }),
+    [opening]
+  );
 
   // The first package with warnings is shown as it opens, else the first of the project's own, else the first tool.
   useEffect(() => {
@@ -620,30 +843,80 @@ export function PackagesDialog() {
   }, [list, selected]);
 
   const changeable = !readOnly && !!list && !list.locked;
-  const held = !!working;
-  const change = async (c: PackageChange, doing: string): Promise<boolean> => {
-    if (working) return false;
-    setWorking(doing);
+  const held = flow.stage !== 'idle';
+  /** Focus goes to the filter when the control that was clicked went with the change, never nowhere. */
+  const refocus = () =>
+    requestAnimationFrame(() => {
+      if (focusLost()) filterRef.current?.focus();
+    });
+  // The control that started a change is hidden while it runs or waits: focus goes to what replaced it.
+  useEffect(() => {
+    if (flow.stage === 'idle') return;
+    const id = flow.stage === 'review' ? 'packages-review-head' : 'packages-progress-head';
+    requestAnimationFrame(() => {
+      if (focusLost()) document.getElementById(id)?.focus();
+    });
+  }, [flow.stage]);
+  /** Start package work, shown from here on: settles with its answer, or the error it failed with. */
+  const run = async <T,>(title: string, kind: Extract<Flow, { stage: 'running' }>['kind'], ask: (id: string) => Promise<T>) => {
+    const id = `packages-${Date.now()}-${++works.current}`;
+    shownWork.current = id;
+    setProgress(null);
+    setCancelling(false);
     setResult(null);
-    let ok = false;
+    setFlow({ stage: 'running', id, title, kind });
+    return ask(id);
+  };
+  /** Work a change out: a review is shown to apply, else what came of it. Settles with whether it was made at once. */
+  const change = async (c: PackageChange, title: string): Promise<boolean> => {
+    if (held) return false;
     try {
-      const r = await api.project.changePackage(c, opening);
-      ok = r.ok;
-      setResult({ ok: r.ok, message: r.message ?? (r.ok ? 'Done.' : 'Nothing was changed.') });
-      if (r.ok && 'add' in c) setAdding(false);
+      const r = await run(title, 'review', (id) => api.project.reviewPackageChange(c, opening, id));
+      if (r.ok && r.review) {
+        setFlow({ stage: 'review', review: r.review, fromAdd: 'add' in c });
+        return false;
+      }
+      setResult({ ok: r.ok, message: r.message ?? 'Nothing was changed.' });
+      setFlow({ stage: 'idle' });
+      refocus();
+      return r.ok;
+    } catch (e) {
+      setResult({ ok: false, message: (e as Error).message || String(e) });
+      setFlow({ stage: 'idle' });
+      refocus();
+      return false;
+    }
+  };
+  /** Make (or roll back) a change, holding every control until the list is read again. */
+  const make = async (title: string, kind: 'apply' | 'rollback', ask: (id: string) => Promise<PackageChangeResult>, fromAdd = false) => {
+    try {
+      const r = await run(title, kind, ask);
+      setResult(r);
+      if (r.ok && fromAdd) setAdding(false);
     } catch (e) {
       setResult({ ok: false, message: (e as Error).message || String(e) });
     } finally {
       // Held until the list is read again, so a control of a package just removed can't act twice.
       await load();
-      setWorking(null);
-      // A control that went with the change (a removed package's, the closed Add) leaves focus on the filter, never nowhere.
-      requestAnimationFrame(() => {
-        const at = document.activeElement;
-        if (!at || at === document.body || !at.isConnected) filterRef.current?.focus();
-      });
+      shownWork.current = null;
+      setFlow({ stage: 'idle' });
+      refocus();
     }
-    return ok;
+  };
+  const apply = (review: PackageReview, fromAdd: boolean) =>
+    void make(review.title, 'apply', (id) => api.project.applyPackageChange(opening, review.token, id), fromAdd);
+  const rollback = (undo: string) =>
+    void make('Rolling the change back', 'rollback', (id) => api.project.rollbackPackageChange(opening, undo, id));
+  const dismiss = () => {
+    void api.project.cancelPackageChange(opening).catch(() => undefined);
+    setFlow({ stage: 'idle' });
+    setResult({ ok: true, message: 'The change wasn’t applied. Nothing was changed.' });
+    refocus();
+  };
+  const cancel = () => {
+    if (flow.stage !== 'running') return;
+    setCancelling(true);
+    void api.project.cancelPackageChange(opening, flow.id).catch(() => undefined);
   };
   const consent = async (allowed: boolean) => {
     turnedOff.current = !allowed;
@@ -652,20 +925,18 @@ export function PackagesDialog() {
       stopLookups(opening);
     }
     let saved = false;
+    setConsentError(null);
     try {
       const r = await api.project.setPackageRegistryConsent(opening, allowed);
       saved = r.ok && r.allowed === allowed;
-      if (!r.ok) setResult({ ok: false, message: r.message ?? 'Nothing was changed.' });
+      if (!r.ok) setConsentError(r.message ?? 'Nothing was changed.');
     } catch (e) {
-      setResult({ ok: false, message: (e as Error).message || String(e) });
+      setConsentError((e as Error).message || String(e));
     }
     setStopUnsaved(!allowed && !saved);
     await load();
     // The control that was clicked may have gone with the change: focus goes to the filter, never nowhere.
-    requestAnimationFrame(() => {
-      const at = document.activeElement;
-      if (!at || at === document.body || !at.isConnected) filterRef.current?.focus();
-    });
+    refocus();
   };
 
   const f = filter.trim().toLowerCase();
@@ -680,8 +951,11 @@ export function PackagesDialog() {
         type="button"
         className="packages-row"
         aria-pressed={!adding && selected === p.name}
+        aria-disabled={held || undefined}
         data-package-row={p.name}
         onClick={() => {
+          // Held while a change runs or waits to be applied: the pane it came from stays as it was.
+          if (held) return;
           setSelected(p.name);
           setAdding(false);
         }}
@@ -703,14 +977,14 @@ export function PackagesDialog() {
         <button
           className="btn btn-sm"
           aria-disabled={held || undefined}
-          onClick={() => void change({ add: `${current.name}@latest` }, `Updating “${current.name}”…`)}
+          onClick={() => void change({ add: `${current.name}@latest` }, `Update “${current.name}”`)}
         >
           Update to latest
         </button>
         <button
           className="btn btn-sm btn-ghost"
           aria-disabled={held || undefined}
-          onClick={() => void change({ remove: current.name }, `Removing “${current.name}”…`)}
+          onClick={() => void change({ remove: current.name }, `Remove “${current.name}”`)}
         >
           Remove
         </button>
@@ -735,7 +1009,19 @@ export function PackagesDialog() {
   else
     lists = (
       <>
-        <h3 className="packages-group">Project packages</h3>
+        <div className="packages-group-row">
+          <h3 className="packages-group">Project packages</h3>
+          {changeable && list.packages.some((p) => !p.tool) && (
+            <button
+              type="button"
+              className="link-btn"
+              aria-disabled={held || undefined}
+              onClick={() => void change({ updateAll: true }, 'Update every package to its latest version')}
+            >
+              Update all
+            </button>
+          )}
+        </div>
         {own.length ? (
           <ul className="packages-list" aria-label="Project packages">
             {own.map(row)}
@@ -785,7 +1071,13 @@ export function PackagesDialog() {
             />
           </div>
           {changeable && (
-            <button type="button" className="btn btn-sm" aria-pressed={adding} onClick={() => setAdding((a) => !a)}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-pressed={adding}
+              aria-disabled={held || undefined}
+              onClick={() => !held && setAdding((a) => !a)}
+            >
               <PackagePlus aria-hidden="true" /> Add package
             </button>
           )}
@@ -804,25 +1096,48 @@ export function PackagesDialog() {
         <div className="packages-body">
           <div className="packages-column">{lists}</div>
           <div className="packages-pane">
-            {adding && changeable ? (
-              <AddPackage
-                opening={opening}
-                registryAllowed={registryAllowed}
-                ownRegistry={!!list?.ownRegistry}
-                held={held}
-                onConsent={(allowed) => void consent(allowed)}
-                onAdd={(spec) => change({ add: spec }, `Adding “${spec}”…`)}
+            {flow.stage === 'review' ? (
+              <ChangeReview review={flow.review} onApply={() => apply(flow.review, flow.fromAdd)} onDismiss={dismiss} />
+            ) : flow.stage === 'running' ? (
+              <ChangeProgress
+                title={flow.title}
+                steps={
+                  flow.kind === 'rollback'
+                    ? ['restoring']
+                    : ['resolving', 'installing', progress?.phase === 'restoring' ? 'restoring' : 'verifying']
+                }
+                progress={progress ?? { phase: FIRST_STEP[flow.kind], log: '', trimmed: false, cancellable: flow.kind !== 'rollback' }}
+                cancelling={cancelling}
+                onCancel={cancel}
               />
-            ) : current ? (
-              <InstalledDetails key={current.name} p={current} opening={opening} registryAllowed={registryAllowed} actions={actions} />
-            ) : (
-              list && <p className="packages-none">Choose a package to see its details.</p>
-            )}
-            {current?.tool && !adding && (
-              <p className="packages-note">The website’s own tools stay at the versions the site was made with.</p>
-            )}
+            ) : null}
+            {/* Kept while a change runs, hidden, so what was typed to add stays to correct when it is refused. */}
+            <div className="packages-pane-body" hidden={flow.stage !== 'idle'}>
+              {adding && changeable ? (
+                <AddPackage
+                  opening={opening}
+                  registryAllowed={registryAllowed}
+                  ownRegistry={!!list?.ownRegistry}
+                  held={held}
+                  onConsent={(allowed) => void consent(allowed)}
+                  onAdd={(spec) => change({ add: spec }, `Add “${spec}”`)}
+                />
+              ) : current ? (
+                <InstalledDetails key={current.name} p={current} opening={opening} registryAllowed={registryAllowed} actions={actions} />
+              ) : (
+                list && <p className="packages-none">Choose a package to see its details.</p>
+              )}
+              {current?.tool && !adding && (
+                <p className="packages-note">The website’s own tools stay at the versions the site was made with.</p>
+              )}
+            </div>
           </div>
         </div>
+        {consentError && (
+          <p className="packages-result-line failed" role="alert" data-testid="consent-error">
+            <CircleAlert aria-hidden="true" /> {consentError}
+          </p>
+        )}
         {stopUnsaved && !registryAllowed && list?.registryAllowed && (
           <p className="packages-consent-off">
             Looking packages up on npm is still on for this project, as saved. Nothing more is looked up here until you allow it again.{' '}
@@ -840,13 +1155,31 @@ export function PackagesDialog() {
           </p>
         )}
         <p className="sr-only" role="status">
-          {working ? `${working} This can take a minute.` : (result?.message ?? '')}
+          {flow.stage === 'running'
+            ? `${flow.title}: ${STEP_LABELS[progress?.phase ?? FIRST_STEP[flow.kind]]}.`
+            : flow.stage === 'review'
+              ? `${flow.review.title}: review the change, then apply it.`
+              : (result?.message ?? '')}
         </p>
-        {(working || result) && (
-          <p className={`packages-result-line${!working && result && !result.ok ? ' failed' : ''}`}>
-            {working ? <Spinner decorative /> : result?.ok ? null : <CircleAlert aria-hidden="true" />}{' '}
-            {working ? `${working} The website tools are set up again for it, which can take a minute.` : result?.message}
-          </p>
+        {flow.stage === 'idle' && result && (
+          <div className={`packages-result-line${!result.ok ? ' failed' : ''}`}>
+            {result.ok ? <Check aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
+            <div className="packages-result-text">
+              <p>{result.message}</p>
+              {!!result.problems?.length && (
+                <ul className="packages-problems" aria-label="Problems found">
+                  {result.problems.map((p) => (
+                    <li key={p}>{p}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            {result.undo && changeable && (
+              <button type="button" className="btn btn-sm" onClick={() => rollback(result.undo!)}>
+                <RotateCcw aria-hidden="true" /> Rollback
+              </button>
+            )}
+          </div>
         )}
       </div>
     </Modal>

@@ -441,6 +441,144 @@
     height: 14px;
     flex: none;
   }
+  .packages-result-text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+  .packages-review h3:focus-visible,
+  .packages-progress h3:focus-visible {
+    outline: 2px solid var(--focus, var(--accent));
+    outline-offset: 2px;
+  }
+  .packages-result-text p {
+    margin: 0;
+  }
+  .packages-result-line .btn {
+    flex: none;
+    align-self: flex-start;
+  }
+  .packages-problems {
+    margin: 0;
+    padding-inline-start: 18px;
+  }
+  .packages-group-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .packages-group-row .link-btn {
+    font-size: 12px;
+  }
+  /* A change to the packages (#4634): reviewed before it is made, then its steps, its stop and its log. */
+  .packages-review,
+  .packages-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .packages-review h3,
+  .packages-progress h3 {
+    margin: 0;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+  .packages-diff {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  .packages-diff th,
+  .packages-diff td {
+    padding: 6px 8px 6px 0;
+    text-align: start;
+    vertical-align: top;
+    border-bottom: 1px solid var(--border);
+  }
+  .packages-diff thead th {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-3);
+  }
+  .packages-diff tbody th {
+    font-weight: 400;
+  }
+  .packages-diff tbody th,
+  .packages-diff td {
+    overflow-wrap: anywhere;
+  }
+  .packages-diff tbody th .badge {
+    margin-inline-start: 6px;
+  }
+  .packages-diff-name {
+    font-weight: 600;
+  }
+  .packages-diff-locked,
+  .packages-diff-none {
+    display: block;
+    color: var(--text-3);
+  }
+  .packages-progress-bar {
+    width: 100%;
+    height: 4px;
+  }
+  .packages-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+    color: var(--text-3);
+  }
+  .packages-step {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .packages-step.active {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .packages-step.done {
+    color: var(--text-2);
+  }
+  .packages-step-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
+  .packages-step-mark svg {
+    width: 14px;
+    height: 14px;
+  }
+  .packages-log {
+    max-height: 220px;
+    margin: 0;
+    padding: 8px;
+    overflow: auto;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 16px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .packages-log-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
   /* Narrow windows: the lists over the chosen package. */
   @media (max-width: 640px) {
     .packages-body {

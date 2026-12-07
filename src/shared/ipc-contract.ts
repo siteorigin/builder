@@ -736,11 +736,18 @@ export const IPC = {
   'project:componentThumb': ch('project.componentThumb', str, str, opt(str), opt(recordOf(str))),
   'project:repairDependencies': ch('project.repairDependencies'),
   'project:packages': ch('project.packages'),
-  'project:changePackage': ch(
-    'project.changePackage',
-    either(shape({ add: str, remove: absent }), shape({ remove: str, add: absent })),
+  'project:reviewPackageChange': ch(
+    'project.reviewPackageChange',
+    either(
+      either(shape({ add: str, remove: absent, updateAll: absent }), shape({ remove: str, add: absent, updateAll: absent })),
+      shape({ updateAll: oneOf(true), add: absent, remove: absent })
+    ),
+    str,
     str
   ),
+  'project:applyPackageChange': ch('project.applyPackageChange', str, str, str),
+  'project:rollbackPackageChange': ch('project.rollbackPackageChange', str, str, str),
+  'project:cancelPackageChange': ch('project.cancelPackageChange', str, opt(str)),
   'project:readSource': ch('project.readSource', str),
   'project:generatedSource': ch('project.generatedSource', oneOf('page', 'component'), str),
   'project:restoreGenerated': ch('project.restoreGenerated', str),

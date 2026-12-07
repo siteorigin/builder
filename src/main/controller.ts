@@ -986,8 +986,17 @@ export class Controller {
     return this.lifecycle.projectPackages();
   }
 
-  changeProjectPackage(change: unknown, opening: unknown): Promise<{ ok: boolean; message?: string }> {
-    return this.lifecycle.changeProjectPackage(change, opening);
+  reviewPackageChange(change: unknown, opening: unknown, id: unknown) {
+    return this.lifecycle.reviewPackageChange(change, opening, id);
+  }
+  applyPackageChange(opening: unknown, token: unknown, id: unknown) {
+    return this.lifecycle.applyPackageChange(opening, token, id);
+  }
+  rollbackPackageChange(opening: unknown, undo: unknown, id: unknown) {
+    return this.lifecycle.rollbackPackageChange(opening, undo, id);
+  }
+  cancelPackageChange(opening: unknown, id?: unknown) {
+    return this.lifecycle.cancelPackageChange(opening, id);
   }
   setPackageRegistryConsent(opening: unknown, allowed: unknown) {
     return this.lifecycle.setPackageRegistryConsent(opening, allowed);

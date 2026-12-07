@@ -120,7 +120,8 @@ const BRIDGE = `
       return { ok: !errors.length, errors, diagnostics, props: window.__taken ? window.__taken(code) : null };
     },
     apply: async (batch) => (window.__calls.push(['apply', batch]), { ok: true, revision: 2 }),
-    changePackage: async (change, opening) => (window.__calls.push(['change', change, opening]), window.__changePackage ?? { ok: true, message: 'Added “' + change.add + '” 4.0.0.' }),
+    reviewPackageChange: async (change, opening) => (window.__calls.push(['change', change, opening]), window.__changePackage ?? { ok: true, review: { token: 'review-' + change.add, title: 'Add “' + change.add + '”', diff: [] } }),
+    applyPackageChange: async (opening, token) => ({ ok: true, message: 'Added “' + token.slice(7) + '” 4.0.0.' }),
     prepareComponentPreview: async (spec) => (window.__calls.push(['prepare', spec.definitionId, ...(spec.props ? [spec.props] : [])]), spec.props && window.__refuseProps ? { ok: false, message: 'Assumed minutes: 50 is more than 10.' } : { ok: true, key: 'k-' + spec.definitionId, path: '/__preview/' + spec.definitionId, definitionId: spec.definitionId }),
     releaseComponentPreview: async (key) => void window.__calls.push(['release', key]),
     openInEditor: async (opening, target) => (window.__calls.push(['editor', target, opening]), { ok: true }),

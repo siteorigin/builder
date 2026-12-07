@@ -39,16 +39,40 @@ const BRIDGE = `
   });
   window.__calls = [];
   window.__held = {};
+  const reviewed = {};
+  let reviews = 0;
+  const listeners = {};
+  window.__emit = (channel, payload) => (listeners[channel] || []).forEach((cb) => cb(payload));
+  const on = (channel, cb) => {
+    (listeners[channel] = listeners[channel] || []).push(cb);
+    return () => (listeners[channel] = listeners[channel].filter((f) => f !== cb));
+  };
   const answers = {
     packages: async () => {
       if (window.__listFails && window.__listFails-- > 0) throw new Error('EACCES: permission denied');
       return { packages: window.__packages, locked: null, registryAllowed: window.__allowed, ownRegistry: false };
     },
-    changePackage: async (change, opening) => {
-      window.__calls.push(['change', change, opening]);
-      if (window.__change) return window.__change(change);
+    reviewPackageChange: async (change, opening, id) => {
+      window.__calls.push(['review', change, opening]);
+      window.__work = id;
+      const refused = window.__review && window.__review(change);
+      if (refused) return refused;
+      const token = 't' + ++reviews;
+      reviewed[token] = change;
+      return { ok: true, review: { token, title: 'Change the packages', diff: window.__diff ?? [] } };
+    },
+    applyPackageChange: async (opening, token, id) => {
+      window.__calls.push(['change', reviewed[token], opening]);
+      window.__work = id;
+      if (window.__holdApply) await new Promise((r) => (window.__releaseApply = r));
+      if (window.__change) return window.__change(reviewed[token]);
       return { ok: true, message: 'Added it.' };
     },
+    rollbackPackageChange: async (opening, undo, id) => {
+      window.__calls.push(['rollback', undo, opening]);
+      return { ok: true, message: 'Rolled the change back: the package files are as they were.', rolledBack: true };
+    },
+    cancelPackageChange: async (opening, id) => void window.__calls.push(['cancelChange', opening, id ?? null]),
     cancelPackageLookups: async (opening) => void window.__calls.push(['cancel', opening]),
     setPackageRegistryConsent: async (opening, allowed) => {
       window.__calls.push(['consent', opening, allowed]);
@@ -76,7 +100,7 @@ const BRIDGE = `
   };
   const project = new Proxy({}, { get: (_, key) => answers[key] ?? any('project.' + String(key)) });
   const app = new Proxy({}, { get: (_, key) => (key === 'openExternal' ? async (url) => void window.__calls.push(['open', url]) : any('app.' + String(key))) });
-  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'app' ? app : key === 'on' ? () => () => {} : key === 'platform' ? 'darwin' : key === 'then' ? undefined : any(String(key))) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'app' ? app : key === 'on' ? on : key === 'platform' ? 'darwin' : key === 'then' ? undefined : any(String(key))) });
 `;
 
 async function bundle(): Promise<string> {
@@ -345,6 +369,8 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     expect(await results.locator('[data-result="date-fns"] .packages-cautions').count()).toBe(0);
     // Cautions never stop a package being added: it is added at the version shown.
     await results.getByRole('button', { name: 'Add datez 0.0.1' }).click();
+    // Shown as npm worked it out first; made once applied.
+    await page.getByRole('button', { name: 'Apply change' }).click();
     await page.locator('.packages-result-line', { hasText: 'Added it.' }).waitFor();
     const made = await calls();
     expect(made.filter((c) => c[0] === 'consent')).toEqual([['consent', 'w1', true]]);
@@ -430,9 +456,8 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
 
   it('keeps a refused name to correct, moves focus to the filter when a removed package’s row goes, and reads a list that failed again', async () => {
     await open();
-    await page.evaluate(`window.__change = (c) => c.add === 'zod@nope'
-      ? { ok: false, message: '“zod” has no version that matches “nope”.' }
-      : (window.__packages = window.__packages.filter((p) => p.name !== c.remove), { ok: true, message: 'Removed “' + c.remove + '”.' })`);
+    await page.evaluate(`window.__review = (c) => c.add === 'zod@nope' ? { ok: false, message: '“zod” has no version that matches “nope”.' } : null;
+      window.__change = (c) => (window.__packages = window.__packages.filter((p) => p.name !== c.remove), { ok: true, message: 'Removed “' + c.remove + '”.' })`);
     await page.getByRole('button', { name: 'Add package' }).click();
     const typed = page.getByLabel('Add by name');
     await typed.fill('zod@nope');
@@ -442,6 +467,7 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     // Removing the package shown: its row and its Remove go, and focus lands on the filter, never nowhere.
     await page.getByRole('list', { name: 'Project packages' }).getByRole('button', { name: /^zod/ }).click();
     await page.locator('.packages-details').getByRole('button', { name: 'Remove' }).click();
+    await page.getByRole('button', { name: 'Apply change' }).click();
     await page.locator('.packages-result-line', { hasText: 'Removed “zod”.' }).waitFor();
     await page.waitForFunction("document.activeElement?.getAttribute('aria-label') === 'Filter packages'");
     expect(await page.getByRole('list', { name: 'Project packages' }).getByRole('button').allTextContents()).toEqual([
@@ -469,6 +495,120 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     await page.getByRole('button', { name: 'Read them again' }).click();
     await page.getByRole('list', { name: 'Project packages' }).waitFor();
     expect(await page.getByRole('alert').count()).toBe(0);
+  });
+
+  it('shows a change as npm worked it out before it is made, follows it step by step with a stop and its log, and rolls it back', async () => {
+    await open();
+    await page.evaluate(
+      `window.__diff = ${JSON.stringify([
+        {
+          name: 'zod',
+          change: 'changed',
+          section: 'dependencies',
+          wantedBefore: '4.1.0',
+          wantedAfter: '5.0.0',
+          resolvedBefore: '4.1.0',
+          resolvedAfter: '5.0.0',
+          major: true
+        },
+        {
+          name: 'svelte-charts',
+          change: 'changed',
+          section: 'dependencies',
+          wantedBefore: '^1.0.0',
+          wantedAfter: '^1.0.0',
+          resolvedBefore: '1.2.0',
+          resolvedAfter: '1.4.0',
+          major: false
+        }
+      ])}; window.__holdApply = true;`
+    );
+    // Update all asks for one change of every package; dismissing its review makes nothing.
+    await page.getByRole('button', { name: 'Update all' }).click();
+    const review = page.getByTestId('package-review');
+    await review.waitFor();
+    expect(await review.getByRole('table', { name: 'Version changes' }).getByRole('row').allTextContents()).toEqual([
+      'PackageNowAfter',
+      'zodMajor update4.1.05.0.0',
+      'svelte-charts^1.0.0Locked at 1.2.0^1.0.0Locked at 1.4.0'
+    ]);
+    expect(await review.textContent()).toContain('A major update can change how a package works.');
+    await review.getByRole('button', { name: 'Cancel' }).click();
+    await page.locator('.packages-result-line', { hasText: 'The change wasn’t applied.' }).waitFor();
+    let made = await calls();
+    expect(made.filter((c) => c[0] === 'review')).toEqual([['review', { updateAll: true }, 'w1']]);
+    expect(made.filter((c) => c[0] === 'change')).toEqual([]);
+    expect(made.filter((c) => c[0] === 'cancelChange')).toEqual([['cancelChange', 'w1', null]]);
+    // Applied: each step as the main process says, npm's output to show, and a stop.
+    await page.getByRole('list', { name: 'Project packages' }).getByRole('button', { name: /^zod/ }).click();
+    await page.locator('.packages-details').getByRole('button', { name: 'Update to latest' }).click();
+    // Reviewed first: nothing is made until Apply, and then once.
+    await page.getByTestId('package-review').waitFor();
+    expect((await calls()).filter((c) => c[0] === 'change')).toEqual([]);
+    // While it waits, the other packages' controls are held, so the pane it came from stays.
+    await page
+      .getByRole('list', { name: 'Project packages' })
+      .getByRole('button', { name: /^svelte-charts/ })
+      .click({ force: true });
+    await page.getByTestId('package-review').waitFor();
+    await page.getByRole('button', { name: 'Apply change' }).click();
+    expect((await calls()).filter((c) => c[0] === 'change')).toEqual([['change', { add: 'zod@latest' }, 'w1']]);
+    const progress = page.getByTestId('package-progress');
+    await progress.waitFor();
+    // Another work's progress is never shown.
+    await page.evaluate(
+      `window.__emit('packages:progress', { opening: 'w1', id: 'not-this', phase: 'verifying', step: 3, total: 3, log: 'other', trimmed: false, cancellable: true })`
+    );
+    await page.evaluate(
+      `window.__emit('packages:progress', { opening: 'w9', id: window.__work, phase: 'verifying', step: 3, total: 3, log: 'other', trimmed: false, cancellable: true })`
+    );
+    expect(await progress.locator('[data-step="resolving"][aria-current="step"]').count()).toBe(0);
+    expect(await progress.locator('[data-step="verifying"][aria-current="step"]').count()).toBe(0);
+    await page.evaluate(
+      `window.__emit('packages:progress', { opening: 'w1', id: window.__work, phase: 'installing', step: 2, total: 3, log: 'npm warn deprecated old@1.0.0\\nadded 3 packages', trimmed: true, cancellable: true })`
+    );
+    await progress.locator('[data-step="installing"][aria-current="step"]').waitFor();
+    expect(await progress.locator('.packages-step.done').allTextContents()).toEqual(['Done: Resolving']);
+    expect(await progress.locator('progress').getAttribute('value')).toBe('1');
+    await progress.getByRole('button', { name: 'Show log' }).click();
+    expect(await progress.getByLabel('npm output').textContent()).toBe('npm warn deprecated old@1.0.0\nadded 3 packages');
+    expect(await progress.textContent()).toContain('Older output isn’t shown.');
+    await progress.getByRole('button', { name: 'Cancel' }).click();
+    await progress.getByRole('button', { name: 'Canceling…' }).waitFor();
+    made = await calls();
+    expect(made.filter((c) => c[0] === 'cancelChange').at(-1)).toEqual(['cancelChange', 'w1', await page.evaluate('window.__work')]);
+    // Putting the files back takes no stop.
+    await page.evaluate(
+      `window.__emit('packages:progress', { opening: 'w1', id: window.__work, phase: 'restoring', step: 3, total: 3, log: '', trimmed: false, cancellable: false })`
+    );
+    await progress.locator('[data-step="restoring"][aria-current="step"]').waitFor();
+    expect(await progress.textContent()).toContain('can’t be stopped');
+    const cancels = (await calls()).filter((c) => c[0] === 'cancelChange').length;
+    await progress.getByRole('button', { name: 'Canceling…' }).click({ force: true });
+    expect((await calls()).filter((c) => c[0] === 'cancelChange')).toHaveLength(cancels);
+    // It ends checked, with a rollback offered.
+    await page.evaluate(`window.__change = () => ({ ok: true, message: 'Updated “zod” 5.0.0.', undo: 'u1' }); window.__releaseApply()`);
+    const done = page.locator('.packages-result-line', { hasText: 'Updated “zod” 5.0.0.' });
+    await done.waitFor();
+    await done.getByRole('button', { name: 'Rollback' }).click();
+    await page.locator('.packages-result-line', { hasText: 'Rolled the change back' }).waitFor();
+    expect((await calls()).filter((c) => c[0] === 'rollback')).toEqual([['rollback', 'u1', 'w1']]);
+  });
+
+  it('lists what the check after a change found, when the change was put back', async () => {
+    await open();
+    await page.evaluate(
+      `window.__change = () => ({ ok: false, rolledBack: true, problems: ['“Schema” imports “zod/v4”, which the project’s packages don’t have now.'], message: 'The code components’ imports were checked against the change, and some no longer work. The package files were put back as they were.' })`
+    );
+    await page.getByRole('list', { name: 'Project packages' }).getByRole('button', { name: /^zod/ }).click();
+    await page.locator('.packages-details').getByRole('button', { name: 'Update to latest' }).click();
+    await page.getByRole('button', { name: 'Apply change' }).click();
+    const failed = page.locator('.packages-result-line.failed');
+    await failed.waitFor();
+    expect(await failed.getByRole('list', { name: 'Problems found' }).getByRole('listitem').allTextContents()).toEqual([
+      '“Schema” imports “zod/v4”, which the project’s packages don’t have now.'
+    ]);
+    expect(await failed.getByRole('button', { name: 'Rollback' }).count()).toBe(0);
   });
 
   it('tries one match’s lookup again, and says what the registry couldn’t say', async () => {
