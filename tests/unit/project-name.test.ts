@@ -25,7 +25,7 @@ describe('ProjectName (#4145)', () => {
 
 describe('ProjectName edge cases (#4145)', () => {
   it('keeps a skin-toned emoji whole and a right-to-left name unsplit', () => {
-    expect(html('Campaign launch 👍🏽123456789', true)).toContain('<span class="tail" aria-hidden="true">👍🏽12345678</span>');
+    expect(html('Campaign launch 👍🏽123456789', true)).toContain('<span class="tail" aria-hidden="true">👍🏽123456789</span>');
     expect(html('النسخة التجريبية للموقع', true)).toContain('class="site ellipsis"');
   });
 });
