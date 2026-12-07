@@ -466,7 +466,7 @@ export interface Toast {
   history?: true;
   /** About a choice made in the workspace in front of the author: it goes once they leave that workspace (toastHere). */
   here?: true;
-  /** Says a live session's guests left notes (lib/note-notices.ts): a newer one takes its place, even while held. */
+  /** Says a live session's guests left notes (lib/note-notices.ts): gone for good once retired (`guestNotesRetired`). */
   guestNotes?: true;
   /** A notice can outlive what its action is for, so the action is withdrawn once that has gone: `stops` names the
    *  AI request a Stop AI is for, and `opening` the opening of the project whose content the action goes to; `live`
@@ -820,6 +820,8 @@ export interface State {
   toasts: Toast[];
   /** History notices up to this ID are gone, one the notice stack still holds after its time ran out included. */
   historyRetired: number;
+  /** The same for notices of guests' notes: replaced, or what they said has been seen or left behind. */
+  guestNotesRetired: number;
   /** The live session the open project is hosting, as the main process last said (lib/live-session.ts). */
   live: LiveHostState;
   /** The relay's clock as the latest state with a room read it (lib/live-session.ts), or null while there is no room. */
@@ -1213,6 +1215,7 @@ const live = create<State>((set) => ({
   modal: null,
   toasts: [],
   historyRetired: 0,
+  guestNotesRetired: 0,
   live: { phase: 'idle', lastError: null },
   liveClock: null,
   liveNotice: { id: 0, text: '' },

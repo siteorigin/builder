@@ -3585,7 +3585,7 @@ function shownNotices<T extends { id: number }>(ordered: T[], held: (id: number)
  * any notice, or focus is in it, it is held too, and goes LINGER_MS after both have left. The store's timer is
  * left alone: a notice it removes early is kept here, in the same place on the page, until its time is up.
  */
-function useActionTimes(toasts: ToastItem[], dialogOpen: boolean, savedRetired: number, historyRetired: number) {
+function useActionTimes(toasts: ToastItem[], dialogOpen: boolean, savedRetired: number, historyRetired: number, guestNotesRetired: number) {
   // Every action notice still in play, and any other the author has pointed at or been in, and when each may go
   // (Infinity while held).
   const known = useRef(new Map<number, ToastItem>());
@@ -3623,7 +3623,7 @@ function useActionTimes(toasts: ToastItem[], dialogOpen: boolean, savedRetired: 
   for (const t of [...known.current.values()]) {
     const saved = !t.action && t.kind === 'success' && t.id <= savedRetired;
     const history = !!t.history && t.id <= historyRetired;
-    const notes = !!t.guestNotes && toasts.some((n) => n.guestNotes && n.id > t.id);
+    const notes = !!t.guestNotes && t.id <= guestNotesRetired;
     if (live(t.id) || !(t.kind === 'error' || saved || history || notes)) continue;
     if (focused.current.has(t.id)) {
       if (t.kind === 'error') refocus.current = (n) => n.kind === 'error' && n.text === t.text;
@@ -3738,7 +3738,8 @@ export function Toasts() {
   const previewing = useStore((s) => s.mode === 'preview');
   const savedRetired = useStore((s) => s.savedRetired);
   const historyRetired = useStore((s) => s.historyRetired);
-  const times = useActionTimes(toasts, dialogOpen, savedRetired, historyRetired);
+  const guestNotesRetired = useStore((s) => s.guestNotesRetired);
+  const times = useActionTimes(toasts, dialogOpen, savedRetired, historyRetired, guestNotesRetired);
   // Notices already on screen when a dialog opens yield to it (dimmed, until looked at), so a stale error never floats
   // over the dialog at full strength; one the dialog raises itself arrives after and stays as it is.
   const [stale, setStale] = useState<ReadonlySet<number>>(new Set());

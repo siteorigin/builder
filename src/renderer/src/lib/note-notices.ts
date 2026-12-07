@@ -12,7 +12,8 @@ import { hasRoom, liveFor, namesOf } from './live-session';
 const PREVIEW_MAX = 60;
 
 function preview(text: string): string {
-  const chars = [...text];
+  // By what is read as one character, so a joined emoji is never cut into another.
+  const chars = Array.from(new Intl.Segmenter().segment(text), (c) => c.segment);
   if (chars.length <= PREVIEW_MAX) return text;
   const cut = chars.slice(0, PREVIEW_MAX - 1).join('');
   return `${cut.trimEnd()}…`;
@@ -24,13 +25,15 @@ function wording(notes: readonly LiveNote[]): string {
 }
 
 export function noteNotices() {
-  /** The notice last shown, and the notes it is about. */
-  let shown: { toast: number; ids: string[] } | null = null;
+  /** The notice last shown, the notes it is about and the session they were left in. */
+  let shown: { toast: number; ids: string[]; runId: string } | null = null;
   const dismiss = () => {
     if (!shown) return;
     const { toast } = shown;
     // Forgotten first: dismissing changes the store, which can call back in here.
     shown = null;
+    // Retired too, so one the pointer or focus is holding on screen goes as well.
+    setState({ guestNotesRetired: toast });
     dismissToast(toast);
   };
   return {
@@ -40,13 +43,14 @@ export function noteNotices() {
       const note = notes.find((n) => n.id === added);
       const s = getState();
       if (!note || note.resolved || note.authorRole === 'host') return;
-      if (s.notesOpen || !hasRoom(liveFor(s.live, s.snapshot?.workspaceKey))) return;
-      const still = shown && s.toasts.some((t) => t.id === shown!.toast) ? shown.ids : [];
+      const live = liveFor(s.live, s.snapshot?.workspaceKey);
+      if (s.notesOpen || !hasRoom(live)) return;
+      const still = shown?.runId === live.runId && s.toasts.some((t) => t.id === shown!.toast) ? shown.ids : [];
       const about = [note, ...notes.filter((n) => still.includes(n.id) && !n.resolved)];
       dismiss();
       const id = toastWithId(wording(about), 'info');
       setState({ toasts: getState().toasts.map((t) => (t.id === id ? { ...t, guestNotes: true as const } : t)) });
-      shown = { toast: id, ids: about.map((n) => n.id) };
+      shown = { toast: id, ids: about.map((n) => n.id), runId: live.runId };
     }
   };
 }

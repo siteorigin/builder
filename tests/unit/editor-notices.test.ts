@@ -336,19 +336,27 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
     await expect.poll(shown).toEqual([]);
   });
 
-  it('does not keep a held notice of guests’ notes once a newer one counts them (#4038)', async () => {
-    const left = (id: number, text: string) =>
-      page.evaluate(`so.setState({ toasts: [{ id: ${id}, text: ${JSON.stringify(text)}, kind: 'info', guestNotes: true }] })`);
+  it('does not keep a held notice of guests’ notes once it is retired (#4038)', async () => {
+    const left = (id: number, text: string, retired = 0) =>
+      page.evaluate(
+        `so.setState({ toasts: [{ id: ${id}, text: ${JSON.stringify(text)}, kind: 'info', guestNotes: true }], guestNotesRetired: ${retired} })`
+      );
     await left(1001, 'Ann left a note');
-    await notice('Ann left a note').hover();
-    await left(1002, '2 new notes from Ann');
+    await dismiss('Ann left a note').focus();
+    await left(1002, '2 new notes from Ann', 1001);
     await expect.poll(shown).toEqual(['2 new notes from Ann']);
+    // Focus goes on to the one that took its place.
+    await expect.poll(focus).toBe('2 new notes from Ann');
+    await page.locator('#behind').focus();
     // One that merely ran out of time is held while pointed at, as any notice is.
     // The pointer is already where it appeared: moved off and back, so it is seen to arrive.
     await page.mouse.move(0, 0);
     await notice('2 new notes').hover();
     await page.evaluate(`so.setState({ toasts: [] })`);
     expect(await shown()).toEqual(['2 new notes from Ann']);
+    // Retired while held, with nothing taking its place (Notes & tasks opened): gone.
+    await page.evaluate(`so.setState({ guestNotesRetired: 1002 })`);
+    await expect.poll(shown).toEqual([]);
   });
 
   it('is dismissed over a dialog by keyboard and pointer, leaving the dialog open', async () => {

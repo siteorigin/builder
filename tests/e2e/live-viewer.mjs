@@ -279,6 +279,11 @@ try {
   await poll(async () => !!(await tab.textContent('#note-where'))?.includes('About'), 'the note pinned to About');
   const noteText = 'Could the hero photo be brighter?';
   await tab.fill('#note-text', noteText);
+  // Watched for before it is sent: the notice is only up a few seconds.
+  const told = win.locator('.toasts .toast.info', { hasText: `Ann Lee left a note: “${noteText}”` });
+  const seen = told.waitFor();
+  // Awaited below: a failure meanwhile is reported there, not as an unhandled rejection.
+  seen.catch(() => undefined);
   await tab.click('#note-send');
   await poll(async () => (await tab.inputValue('#note-text')) === '', 'the note sent');
   await poll(
@@ -286,7 +291,10 @@ try {
     'the note listed in the viewer'
   );
   // The host, with Notes & tasks closed, is told who left it and what it says (#4038).
-  await win.locator('.toasts .toast', { hasText: `left a note: “${noteText}”` }).waitFor();
+  await seen;
+  // Faded fully in, for the picture.
+  await told.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await win.screenshot({ path: join(SHOTS, 'live-viewer-note-toast.png') });
   // Counted in the toolbar before the host opens anything: the guest's note was pushed to the editor.
   const notesButton = win.getByRole('button', { name: /^Notes & tasks,/ });
   await eventually(

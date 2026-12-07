@@ -30,7 +30,7 @@ vi.stubGlobal('window', {
 
 const load = (path: string) => import(/* @vite-ignore */ path);
 const store = (await load('../../src/renderer/src/store')) as {
-  getState: () => { toasts: Array<{ text: string; kind: string }>; notes: unknown };
+  getState: () => { toasts: Array<{ id: number; text: string; kind: string }>; notes: unknown; guestNotesRetired: number };
   setState: (s: object) => void;
 };
 const feed = (await load('../../src/renderer/src/lib/notes-feed')) as { followNotes: () => () => void; refreshNotes: () => void };
@@ -77,7 +77,7 @@ afterEach(() => {
 describe('a note a guest leaves while Notes & tasks is closed', () => {
   it('is said, naming the guest and quoting the note, and the editor’s notes follow', () => {
     left(note('a', { text: 'Swap this photo' }), old);
-    expect(store.getState().toasts).toMatchObject([{ kind: 'info', text: 'Ann left a note: “Swap this photo”' }]);
+    expect(store.getState().toasts).toMatchObject([{ kind: 'info', guestNotes: true, text: 'Ann left a note: “Swap this photo”' }]);
     expect(store.getState().notes).toEqual({ notes: [note('a', { text: 'Swap this photo' }), old], guestNotes: true, opening: 'w1' });
     vi.advanceTimersByTime(4000);
     expect(said()).toEqual([]);
@@ -92,11 +92,38 @@ describe('a note a guest leaves while Notes & tasks is closed', () => {
     held = null;
     await flush();
     expect(said()).toEqual(['Ann left a note: “Note a”']);
+    // The older read that answers afterwards is not taken over it.
+    expect(store.getState().notes).toMatchObject({ notes: [note('a'), note('x')] });
   });
 
   it('is quoted only as far as fits, never splitting a character', () => {
     left(note('a', { text: '😀'.repeat(80) }), old);
     expect(said()).toEqual([`Ann left a note: “${'😀'.repeat(59)}…”`]);
+  });
+
+  it('is never cut inside a joined emoji', () => {
+    const family = '👨\u200d👩\u200d👧';
+    left(note('a', { text: `${'x'.repeat(58)}${family}and more` }), old);
+    expect(said()).toEqual([`Ann left a note: “${'x'.repeat(58)}${family}…”`]);
+  });
+
+  it('is not counted once resolved, and names only two of several guests', () => {
+    const a = note('a');
+    const b = note('b', { authorName: 'Mo' });
+    left(a, old);
+    left(b, { ...a, resolved: true }, old);
+    expect(said()).toEqual(['Mo left a note: “Note b”']);
+    const c = note('c', { authorName: 'Kit' });
+    left(c, b, old);
+    left(note('d', { authorName: 'Lou' }), c, b, old);
+    expect(said()).toEqual(['3 new notes from Lou, Kit and 1 more']);
+  });
+
+  it('is not counted with one left in an earlier session', () => {
+    left(note('a'), old);
+    store.setState({ live: { ...hosting('w1'), runId: 'run-2' } });
+    left(note('b'), note('a'), old);
+    expect(said()).toEqual(['Ann left a note: “Note b”']);
   });
 
   it('is counted with the others that arrive while the notice still shows', () => {
@@ -124,8 +151,10 @@ describe('a note a guest leaves while Notes & tasks is closed', () => {
 
   it('has its notice put away when Notes & tasks opens, and is not counted again', () => {
     left(note('a'), old);
+    const [{ id }] = store.getState().toasts;
     store.setState({ notesOpen: true });
     expect(said()).toEqual([]);
+    expect(store.getState().guestNotesRetired).toBe(id);
     store.setState({ notesOpen: false });
     left(note('b'), note('a'), old);
     expect(said()).toEqual(['Ann left a note: “Note b”']);
@@ -145,8 +174,11 @@ describe('what brings no notice', () => {
   it('notes already there when the project opens, or read again', async () => {
     listed = { w1: [old], w2: [note('x'), note('y')] };
     await open('w2');
+    expect(store.getState().notes).toMatchObject({ notes: listed.w2 });
+    listed.w2 = [note('z'), ...listed.w2];
     feed.refreshNotes();
     await flush();
+    expect(store.getState().notes).toMatchObject({ notes: listed.w2 });
     expect(said()).toEqual([]);
   });
 
@@ -154,6 +186,15 @@ describe('what brings no notice', () => {
     changed([{ ...old, resolved: true }]);
     changed([]);
     changed([note('mine', { authorName: 'Host', authorRole: 'host' }), old]);
+    // Nor were either marked as added.
+    changed([note('mine', { authorName: 'Host', authorRole: 'host' }), old], 'mine');
+    changed([{ ...old, resolved: true }], 'old');
+    expect(said()).toEqual([]);
+  });
+
+  it('a session another opening is hosting', () => {
+    store.setState({ live: hosting('w9') });
+    left(note('a'), old);
     expect(said()).toEqual([]);
   });
 
