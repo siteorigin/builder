@@ -133,6 +133,13 @@ export function VercelHost({
   // The saved token a read of the sites found refused: held until a read or a token takes it, so a replacement being
   // tested or called off still shows it refused.
   const [listRefused, setListRefused] = useState(false);
+  /**
+   * A connection Vercel accepted just now: a target that publishes with it is no longer held as refused, as Cloudflare's
+   * and Netlify's are. Connected again after a disconnect, it is the connection a refused target names (#4428).
+   */
+  const accepted = (id: string | undefined) => {
+    if (id) for (const m of HOSTING_PUBLISH_MODES) if (bindingsNow.current[m]?.connectionId === id) refusedNow.current(false, m);
+  };
 
   /** Read the projects; `retry`: Try again, whose answer says whether Vercel takes a token it refused again. */
   const load = useCallback(
@@ -153,7 +160,7 @@ export function VercelHost({
         if (retry) {
           for (const m of HOSTING_PUBLISH_MODES) {
             const b = bindingsNow.current[m];
-            if (b?.connectionId === r.connectionId && r.accounts.some((a) => a.id === b.accountId)) refusedNow.current(false, m);
+            if (b && b.connectionId === r.connectionId && r.accounts.some((a) => a.id === b.accountId)) refusedNow.current(false, m);
           }
           setReplacing(false);
         }
@@ -305,6 +312,7 @@ export function VercelHost({
         if (replacing) setListRefused(false);
         // A token in place of a refused one: its projects say which teams it reaches, and only their targets go out again.
         if (replacing) void loadRef.current(true);
+        else accepted(r.connectionId);
         setReplacing(false);
         focusNext.current = 'scope';
         setVerified('The token works.');
@@ -327,6 +335,7 @@ export function VercelHost({
     who.setAdding(false);
     focusNext.current = 'scope';
     setVerified('Signed in.');
+    accepted(r.connectionId);
     // The same connection shown still: nothing else reads its projects again.
     if (r.connectionId && r.connectionId === connectionId) void loadRef.current();
     void refresh();

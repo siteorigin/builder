@@ -743,6 +743,147 @@ describe('the hosting credential store', () => {
     expect(await store.access(client.id)).toMatchObject({ token: VERCEL });
   });
 
+  it('gives a connection forgotten and connected again its ID back, so the projects bound to it find their account and site (#4428)', async () => {
+    const { file, store, again } = storeWith();
+    // A pasted token, disconnected and pasted again.
+    const token = await store.connect('cloudflare', 'Studio', { kind: 'token', token: VERCEL }, { reach: ['acc-a'] });
+    await store.forget(token.id);
+    expect(await store.list()).toEqual([]);
+    expect(await store.values()).toEqual([]);
+    expect(await store.access(token.id)).toMatchObject({ ok: false, code: 'not-connected' });
+    const pasted = await again().connect('cloudflare', 'Studio', { kind: 'token', token: VERCEL }, { reach: ['acc-a'] });
+    expect(pasted.id).toBe(token.id);
+    expect(await store.access(token.id)).toMatchObject({ ok: true, token: VERCEL });
+    // A browser sign-in, signed out and signed in again: a new grant, to the same accounts and more.
+    const signedIn = await store.connect('cloudflare', 'Studio', cloudflare(T0 + HOUR), { accounts: ['acc-b'], reach: ['acc-b'] });
+    expect(signedIn.id).not.toBe(token.id);
+    expect(await store.forget(signedIn.id)).toEqual(cloudflare(T0 + HOUR));
+    const renewedGrant = {
+      ...cloudflare(T0 + 2 * HOUR),
+      accessToken: 'cfat_again_1a2b3c4d5e6f7a8b',
+      refreshToken: 'cfrt_again_9z8y7x6w5v4u3t2s'
+    };
+    const back = await store.connect('cloudflare', 'Studio', renewedGrant, { accounts: ['acc-b', 'acc-c'], reach: ['acc-c', 'acc-b'] });
+    expect(back.id).toBe(signedIn.id);
+    expect(await store.access(signedIn.id)).toMatchObject({ ok: true, token: 'cfat_again_1a2b3c4d5e6f7a8b' });
+    // Taken back once: the file no longer remembers either as forgotten.
+    expect(JSON.parse(readFileSync(file, 'utf8')).forgotten).toBeUndefined();
+  });
+
+  it('gives an ID back only to a connection of the same host that reaches every account the forgotten one reached (#4428)', async () => {
+    const { file, store } = storeWith();
+    const both = await store.connect('cloudflare', 'Studio', { kind: 'token', token: VERCEL }, { reach: ['acc-a', 'acc-b'] });
+    const unknown = await store.connect('cloudflare', 'Other', { kind: 'token', token: NETLIFY });
+    await store.forget(both.id);
+    await store.forget(unknown.id);
+    // Only the one that reached known accounts is remembered, with no secret.
+    const kept = JSON.parse(readFileSync(file, 'utf8'));
+    expect(kept).toEqual({ connections: [], forgotten: [{ id: both.id, provider: 'cloudflare', reach: ['acc-a', 'acc-b'] }] });
+    expect(JSON.stringify(kept)).not.toMatch(/vcl_|nfp_/);
+    // Fewer accounts, another host, or none said: a new connection, and the forgotten one is still remembered.
+    const fewer = await store.connect('cloudflare', 'Studio', { kind: 'token', token: VERCEL }, { reach: ['acc-a'] });
+    const vercel = await store.connect('vercel', 'Studio', { kind: 'token', token: NETLIFY }, { reach: ['acc-a', 'acc-b'] });
+    for (const c of [fewer, vercel]) expect(c.id).not.toBe(both.id);
+    // Nor one that names an account it could not be kept with: what it reaches is not known whole.
+    await store.forget(fewer.id);
+    const partial = await store.connect(
+      'cloudflare',
+      'Studio',
+      { kind: 'token', token: VERCEL },
+      { reach: ['acc-a', 'acc-b', 'has space'] }
+    );
+    expect([both.id, fewer.id]).not.toContain(partial.id);
+    await store.forget(partial.id);
+    // The one that reached exactly the same accounts first, though the token reaching only acc-a was forgotten after it.
+    const again = await store.connect('cloudflare', 'Studio', { kind: 'token', token: VERCEL }, { reach: ['acc-a', 'acc-b'] });
+    expect(again.id).toBe(both.id);
+    await store.forget(again.id);
+    // Two to take back: the same accounts first again, and the next connection that reaches them all takes the other.
+    const first = await store.connect('cloudflare', 'Studio', { kind: 'token', token: VERCEL }, { reach: ['acc-a', 'acc-b'] });
+    const second = await store.connect('cloudflare', 'Studio', { kind: 'token', token: NETLIFY }, { reach: ['acc-a', 'acc-b'] });
+    expect([first.id, second.id]).toEqual([both.id, fewer.id]);
+    expect(JSON.parse(readFileSync(file, 'utf8')).forgotten).toBeUndefined();
+  });
+
+  it('remembers a sign-in the host refused as forgotten, so signing in again finds the projects bound to it (#4428)', async () => {
+    const { store } = storeWith(async () => {
+      throw new HostingRenewalRefused('invalid_grant');
+    });
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1), { accounts: ['acc-a'], reach: ['acc-a'] });
+    expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'auth-rejected' });
+    expect(await store.list()).toEqual([]);
+    const fresh = { ...cloudflare(T0 + HOUR), accessToken: 'cfat_again_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_again_9z8y7x6w5v4u3t2s' };
+    expect((await store.connect('cloudflare', 'Studio', fresh, { accounts: ['acc-a'], reach: ['acc-a'] })).id).toBe(cf.id);
+  });
+
+  it('never gives back the ID of a sign-in whose renewal may still answer, so what it brings is never another sign-in’s (#4428)', async () => {
+    const R2 = { access: 'cfat_second_1a2b3c4d5e6f7a8b', refresh: 'cfrt_second_9z8y7x6w5v4u3t2s' };
+    let late!: (r: HostingRenewal) => void;
+    const { asked, store } = storeWith(
+      (refreshToken) =>
+        refreshToken === CF_REFRESH
+          ? new Promise((resolve) => (late = resolve))
+          : Promise.reject(new HostingRenewalRefused('invalid_grant')),
+      { renewTimeoutMs: 30 }
+    );
+    // The first sign-in's renewal is given up on, and the sign-in forgotten while it may still answer.
+    const first = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1), { accounts: ['acc-a'], reach: ['acc-a'] });
+    expect(await store.access(first.id)).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/could not renew/) });
+    await store.forget(first.id);
+    // Signed in again meanwhile: a connection of its own, not the one whose renewal is out.
+    const second = { ...cloudflare(T0 + HOUR), accessToken: R2.access, refreshToken: R2.refresh };
+    const again = await store.connect('cloudflare', 'Studio', second, { accounts: ['acc-a'], reach: ['acc-a'] });
+    expect(again.id).not.toBe(first.id);
+    // The first sign-in's renewal answers at last: nothing of it is kept, and the second sign-in is as it was.
+    late({ accessToken: 'cfat_late_5t6y7u8i9o0p1a2s', refreshToken: 'cfrt_late_3d4f5g6h7j8k9l0z', expiresAt: T0 + HOUR });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await store.access(again.id)).toMatchObject({ ok: true, token: R2.access });
+    expect((await store.values()).sort()).toEqual([R2.access, R2.refresh].sort());
+    // Answered, its ID can be given back: to a sign-in after the second is forgotten too, the latest forgotten first.
+    await store.forget(again.id);
+    const third = { ...cloudflare(T0 + HOUR), accessToken: 'cfat_third_0p9o8i7u6y5t4r3e', refreshToken: 'cfrt_third_2w3e4r5t6y7u8i9o' };
+    const fourth = { ...cloudflare(T0 + HOUR), accessToken: 'cfat_fourth_0p9o8i7u6y5t4r3e', refreshToken: 'cfrt_fourth_2w3e4r5t6y7u8i9o' };
+    expect((await store.connect('cloudflare', 'Studio', third, { accounts: ['acc-a'], reach: ['acc-a'] })).id).toBe(again.id);
+    expect((await store.connect('cloudflare', 'Studio', fourth, { accounts: ['acc-a'], reach: ['acc-a'] })).id).toBe(first.id);
+    expect(asked).toEqual([CF_REFRESH]);
+  });
+
+  it('gives back the ID of a connection that reached exactly the same accounts before the latest that reached fewer (#4428)', async () => {
+    const { store } = storeWith();
+    const both = await store.connect('cloudflare', 'Studio', { kind: 'token', token: VERCEL }, { reach: ['acc-a', 'acc-b'] });
+    const one = await store.connect('cloudflare', 'Studio', { kind: 'token', token: NETLIFY }, { reach: ['acc-a'] });
+    await store.forget(both.id);
+    await store.forget(one.id);
+    expect((await store.connect('cloudflare', 'Studio', { kind: 'token', token: VERCEL }, { reach: ['acc-a', 'acc-b'] })).id).toBe(both.id);
+    expect(
+      (await store.connect('cloudflare', 'Studio', { kind: 'token', token: NETLIFY }, { reach: ['acc-a', 'acc-b', 'acc-c'] })).id
+    ).toBe(one.id);
+  });
+
+  it('reads what a connection reaches, and what was forgotten, only as kept (#4428)', async () => {
+    const { file, store } = storeWith();
+    const entry = { id: 'hc_0123456789abcdef01234567', provider: 'vercel', accountName: 'Greg', auth: { kind: 'token', token: VERCEL } };
+    const gone = { id: 'hc_76543210fedcba9876543210', provider: 'cloudflare', reach: ['a1'] };
+    writeFileSync(file, JSON.stringify({ connections: [{ ...entry, reach: ['a1', 'b2'] }], forgotten: [gone] }));
+    expect(await store.list()).toEqual([{ id: entry.id, provider: 'vercel', accountName: 'Greg', method: 'token' }]);
+    for (const bad of [
+      { connections: [{ ...entry, reach: ['b2', 'a1'] }] },
+      { connections: [{ ...entry, reach: [] }] },
+      { connections: [{ ...entry, reach: 'a1' }] },
+      { connections: [entry], forgotten: [{ ...gone, reach: [] }] },
+      { connections: [entry], forgotten: [{ ...gone, token: VERCEL }] },
+      { connections: [entry], forgotten: [{ ...gone, id: '../etc' }] },
+      { connections: [entry], forgotten: [{ ...gone, provider: 'heroku' }] },
+      { connections: [entry], forgotten: Array.from({ length: 21 }, (_, i) => ({ ...gone, id: `hc_${String(i).padStart(24, '0')}` })) },
+      { connections: [entry], forgotten: gone },
+      { connections: [entry], forgotten: [gone, gone] },
+      { connections: [entry], forgotten: [{ ...gone, id: entry.id }] }
+    ]) {
+      writeFileSync(file, JSON.stringify(bad));
+      await expect(store.list(), JSON.stringify(bad)).rejects.toThrow(/damaged/);
+    }
+  });
+
   it('keeps one Netlify sign-in per grant: signing in again to the same grant replaces it under the same ID, and never another user of the same name', async () => {
     const { file, store, again: reopen } = storeWith();
     // Digests of a user's ID and the teams the token reaches (controller.ts, hostingKeep).

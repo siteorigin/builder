@@ -930,10 +930,16 @@ export class HostingPublishing {
                 .digest('hex')
             }
           : {};
+      // Every account it reaches is kept with it (#4428): connected again after a disconnect, it takes back the ID the
+      // projects bound to it name, and they publish to their account and site without asking.
       const kept = await this.hostingCredentials.connect(provider, accountName, auth, {
         ...(replace !== undefined ? { replace } : {}),
         ...netlifyGrant,
-        ...(accountIds ? { accounts: accountIds } : {})
+        ...(accountIds ? { accounts: accountIds } : {}),
+        // Only whole: one account left out could make a forgotten connection look reached when it is not.
+        ...(accounts.length && Array.isArray(checked.accounts) && accounts.length === checked.accounts.length
+          ? { reach: accounts.map((a) => a.id) }
+          : {})
       });
       // The sign-in it took the place of is ended at the host (#2637), once this one is kept: never waited on, nor said.
       if (kept.superseded) void this.hostingRevoke(provider, kept.superseded);

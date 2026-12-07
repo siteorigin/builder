@@ -310,7 +310,9 @@ describe('signing in to Cloudflare through the browser', () => {
           expiresAt: expect.any(Number),
           grantedScopes: ['account-settings.read', 'offline_access']
         },
-        accounts: [ACCOUNT]
+        accounts: [ACCOUNT],
+        // What it reaches, for it to take back its ID once signed in again after a sign-out (#4428).
+        reach: [ACCOUNT]
       }
     ]);
     expect(kept[0].auth.expiresAt).toBeGreaterThan(Date.now() + 3500_000);

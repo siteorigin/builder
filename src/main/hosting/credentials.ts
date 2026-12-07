@@ -110,14 +110,16 @@ export interface HostingCredentialStore {
    * person's tokens for their own account and a client's can carry the same name. `grant`: what a Netlify sign-in
    * grants, as a digest of its user's ID and the teams it reaches: a later sign-in to the same grant replaces it (#2633).
    * `accounts`: the IDs of the Cloudflare accounts a sign-in reaches, kept with it; with `replace`, the connection
-   * replaced must have been kept for exactly these (#2637), or nothing changes. `superseded`: what the connection
-   * replaced held, for its grant to be revoked at the host.
+   * replaced must have been kept for exactly these (#2637), or nothing changes. `reach`: the IDs of every host account
+   * the connection reaches, kept with it: a new connection that reaches every account one forgotten reached takes that
+   * one's ID back (#4428), so the projects bound to it find their account and site again. `superseded`: what the
+   * connection replaced held, for its grant to be revoked at the host.
    */
   connect(
     provider: HostingProviderId,
     accountName: string,
     auth: HostingAuth,
-    opts?: { replace?: string; grant?: string; accounts?: readonly string[] }
+    opts?: { replace?: string; grant?: string; accounts?: readonly string[]; reach?: readonly string[] }
   ): Promise<HostingConnectionInfo & { superseded?: HostingAuth }>;
   /**
    * A token for connection `id` (of `provider`, when given), good for at least `minValidMs` more: renewed first when it
@@ -145,9 +147,21 @@ interface Stored {
   grant?: string;
   /** The Cloudflare accounts a sign-in reaches (#2637), by ID, sorted. Never a secret. */
   accounts?: string[];
+  /** Every host account the connection reached as it was kept (#4428), by ID, sorted. Never a secret. */
+  reach?: string[];
+}
+/**
+ * A connection no longer kept (#4428): its ID, and the host accounts it reached. Projects bound to it still name it, so
+ * a connection made later to the same provider that reaches all of those accounts takes the ID back.
+ */
+interface Forgotten {
+  id: string;
+  provider: HostingProviderId;
+  reach: string[];
 }
 interface CredentialFile {
   connections: Stored[];
+  forgotten: Forgotten[];
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -167,6 +181,8 @@ const idsOf = (v: readonly unknown[]): string[] =>
   [...new Set(v.filter((x): x is string => typeof x === 'string' && ID_RE.test(x)))].sort();
 /** The most Cloudflare accounts a sign-in is kept for: more than any author reaches, and a bound on the file. */
 const MAX_ACCOUNTS = 1000;
+/** The most connections no longer kept that the file remembers, the latest forgotten last (#4428). */
+const MAX_FORGOTTEN = 20;
 
 function authOk(provider: HostingProviderId, a: unknown): a is HostingAuth {
   if (!isRecord(a)) return false;
@@ -197,23 +213,42 @@ function authOk(provider: HostingProviderId, a: unknown): a is HostingAuth {
   }
 }
 
+/** What the file keeps of each connection: these keys, and no other (a secret added by hand under another would be missed). */
+const STORED_KEYS = new Set(['id', 'provider', 'accountName', 'auth', 'grant', 'accounts', 'reach']);
 const storedOk = (v: unknown): v is Stored =>
   isRecord(v) &&
-  (keysAre(v, ['id', 'provider', 'accountName', 'auth']) ||
-    (keysAre(v, ['id', 'provider', 'accountName', 'auth', 'grant']) &&
-      typeof v.grant === 'string' &&
-      GRANT_RE.test(v.grant) &&
-      isRecord(v.auth) &&
-      v.auth.kind === 'netlify-oauth') ||
-    (keysAre(v, ['id', 'provider', 'accountName', 'auth', 'accounts']) &&
-      idsOk(v.accounts, MAX_ACCOUNTS) &&
-      isRecord(v.auth) &&
-      v.auth.kind === 'cloudflare-oauth')) &&
+  Object.keys(v).every((k) => STORED_KEYS.has(k)) &&
+  ['id', 'provider', 'accountName', 'auth'].every((k) => Object.hasOwn(v, k)) &&
+  (!Object.hasOwn(v, 'grant') ||
+    (typeof v.grant === 'string' && GRANT_RE.test(v.grant) && isRecord(v.auth) && v.auth.kind === 'netlify-oauth')) &&
+  (!Object.hasOwn(v, 'accounts') || (idsOk(v.accounts, MAX_ACCOUNTS) && isRecord(v.auth) && v.auth.kind === 'cloudflare-oauth')) &&
+  (!Object.hasOwn(v, 'reach') || (idsOk(v.reach, MAX_ACCOUNTS) && (v.reach as string[]).length > 0)) &&
   typeof v.id === 'string' &&
   HOSTING_CONNECTION_ID_RE.test(v.id) &&
   isHostingProvider(v.provider) &&
   opaqueOk(v.accountName) &&
   authOk(v.provider, v.auth);
+
+const forgottenOk = (v: unknown): v is Forgotten =>
+  isRecord(v) &&
+  keysAre(v, ['id', 'provider', 'reach']) &&
+  typeof v.id === 'string' &&
+  HOSTING_CONNECTION_ID_RE.test(v.id) &&
+  isHostingProvider(v.provider) &&
+  idsOk(v.reach, MAX_ACCOUNTS) &&
+  v.reach.length > 0;
+
+/**
+ * Take `c` out of `all`, remembering the accounts it reached under its ID (#4428): the latest forgotten last, and each
+ * ID once.
+ */
+const retire = (all: CredentialFile, c: Stored) => {
+  all.connections = all.connections.filter((x) => x !== c);
+  if (c.reach)
+    all.forgotten = [...all.forgotten.filter((f) => f.id !== c.id), { id: c.id, provider: c.provider, reach: [...c.reach] }].slice(
+      -MAX_FORGOTTEN
+    );
+};
 
 /** Every secret `auth` holds. */
 const secretsOf = (auth: HostingAuth): string[] =>
@@ -280,7 +315,7 @@ export function createHostingCredentialStore(
     const text = await readCredentialFile(file()).catch((e: unknown) =>
       Promise.reject(new HostingCredentialError(unreadableCredentials('Your saved hosting connections', e)))
     );
-    if (text === null) return { connections: [] };
+    if (text === null) return { connections: [], forgotten: [] };
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
@@ -289,15 +324,24 @@ export function createHostingCredentialStore(
     }
     const ok =
       isRecord(parsed) &&
-      keysAre(parsed, ['connections']) &&
+      (keysAre(parsed, ['connections']) ||
+        (keysAre(parsed, ['connections', 'forgotten']) &&
+          Array.isArray(parsed.forgotten) &&
+          parsed.forgotten.length <= MAX_FORGOTTEN &&
+          parsed.forgotten.every(forgottenOk))) &&
       Array.isArray(parsed.connections) &&
       parsed.connections.every(storedOk) &&
-      new Set((parsed.connections as Stored[]).map((c) => c.id)).size === parsed.connections.length;
+      new Set((parsed.connections as Stored[]).map((c) => c.id)).size === parsed.connections.length &&
+      // Each forgotten ID once, and none of them kept.
+      (!Array.isArray(parsed.forgotten) ||
+        new Set([...(parsed.connections as Stored[]), ...(parsed.forgotten as Forgotten[])].map((c) => c.id)).size ===
+          parsed.connections.length + parsed.forgotten.length);
     if (!ok)
       throw new HostingCredentialError(
         `Your saved hosting connections are damaged, so they were left as they are. Remove ${HOSTING_CREDENTIALS_FILE} from the app’s data folder to start again.`
       );
-    return parsed as unknown as CredentialFile;
+    const kept = parsed as unknown as { connections: Stored[]; forgotten?: Forgotten[] };
+    return { connections: kept.connections, forgotten: kept.forgotten ?? [] };
   };
   /** Apply what is pending to `all`, forgetting what no longer applies: whether anything changed. In the queue alone. */
   const settle = (all: CredentialFile): boolean => {
@@ -309,7 +353,7 @@ export function createHostingCredentialStore(
         continue;
       }
       if (p.to) all.connections[at] = { ...all.connections[at]!, auth: p.to };
-      else all.connections.splice(at, 1);
+      else retire(all, all.connections[at]!);
       changed = true;
     }
     return changed;
@@ -324,8 +368,10 @@ export function createHostingCredentialStore(
           accountName: c.accountName,
           auth: plainAuth(c.auth),
           ...(c.grant !== undefined ? { grant: c.grant } : {}),
-          ...(c.accounts !== undefined ? { accounts: c.accounts } : {})
-        }))
+          ...(c.accounts !== undefined ? { accounts: c.accounts } : {}),
+          ...(c.reach !== undefined ? { reach: c.reach } : {})
+        })),
+        ...(all.forgotten.length ? { forgotten: all.forgotten } : {})
       })
     );
     // Everything pending was applied to what was just written: nothing else can be made pending outside the queue.
@@ -412,7 +458,7 @@ export function createHostingCredentialStore(
       if (!(e instanceof HostingRenewalRefused)) return transient;
       // Refused outright: removed once, and never asked again with the same refresh token, even if the removal could not be saved.
       pending.set(c.id, { from: c.auth, to: null });
-      all.connections = all.connections.filter((x) => x.id !== c.id);
+      retire(all, c);
       await save(all).catch(() => undefined);
       return { ok: false, code: 'auth-rejected', message: `${label} no longer accepts the app’s sign-in. Sign in to ${label} again.` };
     } finally {
@@ -495,6 +541,9 @@ export function createHostingCredentialStore(
       const kept = plainAuth(auth);
       const grant = kept.kind === 'netlify-oauth' && typeof o.grant === 'string' && GRANT_RE.test(o.grant) ? o.grant : undefined;
       const accounts = kept.kind === 'cloudflare-oauth' && Array.isArray(o.accounts) ? idsOf(o.accounts) : undefined;
+      // Kept only whole: an account left out could make a forgotten connection look reached when it is not.
+      const reached = Array.isArray(o.reach) ? idsOf(o.reach) : [];
+      const reach = reached.length > 0 && reached.length === new Set(o.reach).size && reached.length <= MAX_ACCOUNTS ? reached : undefined;
       // Never more than the file takes back (storedOk): one entry it refuses to read would hide every saved connection.
       if (accounts && !idsOk(accounts, MAX_ACCOUNTS))
         return Promise.reject(
@@ -536,15 +585,30 @@ export function createHostingCredentialStore(
           // accounts can share, reaching the same teams. Its token never expires and has nothing to rotate, and signing in
           // again is how the author mends one Netlify refused, so the projects bound to it publish with the new token.
           (grant !== undefined ? ofProvider.find((c) => c.auth.kind === 'netlify-oauth' && c.grant === grant) : undefined);
+        // A new connection that reaches every account one forgotten reached takes its ID back (#4428): the projects bound
+        // to that one publish with this one, to the same account and site, without being asked to choose them again.
+        // One that reached exactly the same accounts first, then the latest forgotten. Never an ID kept again meanwhile,
+        // nor one whose renewal was given up on and may still answer: what it brings is that sign-in's, not this one's.
+        const takeable = (f: Forgotten) =>
+          f.provider === provider &&
+          !all.connections.some((c) => c.id === f.id) &&
+          !inDoubt.has(f.id) &&
+          !!reach &&
+          f.reach.every((id) => reach.includes(id));
+        const back = same
+          ? undefined
+          : (all.forgotten.findLast((f) => takeable(f) && f.reach.length === reach!.length) ?? all.forgotten.findLast(takeable));
         const entry: Stored = {
-          id: same?.id ?? `hc_${randomBytes(12).toString('hex')}`,
+          id: same?.id ?? back?.id ?? `hc_${randomBytes(12).toString('hex')}`,
           provider,
           accountName,
           auth: kept,
           ...(grant !== undefined ? { grant } : {}),
-          ...(accounts !== undefined ? { accounts } : {})
+          ...(accounts !== undefined ? { accounts } : {}),
+          ...(reach !== undefined ? { reach } : {})
         };
         all.connections = [...all.connections.filter((c) => c !== same), entry];
+        all.forgotten = all.forgotten.filter((f) => f.id !== entry.id);
         // What the replaced connection held, when it was another grant than this one: for the caller to revoke.
         const superseded =
           same && renewable(same.auth) && renewable(kept) && same.auth.refreshToken !== kept.refreshToken
@@ -576,7 +640,7 @@ export function createHostingCredentialStore(
     forget(id) {
       return change((all) => {
         const gone = all.connections.find((c) => c.id === id) ?? null;
-        if (gone) all.connections = all.connections.filter((c) => c !== gone);
+        if (gone) retire(all, gone);
         return { result: gone && plainAuth(gone.auth), changed: !!gone };
       });
     },

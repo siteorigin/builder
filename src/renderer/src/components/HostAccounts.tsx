@@ -4,7 +4,7 @@
  * Each host's panel (Cloudflare, Netlify, Vercel) shows them above its own controls, and lists, makes and chooses
  * sites with the account chosen here, so a site chosen names that account's connection.
  */
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Info } from 'lucide-react';
 import {
   accountLabels,
@@ -26,7 +26,10 @@ export interface HostAccount {
   /** The account the host's controls work with: the one chosen, else the project's target's, else the latest. */
   account: HostingConnectedAccount | undefined;
   choose(id: string): void;
-  /** An account disconnected here: never shown or used again, though the host's connection is not read again yet. */
+  /**
+   * An account disconnected here: not shown or used until the host's connection is read again without it, or it is
+   * chosen again, connected once more under the same ID (#4428).
+   */
   forget(id: string): void;
   /** Connect another account is open: the host's token form shows, though an account is connected. */
   adding: boolean;
@@ -38,10 +41,22 @@ export function useHostAccount(connection: HostingConnection, binding: Pick<Host
   const [chosen, setChosen] = useState('');
   const [adding, setAdding] = useState(false);
   const [gone, setGone] = useState<readonly string[]>([]);
+  // Read back without one disconnected here, the connection says it is gone: one connected again later under the same
+  // ID (#4428) is shown once more.
+  const listed = connection.accounts.map((a) => a.id).join(' ');
+  useEffect(() => {
+    const ids = listed.split(' ');
+    if (gone.some((id) => !ids.includes(id))) setGone((g) => g.filter((id) => ids.includes(id)));
+  }, [listed, gone]);
   const accounts = connection.accounts.filter((a) => !gone.includes(a.id));
   const shown = { accounts };
   const account = connectedAccount(shown, chosen || undefined) ?? connectedAccount(shown, binding?.connectionId) ?? accounts.at(-1);
-  return { accounts, account, choose: setChosen, forget: (id) => setGone((g) => [...g, id]), adding: adding && !!account, setAdding };
+  const choose = (id: string) => {
+    setChosen(id);
+    // Chosen once it is connected again: shown, before the connection is read again.
+    if (id) setGone((g) => (g.includes(id) ? g.filter((x) => x !== id) : g));
+  };
+  return { accounts, account, choose, forget: (id) => setGone((g) => [...g, id]), adding: adding && !!account, setAdding };
 }
 
 interface Props {
@@ -171,8 +186,14 @@ export const connectedAs = (host: HostAccount): string => {
   return `Connected as ${accountLabels(host.accounts).get(a.id) ?? a.name}`;
 };
 
-/** What Disconnect says before it forgets a connection (#3080): its projects keep their site, and ask for an account. */
-export const DISCONNECT_QUESTION = 'Projects that publish with this account will ask for another account the next time you publish them.';
+/**
+ * What Disconnect says before it forgets a connection (#3080): its projects keep their site, and ask for an account
+ * unless the same one is connected again (#4428). `several`: the connection reaches more than one account, all named.
+ */
+export const disconnectQuestion = (several = false): string =>
+  several
+    ? 'Projects that publish with these accounts will ask for another account the next time you publish them, unless you connect them again.'
+    : 'Projects that publish with this account will ask for another account the next time you publish them, unless you connect it again.';
 
 /** How long Disconnect waits to learn which recent projects publish with the connection before it asks without them. */
 const USERS_WAIT_MS = 1500;
@@ -181,14 +202,15 @@ let asking = false;
 
 /**
  * Ask before forgetting the connection `connectionId` names at `provider` (#3080), naming the recent projects that
- * publish with it where the app knows them. Whether the author said to go ahead: Cancel, Escape, or a question already
- * open (a second click) all say no.
+ * publish with it where the app knows them. `name` names every account it reaches, `several` when that is more than one
+ * (#4428). Whether the author said to go ahead: Cancel, Escape, or a question already open (a second click) all say no.
  */
 export async function confirmDisconnect(
   provider: HostingProviderId,
   connectionId: string | undefined,
   name: string | undefined,
-  method: HostingConnectionMethod | null | undefined
+  method: HostingConnectionMethod | null | undefined,
+  several = false
 ): Promise<boolean> {
   if (asking) return false;
   asking = true;
@@ -206,7 +228,7 @@ export async function confirmDisconnect(
     const what = name ?? HOSTING_PROVIDER_LABELS[provider];
     const answer = await confirmDialog({
       title: method === 'oauth' ? `Sign out of ${what}?` : `Disconnect ${what}?`,
-      body: DISCONNECT_QUESTION,
+      body: disconnectQuestion(several),
       confirmLabel: label,
       cancelLabel: 'Cancel',
       tone: 'caution',

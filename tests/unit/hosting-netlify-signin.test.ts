@@ -323,7 +323,8 @@ describe('signing in to Netlify through the browser', () => {
         provider: 'netlify',
         accountName: 'Robin Reader',
         auth: { kind: 'netlify-oauth', accessToken: token },
-        grant: expect.stringMatching(/^[0-9a-f]{64}$/)
+        grant: expect.stringMatching(/^[0-9a-f]{64}$/),
+        reach: ['acc_books']
       }
     ]);
     expect(svc.api.some((r) => r.path === '/user' && r.auth === `Bearer ${token}`)).toBe(true);

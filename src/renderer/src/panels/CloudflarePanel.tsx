@@ -333,7 +333,9 @@ export function CloudflarePanel({
       // What the token reaches is kept even when the panel has moved on to another token meanwhile: the picker lists it.
       // Asked with none named (a token just connected, before the dialog reads it again): the token the answer names.
       const of = token ?? (r.ok ? r.connectionId : undefined);
-      if (of && (token ? latest() && (!r.ok || (r.connectionId ?? token) === token) : (readReach(of), true)))
+      // One asked with none named counts only while it is the latest read: a token connected again since under the same
+      // ID (#4428) may reach more than it did.
+      if (of && (token ? latest() && (!r.ok || (r.connectionId ?? token) === token) : n === lists.current && (readReach(of), true)))
         setReach((x) => ({ ...x, [of]: r.ok ? r.accounts : 'failed' }));
       if (n !== lists.current) return;
       // Forgotten meanwhile (by another window, say): the panel no longer counts the token it accepted.
@@ -626,15 +628,15 @@ export function CloudflarePanel({
     const gone = connectionNow.current;
     // Every account the token reaches goes with it: all of them are named.
     const goneReach = gone ? reachOf(gone) : undefined;
-    const goneName =
-      Array.isArray(goneReach) && goneReach.length > 1
-        ? namesInWords(goneReach.map((a) => a.name))
-        : who.account
-          ? accountLabels(who.accounts).get(who.account.id)
-          : undefined;
+    const several = Array.isArray(goneReach) && goneReach.length > 1;
+    const goneName = several
+      ? namesInWords(goneReach.map((a) => a.name))
+      : who.account
+        ? accountLabels(who.accounts).get(who.account.id)
+        : undefined;
     // Anything done meanwhile (a sign-in landing, the panel going) is newer than the question: it is not acted on.
     const asked = acts.current;
-    if (!(await confirmDisconnect('cloudflare', gone, goneName, method)) || acts.current !== asked) return;
+    if (!(await confirmDisconnect('cloudflare', gone, goneName, method, several)) || acts.current !== asked) return;
     // Nor once another token is shown, or a publish or another change began, while the question was open.
     if (connectionNow.current !== gone || !canDisconnectNow.current) return;
     // Nothing read with the token being forgotten lands after this.

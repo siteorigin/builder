@@ -7100,6 +7100,25 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await expect.poll(tokenUsed).toContain('Uses the token for Studio.');
       });
 
+      it('names every account a token reaches when asking before disconnecting it, as these accounts (#4428)', async () => {
+        await open({ setup: `${TWO_TOKENS} window.__binding = null;` });
+        await showCloudflare();
+        // Studio is reached only by the token that reaches Agency too.
+        await picker().selectOption('acc-a');
+        await expect.poll(tokenUsed).toContain('Uses the token for Studio.');
+        await host().getByRole('button', { name: 'Disconnect' }).click();
+        const question = page.getByRole('dialog', { name: 'Disconnect Studio and Agency?' });
+        await question.waitFor();
+        const said = await question.innerText();
+        expect(said).toContain(
+          'Projects that publish with these accounts will ask for another account the next time you publish them, unless you connect them again.'
+        );
+        expect(said).not.toContain('this account');
+        await question.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await question.waitFor({ state: 'detached' });
+        expect((await calls()).filter((c) => c[0] === 'disconnect')).toEqual([]);
+      });
+
       it('asks before disconnecting, naming the recent projects that publish with it, and leaves the other token’s accounts', async () => {
         await open({ setup: `${TWO_TOKENS} window.__binding = null; window.__users = { '${B}': ['Harbour Lane', 'Client site'] };` });
         await showCloudflare();
@@ -7108,7 +7127,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         const question = page.getByRole('dialog', { name: 'Disconnect Agency?' });
         await question.waitFor();
         expect(await question.innerText()).toContain(
-          'Projects that publish with this account will ask for another account the next time you publish them.'
+          'Projects that publish with this account will ask for another account the next time you publish them, unless you connect it again.'
         );
         expect(await question.innerText()).toContain('Recent projects publish with it: Harbour Lane, Client site.');
         expect((await calls()).filter((c) => c[0] === 'users')).toEqual([['users', 'cloudflare', B]]);
@@ -7151,6 +7170,30 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await host().getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
       await host().getByRole('button', { name: 'Test and connect' }).click();
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    });
+
+    it('finds its site again, with the dialog still open, once the same account is disconnected and connected again (#4428)', async () => {
+      const ID = 'hc_0f0123456789abcdef012345';
+      await open({
+        setup: `window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: '${ID}', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];`
+      });
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await change();
+      await expect.poll(() => row('studio-site.pages.dev').textContent()).toContain('Publishing here');
+      await host().getByRole('button', { name: 'Disconnect' }).click();
+      await answerDisconnect(page, 'Disconnect');
+      await expect
+        .poll(() => page.getByTestId('publish-target').innerText())
+        .toContain('Connect Cloudflare below to publish to this site.');
+      // The same token again: the main process gives it the connection the target names, and the card shows it.
+      await host().getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
+      await host().getByRole('button', { name: 'Test and connect' }).click();
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Connected to 2 accounts');
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).not.toContain('Connect Cloudflare below');
+      expect(await page.getByTestId('publish-target').innerText()).not.toContain('no longer connected');
+      // Its own site, marked as the one it publishes to, with nothing offered to replace it.
+      await expect.poll(() => row('studio-site.pages.dev').textContent()).toContain('Publishing here');
+      expect(await row('studio-site.pages.dev').getByRole('button', { name: SITE_ACTION, includeHidden: true }).count()).toBe(0);
     });
 
     it('offers to allow what a browser sign-in lacks when a publish needs it, and keeps Publish available rather than held as refused (#2637)', async () => {
