@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -60,131 +60,6 @@ describe('preview page readiness', () => {
     }
   });
 
-  it('renders the page once and asks only the browser manifest again while its loaders catch up (#4402)', async () => {
-    const page =
-      '<script>const app = await import("../@fs/site/.svelte-kit/generated/dev/client/app.js"); hydrate({ node_ids: [0, 6] });</script>';
-    const oldApp = 'export const nodes = [() => import("./nodes/0.js"), () => import("./nodes/1.js")];';
-    const newApp = 'export const nodes = [() => import("./nodes/0.js"), () => import("./nodes/6.js")];';
-    let manifests = 0;
-    const request = vi.fn(async (url: URL) => {
-      if (!url.pathname.endsWith('/app.js')) return new Response(page);
-      return new Response(++manifests < 4 ? oldApp : newApp);
-    });
-    await waitForPreviewPage('http://127.0.0.1:12345', '/about/', request as unknown as typeof fetch);
-    const pages = request.mock.calls.filter(([u]) => !u.pathname.endsWith('/app.js'));
-    expect(pages).toHaveLength(1);
-    expect(manifests).toBe(4);
-  });
-
-  /** A page that hydrates with nodes `ids`, importing the client manifest at `app`. */
-  const hydrating = (ids: number[], app = '/@fs/site/.svelte-kit/generated/dev/client/app.js') =>
-    `<script>const app = await import(${JSON.stringify(app)}); hydrate({ node_ids: [${ids.join(', ')}] });</script>`;
-  /** A client manifest with a loader for each of `ids`. */
-  const manifest = (ids: number[]) => `export const nodes = [${ids.map((id) => `() => import("./nodes/${id}.js")`).join(', ')}];`;
-  /** A preview that answers the page with `page()` and the manifest with `app()`, each told how often it was asked. */
-  const preview = (page: (n: number) => Response, app: (n: number) => Response | Promise<Response>) => {
-    let pages = 0;
-    let apps = 0;
-    const request = vi.fn(async (url: URL) => (url.pathname.endsWith('/app.js') ? app(++apps) : page(++pages)));
-    return {
-      request: request as unknown as typeof fetch,
-      calls: request.mock.calls as unknown as [URL][],
-      pages: () => pages,
-      apps: () => apps
-    };
-  };
-
-  it('renders the page again once the manifest has not caught up for a while, as its nodes may have been renumbered', async () => {
-    // A route added before the page renumbers it from node 6 to node 5: the manifest never has 6.
-    const server = preview(
-      (n) => new Response(hydrating(n === 1 ? [0, 6] : [0, 5])),
-      () => new Response(manifest([0, 5]))
-    );
-    await waitForPreviewPage('http://127.0.0.1:12345', '/about/', server.request);
-    expect(server.pages()).toBe(2);
-    // The manifest alone was asked again in between, more than once.
-    expect(server.apps()).toBeGreaterThan(2);
-  });
-
-  it('takes the manifest not found while SvelteKit writes it as not caught up yet', async () => {
-    const server = preview(
-      () => new Response(hydrating([0, 6])),
-      (n) => (n === 1 ? new Response('Not found', { status: 404 }) : new Response(manifest([0, 6])))
-    );
-    await waitForPreviewPage('http://127.0.0.1:12345', '/about/', server.request);
-    expect([server.pages(), server.apps()]).toEqual([1, 2]);
-  });
-
-  it('asks the page again, as before, when asking for the manifest fails', async () => {
-    const server = preview(
-      () => new Response(hydrating([0, 6])),
-      (n) => (n === 1 ? Promise.reject(new Error('The operation was aborted due to timeout')) : new Response(manifest([0, 6])))
-    );
-    await waitForPreviewPage('http://127.0.0.1:12345', '/about/', server.request);
-    expect([server.pages(), server.apps()]).toEqual([2, 2]);
-    const failing = preview(
-      () => new Response(hydrating([0, 6])),
-      () => Promise.reject(new Error('The operation was aborted due to timeout'))
-    );
-    await expect(waitForPreviewPage('http://127.0.0.1:12345', '/', failing.request, 0)).rejects.toThrow(
-      'The preview could not serve /: The operation was aborted due to timeout'
-    );
-    expect([failing.pages(), failing.apps()]).toEqual([1, 1]);
-  });
-
-  it('gives up at the deadline as before, the page rendered again within it', async () => {
-    const never = () =>
-      preview(
-        () => new Response(hydrating([0, 6])),
-        () => new Response(manifest([0, 1]))
-      );
-    // No time left: the page and its manifest once each, as before.
-    const none = never();
-    await expect(waitForPreviewPage('http://127.0.0.1:12345', '/', none.request, 0)).rejects.toThrow(
-      'The preview could not serve /: Browser routes are still updating'
-    );
-    expect([none.pages(), none.apps()]).toEqual([1, 1]);
-    // A little time: the manifest asked again, and the page rendered again before the deadline, never waited past it.
-    const some = never();
-    const begun = Date.now();
-    await expect(waitForPreviewPage('http://127.0.0.1:12345', '/', some.request, 600)).rejects.toThrow(
-      'The preview could not serve /: Browser routes are still updating'
-    );
-    expect(Date.now() - begun).toBeLessThan(2000);
-    expect(some.pages()).toBeGreaterThanOrEqual(2);
-    expect(some.apps()).toBeGreaterThan(some.pages());
-  });
-
-  it('asks for the manifest at the same address each time, a folder with a percent sign in its name included', async () => {
-    const app = '/@fs/projects/Workshop%2050%25%20caf%C3%A9/.svelte-kit/generated/dev/client/app.js';
-    const server = preview(
-      () => new Response(hydrating([0, 3], app)),
-      (n) => new Response(manifest(n < 3 ? [0, 1] : [0, 3]))
-    );
-    await waitForPreviewPage('http://127.0.0.1:12345', '/', server.request);
-    const asked = server.calls.map(([url]) => url.href).filter((href) => href.endsWith('/app.js'));
-    expect(asked).toEqual(Array(3).fill(`http://127.0.0.1:12345${app}`));
-  });
-
-  it('says when the page is first served, once, and never for an error', async () => {
-    const rendered = vi.fn();
-    const server = preview(
-      (n) => (n === 1 ? new Response('Internal Server Error', { status: 500 }) : new Response(hydrating([0, 6]))),
-      (n) => new Response(manifest(n < 2 ? [0] : [0, 6]))
-    );
-    await waitForPreviewPage('http://127.0.0.1:12345', '/', server.request, 20_000, { rendered });
-    expect(rendered).toHaveBeenCalledTimes(1);
-    // A project hook's own page, which hydrates nothing, is served at once.
-    const hooked = vi.fn().mockResolvedValue(new Response('<h1>Maintenance</h1>', { status: 200 }));
-    const said = vi.fn();
-    await waitForPreviewPage('http://127.0.0.1:12345', '/', hooked, 0, { rendered: said });
-    expect([hooked.mock.calls.length, said.mock.calls.length]).toEqual([1, 1]);
-    const failing = vi.fn().mockResolvedValue(new Response('<title>Error 500</title>', { status: 200 }));
-    const never = vi.fn();
-    await expect(waitForPreviewPage('http://127.0.0.1:12345', '/', failing, 0, { rendered: never })).rejects.toThrow('Preview error page');
-    expect(never).not.toHaveBeenCalled();
-  });
-
   it('waits through a temporary server error before exposing the preview', async () => {
     const request = vi
       .fn()
@@ -210,6 +85,203 @@ describe('preview page readiness', () => {
   });
 });
 
+describe('the browser’s manifest asked alone while its loaders catch up (#4402)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const APP = '/@fs/site/.svelte-kit/generated/dev/client/app.js';
+  /** A page that hydrates with nodes `ids`, importing the client manifest at `app`. */
+  const hydrating = (ids: number[], app = APP) =>
+    `<script>const app = await import(${JSON.stringify(app)}); hydrate({ node_ids: [${ids.join(', ')}] });</script>`;
+  /** A client manifest with a loader for each of `ids`. */
+  const manifest = (ids: number[]) => `export const nodes = [${ids.map((id) => `() => import("./nodes/${id}.js")`).join(', ')}];`;
+  /** An answer, as much of one as the wait reads. */
+  const answer = (body: string, status = 200) => ({ ok: status >= 200 && status < 300, status, text: async () => body }) as Response;
+  /**
+   * A preview that answers the nth ask for the page with `page(n)` and for the manifest with `app(n)`, keeping what was
+   * asked and when, in ms on the fake clock from the first ask (`page@0`, `app@50`), and the addresses asked.
+   */
+  const preview = (page: (n: number) => Response, app: (n: number) => Response | Promise<Response>) => {
+    const asked: string[] = [];
+    const urls: string[] = [];
+    let start: number | undefined;
+    let pages = 0;
+    let apps = 0;
+    const note = (what: string) => asked.push(`${what}@${Date.now() - (start ??= Date.now())}`);
+    const request = (async (url: URL) => {
+      const isApp = url.pathname.endsWith('/app.js');
+      note(isApp ? 'app' : 'page');
+      urls.push(url.href);
+      return isApp ? app(++apps) : page(++pages);
+    }) as unknown as typeof fetch;
+    return { request, asked, urls, note };
+  };
+  /** How the wait ended (`ready`, or its error's message), the fake clock run on until it did. */
+  const settle = async (wait: Promise<void>) => {
+    let outcome: string | undefined;
+    wait.then(
+      () => (outcome = 'ready'),
+      (e: Error) => (outcome = e.message)
+    );
+    for (let ms = 0; outcome === undefined && ms < 60_000; ms += 10) await vi.advanceTimersByTimeAsync(10);
+    return outcome;
+  };
+  const wait = (request: typeof fetch, timeoutMs?: number, opts?: { rendered?: () => void }) =>
+    settle(waitForPreviewPage('http://127.0.0.1:12345', '/about/', request, timeoutMs, opts));
+
+  it('renders the page once and asks the manifest alone, every 50 ms, until it has every one of the page’s loaders', async () => {
+    // Behind in turn on each of the page's nodes before it catches up.
+    const tables = [[6], [0, 1], [0], [0, 6]];
+    const server = preview(
+      () => answer(hydrating([0, 6])),
+      (n) => answer(manifest(tables[n - 1]))
+    );
+    expect(await wait(server.request)).toBe('ready');
+    expect(server.asked).toEqual(['page@0', 'app@0', 'app@50', 'app@100', 'app@150']);
+  });
+
+  it('renders the page again once the manifest has not caught up for 300 ms, as its nodes may have been renumbered', async () => {
+    // A route added before the page renumbers it from node 6 to node 5: the manifest never has 6.
+    const server = preview(
+      (n) => answer(hydrating(n === 1 ? [0, 6] : [0, 5])),
+      () => answer(manifest([0, 5]))
+    );
+    expect(await wait(server.request)).toBe('ready');
+    expect(server.asked).toEqual([
+      'page@0',
+      'app@0',
+      'app@50',
+      'app@100',
+      'app@150',
+      'app@200',
+      'app@250',
+      'app@300',
+      'page@500',
+      'app@500'
+    ]);
+  });
+
+  it('takes the manifest not found while SvelteKit writes it as not caught up yet', async () => {
+    const server = preview(
+      () => answer(hydrating([0, 6])),
+      (n) => answer(manifest([0, 6]), n === 1 ? 404 : 200)
+    );
+    expect(await wait(server.request)).toBe('ready');
+    expect(server.asked).toEqual(['page@0', 'app@0', 'app@50']);
+  });
+
+  it('asks the page again, as before, when asking for the manifest fails', async () => {
+    const aborted = () => Promise.reject(new Error('The operation was aborted due to timeout'));
+    const server = preview(
+      () => answer(hydrating([0, 6])),
+      (n) => (n === 1 ? aborted() : answer(manifest([0, 6])))
+    );
+    expect(await wait(server.request)).toBe('ready');
+    expect(server.asked).toEqual(['page@0', 'app@0', 'page@200', 'app@200']);
+    const failing = preview(() => answer(hydrating([0, 6])), aborted);
+    expect(await wait(failing.request, 0)).toBe('The preview could not serve /about/: The operation was aborted due to timeout');
+    expect(failing.asked).toEqual(['page@0', 'app@0']);
+  });
+
+  it('gives up at the deadline as before, the manifest asked alone only while the page can still be asked again', async () => {
+    const behind = () =>
+      preview(
+        () => answer(hydrating([0, 6])),
+        () => answer(manifest([0, 1]))
+      );
+    const giveUp = 'The preview could not serve /about/: Browser routes are still updating';
+    // No time left: the page and its manifest once each, as before.
+    const none = behind();
+    expect(await wait(none.request, 0)).toBe(giveUp);
+    expect(none.asked).toEqual(['page@0', 'app@0']);
+    // 250 ms: the manifest asked alone until 200 ms before the deadline, then the page again at it.
+    const some = behind();
+    expect(await wait(some.request, 250)).toBe(giveUp);
+    expect(some.asked).toEqual(['page@0', 'app@0', 'app@50', 'page@250', 'app@250']);
+    // Once the page has answered, `answeredMs` bounds it the same way.
+    const answered = behind();
+    expect(await settle(waitForPreviewPage('http://127.0.0.1:12345', '/about/', answered.request, 20_000, { answeredMs: 250 }))).toBe(
+      giveUp
+    );
+    expect(answered.asked).toEqual(['page@0', 'app@0', 'app@50', 'page@250', 'app@250']);
+  });
+
+  it('asks for the manifest at the address the page imports each time, a folder with a percent sign in its name included', async () => {
+    const app = '/@fs/projects/Workshop%2050%25%20caf%C3%A9/.svelte-kit/generated/dev/client/app.js';
+    const server = preview(
+      () => answer(hydrating([0, 3], app)),
+      (n) => answer(manifest(n < 3 ? [0, 1] : [0, 3]))
+    );
+    expect(await wait(server.request)).toBe('ready');
+    expect(server.asked).toEqual(['page@0', 'app@0', 'app@50', 'app@100']);
+    expect(server.urls.slice(1)).toEqual(Array(3).fill(`http://127.0.0.1:12345${app}`));
+  });
+
+  it('renders a page with a component’s note in it again each time, as before', async () => {
+    const page = `${hydrating([0, 6])}<div data-so-render-error="x">x</div>`;
+    const server = preview(
+      () => answer(page, 500),
+      (n) => answer(manifest(n === 1 ? [0] : [0, 6]))
+    );
+    expect(await wait(server.request)).toBe('ready');
+    expect(server.asked).toEqual(['page@0', 'app@0', 'page@200', 'app@200']);
+    // The not-found page, its shared header's component having thrown, whatever it hydrates: never the page.
+    const notFound = preview(
+      () => answer(`${page}<section class="so-not-found">`, 500),
+      () => answer(manifest([0, 6]))
+    );
+    expect(await wait(notFound.request, 0)).toBe('The preview could not serve /about/: HTTP 500');
+    expect(notFound.asked).toEqual(['page@0']);
+  });
+
+  it('takes a page that names no manifest or no nodes (a project hook’s own) as served at once', async () => {
+    for (const html of ['<h1>Maintenance</h1>', 'hydrate({ node_ids: [0, 6] });', `import(${JSON.stringify(APP)});`]) {
+      const server = preview(
+        () => answer(html),
+        () => answer(manifest([]))
+      );
+      expect(await wait(server.request, 0)).toBe('ready');
+      expect(server.asked).toEqual(['page@0']);
+    }
+  });
+
+  it('says when the page is first served, once, before its manifest is asked for, and never for an error', async () => {
+    const server = preview(
+      (n) => (n === 1 ? answer('Internal Server Error', 500) : answer(hydrating(n === 2 ? [0, 6] : [0, 5]))),
+      () => answer(manifest([0, 5]))
+    );
+    expect(await wait(server.request, 20_000, { rendered: () => server.note('rendered') })).toBe('ready');
+    expect(server.asked).toEqual([
+      'page@0',
+      'page@200',
+      'rendered@200',
+      ...[200, 250, 300, 350, 400, 450, 500].map((at) => `app@${at}`),
+      'page@700',
+      'app@700'
+    ]);
+    const failing = preview(
+      () => answer('<title>Error 500</title>'),
+      () => answer(manifest([]))
+    );
+    const never = vi.fn();
+    expect(await wait(failing.request, 0, { rendered: never })).toBe('The preview could not serve /about/: Preview error page');
+    expect(never).not.toHaveBeenCalled();
+    // A mark that fails changes nothing about the wait.
+    const served = preview(
+      () => answer('<h1>Home</h1>'),
+      () => answer(manifest([]))
+    );
+    const broken = () => {
+      throw new Error('The port is closed');
+    };
+    expect(await wait(served.request, 0, { rendered: broken })).toBe('ready');
+  });
+});
+
 describe('a page whose code component threw while it rendered (#1526)', () => {
   it('is served: the page is there, with the component’s note in its place', async () => {
     const page =
@@ -217,23 +289,6 @@ describe('a page whose code component threw while it rendered (#1526)', () => {
     const request = vi.fn().mockResolvedValue(new Response(page, { status: 500 }));
     await waitForPreviewPage('http://127.0.0.1:12345', '/', request, 0);
     expect(request).toHaveBeenCalledTimes(1);
-  });
-
-  it('is rendered again, as before, while the browser’s manifest has not caught up with it', async () => {
-    const page =
-      '<script>const app = await import("/@fs/site/.svelte-kit/generated/dev/client/app.js"); hydrate({ node_ids: [0, 6] });</script><div data-so-render-error="x">x</div>';
-    let apps = 0;
-    const request = vi.fn(async (url: URL) =>
-      url.pathname.endsWith('/app.js')
-        ? new Response(
-            ++apps === 1
-              ? 'export const nodes = [() => import("./nodes/0.js")];'
-              : 'export const nodes = [() => import("./nodes/0.js"), () => import("./nodes/6.js")];'
-          )
-        : new Response(page, { status: 500 })
-    );
-    await waitForPreviewPage('http://127.0.0.1:12345', '/', request as unknown as typeof fetch);
-    expect(request.mock.calls.map(([url]) => (url.pathname.endsWith('/app.js') ? 'app' : 'page'))).toEqual(['page', 'app', 'page', 'app']);
   });
 
   it('is not the site’s error page, nor any other server error', async () => {

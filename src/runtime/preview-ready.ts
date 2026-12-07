@@ -130,18 +130,26 @@ export async function waitForPreviewPage(
       if ((response.ok || renderError) && !errorPage) {
         if (!served) {
           served = true;
-          rendered?.();
+          try {
+            rendered?.();
+          } catch {
+            /* a mark never changes what the wait finds */
+          }
         }
         const nodes = clientNodes(html, url);
         if (!nodes) return;
-        // A page served whole waits on the manifest alone for a while (CLIENT_NODES_POLL), never so long that the page
-        // cannot be rendered again before the deadline. One with a component's note in it is rendered again each time.
+        // A page served whole waits on the manifest alone for a while (CLIENT_NODES_POLL), each check begun by `until`,
+        // which leaves the page the usual pause to be asked again before the deadline. One with a component's note in it
+        // is rendered again each time, as before.
         const until = response.ok ? Math.min(Date.now() + CLIENT_NODES_POLL.windowMs, deadline - RETRY_MS) : -Infinity;
-        for (;;) {
-          if (await clientNodesReady(nodes, request)) return;
-          if (Date.now() >= until) break;
+        let ready = await clientNodesReady(nodes, request);
+        while (!ready && Date.now() + CLIENT_NODES_POLL.intervalMs <= until) {
           await new Promise((resolve) => setTimeout(resolve, CLIENT_NODES_POLL.intervalMs));
+          // A pause that ran long (a busy process, the clock set forward) starts no check past `until`.
+          if (Date.now() > until) break;
+          ready = await clientNodesReady(nodes, request);
         }
+        if (ready) return;
         last = 'Browser routes are still updating';
       } else last = errorPage ? 'Preview error page' : `HTTP ${response.status}`;
     } catch (error) {
