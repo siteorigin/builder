@@ -1133,7 +1133,12 @@ export function PostImportReviewModal({
           // A website's own files (#4562): its stylesheets' ZIP file, and the fonts and pictures they use.
           <section className="import-review-group" aria-labelledby="post-import-site-files" data-testid="post-import-site-files">
             <ReviewHeading id="post-import-site-files">
-              {siteFailed.length > 0 && <TriangleAlert className="import-review-warn" aria-hidden="true" />} The site’s own files
+              {siteFailed.length > 0 && (
+                <>
+                  <TriangleAlert className="import-review-warn" aria-hidden="true" />{' '}
+                </>
+              )}
+              The site’s own files
             </ReviewHeading>
             {siteAdded.length > 0 && <p className="import-result-steps">Added to Assets: {siteAdded.join(', ')}.</p>}
             {siteFailed.length > 0 && (

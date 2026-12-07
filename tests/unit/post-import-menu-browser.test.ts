@@ -481,6 +481,33 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
       expect(await view()).toMatchObject({ modal: 'post-import', pageId: before });
     });
 
+    it('stays after a website’s import, saying which of its own files came into Assets, which couldn’t, and what was left out (#4562)', async () => {
+      const left = ['1 script (js/app.js): pages are imported without their scripts.'];
+      await mount(withBread(), preview(false, { kind: 'static-site', source: 'bakery', skipped: left }), {
+        ok: true,
+        imported: 0,
+        importedPages: 1,
+        pages: brought().pages,
+        siteFiles: { added: ['Website stylesheets', 'band'], failed: [{ file: 'fonts/broken.woff2', reason: 'it is not a font file.' }] }
+      });
+      await importing();
+      const files = page.getByTestId('post-import-site-files');
+      await files.waitFor();
+      expect((await files.innerText()).replace(/\s+/g, ' ').trim()).toBe(
+        'The site’s own files Added to Assets: Website stylesheets, band. fonts/broken.woff2 It is not a font file.'
+      );
+      expect((await page.getByTestId('post-import-site-left').innerText()).replace(/\s+/g, ' ')).toBe(`Not imported ${left[0]}`);
+      expect(await toasts()).toEqual([]);
+    });
+
+    it('stays after a website’s import that left something out, with nothing else to show (#4562)', async () => {
+      const left = ['menu.docx: the import doesn’t bring .docx files.'];
+      await mount(withBread(), preview(false, { kind: 'static-site', source: 'bakery', skipped: left }), { ok: true, imported: 0 });
+      await importing();
+      await page.getByTestId('post-import-site-left').waitFor();
+      expect(await page.getByTestId('post-import-site-files').count()).toBe(0);
+    });
+
     it('keeps the notice, and no dialog, for an import with nowhere to go next', async () => {
       await mount(withBread(), preview(false), { ok: true, imported: 1, pages: [], pictureIssues: [], redirects: 0 });
       await importing();
