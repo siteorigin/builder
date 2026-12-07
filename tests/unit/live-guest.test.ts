@@ -1699,6 +1699,8 @@ describe('pointers (#4645)', () => {
       { type: 'cursor:update', cursor: null },
       { type: 'cursor:update', cursor: null }
     ]);
+  });
+});
 
 describe('keepalive (#4649)', () => {
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));

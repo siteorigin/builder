@@ -2781,6 +2781,8 @@ describe('collaborators’ pointers in the editor (#4645)', () => {
     // Away from the relay nothing is kept to send later: the next move says where it is.
     socket.drop(1006);
     expect(h.manager.setCursor(run, cursor)).toBe(false);
+  });
+});
 
 describe('keepalive (#4649)', () => {
   const PONG = JSON.parse(KEEPALIVE_PONG) as FrameOf<'relay-to-host'>;
