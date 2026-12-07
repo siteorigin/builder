@@ -496,6 +496,19 @@ describe('writing several files together (#4571)', () => {
     ).rejects.toMatchObject({ name: 'WriteRefused', reason: 'same-file', path: pkg });
     expect(readFileSync(pkg, 'utf8')).toBe('pkg');
     expect(leftovers(dir)).toEqual([]);
+    // Two paths to one file through a linked folder, and the third of a batch.
+    mkdirSync(join(dir, 'real'));
+    writeFileSync(join(dir, 'real', 'page.json'), 'page');
+    symlinkSync(join(dir, 'real'), join(dir, 'alias'));
+    await expect(
+      stageWrites([
+        { path: join(dir, 'other.json'), data: 'other' },
+        { path: join(dir, 'real', 'page.json'), data: 'one' },
+        { path: join(dir, 'alias', 'page.json'), data: 'two' }
+      ])
+    ).rejects.toMatchObject({ reason: 'same-file', path: join(dir, 'alias', 'page.json') });
+    expect(readFileSync(join(dir, 'real', 'page.json'), 'utf8')).toBe('page');
+    expect(leftovers(join(dir, 'real'))).toEqual([]);
   });
 });
 
@@ -515,6 +528,12 @@ describe('the project’s own folder (#4571)', () => {
     expect(await journal.replace()).toBe(true);
     await syncStaged([journal]);
     expect(await atomicWrite(join(store, 'state.json'), 'state')).toBe(true);
+    // Whatever its case, as a case-insensitive disk finds it.
+    const shouted = join(folder(), '.SITEORIGIN');
+    mkdirSync(shouted);
+    symlinkSync(join(outside, 'other.json'), join(shouted, 'cache.json'));
+    expect(await atomicWrite(join(shouted, 'cache.json'), 'cache')).toBe(true);
+    expect(lstatSync(join(shouted, 'cache.json')).isFile()).toBe(true);
     expect(readFileSync(join(outside, 'other.json'), 'utf8')).toBe('someone else’s');
     for (const [name, text] of [
       ['sync-status.json', 'status'],
@@ -526,7 +545,7 @@ describe('the project’s own folder (#4571)', () => {
     }
     // The folder flushed for one written there is its own, never one a link there led to.
     symlinkSync(join(outside, 'other.json'), join(store, 'thumbs.json'));
-    expect(await landingDir(join(store, 'thumbs.json'))).toBe(store);
+    expect(await landingDir(join(store, 'thumbs.json'), project)).toBe(store);
   });
 
   it.skipIf(!posix)('flushes the folder a link elsewhere leads to, for what was written through it', async () => {
@@ -534,9 +553,16 @@ describe('the project’s own folder (#4571)', () => {
     mkdirSync(join(dir, 'real'));
     writeFileSync(join(dir, 'real', 'page.json'), '');
     symlinkSync(join(dir, 'real', 'page.json'), join(dir, 'page.json'));
-    expect(await landingDir(join(dir, 'page.json'))).toBe(join(dir, 'real'));
-    expect(await landingDir(join(dir, 'real', 'page.json'))).toBe(join(dir, 'real'));
-    expect(await landingDir(join(dir, 'missing.json'))).toBe(dir);
+    expect(await landingDir(join(dir, 'page.json'), dir)).toBe(join(dir, 'real'));
+    expect(await landingDir(join(dir, 'real', 'page.json'), dir)).toBe(join(dir, 'real'));
+    expect(await landingDir(join(dir, 'missing.json'), dir)).toBe(dir);
+    // A link to nowhere, and one that leads out of the project, which no write went through: the link's own folder.
+    symlinkSync(join(dir, 'gone.json'), join(dir, 'nowhere.json'));
+    expect(await landingDir(join(dir, 'nowhere.json'), dir)).toBe(dir);
+    const outside = folder();
+    writeFileSync(join(outside, 'theirs.json'), '');
+    symlinkSync(join(outside, 'theirs.json'), join(dir, 'out.json'));
+    expect(await landingDir(join(dir, 'out.json'), dir)).toBe(dir);
   });
 });
 

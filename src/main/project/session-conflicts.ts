@@ -1710,7 +1710,7 @@ export async function syncFoldersOf(session: ConflictsHost, paths: string[]) {
     const abs = safeJoin(session.dir, p);
     for (let d = dirname(abs); d.startsWith(session.dir) && !dirs.has(d); d = dirname(d)) dirs.add(d);
     // A link written through put its file in the folder of the file it leads to: that folder took the rename.
-    dirs.add(await landingDir(abs));
+    dirs.add(await landingDir(abs, session.dir));
   }
   for (const dir of dirs) if (existsSync(dir)) await syncDir(dir);
 }

@@ -422,7 +422,7 @@ const APP_FOLDER = '.siteorigin';
  * asks (see atomicWrite), whatever is there replaced as it is. They are read only when they are files of their own,
  * never through a link, and a link one came with could otherwise lead the app's writes anywhere.
  */
-const inAppFolder = (path: string) => path.split(sep).some((part) => part.toLowerCase() === APP_FOLDER);
+const inAppFolder = (path: string) => path.split(/[\\/]/).some((part) => part.toLowerCase() === APP_FOLDER);
 
 /**
  * Look at what a write to `path` would replace, refusing (WriteRefused) anything it must leave as it is: a link that
@@ -599,8 +599,6 @@ export interface StagedWrite {
   readonly path: string;
   /** The folder the file goes into: the path's own, or that of the file a link at the path leads to (see atomicWrite). */
   readonly dir: string;
-  /** Where the file goes: the path, or the file a link at the path leads to. */
-  readonly real: string;
   /**
    * Rename into place once `beforeReplace` agrees (see atomicWrite), asking it again before each retry of a rename
    * refused for a moment; says whether it was replaced.
@@ -629,10 +627,9 @@ export async function stageWrite(path: string, data: string | Buffer, opts: { mo
     throw e;
   }
   let state: 'staged' | 'replaced' | 'gone' = 'staged';
-  return {
+  const write: StagedWrite = {
     path,
     dir,
-    real,
     get replaced() {
       return state === 'replaced';
     },
@@ -663,7 +660,13 @@ export async function stageWrite(path: string, data: string | Buffer, opts: { mo
       await fs.rm(tmp, { force: true }).catch(() => undefined);
     }
   };
+  // The file it replaces, by identity when there is one (a folder link can give one file two paths), else where it goes.
+  fileOf.set(write, target?.st ? `${target.st.dev}:${target.st.ino}` : resolve(real));
+  return write;
 }
+
+/** Which file each staged write replaces (stageWrite), to tell two that lead to one file apart. */
+const fileOf = new WeakMap<StagedWrite, string>();
 
 /** How many files are written or flushed at once: enough to overlap their flushes, few enough to keep handles free. */
 const AT_ONCE = 16;
@@ -696,10 +699,11 @@ export async function stageWrites(files: ReadonlyArray<{ path: string; data: str
       staged[i] = await stageWrite(f.path, f.data);
     });
     // Two that lead to one file (a link to another of them) would leave it holding whichever went last.
-    const reals = new Set<string>();
+    const seen = new Set<string>();
     for (const s of staged) {
-      if (reals.has(s.real)) throw new WriteRefused(s.path, 'same-file');
-      reals.add(s.real);
+      const file = fileOf.get(s)!;
+      if (seen.has(file)) throw new WriteRefused(s.path, 'same-file');
+      seen.add(file);
     }
   } catch (e) {
     await Promise.all(staged.map((s) => s?.discard()));
@@ -747,12 +751,15 @@ export async function syncStaged(staged: Iterable<StagedWrite>): Promise<void> {
 
 /**
  * The folder a write to `abs` (atomicWrite) puts its new file in: the path's own, or, for a link it writes through,
- * that of the file the link leads to. For flushing what an earlier write may have left unflushed.
+ * that of the file the link leads to, when that is in `root` (a write through a link that leads out of the project is
+ * refused, safeJoin, so none landed anywhere else). For flushing what an earlier write may have left unflushed.
  */
-export async function landingDir(abs: string): Promise<string> {
+export async function landingDir(abs: string, root: string): Promise<string> {
   const st = await fs.lstat(abs).catch(() => null);
   if (!st?.isSymbolicLink() || inAppFolder(abs)) return dirname(abs);
-  return dirname(await fs.realpath(abs).catch(() => abs));
+  const [real, top] = await Promise.all([fs.realpath(abs).catch(() => null), fs.realpath(root).catch(() => null)]);
+  if (!real || !top || !(real === top || real.startsWith(top + sep))) return dirname(abs);
+  return dirname(real);
 }
 
 /** Remove a file and flush its folder, so the removal is on disk before anything that depends on it. */

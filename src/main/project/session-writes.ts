@@ -619,10 +619,16 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
   } catch (e) {
     // Turned away by its guard before its journal took its place: nothing of it reached the project.
     if (e instanceof GuardRefusal) throw e;
-    // Stopped by a file saved outside the app before anything was replaced: nothing of this change is on disk, so
-    // its journal goes and the project carries on (an AI request's own recovery marker is left to its rollback). An
-    // edit saved into a run's checkpoint left the run's marker as it was, so that goes on too.
-    if (journaled && installed === 0 && (!session.activeRun || !!runMarker || !!opts.checkpointRun) && e instanceof DiskConflictError) {
+    // Stopped by a file saved outside the app, or one it may not replace (WriteRefused: read-only, say), before
+    // anything was replaced: nothing of this change is on disk, so its journal goes and the project carries on (an AI
+    // request's own recovery marker is left to its rollback); reopening would only be refused the same way. An edit
+    // saved into a run's checkpoint left the run's marker as it was, so that goes on too.
+    if (
+      journaled &&
+      installed === 0 &&
+      (!session.activeRun || !!runMarker || !!opts.checkpointRun) &&
+      (e instanceof DiskConflictError || e instanceof WriteRefused)
+    ) {
       const cleared = await removeDurable(session.local('journal.json')).then(
         () => true,
         () => false
@@ -1292,7 +1298,8 @@ export async function publishGeneratedNow(
         // while its rename waited to be tried again: what is in the way is someone else's, never a reason to stop.
         if (initial || !(e instanceof RenameConflict || e instanceof WriteRefused || ['ENOTDIR', 'EEXIST'].includes(codeOf(e)))) throw e;
         theirs = true;
-        if (e instanceof RenameConflict) raced = true;
+        // Found only now, after the pages this publication serves were planned: owed to the next, as a race is.
+        if (e instanceof RenameConflict || e instanceof WriteRefused) raced = true;
         if (e instanceof WriteRefused) refused = e.message;
       }
       if (written) {
@@ -1405,7 +1412,7 @@ export async function publishGeneratedNow(
     await Promise.all(
       Object.keys(inflight).map(async (path) => {
         try {
-          return [await landingDir(safeJoin(session.dir, path))];
+          return [await landingDir(safeJoin(session.dir, path), session.dir)];
         } catch {
           return [];
         }
@@ -1537,7 +1544,8 @@ export async function writeManifest(session: WritesHost, files: Record<string, s
       return;
     }
   }
-  await atomicWrite(path, text);
+  // The app's own record: a link in its place is replaced by the manifest, never written through (#4571).
+  await atomicWrite(path, text, { replaceEntry: true });
 }
 
 /** Restore a generated file from the managed documents, discarding the external edit. */
