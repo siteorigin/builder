@@ -1861,25 +1861,36 @@ export function Canvas() {
     post('scrollTo', shownRevision.current >= showMoved.revision ? { desc } : { desc, revision: showMoved.revision });
   }, [showMoved]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // What an Undo or Redo changed on the page shown is brought into view, unless some of it shows already (#4060): the
-  // page waits for the step's revision, and leaves the selection where the author has it. Asked once, of the page as
-  // the step left it: one that has moved on since (another change, another page) is not asked.
+  // What an Undo or Redo changed on the page shown is brought into view, unless the first of it that shows is in sight
+  // already (#4060): the page waits for the step's revision, and leaves the selection where the author has it. Asked
+  // once, of the page as the step left it, when the frame is ready there (a page still loading is asked once it is);
+  // one that has moved on since (another change, another page, Preview) or waited too long is not asked.
   useEffect(() => {
     if (!showChange) return;
-    setState({ showChange: null });
     const s = getState();
-    if (!ready || s.mode !== 'edit' || s.snapshot?.workspaceKey !== showChange.workspaceKey || s.snapshot.revision !== showChange.revision)
-      return;
-    if (!pageInSight(s, showChange.pageId) || componentPreviewShown(s) || !view?.route || !samePath(view.route, frameAt.current)) return;
+    const stale =
+      s.mode !== 'edit' ||
+      s.snapshot?.workspaceKey !== showChange.workspaceKey ||
+      s.snapshot.revision !== showChange.revision ||
+      !pageInSight(s, showChange.pageId) ||
+      componentPreviewShown(s) ||
+      Date.now() - showChange.asked > HISTORY_CHANGE_MS;
+    if (stale) return void setState({ showChange: null });
+    if (!ready || !view?.route || !samePath(view.route, frameAt.current)) return;
+    setState({ showChange: null });
     const descs = showChange.refs.map((ref) => descFor(ref)).filter((d): d is BridgeDesc => !!d);
     if (!descs.length) return;
-    // With the selection as the editor has it: one the step let go of may reach the page just after this.
-    const selected = descFor(s.selection);
-    post(
-      'showChange',
-      shownRevision.current >= showChange.revision ? { descs, selected } : { descs, selected, revision: showChange.revision }
-    );
-  }, [showChange]); // eslint-disable-line react-hooks/exhaustive-deps
+    post('showChange', {
+      descs,
+      // With the selection as the editor has it: one the step let go of may reach the page just after this.
+      selected: descFor(s.selection),
+      // The step's own revision, which a page past it has moved on from; waited for only when the page is known not to
+      // have it yet (a page just loaded shows the editor's revision before its bridge hears of any).
+      revision: showChange.revision,
+      wait: shownRevision.current < showChange.revision,
+      asked: showChange.asked
+    });
+  }, [showChange, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * The list item open in the inspector, revealed on the page while it is edited (see lib/reveal): only while
@@ -4906,6 +4917,8 @@ const OUTLINE_FADE_MS = 150;
 const KEPT_HOLD_MS = 2000;
 /** How long the page shown must stay as it is before it is pictured for the project's next opening (#1766). */
 const KEPT_REPORT_MS = 1200;
+/** How long after an Undo or Redo was sent its change may still be brought into view, as a page still loading arrives. */
+const HISTORY_CHANGE_MS = 10_000;
 
 /** How far down the pasteboard starts under a collection layout's band (8px above it, 42px high), in screen pixels. */
 const TEMPLATE_BAND_ROOM = 50;

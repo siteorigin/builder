@@ -244,13 +244,19 @@ describe.skipIf(!browserInstalled)('showing the section the editor asks for once
       await settle();
       expect(await inView('hero')).toBe(false);
     };
+    /** The editor's request for the step at `revision`, which the page does not have yet. */
+    const askAhead = (descs: unknown[], extra: Record<string, unknown> = {}) =>
+      send('showChange', { descs, revision, wait: true, ...extra });
 
     it('shows a section changed above the frame once the page has the step, with another still selected', async () => {
       await atContact();
+      const before = await scrollY();
       revision += 1;
-      await send('showChange', { descs: [sel('hero')], revision });
+      await askAhead([sel('hero')]);
       // The pointer resting on the page reports what it is over meanwhile: the selection is the same, and the wait goes on.
       await send('track', { selected: sel('contact'), hovered: sel('faq') });
+      await page.waitForTimeout(300);
+      expect(await scrollY()).toBe(before);
       await inFrame(`win.applyRevision(${revision});`);
       await scrolled();
       expect(await inView('hero')).toBe(true);
@@ -266,12 +272,48 @@ describe.skipIf(!browserInstalled)('showing the section the editor asks for once
       expect(await scrollY()).toBe(before);
     });
 
-    it('leaves the page where it is when one of the changes shows', async () => {
+    it('judges by the first change that shows', async () => {
       await atContact();
       const before = await scrollY();
-      await send('showChange', { descs: [sel('hero'), sel('contact')] });
+      // The first in sight: the page stays, whatever comes after it.
+      await send('showChange', { descs: [sel('gone'), sel('contact'), sel('hero')] });
       await scrolled();
       expect(await scrollY()).toBe(before);
+      // The first out of sight: it is shown, though a later one is in sight.
+      await send('showChange', { descs: [sel('hero'), sel('contact')] });
+      await scrolled();
+      expect(await inView('hero')).toBe(true);
+    });
+
+    it('takes a section taller than the frame as in sight while it fills half of it', async () => {
+      await grow('team', 1050);
+      // The team section runs from 900px to 2400px: 400px of it fills the frame's lower part.
+      await inFrame(`win.scrollTo({ top: 700, behavior: 'instant' });`);
+      await settle();
+      await send('showChange', { descs: [sel('team')] });
+      await scrolled();
+      expect(await scrollY()).toBe(700);
+      // 200px of it: shown from its top.
+      await inFrame(`win.scrollTo({ top: 500, behavior: 'instant' });`);
+      await settle();
+      await send('showChange', { descs: [sel('team')] });
+      await scrolled();
+      expect(await inFrame<number>(`return Math.round(doc.getElementById('team').getBoundingClientRect().top);`)).toBe(0);
+    });
+
+    it('brings a change on a slide scrolled aside into view', async () => {
+      await inFrame(`
+        const track = doc.createElement('div');
+        track.id = 'track';
+        track.style.cssText = 'overflow-x:auto;white-space:nowrap;width:900px';
+        track.innerHTML = ['one', 'two', 'three']
+          .map((n) => '<section data-so-ctx="page:p" data-so-node="' + n + '" style="display:inline-block;width:900px;height:200px">' + n + '</section>')
+          .join('');
+        doc.getElementById('main').prepend(track);`);
+      await settle();
+      await send('showChange', { descs: [sel('three')] });
+      await scrolled();
+      expect(await inFrame<number>(`return doc.getElementById('track').scrollLeft;`)).toBeGreaterThan(0);
     });
 
     it('shows the first change the page shows, past one it does not', async () => {
@@ -281,36 +323,56 @@ describe.skipIf(!browserInstalled)('showing the section the editor asks for once
       expect(await inView('faq')).toBe(true);
     });
 
-    it('lets the author selecting something else end the wait', async () => {
-      await atContact();
-      const before = await scrollY();
-      revision += 1;
-      await send('showChange', { descs: [sel('hero')], revision });
-      await send('track', { selected: sel('faq'), hovered: null });
-      await inFrame(`win.applyRevision(${revision});`);
-      await scrolled();
-      expect(await scrollY()).toBe(before);
+    it('lets the author selecting something else, or nothing, end the wait', async () => {
+      for (const other of [sel('faq'), null]) {
+        await atContact();
+        const before = await scrollY();
+        revision += 1;
+        await askAhead([sel('hero')]);
+        await send('track', { selected: other, hovered: null });
+        await inFrame(`win.applyRevision(${revision});`);
+        await scrolled();
+        expect(await scrollY()).toBe(before);
+      }
     });
 
     it('goes on when the selection the step let go of reaches the page after the request', async () => {
       await atContact();
       revision += 1;
-      await send('showChange', { descs: [sel('hero')], selected: null, revision });
+      await askAhead([sel('hero')], { selected: null });
       await send('track', { selected: null, hovered: null });
       await inFrame(`win.applyRevision(${revision});`);
       await scrolled();
       expect(await inView('hero')).toBe(true);
     });
 
-    it('lets go of a change the page has moved past before showing it', async () => {
+    it('lets go of a change the page has moved past, before or as it is asked', async () => {
       await atContact();
       const before = await scrollY();
       revision += 1;
-      await send('showChange', { descs: [sel('hero')], revision });
+      await askAhead([sel('hero')]);
       revision += 1;
       await inFrame(`win.applyRevision(${revision});`);
       await scrolled();
       expect(await scrollY()).toBe(before);
+      // Asked about the step before the one the page already has.
+      await send('showChange', { descs: [sel('hero')], revision: revision - 1 });
+      await scrolled();
+      expect(await scrollY()).toBe(before);
+    });
+
+    it('leaves the page where the author scrolled it after the step was asked for and before the request came', async () => {
+      await atContact();
+      const asked = await inFrame<number>(`return win.Date.now();`);
+      await inFrame(`win.dispatchEvent(new win.WheelEvent('wheel', { deltaY: 100 })); win.scrollTo({ top: 1500, behavior: 'instant' });`);
+      await settle();
+      await send('showChange', { descs: [sel('hero')], asked: asked - 1 });
+      await scrolled();
+      expect(await scrollY()).toBe(1500);
+      // Asked for after the author's scroll: shown.
+      await send('showChange', { descs: [sel('hero')], asked: await inFrame<number>(`return win.Date.now();`) });
+      await scrolled();
+      expect(await inView('hero')).toBe(true);
     });
   });
 });

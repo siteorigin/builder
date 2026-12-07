@@ -60,10 +60,17 @@ describe('what an Undo or Redo changed on the page shown', () => {
     expect(changed({ page: before }, { page: after })).toEqual([on('hero')]);
   });
 
-  it('reads a node’s fields in any order', () => {
+  it('reads a node’s fields in any order, and the items of its lists in theirs', () => {
     const before = tree(['a'], [{ id: 'a', kind: 'element', tag: 'div', children: [], styles: { base: { color: 'red', gap: '1rem' } } }]);
     const after = tree(['a'], [{ styles: { base: { gap: '1rem', color: 'red' } }, children: [], tag: 'div', kind: 'element', id: 'a' }]);
     expect(changed({ page: before }, { page: after })).toEqual([]);
+    const cards = (order: string[]): Node => ({
+      id: 'grid',
+      kind: 'instance',
+      definitionId: 'foundation.features.grid',
+      props: { items: order.map((id) => ({ id })) }
+    });
+    expect(changed({ page: tree(['grid'], [cards(['x', 'y'])]) }, { page: tree(['grid'], [cards(['y', 'x'])]) })).toEqual([on('grid')]);
   });
 
   it('names a section brought back, and not the sections it pushed down', () => {
@@ -76,13 +83,17 @@ describe('what an Undo or Redo changed on the page shown', () => {
     expect(changed({ page: before }, { page: after })).toEqual([on('w')]);
   });
 
-  it('names only the section moved past others, either way', () => {
+  it('names only the section moved past others, either way, and an element moved within its container', () => {
     expect(changed({ page: page() }, { page: page(['b', 'c', 'a', 'd']) })).toEqual([on('a')]);
     expect(changed({ page: page() }, { page: page(['d', 'a', 'b', 'c']) })).toEqual([on('d')]);
+    const items = (order: string[]) => tree(['list'], [el('list', order), ...['i', 'j', 'k', 'l'].map((id) => text(id, id))]);
+    expect(changed({ page: items(['i', 'j', 'k', 'l']) }, { page: items(['j', 'k', 'l', 'i']) })).toEqual([on('i')]);
   });
 
-  it('names one of two sections swapped', () => {
-    expect(changed({ page: page() }, { page: page(['a', 'c', 'b', 'd']) })).toEqual([on('b')]);
+  it('names both of two sections that changed places, as either may be the one moved', () => {
+    // Moved down one place, and that taken back: the step cannot tell which of the two the author moved.
+    expect(changed({ page: page(['a', 'c', 'b', 'd']) }, { page: page() })).toEqual([on('b'), on('c')]);
+    expect(changed({ page: page() }, { page: page(['a', 'c', 'b', 'd']) })).toEqual([on('c'), on('b')]);
   });
 
   it('names an element moved into another container, and not the containers', () => {
@@ -93,11 +104,28 @@ describe('what an Undo or Redo changed on the page shown', () => {
   it('names the container an element was taken from', () => {
     const after = [el('a'), el('b', ['t']), text('t', 'Text'), el('c'), el('d')];
     expect(changed({ page: page() }, { page: page(undefined, after) })).toEqual([on('b')]);
+    // Two levels down: the container it was in, not the section that holds that.
+    const deep = (kids: string[]) => tree(['s'], [el('s', ['box']), el('box', kids), text('x', 'x'), text('y', 'y')]);
+    expect(changed({ page: deep(['x', 'y']) }, { page: deep(['y']) })).toEqual([on('box')]);
+  });
+
+  it('names what a wrapper’s Undo put back, not the container it went back into', () => {
+    const wrapped = tree(['s'], [el('s', ['w']), el('w', ['x', 'y']), text('x', 'x'), text('y', 'y')]);
+    const unwrapped = tree(['s'], [el('s', ['x', 'y']), text('x', 'x'), text('y', 'y')]);
+    expect(changed({ page: wrapped }, { page: unwrapped })).toEqual([on('x'), on('y')]);
+  });
+
+  it('names what the step changed before what stands for what it took away', () => {
+    const before = tree(['a', 'b', 'promo', 'c'], [el('a', ['h']), text('h', 'Old'), el('b'), el('promo'), el('c')]);
+    const after = tree(['a', 'b', 'c'], [el('a', ['h']), text('h', 'New'), el('b'), el('c')]);
+    expect(changed({ page: before }, { page: after })).toEqual([on('h'), on('c')]);
   });
 
   it('names the section after one taken away, or the one before the last', () => {
     expect(changed({ page: page() }, { page: page(['a', 'c', 'd']) })).toEqual([on('c')]);
     expect(changed({ page: page() }, { page: page(['a', 'b', 'c']) })).toEqual([on('c')]);
+    // The section after it went too: the next one still there.
+    expect(changed({ page: page() }, { page: page(['a', 'd']) })).toEqual([on('d')]);
     expect(changed({ page: page(['a']) }, { page: tree([], []) })).toEqual([]);
   });
 
@@ -144,6 +172,13 @@ describe('what an Undo or Redo changed on the page shown', () => {
     expect(changed({ page: page() }, { page: page(undefined, after) }, [])).toEqual([]);
   });
 
+  it('names the shared footer a page shows again', () => {
+    const footer = tree(['foot'], [el('foot', ['note']), text('note', '© Studio')]);
+    expect(changed({ page: page(), footer, showFooter: false }, { page: page(), footer }, ['siteorigin/pages/p.json'])).toEqual([
+      inShell('footer', 'foot')
+    ]);
+  });
+
   it('leaves out the shared footer of a page that does not show it', () => {
     const footer = (note: string) => tree(['note'], [text('note', note)]);
     expect(
@@ -161,8 +196,6 @@ describe('what an Undo or Redo changed on the page shown', () => {
       ids,
       ids.map((id) => el(id, [], { anchor: id }))
     );
-    const refs = changed({ page: before }, { page: after });
-    expect(refs).toHaveLength(20);
-    expect(refs[0]).toEqual(on('s0'));
+    expect(changed({ page: before }, { page: after })).toEqual(ids.slice(0, 20).map(on));
   });
 });

@@ -143,6 +143,12 @@ async function undo() {
   projectHistory('undo');
   await settle();
 }
+/** Press Undo and wait until the editor shows the step, its reply held by `replyGate`. */
+async function stepShown() {
+  const at = session.revision;
+  projectHistory('undo');
+  await vi.waitFor(() => expect(getState().snapshot?.revision).toBe(at + 1), { timeout: 5000, interval: 5 });
+}
 async function redo() {
   projectHistory('redo');
   await settle();
@@ -157,7 +163,13 @@ describe('an Undo or Redo of a change on the page shown', () => {
     setState({ selection: ref(last), showChange: null });
     await undo();
     expect(heading(top)).toBe(was);
-    expect(getState().showChange).toEqual({ workspaceKey: opening, pageId: homeId(), revision: session.revision, refs: [ref(top)] });
+    expect(getState().showChange).toEqual({
+      workspaceKey: opening,
+      pageId: homeId(),
+      revision: session.revision,
+      refs: [ref(top)],
+      asked: expect.any(Number)
+    });
     expect(getState().selection).toEqual(ref(last));
     // The page shows the change itself: no notice says so.
     expect(getState().toasts).toEqual([]);
@@ -165,7 +177,13 @@ describe('an Undo or Redo of a change on the page shown', () => {
     setState({ showChange: null });
     await redo();
     expect(heading(top)).toBe('Reworded');
-    expect(getState().showChange).toEqual({ workspaceKey: opening, pageId: homeId(), revision: session.revision, refs: [ref(top)] });
+    expect(getState().showChange).toEqual({
+      workspaceKey: opening,
+      pageId: homeId(),
+      revision: session.revision,
+      refs: [ref(top)],
+      asked: expect.any(Number)
+    });
     expect(getState().selection).toEqual(ref(last));
   });
 
@@ -174,8 +192,7 @@ describe('an Undo or Redo of a change on the page shown', () => {
     await reword(top, 'Reworded');
     let reply!: () => void;
     replyGate = new Promise<void>((r) => (reply = r));
-    projectHistory('undo');
-    await vi.waitFor(() => expect(getState().snapshot?.revision).toBe(session.revision), { timeout: 5000, interval: 5 });
+    await stepShown();
     expect(getState().showChange).toBeNull();
     reply();
     await settle();
@@ -193,12 +210,27 @@ describe('an Undo or Redo of a change on the page shown', () => {
 
   it('asks nothing once the author has picked something else while the step was on its way', async () => {
     const [top, second] = home().rootIds;
+    const last = home().rootIds.at(-1)!;
     await reword(top, 'Reworded');
+    setState({ selection: ref(last) });
     let reply!: () => void;
     replyGate = new Promise<void>((r) => (reply = r));
-    projectHistory('undo');
-    await vi.waitFor(() => expect(getState().snapshot?.revision).toBe(session.revision), { timeout: 5000, interval: 5 });
+    await stepShown();
     setState({ selection: ref(second) });
+    reply();
+    await settle();
+    expect(getState().showChange).toBeNull();
+  });
+
+  it('asks nothing once the author has let the selection go while the step was on its way', async () => {
+    const [top] = home().rootIds;
+    const last = home().rootIds.at(-1)!;
+    await reword(top, 'Reworded');
+    setState({ selection: ref(last) });
+    let reply!: () => void;
+    replyGate = new Promise<void>((r) => (reply = r));
+    await stepShown();
+    setState({ selection: null });
     reply();
     await settle();
     expect(getState().showChange).toBeNull();
@@ -223,15 +255,18 @@ describe('an Undo or Redo of a change on the page shown', () => {
     expect(getState().showChange).toBeNull();
   });
 
-  it('names the section after one a Redo takes away again', async () => {
+  it('names the section after one a Redo takes away again, letting go of it selected', async () => {
     const [, second, third] = home().rootIds;
     setState({ selection: ref(second) });
     await deleteSelection();
     await settle();
     await undo();
-    setState({ selection: null, showChange: null });
+    // The Undo selected what it brought back (#4199); the Redo takes it away again, and its selection with it.
+    expect(getState().selection).toEqual(ref(second));
+    setState({ showChange: null });
     await redo();
     expect(home().rootIds).not.toContain(second);
+    expect(getState().selection).toBeNull();
     expect(getState().showChange?.refs).toEqual([ref(third)]);
   });
 });

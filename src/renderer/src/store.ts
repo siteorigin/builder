@@ -722,9 +722,10 @@ export interface State {
   showMoved: { ref: ElementRef; revision: number; dir: -1 | 1 } | null;
   /**
    * The elements an Undo or Redo just changed on the page the canvas shows (#4060, lib/history-change), to be brought
-   * into view once the page has the step's `revision`, unless one of them shows already. Taken once by the canvas.
+   * into view once the page has the step's `revision`, unless the first that shows is in sight already. `asked` is
+   * when the step was sent (Date.now()): the author scrolling the page since keeps it where it is. Taken once by the canvas.
    */
-  showChange: { workspaceKey: string; pageId: string; revision: number; refs: ElementRef[] } | null;
+  showChange: { workspaceKey: string; pageId: string; revision: number; refs: ElementRef[]; asked: number } | null;
   /** Bumped when the personal component library changes (#372), so Insert lists it again. */
   libraryVersion: number;
   pendingSave: number;
@@ -2117,15 +2118,29 @@ async function noticeElsewhere(action: 'undo' | 'redo', r: ApplyResult, before: 
   return true;
 }
 
-/** The page the canvas showed, and what was selected, as an Undo or Redo was sent (showHistoryChange). */
+/** The page the canvas showed, what was selected, and when, as an Undo or Redo was sent (showHistoryChange). */
 interface SentFrom {
   pageId: string | null;
   selection: ElementRef | null;
+  layerSet: LayerSet | null;
+  slotTarget: SlotTarget | null;
+  /** Date.now(): the page's own scrolling since then has the last word (the bridge's showChange). */
+  at: number;
 }
 const placeSent = (): SentFrom => {
   const s = getState();
-  return { pageId: s.pageId, selection: s.selection };
+  return { pageId: s.pageId, selection: s.selection, layerSet: s.layerSet, slotTarget: s.slotTarget, at: Date.now() };
 };
+
+/**
+ * Whether the author has picked something else since `sent`: another element, layers or slot, or nothing in place of
+ * an element still there. One the step itself took away (its selection let go as the change showed) is no pick.
+ */
+function pickedSince(s: State, sent: SentFrom, state: ProjectState): boolean {
+  if (s.selection) return !sent.selection || refKey(s.selection) !== refKey(sent.selection);
+  if (sent.selection && refExists(state, sent.selection)) return true;
+  return (!!s.layerSet && s.layerSet !== sent.layerSet) || (!!s.slotTarget && s.slotTarget !== sent.slotTarget);
+}
 
 /**
  * Brings what an Undo or Redo changed on the page the canvas shows into view (#4060), as the step shows: on a long page
@@ -2144,11 +2159,9 @@ async function showHistoryChange(r: ApplyResult, before: ProjectSnapshot, sent: 
   const s = getState();
   const snap = s.snapshot;
   if (snap?.workspaceKey !== opening || snap.revision !== r.revision || s.mode !== 'edit') return;
-  if (s.pageId !== pageId || !pageInSight(s, pageId)) return;
-  // Let go by the step (what it changed went with it) is no pick of the author's.
-  if (s.selection && (!sent.selection || refKey(s.selection) !== refKey(sent.selection))) return;
+  if (s.pageId !== pageId || !pageInSight(s, pageId) || pickedSince(s, sent, snap.state)) return;
   const refs = historyChangeRefs(before.state, snap.state, pageId, r.changed);
-  if (refs.length) setState({ showChange: { workspaceKey: opening, pageId, revision: r.revision, refs } });
+  if (refs.length) setState({ showChange: { workspaceKey: opening, pageId, revision: r.revision, refs, asked: sent.at } });
 }
 
 /** The page the latest History notice offers to show, until it is shown. */

@@ -121,8 +121,9 @@ export const bridge = {
    * site's hot update mounts a moment after the editor has selected it (issue #509), or one just moved, whose new place
    * shows once the page has the change's revision (`after`, issue #902). { desc, show, until, after } until it shows,
    * `until` (performance.now()) passes, or the author, a newer request, another page or Preview takes over. For what an
-   * Undo or Redo changed (`showChange`, #4060) it is { descs, change: { selected }, until, after } instead: any of
-   * those elements, shown whatever is selected, until another selection than `change.selected` ends it.
+   * Undo or Redo changed (`showChange`, #4060) it is { descs, change: { selected, rev }, until, after } instead: the
+   * first of those elements that shows, whatever is selected, until another selection than `change.selected` or a
+   * revision past the step's own (`rev`) ends it.
    */
   pendingScroll: null,
   /**
