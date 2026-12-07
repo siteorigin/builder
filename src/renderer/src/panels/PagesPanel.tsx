@@ -28,6 +28,7 @@ import {
   X,
   Languages,
   Link2,
+  MapPin,
   Menu
 } from 'lucide-react';
 import { suggestRoute } from '@shared/routes';
@@ -79,6 +80,7 @@ import { pageLanguage } from '@shared/languages';
 import { translationsToReview } from '@shared/translation-review';
 import { openEditorDestination } from '../lib/open-destination';
 import { editHeaderMenu } from '../lib/edit-header-menu';
+import { openNotesByPage } from '../lib/notes';
 import { isDraftPage } from '@engine/published-state';
 import { layoutNote, offerKey, pageLayoutsOffered, parseOfferKey } from '../lib/theme-content';
 import { headerOrderPlan, inHeaderMenu } from '../lib/page-navigation';
@@ -256,6 +258,9 @@ export function PagesPanel() {
   // index, #3102), though the page under it stays the one Edit returns to.
   const openId = useStore((s) => (previewAddress(s) === null ? s.pageId : null));
   const reveal = useStore((s) => s.pageReveal);
+  // The open pinned notes on each page (#4041), once read for this opening of the project.
+  const notes = useStore((s) => (s.notes && s.notes.opening === s.snapshot?.workspaceKey ? s.notes.notes : null));
+  const noteCounts = openNotesByPage(notes ?? []);
   // The pages whose subpages are folded away, kept per project (see readFolded). Read again as the project changes.
   // A live session's guest has no folder of the project: each time it is joined has its own.
   const dir = snap ? snap.dir || snap.workspaceKey : '';
@@ -1678,11 +1683,14 @@ export function PagesPanel() {
               const versions = mark?.translations.length ? `also in ${listOf(mark.translations)}` : 'no linked translations';
               // The language is marked in bold when it is what a find's word names.
               const markFound = !!mark && words.some((w) => languageFound(mark, w));
+              const noted = noteCounts.get(id) ?? 0;
+              const openNoted = `${noted} open ${noted === 1 ? 'note' : 'notes'}`;
               const status = [
                 isHome && 'home page',
                 draft && 'draft, left out of the website',
                 behind.length && 'translation needs review',
-                mark && `${mark.name}, ${versions}`
+                mark && `${mark.name}, ${versions}`,
+                noted && openNoted
               ]
                 .filter(Boolean)
                 .join(', ');
@@ -1873,6 +1881,14 @@ export function PagesPanel() {
                           <span className={`badge page-language${markFound ? ' found' : ''}`} aria-hidden="true">
                             {mark.translations.length > 0 && <Link2 />}
                             <span className="page-language-code">{mark.code}</span>
+                          </span>
+                        </Tooltip>
+                      )}
+                      {noted > 0 && (
+                        <Tooltip side="right" label={openNoted}>
+                          <span className="page-notes" aria-hidden="true">
+                            <MapPin />
+                            {noted}
                           </span>
                         </Tooltip>
                       )}
