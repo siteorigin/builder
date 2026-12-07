@@ -498,6 +498,36 @@ describe('editing a Sanity source’s drafts', () => {
   });
 });
 
+describe('a document’s text (#4652)', () => {
+  it('shows a text a reply gives within its bounds, and refuses one that is not', async () => {
+    const o = await opened();
+    expect(await o.c.saveSource({ ...settings(), mapping: { body: 'body' } }, o.c.openingKey!)).toMatchObject({ ok: true });
+    env.draft = () => ({
+      ok: true,
+      draft: { kind: 'list', rows: [{ id: 'post-1', title: 'x', published: true, draft: false }], total: 1 }
+    });
+    const listed = await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!);
+    expect(listed.ok && listed.kind === 'list' && listed.fields.find((f) => f.key === 'body')).toMatchObject({
+      kind: 'richtext',
+      path: 'body'
+    });
+    const text = { runs: [[{ type: 'p', spans: [{ text: 'Words' }] }], []], kept: [{ key: 'img', label: 'Picture' }] };
+    env.draft = () => ({ ok: true, draft: { kind: 'read', document: { ...doc(), draft: { title: 'Draft', body: text } } } });
+    expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-1' }, o.c.openingKey!)).toMatchObject({
+      ok: true,
+      document: { draft: { body: text } }
+    });
+    for (const bad of [
+      'words',
+      { runs: [[{ type: 'table', rows: [[[{ text: 'x' }]]] }]], kept: [] },
+      { runs: [[]], kept: [{ key: 'img', label: 'Picture' }] }
+    ]) {
+      env.draft = () => ({ ok: true, draft: { kind: 'read', document: { ...doc(), draft: { title: 'Draft', body: bad } } } });
+      expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-1' }, o.c.openingKey!)).toMatchObject({ ok: false, code: 'invalid' });
+    }
+  });
+});
+
 describe('the IPC', () => {
   it('hands only a well-formed request to the controller, on a channel of its own; a live session’s guest edits nothing', async () => {
     const calls: unknown[][] = [];
