@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
+import { diagnosticKey } from '@pipeline/validate';
 import { ProjectSession } from '../../src/main/project/session';
 import { markupReport } from '../../src/main/media-codecheck';
 
@@ -60,6 +61,45 @@ describe('markupReport: autoplaying videos', () => {
 
   it('gives the line and column of the tag', () => {
     expect(markupReport('<p>x</p>\n  <video autoplay></video>\n').problems[0]).toMatchObject({ line: 2, column: 3 });
+  });
+});
+
+describe('markupReport: what a visitor is shown, and what the browser reads', () => {
+  const link = '<a href="https://example.org" target="_blank">x</a>';
+
+  it.each([
+    [`{#snippet unused()}${link}{/snippet}`, []],
+    [`{#snippet row()}${link}{/snippet}{@render row()}`, ['link:https://example.org']],
+    [`<script>import List from './List.svelte';</script><List>{#snippet row()}${link}{/snippet}</List>`, ['link:https://example.org']],
+    [`<div hidden>${link}</div>`, []],
+    [`<div inert>${link}</div>`, []],
+    ['<a href="https://example.org" target="_blank" rel="noopenerx">x</a>', ['link:https://example.org']],
+    ['<a href="https://example.org" target="_blank" {...{ class: \'a\' }}>x</a>', ['link:https://example.org']],
+    ['<a href="https://example.org" target="_blank" {...{ rel: \'noopener\' }}>x</a>', []],
+    ["<video autoplay muted {...{ class: 'a' }}></video>", ['video:controls']],
+    ['<video autoplay={"yes"} muted={0} controls={0}></video>', ['video:muted,controls']],
+    ['<div hidden><video autoplay controls></video></div>', ['video:muted']]
+  ])('reads %s', (source, expected) => expect(found(source)).toEqual(expected));
+
+  const player = (button: string) =>
+    `<script>\n\tlet refs = {};\n\tlet paused = $state(false);\n</script>\n<video autoplay muted bind:this={refs.video} bind:paused></video>\n${button}\n`;
+
+  it.each([
+    '<button onclick={() => refs.video.pause()}>Pause</button>',
+    "<button onclick={() => refs.video['pause']()}>Pause</button>",
+    '<button on:click={() => (paused = true)}>Pause</button>'
+  ])('counts %s', (button) => expect(found(player(button))).toEqual([]));
+
+  it.each([
+    '<button onclick={() => (paused = false)}>Play</button>',
+    '<button onclick={() => other.pause()}>Pause music</button>',
+    '<button disabled onclick={() => refs.video.pause()}>Pause</button>'
+  ])('does not count %s', (button) => expect(found(player(button))).toEqual(['video:controls']));
+
+  it('stops at functions that call each other', () => {
+    const source =
+      '<script>\n\tlet video;\n\tfunction a() {\n\t\tb();\n\t}\n\tfunction b() {\n\t\ta();\n\t}\n</script>\n<video autoplay muted bind:this={video}></video>\n<button onclick={a}>Go</button>\n';
+    expect(found(source)).toEqual(['video:controls']);
   });
 });
 
@@ -151,6 +191,59 @@ describe('Project health on what code components render', () => {
     await place(s, await component(s, 'Promo', PROMO));
     await apply(s, { type: 'site.update', baseUrl: 'https://www.mysite.test' });
     expect(markup(s).map((d) => d.code)).toEqual(['VIDEO_AUTOPLAY_UNSAFE', 'LINK_NOOPENER_MISSING']);
+    expect(markup(s)[1].message).toContain('example.org');
+  });
+
+  it('tells apart two placements of one component', async () => {
+    const s = await make();
+    const id = await component(s, 'Clip', '<video autoplay muted src="/a.mp4"></video>\n');
+    await place(s, id);
+    await place(s, id);
+    const all = markup(s);
+    expect(all).toHaveLength(2);
+    expect(new Set(all.map((d) => diagnosticKey(d))).size).toBe(2);
+  });
+
+  it('follows #lib imports through more than one component', async () => {
+    const s = await make();
+    const clip = await component(s, 'Clip', '<video autoplay muted src="/a.mp4"></video>\n');
+    const via = (definitionId: string) => s.state.components[definitionId].sourcePath!.replace('src/lib/', '#lib/');
+    const middle = await component(s, 'Middle', `<script>\n\timport Clip from '${via(clip)}';\n</script>\n<Clip />\n`);
+    const outer = await component(s, 'Outer', `<script>\n\timport Middle from '${via(middle)}';\n</script>\n<Middle />\n`);
+    await place(s, outer);
+    expect(markup(s).map((d) => d.codeLocation?.definitionId)).toEqual([clip]);
+  });
+
+  it('finds a component placed in a collection loop that has entries', async () => {
+    const s = await make();
+    const id = await component(s, 'Clip', '<video autoplay muted src="/a.mp4"></video>\n');
+    await apply(s, {
+      type: 'collection.create',
+      collectionId: 'team',
+      kind: 'structured',
+      singularName: 'Team member',
+      hasBody: false,
+      pages: { detail: false, archive: false },
+      fields: {}
+    });
+    const owner = home(s);
+    const box = await apply(s, { type: 'node.insert', owner, parentId: null, primitive: 'container' });
+    const parentId = box.results![0].nodeId as string;
+    const loop = await apply(s, { type: 'node.insert', owner, parentId, primitive: 'repeat', query: { collectionId: 'team' } });
+    await apply(s, { type: 'node.insert', owner, parentId: loop.results![0].nodeId as string, definitionId: id });
+    expect(markup(s)).toEqual([]);
+    await apply(s, { type: 'entry.create', collectionId: 'team', title: 'Ana', draft: false });
+    expect(markup(s).map((d) => d.code)).toEqual(['VIDEO_AUTOPLAY_UNSAFE']);
+  });
+
+  it('goes once the link has noopener', async () => {
+    const s = await make();
+    const source = '<a href="https://example.org" target="_blank">x</a>\n';
+    const id = await component(s, 'Out', source);
+    await place(s, id);
+    expect(markup(s)).toHaveLength(1);
+    await apply(s, { type: 'component.updateSource', definitionId: id, source: source.replace('>x', ' rel="noopener">x') });
+    expect(markup(s)).toEqual([]);
   });
 
   it('goes once the code is fixed', async () => {

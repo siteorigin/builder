@@ -64,11 +64,29 @@ function valueOf(e: Node | null | undefined): Value {
 /** An attribute as an element ends up with it: not there, written as text, set from an expression, or unknowable. */
 type Attr = { kind: 'absent' } | { kind: 'text'; text: string } | { kind: 'expression'; value: Value } | { kind: 'unknown' };
 
+/** What a spread written out as an object sets, by key; null when it could set anything. */
+function spread(a: Node): Map<string, Node> | null {
+  const e = a.expression as Node;
+  if (e.type !== 'ObjectExpression') return null;
+  const out = new Map<string, Node>();
+  for (const p of e.properties as Node[]) {
+    const key = p.type === 'Property' && !p.computed ? (nameOf(p.key) ?? String((p.key as Node).value)) : null;
+    if (key === null) return null;
+    out.set(key.toLowerCase(), p.value as Node);
+  }
+  return out;
+}
+
 function attribute(el: Node, name: string): Attr {
   let out: Attr = { kind: 'absent' };
   for (const a of (el.attributes ?? []) as Node[]) {
-    // The last to set it wins; a spread may set anything.
-    if (a.type === 'SpreadAttribute' || (a.type === 'BindDirective' && a.name === name)) out = { kind: 'unknown' };
+    // The last to set it wins.
+    if (a.type === 'BindDirective' && a.name === name) out = { kind: 'unknown' };
+    if (a.type === 'SpreadAttribute') {
+      const set = spread(a);
+      if (!set) out = { kind: 'unknown' };
+      else if (set.has(name)) out = { kind: 'expression', value: valueOf(set.get(name)) };
+    }
     if (a.type !== 'Attribute' || String(a.name).toLowerCase() !== name) continue;
     if (a.value === true) {
       out = { kind: 'text', text: '' };
@@ -91,8 +109,8 @@ function flag(el: Node, name: string): boolean | null {
   if (a.kind === 'absent') return false;
   if (a.kind === 'text') return true;
   if (a.kind === 'unknown' || !a.value || !('value' in a.value)) return null;
-  const v = a.value.value;
-  return v === true ? true : v === false || v === null || v === undefined ? false : null;
+  // Svelte renders no attribute for an empty string it works out, yet the browser reads one written as text.
+  return a.value.value === '' ? null : Boolean(a.value.value);
 }
 
 /** An attribute's whole text, or null when the source cannot say. */
@@ -111,29 +129,53 @@ function tagOf(n: Node): string | null {
 }
 
 /** The elements of the markup a visitor can be shown, each with whether `hidden` or `inert` keeps them from it. */
-function elements(root: unknown, visit: (n: Node, kept: boolean) => void, kept = false) {
+function elements(root: unknown, used: ReadonlySet<string>, visit: (n: Node, kept: boolean) => void, kept = false) {
   if (!root || typeof root !== 'object') return;
   if (Array.isArray(root)) {
-    for (const r of root) elements(r, visit, kept);
+    for (const r of root) elements(r, used, visit, kept);
     return;
   }
   const n = root as Node;
+  if (n.type === 'SnippetBlock' && !used.has(nameOf(n.expression) ?? '')) return;
   if (n.type === 'IfBlock') {
     // A branch the source rules out is never shown.
     const test = valueOf(n.test as Node);
-    if (!test || !('value' in test) || test.value) elements(n.consequent, visit, kept);
-    if (!test || !('value' in test) || !test.value) elements(n.alternate, visit, kept);
+    if (!test || !('value' in test) || test.value) elements(n.consequent, used, visit, kept);
+    if (!test || !('value' in test) || !test.value) elements(n.alternate, used, visit, kept);
     return;
   }
   const tag = tagOf(n);
   if (tag === 'template') return;
   const inside = kept || (tag !== null && (flag(n, 'hidden') === true || flag(n, 'inert') === true));
   if (typeof n.type === 'string') visit(n, inside);
-  for (const k of Object.keys(n)) if (!SKIP.has(k)) elements(n[k], visit, inside);
+  for (const k of Object.keys(n)) if (!SKIP.has(k)) elements(n[k], used, visit, inside);
 }
 
 const nameOf = (n: unknown): string | null =>
   n && typeof n === 'object' && (n as Node).type === 'Identifier' ? String((n as Node).name) : null;
+
+/** The snippets something renders or hands on: named somewhere, or written inside a component that receives them. */
+function usedSnippets(ast: Node): Set<string> {
+  const used = new Set<string>();
+  const declared = new Set<unknown>();
+  walk([ast.module, ast.instance, ast.fragment], (n) => {
+    if (n.type === 'SnippetBlock') declared.add(n.expression);
+    if (n.type === 'Identifier' && !declared.has(n)) used.add(String(n.name));
+    if (n.type === 'Component' || n.type === 'SvelteComponent')
+      for (const child of (n.fragment as Node).nodes as Node[]) if (child.type === 'SnippetBlock') used.add(nameOf(child.expression) ?? '');
+  });
+  return used;
+}
+
+/** A name or a chain of members as one string (`player`, `refs.video`, `video['pause']`), else null. */
+function pathOf(n: unknown): string | null {
+  const e = n as Node | null;
+  if (e?.type !== 'MemberExpression') return nameOf(e);
+  const object = pathOf(e.object);
+  const property = e.property as Node;
+  const key = e.computed ? (property.type === 'Literal' ? String(property.value) : null) : nameOf(property);
+  return object !== null && key !== null ? `${object}.${key}` : null;
+}
 
 const isFunction = (n: Node | null | undefined) =>
   n?.type === 'ArrowFunctionExpression' || n?.type === 'FunctionExpression' || n?.type === 'FunctionDeclaration';
@@ -163,11 +205,14 @@ function pauses(handler: Node, video: { ref: string | null; paused: string | nul
     let found = false;
     walk(code, (n) => {
       if (found) return false;
-      if (n.type === 'AssignmentExpression' && video.paused && nameOf(n.left) === video.paused) found = true;
+      // Setting it to false plays the video.
+      if (n.type === 'AssignmentExpression' && video.paused && pathOf(n.left) === video.paused) {
+        const to = valueOf(n.right as Node);
+        if (!to || !('value' in to) || to.value) found = true;
+      }
       if (n.type !== 'CallExpression') return;
       const callee = n.callee as Node;
-      if (callee.type === 'MemberExpression' && nameOf(callee.property) === 'pause' && video.ref && nameOf(callee.object) === video.ref)
-        found = true;
+      if (video.ref && pathOf(callee) === `${video.ref}.pause`) found = true;
       else if (nameOf(callee) && runs(callee)) found = true;
     });
     return found;
@@ -177,7 +222,7 @@ function pauses(handler: Node, video: { ref: string | null; paused: string | nul
 
 const bound = (el: Node, name: string): string | null => {
   const b = ((el.attributes ?? []) as Node[]).find((a) => a.type === 'BindDirective' && a.name === name);
-  return b ? nameOf(b.expression) : null;
+  return b ? pathOf(b.expression) : null;
 };
 
 /** The click handlers of the buttons a visitor can press. */
@@ -204,14 +249,20 @@ function webAddress(a: Attr): string | null {
 
 const EMPTY: MarkupReport = { problems: [], renders: [] };
 
-/** What `source`'s markup says (see above); nothing for source that does not parse, which the code checks report. */
+/**
+ * What `source`'s markup says (see above). Nothing for source that does not parse, which the code checks report, or
+ * that is too deeply nested to follow: advice never stops a project from opening.
+ */
 export function markupReport(source: string): MarkupReport {
-  let ast: Node;
   try {
-    ast = svelteCompiler().parse(source, { modern: true }) as unknown as Node;
+    return read(source);
   } catch {
     return EMPTY;
   }
+}
+
+function read(source: string): MarkupReport {
+  const ast = svelteCompiler().parse(source, { modern: true }) as unknown as Node;
   const imports = new Map<string, string>();
   walk([ast.module, ast.instance], (n) => {
     if (n.type !== 'ImportDeclaration') return;
@@ -224,7 +275,7 @@ export function markupReport(source: string): MarkupReport {
   const links: Array<{ el: Node; href: string }> = [];
   const handlers: Node[] = [];
   const renders = new Set<string>();
-  elements(ast.fragment, (n, kept) => {
+  elements(ast.fragment, usedSnippets(ast), (n, kept) => {
     if (n.type === 'Component' || n.type === 'SvelteComponent') {
       const name = n.type === 'Component' ? String(n.name) : nameOf(n.expression);
       if (name && imports.has(name)) renders.add(imports.get(name)!);
@@ -236,7 +287,7 @@ export function markupReport(source: string): MarkupReport {
       if (missing.length) videos.push({ el: n, missing, ref: bound(n, 'this'), paused: bound(n, 'paused') });
     }
     if (tag === 'button' && !kept && flag(n, 'disabled') !== true) handlers.push(...pressed(n));
-    if (tag === 'a' && text(attribute(n, 'target'))?.toLowerCase() === '_blank') {
+    if (tag === 'a' && !kept && text(attribute(n, 'target'))?.toLowerCase() === '_blank') {
       const rel = attribute(n, 'rel');
       const set = text(rel) ?? (rel.kind === 'expression' && rel.value && 'prefix' in rel.value ? rel.value.prefix : null);
       const safe = set?.toLowerCase().split(/\s+/).includes('noopener');

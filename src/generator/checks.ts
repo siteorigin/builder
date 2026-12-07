@@ -100,7 +100,8 @@ import { embedFieldNotes, isEmbedContract, parseEmbedUrl } from '@shared/embed';
 import { isAudioContract } from '@shared/audio';
 import { derived } from './cache';
 import { entryNeighbours, materializeTemplate, showsBody } from './entry-template';
-import { connectedListItems, type LoopRows } from './collection-loops';
+import { connectedListItems, loopEntries, type LoopRows } from './collection-loops';
+import { loopMembers } from '@engine/collection-sources';
 import { selectedVariants, selectedVariantStyles, startingVariants } from '@shared/variants';
 import { itemStylesOf, liveItemStyles, repeatedPartList } from '@shared/item-styles';
 import { CODE_TEXT_ATTR, codePartTags, codeTextField, parseCodeTextPath } from '@shared/code-text';
@@ -2152,7 +2153,8 @@ export function accessibilityProblems(
 /** The code components a tree renders, each at the element of the tree that shows it (#4555). */
 export function codePlacements(
   state: ProjectState,
-  tree: NodeTree
+  tree: NodeTree,
+  owner: OwnerRef
 ): Array<{ def: ComponentDefinition; nodeId: string; name: string; hidden: boolean }> {
   const out: Array<{ def: ComponentDefinition; nodeId: string; name: string; hidden: boolean }> = [];
   const path: Array<{ n: GraphNode; scope: Scope; def: ComponentDefinition | undefined }> = [];
@@ -2168,6 +2170,15 @@ export function codePlacements(
       out.push({ def, nodeId: reportId, name: displayName(state, n), hidden: hiddenOnPath(path) });
     }
   });
+  // The walk shows a collection loop's elements only for rows it is handed: code placed in one renders while the loop
+  // has entries to show, which a collection's own layout has page by page.
+  const layout = owner.kind === 'template' || owner.kind === 'archive';
+  for (const [nodeId, loop] of loopMembers(tree)) {
+    const n = tree.nodes[nodeId];
+    const def = n?.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+    if (def?.kind !== 'code' || (!layout && !loopEntries(state, loop, {}).entries.length)) continue;
+    out.push({ def, nodeId, name: displayName(state, n!), hidden: false });
+  }
   return out;
 }
 

@@ -48,7 +48,16 @@ function sentence(p: MarkupProblem, host: string | null): { lead: string; fix: s
     : { lead, fix: 'Visitors have no way to stop it. Add controls, or a button that pauses it.' };
 }
 
+/** Worked out once for a state, which the session never changes: its snapshots ask again as the other advice settles. */
+const known = new WeakMap<ProjectState, Diagnostic[]>();
+
 export function codeMarkupDiagnostics(state: ProjectState): Diagnostic[] {
+  let out = known.get(state);
+  if (!out) known.set(state, (out = find(state)));
+  return out;
+}
+
+function find(state: ProjectState): Diagnostic[] {
   const code = Object.values(state.components).filter((d) => d.kind === 'code' && typeof d.source === 'string');
   // Most projects have nothing to say: their trees are not walked at all. A theme's components are the theme's to keep.
   if (!code.some((d) => d.owner === 'project' && reportOf(d).problems.length)) return [];
@@ -58,7 +67,8 @@ export function codeMarkupDiagnostics(state: ProjectState): Diagnostic[] {
     const out = new Set([root]);
     for (const def of out)
       for (const from of reportOf(def).renders) {
-        const path = from.startsWith('$lib/') ? `src/lib/${from.slice(5)}` : posix.join(posix.dirname(defFile(def)), from);
+        const spec = from.split('?')[0];
+        const path = spec.startsWith('#lib/') ? `src/lib/${spec.slice(5)}` : posix.join(posix.dirname(defFile(def)), spec);
         const found = files.get(path);
         if (found) out.add(found);
       }
@@ -70,7 +80,7 @@ export function codeMarkupDiagnostics(state: ProjectState): Diagnostic[] {
   const out: Diagnostic[] = [];
   const said = new Set<string>();
   for (const { owner, tree, label } of websiteTrees(live)) {
-    for (const placed of codePlacements(live, tree)) {
+    for (const placed of codePlacements(live, tree, owner)) {
       for (const def of rendered(placed.def)) {
         if (def.owner !== 'project') continue;
         const counts = { video: 0, link: 0 };
@@ -79,8 +89,8 @@ export function codeMarkupDiagnostics(state: ProjectState): Diagnostic[] {
           const host = p.kind === 'link' ? hostOf(p.href) : null;
           // A link to this website is not external, and a link no visitor is shown opens nothing; a hidden video still plays.
           if (p.kind === 'link' && (!host || host === own || placed.hidden)) continue;
-          const site = JSON.stringify(['code', def.id, p.kind, nth]);
-          const key = JSON.stringify([owner.kind, owner.id, placed.nodeId, site]);
+          const site = JSON.stringify(['code', placed.nodeId, def.id, p.kind, nth]);
+          const key = JSON.stringify([owner.kind, owner.id, site]);
           if (said.has(key)) continue;
           said.add(key);
           const { lead, fix } = sentence(p, host);
