@@ -1307,7 +1307,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const unchecked = assets.filter(altUnchecked);
   const foundUnchecked = found.filter(altUnchecked);
   // The filters' counts go under 240px, as the tabs' do, and whenever four filters share the row: they no longer fit.
-  const counted = !narrow && [unused, damaged, unchecked].filter((l) => l.length).length < 3;
+  const filterCounts = !narrow && [unused, damaged, unchecked].filter((l) => l.length).length < 3;
   const mode = replacing
     ? 'all'
     : filter === 'unused' && unused.length
@@ -2075,18 +2075,18 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           value={mode}
           onChange={setFilter}
           options={[
-            { value: 'all' as const, label: <>All {counted && <span className="asset-count">{found.length}</span>}</> },
+            { value: 'all' as const, label: <>All {filterCounts && <span className="asset-count">{found.length}</span>}</> },
             ...(unused.length
-              ? [{ value: 'unused' as const, label: <>Unused {counted && <span className="asset-count">{foundUnused.length}</span>}</> }]
+              ? [{ value: 'unused' as const, label: <>Unused {filterCounts && <span className="asset-count">{foundUnused.length}</span>}</> }]
               : []),
             ...(damaged.length
-              ? [{ value: 'missing' as const, label: <>Missing {counted && <span className="asset-count">{foundDamaged.length}</span>}</> }]
+              ? [{ value: 'missing' as const, label: <>Missing {filterCounts && <span className="asset-count">{foundDamaged.length}</span>}</> }]
               : []),
             ...(unchecked.length
               ? [
                   {
                     value: 'unchecked' as const,
-                    label: <>Unchecked {counted && <span className="asset-count">{foundUnchecked.length}</span>}</>
+                    label: <>Unchecked {filterCounts && <span className="asset-count">{foundUnchecked.length}</span>}</>
                   }
                 ]
               : [])
