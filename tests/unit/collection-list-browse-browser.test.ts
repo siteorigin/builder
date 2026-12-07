@@ -274,8 +274,8 @@ describe.skipIf(!browserInstalled)("a collection list's visitor browsing switch"
     await expect(head.getAttribute('aria-expanded')).resolves.toBe('false');
     await head.click();
     await expect(head.getAttribute('aria-expanded')).resolves.toBe('true');
-    // Its field and its test share one height (#3389).
-    expect(await controlHeights(filter.locator('.cq-filter-body > select'))).toEqual([26, 26]);
+    // Its field, its test and its value share one height (#3389).
+    expect(await controlHeights(filter.locator('.cq-filter-body'))).toEqual([26, 26, 26]);
     const date = filter.getByLabel('Filter 1 value', { exact: true });
     await expect(date.inputValue()).resolves.toBe('2026-05-01');
     await filter.getByRole('radiogroup', { name: 'Filter 1 compares with' }).getByRole('radio', { name: 'Today' }).click();

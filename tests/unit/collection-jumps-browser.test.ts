@@ -224,8 +224,9 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
     const p = project();
     await show(p);
     const grid = area('Grid');
-    // The count is the status, read with the titles it shows; the titles are links under it, each saying its collection.
-    const status = grid.getByRole('status');
+    // The card's count is its status (the Inspector's info toggletips have their own), read with the titles it shows; the
+    // titles are links under it, each saying its collection.
+    const status = grid.locator('.cq-found').getByRole('status');
     await expect(status.textContent()).resolves.toBe('Shows 5 team members: Hannah Wells, Ines Park, Jo Banks');
     await expect(status.getByRole('button').count()).resolves.toBe(0);
     await expect(grid.locator('.cq-found-list > li').allInnerTexts()).resolves.toEqual([
@@ -280,7 +281,9 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
     const p = project({ ...BY_TITLE, where: [{ field: 'title', op: 'contains', value: 'Dana' }] });
     await show(p);
     const grid = area('Grid');
-    await expect(grid.getByRole('status').textContent()).resolves.toBe('No published team members match these filters.');
+    await expect(grid.locator('.cq-found').getByRole('status').textContent()).resolves.toBe(
+      'No published team members match these filters.'
+    );
     await expect(grid.locator('.cq-found-drafts').innerText()).resolves.toBe('One matching draft is left out. Review it in Content');
     await grid.getByRole('button', { name: 'Add team member' }).click();
     await expect.poll(() => store().then((x) => x.newEntry?.at)).toBe('list');
@@ -293,10 +296,14 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
     await show(project());
     await page.evaluate('window.keepStatus()');
     await show(project({ ...BY_TITLE, where: [{ field: 'title', op: 'contains', value: 'Dana' }] }));
-    await expect(area('Grid').getByRole('status').textContent()).resolves.toBe('No published team members match these filters.');
+    await expect(area('Grid').locator('.cq-found').getByRole('status').textContent()).resolves.toBe(
+      'No published team members match these filters.'
+    );
     await expect(page.evaluate('window.sameStatus()')).resolves.toBe(true);
     await show(project());
-    await expect(area('Grid').getByRole('status').textContent()).resolves.toBe('Shows 5 team members: Hannah Wells, Ines Park, Jo Banks');
+    await expect(area('Grid').locator('.cq-found').getByRole('status').textContent()).resolves.toBe(
+      'Shows 5 team members: Hannah Wells, Ines Park, Jo Banks'
+    );
     await expect(page.evaluate('window.sameStatus()')).resolves.toBe(true);
   });
 
@@ -318,7 +325,9 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
         .and(page.locator('button:not(.cq-held-btn)'))
         .count()
     ).resolves.toBe(0);
-    await expect(area('Grid').getByRole('status').textContent()).resolves.toBe('Shows 5 team members: Hannah Wells, Ines Park, Jo Banks');
+    await expect(area('Grid').locator('.cq-found').getByRole('status').textContent()).resolves.toBe(
+      'Shows 5 team members: Hannah Wells, Ines Park, Jo Banks'
+    );
     await expect(area('Grid').locator('.cq-found-list > li').allInnerTexts()).resolves.toEqual([
       'Hannah Wells',
       'Ines Park',
@@ -351,7 +360,9 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
       `window.sources(${JSON.stringify(p.s)}, ${JSON.stringify(p.owner)}, ${JSON.stringify(p.loop)}, 'copy-editor', ${JSON.stringify({ reason: 'Copy only', canUnlock: false, copyOnly: { props: {}, paused: false } })})`
     );
     const sources = area('Sources');
-    await expect(sources.getByRole('status').textContent()).resolves.toBe('Shows 5 team members: Hannah Wells, Ines Park, Jo Banks');
+    await expect(sources.locator('.cq-found').getByRole('status').textContent()).resolves.toBe(
+      'Shows 5 team members: Hannah Wells, Ines Park, Jo Banks'
+    );
     await expect(sources.getByRole('button', { name: 'Add team member' }).count()).resolves.toBe(1);
     await sources.getByRole('button', { name: 'Open Team', exact: true }).click();
     await expect.poll(() => store().then((x) => x.contentCollection)).toBe('team');
