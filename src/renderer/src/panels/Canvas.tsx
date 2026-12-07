@@ -220,6 +220,7 @@ import {
   elideAddress,
   gripOffered,
   kindIcon,
+  OutlineGrip,
   siblings,
   stepKey,
   wrapLabel
@@ -237,7 +238,7 @@ import { type HeldPick, useBridgeMessages } from './canvas/useBridgeMessages';
 import { usePreviewLiveness } from './canvas/usePreviewLiveness';
 import { PREVIEW_STALLED } from '../lib/preview-liveness';
 import { openCanvasContextMenu } from './canvas/context-menu';
-import { startSiblingReorder } from './canvas/reorder';
+import { startSiblingReorder, takePageShield } from './canvas/reorder';
 
 export { frameTextFocus, inlineEdit } from './canvas/inline-edit-state';
 export { showEditedPage, stepVisitor, visitAddress } from './canvas/navigation';
@@ -540,21 +541,6 @@ export function Canvas() {
   // The grip on the selection's outline (#4074) is offered as the toolbar's is (see gripOffered).
   const structure = useStore(structureOffered);
   const layerSet = useStore((s) => s.layerSet);
-  // The spacing handles' targets as last drawn, from the overlay's origin: SpacingHandles places them round each other
-  // along their edges, and the grip on the selection's outline keeps off them (with a few pixels' room for a target
-  // larger than its box). Read after each render, and kept while one is dragged.
-  const overlayClipRef = useRef<HTMLDivElement>(null);
-  const [handleBoxes, setHandleBoxes] = useState<AddBox[]>([]);
-  useLayoutEffect(() => {
-    const clip = overlayClipRef.current;
-    if (!clip || dragging) return;
-    const o = clip.getBoundingClientRect();
-    const next = [...clip.querySelectorAll<HTMLElement>('.ov-space-handle')].map((h) => {
-      const r = h.getBoundingClientRect();
-      return { left: r.left - o.left - 4, top: r.top - o.top - 4, width: r.width + 8, height: r.height + 8 };
-    });
-    setHandleBoxes((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
-  });
   useEffect(() => menu.close(), [offer]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The inline edit the editor started; the preview cannot commit text on its own. */
   /** Inline text edits in progress, with the project and the AI's activity when each began. */
@@ -3396,6 +3382,8 @@ export function Canvas() {
     window.addEventListener('blur', cancel);
     window.addEventListener('keydown', key, true);
     window.addEventListener('wheel', wheel, { capture: true, passive: false });
+    // This drag holds the page's pointer now: a grip's press still being measured lets go of nothing of it.
+    takePageShield();
     document.documentElement.classList.add('insert-dragging');
     // Measured again, what was drawn from the old measures goes until the new ones land.
     insertDrag.current = {
@@ -3839,6 +3827,8 @@ export function Canvas() {
     window.addEventListener('blur', cancel);
     window.addEventListener('keydown', key, true);
     window.addEventListener('wheel', wheel, { capture: true, passive: false });
+    // This drag holds the page's pointer now: a grip's press still being measured lets go of nothing of it.
+    takePageShield();
     document.documentElement.classList.add('insert-dragging');
     assetDrag.current = {
       end,
@@ -4601,7 +4591,7 @@ export function Canvas() {
     // in the strip above the page (onGrip), at its outline's leading top corner (see placeMoveGrip), clear of the Add
     // buttons and of a header that stays in view. Only on one box measured for this selection (a repeated item's part
     // shows on every item, and a grip on one would read as moving that one), and only while nothing else is in hand.
-    const moveGrip =
+    const placeGrip =
       firstSel &&
       selBoxes.length === 1 &&
       // Not on an anchor that only marks where a selection with no box of its own sits (#4515): it moves by the arrows.
@@ -4629,25 +4619,27 @@ export function Canvas() {
         canMoveSelection,
         layerSet ? liveGroup() : null
       )
-        ? placeMoveGrip(
-            firstSel,
-            // The part of the frame the canvas shows (a frame larger than the canvas runs on under the panels beside it).
-            {
-              left: Math.max(0, scrollView?.left ?? 0),
-              right: Math.min(frameW, scrollView?.right ?? frameW),
-              top: Math.max(0, scrollView?.top ?? 0),
-              bottom: Math.min(frameH * z, scrollView?.bottom ?? frameH * z)
-            },
-            selRtl,
-            // The selection's own Add buttons only: the hover's come and go as the pointer travels to the grip, which
-            // stays where it is under the pointer (and under them). A header that stays in view keeps it off its whole
-            // height beside it too, where the outline it would stand by is hidden.
-            [
-              ...selHeaders.map((h) => ({ ...h, left: h.left - MOVE_GRIP, width: h.width + MOVE_GRIP * 2 })),
-              ...handleBoxes,
-              ...placedAdds.filter((a) => a.own).map(({ at }) => ({ left: at.left - 16, top: at.top - 16, width: 32, height: 32 }))
-            ]
-          )
+        ? (handles: AddBox[]) =>
+            placeMoveGrip(
+              firstSel,
+              // The part of the frame the canvas shows (a frame larger than the canvas runs on under the panels beside it).
+              {
+                left: Math.max(0, scrollView?.left ?? 0),
+                right: Math.min(frameW, scrollView?.right ?? frameW),
+                top: Math.max(0, scrollView?.top ?? 0),
+                bottom: Math.min(frameH * z, scrollView?.bottom ?? frameH * z)
+              },
+              selRtl,
+              // The selection's own Add buttons only: the hover's come and go as the pointer travels to the grip, which
+              // stays where it is under the pointer (and under them). A header that stays in view keeps it off its whole
+              // height beside it too, where the outline it would stand by is hidden. The spacing handles as drawn (see
+              // OutlineGrip): they go round each other along their edges.
+              [
+                ...selHeaders.map((h) => ({ ...h, left: h.left - MOVE_GRIP, width: h.width + MOVE_GRIP * 2 })),
+                ...handles,
+                ...placedAdds.filter((a) => a.own).map(({ at }) => ({ left: at.left - 16, top: at.top - 16, width: 32, height: 32 }))
+              ]
+            )
         : null;
     // The toolbar already gives the width, the preset and the zoom with the scale it draws at (#2887): the label adds
     // only what it does not, the screen size a width between the presets is laid out for, beside a parked chip if that
@@ -4756,27 +4748,15 @@ export function Canvas() {
           {/* Before the page in the order Tab takes (#4151), so the selection's toolbar and its Add buttons are reached from
               the canvas without passing through every link on the page. Drawn over it all the same (its z-index). */}
           <div className={`overlay-layer${inkPaged ? ' paged' : ''}`}>
-            <div className="overlay-clip" ref={overlayClipRef}>
+            <div className="overlay-clip">
               {/* The others in a live session, under everything of the editor's own. */}
               {!staleFrame && peerMarks.marks.length > 0 && marksOnFrame() && (
                 <PeerMarks marks={peerMarks.marks} boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />
               )}
               {!staleFrame && marksOnFrame() && <LivePeerCursors boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />}
-              {moveGrip && (
-                <Tooltip label="Drag to move" side={moveGrip.side === 'below' ? 'bottom' : 'top'}>
-                  {/* Pointer-only, as the toolbar's grip is: Move up and Move down are its equivalent. Under the rest of the
-                      editor's marks, so a hover's name, an Add button or a spacing handle it meets keeps its press. */}
-                  <span
-                    className={`ov-move-grip ${moveGrip.side}`}
-                    style={{ left: moveGrip.left, top: moveGrip.top, width: MOVE_GRIP, height: MOVE_GRIP }}
-                    aria-hidden="true"
-                    data-testid="canvas-move-grip"
-                    onPointerDown={(e) => e.button === 0 && onGrip(e)}
-                  >
-                    <GripVertical />
-                  </span>
-                </Tooltip>
-              )}
+              {/* Under the rest of the editor's marks, so a hover's name, an Add button or a spacing handle it meets keeps
+                  its press. */}
+              {placeGrip && <OutlineGrip place={placeGrip} onGrip={onGrip} />}
               {hovering &&
                 hovBoxes.map((b, i) => {
                   // A tall container carries its name inside its top-left corner (kept in view when its top has

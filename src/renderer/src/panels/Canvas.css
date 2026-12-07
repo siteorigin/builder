@@ -898,6 +898,9 @@
      from it, beside a side edge, off a corner, or hanging from the bottom edge (see placeMoveGrip). Pointer-only, as
      the toolbar's grip is. Drawn first in the overlay with no z-index of its own, so a hover's name, an Add button or a
      spacing handle that meets it keeps its press. */
+  .ov-move-grip-at {
+    display: contents;
+  }
   .ov-move-grip {
     position: absolute;
     display: grid;

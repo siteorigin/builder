@@ -102,7 +102,8 @@ describe('the grip on the selection’s outline', () => {
     // An inside + hung off the leading top corner of a box with no room elsewhere (see placeAdd).
     const b = { left: 100, top: 300, width: 400, height: 60 };
     const add = { left: 100 - 16, top: 300 - 30, width: 32, height: 32 };
-    expect(placeMoveGrip(b, view, false, [add])).toEqual({ left: 316, top: 300 - S, side: 'above' });
+    expect(placeMoveGrip(b, view, false, [add])).toEqual({ left: 116, top: 300 - S, side: 'above' });
+    expect(placeMoveGrip(b, view, true, [{ ...add, left: 500 - 16 }])).toEqual({ left: 484 - S, top: 300 - S, side: 'above' });
     // With the whole top edge taken, under the bottom edge.
     const edge = { left: 0, top: 260, width: 1000, height: 40 };
     expect(placeMoveGrip(b, view, false, [edge, add])).toEqual({ left: 100, top: 300 + 60, side: 'below' });
@@ -129,6 +130,7 @@ describe('the grip on the selection’s outline', () => {
     expect(canvas).toMatch(
       /gripOffered\(\s*structure,\s*state,\s*selection,\s*siblings\(state, structuralTarget\(selection\)\),\s*canMoveSelection,/
     );
-    expect(canvas).toMatch(/data-testid="canvas-move-grip"\s+onPointerDown=\{\(e\) => e\.button === 0 && onGrip\(e\)\}/);
+    expect(canvas).toMatch(/<OutlineGrip place=\{placeGrip\} onGrip=\{onGrip\} \/>/);
+    expect(chrome).toMatch(/data-testid="canvas-move-grip"\s+onPointerDown=\{\(e\) => e\.button === 0 && onGrip\(e\)\}/);
   });
 });

@@ -49,6 +49,11 @@ const shieldOff = (holder: object) => {
   shield = null;
   document.documentElement.classList.remove('insert-dragging');
 };
+/** Another drag holds the page's pointer from now (see startCanvasDrop): a press still being measured starts nothing,
+ *  and its letting go leaves the page as that drag has it. */
+export function takePageShield() {
+  shield = null;
+}
 
 /** Drag a selected element to reorder it among its siblings, with a live insertion indicator. */
 export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerEvent) {
@@ -84,10 +89,20 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
   const holder = {};
   const source = s.selection ? refKey(s.selection) : '';
   let released = false;
+  const unlisten = () => {
+    window.removeEventListener('pointerup', earlyUp);
+    window.removeEventListener('pointercancel', earlyUp);
+    window.removeEventListener('blur', early);
+    window.removeEventListener('keydown', earlyKey, true);
+  };
+  // Once let go, it listens no further: a second Escape is the editor's again.
   const early = () => {
     released = true;
+    unlisten();
     shieldOff(holder);
   };
+  // Only the pointer that pressed it lets it go.
+  const earlyUp = (ev: PointerEvent) => ev.pointerId === e.pointerId && early();
   const earlyKey = (ev: KeyboardEvent) => {
     if (ev.key !== 'Escape') return;
     ev.preventDefault();
@@ -96,9 +111,9 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
   };
   shieldOn(holder);
   canvasRef.current?.focus({ preventScroll: true });
-  window.addEventListener('pointerup', early, { once: true });
-  window.addEventListener('pointercancel', early, { once: true });
-  window.addEventListener('blur', early, { once: true });
+  window.addEventListener('pointerup', earlyUp);
+  window.addEventListener('pointercancel', earlyUp);
+  window.addEventListener('blur', early);
   window.addEventListener('keydown', earlyKey, true);
   // Where the pointer is while they are measured, so what it carries first shows beside it.
   const pointer = { x: e.clientX, y: e.clientY };
@@ -127,10 +142,7 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
     });
     setTimeout(() => resolve(null), 1500);
   });
-  window.removeEventListener('pointerup', early);
-  window.removeEventListener('pointercancel', early);
-  window.removeEventListener('blur', early);
-  window.removeEventListener('keydown', earlyKey, true);
+  unlisten();
   window.removeEventListener('pointermove', follow);
   const from = info.index;
   // Siblings hidden at this width take no space on the page: the drag moves among the visible ones, in the

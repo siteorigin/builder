@@ -37,9 +37,9 @@ const overlaps = (a: AddBox, b: AddBox) =>
  * hanging inside from the top edge of a box big enough to hold it clear of the middle of its side; beside the leading
  * edge, then the trailing one, at the top of what shows of a box tall enough; off the box's top corners, then its
  * bottom ones; or under its bottom edge. Each place is taken only wholly within the page in view (`view`) and clear of
- * `avoid` (the site's header where it covers the page, the selection's Add buttons); one inside or beside the box slides
- * down past what is in its way while it is still by the box. Null when no place has room, or the box has no size: the
- * toolbar's own grip still moves it.
+ * `avoid` (the site's header where it covers the page, the spacing handles as drawn, the selection's Add buttons); one
+ * on the top or bottom edge moves along it past what is in its way, and one inside or beside the box down it. Null when
+ * no place has room, or the box has no size: the toolbar's own grip still moves it.
  */
 export function placeMoveGrip(b: AddBox, view: GripView, rtl = false, avoid: AddBox[] = []): MoveGripAt | null {
   const S = MOVE_GRIP;
@@ -58,13 +58,16 @@ export function placeMoveGrip(b: AddBox, view: GripView, rtl = false, avoid: Add
   const shownTop = Math.max(b.top, view.top);
   const midY = b.top + b.height / 2;
   // The handles in the middle of the top and bottom edges (the margin's, and the padding's where there is none), out to
-  // a grip's height past each edge: on a section wider than the canvas shows, its edge in view can be there.
-  const midTop = { left: b.left + b.width / 2 - SIDE_HANDLE, top: b.top - S, width: SIDE_HANDLE * 2, height: b.height + S * 2 };
+  // a grip's height past each edge: on a section wider than the canvas shows, its edge in view can be there. The
+  // handles as drawn come in `avoid` too; these hold before they are.
+  const midX = b.left + b.width / 2 - SIDE_HANDLE;
+  const edgeMids = [
+    { left: midX, top: b.top - S, width: SIDE_HANDLE * 2, height: S + SIDE_HANDLE },
+    { left: midX, top: bottom - SIDE_HANDLE, width: SIDE_HANDLE * 2, height: S + SIDE_HANDLE }
+  ];
   const wide = b.width >= EDGE_ROOM && shownRight - shownLeft >= S;
   const spots: Array<MoveGripAt | null> = [
     wide ? { left: lead, top: b.top - S, side: 'above' } : null,
-    // Where the leading end is taken (a section scrolled sideways so its middle is there): just past the middle.
-    wide ? { left: rtl ? midTop.left - S : midTop.left + midTop.width, top: b.top - S, side: 'above' } : null,
     b.width >= S * 3 ? { left: lead, top: shownTop, side: 'inside' } : null,
     { left: before, top: shownTop, side: 'start' },
     { left: after, top: shownTop, side: 'end' },
@@ -77,21 +80,29 @@ export function placeMoveGrip(b: AddBox, view: GripView, rtl = false, avoid: Add
   const hit = (at: MoveGripAt, obstacles: AddBox[]) =>
     obstacles.filter((a) => overlaps({ left: at.left, top: at.top, width: S, height: S }, a));
   const inView = (at: MoveGripAt) => at.left >= view.left && at.left + S <= view.right && at.top >= view.top && at.top + S <= view.bottom;
-  /** On an edge or off a corner it stays where it is, or is not taken; inside or beside the box it slides down past
-   *  what is in its way, the handles in the middle of the side among them, while it is still by the box. */
-  const pinned = (at: MoveGripAt) => at.side !== 'inside' && at.side !== 'start' && at.side !== 'end';
+  /** What is in its way moves it on: along the edge in reading order on the top or bottom edge, while it is still on
+   *  what shows of that edge; down the box inside or beside it, the handles in the middle of the side among what is in
+   *  its way, while it is still by the box. Off a corner it stays where it is, or is not taken. */
   const clear = (at: MoveGripAt | null): MoveGripAt | null => {
     if (!at) return null;
-    const sides = { left: at.left, top: midY - SIDE_HANDLE, width: S, height: SIDE_HANDLE * 2 };
-    const obstacles = pinned(at) ? [...avoid, midTop] : [...avoid, midTop, sides];
+    const along = at.side === 'above' || at.side === 'below';
+    const down = at.side === 'inside' || at.side === 'start' || at.side === 'end';
+    const obstacles = down
+      ? [...avoid, ...edgeMids, { left: at.left, top: midY - SIDE_HANDLE, width: S, height: SIDE_HANDLE * 2 }]
+      : [...avoid, ...edgeMids];
     let spot = at;
     for (let i = 0; i <= obstacles.length; i++) {
       const over = hit(spot, obstacles);
-      if (!over.length) return inView(spot) && (pinned(spot) || spot.top + S <= bottom) ? spot : null;
-      if (pinned(spot)) return null;
-      spot = { ...spot, top: Math.max(...over.map((a) => a.top + a.height)) };
-      // Slid off the foot of the box, it is no longer by it.
-      if (spot.top + S > bottom) return null;
+      if (!over.length) return inView(spot) && (!down || spot.top + S <= bottom) ? spot : null;
+      if (along) {
+        spot = { ...spot, left: rtl ? Math.min(...over.map((a) => a.left)) - S : Math.max(...over.map((a) => a.left + a.width)) };
+        // Slid off the end of what shows of the edge.
+        if (spot.left < shownLeft || spot.left + S > shownRight) return null;
+      } else if (down) {
+        spot = { ...spot, top: Math.max(...over.map((a) => a.top + a.height)) };
+        // Slid off the foot of the box, it is no longer by it.
+        if (spot.top + S > bottom) return null;
+      } else return null;
     }
     return null;
   };
