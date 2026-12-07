@@ -75,7 +75,11 @@ describe('a basic element straight from Insert', () => {
     const { s: start, owner } = blank();
     let { s, id: grid } = insertBasic(start, owner, 'columns-2');
     const layout = node(s, grid) as ElementNode;
-    expect(layout.styles).toEqual({ base: { layout: 'grid', columns: 1, gap: { token: 'space.lg' } }, desktop: { columns: 2 } });
+    expect(layout.styles).toEqual({
+      base: { layout: 'grid', columns: 1, gap: { token: 'space.lg' } },
+      tablet: { columns: 2 },
+      desktop: { columns: 2 }
+    });
     expect(layout.startStyles).toEqual(layout.styles);
     const [first, second] = layout.children;
     expect(node(s, first)).toMatchObject({ name: 'Column 1', styles: { base: { layout: 'stack', gap: { token: 'space.md' } } } });
@@ -173,8 +177,13 @@ describe('a basic element straight from Insert', () => {
     ]).state;
     expect(changesOf(node(s, id))).toBe(3);
     s = applyOperations(s, [{ type: 'node.resetStyles', owner, nodeId: id, scope: 'desktop' }]).state;
-    // Desktop is back to its three columns, its hover change gone with it; the change for all sizes stays.
-    expect(node(s, id).styles).toEqual({ base: { layout: 'grid', columns: 1, gap: { token: 'space.sm' } }, desktop: { columns: 3 } });
+    // Desktop is back to its three columns, its hover change gone with it; the change for all sizes stays, and so do
+    // Tablet's starting two columns.
+    expect(node(s, id).styles).toEqual({
+      base: { layout: 'grid', columns: 1, gap: { token: 'space.sm' } },
+      tablet: { columns: 2 },
+      desktop: { columns: 3 }
+    });
     expect(changesOf(node(s, id))).toBe(1);
     s = applyOperations(s, [
       { type: 'node.setStyle', owner, nodeId: id, scope: 'base', state: 'hover', property: 'opacity', value: 0.8 },

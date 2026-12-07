@@ -535,8 +535,8 @@ describe('a column layout comes with its empty columns, in one change (#514)', (
         slot: 'content',
         index: undefined,
         primitive: 'grid',
-        // Its columns on desktop are how it starts, not a change made to it (#4172).
-        startStyles: { desktop: { columns: n } }
+        // Its columns on tablet and desktop are how it starts, not a change made to it (#4172).
+        startStyles: { tablet: { columns: 2 }, desktop: { columns: n } }
       });
       const { state } = apply(p.state, ops);
       expect((home(state).nodes[p.intro] as InstanceNode).slots?.content).toEqual(['n_columns']);
@@ -824,7 +824,7 @@ describe('the uneven layout starters come with their empty cells, in one change 
       slot: 'content',
       index: undefined,
       primitive: 'grid',
-      startStyles: { desktop: { columns: 3 } }
+      startStyles: { tablet: { columns: 2 }, desktop: { columns: 3 } }
     });
     const page = home(apply(p.state, ops).state);
     const bento = page.nodes.n_bento as ElementNode;
