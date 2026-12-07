@@ -126,7 +126,32 @@ export function checkEmbedUrl(raw: unknown): EmbedCheck {
     return { status: 'unsupported', message: 'Embedded content must load over a secure connection: its address starts with https://.' };
   if (u.username || u.password || u.port || !HOSTNAME.test(u.hostname) || /^[\d.]+$/.test(u.hostname))
     return { status: 'unsupported', message: 'This isn’t the address of a website.' };
-  return { status: 'ok', source: { src: u.href, host: u.hostname.replace(/^www\./, '') } };
+  const src = spotifyEmbed(u);
+  if (src === null)
+    return {
+      status: 'unsupported',
+      message:
+        'Spotify only shows its content in other sites through its embed code. On Spotify, choose Share, then Embed, and paste the code it gives.'
+    };
+  return { status: 'ok', source: { src, host: u.hostname.replace(/^www\./, '') } };
+}
+
+const SPOTIFY_KINDS = new Set(['track', 'album', 'playlist', 'episode', 'show']);
+
+/**
+ * The frame address for a Spotify address: Spotify lets other sites frame only its /embed/ pages, so a track, album,
+ * playlist, episode or show page becomes its embed, and any other page of open.spotify.com is null. Another site's
+ * address stays as it is. The site's copy (EMBED_JS) reads Spotify the same way.
+ */
+function spotifyEmbed(u: URL): string | null {
+  if (u.hostname !== 'open.spotify.com') return u.href;
+  const parts = u.pathname.split('/').filter(Boolean);
+  // A page for one language: /intl-de/track/….
+  if (/^intl-[a-z-]+$/i.test(parts[0] ?? '')) parts.shift();
+  if (parts[0] === 'embed' || parts[0] === 'embed-podcast') return u.href;
+  if (parts.length === 2 && SPOTIFY_KINDS.has(parts[0]) && /^[a-z0-9]+$/i.test(parts[1]))
+    return `https://open.spotify.com/embed/${parts[0]}/${parts[1]}`;
+  return null;
 }
 
 /** The content a paste names, or null for anything an embed cannot show. */

@@ -74,7 +74,20 @@ export function parseEmbedUrl(raw) {
 	}
 	if (u.protocol !== 'https:') return null;
 	if (u.username || u.password || u.port || !HOSTNAME.test(u.hostname) || /^[\d.]+$/.test(u.hostname)) return null;
-	return { src: u.href, host: u.hostname.replace(/^www\./, '') };
+	const src = spotifyEmbed(u);
+	return src === null ? null : { src, host: u.hostname.replace(/^www\./, '') };
+}
+
+const SPOTIFY_KINDS = new Set(['track', 'album', 'playlist', 'episode', 'show']);
+
+/** Spotify lets other sites frame only its /embed/ pages: a track, album, playlist, episode or show page becomes its embed. */
+function spotifyEmbed(u) {
+	if (u.hostname !== 'open.spotify.com') return u.href;
+	const parts = u.pathname.split('/').filter(Boolean);
+	if (/^intl-[a-z-]+$/i.test(parts[0] ?? '')) parts.shift();
+	if (parts[0] === 'embed' || parts[0] === 'embed-podcast') return u.href;
+	if (parts.length === 2 && SPOTIFY_KINDS.has(parts[0]) && /^[a-z0-9]+$/i.test(parts[1])) return 'https://open.spotify.com/embed/' + parts[0] + '/' + parts[1];
+	return null;
 }
 
 /** The frame's CSS size: its aspect ratio, or for a fixed size its height in pixels within the allowed range. */
