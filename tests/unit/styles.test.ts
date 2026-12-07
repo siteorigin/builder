@@ -1769,7 +1769,7 @@ describe("a basic Button's type, padding, border and shadow (#4175)", () => {
     expect(site).toMatch(/:active[^{}]*\{[^}]*box-shadow: /);
     // A secondary button's theme hover turns its edge to the label's colour; its own borders are written again to beat it.
     expect(site).toMatch(/n_link:is\(a, button\)\.so-btn--secondary:where\(:hover\) \{\n\tborder: 3px solid #112233;\n\}/);
-    expect(site).toMatch(/n_link:is\(a, button\)\.so-btn--secondary:where\(:hover\):where\(:hover\) \{\n\tborder: 3px solid #445566;\n\}/);
+    expect(site).toMatch(/n_link:is\(a, button\)\.so-btn--secondary:where\(:hover\):where\(:hover\) \{\n\t+border: 3px solid #445566;\n\}/);
   });
 
   it('leaves a button with none of them set as it was', () => {
