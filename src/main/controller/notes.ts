@@ -92,6 +92,12 @@ export class PinnedNotes {
     return this.hostNoteChange(key, (_s, store) => store.resolve(id, resolved));
   }
 
+  /** Edit the text of a note the host wrote (#4036); a guest's note is never rewritten. */
+  editNote(key: unknown, id: unknown, text: unknown): Promise<LiveNoteResult> {
+    if (typeof id !== 'string' || !NOTE_ID_RE.test(id)) return Promise.resolve({ ok: false, message: 'That note cannot be found.' });
+    return this.hostNoteChange(key, (_s, store) => store.edit(id, text));
+  }
+
   deleteNote(key: unknown, id: unknown): Promise<LiveNoteResult> {
     if (typeof id !== 'string' || !NOTE_ID_RE.test(id)) return Promise.resolve({ ok: false, message: 'That note cannot be found.' });
     return this.hostNoteChange(key, (_s, store) => store.delete(id));

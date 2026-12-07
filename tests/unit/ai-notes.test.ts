@@ -385,6 +385,14 @@ describe('a run’s note changes, made and taken back (#2000)', () => {
     expect(applyNoteChanges(made, changes, 'forward')).toBe(made);
   });
 
+  it('leaves an AI pin the host reworded since as it is (#4036)', () => {
+    const made = applyNoteChanges([a, b], changes, 'forward');
+    const edited = made.map((n) => (n.id === pinned.id ? { ...n, text: 'Check the opening hours' } : n));
+    expect(applyNoteChanges(edited, changes, 'back').find((n) => n.id === pinned.id)?.text).toBe('Check the opening hours');
+    // Redo leaves an existing pin as the host has it.
+    expect(applyNoteChanges(edited, changes, 'forward')).toBe(edited);
+  });
+
   it('leaves a note someone changed since as it is', () => {
     const made = applyNoteChanges([a, b], changes, 'forward');
     // The host reopened the note and deleted the pin by hand: Undo has nothing left to take back.

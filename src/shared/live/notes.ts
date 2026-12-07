@@ -210,8 +210,8 @@ export function applyNoteChanges(
     if (c.kind === 'pin') {
       const there = next.some((n) => n.id === c.note.id);
       if (direction === 'forward' && !there && next.length < MAX_NOTES) next = [c.note, ...next];
-      // Taken back only as it was pinned: one someone resolved since is theirs now, and stays.
-      else if (direction === 'back' && next.some((n) => n.id === c.note.id && n.resolved === c.note.resolved))
+      // Taken back only as it was pinned: one someone resolved or reworded since is theirs now, and stays.
+      else if (direction === 'back' && next.some((n) => n.id === c.note.id && n.resolved === c.note.resolved && n.text === c.note.text))
         next = next.filter((n) => n.id !== c.note.id);
     } else {
       const from = direction === 'forward' ? !c.resolved : c.resolved;

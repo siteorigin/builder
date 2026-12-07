@@ -355,6 +355,7 @@ const api: BuilderApi = {
     list: invoke('notes:list'),
     add: invoke('notes:add'),
     resolve: invoke('notes:resolve'),
+    edit: invoke('notes:edit'),
     delete: invoke('notes:delete')
   } as BuilderApi['notes'],
   live: {

@@ -121,6 +121,13 @@ export async function resolveNote(id: string, resolved: boolean): Promise<boolea
   return took(await api.notes.resolve(opening, id, resolved).catch(failed), opening);
 }
 
+/** Change the text of a note the host wrote (#4036). True once it is kept; otherwise why not is toasted. */
+export async function editNote(id: string, text: string): Promise<boolean> {
+  const opening = getState().snapshot?.workspaceKey;
+  if (!opening) return false;
+  return took(await api.notes.edit(opening, id, text).catch(failed), opening);
+}
+
 export async function deleteNote(id: string): Promise<boolean> {
   const opening = getState().snapshot?.workspaceKey;
   if (!opening) return false;

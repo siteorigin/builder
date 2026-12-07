@@ -206,6 +206,10 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
               const place = pageId !== undefined ? { pageId } : { collectionId, entryId };
               return { ok: true, notes: { notes: [{ id: 'n3', text: args[1].text, authorName: 'Host', authorRole: 'host', createdAt: Date.now(), ...place, target: target ?? null, resolved: false }, ...window.__notes.notes], guestNotes: true } };
             }
+            if (path === 'notes.edit') {
+              if (window.__editRefusal) return { ok: false, message: window.__editRefusal };
+              return { ok: true, notes: { notes: window.__notes.notes.map((n) => (n.id === args[1] ? { ...n, text: args[2].trim() } : n)), guestNotes: true } };
+            }
             if (path === 'notes.resolve') return { ok: true, notes: { notes: window.__notes.notes.map((n) => (n.id === args[1] ? { ...n, resolved: args[2] } : n)), guestNotes: true } };
             return { ok: true };
           };</script><script src="/app.js"></script>`
@@ -270,6 +274,82 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     ]);
     expect(await page.inputValue('.notes-form textarea')).toBe('');
     expect(await page.textContent('.notes-btn .notes-count-total')).toBe('2');
+  });
+
+  it('edits a host’s own note in its row, never a guest’s, and keeps the note as it was when the text is refused (#4036)', async () => {
+    await open();
+    // The host's own note beside the guests' two.
+    const mine = {
+      id: 'h1',
+      text: 'Typo hree',
+      authorName: 'Host',
+      authorRole: 'host',
+      createdAt: Date.now(),
+      pageId: other,
+      target,
+      viewportWidth: 390,
+      resolved: false
+    };
+    await page.evaluate(
+      `window.__notes = { ...window.__notes, notes: [${JSON.stringify(mine)}, ...window.__notes.notes] }; window.__store.setState({ notes: { ...window.__notes, opening: 'w1' } })`
+    );
+    await openNotes();
+    // Only the host's note offers it; a guest's is only deleted.
+    expect(await noteMenu('Typo hree')).toContain('Edit note');
+    expect(await noteMenu('Swap this hero photo')).not.toContain('Edit note');
+    const row = page.locator('.notes-row[data-note="h1"]');
+    await row.locator('.note-more').click();
+    await page.getByRole('menuitem', { name: 'Edit note' }).click();
+    const field = row.getByRole('textbox', { name: 'Edit note' });
+    await expect.poll(() => field.inputValue()).toBe('Typo hree');
+    await expect.poll(() => page.evaluate("document.activeElement?.getAttribute('aria-label')")).toBe('Edit note');
+    // Empty and over the limit are said, and send nothing.
+    await field.fill('   ');
+    await page.keyboard.press('Enter');
+    await field.fill('x'.repeat(290));
+    expect(await row.locator('.notes-composer-count.over').textContent()).toBe('10 too many');
+    await page.keyboard.press('Enter');
+    expect(await page.evaluate<unknown[]>('window.__calls')).toEqual([]);
+    // The host refusing the change leaves the field for another try, and the note as it was.
+    await field.fill('Typo here');
+    await page.evaluate("window.__editRefusal = 'That note has already been deleted.'");
+    await page.keyboard.press('Enter');
+    await page.waitForFunction('window.__calls.length === 1');
+    expect(await field.inputValue()).toBe('Typo here');
+    expect(await page.evaluate<string[]>('window.__store.getState().toasts.map((t) => t.text)')).toContain(
+      'That note has already been deleted.'
+    );
+    // Kept: the row shows the new text, with the note's place and width as they were.
+    await page.evaluate('window.__editRefusal = null');
+    await row.getByRole('button', { name: 'Save' }).click();
+    await page.locator('.notes-row:has-text("Typo here") .notes-jump').waitFor();
+    expect((await page.evaluate<unknown[][]>('window.__calls')).map((c) => c.slice(0, 3))).toEqual([
+      ['notes.edit', 'w1', 'h1'],
+      ['notes.edit', 'w1', 'h1']
+    ]);
+    expect(await page.locator('.notes-row:has-text("Typo here") .notes-meta').textContent()).toContain('390');
+    // Escape from a button too puts it away, and the popover stays; Enter without a change sends nothing.
+    await page.locator('.notes-row[data-note="h1"] .note-more').click();
+    await page.getByRole('menuitem', { name: 'Edit note' }).click();
+    await page.locator('.notes-row[data-note="h1"] .notes-edit').getByRole('button', { name: 'Cancel' }).focus();
+    await page.keyboard.press('Escape');
+    await page.locator('.notes-row[data-note="h1"] .notes-edit').waitFor({ state: 'detached' });
+    expect(await page.locator('.notes-popover').count()).toBe(1);
+    expect(await page.evaluate<number>('window.__calls.length')).toBe(2);
+    // Enter on words left as they were sends nothing.
+    await page.locator('.notes-row[data-note="h1"] .note-more').click();
+    await page.getByRole('menuitem', { name: 'Edit note' }).click();
+    await page.getByRole('textbox', { name: 'Edit note' }).press('Enter');
+    await page.locator('.notes-row[data-note="h1"] .notes-edit').waitFor({ state: 'detached' });
+    expect(await page.evaluate<number>('window.__calls.length')).toBe(2);
+    // Escape puts the edit away without sending anything.
+    await noteMenu('Typo here');
+    await page.locator('.notes-row:has-text("Typo here") .note-more').click();
+    await page.getByRole('menuitem', { name: 'Edit note' }).click();
+    await page.getByRole('textbox', { name: 'Edit note' }).fill('Changed my mind');
+    await page.keyboard.press('Escape');
+    await page.locator('.notes-row:has-text("Typo here") .notes-jump').waitFor();
+    expect(await page.evaluate<number>('window.__calls.length')).toBe(2);
   });
 
   it('resolves a note, and takes the editor to a note’s page with its element selected', async () => {
@@ -374,7 +454,7 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     expect(await row.locator('.notes-meta').textContent()).toContain(`New kiln in ${name}`);
     // It asks the AI about the post, and makes a task linked to it.
     await page.evaluate(`window.__store.setState({ conversation: { id: 'c1', title: '', messages: [] } })`);
-    expect(await noteMenu('Tighten the intro')).toEqual(['Fix with AI', 'Make a task', 'Make a task for AI', 'Delete note']);
+    expect(await noteMenu('Tighten the intro')).toEqual(['Fix with AI', 'Make a task', 'Make a task for AI', 'Edit note', 'Delete note']);
     // A component's design kept under the writer is covered by it: the post is what shows.
     await set({ definitionMode: { definitionId: 'd1', returnPageId: home, studio: { variants: {}, sample: 'defaults' } } });
     await pinsTo(`Pins to New kiln in ${name}`, 'the writer over Component Studio');

@@ -467,6 +467,43 @@ describe('keeping notes', () => {
     expect(JSON.parse(readFileSync(file, 'utf8')).notes.map((n: LiveNote) => n.id)).toEqual(['a']);
   });
 
+  it('edits only the text of a host’s note, in place, held to what a new note’s text is (#4036)', async () => {
+    const file = join(tempDir(), 'notes.json');
+    const store = new NotesStore(file, owner);
+    const mine = note('mine', {
+      authorRole: 'host',
+      authorName: 'Host',
+      text: 'Typo hree',
+      viewportWidth: 390,
+      resolved: true,
+      target: { owner: { kind: 'page', id: 'p1' }, instancePath: [], nodeId: 'n1' }
+    });
+    await store.add(note('guest'));
+    await store.add(mine);
+    const edited = await store.edit('mine', '  Typo   here\n');
+    expect(edited).toMatchObject({ ok: true });
+    // Everything but the text is as it was, and the order is kept.
+    expect((await new NotesStore(file, owner).list()).map((n) => n.id)).toEqual(['mine', 'guest']);
+    expect((await store.list())[0]).toEqual({ ...mine, text: 'Typo here' });
+    // Refused, and the note unchanged: empty, over the limit, a control character, not text.
+    for (const bad of ['   ', '', 'x'.repeat(NOTE_TEXT_MAX + 1), 'a\u0000b', 7, null]) {
+      expect(await store.edit('mine', bad)).toMatchObject({ ok: false });
+    }
+    expect(await store.edit('mine', 'x'.repeat(NOTE_TEXT_MAX + 1))).toMatchObject({ message: expect.stringMatching(/at most 280/) });
+    expect(await store.edit('mine', '  ')).toMatchObject({ message: expect.stringMatching(/Write something/) });
+    expect((await store.list())[0].text).toBe('Typo here');
+    // A guest's note is never rewritten; a note gone says so.
+    expect(await store.edit('guest', 'Rewritten')).toMatchObject({ ok: false, message: expect.stringMatching(/guest wrote/) });
+    expect((await store.list())[1].text).toBe('Note guest');
+    expect(await store.edit('nope', 'Hello')).toMatchObject({ ok: false, message: expect.stringMatching(/already been deleted/) });
+    // The same text writes nothing, and access taken away lands nothing.
+    const before = readFileSync(file, 'utf8');
+    expect(await store.edit('mine', 'Typo here')).toMatchObject({ ok: true });
+    expect(readFileSync(file, 'utf8')).toBe(before);
+    expect(await store.edit('mine', 'Another', () => 'Not now.')).toEqual({ ok: false, message: 'Not now.' });
+    expect(readFileSync(file, 'utf8')).toBe(before);
+  });
+
   it('makes changes one at a time, so none is lost to another made at once', async () => {
     const store = new NotesStore(join(tempDir(), 'notes.json'), owner);
     await Promise.all(Array.from({ length: 12 }, (_, i) => store.add(note(`n${i}`))));
@@ -575,6 +612,47 @@ describe('keeping notes', () => {
     for (const n of notes) expect(await store.resolve(n.id, false)).toMatchObject({ ok: true });
     expect(bytes(JSON.parse(readFileSync(file, 'utf8')).notes)).toBeGreaterThan(MAX_NOTES_BYTES);
     expect(await new NotesStore(file, owner).list()).toHaveLength(notes.length);
+  });
+
+  it('counts an edit in bytes, so a text of fewer characters never takes the notes past the cap, and lets a list past it shrink (#4036)', async () => {
+    const dir = tempDir();
+    const deep = Array.from({ length: 16 }, (_, i) => `${i}`.padEnd(128, 'x'));
+    const target = { owner: { kind: 'page' as const, id: 'p1' }, instancePath: deep, nodeId: 'n', itemPath: deep };
+    const bytes = (list: LiveNote[]) => Buffer.byteLength(JSON.stringify(list));
+    const last = note('last', { authorRole: 'host', text: 'a' });
+    const notes: LiveNote[] = [last];
+    // Deep notes, then plain ones, until fewer than 400 bytes are left under the cap.
+    while (notes.length < MAX_NOTES - 1 && bytes([...notes, note(`d${notes.length}`, { target })]) <= MAX_NOTES_BYTES)
+      notes.push(note(`d${notes.length}`, { target }));
+    while (notes.length < MAX_NOTES - 1 && MAX_NOTES_BYTES - bytes(notes) > 400)
+      notes.push(note(`f${notes.length}`, { text: 'x'.repeat(NOTE_TEXT_MAX) }));
+    const room = MAX_NOTES_BYTES - bytes(notes);
+    expect(room).toBeGreaterThan(0);
+    expect(room).toBeLessThanOrEqual(400);
+    const file = join(dir, 'notes.json');
+    writeFileSync(file, JSON.stringify({ notes }));
+    const store = new NotesStore(file, owner);
+    // Emoji: as many characters (and, in UTF-16, fewer units) as the room left in bytes, but four bytes each.
+    expect(await store.edit('last', '😀'.repeat(Math.min(NOTE_TEXT_MAX / 2 - 1, Math.floor((room + 1) / 2))))).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/too large/)
+    });
+    expect((await store.list()).find((n) => n.id === 'last')?.text).toBe('a');
+    expect(await new NotesStore(file, owner).list()).toHaveLength(notes.length);
+    // What fits is kept, to the last byte.
+    expect(await store.edit('last', 'a'.repeat(room + 1))).toMatchObject({ ok: true });
+    expect(await store.edit('last', 'a'.repeat(room + 2))).toMatchObject({ ok: false });
+
+    // A list reopening notes took a few bytes past the cap can only be shortened or kept the same size.
+    const over = (await store.list()).map((n) => (n.id === 'last' ? { ...n, text: 'a' } : n));
+    const need = 1 + MAX_NOTES_BYTES + 3 - bytes(over);
+    const long = '😀'.repeat(Math.floor(need / 4)) + 'a'.repeat(need % 4);
+    writeFileSync(file, JSON.stringify({ notes: over.map((n) => (n.id === 'last' ? { ...n, text: long } : n)) }));
+    const past = new NotesStore(file, owner);
+    expect(bytes(await past.list().then((l) => [...l]))).toBe(MAX_NOTES_BYTES + 3);
+    expect(await past.edit('last', `${long}a`)).toMatchObject({ ok: false, message: expect.stringMatching(/too large/) });
+    expect(await past.edit('last', long.slice(0, -1))).toMatchObject({ ok: true });
+    expect(bytes([...(await past.list())])).toBeLessThanOrEqual(MAX_NOTES_BYTES + 2);
   });
 
   it('sets aside a file holding more than a guest could be sent at once', async () => {

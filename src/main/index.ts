@@ -1566,6 +1566,7 @@ function registerIpc() {
   handle('notes:list', (opening: unknown) => controller.listNotes(opening));
   handle('notes:add', (opening: unknown, draft: unknown) => controller.addNote(opening, draft));
   handle('notes:resolve', (opening: unknown, id: unknown, resolved: unknown) => controller.resolveNote(opening, id, resolved));
+  handle('notes:edit', (opening: unknown, id: unknown, text: unknown) => controller.editNote(opening, id, text));
   handle('notes:delete', (opening: unknown, id: unknown) => controller.deleteNote(opening, id));
   handle('project:snapshot', () => controller.snapshot(), { anytime: true });
   // The editor's copy of the project (shared/project-feed.ts): a page that has just loaded is given it whole, and
