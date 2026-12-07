@@ -94,6 +94,9 @@ afterEach(async () => {
 
 const SECRET = 'tok-11223344556677aa';
 
+/** The controller's source syncs. */
+const coordinator = (c: InstanceType<typeof Controller>) => (c as unknown as { sources: { syncCooldownMs: number } }).sources;
+
 async function opened(ops: EditOperation[] = []) {
   env.userData = tmp('so-src-userdata-');
   env.syncs = [];
@@ -112,6 +115,8 @@ async function opened(ops: EditOperation[] = []) {
   await (await ProjectSession.create(dir, state)).close();
   const c = new Controller(() => null);
   c.send = () => undefined;
+  // Syncs one after another, as the editor's cooldown would hold back (#4558), which its own test keeps.
+  coordinator(c).syncCooldownMs = 0;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await createSecretStore(() => join(env.userData, 'source-secrets.json'))
@@ -349,13 +354,16 @@ describe('how a source last synced (#1859)', () => {
     });
     expect(Date.parse(again.lastSuccessAt!)).toBeGreaterThanOrEqual(Date.parse(failed.lastFailure!.at));
 
-    // The same settings saved again keep their last sync; other settings start with none, as nothing synced them yet.
+    // The same settings saved again keep how they last synced, a failure too, until a sync succeeds (#4558); other
+    // settings start with none, as nothing synced them yet.
     const saved = c.session!.state.sources!.team;
     env.syncReply = { ok: false, code: 'network' };
     await c.syncSource('team', c.openingKey!);
     env.syncReply = undefined;
+    const down = c.snapshot()!.sourceSyncStatus!.team;
+    expect(down).toEqual({ ...again, lastFailure: { at: expect.any(String), code: 'network' } });
     expect(await c.saveSource(structuredClone(plain), c.openingKey!, sourceFingerprint(saved))).toMatchObject({ ok: true });
-    expect(c.snapshot()!.sourceSyncStatus).toEqual({ team: again });
+    expect(c.snapshot()!.sourceSyncStatus).toEqual({ team: down });
     expect(
       await c.saveSource(
         { ...plain, config: { url: 'https://api.example/people' } },
@@ -391,5 +399,78 @@ describe('how a source last synced (#1859)', () => {
     expect(c.snapshot()!.sourceSyncStatus).toEqual({});
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     expect(c.snapshot()!.sourceSyncStatus).toEqual({});
+  });
+
+  it('keeps a read’s validators on disk, never in the editor’s snapshot or a sync’s answer, and sends them back (#4558)', async () => {
+    const { c, dir } = await opened([{ ...plain, type: 'source.upsert' } as EditOperation]);
+    env.syncReply = { ...twoRecords, validators: { etag: '"v1"' } };
+    const r = await c.syncSource('team', c.openingKey!);
+    expect(r).toMatchObject({ ok: true, created: 2 });
+    expect(r).not.toHaveProperty('cache');
+    expect(c.snapshot()!.sourceSyncStatus!.team).not.toHaveProperty('cache');
+    const file = () => JSON.parse(readFileSync(join(dir, '.siteorigin', 'source-sync.json'), 'utf8')).sources.team;
+    expect(file().cache).toEqual({ etag: '"v1"', basis: expect.stringMatching(/^[0-9a-f]{64}$/), records: 2 });
+
+    // Not modified: nothing changes in the project, and the sync is its new last success.
+    env.syncReply = { ok: true, records: [], images: [], notModified: true };
+    const revision = c.session!.revision;
+    const again = await c.syncSource('team', c.openingKey!);
+    expect(again).toMatchObject({ ok: true, notModified: true, unchanged: 2, created: 0 });
+    expect(c.session!.revision).toBe(revision);
+    expect(file().cache.etag).toBe('"v1"');
+
+    // A failure keeps the validators beside the last success; reopened, they are read back.
+    env.syncReply = { ok: false, code: 'network' };
+    await c.syncSource('team', c.openingKey!);
+    expect(file()).toMatchObject({ cache: { etag: '"v1"' }, lastFailure: { code: 'network' } });
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    coordinator(c).syncCooldownMs = 0;
+    env.syncReply = { ok: true, records: [], images: [], notModified: true };
+    expect(await c.syncSource('team', c.openingKey!)).toMatchObject({ ok: true, notModified: true, unchanged: 2 });
+    expect(c.snapshot()!.sourceSyncStatus!.team.lastFailure).toBeUndefined();
+  });
+
+  it('holds back a sync from the editor asked again within its cooldown, without asking the source or keeping a failure (#4558)', async () => {
+    const { c } = await opened([{ ...plain, type: 'source.upsert' } as EditOperation]);
+    coordinator(c).syncCooldownMs = 30_000;
+    env.syncReply = twoRecords;
+    const before = Date.now();
+    // A second click while the first is under way is refused, never queued behind it.
+    const [first, twice] = await Promise.all([c.syncSource('team', c.openingKey!), c.syncSource('team', c.openingKey!)]);
+    expect(first).toMatchObject({ ok: true, created: 2 });
+    expect(twice).toEqual({ ok: false, code: 'cooldown', message: '“Team API” is syncing now.' });
+    expect(first.cooldownUntil).toBeGreaterThanOrEqual(before + 30_000);
+    expect(env.syncs.splice(0)).toHaveLength(1);
+    const status = c.snapshot()!.sourceSyncStatus!.team;
+
+    const again = await c.syncSource('team', c.openingKey!);
+    expect(again).toMatchObject({ ok: false, code: 'cooldown', cooldownUntil: first.cooldownUntil });
+    expect(!again.ok && again.message).toMatch(/^“Team API” was synced moments ago\. Sync it again in (2\d|30) seconds\.$/);
+    expect(env.syncs).toEqual([]);
+    expect(c.snapshot()!.sourceSyncStatus!.team).toEqual(status);
+
+    // Once it has passed, the source is asked again; a failure that asked it holds the next sync back too.
+    const later = Date.now() + 31_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later);
+    try {
+      env.syncReply = { ok: false, code: 'network' };
+      const failed = await c.syncSource('team', c.openingKey!);
+      expect(failed).toMatchObject({ ok: false, code: 'network', cooldownUntil: later + 30_000 });
+      expect(await c.syncSource('team', c.openingKey!)).toMatchObject({ ok: false, code: 'cooldown' });
+      expect(env.syncs.splice(0)).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('holds no sync from the editor back after one that never asked the source (#4558)', async () => {
+    const signsIn = { ...plain, config: { ...plain.config, headers: { Authorization: 'Bearer ${secret:api}' } } };
+    const { c } = await opened([{ ...signsIn, type: 'source.upsert' } as EditOperation]);
+    coordinator(c).syncCooldownMs = 30_000;
+    // Refused before it signs in: the source was never asked, so nothing holds the next one back.
+    expect(await c.syncSource('team', c.openingKey!)).toMatchObject({ ok: false, code: 'unapproved' });
+    const second = await c.syncSource('team', c.openingKey!);
+    expect(second).toMatchObject({ ok: false, code: 'unapproved' });
+    expect(second.cooldownUntil).toBeUndefined();
   });
 });

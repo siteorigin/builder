@@ -565,13 +565,16 @@ export class SourceCoordinator {
     try {
       const r = await this.syncBound(sourceId, opening, undefined, undefined, () => (asked = true));
       if (!asked) return shownResult(r);
-      const next = Date.now() + SOURCE_SYNC_COOLDOWN_MS;
+      const next = Date.now() + this.syncCooldownMs;
       this.syncCooldowns.set(key, next);
       return { ...shownResult(r), cooldownUntil: next };
     } finally {
       this.syncsAsked.delete(key);
     }
   }
+
+  /** How long a sync from the editor that asked its source holds the next one back (#4558); tests make it shorter. */
+  syncCooldownMs = SOURCE_SYNC_COOLDOWN_MS;
 
   /** When each source may next be synced from the editor (#4558), by its opening and ID, in milliseconds since the epoch. */
   private syncCooldowns = new Map<string, number>();
