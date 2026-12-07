@@ -275,6 +275,35 @@ describe.skipIf(!browserInstalled)(
       expect(await inView()).toContain(id);
     });
 
+    it('keeps the way back to the grid and the image’s name in view however far the details are scrolled (#4095)', async () => {
+      const id = (await inView())[0];
+      await page.locator(`[data-asset="${id}"]`).focus();
+      await page.keyboard.press('Enter');
+      await page.locator('.asset-detail .asset-back').waitFor();
+      const seen = () =>
+        page.evaluate(() => {
+          const body = document.querySelector('.panel-body') as HTMLElement;
+          const top = document.querySelector('.asset-detail-top') as HTMLElement;
+          const b = body.getBoundingClientRect();
+          const t = top.getBoundingClientRect();
+          return { scrolled: body.scrollTop, gap: Math.abs(t.top - b.top), name: top.textContent ?? '' };
+        });
+      await page.evaluate(() => {
+        const body = document.querySelector('.panel-body') as HTMLElement;
+        // Make the details long enough to scroll, whatever the viewport.
+        const spacer = document.createElement('div');
+        spacer.style.height = '3000px';
+        document.querySelector('.asset-detail')!.append(spacer);
+        body.scrollTop = body.scrollHeight;
+      });
+      const after = await seen();
+      expect(after.scrolled).toBeGreaterThan(100);
+      expect(after.gap).toBeLessThan(2);
+      expect(after.name.length).toBeGreaterThan('All images'.length);
+      await page.locator('.asset-detail .asset-back').click();
+      expect(await page.locator('[data-asset]').count()).toBeGreaterThan(0);
+    });
+
     it('walks the whole grid with the keyboard, then returns from an image’s details to it', async () => {
       const ids = order();
       // As the benchmark does: to the end and back, then End, Home, a step right and a row down, Enter and Back.

@@ -1812,8 +1812,31 @@
     flex-direction: column;
     padding: 0 14px 20px;
   }
+  /* Pinned to the top of the scrolling body, so the way back and the image's name stay in view however far the details
+     are scrolled. It spans the panel's width (the details' side padding is taken back) and covers what scrolls under it. */
   .asset-detail-top {
-    margin: 0 0 8px -9px;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 -14px 8px;
+    padding: 6px 14px 6px 5px;
+    background: var(--panel);
+    box-shadow: 0 1px 0 var(--border);
+  }
+  .asset-detail-top .asset-back {
+    flex: none;
+  }
+  .asset-detail-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
   }
   /* The back button is the first thing focused; its ring is drawn inside so the scrolling body never clips it. */
   .asset-back:focus-visible {
@@ -2154,7 +2177,10 @@
     flex: none;
   }
   .asset-replace-top .asset-detail-top {
-    margin-left: 1px;
+    position: static;
+    margin: 0 0 4px;
+    padding: 0 0 0 5px;
+    box-shadow: none;
   }
   .asset-replace-head {
     display: flex;
