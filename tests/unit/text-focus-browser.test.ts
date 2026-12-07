@@ -14,7 +14,7 @@ const browserInstalled = existsSync(chromium.executablePath());
 const HOST = 'http://host.test';
 const SITE = 'http://bridge.test';
 const FRAME = `<!doctype html><html><body>
-<input id="plain" type="text"><button id="button">Go</button><search-box id="search"></search-box>
+<input id="plain" type="text"><button id="button">Go</button><search-box id="search" tabindex="0"></search-box>
 <script>
 customElements.define('search-box', class extends HTMLElement {
   constructor() {
@@ -77,6 +77,15 @@ describe.skipIf(!browserInstalled)('text focus on the page, as the bridge report
     await expect.poll(lastSaid).toBe(true);
     // Moving on inside the component, to its button, is no longer typing.
     await focus(`document.getElementById('search').shadowRoot.getElementById('inner-button')`);
+    await expect.poll(lastSaid).toBe(false);
+  });
+
+  it('says focus handed back from a field inside a web component to the component itself takes no typing', async () => {
+    await focus(`document.getElementById('search').shadowRoot.getElementById('inner')`);
+    await expect.poll(lastSaid).toBe(true);
+    // Neither the field's focusout nor the component's focusin reaches the document: both name the component.
+    await focus(`document.getElementById('search')`);
+    expect(await frame.evaluate(`document.getElementById('search').shadowRoot.activeElement`)).toBeNull();
     await expect.poll(lastSaid).toBe(false);
   });
 });

@@ -320,6 +320,12 @@ const pressOnPage = (keyCode) =>
     },
     { mac: process.platform === 'darwin', keyCode }
   );
+// The page never sees them: they are the editor's over the canvas.
+const page = await (await win.$('.frame-box iframe')).contentFrame();
+await page.evaluate(() => {
+  window.__keysSeen = [];
+  addEventListener('keydown', (e) => window.__keysSeen.push(e.code), true);
+});
 const abovePreview = await levelAbove();
 await pressOnPage('9');
 await zoomShows(abovePreview);
@@ -327,6 +333,7 @@ await pressOnPage('1');
 await fitted();
 await pressOnPage('P');
 await modeIs('Edit');
+assert.deepEqual(await page.evaluate(() => window.__keysSeen), [], 'the page never sees the canvas’s keys');
 await button('App').click();
 await win.getByRole('menuitem', { name: 'App settings…' }).click();
 await win.getByRole('dialog', { name: 'App settings' }).waitFor();
