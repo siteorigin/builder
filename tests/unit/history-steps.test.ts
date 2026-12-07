@@ -247,7 +247,7 @@ describe('stepping History to a chosen entry', () => {
     const before = unchanged(again);
     const r = await again.stepTo(ids[0], 'undo');
     expect(r).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
-    expect(r.error?.message).toBe(`Cannot undo "Title About" because siteorigin/pages/${about}.json has changed since.`);
+    expect(r.error?.message).toBe(`Cannot undo "Title About" because ${again.state.pages[about].title} has changed since.`);
     // "Title Contact", nearer the present, was not undone on its own either: not in the app, nor on disk.
     expect(unchanged(again)).toEqual(before);
     await again.close();

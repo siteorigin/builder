@@ -1766,7 +1766,7 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
           revision: session.revision,
           error: {
             code: 'CONFLICT',
-            message: `Cannot ${direction} "${entry.label}" because ${path} has changed since.`,
+            message: `Cannot ${direction} "${entry.label}" because ${session.docName(path)} has changed since.`,
             recoverable: false
           }
         };
