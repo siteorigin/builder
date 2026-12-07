@@ -674,8 +674,15 @@ function uploadsUrl(siteUrl: string, uploadPath: string, uploadUrlPath: string, 
   if (uploadUrlPath) return untrailed(withoutLogin(uploadUrlPath));
   const path = untrailed(uploadPath);
   // A path from the server's root (`/var/www/…`, `C:\inetpub\…`) is a folder on the server, not an address.
-  if (!path || path === 'wp-content/uploads' || SERVER_PATH.test(path)) return served || withoutLogin(`${siteUrl}/wp-content/uploads`);
+  if (!path || path === 'wp-content/uploads' || SERVER_PATH.test(path))
+    return served && matchable(served) ? served : withoutLogin(`${siteUrl}/wp-content/uploads`);
   return withoutLogin(`${siteUrl}/${path}`);
+}
+
+/** Whether a picture's address can be told to be under `url` (MediaTable): its path is the root, or names a folder. */
+function matchable(url: string): boolean {
+  const { pathname } = new URL(url);
+  return pathname === '/' || !!segmentsWithin([], pathname);
 }
 
 /** A path from a server's root, as `path_is_absolute` tells one: `/var/www/…`, `C:\inetpub\…`, `\\server\share`. */

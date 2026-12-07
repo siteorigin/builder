@@ -155,6 +155,8 @@ export class MediaTable {
     // Compared as the names they spell, however their characters were escaped.
     const segments = segmentsWithin([], url.pathname);
     if (!segments || segments.length <= at.segments.length || at.segments.some((s, i) => segments[i] !== s)) return null;
+    // Uploads served from the root (#4437) don't claim an address that names `wp-content/uploads`: that says where it is.
+    if (!at.segments.length && segments.some((s, i) => s === 'wp-content' && segments[i + 1] === 'uploads')) return null;
     return segments.slice(at.segments.length);
   }
 

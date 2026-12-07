@@ -256,6 +256,29 @@ describe('an All-in-One WP Migration backup, read for the import (#3703)', () =>
     });
   });
 
+  // The database names no address for these either, so package.json's stands.
+  it.each(['', 'wp-content/uploads', '/var/www/riverside/media'])(
+    'takes package.json’s uploads address, on whatever host, for a database whose upload_path is "%s"',
+    async (uploadPath) => {
+      const cdn = 'https://cdn.example.net/riverside';
+      const files = siteFiles(PICTURES, { uploadPath, postedUploads: cdn }, { WordPress: { UploadsURL: `${cdn}/` } });
+      const { source } = await read(backup(files));
+      expect(source.media).toHaveLength(2);
+      expect(source.media.filter((m) => !m.path || m.problem)).toEqual([]);
+    }
+  );
+
+  it.each([
+    // The root: the post's picture names `wp-content/uploads`, which says where it is.
+    'https://riverside.example/',
+    // A folder no picture’s address can be matched under.
+    'https://cdn.example.net/media:public/'
+  ])('still finds every picture at wp-content/uploads when package.json says %s', async (address) => {
+    const { source } = await read(backup(siteFiles(PICTURES, {}, { WordPress: { UploadsURL: address } })));
+    expect(source.media).toHaveLength(2);
+    expect(source.media.filter((m) => !m.path || m.problem)).toEqual([]);
+  });
+
   it.each<[string, SiteShape]>([
     ['its own folder', { uploadPath: 'files' }],
     ['its own address', { uploadUrl: 'https://cdn.example.net/riverside/media' }]
@@ -748,6 +771,15 @@ describe('a backup of a WordPress network, one of its sites chosen (#3710)', () 
     expect(source.posts.map((p) => p.title)).toEqual(['Winter workshop', 'Spring menu']);
     expect(media(source, inline(source))).toMatchObject({ path: 'uploads/2019/03/loaf.jpg' });
     expect(media(source, source.posts[0].featured)).toMatchObject({ notFound: true });
+  });
+
+  // Only a single site's backup takes its package.json's uploads address (#4437): a network's package.json is the network's.
+  it('keeps the main site’s own uploads address whatever the network’s package.json says', async () => {
+    const files = networkFiles({ '2019/03/loaf.jpg': Buffer.from('main loaf') }, OWN).map((f) =>
+      f.name === 'package.json' ? { ...f, bytes: packageJson(MAIN_SITE, { WordPress: { UploadsURL: `${NETWORK}/other/` } }) } : f
+    );
+    const { source } = await read(backup(files), { site: '1' });
+    expect(media(source, source.posts[0].featured)).toMatchObject({ download: `${NETWORK}/wp-content/uploads/2019/03/snow.jpg` });
   });
 
   it('reads a site of a network made before WordPress 3.5, its pictures in blogs.dir', async () => {
