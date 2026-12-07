@@ -922,7 +922,9 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
 
   it('leads to the store from the canvas in Edit and in Preview, selecting nothing', async () => {
     const SESSION = 'so-test';
-    const page = await browser.newPage();
+    // What the page tells the editor crosses two windows: on a busy machine that takes more than a moment.
+    const WAIT = 10_000;
+    const page = await browser.newPage({ hasTouch: true });
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route('**/*', (route) => {
@@ -966,16 +968,23 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
         expect(await button.innerText()).toBe('Connect a store');
         const before = (await sent()).length;
         await button.click();
-        await expect.poll(async () => (await sent()).slice(before), to).toContain('openShopifySettings');
+        await expect.poll(async () => (await sent()).slice(before), { message: to, timeout: WAIT }).toContain('openShopifySettings');
         expect((await sent()).slice(before), to).not.toContain('select');
       }
       // A double-click on it starts no edit of the page's text.
       await mode('edit');
       const before = (await sent()).length;
       await frame.locator(STORE_BUTTON).dblclick();
-      await expect.poll(async () => (await sent()).slice(before).filter((t) => t === 'openShopifySettings').length).toBe(2);
+      await expect
+        .poll(async () => (await sent()).slice(before).filter((t) => t === 'openShopifySettings').length, { timeout: WAIT })
+        .toBe(2);
       expect((await sent()).slice(before)).not.toContain('dblclick');
       expect((await sent()).slice(before)).not.toContain('select');
+      // A tap on a touch screen too, where Edit cancels every other touch.
+      const tapped = (await sent()).length;
+      await frame.locator(STORE_BUTTON).tap();
+      await expect.poll(async () => (await sent()).slice(tapped), { timeout: WAIT }).toContain('openShopifySettings');
+      expect((await sent()).slice(tapped)).not.toContain('select');
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -1023,6 +1032,7 @@ describe('the shop components in an exported website', () => {
       if (path.startsWith(`${RUNTIME_DIR}/Shop`) || path.startsWith(`${RUNTIME_DIR}/shop`))
         expect(source, path).not.toMatch(/data-so-shop|Shopify store is connected/);
     expect(storeless.get(`${RUNTIME_DIR}/ShopNote.svelte`)).not.toContain('shop-connection');
+    expect(storeless.get(`${RUNTIME_DIR}/shop-connection.js`)).toContain('export const samples = null;');
     // Nor in any component or page written from the theme.
     for (const [path, source] of files)
       if (/\.(?:svelte|js|ts)$/.test(path)) expect(source, path).not.toMatch(/data-so-editor-only|Sample product/);

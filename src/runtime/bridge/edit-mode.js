@@ -215,6 +215,9 @@ export function installEditMode() {
       (e) => {
         // The link field takes focus from a press. A press on the toolbar keeps it in the text, where its command acts.
         if (bridge.linkEditor && e.target === bridge.linkEditor.host) return;
+        // A tap on a shop section's way to its store is let through to the click it makes (#4224): a cancelled touch
+        // makes none.
+        if (t === 'touchstart' && e.target.closest && e.target.closest('[data-so-shopify-settings]')) return;
         if (bridge.mode === 'edit' && !(bridge.editing && bridge.editing.el.contains(e.target))) e.preventDefault();
       },
       { capture: true, passive: false }

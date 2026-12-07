@@ -17,6 +17,7 @@ import { Tooltip, untruncated } from '../components/Tooltip';
 import { Spinner } from '../components/ui';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '../lib/bridge';
 import { MEASURING_SESSION_PREFIX } from '../lib/measuring-frame';
+import { openEditorDestination } from '../lib/open-destination';
 import { StudioLoads } from '@shared/studio';
 import { shownView } from '@shared/template-view';
 import type { WorkspaceFile } from './CodeWorkspace';
@@ -246,6 +247,8 @@ export function WorkspacePreview({
             at: Date.now()
           });
       } else if (m.type === 'navigated' && typeof p.path === 'string' && showing.current === 'page') arrived(p.path);
+      // A shop section's way to the store the site lacks (#4224), as on the canvas.
+      else if (m.type === 'openShopifySettings') openEditorDestination({ kind: 'siteSection', section: 'site-shopify' });
       else if (m.type === 'runtimeError' && typeof p.message === 'string')
         add({ message: p.message.slice(0, 400), ...(typeof p.file === 'string' ? { file: p.file } : {}), at: Date.now() });
     };

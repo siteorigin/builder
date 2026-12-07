@@ -65,12 +65,47 @@ describe('a shop section on a site with no store', () => {
     const none = showcase();
     const shop = (x: ProjectState) => coreValidation(x, cache).core.filter((d) => d.code === SHOPIFY_UNCONNECTED);
     expect(shop(none)).toHaveLength(SECTIONS.length);
-    const connected = applyOperations(none, [{ type: 'shopify.connect', connection: MOCK }]).state;
+    const connected = applyOperations(none, [{ type: 'shopify.connect', connection: { ...MOCK } }]).state;
     // The pages are the very same objects: only the site changed.
     expect(connected.pages).toBe(none.pages);
     expect(shop(connected)).toEqual([]);
     const again = applyOperations(connected, [{ type: 'shopify.disconnect' }]).state;
     expect(shop(again)).toHaveLength(SECTIONS.length);
+  });
+
+  it('is said wherever a section is placed: the shared header too', () => {
+    const s = showcase();
+    const header: OwnerRef = { kind: 'shell', id: 'header' };
+    const r = applyOperations(s, [{ type: 'node.insert', owner: header, parentId: null, definitionId: defOf(s, 'shop.search').id }]);
+    const nodeId = r.results[0].nodeId as string;
+    expect(
+      found(r.state)
+        .filter((d) => d.owner?.kind === 'shell')
+        .map((d) => [d.owner, d.nodeId, d.message.split(':')[0]])
+    ).toEqual([[header, nodeId, 'Header']]);
+  });
+
+  it('is the one finding of a section whose chosen collection the missing store cannot resolve, until a store is connected', () => {
+    const s = structuredClone(showcase());
+    const [[owner, nodeId]] = placements(s, 'shop.product-grid');
+    const grid = s.pages[owner.id].nodes[nodeId];
+    if (grid.kind !== 'instance') throw new Error('The grid is not a placement.');
+    // A collection chosen before the store was disconnected; the grid may no longer even read it ("Products I choose").
+    grid.props = {
+      ...grid.props,
+      source: 'manual',
+      collection: { kind: 'collection', connectionId: 'demo', id: 'gid://shopify/Collection/616', handle: 'candles' }
+    };
+    const at = (x: ProjectState) =>
+      validateState(x)
+        .filter((d) => d.nodeId === nodeId && d.code.startsWith('SHOPIFY_'))
+        .map((d) => d.code);
+    expect(at(s)).toEqual([SHOPIFY_UNCONNECTED]);
+    // Another store: the collection is now what is wrong, said where it is chosen again.
+    const other = applyOperations(s, [{ type: 'shopify.connect', connection: { ...MOCK, connectionId: 'other' } }]).state;
+    expect(at(other)).toEqual(['SHOPIFY_BINDING_UNRESOLVED']);
+    // Nor said anywhere else meanwhile: the grid is the only placement that chose from a store.
+    expect(validateState(s).filter((d) => d.code === 'SHOPIFY_BINDING_UNRESOLVED')).toEqual([]);
   });
 
   it('says a connection a hand edit broke cannot be used', () => {
@@ -105,6 +140,19 @@ describe('a shop section on a site with no store', () => {
     ]);
     // The design's own tree is judged where it is placed.
     expect(found(s).filter((d) => d.owner?.kind === 'component')).toEqual([]);
+    // A section taken out of the design goes from Home's findings, through a session's kept checks: Home is unchanged.
+    const cache = new ValidationCache();
+    const homeFindings = (x: ProjectState) =>
+      coreValidation(x, cache).core.filter((d) => d.code === SHOPIFY_UNCONNECTED && d.owner?.kind === 'page' && d.owner.id === home.id);
+    expect(homeFindings(s)).toHaveLength(2);
+    const inner = Object.values(s.components[strip].tree!.nodes).find(
+      (n) => n.kind === 'instance' && n.definitionId === defOf(s, 'shop.collection-grid').id
+    )!;
+    const fewer = applyOperations(s, [{ type: 'node.remove', owner: { kind: 'component', id: strip }, nodeId: inner.id }]).state;
+    expect(fewer.pages[home.id]).toBe(s.pages[home.id]);
+    expect(homeFindings(fewer).map((d) => d.message.replace(/^.*no products in /, '').replace(/\. The editor.*$/, ''))).toEqual([
+      'Product grid in Shop strip'
+    ]);
   });
 });
 

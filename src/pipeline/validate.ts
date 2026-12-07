@@ -361,7 +361,13 @@ export function coreValidation(state: ProjectState, cache?: ValidationCache): Co
     ...allTrees(state).flatMap((t) => keep.tree(t, 'shopifyBindings', () => treeShopifyBindings(t))),
     ...keep.shared('shopifyBindingDefaults', () => definitionShopifyBindings(state))
   ];
-  for (const use of unresolvedShopifyBindings(state, bindings))
+  // A shop section on a site with no store to read is said once, as that (SHOPIFY_UNCONNECTED, above): what it chose
+  // can be chosen again only once a store is connected, and is checked again then.
+  const storeless = new Set(
+    out.flatMap((d) => (d.code === SHOPIFY_UNCONNECTED && d.owner && d.nodeId ? [`${d.owner.kind}:${d.owner.id}|${d.nodeId}`] : []))
+  );
+  for (const use of unresolvedShopifyBindings(state, bindings)) {
+    if (!('definitionId' in use.place) && storeless.has(`${use.place.owner.kind}:${use.place.owner.id}|${use.place.nodeId}`)) continue;
     out.push({
       severity: 'warning',
       code: 'SHOPIFY_BINDING_UNRESOLVED',
@@ -371,6 +377,7 @@ export function coreValidation(state: ProjectState, cache?: ValidationCache): Co
         : { owner: use.place.owner, nodeId: use.place.nodeId }),
       site: placeKey(use.place)
     });
+  }
   // The links to sections that do not exist go here (adviceValidation).
   const linksAt = out.length;
   append(
