@@ -912,8 +912,8 @@ describe('what the editor says about where a detail shows', () => {
 
 describe('the opening hours hint', () => {
   const hoursPlace = (s: ReturnType<typeof business>) => {
-    const owner = { kind: 'shell' as const, id: 'footer' };
-    return detailPlaces(s, { owner, node: footer(s) }).find((p) => p.detail === 'openingHours');
+    const owner = { kind: 'page' as const, id: contactPage(s).id };
+    return detailPlaces(s, { owner, node: contactSection(s) }).find((p) => p.detail === 'openingHours');
   };
 
   it('reads as English for a sample, and sends an author without a local-business publisher to Published by', () => {
