@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RemoteAi, RemoteState } from '../../src/shared/api';
 import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
-import { LIVE_PROTOCOL_VERSION, type GuestRole } from '../../src/shared/live/limits';
+import { LIVE_PROTOCOL_VERSION, MAX_CURSOR_BYTES, type GuestRole } from '../../src/shared/live/limits';
 import { unsupportedVersionMessage } from '../../src/shared/live/protocol-error';
 import type { LiveProjectSnapshot } from '../../src/shared/live/snapshot';
 import { createStarterState } from '../../src/catalogue/starters';
@@ -20,6 +20,7 @@ const INVITE = `http://relay.localhost:8787/s/${ROOM}`;
 /** A WebSocket the test plays the relay's end of. */
 class FakeSocket {
   readyState = 0;
+  bufferedAmount = 0;
   sent: Array<Record<string, unknown>> = [];
   closedWith: number | null = null;
   private listeners = new Map<string, Array<(event: unknown) => void>>();
@@ -1367,14 +1368,14 @@ describe('presence', () => {
     const joinId = await inRoom(g);
     g.socket().receive({ type: 'presence:changed', participant: { kind: 'host' }, presence });
     g.socket().receive({ type: 'presence:changed', participant: { kind: 'guest', guestId: 'g-2' }, presence });
-    expect(g.presence.at(-1)).toEqual({ joinId, host: presence, guests: { 'g-2': presence }, activity: {} });
+    expect(g.presence.at(-1)).toEqual({ joinId, host: presence, guests: { 'g-2': presence }, activity: {}, hostCursor: null, cursors: {} });
     g.socket().receive({
       type: 'room:roster',
       participants: [
         { guestId: 'g-2', displayName: 'Tom', status: 'admitted', role: 'viewer', guestExpiresAt: null, colorSlot: 1, connected: true }
       ]
     });
-    expect(g.presence.at(-1)).toEqual({ joinId, host: presence, guests: {}, activity: {} });
+    expect(g.presence.at(-1)).toEqual({ joinId, host: presence, guests: {}, activity: {}, hostCursor: null, cursors: {} });
     expect(g.manager.state).toMatchObject({ participants: [{ guestId: 'g-2', displayName: 'Tom', role: 'viewer' }] });
   });
 });
@@ -1422,7 +1423,7 @@ describe('who is where, in color (#768)', () => {
     g.socket().receive({ type: 'activity:edited', guestId: 'g-2', target });
     expect(g.presence.at(-1)).toMatchObject({ joinId, guests: { 'g-2': presence }, activity: { 'g-2': { target } } });
     g.socket().receive({ type: 'room:roster', participants: [me, tom({ connected: false })] });
-    expect(g.presence.at(-1)).toEqual({ joinId, host: null, guests: {}, activity: {} });
+    expect(g.presence.at(-1)).toEqual({ joinId, host: null, guests: {}, activity: {}, hostCursor: null, cursors: {} });
   });
 
   it('shows another collaborator’s edit for a while, and none of a viewer, of itself or of one not connected', async () => {
@@ -1441,7 +1442,14 @@ describe('who is where, in color (#768)', () => {
     for (const guestId of ['g-1', 'g-3', 'g-4', 'g-9']) g.socket().receive({ type: 'activity:edited', guestId, target });
     expect(g.presence.length).toBe(shown);
     g.socket().receive({ type: 'activity:edited', guestId: 'g-2', target: null });
-    expect(g.presence.at(-1)).toEqual({ joinId, host: null, guests: {}, activity: { 'g-2': { seq: expect.any(Number), target: null } } });
+    expect(g.presence.at(-1)).toEqual({
+      joinId,
+      host: null,
+      guests: {},
+      activity: { 'g-2': { seq: expect.any(Number), target: null } },
+      hostCursor: null,
+      cursors: {}
+    });
     await until(
       () => Object.keys((g.presence.at(-1) as { activity: object }).activity).length === 0 && g.presence.at(-1),
       'the edit’s cue to go'
@@ -1455,7 +1463,7 @@ describe('who is where, in color (#768)', () => {
     g.socket().receive({ type: 'activity:edited', guestId: 'g-2', target });
     expect(g.presence.at(-1)).toMatchObject({ activity: { 'g-2': { target } } });
     g.socket().receive(admitted({ role: 'viewer' }));
-    expect(g.presence.at(-1)).toEqual({ joinId, host: null, guests: {}, activity: {} });
+    expect(g.presence.at(-1)).toEqual({ joinId, host: null, guests: {}, activity: {}, hostCursor: null, cursors: {} });
     const shown = g.presence.length;
     g.socket().receive({ type: 'activity:edited', guestId: 'g-2', target });
     expect(g.presence.length).toBe(shown);
@@ -1506,5 +1514,159 @@ describe('the preview ticket', () => {
     await until(() => (g.manager.state as { previewProblem?: string | null }).previewProblem, 'the problem');
     expect(g.sockets).toHaveLength(2);
     expect(g.manager.state).toMatchObject({ phase: 'admitted', previewUrl: null });
+  });
+});
+
+describe('pointers (#4645)', () => {
+  const ref = { owner: { kind: 'page' as const, id: state.site.homePageId }, instancePath: [], nodeId: 'n_title' };
+  const cursor = { previewPath: '/', page: { x: 0.5, y: 0.25 }, target: { ref, x: 0.1, y: 0.9 } };
+  const tom = (over: Record<string, unknown> = {}) => ({
+    guestId: 'g-2',
+    displayName: 'Tom',
+    status: 'admitted' as const,
+    role: 'collaborator' as const,
+    guestExpiresAt: null,
+    colorSlot: 1,
+    connected: true,
+    ...over
+  });
+  const me = { ...tom(), guestId: 'g-1', displayName: 'Sarah Lee', colorSlot: 0 };
+  const shown = (g: ReturnType<typeof guest>) => g.presence.at(-1) as { hostCursor: unknown; cursors: Record<string, unknown> };
+
+  it('shows the host’s pointer and each other collaborator’s, and none of a viewer, of itself or of one not connected', async () => {
+    const g = guest();
+    const joinId = await inRoom(g);
+    g.socket().receive({
+      type: 'room:roster',
+      participants: [
+        me,
+        tom(),
+        tom({ guestId: 'g-3', role: 'viewer', colorSlot: 2 }),
+        tom({ guestId: 'g-4', colorSlot: 3, connected: false })
+      ]
+    });
+    const before = g.presence.length;
+    for (const guestId of ['g-1', 'g-3', 'g-4', 'g-9'])
+      g.socket().receive({ type: 'cursor:changed', participant: { kind: 'guest', guestId }, cursor });
+    expect(g.presence.length).toBe(before);
+    g.socket().receive({ type: 'cursor:changed', participant: { kind: 'host' }, cursor });
+    g.socket().receive({ type: 'cursor:changed', participant: { kind: 'guest', guestId: 'g-2' }, cursor: { ...cursor, target: null } });
+    // Moves made together reach the editor together, once their turn comes.
+    await until(() => Object.keys(shown(g).cursors).length === 1, 'the collaborator’s pointer');
+    expect(g.presence.at(-1)).toEqual({
+      joinId,
+      host: null,
+      guests: {},
+      activity: {},
+      hostCursor: cursor,
+      cursors: { 'g-2': { ...cursor, target: null } }
+    });
+    // Off its canvas: gone at once.
+    g.socket().receive({ type: 'cursor:changed', participant: { kind: 'guest', guestId: 'g-2' }, cursor: null });
+    expect(shown(g).cursors).toEqual({});
+    expect(shown(g).hostCursor).toEqual(cursor);
+    g.socket().receive({ type: 'cursor:changed', participant: { kind: 'host' }, cursor: null });
+    expect(shown(g).hostCursor).toBeNull();
+  });
+
+  it('shows a burst of moves at most every CURSOR_INTERVAL_MS, the latest last, and a pointer leaving at once', async () => {
+    const g = guest();
+    await inRoom(g);
+    g.socket().receive({ type: 'room:roster', participants: [me, tom()] });
+    const before = g.presence.length;
+    for (let i = 1; i <= 10; i++)
+      g.socket().receive({
+        type: 'cursor:changed',
+        participant: { kind: 'guest', guestId: 'g-2' },
+        cursor: { ...cursor, page: { x: i / 10, y: 0 } }
+      });
+    expect(g.presence.length - before).toBeLessThanOrEqual(1);
+    await until(() => (shown(g).cursors['g-2'] as typeof cursor | undefined)?.page.x === 1, 'the last move');
+    expect(g.presence.length - before).toBeLessThanOrEqual(2);
+    g.socket().receive({ type: 'cursor:changed', participant: { kind: 'guest', guestId: 'g-2' }, cursor });
+    g.socket().receive({ type: 'cursor:changed', participant: { kind: 'guest', guestId: 'g-2' }, cursor: null });
+    expect(shown(g).cursors).toEqual({});
+  });
+
+  it('takes a pointer off once it stands still for a while, when its collaborator goes, and when the host does', async () => {
+    const g = guest({ cursorMs: 80 });
+    await inRoom(g);
+    g.socket().receive({ type: 'room:roster', participants: [me, tom()] });
+    const movedAt = performance.now();
+    g.socket().receive({ type: 'cursor:changed', participant: { kind: 'guest', guestId: 'g-2' }, cursor });
+    await until(() => Object.keys(shown(g).cursors).length === 1, 'the pointer to show');
+    await until(() => Object.keys(shown(g).cursors).length === 0, 'the pointer to go');
+    expect(performance.now() - movedAt).toBeGreaterThanOrEqual(75);
+    g.socket().receive({ type: 'cursor:changed', participant: { kind: 'guest', guestId: 'g-2' }, cursor });
+    g.socket().receive({ type: 'cursor:changed', participant: { kind: 'host' }, cursor });
+    g.socket().receive({ type: 'room:roster', participants: [me, tom({ connected: false })] });
+    expect(shown(g).hostCursor).toEqual(cursor);
+    expect(shown(g).cursors).toEqual({});
+    g.socket().receive({ type: 'host:availability', connected: false });
+    expect(shown(g).hostCursor).toBeNull();
+    // Not while the host is away.
+    const before = g.presence.length;
+    g.socket().receive({ type: 'cursor:changed', participant: { kind: 'host' }, cursor });
+    expect(g.presence.length).toBe(before);
+  });
+
+  it('forgets every pointer when its own connection drops: none shows again until it moves', async () => {
+    const g = guest();
+    await inRoom(g);
+    g.socket().receive({ type: 'room:roster', participants: [me, tom()] });
+    g.socket().receive({ type: 'cursor:changed', participant: { kind: 'guest', guestId: 'g-2' }, cursor });
+    g.socket().receive({ type: 'cursor:changed', participant: { kind: 'host' }, cursor });
+    await until(() => shown(g).hostCursor && Object.keys(shown(g).cursors).length === 1, 'both pointers');
+    g.socket().drop(1006);
+    expect(shown(g).hostCursor).toBeNull();
+    expect(shown(g).cursors).toEqual({});
+  });
+
+  it('takes the host’s pointer off when the host takes the room on a new connection while its old one was open', async () => {
+    const g = guest();
+    await inRoom(g);
+    g.socket().receive({ type: 'host:availability', connected: true });
+    g.socket().receive({ type: 'cursor:changed', participant: { kind: 'host' }, cursor });
+    await until(() => shown(g).hostCursor, 'the host’s pointer');
+    // Connected again, on a socket already told the host was: a new connection replaced the one the pointer was on.
+    g.socket().receive({ type: 'host:availability', connected: true });
+    expect(shown(g).hostCursor).toBeNull();
+  });
+
+  it('sends its own pointer at once while a collaborator, never as a viewer, and nothing the relay would refuse', async () => {
+    const g = guest();
+    const joinId = await inRoom(g);
+    expect(g.manager.cursor(joinId, cursor)).toBe(true);
+    expect(g.manager.cursor(joinId, null)).toBe(true);
+    const sent = () => g.socket().sent.filter((f) => f.type === 'cursor:update');
+    expect(sent()).toEqual([
+      { type: 'cursor:update', cursor },
+      { type: 'cursor:update', cursor: null }
+    ]);
+    // Nor one larger than the relay passes on (IDs JSON escapes), however it is otherwise well formed.
+    const escaped = '\u0001'.repeat(128);
+    const oversized = { ...cursor, target: { ref: { ...ref, instancePath: Array(16).fill(escaped) }, x: 0, y: 0 } };
+    // Under the cap in characters, over it in UTF-8 bytes.
+    const wide = {
+      ...cursor,
+      target: { ref: { ...ref, instancePath: Array(16).fill('€'.repeat(128)), itemPath: Array(16).fill('€'.repeat(128)) }, x: 0, y: 0 }
+    };
+    expect(JSON.stringify(wide).length).toBeLessThan(MAX_CURSOR_BYTES);
+    for (const bad of [{ ...cursor, page: { x: Infinity, y: 0 } }, { ...cursor, previewPath: 'about' }, 42, oversized, wide, undefined])
+      expect(g.manager.cursor(joinId, bad)).toBe(false);
+    // Behind a backlog, no position is queued; a pointer leaving still is.
+    g.socket().bufferedAmount = 1024 * 1024;
+    expect(g.manager.cursor(joinId, cursor)).toBe(false);
+    expect(g.manager.cursor(joinId, null)).toBe(true);
+    g.socket().bufferedAmount = 0;
+    expect(g.manager.cursor('another-join', cursor)).toBe(false);
+    g.socket().receive(admitted({ role: 'viewer' }));
+    expect(g.manager.cursor(joinId, cursor)).toBe(false);
+    // The two at first, and the pointer leaving behind the backlog: nothing else.
+    expect(sent()).toEqual([
+      { type: 'cursor:update', cursor },
+      { type: 'cursor:update', cursor: null },
+      { type: 'cursor:update', cursor: null }
+    ]);
   });
 });

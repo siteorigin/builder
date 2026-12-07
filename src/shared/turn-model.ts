@@ -163,19 +163,20 @@ function readEscalatedFrom(raw: unknown): EscalatedFrom | null {
 
 /**
  * What a routed turn says of its tier (#3866), or null for a turn sent to the chat's own model: "Frontier tier", or
- * "Frontier tier, escalated from SiteOrigin AI · … (Free hosted tier) after its changes failed their checks".
+ * "Frontier tier, escalated from … (SiteOrigin AI) on the Free hosted tier after its changes failed their checks".
  */
 export function turnTierText(t: Pick<TurnModel, 'tier' | 'escalatedFrom'>): string | null {
   if (!t.tier) return null;
   const tier = `${TIER_LABELS[t.tier]} tier`;
   const from = t.escalatedFrom;
   if (!from) return tier;
-  return `${tier}, escalated from ${turnModelText(from)} (${TIER_LABELS[from.tier]} tier) after ${ESCALATION_TEXT[from.reason]}`;
+  return `${tier}, escalated from ${turnModelText(from)} on the ${TIER_LABELS[from.tier]} tier after ${ESCALATION_TEXT[from.reason]}`;
 }
 
-/** "Local model · studio-a" or "Remote server (10.0.0.5:8080) · studio-a": where the request went, then the model. */
+/** "studio-a (Local model)" or "studio-a (Remote server at 10.0.0.5:8080)": the model, then where the request went. */
 export function turnModelText(t: Pick<TurnModel, 'provider' | 'label'> & { localServer?: string | null }): string {
-  return `${providerLabel(t.provider, t.localServer)} · ${t.label}`;
+  const host = t.provider === 'local' ? remoteServerHost(t.localServer) : null;
+  return `${t.label} (${host ? `Remote server at ${host}` : PROVIDER_LABELS[t.provider]})`;
 }
 
 /** A local model's full ID where its name is shortened to a file name (`localModelName`), for a tooltip; else undefined. */
@@ -186,7 +187,7 @@ export function fullModelId(t: { provider: ProviderId; id?: string | null; label
 /**
  * `turnModelText` for several recipients said together. Two local servers on this computer (different ports) read the
  * same, so when the plain text of recipients on different servers collides, each local one names its address:
- * "Local model (127.0.0.1:8080) · studio-a". Two local models whose file names read the same say the folders that tell
+ * "studio-a (Local model at 127.0.0.1:8080)". Two local models whose file names read the same say the folders that tell
  * them apart (`localModelNames`), whichever servers they are on.
  */
 export function turnModelTexts(
@@ -211,7 +212,7 @@ export function turnModelTexts(
     const base = url.host;
     const same = others.map((o) => (o.localServer ? safeUrl(o.localServer) : null)).filter((u) => u && u.host === base);
     const where = same.length ? `${url.protocol}//${base}${url.pathname.replace(/\/$/, '')}` : base;
-    return `${PROVIDER_LABELS.local} (${where}) · ${t.label}`;
+    return `${t.label} (${PROVIDER_LABELS.local} at ${where})`;
   });
 }
 

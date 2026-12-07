@@ -43,6 +43,11 @@ export interface StudioView {
    */
   board?: string;
   /**
+   * Which run of the board's axis's options the board shows, counted from 0, STUDIO_BOARD_MAX to a run; unset (as the
+   * board opens), the run holding the option on the canvas.
+   */
+  boardPage?: number;
+  /**
    * The surroundings of the placement the studio was opened from (#4533): what its page gives it (a dark band's
    * colours, a section's type), taken from the page as the studio opened, or the request for them while the page is
    * asked. Kept in the view only, like the rest of it. None when opened from anywhere else: the site's own surface.
@@ -420,13 +425,23 @@ export interface StudioBoard {
   axis: string;
   label: string;
   frames: StudioBoardFrame[];
+  /** Options of the axis with no frame on the board now. */
   hidden: number;
+  /** The run of options shown (from 0), of how many; and its first and last option's place in the axis, from 1. */
+  page: number;
+  pages: number;
+  from: number;
+  to: number;
+  total: number;
+  /** The option on the canvas is from another run, shown after this one's. */
+  pinned: boolean;
 }
 
 /**
- * The board for the axis the view names (null while none, or once that axis is gone): each option of the axis in the
- * axis's own order, up to STUDIO_BOARD_MAX, each with everything else the studio shows (the other axes, the sample or
- * placement content, the property values tried, the UI states, the surroundings), so the frames differ in that option alone.
+ * The board for the axis the view names (null while none, or once that axis is gone): the options of the axis in the
+ * axis's own order, STUDIO_BOARD_MAX at a time (the option shown always among them), each with everything else the
+ * studio shows (the other axes, the sample or placement content, the property values tried, the UI states, the surroundings), so the
+ * frames differ in that option alone.
  */
 export function studioBoard(
   def: ComponentDefinition,
@@ -441,8 +456,16 @@ export function studioBoard(
   const [axis, a] = found;
   const shown = studioVariants(def, view, styled)[axis];
   const options = Object.keys(a.options);
+  // A run of options at a time, in the axis's order: the run the view names, or the one holding the option on the
+  // canvas. That option is always on the board, after the run when it is from another, so it is never lost.
+  const pages = Math.max(1, Math.ceil(options.length / STUDIO_BOARD_MAX));
+  const at = options.indexOf(shown);
+  const page = Math.min(pages - 1, Math.max(0, view.boardPage ?? (at >= 0 ? Math.floor(at / STUDIO_BOARD_MAX) : 0)));
+  const run = options.slice(page * STUDIO_BOARD_MAX, (page + 1) * STUDIO_BOARD_MAX);
+  const pinned = at >= 0 && !run.includes(shown);
+  const first = pinned ? [...run, shown] : run;
   // Each frame is the studio's own request at that option: the look styled on this axis gives way to the frame's option.
-  const frames = options.slice(0, STUDIO_BOARD_MAX).map((option): StudioBoardFrame => ({
+  const frames = first.map((option): StudioBoardFrame => ({
     option,
     label: a.options[option]?.label || option,
     current: option === shown,
@@ -454,7 +477,18 @@ export function studioBoard(
       scheme
     )
   }));
-  return { axis, label: a.label || axis, frames, hidden: options.length - frames.length };
+  return {
+    axis,
+    label: a.label || axis,
+    frames,
+    hidden: options.length - frames.length,
+    page,
+    pages,
+    from: page * STUDIO_BOARD_MAX + 1,
+    to: page * STUDIO_BOARD_MAX + run.length,
+    total: options.length,
+    pinned
+  };
 }
 
 /** The view change choosing a board's frame makes: the studio shows that option on the board's axis, and the board closes. */

@@ -29,6 +29,7 @@ const facts = (f: Partial<RouteFacts> = {}): RouteFacts => ({
   code: false,
   continuesLowerTier: false,
   attachedChars: 0,
+  pictures: false,
   ...f
 });
 const tiers = (f: Partial<RouteFacts>, options: RouteOptions = ALL) => {
@@ -130,6 +131,32 @@ describe('offeredTiers', () => {
         FINE_TUNED
       )
     ).toEqual({ local: null, hosted: null, frontier: null });
+  });
+});
+
+describe('a request that shows canvas screenshots (#4538)', () => {
+  it('starts on the frontier model, which can see them, even for a small selection edit or a question', () => {
+    expect(tiers({ reach: 'selection', selections: 1, pictures: true })).toMatchObject({ start: 'frontier', escalate: null });
+    expect(tiers({ mode: 'ask', pictures: true })).toMatchObject({ start: 'frontier' });
+    // With no frontier model, the request still goes where it can, whose model then says it can't read pictures.
+    expect(tiers({ reach: 'selection', selections: 1, pictures: true }, { ...ALL, frontier: null })).toMatchObject({ start: 'hosted' });
+  });
+
+  it('is read from the screenshots the editor sent', () => {
+    const base = { pageId: 'p1', pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 } as ChatContext;
+    const shot = {
+      id: 's_abcdefgh',
+      mediaType: 'image/png' as const,
+      width: 10,
+      height: 10,
+      viewport: { width: 1280, height: 800, breakpoint: 'desktop' as const },
+      region: { x: 0, y: 0, width: 10, height: 10 },
+      capturedAt: ''
+    };
+    const opts = { codeComponent: false, continuesLowerTier: false };
+    expect(routeFacts({ ...base, screenshots: [shot] }, opts).pictures).toBe(true);
+    expect(routeFacts(base, opts).pictures).toBe(false);
+    expect(routeFacts({ ...base, screenshots: [] }, opts).pictures).toBe(false);
   });
 });
 

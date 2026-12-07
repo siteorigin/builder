@@ -10,7 +10,7 @@
  * how records become entries, records that go away), and the footer always says where the Test stands, so its result
  * is seen wherever the form is scrolled to.
  */
-import { useEffect, useId, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type MutableRefObject, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import {
@@ -28,7 +28,7 @@ import { lintGutter, nextDiagnostic, setDiagnostics, type Diagnostic } from '@co
 import { javascript } from '@codemirror/lang-javascript';
 import { json as jsonCode } from '@codemirror/lang-json';
 import { tags as t } from '@lezer/highlight';
-import { Check, KeyRound, Plug, Plus, Trash2, TriangleAlert } from 'lucide-react';
+import { Check, KeyRound, Link2, PenLine, Plug, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import type { SourceSampleResult, SourceSettingsDraft } from '@shared/api';
 import type { CollectionDoc, CollectionFieldSchema, ListFieldSchema, SourceDoc } from '@shared/types';
 import {
@@ -45,9 +45,10 @@ import {
 import { api, confirmDialog, getState, shownAt, toast, useStore } from '../store';
 import { credentialsChanged, onCredentialsChanged } from '../lib/credentials';
 import { syncSavedAction } from '../lib/source-sync';
-import { ChoiceField, Disclosure, Field, Modal } from '../components/ui';
+import { ChoiceField, Disclosure, Field, Modal, Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { graphqlLanguage, variablesProblem } from '../lib/code-languages';
+import { readPath } from '@shared/source-paths';
 import {
   ADAPTER_IDS,
   ADDRESS_EXAMPLES,
@@ -110,13 +111,29 @@ function Pairs({
   valuePlaceholder: string;
 }) {
   const id = useId();
+  const box = useRef<HTMLDivElement>(null);
+  /** Focus after a row is added or removed: the row's name (by its position), else Add when there are no rows. */
+  const focusRow = (n: number | null) =>
+    requestAnimationFrame(() =>
+      (n === null
+        ? box.current?.querySelector<HTMLElement>('.sd-pairs-head .btn')
+        : box.current?.querySelector<HTMLElement>(`[aria-label="${label} ${n + 1} name"]`)
+      )?.focus()
+    );
   return (
-    <div className="sd-pairs" role="group" aria-labelledby={`${id}-l`} aria-describedby={hint ? `${id}-h` : undefined}>
+    <div className="sd-pairs" ref={box} role="group" aria-labelledby={`${id}-l`} aria-describedby={hint ? `${id}-h` : undefined}>
       <div className="sd-pairs-head">
         <span className="field-label grow" id={`${id}-l`}>
           {label}
         </span>
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => onChange([...rows, { name: '', value: '' }])}>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          onClick={() => {
+            onChange([...rows, { name: '', value: '' }]);
+            focusRow(rows.length);
+          }}
+        >
           <Plus aria-hidden="true" /> {addLabel}
         </button>
       </div>
@@ -135,23 +152,30 @@ function Pairs({
             value={r.name}
             onChange={(e) => onChange(rows.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
           />
-          <input
-            className="input"
-            aria-label={`${label} ${i + 1} value`}
-            placeholder={valuePlaceholder}
-            value={r.value}
-            onChange={(e) => onChange(rows.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))}
-          />
-          <Tooltip label="Remove">
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label={`Remove ${label.toLowerCase()} ${i + 1}`}
-              onClick={() => onChange(rows.filter((_, j) => j !== i))}
-            >
-              <Trash2 />
-            </button>
-          </Tooltip>
+          {/* The value and its Remove share the right-hand column, so the name lines up with the form's other pairs. */}
+          <div className="sd-pair-value">
+            <input
+              className="input"
+              aria-label={`${label} ${i + 1} value`}
+              placeholder={valuePlaceholder}
+              value={r.value}
+              onChange={(e) => onChange(rows.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))}
+            />
+            <Tooltip label="Remove">
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={`Remove ${label.toLowerCase()} ${i + 1}`}
+                onClick={() => {
+                  onChange(rows.filter((_, j) => j !== i));
+                  // The row that takes its place, else the one before it, else Add.
+                  focusRow(rows.length > 1 ? Math.min(i, rows.length - 2) : null);
+                }}
+              >
+                <Trash2 />
+              </button>
+            </Tooltip>
+          </div>
         </div>
       ))}
       {hint && (
@@ -181,11 +205,14 @@ function SecretRow({
   variables,
   known,
   opening,
-  onSaved
+  onSaved,
+  onTyped
 }: {
   id: string;
   name: string;
   saved: boolean;
+  /** Whether a value is typed and not yet kept: a Test would sign in with the value kept before it. */
+  onTyped: (name: string, typed: boolean) => void;
   link: SecretLink | null;
   variables: string[] | null;
   known: boolean;
@@ -195,6 +222,9 @@ function SecretRow({
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
   const [env, setEnv] = useState('');
+  const typed = value !== '';
+  useEffect(() => onTyped(name, typed), [name, typed]);
+  useEffect(() => () => onTyped(name, false), [name]);
   const run = async (task: () => Promise<{ ok: boolean; message?: string }>, failed: string) => {
     if (busy || !known) return false;
     setBusy(true);
@@ -207,6 +237,10 @@ function SecretRow({
   const save = async () => {
     if (!value) return;
     if (await run(() => api.project.setSourceSecret(name, value, opening), 'The secret could not be saved.')) setValue('');
+    // The input and its button were disabled while it was kept, which dropped focus: it goes back to the value.
+    requestAnimationFrame(() => {
+      if (!document.activeElement || document.activeElement === document.body) document.getElementById(id)?.focus();
+    });
   };
   // The variable offered first: the one named as the secret is when the sources sync outside the app, if there is one.
   const offered = variables ?? [];
@@ -229,19 +263,43 @@ function SecretRow({
   const changeable = !link || variables !== null;
   return (
     <div className="sd-secret">
+      {/* The badge says where the secret stands: heard on the input too, as its description. */}
       <label htmlFor={id} className="sd-secret-name">
         <KeyRound aria-hidden="true" />
         <span className="sd-secret-key">{name}</span>
-        {link ? (
-          <span className={`badge ${link.problem ? 'amber' : 'green'}`}>
-            {link.problem ? `${link.env} can’t be used` : `Shares ${link.env}’s value`}
+        {/* Whether it can sign in: a plain status in the neutral badge, and amber, with its glyph, only while it can't. */}
+        {typed && (saved || link) ? (
+          // A new value typed over the one it has: not used until it is kept.
+          <span className="badge amber" id={`${id}:status`}>
+            <TriangleAlert aria-hidden="true" />
+            New value not saved yet
+          </span>
+        ) : link ? (
+          link.problem ? (
+            <span className="badge amber" id={`${id}:status`}>
+              <TriangleAlert aria-hidden="true" />
+              {`${link.env} can’t be used`}
+            </span>
+          ) : (
+            <span className="badge" id={`${id}:status`}>
+              <Link2 aria-hidden="true" />
+              {`Shares ${link.env}’s value`}
+            </span>
+          )
+        ) : saved ? (
+          <span className="badge" id={`${id}:status`}>
+            <Check aria-hidden="true" />
+            Saved for this folder
           </span>
         ) : (
-          <span className={`badge ${saved ? 'green' : 'amber'}`}>{saved ? 'Saved for this folder' : 'Not saved yet'}</span>
+          <span className="badge amber" id={`${id}:status`}>
+            <TriangleAlert aria-hidden="true" />
+            Not saved yet
+          </span>
         )}
       </label>
       {link?.problem && (
-        <p className="sd-secret-note" role="note">
+        <p className="sd-secret-note" role="note" id={`${id}:note`}>
           {link.problem}
         </p>
       )}
@@ -252,6 +310,7 @@ function SecretRow({
           type="password"
           autoComplete="off"
           aria-label={`Value of the secret ${name}`}
+          aria-describedby={link?.problem ? `${id}:status ${id}:note` : `${id}:status`}
           placeholder={
             link ? `A new value changes ${link.env} for the endpoints too` : saved ? 'A new value replaces the saved one' : 'Its value'
           }
@@ -265,7 +324,13 @@ function SecretRow({
             }
           }}
         />
-        <button type="button" className="btn" disabled={!value || busy || !changeable || !known} onClick={() => void save()}>
+        <button
+          type="button"
+          id={`${id}:keep`}
+          className="btn"
+          disabled={!value || busy || !changeable || !known}
+          onClick={() => void save()}
+        >
           {link ? 'Change shared value' : 'Keep on this computer'}
         </button>
       </div>
@@ -434,7 +499,9 @@ const scriptTheme = EditorView.theme({
 /** The code languages the dialog's editors take, made once: each editor reads its own when it is made. */
 const CODE_LANGUAGES = { javascript: javascript(), graphql: graphqlLanguage(), json: jsonCode() } as const;
 /** The least an editor of each shows, in lines: the script is written at length, a query and its variables are short. */
-const CODE_LINES = { javascript: 14, graphql: 6, json: 3 } as const;
+const CODE_LINES = { javascript: 14, graphql: 5, json: 2 } as const;
+/** How many of a sample's empty fields are listed before the rest are a click away. */
+const GAPS_SHOWN = 3;
 type CodeLanguage = keyof typeof CODE_LANGUAGES;
 
 /** Where the dialog puts the editor's caret: a line, with the lines around it in view. */
@@ -597,7 +664,7 @@ function CodeEditor({
 }
 
 const NO_PROBLEMS: ScriptProblem[] = [];
-const INDENT_KEYS = api.platform === 'darwin' ? '⌘] and ⌘[' : 'Ctrl+] and Ctrl+[';
+const INDENT_KEYS = api.platform === 'darwin' ? ['⌘]', '⌘['] : ['Ctrl+]', 'Ctrl+['];
 const json = (v: unknown) => JSON.stringify(v, null, 2);
 /** The words in formatted text, each block's on a line of its own. */
 function richWords(v: unknown[]): string {
@@ -611,22 +678,39 @@ function richWords(v: unknown[]): string {
         : '';
   return v.map(words).filter(Boolean).join(' ¶ ');
 }
+/** A list field's rows, each by its cells' words and pictures, a comma between cells. */
+function rowCells(v: unknown[]): string[] {
+  return v.map((r) =>
+    r && typeof r === 'object'
+      ? Object.entries(r)
+          .flatMap(([k, c]) => (k === 'id' || isEmpty(c) ? [] : [shown(c)]))
+          .join(', ') || 'Empty'
+      : shown(r)
+  );
+}
+/** A list field's value: how many rows lead, then each row on a line of its own, so a wrap never blurs where one ends. */
+function EntryRows({ value }: { value: unknown[] }) {
+  return (
+    <>
+      <span className="sd-entry-count">{value.length === 1 ? '1 row' : `${value.length} rows`}</span>
+      <ol className="sd-entry-rows">
+        {rowCells(value).map((r, i) => (
+          <li key={i}>{r}</li>
+        ))}
+      </ol>
+    </>
+  );
+}
 /** A value in an entry as text: a picture by its address, formatted text by its words and size, a list's rows (`rows`) by their cells, anything else as written. */
 function shown(v: unknown, rows = false): string {
   if (typeof v === 'string') return v;
   if (typeof v === 'number' || typeof v === 'boolean') return typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v);
   if (v && typeof v === 'object' && '$image' in v) return String((v as { $image?: { url?: unknown } }).$image?.url ?? '');
-  // A list field's rows: each by its cells' words and pictures.
+  // A list field's rows are laid out one a line (EntryRows); as text, each is its cells, numbered.
   if (rows && Array.isArray(v) && v.length)
-    return `${v
-      .map((r) =>
-        r && typeof r === 'object'
-          ? Object.entries(r)
-              .flatMap(([k, c]) => (k === 'id' || isEmpty(c) ? [] : [shown(c)]))
-              .join(', ') || 'Empty'
-          : shown(r)
-      )
-      .join(' · ')} (${v.length} ${v.length === 1 ? 'row' : 'rows'})`;
+    return rowCells(v)
+      .map((r, i) => `Row ${i + 1}: ${r}`)
+      .join('. ');
   if (Array.isArray(v))
     return v.length && typeof v[0] === 'object'
       ? `${richWords(v)} (formatted, ${v.length} ${v.length === 1 ? 'block' : 'blocks'})`
@@ -687,7 +771,9 @@ function emptiesIn(
   const e = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
   const values = (e.values && typeof e.values === 'object' ? e.values : {}) as Record<string, unknown>;
   // Not being hidden from search engines is an answer, never an empty detail.
-  const details = detailsOf(routed).filter((d) => d.key !== 'noindex' && (paths?.[d.from] || given.has(d.key)) && isEmpty(d.get(e))).length;
+  const details = detailsOf(routed).filter(
+    (d) => d.key !== 'noindex' && !named.has(`detail:${d.key}`) && (paths?.[d.from] || given.has(d.key)) && isEmpty(d.get(e))
+  ).length;
   return details + fields.filter(([name, f]) => !named.has(name) && !unsynced(f) && isEmpty(values[name])).length;
 }
 
@@ -704,11 +790,20 @@ const givenDetails = (entries: unknown[], routed: boolean): ReadonlySet<string> 
   ]);
 };
 
+/** A list field's cells, as the sample breaks its rows down: the field's key, what a row is called, and each cell. */
+type ListCells = { name: string; item: string; of: [string, { label?: string } | undefined][] };
+
 /** A fold's summary: what it holds, then how many of its details are empty, said with a glyph and words. */
 const FoldHead = ({ title, name, empty, more }: { title: string; name?: string; empty: number; more?: boolean }) => (
   <>
     {title}
-    {name && <span className="sd-fold-name">{name}</span>}
+    {name && (
+      <>
+        {' '}
+        <span className="sd-fold-name">{name}</span>
+      </>
+    )}
+    {empty > 0 && <span className="sr-only">, </span>}
     {empty > 0 && (
       <span className="sd-fold-note">
         <TriangleAlert aria-hidden="true" />
@@ -730,14 +825,20 @@ function EntryTable({
   fields,
   groupings,
   caption,
-  routed
+  routed,
+  sampled,
+  jump
 }: {
   routed: boolean;
   entry: unknown;
+  /** The way to the input a row is read by (by its mapping key), when the form has one and reads records as the sample did. */
+  jump?: (mapKey: string) => (() => void) | undefined;
   paths?: Record<string, string>;
   given: ReadonlySet<string>;
   named: ReadonlySet<string>;
-  fields: [string, { label: string; type?: string }][];
+  /** How many entries the sample made: a field empty in them all is said to be, by that count. */
+  sampled: number;
+  fields: [string, { label: string; type?: string; itemLabel?: string; fields?: Record<string, { label?: string } | undefined> }][];
   groupings: Groupings;
   caption: string;
 }) {
@@ -748,21 +849,33 @@ function EntryTable({
     // Whether search engines may list it is said either way once it is read: not hidden is an answer too.
     ...detailsOf(routed)
       .filter((d) => given.has(d.key) || paths?.[d.from])
-      .map((d) => ({ key: d.key, label: d.label, from: paths?.[d.from], value: d.key === 'noindex' ? (d.get(e) ?? false) : d.get(e) })),
+      .map((d) => ({
+        key: d.key,
+        mapKey: d.from,
+        label: d.label,
+        from: paths?.[d.from],
+        value: d.key === 'noindex' ? (d.get(e) ?? false) : d.get(e),
+        all: named.has(`detail:${d.key}`)
+      })),
     ...fields.map(([name, f]) => ({
       key: `values.${name}`,
+      mapKey: `values.${name}`,
       label: f.label,
       from: paths?.[`values.${name}`],
       value: values[name],
       shared: named.has(name),
+      all: named.has(name),
       never: unsynced(f),
-      rows: f.type === 'list'
+      rows: f.type === 'list',
+      // A list's cells, each read by a path within its row: what the one-line summary can't show.
+      cells: f.type === 'list' ? ({ name, item: f.itemLabel || 'Row', of: Object.entries(f.fields ?? {}) } as ListCells) : undefined
     })),
     // A grouping's terms by their names, for each grouping read or given: an entry filed under none is not missing one.
     ...groupings
       .filter(([tax]) => paths?.[`terms.${tax}`] || given.has(`terms.${tax}`))
       .map(([tax, g]) => ({
         key: `terms.${tax}`,
+        mapKey: `terms.${tax}`,
         label: g.label,
         from: paths?.[`terms.${tax}`],
         value: Array.isArray(terms[tax])
@@ -772,40 +885,141 @@ function EntryTable({
       }))
   ];
   return (
-    <table className="sd-entry">
+    <table className={`sd-entry${paths ? ' read' : ''}`}>
       <caption className="sr-only">{caption}</caption>
+      {/* The columns are sized here, by the table's own layout: the value, which is what is checked, gets the most room. */}
+      <colgroup>
+        <col className="sd-col-detail" />
+        {paths && <col className="sd-col-from" />}
+        <col />
+      </colgroup>
       <thead>
         <tr>
           <th scope="col">Detail</th>
-          {paths && <th scope="col">Read from</th>}
+          {paths && (
+            <th scope="col">
+              Read from
+              {/* Each path below is a way to where it is typed: said once, at the column's head. */}
+              {jump && <PenLine className="sd-col-cue" aria-hidden="true" />}
+            </th>
+          )}
           <th scope="col">Value</th>
         </tr>
       </thead>
       <tbody>
         {rows.map((r) => {
           const text = isEmpty(r.value) ? '' : shown(r.value, 'rows' in r && r.rows === true);
+          const from = r.from ? <code>{r.from}</code> : <span className="sd-entry-none">Not read</span>;
+          // A wrong or missing value is put right where its path is typed: the path is the way there.
+          const go = jump && !('never' in r && r.never) ? jump(r.mapKey) : undefined;
+          const cells = 'cells' in r && Array.isArray(r.value) && r.value.length ? (r.cells as ListCells | undefined) : undefined;
           return (
-            <tr key={r.key}>
-              <th scope="row">{r.label}</th>
-              {paths && (
-                <td className="sd-entry-from">{r.from ? <code>{r.from}</code> : <span className="sd-entry-none">Not read</span>}</td>
-              )}
-              <td className="sd-entry-value">
-                {text ? (
-                  text
-                ) : 'never' in r && r.never ? (
-                  <span className="sd-entry-none">Not synced</span>
-                ) : 'shared' in r && r.shared ? (
-                  <span className="sd-entry-none">Empty</span>
-                ) : (
-                  // Empty in this entry alone: what its fold head counts.
-                  <span className="sd-entry-none only">
-                    <TriangleAlert aria-hidden="true" />
-                    Empty
-                  </span>
+            <Fragment key={r.key}>
+              <tr className={cells ? 'sd-entry-parent' : undefined}>
+                <th scope="row">{r.label}</th>
+                {paths && (
+                  <td className="sd-entry-from">
+                    {go ? (
+                      <button
+                        type="button"
+                        className="sd-entry-jump"
+                        aria-label={`${r.from ?? 'Not read'}: change where ${r.label} is read from`}
+                        onClick={go}
+                      >
+                        {from}
+                      </button>
+                    ) : (
+                      from
+                    )}
+                  </td>
                 )}
-              </td>
-            </tr>
+                <td className="sd-entry-value">
+                  {text && 'rows' in r && r.rows === true && Array.isArray(r.value) ? (
+                    <EntryRows value={r.value} />
+                  ) : text ? (
+                    text
+                  ) : 'never' in r && r.never ? (
+                    <span className="sd-entry-none">Not synced</span>
+                  ) : 'all' in r && r.all ? (
+                    // Empty in all of them, and said once above them: no glyph here, so the fold heads count what is not.
+                    <span className="sd-entry-none">{sampled > 1 ? `Empty in all ${sampled}` : 'Empty'}</span>
+                  ) : 'shared' in r && r.shared ? (
+                    <span className="sd-entry-none">None</span>
+                  ) : (
+                    // Empty in this entry alone: what its fold head counts.
+                    <span className="sd-entry-none only">
+                      <TriangleAlert aria-hidden="true" />
+                      Empty
+                    </span>
+                  )}
+                </td>
+              </tr>
+              {cells && (
+                // Each row of a list, cell by cell, with the path it was read by: a cell swapped or left empty is seen.
+                <tr className="sd-entry-cells">
+                  <td colSpan={paths ? 3 : 2}>
+                    <Disclosure className="sd-cells" summary={`Each ${cells.item.toLowerCase()}’s cells`}>
+                      <table className="sd-cells-table">
+                        <caption className="sr-only">{`${r.label}, ${cells.item.toLowerCase()} by ${cells.item.toLowerCase()}`}</caption>
+                        <colgroup>
+                          <col className="sd-col-detail" />
+                          {paths && <col className="sd-col-from" />}
+                          <col />
+                        </colgroup>
+                        <thead>
+                          <tr>
+                            <th scope="col">Cell</th>
+                            {paths && <th scope="col">Read from</th>}
+                            <th scope="col">Value</th>
+                          </tr>
+                        </thead>
+                        {(r.value as unknown[]).map((row, i) => {
+                          const own = (row && typeof row === 'object' ? row : {}) as Record<string, unknown>;
+                          return (
+                            <tbody key={i}>
+                              <tr className="sd-cells-item">
+                                <th scope="rowgroup" colSpan={paths ? 3 : 2}>
+                                  {cells.item} {i + 1}
+                                </th>
+                              </tr>
+                              {cells.of.map(([cell, c]) => {
+                                const at = paths?.[`cells.${cells.name}.${cell}`];
+                                const where = at ? <code>{at}</code> : <span className="sd-entry-none">Not read</span>;
+                                const goCell = jump?.(`cells.${cells.name}.${cell}`);
+                                return (
+                                  <tr key={cell}>
+                                    <th scope="row">{c?.label || cell}</th>
+                                    {paths && (
+                                      <td className="sd-entry-from">
+                                        {goCell ? (
+                                          <button
+                                            type="button"
+                                            className="sd-entry-jump"
+                                            aria-label={`${at ?? 'Not read'}: change where ${r.label} › ${c?.label || cell} is read from`}
+                                            onClick={goCell}
+                                          >
+                                            {where}
+                                          </button>
+                                        ) : (
+                                          where
+                                        )}
+                                      </td>
+                                    )}
+                                    <td className="sd-entry-value">
+                                      {isEmpty(own[cell]) ? <span className="sd-entry-none">Empty</span> : shown(own[cell])}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          );
+                        })}
+                      </table>
+                    </Disclosure>
+                  </td>
+                </tr>
+              )}
+            </Fragment>
           );
         })}
       </tbody>
@@ -905,12 +1119,56 @@ function Fold({ open, summary, label, children }: { open?: boolean; summary: Rea
   );
 }
 
-/** A record as the source sent it: scrolled by itself, and reached by Tab so it can be scrolled from the keyboard. */
+/** One line of formatted JSON in the editors' colours: keys, strings, numbers, and true, false and null. */
+const JSON_TOKEN = /("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b/g;
+function jsonTokens(line: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let at = 0;
+  for (const m of line.matchAll(JSON_TOKEN)) {
+    const i = m.index ?? 0;
+    if (i > at) out.push(line.slice(at, i));
+    const [whole, str, colon, num, word] = m;
+    out.push(
+      str !== undefined ? (
+        <span key={i} className={colon ? 'sd-json-key' : 'sd-json-str'}>
+          {str}
+        </span>
+      ) : (
+        <span key={i} className={num !== undefined ? 'sd-json-num' : 'sd-json-word'}>
+          {num ?? word}
+        </span>
+      )
+    );
+    if (colon) out.push(colon);
+    at = i + whole.length;
+  }
+  if (at < line.length) out.push(line.slice(at));
+  return out;
+}
+/**
+ * A record as the source sent it: formatted JSON whose long values wrap under their own key rather than running off the
+ * side, so a record reads whole. Scrolled by itself, and reached by Tab so it can be scrolled from the keyboard.
+ */
 const Raw = ({ value, label }: { value: unknown; label: string }) => (
   <pre className="sd-raw" tabIndex={0} role="region" aria-label={label}>
-    {json(value)}
+    {json(value)
+      .split('\n')
+      .map((line, i) => (
+        <span key={i} className="sd-json-line" style={{ '--sd-indent': /^ */.exec(line)![0].length } as CSSProperties}>
+          {jsonTokens(line)}
+        </span>
+      ))}
   </pre>
 );
+/** What a record calls itself, to name it in its fold: its title or name, else its slug or ID, when it has one. */
+function recordName(r: unknown): string | undefined {
+  if (!r || typeof r !== 'object') return undefined;
+  for (const k of ['title', 'name', 'label', 'slug', 'id', '_id', 'uuid']) {
+    const v = (r as Record<string, unknown>)[k];
+    if ((typeof v === 'string' && v.trim()) || (typeof v === 'number' && Number.isFinite(v))) return String(v).trim();
+  }
+  return undefined;
+}
 /** How a scroll the dialog makes moves: at once when the person asks for less motion. */
 const scrollBehavior = (): ScrollBehavior => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 /** Each required setting as the footer asks for it, by the words the form labels it with. */
@@ -967,6 +1225,34 @@ const keptKey = (opening: string, collectionId: string) => JSON.stringify([openi
 const kindWords = (type: string) => FIELD_KIND_WORDS[type] ?? type;
 
 /**
+ * A field or detail every entry of a sample left empty: why (the path read, and whether the records held a value
+ * there), a key to read it from instead, where it is read now once that changed, and the input that says where.
+ */
+type Gap = {
+  name: string;
+  label: string;
+  path: string;
+  suggestion: string | undefined;
+  changed: string | undefined;
+  held: boolean;
+  target: string;
+  /** A cell of a list's rows, read within each row rather than from the record. */
+  cell?: boolean;
+};
+
+/** A Test's sample: what it read, and the paths each detail was read from as it ran (by mapping key). */
+type SampleShown = {
+  key: string;
+  shape: SourceForm['shape'];
+  where: string;
+  asked: string;
+  paths?: Record<string, string>;
+  /** The details the author said where to read at the Test, rather than leaving them to the defaults. */
+  typed?: string[];
+  result: SourceSampleResult;
+};
+
+/**
  * What a conversion script gives back, for `collection`: its entry details, its custom fields by the exact keys
  * `values` names them by (with their labels and kinds, a list's cells, a choice's options), its groupings by the keys
  * `terms` names them by (with their terms' IDs), and the helpers convert and fetchAll are given.
@@ -989,7 +1275,8 @@ function ScriptReference({ collection }: { collection: CollectionDoc }) {
   ];
   return (
     <Disclosure className="sd-script-ref" summary="Keys and helpers the script can use" testId="source-script-reference">
-      <div className="sd-script-ref-body">
+      {/* Held to a scrolled well, so opening it never pushes the script out of view: reached by Tab to be scrolled. */}
+      <div className="sd-script-ref-body" tabIndex={0} role="region" aria-label="Keys and helpers the script can use">
         <p className="sd-part-hint">
           Each entry convert gives back may have{' '}
           {details.map((d, i) => (
@@ -1122,14 +1409,9 @@ export function SourceDialog({
   const changes = useRef(0);
   const [busy, setBusy] = useState<'test' | 'save' | null>(null);
   /** The last Test: what it read, and the paths each detail was read from as it ran (by mapping key). */
-  const [sample, setSample] = useState<{
-    key: string;
-    shape: SourceForm['shape'];
-    where: string;
-    asked: string;
-    paths?: Record<string, string>;
-    result: SourceSampleResult;
-  } | null>(null);
+  const [sample, setSample] = useState<SampleShown | null>(null);
+  /** The last Test that passed: still shown, as that test's, when a later one fails before the source answers. */
+  const [passed, setPassed] = useState<SampleShown | null>(null);
   /** What the source sent at the last Test that passed: kept to read beside a script that then stops on a record. */
   /** The records as the source sent them at the last Test that read any: that Test's result (`of`) and how it read them. */
   const [lastRaw, setLastRaw] = useState<{
@@ -1152,6 +1434,12 @@ export function SourceDialog({
   const variablesHandle = useRef<ScriptHandle | null>(null);
   const sampleRef = useRef<HTMLElement>(null);
   const sampleHead = useRef<HTMLHeadingElement>(null);
+  /** The sample's empty fields, and its Test them again: where focus goes as one repair after another is made. */
+  const gapsRef = useRef<HTMLDivElement>(null);
+  const gapsMore = useRef<HTMLButtonElement>(null);
+  const testAgain = useRef<HTMLButtonElement>(null);
+  /** Every empty field shown, once the person asked for the ones past the first few. */
+  const [allGaps, setAllGaps] = useState(false);
   const testButton = useRef<HTMLButtonElement>(null);
   /** The secrets the settings named when they last made sense: a slip elsewhere in the form never takes away a secret's row (and what is typed in it). */
   const lastSecrets = useRef<string[]>([]);
@@ -1234,12 +1522,17 @@ export function SourceDialog({
     typeof draft === 'string' || !draft || unknownKind
       ? null
       : JSON.stringify([draft, secretsRead, collection.settings.fields, collection.settings.taxonomies]);
-  const tested = sample && sample.key === key && sample.result.ok;
+  const [typedSecrets, setTypedSecrets] = useState<string[]>([]);
+  const secretTyped = (name: string, typed: boolean) =>
+    setTypedSecrets((was) => (typed === was.includes(name) ? was : typed ? [...was, name] : was.filter((n) => n !== name)));
+  const tested = sample && sample.key === key && sample.result.ok && !typedSecrets.some((n) => saved.includes(n));
   /** The last Test was of the settings as they are now. */
   const current = !!sample && sample.key === key;
   const secretNames =
     typeof draft === 'object' && draft ? (lastSecrets.current = draftSecretNames(draft).filter(isSecretName)) : lastSecrets.current;
   const missingSecrets = secretNames.filter((n) => !saved.includes(n));
+  /** Secrets with a new value typed over the one they have, not kept yet: a Test would sign in with the old one. */
+  const unkept = secretNames.filter((n) => typedSecrets.includes(n) && !missingSecrets.includes(n));
   /** The first required setting left empty, by its form key: a Test would only fail without it. */
   const missingSetting = spec.required.find((k) => Object.hasOwn(form, k) && !String(form[k as keyof SourceForm] ?? '').trim());
   /** What is wrong with the address given, said at its field: a Test would be refused before it asked anything. */
@@ -1291,15 +1584,25 @@ export function SourceDialog({
       <button
         type="button"
         className="link-btn"
-        onClick={() =>
-          goTo(`${uid}-secret-${missingSecrets[0]}${links.links[missingSecrets[0]] && links.variables === null ? ':copy' : ''}`)
-        }
+        onClick={() => {
+          const id = `${uid}-secret-${missingSecrets[0]}`;
+          // A value already typed is a click from being kept: the button that keeps it is the next step.
+          const typed = (document.getElementById(id) as HTMLInputElement | null)?.value;
+          goTo(typed ? `${id}:keep` : `${id}${links.links[missingSecrets[0]] && links.variables === null ? ':copy' : ''}`);
+        }}
       >
         {links.links[missingSecrets[0]]
           ? `Give the secret ${missingSecrets[0]} a value it can sign in with`
           : `Keep the secret ${missingSecrets[0]} on this computer`}
       </button>{' '}
       to test the settings.
+    </>
+  ) : unkept.length ? (
+    <>
+      <button type="button" className="link-btn" onClick={() => goTo(`${uid}-secret-${unkept[0]}:keep`)}>
+        Keep the new value of {unkept[0]}
+      </button>
+      , or clear it, to test the settings.
     </>
   ) : null;
   const defaults = effectiveMapping(form.adapter, undefined);
@@ -1376,10 +1679,10 @@ export function SourceDialog({
             <span className="sd-script-problem">
               {problem.line ? (
                 <>
-                  <button type="button" className="link-btn" onClick={() => handle.current?.goTo(problem.line!)}>
+                  <button type="button" className="sd-line-jump code-problem-line" onClick={() => handle.current?.goTo(problem.line!)}>
                     Line {problem.line}
                   </button>
-                  {': '}
+                  <span className="sr-only">{': '}</span>
                 </>
               ) : null}
               {problem.text}
@@ -1398,13 +1701,19 @@ export function SourceDialog({
   const pathsNow = (): Record<string, string> => {
     const out: Record<string, string> = {};
     for (const d of MAPPED_DETAILS) {
+      if (d.key === 'body' && collection.settings.hasBody === false) continue;
       const p = (form.mapping[d.key] ?? '').trim() || defaults[d.key];
       if (typeof p === 'string' && p) out[d.key] = p;
     }
-    for (const [name] of fields) {
+    for (const [name, f] of fields) {
       const given = defaults.values?.[name];
       const p = (form.mapping[`values.${name}`] ?? '').trim() || (typeof given === 'string' ? given : '');
       if (p) out[`values.${name}`] = p;
+      if (f.type === 'list')
+        for (const cell of Object.keys(f.fields ?? {})) {
+          const c = (form.mapping[`cells.${name}.${cell}`] ?? '').trim();
+          if (c) out[`cells.${name}.${cell}`] = c;
+        }
     }
     for (const [tax] of groupings) {
       const p = (form.mapping[`terms.${tax}`] ?? '').trim();
@@ -1415,18 +1724,24 @@ export function SourceDialog({
 
   const test = async () => {
     if (typeof draft !== 'object' || !draft || busy) return;
+    // Where it was started from (the footer's Test, or the Sample's Test them again), for focus after a failure.
+    const origin = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
     setBusy('test');
     const tested = key;
     const result = await api.project.testSource(draft, opening).catch((e: Error) => ({ ok: false as const, message: e.message }));
     setBusy(null);
-    setSample({
+    const next: SampleShown = {
       key: tested ?? '',
       shape: form.shape,
       where: whereOf(form, secretsRead),
       asked: askedOf(form, secretsRead),
-      ...(form.shape === 'mapping' ? { paths: pathsNow() } : {}),
+      ...(form.shape === 'mapping'
+        ? { paths: pathsNow(), typed: MAPPED_DETAILS.filter((d) => (form.mapping[d.key] ?? '').trim()).map((d) => d.key as string) }
+        : {}),
       result
-    });
+    };
+    setSample(next);
+    if (result.ok) setPassed(next);
     // A Test that failed once the source answered still has its records to show: what the mapping or the script must
     // read. One that failed before then keeps the records an earlier Test read.
     const raw = 'raw' in result ? result.raw : undefined;
@@ -1437,8 +1752,17 @@ export function SourceDialog({
     setCheckAgainst((was) => (result.ok ? false : stopped || was));
     // The Test button was disabled while it ran, which dropped keyboard focus: it goes to the sample a pass shows, or
     // back to Test after a failure, so Tab carries on from where the person was.
-    const lost = !document.activeElement || document.activeElement === document.body || document.activeElement === testButton.current;
-    if (lost) requestAnimationFrame(() => (result.ok ? sampleHead.current?.focus({ preventScroll: true }) : testButton.current?.focus()));
+    const lost =
+      !document.activeElement ||
+      document.activeElement === document.body ||
+      document.activeElement === testButton.current ||
+      document.activeElement === origin;
+    if (lost)
+      requestAnimationFrame(() =>
+        result.ok
+          ? sampleHead.current?.focus({ preventScroll: true })
+          : (origin?.isConnected && !origin.disabled ? origin : testButton.current)?.focus()
+      );
   };
   const save = async () => {
     if (typeof draft !== 'object' || !draft || !tested || busy) return;
@@ -1458,6 +1782,10 @@ export function SourceDialog({
         setLastRaw({ raw, where: whereOf(form, secretsRead), of: result, passed: false, shape: form.shape, converter: form.converter });
       // A script that stopped on them keeps them shown through its repair, as a Test's own failure does.
       if (form.shape === 'converter' && scriptProblems(r.message)?.some((p) => p.ran)) setCheckAgainst(true);
+      // Save was disabled while it ran and stays so: focus goes to Test, which is what comes next.
+      requestAnimationFrame(() => {
+        if (!document.activeElement || document.activeElement === document.body) testButton.current?.focus();
+      });
       return setSample({ key: key ?? '', shape: form.shape, where: whereOf(form, secretsRead), asked: askedOf(form, secretsRead), result });
     }
     keptForms.delete(keptKey(opening, collectionId));
@@ -1475,7 +1803,8 @@ export function SourceDialog({
   };
   /** Closing keeps what was typed and not saved, to open on again; settings as they were opened leave nothing to keep. */
   const close = () => {
-    if (busy) return;
+    // A Test only reads, so the dialog can be left while one runs (what it reads is dropped); a save holds it.
+    if (busy === 'save') return;
     // Only this opening's are kept: another's can never be opened on again.
     for (const k of keptForms.keys()) if ((JSON.parse(k) as string[])[0] !== opening) keptForms.delete(k);
     // An assistant's draft closed untouched is kept too: it is settings not yet saved, as much as the author's own.
@@ -1493,18 +1822,49 @@ export function SourceDialog({
    * The collection's fields no entry the Test made has a value for, each with why: not read from the records at all
    * (and the key in them that looks like it, to read it from), or read from a path no record had.
    */
-  const gaps =
-    sample?.result.ok && sample.result.records.length
+  const routed = collection.settings.pages?.detail !== false;
+  /** The records shown are those the failed Test itself read, rather than an earlier one's. */
+  const freshRecords = !!sample && !!lastRaw && lastRaw.of === sample.result;
+  const showRecords =
+    !!sample && !sample.result.ok && !!lastRaw?.raw.length && (freshRecords || (checkAgainst && form.shape === 'converter'));
+  /** The latest Test failed on the script itself (a slip, or a stop): what it is checked against is the records. */
+  const scriptFailed = !!sample && !sample.result.ok && sample.shape === 'converter' && !!scriptProblems(sample.result.message);
+  /**
+   * The sample shown: this Test's when it passed, else the last passing one's while this one failed with nothing of its
+   * own to show (no records, no reply) and not on the script, so a passing comparison is not lost to an outage.
+   */
+  const view = sample?.result.ok
+    ? sample
+    : sample && !sample.result.ok && !sample.result.raw?.length && !sample.result.reply && !scriptFailed && passed?.result.ok
+      ? passed
+      : null;
+  /** The sample shown is of the settings as they are now. */
+  const viewCurrent = view === sample && current;
+  /** How many entries the sample shown made. */
+  const sampled = view?.result.ok ? view.result.records.length : 0;
+  /** The details read by a path that came back empty from every record the sample shows. */
+  const emptyDetails =
+    view?.result.ok && view.result.records.length && view.shape === 'mapping'
+      ? detailsOf(routed).filter(
+          (d) =>
+            d.key !== 'noindex' &&
+            !!view.paths?.[d.from] &&
+            view.result.ok &&
+            view.result.records.every((r) => isEmpty(d.get((r && typeof r === 'object' ? r : {}) as Record<string, unknown>)))
+        )
+      : [];
+  const gaps: Gap[] =
+    view?.result.ok && view.result.records.length
       ? fields
           .filter(
             ([name, f]) =>
               !Object.hasOwn(UNSYNCED_FIELDS, f.type) &&
-              sample.result.ok &&
-              sample.result.records.every((r) => isEmpty((r as { values?: Record<string, unknown> })?.values?.[name]))
+              view.result.ok &&
+              view.result.records.every((r) => isEmpty((r as { values?: Record<string, unknown> })?.values?.[name]))
           )
           .map(([name, f]) => {
-            const path = sample.paths?.[`values.${name}`] ?? '';
-            const raw = sample.result.ok ? sample.result.raw : [];
+            const path = view.paths?.[`values.${name}`] ?? '';
+            const raw = view.result.ok ? view.result.raw : [];
             // A key the records fill, named like the field: offered instead, whether a path was tried or not.
             const filled = [
               ...new Set(
@@ -1517,24 +1877,95 @@ export function SourceDialog({
             // Offered only while the form reads this field, and the records, as the Test did: a suggestion from older
             // records, or one that would undo a later edit of the field, is not a click away.
             const now = (form.mapping[`values.${name}`] ?? '').trim() || defaults.values?.[name] || '';
-            const same =
-              sample.shape === 'mapping' && form.shape === 'mapping' && sample.where === whereOf(form, secretsRead) && now === path;
-            const suggestion = same
-              ? filled.find((k) => k !== path && like.includes(k.toLowerCase().replace(/[^a-z0-9]/g, '')))
-              : undefined;
-            return { name, label: f.label, path, suggestion };
+            const same = view.shape === 'mapping' && form.shape === 'mapping' && view.where === whereOf(form, secretsRead) && now === path;
+            // A list's rows need a cell read too, so a list is never a one-click repair: its inputs are.
+            const suggestion =
+              same && f.type !== 'list'
+                ? filled.find((k) => k !== path && like.includes(k.toLowerCase().replace(/[^a-z0-9]/g, '')))
+                : undefined;
+            // Where it is read now, once that has changed since the Test: the change waits on the next Test.
+            const changed =
+              view.shape === 'mapping' && form.shape === 'mapping' && now !== path ? (typeof now === 'string' ? now : '') : undefined;
+            // A path the records fill that still gave the field nothing: the value is there, not one the field can hold.
+            const held = !!path && raw.some((r) => !isEmpty(readPath(r, path)));
+            return { name, label: f.label, path, suggestion, changed, held, target: `${uid}-map-values-${name}` };
           })
+          .concat(
+            // A detail the author said where to read at the Test, that came back empty from every record: listed with the
+            // fields. One left to its default is said quietly in the tables instead (see `quiet`).
+            view.shape === 'mapping'
+              ? emptyDetails
+                  .filter((d) => view.typed?.includes(d.from))
+                  .map((d) => {
+                    const path = view.paths?.[d.from] ?? '';
+                    const given = defaults[d.from as keyof typeof defaults];
+                    const now = (form.mapping[d.from] ?? '').trim() || (typeof given === 'string' ? given : '');
+                    return {
+                      name: `detail:${d.key}`,
+                      label: d.label,
+                      path,
+                      suggestion: undefined,
+                      changed: form.shape === 'mapping' && now !== path ? now : undefined,
+                      held: view.result.ok && view.result.raw.some((r) => !isEmpty(readPath(r, path))),
+                      target: `${uid}-map-${d.from}`
+                    };
+                  })
+              : []
+          )
+          .concat(
+            // A list's cell no row of any record has, in a list the records do fill: listed with the fields, by the cell.
+            view.shape === 'mapping'
+              ? fields.flatMap(([name, f]) => {
+                  if (f.type !== 'list' || !view.result.ok) return [];
+                  const own = (x: unknown) => (x && typeof x === 'object' ? (x as Record<string, unknown>) : {});
+                  const rows = view.result.records.flatMap((r) => {
+                    const v = own(own(r).values)[name];
+                    return Array.isArray(v) ? v : [];
+                  });
+                  if (!rows.length) return [];
+                  const listPath = view.paths?.[`values.${name}`] ?? '';
+                  return Object.entries(f.fields ?? {})
+                    .filter(([cell]) => rows.every((row) => isEmpty(own(row)[cell])))
+                    .map(([cell, c]) => {
+                      const key = `cells.${name}.${cell}`;
+                      const path = view.paths?.[key] ?? '';
+                      const now = (form.mapping[key] ?? '').trim();
+                      const at = (item: unknown) => (path === '.' ? item : readPath(item, path));
+                      return {
+                        name: `cell:${name}.${cell}`,
+                        label: `${f.label} › ${c?.label || cell}`,
+                        path,
+                        suggestion: undefined,
+                        changed: form.shape === 'mapping' && now !== path ? now : undefined,
+                        held:
+                          !!path &&
+                          view.result.ok &&
+                          view.result.raw.some((r) => {
+                            const items = readPath(r, listPath);
+                            return Array.isArray(items) && items.some((item) => !isEmpty(at(item)));
+                          }),
+                        target: `${uid}-map-${key}`,
+                        cell: true
+                      };
+                    });
+                })
+              : []
+          )
       : [];
-  const named = new Set(gaps.map((g) => g.name));
-  const routed = collection.settings.pages?.detail !== false;
-  const given = givenDetails(sample?.result.ok ? sample.result.records : [], routed);
+  /**
+   * What every entry leaves empty, said once in the tables ("Empty in all 3") rather than as each entry's own gap: the
+   * listed gaps, and the details left to defaults the records don't have.
+   */
+  const named = new Set([
+    ...gaps.map((g) => g.name),
+    ...emptyDetails.filter((d) => !view?.typed?.includes(d.from)).map((d) => `detail:${d.key}`)
+  ]);
+  const given = givenDetails(view?.result.ok ? view.result.records : [], routed);
   /** The sample's repairs act on the form only while it reads records the way the sample did. */
-  const repairable = !!sample && sample.shape === form.shape;
+  const repairable = !!view && view.shape === form.shape;
   /** The script's problems, while the failed Test is of the settings as they are now. */
   const problems = sample && current && !sample.result.ok && sample.shape === 'converter' ? scriptProblems(sample.result.message) : null;
   const problemLine = problems?.find((p) => p.line)?.line;
-  /** The records shown are those the failed Test itself read, rather than an earlier one's. */
-  const freshRecords = !!sample && !!lastRaw && lastRaw.of === sample.result;
   /**
    * Records read may no longer be what the source sends: its settings changed, the records are read another way (a
    * mapping asks what the kind of source asks for, a script may ask its own way), or a script that asks its own way
@@ -1547,8 +1978,6 @@ export function SourceDialog({
       (form.shape === 'converter' &&
         lastRaw.converter !== form.converter &&
         (namesFetchAll(lastRaw.converter) || namesFetchAll(form.converter))));
-  const showRecords =
-    !!sample && !sample.result.ok && !!lastRaw?.raw.length && (freshRecords || (checkAgainst && form.shape === 'converter'));
   const recordsLink = freshRecords
     ? 'See the records the source sent'
     : lastRaw?.passed
@@ -1578,6 +2007,16 @@ export function SourceDialog({
     set({ itemsPath: path });
     goTo(`${uid}-itemsPath`);
   };
+  /** The way to the input a mapping key is typed in, when the form has one. */
+  const jumpTo = (mapKey: string) => {
+    if (mapKey === 'body' && collection.settings.hasBody === false) return undefined;
+    const id = mapKey.startsWith('values.')
+      ? `${uid}-map-values-${mapKey.slice(7)}`
+      : mapKey.startsWith('terms.')
+        ? `${uid}-map-terms-${mapKey.slice(6)}`
+        : `${uid}-map-${mapKey}`;
+    return () => goTo(id);
+  };
   const showScript = (line?: number) => {
     if (line) scriptHandle.current?.goTo(line);
     else scriptHandle.current?.focus();
@@ -1585,20 +2024,46 @@ export function SourceDialog({
 
   // Where the Test stands, said in the footer beside its button: seen at any scroll position.
   const failed = !!sample && current && !sample.result.ok;
+  const showSample = () => {
+    sampleRef.current?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
+    sampleHead.current?.focus({ preventScroll: true });
+  };
+  /** What a sync would do with what the Test read, in words: the figures the Sample leads with. */
+  const outcome = (r: Extract<SourceSampleResult, { ok: true }>) => {
+    const done = (
+      [
+        [r.created, 'to add'],
+        [r.updated, 'to change'],
+        [r.unchanged, 'unchanged'],
+        [r.unpublished, 'to make drafts'],
+        [r.removed, 'to delete']
+      ] as const
+    ).filter(([n]) => n);
+    return `${r.total} ${r.total === 1 ? 'record' : 'records'} read${done.length ? `: ${done.map(([n, what]) => `${n} ${what}`).join(', ')}` : ', nothing to change'}.`;
+  };
+  /** The status is a failure of the settings as they are, said as an alert. */
+  const alarm = busy === null && !prerequisite && typeof draft !== 'string' && failed;
   const status: ReactNode =
     busy === 'test' ? (
-      <span className="muted">Reading the source…</span>
+      <span className="sd-status-busy">
+        <Spinner decorative />
+        Reading the source…
+      </span>
     ) : busy === 'save' ? (
-      <span className="muted">Testing again and saving…</span>
+      <span className="sd-status-busy">
+        <Spinner decorative />
+        Testing again and saving…
+      </span>
     ) : prerequisite ? (
       <span className="muted">{prerequisite}</span>
     ) : typeof draft === 'string' ? (
       <span className="field-error">{draft}</span>
     ) : problems ? (
-      // The script's own problem is said under the script; the footer says where, and takes the person there.
+      // The script's own problem is written under the script; the footer says where, in a line, and takes the person
+      // there. The whole of it is still announced.
       <span className="field-error">
-        {problemLine ? `The script failed on line ${problemLine}: ` : 'The script failed: '}
-        {(problems.find((p) => p.line === problemLine) ?? problems[0])?.text}{' '}
+        {problemLine ? `The script failed on line ${problemLine}.` : 'The script failed.'}
+        <span className="sr-only"> {(problems.find((p) => p.line === problemLine) ?? problems[0])?.text}</span>{' '}
         <button type="button" className="link-btn" onClick={() => showScript(problemLine)}>
           {problemLine ? `Go to line ${problemLine}` : 'Show the script'}
         </button>
@@ -1626,42 +2091,52 @@ export function SourceDialog({
               {recordsLink}
             </button>
           </>
+        ) : view?.result.ok ? (
+          // The last passing sample is kept on show below: a click away, at any scroll position.
+          <>
+            {' '}
+            <button type="button" className="link-btn" onClick={showSample}>
+              Show the last sample
+            </button>
+          </>
         ) : null}
       </span>
     ) : sample && current && sample.result.ok ? (
+      // A pass is a plain status, said in the neutral badge: what it read and what a sync would do follow it.
       <span className="sd-status-ok">
-        <span className="badge green">
+        <span className="badge">
           <Check aria-hidden="true" />
           Test passed
         </span>
         <span>
-          {sample.result.total} {sample.result.total === 1 ? 'record' : 'records'} read.{' '}
-          <button
-            type="button"
-            className="link-btn"
-            onClick={() => {
-              sampleRef.current?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
-              sampleHead.current?.focus({ preventScroll: true });
-            }}
-          >
+          {outcome(sample.result)}{' '}
+          <button type="button" className="link-btn" onClick={showSample}>
             Show the sample
           </button>
         </span>
       </span>
     ) : sample ? (
-      <span className="muted">The settings changed since the last test. Test them again to save them.</span>
+      <span className="muted">
+        The settings changed since the last test: test them again to save them.
+        {view?.result.ok && (
+          <>
+            {' '}
+            <button type="button" className="link-btn" onClick={showSample}>
+              Show the last sample
+            </button>
+          </>
+        )}
+      </span>
     ) : (
       <span className="muted">Test these settings to save them.</span>
     );
 
+  /** A source asked with a request the person writes: its first section is that request. */
+  const requestKind = form.adapter === 'rest' || form.adapter === 'graphql';
+  // Beside the address, as a request is written: what POST sends is said at the body it sends.
   const method = (
     <ChoiceField<'GET' | 'POST'>
       label="Asked with"
-      hint={
-        form.method === 'GET'
-          ? 'GET reads an address, as most APIs expect.'
-          : 'POST sends a JSON body with each request, as some search APIs expect.'
-      }
       value={form.method}
       onChange={(method) => set({ method })}
       options={[
@@ -1686,21 +2161,77 @@ export function SourceDialog({
     />
   );
 
+  /** Signing in: right after the request whose headers name the secrets, so a named secret is kept beside it. */
+  const signingIn = (Object.hasOwn(spec.credentials, 'token') || secretNames.length > 0) && (
+    <Part
+      title="Signing in"
+      hint="Tokens and passwords are kept on this computer for this project’s folder, never in the project. A copy of the project in another folder keeps its own."
+    >
+      {Object.hasOwn(spec.credentials, 'token') && (
+        <Field
+          label={`Access token’s name${spec.credentials.token === 'optional' ? ' (optional)' : ''}`}
+          controlId={`${uid}-token`}
+          hint={
+            spec.credentials.token === 'optional'
+              ? 'Leave it empty for a public source. Otherwise give the token any name, such as cms-token; its value is asked for below.'
+              : 'Any name, such as cms-token: its value is asked for below.'
+          }
+        >
+          <input
+            id={`${uid}-token`}
+            className="input"
+            placeholder="cms-token"
+            value={form.token}
+            onChange={(e) => set({ token: e.target.value })}
+          />
+        </Field>
+      )}
+      {secretNames.length > 0 && (
+        <div className="sd-secrets" role="group" aria-label="Secrets">
+          {secretNames.map((name) => (
+            <SecretRow
+              key={name}
+              id={`${uid}-secret-${name}`}
+              name={name}
+              saved={saved.includes(name)}
+              link={links.links[name] ?? null}
+              variables={links.variables}
+              known={links.known}
+              opening={opening}
+              onSaved={secretChanged}
+              onTyped={secretTyped}
+            />
+          ))}
+          {secretsError !== null && (
+            <p className="sd-secret-note" role="alert">
+              The saved secrets could not be read, so none can be changed here yet: {secretsError}{' '}
+              <button type="button" className="btn btn-sm" onClick={() => setSecretsRead((n) => n + 1)}>
+                Read them again
+              </button>
+            </p>
+          )}
+        </div>
+      )}
+    </Part>
+  );
+
   return (
     <Modal
       wide
       title={existing ? `${existing.name}: source settings` : `Connect ${collection.settings.name} to an external source`}
       icon={<Plug aria-hidden="true" />}
       onClose={close}
-      busy={busy !== null}
+      busy={busy === 'save'}
       dismissOnBackdrop={false}
       footer={
         <>
-          {/* A failure is said at once; everything else waits its turn. */}
-          <div className="sd-status grow" aria-live={failed ? 'assertive' : 'polite'} data-testid="source-status">
-            {status}
+          {/* Two regions, each always there so what is put in it is announced: a failure is said at once, in the alert;
+              progress, a pass and its figures, and what a Test waits for, in turn. */}
+          <div className="sd-status grow" data-testid="source-status">
+            <div role="status">{alarm ? null : status}</div>
+            <div role="alert">{alarm ? status : null}</div>
           </div>
-          <button className="btn" onClick={close} disabled={busy !== null}>
+          <button className="btn" onClick={close} disabled={busy === 'save'}>
             Close
           </button>
           <button
@@ -1725,7 +2256,7 @@ export function SourceDialog({
     >
       {/* Nothing changes while it is tested or saved: what is saved is what was tested. */}
       <fieldset className="sd" disabled={busy !== null}>
-        <p className="sd-intro">Its entries are read from the source and are read-only here. Nothing is ever sent back to it.</p>
+        <p className="sd-intro">Its entries are read from the source and are read-only here.</p>
         {kept && (
           <p className="sd-sample-note" data-testid="source-kept">
             <span>
@@ -1767,13 +2298,14 @@ export function SourceDialog({
           </div>
         </Part>
 
-        <Part title="Where the records are">
+        {/* The request as it is sent: where, how, and what goes with it. How the reply is read comes after signing in. */}
+        <Part title={requestKind ? 'The request' : 'Where the records are'}>
           {form.adapter === 'rest' && (
             <>
-              {text('url', 'Address', ADDRESS_EXAMPLES.rest)}
-              {method}
-              {form.method === 'POST' && area('body', 'JSON sent', '{ "query": "…" }', 3)}
-              {headers}
+              <div className="sd-request-line">
+                {method}
+                {text('url', 'Address', ADDRESS_EXAMPLES.rest)}
+              </div>
               <Pairs
                 label="Query parameters"
                 addLabel="Add a parameter"
@@ -1781,92 +2313,50 @@ export function SourceDialog({
                 onChange={(query) => set({ query })}
                 namePlaceholder="status"
                 valuePlaceholder="published"
-                hint={form.query.length ? 'Added to the address as ?name=value.' : undefined}
+                hint={
+                  form.query.length ? (
+                    <>
+                      Added to the address as <code>?name=value</code>.
+                    </>
+                  ) : undefined
+                }
               />
-              {text(
-                'itemsPath',
-                'Where the records are in a reply',
-                'data.items',
-                'The path to the list, such as data.items. Leave empty when the reply is the list.'
-              )}
-              <Field label="How it sends long lists" controlId={`${uid}-paging`}>
-                <select
-                  id={`${uid}-paging`}
-                  className="select"
-                  value={form.paging}
-                  onChange={(e) => set({ paging: e.target.value as SourceForm['paging'] })}
-                >
-                  <option value="none">All at once</option>
-                  <option value="page">In pages, by page number</option>
-                  <option value="offset">In pages, by offset</option>
-                  <option value="cursor">In pages, by cursor</option>
-                  <option value="nextLink">In pages, each giving the next page’s address</option>
-                </select>
-              </Field>
-              {(form.paging === 'page' || form.paging === 'offset' || form.paging === 'cursor') && (
-                <div className="sd-row">
-                  {text(
-                    'pageParam',
-                    form.paging === 'cursor' ? 'Cursor parameter' : form.paging === 'page' ? 'Page parameter' : 'Offset parameter',
-                    form.paging === 'cursor' ? 'cursor' : form.paging === 'page' ? 'page' : 'offset'
-                  )}
-                  {(form.paging === 'page' || form.paging === 'offset') &&
-                    text('pageSizeParam', 'Page size parameter (optional)', form.paging === 'page' ? 'per_page' : 'limit')}
-                </div>
-              )}
-              {(form.paging === 'page' || form.paging === 'offset') && (
-                <div className="sd-row">
-                  {text('pageSize', 'Records per page', '100')}
-                  {form.paging === 'page' && text('pageStart', 'First page’s number', '1')}
-                </div>
-              )}
-              {form.paging === 'cursor' && text('cursorPath', 'Where a reply gives the next cursor', 'meta.next_cursor')}
-              {form.paging === 'nextLink' &&
-                text('nextPath', 'Where a reply gives the next page’s address', 'links.next', 'Leave empty to follow its Link header.')}
+              {form.method === 'POST' &&
+                area(
+                  'body',
+                  'JSON sent',
+                  '{ "query": "…" }',
+                  3,
+                  'Sent as the body of each request, as some search APIs expect. Use an address that only reads records.'
+                )}
+              {/* Last, so a header that names a secret sits directly above Signing in, where the secret is kept. */}
+              {headers}
             </>
           )}
           {form.adapter === 'graphql' && (
             <>
               {text('url', 'Address', ADDRESS_EXAMPLES.graphql)}
-              {headers}
               {code(
                 'graphql',
                 'Query',
                 'graphql',
                 queryHandle,
                 'query { people { id name } }',
-                'The GraphQL query that asks for the records.'
+                <>
+                  <kbd className="kbd">Tab</kbd> moves on to the next setting, <kbd className="kbd">{INDENT_KEYS[0]}</kbd> and{' '}
+                  <kbd className="kbd">{INDENT_KEYS[1]}</kbd> indent, and <kbd className="kbd">Esc</kbd> leaves the editor.
+                </>
               )}
-              {code('variables', 'Variables (JSON)', 'json', variablesHandle, '{ "first": 100 }', undefined, variablesIssue)}
-              {text(
-                'operationName',
-                'Operation to run',
-                'AllPeople',
-                'Leave empty when the query has one operation. With several, the name of the one that reads the records.'
-              )}
-              {text('itemsPath', 'Where the records are in a reply', 'data.people', 'Leave empty to read the first list under data.')}
-              <Field label="How it sends long lists" controlId={`${uid}-paging`}>
-                <select
-                  id={`${uid}-paging`}
-                  className="select"
-                  value={form.paging === 'cursor' ? 'cursor' : 'none'}
-                  onChange={(e) => set({ paging: e.target.value as SourceForm['paging'] })}
-                >
-                  <option value="none">All at once</option>
-                  <option value="cursor">In pages, by cursor</option>
-                </select>
-              </Field>
-              {form.paging === 'cursor' && (
-                <div className="sd-row">
-                  {text('pageParam', 'Cursor variable', 'after', 'The query’s variable each next cursor is sent in, such as $after.')}
-                  {text(
-                    'cursorPath',
-                    'Where a reply gives the next cursor',
-                    'data.posts.pageInfo.endCursor',
-                    'Read forwards (first and after). Reading stops when the hasNextPage beside it is false or, with no hasNextPage, when the cursor ends.'
-                  )}
-                </div>
-              )}
+              <div className="sd-row">
+                {code('variables', 'Variables (JSON, optional)', 'json', variablesHandle, '{ "first": 100 }', undefined, variablesIssue)}
+                {text(
+                  'operationName',
+                  'Operation to run (optional)',
+                  undefined,
+                  'Needed only when the query has several operations: the name of the one that reads the records.'
+                )}
+              </div>
+              {headers}
             </>
           )}
           {form.adapter === 'contentful' && (
@@ -1901,52 +2391,80 @@ export function SourceDialog({
           )}
         </Part>
 
-        {(Object.hasOwn(spec.credentials, 'token') || secretNames.length > 0) && (
-          <Part
-            title="Signing in"
-            hint="Tokens and passwords are kept on this computer for this project’s folder, never in the project. A copy of the project in another folder keeps its own."
-          >
-            {Object.hasOwn(spec.credentials, 'token') && (
-              <Field
-                label={`Access token’s name${spec.credentials.token === 'optional' ? ' (optional)' : ''}`}
-                controlId={`${uid}-token`}
-                hint={
-                  spec.credentials.token === 'optional'
-                    ? 'Leave it empty for a public source. Otherwise give the token any name, such as cms-token; its value is asked for below.'
-                    : 'Any name, such as cms-token: its value is asked for below.'
-                }
-              >
-                <input
-                  id={`${uid}-token`}
-                  className="input"
-                  placeholder="cms-token"
-                  value={form.token}
-                  onChange={(e) => set({ token: e.target.value })}
-                />
+        {signingIn}
+
+        {form.adapter === 'rest' && (
+          <Part title="Reading the reply">
+            <div className="sd-row">
+              {text(
+                'itemsPath',
+                'Where the records are in a reply',
+                'data.items',
+                <>
+                  The path to the list, such as <code>data.items</code>. Leave it empty when the reply is the list.
+                </>
+              )}
+              <Field label="How it sends long lists" controlId={`${uid}-paging`}>
+                <select
+                  id={`${uid}-paging`}
+                  className="select"
+                  value={form.paging}
+                  onChange={(e) => set({ paging: e.target.value as SourceForm['paging'] })}
+                >
+                  <option value="none">All at once</option>
+                  <option value="page">In pages, by page number</option>
+                  <option value="offset">In pages, by offset</option>
+                  <option value="cursor">In pages, by cursor</option>
+                  <option value="nextLink">In pages, each giving the next page’s address</option>
+                </select>
               </Field>
+            </div>
+            {(form.paging === 'page' || form.paging === 'offset' || form.paging === 'cursor') && (
+              <div className="sd-row">
+                {text(
+                  'pageParam',
+                  form.paging === 'cursor' ? 'Cursor parameter' : form.paging === 'page' ? 'Page parameter' : 'Offset parameter',
+                  form.paging === 'cursor' ? 'cursor' : form.paging === 'page' ? 'page' : 'offset'
+                )}
+                {(form.paging === 'page' || form.paging === 'offset') &&
+                  text('pageSizeParam', 'Page size parameter (optional)', form.paging === 'page' ? 'per_page' : 'limit')}
+              </div>
             )}
-            {secretNames.length > 0 && (
-              <div className="sd-secrets" role="group" aria-label="Secrets">
-                {secretNames.map((name) => (
-                  <SecretRow
-                    key={name}
-                    id={`${uid}-secret-${name}`}
-                    name={name}
-                    saved={saved.includes(name)}
-                    link={links.links[name] ?? null}
-                    variables={links.variables}
-                    known={links.known}
-                    opening={opening}
-                    onSaved={secretChanged}
-                  />
-                ))}
-                {secretsError !== null && (
-                  <p className="sd-secret-note" role="alert">
-                    The saved secrets could not be read, so none can be changed here yet: {secretsError}{' '}
-                    <button type="button" className="btn btn-sm" onClick={() => setSecretsRead((n) => n + 1)}>
-                      Read them again
-                    </button>
-                  </p>
+            {(form.paging === 'page' || form.paging === 'offset') && (
+              <div className="sd-row">
+                {text('pageSize', 'Records per page', '100')}
+                {form.paging === 'page' && text('pageStart', 'First page’s number', '1')}
+              </div>
+            )}
+            {form.paging === 'cursor' && text('cursorPath', 'Where a reply gives the next cursor', 'meta.next_cursor')}
+            {form.paging === 'nextLink' &&
+              text('nextPath', 'Where a reply gives the next page’s address', 'links.next', 'Leave empty to follow its Link header.')}
+          </Part>
+        )}
+        {form.adapter === 'graphql' && (
+          <Part title="Reading the reply">
+            <div className="sd-row">
+              {text('itemsPath', 'Where the records are in a reply', 'data.people', 'Leave it empty to read the first list under data.')}
+              <Field label="How it sends long lists" controlId={`${uid}-paging`}>
+                <select
+                  id={`${uid}-paging`}
+                  className="select"
+                  value={form.paging === 'cursor' ? 'cursor' : 'none'}
+                  onChange={(e) => set({ paging: e.target.value as SourceForm['paging'] })}
+                >
+                  <option value="none">All at once</option>
+                  <option value="cursor">In pages, by cursor</option>
+                </select>
+              </Field>
+            </div>
+            {form.paging === 'cursor' && (
+              <div className="sd-row">
+                {text('pageParam', 'Cursor variable', 'after', 'The query’s variable each next cursor is sent in, such as $after.')}
+                {text(
+                  'cursorPath',
+                  'Where a reply gives the next cursor',
+                  'data.posts.pageInfo.endCursor',
+                  'Read forwards (first and after). Reading stops when the hasNextPage beside it is false or, with no hasNextPage, when the cursor ends.'
                 )}
               </div>
             )}
@@ -2162,8 +2680,12 @@ export function SourceDialog({
             </>
           ) : (
             <div className="field sd-script-field">
-              <div className="field-label" id={`${uid}-script-label`} onClick={() => scriptHandle.current?.focus()}>
-                Conversion script (JavaScript)
+              {/* What the script can use is folded beside its label, where it is looked for before writing. */}
+              <div className="sd-script-label">
+                <div className="field-label" id={`${uid}-script-label`} onClick={() => scriptHandle.current?.focus()}>
+                  Conversion script (JavaScript)
+                </div>
+                <ScriptReference collection={collection.settings} />
               </div>
               {keptScript.offer && (
                 <RecoveredCodeOffer offer={keptScript.offer} onUse={keptScript.use} onDiscard={keptScript.discard} busy={busy !== null} />
@@ -2180,21 +2702,26 @@ export function SourceDialog({
                 handle={scriptHandle}
               />
               {problems && (
+                // The script's problems as a panel under it, as the code workspace's are: each a row, its line a button.
                 <div className="field-error sd-script-error" id={`${uid}-script-error`}>
                   {problems.map((p, i) => (
                     <span className="sd-script-problem" key={i}>
                       {p.line ? (
-                        <button type="button" className="link-btn" onClick={() => scriptHandle.current?.goTo(p.line!)}>
+                        <button
+                          type="button"
+                          className="sd-line-jump code-problem-line"
+                          onClick={() => scriptHandle.current?.goTo(p.line!)}
+                        >
                           Line {p.line}
                         </button>
                       ) : null}
-                      {p.line ? ': ' : ''}
-                      {p.text}
+                      <span className="sr-only">{p.line ? ': ' : ''}</span>
+                      <span className="sd-script-problem-text">{p.text}</span>
                     </span>
                   ))}
                   {showRecords && (
-                    <span>
-                      <button type="button" className="link-btn sd-records-link" onClick={seeRecords}>
+                    <span className="sd-script-problem-act">
+                      <button type="button" className="btn btn-sm sd-records-link" onClick={seeRecords}>
                         {recordsLink}
                       </button>
                     </span>
@@ -2202,10 +2729,10 @@ export function SourceDialog({
                 </div>
               )}
               <div className="field-hint" id={`${uid}-script-hint`}>
-                Saved beside the project as converter.mjs. It receives the records the source sent and returns the entries to sync. Tab
-                moves on to the next setting; {INDENT_KEYS} indent the lines the cursor is on.
+                Saved beside the project as <code>converter.mjs</code>. <kbd className="kbd">Tab</kbd> moves on to the next setting,{' '}
+                <kbd className="kbd">{INDENT_KEYS[0]}</kbd> and <kbd className="kbd">{INDENT_KEYS[1]}</kbd> indent, and{' '}
+                <kbd className="kbd">Esc</kbd> leaves the editor.
               </div>
-              <ScriptReference collection={collection.settings} />
               {showRecords && !problems && (
                 <div className="field-hint">
                   <button type="button" className="link-btn" onClick={seeRecords}>
@@ -2235,30 +2762,40 @@ export function SourceDialog({
         </Part>
 
         {showRecords && lastRaw && (
-          // A script that stopped on a record is fixed by reading the records: those the last passing Test read.
-          <section className="sd-part sd-sample stale" aria-labelledby={`${uid}-sample`} data-testid="source-sample-last">
+          // A script that stopped on a record is fixed by reading the records: those this Test read, else an earlier one's.
+          <section
+            className={`sd-part sd-sample${freshRecords && !recordsMoved ? '' : ' stale'}`}
+            aria-labelledby={`${uid}-sample`}
+            data-testid="source-sample-last"
+          >
             <div className="sd-sample-head">
               <h3 id={`${uid}-sample`} ref={recordsHead} tabIndex={-1}>
                 {form.shape === 'converter' ? 'Records to check the script against' : 'Records the source sent'}
               </h3>
+              {!freshRecords ? (
+                <span className="badge">Earlier test</span>
+              ) : recordsMoved ? (
+                <span className="badge">Earlier settings</span>
+              ) : null}
               {form.shape === 'converter' && (
-                <button type="button" className="link-btn" onClick={() => scriptHandle.current?.focus()}>
+                <button type="button" className="btn btn-sm sd-sample-act" onClick={() => showScript(problemLine)}>
                   Back to the script
                 </button>
               )}
             </div>
             <p className="sd-sample-stale">
-              <TriangleAlert aria-hidden="true" />
-              <span>
-                {freshRecords
-                  ? `The first ${lastRaw.raw.length === 1 ? 'record' : `${lastRaw.raw.length} records`} the source sent at this test, each open, before they were refused. Read each detail from the names they have.`
-                  : `What the source sent at ${lastRaw.passed ? 'the last test that passed' : 'an earlier test'}, each open. The record the script stopped on may not be among them.`}
-                {recordsMoved && ' They were read with earlier settings for the source.'}
-              </span>
+              {freshRecords
+                ? `The first ${lastRaw.raw.length === 1 ? 'record' : `${lastRaw.raw.length} records`} the source sent at this test, ${
+                    form.shape === 'converter'
+                      ? 'as the script was given them. Which one it stopped on isn’t known.'
+                      : 'before they were refused. Read each detail from the names they have.'
+                  }`
+                : `What the source sent at ${lastRaw.passed ? 'the last test that passed' : 'an earlier test'}. The record the script stopped on may not be among them.`}
+              {recordsMoved && ' They were read with earlier settings for the source.'}
             </p>
             <div className="sd-records">
               {lastRaw.raw.map((raw, i) => (
-                <Fold key={i} open summary={<FoldHead title={`Record ${i + 1}`} empty={0} />}>
+                <Fold key={i} open={i === 0} summary={<FoldHead title={`Record ${i + 1}`} name={recordName(raw)} empty={0} />}>
                   <Raw value={raw} label={`Record ${i + 1} as the source sent it`} />
                 </Fold>
               ))}
@@ -2267,32 +2804,37 @@ export function SourceDialog({
         )}
         {reply && (
           // A reply with no list of records where the settings say: where they are is read from the reply itself.
-          <section className="sd-part sd-sample stale" aria-labelledby={`${uid}-reply`} data-testid="source-reply">
-            <h3 id={`${uid}-reply`} ref={replyHead} tabIndex={-1}>
-              Reply from the source
-            </h3>
+          <section className={`sd-part sd-sample${current ? '' : ' stale'}`} aria-labelledby={`${uid}-reply`} data-testid="source-reply">
+            <div className="sd-sample-head">
+              <h3 id={`${uid}-reply`} ref={replyHead} tabIndex={-1}>
+                Reply from the source
+              </h3>
+              {!current && <span className="badge">Previous test</span>}
+            </div>
             <p className="sd-sample-stale">
-              <TriangleAlert aria-hidden="true" />
-              <span>
-                The source answered, but its records are not where the settings say.{' '}
-                {reply.clipped ? 'Its reply is shortened here.' : 'Here is its reply.'}
-                {!current && ' It is from the previous test: the settings have changed since.'}
-              </span>
+              The source answered, but its records are not where the settings say.{' '}
+              {reply.clipped ? 'Its reply is shortened here.' : 'Here is its reply.'}
+              {!current && ' It is from the previous test: the settings have changed since.'}
             </p>
             {replyPaths.length ? (
-              <div className="sd-reply-paths">
-                <span className="field-hint">Lists of records in this reply:</span>
+              <div className="sd-list sd-reply-paths" role="group" aria-labelledby={`${uid}-reply-paths`}>
+                <p className="sd-list-head" id={`${uid}-reply-paths`}>
+                  Lists of records in this reply
+                </p>
                 <ul>
                   {replyPaths.map((path) => (
                     <li key={path}>
                       {path ? <code className="sd-reply-path">{path}</code> : <span>The reply itself (an empty path)</span>}
                       {pathsApply &&
                         (form.itemsPath.trim() === path ? (
-                          <span className="muted">In use</span>
+                          <span className="badge">
+                            <Check aria-hidden="true" />
+                            In use
+                          </span>
                         ) : (
                           <button
                             type="button"
-                            className="link-btn"
+                            className="btn btn-sm"
                             aria-label={path ? `Read the records at ${path}` : 'Read the reply itself as the list'}
                             onClick={() => usePath(path)}
                           >
@@ -2304,109 +2846,143 @@ export function SourceDialog({
                 </ul>
               </div>
             ) : (
-              <p className="field-hint">No list of records was found in it.</p>
+              <p className="sd-part-hint">No list of records was found in it.</p>
             )}
             <Raw value={reply.value} label="The reply from the source, shortened" />
           </section>
         )}
-        {sample?.result.ok && (
+        {view?.result.ok && (
           <section
-            className={`sd-part sd-sample${current ? '' : ' stale'}`}
+            className={`sd-part sd-sample${viewCurrent ? '' : ' stale'}`}
             ref={sampleRef}
-            aria-labelledby={`${uid}-sample`}
+            aria-labelledby={`${uid}-passed`}
             data-testid="source-sample"
           >
-            <h3 id={`${uid}-sample`} ref={sampleHead} tabIndex={-1}>
-              Sample
-            </h3>
-            {!current && (
-              <p className="sd-sample-stale">
-                <TriangleAlert aria-hidden="true" />
-                <span>
-                  From the previous test: the settings have changed since.{' '}
-                  <button
-                    type="button"
-                    className="link-btn"
-                    disabled={typeof draft !== 'object' || !draft || !!prerequisite || unknownKind}
-                    onClick={() => void test()}
-                  >
-                    Test them again
-                  </button>
+            {/* One line: the heading, whether it is of the settings as they are, what it read and what a sync would do,
+                and the way to test again. A line under it says what the figures and records are of. */}
+            <div className="sd-sample-head">
+              <h3 id={`${uid}-passed`} ref={sampleHead} tabIndex={-1}>
+                Sample
+              </h3>
+              {!viewCurrent && <span className="badge">{view === sample ? 'Previous test' : 'Last passing test'}</span>}
+              <div className="sd-sample-counts">
+                <span className="sd-count-read">
+                  {view.result.total} {view.result.total === 1 ? 'record' : 'records'} read
                 </span>
-              </p>
-            )}
-            {/* What was read, then what a sync would do with it: figures first, so they are taken in at a glance. */}
-            <div className="sd-sample-counts">
-              <span className="sd-count-read">
-                {sample.result.total} {sample.result.total === 1 ? 'record' : 'records'} read
-              </span>
-              <span className="sd-count-sep" aria-hidden="true" />
-              <ul aria-label="What a sync would do">
-                {(
-                  [
-                    [sample.result.created, 'to add'],
-                    [sample.result.updated, 'to change'],
-                    [sample.result.unchanged, 'unchanged'],
-                    ...(sample.result.unpublished ? ([[sample.result.unpublished, 'to make drafts']] as const) : []),
-                    ...(sample.result.removed ? ([[sample.result.removed, 'to delete']] as const) : [])
-                  ] as const
-                ).map(([n, what]) => (
-                  <li key={what} className={n ? undefined : 'zero'}>
-                    <strong>{n}</strong> {what}
-                  </li>
-                ))}
-              </ul>
+                <span className="sd-count-sep" aria-hidden="true" />
+                <ul aria-label="What a sync would do">
+                  {(
+                    [
+                      [view.result.created, 'to add'],
+                      [view.result.updated, 'to change'],
+                      [view.result.unchanged, 'unchanged'],
+                      ...(view.result.unpublished ? ([[view.result.unpublished, 'to make drafts']] as const) : []),
+                      ...(view.result.removed ? ([[view.result.removed, 'to delete']] as const) : [])
+                    ] as const
+                  ).map(([n, what]) => (
+                    <li key={what} className={n ? undefined : 'zero'}>
+                      <strong>{n}</strong> {what}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              {!viewCurrent && (
+                <button
+                  ref={testAgain}
+                  type="button"
+                  className="btn btn-sm sd-sample-act"
+                  disabled={typeof draft !== 'object' || !draft || !!prerequisite || unknownKind}
+                  onClick={() => void test()}
+                >
+                  Test them again
+                </button>
+              )}
             </div>
-            {sample.result.raw.length < sample.result.total && (
-              <p className="sd-part-hint sd-sample-first">
-                The first {sample.result.raw.length} are shown below; the counts are for all {sample.result.total}.
+            {(!viewCurrent || view.result.raw.length < view.result.total) && (
+              <p className="sd-sample-sub">
+                {view !== sample
+                  ? `The latest test failed, so this is the last one that passed${view.key !== key ? ', from before the settings changed' : ''}. `
+                  : !viewCurrent
+                    ? 'The settings have changed since this test, so it may not be what they read now. '
+                    : ''}
+                {view.result.raw.length < view.result.total &&
+                  `The first ${view.result.raw.length} records are shown; the figures are for all ${view.result.total}.`}
               </p>
             )}
-            {sample.result.total === 0 && (
+            {view.result.total === 0 && (
               <p className="sd-part-hint">The source has no records, so nothing shows these settings make entries it can hold.</p>
             )}
-            {sample.result.droppedLinks && (
+            {view.result.droppedLinks && (
               <p className="sd-sample-note">
                 <TriangleAlert aria-hidden="true" />
-                <span>{droppedLinksText(sample.result.droppedLinks)}</span>
+                <span>{droppedLinksText(view.result.droppedLinks)}</span>
               </p>
             )}
             {gaps.length > 0 && (
-              <div className="sd-gaps" role="group" aria-labelledby={`${uid}-gaps`}>
-                <p className="sd-gaps-head" id={`${uid}-gaps`}>
+              // Each field no entry has a value for, as a row: the field, why, and the change that would fill it.
+              <div className="sd-list sd-gaps" role="group" aria-labelledby={`${uid}-gaps`} ref={gapsRef}>
+                <p className="sd-list-head" id={`${uid}-gaps`}>
                   <TriangleAlert aria-hidden="true" />
-                  {gaps.length === 1 ? 'A field is' : `${gaps.length} fields are`} empty in{' '}
-                  {sample.shape === 'converter'
-                    ? `all ${sample.result.records.length} sampled ${sample.result.records.length === 1 ? 'entry' : 'entries'}`
-                    : sample.result.records.length < sample.result.total
-                      ? `these ${sample.result.records.length} records`
+                  {gaps.length === 1 ? 'A detail' : `${gaps.length} details`}{' '}
+                  {viewCurrent ? (gaps.length === 1 ? 'is' : 'are') : gaps.length === 1 ? 'was' : 'were'} empty in{' '}
+                  {view.shape === 'converter'
+                    ? `all ${view.result.records.length} sampled ${view.result.records.length === 1 ? 'entry' : 'entries'}`
+                    : view.result.records.length < view.result.total
+                      ? `these ${view.result.records.length} records`
                       : 'every record'}
                 </p>
                 <ul>
-                  {gaps.map((g) => (
-                    <li key={g.name}>
+                  {/* A long list keeps the first few, so the first record stays near; the rest are a click away. */}
+                  {(gaps.length > GAPS_SHOWN + 1 && !allGaps ? gaps.slice(0, GAPS_SHOWN) : gaps).map((g, i) => (
+                    <li key={g.name} data-row={i} tabIndex={i === GAPS_SHOWN ? -1 : undefined}>
                       <span className="sd-gap-name">{g.label}</span>
                       <span className="sd-gap-why">
-                        {sample.shape === 'converter' ? (
+                        {view.shape === 'converter' ? (
                           <>The script gave it no value in any of them.</>
+                        ) : g.held ? (
+                          <>
+                            The {g.cell ? 'rows' : 'records'} have a value at <code>{g.path}</code>, but not one this{' '}
+                            {g.cell ? 'cell' : 'field'} can hold.
+                          </>
                         ) : g.path ? (
                           <>
-                            No sampled record had a value at <code>{g.path}</code>.
+                            {g.cell ? 'No row' : 'None of them'} has a value at <code>{g.path}</code>.
                           </>
                         ) : (
-                          <>It isn’t read from the records.</>
+                          <>It isn’t read from the {g.cell ? 'rows' : 'records'}.</>
                         )}
                       </span>
                       {!repairable ? (
                         <span />
+                      ) : g.changed !== undefined ? (
+                        // Changed since the Test: said so, unconfirmed until the next one, rather than offered again.
+                        <span className="sd-gap-pending">
+                          {g.changed ? (
+                            <>
+                              Set to <code>{g.changed}</code>. Test to check it.
+                            </>
+                          ) : (
+                            'No longer read. Test to check it.'
+                          )}
+                        </span>
                       ) : g.suggestion ? (
                         <button
                           type="button"
-                          className="link-btn sd-gap-fix"
+                          className="btn btn-sm sd-gap-fix"
+                          data-gap={i}
                           onClick={() => {
                             set({ mapping: { ...form.mapping, [`values.${g.name}`]: g.suggestion! } });
-                            // The warning goes with the change: Test takes focus, to check it.
-                            requestAnimationFrame(() => testButton.current?.focus());
+                            // Its button goes with the change: the next repair takes focus, else testing them again does.
+                            requestAnimationFrame(() => {
+                              const left = [...(gapsRef.current?.querySelectorAll<HTMLButtonElement>('.sd-gap-fix') ?? [])];
+                              (
+                                left.find((b) => Number(b.dataset.gap) > i) ??
+                                gapsMore.current ??
+                                left[0] ??
+                                testAgain.current ??
+                                testButton.current
+                              )?.focus();
+                            });
                           }}
                         >
                           Read it from <code>{g.suggestion}</code>
@@ -2415,23 +2991,45 @@ export function SourceDialog({
                       ) : (
                         <button
                           type="button"
-                          className="link-btn sd-gap-fix"
-                          onClick={() => (sample.shape === 'converter' ? showScript() : goTo(`${uid}-map-values-${g.name}`))}
+                          className="btn btn-sm sd-gap-fix"
+                          data-gap={i}
+                          onClick={() => (view.shape === 'converter' ? showScript() : goTo(g.target))}
                         >
-                          {sample.shape === 'converter' ? 'Edit the script' : 'Say where it is'}
+                          {view.shape === 'converter' ? 'Edit the script' : 'Say where it is'}
                           <span className="sr-only">, for {g.label}</span>
                         </button>
                       )}
                     </li>
                   ))}
+                  {gaps.length > GAPS_SHOWN + 1 && !allGaps && (
+                    <li className="sd-gaps-more">
+                      <button
+                        ref={gapsMore}
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => {
+                          flushSync(() => setAllGaps(true));
+                          // The first repair it shows, else (each already changed since) its first row.
+                          const shown = [...(gapsRef.current?.querySelectorAll<HTMLElement>('.sd-gap-fix') ?? [])];
+                          (
+                            shown.find((b) => Number(b.dataset.gap) >= GAPS_SHOWN) ??
+                            gapsRef.current?.querySelector<HTMLElement>(`li[data-row="${GAPS_SHOWN}"]`)
+                          )?.focus();
+                        }}
+                      >
+                        Show {gaps.length - GAPS_SHOWN} more
+                      </button>
+                    </li>
+                  )}
                 </ul>
               </div>
             )}
-            {sample.shape === 'mapping' ? (
+            {/* A source that sent nothing has nothing to compare: the line above says so. */}
+            {!view.result.raw.length && !view.result.records.length ? null : view.shape === 'mapping' ? (
               // Each record beside the entry it became, detail by detail, with the key each detail was read from.
               <div className="sd-records">
-                {sample.result.raw.map((raw, i) => {
-                  const entry = sample.result.ok ? sample.result.records[i] : undefined;
+                {view.result.raw.map((raw, i) => {
+                  const entry = view.result.ok ? view.result.records[i] : undefined;
                   const name = entryTitle(entry);
                   return (
                     <Fold
@@ -2441,13 +3039,13 @@ export function SourceDialog({
                         <FoldHead
                           title={`Record ${i + 1}`}
                           name={name}
-                          empty={emptiesIn(entry, sample.paths, fields, named, given, routed)}
-                          more={named.size > 0}
+                          empty={emptiesIn(entry, view.paths, fields, named, given, routed)}
+                          more={gaps.length > 0}
                         />
                       }
                     >
                       <div className="sd-record">
-                        <div className="sd-record-side">
+                        <div className="sd-record-side sd-record-raw">
                           <p className="sd-record-head">As the source sent it</p>
                           <Raw value={raw} label={`Record ${i + 1} as the source sent it`} />
                         </div>
@@ -2456,12 +3054,14 @@ export function SourceDialog({
                           <EntryTable
                             routed={routed}
                             entry={entry}
-                            paths={sample.paths ?? {}}
+                            paths={view.paths ?? {}}
                             given={given}
                             named={named}
+                            sampled={sampled}
                             fields={fields}
                             groupings={groupings}
                             caption={`Record ${i + 1} as an entry`}
+                            {...(repairable ? { jump: jumpTo } : {})}
                           />
                         </div>
                       </div>
@@ -2471,47 +3071,70 @@ export function SourceDialog({
               </div>
             ) : (
               // A script may leave records out or reorder them: what it gave and what it was given, each in its own order.
-              <div className="sd-record sd-converted">
-                <div className="sd-record-side">
-                  <p className="sd-record-head">
-                    What the source sent <span className="sd-record-count">{sample.result.raw.length}</span>
-                  </p>
-                  {sample.result.raw.map((raw, i) => (
-                    <Fold key={i} open={i === 0} summary={<>Record {i + 1}</>}>
-                      <Raw value={raw} label={`Record ${i + 1} as the source sent it`} />
-                    </Fold>
-                  ))}
+              <>
+                <p className="sd-sample-sub sd-converted-note">
+                  A script can leave records out or change their order, so an entry is not always the record beside it.
+                </p>
+                <div className="sd-converted">
+                  <div className="sd-record-side">
+                    <p className="sd-record-head">
+                      What the source sent <span className="badge sd-record-count">{view.result.raw.length}</span>{' '}
+                      <span className="sd-record-order">in the order it sent them</span>
+                    </p>
+                    <div className="sd-records">
+                      {view.result.raw.map((raw, i) => (
+                        <Fold key={i} open={i === 0} summary={<FoldHead title={`Record ${i + 1}`} name={recordName(raw)} empty={0} />}>
+                          <Raw value={raw} label={`Record ${i + 1} as the source sent it`} />
+                        </Fold>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="sd-record-side">
+                    <p className="sd-record-head">
+                      What the script gave <span className="badge sd-record-count">{view.result.records.length}</span>{' '}
+                      <span className="sd-record-order">in the order it gave them</span>
+                    </p>
+                    {view.result.records.length === 0 ? (
+                      // Records came in and none went out: said where the entries would be, apart from a source with none.
+                      <p className="sd-converted-empty">
+                        The script gave no entries for{' '}
+                        {view.result.raw.length === 1 ? 'this record' : `these ${view.result.raw.length} records`}, so a sync would add none
+                        from them.
+                      </p>
+                    ) : (
+                      <div className="sd-records">
+                        {view.result.records.map((entry, i) => (
+                          <Fold
+                            key={i}
+                            open={i === 0}
+                            summary={
+                              <FoldHead
+                                title={`Entry ${i + 1}`}
+                                name={entryTitle(entry)}
+                                empty={emptiesIn(entry, undefined, fields, named, given, routed)}
+                                more={gaps.length > 0}
+                              />
+                            }
+                          >
+                            <div className="sd-fold-body">
+                              <EntryTable
+                                routed={routed}
+                                entry={entry}
+                                given={given}
+                                named={named}
+                                sampled={sampled}
+                                fields={fields}
+                                groupings={groupings}
+                                caption={`Entry ${i + 1}`}
+                              />
+                            </div>
+                          </Fold>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <div className="sd-record-side">
-                  <p className="sd-record-head">
-                    What the script gave <span className="sd-record-count">{sample.result.records.length}</span>
-                  </p>
-                  {sample.result.records.map((entry, i) => (
-                    <Fold
-                      key={i}
-                      open={i === 0}
-                      summary={
-                        <FoldHead
-                          title={`Entry ${i + 1}`}
-                          name={entryTitle(entry)}
-                          empty={emptiesIn(entry, undefined, fields, named, given, routed)}
-                          more={named.size > 0}
-                        />
-                      }
-                    >
-                      <EntryTable
-                        routed={routed}
-                        entry={entry}
-                        given={given}
-                        named={named}
-                        fields={fields}
-                        groupings={groupings}
-                        caption={`Entry ${i + 1}`}
-                      />
-                    </Fold>
-                  ))}
-                </div>
-              </div>
+              </>
             )}
           </section>
         )}

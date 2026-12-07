@@ -68,16 +68,16 @@ const summary = (s: ProjectState, id: string) => postSummaries(s, s.collections.
 describe('a record’s summary line in the Content list (#2869)', () => {
   it('shows the first three facts a record holds, skipping a passage and the entries it names, and tells apart records that share a title', () => {
     const s = tours();
-    expect(summary(s, 'en_en')).toEqual({ text: 'English · old-town · 90', spoken: 'Language: English, Pair: old-town, Duration: 90' });
+    expect(summary(s, 'en_en')).toEqual({ text: 'English, old-town, 90', spoken: 'Language: English, Pair: old-town, Duration: 90' });
     // A draft is summarized the same: its Draft badge is the row's, not the summary's.
-    expect(summary(s, 'en_fr')?.text).toBe('French · old-town · 90');
+    expect(summary(s, 'en_fr')?.text).toBe('French, old-town, 90');
   });
 
   it('shows the facts the collection chose for its cards, in the collection’s order, an entry named among them', () => {
     let s = run(tours(), { type: 'collection.update', collectionId: 'tours', cardFields: ['durationMinutes', 'locale'] } as EditOperation);
-    expect(summary(s, 'en_en')).toEqual({ text: 'English · 90', spoken: 'Language: English, Duration: 90' });
+    expect(summary(s, 'en_en')).toEqual({ text: 'English, 90', spoken: 'Language: English, Duration: 90' });
     s = run(s, { type: 'collection.update', collectionId: 'tours', cardFields: ['meet', 'guide'] } as EditOperation);
-    expect(summary(s, 'en_en')).toEqual({ text: 'Ana Ruiz · The gate', spoken: 'Guide: Ana Ruiz, Meeting point: The gate' });
+    expect(summary(s, 'en_en')).toEqual({ text: 'Ana Ruiz, The gate', spoken: 'Guide: Ana Ruiz, Meeting point: The gate' });
     // One chosen fact it lacks leaves the other.
     expect(summary(s, 'en_fr')?.text).toBe('Ana Ruiz');
   });
@@ -100,7 +100,7 @@ describe('a record’s summary line in the Content list (#2869)', () => {
       entryId: 'en_fr',
       values: { locale: 'fr', pairKey: '', durationMinutes: 0, meet: 'The gate' }
     } as EditOperation);
-    expect(summary(s, 'en_fr')?.text).toBe('French · 0 · The gate');
+    expect(summary(s, 'en_fr')?.text).toBe('French, 0, The gate');
   });
 
   it('gives an article none: it shows its date', () => {

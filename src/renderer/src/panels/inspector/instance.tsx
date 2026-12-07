@@ -172,7 +172,7 @@ import {
   useDevUrl
 } from './styling';
 import { itemTitle, revealContentField, revealListField, selectAndFocus, useFieldRefusals, useFieldReveal } from './reveal';
-import { clipboardActions, groupedItems, lockMenu, SelectionActions, wrapMenu } from './selection-actions';
+import { clipboardActions, groupedItems, lockMenu, SelectionActions, useVisibilityMenu, wrapMenu } from './selection-actions';
 import { ColumnLayout, GroupScope, OwnerScope, PartsButton } from './scopes';
 import { EntryNoteSection } from './element-controls';
 import { applyListOp, applyTableEdit, nodeAlive, propAlive, readProp, rowAlive } from './edits';
@@ -327,6 +327,7 @@ export function InstanceInspector({
   const reveal = useFieldReveal(selection);
   // With other layers selected with it, Copy style stays this one's, and Paste style goes onto all of them (#2306).
   const styleItems = useStyleCopyItems(selection, !!plan?.several);
+  const visibility = useVisibilityMenu(state, selection, !!plan?.several);
   const groupStyle = useGroupStyleItems(
     plan?.several ? plan.group.ids.map((id) => layerRef(plan.group.owner, id)) : null,
     plan?.several ? groupCount(plan.group) : '',
@@ -622,6 +623,7 @@ export function InstanceInspector({
         : []),
       { separator: true },
       ...styleItems,
+      ...visibility,
       ...lockMenu(state, selection)
     ],
     shell
@@ -847,7 +849,7 @@ export function InstanceInspector({
     <>
       <Header
         title={title}
-        kind={`${what} · ${origin.charAt(0).toLowerCase()}${origin.slice(1)}`}
+        kind={`${what}${origin.startsWith('From ') ? ' ' : ', '}${origin.charAt(0).toLowerCase()}${origin.slice(1)}`}
         tone={shell || owner.kind === 'template' ? 'shared' : 'local'}
         icon={shell ? owner.id === 'footer' ? <PanelBottom /> : <PanelTop /> : <Component />}
         actions={
@@ -1249,7 +1251,7 @@ export function InstanceInspector({
           id="style"
           defaultOpen={false}
           level={LEVEL}
-          scope={rootOverrides ? `${whole} · ${changes(rootOverrides)}` : whole}
+          scope={rootOverrides ? `${whole}, ${changes(rootOverrides)}` : whole}
         >
           {rootCode && <CodeImportantNote name={rootCode.name} props={codeImportantProps(rootCode)} />}
           {partIds.length > 0 && (
@@ -1263,6 +1265,7 @@ export function InstanceInspector({
             </div>
           )}
           <StyleControls
+            spacingHints
             styles={node.overrides?.root}
             inherited={shownDesign(
               def,
@@ -1306,7 +1309,7 @@ export function InstanceInspector({
               overrides ? changes(overrides) : ''
             ]
               .filter(Boolean)
-              .join(' · ') || undefined
+              .join(', ') || undefined
           }
         >
           {Object.keys(def.parts).length > 1 && (
@@ -1324,7 +1327,7 @@ export function InstanceInspector({
                 >
                   {Object.entries(def.parts).map(([id, p]) => (
                     <option key={id} value={id}>
-                      {`${id === 'root' ? `Whole ${def.name.toLowerCase()}` : p.label}${partChanges[id] ? ` · ${changes(partChanges[id])}` : ''}`}
+                      {`${id === 'root' ? `Whole ${def.name.toLowerCase()}` : p.label}${partChanges[id] ? `, ${changes(partChanges[id])}` : ''}`}
                     </option>
                   ))}
                 </select>
@@ -1449,7 +1452,7 @@ export function InstanceInspector({
         id="advanced"
         defaultOpen={false}
         level={LEVEL}
-        scope={[node.anchor && `#${node.anchor}`, entrance && appearSummary(state, owner, node)].filter(Boolean).join(' · ') || undefined}
+        scope={[node.anchor && `#${node.anchor}`, entrance && appearSummary(state, owner, node)].filter(Boolean).join(', ') || undefined}
       >
         <Field label="Layer name">
           <DraftInput
@@ -1489,7 +1492,7 @@ export function InstanceInspector({
         {webMcpOn(state.site) && isWebMcpForm(def) && <FormToolFields state={state} owner={owner} node={node} def={def} />}
         {dev && (
           <p className="mono faint insp-note" style={{ userSelect: 'text' }}>
-            {node.id} · {def.id}
+            Node {node.id}, component {def.id}
           </p>
         )}
       </Section>

@@ -44,6 +44,8 @@ vi.mock('../../src/renderer/src/store', () => ({
 }));
 vi.mock('../../src/renderer/src/lib/import-review', () => ({
   reviewImport: async (paths: string[] | undefined, kind: string | undefined, _wanted?: () => boolean, single?: boolean) => {
+    // The chooser cancelled: main answers null.
+    if (!paths && !h.chosen.length) return null;
     const picked = paths ?? h.chosen;
     h.reviews.push({ paths: picked, kind });
     if (single !== undefined) h.singles.push(single);
@@ -62,9 +64,10 @@ vi.mock('../../src/renderer/src/lib/import-review', () => ({
 const CHAT_DROP_PATH = '../../src/renderer/src/lib/chat-drop';
 type Attached = Promise<{ ids: string[]; to: string | null }>;
 type Answering = { runId: string; questionId: string };
-const { importIntoChat, importPastedIntoChat, importAnswerImage, importPastedAnswerImage } = (await import(
+const { chooseImagesIntoChat, importIntoChat, importPastedIntoChat, importAnswerImage, importPastedAnswerImage } = (await import(
   /* @vite-ignore */ CHAT_DROP_PATH
 )) as {
+  chooseImagesIntoChat(conversationId: string): Attached;
   importIntoChat(paths: string[], conversationId: string): Attached;
   importPastedIntoChat(files: Array<{ type: string }>, conversationId: string): Attached;
   importAnswerImage(paths: string[] | undefined, q: Answering, stillAsked: () => boolean): Promise<string | null>;
@@ -83,6 +86,24 @@ describe('documents dropped on the composer (#1924)', () => {
     h.imports.length = 0;
     h.reviews.length = 0;
     h.toasts.length = 0;
+  });
+
+  it('imports pictures picked with the chooser as images and attaches them (#4189)', async () => {
+    h.chosen = ['/Users/me/photo.jpg'];
+    const r = await chooseImagesIntoChat('c_home');
+    expect(h.reviews).toEqual([{ paths: ['/Users/me/photo.jpg'], kind: 'image' }]);
+    expect(h.imports).toEqual([{ paths: ['/Users/me/photo.jpg'], kind: 'image' }]);
+    expect(r).toEqual({ ids: ['a_photojpg'], to: 'c_home' });
+    expect(h.state.chatImages).toEqual({ c_home: ['a_photojpg'] });
+  });
+
+  it('changes nothing when the chooser is cancelled (#4189)', async () => {
+    h.chosen = [];
+    const r = await chooseImagesIntoChat('c_home');
+    expect(h.imports).toEqual([]);
+    expect(r).toEqual({ ids: [], to: 'c_home' });
+    expect(h.state.chatImages).toEqual({});
+    expect(h.toasts).toEqual([]);
   });
 
   it('imports a dropped PDF as a document and attaches it to the unsent message', async () => {

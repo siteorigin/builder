@@ -58,7 +58,7 @@ await review.waitFor({ timeout: 60000 });
 const made = await snapshot();
 assert.match(made.dir, /riverside-draft$/);
 const summary = await review.locator('.import-summary').innerText();
-assert.match(summary, /Posts\s+2 published\s·\s1 draft/, summary);
+assert.match(summary, /Posts\s+2 published and 1 draft/, summary);
 assert.match(summary, /Pages\s+1 published/, summary);
 await review.getByRole('button', { name: 'Cancel' }).click();
 await review.waitFor({ state: 'detached' });

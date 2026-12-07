@@ -1931,11 +1931,11 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
           });
         return;
       }
-      // A Compact video with no player and no caption shows nothing, as does a Compact map or embed with nothing to show
-      // and no caption; any other code shows what its own markup says.
-      if (isComponent(def, 'block.video') && !plays(props.url) && !plainText(props.caption)) return;
-      if (isComponent(def, 'block.map') && !readMap(props) && !plainText(props.caption)) return;
-      if (isComponent(def, 'block.embed') && !parseEmbedUrl(props.url) && !plainText(props.caption)) return;
+      // A Compact video, map or embed with nothing to load shows nothing, caption and tone box included (#4676); any other
+      // code shows what its own markup says.
+      if (isComponent(def, 'block.video') && !plays(props.url)) return;
+      if (isComponent(def, 'block.map') && !readMap(props)) return;
+      if (isComponent(def, 'block.embed') && !parseEmbedUrl(props.url)) return;
       if (
         isComponent(def, 'block.audio') &&
         !resolveAudio(props.audio, { state }) &&
@@ -5202,7 +5202,7 @@ function linksOfSite(state: ProjectState): SiteLink[] {
 
 /**
  * A draft link in words an author can find it by: where it is (the page or Header/Footer, and the component holding
- * it), the words on it, and the draft it goes to. "Home · Feature cards: “See the winter stock” goes to Winter stock
+ * it), the words on it, and the draft it goes to. "Feature cards on Home: “See the winter stock” goes to Winter stock
  * preview (/winter-stock-preview/)".
  */
 export function describeDraftLink(state: ProjectState, l: DraftLink): string {
@@ -5229,7 +5229,7 @@ export function describeDraftLink(state: ProjectState, l: DraftLink): string {
           ? `${entry.entry.title} (${entry.collection.settings.name})`
           : (state.pages[l.owner.id]?.title ?? 'A page');
   const node = tree?.nodes[l.nodeId];
-  const where = node && node.kind === 'instance' ? `${place} · ${displayName(state, node)}` : place;
+  const where = node && node.kind === 'instance' ? `${displayName(state, node)} on ${place}` : place;
   const draft = draftTarget(state, l);
   const to = draft ? `${draft.title} (${draft.route}${l.anchor ? `#${l.anchor}` : ''})` : 'a draft page';
   return `${where}: ${l.label ? `“${l.label}”` : l.inText ? 'a link in the text' : 'a link'} goes to ${to}`;

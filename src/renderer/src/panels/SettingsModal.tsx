@@ -12,6 +12,7 @@ import {
   Info,
   KeyRound,
   Laptop,
+  Mic,
   Monitor,
   Moon,
   Server,
@@ -56,6 +57,7 @@ import { checkLocalBaseURL, keyDoubt, localKeyProblem, localModelName, localUnto
 import { PROVIDER_LABELS } from '@shared/turn-model';
 import { FRONTIER_PROVIDERS, isFrontierProvider, type FrontierProvider } from '@shared/ai-routing';
 import { MyThemes } from './MyThemes';
+import { DictationSettings } from './DictationSettings';
 import { AskAiShortcut, SendKeyChoice, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
 import { ENDPOINT_CODE_DRAFT, hasDraft } from '../lib/pending';
@@ -1310,7 +1312,7 @@ export function SettingsModal() {
   const frontierOption = (id: FrontierProvider) => {
     const p = providers.find((x) => x.id === id);
     const model = settings.ai.models[id]?.trim();
-    const label = `${p?.label ?? nameOf(id)} · ${p?.models.find((m) => m.id === model)?.label ?? model}`;
+    const label = `${p?.models.find((m) => m.id === model)?.label ?? model} (${p?.label ?? nameOf(id)})`;
     // Why routing can't use it now, in the words its row in Providers uses.
     const trouble = !p
       ? 'no key'
@@ -1373,7 +1375,7 @@ export function SettingsModal() {
     if (p.id === 'siteorigin') {
       const said = serviceStatus(p.serviceCheck);
       return {
-        text: p.serviceCheck ? said.title : 'Free · no key',
+        text: p.serviceCheck ? said.title : 'Free, no key needed',
         problem: said.tone === 'problem' && chosen === 'siteorigin',
         action: 'Edit'
       };
@@ -2057,6 +2059,12 @@ export function SettingsModal() {
                   )}
                 </>
               )
+            },
+            {
+              value: 'dictation',
+              label: 'Dictation',
+              icon: <Mic aria-hidden="true" />,
+              panel: () => <DictationSettings />
             }
           ]}
         />

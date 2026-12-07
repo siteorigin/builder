@@ -81,6 +81,7 @@ import { layoutNote, offerKey, pageLayoutsOffered, parseOfferKey } from '../lib/
 import { headerOrderPlan, inHeaderMenu } from '../lib/page-navigation';
 import { followsPageOrder, pageHeaderMenu } from '@engine/header-order';
 import { setHeaderMenuOrder } from '../lib/header-menu-order';
+import { listOf } from '../lib/list-of';
 import { listPageClicks, pageClicks } from '../lib/page-clicks';
 import { perfMark } from '../lib/perf';
 import { activeWorkspace } from '../lib/workspace';
@@ -1322,7 +1323,7 @@ export function PagesPanel() {
           id: 'import',
           label: 'Import…',
           icon: <FileDown />,
-          description: `A WordPress export’s pages come in as pages of the site, and its posts into ${importBlogName(snap.state)}`,
+          description: `A WordPress export’s pages, or a website folder’s, come in as pages of the site; an export’s posts go into ${importBlogName(snap.state)}`,
           onSelect: () => void importPages()
         }
       ]
@@ -1453,8 +1454,8 @@ export function PagesPanel() {
             )}
             <div className="pages-add-route" id="pages-add-route">
               <span className="label">Address</span> <span className={title.trim() ? 'value' : 'value empty'}>{newRoute}</span>
-              {title.trim() && newRoute !== newBase && <span className="note"> · {newBase} is taken</span>}
-              {title.trim() && newReserved && <span className="note"> · {newReserved} is reserved</span>}
+              {title.trim() && newRoute !== newBase && <span className="note"> ({newBase} is taken)</span>}
+              {title.trim() && newReserved && <span className="note"> ({newReserved} is reserved)</span>}
             </div>
             {sections.length > 0 && (
               <div className="pages-add-field">
@@ -1895,15 +1896,15 @@ export function PagesPanel() {
           )}
         </div>
         <span className="sr-only" role="status">
-          {canEdit && orderPlan ? `Moved in Pages only. The header menu still lists ${orderPlan.before.join(', ')}.` : ''}
+          {canEdit && orderPlan ? `Moved in Pages only. The header menu still lists ${listOf(orderPlan.before)}.` : ''}
         </span>
         {canEdit && orderPlan && (
           <div className="pages-order-note" ref={noteRef} role="group" aria-label="Header menu order">
             <p>
-              <strong>Moved in Pages only.</strong> The header menu has its own order and still lists {orderPlan.before.join(' · ')}.
+              <strong>Moved in Pages only.</strong> The header menu has its own order and still lists {listOf(orderPlan.before)}.
             </p>
             <p>
-              Match header menu would list {orderPlan.after.join(' · ')}.
+              Match header menu would list {listOf(orderPlan.after)}.
               {hostOnly ? ' Always follow page order keeps the menu’s links to pages moving with Pages from now on.' : ''} Other links stay
               where they are.
             </p>
@@ -2203,14 +2204,15 @@ function CollectionRow({
         <span className="pages-collection-meta one-line">
           <span>
             {n} {n === 1 ? 'entry' : 'entries'}
+            {!paged && ','}
           </span>
           {/* The address an index lives at; with no index, the folder the entries' own pages are in. */}
           {paged && route ? (
             <span className="pages-collection-route">
-              <span className="pages-collection-path">{indexed ? route : `in ${route}`}</span>
+              {indexed ? 'at' : 'in'} <span className="pages-collection-path">{route}</span>
             </span>
           ) : !paged ? (
-            <span className="pages-collection-route">Lists only</span>
+            <span className="pages-collection-route">lists only</span>
           ) : null}
         </span>
         {open && (

@@ -15,10 +15,12 @@ files:
   - out/**
   - package.json
   - "!**/*.map"
-# The media worker's image library loads native code, which cannot be loaded from inside the archive.
+# The media worker's image library loads native code, which cannot be loaded from inside the archive. So does the
+# dictation engine (#4535): sherpa-onnx's module and the ONNX Runtime libraries beside it, which it finds there.
 asarUnpack:
   - "**/node_modules/sharp/**/*"
   - "**/node_modules/@img/**/*"
+  - "**/node_modules/sherpa-onnx-*/**/*"
 # A complete, unmodified npm is copied into Resources/npm by build/after-pack.cjs.
 afterPack: build/after-pack.cjs
 # The app's own licence; build/after-pack.cjs writes THIRD_PARTY_NOTICES.txt beside it.
@@ -36,17 +38,23 @@ extraResources:
   - from: resources/packs
     to: resources/packs
     filter: ["**/*", "!.staging*", "!.staging*/**"]
+  # TypeScript's standard library, for code intelligence (src/main/code-intel/process.ts): the archive leaves every .d.ts
+  # file out of the packages it holds, the app's own TypeScript among them.
+  - from: node_modules/typescript/lib
+    to: typescript/lib
+    filter: ["lib*.d.ts"]
 
 mac:
   category: public.app-category.graphics-design
   # Electron's stock Info.plist declares uses the app doesn't have: it denies every permission request except
-  # clipboard writes, and src/main/index.ts turns Web Bluetooth off. A null here removes the key from the bundle.
+  # clipboard writes and, while a dictation listens, the microphone (#4535), and src/main/index.ts turns Web Bluetooth
+  # off. A null here removes the key from the bundle. The microphone's says what macOS asks the person.
   extendInfo:
     NSAudioCaptureUsageDescription: null
     NSBluetoothAlwaysUsageDescription: null
     NSBluetoothPeripheralUsageDescription: null
     NSCameraUsageDescription: null
-    NSMicrophoneUsageDescription: null
+    NSMicrophoneUsageDescription: SiteOrigin Builder turns what you say into text on this computer, for dictating to the AI assistant. Your voice is never sent anywhere.
     # The macOS 26 icon, from the asset catalog build/after-pack.cjs adds (scripts/app-icon/build.mjs).
     CFBundleIconName: AppIcon
   # The DMG for people to download; the zip for updates, which Squirrel.Mac installs only from a zip.

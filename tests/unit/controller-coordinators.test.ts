@@ -74,7 +74,8 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'runProjectCheck',
       'stopProjectCheck',
       'stopProjectChecks',
-      'previewLog'
+      'previewLog',
+      'codeIntel'
     ]
   },
   {
@@ -136,10 +137,16 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'settlePreview',
       'prepareComponentPreview',
       'releaseComponentPreview',
+      'prepareSavedVersionPage',
       'repairDependencies',
       'ensureHostTools',
       'projectPackages',
       'changeProjectPackage',
+      'checkCreateDestination',
+      'setPackageRegistryConsent',
+      'searchPackages',
+      'packageDetails',
+      'cancelPackageLookups',
       'mayLeave',
       'closeProject',
       'close',
@@ -203,6 +210,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'webCopyPlan',
       'makeWebCopy',
       'editImage',
+      'convertImage',
       'locateEditSource',
       'locateAsset',
       'regenerateAssetCopies'
@@ -241,6 +249,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
     field: 'posts',
     delegated: [
       'chooseWordPress',
+      'chooseWebsiteFolder',
       'reviewContentImport',
       'chooseImportSite',
       'unlockBackup',
@@ -258,6 +267,24 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
     cls: 'SourceCoordinator',
     field: 'sources',
     delegated: ['readRecordFile', 'exportCollectionCsv', 'syncSource', 'testSource', 'saveSource', 'agentSources']
+  },
+  {
+    file: 'src/main/controller/media-hosts.ts',
+    cls: 'MediaHostCoordinator',
+    field: 'media',
+    delegated: [
+      'mediaHosts',
+      'mediaHostDiscover',
+      'mediaHostCancel',
+      'mediaHostSave',
+      'mediaHostRemove',
+      'mediaHostList',
+      'mediaHostCreateFolder',
+      'mediaHostUpload',
+      'mediaHostReplace',
+      'mediaHostRename',
+      'mediaHostDelete'
+    ]
   }
 ];
 const CONTROLLER = 'src/main/controller.ts';

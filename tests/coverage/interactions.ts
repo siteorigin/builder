@@ -1739,9 +1739,9 @@ export const INTERACTIONS: Interaction[] = [
     area: 'layers',
     intent: 'Hide an element on phones only, and find what is hiding something',
     start: 'Business site, Layers showing at phone width',
-    routes: ['panel:Layers › eye', 'item:Layers:Select *'],
+    routes: ['panel:Layers › eye', 'item:Layers:Select *', 'item:visibility-menu:<data>'],
     outcome:
-      'The eye hides or shows the layer at the previewed size only, taking that size’s own exception first; a layer hidden by its container names the nearest one and can select it',
+      'The eye hides or shows the layer at the previewed size only, taking that size’s own exception first; a layer hidden by its container names the nearest one and can select it; a selected section or element offers the same Hide and Show in the canvas and Inspector menus',
     scenario: 'unit fixtures · none',
     proof: [
       { test: 'tests/unit/layers.test.ts', kind: 'unit', step: 'hides a layer on one size only' },
@@ -2423,7 +2423,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Change a component everywhere it is placed',
     start: 'Business site, a placed component selected',
-    routes: ['item:Inspector:Edit everywhere…', 'item:Insert:Edit everywhere', 'inspector:Done'],
+    routes: ['item:Inspector:Edit everywhere…', 'item:Insert:Edit everywhere', 'toolbar:Done editing'],
     outcome: 'The canvas, Layers and the Inspector agree on the design being edited; a change reaches every placement',
     scenario: 'Business starter · none',
     proof: [
@@ -2437,7 +2437,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Work on a component on its own, with sample content and variants',
     start: 'Blank site with a project component no page places',
-    routes: ['item:Insert:Open in Component Studio', 'command:studio:*', 'inspector:Done editing'],
+    routes: ['item:Insert:Open in Component Studio', 'command:studio:*', 'toolbar:Done editing'],
     outcome:
       'The component opens alone in the isolated preview; variant options, sample content and width change only the preview; a click picks its own part, styled there with Undo and Redo; its placement role is chosen in one undoable step; Done goes back to the page',
     scenario: 'Blank starter · none',
@@ -2462,7 +2462,7 @@ export const INTERACTIONS: Interaction[] = [
     start: 'Blank site with project components, Insert › Your components',
     routes: [
       'item:Insert:Rename',
-      'item:Insert:* · *',
+      'item:Insert:*, *',
       'item:Insert:Delete component',
       'item:Insert:Delete component…',
       'panel:Insert › Your components',
@@ -2980,16 +2980,24 @@ export const INTERACTIONS: Interaction[] = [
       'panel:Insert › New code component',
       'item:Insert:New code component',
       'dialog:Code component › Properties',
+      'item:PropSchemaEditor:<data>',
       'dialog:Code component › Save'
     ],
     outcome:
-      'The properties tab edits the schema before creating; saved, the component is inserted and rendered; a keyboard author keeps the undo history; Undo removes the placement, then the component and its file',
+      'The properties tab edits the schema before creating, its problems menu going to each problem where it is; saved, the component is inserted and rendered; a keyboard author keeps the undo history; Undo removes the placement, then the component and its file',
     scenario: 'Blank starter · none',
     proof: [
       { test: 'tests/e2e/code.mjs', kind: 'e2e', step: 'the properties tab edits the schema before creating' },
       { test: 'tests/e2e/code.mjs', kind: 'e2e', step: 'save, insert and render' },
       { test: 'tests/e2e/code.mjs', kind: 'e2e', step: 'undo removes the placement, then the component and its file' },
       { test: 'tests/unit/code.test.ts', kind: 'unit' }
+    ],
+    gaps: [
+      {
+        missing:
+          'No test chooses a problem from the properties tab’s problems menu; the design harness (tests/e2e/design/code-editor.mjs) only photographs it open',
+        owner: 'code'
+      }
     ]
   },
   {
@@ -3057,6 +3065,23 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [
       { missing: 'No e2e script opens the code workspace from the command menu or runs a project’s tests in the built app', owner: 'code' }
     ]
+  },
+  {
+    id: 'code.packages',
+    area: 'code',
+    intent: 'See the project’s packages and the website tools with their warnings, and find, add, update or remove a package',
+    start: 'A project with packages of its own, Developer mode on',
+    routes: ['command:packages'],
+    outcome:
+      'The Packages dialog lists the packages with offline peer and Node.js warnings and their details, and once the author allows it for the project, searches the npm registry and shows each result’s cautions before it is added at the version shown',
+    scenario: 'Blank starter · unit fixtures',
+    proof: [
+      { test: 'tests/unit/packages-dialog-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/project-packages-controller.test.ts', kind: 'unit' },
+      { test: 'tests/unit/package-registry.test.ts', kind: 'unit' },
+      { test: 'tests/unit/project-packages.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'No e2e script opens Packages or adds a package in the built app', owner: 'code' }]
   },
   {
     id: 'code.source',
@@ -4711,6 +4736,24 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'assistant.attach-image-from-computer',
+    area: 'assistant',
+    intent: 'Attach a photo from this computer to my message without leaving the chat',
+    start: 'a photo on this computer and the Attach files menu open',
+    routes: ['item:Chat:Images from your computer…'],
+    outcome:
+      'The image chooser opens; each picture is imported into Assets as a dropped one is (with the import review) and joins the unsent message, ticked in From Assets; cancelling changes nothing',
+    scenario: 'Business starter · fake model adapter',
+    proof: [
+      {
+        test: 'tests/unit/chat-drop-documents.test.ts',
+        kind: 'unit',
+        step: 'imports pictures picked with the chooser as images and attaches them (#4189)'
+      },
+      { test: 'tests/unit/chat-drop-documents.test.ts', kind: 'unit', step: 'changes nothing when the chooser is cancelled (#4189)' }
+    ]
+  },
+  {
     id: 'assistant.text-files',
     area: 'assistant',
     intent: 'Give the assistant my own copy from a Markdown, text, CSV, TSV or JSON file to build pages from',
@@ -4780,6 +4823,39 @@ export const INTERACTIONS: Interaction[] = [
       }
     ],
     gaps: [{ missing: 'Clear history… is never chosen by an e2e script', owner: 'assistant' }]
+  },
+  {
+    id: 'assistant.transcript',
+    area: 'assistant',
+    intent: 'Find words in a long AI conversation, and copy the whole conversation to paste elsewhere',
+    start: 'An AI conversation with several turns, some with folded steps or an undone report',
+    routes: ['chat:Find in this conversation', 'chat:Conversations', 'item:Chat:Copy chat as Markdown'],
+    outcome:
+      'Cmd/Ctrl+F in the AI column opens a find bar that counts the matches, steps between them with Enter and Shift+Enter, opens folded turns holding one, brings it into view, and closes on Escape; the copy is the requests and replies in order as Markdown, attachments by name, steps left out, cut short with a notice past its cap',
+    scenario: 'Blank starter · none',
+    proof: [
+      {
+        test: 'tests/unit/chat-transcript-find-browser.test.ts',
+        kind: 'unit',
+        step: 'opens with Cmd+F from the composer, counts the matches, steps between them, and closes with Escape'
+      },
+      {
+        test: 'tests/unit/chat-transcript-find-browser.test.ts',
+        kind: 'unit',
+        step: 'opens the steps of a turn that hold a match, and folds them again once Find closes'
+      },
+      {
+        test: 'tests/unit/chat-transcript-find-browser.test.ts',
+        kind: 'unit',
+        step: 'copies the conversation as Markdown from the header menu'
+      },
+      {
+        test: 'tests/unit/chat-transcript-markdown.test.ts',
+        kind: 'unit',
+        step: 'stops within the cap with a notice, keeping whole sections and never half a character'
+      }
+    ],
+    gaps: [{ missing: 'No e2e script finds in a conversation or copies it in the built app', owner: 'assistant' }]
   },
   {
     id: 'assistant.failure',
@@ -5181,7 +5257,7 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'posts.import',
     area: 'posts',
-    intent: 'Bring my blog over from WordPress or a folder of Markdown',
+    intent: 'Bring my blog over from WordPress or a folder of Markdown, or my old website from its folder',
     start: 'Business site, a WordPress export with its uploads folder and a folder of Markdown posts',
     routes: [
       'panel:Posts › Import…',
@@ -5193,6 +5269,8 @@ export const INTERACTIONS: Interaction[] = [
       'dialog:Import › Drop a file or folder',
       'menu:File > Import…',
       'menu:File > New Project from WordPress Site…',
+      'menu:File > New Project from Website Folder…',
+      'welcome:Start from a website folder…',
       'command:import',
       'item:Toolbar:Import…'
     ],
@@ -5230,7 +5308,18 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/pages-options-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/import-kind.test.ts', kind: 'unit' },
       { test: 'tests/unit/posts-import-menu.test.ts', kind: 'unit' },
-      { test: 'tests/unit/collection-import-menu-browser.test.ts', kind: 'unit' }
+      { test: 'tests/unit/collection-import-menu-browser.test.ts', kind: 'unit' },
+      // A plain website's folder (#4562): its pages, pictures and own files, from Pages' options or a new project.
+      { test: 'tests/unit/posts-import-static-site.test.ts', kind: 'unit' },
+      { test: 'tests/unit/posts-import-static-site-controller.test.ts', kind: 'unit' },
+      { test: 'tests/unit/welcome-wordpress-browser.test.ts', kind: 'unit' }
+    ],
+    gaps: [
+      {
+        missing:
+          'No e2e script imports a website’s folder through the built app, from Pages’ options or from Welcome’s Start from a website folder…',
+        owner: 'posts'
+      }
     ]
   },
   {

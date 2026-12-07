@@ -168,8 +168,12 @@ function ComputedRows({
   );
 }
 
-/** A date and a byline as a row's quiet second line. */
-const rowMeta = (...parts: Array<string | undefined>) => parts.filter((p) => p && p.trim()).join(' · ') || undefined;
+/** A date and a byline as a row's quiet second line: "21 Nov 2026 by Ana Ruiz", or either alone. */
+const rowMeta = (date?: string, byline?: string) => {
+  const d = date?.trim();
+  const b = byline?.trim();
+  return d && b ? `${d} by ${b}` : d || b || undefined;
+};
 
 /**
  * A computed list (a post feed): what it shows where it is placed, and where each of those things is changed. It holds nothing of its own to edit; `setProp` changes the placement's other settings,

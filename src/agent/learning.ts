@@ -80,16 +80,43 @@ export function recordedAdapter(adapter: AgentModelAdapter, learn: LearnSink, ct
  * and bytes, never its data, which would fill the recording and could show another website's page.
  */
 export function withoutPictures(record: ChatRecord): ChatRecord {
+  return withoutPictureData(withoutPictureFields(record));
+}
+
+/** A picture's data wherever a record quotes it as text: a provider's error or a resend note can echo the request's. */
+const PICTURE_DATA = /data:image\/[\w.+-]+;base64,[A-Za-z0-9+/=]*/g;
+
+function withoutPictureData(record: ChatRecord): ChatRecord {
+  const json = JSON.stringify(record);
+  if (!json.includes(';base64,')) return record;
+  return JSON.parse(
+    json.replace(PICTURE_DATA, (m) => `${m.slice(0, m.indexOf(',') + 1)}(${m.length - m.indexOf(',') - 1} characters left out)`)
+  );
+}
+
+function withoutPictureFields(record: ChatRecord): ChatRecord {
+  type Picture = { mediaType: string; width?: number; height?: number; bytes?: number; data?: string };
+  // A message's pictures (#4538) carry no byte count: it is read from their base64.
+  const blank = (p: Picture): Picture => {
+    const { data, ...rest } = p;
+    const bytes = rest.bytes ?? (typeof data === 'string' ? Math.floor((data.length * 3) / 4) : 0);
+    return { ...rest, data: `(${bytes} bytes left out)` };
+  };
   const bare = (it: unknown): unknown => {
-    const item = it as { kind?: unknown; image?: { mediaType: string; width: number; height: number; bytes: number } } | null;
-    if (!item || typeof item !== 'object' || !item.image) return it;
-    const { data: _data, ...image } = item.image as { data?: string } & typeof item.image;
-    return { ...item, image: { ...image, data: `(${item.image.bytes} bytes left out)` } };
+    const item = it as { kind?: unknown; image?: Picture; images?: unknown } | null;
+    if (!item || typeof item !== 'object' || (!item.image && !Array.isArray(item.images))) return it;
+    return {
+      ...item,
+      ...(item.image ? { image: blank(item.image) } : {}),
+      ...(Array.isArray(item.images) ? { images: (item.images as Picture[]).map(blank) } : {})
+    };
+  };
+  const pictured = (i: unknown) => {
+    const it = i as { image?: unknown; images?: unknown } | null | undefined;
+    return !!it?.image || (Array.isArray(it?.images) && it.images.length > 0);
   };
   const request = record.request as { items?: unknown[] } | undefined;
-  const hasPictures =
-    (request?.items ?? []).some((i) => !!(i as { image?: unknown } | null)?.image) ||
-    !!(record.item as { image?: unknown } | undefined)?.image;
+  const hasPictures = (request?.items ?? []).some(pictured) || pictured(record.item);
   if (!hasPictures) return record;
   return {
     ...record,

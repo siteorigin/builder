@@ -38,3 +38,31 @@ export const CONVERT_MAX_BYTES = 64 * 1024 * 1024;
 /** Whether a picture of these recorded dimensions is too large for the library to make copies of (an SVG never is). */
 export const overPixelLimit = (mime: unknown, width: unknown, height: unknown): boolean =>
   mime !== 'image/svg+xml' && typeof width === 'number' && typeof height === 'number' && width * height > MAX_VARIANT_PIXELS;
+
+/** The formats a library image can be converted to in place (#4635), best first: AVIF is the default choice. */
+export type ConvertMime = (typeof MODERN_FORMATS)[number];
+
+export const CONVERT_LABELS: Record<ConvertMime, string> = { 'image/avif': 'AVIF', 'image/webp': 'WebP' };
+
+export const isConvertMime = (mime: unknown): mime is ConvertMime => mime === 'image/avif' || mime === 'image/webp';
+
+/**
+ * The formats a library image could be converted to in place (#4635), as far as its record tells: a JPEG, PNG, WebP
+ * or AVIF picture of a known size directly in static/assets/, within the pixels the library decodes, offered every
+ * modern format but its own. Whether it is a still picture is only known from its bytes, which the conversion checks.
+ */
+export function convertTargets(a: { kind?: string; mime: string; file: string; width?: number; height?: number }): ConvertMime[] {
+  if (
+    a.kind !== 'image' ||
+    !isCopyMime(a.mime) ||
+    !/^static\/assets\/[^/\\]+$/.test(a.file) ||
+    !(typeof a.width === 'number' && a.width > 0 && typeof a.height === 'number' && a.height > 0) ||
+    overPixelLimit(a.mime, a.width, a.height)
+  )
+    return [];
+  // A WebP is at most 16,383 pixels on either side.
+  return MODERN_FORMATS.filter((m) => m !== a.mime && (m !== 'image/webp' || Math.max(a.width!, a.height!) <= WEBP_MAX_SIDE));
+}
+
+/** The longest side a WebP can have. */
+export const WEBP_MAX_SIDE = 16_383;

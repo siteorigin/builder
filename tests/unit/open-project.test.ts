@@ -30,7 +30,7 @@ vi.mock('electron', () => ({
 
 import { dialog } from 'electron';
 import { BAD_SOURCE_EXPORT_OPTIONS, Controller, readManifestSummary } from '../../src/main/controller';
-import { NOT_A_PROJECT } from '../../src/main/near-project';
+import { NOT_A_PROJECT, WEBSITE_FOLDER } from '../../src/main/near-project';
 import { loadSettings, trust, untrust } from '../../src/main/settings';
 import { NOT_A_PROJECT_ZIP, WEBSITE_ZIP } from '../../src/main/unzip';
 import { zipDirectory } from '../../src/main/zip';
@@ -694,5 +694,67 @@ describe('starting a new project from a WordPress site given to Welcome (#3698)'
     expect(await c.chooseWordPress()).toEqual({ ok: false, message: '“gone.xml” can’t be read: it is no longer there.' });
     answer([]);
     expect(await c.chooseWordPress()).toEqual({ ok: false });
+  });
+});
+
+describe('starting a new project from a website folder given to Welcome (#4562)', () => {
+  const answer = (paths: string[]) =>
+    vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: paths.length === 0, filePaths: paths });
+  beforeEach(() => vi.mocked(dialog.showOpenDialog).mockReset());
+  afterEach(() => vi.restoreAllMocks());
+  /** A plain website: its home page, titled with the site's name, and a page beside it. */
+  const website = () => {
+    const dir = tmp('so-site-');
+    writeFileSync(join(dir, 'index.html'), '<html><head><title>Riverside &amp; Sons\n Bakery</title></head><body><p>Hi</p></body></html>');
+    writeFileSync(join(dir, 'about.html'), '<p>About</p>');
+    return dir;
+  };
+
+  it('answers a website’s folder dropped on Welcome as one to start a project from, never one SiteOrigin Builder exported', async () => {
+    const dir = website();
+    const c = new Controller(() => null);
+    expect(await c.open(dir, { dropped: true })).toEqual({
+      ok: false,
+      website: { path: dir, folder: basename(dir), siteName: 'Riverside & Sons Bakery' }
+    });
+    // Opened by Open project…, it is no project, as before.
+    expect((await c.open(dir)).website).toBeUndefined();
+    // A home page with no title suggests no name.
+    const untitled = tmp('so-site-');
+    writeFileSync(join(untitled, 'index.html'), '<html><body><p>Hi</p></body></html>');
+    expect(await c.open(untitled, { dropped: true })).toEqual({
+      ok: false,
+      website: { path: untitled, folder: basename(untitled), siteName: null }
+    });
+    // A website SiteOrigin Builder exported is said to be one: its project is opened instead.
+    mkdirSync(join(dir, '_app'));
+    expect(await c.open(dir, { dropped: true })).toEqual({ ok: false, message: WEBSITE_FOLDER });
+    expect(dialog.showOpenDialog).not.toHaveBeenCalled();
+  });
+
+  it('chooses a website’s folder with Start from a website folder, and says what anything else is', async () => {
+    const dir = website();
+    const c = new Controller(() => ({}) as never);
+    answer([dir]);
+    expect(await c.chooseWebsiteFolder()).toEqual({
+      ok: true,
+      website: { path: dir, folder: basename(dir), siteName: 'Riverside & Sons Bakery' }
+    });
+    const picker = (vi.mocked(dialog.showOpenDialog).mock.calls[0] as unknown[])[1] as { title: string; properties: string[] };
+    expect(picker.title).toBe('Start from a website folder');
+    expect(picker.properties).toEqual(['openDirectory']);
+    // A folder of Markdown posts, or one with no home page, is not a website.
+    const notes = tmp('so-notes-');
+    writeFileSync(join(notes, 'hello.md'), '# Hi');
+    answer([notes]);
+    expect(await c.chooseWebsiteFolder()).toEqual({
+      ok: false,
+      message: expect.stringMatching(/isn’t a website’s folder: it has no index\.html/)
+    });
+    mkdirSync(join(dir, '_app'));
+    answer([dir]);
+    expect(await c.chooseWebsiteFolder()).toEqual({ ok: false, message: WEBSITE_FOLDER });
+    answer([]);
+    expect(await c.chooseWebsiteFolder()).toEqual({ ok: false });
   });
 });

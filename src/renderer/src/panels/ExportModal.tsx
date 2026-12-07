@@ -62,7 +62,7 @@ import {
   type State
 } from '../store';
 import { contentMode } from '../lib/content-mode';
-import { Modal, Segmented, Spinner, SwitchRow, Tabs, claimDialogFocus, openSection } from '../components/ui';
+import { Facts, Modal, Segmented, Spinner, SwitchRow, Tabs, claimDialogFocus, openSection } from '../components/ui';
 import {
   goToShellPart,
   openAsset,
@@ -614,7 +614,10 @@ function VisitorReview({
                         <div className="export-review-row">
                           <div className="export-review-what">
                             <span id={nameId}>
-                              <strong>{g.value}</strong> <span className="export-review-where">· {sampleWhere(g)}.</span>
+                              <strong>{g.value}</strong>{' '}
+                              <span className="export-review-where">
+                                {g.matches.length ? 'is in' : 'is'} {sampleWhere(g)}.
+                              </span>
                             </span>{' '}
                             {/* Beside the places it reveals, so the row stays one decision wide. */}
                             <button
@@ -2199,16 +2202,17 @@ export function ExportModal() {
                   {e.kind === 'site' ? 'Website' : 'Editable project'}
                   {e.format === 'zip' ? ' (ZIP file)' : ''}
                 </strong>
-                <span>
-                  <time dateTime={e.exportedAt}>{finishedAt(e.exportedAt)}</time> · revision {e.revision}
-                  {e.privateNotes && ' · includes private notes'}
+                <Facts>
+                  <time dateTime={e.exportedAt}>{finishedAt(e.exportedAt)}</time>
+                  {`revision ${e.revision}`}
+                  {e.privateNotes && 'includes private notes'}
                   {/* Said of the website as it is now, never of what happened while an export was built: Undo can clear it. */}
                   {e.kind === 'site' &&
                     unexported &&
                     e.path === unexported.path &&
                     e.exportedAt === unexported.exportedAt &&
-                    ' · newer changes not exported'}
-                </span>
+                    'newer changes not exported'}
+                </Facts>
               </div>
               <ExportPath path={e.path} id={`export-history-path-${i}`} compact={!latest} />
               <div className="export-history-actions">

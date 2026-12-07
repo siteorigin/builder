@@ -1,7 +1,7 @@
 /**
- * What a layout inspection reports (see the preview bridge's `inspect` and the editor's `runInspection`): computed
- * styles and geometry only, never a pixel. The bridge names each element by where it rendered (`desc`); the editor
- * turns that into `ref`, the reference the assistant's operations take (owner, nodeId, partId, itemId).
+ * What a layout inspection reports (see the preview bridge's `inspect` and main/layout-inspection): computed styles and
+ * geometry only, never a pixel. The bridge names each element by where it rendered (`desc`); the main process turns
+ * that into `ref`, the reference the assistant's operations take (owner, nodeId, partId, itemId).
  */
 import type { OwnerRef } from './types';
 

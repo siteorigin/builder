@@ -132,7 +132,7 @@ describe('where a component is used, in Component Studio’s overview', () => {
     expect(overview.overviewPlaces(more.state, { id: c.id }).map((p) => [p.owner, p.nodeId, p.label, p.count])).toEqual([
       [FOOTER, c.inFooter, 'Shared footer', 1],
       [c.home, c.onHome, 'Home', 1],
-      [c.about, first, 'About · 2 placements', 2],
+      [c.about, first, 'About, 2 placements', 2],
       [{ kind: 'component', id: wrapId }, inWrap, 'Inside Offer wrap', 1]
     ]);
     // Each of a place's placements, in the order they appear there, so its link can go to each in turn.
@@ -171,8 +171,8 @@ describe('where a component is used, in Component Studio’s overview', () => {
         .filter((p) => p.owner.kind === 'shell')
         .map((p) => [p.nodeId, p.label, p.count])
     ).toEqual([
-      [c.inFooter, 'Shared footer · after Footer · 1 of 2', 1],
-      [second, `Shared footer · after Offer card · 2 of 2`, 1]
+      [c.inFooter, 'Shared footer, after Footer, 1 of 2', 1],
+      [second, `Shared footer, after Offer card, 2 of 2`, 1]
     ]);
   });
 

@@ -193,7 +193,11 @@ export function PageSettings({ page, state }: { page: PageDoc; state: ProjectSta
     <div className="panel-body insp">
       <Header
         title={page.title}
-        kind={`${isHome ? 'Home page' : draft ? 'Draft page' : 'Page'} · ${isHome ? '/' : page.route}`}
+        kind={
+          <>
+            {isHome ? 'Home page' : draft ? 'Draft page' : 'Page'} at <span className="insp-kind-route">{isHome ? '/' : page.route}</span>
+          </>
+        }
         icon={isHome ? <House /> : <FileText />}
       >
         {previewing ? (

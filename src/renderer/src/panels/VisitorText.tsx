@@ -272,7 +272,7 @@ export function VisitorTextFields({
                 <option key={l} value={l}>
                   {languageName(l)}
                   {languageName(l) !== l ? ` (${l})` : ''}
-                  {n ? ` · ${n} changed` : ''}
+                  {n ? `, ${n} changed` : ''}
                 </option>
               );
             })}

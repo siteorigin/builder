@@ -181,7 +181,7 @@ for (const o of options) {
 const widths = await cards.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
 assert.equal(new Set(widths).size, 1, `the frames share one width (${widths.join(', ')})`);
 await win.screenshot({ path: join(SHOTS, 'component-studio-board.png') });
-await board.getByRole('button', { name: /^Edit Compact/ }).click();
+await board.getByRole('button', { name: /^Show Compact on the canvas/ }).click();
 await board.waitFor({ state: 'detached' });
 assert.equal(await band.locator(`[data-studio-axis="${axis}"]`).inputValue(), 'compact', 'the canvas edits the option chosen');
 await frame
@@ -408,7 +408,7 @@ await eventually(
 await eventually(async () =>
   assert.equal(
     await inspector.locator('.insp-kind-label').first().innerText(),
-    'Component · your component',
+    'Component, your component',
     'the header calls it a component'
   )
 );
@@ -419,7 +419,11 @@ await win.screenshot({ path: join(SHOTS, 'component-studio-nested-inspector.png'
 await openRail('Layers');
 await win.locator(`[role="treeitem"][data-owner="page:${pageId}"][data-node="${holder}"]`).click();
 await eventually(async () =>
-  assert.match(await inspector.locator('.insp-kind-label').first().innerText(), /^Section · /, 'a section of the page is still a section')
+  assert.match(
+    await inspector.locator('.insp-kind-label').first().innerText(),
+    /^Section(,| from) /,
+    'a section of the page is still a section'
+  )
 );
 
 step('with nothing selected, the studio’s overview says where it is used and goes there (#3462)');
@@ -540,7 +544,7 @@ const defaultEd = inspector.locator('[data-default-table="prices"] [data-table="
 await defaultEd.waitFor();
 const tableBefore = await defaultTable();
 const studioBefore = await snapshot();
-await defaultEd.getByRole('button', { name: 'Basic · $10', exact: true }).click();
+await defaultEd.getByRole('button', { name: 'Basic, $10', exact: true }).click();
 await defaultEd.getByLabel('Price', { exact: true }).fill('$12');
 await win.keyboard.press('Enter');
 await eventually(
@@ -648,7 +652,7 @@ await eventually(
     ),
   15000
 );
-await ratesEd.getByRole('button', { name: 'Consultation · $350', exact: true }).click();
+await ratesEd.getByRole('button', { name: 'Consultation, $350', exact: true }).click();
 await ratesEd.getByLabel('Fee', { exact: true }).fill('$400');
 await win.keyboard.press('Enter');
 await eventually(
@@ -667,7 +671,7 @@ await eventually(async () => {
   assert.deepEqual(d.tree.nodes[blockNode].props.table, { $prop: 'rates' }, 'and the placement stays bound');
 }, 15000);
 // The editor shows the restored cell before the next Undo, so that shortcut is never taken while the first settles.
-await ratesEd.getByRole('button', { name: 'Consultation · $350', exact: true }).waitFor();
+await ratesEd.getByRole('button', { name: 'Consultation, $350', exact: true }).waitFor();
 await win.locator('.canvas').focus();
 await win.keyboard.press(`${MOD}+z`);
 await eventually(async () => {

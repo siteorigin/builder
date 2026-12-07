@@ -31,6 +31,7 @@ import {
   FileCode,
   FilePlus,
   FolderOpen,
+  Package,
   PanelBottom,
   PanelLeft,
   PanelRight,
@@ -273,6 +274,11 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
     // Focus goes with the request, to the log's tab.
     requestAnimationFrame(() => document.getElementById('cw-checks-tab-log')?.focus());
   };
+  const openPackages = () => {
+    const go = () => setState({ modal: { kind: 'packages' } });
+    if (leave.current) leave.current(go);
+    else go();
+  };
   const toolbar = useRef<HTMLDivElement>(null);
   const toolbarKeys = useRoving(toolbar, 'button', 'horizontal');
   const actions = (
@@ -307,6 +313,12 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
           <FolderOpen aria-hidden="true" /> {editorName ? 'Open project' : 'Open project folder'}
         </button>
       </Tooltip>
+      {/* The project's npm packages (#4631), once the open editor has let go of its file (asking about unsaved work). */}
+      {dev && (
+        <button type="button" className="btn btn-sm btn-ghost" onClick={openPackages}>
+          <Package aria-hidden="true" /> Packages
+        </button>
+      )}
     </div>
   );
 

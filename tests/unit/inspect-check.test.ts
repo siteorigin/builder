@@ -4,7 +4,7 @@ import { applyOperations } from '@pipeline/apply';
 import type { EditOperation } from '@shared/ops';
 import { projectDesign } from './fixtures/packs';
 import { contentSection } from './fixtures/inspector-workflows-designs';
-import { failedImages, missingImages, missingSections, staleImages } from '../../src/renderer/src/lib/inspect-check';
+import { failedImages, missingImages, missingSections, staleImages } from '../../src/shared/inspect-check';
 
 /** Home with an image placed on the page, showing photo B (the page changed from photo A). */
 function page() {

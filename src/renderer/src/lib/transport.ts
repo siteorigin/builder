@@ -9,7 +9,7 @@ import { perfHanded, perfMark } from './perf';
  * reaches whichever project is shown now.
  *
  * What is this computer's stays its own in either case: the app, its settings and AI keys, text-field Undo, the
- * menus, keys and appearance. What is the project's (`projects`, `project`, `ai`, `live`, `notes`) goes to the remote project
+ * menus, keys and appearance, and dictation. What is the project's (`projects`, `project`, `ai`, `live`, `notes`) goes to the remote project
  * while one is shown, and there only what the remote shell answers is ever done: a method it does not answer is
  * refused, never passed to this computer's own project by mistake.
  */
@@ -18,7 +18,7 @@ import { perfHanded, perfMark } from './perf';
 const PROJECT_NAMESPACES = ['projects', 'project', 'ai', 'live', 'notes'] as const;
 type ProjectNamespace = (typeof PROJECT_NAMESPACES)[number];
 /** Every namespace of the API. */
-const NAMESPACES = ['app', 'edit', 'dialogs', ...PROJECT_NAMESPACES, 'remote'] as const;
+const NAMESPACES = ['app', 'edit', 'dialogs', 'dictation', ...PROJECT_NAMESPACES, 'remote'] as const;
 type Namespace = (typeof NAMESPACES)[number];
 
 /**
@@ -41,6 +41,9 @@ export const DEVICE_CHANNELS: ReadonlySet<string> = new Set([
   'preview:reduced-motion-lost',
   'projects:unpacking',
   'projects:downloading',
+  // On-device dictation (#4535): this computer's microphone and models, whichever project is shown.
+  'dictation:models',
+  'dictation:event',
   'remote:state',
   'remote:changed',
   'remote:reload',
@@ -232,11 +235,12 @@ export function createTransport(local: () => BuilderApi): Transport {
     },
     ...namespaces,
     on,
-    inspectResult: (...args: Parameters<BuilderApi['inspectResult']>) => local().inspectResult(...args),
     componentPreviewResult: (...args: Parameters<BuilderApi['componentPreviewResult']>) => local().componentPreviewResult(...args),
     previewControlResult: (...args: Parameters<BuilderApi['previewControlResult']>) => local().previewControlResult(...args),
     // This computer's own window: a guest in a live session previews the host's site here too.
     setPreviewReducedMotion: (on: boolean) => local().setPreviewReducedMotion(on),
+    // The palette this computer's canvas previews, for the layout checks this computer's main process measures.
+    setPreviewScheme: (scheme: Parameters<BuilderApi['setPreviewScheme']>[0]) => local().setPreviewScheme(scheme),
     trace: (area: string, message: string) => local().trace?.(area, message),
     zoomFactor: () => {
       const zoom: unknown = local().zoomFactor;

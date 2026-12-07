@@ -75,7 +75,7 @@ await win.locator('.schema-row').last().getByLabel('Type').selectOption('enum');
 // A list's item fields are edited with controls, not JSON.
 await win.getByRole('button', { name: 'Add property' }).click();
 await win.getByLabel('prop2 type').selectOption('list');
-await win.getByRole('button', { name: 'Add a field to prop2' }).click();
+await win.getByRole('button', { name: 'Add field to Property 2' }).click();
 await win.getByLabel('prop2 field2 type').selectOption('number');
 await win.screenshot({ path: join(OUT, '40b-code-properties.png') });
 await win.getByRole('tab', { name: 'Svelte source' }).click();

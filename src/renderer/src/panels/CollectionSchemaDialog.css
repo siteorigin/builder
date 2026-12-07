@@ -1,17 +1,20 @@
 @layer components {
   /* ---------- A collection's settings (CollectionSchemaDialog.tsx) ----------
-     Headed parts divided by hairlines: what it holds, its fields, its groupings, then its pages and what search engines
-     are told. Each custom field is a raised card, as the Settings dialog's groups are: closed, it is one line (its
-     label, kind and the name layouts read it by, then its move buttons); open, its settings follow under a hairline, in
-     one order for every kind (label and hint, then what the kind takes), with Remove at the foot. */
+     A stack of cards on the dialog's ground, as Site settings' groups are (SiteSettings.css, .ssv-card): the
+     collection, its fields, its groupings, its pages, their language, the RSS feed and what search engines are told.
+     Inside a card, a list's items are rows, not cards (tokens.css): each custom field is a row under an even rule,
+     closed to one line (its label, kind with what it is set to, and the name layouts read it by, then its move
+     buttons) and open to its settings under that line, indented to the label, in one order for every kind (label and
+     hint, then what the kind takes), with what a saved field keeps and Remove at its foot. */
   .cs {
     display: flex;
     flex-direction: column;
-    gap: 24px;
+    gap: 12px;
   }
-  /* The body's scrollbar sits in a reserved gutter, slim and inset as Settings' is, so the content's right edge lines
-     up with Close whether or not it scrolls, and a field brought into view by focus clears the fixed head and foot. */
+  /* The body's scrollbar sits in a reserved gutter, slim and inset as Settings' is, so the cards' right edge lines up
+     with Close whether or not it scrolls, and a field brought into view by focus clears the fixed head and foot. */
   .modal-body:has(> .cs) {
+    padding-top: 6px;
     padding-inline-end: 8px;
     scrollbar-gutter: stable;
     scroll-padding-block: 16px;
@@ -27,17 +30,37 @@
   .modal-body:has(> .cs)::-webkit-scrollbar-thumb:hover {
     background-color: var(--text-3);
   }
+  /* The title's glyph is the collection's, framed as the Pages sidebar frames it (PagesPanel.css, .pages-collection-glyph),
+     at the size of a title with a line under it. */
+  .cs-glyph {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--text-2);
+  }
+  .modal-head > .cs-glyph svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  /* A card: a soft hairline and a lift on the raised face, its title stepping up from a field's name. */
   .cs-part {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 14px;
     min-width: 0;
+    padding: 14px 16px 16px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow:
+      0 0 0 1px var(--border),
+      var(--shadow-sm);
   }
-  .cs-part + .cs-part {
-    padding-top: 20px;
-    border-top: 1px solid var(--border);
-  }
-  /* A part's title steps up from a field's name, as a Site settings card's does. */
   .cs-part > h3 {
     margin: 0;
     font-size: 14px;
@@ -49,13 +72,18 @@
     margin: 0;
     font-size: 12px;
     line-height: 1.5;
-    color: var(--text-3);
+    color: var(--text-2);
   }
+  /* A card's note says what its title covers: it sits under the title, closer than the card's other parts. */
   .cs-part > h3 + .cs-note {
-    margin-top: -6px;
+    margin-top: -12px;
   }
-  /* A setting that only applies while the one above it is on sits under it, inset. */
+  /* A setting that only applies while the one above it is on sits under it, inset to its words. */
   .cs-sub {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: -4px;
     padding-inline-start: 20px;
   }
   .cs-row {
@@ -64,21 +92,45 @@
     gap: 12px;
     align-items: start;
   }
+  /* The facts search engines are told, read from fields: a part of its card, under a rule, as Site settings' parts are. */
   .cs-facts {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
     min-width: 0;
     margin: 0;
-    padding: 0;
+    padding: 14px 0 0;
     border: 0;
+    border-top: 1px solid var(--border);
   }
   .cs-facts > legend {
+    float: left;
+    width: 100%;
     padding: 0;
-    margin-bottom: 8px;
-    font-size: 12px;
+    margin-bottom: 2px;
+    font-size: 13px;
     font-weight: 600;
-    color: var(--text-2);
+    line-height: 20px;
+    color: var(--text);
+  }
+  .cs-facts > legend + * {
+    clear: both;
+  }
+  /* A part of a card under a rule takes a title as the facts' legend is drawn. */
+  .cs-part-title {
+    margin-bottom: -2px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 20px;
+    color: var(--text);
+  }
+  /* A hint is read as a line, not run the card's whole width under a control half as wide; hints and errors take a
+     whole-pixel line, so the rules and edges under a field with one stay crisp. */
+  .cs .field-hint {
+    max-width: 80ch;
+  }
+  .cs :is(.field-hint, .field-error) {
+    line-height: 16px;
   }
   .cs-currency {
     max-width: 8ch;
@@ -103,55 +155,64 @@
     display: none;
   }
 
-  /* The fields: one card each, closed to a line until it is opened. */
+  /* The pages' language: its code in a short field, with the language it names beside it, as Site details has the
+     site's (SiteSettings.css, .ss-lang). */
+  .cs .field:has(> .cs-lang) {
+    display: grid;
+    grid-template-columns: 140px minmax(0, 1fr);
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 5px;
+  }
+  .cs .field:has(> .cs-lang) > :where(.field-head, .field-label, label, .field-error) {
+    grid-column: 1 / -1;
+  }
+  .cs .field:has(> .cs-lang) > .field-hint {
+    grid-column: 2;
+    grid-row: 2;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+
+  /* The fields: rows of one list under even rules, each closed to a line until it is opened. */
   .cs-fields {
     list-style: none;
     margin: 0;
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
   }
   .cs-field {
     min-width: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
-    background: var(--raised);
-    box-shadow: var(--shadow-sm);
+    border-top: 1px solid var(--border);
   }
-  /* The first card, brought into view by focus, brings the column head above it into view too. */
+  .cs-field:last-child {
+    border-bottom: 1px solid var(--border);
+  }
+  /* The first row, brought into view by focus, brings the column head above it into view too. */
   .cs-field:first-child {
     scroll-margin-top: 28px;
-  }
-  /* An open card stands a little apart from the closed lines around it. */
-  .cs-field[data-open]:not(:first-child) {
-    margin-top: 4px;
-  }
-  .cs-field[data-open]:not(:last-child) {
-    margin-bottom: 4px;
   }
   .cs-field-head {
     display: flex;
     align-items: center;
     gap: 4px;
     min-width: 0;
-    padding-block: 4px;
-    padding-inline: 4px 6px;
+    padding: 3px 0;
   }
   /* The fold is the whole line up to the move buttons, in columns that line up down the list and under the list's
      head: chevron, name (the most room), kind with what it is set to, then the name layouts read it by. */
   .cs-fields-head,
   .cs-field-toggle {
-    grid-template-columns: 14px minmax(0, 1.35fr) minmax(0, 1.25fr) minmax(0, 0.6fr);
+    grid-template-columns: 14px minmax(0, 1.25fr) minmax(0, 1.55fr) minmax(0, 0.55fr);
     column-gap: 10px;
   }
-  /* The head's columns start where the rows' do: past each card's edge, head padding and the fold's own padding, and
-     short of the two move buttons. */
+  /* The head's columns start where the rows' do: past the fold's own padding, and short of the two move buttons. */
   .cs-fields-head {
     display: grid;
-    margin-bottom: -4px;
-    padding-block: 0;
-    padding-inline: calc(1px + 4px + 6px) calc(1px + 6px + 4px + 50px + 8px);
+    margin-bottom: -10px;
+    padding-block: 0 0;
+    padding-inline: 6px calc(8px + 4px + 50px);
     font-size: 12px;
     font-weight: 500;
     color: var(--text-2);
@@ -161,8 +222,8 @@
     flex: 1;
     align-items: center;
     min-width: 0;
-    min-height: 32px;
-    padding-block: 6px;
+    min-height: 34px;
+    padding-block: 6px 6px;
     padding-inline: 6px 8px;
     border: 0;
     border-radius: var(--r-sm);
@@ -175,6 +236,9 @@
   .cs-field-toggle:hover {
     background: var(--hover);
   }
+  .cs-field-toggle:focus-visible {
+    outline-offset: -2px;
+  }
   /* A long name takes a second line rather than losing its end; past two, it ends in an ellipsis. */
   .cs-field-title {
     display: -webkit-box;
@@ -185,6 +249,7 @@
     line-height: 18px;
     font-weight: 600;
     overflow-wrap: anywhere;
+    text-wrap: pretty;
   }
   .cs-field-kind {
     display: flex;
@@ -195,19 +260,39 @@
   .cs-field-kind > .badge {
     flex: none;
   }
+  /* What the kind is set to: a long default or collection name takes a second line rather than losing its end. */
   .cs-field-sum {
+    display: -webkit-box;
+    overflow-wrap: anywhere;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
     font-size: 12px;
-    color: var(--text-3);
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  /* New, On cards: never cut off by the summary, and kept while the row is open. */
+  .cs-field-flags {
+    flex: none;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  /* After a refused Save, a folded row's problem, beside its kind. */
+  .cs-field-problem {
+    flex: none;
+    white-space: nowrap;
+  }
+  .cs-field-sum + .cs-field-flags {
+    margin-left: 8px;
   }
   /* A long layout name wraps in its column rather than losing its end: it is what a layout is written against. */
   .cs-field-key {
     min-width: 0;
     font-size: 12px;
-    color: var(--text-3);
+    color: var(--text-2);
     overflow-wrap: anywhere;
   }
   .cs-field-key code {
@@ -215,22 +300,22 @@
     font-size: 11.5px;
     color: var(--text-2);
   }
-  /* Open, the card's own settings say what the summary said. */
-  .cs-field[data-open] .cs-field-sum {
-    visibility: hidden;
+  /* A new field's name is the one Save will make from its label: quieter than a saved one's, as it is not settled. */
+  .cs-field-key.is-new code {
+    color: var(--text-3);
   }
   .cs-field-tools {
     display: inline-flex;
     flex: none;
     gap: 2px;
   }
+  /* Open, the settings sit under the row's line, indented to its label (past the fold's padding, chevron and gap). */
   .cs-field-body {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 14px;
     min-width: 0;
-    padding: 12px 14px;
-    border-top: 1px solid var(--border);
+    padding: 6px 8px 16px 30px;
   }
   .cs-field-settings {
     display: flex;
@@ -239,7 +324,7 @@
     min-width: 0;
   }
   /* Four columns: label and hint take two each on the first row; what the kind takes (its kind while new, smallest,
-     largest) one each on the row under them, and the collection a reference names two. */
+     largest) on the row under them, and the collection a reference names two. */
   .cs-field-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -251,21 +336,33 @@
     grid-column: span 2;
     min-width: 0;
   }
-  /* The foot: whether the field is on the index cards at the left, when it can be, and Remove at the right, in the
-     same place in every card. */
+  .cs-field-settings .field-hint code {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text);
+  }
+  /* The foot: whether the field is on the index cards, when it can be, and what a saved field keeps at the left; Remove
+     at the right, in the same place in every row. */
+  /* Remove's words sit on the line of the words beside it, and its edge on the inputs' edge above (a quiet button's
+     padding hangs past it, as Add's does at the start). */
   .cs-field-foot {
     display: flex;
-    align-items: center;
+    align-items: last baseline;
     gap: 12px;
-    margin-block: -2px -4px;
-    margin-inline: 0 -4px;
+    margin-inline-end: -8px;
+  }
+  .cs-field-foot-start {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
   }
   .cs-field-foot > .cs-remove {
+    flex: none;
     margin-inline-start: auto;
   }
   .cs-check-why {
-    margin-inline-start: -4px;
-    color: var(--text-3);
+    color: var(--text-2);
   }
   /* A neutral hover keeps the red label above 4.5:1, as the property editor's Remove does. */
   .cs-remove:hover:not(:disabled) {
@@ -275,18 +372,64 @@
     margin: 0;
     font-size: 12px;
   }
+  /* The facts on the index cards, chosen right under the switch that turns the choice on. */
+  .cs-card-facts {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    margin: -6px 0 0;
+    padding: 0;
+    border: 0;
+  }
+  .cs-card-facts > legend {
+    float: left;
+    width: 100%;
+    padding: 0;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  .cs-card-facts > legend + * {
+    clear: both;
+  }
+  .cs-card-count {
+    margin-left: 6px;
+    font-weight: 400;
+    color: var(--text-2);
+  }
+  .cs-card-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 20px;
+  }
+  /* What the entries offer, for the whole collection: a part of the card of its own, under a rule after the facts. */
+  .cs-offers {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+  .cs-ref-several {
+    margin-top: 8px;
+  }
   .cs-fact {
     margin: 0;
     font-size: 12px;
     color: var(--text-2);
   }
+  /* A box and its words, which wrap under themselves (with any reason after them), the box on their first line. */
   .cs-check {
     display: inline-flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 8px;
     align-self: flex-start;
-    min-height: 24px;
+    min-width: 0;
+    padding: 3px 0;
     font-size: 12px;
+    line-height: 18px;
     color: var(--text);
   }
   .cs-check:has(input:disabled) {
@@ -314,9 +457,12 @@
   .cs-option-cols > :nth-child(2) {
     text-align: center;
   }
+  /* The cell under Default is the radio's label, so a click anywhere in it chooses that option. */
   .cs-option-default {
     display: flex;
+    align-items: center;
     justify-content: center;
+    min-height: 30px;
   }
   /* An Add inside a field is a quiet line whose glyph starts at the edge of the inputs above it. */
   .cs-add-inline {
@@ -324,17 +470,23 @@
     margin-inline-start: -12px;
   }
 
-  /* A list field's rows (ListCells): what a row is called, then each field a row fills in, as rows under hairlines
-     inside the field's card (not cards of their own), the label as wide as the field's label above. */
+  /* A list field's rows (ListCells): what a row is called, then each field a row fills in, as rows under rules inside
+     the field's settings (not cards of their own), the label as wide as the field's label above. */
   .cs-list {
     display: flex;
     flex-direction: column;
     gap: 10px;
     min-width: 0;
   }
+  .cs-cells-title {
+    margin: 4px 0 -4px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--text);
+  }
   .cs-cells-head {
-    margin: 4px 0 -6px;
-    padding-bottom: 6px;
+    margin-bottom: -6px;
     font-size: 12px;
     font-weight: 500;
     color: var(--text-2);
@@ -354,8 +506,9 @@
     padding: 10px 0;
     border-top: 1px solid var(--border);
   }
+  /* The last row closes the table with a rule, as the fields' list does, so what follows reads as under the table. */
   .cs-cell:last-child {
-    padding-bottom: 2px;
+    border-bottom: 1px solid var(--border);
   }
   .cs-cell-head {
     display: grid;
@@ -368,7 +521,7 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-    height: 30px;
+    min-height: 30px;
   }
   /* Remove stands apart from the move buttons, so a slip on Move down does not take the field away. */
   .cs-cell-tools {
@@ -382,7 +535,14 @@
     margin-inline-start: 12px;
   }
 
-  /* The groupings: one row each, its name as wide as a field's label, then its remove button. */
+  /* The groupings: one row each, its name as wide as a field's label, then its remove button, under a column head that
+     names what each row's field holds. */
+  .cs-groups-head {
+    margin-bottom: -8px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
   .cs-groups {
     list-style: none;
     margin: 0;

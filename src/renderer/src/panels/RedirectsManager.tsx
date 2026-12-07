@@ -601,7 +601,8 @@ export function RedirectsFields({
           : `The site has nothing at ${leftOutKey} yet, so the website will leave this redirect out until something is there.`
       );
   }, [leftOutKey]);
-  const label = (title: string, route: string, draftOnly: boolean) => `${title} (${route})${draftOnly ? ' · draft' : ''}`;
+  // A draft says so first, so a narrow picker that clips the label never hides it.
+  const label = (title: string, route: string, draftOnly: boolean) => `${draftOnly ? 'Draft: ' : ''}${title} (${route})`;
   const form = draft && (
     <form
       className={`so-redirect-form${draft.from === null ? ' is-new' : ''}`}
@@ -972,9 +973,6 @@ export function RedirectsFields({
               >
                 {sought.has ? `Show the redirect from ${sought.has.from}` : `Add a redirect from ${sought.path}`}
               </button>
-              <span className="so-redirects-sep" aria-hidden="true">
-                ·
-              </span>
             </>
           )}
           <button type="button" className="link-btn" onClick={showAll}>
@@ -1063,18 +1061,23 @@ export function RedirectsFields({
                       </span>
                     </span>
                   </div>
+                  {/* Whether it ships leads: an author scanning for what is held back never reads past who added it. */}
+                  {(where.draft || waiting.has(r.from)) && (
+                    <div className="so-redirect-meta so-redirect-held">
+                      {where.draft
+                        ? 'Not exported while the page it leads to is a draft'
+                        : redirectTargetKey(waiting.get(r.from)!) === RSS_HREF
+                          ? 'Not exported until the website has its feed (a public URL and a published post in its feed)'
+                          : `Not exported until a post is published in ${waiting.get(r.from)}`}
+                    </div>
+                  )}
                   <div className="so-redirect-meta">
                     {r.custom ? 'Added by you' : 'Recorded when it moved'}
                     {/* Temporary is the exception, so it is the one marked: in words, never in colour alone. */}
-                    {r.temporary || throughTemporary ? ' ' : ' · '}
-                    {r.temporary || throughTemporary ? <span className="badge">Temporary (302)</span> : 'Permanent (301)'}
+                    {r.temporary || throughTemporary ? <span className="sr-only">,</span> : ', '}
+                    {r.temporary || throughTemporary ? ' ' : ''}
+                    {r.temporary || throughTemporary ? <span className="badge">Temporary (302)</span> : 'permanent (301)'}
                     {throughTemporary ? ' through a temporary one' : ''}
-                    {where.draft ? ' · to a draft, not exported yet' : ''}
-                    {waiting.has(r.from)
-                      ? redirectTargetKey(waiting.get(r.from)!) === RSS_HREF
-                        ? ' · not exported until the website has its feed (a public URL and a published post in its feed)'
-                        : ` · not exported until a post is published in ${waiting.get(r.from)}`
-                      : ''}
                   </div>
                   {heir && <div className="so-redirect-meta">Draft “{heir.title}” takes it over once published</div>}
                 </div>

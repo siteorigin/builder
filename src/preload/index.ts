@@ -48,7 +48,8 @@ const ALLOWED_EVENTS = new Set([
   'project-check:update',
   'ai:event',
   'appearance',
-  'inspect:request',
+  'dictation:models',
+  'dictation:event',
   'component-preview:request',
   'component-preview:cancel',
   'preview-control:request',
@@ -123,10 +124,12 @@ const api: BuilderApi = {
     removeRecent: invoke('projects:removeRecent'),
     pinRecent: invoke('projects:pinRecent'),
     create: opening('projects:create'),
+    checkCreateDestination: invoke('projects:checkCreateDestination'),
     cancelCreate: invoke('projects:cancelCreate'),
     websiteTools: invoke('projects:websiteTools'),
     open: opening('projects:open'),
     chooseWordPress: invoke('projects:chooseWordPress'),
+    chooseWebsiteFolder: invoke('projects:chooseWebsiteFolder'),
     keptPicture: invoke('projects:keptPicture'),
     recentPicture: invoke('projects:recentPicture'),
     cancelOpen: invoke('projects:cancelOpen'),
@@ -197,6 +200,7 @@ const api: BuilderApi = {
     webCopyPlan: invoke('project:webCopyPlan'),
     makeWebCopy: invoke('project:makeWebCopy'),
     editImage: invoke('project:editImage'),
+    convertImage: invoke('project:convertImage'),
     locateEditSource: invoke('project:locateEditSource'),
     photoMetadata: invoke('project:photoMetadata'),
     locateAsset: invoke('project:locateAsset'),
@@ -219,6 +223,33 @@ const api: BuilderApi = {
     shopifyStatus: invoke('project:shopifyStatus'),
     shopifyTest: invoke('project:shopifyTest'),
     shopifyCancel: invoke('project:shopifyCancel'),
+    mediaHosts: invoke('project:mediaHosts'),
+    mediaHostDiscover: invoke('project:mediaHostDiscover'),
+    mediaHostCancel: invoke('project:mediaHostCancel'),
+    mediaHostSave: invoke('project:mediaHostSave'),
+    mediaHostRemove: invoke('project:mediaHostRemove'),
+    mediaHostList: invoke('project:mediaHostList'),
+    mediaHostCreateFolder: invoke('project:mediaHostCreateFolder'),
+    // Files to send off this computer are only ever ones the author dropped or chose: a page names File objects, whose
+    // paths are read here, and never writes a path itself (#4643). Without files, the main process asks with a chooser.
+    mediaHostUpload: (request: { id: string; folder: string; files?: File[] }, opening: string) =>
+      ipcRenderer.invoke(
+        'project:mediaHostUpload',
+        {
+          id: request?.id,
+          folder: request?.folder,
+          ...(request?.files ? { paths: Array.from(request.files, (f) => webUtils.getPathForFile(f)) } : {})
+        },
+        opening
+      ),
+    mediaHostReplace: (request: { id: string; key: string; file?: File }, opening: string) =>
+      ipcRenderer.invoke(
+        'project:mediaHostReplace',
+        { id: request?.id, key: request?.key, ...(request?.file ? { path: webUtils.getPathForFile(request.file) } : {}) },
+        opening
+      ),
+    mediaHostRename: invoke('project:mediaHostRename'),
+    mediaHostDelete: invoke('project:mediaHostDelete'),
     shopifySave: invoke('project:shopifySave'),
     shopifyDisconnect: invoke('project:shopifyDisconnect'),
     shopifyInstallEndpoints: invoke('project:shopifyInstallEndpoints'),
@@ -230,6 +261,7 @@ const api: BuilderApi = {
     reclaimStorage: invoke('project:reclaimStorage'),
     saveVersion: invoke('project:saveVersion'),
     reviewVersion: invoke('project:reviewVersion'),
+    prepareSavedVersionPage: invoke('project:prepareSavedVersionPage'),
     restoreVersion: invoke('project:restoreVersion'),
     renameVersion: invoke('project:renameVersion'),
     pinVersion: invoke('project:pinVersion'),
@@ -293,6 +325,10 @@ const api: BuilderApi = {
     repairDependencies: invoke('project:repairDependencies'),
     packages: invoke('project:packages'),
     changePackage: invoke('project:changePackage'),
+    setPackageRegistryConsent: invoke('project:setPackageRegistryConsent'),
+    searchPackages: invoke('project:searchPackages'),
+    packageDetails: invoke('project:packageDetails'),
+    cancelPackageLookups: invoke('project:cancelPackageLookups'),
     readSource: invoke('project:readSource'),
     generatedSource: invoke('project:generatedSource'),
     restoreGenerated: invoke('project:restoreGenerated'),
@@ -324,7 +360,8 @@ const api: BuilderApi = {
     runCheck: invoke('project:runCheck'),
     stopCheck: invoke('project:stopCheck'),
     checks: invoke('project:checks'),
-    previewLog: invoke('project:previewLog')
+    previewLog: invoke('project:previewLog'),
+    codeIntel: invoke('project:codeIntel')
   } as BuilderApi['project'],
   ai: {
     providers: invoke('ai:providers'),
@@ -342,6 +379,8 @@ const api: BuilderApi = {
     clearHistory: invoke('ai:clearHistory'),
     send: invoke('ai:send'),
     chooseTextFiles: invoke('ai:chooseTextFiles'),
+    captureScreenshot: invoke('ai:captureScreenshot'),
+    screenshot: invoke('ai:screenshot'),
     saveGeneratedFile: invoke('ai:saveGeneratedFile'),
     stop: invoke('ai:stop'),
     answer: invoke('ai:answer'),
@@ -370,9 +409,23 @@ const api: BuilderApi = {
     setGuestNotes: invoke('live:setGuestNotes'),
     extend: invoke('live:extend'),
     presence: invoke('live:presence'),
+    cursor: invoke('live:cursor'),
     setAi: invoke('live:setAi'),
     state: invoke('live:state')
   } as BuilderApi['live'],
+  dictation: {
+    status: invoke('dictation:status'),
+    download: invoke('dictation:download'),
+    pause: invoke('dictation:pause'),
+    remove: invoke('dictation:remove'),
+    revealFolder: invoke('dictation:revealFolder'),
+    openMicrophoneSettings: invoke('dictation:openMicrophoneSettings'),
+    check: invoke('dictation:check'),
+    start: invoke('dictation:start'),
+    // Sent, not asked: a batch of audio every eighth of a second.
+    audio: (session: number, samples: Float32Array) => ipcRenderer.send('dictation:audio', session, samples),
+    stop: invoke('dictation:stop')
+  } as BuilderApi['dictation'],
   remote: {
     join: opening('remote:join'),
     leave: invoke('remote:leave'),
@@ -380,6 +433,7 @@ const api: BuilderApi = {
     snapshot: invoke('remote:snapshot'),
     apply: invoke('remote:apply'),
     presence: invoke('remote:presence'),
+    cursor: invoke('remote:cursor'),
     ai: invoke('remote:ai'),
     aiSend: invoke('remote:aiSend'),
     aiStop: invoke('remote:aiStop'),
@@ -395,10 +449,10 @@ const api: BuilderApi = {
     ipcRenderer.on(channel, listener);
     return () => ipcRenderer.removeListener(channel, listener);
   }) as BuilderApi['on'],
-  inspectResult: (requestId, report) => ipcRenderer.send('inspect:result', requestId, report),
   componentPreviewResult: (requestId, results) => ipcRenderer.send('component-preview:result', requestId, results),
   previewControlResult: (requestId, result) => ipcRenderer.send('preview-control:result', requestId, result),
   setPreviewReducedMotion: (on) => ipcRenderer.invoke('preview:setReducedMotion', on),
+  setPreviewScheme: (scheme) => ipcRenderer.send('preview:scheme', scheme),
   trace: (area, message) => ipcRenderer.send('app:trace', area, message),
   menuReady: () => ipcRenderer.send('menu:ready'),
   menuReceived: (id) => ipcRenderer.send('menu:received', id),

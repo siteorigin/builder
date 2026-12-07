@@ -13,6 +13,7 @@ import { axesOf } from '@shared/variants';
 import { offeredThemes } from './theme-content';
 import type { InsertSpec } from '@shared/insert-search';
 import type { InsertAt, InsertRole } from '@shared/insert-at';
+import { listOf } from './list-of';
 
 /** The theme's blocks: compact components for a column, a grid cell or a slot, offered beside the column layouts. */
 export const BLOCKS = 'Blocks';
@@ -141,7 +142,7 @@ function componentItems(
   const shipped: ThemeComponentItem = {
     ...base,
     hay: `${base.hay} theme default ${named.join(' ')}`.toLowerCase().trim(),
-    ...(named.length ? { defaults: named.join(' · ') } : {})
+    ...(named.length ? { defaults: listOf(named) } : {})
   };
   return [shipped, ...options];
 }

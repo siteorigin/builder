@@ -40,7 +40,7 @@ const FACT_FIELDS: Record<TextFact, { label: string; hint?: string; wrap?: boole
   address: { label: 'Address', hint: 'Street, town and postcode, as one line.', wrap: true }
 };
 
-/** What each needed fact is called in the line saying what is still missing ("Not included yet · add the price"). */
+/** What each needed fact is called in the line saying what is still missing ("Not included yet: add the price"). */
 const NEEDS: Partial<Record<StructuredFact | 'type', string>> = {
   serviceType: 'the service type',
   price: 'the price',
@@ -184,8 +184,8 @@ export function structuredSummary(page: PageDoc): string {
   const raw: unknown = page.seo && typeof page.seo === 'object' ? page.seo.structuredData : undefined;
   const { type, issues, ready } = inspectPageStructuredData(raw);
   if (!ready && type === 'WebPage') return 'Needs a type';
-  if (!ready && needs(isRecord(raw) ? raw : {}, issues).add.length) return `${PAGE_STRUCTURED_TYPE_LABELS[type]} · incomplete`;
-  return `${PAGE_STRUCTURED_TYPE_LABELS[type]}${issues.length ? ' · check details' : ''}`;
+  if (!ready && needs(isRecord(raw) ? raw : {}, issues).add.length) return `${PAGE_STRUCTURED_TYPE_LABELS[type]} (details missing)`;
+  return `${PAGE_STRUCTURED_TYPE_LABELS[type]}${issues.length ? ' (check details)' : ''}`;
 }
 
 /** Whether a page is still in the project as the type a fact belongs to: text kept for the fact goes with either. */
@@ -695,7 +695,7 @@ export function StructuredDataFields({ page, upd }: { page: PageDoc; upd: Upd })
   // A draft is left out of the export altogether, so nothing it says reaches search engines yet either.
   const draft = useStore((s) => !!s.snapshot && isDraftPage(s.snapshot.state, page));
   const held = draft
-    ? 'Draft · left out of the export'
+    ? 'Left out of the export while a draft'
     : noAddress
       ? 'Needs the site’s public URL'
       : page.seo?.noindex
@@ -785,7 +785,7 @@ export function StructuredDataFields({ page, upd }: { page: PageDoc; upd: Upd })
       <span className="sd-status" data-structured-ready data-structured-held>
         <CircleDashed aria-hidden="true" />
         <span>
-          {held} · {details} ready
+          {held}. {details.charAt(0).toUpperCase() + details.slice(1)} ready
         </span>
       </span>
     ) : found.ready && left.length ? (
@@ -793,7 +793,7 @@ export function StructuredDataFields({ page, upd }: { page: PageDoc; upd: Upd })
       <span className="sd-status" data-structured-ready data-structured-partial>
         <CircleDashed aria-hidden="true" />
         <span>
-          {details.charAt(0).toUpperCase() + details.slice(1)} included · {left.length} to correct below
+          {details.charAt(0).toUpperCase() + details.slice(1)} included, {left.length} to correct below
         </span>
       </span>
     ) : found.ready ? (
@@ -805,7 +805,7 @@ export function StructuredDataFields({ page, upd }: { page: PageDoc; upd: Upd })
       <span className="sd-status" data-structured-missing>
         <CircleDashed aria-hidden="true" />
         <span>
-          Not included yet ·{' '}
+          Not included yet:{' '}
           {add.length === 1 && !fix.length
             ? `add ${NEEDS[add[0].field] ?? add[0].message}`
             : need

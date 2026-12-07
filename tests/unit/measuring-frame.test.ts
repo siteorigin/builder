@@ -7,7 +7,7 @@
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { describe, expect, it } from 'vitest';
-import { MEASURING_SESSION_PREFIX, measuringFrameStyle } from '../../src/renderer/src/lib/measuring-frame';
+import { MEASURING_SESSION_PREFIX, measuringFrameStyle } from '../../src/shared/measuring-frame';
 import { bridge } from './bridge-script';
 
 const browserInstalled = existsSync(chromium.executablePath());

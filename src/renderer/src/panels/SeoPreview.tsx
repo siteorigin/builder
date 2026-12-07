@@ -125,15 +125,40 @@ function SiteIcon({ state }: { state: ProjectState }) {
  */
 /** The width of the margin left of the results page, where the marker for the site's own result sits. */
 const SERP_GUTTER = 76;
+/**
+ * Scaled further than this, a results page's words are too small to judge (a computer's page beside the settings in a
+ * laptop's window): the document's own result shows at its real size instead, wrapped to the room, with the same cuts.
+ */
+const SERP_COMPACT_BELOW = 0.7;
+/**
+ * Compact, the page is shorter, so the scroller around it can lose its scrollbar and the room grow by its width: it is
+ * drawn whole again only with room well past the threshold, or the two would take turns, every frame.
+ */
+const SERP_COMPACT_LEAVE = 0.78;
 
 /**
  * `mark` names the site's own result in the margin ("Your page"): a label level with its first line and a rule the
  * height of the result, so it reads as a note on that result rather than as a control.
  */
-function ScaledPage({ device, mark: markLabel, children }: { device: SerpDevice; mark: string; children: ReactNode }) {
+function ScaledPage({
+  device,
+  mark: markLabel,
+  caption,
+  children
+}: {
+  device: SerpDevice;
+  mark: string;
+  /** Said under the page, at its edges: what the sample is, and whether it is drawn compact. */
+  caption?: (compact: boolean) => ReactNode;
+  /** The page, whole or compact: compact, only what reads at its real size in the room there is. */
+  children: (compact: boolean) => ReactNode;
+}) {
   const fit = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ room: 0, height: 0, mark: null as { top: number; height: number } | null });
+  const [size, setSize] = useState({ room: 0, height: 0, mark: null as { top: number; height: number } | null, compact: false });
+  // The measure below is made once: the device it measures for is read as it runs.
+  const deviceNow = useRef(device);
+  deviceNow.current = device;
   const measure = useRef(() => {
     // To the fraction of a pixel (a rounded room or height would clip the page's edge), and the height as laid out,
     // before any scaling.
@@ -143,18 +168,23 @@ function ScaledPage({ device, mark: markLabel, children }: { device: SerpDevice;
     // Hidden, there is nothing to measure: what was measured last stands until it shows again.
     if (!room || !height) return;
     // A title line the browser sets wider than it was measured (a script the width table only estimates) is narrowed
-    // to its column, so it keeps the line break and the "…" it was measured with.
+    // to its column, so it keeps the line break and the "…" it was measured with. Compact, the lines wrap instead.
+    const compact = fit.current?.dataset.compact === 'true';
     for (const line of page.current!.querySelectorAll<HTMLElement>('.serp-title-text')) {
       const column = line.parentElement!.clientWidth;
-      line.style.transform = line.offsetWidth > column ? `scaleX(${column / line.offsetWidth})` : '';
+      line.style.transform = !compact && line.offsetWidth > column ? `scaleX(${column / line.offsetWidth})` : '';
     }
     // The site's own result, as drawn (scaled) from the top of the page: the marker sits level with it.
     const own = page.current!.querySelector('[data-serp-own]')?.getBoundingClientRect();
     const box = page.current!.getBoundingClientRect();
     const mark = own ? { top: Math.round((own.top - box.top) * 100) / 100, height: Math.round(own.height * 100) / 100 } : null;
-    setSize((s) =>
-      s.room === room && s.height === height && s.mark?.top === mark?.top && s.mark?.height === mark?.height ? s : { room, height, mark }
-    );
+    setSize((s) => {
+      const scale = serpScale(room, deviceNow.current);
+      const compact = s.compact ? scale < SERP_COMPACT_LEAVE : scale < SERP_COMPACT_BELOW;
+      return s.room === room && s.height === height && s.mark?.top === mark?.top && s.mark?.height === mark?.height && s.compact === compact
+        ? s
+        : { room, height, mark, compact };
+    });
   }).current;
   // After every change to what shows, before it is painted.
   useLayoutEffect(measure);
@@ -167,8 +197,9 @@ function ScaledPage({ device, mark: markLabel, children }: { device: SerpDevice;
   }, [measure]);
   const width = serpPageWidth(device);
   const scale = serpScale(size.room, device);
+  const { compact } = size;
   return (
-    <div className="serp-fit" ref={fit}>
+    <div className="serp-fit" ref={fit} data-compact={compact}>
       <div className="serp-row">
         <span className="serp-mark" aria-hidden="true">
           {size.mark && (
@@ -179,16 +210,21 @@ function ScaledPage({ device, mark: markLabel, children }: { device: SerpDevice;
           )}
         </span>
         {/* A results page reads left to right, and is scaled from its top left: its slot places it the same way (#4564). */}
-        <div className="serp-slot" dir="ltr" style={{ width: width * scale, height: size.height ? size.height * scale : undefined }}>
+        <div
+          className="serp-slot"
+          dir="ltr"
+          style={compact ? { width: size.room } : { width: width * scale, height: size.height ? size.height * scale : undefined }}
+        >
           <div
             className="serp-scaled"
             ref={page}
-            style={{ width, transform: scale < 1 ? `scale(${scale})` : undefined }}
-            data-scale={scale}
+            style={compact ? { width: size.room } : { width, transform: scale < 1 ? `scale(${scale})` : undefined }}
+            data-scale={compact ? 1 : scale}
           >
-            {children}
+            {children(compact)}
           </div>
         </div>
+        {caption && <p className="field-hint serp-note">{caption(compact)}</p>}
       </div>
     </div>
   );
@@ -233,17 +269,19 @@ function Filler({ result, device }: { result: FillerResult; device: SerpDevice }
  * The document on a sample results page, a computer's or a phone's, among placeholder results. The page has its own
  * light and dark colours, whatever the editor looks like.
  */
-function SearchResults({ state, doc, kind }: { state: ProjectState; doc: DocumentPreview; kind: string }) {
+function SearchResults({ state, doc, kind, stateSaid }: { state: ProjectState; doc: DocumentPreview; kind: string; stateSaid: boolean }) {
   const { address } = doc;
   // Said over the results page itself, which stays in sight while the settings scroll: a hidden page or a draft only
-  // shows how it would look.
-  const unlisted = doc.meta.draft
-    ? `A draft isn’t in search results. This is how it would show once it’s published.`
-    : doc.meta.noindex
-      ? `Hidden from search engines. This is how it would show if they listed it.`
-      : siteNoindex(state.site)
-        ? `Site visibility hides the whole site from search engines. This is how it would show if they listed it.`
-        : null;
+  // shows how it would look. Not where the view says so over the previews already (a page's or a post's status card).
+  const unlisted = stateSaid
+    ? null
+    : doc.meta.draft
+      ? `A draft isn’t in search results. This is how it would show once it’s published.`
+      : doc.meta.noindex
+        ? `Hidden from search engines. This is how it would show if they listed it.`
+        : siteNoindex(state.site)
+          ? `Site visibility hides the whole site from search engines. This is how it would show if they listed it.`
+          : null;
   const { device, dark } = useStore((s) => s.serpView);
   const darkId = useId();
   const r = doc.serp[device];
@@ -269,9 +307,6 @@ function SearchResults({ state, doc, kind }: { state: ProjectState; doc: Documen
           <Switch id={darkId} checked={dark} onChange={(v) => setSerpView({ dark: v })} labelledBy={`${darkId}-l`} />
         </span>
       </div>
-      <p className="field-hint serp-note">
-        Your {kind} among sample results. Search engines may shorten your title and description, or choose other words.
-      </p>
       {unlisted && (
         <p className="seo-note seo-preview-state">
           <EyeOff aria-hidden="true" />
@@ -279,50 +314,58 @@ function SearchResults({ state, doc, kind }: { state: ProjectState; doc: Documen
         </p>
       )}
       <div role="group" aria-label={device === 'desktop' ? 'Search result on a computer' : 'Search result on a phone'}>
-        <ScaledPage device={device} mark={`Your ${kind}`}>
-          <div
-            className={`serp-page serp-page-${device}`}
-            data-serp-theme={dark ? 'dark' : 'light'}
-            style={
-              {
-                '--serp-margin': `${SERP_MARGIN}px`,
-                '--serp-bezel': `${PHONE_BEZEL}px`,
-                '--serp-title-size': `${SERP_LAYOUT.titleFont}px`,
-                '--serp-desc-size': `${SERP_LAYOUT.descriptionFont}px`
-              } as CSSProperties
-            }
-          >
-            <div className="serp-search" aria-hidden="true">
-              <Search />
-              <span>{SAMPLE_QUERY}</span>
-            </div>
-            <Filler result={first} device={device} />
-            <div className={`serp-result serp serp-${device}`} data-device={device} data-serp-own="">
-              <span className="sr-only">Your {kind}’s result</span>
-              <ResultSite
-                icon={<SiteIcon state={state} />}
-                name={doc.siteName || address.host || 'Your site'}
-                url={resultUrl([address.host ?? 'No public URL', ...address.trail], device)}
-              />
-              {/* The document's own words read in its language and direction, so a right-to-left "…" falls at their end. */}
-              <div className={`serp-title${r.title.text ? '' : ' none'}`} {...(r.title.text ? own : {})}>
-                {r.title.lines.length
-                  ? r.title.lines.map((line, i) => (
-                      <span key={i} className="serp-title-line">
-                        <span className="serp-title-text">{line}</span>
-                      </span>
-                    ))
-                  : 'No title: results show the address instead.'}
+        <ScaledPage
+          device={device}
+          mark={`Your ${kind}`}
+          caption={(compact) =>
+            compact
+              ? `Your ${kind}’s result, narrowed to fit beside the settings: its words are cut where ${device === 'desktop' ? 'a computer' : 'a phone'} cuts them, but its lines wrap sooner. Search engines may shorten your title and description, or choose other words.`
+              : `Your ${kind} among sample results. Search engines may shorten your title and description, or choose other words.`
+          }
+        >
+          {(compact) => (
+            <div
+              className={`serp-page serp-page-${device}`}
+              data-serp-theme={dark ? 'dark' : 'light'}
+              style={
+                {
+                  '--serp-margin': `${SERP_MARGIN}px`,
+                  '--serp-bezel': `${PHONE_BEZEL}px`,
+                  '--serp-title-size': `${SERP_LAYOUT.titleFont}px`,
+                  '--serp-desc-size': `${SERP_LAYOUT.descriptionFont}px`
+                } as CSSProperties
+              }
+            >
+              <div className="serp-search" aria-hidden="true">
+                <Search />
+                <span>{SAMPLE_QUERY}</span>
               </div>
-              <div className={`serp-desc${r.description.text ? '' : ' none'}`} {...(r.description.text ? own : {})}>
-                {doc.date && <span className="serp-date">{doc.date}</span>}
-                {r.description.text || 'No description: search engines pick words from the page.'}
+              {!compact && <Filler result={first} device={device} />}
+              <div className={`serp-result serp serp-${device}`} data-device={device} data-serp-own="">
+                <span className="sr-only">Your {kind}’s result</span>
+                <ResultSite
+                  icon={<SiteIcon state={state} />}
+                  name={doc.siteName || address.host || 'Your site'}
+                  url={resultUrl([address.host ?? 'No public URL', ...address.trail], device)}
+                />
+                {/* The document's own words read in its language and direction, so a right-to-left "…" falls at their end. */}
+                <div className={`serp-title${r.title.text ? '' : ' none'}`} {...(r.title.text ? own : {})}>
+                  {r.title.lines.length
+                    ? r.title.lines.map((line, i) => (
+                        <span key={i} className="serp-title-line">
+                          <span className="serp-title-text">{line}</span>
+                        </span>
+                      ))
+                    : 'No title: results show the address instead.'}
+                </div>
+                <div className={`serp-desc${r.description.text ? '' : ' none'}`} {...(r.description.text ? own : {})}>
+                  {doc.date && <span className="serp-date">{doc.date}</span>}
+                  {r.description.text || 'No description: search engines pick words from the page.'}
+                </div>
               </div>
+              {!compact && rest.map((f) => <Filler key={f.url} result={f} device={device} />)}
             </div>
-            {rest.map((f) => (
-              <Filler key={f.url} result={f} device={device} />
-            ))}
-          </div>
+          )}
         </ScaledPage>
       </div>
     </div>
@@ -592,7 +635,8 @@ export function SeoPreview({
   overlay,
   doc,
   shown = true,
-  onEditType
+  onEditType,
+  stateSaid = false
 }: {
   state: ProjectState;
   /** An archive has no structured data tab: its page's graph is the collection's, with nothing of its own to set. */
@@ -602,6 +646,8 @@ export function SeoPreview({
   shown?: boolean;
   /** A page's way from its structured data to the Page type field that sets it. */
   onEditType?: () => void;
+  /** The view says over the previews already why search engines don't list it, so the results page needn't. */
+  stateSaid?: boolean;
 }) {
   const key = seoSubjectKey(subject);
   const withData = subject.kind === 'archive' ? null : subject;
@@ -631,9 +677,27 @@ export function SeoPreview({
     }, wait);
     return () => clearTimeout(t);
   }, [showing, overlay, key]);
+  // Beside the settings the tab scrolls, and keeps its scrollbar's room whether the bar shows or not (SeoView.css),
+  // so the results page sized to it can't resize itself without end. That room, none for an overlay scrollbar, is
+  // measured here, and the tab drawn out by it, so what scrolls lines up with the tabs above.
+  const wide = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const root = wide.current;
+    const panel = root?.querySelector<HTMLElement>(':scope > [role="tabpanel"]:not([hidden])');
+    if (!root || !panel) return;
+    const measure = () => {
+      const s = getComputedStyle(panel);
+      const gutter = panel.offsetWidth - panel.clientWidth - parseFloat(s.borderLeftWidth) - parseFloat(s.borderRightWidth);
+      root.style.setProperty('--seo-gutter', `${Math.max(0, gutter)}px`);
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(panel);
+    return () => watch.disconnect();
+  }, [tab, !!doc]);
   if (!doc) return null;
   return (
-    <div className="seo-preview seo-preview-wide" data-seo-preview={key}>
+    <div className="seo-preview seo-preview-wide" data-seo-preview={key} ref={wide}>
       <Tabs<PreviewTab>
         value={tab}
         onChange={(v) => setChosen({ key, tab: v })}
@@ -643,7 +707,7 @@ export function SeoPreview({
           {
             value: 'search' as const,
             label: 'Search result',
-            panel: () => <SearchResults state={state} doc={doc} kind={resultNoun(state, subject)} />
+            panel: () => <SearchResults state={state} doc={doc} kind={resultNoun(state, subject)} stateSaid={stateSaid} />
           },
           { value: 'link' as const, label: 'Link preview', panel: () => <SharingPreview card={doc.card} /> },
           ...(withData

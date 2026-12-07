@@ -55,9 +55,9 @@ import {
   styleResets,
   useDevUrl
 } from './styling';
-import { SelectionActions, wrapMenu } from './selection-actions';
+import { SelectionActions, useVisibilityMenu, wrapMenu } from './selection-actions';
 import { focusName, revealContentField, selectAndFocus } from './reveal';
-import { DoneButton, EverywhereScope, PlacementRoleSection, styleLook } from './definition-parts';
+import { EverywhereScope, PlacementRoleSection, styleLook } from './definition-parts';
 import { ColumnLayout, PartsButton } from './scopes';
 import { DesignContentSection } from './design-content';
 import { NestedDesign, NestedInputs } from './nested-placement';
@@ -200,6 +200,7 @@ export function DefinitionNodeInspector({
   const designRef: ElementRef = { owner, instancePath: [], nodeId: node.id };
   const designPlan = isRoot ? null : planFor(designRef);
   const designWraps = wrapMenu(designPlan, false);
+  const visibility = useVisibilityMenu(state, designRef, !!designPlan?.several);
   const designItems: MenuItem[] = [
     ...(create
       ? [
@@ -230,7 +231,9 @@ export function DefinitionNodeInspector({
         ]
       : []),
     ...((create || repeat || slot) && designWraps.length ? [{ separator: true }] : []),
-    ...designWraps
+    ...designWraps,
+    // The helper leads with a separator; the first group here needs none.
+    ...(create || repeat || slot || designWraps.length ? visibility : visibility.slice(1))
   ];
   const title =
     partId && partId !== 'root'
@@ -334,8 +337,7 @@ export function DefinitionNodeInspector({
       </Tooltip>
       {repeated ? (
         <>
-          {' '}
-          <span className="insp-kind-pos">· every {itemWord ?? 'item'}</span>
+          , <span className="insp-kind-pos">every {itemWord ?? 'item'}</span>
         </>
       ) : null}
     </>
@@ -348,18 +350,15 @@ export function DefinitionNodeInspector({
         tone="definition"
         icon={isRoot ? <Component /> : elementKind(node).icon}
         actions={
-          <>
-            {designItems.length > 0 && (
-              <SelectionActions
-                title={title}
-                selection={create ?? designRef}
-                ask={false}
-                items={designItems}
-                group={several ? groupCount(designPlan!.group) : undefined}
-              />
-            )}
-            <DoneButton />
-          </>
+          designItems.length > 0 && (
+            <SelectionActions
+              title={title}
+              selection={create ?? designRef}
+              ask={false}
+              items={designItems}
+              group={several ? groupCount(designPlan!.group) : undefined}
+            />
+          )
         }
       >
         <EverywhereScope
@@ -472,9 +471,13 @@ export function DefinitionNodeInspector({
           title="Style"
           id="def-style"
           level={LEVEL}
-          scope={[look ? `${lookAxis!.label}: ${lookOption!.label}` : '', repeated ? `Every ${itemWord ?? 'item'}` : '', placements]
+          scope={[
+            look ? `${lookAxis!.label}: ${lookOption!.label}` : '',
+            repeated ? `${look ? 'every' : 'Every'} ${itemWord ?? 'item'}` : '',
+            placements
+          ]
             .filter(Boolean)
-            .join(' · ')}
+            .join(', ')}
         >
           <StyleTargetField
             def={def}
@@ -494,6 +497,7 @@ export function DefinitionNodeInspector({
                 </div>
               )}
               <StyleControls
+                spacingHints
                 key={`${look.axis}:${look.variant}`}
                 styles={lookOption!.styles?.[node.id]}
                 inherited={lookInherited}
@@ -542,6 +546,7 @@ export function DefinitionNodeInspector({
             </>
           ) : node.kind === 'instance' ? (
             <StyleControls
+              spacingHints
               styles={node.overrides?.root}
               inherited={
                 placedDef?.kind === 'managed' && placedDef.tree
@@ -585,6 +590,7 @@ export function DefinitionNodeInspector({
             />
           ) : (
             <StyleControls
+              spacingHints
               styles={changed}
               inherited={original}
               start={original ? undefined : node.startStyles}

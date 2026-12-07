@@ -40,10 +40,17 @@ const ENTRY = [
 const BRIDGE = `
   const answers = { 'dialogs.defaultProjectsFolder': '/Users/test/Sites', 'projects.websiteTools': 'local', 'app.info': { dev: false } };
   window.__previews = [];
+  // Where a project would go (#4562): each check asked, answered with window.__destination.
+  window.__checks = [];
   const picture = (file) => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><desc>' + file + '</desc><rect width="320" height="200" fill="#eeeeee"/><rect y="40" width="320" height="80" fill="#222222"/></svg>');
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
+      if (path === 'dialogs.chooseFolder') return Promise.resolve(window.__folder ?? null);
+      if (path === 'projects.checkCreateDestination') {
+        window.__checks.push(args);
+        return Promise.resolve(window.__destination ?? null);
+      }
       if (path === 'app.packPreview') {
         window.__previews.push(args[1]);
         if (window.__drawPreviews === 'hold') return new Promise(() => {});
@@ -188,6 +195,37 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
       return { bg: cs.backgroundColor, color: cs.color, font: cs.fontFamily, swatches: [...el.querySelectorAll('.theme-sample-swatches > i')].map((i) => getComputedStyle(i).backgroundColor) };
     })()`);
 
+  it('says where a project can’t go as its name is typed, before Create is pressed, and lets Create go once it can (#4562)', async () => {
+    await open();
+    const create = page.getByRole('button', { name: 'Create project' });
+    const taken = '/Users/test/Sites/riverside already exists and is not empty. Choose another name or folder.';
+    await page.evaluate(`window.__destination = { about: 'name', message: ${JSON.stringify(taken)} }`);
+    await page.locator('#new-project-name').fill('Riverside');
+    await expect.poll(() => page.locator('#new-project-error').textContent()).toBe(taken);
+    expect(await create.isDisabled()).toBe(true);
+    // Only the name and folder in the form now are checked: an earlier one's answer never shows for them.
+    expect(await page.evaluate(`window.__checks.at(-1).slice(0, 2)`)).toEqual(['Riverside', '/Users/test/Sites']);
+    // Focus stays where the author is typing.
+    expect(await page.evaluate(`document.activeElement.id`)).toBe('new-project-name');
+    // Emptied meanwhile, and the same folder chosen again: checked afresh, not cleared on the old answer.
+    const asked = await page.evaluate(`window.__checks.length`);
+    await page.evaluate(`window.__destination = null; window.__folder = '/Users/test/Sites'`);
+    await page.getByRole('button', { name: 'Choose…' }).click();
+    await expect.poll(() => page.evaluate(`window.__checks.length`)).toBeGreaterThan(asked as number);
+    await expect.poll(() => page.locator('#new-project-error').count()).toBe(0);
+    expect(await create.isDisabled()).toBe(false);
+    await page.locator('#new-project-name').fill('Riverside Bakery');
+    await expect.poll(() => page.evaluate(`window.__checks.at(-1)[0]`)).toBe('Riverside Bakery');
+    expect(await page.locator('#new-project-error').count()).toBe(0);
+    // A folder that can't take it is said as the folder's problem, and Create waits for another.
+    const denied =
+      'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your projects folder and try again.';
+    await page.evaluate(`window.__destination = { about: 'location', message: ${JSON.stringify(denied)} }`);
+    await page.locator('#new-project-name').fill('Riverside Bakers');
+    await expect.poll(() => page.locator('#new-project-error').textContent()).toBe(denied);
+    expect(await create.isDisabled()).toBe(true);
+  });
+
   it('shows every theme as a card with its whole name and what it comes with, in place of a list', async () => {
     await open();
     expect(await page.locator('select#new-project-theme').count()).toBe(0);
@@ -207,8 +245,8 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
     expect(fits).toBe(true);
     // What each comes with, read with its name.
     expect(await long.getAttribute('aria-describedby')).toBe('theme-harbor-meta');
-    expect(await meta('harbor')).toBe('1 site kit · No style variations');
-    expect(await meta('foundation')).toMatch(/^\d+ site kits · \d+ styles$/);
+    expect(await meta('harbor')).toBe('1 site kit, no style variations');
+    expect(await meta('foundation')).toMatch(/^\d+ site kits, \d+ styles$/);
     // A sample in each theme's own colours and display face.
     expect(await sample('foundation')).toEqual({
       bg: 'rgb(251, 250, 247)',

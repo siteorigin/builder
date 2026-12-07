@@ -658,6 +658,7 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'asset.replace': 'wider',
   'asset.relink': 'wider',
   'asset.edit': 'wider',
+  'asset.convert': 'wider',
   // Collections are the editor's only, for now: the session refuses them from an AI run.
   'collection.create': 'wider',
   'collection.update': 'wider',

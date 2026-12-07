@@ -5,16 +5,18 @@
  * same cache. Kept apart from the worker so it can be tested.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { join, posix, relative, sep } from 'node:path';
+import { existsSync, promises as fsp, readFileSync, realpathSync, statSync } from 'node:fs';
+import { extname, join, posix, relative, sep } from 'node:path';
 import { languageDirection } from '@shared/languages';
 import { HIDE_FRAME_SCROLLBAR_JS } from '@shared/preview-frame';
 import {
   ISOLATED_DIR,
   PREVIEW_COMPONENT_STYLES,
   PREVIEW_KEY,
+  PREVIEW_MEDIA_DIR,
   PREVIEW_META,
   PREVIEW_MODULE,
+  PREVIEW_PAGE_STYLES,
   PREVIEW_PROJECT_STYLES,
   PREVIEW_SITE_STYLES,
   PREVIEW_SURROUND,
@@ -25,7 +27,7 @@ import {
 } from '@shared/component-preview';
 // The bridge with every module it imports, as one script (scripts/browser-bundle.ts): the site's Vite serves it as is.
 import bridgeSource from './bridge.client.js?bundle';
-import { realFileInside } from './policy';
+import { RAW_TYPES, realFileInside } from './policy';
 import { isolatedPreviewPath, plainModuleId, projectSrcPath, wholeModuleId } from './paths';
 import { keepPageThroughAppTemplate, type TemplateServer } from './app-template';
 
@@ -102,7 +104,9 @@ export function previewEntry(
   surround?: PreviewSurround
 ): string {
   const site = (rel: string) => (own(rel) ? url(rel) : `/${rel}`);
-  const styles = [...PREVIEW_PROJECT_STYLES.map(site), url(PREVIEW_COMPONENT_STYLES), site(PREVIEW_SITE_STYLES)];
+  // The page styles only where the preview has its own (a saved version's page, #4062), as the site's layout loads them.
+  const page = own(PREVIEW_PAGE_STYLES) ? [url(PREVIEW_PAGE_STYLES)] : [];
+  const styles = [...PREVIEW_PROJECT_STYLES.map(site), url(PREVIEW_COMPONENT_STYLES), ...page, site(PREVIEW_SITE_STYLES)];
   const around = previewSurround(surround);
   // Each value is handed to the CSSOM, which leaves out one it cannot read: never written into a stylesheet. Each is set
   // as important: they are what the page computed, its own rules (Custom CSS's body background, an important main
@@ -143,8 +147,11 @@ try {
 	// preview did not get on the page then, as when the throw reached here.
 	await new Promise((resolve) => setTimeout(resolve));
 	const failed = document.querySelector('[data-so-render-error]');
-	if (failed) preview.error = (failed.getAttribute('data-so-render-error') || 'Something went wrong.').slice(0, 2000);
-	else preview.mounted = true;
+	if (failed) {
+		preview.error = (failed.getAttribute('data-so-render-error') || 'Something went wrong.').slice(0, 2000);
+		// The rest is on the page, the part that threw showing its note in its place.
+		preview.noted = true;
+	} else preview.mounted = true;
 } catch (e) {
 	preview.error = String((e && e.message) || e).slice(0, 2000);
 }
@@ -182,8 +189,8 @@ export function withRenderErrors(code: string): string {
 }
 
 type Middleware = (
-  req: { url?: string; method?: string },
-  res: { statusCode: number; setHeader(k: string, v: string): unknown; end(body?: string): unknown },
+  req: { url?: string; method?: string; headers?: Record<string, string | string[] | undefined> },
+  res: { statusCode: number; setHeader(k: string, v: string): unknown; end(body?: string | Buffer): unknown },
   next: (e?: unknown) => void
 ) => void;
 /** What the plugin uses of a Vite module graph: modules by ID, and dropping one's transformed code. */
@@ -231,6 +238,38 @@ function previewSurroundFile(file: string | null): PreviewSurround | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The saved media file a request asks for (#4062), as the preview it belongs to and the file's path inside that
+ * preview's folder: a request sent by the page of a prepared preview (its Referer is the preview's page, or a module of
+ * it) for a file of the site at the root, which the preview may keep the saved bytes of (PREVIEW_MEDIA_DIR). The
+ * address alone never says which preview asked. Null for any other request.
+ */
+export function savedMediaRequest(
+  url: string | undefined,
+  referer: string | undefined,
+  dirs: string[] = []
+): { key: string; rel: string } | null {
+  if (!url || !referer) return null;
+  let from: string;
+  try {
+    from = new URL(referer).pathname;
+  } catch {
+    return null;
+  }
+  const key = previewKeyOf(from) ?? previewModuleKey(from, dirs);
+  if (!key) return null;
+  let path = url.split(/[?#]/)[0];
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    return null;
+  }
+  if (!path.startsWith('/') || /[\\\0]/.test(path)) return null;
+  const parts = path.slice(1).split('/');
+  if (parts.some((p) => p === '' || p === '.' || p === '..')) return null;
+  return { key, rel: [PREVIEW_MEDIA_DIR, 'static', ...parts].join('/') };
 }
 
 /** The language a preview's page is in: the site's, as its editor recorded it beside the preview. */
@@ -339,6 +378,30 @@ export function devPlugin(dir: string, count?: DevCount, marks?: PreviewMarks) {
           // "no content" leaves the component on screen.
           res.statusCode = 204;
           res.end();
+          return;
+        }
+        // A saved version's page asks for an image or a font it showed (#4062): answered with the saved bytes its view
+        // keeps, never stored by the browser, so the canvas, asking for the same address, still gets the project's
+        // file. Any other file such a page asks for is the project's, as for every preview.
+        const referer = req.headers?.referer;
+        const media = savedMediaRequest(req.url, typeof referer === 'string' ? referer : undefined, names);
+        const mediaFile = media && previewFile(media.key, media.rel);
+        if (mediaFile) {
+          // Only a file the view keeps: a folder of them, or one gone as the preview is let go of, is the project's to answer.
+          fsp
+            .stat(mediaFile)
+            .then((st) => (st.isFile() ? fsp.readFile(mediaFile) : null))
+            .then(
+              (bytes) => {
+                if (!bytes) return next();
+                res.statusCode = 200;
+                res.setHeader('Cache-Control', 'no-store');
+                res.setHeader('Content-Type', RAW_TYPES[extname(mediaFile).toLowerCase()] ?? 'application/octet-stream');
+                res.setHeader('Content-Length', String(bytes.length));
+                res.end(req.method === 'HEAD' ? undefined : bytes);
+              },
+              () => next()
+            );
           return;
         }
         // A module of a released preview is gone, even where Vite still holds what it made of it.

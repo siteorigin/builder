@@ -6,13 +6,14 @@
  * fixed order before its lock goes. Conflicts and saved copies, duplicates, the project's packages and website tools,
  * and the workspace state kept for each opening are here too, since each is held to the opening it began in.
  */
+import { pruneChatScreenshots } from '../chat-screenshots';
 import { app, dialog, type OpenDialogOptions } from 'electron';
 import { firstStepsStart } from '@shared/first-steps';
 import { sampleFixtures } from '@pipeline/sample-content';
 import { constants as fsConstants, existsSync, promises as fs, statSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { WordPressStart } from '@shared/api';
+import type { SavedVersionPage, WebsiteStart, WordPressStart } from '@shared/api';
 import type {
   ConflictChoice,
   CreateProjectOptions,
@@ -26,6 +27,9 @@ import type {
   RuntimeState,
   WebsiteTools,
   ProjectPackages,
+  PackageRegistryDetails,
+  PackageSearchHit,
+  RegistryResult,
   DamagedProject,
   RepairProjectResult,
   SavedCopy,
@@ -101,6 +105,8 @@ import {
   type StagedDependencies
 } from '../runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from '../runtime/packages';
+import { registryDetails, registryResult, searchRegistry } from '../runtime/package-registry';
+import { REGISTRY_CONSENT_FILE, registryConsentStore } from '../runtime/registry-consent';
 import {
   hostToolSpecs,
   hostToolsFailure,
@@ -119,12 +125,15 @@ import {
   clearComponentPreviews,
   componentPreviewsLeft,
   previewSpec,
+  referencedMedia,
   removeComponentPreview,
   writeComponentPreview
 } from '../runtime/component-preview';
 import { earlyTakeable, warmForOpen, WARM_LIMIT_MS, WARM_WATCH_MS } from '../runtime/warm-preview';
 import { inlinePackFonts } from '../runtime/ai-turn-captures';
-import { generateComponentPreview } from '@generator/preview';
+import { generateComponentPreview, generateSavedPagePreview } from '@generator/preview';
+import { PREVIEW_MEDIA_DIR } from '@shared/component-preview';
+import { savedVersionFirstPage, savedVersionPages } from '@shared/version-review';
 import { canonicalDir, LOCAL_ENV, realFileInside } from '../../runtime/policy';
 import { unservableLocation, unservableProject } from '../project-location';
 import { waitForPreviewPage } from '../../runtime/preview-ready';
@@ -170,6 +179,13 @@ import {
 } from './shared';
 import { defaultProjectsFolder, type CreateResult, type OpenResult } from './support';
 import { NEITHER_ZIP, wordpressStart } from '../wordpress-start';
+import { websiteStart } from '../website-start';
+
+/**
+ * Openings whose saved workspace state could not be read, and so stands in as none: their unsent messages' screenshots
+ * are unknown, so none are removed as unnamed (#4538).
+ */
+const workspaceUnread = new WeakSet<ProjectSession>();
 
 const INSTANCE_ID = randomUUID();
 
@@ -227,6 +243,15 @@ async function writeChangedDocs(dir: string, prev: ProjectState, next: ProjectSt
 
 /** A change to the project's packages asked for in an opening that has since closed (#1480). */
 const PACKAGES_CLOSED = 'The project was closed before its packages could be changed.';
+const REGISTRY_CLOSED = 'The project was closed, so its packages weren’t looked up.';
+const REGISTRY_OFF = 'Looking packages up on the npm registry isn’t turned on for this project.';
+/**
+ * Whose consent to ask the registry is (#4631): the project, by its ID, in its folder. A copy of the project elsewhere
+ * (same ID, another folder) is asked again.
+ */
+const consentKey = (s: ProjectSession) => `${s.state.manifest.projectId}\n${s.dir}`;
+/** A line of npm settings naming a registry (`registry=`, or a scope's `@scope:registry=`). */
+const OWN_REGISTRY = /^\s*(?:@[^:\s]+:)?registry\s*=/m;
 /** A host's build tools (#3820) asked for in an opening that has since closed, or by a build since called off. */
 const HOST_TOOLS_CLOSED = 'The project was closed before its build tools were added.';
 const HOST_TOOLS_CANCELLED = 'Adding the build tools was called off.';
@@ -263,12 +288,16 @@ const readNpmrc = (dir: string): Promise<string | null> => readStrict(join(dir, 
  * the pair never disagree and an edit made meanwhile outside the app is never written over. Says whether they landed.
  */
 async function writePackageFiles(dir: string, files: PackageFiles, before: ConfigFiles, ready: () => Promise<boolean>): Promise<boolean> {
-  const lockPath = join(dir, 'package-lock.json');
-  const pkgPath = join(dir, 'package.json');
-  const [lock, pkg] = await stageWrites([
-    { path: lockPath, data: files['package-lock.json'] },
-    { path: pkgPath, data: files['package.json'] }
-  ]);
+  // Through safeJoin: a package file that is a link out of the project is refused, never written through (atomicWrite).
+  const lockPath = safeJoin(dir, 'package-lock.json');
+  const pkgPath = safeJoin(dir, 'package.json');
+  const [lock, pkg] = await stageWrites(
+    [
+      { path: lockPath, data: files['package-lock.json'] },
+      { path: pkgPath, data: files['package.json'] }
+    ],
+    { within: dir }
+  );
   try {
     if (!(await lock.replace(ready))) return false;
     let landed = false;
@@ -286,7 +315,8 @@ async function writePackageFiles(dir: string, files: PackageFiles, before: Confi
     try {
       // Only the lock this wrote goes back, checked right before it does: one written meanwhile by someone else is theirs.
       const ours = async () => (await readStrict(lockPath)) === files['package-lock.json'];
-      if (before['package-lock.json'] !== null) await atomicWrite(lockPath, before['package-lock.json'], { beforeReplace: ours });
+      if (before['package-lock.json'] !== null)
+        await atomicWrite(lockPath, before['package-lock.json'], { beforeReplace: ours, within: dir });
       else if (await ours()) await fs.rm(lockPath, { force: true });
     } catch (e) {
       throw new Error(
@@ -457,6 +487,8 @@ function findFolderDialog(name: string | undefined): OpenDialogOptions {
  * anything else, or one that can't be looked at (what it is then is said as it was before).
  */
 const droppedWordPress = (path: string): Promise<WordPressStart | null> => wordpressStart(path).catch(() => null);
+/** A folder dropped on Welcome that Import reads as a plain website starts a new project from it too (#4562). */
+const droppedWebsite = (path: string): Promise<WebsiteStart | null> => websiteStart(path).catch(() => null);
 
 /** Is `path` a ZIP file (a folder that happens to end in .zip is still a folder)? */
 async function isZipFile(path: string): Promise<boolean> {
@@ -558,6 +590,7 @@ function createOptions(opts: unknown): opts is CreateProjectOptions {
     (o.sampleImages === undefined || typeof o.sampleImages === 'boolean') &&
     optionalText(o.themeId) &&
     optionalText(o.attempt) &&
+    optionalText(o.source) &&
     (o.redesign === undefined || typeof o.redesign === 'boolean')
   );
 }
@@ -567,6 +600,36 @@ function createOptions(opts: unknown): opts is CreateProjectOptions {
 async function occupied(dir: string): Promise<boolean> {
   const st = await fs.stat(dir).catch(() => null);
   return !!st && (!st.isDirectory() || (await fs.readdir(dir)).length > 0);
+}
+
+/** A path by its real place on disk: the nearest part of it that is there, by its real path, and the rest as written. */
+async function realPlace(path: string): Promise<string> {
+  let at = path;
+  const rest: string[] = [];
+  for (;;) {
+    const real = await fs.realpath(at).catch(() => null);
+    if (real !== null) return join(real, ...rest.reverse());
+    const up = dirname(at);
+    if (up === at) return path;
+    rest.push(basename(at));
+    at = up;
+  }
+}
+
+/**
+ * Why a new project can't be made at `dir` because it would be inside `source`, the folder or file it starts from
+ * (#4562), or null: that folder is only read, and the project's own files would be read back into it as the website.
+ */
+async function insideSource(dir: string, source: string): Promise<string | null> {
+  const from = await fs.realpath(source).catch(() => null);
+  if (from === null) return null;
+  const to = await realPlace(dir);
+  // macOS and Windows tell no case apart in a folder's name.
+  const fold = (p: string) => (process.platform === 'linux' ? p : p.toLowerCase());
+  const rel = relative(fold(from), fold(to));
+  // Outside: up from it (`..`, never a folder in it named `..foo`), or on another drive.
+  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
+  return `The project can’t be made inside ${basename(from)}, the folder it starts from: that folder is only read, never changed. Choose another folder.`;
 }
 
 /** The new project's folder was found taken: told as written, never mistaken for another failure by its wording. */
@@ -874,6 +937,56 @@ export class ProjectLifecycle {
     await Promise.all([...this.creations.keys()].map((run) => run.catch(() => undefined)));
   }
 
+  /**
+   * Why a new project named `name` can't be made in `parentDir`, as Create would say it, or null (#4562): checked as the
+   * author types, so the form says so before Create is pressed; Create checks it all again. `about` is what to change: the
+   * name for a folder of that name already taken, the folder otherwise. `source`, a folder or file the project starts
+   * from, is only read, so the project is never made inside it. Nothing is written.
+   */
+  async checkCreateDestination(
+    name: string,
+    parentDir: string,
+    source?: string
+  ): Promise<{ about: 'name' | 'location'; message: string } | null> {
+    if (typeof name !== 'string' || typeof parentDir !== 'string' || (source !== undefined && typeof source !== 'string')) return null;
+    const trimmed = name.trim();
+    if (!trimmed || !parentDir || !isAbsolute(parentDir)) return null;
+    const { folder, fallback } = projectFolder(trimmed);
+    const dir = join(parentDir, folder);
+    const unservable = unservableLocation(dir);
+    if (unservable) return { about: 'location', message: unservable };
+    const inside = source ? await insideSource(dir, source) : null;
+    if (inside) return { about: 'location', message: inside };
+    // A folder not made yet (the projects folder before the first project) is made by Create in the nearest folder up
+    // that is there: that one must be a folder this app may write to.
+    // Only one that is not there at all: a link that leads nowhere is there, and no folder.
+    let there = parentDir;
+    let parent = await fs.stat(there).catch(() => null);
+    while (!parent && dirname(there) !== there && !(await fs.lstat(there).catch(() => null))) {
+      there = dirname(there);
+      parent = await fs.stat(there).catch(() => null);
+    }
+    if (!parent?.isDirectory()) return { about: 'location', message: `${there} is not a folder. Choose another folder.` };
+    if (await occupied(dir).catch(() => false))
+      return {
+        about: 'name',
+        message: fallback
+          ? `“${trimmed}” has no letters or numbers to name its folder, so it would go in ${dir}, which already exists and is not empty. Add a letter or number to the name, or choose another folder.`
+          : `${dir} already exists and is not empty. Choose another name or folder.`
+      };
+    const writable = await fs.access(there, fsConstants.W_OK).then(
+      () => true,
+      () => false
+    );
+    if (!writable)
+      return {
+        about: 'location',
+        message:
+          'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your projects folder and try again.'
+      };
+    return null;
+  }
+
   private async createProject(opts: CreateProjectOptions, abort: AbortController): Promise<CreateResult> {
     const signal = abort.signal;
     const progress = (p: ProgressEvent) => this.progress({ ...p, attempt: opts.attempt });
@@ -907,6 +1020,8 @@ export class ProjectLifecycle {
     // the project would really be, so an empty folder of its name that links elsewhere is judged by where it leads.
     const unservable = unservableLocation(dir);
     if (unservable) return { ok: false, message: unservable };
+    const inside = opts.source ? await insideSource(dir, opts.source) : null;
+    if (inside) return { ok: false, message: inside };
     // Told the same way whenever the folder turns out to be taken. A name with nothing a folder can keep ("🌸🌸") always
     // leads to the same folder, so then the name is what to change, and the message says how.
     const taken = () =>
@@ -955,6 +1070,9 @@ export class ProjectLifecycle {
       if (signal.aborted) throw new Error('Canceled');
       progress({ step: 'files', message: 'Preparing project files…' });
       const filing = perf.span('create.files');
+      // Where it is going is looked at again just before anything is written: a link may lead elsewhere by now.
+      const intoSource = opts.source ? await insideSource(dir, opts.source) : null;
+      if (intoSource) throw new FolderTakenError(intoSource);
       await fs.mkdir(dirname(dir), { recursive: true });
       try {
         await fs.mkdir(dir);
@@ -1226,7 +1344,8 @@ export class ProjectLifecycle {
               () => false
             );
       const kept = dropped.manifest;
-      if (!closed && kept) await session!.whileOwner(() => atomicWrite(manifestPath, kept)).catch(() => false);
+      // Put back in its own place, where it was removed from: never written through a link that came there since.
+      if (!closed && kept) await session!.whileOwner(() => atomicWrite(manifestPath, kept, { replaceEntry: true })).catch(() => false);
       if (!ours || !closed) {
         if (wrote.size) note(`The new project’s files were left in ${dir}.`);
         wrote.clear();
@@ -1316,6 +1435,10 @@ export class ProjectLifecycle {
       // Its window went while the file was looked at: nothing is offered.
       if (abort.signal.aborted) return { ok: false };
       if (wordpress) return { ok: false, wordpress };
+      // A plain website's folder (#4562), never one SiteOrigin Builder exported (notAProject says what that is).
+      const website = dropped ? await droppedWebsite(dir) : null;
+      if (abort.signal.aborted) return { ok: false };
+      if (website) return { ok: false, website };
       // A chosen folder that is not a project is most often one beside it: the project is named and offered (#1433).
       // A folder or file dropped on Welcome (#2406) was chosen too, by hand rather than in the picker.
       if (dirArg === undefined || dropped) return { ok: false, ...(await notAProject(dir)) };
@@ -1751,11 +1874,21 @@ export class ProjectLifecycle {
       // Workspace layout and recents are conveniences: a broken file or a failed save never blocks opening.
       let workspace: LocalWorkspaceState = {};
       try {
-        // Only an object is saved state: anything else in the file (`null`, a list) is read as none.
-        const saved: unknown = JSON.parse((await readIfExists(session.local('workspace.json'))) ?? '{}');
+        // Only an object is saved state: anything else in the file (`null`, a list) is read as none. A file that is
+        // there but can't be read (EACCES, EISDIR) is none too, and unread: only a missing one is no saved state.
+        const text = await fs.readFile(session.local('workspace.json'), 'utf8').then(
+          (t) => (perf.count('files.read'), t),
+          (e: NodeJS.ErrnoException) => {
+            if (e?.code === 'ENOENT') return '{}';
+            throw e;
+          }
+        );
+        const saved: unknown = JSON.parse(text);
         if (saved && typeof saved === 'object' && !Array.isArray(saved)) workspace = saved as LocalWorkspaceState;
+        else workspaceUnread.add(session);
       } catch {
         workspace = {};
+        workspaceUnread.add(session);
       }
       // How its sources last synced (#1859), read now so its first snapshot says so.
       const read = await readSourceSyncStatus(session.local(SOURCE_SYNC_FILE));
@@ -2039,6 +2172,17 @@ export class ProjectLifecycle {
     this.locatedChecks.clear();
     this.localDirty = false;
     session.keepSamples(workspace.keptSampleContent, workspace.sampleFixtures);
+    // Canvas screenshots no conversation or unsent message names any more go (#4538): those removed before they were
+    // sent, and those of deleted conversations. Never in a project open read-only, which must stay untouched, and none
+    // when the unsent messages could not be read.
+    if (!session.readOnly)
+      void pruneChatScreenshots(
+        (...parts) => session.local(...parts),
+        workspaceUnread.has(session) ? null : (workspace.chatScreenshots ?? {}),
+        {
+          own: (fn) => session.whileOwner(fn)
+        }
+      ).catch(() => undefined);
     // A live session belongs to the opening it was started in, never the next one (closing has already ended it).
     if (this.context.live.running) void this.context.live.end();
     // A project of this computer's is open now: the editor shows it, not another computer's (#766).
@@ -2063,6 +2207,7 @@ export class ProjectLifecycle {
       void this.dropCreatedTools(session);
       // Its publication is another app's to publish now.
       this.peers.git.gitPublishRun?.abort();
+      this.peers.git.cancelGitChecks();
       // A private copy's preview goes on only where there is still a project to copy.
       if (!this.stage || previewUnavailable(session)) void this.context.dev?.stop();
       void this.startRuntime().catch(() => undefined);
@@ -3327,8 +3472,8 @@ export class ProjectLifecycle {
 
   /**
    * Nobody can see or use the preview: no editor window is open, and no live session's guests are being shown it. (The
-   * assistant measures pages in the editor's own frames: with no window it has none to measure in.) The project stays
-   * open, its lock held and its folder watched.
+   * assistant's layout checks measure a running preview only: with it at rest, they say it is not running.) The project
+   * stays open, its lock held and its folder watched.
    */
   private previewUnseen(): boolean {
     return this.windowless && !this.context.live.running;
@@ -3526,6 +3671,61 @@ export class ProjectLifecycle {
     return { ok: true, ...written, definitionId: made.definitionId };
   }
 
+  /**
+   * A page of saved version `versionId` prepared to be looked at as it was saved (#4062), in the opening `opening`, for
+   * the preview server running now, as a component preview is: its files written under a new key, made from the
+   * version's own documents (its pages, header, footer, components and every stylesheet) with the saved bytes of the
+   * media the page shows, so nothing the project holds now changes how it looks, and nothing of the project is changed.
+   * `pageId` null opens its Home, else its first page. Gives back the page shown and every page the version has, to
+   * choose another. Release it with releaseComponentPreview once it is no longer shown.
+   */
+  async prepareSavedVersionPage(versionId: string, pageId: string | null, opening: string): Promise<SavedVersionPage> {
+    const notRunning = { ok: false as const, message: 'The preview is not running.' };
+    const session = this.openedAs(opening);
+    if (!session) return { ok: false, message: 'That project is no longer open.' };
+    const dev = this.context.dev;
+    if (!dev || dev.status.state !== 'ready') return notRunning;
+    // A project another app took over is previewed from a copy once its preview restarts: nothing is written into its
+    // folder meanwhile.
+    if (!this.stage && session.readOnly) return notRunning;
+    const site = await session.savedVersionSite(versionId);
+    if (!site.ok) return site;
+    const pages = savedVersionPages(site.state);
+    const shown = pageId ?? savedVersionFirstPage(pages);
+    if (!shown) return { ok: false, message: `“${site.name}” has no pages.` };
+    if (!pages.some((p) => p.id === shown)) return { ok: false, message: 'That page isn’t in this saved version.' };
+    // A page that can't be shown still leaves the version's other pages to choose from.
+    const failed = (message: string): SavedVersionPage => ({ ok: false, message, pages, pageId: shown });
+    const made = generateSavedPagePreview(site.state, shown);
+    if ('error' in made) return failed(made.error);
+    const inlined = await inlinePackFonts(made.files, site.state, readPackFile);
+    if ('error' in inlined) return failed(inlined.error);
+    const files = new Map<string, string | Uint8Array>(inlined.files);
+    // Every image and font the page names that the version holds, as saved: one deleted or replaced since included.
+    const media = await session.savedVersionMedia(versionId, referencedMedia(inlined.files, site.media));
+    if (!media) return { ok: false, message: 'That saved version is no longer there.' };
+    for (const [path, bytes] of media) files.set(`${PREVIEW_MEDIA_DIR}/${path}`, bytes);
+    const stillShown = () =>
+      this.context.session === session && this.context.dev === dev && dev.status.state === 'ready' && this.openedAs(opening) === session;
+    if (!stillShown()) return notRunning;
+    const root = this.stage ?? session.dir;
+    // The lock is read again before writing into the project: a takeover the heartbeat has not seen yet gets nothing.
+    if (!this.stage && !(await session.stillOwner())) return notRunning;
+    let written: { key: string; path: string };
+    try {
+      written = await writeComponentPreview(root, files);
+    } catch (e) {
+      return failed(`The saved version could not be prepared: ${(e as Error).message}`);
+    }
+    // The preview server it was made for stopped (or started stopping), or the project closed, meanwhile: its files go with it.
+    if (!stillShown() || (this.stage ?? session.dir) !== root) {
+      await removeComponentPreview(root, written.key).catch(() => undefined);
+      return notRunning;
+    }
+    this.componentPreviews.set(written.key, root);
+    return { ok: true, ...written, pageId: shown, pages };
+  }
+
   /** Remove a prepared component preview's files. */
   async releaseComponentPreview(key: unknown): Promise<void> {
     if (typeof key !== 'string') return;
@@ -3600,7 +3800,7 @@ export class ProjectLifecycle {
   /** The open project's npm packages (#1480), as Project health lists them, and why they can't be changed now. */
   async projectPackages(): Promise<ProjectPackages> {
     const s = this.context.session;
-    if (!s) return { packages: [], locked: 'No project is open.' };
+    if (!s) return { packages: [], locked: 'No project is open.', registryAllowed: false, ownRegistry: false };
     // A package.json that is there but can't be read is said so, never listed as one with no packages.
     const pkg = await fs
       .readFile(join(s.dir, 'package.json'), 'utf8')
@@ -3608,7 +3808,81 @@ export class ProjectLifecycle {
         e.code === 'ENOENT' ? null : Promise.reject(new Error(`package.json can’t be read: ${e.message}`))
       );
     const packages = await listPackages(s.dir, pkg);
-    return { packages, locked: await this.packagesLocked(s) };
+    const npmrc = await readNpmrc(s.dir).catch(() => null);
+    return {
+      packages,
+      locked: await this.packagesLocked(s),
+      registryAllowed: await this.registryConsent.allowed(consentKey(s)),
+      ownRegistry: !!npmrc && OWN_REGISTRY.test(npmrc)
+    };
+  }
+
+  /** Which projects' Packages may ask the public npm registry (#4631): kept in the app's settings folder, never the project. */
+  private readonly registryConsent = registryConsentStore(() => join(app.getPath('userData'), REGISTRY_CONSENT_FILE));
+  /** What Packages is asking the registry now, by the opening it asks for, so it can be stopped. */
+  private readonly registryAsks = new Set<{ opening: string; abort: AbortController }>();
+
+  /**
+   * The project open as `opening`, while Developer mode is on, when Packages may ask the registry for it (`asking`:
+   * consent given), or why not. The session is the one asked in: a reply is never given to a project opened since.
+   */
+  private async registryOpening(opening: unknown, asking: boolean): Promise<{ s: ProjectSession } | { message: string }> {
+    const s = this.context.session;
+    if (!s || typeof opening !== 'string' || opening !== this.workspaceKey) return { message: REGISTRY_CLOSED };
+    if (!(await loadSettings()).settings.developerMode) return { message: 'Turn on Developer mode in Settings to look packages up.' };
+    if (asking && !(await this.registryConsent.allowed(consentKey(s)))) return { message: REGISTRY_OFF };
+    return this.context.session === s && this.workspaceKey === opening ? { s } : { message: REGISTRY_CLOSED };
+  }
+
+  /** Stop what Packages is asking the registry for `opening` (#4631): its answers are no longer wanted. */
+  cancelPackageLookups(opening: unknown): void {
+    for (const ask of this.registryAsks) if (ask.opening === opening) ask.abort.abort();
+  }
+
+  /** Let Packages ask the public npm registry for the project open as `opening`, or stop it, and what it asks now (#4631). */
+  async setPackageRegistryConsent(opening: unknown, allowed: unknown): Promise<{ ok: boolean; allowed: boolean; message?: string }> {
+    if (allowed !== true) this.cancelPackageLookups(opening);
+    const at = await this.registryOpening(opening, false);
+    if ('message' in at) return { ok: false, allowed: false, message: at.message };
+    const id = consentKey(at.s);
+    await this.registryConsent.set(id, allowed === true);
+    return { ok: true, allowed: await this.registryConsent.allowed(id) };
+  }
+
+  /** Packages the public npm registry finds for `query`, for the project open as `opening` once it is allowed (#4631). */
+  async searchPackages(opening: unknown, query: unknown): Promise<RegistryResult<PackageSearchHit[]>> {
+    return this.askRegistry(opening, (signal) => searchRegistry(typeof query === 'string' ? query : '', undefined, signal));
+  }
+
+  /** What the public npm registry says of `name` (at `version`, else its latest), for the project open as `opening` (#4631). */
+  async packageDetails(opening: unknown, name: unknown, version: unknown): Promise<RegistryResult<PackageRegistryDetails>> {
+    return this.askRegistry(opening, (signal) =>
+      registryDetails(typeof name === 'string' ? name : '', typeof version === 'string' && version.length <= 100 ? version : null, {
+        signal
+      })
+    );
+  }
+
+  /**
+   * `run` for the project open as `opening` once its consent is given, stopped when asked to (cancelPackageLookups, the
+   * consent taken back). An answer is given only while the same project is open and its consent still given.
+   */
+  private async askRegistry<T>(opening: unknown, run: (signal: AbortSignal) => Promise<T>): Promise<RegistryResult<T>> {
+    const ask = { opening: String(opening), abort: new AbortController() };
+    this.registryAsks.add(ask);
+    try {
+      const at = await this.registryOpening(opening, true);
+      if ('message' in at) return { ok: false, message: at.message, retry: false };
+      const r = ask.abort.signal.aborted ? null : await registryResult(() => run(ask.abort.signal));
+      const still = !!r && (await this.registryConsent.allowed(consentKey(at.s)));
+      // Everything checked after the last wait: closed, stopped or taken back meanwhile, the answer is for no one now.
+      if (this.context.session !== at.s || this.workspaceKey !== opening) return { ok: false, message: REGISTRY_CLOSED, retry: false };
+      if (!r || ask.abort.signal.aborted) return { ok: false, message: 'The lookup was stopped.', retry: true };
+      if (!still) return { ok: false, message: REGISTRY_OFF, retry: false };
+      return r;
+    } finally {
+      this.registryAsks.delete(ask);
+    }
   }
 
   /**
@@ -4087,6 +4361,9 @@ export class ProjectLifecycle {
   private changingTools(): () => void {
     this.toolsWork.running++;
     this.toolsWork.begun++;
+    // Code intelligence reads the packages being changed: what it is answering, or has waiting, is answered as stopped
+    // now rather than from a half-installed set, and nothing is asked until the change is done (CodeWorkspace.codeIntel).
+    this.context.codeIntelClient?.stop();
     let ended = false;
     return () => {
       if (!ended) this.toolsWork.running--;
@@ -4160,6 +4437,8 @@ export class ProjectLifecycle {
   /** Close the project. A close already under way is joined, so quitting waits for its preview copy to go too. */
   close(): Promise<void> {
     const [key, session] = [this.workspaceKey, this.context.session];
+    // Nothing Packages asked the registry for the project goes on once it closes (#4631).
+    for (const ask of this.registryAsks) ask.abort.abort();
     // A close that fails leaves the project open and editable under the same opening, and tells the editor.
     this.closing ??= timed('controller.close', () => this.closeNow())()
       .catch((e) => {
@@ -4179,12 +4458,16 @@ export class ProjectLifecycle {
   }
 
   private async closeNow() {
-    // A publish to a Git repository goes no further once the close begins: nothing is sent for a project going away.
+    // A publish to a Git repository goes no further once the close begins: nothing is sent for a project going away,
+    // and a check of its branch holds nothing up for the next one.
     this.peers.git.gitPublishRun?.abort();
+    this.peers.git.cancelGitChecks();
     // Nor does a web server's Test and connect (#3161): nothing more is made or written on the server.
     for (const b of this.peers.hosting.webServerSaves) b.abort();
     // Nor a change to its app's variables (#3342): one sent already is left to the server.
     for (const b of this.peers.hosting.webServerEnvRuns) b.abort();
+    // Nor anything sent to or asked of a media host (#4643); what discovery found for this opening goes with it.
+    this.peers.media.closing(this.workspaceKey);
     // The opening a picture of its page under way belongs to (#1766), until the close lets it go below.
     this.keptClosing = this.workspaceKey;
     // A new project's page standing in goes at once (#3832): its picture under way is called off before the hidden
@@ -4550,7 +4833,7 @@ export class ProjectLifecycle {
    */
   forgetConversation(id: string, key: string): () => void {
     if (!this.context.session || !key || this.workspaceKey !== key) return () => undefined;
-    const { chatDrafts, chatImages, chatTextFiles, chatConversation, chatSiteGrants } = this.localState;
+    const { chatDrafts, chatImages, chatTextFiles, chatScreenshots, chatConversation, chatSiteGrants } = this.localState;
     const patch: LocalWorkspaceState = {};
     const back: LocalWorkspaceState = {};
     if (chatDrafts && Object.hasOwn(chatDrafts, id)) {
@@ -4564,6 +4847,10 @@ export class ProjectLifecycle {
     if (chatTextFiles && Object.hasOwn(chatTextFiles, id)) {
       patch.chatTextFiles = Object.fromEntries(Object.entries(chatTextFiles).filter(([k]) => k !== id));
       back.chatTextFiles = { [id]: chatTextFiles[id] };
+    }
+    if (chatScreenshots && Object.hasOwn(chatScreenshots, id)) {
+      patch.chatScreenshots = Object.fromEntries(Object.entries(chatScreenshots).filter(([k]) => k !== id));
+      back.chatScreenshots = { [id]: chatScreenshots[id] };
     }
     if (chatSiteGrants && Object.hasOwn(chatSiteGrants, id)) {
       patch.chatSiteGrants = Object.fromEntries(Object.entries(chatSiteGrants).filter(([k]) => k !== id)) as Record<string, true>;
@@ -4581,6 +4868,7 @@ export class ProjectLifecycle {
           ...(back.chatDrafts ? { chatDrafts: { ...now.chatDrafts, ...back.chatDrafts } } : {}),
           ...(back.chatImages ? { chatImages: { ...now.chatImages, ...back.chatImages } } : {}),
           ...(back.chatTextFiles ? { chatTextFiles: { ...now.chatTextFiles, ...back.chatTextFiles } } : {}),
+          ...(back.chatScreenshots ? { chatScreenshots: { ...now.chatScreenshots, ...back.chatScreenshots } } : {}),
           ...(back.chatSiteGrants ? { chatSiteGrants: { ...now.chatSiteGrants, ...back.chatSiteGrants } } : {}),
           // Only while no other conversation has been opened since.
           ...(back.chatConversation && now.chatConversation === undefined ? { chatConversation: back.chatConversation } : {})

@@ -961,7 +961,7 @@ describe('the composer with a post open in the Posts workspace (#400)', () => {
           viewport: 1280
         })
       )
-    ).toBe('Post · Spring open studio');
+    ).toBe('Post “Spring open studio”');
   });
 
   it('tries a request about a post again in that post, and continues with it, but never with one that has gone', () => {
@@ -1049,9 +1049,9 @@ describe('the composer with a post open in the Posts workspace (#400)', () => {
     const recordCtx = chatContextFor(state, recordScope, { enabled, viewport: 1280 });
     const rdCtx = chatContextFor(state, rdScope, { enabled, viewport: 1280 });
 
-    expect(targetOf(projectCtx)).toBe('Project · River book');
-    expect(targetOf(recordCtx)).toBe('Entry · Alpha record');
-    expect(targetOf(rdCtx)).toBe('R&D Project · North poster');
+    expect(targetOf(projectCtx)).toBe('Project “River book”');
+    expect(targetOf(recordCtx)).toBe('Entry “Alpha record”');
+    expect(targetOf(rdCtx)).toBe('R&D Project “North poster”');
 
     // A saved message without a captured noun resolves against live state when given, and falls back to Post / Entry without it.
     const legacyProject: ChatContext = {
@@ -1062,24 +1062,24 @@ describe('the composer with a post open in the Posts workspace (#400)', () => {
       viewport: 1280,
       post: { collectionId: 'projects', entryId: 'en_river', title: 'River book' }
     };
-    expect(targetOf(legacyProject, state)).toBe('Project · River book');
-    expect(targetOf(legacyProject)).toBe('Entry · River book');
+    expect(targetOf(legacyProject, state)).toBe('Project “River book”');
+    expect(targetOf(legacyProject)).toBe('Entry “River book”');
 
     // Renaming or deleting the collection does not rewrite an already-sent transcript badge.
     const renamed = applyOperations(state, [{ type: 'collection.update', collectionId: 'projects', singularName: 'Case Study' }]).state;
-    expect(targetOf(projectCtx, renamed)).toBe('Project · River book');
+    expect(targetOf(projectCtx, renamed)).toBe('Project “River book”');
     const deleted = structuredClone(state);
     delete deleted.collections.projects;
     delete deleted.collections.rd;
-    expect(targetOf(projectCtx, deleted)).toBe('Project · River book');
-    expect(targetOf(rdCtx, deleted)).toBe('R&D Project · North poster');
+    expect(targetOf(projectCtx, deleted)).toBe('Project “River book”');
+    expect(targetOf(rdCtx, deleted)).toBe('R&D Project “North poster”');
 
     // Malformed or blank noun snapshots fall back cleanly; live entries repair a malformed noun on Continue/retry.
     const blankNoun: ChatContext = { ...legacyProject, post: { ...legacyProject.post!, noun: '   ' } };
-    expect(targetOf(blankNoun, state)).toBe('Project · River book');
+    expect(targetOf(blankNoun, state)).toBe('Project “River book”');
     const badNoun = { ...legacyProject, post: { ...legacyProject.post!, noun: 7 } } as unknown as ChatContext;
     const nullNoun = { ...legacyProject, post: { ...legacyProject.post!, noun: null } } as unknown as ChatContext;
-    expect(targetOf(badNoun, state)).toBe('Project · River book');
+    expect(targetOf(badNoun, state)).toBe('Project “River book”');
     expect(continueContext(user('u', badNoun), state, 1280)).toMatchObject({
       ctx: { post: { collectionId: 'projects', entryId: 'en_river', title: 'River book', noun: 'Project' } }
     });

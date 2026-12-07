@@ -105,7 +105,7 @@ function withTwinIds(rows: Array<Omit<MentionOption, 'group'>>, field: 'definiti
   for (const r of rows) counts.set(fold(r.label), (counts.get(fold(r.label)) ?? 0) + 1);
   return rows.map((row) => {
     const id = (row.mention as Record<string, unknown>)[field];
-    return (counts.get(fold(row.label)) ?? 0) > 1 && typeof id === 'string' ? { ...row, detail: `${row.detail} · ${id}` } : row;
+    return (counts.get(fold(row.label)) ?? 0) > 1 && typeof id === 'string' ? { ...row, detail: `${row.detail}, ${id}` } : row;
   });
 }
 
@@ -148,7 +148,7 @@ export function mentionOptions(state: ProjectState, query: string, opts: { pageI
         return {
           key: `section:${pageId}/${nodeId}`,
           label,
-          detail: `${title} · section ${i + 1} of ${roots.length}`,
+          detail: `Section ${i + 1} of ${roots.length} on ${title}`,
           mention: { kind: 'section', pageId, nodeId, label }
         };
       });
@@ -197,7 +197,7 @@ export function mentionOptions(state: ProjectState, query: string, opts: { pageI
           return {
             key: `entry:${id}/${e.id}`,
             label,
-            detail: route ? `${name} · ${route}` : name,
+            detail: route ? `${route} in ${name}` : name,
             mention: { kind: 'entry', collectionId: id, entryId: e.id, label }
           };
         });

@@ -5,7 +5,18 @@
  * again for them before the preview starts again. A change is refused outside Developer mode, for build settings
  * changed outside the app, for a package code still imports, and once the project it was asked in has closed.
  */
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,6 +33,24 @@ vi.mock('electron', () => ({
 
 /** What the author trusts, as the settings keep it, and whether Developer mode is on. */
 const settings = vi.hoisted(() => ({ trusted: new Map<string, string>(), developerMode: true, trusts: 0 }));
+// The registry is asked through safeFetch (#4573); the tests stand the network in with the global fetch they stub.
+vi.mock('../../src/main/safe-fetch', async (original) => ({
+  ...(await original<typeof import('../../src/main/safe-fetch')>()),
+  safeFetch: async (url: string, options: { signal?: AbortSignal }) => {
+    const res = await (globalThis.fetch as (u: string, i: RequestInit) => Promise<Response>)(url, { signal: options.signal });
+    return {
+      ok: true,
+      url,
+      status: res.status,
+      contentType: 'application/json',
+      sniffed: 'text',
+      size: 0,
+      bytes: Buffer.from(await res.arrayBuffer()),
+      redirected: false
+    };
+  }
+}));
+
 vi.mock('../../src/main/settings', () => ({
   addRecent: async () => undefined,
   renameRecent: async () => undefined,
@@ -679,5 +708,151 @@ describe('Vitest, given to a project with its first test (#3821)', () => {
     expect(await c.renameCodeFile(opening, 'src/lib/helpers.ts', 'src/lib/helpers.spec.js', hash)).toMatchObject({ ok: true });
     expect(npm.runs).toHaveLength(1);
     expect(JSON.parse(read('package.json')).scripts.test).toBe('vitest run');
+  });
+});
+
+describe('looking packages up on the npm registry (#4631)', () => {
+  it('asks nothing until the author allows it for the project, keeps that out of the project, and answers only the project asked in', async () => {
+    const { c, dir, opening } = await opened();
+    const fetches: string[] = [];
+    let hold: Promise<void> | null = null;
+    vi.stubGlobal('fetch', async (url: string) => {
+      fetches.push(url);
+      if (hold) await hold;
+      return new Response(JSON.stringify({ objects: [{ package: { name: 'zod', version: '4.1.0' } }] }));
+    });
+    try {
+      expect((await c.projectPackages()).registryAllowed).toBe(false);
+      expect(await c.searchPackages(opening, 'zod')).toMatchObject({
+        ok: false,
+        retry: false,
+        message: expect.stringMatching(/isn’t turned on/)
+      });
+      expect(await c.packageDetails(opening, 'zod', null)).toMatchObject({ ok: false, message: expect.stringMatching(/isn’t turned on/) });
+      expect(fetches).toEqual([]);
+      // Only for the project open now.
+      expect(await c.setPackageRegistryConsent('another-opening', true)).toMatchObject({ ok: false, allowed: false });
+      expect((await c.projectPackages()).registryAllowed).toBe(false);
+      const before = readdirSync(dir).sort();
+      expect(await c.setPackageRegistryConsent(opening, true)).toEqual({ ok: true, allowed: true });
+      expect((await c.projectPackages()).registryAllowed).toBe(true);
+      // Kept in the app's settings folder, never in the project.
+      expect(readdirSync(dir).sort()).toEqual(before);
+      expect(await c.searchPackages(opening, 'zod')).toEqual({ ok: true, value: [{ name: 'zod', version: '4.1.0', description: null }] });
+      expect(fetches).toEqual(['https://registry.npmjs.org/-/v1/search?text=zod&size=10']);
+      expect(await c.searchPackages('another-opening', 'zod')).toMatchObject({ ok: false, message: expect.stringMatching(/was closed/) });
+      settings.developerMode = false;
+      expect(await c.searchPackages(opening, 'zod')).toMatchObject({ ok: false, message: expect.stringMatching(/Developer mode/) });
+      settings.developerMode = true;
+      expect(fetches).toHaveLength(1);
+      // Stopped when the dialog no longer wants the answer: the request itself is aborted.
+      let release = () => {};
+      let aborted = 0;
+      vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+        fetches.push(url);
+        await new Promise<void>((r, reject) => {
+          release = r;
+          init.signal?.addEventListener('abort', () => (aborted++, reject(init.signal!.reason)));
+        });
+        return new Response(JSON.stringify({ objects: [{ package: { name: 'zod', version: '4.1.0' } }] }));
+      });
+      const stopped = c.searchPackages(opening, 'zod');
+      await until(() => fetches.length === 2);
+      c.cancelPackageLookups('another-opening');
+      expect(aborted).toBe(0);
+      c.cancelPackageLookups(opening);
+      expect(await stopped).toMatchObject({ ok: false, retry: true });
+      expect(aborted).toBe(1);
+      // Taken back while the registry answers: the request is stopped, and no answer is given.
+      const revoked = c.searchPackages(opening, 'zod');
+      await until(() => fetches.length === 3);
+      expect(await c.setPackageRegistryConsent(opening, false)).toEqual({ ok: true, allowed: false });
+      expect(await revoked).toMatchObject({ ok: false });
+      expect(aborted).toBe(2);
+      expect((await c.projectPackages()).registryAllowed).toBe(false);
+      // Taken back after the answer came but before it was given: still no answer.
+      await c.setPackageRegistryConsent(opening, true);
+      const late = c.searchPackages(opening, 'zod');
+      await until(() => fetches.length === 4);
+      const consentFile = join(tmpdir(), 'npm-registry-consent.json');
+      writeFileSync(consentFile, JSON.stringify({ projects: [] }));
+      release();
+      expect(await late).toMatchObject({ ok: false, message: expect.stringMatching(/isn’t turned on/) });
+      // An answer that comes once the project has closed is for no one.
+      const projectId = c.snapshot()!.state.manifest.projectId;
+      await c.setPackageRegistryConsent(opening, true);
+      const closing = c.searchPackages(opening, 'zod');
+      await until(() => fetches.length === 5);
+      await c.closeProject();
+      release();
+      expect(await closing).toMatchObject({ ok: false });
+      // Closing stops what was asked, never left to run on for a project no longer open.
+      expect(aborted).toBe(3);
+      // A copy of the project elsewhere (the same ID, another folder) is asked again.
+      const copy = temp('copy');
+      cpSync(dir, copy, { recursive: true });
+      expect((await c.trustAndOpen(copy)).ok).toBe(true);
+      expect(c.snapshot()?.state.manifest.projectId).toBe(projectId);
+      expect((await c.projectPackages()).registryAllowed).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      writeFileSync(join(tmpdir(), 'npm-registry-consent.json'), JSON.stringify({ projects: [] }));
+    }
+  });
+
+  it('gives no answer stopped while its consent was read the last time (#4631)', async () => {
+    const { c, opening } = await opened();
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ objects: [{ package: { name: 'zod', version: '4.1.0' } }] })));
+    const consent = (c as unknown as { lifecycle: { registryConsent: { allowed: (id: string) => Promise<boolean> } } }).lifecycle
+      .registryConsent;
+    const allowed = consent.allowed;
+    try {
+      let reads = 0;
+      // The read after the answer: the lookup is stopped while it reads, and the consent read still says yes.
+      consent.allowed = async () => {
+        if (++reads === 2) c.cancelPackageLookups(opening);
+        return true;
+      };
+      expect(await c.searchPackages(opening, 'zod')).toMatchObject({ ok: false, message: 'The lookup was stopped.' });
+      reads = 0;
+      consent.allowed = async () => {
+        if (++reads === 2) await c.closeProject();
+        return true;
+      };
+      expect(await c.searchPackages(opening, 'zod')).toMatchObject({ ok: false, message: expect.stringMatching(/was closed/) });
+    } finally {
+      consent.allowed = allowed;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('says when the project’s npm settings name a registry of their own, which adds its packages (#4631)', async () => {
+    const { c, dir } = await opened();
+    expect((await c.projectPackages()).ownRegistry).toBe(false);
+    writeFileSync(join(dir, '.npmrc'), 'save-exact=true\n');
+    expect((await c.projectPackages()).ownRegistry).toBe(false);
+    writeFileSync(join(dir, '.npmrc'), 'save-exact=true\n@acme:registry=https://npm.acme.test/\n');
+    expect((await c.projectPackages()).ownRegistry).toBe(true);
+  });
+});
+
+describe('the IPC of Packages (#4631)', () => {
+  // The browser tests stand in for the bridge, and the controller tests call the controller: a method wired to another
+  // channel, or a channel the main process never handles, would pass them all.
+  const preload = readFileSync('src/preload/index.ts', 'utf8');
+  const main = readFileSync('src/main/index.ts', 'utf8');
+  it.each([
+    ['packages', 'controller.projectPackages()'],
+    ['changePackage', 'controller.changeProjectPackage(change, opening)'],
+    ['setPackageRegistryConsent', 'controller.setPackageRegistryConsent(opening, allowed)'],
+    ['searchPackages', 'controller.searchPackages(opening, query)'],
+    ['packageDetails', 'controller.packageDetails(opening, name, version)'],
+    ['cancelPackageLookups', 'controller.cancelPackageLookups(opening)']
+  ])('project.%s invokes its own channel, which the main process hands to the controller', (method, call) => {
+    expect(preload).toContain(`    ${method}: invoke('project:${method}'),`);
+    const at = main.indexOf(`handle('project:${method}'`);
+    expect(at).toBeGreaterThan(-1);
+    expect(main.indexOf(`handle('project:${method}'`, at + 1)).toBe(-1);
+    expect(main.slice(at).match(/^handle\([\s\S]*?\);/)?.[0]).toContain(call);
   });
 });

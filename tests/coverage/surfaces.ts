@@ -172,14 +172,14 @@ export function texts(e: ts.Expression): string[] | null {
   return null;
 }
 
-/** The command menu's commands: every object with an `id` and a `run`, by id (a family for an id made from data). */
+/** The command menu's commands: every object with an `id` and a `run` (or a `selects`, see Cmd.selects), by id (a family for an id made from data). */
 export function commands(): Surface[] {
   const sf = parse(join(RENDERER, 'panels/CommandMenu.tsx'));
   const out = new Map<string, Surface>();
   visit(sf, (n) => {
     if (!ts.isObjectLiteralExpression(n)) return;
     const p = props(n, sf);
-    if (!p.has('run')) return;
+    if (!p.has('run') && !p.has('selects')) return;
     const id = p.get('id');
     if (id === undefined)
       throw new Error(`A command with no id at ${where(sf, n)}: give it one, or read it in tests/coverage/surfaces.ts.`);

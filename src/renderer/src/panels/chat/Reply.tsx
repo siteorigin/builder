@@ -13,7 +13,7 @@ import { Locations } from './Locations';
 import { GeneratedFiles } from './GeneratedFiles';
 import { DeveloperModeOffer, Steps, HandledBy } from './TurnParts';
 import { putRequestBack } from './putBack';
-import { useRevealOnOpen } from './layout';
+import { useFindOpens, useRevealOnOpen } from './layout';
 
 export function Reply({
   m,
@@ -32,12 +32,15 @@ export function Reply({
   const devMode = useStore((s) => !!s.settings?.developerMode);
   const turn = turnState(m, history)!;
   const r = turn.result;
-  const [open, setOpen] = useState(false);
+  const [opened, setOpen] = useState(false);
   const detailsId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
-  useRevealOnOpen(open, toggle);
+  useRevealOnOpen(opened, toggle);
   const steps = m.activities ?? [];
   const { passes } = checksOf(r);
+  // Find in the transcript opens the details while they hold what it looks for (#4541).
+  const found = useFindOpens(() => [...steps.flatMap((a) => [a.label, a.detail]), ...passes]);
+  const open = opened || found;
   const locations = storedLocations(r.locations);
   const files = storedGeneratedFiles(r.files);
   const head = outcome(r);
@@ -50,13 +53,7 @@ export function Reply({
       </span>
       <span className="reply-label">
         <span className="reply-outcome-label">{head.label}</span>
-        {steps.length > 0 && (
-          <>
-            <span aria-hidden="true"> · </span>
-            <span className="sr-only">, </span>
-            {steps.length} {steps.length === 1 ? 'step' : 'steps'}
-          </>
-        )}
+        {steps.length > 0 && `, ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`}
       </span>
     </>
   );

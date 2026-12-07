@@ -45,7 +45,7 @@ export function TemplateStrip({
   if (!collection) return null;
   const kind = mode.archive ? 'index layout' : 'layout';
   const shown = samples.find((e) => e.id === mode.entryId);
-  const entryText = (e: (typeof samples)[number]) => `${e.draft !== false ? 'Draft · ' : ''}${e.title || e.slug}`;
+  const entryText = (e: (typeof samples)[number]) => `${e.draft !== false ? 'Draft: ' : ''}${e.title || e.slug}`;
   const busy = <span className="template-strip-busy">{opening && <Spinner decorative />}</span>;
   return (
     <div
@@ -69,7 +69,7 @@ export function TemplateStrip({
           <span className="template-strip-scope">
             {/* An index in a narrow band says which of its pages is shown here, where the wide one says it beside Done. */}
             <span className="template-strip-scope-full">{layoutScope(state, mode)}</span>
-            {mode.archive && <span className="template-strip-scope-short">Every index page · showing page 1</span>}
+            {mode.archive && <span className="template-strip-scope-short">Every index page, showing page 1</span>}
           </span>
         </span>
         {/* The spinner sits just before the picker while the chosen entry opens, in room that is kept (in a narrow band,
@@ -95,7 +95,7 @@ export function TemplateStrip({
                   >
                     {samples.map((e) => (
                       <option key={e.id} value={e.id}>
-                        {/* "Draft · " first, so a long title cut short in the closed picker still says it. */}
+                        {/* "Draft: " first, so a long title cut short in the closed picker still says it. */}
                         {entryText(e)}
                       </option>
                     ))}

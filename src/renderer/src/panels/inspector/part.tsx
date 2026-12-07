@@ -54,7 +54,7 @@ import {
   useDevUrl
 } from './styling';
 import { focusName, openList, revealContentField, selectAndFocus, useFieldRefusals } from './reveal';
-import { DoneButton, EverywhereScope, ForwardedDefault } from './definition-parts';
+import { EverywhereScope, ForwardedDefault } from './definition-parts';
 import { OwnerScope, PartsButton } from './scopes';
 import { applyListOp, applyTableEdit, nodeAlive, propAlive, readProp, rowAlive } from './edits';
 
@@ -218,8 +218,7 @@ export function PartInspector({
       </Tooltip>
       {itemPos ? (
         <>
-          {' '}
-          <span className="insp-kind-pos">· {itemPos}</span>
+          , <span className="insp-kind-pos">{itemPos}</span>
         </>
       ) : null}
     </>
@@ -327,9 +326,8 @@ export function PartInspector({
         tone={everywhere ? 'definition' : owner.kind === 'shell' || owner.kind === 'template' ? 'shared' : 'local'}
         icon={kind.icon}
         actions={
-          everywhere ? (
-            <DoneButton />
-          ) : (
+          // Editing everywhere, the band's Done editing is the way out; the heading names the part, not a second exit.
+          !everywhere && (
             <SelectionActions
               title={title}
               selection={selection}
@@ -653,7 +651,7 @@ export function PartInspector({
                 : ''
             ]
               .filter(Boolean)
-              .join(' · ') || undefined
+              .join(', ') || undefined
           }
         >
           {canStyleItem && (
@@ -698,6 +696,7 @@ export function PartInspector({
           ) : oneItem ? (
             <>
               <StyleControls
+                spacingHints
                 key={`item:${itemId}`}
                 styles={ownItemStyles}
                 inherited={sharedPartStyles(def, part.nodeId, inst, partId!)}
@@ -775,6 +774,7 @@ export function PartInspector({
                 </p>
               )}
               <StyleControls
+                spacingHints
                 key="all"
                 styles={inst.overrides?.[partId!]}
                 inherited={shownDesign(def, part.nodeId, designStyles(def, part.nodeId, inst.variants))}

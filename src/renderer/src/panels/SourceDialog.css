@@ -3,13 +3,14 @@
      Headed parts in the order the task runs, each a column of fields at the app's field gap; short fields share a row.
      The footer's status line says where the Test stands, so its result is seen at any scroll position. */
   .sd {
+    container: sd / inline-size;
     margin: 0;
     padding: 0;
     border: 0;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 22px;
+    gap: 20px;
   }
   .sd-intro {
     margin: 0;
@@ -22,7 +23,7 @@
     min-width: 0;
   }
   .sd-part + .sd-part {
-    padding-top: 18px;
+    padding-top: 16px;
     border-top: 1px solid var(--border);
   }
   .sd-part > h3 {
@@ -40,10 +41,17 @@
     line-height: 1.5;
     color: var(--text-3);
   }
-  /* Code in running text: the app's mono, a step under the 12px text it sits in so the two read at one size. */
+  /* Code in running text: the app's mono at the 12px floor. Read-only code (a record as the source sent it) sits on the
+     read-only code fill, as a read-only .code-field does. */
+  .sd {
+    --sd-code-bg: var(--panel-2);
+  }
+  :where(:root[data-appearance='dark']) .sd {
+    --sd-code-bg: var(--bg);
+  }
   .sd code {
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: 12px;
     font-variant-ligatures: none;
     color: var(--text-2);
   }
@@ -61,6 +69,13 @@
   }
   .sd-row-3 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  /* How a request is asked, then where: the method's segments beside the address, as a request is written. */
+  .sd-request-line {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
   }
 
   /* Name and value pairs: the heading and its Add on one line, column labels once, then rows. */
@@ -80,33 +95,48 @@
   .sd-pairs-head .btn {
     margin-inline-end: -9px;
   }
+  /* Two columns on the form's own row grid, so a name lines up with the field above it; Remove ends the value's. */
   .sd-pair {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 30px;
-    gap: 8px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
     align-items: center;
   }
+  .sd-pair-value {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .sd-pair-value .input {
+    flex: 1;
+    min-width: 0;
+  }
+  .sd-pair-value .icon-btn {
+    flex: none;
+  }
   .sd-pair-cols {
-    font-size: 11px;
-    font-weight: 500;
+    font-size: 12px;
+    font-weight: 400;
     color: var(--text-3);
     margin-bottom: -2px;
   }
 
   /* Secrets: the name, whether this computer keeps it, then its value and the button that keeps it. */
+  /* One row per secret on the form's own rail, a divider between rows: no box around a secret's controls. */
   .sd-secrets {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
   }
   .sd-secret {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 10px 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--r-sm);
-    background: var(--panel-2);
+    gap: 8px;
+  }
+  .sd-secrets > * + * {
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
   }
   .sd-secret-name {
     display: flex;
@@ -128,7 +158,7 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .sd-secret-name svg {
+  .sd-secret-name > svg {
     width: 14px;
     height: 14px;
     flex: none;
@@ -208,8 +238,49 @@
   .sd-script-field .field-label {
     cursor: default;
   }
+  /* The label, and what the script can use folded at its end: open, the fold takes the whole row under it. */
+  /* Open, the fold takes the row under the label, and its summary stays where it was: at the end of the label's line,
+     pulled up into it. */
+  .sd-script-label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 12px;
+    min-height: 24px;
+  }
+  /* The label holds the row's height itself, so the reference opening under it never moves its summary. */
+  .sd-script-label > .field-label {
+    display: flex;
+    align-items: center;
+    min-height: 24px;
+    margin: 0;
+  }
+  .sd-script-label > .sd-script-ref:not([open]) {
+    flex: none;
+  }
+  .sd-script-label > .sd-script-ref > summary {
+    margin-left: auto;
+    margin-right: -8px;
+    white-space: nowrap;
+  }
+  /* Open, it takes the row under the label, its summary staying where it was: it lets clicks through to the label. */
+  .sd-script-label > .sd-script-ref[open] {
+    flex: 1 0 100%;
+    margin: -24px 0 6px;
+    pointer-events: none;
+  }
+  .sd-script-label > .sd-script-ref[open] > :is(summary, .sd-script-ref-body) {
+    pointer-events: auto;
+  }
+  .sd-script-label > .sd-script-ref[open] > summary {
+    display: flex;
+    width: max-content;
+  }
+  /* A field of the form, so a control's corners (--r-sm), as the inputs beside it have. */
   .code-frame.sd-script {
     height: auto;
+    border-radius: var(--r-sm);
   }
   .code-frame.sd-script.invalid {
     border-color: var(--red);
@@ -217,8 +288,20 @@
   .code-frame.sd-script.invalid.focused {
     outline-color: var(--focus);
   }
+  /* Focus drawn outside the edge, as every control's is, so a red invalid edge still shows while it is edited; the
+     frame itself takes focus after Escape. */
+  .code-frame.sd-script.focused,
+  .code-frame.sd-script:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .code-frame.sd-script:focus:not(:focus-visible):not(.focused) {
+    outline: none;
+  }
+  /* Held while a Test runs: drawn as an unavailable control is. */
   .code-frame.sd-script.locked {
-    --code-bg: var(--panel);
+    --code-bg: var(--disabled-fill);
+    border-color: var(--border-strong);
   }
   .sd-script .cm-editor {
     width: 100%;
@@ -232,29 +315,92 @@
   .sd-script {
     --sd-error-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 1a7 7 0 1 1 0 14A7 7 0 0 1 8 1Zm-.95 3.4h1.9l-.32 5.1H7.37l-.32-5.1ZM8 10.55a1.05 1.05 0 1 1 0 2.1 1.05 1.05 0 0 1 0-2.1Z'/%3E%3C/svg%3E");
   }
+  /* The script's problems under it, as the code workspace's problems panel draws them: a red-tinted panel, a row per
+     problem led by its line as a button, then what to read to put it right. */
   .sd-script-error {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 6px;
+    padding: 8px 10px 8px 31px;
+    border-radius: var(--r-sm);
+    background: var(--red-soft);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 30%, transparent);
+    color: var(--text);
   }
-  .sd-script-error .link-btn {
-    color: inherit;
-    font-weight: 600;
+  /* The field error's glyph, set in the panel's padding beside its first row. */
+  .sd-script-error::before {
+    left: 10px;
+    top: 11px;
+    color: var(--red);
   }
-  .sd-script-error .sd-records-link {
-    color: var(--accent-text);
-    font-weight: 500;
+  .sd-script-error:has(> .sd-script-problem-act):not(:has(> .sd-script-problem ~ .sd-script-problem))::before {
+    top: 15px;
   }
-  /* What the script can use: the collection's keys and the helpers, folded under the script until asked for. */
+  .sd-script-problem {
+    display: flex;
+    align-items: first baseline;
+    gap: 8px;
+    min-width: 0;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  /* A problem's line: the code workspace's jump, mono and underlined, with a hover fill and the house focus ring. */
+  .sd-line-jump {
+    padding: 3px 4px;
+    margin: -3px -4px;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: none;
+    font-size: 12px;
+    line-height: inherit;
+    cursor: pointer;
+  }
+  .sd-line-jump:hover {
+    background: var(--active);
+  }
+  .sd-line-jump:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  /* One problem: its records action ends the problem's own row rather than stacking a second row under it. */
+  .sd-script-error:not(:has(> .sd-script-problem ~ .sd-script-problem)) {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: first baseline;
+    column-gap: 12px;
+  }
+  .sd-script-error:not(:has(> .sd-script-problem ~ .sd-script-problem)) > .sd-script-problem {
+    flex: 1 1 260px;
+  }
+  .sd-script-problem-act {
+    display: flex;
+    margin-left: auto;
+  }
+  /* Key names in a hint: the app's keycap, at the text floor (11px is for badges). */
+  .sd .field-hint .kbd {
+    font-size: 12px;
+    color: var(--text-2);
+    padding-block: 0;
+  }
+  /* What the script can use: the collection's keys and the helpers, folded beside the script's label until asked for. */
   .sd-script-ref {
-    margin-top: 4px;
     font-size: 12px;
   }
   .sd-script-ref-body {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding-top: 8px;
+    max-height: 220px;
+    overflow: auto;
+    margin-top: 6px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--sd-code-bg);
+  }
+  .sd-script-ref-body:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
   }
   .sd-script-ref-body .sd-part-hint {
     margin: 0;
@@ -282,21 +428,54 @@
   .sd-status .field-error {
     display: block;
   }
-  .sd-status-ok {
+  /* A jump in an error is said in the error's own words' ink, underlined, as the code workspace's are: blue stays the
+     primary action's. */
+  .sd-status .field-error .link-btn {
+    color: inherit;
+    font-weight: 600;
+  }
+  /* Zoomed in until the footer cannot hold its status and three buttons on a line: the status takes a line above them. */
+  @media (max-width: 720px) {
+    .modal-foot:has(> .sd-status) {
+      flex-wrap: wrap;
+    }
+    .modal-foot > .sd-status {
+      flex: 1 0 100%;
+    }
+  }
+  /* Narrower still: the three actions share the row under the status, their labels wrapping, rather than a row each. */
+  @media (max-width: 480px) {
+    .modal-foot:has(> .sd-status) > .btn {
+      flex: 1 1 auto;
+      min-width: 0;
+      height: auto;
+      min-height: 32px;
+      padding-block: 6px;
+      white-space: normal;
+    }
+  }
+  .sd-status-ok,
+  .sd-status-busy {
     display: inline-flex;
     align-items: center;
     gap: 8px;
     color: var(--text-2);
   }
 
-  /* The sample a passing Test read: what it read and what a sync would do, the fields it would leave empty, then each
-     record beside the entry it became. */
-  .sd-sample-stale,
+  /* The sample a passing Test read: its heading (with Previous test while the settings have changed since), what it read
+     and what a sync would do, the fields it would leave empty, then each record beside the entry it became. Lists are
+     rows in one bordered container, as the app's other lists are; a stale sample draws its edges dashed. */
+  .sd-sample-stale {
+    margin: -4px 0 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-2);
+  }
   .sd-sample-note {
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    margin: -4px 0 0;
+    margin: 0;
     padding: 8px 10px;
     border-radius: var(--r-sm);
     background: var(--amber-soft);
@@ -304,16 +483,12 @@
     line-height: 1.45;
     color: var(--text);
   }
-  .sd-sample-stale svg,
   .sd-sample-note svg {
     width: 14px;
     height: 14px;
     flex: none;
     margin-top: 1px;
     color: var(--amber);
-  }
-  .sd-sample-note {
-    margin: 0;
   }
   .sd-sample-counts {
     display: flex;
@@ -347,76 +522,21 @@
     color: var(--text-3);
     font-weight: 500;
   }
-  .sd-sample-first {
-    margin-top: -6px;
-  }
-  .sd-sample.stale .sd-sample-counts,
-  .sd-sample.stale .sd-gaps,
-  .sd-sample.stale .sd-records,
-  .sd-sample.stale .sd-converted {
-    --sd-edge: dashed;
-  }
-
-  .sd-gaps {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 10px 12px;
-    border: 1px var(--sd-edge, solid) color-mix(in srgb, var(--amber) 45%, transparent);
-    border-radius: var(--r-sm);
-    background: var(--panel-2);
-  }
-  .sd-gaps-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text);
-  }
-  .sd-gaps-head svg {
-    width: 14px;
-    height: 14px;
-    flex: none;
-    color: var(--amber);
-  }
-  .sd-gaps ul {
-    display: grid;
-    grid-template-columns: minmax(0, max-content) minmax(0, 1fr) minmax(0, max-content);
-    gap: 4px 12px;
-    margin: 0;
-    padding-block: 0;
-    padding-inline: 22px 0;
-    list-style: none;
-    font-size: 12px;
-    line-height: 1.5;
-  }
-  .sd-gaps li {
-    display: contents;
-  }
-  .sd-gap-name {
-    font-weight: 500;
-    color: var(--text);
-    overflow-wrap: anywhere;
-  }
-  .sd-gap-why code,
-  .sd-gap-fix code {
-    overflow-wrap: anywhere;
-  }
-  .sd-gap-why {
+  /* Figures of the settings as they were: read in the secondary ink, so they are not taken for the current ones. */
+  .sd-sample.stale :is(.sd-count-read, .sd-sample-counts li strong, .sd-list-head, .sd-fold > summary, .sd-entry-value) {
     color: var(--text-2);
   }
-  .sd-gap-fix {
-    justify-self: end;
-    max-width: 100%;
-    text-align: end;
-    font-size: 12px;
+  .sd-sample.stale {
+    --sd-edge: dashed;
   }
-  .sd-gap-fix code {
-    color: inherit;
+  .sd-sample.stale :is(.sd-list, .sd-records) {
+    border-color: var(--border-control);
   }
 
+  /* Brought into view with room for its focus ring. */
+  .sd-sample h3 {
+    scroll-margin-top: 16px;
+  }
   .sd-sample h3:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 3px;
@@ -427,9 +547,33 @@
   }
   .sd-sample-head {
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    min-height: 26px;
+  }
+  .sd-sample-head > .sd-sample-counts {
+    margin: 0 0 0 6px;
+  }
+  .sd-sample-sub {
+    margin: -6px 0 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-2);
+  }
+  /* The script panes' lead-in: set with the panes under it rather than the list above. */
+  .sd-sample-sub.sd-converted-note {
+    margin: 0 0 -4px;
+  }
+  /* Records came in and the script gave nothing back: said where its entries would be. */
+  .sd-converted-empty {
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px var(--sd-edge, solid) var(--border-strong);
+    border-radius: var(--r-md);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-2);
   }
   .sd-sample-head > h3 {
     margin: 0;
@@ -437,91 +581,137 @@
     font-weight: 600;
     color: var(--text);
   }
-  .sd-sample-head > .link-btn {
-    font-size: 12px;
+  .sd-sample-act {
+    margin-left: auto;
   }
-  .sd-records {
+
+  /* A list in the sample: a head row, then a row per item under a divider, in one container. */
+  .sd-list {
+    min-width: 0;
+    border: 1px var(--sd-edge, solid) var(--border-strong);
+    border-radius: var(--r-md);
+  }
+  .sd-list-head {
     display: flex;
-    flex-direction: column;
+    align-items: center;
     gap: 8px;
+    margin: 0;
+    padding: 8px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
   }
-  .sd-reply-paths {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+  .sd-list-head svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    color: var(--amber);
   }
-  .sd-reply-paths ul {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+  .sd-list ul {
     margin: 0;
     padding: 0;
     list-style: none;
     font-size: 12px;
+    line-height: 1.5;
+  }
+  .sd-list li {
+    min-height: 40px;
+    padding: 6px 12px;
+    border-top: 1px solid var(--border);
+  }
+  /* The empty fields: the field, why it is empty, and the change that fills it, in three columns down the list. */
+  .sd-gaps ul {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) minmax(0, 1fr) minmax(0, max-content);
+    column-gap: 16px;
+  }
+  .sd-gaps li {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: center;
+    row-gap: 4px;
+  }
+  .sd-gaps li:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .sd-gap-name {
+    font-weight: 500;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .sd-gap-why {
+    color: var(--text-2);
+  }
+  .sd-gap-why code {
+    overflow-wrap: anywhere;
+  }
+  .sd-gap-fix {
+    justify-self: end;
+    max-width: 100%;
+    height: auto;
+    min-height: 26px;
+    white-space: normal;
+    text-align: left;
+  }
+  .sd-gap-fix code {
+    color: inherit;
+    overflow-wrap: anywhere;
+  }
+  /* Its own row across the list, never a cell of the name column, so the columns hold when it opens. */
+  .sd-gaps li.sd-gaps-more {
+    display: flex;
+    min-height: 0;
+    padding: 4px 6px;
+  }
+  .sd-gap-pending {
+    justify-self: end;
+    min-width: 0;
+    text-align: right;
+    color: var(--text-2);
+  }
+  .sd-gap-pending code {
+    color: var(--text);
+    overflow-wrap: anywhere;
   }
   .sd-reply-paths li {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 10px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
   }
   .sd-reply-path {
     overflow-wrap: anywhere;
     user-select: text;
   }
-  .sd-record {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    align-items: start;
-  }
-  .sd-fold > .sd-record {
-    padding: 10px 12px 12px;
-    border-top: 1px solid var(--border);
-  }
-  .sd-record-side {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    min-width: 0;
-  }
-  .sd-converted .sd-record-side {
-    gap: 8px;
-  }
-  .sd-record-head {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin: 0;
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--text-3);
-  }
-  .sd-record-count {
-    padding: 0 6px;
-    border-radius: var(--r-sm);
-    background: var(--active);
-    color: var(--text-2);
-    font-variant-numeric: tabular-nums;
+  .sd-reply-paths .sd-reply-path {
+    color: var(--text);
   }
 
-  /* A fold: the house row fold (ui.tsx Disclosure row) in a bordered card, its summary the card's header. */
-  .sd-fold {
+  /* The records: one fold row each in a single list, the first open. */
+  .sd-records {
+    display: flex;
+    flex-direction: column;
     min-width: 0;
     border: 1px var(--sd-edge, solid) var(--border-strong);
-    border-radius: var(--r-sm);
-    background: var(--panel-2);
+    border-radius: var(--r-md);
+    overflow: clip;
+  }
+  .sd-fold {
+    min-width: 0;
+  }
+  .sd-fold + .sd-fold {
+    border-top: 1px solid var(--border);
   }
   .sd-fold > summary {
-    min-height: 32px;
-    padding-block: 0;
-    padding-inline: 8px 10px;
-    border-radius: calc(var(--r-sm) - 1px);
+    min-height: 36px;
+    padding-block: 0 0;
+    padding-inline: 10px 12px;
+    border-radius: 0;
     font-size: 12px;
     font-weight: 600;
-  }
-  .sd-fold[open] > summary {
-    border-radius: calc(var(--r-sm) - 1px) calc(var(--r-sm) - 1px) 0 0;
   }
   .sd-fold-name {
     min-width: 0;
@@ -530,12 +720,6 @@
     white-space: nowrap;
     font-weight: 400;
     color: var(--text-2);
-  }
-  .sd-fold-name::before {
-    content: '·';
-    margin-block: 0;
-    margin-inline: 2px 6px;
-    color: var(--text-3);
   }
   .sd-fold-note {
     display: inline-flex;
@@ -548,43 +732,125 @@
     white-space: nowrap;
   }
   .sd-fold-note svg {
-    width: 12px;
-    height: 12px;
+    width: 14px;
+    height: 14px;
     color: var(--amber);
   }
 
-  /* A record as JSON: one line per line, scrolled sideways rather than broken mid-value. */
+  /* An open record: as the source sent it on the read-only code fill, beside the entry it became, which has the room. */
+  .sd-record {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: stretch;
+    border-top: 1px solid var(--border);
+  }
+  .sd-record-side {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .sd-record > .sd-record-side {
+    padding: 10px 12px 12px;
+  }
+  /* The raw pane's text runs to the divider, so its scrollbar sits on the pane's edge rather than floating inside it. */
+  .sd-record > .sd-record-raw {
+    padding: 10px 0 0;
+  }
+  .sd-record-raw > .sd-record-head {
+    padding: 0 12px;
+  }
+  .sd-record > .sd-record-side + .sd-record-side {
+    border-left: 1px solid var(--border);
+  }
+  .sd-record > .sd-record-raw {
+    background: var(--sd-code-bg);
+  }
+  .sd-record-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 20px;
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .sd-record-order {
+    font-weight: 400;
+    color: var(--text-3);
+  }
+  /* A script's sample: what the source sent and what the script gave, each a list in its own order, side by side. */
+  .sd-converted {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+  .sd-converted .sd-record-side {
+    gap: 8px;
+  }
+
+  /* A record as JSON: formatted, in the editors' colours, each long line wrapping under its own key's indent rather
+     than running off the side. */
   .sd-raw {
     margin: 0;
     padding: 8px 10px;
-    max-height: 280px;
-    overflow: auto;
+    /* Short enough that the next record's head is near, at any window height; it scrolls, by keyboard too. */
+    max-height: clamp(220px, 40vh, 320px);
+    overflow: hidden auto;
     border: 1px var(--sd-edge, solid) var(--border);
     border-radius: var(--r-sm);
-    background: var(--code-bg, var(--raised));
+    background: var(--sd-code-bg);
     font-family: var(--mono);
     font-size: 12px;
-    line-height: 1.5;
+    line-height: 1.55;
     font-variant-ligatures: none;
-    white-space: pre;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
     tab-size: 2;
     user-select: text;
     color: var(--text);
     scrollbar-width: thin;
   }
+  .sd-json-line {
+    display: block;
+    padding-left: calc((var(--sd-indent, 0) + 2) * 1ch);
+    text-indent: calc((var(--sd-indent, 0) + 2) * -1ch);
+  }
+  .sd-json-key {
+    color: var(--cm-attr);
+  }
+  .sd-json-str {
+    color: var(--cm-str);
+  }
+  .sd-json-num,
+  .sd-json-word {
+    color: var(--cm-num);
+  }
   .sd-raw:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
-  .sd-fold > .sd-raw {
-    margin: 0;
+  /* Inside a record's pane or a fold the raw text takes the pane's fill and edges, and focus is drawn inside them. */
+  .sd-record-raw > .sd-raw {
+    padding: 0 12px 12px;
     border: 0;
-    border-top: 1px solid var(--border);
-    border-radius: 0 0 calc(var(--r-sm) - 1px) calc(var(--r-sm) - 1px);
+    border-radius: 0;
     background: transparent;
   }
+  .sd-fold > .sd-raw {
+    padding: 10px 12px;
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+  }
+  .sd-records .sd-raw:focus-visible {
+    outline-offset: -2px;
+  }
 
-  /* An entry, detail by detail, in the form's words. */
+  /* An entry, detail by detail, in the form's words: the detail, the key it was read from, then its value, which is
+     what is checked and so has the most room and the full ink. */
   .sd-entry {
     width: 100%;
     border-collapse: collapse;
@@ -592,66 +858,202 @@
     font-size: 12px;
     line-height: 1.45;
   }
-  .sd-fold > .sd-entry {
+  .sd-col-detail {
+    width: 40%;
+  }
+  .sd-entry.read .sd-col-detail {
+    width: 30%;
+  }
+  .sd-col-from {
+    width: 26%;
+  }
+  /* A script's entry in its fold: the table set in from the fold's edges, under the fold head's divider. */
+  .sd-fold-body {
+    padding: 4px 12px 8px;
     border-top: 1px solid var(--border);
+  }
+  .sd-fold-body > .sd-entry thead th {
+    padding-top: 6px;
   }
   .sd-entry th,
   .sd-entry td {
-    padding: 4px 8px;
+    padding: 5px 8px;
     text-align: start;
     vertical-align: baseline;
     border-bottom: 1px solid var(--border);
   }
-  .sd-entry tr:last-child > * {
+  /* The last row of the body closes on the container's edge; the head keeps its rule. */
+  .sd-entry > tbody > tr:last-child > * {
     border-bottom: 0;
+  }
+  .sd-col-cue {
+    width: 12px;
+    height: 12px;
+    margin-left: 4px;
+    vertical-align: -2px;
+    color: var(--text-3);
   }
   .sd-entry thead th {
     padding-top: 0;
-    font-size: 11px;
-    font-weight: 600;
+    font-size: 12px;
+    font-weight: 500;
     color: var(--text-3);
-  }
-  .sd-fold > .sd-entry thead th {
-    padding-top: 6px;
   }
   .sd-entry th:first-child,
   .sd-entry td:first-child {
     padding-inline-start: 0;
   }
-  .sd-fold > .sd-entry th:first-child {
-    padding-inline-start: 10px;
+  .sd-entry th:last-child,
+  .sd-entry td:last-child {
+    padding-inline-end: 0;
   }
   .sd-entry tbody th {
-    width: 34%;
-    font-weight: 500;
+    font-weight: 400;
     color: var(--text-2);
     overflow-wrap: anywhere;
   }
   .sd-entry-from {
-    width: 28%;
     overflow-wrap: anywhere;
   }
   .sd-entry-from code {
     color: var(--text-2);
   }
-  .sd-entry-value {
-    overflow-wrap: anywhere;
+  /* A path is the way to the input it is typed in: quiet at rest, a dotted underline, the house ring on focus. */
+  .sd-entry-jump {
+    display: inline-block;
+    max-width: calc(100% + 8px);
+    padding: 3px 4px;
+    margin: -3px -4px;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    text-decoration: underline dotted;
+    text-decoration-color: var(--border-control);
+    text-underline-offset: 3px;
+  }
+  .sd-entry-jump:hover {
+    text-decoration-style: solid;
+    text-decoration-color: currentColor;
+  }
+  .sd-entry-jump:hover code {
     color: var(--text);
   }
-  .sd-entry-none {
+  .sd-entry-jump:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  /* A list's row, then its rows cell by cell in a fold under it, read as one detail. */
+  .sd-entry tr.sd-entry-parent > * {
+    border-bottom: 0;
+  }
+  .sd-entry tr.sd-entry-cells > td {
+    padding-top: 0;
+  }
+  .sd-cells > summary {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .sd-cells-table {
+    width: 100%;
+    margin-top: 4px;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+  .sd-entry .sd-cells-table tr.sd-cells-item > th {
+    padding-top: 8px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .sd-entry .sd-cells-table tbody:last-child tr:last-child > * {
+    border-bottom: 0;
+  }
+  .sd-entry-value {
+    overflow-wrap: anywhere;
+    font-weight: 500;
+    color: var(--text);
+  }
+  .sd-entry-count {
+    display: block;
     color: var(--text-3);
-    font-style: italic;
+  }
+  .sd-entry-rows {
+    margin: 0;
+    padding-left: 1.5em;
+  }
+  .sd-entry-none {
+    font-weight: 400;
+    color: var(--text-3);
   }
   .sd-entry-none.only {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    color: var(--text-2);
+    font-weight: 500;
+    color: var(--text);
   }
   .sd-entry-none.only svg {
-    width: 12px;
-    height: 12px;
+    width: 14px;
+    height: 14px;
     flex: none;
     color: var(--amber);
+  }
+
+  /* Narrow (the window zoomed in): a record's two panes, and the map's three columns, stack. */
+  @container sd (max-width: 620px) {
+    .sd-record,
+    .sd-converted,
+    .sd-row,
+    .sd-row-3,
+    .sd-map,
+    .sd-map-list,
+    .sd-request-line {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .sd-record > .sd-record-side + .sd-record-side {
+      border-left: 0;
+      border-top: 1px solid var(--border);
+    }
+    .sd-gaps ul {
+      grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+    }
+    .sd-gap-why {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+    .sd-script-label {
+      display: block;
+    }
+    .sd-script-label > .sd-script-ref,
+    .sd-script-label > .sd-script-ref[open] {
+      margin: 2px 0 4px;
+    }
+    .sd-script-label > .sd-script-ref > summary {
+      margin: 0 0 0 -4px;
+      white-space: normal;
+    }
+    .sd-script-error,
+    .sd-script-error:not(:has(> .sd-script-problem ~ .sd-script-problem)) {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .sd-script-problem {
+      flex-wrap: wrap;
+    }
+    .sd-script-problem-act {
+      margin-left: 0;
+    }
+    .sd-script-error:has(> .sd-script-problem-act):not(:has(> .sd-script-problem ~ .sd-script-problem))::before {
+      top: 11px;
+    }
+    .sd-script-problem-act .btn {
+      height: auto;
+      min-height: 26px;
+      white-space: normal;
+      text-align: left;
+    }
   }
 }

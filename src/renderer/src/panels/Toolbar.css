@@ -497,10 +497,12 @@
     flex: none;
   }
   /* A working copy's site name (#176) gives way before the copy's own name does. It is shown whole or ends in an
-     ellipsis, never as a stub of a few letters (#4145). */
+     ellipsis, never as a stub of a few letters (#4145). Set off from the copy's own name by its lighter colour and weight
+     and a wider gap, not a character. */
   .toolbar-project .brand {
     flex: 0 1000000 auto;
     min-width: 48px;
+    margin-left: 4px;
     color: var(--text-3);
     font-weight: 400;
   }

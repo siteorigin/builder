@@ -37,7 +37,7 @@ import { LoopSourceControls } from '../CollectionListControls';
 import { elementKind, Header, LEVEL, Problem, Problems, Section, type Tokens } from './chrome';
 import { changes, focusImage, inGroupAt, presetsAt, resetWords, shownImage, styleAt, styleKey, styleResets, useDevUrl } from './styling';
 import { revealContentField, useFieldReveal } from './reveal';
-import { clipboardActions, groupedItems, lockMenu, SelectionActions, wrapMenu } from './selection-actions';
+import { clipboardActions, groupedItems, lockMenu, SelectionActions, useVisibilityMenu, wrapMenu } from './selection-actions';
 import { GroupScope, OwnerScope } from './scopes';
 import { carouselOffered, CarouselSwitch, DividerShapeFields, EntryNoteSection, GroupSwitch, UnstyledStructure } from './element-controls';
 import { nodeAlive } from './edits';
@@ -91,6 +91,7 @@ export function PrimitiveInspector({
   const removable = !!t && owner.kind !== 'shell' && !node.anchor;
   // With other layers selected with it, Copy style stays this one's, and Paste style goes onto all of them (#2306).
   const styleItems = useStyleCopyItems(selection, !!plan?.several);
+  const visibility = useVisibilityMenu(state, selection, !!plan?.several);
   const groupStyle = useGroupStyleItems(
     plan?.several ? plan.group.ids.map((id) => layerRef(plan.group.owner, id)) : null,
     plan?.several ? groupCount(plan.group) : '',
@@ -115,6 +116,7 @@ export function PrimitiveInspector({
           ]
         : []),
       ...styleItems,
+      ...visibility,
       ...lockMenu(state, selection)
     ],
     structural
@@ -148,7 +150,7 @@ export function PrimitiveInspector({
     <>
       <Header
         title={title}
-        kind={title.toLowerCase().startsWith(kind.name.toLowerCase()) ? 'Basic element' : `${kind.name} · basic element`}
+        kind={title.toLowerCase().startsWith(kind.name.toLowerCase()) ? 'Basic element' : `Basic ${kind.name.toLowerCase()} element`}
         tone={owner.kind === 'shell' || owner.kind === 'template' ? 'shared' : owner.kind === 'component' ? 'definition' : 'local'}
         icon={kind.icon}
         actions={
@@ -318,6 +320,7 @@ export function PrimitiveInspector({
           scope={countStyleChanges(node.styles, node.startStyles) ? changes(countStyleChanges(node.styles, node.startStyles)) : undefined}
         >
           <StyleControls
+            spacingHints
             styles={node.styles}
             start={node.startStyles}
             inherited={undefined}
@@ -361,7 +364,7 @@ export function PrimitiveInspector({
               appearSummary(state, owner, node as ElementNode | ImageNode | TextNode)
           ]
             .filter(Boolean)
-            .join(' · ') || undefined
+            .join(', ') || undefined
         }
       >
         <Field label="Anchor ID" hint="Lets links jump straight to this element, as #services.">

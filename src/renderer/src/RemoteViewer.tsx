@@ -8,7 +8,7 @@ import { externalLink } from '@shared/links';
 import { readablePath } from '@shared/routes';
 import { api, getState, keepUnsent, memoryRelease, setState, toast, useStore } from './store';
 import { readsProject } from '@shared/live/roles';
-import { acceptMessage, newSessionId, postToFrame } from './lib/bridge';
+import { acceptMessage, newSessionId, postToFrame } from '@shared/bridge';
 import { confirmOpenExternal } from './lib/open-external';
 import { admittedRemote, confirmLeaveLive, LOCAL_PROJECT_COMMANDS } from './lib/remote-session';
 import { remotePill } from './lib/remote-view';
@@ -409,7 +409,7 @@ function NoteItem({ note, place }: { note: LiveNote; place: string | null }) {
       <p>{note.text}</p>
       <span className="muted">
         {note.authorName}
-        {place ? ` · ${place}` : ''}
+        {place ? `, ${place}` : ''}
       </span>
     </li>
   );

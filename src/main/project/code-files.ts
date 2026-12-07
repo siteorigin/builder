@@ -18,7 +18,7 @@ import {
   type CodeFileRefusal
 } from '@shared/code-workspace';
 import { RUNTIME_DIR, SITE_HANDLE, SITE_HANDLE_FILE } from '@generator/index';
-import { atomicWrite, sha, syncDir } from './fsutil';
+import { atomicWrite, RenameConflict, sha, syncDir } from './fsutil';
 import { isPrivateFileName } from './private-files';
 
 /** Opens a file to read, never through a link at its own name, and never waiting on a pipe. */
@@ -311,9 +311,10 @@ async function saveNow(
   let failed: Error | null = null;
   const fenced = await opts.fence(async () => {
     try {
-      replaced = await atomicWrite(found.abs, data, { mode, beforeReplace: still, retryCheck: still });
+      replaced = await atomicWrite(found.abs, data, { mode, beforeReplace: still, retryCheck: still, within: dir });
     } catch (e) {
-      failed = e as Error;
+      // Saved outside the app while its rename waited to be tried again: changed on disk, as a check would have found.
+      if (!(e instanceof RenameConflict)) failed = e as Error;
     }
   });
   if (!fenced) return refuse('closed', 'The project was closed before this file could be saved.');

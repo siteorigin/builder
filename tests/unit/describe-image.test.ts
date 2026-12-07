@@ -408,7 +408,7 @@ describe('describing an image', () => {
           {
             kind: 'user',
             text: describeInstruction({ language: 'fr', pageTitle: 'Accueil' }),
-            image: { mediaType: 'image/jpeg', data: Buffer.from('small copy').toString('base64') }
+            images: [{ mediaType: 'image/jpeg', data: Buffer.from('small copy').toString('base64') }]
           }
         ],
         tools: [],

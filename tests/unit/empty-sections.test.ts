@@ -70,11 +70,11 @@ describe('sections with no content (#881)', () => {
     ]);
     expect(emptySectionWarnings(s)).toEqual([
       '5 sections have nothing to show visitors. Give each one content, or remove it (Project health leads to each):',
-      'Home · Gallery: “Recent projects” has no images',
-      'Home · Carousel: “Featured projects” has no slides',
-      'Home · Video: “Take a look around” has no video',
-      'Home · Entry list: “Latest news” has no posts',
-      'Home · Page list: “Selected work” has no pages'
+      'Gallery on Home: “Recent projects” has no images',
+      'Carousel on Home: “Featured projects” has no slides',
+      'Video on Home: “Take a look around” has no video',
+      'Entry list on Home: “Latest news” has no posts',
+      'Page list on Home: “Selected work” has no pages'
     ]);
   });
 
@@ -158,7 +158,7 @@ describe('sections with no content (#881)', () => {
     ]);
     expect(emptySectionWarnings(s)).toEqual([
       'A section has nothing to show visitors. Give it content, or remove it (Project health leads to it):',
-      'Home · Carousel: has no slides'
+      'Carousel on Home has no slides'
     ]);
   });
 
@@ -279,11 +279,11 @@ describe('shipped Foundation sections with an empty list (#1780)', () => {
     const { s, placed } = emptied(componentId, list);
     expect(health(s).map((d) => [d.nodeId, d.message])).toEqual([[placed[0].id, message]]);
     const name = s.components[placed[0].definitionId].name;
-    const heading = typeof placed[0].props.heading === 'string' && placed[0].props.heading ? `“${placed[0].props.heading}” has` : 'has';
+    const heading = typeof placed[0].props.heading === 'string' && placed[0].props.heading ? `: “${placed[0].props.heading}”` : '';
     const what = emptySections(s, home(s))[0].what;
     expect(emptySectionWarnings(s)).toEqual([
       'A section has nothing to show visitors. Give it content, or remove it (Project health leads to it):',
-      `Home · ${name}: ${heading} no ${what}`
+      `${name} on Home${heading} has no ${what}`
     ]);
   });
 
@@ -396,6 +396,45 @@ describe('shipped Foundation sections with an empty list (#1780)', () => {
     list.props.items = [{ id: 'c1', pageLink: { type: 'page', target: 'p_gone' }, title: 'Old project', description: '', group: '' }];
     expect(emptySections(s, home(s)).map((e) => e.nodeId)).toEqual([list.id]);
     list.props.items = [{ id: 'c1', pageLink: { type: 'page', target: addPage(s, 'About').id }, title: '', description: '', group: '' }];
+    expect(emptySections(s, home(s))).toEqual([]);
+  });
+
+  it('does not count a caption as content for a Compact video, map or embed with nothing to load, and counts one that loads (#4676)', () => {
+    const s = createStarterState('blank', 'Test Studio', false);
+    const holder = projectDesign(s, {
+      componentId: 'project.holder',
+      name: 'Holder',
+      properties: { notes: P.list('Notes', 'Note', { text: P.str('Text', '') }, []) },
+      parts: {},
+      slots: { content: { label: 'Content' } },
+      build: (b) =>
+        b.el('root', 'section', {}, [
+          b.el('list', 'ul', { collapseEmpty: true }, [
+            b.repeat('rows', 'notes', [b.el('row', 'li', {}, [b.text('rowText', 'span', item('text'))])])
+          ]),
+          b.slot('slot', 'content')
+        ])
+    });
+    const held = (componentId: string, props: Record<string, unknown>) => {
+      const def = s.components[installComponent(s, componentId)];
+      const holderNode = makeInstance(holder, {}) as InstanceNode;
+      const inner = makeInstance(def, props) as InstanceNode;
+      holderNode.slots = { content: [inner.id] };
+      s.pages[s.site.homePageId] = {
+        ...home(s),
+        nodes: { ...home(s).nodes, [holderNode.id]: holderNode, [inner.id]: inner },
+        rootIds: [holderNode.id]
+      };
+      return holderNode.id;
+    };
+    for (const id of ['block.video', 'block.map', 'block.embed']) {
+      const holderId = held(id, { caption: 'Visit us' });
+      expect(
+        emptySections(s, home(s)).map((e) => e.nodeId),
+        id
+      ).toEqual([holderId]);
+    }
+    held('block.map', { caption: 'Visit us', provider: 'openstreetmap', latitude: '51.5', longitude: '-0.1' });
     expect(emptySections(s, home(s))).toEqual([]);
   });
 

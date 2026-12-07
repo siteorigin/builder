@@ -181,16 +181,17 @@ describe.skipIf(!browserInstalled)('rows of fields and buttons share one height 
     expect(await controlHeights(page.locator('[data-option="yearly"]'))).toEqual([26, 26]);
   });
 
-  it('draws a saved version’s Restore, tools and name field at one height', async () => {
+  it('draws a saved version’s View, Restore, tools and name field at one height', async () => {
     await open('versions');
     const row = page.locator('.versions-list li').first();
     await row.waitFor();
-    expect(await controlHeights(row)).toEqual([26, 26, 26, 26]);
+    // View, Restore, Rename, Pin and Delete.
+    expect(await controlHeights(row)).toEqual([26, 26, 26, 26, 26]);
     const before = (await row.boundingBox())!.height;
     await row.getByRole('button', { name: /^Rename / }).click();
     await row.locator('.version-rename').waitFor();
-    // The field, Restore, Save name, Pin and Delete.
-    expect(await controlHeights(row)).toEqual([26, 26, 26, 26, 26]);
+    // The field, View, Restore, Save name, Pin and Delete.
+    expect(await controlHeights(row)).toEqual([26, 26, 26, 26, 26, 26]);
     // Renaming keeps the row its height.
     expect((await row.boundingBox())!.height).toBe(before);
   });

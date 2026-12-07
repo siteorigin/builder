@@ -184,7 +184,7 @@ describe('another bundled theme’s sections (#3808)', () => {
           .filter((d) => d.code === 'BUTTON_UNLINKED' && d.nodeId === id)
           .map((d) => d.message)
       ).toEqual([expect.stringContaining('Book a visit')]);
-      expect(unlinkedButtonWarnings(state)).toEqual([expect.stringMatching(/has no link/), 'Home · Split hero: “Book a visit”']);
+      expect(unlinkedButtonWarnings(state)).toEqual([expect.stringMatching(/has no link/), 'Split hero on Home: “Book a visit”']);
       // Its words are not on the page until it goes somewhere: then they are, and the warning goes.
       expect(findContent(state, 'Book a visit')).toEqual([]);
       const linked = applyOperations(state, [

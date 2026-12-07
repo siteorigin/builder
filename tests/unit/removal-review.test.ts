@@ -91,8 +91,8 @@ describe('the placements a removal review lists (#663)', () => {
     s = inWrap.state;
     const rows = placementRows(s, c.id);
     expect(rows.map((r) => [r.owner.kind, r.place, r.where])).toEqual([
-      ['page', 'Home (/)', 'in Section · 1 of 2'],
-      ['page', 'Home (/)', 'in Section · 2 of 2'],
+      ['page', 'Home (/)', 'in Section, 1 of 2'],
+      ['page', 'Home (/)', 'in Section, 2 of 2'],
       ['page', 'Home (/home-two/)', undefined],
       ['component', 'Inside Offer wrap', undefined]
     ]);
@@ -369,7 +369,7 @@ describe('removing a slot with what placements hold in it (#663)', () => {
     (shared.pages[c.home.id].nodes[twice.results[0].nodeId as string] as InstanceNode).slots = { buttons: [words] };
     const both = planSlotRemoval(shared, c.id, c.slot)!;
     expect(both.operations).toBeUndefined();
-    expect(both.problem).toMatch(/What the “Buttons” slot holds on Home \(in Section · 2 of 2\) is damaged/);
+    expect(both.problem).toMatch(/What the “Buttons” slot holds on Home \(in Section, 2 of 2\) is damaged/);
     // Damage the planner can't see is refused as the engine refuses it: two cards holding each other leave the slot
     // filled once the rest of its content is planned to go.
     const looped = structuredClone(twice.state);

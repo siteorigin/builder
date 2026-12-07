@@ -352,20 +352,15 @@ function FontFamily({
         </h4>
         {/* Whether the site uses it leads the line under the name, which keeps the name the card's whole width. */}
         <p className="font-family-meta" id={`${uid}-meta`}>
-          {/* Each part carries the dot before it, so a wrapped line never ends on one. */}
-          {used ? <span className="badge accent">In use</span> : <span>Not used</span>}{' '}
-          <span>
-            {used ? '' : '· '}
-            {plural(faces.length, 'file', 'files')}
-          </span>{' '}
+          {/* Each fact but the size carries the comma after it, so a wrapped line never starts with one. The badge needs none. */}
+          {used ? <span className="badge accent">In use</span> : <span>Not used,</span>}{' '}
+          <span>{plural(faces.length, 'file', 'files')},</span>{' '}
           {missing > 0 && (
             <>
-              <span className="doc-state-alert">
-                · {faces.length === 1 ? 'File missing' : `${missing} of ${faces.length} missing`}
-              </span>{' '}
+              <span className="doc-state-alert">{faces.length === 1 ? 'file missing' : `${missing} of ${faces.length} missing`},</span>{' '}
             </>
           )}
-          <span>· {formatBytes(bytes)}</span> {where && <span className="font-family-where">{where}</span>}
+          <span>{formatBytes(bytes)}</span> {where && <span className="font-family-where">{where}</span>}
         </p>
       </div>
       <div className="font-family-body" id={`${uid}-body`} hidden={!open}>
@@ -410,7 +405,7 @@ function FontFamily({
   );
 }
 
-/** What tells a family's files apart at a glance: "Upright · Cyrillic" for a variable file (its weights are a range), "Bold italic · Latin" for a static one. */
+/** What tells a family's files apart at a glance: "Upright, Cyrillic" for a variable file (its weights are a range), "Bold italic, Latin" for a static one. */
 function faceParts(a: AssetRecord, covers: string | null): string[] {
   const variable = !!a.font?.weight.includes(' ');
   const face = variable ? (a.font?.style === 'italic' ? 'Italic' : 'Upright') : faceLabel(a);
@@ -482,13 +477,10 @@ function FontRow({
       <p className="font-face-meta">
         {variable && (
           <>
-            <span>Weights {weightText(a).replace(', variable', '')}</span>{' '}
+            <span>Weights {weightText(a).replace(', variable', '')},</span>{' '}
           </>
         )}
-        <span>
-          {variable ? '· ' : ''}
-          {formatBytes(a.bytes)}
-        </span>{' '}
+        <span>{formatBytes(a.bytes)}</span>{' '}
         <span className="font-face-file" id={`${uid}-file`}>
           {importedName(a)}
         </span>
@@ -753,9 +745,11 @@ function RemoveFontDialog({ a, onClose, onRemoved }: { a: AssetRecord; onClose: 
       <div className="confirm font-remove" data-testid="remove-font-dialog">
         <div className="confirm-subject">
           <span className="confirm-subject-text">
-            <span className="confirm-subject-name">{[family, ...faceParts(a, covers)].join(' · ')}</span>
+            <span className="confirm-subject-name">
+              {family} ({faceParts(a, covers).join(', ')})
+            </span>
             <span className="confirm-subject-note">
-              {name} · weight {weightText(a)}
+              {name}, weight {weightText(a)}
             </span>
           </span>
         </div>

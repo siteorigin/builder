@@ -83,6 +83,7 @@ import {
   withDraft,
   type ChatDrafts,
   type ChatImages,
+  type ChatScreenshots,
   type ChatTextFiles
 } from './lib/chatDrafts';
 import { holdQueuedAfter, keptWithQueue, type ChatQueue } from './lib/chatQueue';
@@ -247,6 +248,7 @@ export type Modal =
     }
   | { kind: 'edit-definition'; ref: ElementRef }
   | { kind: 'health'; section?: 'seo' | 'warnings' | 'samples' | 'updates' }
+  | { kind: 'packages' }
   | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] }
   | {
       kind: 'import';
@@ -518,7 +520,7 @@ export interface State {
    * A WordPress site a new project was made from on Welcome (#3698), whose import review opens once that project is open:
    * its file, and the opening the creation made, the only one that takes it; `reading` while it is read.
    */
-  wordpressImport: { path: string; opening: string; reading?: true } | null;
+  wordpressImport: { path: string; opening: string; reading?: true; kind?: 'static-site' } | null;
   /** The Recent projects entry that dialog last removed, for Welcome to read its list again. */
   removedRecent: { dir: string } | null;
   /** When the opening on its way began (performance.now()): the click on a recent project, or the project's arrival for
@@ -883,6 +885,13 @@ export interface State {
   chatImages: ChatImages;
   /** Text files attached to those unsent messages as source copy (#1925), kept whole (see lib/chatDrafts). */
   chatTextFiles: ChatTextFiles;
+  /** Canvas screenshots attached to those unsent messages (#4538), what each shows (see lib/chatDrafts). */
+  chatScreenshots: ChatScreenshots;
+  /**
+   * The canvas region being chosen for a screenshot (#4538), for the conversation and opening it was asked in: the
+   * selector covers the window until it is taken or cancelled.
+   */
+  regionCapture: { conversationId: string; workspaceKey: string } | null;
   /** The copied component attached to each conversation's unsent message (#3476), by conversation ID. Never saved. */
   chatCopiedComponent: Record<string, ChatCopiedComponent>;
   /** The answer being typed to the waiting question (by its run and question), so leaving the project can keep it. */
@@ -1155,6 +1164,8 @@ const live = create<State>((set) => ({
   chatDrafts: {},
   chatImages: {},
   chatTextFiles: {},
+  chatScreenshots: {},
+  regionCapture: null,
   chatCopiedComponent: {},
   chatAnswer: { key: '', text: '' },
   chatRequest: null,
@@ -2362,14 +2373,22 @@ export function attachToChat(opening: string, assetId: string) {
 export function persistChatState(s: State, prev: State) {
   // A queued follow-up is saved as part of its conversation's draft (#1998): closed or reloaded before it is sent, it
   // comes back in the box.
-  const was = keptWithQueue(prev.chatDrafts, prev.chatImages, prev.chatTextFiles, prev.chatQueue, prev.snapshot?.workspaceKey);
-  const now = keptWithQueue(s.chatDrafts, s.chatImages, s.chatTextFiles, s.chatQueue, s.snapshot?.workspaceKey);
+  const was = keptWithQueue(
+    prev.chatDrafts,
+    prev.chatImages,
+    prev.chatTextFiles,
+    prev.chatQueue,
+    prev.snapshot?.workspaceKey,
+    prev.chatScreenshots
+  );
+  const now = keptWithQueue(s.chatDrafts, s.chatImages, s.chatTextFiles, s.chatQueue, s.snapshot?.workspaceKey, s.chatScreenshots);
   const out = chatStatePatch(
     {
       key: prev.snapshot?.workspaceKey ?? null,
       drafts: was.drafts,
       images: was.images,
       files: was.files,
+      shots: was.shots,
       conversationId: prev.conversation?.id ?? null,
       grants: prev.chatSiteGrants
     },
@@ -2378,6 +2397,7 @@ export function persistChatState(s: State, prev: State) {
       drafts: now.drafts,
       images: now.images,
       files: now.files,
+      shots: now.shots,
       conversationId: s.conversation?.id ?? null,
       grants: s.chatSiteGrants
     }
@@ -4526,10 +4546,18 @@ export interface ConfirmRequest {
   details?: ConfirmDetail[];
   /** The app's review of an AI change to where contact forms send: each form, before and after (#1130). */
   formRouting?: FormRoutingPrompt;
+  /** Two orders to compare (a menu now and after), each a labelled numbered list, side by side. */
+  compare?: { label: string; items: string[] }[];
   /** Names a question its asker may take back unanswered (withdrawConfirm), once it no longer needs an answer. */
   key?: string;
-  /** true = confirm, false = the cancel button, null = dismissed (Escape, ×, backdrop): stay where you were. */
-  resolve: (ok: boolean | null) => void;
+  /**
+   * A choice to keep the answer, as a checkbox under the details, unticked each time (#4623): its label. Asked with
+   * confirmRemembering, which says whether it was ticked when the question was confirmed.
+   */
+  remember?: string;
+  /** true = confirm, false = the cancel button, null = dismissed (Escape, ×, backdrop): stay where you were. With
+   *  `remember`, `remembered` says whether its box was ticked as it was confirmed. */
+  resolve: (ok: boolean | null, remembered?: boolean) => void;
 }
 /** The open question first, then the ones waiting their turn, in the order they were asked. */
 let confirmQueue: ConfirmRequest[] = [];
@@ -4550,25 +4578,37 @@ export function onConfirmChange(fn: () => void) {
 /** Ask a yes/no question in the app's own dialog (never the system's), resolving to the answer. A question
  *  asked while another is open waits its turn, so every caller hears its own answer. */
 let confirmIds = 0;
-export function confirmDialog(req: Omit<ConfirmRequest, 'resolve' | 'id'>): Promise<boolean | null> {
+function askConfirm(req: Omit<ConfirmRequest, 'resolve' | 'id'>): Promise<{ ok: boolean | null; remember: boolean }> {
   return new Promise((resolve) => {
     const entry: ConfirmRequest = {
       ...req,
       id: ++confirmIds,
-      resolve: (ok) => {
+      resolve: (ok, remembered) => {
         // Answered once: a second click or a late dismissal finds it already gone.
         if (!confirmQueue.includes(entry)) return;
         const wasOpen = confirmQueue[0] === entry;
         confirmQueue = confirmQueue.filter((q) => q !== entry);
         // The host only shows the question on screen: a waiting one that leaves changes nothing it draws.
         if (wasOpen) notifyConfirm();
-        resolve(ok);
+        resolve({ ok, remember: ok === true && !!req.remember && remembered === true });
       }
     };
     confirmQueue = [...confirmQueue, entry];
     // Only a question that takes the screen changes what the host shows.
     if (confirmQueue.length === 1) notifyConfirm();
   });
+}
+export function confirmDialog(req: Omit<ConfirmRequest, 'resolve' | 'id' | 'remember'>): Promise<boolean | null> {
+  return askConfirm(req).then((a) => a.ok);
+}
+/**
+ * confirmDialog with a box to keep the answer (`remember`, its label): the answer, and whether the box was ticked as it
+ * was confirmed (never for a cancel or a dismissal).
+ */
+export function confirmRemembering(
+  req: Omit<ConfirmRequest, 'resolve' | 'id'> & { remember: string }
+): Promise<{ ok: boolean | null; remember: boolean }> {
+  return askConfirm(req);
 }
 /**
  * Take back the questions asked with `key` that no one answered: off the screen, or out of the queue. Each resolves

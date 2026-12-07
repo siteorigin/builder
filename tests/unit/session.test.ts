@@ -1,6 +1,17 @@
 import { SCHEMA_VERSION } from '@shared/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  promises as fsp,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { InstanceNode, ProjectState, TextNode } from '@shared/types';
@@ -410,6 +421,105 @@ describe('project session', () => {
     ).toBe(true);
     expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ title: 'Saved in another editor', seo: { description: 'Typed' } });
   });
+
+  it('keeps a document saved outside the app while its replacement waited to be tried again, as a conflict (#4571)', async () => {
+    const { dir, s } = await make();
+    const home = s.state.site.homePageId;
+    const file = join(dir, 'siteorigin', 'pages', `${home}.json`);
+    const rename = fsp.rename.bind(fsp);
+    let held = 0;
+    const spy = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      if (to === file && held++ === 0) {
+        // Another editor saves the page while the file is held for a moment, after the save's own check.
+        const page = JSON.parse(readFileSync(file, 'utf8'));
+        page.title = 'Saved in another editor';
+        writeFileSync(file, JSON.stringify(page, null, 2) + '\n');
+        throw Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' });
+      }
+      return rename(from, to);
+    });
+    let r;
+    try {
+      r = await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Typed' }] }, { label: 'Change description' });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(held).toBe(1);
+    expect(r).toMatchObject({ ok: false, error: { code: 'CONFLICT', recoverable: true } });
+    expect(JSON.parse(readFileSync(file, 'utf8')).title).toBe('Saved in another editor');
+    // Nothing of the change reached disk: no journal waits on a reopen, and the save is not a failed one.
+    expect(s.saveFailure).toBeNull();
+    expect(existsSync(join(dir, '.siteorigin', 'journal.json'))).toBe(false);
+    expect((await s.reloadFromDisk()).ok).toBe(true);
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'refuses a change to a document it may not replace (read-only), leaving no journal, so the project reopens (#4571)',
+    async () => {
+      const { dir, s } = await make();
+      const home = s.state.site.homePageId;
+      const file = join(dir, 'siteorigin', 'pages', `${home}.json`);
+      const before = readFileSync(file, 'utf8');
+      chmodSync(file, 0o444);
+      try {
+        await expect(
+          s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Typed' }] }, { label: 'Change description' })
+        ).rejects.toMatchObject({ name: 'WriteRefused', reason: 'read-only' });
+        expect(readFileSync(file, 'utf8')).toBe(before);
+        // Nothing of it reached the project: no journal to finish, which reopening would only be refused again.
+        expect(existsSync(join(dir, '.siteorigin', 'journal.json'))).toBe(false);
+        await s.close();
+        const again = await ProjectSession.open(dir, 'test');
+        try {
+          expect(again.state.pages[home]).toBeDefined();
+          chmodSync(file, 0o644);
+          expect(
+            (
+              await again.apply(
+                { operations: [{ type: 'page.update', pageId: home, description: 'Typed' }] },
+                { label: 'Change description' }
+              )
+            ).ok
+          ).toBe(true);
+          expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ seo: { description: 'Typed' } });
+        } finally {
+          await again.close();
+        }
+      } finally {
+        chmodSync(file, 0o644);
+      }
+    }
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'replaces a generated manifest that is a link with the manifest itself, never writing through it (#4571)',
+    async () => {
+      const { dir, s } = await make();
+      await s.close();
+      const manifest = join(dir, 'siteorigin', 'generated-manifest.json');
+      const elsewhere = mkdtempSync(join(tmpdir(), 'so-elsewhere-'));
+      try {
+        const theirs = join(elsewhere, 'generated-manifest.json');
+        const text = readFileSync(manifest, 'utf8');
+        writeFileSync(theirs, text);
+        rmSync(manifest);
+        symlinkSync(theirs, manifest);
+        const again = await ProjectSession.open(dir, 'test');
+        try {
+          const home = again.state.site.homePageId;
+          expect(
+            (await again.apply({ operations: [{ type: 'page.update', pageId: home, title: 'Renamed' }] }, { label: 'Rename' })).ok
+          ).toBe(true);
+        } finally {
+          await again.close();
+        }
+        expect(readFileSync(theirs, 'utf8')).toBe(text);
+        expect(lstatSync(manifest).isFile()).toBe(true);
+      } finally {
+        rmSync(elsewhere, { recursive: true, force: true });
+      }
+    }
+  );
 
   it('says a save stopped part way by a file saved outside the app needs the project reopened', async () => {
     const { dir, s } = await make();

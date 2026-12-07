@@ -141,10 +141,18 @@ describe('checking a packaged app', () => {
 });
 
 describe('the macOS entitlements', () => {
-  it('are the JIT and loading a project’s own native modules, and no App Sandbox keys for an app with no sandbox', () => {
-    // Every key, whatever its value: the file holds nothing but the exceptions.
+  it('are the JIT, loading a project’s own native modules and the microphone, and no App Sandbox keys for an app with no sandbox', () => {
+    // Every key, whatever its value: the file holds nothing but the exceptions, and dictation's audio input (#4535).
     const keys = [...readFileSync('build/entitlements.mac.plist', 'utf8').matchAll(/<key>\s*([^<]+?)\s*<\/key>/g)].map((m) => m[1]);
-    expect(keys).toEqual(['com.apple.security.cs.allow-jit', 'com.apple.security.cs.disable-library-validation']);
+    expect(keys).toEqual([
+      'com.apple.security.cs.allow-jit',
+      'com.apple.security.cs.disable-library-validation',
+      'com.apple.security.device.audio-input'
+    ]);
+    // Each is granted: a key set to false would quietly refuse the microphone.
+    expect(readFileSync('build/entitlements.mac.plist', 'utf8')).toMatch(
+      /<key>com\.apple\.security\.device\.audio-input<\/key>\s*<true\/>/
+    );
     const config = load(readFileSync('electron-builder.yml', 'utf8')) as { mac: Record<string, unknown> };
     expect(config.mac).toMatchObject({
       hardenedRuntime: true,

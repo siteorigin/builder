@@ -1,7 +1,7 @@
 /**
  * What the assistant is given of the files and images in a message, said in the same words by Settings and Chat: each
  * fact is what it is about and what happens to it. Settings runs them on as sentences; Chat lists them, one fact a
- * line, so the one an author is looking for (are my screenshots uploaded?) is found at a glance.
+ * line, so the one an author is looking for (are my image files uploaded?) is found at a glance.
  *
  * A text file attached as source copy (#1925) sends its name and text with the message, like the message's own words.
  * An image attachment sends its name and ID; searching the library also gives text such as its alt suggestion and
@@ -19,7 +19,9 @@ export const AI_TEXT_FILE_FACTS: readonly AiPrivacyFact[] = [
 ];
 
 export const AI_IMAGE_FACTS: readonly AiPrivacyFact[] = [
-  { what: 'Image files and screenshots', sent: 'are not uploaded.' },
+  { what: 'Image files', sent: 'are not uploaded.' },
+  // A canvas screenshot (#4538) is the one picture that goes: the request it is attached to shows it to the model.
+  { what: 'Canvas screenshots you capture', sent: 'are sent with the message, as pictures the model sees.' },
   { what: 'Library images', sent: 'are referred to by ID, with text such as name, alt text and private note.' }
 ];
 

@@ -27,17 +27,17 @@ export const documentName = (a: AssetRecord) => (typeof a.name === 'string' && a
 export const documentFileName = (a: AssetRecord) =>
   (typeof a.originalName === 'string' && a.originalName.trim()) || (typeof a.file === 'string' ? a.file.split('/').pop() : '') || 'No file';
 
-/** "PDF · 2.4 MB": what kind of file it is and how big, for a list where the name already says which. */
+/** "PDF, 2.4 MB": what kind of file it is and how big, for a list where the name already says which. */
 export function documentFacts(a: AssetRecord): string {
   return [
     documentTypeLabel(typeof a.mime === 'string' ? a.mime : '', typeof a.file === 'string' ? a.file : ''),
     typeof a.bytes === 'number' ? formatBytes(a.bytes) : ''
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(', ');
 }
 
-/** "Exhibitor guide.pdf · PDF · 2.4 MB": what the file is, for telling documents apart. */
+/** "Exhibitor guide.pdf, PDF, 2.4 MB": what the file is, for telling documents apart. */
 export function documentDetails(a: AssetRecord): string {
   return [
     documentFileName(a),
@@ -45,7 +45,7 @@ export function documentDetails(a: AssetRecord): string {
     typeof a.bytes === 'number' ? formatBytes(a.bytes) : ''
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(', ');
 }
 
 /**

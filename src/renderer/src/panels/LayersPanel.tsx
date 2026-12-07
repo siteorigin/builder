@@ -50,9 +50,6 @@ import {
 import type { EditOperation } from '@shared/ops';
 import type { ElementRef, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { refKey, sameRef, slotChildren, slotFallback } from '@shared/types';
-import { showsPart } from '@shared/page-shell';
-import { collectionLanguage, pageLanguage, siteLanguage } from '@shared/languages';
-import { shownShellRoots } from '@shared/shell-languages';
 import { scopeForWidth } from '@shared/styles';
 import { canvasCommandKey } from '@shared/shortcuts';
 import { resolveEntrance } from '@engine/entrance';
@@ -140,6 +137,7 @@ import { createComponentTarget, refExists, resolveRef, treeFor } from '@shared/m
 import { repeatAsListTarget } from '../lib/repeat-as-list';
 import { turnIntoSlotItem, turnIntoSlotTarget } from '../lib/turn-into-slot';
 import { placeWords } from '../lib/edit-label';
+import { applyVisibility, hideable, sizeIcon, visibilityCommands } from '../lib/visibility-menu';
 import { describeConditions } from '../lib/conditions';
 import { OutlinePanel } from './OutlinePanel';
 import { templateOwner } from '@shared/template-view';
@@ -154,8 +152,10 @@ import {
   insideKeys,
   isItem,
   layerKey,
+  layerLists,
   parentKeyOf,
   type ItemRow,
+  type LayerListKey,
   type LayerRowItem,
   type PathCache
 } from '../lib/layer-rows';
@@ -241,9 +241,6 @@ function dragBadge(e: React.DragEvent, text: string) {
   setTimeout(() => el.remove(), 0);
 }
 
-/** The icon for a screen size, as the toolbar's size buttons show it. */
-const sizeIcon = (size: Size) => (size === 'phone' ? <Smartphone /> : size === 'tablet' ? <Tablet /> : <Monitor />);
-
 /**
  * The sizes a layer hides itself at, as a tag: "Phone" after a closed eye, at every width (the phone and tablet icons
  * are too alike to stand for the words in a row). A tag of its own while another size is previewed; the face of the
@@ -266,31 +263,6 @@ const refuse = (why: string) => {
   toast(why, 'info');
   say(why);
 };
-
-/** Whether hiding a layer can work: not a repeat or slot, and not a code component that ignores the classes it is given. */
-function hideable(state: ProjectState, n: GraphNode) {
-  if (n.kind === 'repeat' || n.kind === 'slot') return false;
-  if (n.kind !== 'instance') return true;
-  const def = state.components[n.definitionId];
-  return !!def && codeTakesOverrides(def);
-}
-
-/** Change where a layer shows (see lib/layers: every size, or the size being previewed). */
-function applyVisibility(owner: OwnerRef, nodeId: string, edits: VisibilityEdit[], label: string) {
-  if (!edits.length) return;
-  void applyOps(
-    edits.map((e) => ({
-      type: 'node.setStyle' as const,
-      owner,
-      nodeId,
-      ...(e.partId ? { partId: e.partId } : {}),
-      scope: e.scope,
-      property: 'hidden',
-      value: e.value
-    })),
-    label
-  );
-}
 
 /** What the dot on a component's glyph means. */
 const MADE_HERE = 'Made in this project';
@@ -467,11 +439,6 @@ function listName(st: ProjectState, ref: ElementRef): string | null {
 const headingTag = (kind: string) => /^Heading (\d)$/.exec(kind)?.[1] ?? null;
 
 /** The owners and paths the panel's lists are shown with: the same objects every render, so rows left alone stay so. */
-const HEADER: OwnerRef = { kind: 'shell', id: 'header' };
-const FOOTER: OwnerRef = { kind: 'shell', id: 'footer' };
-const TOP: string[] = [];
-const IN_HEADER = ['Shared header'];
-const IN_FOOTER = ['Shared footer'];
 
 /** The row to keep as the tree's one tab stop: the focused one while focus is in the tree (moved alone with
  *  Cmd/Ctrl+arrows, Tab leaves from there), else the selection's (of several selected together), any selected, the first. */
@@ -538,65 +505,28 @@ function layerSections(
   templateMode: ReturnType<typeof getState>['templateMode'],
   layoutOwner: OwnerRef | null
 ): Section[] {
-  if (defOwner) {
-    const tree = st.components[defOwner.id]?.tree;
-    // A code component (in Component Studio) has no layers of its own: its markup is its code.
-    return [
-      {
-        key: 'component',
-        labelId: 'layers-sec-component',
-        icon: <Component />,
-        label: 'Component layers',
-        ...(tree ? { list: { owner: defOwner, tree, ids: tree.rootIds, path: TOP } } : { empty: 'code' as const })
-      }
-    ];
-  }
-  const site = siteLanguage(st.site);
-  const header = (language: string): Section => ({
-    key: 'header',
-    labelId: 'layers-sec-header',
-    icon: <PanelTop />,
-    label: 'Shared header',
-    list: { owner: HEADER, tree: st.site.shell.header, ids: shownShellRoots(st.site.shell.header, language, site), path: IN_HEADER }
+  return layerLists(st, pageId, pageOwner, defOwner, templateMode, layoutOwner).map(({ key, owner, tree, ids, path }) => {
+    const head = SECTION_HEADS[key];
+    const section = { key, labelId: `layers-sec-${key}`, icon: head.icon, label: head.label(templateMode) };
+    // A code component (in Component Studio) has no layers of its own: its markup is its code. A page or a layout
+    // with nothing on it says so; the shared header and footer are listed empty.
+    if (!tree) return { ...section, empty: 'code' as const };
+    if (!ids.length && (key === 'page' || key === 'layout')) return { ...section, empty: key };
+    return { ...section, list: { owner, tree, ids, path } };
   });
-  const footer = (language: string): Section => ({
-    key: 'footer',
-    labelId: 'layers-sec-footer',
-    icon: <PanelBottom />,
-    label: 'Shared footer',
-    list: { owner: FOOTER, tree: st.site.shell.footer, ids: shownShellRoots(st.site.shell.footer, language, site), path: IN_FOOTER }
-  });
-  // A collection's layout being edited: its layers, between the shared header and footer every entry shows.
-  const settings =
-    templateMode && Object.hasOwn(st.collections, templateMode.collectionId)
-      ? st.collections[templateMode.collectionId].settings
-      : undefined;
-  const layoutTree = templateMode ? (templateMode.archive ? settings?.archiveTemplate : settings?.template) : undefined;
-  if (templateMode && layoutTree && layoutOwner) {
-    // A collection's pages show the header and footer its language picks (#2126).
-    const language = settings ? collectionLanguage(st, settings) : site;
-    const body: Section = {
-      key: 'layout',
-      labelId: 'layers-sec-layout',
-      icon: <LayoutTemplate />,
-      label: templateMode.archive ? 'Layout of the index' : 'Layout of every entry',
-      ...(layoutTree.rootIds.length
-        ? { list: { owner: layoutOwner, tree: layoutTree, ids: layoutTree.rootIds, path: TOP } }
-        : { empty: 'layout' as const })
-    };
-    return [header(language), body, footer(language)];
-  }
-  const page = st.pages[pageId];
-  const language = pageLanguage(st.site, page);
-  const body: Section = {
-    key: 'page',
-    labelId: 'layers-sec-page',
-    icon: <FileText />,
-    label: 'Page content',
-    ...(page.rootIds.length ? { list: { owner: pageOwner, tree: page, ids: page.rootIds, path: TOP } } : { empty: 'page' as const })
-  };
-  return [...(showsPart(page, 'header') ? [header(language)] : []), body, ...(showsPart(page, 'footer') ? [footer(language)] : [])];
 }
+
+/** Each section's heading. */
+const SECTION_HEADS: Record<
+  LayerListKey,
+  { icon: React.ReactNode; label: (templateMode: ReturnType<typeof getState>['templateMode']) => string }
+> = {
+  component: { icon: <Component />, label: () => 'Component layers' },
+  header: { icon: <PanelTop />, label: () => 'Shared header' },
+  layout: { icon: <LayoutTemplate />, label: (t) => (t?.archive ? 'Layout of the index' : 'Layout of every entry') },
+  page: { icon: <FileText />, label: () => 'Page content' },
+  footer: { icon: <PanelBottom />, label: () => 'Shared footer' }
+};
 
 export function LayersPanel() {
   const snap = useStore((s) => s.snapshot);
@@ -1483,24 +1413,16 @@ export function LayersPanel() {
         );
       }
       if (editable && !fixed && !ref.instancePath.length && hideable(st, node)) {
-        const edit = (edits: VisibilityEdit[], label: string, menuLabel: string, icon: React.ReactNode) => {
-          if (edits.length) out.push({ label: menuLabel, icon, onSelect: () => applyVisibility(ref.owner, node.id, edits, label) });
-        };
-        // History names the layer and where it is: "Hide Gallery on Home on phone".
-        const who = `${name} ${placeWords(st, ref.owner)}`;
-        edit(showHereEdits(st, node, size), `Show ${who} on ${size}`, `Show on ${size}`, sizeIcon(size));
-        edit(everySizeEdits(st, node, false), `Show ${who}`, 'Show at every size', <Eye />);
-        // Hidden here by itself and by a layer above: showing it is not enough on its own, and the menu says why.
         const above = vis.hiddenHere && !vis.hiddenBy && !part ? hiddenAncestor(st, tree, node.id, size) : null;
+        const cmds = visibilityCommands(st, ref.owner, node, name, size, !!vis.hiddenBy);
+        out.push(...cmds.show);
+        // Hidden here by itself and by a layer above: showing it is not enough on its own, and the menu says why.
         if (above)
           out.push(
             { heading: `Also hidden on ${size} by ${above.name}` },
             { label: `Select ${above.target}`, icon: <CornerLeftUp />, onSelect: () => selectHider(ref.owner, above) }
           );
-        // Already hidden here by a layer above: these add the layer's own setting, and say so.
-        const also = vis.hiddenBy ? 'Also hide' : 'Hide';
-        edit(hideHereEdits(st, node, size), `Hide ${who} on ${size}`, `${also} on ${size} only`, sizeIcon(size));
-        edit(everySizeEdits(st, node, true), `Hide ${who}`, `${also} at every size`, <EyeOff />);
+        out.push(...cmds.hide);
       }
       return out;
     };

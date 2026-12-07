@@ -3,6 +3,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { LiveHostState, LiveJoinRequest, LiveRun, LiveStartResult, ProjectSnapshot, ProviderStatus } from '@shared/api';
 import type { Participant, Presence } from '@shared/live/messages';
+import { MAX_CURSORS_SHOWN } from '@shared/live/limits';
+import { refKey } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { entryRoute } from '@shared/collections';
@@ -55,7 +57,12 @@ const SHARE_PATH = '../../src/renderer/src/panels/SharePopover';
 type Handler = (payload: unknown) => void;
 const handlers = new Map<string, Set<Handler>>();
 const emit = (channel: string, payload: unknown) => handlers.get(channel)?.forEach((h) => h(payload));
-const calls = { presence: [] as Array<{ run: LiveRun; presence: Presence }>, copied: [] as string[], started: [] as unknown[] };
+const calls = {
+  presence: [] as Array<{ run: LiveRun; presence: Presence }>,
+  cursors: [] as unknown[],
+  copied: [] as string[],
+  started: [] as unknown[]
+};
 let answerState: (() => Promise<LiveHostState>) | null = null;
 let answerStart: (() => Promise<LiveStartResult>) | null = null;
 
@@ -87,6 +94,10 @@ beforeAll(async () => {
           calls.presence.push({ run, presence });
           return { ok: true };
         },
+        cursor: async (_run: LiveRun, cursor: unknown) => {
+          calls.cursors.push(cursor);
+          return true;
+        },
         admit: async () => ({ ok: true }),
         decline: async () => ({ ok: true })
       }
@@ -107,6 +118,7 @@ afterEach(() => {
   vi.useRealTimers();
   handlers.clear();
   calls.presence.length = 0;
+  calls.cursors.length = 0;
   calls.copied.length = 0;
   calls.started.length = 0;
   answerState = answerStart = null;
@@ -901,6 +913,160 @@ describe('the others on the canvas (#768)', () => {
     expect(covered.marks).toEqual([]);
     expect(covered.away).toEqual([expect.objectContaining({ who: 'Ann', pageId: homeId })]);
     store.setState({ livePresence: null, leftTab: 'pages' });
+  });
+
+  describe('pointers (#4645)', () => {
+    const cursorOn = (previewPath: string, ref: unknown = null, x = 0.25, y = 0.75) => ({
+      previewPath,
+      page: { x: 0.5, y: 0.125 },
+      target: ref ? { ref, x, y } : null
+    });
+
+    it('carries the pointer of each connected collaborator, and the host’s to a remote shell, never a viewer’s', () => {
+      const peers = marks.livePeers(hosting(presence({ cursors: { g1: cursorOn('/'), g2: cursorOn('/'), g3: cursorOn('/') } })));
+      expect(peers.map((p: { key: string; cursor: unknown }) => [p.key, !!p.cursor])).toEqual([
+        ['g1', true],
+        ['g2', false]
+      ]);
+      const shell = marks.livePeers({
+        live: { phase: 'idle', lastError: null },
+        livePresence: null,
+        remote: {
+          phase: 'admitted',
+          joinId: 'join-1',
+          guestId: 'g1',
+          role: 'viewer',
+          hostConnected: true,
+          reconnecting: false,
+          participants: [ann, admittedGuest('g4', 'Dee', 'collaborator', 3)]
+        },
+        remotePresence: {
+          joinId: 'join-1',
+          host: null,
+          guests: {},
+          activity: {},
+          hostCursor: cursorOn('/'),
+          cursors: { g4: cursorOn('/') }
+        },
+        snapshot: snap('remote:join-1')
+      });
+      expect(shell.map((p: { key: string; cursor: unknown }) => [p.key, !!p.cursor])).toEqual([
+        ['host', true],
+        ['g4', true]
+      ]);
+    });
+
+    it('shows a pointer on the place it is on, anchored to its element where this project has it there', () => {
+      const peersWith = (cursor: unknown) => marks.livePeers(hosting(presence({ cursors: { g1: cursor } })));
+      expect(marks.canvasCursors(state, here(homeId), peersWith(cursorOn('/', heading(homeId))))).toEqual([
+        {
+          key: `cur:g1:${refKey(heading(homeId))}`,
+          peer: 'g1',
+          who: 'Ann',
+          color: 0,
+          ref: heading(homeId),
+          at: { x: 0.25, y: 0.75 },
+          page: { x: 0.5, y: 0.125 }
+        }
+      ]);
+      // The header shows on every page; a search's query is the same page.
+      expect(marks.canvasCursors(state, here(homeId), peersWith(cursorOn('/?q=blue', header)))[0]).toMatchObject({ ref: header });
+      // An element this project lacks (or one on another page) is placed by the page's point, under a key of its own.
+      for (const ref of [{ ...heading(homeId), nodeId: 'n_gone' }, heading(aboutId)])
+        expect(marks.canvasCursors(state, here(homeId), peersWith(cursorOn('/', ref)))[0]).toMatchObject({
+          key: 'cur:g1:',
+          ref: null,
+          at: null,
+          page: { x: 0.5, y: 0.125 }
+        });
+      // On another page, or with the canvas on no place at all: not shown.
+      expect(marks.canvasCursors(state, here(homeId), peersWith(cursorOn(aboutPath)))).toEqual([]);
+      expect(marks.canvasCursors(state, { pageId: null, previewPath: null }, peersWith(cursorOn('/')))).toEqual([]);
+    });
+
+    it('shows at most a handful at once', () => {
+      const many = Array.from({ length: 12 }, (_, i) => ({ key: `g${i}`, who: `G${i}`, color: i, cursor: cursorOn('/') }));
+      expect(marks.canvasCursors(state, here(homeId), many)).toHaveLength(MAX_CURSORS_SHOWN);
+    });
+
+    it('places a pointer at the same share of its element’s box at any width, and at the page’s point where it shows nowhere', () => {
+      const mark = { at: { x: 0.25, y: 0.5 } };
+      // The same heading laid out at desktop and at phone width.
+      expect(marks.cursorPoint(mark, { x: 100, y: 200, width: 800, height: 80 })).toEqual({ x: 300, y: 240 });
+      expect(marks.cursorPoint(mark, { x: 16, y: 420, width: 358, height: 160 })).toEqual({ x: 105.5, y: 500 });
+      // The page measured the point instead (a box of no size): taken as it is.
+      expect(marks.cursorPoint(mark, { x: 40, y: 900, width: 0, height: 0 })).toEqual({ x: 40, y: 900 });
+      expect(marks.cursorPoint({ at: null }, { x: 40, y: 900, width: 0, height: 0 })).toEqual({ x: 40, y: 900 });
+    });
+
+    it('draws each pointer in its color with its name kept inside what shows, and none on another page', () => {
+      store.setState({
+        snapshot: snap(WS),
+        pageId: homeId,
+        live: active(WS, 'run-1', [ann, admittedGuest('g4', 'Dee', 'collaborator', 3)]),
+        livePresence: presence({ cursors: { g1: cursorOn('/', heading(homeId)), g4: cursorOn('/') } })
+      } as never);
+      const cursors = canvas.cursorsNow(store.getState()) as Array<{ key: string; peer: string }>;
+      expect(cursors.map((c) => c.peer)).toEqual(['g1', 'g4']);
+      const [a, d] = cursors;
+      const toBox = (r: { x: number; y: number; width: number; height: number }) => ({
+        left: r.x,
+        top: r.y,
+        width: r.width,
+        height: r.height
+      });
+      const draw = (boxes: Record<string, unknown>) =>
+        renderToStaticMarkup(createElement(canvas.PeerCursors, { cursors, boxes, toBox, width: 300, height: 400 }));
+      // Ann's on the heading's box, near the right edge: her name ends left of her pointer. Dee's point is below what
+      // shows: no arrow, and the name held at the foot.
+      const html = draw({ [a.key]: { x: 200, y: 100, width: 100, height: 40 }, [d.key]: { x: 20, y: 900, width: 0, height: 0 } });
+      expect(html).toContain('data-peer="g1"');
+      expect(html).toContain('left:224px;top:129px');
+      expect(html).toMatch(/right:[0-9.]+px;top:146px;max-width:160px">Ann</);
+      expect(html.match(/<svg/g)).toHaveLength(1);
+      expect(html).toContain('top:376px;max-width:160px">Dee</');
+      // Too little room on either side for the whole name: on the roomier side, no wider than the room there.
+      expect(draw({ [a.key]: { x: 105, y: 100, width: 100, height: 40 } })).toContain('left:142px;top:146px;max-width:154px">Ann</');
+      // Nothing measured yet for either: nothing drawn.
+      expect(draw({})).toBe('');
+      // The canvas on another page: none of them.
+      store.setState({ pageId: aboutId } as never);
+      expect(canvas.cursorsNow(store.getState())).toEqual([]);
+      store.setState({ livePresence: null } as never);
+    });
+
+    it('sends the host’s own pointer, takes it off when the canvas leaves its place, and never sends a move made before it left', async () => {
+      const SENDER_PATH = '../../src/renderer/src/lib/live-cursor';
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const sender: any = await import(/* @vite-ignore */ SENDER_PATH);
+      store.setState({ snapshot: snap(WS), pageId: homeId, live: active(WS, 'run-1', [ann]) } as never);
+      offs.push(sender.followCursorPlace());
+      const here = cursorOn('/', heading(homeId));
+      expect(sender.cursorPlace(store.getState() as never)).toBe('/');
+      // Nothing shown yet: a pointer leaving is not news.
+      sender.shareCursor(null);
+      expect(calls.cursors).toEqual([]);
+      sender.shareCursor(here, Date.now());
+      expect(calls.cursors).toEqual([here]);
+      // The editor sees the pointer on its own window: it left the page. A move the page reports late, made before
+      // then, is dropped; one made after (the pointer back on the page) is sent.
+      const left = Date.now();
+      sender.cursorLeft(left);
+      expect(calls.cursors).toEqual([here, null]);
+      sender.shareCursor(here, left - 10);
+      expect(calls.cursors).toEqual([here, null]);
+      sender.shareCursor(here, left + 10);
+      expect(calls.cursors).toEqual([here, null, here]);
+      // The canvas goes to another page: taken off at once, without the pointer moving.
+      store.setState({ pageId: aboutId } as never);
+      expect(calls.cursors).toEqual([here, null, here, null]);
+      store.setState({ pageId: homeId } as never);
+      expect(calls.cursors).toHaveLength(4);
+      // With no session to show it in, nothing is sent.
+      store.setState({ live: { phase: 'idle', lastError: null } } as never);
+      sender.shareCursor(here, Date.now() + 1000);
+      expect(calls.cursors).toHaveLength(4);
+    });
   });
 });
 

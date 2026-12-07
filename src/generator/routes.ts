@@ -17,7 +17,7 @@ import { PAGE_CHANGES_FILE, PAGE_TRANSITION_FILE } from './runtime-files';
 import { routeDir, routeUrl } from '@shared/routes';
 import { HIDE_FRAME_SCROLLBAR_JS } from '@shared/preview-frame';
 import { NOT_FOUND_ROUTE } from '@shared/not-found';
-import { directionIn, languageKey, siteDirection, siteLanguage } from '@shared/languages';
+import { directionIn, languageKey, pageLanguage, siteDirection, siteLanguage } from '@shared/languages';
 import { publicUrl } from '@shared/public-url';
 import { localizedSiteNames } from '@shared/site-text';
 import { siteEntries } from '@shared/collections';
@@ -78,7 +78,9 @@ import {
   isShopifyDemo,
   SHOPIFY_DEMO_NOTE,
   SHOPIFY_DEMO_META,
-  SEARCH_NOINDEX_META
+  SEARCH_NOINDEX_META,
+  VISITOR_TEXT_FILE,
+  relImport
 } from './primitives';
 import { translationVersions, languageSelectorSets } from './translations';
 import { resolveImage, type ImageSource } from './resolve';
@@ -436,6 +438,64 @@ export function generateIsolatedInstance(state: ProjectState, file: string, node
   const crumbs = pageId ? breadcrumbContext(state, ectx.tree, (s) => documentTrail(s, { kind: 'page', pageId })) : null;
   const imports = [renderImports(ectx.imports), crumbs?.imports ?? ''].filter(Boolean).join('\n');
   return `<!-- SiteOrigin Builder's isolated preview of one component. Editor-only: never part of the website. -->\n<script>\n${imports}\n${crumbs ? `${crumbs.script}\n` : ''}${editingState(ectx)}</script>\n\n<main id="main">\n${markup}\n</main>\n`;
+}
+
+/**
+ * A page of a saved version as the editor's view of it shows it (#4062): a Svelte module at `file` that places the
+ * page's own module (`pageModule`, generated at the page's own path, so its imports resolve as on the site) inside a
+ * <main> of its own, between the shared header and footer the page shows (the set its language picks), in the
+ * structure the site's layout gives them (body > div > main#main), so the site's styles find each where they expect
+ * it. What the layout runs on its own (the cart, the visitor's Light/Dark switch, the language switcher's links,
+ * analytics) is left out: the view shows how the page looked, not a site to use. Editor-only: generateProject never
+ * makes one.
+ */
+export function generateSavedPageView(state: ProjectState, file: string, page: PageDoc, pageModule: string): string {
+  const language = pageLanguage(state.site, page);
+  const site = siteLanguage(state.site);
+  const mk = (part: ShellPart): EmitCtx => ({
+    state,
+    file,
+    imports: new Map(),
+    instrument: true,
+    def: null,
+    ...(({ tree, loops }) => ({ tree, loops }))(prepareLoops(state, state.site.shell[part], { state })),
+    ctxExpr: `shell:${part}`,
+    items: [],
+    rctx: { state },
+    indent: 1,
+    locals: new Map()
+  });
+  const shown = (ctx: EmitCtx, part: ShellPart): string => {
+    if (!showsPart(page, part)) return '';
+    const tree = state.site.shell[part];
+    const ids = shownShellRoots(tree, language, site);
+    if (!ids.length) return '';
+    const markup = emitNodes(ctx, ids);
+    // The site's own part on a page in a language with none of its own says it is in the site's language, as the
+    // layout's ShellLanguage does.
+    const foreign =
+      !shellMarkFor(shellLanguages(tree), language, site) &&
+      (languageKey(language) !== languageKey(site) || directionIn(state.site, language) !== siteDirection(state.site));
+    if (!foreign || !showsForeignShell(state)) return markup;
+    useImport(ctx, 'SoShellLanguage', `${RUNTIME_DIR}/${SHELL_LANGUAGE_FILE}`);
+    return `\t<SoShellLanguage lang=${js(site)} dir=${js(siteDirection(state.site))}>\n${markup}\n\t</SoShellLanguage>`;
+  };
+  const hctx = mk('header');
+  const header = shown(hctx, 'header');
+  // The header's and footer's imports and browsed listings are declared together, as the layout declares them.
+  const fctx = mk('footer');
+  fctx.imports = hctx.imports;
+  fctx.browseData = hctx.browseData ??= [];
+  fctx.browseCount = hctx.browseCount;
+  const footer = shown(fctx, 'footer');
+  useImport(hctx, 'SoSavedPage', pageModule);
+  hctx.usesEditing ||= fctx.usesEditing;
+  // On a site in more than one language, the header and footer speak the page's, as the layout has them speak the
+  // language of the page shown: their search links and listings' controls in its words.
+  const speaks = languagesByRoute(state).length
+    ? `\timport { speak } from ${js(relImport(file, `${RUNTIME_DIR}/${VISITOR_TEXT_FILE}`))};\n\tspeak(() => ${js(language)});\n`
+    : '';
+  return `<!-- SiteOrigin Builder's view of a page of a saved version. Editor-only: never part of the website. -->\n<script>\n${renderImports(hctx.imports)}\n${speaks}${editingState(hctx)}</script>\n\n<div style="display: contents">\n${header ? `${header}\n` : ''}<main id="main">\n\t<SoSavedPage />\n</main>\n${footer ? `${footer}\n` : ''}</div>\n`;
 }
 
 /**

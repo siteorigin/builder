@@ -1645,6 +1645,21 @@
     width: 11px;
     height: 11px;
   }
+  /* A line of short facts (the Facts component): spacing tells them apart, never a character between them, so a
+     wrapped line can't start with a stray separator. Each fact stays whole; the line wraps between facts. */
+  .facts {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 10px;
+    row-gap: 2px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .facts > .fact {
+    position: relative;
+    min-width: 0;
+  }
   .kbd {
     font-family: var(--font);
     font-size: 11px;
@@ -2072,6 +2087,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .menu-item.wrap .menu-text > :first-child {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .menu-desc {
     font-size: 12px;
     line-height: 1.35;
@@ -2285,6 +2305,25 @@
     font-size: 15px;
     font-weight: 600;
     color: var(--text);
+  }
+  /* A title with a quiet line under it (Modal's `subtitle`): what the dialog is about, as its row in a list says it. */
+  .modal-titles {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .modal-titles > h2 {
+    line-height: 20px;
+  }
+  .modal-subtitle {
+    margin: 0;
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   /* The title icon names the dialog quietly in --text-2; only a meaning hue, set by the dialog (red danger,
      amber trust, plum component), colours it. Blue stays for the dialog's own controls. */
@@ -2649,7 +2688,7 @@
     margin: -4px 0;
     flex: none;
     border: 0;
-    border-radius: var(--r-xs);
+    border-radius: var(--r-sm);
     background: none;
     color: var(--accent-text);
   }

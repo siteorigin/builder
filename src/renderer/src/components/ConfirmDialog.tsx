@@ -224,6 +224,9 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
   // page, so the safe choice takes it back until it holds.
   const first = useRef(req.id);
   const [announce, setAnnounce] = useState('');
+  // The box that keeps the answer (#4623), unticked for each question, one replacing another included.
+  const [remember, setRemember] = useState({ id: req.id, on: false });
+  const remembered = remember.id === req.id && remember.on;
   useLayoutEffect(() => {
     safe.current?.focus();
     // A question replacing another keeps the same dialog and often the same focused button, so nothing would be
@@ -234,7 +237,15 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
       setAnnounce('');
       said = requestAnimationFrame(() =>
         setAnnounce(
-          [req.title, req.body, req.subject, req.subjectNote, ...routingText(req), ...(req.details ?? []).map((d) => d.text)]
+          [
+            req.title,
+            req.body,
+            req.subject,
+            req.subjectNote,
+            ...routingText(req),
+            ...(req.compare ?? []).map((c) => `${c.label}: ${c.items.join(', ')}.`),
+            ...(req.details ?? []).map((d) => d.text)
+          ]
             .filter(Boolean)
             .join(' ')
         )
@@ -314,7 +325,7 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
             onKeyDown={(e) => {
               if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
             }}
-            onClick={() => req.resolve(true)}
+            onClick={() => req.resolve(true, remembered)}
           >
             {req.confirmLabel}
           </button>
@@ -336,6 +347,22 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
           </div>
         )}
         {req.formRouting && <FormRoutingList prompt={req.formRouting} />}
+        {req.compare && req.compare.length > 0 && (
+          <div className="confirm-compare">
+            {req.compare.map((c, i) => (
+              <div key={c.label}>
+                <div className="confirm-compare-label" id={`confirm-compare-${req.id}-${i}`}>
+                  {c.label}
+                </div>
+                <ol aria-labelledby={`confirm-compare-${req.id}-${i}`}>
+                  {c.items.map((item, i) => (
+                    <li key={i}>{item}</li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+          </div>
+        )}
         {req.details && req.details.length > 0 && (
           <ul className="confirm-details">
             {req.details.map((d, i) => (
@@ -345,6 +372,12 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
               </li>
             ))}
           </ul>
+        )}
+        {req.remember && (
+          <label className="confirm-remember">
+            <input type="checkbox" checked={remembered} onChange={(e) => setRemember({ id: req.id, on: e.target.checked })} />
+            <span>{req.remember}</span>
+          </label>
         )}
       </div>
       <span className="sr-only" role="status" aria-live="assertive">

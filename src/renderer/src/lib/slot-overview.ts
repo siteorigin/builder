@@ -19,7 +19,7 @@ export interface SlotOverview {
   slot: string;
   label: string;
   description: string;
-  /** "Takes media components and text · At most 2". */
+  /** "Takes media components and text, at most 2". */
   contract: string;
   /** The nodes placed in it, in order. */
   children: string[];
@@ -45,7 +45,7 @@ export function slotTitle(def: ComponentDefinition | undefined, slot: string): s
 
 /** What a slot's contract says, in the words Edit everywhere's own Slots section uses. */
 const contractWords = (state: ProjectState, d: SlotDef): string =>
-  d.max === 0 ? slotLimitWords(d) : `Takes ${slotAccepts(d, state)} · ${slotLimitWords(d)}`;
+  d.max === 0 ? slotLimitWords(d) : `Takes ${slotAccepts(d, state)}, ${slotLimitWords(d).toLowerCase()}`;
 
 function closedWords(state: ProjectState, d: SlotDef, count: number): string | null {
   if (d.max === 0 || slotAccepts(d, state) === 'nothing') return 'This slot takes no content.';

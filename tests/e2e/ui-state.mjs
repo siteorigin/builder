@@ -219,7 +219,10 @@ try {
   await eventually(async () => assert.equal((await design()).tree.nodes.drawer.overlay, 'drawer-end'));
   const termsOpen = band.locator('[data-studio-state="termsOpen"]');
   await eventually(async () => assert.equal(await shown('drawerText'), false, 'the closed drawer is out of sight while editing'), 30000);
-  await termsOpen.selectOption('true');
+  // An on/off state is a switch in the preview row.
+  assert.equal(await termsOpen.getAttribute('role'), 'switch', 'an on/off state previews as a switch');
+  await termsOpen.click();
+  assert.equal(await termsOpen.getAttribute('aria-checked'), 'true');
   await eventually(async () => assert.equal(await shown('drawerText'), true, 'previewed open, its content shows in place'), 30000);
   await inStudio(' [data-so-node="drawerText"]').first().dispatchEvent('click');
   await eventually(
@@ -227,7 +230,8 @@ try {
     15000
   );
   assert.equal((await design()).state.termsOpen.initial, false, 'visitors still find it closed');
-  await termsOpen.selectOption('false');
+  await termsOpen.click();
+  assert.equal(await termsOpen.getAttribute('aria-checked'), 'false');
   await eventually(async () => assert.equal(await shown('drawerText'), false, 'previewed closed again, it is out of sight'), 30000);
 
   step('every change undoes cleanly, back to the component as it was');

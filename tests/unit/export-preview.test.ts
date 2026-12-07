@@ -276,9 +276,9 @@ describe('recent exports', () => {
     expect(at).toBeGreaterThan(-1);
     expect(r.warnings.filter((w) => w.includes('have no link'))).toHaveLength(1);
     expect(r.warnings.slice(at + 1, at + 4)).toEqual([
-      'Home · Pricing: “Book a session”',
-      'Home · Pricing: “Start a project”',
-      'Home · Pricing: “Talk to us”'
+      'Pricing on Home: “Book a session”',
+      'Pricing on Home: “Start a project”',
+      'Pricing on Home: “Talk to us”'
     ]);
   });
 

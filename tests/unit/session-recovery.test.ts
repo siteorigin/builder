@@ -1,6 +1,7 @@
 import { SCHEMA_VERSION } from '@shared/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -226,6 +227,38 @@ describe('canonical conflicts (spec 18.5)', () => {
     expect(existsSync(join(dir, '.siteorigin/conflicts.json'))).toBe(true);
     expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'refuses to open with a plain reason while an interrupted save may not replace a document, and finishes it once it can (#4571)',
+    async () => {
+      const { dir, s } = await make();
+      await s.close();
+      const siteBefore = readFileSync(join(dir, SITE), 'utf8');
+      const siteAfter = toJson({ ...JSON.parse(siteBefore), description: 'From the interrupted save' });
+      writeFileSync(join(dir, '.siteorigin/history/blobs', `${sha(siteAfter)}.json`), siteAfter);
+      writeFileSync(
+        join(dir, '.siteorigin/journal.json'),
+        JSON.stringify({
+          schemaVersion: SCHEMA_VERSION,
+          writes: [{ path: SITE, blob: sha(siteAfter), before: sha(siteBefore) }],
+          deletes: []
+        })
+      );
+      chmodSync(join(dir, SITE), 0o444);
+      try {
+        await expect(reopen(dir)).rejects.toThrow(/“site\.json” is read-only/);
+        // Nothing of it was lost: the file is as it was, and the journal waits for an opening that can finish it.
+        expect(readFileSync(join(dir, SITE), 'utf8')).toBe(siteBefore);
+        expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(true);
+      } finally {
+        chmodSync(join(dir, SITE), 0o644);
+      }
+      const again = await reopen(dir);
+      expect(again.state.site.description).toBe('From the interrupted save');
+      expect(read(dir, SITE).description).toBe('From the interrupted save');
+      expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
+    }
+  );
 
   it('recovers a run whose document was deleted outside the app, instead of refusing to open', async () => {
     const { dir, s } = await make();
@@ -790,6 +823,27 @@ describe('comparing conflict versions and saved copies (#82)', () => {
     expect(s.conflicts).toEqual([expect.objectContaining({ path: HOME, kind: 'generated' })]);
     return { dir, s };
   }
+
+  it.skipIf(process.platform === 'win32')(
+    'keeps a generated file it may not replace (read-only) as a conflict that says why, and saves the change (#4571)',
+    async () => {
+      const { dir, s } = await make();
+      const before = readFileSync(join(dir, HOME), 'utf8');
+      chmodSync(join(dir, HOME), 0o444);
+      try {
+        const r = await s.apply({ operations: [{ type: 'site.update', name: 'Renamed by hand' }] }, { label: 'Rename site' });
+        expect(r.ok).toBe(true);
+        expect(s.state.site.name).toBe('Renamed by hand');
+        expect(s.saveFailure).toBeNull();
+        expect(readFileSync(join(dir, HOME), 'utf8')).toBe(before);
+        expect(s.conflicts).toEqual([
+          expect.objectContaining({ path: HOME, kind: 'generated', reason: expect.stringMatching(/“\+page\.svelte” is read-only/) })
+        ]);
+      } finally {
+        chmodSync(join(dir, HOME), 0o644);
+      }
+    }
+  );
 
   it('shows both versions of a generated file, keeps the hand-edited one under Saved copies when the generated one is used, and still lists it after reopening', async () => {
     const { dir, s } = await generatedConflict();

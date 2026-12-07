@@ -81,7 +81,7 @@ try {
   );
   await message().fill('Open Sofia’s profile; do not edit.');
   await message().press('Enter');
-  await log().getByText('Answered · site unchanged').waitFor({ timeout: 30000 });
+  await log().getByText('Answered, site unchanged').waitFor({ timeout: 30000 });
   // A small model asks for the controls itself, whatever words the request uses: they come on its next step.
   assert.doesNotMatch(
     JSON.stringify(posts()[0].body.response_format),

@@ -5119,6 +5119,56 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     expect(postImportPreview('r', root).pageAddresses).toEqual({ kept: 0, pending: 0, lost: 2 });
   });
 
+  it('takes the folder a WordPress site was installed in off its pages’ addresses, and offers its front page for Home (#4102)', async () => {
+    // The café, installed at /cafe, with a page inside another: its export's own address names the folder.
+    const s = createStarterState('blank', 'Café', false);
+    const home = s.site.homePageId;
+    const at = (path: string) => `https://old.example/cafe${path}`;
+    const file = wxr([
+      page(10, live('Willkommen', 'willkommen', at('/')), '<p>Hallo.</p>'),
+      page(11, live('Über uns', 'ueber-uns', at('/ueber-uns/')), '<p>Wir.</p>'),
+      page(12, { ...live('Team', 'team', at('/ueber-uns/team/')), 'wp:post_parent': '11' }, '<p>Sam.</p>'),
+      page(13, live('Kontakt', 'kontakt', at('/kontakt/')), '<p>Schreib uns.</p>')
+    ]);
+    writeFileSync(file, readFileSync(file, 'utf8').replace('<link>https://old.example</link>', '<link>https://old.example/cafe</link>'));
+    const rows = (plan: ReturnType<typeof planPostImport>) =>
+      plan.pages.map((p) => [p.title, p.pageId === home, p.route, p.redirectFrom ?? null]);
+    const offered = planPostImport(s, await read(file, s), '2026-12-07');
+    expect(offered.frontPage).toEqual({ title: 'Willkommen', into: false, sections: 0 });
+    expect(rows(offered)).toEqual([
+      ['Willkommen', false, '/willkommen/', '/cafe/'],
+      ['Über uns', false, '/ueber-uns/', '/cafe/ueber-uns/'],
+      ['Team', false, '/ueber-uns/team/', '/cafe/ueber-uns/team/'],
+      ['Kontakt', false, '/kontakt/', '/cafe/kontakt/']
+    ]);
+    // The review names the site by its whole address.
+    expect(postImportPreview('r', offered).site).toBe('https://old.example/cafe');
+
+    const plan = planPostImport(s, await read(file, s), '2026-12-07', { frontPage: 'home' });
+    expect(plan.frontPage).toEqual({ title: 'Willkommen', into: true, sections: 0 });
+    expect(rows(plan)).toEqual([
+      ['Willkommen', true, '/', '/cafe/'],
+      ['Über uns', false, '/ueber-uns/', '/cafe/ueber-uns/'],
+      ['Team', false, '/ueber-uns/team/', '/cafe/ueber-uns/team/'],
+      ['Kontakt', false, '/kontakt/', '/cafe/kontakt/']
+    ]);
+    expect(postImportPreview('r', plan).pageAddresses).toEqual({ kept: 4, pending: 0, lost: 0 });
+    const after = applyOperations(s, planOperations(plan, new Map())).state;
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+    expect(after.pages[home].title).toBe('Willkommen');
+    expect(
+      Object.values(after.pages)
+        .map((p) => p.route)
+        .sort()
+    ).toEqual(['/', '/kontakt/', '/ueber-uns/', '/ueber-uns/team/']);
+    expect((after.site.redirects ?? []).map((r) => [r.from, 'pageId' in r ? after.pages[r.pageId!].route : null])).toEqual([
+      ['/cafe/', '/'],
+      ['/cafe/ueber-uns/', '/ueber-uns/'],
+      ['/cafe/ueber-uns/team/', '/ueber-uns/team/'],
+      ['/cafe/kontakt/', '/kontakt/']
+    ]);
+  });
+
   /** Plans `file` into `s` with the starter pages of `keys` replaced, and applies it as the commit does. */
   const replacing = async (s: ProjectState, file: string, keys: string[]) => {
     const plan = selectPlan(planPostImport(s, await read(file, s), '2026-11-24', { replaceStarter: keys }), 'skip');
@@ -5130,6 +5180,36 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     });
     return { plan, after: applyOperations(s, ops).state };
   };
+
+  it('never gives a page without the install folder another page’s old address (#4102)', async () => {
+    // A page named after the folder would take /cafe/, the old front page's address, which is kept for Home.
+    const s = createStarterState('blank', 'Café', false);
+    const file = wxr([
+      page(10, live('Willkommen', 'willkommen', 'https://old.example/cafe/'), '<p>Hallo.</p>'),
+      page(11, live('Café', 'cafe', 'https://old.example/cafe/cafe/'), '<p>Kaffee.</p>')
+    ]);
+    writeFileSync(file, readFileSync(file, 'utf8').replace('<link>https://old.example</link>', '<link>https://old.example/cafe</link>'));
+    const plan = planPostImport(s, await read(file, s), '2026-12-07', { frontPage: 'home' });
+    expect(plan.pages.map((p) => [p.title, p.route, p.redirectFrom ?? null, p.lostAddress ?? null])).toEqual([
+      ['Willkommen', '/', '/cafe/', null],
+      ['Café', '/cafe-2/', '/cafe/cafe/', null]
+    ]);
+  });
+
+  it('offers the starter page’s place to a page of a site installed in a folder, sending its old address there (#4102)', async () => {
+    const s = site();
+    const about = at(s, '/about/')!;
+    const file = wxr([page(11, live('About us', 'about', 'https://old.example/cafe/about/'), '<p>Our story.</p>')]);
+    writeFileSync(file, readFileSync(file, 'utf8').replace('<link>https://old.example</link>', '<link>https://old.example/cafe</link>'));
+    const key = `${importedPageId('https://old.example/cafe', '11')}>${about.id}`;
+    const asked = planPostImport(s, await read(file, s), '2026-12-07');
+    expect(asked.starterPages).toEqual([{ key, title: 'About us', route: '/about/', starter: 'About', into: false }]);
+    expect(asked.pages.map((p) => [p.route, p.redirectFrom])).toEqual([['/about-2/', '/cafe/about/']]);
+    const { plan, after } = await replacing(s, file, [key]);
+    expect(plan.pages.map((p) => [p.pageId, p.route, p.redirectFrom])).toEqual([[about.id, '/about/', '/cafe/about/']]);
+    expect(after.pages[about.id].title).toBe('About us');
+    expect((after.site.redirects ?? []).map((r) => [r.from, 'pageId' in r ? r.pageId : null])).toEqual([['/cafe/about/', about.id]]);
+  });
 
   it('offers to put an imported page in the place of an untouched starter page at its address, and does when asked (#3097)', async () => {
     const s = site();

@@ -978,13 +978,13 @@ describe('typed table edits held while the AI works', () => {
 
 describe('the table editor’s wording and focus', () => {
   it('names rows by their first cells, and counts the table', () => {
-    expect(rowTitle(TIMETABLE, TIMETABLE.rows[0], 0)).toBe('Monday · Wheel throwing');
+    expect(rowTitle(TIMETABLE, TIMETABLE.rows[0], 0)).toBe('Monday, Wheel throwing');
     expect(rowTitle(TIMETABLE, { id: 'row_x', cells: spanned({ col_day: '', col_workshop: 'Raku', col_time: '17:00' }) }, 0)).toBe(
-      'Raku · 17:00'
+      'Raku, 17:00'
     );
     expect(rowTitle(TIMETABLE, { id: 'row_x', cells: spanned({}) }, 3)).toBe('Row 4');
-    expect(tableCount(TIMETABLE)).toBe('3 columns · 3 rows');
-    expect(tableCount({ columns: [TIMETABLE.columns[0]], rows: [TIMETABLE.rows[0]] })).toBe('1 column · 1 row');
+    expect(tableCount(TIMETABLE)).toBe('3 columns, 3 rows');
+    expect(tableCount({ columns: [TIMETABLE.columns[0]], rows: [TIMETABLE.rows[0]] })).toBe('1 column, 1 row');
   });
 
   it('shows a cell’s words in the grid and its text form in its field, and each column’s alignment (issue #1901)', () => {
@@ -1035,7 +1035,7 @@ describe('the table editor’s wording and focus', () => {
     expect(tableMoveFocus('down', 1, 3)).toBe('down');
     expect(tableMoveFocus('right', 2, 3)).toBe('head');
     expect(tableMoveAnnouncement('column', 'Start time', 0, 3)).toBe('Column Start time moved to position 1 of 3');
-    expect(tableMoveAnnouncement('row', 'Monday · Clay', 2, 4)).toBe('Row Monday · Clay moved to position 3 of 4');
+    expect(tableMoveAnnouncement('row', 'Monday, Clay', 2, 4)).toBe('Row Monday, Clay moved to position 3 of 4');
   });
 });
 

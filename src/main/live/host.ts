@@ -52,6 +52,10 @@ import {
   LIVE_PROTOCOL_VERSION,
   MAX_ID_LENGTH,
   MAX_MESSAGE_LENGTH,
+  CURSOR_BACKLOG_BYTES,
+  CURSOR_IDLE_MS,
+  CURSOR_INTERVAL_MS,
+  MAX_CURSOR_BYTES,
   narrower,
   PROJECT_NAME_MAX,
   type GuestRole
@@ -61,6 +65,8 @@ import {
   LIVE_UNDONE_LABEL_MAX,
   normalizeDisplayName,
   parseFrame,
+  utf8Length,
+  type Cursor,
   type ElementTarget,
   type FrameError,
   type LiveHistoryUndone,
@@ -219,6 +225,8 @@ export interface LiveHostTimings {
   spotlightMs: number;
   /** How long a collaborator's edit shows it as editing (#768). */
   activityMs: number;
+  /** How long a collaborator's pointer stays shown once it stops moving (#4645). */
+  cursorMs: number;
   /**
    * How long guests' changes may be held back for a backlog that is not going down (#3888) before the connection is
    * taken for stopped, given up, and the room taken back on another.
@@ -236,6 +244,7 @@ export const LIVE_HOST_TIMINGS: LiveHostTimings = {
   eventsMs: 250,
   spotlightMs: 8_000,
   activityMs: 3_000,
+  cursorMs: CURSOR_IDLE_MS,
   stalledMs: 60_000
 };
 
@@ -505,8 +514,16 @@ interface Run {
   /** Each guest's latest spotlight and each collaborator's latest edit (#768), until it is no longer shown. */
   spotlights: Map<string, LiveSpotlight & { until: number }>;
   activity: Map<string, LiveActivity & { until: number }>;
-  /** Takes spotlights and edits off once their time is up: one timer, for the soonest. */
+  /** Where each collaborator's pointer is (#4645), until it has stood still for `cursorMs`. */
+  cursors: Map<string, { cursor: Cursor; until: number }>;
+  /** Takes spotlights, edits and pointers off once their time is up: one timer, for the soonest. */
   marksTimer: ReturnType<typeof setTimeout> | null;
+  /**
+   * When the editor was last told where everyone is (performance.now()), and the telling a pointer's move waits for:
+   * the moves of every pointer together reach it at most every CURSOR_INTERVAL_MS, however many there are.
+   */
+  presenceAt: number;
+  cursorsTimer: ReturnType<typeof setTimeout> | null;
   /** The editor's state guests were last sent, so a change reaches them once. */
   sentSnapshot: LiveProjectSnapshot | null;
   sentRuntime: string | null;
@@ -670,7 +687,10 @@ export class LiveHostManager {
       presence: new Map(),
       spotlights: new Map(),
       activity: new Map(),
+      cursors: new Map(),
       marksTimer: null,
+      presenceAt: -Infinity,
+      cursorsTimer: null,
       sentSnapshot: null,
       sentRuntime: null,
       eventsTimer: null,
@@ -810,8 +830,9 @@ export class LiveHostManager {
   }
 
   private clearTimers(run: Run): void {
-    for (const timer of [run.retryTimer, run.expiryTimer, run.reloadTimer, run.eventsTimer, run.marksTimer]) if (timer) clearTimeout(timer);
-    run.retryTimer = run.expiryTimer = run.reloadTimer = run.eventsTimer = run.marksTimer = null;
+    for (const timer of [run.retryTimer, run.expiryTimer, run.reloadTimer, run.eventsTimer, run.marksTimer, run.cursorsTimer])
+      if (timer) clearTimeout(timer);
+    run.retryTimer = run.expiryTimer = run.reloadTimer = run.eventsTimer = run.marksTimer = run.cursorsTimer = null;
   }
 
   /** Whether `run` is still the session starting or running in the open project. */
@@ -928,6 +949,8 @@ export class LiveHostManager {
         return this.onPresence(conn, frame);
       case 'spotlight:pointed':
         return this.onSpotlight(conn, frame);
+      case 'cursor:changed':
+        return this.onCursor(conn, frame);
       case 'protocol:error':
         // Proving itself with a key the room was not made with, or for a room that has changed, never comes right.
         if (frame.code === 'AUTH_FAILED' && conn.stage !== 'host')
@@ -1105,6 +1128,12 @@ export class LiveHostManager {
       // Away from the relay, the host cannot hear a guest leave or be timed out: nothing a guest asked its AI for goes on
       // meanwhile. The guest is told once the room is taken back.
       this.endDelegated(run, 'The host’s connection to the live session dropped, so this request was stopped.');
+      // Nor can it hear a pointer move or leave: none is shown again until its guest moves it once the room is back.
+      if (run.cursors.size) {
+        run.cursors.clear();
+        this.publishPresence(run);
+        this.armMarks(run);
+      }
       this.publish();
     }
     this.reconnectLater(run);
@@ -1411,7 +1440,7 @@ export class LiveHostManager {
         }
       }
     }
-    for (const guestId of new Set([...run.presence.keys(), ...run.spotlights.keys(), ...run.activity.keys()])) {
+    for (const guestId of new Set([...run.presence.keys(), ...run.spotlights.keys(), ...run.activity.keys(), ...run.cursors.keys()])) {
       // A guest gone, or only away: nothing of it is shown until it is back and says where it is again.
       if (!this.connected(run, guestId)) this.dropPresence(run, guestId);
       else if (this.collaborator(run, guestId) === null) this.dropPresence(run, guestId, { keepSpotlight: true });
@@ -1796,6 +1825,34 @@ export class LiveHostManager {
   }
 
   /**
+   * A collaborator's pointer moved on its canvas, or left it (#4645): shown in the editor while it is a connected
+   * collaborator, until it has stood still for `cursorMs`. Each replaces the one before; null takes it off at once.
+   */
+  private onCursor(conn: Connection, frame: Frame<'relay-to-host', 'cursor:changed'>): void {
+    const run = conn.run;
+    if (conn.stage !== 'host' || run.phase !== 'active' || frame.participant.kind !== 'guest') return;
+    const { guestId } = frame.participant;
+    if (!this.collaborator(run, guestId) || !this.connected(run, guestId)) return;
+    if (frame.cursor) run.cursors.set(guestId, { cursor: frame.cursor, until: performance.now() + this.timings.cursorMs });
+    else if (!run.cursors.delete(guestId)) return;
+    // A pointer leaving is shown at once; a move, with every other made meanwhile, once its turn comes.
+    if (frame.cursor) this.publishCursors(run);
+    else this.publishPresence(run);
+    this.armMarks(run);
+  }
+
+  /** Tell the editor where the pointers are now, or once CURSOR_INTERVAL_MS has passed since it was last told. */
+  private publishCursors(run: Run): void {
+    if (run.cursorsTimer) return;
+    const wait = run.presenceAt + CURSOR_INTERVAL_MS - performance.now();
+    if (wait <= 0) return this.publishPresence(run);
+    run.cursorsTimer = setTimeout(() => {
+      run.cursorsTimer = null;
+      if (this.run === run && !run.ended) this.publishPresence(run);
+    }, wait);
+  }
+
+  /**
    * A collaborator's edit was just saved: shown as editing for a moment, here and to the other collaborators, on what
    * it changed when that is one element of a page or its header or footer.
    */
@@ -1820,7 +1877,7 @@ export class LiveHostManager {
   private armMarks(run: Run): void {
     if (run.marksTimer) clearTimeout(run.marksTimer);
     run.marksTimer = null;
-    const due = Math.min(...[...run.spotlights.values(), ...run.activity.values()].map((m) => m.until));
+    const due = Math.min(...[...run.spotlights.values(), ...run.activity.values(), ...run.cursors.values()].map((m) => m.until));
     if (!Number.isFinite(due)) return;
     run.marksTimer = setTimeout(
       () => {
@@ -1828,7 +1885,7 @@ export class LiveHostManager {
         if (this.run !== run || run.ended) return;
         const now = performance.now();
         let changed = false;
-        for (const marks of [run.spotlights, run.activity])
+        for (const marks of [run.spotlights, run.activity, run.cursors] as Array<Map<string, { until: number }>>)
           for (const [guestId, mark] of marks) if (mark.until <= now) changed = marks.delete(guestId) || changed;
         if (changed) this.publishPresence(run);
         this.armMarks(run);
@@ -1837,17 +1894,24 @@ export class LiveHostManager {
     );
   }
 
-  /** Stop showing a guest: where it is, its edits, and (unless it may still point) its spotlight. */
+  /** Stop showing a guest: where it is, its edits and pointer, and (unless it may still point) its spotlight. */
   private dropPresence(run: Run, guestId: string, options: { keepSpotlight?: boolean } = {}): void {
     const dropped = [
       run.presence.delete(guestId),
       run.activity.delete(guestId),
+      run.cursors.delete(guestId),
       !options.keepSpotlight && run.spotlights.delete(guestId)
     ].some(Boolean);
-    if (dropped) this.publishPresence(run);
+    if (!dropped) return;
+    this.publishPresence(run);
+    this.armMarks(run);
   }
 
   private publishPresence(run: Run): void {
+    // Everything as it is now, every pointer's last move included.
+    if (run.cursorsTimer) clearTimeout(run.cursorsTimer);
+    run.cursorsTimer = null;
+    run.presenceAt = performance.now();
     const shown = <T extends { until: number }>(marks: Map<string, T>) =>
       Object.fromEntries([...marks].map(([guestId, { until: _until, ...mark }]) => [guestId, mark]));
     this.ctx.emit('live:presence', {
@@ -1855,7 +1919,8 @@ export class LiveHostManager {
       runId: run.runId,
       guests: Object.fromEntries(run.presence),
       spotlights: shown(run.spotlights),
-      activity: shown(run.activity)
+      activity: shown(run.activity),
+      cursors: Object.fromEntries([...run.cursors].map(([guestId, { cursor }]) => [guestId, cursor]))
     });
   }
 
@@ -2456,6 +2521,23 @@ export class LiveHostManager {
     if (run.phase === 'active' && conn?.stage === 'host') this.sendOn(conn, { type: 'presence:update', presence: next });
     return { ok: true };
   }
+
+  /**
+   * Where the host's pointer is on its canvas (#4645), or null when it left it: sent to guests at once while the room is
+   * held. Never kept or sent again: a pointer is only ever where it is now, and the next move says it. False when it
+   * was not sent: no session, the room not held, or not a cursor the relay would read.
+   */
+  setCursor(value: unknown, cursor: unknown): boolean {
+    const run = this.matching(value);
+    const conn = run?.conn;
+    if (!run || run.phase !== 'active' || conn?.stage !== 'host') return false;
+    // A position is not queued behind a backlog (CURSOR_BACKLOG_BYTES); a pointer leaving always is.
+    if (cursor !== null && conn.socket.bufferedAmount > CURSOR_BACKLOG_BYTES) return false;
+    // Nor one larger than the relay passes on (anything not a pointer at all is refused as the frame is checked).
+    if (cursor !== null && cursorBytes(cursor) > MAX_CURSOR_BYTES) return false;
+    // Checked as the relay will read it on the way out: nothing it would refuse is sent.
+    return this.sendOn(conn, { type: 'cursor:update', cursor } as HostToRelay);
+  }
 }
 
 /** Take one token of a budget that refills over time (monotonic clock); false when it has none left. */
@@ -2474,4 +2556,13 @@ function spend(budgets: Map<string, { tokens: number; at: number }>, key: string
 function offeredImage(message: ChatMessage | null, questionId: string, assetId: string): boolean {
   const q = message ? turnQuestions(message).find((x) => x.id === questionId) : undefined;
   return !!q?.images?.some((i) => i.kind === undefined && i.assetId === assetId);
+}
+
+/** The UTF-8 bytes of a pointer's JSON, as the relay measures it; 0 for what JSON cannot carry (checked as a frame). */
+function cursorBytes(cursor: unknown): number {
+  try {
+    return utf8Length(JSON.stringify(cursor) ?? '');
+  } catch {
+    return 0;
+  }
 }

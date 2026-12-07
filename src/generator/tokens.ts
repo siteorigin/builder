@@ -197,14 +197,24 @@ export function generateFontLicenses(state: ProjectState): string | null {
   return parts.filter((p): p is string => !!p).join('\n') || null;
 }
 
-export function generateTokensCss(state: ProjectState): string {
-  // Web fonts come first, so the tokens below can name their families: the theme's, then the project's own.
-  const lines: string[] = [
-    packFontFaceCss(state) +
-      fontFaceCss(state, themeFontTokens(state)) +
-      '/* Site tokens. Generated from the theme defaults and siteorigin/tokens.json. */',
-    ':root {'
-  ];
+/** A custom property and its value, as the token stylesheet declares it ("--so-color-brand", "#2255ee"). */
+export type TokenDecl = [name: string, value: string];
+
+/**
+ * What the token stylesheet declares, without its font faces: each token's custom properties on :root, and the dark
+ * palette's (null for a site with one palette), in the order the stylesheet writes them. Only declarations that are
+ * safe to write (safeDecl). The editor's live token preview reads it too, so what it shows before a save is what the
+ * save writes.
+ */
+export function tokenDeclarations(state: ProjectState): {
+  mode: 'single' | 'system' | 'toggle';
+  root: TokenDecl[];
+  dark: TokenDecl[] | null;
+} {
+  const root: TokenDecl[] = [];
+  const push = (name: string, value: string) => {
+    if (safeDecl(`${name}: ${value}`)) root.push([name, value]);
+  };
   const tokens = effectiveTokens(state);
   const theme = getTheme(state.site.themeId);
   for (const t of tokens) {
@@ -220,38 +230,46 @@ export function generateTokensCss(state: ProjectState): string {
     if (link) {
       // Text styles are read metric by metric, so one that follows another follows each metric.
       for (const k of ['family', 'size', 'line-height', 'weight', 'tracking', 'transform'])
-        lines.push(`\t${name}-${k}: var(${tokenVar(link)}-${k});`);
+        push(`${name}-${k}`, `var(${tokenVar(link)}-${k})`);
     } else if (t.group === 'text' && value && typeof value === 'object') {
       // A stray `token` beside the metrics (written by an older version) is ignored: the metrics are the style.
       const ts = value as TextStyleValue;
-      lines.push(`\t${name}-family: ${tokenCssValue(ts.family)};`);
-      lines.push(`\t${name}-size: ${ts.size};`);
-      lines.push(`\t${name}-line-height: ${ts.lineHeight};`);
-      lines.push(`\t${name}-weight: ${ts.weight};`);
-      lines.push(`\t${name}-tracking: ${ts.tracking};`);
-      lines.push(`\t${name}-transform: ${ts.transform ?? 'none'};`);
+      push(`${name}-family`, tokenCssValue(ts.family));
+      push(`${name}-size`, `${ts.size}`);
+      push(`${name}-line-height`, `${ts.lineHeight}`);
+      push(`${name}-weight`, `${ts.weight}`);
+      push(`${name}-tracking`, `${ts.tracking}`);
+      push(`${name}-transform`, `${ts.transform ?? 'none'}`);
     } else {
-      lines.push(`\t${name}: ${tokenCssValue(t.value)};`);
+      push(name, tokenCssValue(t.value));
     }
   }
-  // A site with a dark palette says which palette each rule paints, so the browser's own controls and scrollbars match.
   const mode = colorSchemeMode(state.tokens);
-  if (mode !== 'single') lines.push('\tcolor-scheme: light;');
-  lines.push('}', '');
-  // Values come from validated documents, but a hand-edited document must still not break out of :root.
-  const css = lines.filter((l) => !l.startsWith('\t--') || safeDecl(l.slice(1, -1))).join('\n');
-  return mode === 'single' ? css : css + darkPaletteCss(state, mode, tokens);
+  return { mode, root, dark: mode === 'single' ? null : darkDeclarations(state, tokens) };
 }
 
-/**
- * The dark palette's rules: its colours on screen while the visitor's device asks for dark (`system`), or while it
- * does and the visitor has not switched to light, and whenever they have switched to dark (`toggle`, from the
- * `data-so-theme` attribute the header's switch sets). Print always takes the light palette, which every theme
- * prints in; a dark section keeps its own colours there as it always has.
- */
-function darkPaletteCss(state: ProjectState, mode: 'system' | 'toggle', light: TokenDef[]): string {
+export function generateTokensCss(state: ProjectState): string {
+  // Web fonts come first, so the tokens below can name their families: the theme's, then the project's own.
+  const { mode, root, dark } = tokenDeclarations(state);
+  const lines: string[] = [
+    packFontFaceCss(state) +
+      fontFaceCss(state, themeFontTokens(state)) +
+      '/* Site tokens. Generated from the theme defaults and siteorigin/tokens.json. */',
+    ':root {',
+    ...root.map(([name, value]) => `\t${name}: ${value};`)
+  ];
+  // A site with a dark palette says which palette each rule paints, so the browser's own controls and scrollbars match.
+  if (mode !== 'single') lines.push('\tcolor-scheme: light;');
+  lines.push('}', '');
+  // Values come from validated documents, but a hand-edited document must still not break out of :root (safeDecl).
+  const css = lines.join('\n');
+  return dark ? css + darkPaletteCss(mode as 'system' | 'toggle', dark) : css;
+}
+
+/** The dark palette's declarations: each colour the dark palette gives its own value, link or colour. */
+function darkDeclarations(state: ProjectState, light: TokenDef[]): TokenDecl[] {
   const dark = state.tokens.darkOverrides ?? {};
-  const decls = ['\t\tcolor-scheme: dark;'];
+  const out: TokenDecl[] = [];
   for (const t of light) {
     if (t.group !== 'color' || !Object.hasOwn(dark, t.id)) continue;
     const v = darkValue(dark[t.id]);
@@ -259,25 +277,32 @@ function darkPaletteCss(state: ProjectState, mode: 'system' | 'toggle', light: T
     const target = v && typeof v === 'object' ? light.find((x) => x.id === v.token) : null;
     if (v === null || (typeof v === 'object' && target?.group !== 'color') || (typeof v === 'string' && validateStyleValue('color', v)))
       continue;
-    const decl = `${tokenVar(t.id)}: ${tokenCssValue(v)}`;
-    if (safeDecl(decl)) decls.push(`\t\t${decl};`);
+    const decl: TokenDecl = [tokenVar(t.id), tokenCssValue(v)];
+    if (safeDecl(`${decl[0]}: ${decl[1]}`)) out.push(decl);
   }
-  const block = decls.join('\n');
-  const rules =
-    mode === 'system'
-      ? ['@media screen and (prefers-color-scheme: dark) {', '\t:root {', block, '\t}', '}']
-      : [
-          '@media screen and (prefers-color-scheme: dark) {',
-          '\t:root:not([data-so-theme="light"]) {',
-          block,
-          '\t}',
-          '}',
-          '@media screen {',
-          '\t:root[data-so-theme="dark"] {',
-          block,
-          '\t}',
-          '}'
-        ];
+  return out;
+}
+
+/**
+ * The selectors a dark palette's declarations are written under, each inside its media query: while the visitor's
+ * device asks for dark (`system`), or while it does and the visitor has not switched to light, and whenever they
+ * have switched to dark (`toggle`, from the `data-so-theme` attribute the header's switch sets).
+ */
+export const DARK_PALETTE_RULES: Record<'system' | 'toggle', Array<{ media: string; selector: string }>> = {
+  system: [{ media: 'screen and (prefers-color-scheme: dark)', selector: ':root' }],
+  toggle: [
+    { media: 'screen and (prefers-color-scheme: dark)', selector: ':root:not([data-so-theme="light"])' },
+    { media: 'screen', selector: ':root[data-so-theme="dark"]' }
+  ]
+};
+
+/**
+ * The dark palette's rules: its colours on screen under DARK_PALETTE_RULES. Print always takes the light palette,
+ * which every theme prints in; a dark section keeps its own colours there as it always has.
+ */
+function darkPaletteCss(mode: 'system' | 'toggle', dark: TokenDecl[]): string {
+  const block = ['\t\tcolor-scheme: dark;', ...dark.map(([name, value]) => `\t\t${name}: ${value};`)].join('\n');
+  const rules = DARK_PALETTE_RULES[mode].flatMap(({ media, selector }) => [`@media ${media} {`, `\t${selector} {`, block, '\t}', '}']);
   const print = [
     '@media print {',
     '\t:root {',

@@ -191,7 +191,7 @@ try {
     )
   );
   assert.equal(await domain(WWW).getByRole('button', { name: 'Namecheap DNS help' }).count(), 1);
-  assert.match(await section.getByTestId('publish-domains-auto').innerText(), /^Checks automatically · last checked /);
+  assert.match(await section.getByTestId('publish-domains-auto').innerText(), /^Checks automatically, last checked /);
 
   step('Check now says when it checked and that nothing changed');
   const line = section.getByTestId('publish-domains-line');
@@ -251,7 +251,7 @@ try {
     ),
     'the home page’s canonical link is the new address'
   );
-  await eventually(async () => assert.equal(await status(WWW), 'Live · Website address'));
+  await eventually(async () => assert.equal(await status(WWW), 'Live, website address'));
   assert.deepEqual(
     (await fake()).calls.filter((c) => c[0] === 'remove'),
     [],

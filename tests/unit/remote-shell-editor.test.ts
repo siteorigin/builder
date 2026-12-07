@@ -1428,10 +1428,10 @@ describe('presence', () => {
     expect(view.remoteLeftMs(remote, now)).toBe(30 * 60_000);
     expect(view.remotePill(remote, now)).toMatchObject({
       kind: 'live',
-      text: 'Collaborator · 30m left',
+      text: 'Collaborator, 30m left',
       label: 'Connected to Acme as Collaborator, 30 minutes left'
     });
-    expect(view.remotePill(admitted({ role: 'viewer', sessionExpiresAt: now + 60_000 }), now).text).toBe('Viewer · 1m left');
+    expect(view.remotePill(admitted({ role: 'viewer', sessionExpiresAt: now + 60_000 }), now).text).toBe('Viewer, 1m left');
     expect(view.remotePill(admitted({ hostConnected: false }), now).kind).toBe('away');
     expect(view.remotePill(admitted({ reconnecting: true }), now).kind).toBe('reconnecting');
   });
@@ -1775,7 +1775,7 @@ describe('the host’s AI (#769)', () => {
     expect(html).toContain('using their AI provider and its quota');
     // With an element selected on the page, the request is about it by default.
     store.setState({ selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId: Object.keys(state.pages[home].nodes)[0] } });
-    expect(render()).toMatch(/aria-label="What the AI may change: (?!Whole site)[^"]+ · Home"[^>]*><svg[^>]*lucide-mouse-pointer-click/);
+    expect(render()).toMatch(/aria-label="What the AI may change: (?!Whole site)[^"]+, Home"[^>]*><svg[^>]*lucide-mouse-pointer-click/);
     // Made a viewer: no AI view at all.
     session.applyRemoteState(admitted({ role: 'viewer' }));
     expect(render()).toBe('');

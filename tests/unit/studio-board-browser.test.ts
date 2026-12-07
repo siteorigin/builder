@@ -158,7 +158,7 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     // The look being styled is what the canvas shows, so its frame is marked.
     expect(await page.locator('.studio-board-card.current').getAttribute('data-studio-board-option')).toBe('o2');
     expect(await page.getByTestId('studio-board-hidden').count()).toBe(0);
-    await page.getByRole('button', { name: /^Edit Plain/ }).click();
+    await page.getByRole('button', { name: /^Show Plain on the canvas/ }).click();
     await page.getByTestId('studio-board').waitFor({ state: 'detached' });
     expect(await page.evaluate('[window.store.getState().definitionMode.studio, window.store.getState().variantStyle]')).toEqual([
       { variants: { tone: 'o0' }, sample: 'defaults' },

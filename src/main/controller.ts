@@ -43,6 +43,7 @@ import type {
   RetrySaveResult,
   StorageInfo,
   VersionReview,
+  SavedVersionPage,
   WebCopyPlan,
   WebsiteTools,
   ProjectPackages,
@@ -56,6 +57,7 @@ import type {
   SourceReply,
   SourceSettingsDraft,
   HistoryExpectation,
+  WebsiteStart,
   WordPressStart
 } from '@shared/api';
 import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
@@ -70,6 +72,7 @@ import type { ReviewDeleteResult, ReviewEditionManifest, ReviewEditionResult, Re
 import { ProjectSession } from './project/session';
 import { MANIFEST_FILE } from './project/documents';
 import type { ImageEdit } from '@shared/image-edit';
+import type { ConvertMime } from '@shared/picture-formats';
 import type { Oid } from './git/protocol';
 import type { DeploymentStatus, PushPublicationResult, RemoteResult } from './remote/binding';
 import type {
@@ -125,6 +128,8 @@ import type { FontsourceListing, LibraryFontRef } from '@catalogue/font-library'
 import { DevServer } from './runtime/manager';
 import { runProjectTests } from './runtime/project-tests';
 import type { CompiledBatch } from './compile-client';
+import type { CodeIntelClient } from './code-intel/client';
+import type { CodeIntelReply } from '@shared/code-intel';
 import type {
   CodeFileChange,
   CodeFileList,
@@ -187,6 +192,7 @@ import { AssetCoordinator } from './controller/assets';
 import { LibraryCoordinator } from './controller/library';
 import { PostsImport } from './controller/posts-import';
 import { SourceCoordinator } from './controller/sources';
+import { MediaHostCoordinator } from './controller/media-hosts';
 export { resourcesDir, isInside } from './controller/shared';
 export { BAD_SOURCE_EXPORT_OPTIONS, sourceExportOptions, publicEnvMissingNote, unredirectedAddress } from './controller/export';
 export type { SourceExportOptions } from './controller/export';
@@ -406,6 +412,8 @@ export class Controller {
   aiRunId = (): string | null => null;
   /** Compiles Svelte files in the app's compile workers (index.ts sets it); the code workspace's Svelte check uses it. */
   compileSvelte: ((files: Array<[string, string]>) => Promise<CompiledBatch>) | null = null;
+  /** The code workspace's code intelligence (code-intel/process.ts; index.ts sets it, a stand-in in tests). */
+  codeIntelClient: CodeIntelClient | null = null;
   /** Runs a project's own tests (runtime/project-tests.ts; a stand-in in tests). */
   projectTestRunner: typeof runProjectTests = runProjectTests;
   /**
@@ -451,6 +459,8 @@ export class Controller {
   private readonly posts: PostsImport;
   /** The project's external sources and their syncs (controller/sources.ts). */
   private readonly sources: SourceCoordinator;
+  /** The project's external media hosts: R2, Bunny and S3 buckets (controller/media-hosts.ts). */
+  private readonly media: MediaHostCoordinator;
 
   constructor(private getWindow: () => BrowserWindow | null) {
     const context = this.coordinatorContext();
@@ -471,6 +481,7 @@ export class Controller {
     this.library = peers.library = new LibraryCoordinator(context, peers);
     this.posts = peers.posts = new PostsImport(context, peers);
     this.sources = peers.sources = new SourceCoordinator(context, peers);
+    this.media = peers.media = new MediaHostCoordinator(context, peers);
   }
 
   /** What the coordinators see of this controller (controller/context.ts), read live. */
@@ -556,6 +567,9 @@ export class Controller {
       },
       get projectTestRunner() {
         return (...args: Parameters<typeof runProjectTests>) => controller.projectTestRunner(...args);
+      },
+      get codeIntelClient() {
+        return controller.codeIntelClient;
       },
       syncStage: (s) => this.lifecycle.syncStage(s),
       notifyPreview: (revision) => this.lifecycle.notifyPreview(revision),
@@ -689,6 +703,14 @@ export class Controller {
 
   create(opts: CreateProjectOptions): Promise<CreateResult> {
     return this.lifecycle.create(opts);
+  }
+
+  checkCreateDestination(
+    name: string,
+    parentDir: string,
+    source?: string
+  ): Promise<{ about: 'name' | 'location'; message: string } | null> {
+    return this.lifecycle.checkCreateDestination(name, parentDir, source);
   }
 
   get isCreating(): boolean {
@@ -913,6 +935,10 @@ export class Controller {
     return this.lifecycle.releaseComponentPreview(key);
   }
 
+  prepareSavedVersionPage(id: string, pageId: string | null, key: string): Promise<SavedVersionPage> {
+    return this.lifecycle.prepareSavedVersionPage(id, pageId, key);
+  }
+
   repairDependencies(): Promise<void> {
     return this.lifecycle.repairDependencies();
   }
@@ -927,6 +953,18 @@ export class Controller {
 
   changeProjectPackage(change: unknown, opening: unknown): Promise<{ ok: boolean; message?: string }> {
     return this.lifecycle.changeProjectPackage(change, opening);
+  }
+  setPackageRegistryConsent(opening: unknown, allowed: unknown) {
+    return this.lifecycle.setPackageRegistryConsent(opening, allowed);
+  }
+  searchPackages(opening: unknown, query: unknown) {
+    return this.lifecycle.searchPackages(opening, query);
+  }
+  packageDetails(opening: unknown, name: unknown, version: unknown) {
+    return this.lifecycle.packageDetails(opening, name, version);
+  }
+  cancelPackageLookups(opening: unknown) {
+    return this.lifecycle.cancelPackageLookups(opening);
   }
 
   mayLeave(): Promise<boolean> {
@@ -1258,6 +1296,10 @@ export class Controller {
     return this.posts.chooseWordPress();
   }
 
+  chooseWebsiteFolder(): Promise<{ ok: true; website: WebsiteStart } | { ok: false; message?: string }> {
+    return this.posts.chooseWebsiteFolder();
+  }
+
   reviewContentImport(
     opening: string,
     target: ContentImportTarget,
@@ -1358,6 +1400,54 @@ export class Controller {
   // ---------------------------------------------------------------------------
   // The site's Shopify connection (controller/shopify.ts)
   // ---------------------------------------------------------------------------
+
+  // ---------------------------------------------------------------------------
+  // External media hosts (controller/media-hosts.ts, #4643)
+  // ---------------------------------------------------------------------------
+
+  mediaHosts(opening: unknown) {
+    return this.media.mediaHosts(opening);
+  }
+
+  mediaHostDiscover(request: unknown, opening: unknown) {
+    return this.media.mediaHostDiscover(request, opening);
+  }
+
+  mediaHostCancel(kind: unknown) {
+    return this.media.mediaHostCancel(kind);
+  }
+
+  mediaHostSave(request: unknown, opening: unknown) {
+    return this.media.mediaHostSave(request, opening);
+  }
+
+  mediaHostRemove(request: unknown, opening: unknown) {
+    return this.media.mediaHostRemove(request, opening);
+  }
+
+  mediaHostList(request: unknown, opening: unknown) {
+    return this.media.mediaHostList(request, opening);
+  }
+
+  mediaHostCreateFolder(request: unknown, opening: unknown) {
+    return this.media.mediaHostCreateFolder(request, opening);
+  }
+
+  mediaHostUpload(request: unknown, opening: unknown) {
+    return this.media.mediaHostUpload(request, opening);
+  }
+
+  mediaHostReplace(request: unknown, opening: unknown) {
+    return this.media.mediaHostReplace(request, opening);
+  }
+
+  mediaHostRename(request: unknown, opening: unknown) {
+    return this.media.mediaHostRename(request, opening);
+  }
+
+  mediaHostDelete(request: unknown, opening: unknown) {
+    return this.media.mediaHostDelete(request, opening);
+  }
 
   shopifyStatus(opening: unknown): Promise<{ ok: true; status: ShopifyStatus } | { ok: false; message: string }> {
     return this.shopify.shopifyStatus(opening);
@@ -1516,6 +1606,13 @@ export class Controller {
     return this.assets.editImage(assetId, opts);
   }
 
+  convertImage(
+    assetId: string,
+    opts: { target: ConvertMime; expected: { file: string; hash: string }; opening: string }
+  ): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string; before?: number; after?: number }> {
+    return this.assets.convertImage(assetId, opts);
+  }
+
   locateEditSource(assetId: string, expected: { file: string; hash: string }, path?: string): Promise<{ ok: boolean; message?: string }> {
     return this.assets.locateEditSource(assetId, expected, path);
   }
@@ -1616,6 +1713,10 @@ export class Controller {
 
   previewLog(opening: unknown, since: unknown): Promise<PreviewLogLine[]> {
     return this.code.previewLog(opening, since);
+  }
+
+  codeIntel(opening: unknown, query: unknown): Promise<CodeIntelReply> {
+    return this.code.codeIntel(opening, query);
   }
 
   // -------------------------------------------------------------------------

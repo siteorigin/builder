@@ -1,9 +1,20 @@
+import type { ChatScreenshot, ScreenshotCaptureRequest } from './chat-screenshots';
 import type { AiRouting, FrontierProvider } from './ai-routing';
 import type { PaletteScheme } from './color-scheme';
 import type { DraftCopy } from './draft-copies';
 import type { EndpointDelete, EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse, EndpointWrite } from './endpoints';
 import type { EndpointEnvironment, EndpointVariableChange, PublicEnvResult } from './endpoint-env';
 import type { ShopifyChange, ShopifyDraft, ShopifyEndpointsChange, ShopifySaved, ShopifyStatus, ShopifyTestOutcome } from './shopify-setup';
+import type {
+  MediaHostChange,
+  MediaHostDiscovered,
+  MediaHostDiscoverRequest,
+  MediaHostDraft,
+  MediaHostList,
+  MediaHostListing,
+  MediaHostSaved,
+  MediaHostUploaded
+} from './media-hosts';
 import type { ShopifyBinding } from './shopify/connection';
 import type { KeptFrame, KeptPageInfo, KeptPlace } from './kept-page';
 import type { PerformanceStatus } from './performance';
@@ -19,6 +30,7 @@ import type {
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ComponentCategory, ElementRef, OwnerRef, ProjectState, ValuePlace } from './types';
 import type { ImageEdit } from './image-edit';
+import type { ConvertMime } from './picture-formats';
 import type {
   AdoptPublishingRequest,
   AdoptPublishingResult,
@@ -93,11 +105,13 @@ import type {
   ProjectCheckRun,
   ProjectCheckTask
 } from './code-workspace';
+import type { CodeIntelQuery, CodeIntelReply } from './code-intel';
 import type { ShortcutSettings } from './shortcuts';
+import type { DictationEvent, DictationModelChange, DictationSettings, DictationStart, DictationStatus, DictationTier } from './dictation';
 import type { EditorViewMenuSnapshot, ViewMenuAction } from './view-menu';
 import type { FirstStepsRecord } from './first-steps';
 import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep, PreparedComponentPreview } from './component-preview';
-import type { PreviewControlRequest, PreviewControlResult } from './preview-control';
+import type { PreviewControlRequest, PreviewControlResult, PreviewSchemeChoice } from './preview-control';
 import type { PreviewStartMark } from './preview-start';
 import type { ComponentThumb } from './component-thumbs';
 import type { ProjectChange } from './project-feed';
@@ -109,7 +123,7 @@ import type { ServiceCheck } from './siteorigin-ai';
 import type { EarlierSummary } from './earlier-summary';
 import type { SessionDuration } from './live/expiry';
 import type { GuestRole } from './live/limits';
-import type { ElementTarget, Participant, Presence, Spotlight } from './live/messages';
+import type { Cursor, ElementTarget, Participant, Presence, Spotlight } from './live/messages';
 import type { LiveEditBatch } from './live/capabilities';
 import type { LiveApplyResult, LiveProjectSnapshot } from './live/snapshot';
 import type { LiveAiAccess, LiveAiContext, LiveAiTurn } from './live/ai';
@@ -214,6 +228,8 @@ export interface AppSettings {
   liveRelayUrl: string | null;
   /** Shortcuts the author has reassigned, as `shared/shortcuts.ts` writes them. */
   shortcuts: ShortcutSettings;
+  /** On-device dictation (#4535): the quality tier dictation uses and the language spoken ('' detects it). */
+  dictation: DictationSettings;
   ai: {
     /**
      * AI features, app-wide (#3385): off hides every AI control (the AI column, Edit with AI, the AI commands and the
@@ -266,7 +282,9 @@ export interface GitRuntimeInfo {
  * A change to settings. Only the models named change. A local model given here is chosen for the server the patch
  * leaves saved; `local.modelsByServer` entries are added to the ones already kept.
  */
-export type SettingsPatch = Omit<Partial<AppSettings>, 'ai' | 'shortcuts'> & {
+export type SettingsPatch = Omit<Partial<AppSettings>, 'ai' | 'shortcuts' | 'dictation'> & {
+  /** A tier or language that is not one dictation has is refused, keeping the one saved. */
+  dictation?: Partial<DictationSettings>;
   ai?: Partial<Omit<AppSettings['ai'], 'local' | 'models'>> & {
     models?: Partial<AppSettings['ai']['models']>;
     local?: Partial<LocalProviderSettings>;
@@ -607,6 +625,24 @@ export interface VersionReview {
   unchanged: boolean;
 }
 
+/** A page of a saved version, as its view lists the pages to choose from (#4062). */
+export interface SavedVersionPageInfo {
+  id: string;
+  /** Its title as the version has it. */
+  title: string;
+  /** Its address in the version's site. */
+  route: string;
+}
+
+/**
+ * A page of a saved version prepared for its view on the preview server running now (#4062): released, as a component
+ * preview is, with `releaseComponentPreview(key)`.
+ */
+export type SavedVersionPage =
+  | { ok: true; key: string; path: string; pageId: string; pages: SavedVersionPageInfo[] }
+  /** With the version's pages (and the one asked for) when it was read and only that page couldn't be shown. */
+  | { ok: false; message: string; pages?: SavedVersionPageInfo[]; pageId?: string };
+
 export interface RestoreVersionResult {
   ok: boolean;
   message?: string;
@@ -841,6 +877,8 @@ export interface LocalWorkspaceState {
   chatImages?: Record<string, string[]>;
   /** Text files attached to those unsent messages (#1925), keyed the same way: kept whole, since nothing else holds them. */
   chatTextFiles?: Record<string, ChatTextFile[]>;
+  /** Canvas screenshots attached to those unsent messages (#4538), keyed the same way; their pictures are in the chat folder. */
+  chatScreenshots?: Record<string, ChatScreenshot[]>;
   /** The AI conversations in which the author allowed the whole site, by ID (#1412): they keep it when reopened. */
   chatSiteGrants?: Record<string, true>;
   /** The AI conversation that was open, shown again (with its draft) when the project reopens. */
@@ -905,6 +943,11 @@ export interface CreateProjectOptions {
   redesign?: boolean;
   /** Names this attempt in its progress events, so a dialog follows only its own (another may still be running). */
   attempt?: string;
+  /**
+   * The folder or file the project starts from (a WordPress site's, or a website's folder, #4562): only read, so the
+   * project is never made inside it.
+   */
+  source?: string;
 }
 
 /** A copy of the open project, made in `parentDir` in a folder named after `name` (#176). */
@@ -1047,13 +1090,79 @@ export interface ProjectPackage {
   installed: string | null;
   /** One of the website's own tools (Svelte, SvelteKit, Vite), which Packages never changes or removes. */
   tool: boolean;
+  /** What the version set up says of itself (#4631), or null when it is not set up or does not say. */
+  description: string | null;
+  license: string | null;
+  /** Its website and its source code, as `https:` addresses, when the version set up names them. */
+  homepage: string | null;
+  repository: string | null;
+  /** Whether the version set up asks npm to run install scripts, which SiteOrigin Builder never runs. */
+  installScripts: boolean;
+  /** What may stop the version set up working, as far as the project's own files tell (#4631). */
+  warnings: PackageWarning[];
 }
+
+/**
+ * Something about a package set up in the project that may stop it working, found without the network (#4631): a
+ * package it needs alongside it (a peer) missing or at a version it doesn't ask for, or a Node.js it doesn't ask for.
+ */
+export type PackageWarning =
+  { kind: 'peer'; peer: string; wants: string; installed: string | null } | { kind: 'engines'; wants: string; node: string };
 
 /** The open project's npm packages, and why they can't be changed now (null when they can). */
 export interface ProjectPackages {
   packages: ProjectPackage[];
   locked: string | null;
+  /** Whether the author let Packages ask the public npm registry about packages for this project (#4631). */
+  registryAllowed: boolean;
+  /**
+   * Whether the project's npm settings (.npmrc) name a registry of their own, which packages are then added from:
+   * it may have other packages and versions than the public registry Packages searches.
+   */
+  ownRegistry: boolean;
 }
+
+/** A package the public npm registry found for a search (#4631), at its latest version. */
+export interface PackageSearchHit {
+  name: string;
+  version: string;
+  description: string | null;
+}
+
+/**
+ * What to know before adding a package from the registry (#4631), none of which stops it being added: its version is
+ * deprecated, the package was first published less than 14 days ago, it is downloaded fewer than 500 times a week, or
+ * the version runs install scripts (which SiteOrigin Builder never runs).
+ */
+export type PackageCaution = 'deprecated' | 'very-new' | 'few-downloads' | 'install-scripts';
+
+/** What the public npm registry says of a package (#4631), at its latest version or the one asked about. */
+export interface PackageRegistryDetails {
+  name: string;
+  /** The version described, or null when the registry's record of the package couldn't be read. */
+  version: string | null;
+  description: string | null;
+  license: string | null;
+  homepage: string | null;
+  repository: string | null;
+  /** The registry's reason the version is deprecated, or null when it isn't (or couldn't be read). */
+  deprecated: string | null;
+  /** When the package was first published (ISO), or null when unknown. */
+  created: string | null;
+  /** Downloads in the last week, or null when unknown. */
+  weeklyDownloads: number | null;
+  /** Whether the version runs install scripts, or null when unknown. */
+  installScripts: boolean | null;
+  cautions: PackageCaution[];
+  /**
+   * What couldn't be read, so the cautions it would show are unknown: the package's record, its downloads; `retry`
+   * when trying again may bring them.
+   */
+  missing: { record?: string; downloads?: string; retry?: boolean };
+}
+
+/** Why the registry couldn't answer (#4631): `retry` when trying again may help (offline, a timeout, the registry busy). */
+export type RegistryResult<T> = { ok: true; value: T } | { ok: false; message: string; retry: boolean };
 
 /** A change to a project's npm packages: add or update one (`name` or `name@version`), or remove one by name. */
 export type PackageChange = { add: string } | { remove: string };
@@ -1545,6 +1654,12 @@ export interface ChatContext {
    * AI is given their names and text like the message's own words; they are never imported into Assets or exported.
    */
   textFiles?: ChatTextFile[];
+  /**
+   * Regions of the canvas the author captured for the AI (#4538), in the order attached, each with the page, width and
+   * region it shows. The pictures are kept in the project's private chat folder, never in Assets or exports; the AI is
+   * shown them with this request alone, and told only what they showed after.
+   */
+  screenshots?: ChatScreenshot[];
   /**
    * The items the message names with `@` (#1999), each once, as its `@[Name](kind:ids)` tokens name them
    * (shared/chat-mentions): the AI is told their IDs and current names, so it never guesses between items that share a
@@ -2108,6 +2223,12 @@ export interface ImportReviewRow {
   reason?: string;
 }
 
+/**
+ * The most files one drop onto Assets brings in (#4640). A larger drop, such as a folder's contents dropped by accident,
+ * is refused before any of its files is read, so it never holds up the import queue in main.
+ */
+export const MAX_DROPPED_FILES = 100;
+
 export interface ImportReview {
   /** Every file chosen, in order; rows say what each one would be. */
   paths: string[];
@@ -2223,9 +2344,10 @@ export interface SavedInsertResult extends ComponentImportResult {
 
 /**
  * Where posts are imported from (#399): a WordPress site (its export, .xml, a database dump, or a backup of it:
- * Duplicator's .zip, All-in-One WP Migration's .wpress) or a folder of Markdown posts.
+ * Duplicator's .zip, All-in-One WP Migration's .wpress), a folder of Markdown posts, or a plain static website's
+ * folder, whose pages alone are imported (#4562).
  */
-export type PostImportKind = 'wordpress' | 'markdown';
+export type PostImportKind = 'wordpress' | 'markdown' | 'static-site';
 
 /**
  * The steps of an import's read, in the order a read takes them (#3691): a reader skips those it has no use for, and
@@ -2471,6 +2593,12 @@ export interface PostImportPreview {
   /** What is not imported at all. */
   skipped: string[];
   /**
+   * A plain website's own files (#4562), added to Assets with its pages: its stylesheets (by their paths in the
+   * folder), kept together in one ZIP file, since the pages take the theme's design; and how many fonts and pictures
+   * they use come on their own.
+   */
+  siteFiles?: { stylesheets: string[]; fonts: number; pictures: number };
+  /**
    * The old site's addresses the posts and new pages still link to, each with how many posts (and pages) link to it,
    * most linked first. `to` is where the import keeps it working: an old category's or tag's archive (`pending` while
    * no published post is filed under it, so the archive is not there yet), or an imported post's new address (`post`;
@@ -2576,6 +2704,15 @@ export interface WordPressStart {
   file: string;
   siteName: string | null;
 }
+/**
+ * A folder Import reads as a plain static website, given to Welcome to start a new project from (#4562): its path, its
+ * name, and the site's own name when its home page's title says it (suggested for the project).
+ */
+export interface WebsiteStart {
+  path: string;
+  folder: string;
+  siteName: string | null;
+}
 export interface ContentImportTarget {
   collectionId: string | null;
   pages?: boolean;
@@ -2678,6 +2815,11 @@ export interface PostImportResult {
    * `linked` for a file the posts link to (#3876), whose links go to the old site instead.
    */
   notes?: Array<{ file: string; posts: string[]; reason: string; linked?: true }>;
+  /**
+   * A plain website's own files (#4562): those added to Assets (its stylesheets' ZIP file, and the fonts and pictures
+   * they use), by name, and each that could not be, with why.
+   */
+  siteFiles?: { added: string[]; failed: Array<{ file: string; reason: string }> };
   message?: string;
 }
 
@@ -2793,6 +2935,8 @@ export interface LivePresence extends LiveRun {
   guests: Record<string, Presence>;
   spotlights: Record<string, LiveSpotlight>;
   activity: Record<string, LiveActivity>;
+  /** Where each collaborator's pointer is on its canvas (#4645), while it is moving or has stopped for under CURSOR_IDLE_MS. */
+  cursors: Record<string, Cursor>;
 }
 
 /** A guest asking to join, sent once when it starts waiting (`live:request`). */
@@ -2887,6 +3031,9 @@ export interface RemotePresence {
   host: Presence | null;
   guests: Record<string, Presence>;
   activity: Record<string, LiveActivity>;
+  /** Where the host's pointer is on its canvas (#4645), and each other collaborator's, as LivePresence's `cursors`. */
+  hostCursor: Cursor | null;
+  cursors: Record<string, Cursor>;
 }
 
 export type RemoteJoinResult = { ok: true; state: RemoteState } | { ok: false; message: string };
@@ -3115,6 +3262,38 @@ export interface BuilderApi {
      */
     releaseMemory(): void;
   };
+  /**
+   * On-device dictation (#4535): Whisper and voice activity detection run in a process of the app's own, so audio never
+   * leaves this computer. Always this computer's, whichever project is shown (lib/transport.ts).
+   */
+  dictation: {
+    /** The models on this computer, where they are kept, and the system's answer about the microphone. */
+    status(): Promise<DictationStatus>;
+    /**
+     * Download a tier's model, or carry on with what an earlier download left. Answered at once: progress, the end and
+     * any failure come as `dictation:models`.
+     */
+    download(tier: DictationTier): Promise<void>;
+    /** Cancel a tier's download, keeping what it has, to Resume. */
+    pause(tier: DictationTier): Promise<void>;
+    /** Delete a tier's model, a partial download's files too. */
+    remove(tier: DictationTier): Promise<void>;
+    /** Show the folder the models are kept in, in the system's file manager. */
+    revealFolder(): Promise<void>;
+    /** Open the system's microphone privacy settings (macOS and Windows). */
+    openMicrophoneSettings(): Promise<void>;
+    /** Whether the engine can run on this computer: its process starts and loads. */
+    check(): Promise<{ ok: true } | { ok: false; message: string }>;
+    /**
+     * Start dictating with the tier and language in Settings. With a session, open the microphone and send its audio
+     * with `audio`; the session's words and its end come as `dictation:event`.
+     */
+    start(): Promise<DictationStart>;
+    /** A batch of the session's mono 16 kHz audio, up to two seconds of it. */
+    audio(session: number, samples: Float32Array): void;
+    /** Stop the session: `finish` decodes what was said first, `discard` ends it at once. */
+    stop(session: number, mode: 'finish' | 'discard'): Promise<void>;
+  };
   /** The focused text field's own history (the browser's Undo and Redo), never the project's. */
   edit: {
     undo(): Promise<void>;
@@ -3138,6 +3317,16 @@ export interface BuilderApi {
     pinRecent(dir: string, pinned: boolean): Promise<boolean>;
     /** Make a project and open it; `workspaceKey`: the opening it made, once it is open (#3698). */
     create(opts: CreateProjectOptions): Promise<{ ok: boolean; message?: string; workspaceKey?: string }>;
+    /**
+     * Why a new project named `name` can't be made in `parentDir`, as Create would say it, or null (#4562): checked while
+     * New project is filled in. `about`: the name to change (a folder of it is there), or the folder. `source`: the
+     * folder or file it starts from, which the project is never made inside.
+     */
+    checkCreateDestination(
+      name: string,
+      parentDir: string,
+      source?: string
+    ): Promise<{ about: 'name' | 'location'; message: string } | null>;
     cancelCreate(): Promise<void>;
     /** Whether creating a project downloads website tools, checked the way setup checks it. */
     websiteTools(): Promise<WebsiteTools>;
@@ -3160,12 +3349,18 @@ export interface BuilderApi {
       nearby?: NearbyProject;
       damaged?: DamagedProject;
       wordpress?: WordPressStart;
+      website?: WebsiteStart;
     }>;
     /**
      * Start from a WordPress site (#3698): the author chooses a file, which comes back when Import reads it as a WordPress
      * site, for a new project to start from. Otherwise `message` says what it is; neither: the chooser was closed.
      */
     chooseWordPress(): Promise<{ ok: true; wordpress: WordPressStart } | { ok: false; message?: string }>;
+    /**
+     * Start from a website folder (#4562): the author chooses a folder, which comes back when Import reads it as a plain
+     * static website, for a new project to start from. Otherwise `message` says what it is; neither: the chooser was closed.
+     */
+    chooseWebsiteFolder(): Promise<{ ok: true; website: WebsiteStart } | { ok: false; message?: string }>;
     /**
      * The picture kept of the first page of the project at `dir` (#1766), as it is on disk, to have ready while it
      * opens: shown only once the opening's snapshot names it (`keptPage`). Asking also begins the check of it.
@@ -3555,6 +3750,16 @@ export interface BuilderApi {
       opts: { edit: ImageEdit | null; expected: { hash: string; edit: ImageEdit | null; source: string }; opening: string }
     ): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string }>;
     /**
+     * Convert a library image in place to AVIF or WebP (#4635): one step that can be undone, every use, name and
+     * description kept. `expected` is the image as the editor showed it when the format was chosen (its file and hash):
+     * one changed since is left as it is. ok without an entry: it already was that format. `before` and `after` are the
+     * file's bytes either side of the conversion.
+     */
+    convertImage(
+      assetId: string,
+      opts: { target: ConvertMime; expected: { file: string; hash: string }; opening: string }
+    ): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string; before?: number; after?: number }>;
+    /**
      * Put back the original of a cropped or turned image that has left the project folder, from a file the author
      * locates: only its very bytes, and only while the image's original is still `expected` (its file and hash).
      */
@@ -3622,6 +3827,28 @@ export interface BuilderApi {
     shopifyTest(request: { draft?: ShopifyDraft }, opening: string): Promise<ShopifyTestOutcome>;
     /** End the test under way. */
     shopifyCancel(): Promise<void>;
+    /** The project's external media hosts (#4643): R2, Bunny and S3 buckets, never with a secret. */
+    mediaHosts(opening: string): Promise<MediaHostList>;
+    /** The buckets (R2) or zones (Bunny) a token reaches, each by a candidate ID to connect with: the token is not kept. */
+    mediaHostDiscover(request: MediaHostDiscoverRequest, opening: string): Promise<MediaHostDiscovered>;
+    /** Call off the media host calls of `kind` under way, or all of them. */
+    mediaHostCancel(kind?: 'discover' | 'save' | 'transfer'): Promise<void>;
+    /** Connect the project to a bucket or zone, once it has listed its top with the credentials. The keys never come back. */
+    mediaHostSave(request: { draft: MediaHostDraft }, opening: string): Promise<MediaHostSaved>;
+    /** Disconnect a media host: nothing at the host changes. */
+    mediaHostRemove(request: { id: string }, opening: string): Promise<{ ok: true } | { ok: false; message: string }>;
+    /** The folders and files in a folder of a media host ("" for the top), and whether the list was cut short. */
+    mediaHostList(request: { id: string; folder: string }, opening: string): Promise<MediaHostListing>;
+    /** Make a folder named `name` in `folder`. */
+    mediaHostCreateFolder(request: { id: string; folder: string; name: string }, opening: string): Promise<MediaHostChange>;
+    /** Upload files (at most 100) into `folder`: the ones dropped (`files`), or those chosen in a chooser without them. */
+    mediaHostUpload(request: { id: string; folder: string; files?: File[] }, opening: string): Promise<MediaHostUploaded>;
+    /** Replace the file at `key` with one of the same type: the one dropped (`file`), or one chosen without it. */
+    mediaHostReplace(request: { id: string; key: string; file?: File }, opening: string): Promise<MediaHostChange>;
+    /** Rename the file at `key` to `name`, in its folder. */
+    mediaHostRename(request: { id: string; key: string; name: string }, opening: string): Promise<MediaHostChange>;
+    /** Remove the file at `key`. */
+    mediaHostDelete(request: { id: string; key: string }, opening: string): Promise<MediaHostChange>;
     /** Connect the site to the store `draft` names once a test of it passes; another store gets a new connection ID. */
     shopifySave(request: { draft: ShopifyDraft }, opening: string): Promise<ShopifySaved>;
     /** Disconnect the site from its store, with the endpoints installed for it while they are unchanged. */
@@ -3658,6 +3885,12 @@ export interface BuilderApi {
     saveVersion(name: string, workspaceKey: string): Promise<{ ok: boolean; message?: string; id?: string; missing?: string[] }>;
     /** What restoring saved version `id` would change now. */
     reviewVersion(id: string, workspaceKey: string): Promise<{ ok: boolean; message?: string; review?: VersionReview }>;
+    /**
+     * Prepare a page of saved version `id` to be looked at as it was saved (#4062), on the preview server running now:
+     * `pageId` null for its Home, else its first page. Changes nothing in the project. Release it with
+     * releaseComponentPreview once it is no longer shown.
+     */
+    prepareSavedVersionPage(id: string, pageId: string | null, workspaceKey: string): Promise<SavedVersionPage>;
     /**
      * Restore saved version `id` as reviewed at `revision`, putting back the files the review listed: one Undo step for
      * the documents, after saving the work it replaces as a version. Anything else changed since is `stale`.
@@ -3855,7 +4088,10 @@ export interface BuilderApi {
     gitRemotePublish(request: GitRemotePublishRequest): Promise<GitRemotePublishResult>;
     /** Bring the publications made elsewhere that the host's branch holds after the last one here into the project (#3896, `ahead`). */
     gitRemotePull(request: GitRemotePullRequest): Promise<GitRemotePullResult>;
-    /** Stop the publish to a Git repository under way, unless it was already sent: it then ends `outcome-unknown`. */
+    /**
+     * Stop the publish to a Git repository under way, unless it was already sent: it then ends `outcome-unknown`. Checks
+     * of the branch waiting or under way end `cancelled` (#4623).
+     */
     gitRemoteCancel(): Promise<void>;
     /** Who the user's publications are by (#2662): the author saved for every project, or null, and what their Git settings suggest. */
     gitPublicationAuthor(): Promise<GitPublicationAuthorResult>;
@@ -3913,6 +4149,20 @@ export interface BuilderApi {
      * website tools up again for them, or with why nothing was changed.
      */
     changePackage(change: PackageChange, opening: string): Promise<{ ok: boolean; message?: string }>;
+    /**
+     * Let Packages ask the public npm registry about packages for the project open as `opening` (#4631), or stop it.
+     * Kept in the app's own settings, never in the project. Settles with whether it is allowed now.
+     */
+    setPackageRegistryConsent(opening: string, allowed: boolean): Promise<{ ok: boolean; allowed: boolean; message?: string }>;
+    /** Packages the public npm registry finds for `query`, for the project open as `opening`, once it is allowed (#4631). */
+    searchPackages(opening: string, query: string): Promise<RegistryResult<PackageSearchHit[]>>;
+    /**
+     * What the public npm registry says of `name` (at `version`, else its latest), for the project open as `opening`,
+     * once it is allowed (#4631).
+     */
+    packageDetails(opening: string, name: string, version?: string): Promise<RegistryResult<PackageRegistryDetails>>;
+    /** Stop what Packages is asking the registry for the project open as `opening` (#4631): its answers are no longer wanted. */
+    cancelPackageLookups(opening: string): Promise<void>;
     readSource(definitionId: string): Promise<{ source: string; hash: string; path: string; editable: boolean }>;
     generatedSource(kind: 'component' | 'page', id: string): Promise<string>;
     restoreGenerated(path: string): Promise<void>;
@@ -4028,6 +4278,12 @@ export interface BuilderApi {
     checks(opening: string): Promise<ProjectCheckRun[]>;
     /** What the preview's server logged after line `since` (PreviewLogLine.seq; 0 for all it keeps), secrets masked. */
     previewLog(opening: string, since: number): Promise<PreviewLogLine[]>;
+    /**
+     * Ask code intelligence (#4627, @shared/code-intel) about one of the project's own JavaScript or TypeScript files, in
+     * Developer mode: completions, hover, signature help or diagnostics, from a TypeScript language service the app runs
+     * in a process of its own. Never rejects: a question it cannot answer in time is answered `unavailable`.
+     */
+    codeIntel(opening: string, query: CodeIntelQuery): Promise<CodeIntelReply>;
   };
   ai: {
     providers(): Promise<ProviderStatus[]>;
@@ -4078,6 +4334,17 @@ export interface BuilderApi {
      * other one can't be. Null when nothing was chosen.
      */
     chooseTextFiles(): Promise<{ files: Array<{ name: string; text: string }>; refused: string[] } | null>;
+    /**
+     * Capture a region of the editor window for an AI message (#4538): the picture is taken as the window shows it now,
+     * kept in the project's private chat folder under a new ID, and described by what the editor says it shows.
+     * `workspaceKey` is the opening it is for; main refuses any other, and a project open read-only.
+     */
+    captureScreenshot(
+      request: ScreenshotCaptureRequest,
+      workspaceKey: string
+    ): Promise<{ ok: true; screenshot: ChatScreenshot } | { ok: false; message: string }>;
+    /** A screenshot's picture as a data URL, for its chip and preview; null when its file is gone. */
+    screenshot(screenshot: Pick<ChatScreenshot, 'id' | 'mediaType'>, workspaceKey: string): Promise<string | null>;
     /**
      * Save a copy of file `fileId`, which a turn of conversation `conversationId` made (#1926), where the author
      * chooses: the chooser offers its name in Documents. `workspaceKey` is the opening of the project it was made in;
@@ -4148,6 +4415,11 @@ export interface BuilderApi {
     /** Where the host is in the editor (its page and preview width), for guests following it. The latest is kept and resent. */
     presence(run: LiveRun, presence: Presence): Promise<LiveCommandResult>;
     /**
+     * Where the host's pointer is on its canvas (#4645), or null when it left it, for guests to see: sent at once while
+     * the room is held, and never kept or sent again. False when it was not sent.
+     */
+    cursor(run: LiveRun, cursor: Cursor | null): Promise<boolean>;
+    /**
      * Let a collaborator ask this computer's AI to edit (#769), or stop letting it, with a limit on its requests (null:
      * none). Its requests run here, with this computer's provider; turning it off stops the one it has running.
      */
@@ -4174,6 +4446,8 @@ export interface BuilderApi {
     apply(joinId: string, batch: LiveEditBatch): Promise<LiveApplyResult>;
     /** Where this app is in the editor, for the others: shared while a collaborator. False when it could not be. */
     presence(joinId: string, presence: Presence): Promise<boolean>;
+    /** Where this app's pointer is on its canvas (#4645), or null: sent at once while a collaborator, never kept. */
+    cursor(joinId: string, cursor: Cursor | null): Promise<boolean>;
     /** This app's requests to the host's AI in the join named (#769); null when not admitted. */
     ai(joinId: string): Promise<RemoteAi | null>;
     /** Ask the host's AI to edit the page or selection named, when the host allows it. Runs on the host's computer. */
@@ -4223,12 +4497,10 @@ export interface BuilderApi {
   on(channel: 'ai:event', cb: (e: AiEvent) => void): () => void;
   /** The editor's Appearance, when Settings saves a new one. */
   on(channel: 'appearance', cb: (appearance: Appearance) => void): () => void;
-  /** `targets`: measure only these elements of the page and what is inside them (inspect_layout with refs); `focus`: list only the findings on these elements (validate_project narrowed to them). */
-  /** `revision`: the project revision the page is measured at, which the editor shows before it loads the page. */
-  on(
-    channel: 'inspect:request',
-    cb: (req: { requestId: string; pageId: string; width: number; revision?: number } & InspectLayoutOptions) => void
-  ): () => void;
+  /** A dictation model's status changed: a download's progress, its end, or why it stopped (#4535). */
+  on(channel: 'dictation:models', cb: (change: DictationModelChange) => void): () => void;
+  /** A dictation session's words, a slow-decode notice, or its end (#4535). */
+  on(channel: 'dictation:event', cb: (event: DictationEvent) => void): () => void;
   /** Show components in isolated preview frames, step by step, and answer with componentPreviewResult. */
   on(
     channel: 'component-preview:request',
@@ -4284,7 +4556,6 @@ export interface BuilderApi {
   on(channel: 'library:changed', cb: () => void): () => void;
   /** The window's previews no longer show reduced motion though it was on (#3491): a session that could not go on. */
   on(channel: 'preview:reduced-motion-lost', cb: () => void): () => void;
-  inspectResult(requestId: string, report: unknown): void;
   componentPreviewResult(requestId: string, results: ComponentPreviewResult[]): void;
   previewControlResult(requestId: string, result: PreviewControlResult): void;
   /**
@@ -4293,6 +4564,11 @@ export interface BuilderApi {
    * they show it now: false when it could not be turned on.
    */
   setPreviewReducedMotion(on: boolean): Promise<boolean>;
+  /**
+   * The palette the canvas previews a site with a dark palette in (`system` follows this computer), said whenever it
+   * changes: the AI's layout checks, measured in the main process, show the page in the same one (#4279).
+   */
+  setPreviewScheme(scheme: PreviewSchemeChoice): void;
   /** One step of the editor's, for the app's trace on this computer (src/main/trace.ts): short text, never sent anywhere. */
   trace(area: string, message: string): void;
   /** The screen shown now listens for File menu commands (menu:command): one waiting for the editor is sent. */

@@ -30,6 +30,8 @@ export const MENU_ID_CHARS = 200;
 export interface MenuContext {
   /** The post or page this read brings for the site's item `id`. */
   imported(id: string): { kind: 'post' | 'page'; key: string } | undefined;
+  /** The ID of the page that listed the site's latest posts (`page_for_posts`), which the collection's index is here. */
+  postsPage?: string;
   /** The post or page this read brings at an old address of the site, as a path a static site writes (`/about/`). */
   atPath(path: string): { kind: 'post' | 'page'; key: string } | undefined;
   /** Why the site's item `item` (a post, page or other type's) is not brought by this read. */
@@ -205,6 +207,8 @@ function targetOf(
     if (found.type === 'attachment')
       return { target: { kind: 'lost', why: 'it links to a media file, which the import doesn’t bring as a page' }, fallback };
     const kind = found.type === 'page' ? 'page' : 'post';
+    // The page that listed the latest posts is the collection's index here (#4102).
+    if (kind === 'page' && ctx.postsPage && id === ctx.postsPage) return { target: { kind: 'index', postType: 'post' }, fallback };
     const brought = ctx.imported(id);
     if (brought) return { target: { kind: brought.kind, postId: id, key: brought.key }, fallback };
     return { target: { kind, postId: id, why: ctx.why(found) }, fallback };
@@ -236,6 +240,15 @@ function targetOf(
   }
   if (!/^https?:$/.test(url.protocol))
     return { target: { kind: 'lost', why: `its address (${raw.slice(0, 80)}) is not one a link can keep` } };
+  // The page that listed the latest posts, by its ID, is the collection's index here (#4102).
+  if (
+    ctx.postsPage &&
+    origin &&
+    url.origin === origin &&
+    sitePath(url.pathname) === homePath &&
+    url.searchParams.get('page_id')?.trim() === ctx.postsPage
+  )
+    return { target: { kind: 'index', postType: 'post' }, fallback: url.href };
   // The old site's own pages are the imported ones: its address is the project's Home.
   if (origin && url.origin === origin && !url.search) {
     const path = sitePath(url.pathname);

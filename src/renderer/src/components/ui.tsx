@@ -315,9 +315,12 @@ export function Modal({
   dismissOnBackdrop = true,
   actions,
   closeLabel = 'Close',
-  opener
+  opener,
+  subtitle
 }: {
   title: ReactNode;
+  /** A quiet line under the title saying what the dialog is about (a collection's entries and address); it describes the dialog. */
+  subtitle?: ReactNode;
   icon?: ReactNode;
   onClose: () => void;
   children: ReactNode;
@@ -353,14 +356,23 @@ export function Modal({
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
-            aria-describedby={describedBy}
+            aria-describedby={[subtitle ? `${titleId}-sub` : '', describedBy ?? ''].filter(Boolean).join(' ') || undefined}
             onKeyDown={onKeyDown}
           >
             <div className="modal-head">
               {icon}
-              <h2 className="grow" id={titleId}>
-                {title}
-              </h2>
+              {subtitle ? (
+                <div className="grow modal-titles">
+                  <h2 id={titleId}>{title}</h2>
+                  <p className="modal-subtitle" id={`${titleId}-sub`}>
+                    {subtitle}
+                  </p>
+                </div>
+              ) : (
+                <h2 className="grow" id={titleId}>
+                  {title}
+                </h2>
+              )}
               {actions}
               <Tooltip label={busy ? undefined : closeLabel}>
                 <button className="icon-btn" onClick={close} disabled={busy} aria-label={closeLabel}>
@@ -425,7 +437,8 @@ export interface MenuItem {
   action?: string;
   separator?: boolean;
   heading?: string;
-  /** With `heading`, a long one wraps instead of being cut: for a heading that names something shown cut short elsewhere. */
+  /** With `heading`, a long one wraps instead of being cut: for a heading that names something shown cut short elsewhere.
+   *  With `description`, the item's label wraps too: for a label that is a path whose end matters (a problems list). */
   wrap?: boolean;
 }
 
@@ -638,7 +651,7 @@ export function Menu({
         // An unavailable item stays in the arrow-key order (APG menu: disabled items are focusable, so the
         // author can find what exists), but choosing it does nothing and leaves the menu open.
         const props = {
-          className: `menu-item${it.danger ? ' danger' : ''}${it.muted ? ' muted' : ''}${it.description ? ' described' : ''}`,
+          className: `menu-item${it.danger ? ' danger' : ''}${it.muted ? ' muted' : ''}${it.description ? ` described${it.wrap ? ' wrap' : ''}` : ''}`,
           'aria-disabled': it.disabled || undefined,
           'aria-label': it.ariaLabel,
           'aria-describedby': it.ariaLabel && it.description ? `${idBase}-d${i}` : undefined,
@@ -1680,6 +1693,24 @@ export function ChoiceField<T extends string>({
       )}
       {info && <InfoText id={`${id}-info`}>{info}</InfoText>}
     </div>
+  );
+}
+
+/**
+ * A line of short facts about one thing ("1024 × 1280", "185 KB", "WebP"), told apart by spacing rather than a
+ * character between them (docs/ui-copy.md). A screen reader hears a comma between each, and empty facts are left out.
+ */
+export function Facts({ children, className }: { children: ReactNode; className?: string }) {
+  const facts = Children.toArray(children).filter((c) => c !== '');
+  return (
+    <span className={className ? `facts ${className}` : 'facts'}>
+      {facts.map((f, i) => (
+        <span key={i} className="fact">
+          {f}
+          {i < facts.length - 1 && <span className="sr-only">, </span>}
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -2899,6 +2930,8 @@ function DraftField({
     // Text of its place a newer control has taken up is that control's: only this one's own text goes, and the kept
     // text, its reason and its mark stay with the other.
     const theirs = !!field && !mine();
+    // Whatever showed the typed text as it came (a live preview) is told it is gone, as the saved text comes back.
+    if (draftRef.current !== valueRef.current) onRevertRef.current?.();
     stopAutosave();
     inflight.current = null;
     forget();
@@ -3293,7 +3326,7 @@ function UnsentRow({ u }: { u: UnsentCard }) {
       <Pencil />
       <div className="grow held-body">
         <span className="held-where">
-          {u.label} · {u.project}
+          {u.label}, in {u.project}
         </span>
         <span id={whyId}>{notSentReport(u.why, u.uncertain)}</span>
         <q className="held-text">{u.text}</q>

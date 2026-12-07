@@ -691,7 +691,7 @@
     line-height: 16px;
     color: var(--text);
   }
-  /* Each part keeps its separator, so a narrow row breaks between parts, never after a dangling dot. */
+  /* Each part keeps its trailing comma, so a narrow row breaks between parts and no line starts with a comma. */
   .font-face-title > span {
     white-space: nowrap;
   }
@@ -1024,8 +1024,12 @@
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
-  .font-library-facts > span:not(.font-library-scripts) {
+  /* Each fact stays whole and the line wraps between them; only the list of scripts may break inside. */
+  .font-library-facts .fact {
     white-space: nowrap;
+  }
+  .font-library-facts .fact:has(> .font-library-scripts) {
+    white-space: normal;
   }
   .font-library-description {
     margin: 0;
@@ -1338,7 +1342,7 @@
     padding: 0;
     list-style: none;
   }
-  /* A place wraps rather than cuts, its glyph on the first line: "Home · Content with image" is read in full. */
+  /* A place wraps rather than cuts, its glyph on the first line: "Home" and "Content with image" are read in full. */
   .doc-places .asset-use {
     align-items: flex-start;
     padding-block: 5px;
@@ -2131,7 +2135,7 @@
     margin-inline-start: auto;
     color: var(--text-3);
   }
-  /* In the details and the alt text check, a place wraps rather than cuts: "Gallery · Image 1: Kitchen" is read in full. */
+  /* In the details and the alt text check, a place wraps rather than cuts: "Gallery (Image 1: Kitchen)" is read in full. */
   :is(.asset-uses, .asset-alt-review) .asset-use {
     align-items: flex-start;
     padding-block: 5px;

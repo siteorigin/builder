@@ -25,7 +25,7 @@ import {
   type EndpointLanguage,
   type EndpointWrite
 } from '@shared/endpoints';
-import { atomicWrite, safeJoin } from './fsutil';
+import { atomicWrite, RenameConflict, safeJoin } from './fsutil';
 import { hashFileAt } from './stable-read';
 import { endpointMatcherProblem } from './param-matchers';
 
@@ -270,7 +270,11 @@ export async function saveEndpoint(
       }
       // Looked at again just before the file is replaced, and before any retry of the rename.
       const unchanged = async () => endpointHash(await fs.readFile(abs, 'utf8').catch(() => '')) === expected;
-      if (!(await atomicWrite(abs, text, { beforeReplace: unchanged, retryCheck: unchanged }))) {
+      // Saved outside the app while its rename waited to be tried again: changed while it was being saved, too.
+      const written = await atomicWrite(abs, text, { beforeReplace: unchanged, retryCheck: unchanged, within: dir }).catch((e: unknown) =>
+        e instanceof RenameConflict ? false : Promise.reject(e)
+      );
+      if (!written) {
         outcome = {
           ok: false,
           message: `${file} changed outside SiteOrigin Builder while it was being saved. Open it again to see the change.`,

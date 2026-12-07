@@ -103,7 +103,7 @@ await eventually(() => assert.deepEqual(collectionFile().taxonomies.tags.terms, 
 await manager.getByRole('tab', { name: 'Categories' }).click();
 assert.match(
   await manager.locator('.term-row[data-term="studio-news"] .term-meta').innerText(),
-  /^0 posts · \/blog\/category\/studio-news\/$/,
+  /^0 posts, listed at \/blog\/category\/studio-news\/$/,
   'a category shows how many posts it is on and its archive address'
 );
 await manager.getByRole('button', { name: 'Done' }).click();
@@ -240,7 +240,7 @@ await eventually(() => {
 await eventually(async () =>
   assert.match(
     await manager.locator('.term-row[data-term="workshop-news"] .term-meta').innerText(),
-    /^2 posts · \/blog\/category\/workshop-news\/$/,
+    /^2 posts, listed at \/blog\/category\/workshop-news\/$/,
     'the manager counts its posts at its new address'
   )
 );

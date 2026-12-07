@@ -31,10 +31,10 @@ export function cellText(row: TableRow, columnId: string): string {
   return cellWords(entry(row.cells) ? row.cells[columnId] : undefined);
 }
 
-/** A row's name in the editor: its first two filled cells, else its position ("Row 2"). */
+/** A row's name in the editor: its first two filled cells ("Monday, Wheel throwing"), else its position ("Row 2"). */
 export function rowTitle(t: TableValue, row: TableRow, index: number): string {
   const filled = t.columns.map((c) => cellText(row, c.id).trim()).filter(Boolean);
-  return filled.length ? filled.slice(0, 2).join(' · ') : `Row ${index + 1}`;
+  return filled.length ? filled.slice(0, 2).join(', ') : `Row ${index + 1}`;
 }
 
 /** A column's name in the editor, or its position while it has none. */

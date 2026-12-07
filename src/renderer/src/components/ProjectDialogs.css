@@ -397,9 +397,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .np-theme-note .np-theme-sep {
-    margin-inline-end: 8px;
-  }
   .np-theme-note .np-theme-name {
     color: var(--text-2);
     font-weight: 500;

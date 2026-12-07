@@ -13,7 +13,7 @@ import { askAiAboutComponent, openComponentStudio, showStudioVariant } from '../
 import { DefaultTableField } from '../DefaultTableField';
 import { PropertiesSection, SlotsSection, VariantsSection } from '../ContractControls';
 import { Header, LEVEL, Section } from './chrome';
-import { DoneButton, EverywhereScope, PlacementRoleSection, styleLook } from './definition-parts';
+import { EverywhereScope, PlacementRoleSection, styleLook } from './definition-parts';
 import { selectAndFocus } from './reveal';
 
 /** Component editing with nothing selected: what is being edited, where it is used, and how to start. */
@@ -23,7 +23,7 @@ export function DefinitionOverview({ state, def, nested }: { state: ProjectState
   const trying = useStore((s) => !!s.definitionMode?.studio && s.mode === 'preview');
   return (
     <>
-      <Header title={def.name} kind="Component design" tone="definition" icon={<Component />} actions={<DoneButton />}>
+      <Header title={def.name} kind="Component design" tone="definition" icon={<Component />}>
         <EverywhereScope state={state} def={def} />
       </Header>
       <StudioOverview state={state} def={def} />
@@ -151,7 +151,7 @@ function StudioOverview({ state, def }: { state: ProjectState; def: ComponentDef
       {axes.length > 0 && (
         <section className="studio-overview-group" aria-labelledby={`${uid}-variants`}>
           <h3 id={`${uid}-variants`} className="studio-overview-head">
-            Variants <span className="faint">· preview only</span>
+            Variants <span className="faint">(preview only)</span>
           </h3>
           {axes.map(([axis, a]) => (
             <Field key={axis} label={a.label || axis} controlId={`${uid}-axis-${axis}`}>

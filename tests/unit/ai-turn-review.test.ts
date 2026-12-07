@@ -843,8 +843,8 @@ describe('reviewing an AI turn that changed more than documents (#2274)', () => 
       revert: { ok: false, reason: expect.stringContaining('API endpoints') }
     });
     const text = review.changes.map(stepChangeText);
-    expect(text).toContain('API endpoint /api/lead · Code: added');
-    expect(text.some((t) => t.startsWith('Staff picks'))).toBe(true);
+    expect(text).toContain('Code in API endpoint /api/lead: added');
+    expect(text.some((t) => / in Staff picks: /.test(t))).toBe(true);
     expect(review.later.map((l) => l.label)).toEqual(['Change browser title (Home)']);
     // History's step back through it is still offered, as the way to take the turn back.
     const plan = reviewPlan(review, s.historyInfo().entries);
@@ -870,14 +870,14 @@ describe('reviewing an AI turn that changed more than documents (#2274)', () => 
     expect(await s.completeRun('AI: Tidy the notes', undefined, undefined, changes)).toBe(true);
     const entryId = s.historyInfo().entries.find((e) => e.runId === runId)!.id;
     const { review } = await s.reviewAiEntry(entryId);
-    expect(review!.changes.map(stepChangeText)).toEqual(['Pinned notes · Note: added', 'Pinned notes · Resolved: 1 note resolved']);
+    expect(review!.changes.map(stepChangeText)).toEqual(['Note in Pinned notes: added', 'Resolved in Pinned notes: 1 note resolved']);
     expect(review!.revert).toEqual({ ok: true });
     await ok(s.revertAiEntry(entryId, { revision: review!.revision, history: review!.history }));
     // An earlier turn's review names the notes the later steps changed: the turn, then the step that took it back.
     const later = (await s.reviewAiEntry(earlier)).review!.later;
     expect(later.map((l) => [l.label, l.changes.map(stepChangeText)])).toEqual([
-      ['AI: Tidy the notes', ['Pinned notes · Note: added', 'Pinned notes · Resolved: 1 note resolved']],
-      ['Undo AI turn: Tidy the notes', ['Pinned notes · Note: removed', 'Pinned notes · Resolved: 1 note reopened']]
+      ['AI: Tidy the notes', ['Note in Pinned notes: added', 'Resolved in Pinned notes: 1 note resolved']],
+      ['Undo AI turn: Tidy the notes', ['Note in Pinned notes: removed', 'Resolved in Pinned notes: 1 note reopened']]
     ]);
   });
 
@@ -897,11 +897,11 @@ describe('reviewing an AI turn that changed more than documents (#2274)', () => 
         ]
       }).map(stepChangeText)
     ).toEqual([
-      'API endpoint /api/lead · Code: removed',
-      'Environment variables · Names: added',
-      'Environment variables · Declarations: changed',
-      'Pinned notes · 2 notes: added',
-      'Pinned notes · Resolved: 1 note reopened'
+      'Code in API endpoint /api/lead: removed',
+      'Names in Environment variables: added',
+      'Declarations in Environment variables: changed',
+      '2 notes in Pinned notes: added',
+      'Resolved in Pinned notes: 1 note reopened'
     ]);
   });
 });
@@ -1020,9 +1020,9 @@ describe('the chat card and History’s words for an earlier AI turn (issue 164)
       note: 'Undoes this turn and the 1 change after it, newest first. You can redo them until you make a new change.'
     });
     expect(turnName(review!.label)).toBe('Add a Staff picks page');
-    expect(review!.later[0].changes.map(stepChangeText)).toEqual(['Home · Browser title: added “November client proof”']);
+    expect(review!.later[0].changes.map(stepChangeText)).toEqual(['Browser title in Home: added “November client proof”']);
     expect(review!.changes.map(stepChangeText)).toEqual(
-      expect.arrayContaining(['Staff picks · Page: added “/staff-picks/”', 'Header · Link: added “Staff picks”'])
+      expect.arrayContaining(['Page in Staff picks: added “/staff-picks/”', 'Link in Header: added “Staff picks”'])
     );
 
     // With an undone change waiting to be redone, undoing the turn on its own says that change can no longer be.
@@ -1216,16 +1216,16 @@ describe('the chat card and History’s words for an earlier AI turn (issue 164)
 
   it('words a value changed, removed, and one with no single value', () => {
     expect(stepChangeText({ owner: 'Site settings', property: 'Site name', change: 'changed', before: 'A', after: 'B' })).toBe(
-      'Site settings · Site name: “A” → “B”'
+      'Site name in Site settings: “A” → “B”'
     );
     expect(stepChangeText({ owner: 'Header', property: 'Link', change: 'removed', before: 'Staff picks' })).toBe(
-      'Header · Link: removed “Staff picks”'
+      'Link in Header: removed “Staff picks”'
     );
     expect(stepChangeText({ owner: 'Home', property: 'Content', change: 'changed', detail: '1 element added' })).toBe(
-      'Home · Content: 1 element added'
+      'Content in Home: 1 element added'
     );
-    expect(stepChangeText({ owner: 'Site styles', property: 'Theme', change: 'changed' })).toBe('Site styles · Theme: changed');
-    expect(stepChangeText({ owner: 'Library', property: 'File', change: 'removed' })).toBe('Library · File: removed');
-    expect(stepChangeText({ owner: 'Shop', property: 'Component', change: 'added' })).toBe('Shop · Component: added');
+    expect(stepChangeText({ owner: 'Site styles', property: 'Theme', change: 'changed' })).toBe('Theme in Site styles: changed');
+    expect(stepChangeText({ owner: 'Library', property: 'File', change: 'removed' })).toBe('File in Library: removed');
+    expect(stepChangeText({ owner: 'Shop', property: 'Component', change: 'added' })).toBe('Component in Shop: added');
   });
 });

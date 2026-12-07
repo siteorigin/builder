@@ -20,8 +20,10 @@ import {
 } from './dom.js';
 import { dropGhost, ghostSpecOf, ghostWanted } from './ghost.js';
 import { marksOf, sameMarks, scheduleRects, sendRects } from './rects.js';
+import { setCursorOn } from './cursor.js';
 import { clearSpacing, measureSpace, settleSpacing, showSpacing, spacingShown } from './spacing.js';
 import { clearStyle, stylePreviewMessage } from './style-preview.js';
+import { clearTokens, tokenPreviewMessage } from './token-preview.js';
 import { stopKeeping } from './keep-in-view.js';
 import {
   clearTop,
@@ -93,6 +95,7 @@ export function installCommands() {
         if (bridge.mode === 'preview') {
           clearSpacing();
           clearStyle();
+          clearTokens();
           stopShowing();
         }
         // A double-click from before the change starts nothing after it.
@@ -137,6 +140,7 @@ export function installCommands() {
           : [];
         const marksWere = bridge.trackedMarks;
         bridge.trackedMarks = marksOf(m.payload.marks);
+        setCursorOn(m.payload.cursor === true);
         bridge.timeRects = m.payload.timed === true;
         bridge.rectsPosted = '';
         // Only what is hovered changed, and the next frame has nothing to do before it measures (a reveal to put in place, a
@@ -471,6 +475,10 @@ export function installCommands() {
       case 'stylePreview':
         stylePreviewMessage(m.payload);
         break;
+      // A site style changed in Site styles: shown before its save, handed to the save, or put back.
+      case 'tokenPreview':
+        tokenPreviewMessage(m.payload);
+        break;
       // The editor's own port for those, which reaches this page without waiting on the main process (a save keeps it
       // busy). The last one given replaces any before it.
       case 'stylePort': {
@@ -478,7 +486,8 @@ export function installCommands() {
         if (!port) break;
         if (stylePort) stylePort.close();
         stylePort = port;
-        port.onmessage = (ev) => stylePreviewMessage(ev.data);
+        // A site style's change says so (`tokens`); anything else is a part's style.
+        port.onmessage = (ev) => (ev.data && ev.data.tokens ? tokenPreviewMessage(ev.data) : stylePreviewMessage(ev.data));
         break;
       }
       case 'inspect': {

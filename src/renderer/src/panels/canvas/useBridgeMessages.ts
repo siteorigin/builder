@@ -20,16 +20,7 @@ import {
   type OverlayState,
   type Rect
 } from '../../store';
-import {
-  PROTOCOL,
-  acceptMessage,
-  frameShowsOrigin,
-  inPage,
-  staleFor,
-  viewAfter,
-  type BridgeMessage,
-  type FrameView
-} from '../../lib/bridge';
+import { PROTOCOL, acceptMessage, frameShowsOrigin, inPage, staleFor, viewAfter, type BridgeMessage, type FrameView } from '@shared/bridge';
 import {
   bindDescOf,
   chainOf,
@@ -221,6 +212,8 @@ export interface BridgeContext {
   viewNow: () => FrameView | null;
   visit: (path: string, fullReload?: boolean) => boolean;
   visitorAt: (at: FrameEntry) => void;
+  /** The page reported where the pointer is, or that it left (#4645): for the others in a live session. */
+  shareCursorAt: (p: Record<string, unknown>) => void;
 }
 
 /**
@@ -329,7 +322,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       syncTypedText,
       viewNow,
       visit,
-      visitorAt
+      visitorAt,
+      shareCursorAt
     } = ctx;
     const handle = (m: BridgeMessage, unmeasured: boolean, held?: HeldPick) => {
       const s = getState();
@@ -635,6 +629,9 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           }
           break;
         }
+        case 'cursor':
+          shareCursorAt(p);
+          break;
         case 'rects': {
           if (perfOn) {
             perfCount('canvas.rectReports');
@@ -690,7 +687,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // The others' marks: kept only when they move, as the slots' are.
           const peerBoxes: Record<string, Rect> = {};
           if (Array.isArray(p.marks))
-            for (const m of p.marks.slice(0, 32))
+            for (const m of p.marks.slice(0, 40))
               if (m && typeof m.key === 'string') for (const r of rectList([m.box])) peerBoxes[m.key] = r;
           const peerSeen = JSON.stringify(peerBoxes);
           if (peerSeen !== markBoxesSeen.current) {

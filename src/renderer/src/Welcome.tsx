@@ -17,6 +17,7 @@ import {
   Folder,
   FolderOpen,
   FolderX,
+  Globe,
   Moon,
   PanelsTopLeft,
   Pin,
@@ -28,7 +29,7 @@ import {
   Wrench,
   X
 } from 'lucide-react';
-import type { RecentProject, TrustRequest, WordPressStart } from '@shared/api';
+import type { RecentProject, TrustRequest, WebsiteStart, WordPressStart } from '@shared/api';
 import {
   api,
   errorText,
@@ -144,6 +145,8 @@ const keys = {
 const keyWords = mac ? undefined : 'words';
 /** What `opening` is while Start from a WordPress site's chooser is up. */
 const WORDPRESS_CHOOSER = 'wordpress-dialog';
+/** What `opening` is while Start from a website folder's chooser is up (#4562). */
+const WEBSITE_CHOOSER = 'website-dialog';
 /** Past three full rows at the widest window, a filter beats scanning. */
 const FILTER_FROM = 8;
 
@@ -208,7 +211,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const refusedPacks = useStore((st) => st.packs.refused);
   const devThemeDirs = useStore((st) => st.packs.devDirs);
   // New project, open; `wordpress`: started from a WordPress site (#3698), whose import review the project opens on.
-  const [creating, setCreating] = useState<{ wordpress?: WordPressStart } | null>(null);
+  const [creating, setCreating] = useState<{ wordpress?: WordPressStart; website?: WebsiteStart } | null>(null);
   // A project to trust before it opens, with the missing entry it was chosen for (Find folder…), if any.
   const [trust, setTrust] = useState<(TrustRequest & { replaces?: string }) | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
@@ -294,7 +297,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     ? ''
     : openingRecent
       ? said(openingRecent.missing ? 'opening.finding' : 'opening.named', { name: openingRecent.name })
-      : opening && opening !== WORDPRESS_CHOOSER
+      : opening && opening !== WORDPRESS_CHOOSER && opening !== WEBSITE_CHOOSER
         ? said('opening.unnamed')
         : '';
   const refresh = (early: EarlyRecents | null = null) => {
@@ -327,7 +330,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
         perfMark('newProject.requested', { from: 'menu' });
         setCreating({});
       }
-      if (cmd === 'start-from-wordpress' && !openingRef.current) void startFromWordPress();
+      if (cmd === 'start-from-wordpress' && !openingRef.current) void startFrom(WORDPRESS_CHOOSER);
+      if (cmd === 'start-from-website-folder' && !openingRef.current) void startFrom(WEBSITE_CHOOSER);
       if (cmd === 'open-project') void open();
       if (cmd === 'open-project-folder') void open(undefined, { folder: true });
       if (cmd === 'join-live' && !openingRef.current) setState({ joinOpen: true });
@@ -427,6 +431,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       if (r.needsTrust) setTrust({ ...r.needsTrust, replaces: opts?.replaces });
       // A WordPress site dropped here starts a new project from it (#3698).
       else if (!r.ok && r.wordpress) setCreating({ wordpress: r.wordpress });
+      // So does a plain website's folder (#4562).
+      else if (!r.ok && r.website) setCreating({ website: r.website });
       else if (!r.ok && r.damaged) sayDamaged(r.damaged);
       // A folder beside a project offers that project (#1433), still for the missing entry it was chosen for, if any.
       else if (!r.ok && r.message)
@@ -603,7 +609,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
         className={`recent-item${r.missing ? ' missing' : ''}${isLatest ? ' latest' : ''}${icon ? ' has-icon' : ''}${enterTarget ? ' enter-target' : ''}`}
       >
         {/* A missing project's card finds it: the picker opens, and the same project found elsewhere takes over this entry (#217). */}
-        <Tooltip label={r.name} state={r.description ? `${r.description} · ${ltrText(r.dir)}` : ltrText(r.dir)} side="top">
+        <Tooltip label={r.name} state={r.description ? `${r.description}, in ${ltrText(r.dir)}` : ltrText(r.dir)} side="top">
           <button
             className="recent-card"
             data-dir={r.dir}
@@ -769,22 +775,28 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   };
 
   /**
-   * Start from a WordPress site (#3698): the author chooses a file, and one Import reads as a WordPress site opens New
-   * project to make the project it starts. Anything else is said, with Welcome as it was.
+   * Start from a WordPress site (#3698), or from a website folder (#4562): the author chooses a file or a folder, and one
+   * Import reads as a WordPress site, or as a plain website, opens New project to make the project it starts. Anything else is said, with Welcome as it was.
    */
-  const startFromWordPress = async () => {
+  const startFrom = async (chooser: typeof WORDPRESS_CHOOSER | typeof WEBSITE_CHOOSER) => {
     if (openingRef.current) return;
     openingRef.current = true;
     returnFocus.current =
       document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-    setOpening(WORDPRESS_CHOOSER);
-    let chosen: WordPressStart | null = null;
+    setOpening(chooser);
+    let chosen: { wordpress?: WordPressStart; website?: WebsiteStart } | null = null;
     try {
-      const r = await api.projects.chooseWordPress();
-      if (r.ok) chosen = r.wordpress;
-      else if (r.message) toast(r.message, 'error');
+      if (chooser === WORDPRESS_CHOOSER) {
+        const r = await api.projects.chooseWordPress();
+        if (r.ok) chosen = { wordpress: r.wordpress };
+        else if (r.message) toast(r.message, 'error');
+      } else {
+        const r = await api.projects.chooseWebsiteFolder();
+        if (r.ok) chosen = { website: r.website };
+        else if (r.message) toast(r.message, 'error');
+      }
     } catch (e) {
-      toast(`Could not read that file: ${errorText(e)}`, 'error');
+      toast(`Could not read that ${chooser === WORDPRESS_CHOOSER ? 'file' : 'folder'}: ${errorText(e)}`, 'error');
     } finally {
       openingRef.current = false;
       // Enabled now, not at React's next render: a disabled button can't take the focus given back to it below.
@@ -793,11 +805,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     // Focus goes back to the button, enabled once more, whatever came of it: New project, opened from it, gives it back
     // there when it closes.
     const back = returnFocus.current;
-    const wordpress = chosen;
+    const start = chosen;
     requestAnimationFrame(() => {
       if (back?.isConnected && openDialogs.length === 0 && (document.activeElement === document.body || !document.activeElement))
         back.focus();
-      if (wordpress) setCreating({ wordpress });
+      if (start) setCreating(start);
     });
   };
 
@@ -903,12 +915,33 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 className="welcome-action two-line"
                 disabled={!!opening}
                 aria-busy={opening === WORDPRESS_CHOOSER || undefined}
-                onClick={() => void startFromWordPress()}
+                onClick={() => void startFrom(WORDPRESS_CHOOSER)}
               >
                 {opening === WORDPRESS_CHOOSER ? <Spinner decorative /> : <SourceMark source="wordpress" className="ico" />}
                 <span className="label">
                   WordPress site…
                   <span className="sub">{opening === WORDPRESS_CHOOSER ? 'Choosing a file…' : WORDPRESS_SOURCE_SHORT}</span>
+                </span>
+              </button>
+            </Tooltip>
+            {/* A plain website's folder (#4562): its pages and pictures, the folder itself left as it is. */}
+            <Tooltip
+              state="Starts a project from a plain HTML site's folder: the one that holds its index.html. It is not changed."
+              side="right"
+              offset={18}
+            >
+              <button
+                className="welcome-action two-line"
+                disabled={!!opening}
+                aria-busy={opening === WEBSITE_CHOOSER || undefined}
+                onClick={() => void startFrom(WEBSITE_CHOOSER)}
+              >
+                {opening === WEBSITE_CHOOSER ? <Spinner decorative /> : <Globe className="ico" aria-hidden="true" />}
+                <span className="label">
+                  Website folder…
+                  <span className="sub">
+                    {opening === WEBSITE_CHOOSER ? 'Choosing a folder…' : 'Pages and pictures of a plain HTML site'}
+                  </span>
                 </span>
               </button>
             </Tooltip>
@@ -1136,7 +1169,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       </main>
       {/* Drawn over the window, not inside Welcome: they go with it while the outline covers it, a project having
           arrived from them (or, from a card, before either could have been asked for). */}
-      {creating && !covered && <NewProjectModal wordpress={creating.wordpress} onClose={() => setCreating(null)} />}
+      {creating && !covered && (
+        <NewProjectModal wordpress={creating.wordpress} website={creating.website} onClose={() => setCreating(null)} />
+      )}
       {/* Over the whole window, so the side rail (a title bar to the system) takes the drop too, and children never flicker it. */}
       {dropping && (
         // A press never comes in the middle of a drag: a cue still up then is one the drag's end never took down.
@@ -1144,7 +1179,10 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           <div className="welcome-drop-card" aria-hidden="true">
             <FolderOpen size={28} />
             <strong>Drop to open</strong>
-            <span>A project folder or its ZIP file, or a WordPress export, database dump or backup to start a new project from</span>
+            <span>
+              A project folder or its ZIP file, or a website’s folder or a WordPress export, database dump or backup to start a new project
+              from
+            </span>
           </div>
         </div>
       )}

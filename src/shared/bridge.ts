@@ -29,7 +29,8 @@ export interface BridgeEvent {
   data: unknown;
 }
 
-const MAX_MESSAGE_CHARS = 200_000;
+/** The most a message from a frame may be, as JSON: anything longer is dropped unread. */
+export const MAX_MESSAGE_CHARS = 200_000;
 const MAX_NAVIGATION_CHARS = 100;
 
 /**
@@ -42,7 +43,17 @@ const MAX_NAVIGATION_CHARS = 100;
  * Everything else keeps its own checks: an inline edit's commit or cancel is matched to the edit it ends and checked
  * against the project before it is applied, so it is kept for recovery whatever page or revision it comes from.
  */
-const VIEW_MESSAGES = new Set(['select', 'dblclick', 'contextmenu', 'hover', 'key', 'rects', 'inspectResult', 'openShopifySettings']);
+const VIEW_MESSAGES = new Set([
+  'select',
+  'dblclick',
+  'contextmenu',
+  'hover',
+  'cursor',
+  'key',
+  'rects',
+  'inspectResult',
+  'openShopifySettings'
+]);
 /** Reports that move the view on within the document the frame shows: only that document's count. */
 const VIEW_UPDATES = new Set(['navigated', 'revisionApplied']);
 

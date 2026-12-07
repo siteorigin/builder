@@ -7,7 +7,7 @@ import { useStore } from '../store';
 import { imageLabels } from '../lib/chatQuestions';
 import { attachableRef } from '../lib/chatDrafts';
 import { Picture, Thumb } from './AssetPicture';
-import { Modal } from './ui';
+import { Facts, Modal } from './ui';
 import { Tooltip } from './Tooltip';
 
 /** The local preview server the pictures load from, or null until the site preview is running. */
@@ -119,7 +119,7 @@ function DocumentChip({
           <FileText className="document-chip-icon" aria-hidden="true" />
           <span className="image-chip-text">
             <span className={live ? 'ellipsis' : 'image-chip-name'}>{image.name}</span>
-            <span className="image-chip-id">{live ? (sharedName ? `${format} · ${image.assetId}` : format) : 'Not in Assets'}</span>
+            <span className="image-chip-id">{live ? (sharedName ? `${format}, ${image.assetId}` : format) : 'Not in Assets'}</span>
           </span>
         </span>
       </Tooltip>
@@ -227,7 +227,7 @@ export function TextFileChips({
   return (
     <div className="image-chips" role="group" aria-label={label}>
       {files.map((f) => {
-        const about = `${textFileKind(f.name)} · ${sizeLabel(textBytes(f.text))}`;
+        const about = `${textFileKind(f.name)}, ${sizeLabel(textBytes(f.text))}`;
         return (
           <span key={f.id} className={`image-chip document-chip text-file-chip${onRemove ? ' removable' : ''}`} data-file-id={f.id}>
             <Tooltip label={f.name}>
@@ -390,7 +390,7 @@ function ImageChoice({
   const live = useLibraryImage(img.assetId);
   const devUrl = useDevUrl();
   const fileState = useFileState(img.assetId);
-  const detail = [sizeOf(live), live?.description?.trim()].filter(Boolean).join(' · ');
+  const detail = [sizeOf(live), live?.description?.trim()].filter(Boolean).join(', ');
   const pick = (
     <button
       type="button"
@@ -474,7 +474,14 @@ function ImagePreview({
           {!devUrl && <p className="image-preview-wait">The picture appears once the site preview is running.</p>}
         </div>
         <p className="image-preview-meta">
-          {[sizeOf(live), live.description?.trim()].filter(Boolean).join(' · ') || 'No private note yet.'}
+          {sizeOf(live) || live.description?.trim() ? (
+            <Facts>
+              {sizeOf(live)}
+              {live.description?.trim()}
+            </Facts>
+          ) : (
+            'No private note yet.'
+          )}
         </p>
       </div>
     </Modal>

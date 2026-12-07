@@ -4,7 +4,7 @@
      showing through (from the design or from All sizes) is quiet text. A row only says where its value comes
      from when that is not obvious: an All sizes value seen from one size, or a size with its own value. */
   /* The label rail every row shares: wide enough for most labels in one line, narrower in a narrow dock so values
-     keep their names ("Medium · 12px"); a longer label wraps. */
+     keep their names ("Medium (12px)"); a longer label wraps. */
   /* 100px at the narrowest dock, where values need the room; 118px from the default (scrollbar or not), where labels like "Vertical padding"
      fit on one line beside their reserved reset. */
   .style-controls,

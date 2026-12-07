@@ -274,7 +274,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     expect(said).toContain('Show where the picture goes');
     expect(said).toContain('It may still be on old.example');
     // Every place stays listed.
-    for (const m of missing) expect(said).toContain(`${m.post} · gone.jpg`);
+    for (const m of missing) expect(said).toContain(`gone.jpg in ${m.post}`);
     await importing();
     await expect.poll(toasts).toEqual([expect.stringContaining('1 picture was left out, as the review said.')]);
   });
@@ -307,7 +307,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
       notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }]
     });
     expect(await page.locator('.import-summary-loss .import-summary-jump').innerText()).toBe('1 missing');
-    expect(await page.getByRole('dialog').textContent()).toContain('Bread · gone.jpg: it is not in the backup.');
+    expect(await page.getByRole('dialog').textContent()).toContain('gone.jpg in Bread: it is not in the backup.');
     await importing();
     await page.getByRole('dialog').getByText('oven.png').waitFor();
     expect(await page.locator('.import-result-lead').innerText()).toContain('and 1 was missing');
@@ -332,7 +332,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     );
     expect(await page.locator('.import-summary-loss .import-summary-jump').innerText()).toBe('1 missing');
     const said = await page.getByRole('dialog').textContent();
-    expect(said).toContain('Summer plans · missing.jpg: it is not in the ZIP file.');
+    expect(said).toContain('missing.jpg in Summer plans: it is not in the ZIP file.');
     expect(said).toContain('it may be downloaded from riverside.example');
     await importing();
     await expect.poll(toasts).toEqual([expect.stringContaining('1 picture was left out, as the review said.')]);
@@ -481,6 +481,38 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
       expect(await view()).toMatchObject({ modal: 'post-import', pageId: before });
     });
 
+    it('stays after a website’s import, saying which of its own files came into Assets, which couldn’t, and what was left out (#4562)', async () => {
+      const left = ['1 script (js/app.js): pages are imported without their scripts.'];
+      const siteFiles = { stylesheets: ['css/site.css', 'css/print.css'], fonts: 1, pictures: 2 };
+      await mount(withBread(), preview(false, { kind: 'static-site', source: 'bakery', skipped: left, siteFiles }), {
+        ok: true,
+        imported: 0,
+        importedPages: 1,
+        pages: brought().pages,
+        siteFiles: { added: ['Website stylesheets', 'band'], failed: [{ file: 'fonts/broken.woff2', reason: 'it is not a font file.' }] }
+      });
+      // The review says what its own files come as before anything is imported.
+      expect((await page.getByTestId('post-import-site-kept').innerText()).replace(/\s+/g, ' ')).toBe(
+        '2 stylesheets (css/site.css, css/print.css), together in “Website stylesheets.zip”. The pages take the theme’s design, so they aren’t applied. The 1 font and 2 pictures they use, each on its own.'
+      );
+      await importing();
+      const files = page.getByTestId('post-import-site-files');
+      await files.waitFor();
+      expect((await files.innerText()).replace(/\s+/g, ' ').trim()).toBe(
+        'The site’s own files Added to Assets: Website stylesheets, band. fonts/broken.woff2 It is not a font file.'
+      );
+      expect((await page.getByTestId('post-import-site-left').innerText()).replace(/\s+/g, ' ')).toBe(`Not imported ${left[0]}`);
+      expect(await toasts()).toEqual([]);
+    });
+
+    it('stays after a website’s import that left something out, with nothing else to show (#4562)', async () => {
+      const left = ['menu.docx: the import doesn’t bring .docx files.'];
+      await mount(withBread(), preview(false, { kind: 'static-site', source: 'bakery', skipped: left }), { ok: true, imported: 0 });
+      await importing();
+      await page.getByTestId('post-import-site-left').waitFor();
+      expect(await page.getByTestId('post-import-site-files').count()).toBe(0);
+    });
+
     it('keeps the notice, and no dialog, for an import with nowhere to go next', async () => {
       await mount(withBread(), preview(false), { ok: true, imported: 1, pages: [], pictureIssues: [], redirects: 0 });
       await importing();
@@ -532,7 +564,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
 
   it('says how many old addresses wait for their draft to be published (#1501)', async () => {
     await mount(site, preview(true, { redirects: 4, redirectsPending: 1, redirectsLost: 2 }));
-    await page.getByText(/^3 keep working · 1 once its post is published\s· 2 can’t$/).waitFor();
+    await page.getByText(/^3 keep working, 1 once its post is published, 2 can’t$/).waitFor();
   });
 
   const wordpress = { kind: 'wordpress' as const, source: 'export.xml' };
@@ -605,10 +637,10 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
       })
     );
     await page
-      .getByText(/^3 keep working · 1 once its post is published · 1 once a post filed under its category or tag is published$/)
+      .getByText(/^3 keep working, 1 once its post is published, 1 once a post filed under its category or tag is published$/)
       .waitFor();
     expect(await page.getByTestId('post-import-old-links').locator('li').allTextContents()).toEqual([
-      'https://old.example/tag/legumes/ · 1 post · sends visitors to /blog/tag/legumes/ once a post with that tag is published'
+      'https://old.example/tag/legumes/, linked from 1 post, and sends visitors to /blog/tag/legumes/ once a post with that tag is published'
     ]);
   });
 
@@ -619,7 +651,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
       { from: '/tag/rye/', reason: 'it is the address of the page “Rye”' }
     ];
     await mount(site, preview(true, { kind: 'wordpress', redirects: 1, archiveRedirects: { kept: 0, pending: 0, lost } }));
-    await page.getByText(/^1 keeps working\s· 6 can’t/).waitFor();
+    await page.getByText(/^1 keeps working, 6 can’t/).waitFor();
     expect(await page.getByTestId('post-import-archives-lost').locator('li').allTextContents()).toEqual([
       `/category/soil/, /tag/a/, /tag/b/ and 2 more can’t keep working: ${off}.`,
       '/tag/rye/ can’t keep working: it is the address of the page “Rye”.'
@@ -636,7 +668,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
       site,
       preview(true, { kind: 'wordpress', redirects: 2, archiveRedirects: { kept: 0, pending: 0, lost: [], feed: '/feed/' } })
     );
-    await page.getByText(/^2 keep working(?!\s·)/).waitFor();
+    await page.getByText(/^2 keep working(?!,)/).waitFor();
     expect(await page.getByTestId('post-import-feed').textContent()).toBe(
       'The old feed, /feed/, goes to the website’s feed (/rss.xml) whenever the website has one: it needs a public URL and a published post in its feed.'
     );
@@ -671,9 +703,9 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
       await dialog.getByText('If this site is published at https://old.example without a page at one of them', { exact: false }).count()
     ).toBe(1);
     expect(await page.getByTestId('post-import-old-links').locator('li').allInnerTexts()).toEqual([
-      'https://old.example/about/team/ · 2 posts',
-      'https://old.example/category/clay/ · 1 post · sends visitors to /blog/category/clay/ once a post filed under that category is published',
-      'https://old.example/category/soil/ · 1 post · kept working: it sends visitors to /blog/category/soil/'
+      'https://old.example/about/team/, linked from 2 posts',
+      'https://old.example/category/clay/, linked from 1 post, and sends visitors to /blog/category/clay/ once a post filed under that category is published',
+      'https://old.example/category/soil/, linked from 1 post, kept working: it sends visitors to /blog/category/soil/'
     ]);
   });
 

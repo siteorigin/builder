@@ -620,11 +620,12 @@
   .share-popover .live-roster .live-where {
     margin-inline-start: 30px;
   }
-  /* Each fact on it is kept whole, with a dot between: the line breaks between facts, never inside one. */
+  /* Each fact on it is kept whole, told apart by space alone: the line breaks between facts, never inside one. */
   .share-popover .live-where {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    column-gap: 10px;
     font-size: 12px;
     line-height: 1.4;
     color: var(--text-2);
@@ -636,11 +637,6 @@
     min-width: 0;
     white-space: normal;
     overflow-wrap: anywhere;
-  }
-  /* The dot trails the fact before it, so a wrapped line starts with a fact, on the line's own edge. */
-  .share-popover .live-part:not(:last-child)::after {
-    content: '·';
-    margin: 0 5px;
   }
   /* A 24px target that takes no more of the line's height than the words around it. */
   /* On the line's own baseline; its 24px target reaches below the words, never up over the role field. */

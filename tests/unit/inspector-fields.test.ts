@@ -127,7 +127,7 @@ describe('locateField', () => {
       ok: true,
       pageId: about.id,
       owner,
-      path: [...head, 'Rows', '9:00 AM · Elena Vance', 'Host'],
+      path: [...head, 'Rows', '9:00 AM, Elena Vance', 'Host'],
       value: 'Elena Vance'
     });
     // A row with nothing in it goes by its position, and a column without a name by its own; an empty cell is ''.
@@ -135,7 +135,7 @@ describe('locateField', () => {
     // A whole row, and a column's name alone, in the Columns list.
     expect(at('row_nine')).toMatchObject({
       ok: true,
-      path: [...head, 'Rows', '9:00 AM · Elena Vance'],
+      path: [...head, 'Rows', '9:00 AM, Elena Vance'],
       value: [
         { column: 'Time', text: '9:00 AM' },
         { column: 'Host', text: 'Elena Vance' },
@@ -146,7 +146,7 @@ describe('locateField', () => {
     // A row or column that has gone is said so, with the IDs and names that are there.
     const goneRow = at('row_gone', 'col_host');
     expect(goneRow).toMatchObject({ ok: false, message: 'Table in Data table no longer has that row.' });
-    expect(!goneRow.ok && goneRow.hint).toContain('row_nine (9:00 AM · Elena Vance)');
+    expect(!goneRow.ok && goneRow.hint).toContain('row_nine (9:00 AM, Elena Vance)');
     expect(!goneRow.ok && goneRow.hint).toContain('col_host (Host)');
     const goneColumn = at('row_nine', 'col_gone');
     expect(goneColumn).toMatchObject({ ok: false, message: 'Table in Data table no longer has that column.' });
@@ -162,7 +162,7 @@ describe('locateField', () => {
     node.props.table = structuredClone(table);
     expect(at('row_nine', 'col_host')).toMatchObject({
       ok: true,
-      path: [...head, 'Rows', 'Elena Vance · 9:00 AM', 'Host'],
+      path: [...head, 'Rows', 'Elena Vance, 9:00 AM', 'Host'],
       value: 'Elena Vance'
     });
   });

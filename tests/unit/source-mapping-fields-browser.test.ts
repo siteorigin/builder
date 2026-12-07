@@ -343,7 +343,8 @@ describe.skipIf(!browserInstalled)(
       const row = page.locator('table.sd-entry tr').filter({ has: page.getByRole('rowheader', { name: 'Crew', exact: true }) });
       await expect.poll(() => row.count()).toBe(1);
       // A row whose cell is called type is still a row, never a block of text.
-      expect(await row.textContent()).toBe('Crewacf.crewAda, image · Grace (2 rows)');
+      expect(await row.textContent()).toBe('Crewacf.crew2 rowsAda, imageGrace');
+      expect(await row.locator('.sd-entry-rows li').allTextContents()).toEqual(['Ada, image', 'Grace']);
       const tested = (await page.evaluate('window.__tested')) as Array<{ mapping?: Record<string, unknown> }>;
       expect(tested.map((d) => d.mapping)).toEqual([
         { values: { crew: { path: 'acf.crew', rowId: 'key', fields: { name: 'full_name' } } } }

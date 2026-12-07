@@ -178,7 +178,7 @@ describe('proveJourney (issue #498)', () => {
     // The finished question's own heading on screen does not say which answer it gave: it counts only with none expected.
     const card = replace(
       (s) => s.op === 'assistant.wait',
-      look('wait.for', { condition: 'ui.present', role: 'button', name: 'Answered · site unchanged', exact: false }, { met: true })
+      look('wait.for', { condition: 'ui.present', role: 'button', name: 'Answered, site unchanged', exact: false }, { met: true })
     );
     expect(missing(record(card))).toEqual(['answer']);
     const { answer: _none, ...noAnswer } = EXPECT;
@@ -188,7 +188,7 @@ describe('proveJourney (issue #498)', () => {
         record(
           replace(
             (s) => s.op === 'assistant.wait',
-            look('wait.for', { condition: 'ui.absent', role: 'button', name: 'Answered · site unchanged', exact: false }, { met: true })
+            look('wait.for', { condition: 'ui.absent', role: 'button', name: 'Answered, site unchanged', exact: false }, { met: true })
           )
         ),
         noAnswer

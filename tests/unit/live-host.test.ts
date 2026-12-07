@@ -4,9 +4,9 @@ import type { RunDelegation } from '../../src/agent/orchestrator';
 import { LIVE_AI_SETUP_PROBLEM, type LiveAiAnswerValue, type LiveAiContext } from '../../src/shared/live/ai';
 import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import { newNonce, newRoomId, verifyHostChallenge } from '../../src/shared/live/crypto';
-import { LIVE_PROTOCOL_VERSION, MAX_FRAME_BYTES, MAX_SNAPSHOT_BYTES, type GuestRole } from '../../src/shared/live/limits';
+import { LIVE_PROTOCOL_VERSION, MAX_CURSOR_BYTES, MAX_FRAME_BYTES, MAX_SNAPSHOT_BYTES, type GuestRole } from '../../src/shared/live/limits';
 import { protocolErrorMessage, unsupportedVersionMessage } from '../../src/shared/live/protocol-error';
-import type { FrameOf, Participant, Presence } from '../../src/shared/live/messages';
+import type { Cursor, FrameOf, Participant, Presence } from '../../src/shared/live/messages';
 import type { LiveApplyResult, LiveProjectSnapshot } from '../../src/shared/live/snapshot';
 import { resolveRelayUrl, type ResolvedRelayUrl } from '../../src/shared/live/relay-url';
 import {
@@ -1298,11 +1298,19 @@ describe('guests’ editor calls', () => {
       runId: run.runId,
       guests: { g1: HERE },
       spotlights: {},
-      activity: {}
+      activity: {},
+      cursors: {}
     });
     // Made a viewer: gone from the editor at once, and what a viewer sends is not shown.
     h.manager.setRole(run, 'g1', 'viewer');
-    expect(h.presence.at(-1)).toEqual({ workspaceKey: run.workspaceKey, runId: run.runId, guests: {}, spotlights: {}, activity: {} });
+    expect(h.presence.at(-1)).toEqual({
+      workspaceKey: run.workspaceKey,
+      runId: run.runId,
+      guests: {},
+      spotlights: {},
+      activity: {},
+      cursors: {}
+    });
     const shown = h.presence.length;
     socket.receive(roster('viewer'));
     socket.receive({ type: 'presence:changed', participant: { kind: 'guest', guestId: 'g1' }, presence: HERE });
@@ -1455,10 +1463,18 @@ describe('guests’ editor calls', () => {
       runId: run.runId,
       guests: { g1: HERE },
       spotlights: {},
-      activity: {}
+      activity: {},
+      cursors: {}
     });
     h.manager.setRole(run, 'g1', 'copy-editor');
-    expect(h.presence.at(-1)).toEqual({ workspaceKey: run.workspaceKey, runId: run.runId, guests: {}, spotlights: {}, activity: {} });
+    expect(h.presence.at(-1)).toEqual({
+      workspaceKey: run.workspaceKey,
+      runId: run.runId,
+      guests: {},
+      spotlights: {},
+      activity: {},
+      cursors: {}
+    });
     const shown = h.presence.length;
     // Neither before the relay confirms it nor after.
     socket.receive({ type: 'presence:changed', participant: { kind: 'guest', guestId: 'g1' }, presence: HERE });
@@ -1655,7 +1671,7 @@ describe('spotlights, edits and connections in the editor (#768)', () => {
     socket.receive(pointed());
     expect(Object.keys(last(h).spotlights)).toEqual(['g1']);
     h.manager.kick(run, 'g1');
-    expect(last(h)).toEqual({ workspaceKey: run.workspaceKey, runId: run.runId, guests: {}, spotlights: {}, activity: {} });
+    expect(last(h)).toEqual({ workspaceKey: run.workspaceKey, runId: run.runId, guests: {}, spotlights: {}, activity: {}, cursors: {} });
     // What arrives from it before the relay has removed it is not shown.
     const shown = h.presence.length;
     socket.receive(pointed());
@@ -2621,5 +2637,148 @@ describe('guests’ notes (#770)', () => {
     expect(o.socket.sent.filter((f) => f.type === 'rpc:event')).toEqual([
       { type: 'rpc:event', event: 'notes:changed', payload: NOTES_CHANGED, guestId: 'g1' }
     ]);
+  });
+});
+
+describe('collaborators’ pointers in the editor (#4645)', () => {
+  const ref = { owner: { kind: 'page' as const, id: 'pg_home' }, instancePath: [], nodeId: 'n_title' };
+  const cursor: Cursor = { previewPath: '/about/', page: { x: 0.5, y: 0.25 }, target: { ref, x: 0.1, y: 0.9 } };
+  const moved = (c: Cursor | null = cursor, guestId = 'g1'): FrameOf<'relay-to-host'> => ({
+    type: 'cursor:changed',
+    participant: { kind: 'guest', guestId },
+    cursor: c
+  });
+  const last = (h: { presence: LivePresence[] }) => h.presence.at(-1)!;
+
+  it('shows a collaborator’s pointer where it last moved, and takes it off at once when it leaves the canvas', async () => {
+    const h = editor();
+    const { socket, run } = await letIn(h);
+    socket.receive(moved());
+    await until(() => last(h).cursors.g1, 'the pointer');
+    expect(last(h)).toEqual({
+      workspaceKey: run.workspaceKey,
+      runId: run.runId,
+      guests: {},
+      spotlights: {},
+      activity: {},
+      cursors: { g1: cursor }
+    });
+    const next = { ...cursor, page: { x: 0.75, y: 0.5 }, target: null };
+    socket.receive(moved(next));
+    await until(() => last(h).cursors.g1?.target === null, 'the pointer’s move');
+    expect(last(h).cursors).toEqual({ g1: next });
+    socket.receive(moved(null));
+    expect(last(h).cursors).toEqual({});
+    // A null for a pointer not shown changes nothing.
+    const shown = h.presence.length;
+    socket.receive(moved(null));
+    expect(h.presence.length).toBe(shown);
+  });
+
+  it('tells the editor of a burst of moves at most every CURSOR_INTERVAL_MS, the latest last, and of a pointer leaving at once', async () => {
+    const h = editor();
+    const { socket } = await letIn(h);
+    const before = h.presence.length;
+    for (let i = 1; i <= 10; i++) socket.receive(moved({ ...cursor, page: { x: i / 10, y: 0 } }));
+    expect(h.presence.length - before).toBeLessThanOrEqual(1);
+    await until(() => last(h).cursors.g1?.page.x === 1, 'the last move');
+    expect(h.presence.length - before).toBeLessThanOrEqual(2);
+    socket.receive(moved());
+    socket.receive(moved(null));
+    expect(last(h).cursors).toEqual({});
+  });
+
+  it('shows no viewer’s or copy editor’s pointer, nor one from a guest the relay does not list', async () => {
+    for (const role of ['viewer', 'copy-editor'] as const) {
+      const h = editor();
+      const { socket } = await letIn(h, role);
+      const shown = h.presence.length;
+      socket.receive(moved());
+      socket.receive(moved(cursor, 'g9'));
+      expect(h.presence.length, role).toBe(shown);
+    }
+  });
+
+  it('takes a pointer off once it has stood still for a while, and a move keeps it shown', async () => {
+    const h = editor({ timings: { cursorMs: 150 } });
+    const { socket } = await letIn(h);
+    socket.receive(moved());
+    await new Promise((r) => setTimeout(r, 100));
+    socket.receive(moved({ ...cursor, page: { x: 0.2, y: 0.2 } }));
+    await new Promise((r) => setTimeout(r, 100));
+    // Moved 100 ms ago: still shown, though the first move was 200 ms ago.
+    expect(Object.keys(last(h).cursors)).toEqual(['g1']);
+    await until(() => Object.keys(last(h).cursors).length === 0, 'the pointer to go');
+  });
+
+  it('stops showing a pointer when its guest is made a viewer, removed, or its connection drops', async () => {
+    const h = editor();
+    const { socket, run } = await letIn(h);
+    socket.receive(moved());
+    h.manager.setRole(run, 'g1', 'viewer');
+    expect(last(h).cursors).toEqual({});
+    const g = editor();
+    const other = await letIn(g);
+    other.socket.receive(moved());
+    other.socket.receive({ type: 'room:roster', participants: [admittedAs('g1', 'Ann', 'collaborator', null, false)] });
+    expect(last(g).cursors).toEqual({});
+    // Nor a move that reaches the host from a collaborator the relay lists as gone.
+    const gone = g.presence.length;
+    other.socket.receive(moved());
+    await new Promise((r) => setTimeout(r, 80));
+    expect(g.presence.length).toBe(gone);
+    other.socket.receive({ type: 'room:roster', participants: [admittedAs('g1', 'Ann', 'collaborator', null, true)] });
+    other.socket.receive(moved());
+    g.manager.kick(other.run, 'g1');
+    expect(last(g).cursors).toEqual({});
+  });
+
+  it('forgets every pointer when the host’s own connection drops: none shows again until it moves', async () => {
+    const h = editor();
+    const { socket } = await letIn(h);
+    socket.receive(moved());
+    socket.drop(1006);
+    expect(h.manager.state.phase).toBe('reconnecting');
+    expect(last(h).cursors).toEqual({});
+  });
+
+  it('sends the host’s own pointer at once while the room is held, and nothing the relay would refuse', async () => {
+    const h = editor();
+    const { socket, run } = await letIn(h);
+    expect(h.manager.setCursor(run, cursor)).toBe(true);
+    expect(h.manager.setCursor(run, null)).toBe(true);
+    expect(socket.sent.filter((f) => f.type === 'cursor:update')).toEqual([
+      { type: 'cursor:update', cursor },
+      { type: 'cursor:update', cursor: null }
+    ]);
+    // Nor one larger than the relay passes on (IDs JSON escapes), however it is otherwise well formed.
+    const escaped = '\u0001'.repeat(128);
+    const oversized = { ...cursor, target: { ref: { ...ref, instancePath: Array(16).fill(escaped) }, x: 0, y: 0 } };
+    // Under the cap in characters, over it in UTF-8 bytes.
+    const wide = {
+      ...cursor,
+      target: { ref: { ...ref, instancePath: Array(16).fill('€'.repeat(128)), itemPath: Array(16).fill('€'.repeat(128)) }, x: 0, y: 0 }
+    };
+    expect(JSON.stringify(wide).length).toBeLessThan(MAX_CURSOR_BYTES);
+    for (const bad of [
+      { ...cursor, page: { x: Number.NaN, y: 0 } },
+      { ...cursor, page: { x: 2, y: 0 } },
+      { ...cursor, extra: 1 },
+      'here',
+      oversized,
+      wide,
+      undefined
+    ])
+      expect(h.manager.setCursor(run, bad)).toBe(false);
+    expect(h.manager.setCursor({ ...run, runId: 'another' }, cursor)).toBe(false);
+    expect(socket.sent.filter((f) => f.type === 'cursor:update')).toHaveLength(2);
+    // Behind a backlog, no position is queued; a pointer leaving still is.
+    socket.bufferedAmount = 128 * 1024;
+    expect(h.manager.setCursor(run, cursor)).toBe(false);
+    expect(h.manager.setCursor(run, null)).toBe(true);
+    socket.bufferedAmount = 0;
+    // Away from the relay nothing is kept to send later: the next move says where it is.
+    socket.drop(1006);
+    expect(h.manager.setCursor(run, cursor)).toBe(false);
   });
 });

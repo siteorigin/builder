@@ -820,12 +820,11 @@
   .pages-collection-gear:is(:hover, :focus-visible) {
     color: var(--text);
   }
-  /* The count and the address wrap as parts; an address that starts a line drops its "·" (the clipped band at the start). */
+  /* The count and the address ("5 entries at /blog/") wrap as parts, a word's space apart. */
   .pages-collection-meta {
     display: flex;
     flex-wrap: wrap;
-    margin-inline-start: -11px;
-    clip-path: inset(0 0 0 11px); /* physical: the band at the start, swapped right to left below */
+    column-gap: 0.3em;
     font-size: 12px;
     line-height: 16px;
     color: var(--text-3);
@@ -835,14 +834,7 @@
     clip-path: inset(0 11px 0 0); /* physical: the band at the start, right to left */
   }
   .pages-collection-meta > span {
-    position: relative;
     min-width: 0;
-    margin-inline-start: 11px;
-  }
-  .pages-collection-route::before {
-    content: '·' / ', ';
-    position: absolute;
-    inset-inline-start: -7px;
   }
   /* A short address moves to a line of its own whole rather than breaking at a hyphen; a long one still wraps. */
   .pages-collection-path {
@@ -851,25 +843,18 @@
     overflow-wrap: anywhere;
   }
   /* A collection's line stays one line: its count whole, then its address, ended in an ellipsis when it is too long for
-     the sidebar (the text is all there for a screen reader). Its "·" is in the line's flow here. */
+     the sidebar (the text is all there for a screen reader). */
   .pages-collection-meta.one-line {
     flex-wrap: nowrap;
-    margin-inline-start: 0;
-    clip-path: none;
   }
   .pages-collection-meta.one-line > span {
     flex: none;
-    margin-inline-start: 0;
     white-space: nowrap;
   }
   .pages-collection-meta.one-line > .pages-collection-route {
     flex: 0 1 auto;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .pages-collection-meta.one-line > .pages-collection-route::before {
-    position: static;
-    margin: 0 4px 0 4px;
   }
   .pages-collection-meta.one-line .pages-collection-path {
     display: inline;

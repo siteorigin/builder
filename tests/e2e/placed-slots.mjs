@@ -134,9 +134,9 @@ assert.deepEqual(await inspector.locator('[data-instance-slot]').evaluateAll((el
   'quiet'
 ]);
 assert.deepEqual(await inspector.locator('[data-slot-contract]').allInnerTexts(), [
-  'Takes images · At most 1',
-  'Takes buttons and text · At most 2',
-  'Takes anything · No limit'
+  'Takes images, at most 1',
+  'Takes buttons and text, at most 2',
+  'Takes anything, no limit'
 ]);
 assert.deepEqual(
   await inspector.locator('[data-slot-count]').allInnerTexts(),
@@ -227,7 +227,7 @@ await arrived(heading);
 step('what a slot holds is a click away, each named as Layers names it');
 const contents = row('actions').getByRole('list', { name: 'In Actions' }).getByRole('button');
 await selectCard();
-assert.deepEqual(await contents.allInnerTexts(), ['Button', 'Text · Write something here.']);
+assert.deepEqual(await contents.allInnerTexts(), ['Button', 'Text “Write something here.”']);
 await contents.nth(1).click();
 await arrived(words);
 await selectCard();

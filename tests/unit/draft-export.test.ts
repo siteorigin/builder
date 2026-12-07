@@ -566,7 +566,7 @@ describe('exporting a project with a draft', () => {
     const c = await open(dir);
     const lines = [
       'A section has nothing to show visitors. Give it content, or remove it (Project health leads to it):',
-      'Home · Video: “Take a look around” has no video'
+      'Video on Home: “Take a look around” has no video'
     ];
     const site = await c.buildStaticTo(join(temp('out'), 'site'));
     expect(site.ok).toBe(true);
@@ -1098,7 +1098,7 @@ describe('exporting a project with a draft', () => {
     const r = await c.exportStatic();
     expect(r.ok).toBe(false);
     expect(r.message).toMatch(/links on published pages go to About, a draft the website leaves out/);
-    expect(r.warnings.some((w) => w.startsWith('Header · '))).toBe(true);
+    expect(r.warnings.some((w) => / on Header: /.test(w))).toBe(true);
     expect(env.dialogs).toBe(0);
     // Asked for directly, the build refuses too, and leaves nothing at the destination.
     const dest = join(temp('out'), 'site');

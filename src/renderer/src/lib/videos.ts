@@ -19,18 +19,18 @@ export function libraryVideos(state: ProjectState): AssetRecord[] {
     .sort((a, b) => videoName(a).localeCompare(videoName(b)) || created(a).localeCompare(created(b)));
 }
 
-/** "MP4 video · 4.2 MB": what kind of file it is and how big, for a list where the name already says which. */
+/** "MP4 video, 4.2 MB": what kind of file it is and how big, for a list where the name already says which. */
 export function videoFacts(a: AssetRecord): string {
   return [
     videoTypeLabel(typeof a.mime === 'string' ? a.mime : '', typeof a.file === 'string' ? a.file : ''),
     typeof a.bytes === 'number' ? formatBytes(a.bytes) : ''
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(', ');
 }
 
-/** "studio-tour.mp4 · MP4 video · 4.2 MB": what the file is, for telling videos apart. */
-export const videoDetails = (a: AssetRecord): string => [documentFileName(a), videoFacts(a)].filter(Boolean).join(' · ');
+/** "studio-tour.mp4, MP4 video, 4.2 MB": what the file is, for telling videos apart. */
+export const videoDetails = (a: AssetRecord): string => [documentFileName(a), videoFacts(a)].filter(Boolean).join(', ');
 
 /**
  * Names for a list of videos: each video's name, with its file name added when another video has the same name, and

@@ -1,10 +1,20 @@
 import { type ChatMessage } from '@shared/api';
 import { inSentence, postEntryNoun } from '@shared/collections';
 import { getState, saveLocal, setState, toast, confirmDialog } from '../../store';
-import { draftFor, imagesFor, textFilesFor, withDraft, withImages, withTextFiles } from '../../lib/chatDrafts';
+import {
+  draftFor,
+  imagesFor,
+  screenshotsFor,
+  textFilesFor,
+  withDraft,
+  withImages,
+  withScreenshots,
+  withTextFiles
+} from '../../lib/chatDrafts';
 import { retargetDrops } from '../../lib/chat-drop';
 import { retryView, seoViewName } from '../../lib/chatTarget';
 import { readTextFile } from '@shared/chat-text-files';
+import { readScreenshots } from '@shared/chat-screenshots';
 import { openPost } from '../../lib/actions';
 import { postWorkspace } from '../../lib/posts';
 import { entryNounLower } from '@shared/content';
@@ -57,6 +67,9 @@ export async function putBackRequest(
   const originalFiles = Array.isArray(request?.context?.textFiles) ? request.context.textFiles.flatMap((f) => readTextFile(f) ?? []) : [];
   const attachedFiles = textFilesFor(getState().chatTextFiles, conv.id);
   const filesKey = (list: readonly { id: string }[]) => list.map((f) => f.id).join('\n');
+  // And its canvas screenshots (#4538), whose pictures the conversation keeps.
+  const originalShots = readScreenshots(request?.context?.screenshots);
+  const attachedShots = screenshotsFor(getState().chatScreenshots, conv.id);
   // And the copied component it was sent with (#3476).
   const originalCopy =
     request?.context?.copiedComponent && typeof request.context.copiedComponent.definitionId === 'string'
@@ -66,6 +79,7 @@ export async function putBackRequest(
   const otherImages =
     (attached.length > 0 && attached.join('\n') !== originalImages.join('\n')) ||
     (attachedFiles.length > 0 && filesKey(attachedFiles) !== filesKey(originalFiles)) ||
+    (attachedShots.length > 0 && filesKey(attachedShots) !== filesKey(originalShots)) ||
     (!!attachedCopyNow && attachedCopyNow.definitionId !== originalCopy?.definitionId);
   // Never discard something the user is writing without asking.
   if ((typed && typed !== original?.trim()) || otherImages) {
@@ -113,6 +127,7 @@ export async function putBackRequest(
       (draftFor(getState().chatDrafts, conv.id).trim() !== typed ||
         imagesFor(getState().chatImages, conv.id).join('\n') !== attached.join('\n') ||
         filesKey(textFilesFor(getState().chatTextFiles, conv.id)) !== filesKey(attachedFiles) ||
+        filesKey(screenshotsFor(getState().chatScreenshots, conv.id)) !== filesKey(attachedShots) ||
         attachedCopyFor(getState().chatCopiedComponent, conv.id)?.definitionId !== attachedCopyNow?.definitionId)
     ) {
       const nowState = getState().snapshot?.state;
@@ -161,6 +176,7 @@ export async function putBackRequest(
       chatDrafts: withDraft(getState().chatDrafts, conv.id, user.text),
       chatImages: withImages(getState().chatImages, conv.id, originalImages),
       chatTextFiles: withTextFiles(getState().chatTextFiles, conv.id, originalFiles),
+      chatScreenshots: withScreenshots(getState().chatScreenshots, conv.id, originalShots),
       // The copied component it was sent with (#3476), by the ID it named then.
       chatCopiedComponent: withAttachedCopy(getState().chatCopiedComponent, conv.id, originalCopy),
       // Editing a component everywhere happens in Edit, never in Preview.

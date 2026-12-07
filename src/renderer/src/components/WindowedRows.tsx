@@ -7,7 +7,8 @@ import {
   useState,
   type HTMLAttributes,
   type ReactNode,
-  type Ref
+  type Ref,
+  type RefObject
 } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -16,7 +17,7 @@ import { flushSync } from 'react-dom';
  * the rows it is told to keep): a tree of 1,000 open layers is a few dozen rows in the page (#3889). The rows left out
  * are spacers of the height they had when last drawn (each kind of row's first measured height before then), so the
  * scroller's height and scroll position are the whole list's, and the browser's focus, scrollIntoView and scroll
- * anchoring work on it as on the whole list. Its scroller is the element it is put in. Groups are flex columns whose
+ * anchoring work on it as on the whole list. Its scroller is the element it is put in, or the one it is given. Groups are flex columns whose
  * CSS (padding, gap) is the caller's; their children are the rows and the spacers alone.
  */
 
@@ -52,6 +53,8 @@ type Props<T extends RowShape> = Omit<HTMLAttributes<HTMLDivElement>, 'children'
   /** Rows that stay in the page wherever the view is: the one with the focus, the selection's, the one dragged. */
   keep?: ReadonlyArray<string | null | undefined>;
   api?: Ref<WindowedRowsApi | null>;
+  /** The element that scrolls the list, when it is not the one the list is put in (other content scrolls with it). */
+  scroller?: RefObject<HTMLElement | null>;
 };
 
 /** Rows drawn per group before the list has been laid out once, so its first frame is never empty. */
@@ -85,8 +88,10 @@ function withKept(ranges: ReadonlyArray<[number, number]>, kept: readonly number
   return merged;
 }
 
-export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, ...rest }: Props<T>) {
+export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, scroller, ...rest }: Props<T>) {
   const own = useRef<HTMLDivElement>(null);
+  /** The scroller, laid out or not. */
+  const boxOf = () => (scroller ? scroller.current : own.current?.parentElement) ?? null;
   const groups = useRef(new Map<string, HTMLDivElement>());
   const setGroup = useRef(new Map<string, (el: HTMLDivElement | null) => void>());
   // Heights (each with the row's margins) by row, with the size they were measured at, and the first measured of each
@@ -141,7 +146,7 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
 
   /** The rows in and around the view, per group; null while there is no view (the list hidden, not laid out). */
   const windowNow = (): Map<string, Ranges> | null => {
-    const box = own.current?.parentElement;
+    const box = boxOf();
     if (!box || !box.isConnected || !box.clientHeight) return null;
     const { blocks, keep, at } = now.current;
     // Where the scroller's content starts, on screen: a group's top in that content is its distance from there.
@@ -172,7 +177,7 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     !ranges || next.size !== ranges.size || [...next].some(([k, r]) => !sameRanges(r, ranges.get(k)));
   /** The scroller, while it is laid out (not while the list is hidden). */
   const shownBox = () => {
-    const box = own.current?.parentElement;
+    const box = boxOf();
     return box && box.isConnected && box.clientHeight ? box : null;
   };
 
@@ -313,12 +318,15 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     setWin((w) => ({ ranges: next ?? w.ranges, v: w.v + (moved ? 1 : 0) }));
   });
 
-  // Scrolling and resizing (the view, or what the list holds) move the window.
+  // Scrolling and resizing (the view, or what the list holds) move the window: again for a scroller given once it is
+  // in the page (it is not yet in the list's first render).
+  const given = scroller ? scroller.current : null;
   useEffect(() => {
-    const box = own.current?.parentElement;
+    const box = boxOf();
     const list = own.current;
     if (!box || !list) return;
     // The list holds its first row in view itself (above): the browser's anchoring would move it twice.
+    const anchoring = box.style.overflowAnchor;
     box.style.overflowAnchor = 'none';
     // A scroll draws other rows (measured as they are drawn); a resize may change the size of the rows drawn.
     const onScroll = () => {
@@ -338,13 +346,14 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     ro?.observe(list);
     return () => {
       box.removeEventListener('scroll', onScroll);
+      box.style.overflowAnchor = anchoring;
       ro?.disconnect();
       cancelAnimationFrame(frame.current);
       frame.current = 0;
       passes.current = 0;
       pending.current = false;
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [given]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useImperativeHandle(api, () => ({
     reveal(key) {

@@ -144,10 +144,6 @@
     color: var(--text);
     font-weight: 600;
   }
-  .frame-width-label .sep {
-    margin: 0 5px;
-    color: var(--text-3);
-  }
   /* While the frame is resized, the readout is the feedback (at Fit the page edge may not move): it takes the accent. */
   .frame-width-label.live,
   .frame-width-label.live b {
@@ -322,7 +318,7 @@
   }
   .overlay-layer.paged .ov-add-at:not(:focus-within) > *,
   .overlay-layer.paged .ov-space-group:not(:focus-within),
-  .overlay-layer.paged:not(:has(.ov-space-group:focus-within)) .ov-space-band {
+  .overlay-layer.paged:not(:has(.ov-space-group:focus-within)) :is(.ov-space-band, .ov-space-tag) {
     opacity: 0;
   }
   .overlay-layer.paged .ov-add-at:not(:focus-within) > *,
@@ -549,6 +545,26 @@
       0 0 0 1px #fff,
       0 0 0 2px #101828;
     outline: none;
+  }
+  /* A Style panel spacing row's size on each side it sets (#4512): the readout's ink, small, on what is visible of the
+     band, kept on the page. */
+  .ov-space-tag {
+    position: absolute;
+    box-sizing: border-box;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: var(--r-sm);
+    background: #101828;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 20px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+    /* Under a handle's own readout, which says more. */
+    z-index: 1;
+    box-shadow: 0 0 0 1px #fff;
   }
   .ov-space-hud {
     position: absolute;
@@ -1324,13 +1340,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .ov-moving .hint,
-  .ov-moving .sep {
+  /* "Esc to cancel" is set off by its lighter weight and a wider gap, not a character. */
+  .ov-moving .hint {
     flex: none;
+    margin-left: 4px;
     font-weight: 400;
-  }
-  .ov-moving .sep {
-    margin: 0 -1px;
   }
   /* While dragging a section or a frame edge, the pointer keeps the gesture's cursor wherever it goes. */
   .canvas.reordering,
@@ -2479,6 +2493,42 @@
     font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
+    box-shadow:
+      0 0 0 1px #fff,
+      0 1px 3px rgb(16 24 40 / 0.25);
+  }
+  /* The others' pointers (#4645): an arrow in their color with its tip on the spot, and their name beside it. */
+  .ov-cursors {
+    position: absolute;
+    left: 0;
+    top: 0;
+    pointer-events: none;
+  }
+  .ov-cursor-arrow {
+    position: absolute;
+    overflow: visible;
+    filter: drop-shadow(0 1px 2px rgb(16 24 40 / 0.35));
+  }
+  .ov-cursor-arrow path {
+    fill: var(--peer);
+    stroke: #fff;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+  }
+  .ov-cursor-tag {
+    position: absolute;
+    height: 20px;
+    line-height: 20px;
+    padding: 0 7px;
+    border-radius: var(--r-xs);
+    background: var(--peer);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    box-sizing: border-box;
     box-shadow:
       0 0 0 1px #fff,
       0 1px 3px rgb(16 24 40 / 0.25);

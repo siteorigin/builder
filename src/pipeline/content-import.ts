@@ -7,8 +7,8 @@ import type { ProjectState } from '@shared/types';
 import { collectionKind, importBlogId, postImportTargetProblem } from '@shared/collections';
 import { recordImportTargetProblem } from './record-import';
 
-/** A format Import reads, as the dialog lists it. */
-export type ImportFormat = 'wordpress' | 'markdown' | 'records';
+/** A format Import reads, as the dialog lists it: `static-site`, a plain website's folder, whose pages come in (#4562). */
+export type ImportFormat = 'wordpress' | 'markdown' | 'static-site' | 'records';
 
 /**
  * What Import takes into collection `collectionId` of `state` (null: the project's blog, importBlogId: Posts, made by
@@ -24,11 +24,16 @@ export function importOffer(
   const blogId = importBlogId(state);
   const blog = () => (Object.hasOwn(state.collections, blogId) ? importOffer(state, { collectionId: blogId }) : null);
   if (target.pages) {
-    // An export's pages come in as the site's whatever the blog takes; its posts, or a Markdown folder's, only if it takes them.
+    // An export's pages, or a website's (#4562), come in as the site's whatever the blog takes; its posts, or a Markdown
+    // folder's, only if it takes them.
     const problem = blog()?.formats.includes('markdown') === false ? postImportTargetProblem(state, blogId) : null;
     return problem
-      ? { formats: ['wordpress'], note: `${problem} A WordPress export’s pages still come in as pages of the site.`, refused: false }
-      : { formats: ['wordpress', 'markdown'], note: null, refused: false };
+      ? {
+          formats: ['wordpress', 'static-site'],
+          note: `${problem} A WordPress export’s pages, or a website’s, still come in as pages of the site.`,
+          refused: false
+        }
+      : { formats: ['wordpress', 'markdown', 'static-site'], note: null, refused: false };
   }
   if (target.collectionId === null) return blog() ?? { formats: ['wordpress', 'markdown'], note: null, refused: false };
   const id = target.collectionId;

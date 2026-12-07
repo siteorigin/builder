@@ -2,7 +2,7 @@
  * Workspace state (open page, tabs, unsent AI drafts) belongs to the project it was saved in. Creating or opening
  * another project starts from that project's own state, and a save meant for one project never lands in another.
  */
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -567,5 +567,41 @@ describe('sample content kept as it is (#1640)', () => {
     expect(fixtures).toContain(`page:${home.id}:${home.rootIds[0]}`);
     await c.flushLocalState();
     expect(onDisk(c.session!.dir).sampleFixtures).toEqual(fixtures);
+  });
+});
+
+describe('screenshots swept as a project opens (#4538)', () => {
+  it('keeps every one while the saved state can’t be read, and sweeps what nothing names once it can', async () => {
+    const { c, parent } = setup();
+    const dir = await create(c, parent, 'Shots');
+    await c.close();
+    const folder = join(dir, '.siteorigin', 'sessions', 'chat', 'screenshots');
+    mkdirSync(folder, { recursive: true });
+    const orphan = join(folder, 's_orphanzz.png');
+    writeFileSync(orphan, 'png');
+    const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    utimesSync(orphan, old, old);
+    // A workspace.json that is there but won't read (a folder where the file goes): its unsent messages are unknown.
+    const saved = existsSync(workspaceFile(dir)) ? readFileSync(workspaceFile(dir), 'utf8') : '{}';
+    rmSync(workspaceFile(dir));
+    mkdirSync(workspaceFile(dir));
+    expect(await c.open(dir)).toEqual({ ok: true });
+    await new Promise((r) => setTimeout(r, 500));
+    expect(existsSync(orphan)).toBe(true);
+    await c.close();
+    rmSync(workspaceFile(dir), { recursive: true });
+    writeFileSync(workspaceFile(dir), saved);
+    // Nor one this user may not read (as root, every file reads).
+    if (process.getuid?.() !== 0) {
+      chmodSync(workspaceFile(dir), 0o000);
+      expect(await c.open(dir)).toEqual({ ok: true });
+      await new Promise((r) => setTimeout(r, 500));
+      expect(existsSync(orphan)).toBe(true);
+      await c.close();
+      rmSync(workspaceFile(dir), { force: true });
+      writeFileSync(workspaceFile(dir), saved);
+    }
+    expect(await c.open(dir)).toEqual({ ok: true });
+    await vi.waitFor(() => expect(existsSync(orphan)).toBe(false), { timeout: 5000 });
   });
 });

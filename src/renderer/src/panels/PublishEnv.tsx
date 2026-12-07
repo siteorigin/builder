@@ -706,7 +706,7 @@ function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env
             <CircleAlert size={13} aria-hidden />
           )}
           {envPlaceText(place, env.host)}
-          {place === 'host' && variable.local && <span className="faint"> · also in .env on this computer</span>}
+          {place === 'host' && variable.local && <span className="faint"> and in .env on this computer</span>}
         </span>
         <span className="publish-env-actions">
           {variable.local && !editing && (

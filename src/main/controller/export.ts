@@ -820,6 +820,7 @@ export class ExportCoordinator {
     this.hosting.hostingRun?.abort.abort();
     this.hosting.hostingRun?.closed.abort();
     this.git.gitPublishRun?.abort();
+    this.git.cancelGitChecks();
     for (const b of this.hosting.webServerBrowses) b.abort();
     for (const b of this.hosting.webServerSaves) b.abort();
     for (const b of this.hosting.webServerEnvRuns) b.abort();
@@ -1649,7 +1650,8 @@ export class ExportCoordinator {
           ...(await keyValues()),
           ...(await this.git.remoteCredentials.values()),
           ...(await this.hosting.hostingCredentials.values()),
-          ...(await this.hosting.webServerCredentials.values())
+          ...(await this.hosting.webServerCredentials.values()),
+          ...(await this.peers.media.hosts.values())
         ]
       };
     } catch (e) {

@@ -30,6 +30,41 @@
     font-weight: 500;
     color: var(--text-2);
   }
+  /* Find in the conversation (#4541): a row at the top of the transcript, the field taking what the count and its
+     buttons leave. Its matches are painted over the log's own words (CSS Custom Highlights), so nothing in the log
+     changes for them: every match faintly, the one Find is on in the accent. */
+  .chat-find {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 6px 10px 6px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .chat-find .chat-find-field {
+    flex: 1;
+    min-width: 0;
+    margin: 0 4px 0 0;
+  }
+  .chat-find-count {
+    flex: none;
+    min-width: 52px;
+    padding: 0 4px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  ::highlight(chat-find) {
+    background-color: color-mix(in srgb, var(--text) 16%, transparent);
+    color: var(--text);
+  }
+  ::highlight(chat-find-active) {
+    background-color: var(--accent-fill);
+    color: var(--on-accent);
+  }
   /* The log and, when the reader has scrolled back, a Jump to latest row under it. */
   .chat-body {
     flex: 1;
@@ -547,7 +582,8 @@
     font-weight: 600;
     color: var(--text);
   }
-  /* The outcome and its qualifiers wrap rather than clip, so "site unchanged" or "1 not checked" is never cut at 300px. */
+  /* The outcome and its qualifiers wrap rather than clip, so "site unchanged" or "1 not checked" is never cut
+     at 300px. */
   .result-title {
     min-width: 0;
     line-height: 18px;
@@ -1415,6 +1451,13 @@
     width: 14px;
     height: 14px;
   }
+  /* A canvas screenshot's picture (#4538): a region of a page, cropped to the chip's tile. */
+  .image-chip .screenshot-thumb {
+    height: 20px;
+    object-fit: cover;
+    object-position: top left;
+    flex: none;
+  }
   /* A document has no picture: a file glyph in the thumbnail's place. */
   .document-chip-icon {
     width: 16px;
@@ -1840,9 +1883,9 @@
   .composer .scope-chip.keep-where .scope-where {
     flex: 0 1 auto;
   }
-  .composer .scope-where::before {
-    content: '·';
-    margin-inline-end: 5px;
+  /* Told apart from the name by space and its lighter weight, with nothing drawn between them (docs/ui-copy.md). */
+  .composer .scope-where {
+    margin-inline-start: 3px;
   }
   /* A component's reach (#3471: "5 placements on 3 pages") is longer: the name gives way first, then the reach, which
      the chip's tooltip and name still give whole. */

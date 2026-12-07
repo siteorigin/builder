@@ -14,7 +14,7 @@ import { installedFonts } from '@catalogue/fonts';
 import { importedFontStack, projectFontFamilies } from '@shared/fonts';
 import { scriptLabels } from '@shared/font-scripts';
 import { api, getState, toast, useStore } from '../store';
-import { Modal, Segmented, Spinner } from '../components/ui';
+import { Facts, Modal, Segmented, Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { isImeComposing } from '../lib/ime';
 
@@ -84,12 +84,19 @@ const WEIGHT_NAMES: Record<number, string> = {
 };
 const LICENSE_NAMES: Record<string, string> = { 'OFL-1.1': 'SIL Open Font License', 'Apache-2.0': 'Apache License 2.0' };
 const popularity = new Map(FONTSOURCE_POPULAR.map((id, i) => [id, i]));
+/** A capitalised word as it reads after a comma ("Works offline" becomes "works offline"); a name like "Cyrillic" is not passed here. */
+const afterComma = (t: string) => (/^[A-Z][a-z]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t);
+/** An included family's kind and description, the kind left out when the description starts with it ("Monospace for code"). */
+const kindAndDescription = (category: string, description: string) =>
+  description.toLowerCase().startsWith(categoryLabel(category).toLowerCase())
+    ? description
+    : `${categoryLabel(category)}, ${afterComma(description)}`;
 
 const bundledRows: Row[] = FONT_LIBRARY.map((f) => ({
   ref: { source: 'bundled' as const, id: f.id },
   name: f.name,
   category: f.category,
-  detail: `${categoryLabel(f.category)} · ${f.description}`,
+  detail: kindAndDescription(f.category, f.description),
   description: f.description,
   subsets: f.subsets,
   scripts: scriptLabels(f.subsets).join(' '),
@@ -117,15 +124,15 @@ function fontsourceRow(f: FontsourceListing): Row {
       ? weightsText(`${f.weights[0]} ${f.weights[f.weights.length - 1]}`)
       : '';
   const italic = offline ? shipped.css.some((c) => c.includes('italic')) : f.italic;
+  // A short comma list, the weights and italics read as one fact ("weights 100–900 with italics").
   const detail = [
     categoryLabel(f.category),
-    offline ? 'Works offline' : shipped ? 'More scripts online' : '',
+    offline ? 'works offline' : shipped ? 'more scripts online' : '',
     ownScript(subsets, f.family),
-    weights,
-    italic ? 'Italics' : ''
+    weights && italic ? `${weights.toLowerCase()} with italics` : italic ? 'italics' : weights.toLowerCase()
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(', ');
   return {
     ref: { source: offline ? 'bundled' : 'fontsource', id: f.id },
     name: f.family,
@@ -141,7 +148,7 @@ function fontsourceRow(f: FontsourceListing): Row {
 const searchText = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 /** Whether `part` is in `text` at the start of a word: `Sans-serif` is one word, so `serif` is not in it. */
 function startsWord(text: string, part: string): boolean {
-  for (let i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + 1)) if (i === 0 || /[\s·,(]/.test(text[i - 1])) return true;
+  for (let i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + 1)) if (i === 0 || /[\s,(]/.test(text[i - 1])) return true;
   return false;
 }
 /**
@@ -152,7 +159,7 @@ function startsWord(text: string, part: string): boolean {
 function rowMatches(r: Row, q: string): boolean {
   if (!q) return true;
   const name = searchText(r.name);
-  const detail = searchText(`${r.detail} · ${r.scripts}`);
+  const detail = searchText(`${r.detail}, ${r.scripts}`);
   // How a person may type the kind written `Sans-serif`.
   const query = q.replace(/\bsans serif\b/g, 'sans-serif');
   return name.includes(query) || startsWord(detail, query) || query.split(' ').every((t) => name.includes(t) || startsWord(detail, t));
@@ -166,7 +173,7 @@ const sameRef = (a: LibraryFontRef | undefined, b: LibraryFontRef | undefined) =
 const keyOf = (ref: LibraryFontRef) => `${ref.source}:${ref.id}`;
 
 /** What a preview says about the family beside its files. */
-type Facts = { weights: string; steps?: number[]; italic: boolean; license: string };
+type FontFacts = { weights: string; steps?: number[]; italic: boolean; license: string };
 /**
  * A family as the dialog can draw it: the private name its faces are under, once any has loaded (its Latin is always
  * among them, so its name can be drawn); the sample and facts once its preview has come; why that preview failed.
@@ -177,7 +184,7 @@ interface Drawn {
   /** Whether a loaded file is variable, so the weights between its ends are drawn rather than faked. */
   variable: boolean;
   sample?: string;
-  facts?: Facts;
+  facts?: FontFacts;
   failed?: string;
   /**
    * What became of the author's words, by the words: the characters the family has no file for, and whether a file
@@ -748,22 +755,26 @@ export function FontLibraryDialog({
               {where && <span className="badge">{where === 'project' ? 'In your fonts' : 'In your theme'}</span>}
             </div>
             <div className="font-library-about">
-              {/* Each fact keeps together with the dot before it; only the scripts may break inside. */}
+              {/* Facts set apart by spacing (several hold commas of their own); only the scripts may break inside. */}
               <p className="font-library-facts">
-                {[
-                  categoryLabel(current.category),
-                  ...(p?.facts ? [weightsText(p.facts.weights, p.facts.steps), ...(p.facts.italic ? ['Italics'] : [])] : []),
-                  scriptsText(current.subsets),
-                  ...(p?.facts ? [LICENSE_NAMES[p.facts.license] ?? p.facts.license] : [])
-                ]
-                  .filter(Boolean)
-                  .map((f, i, all) => (
-                    <span key={f} className={f === scriptsText(current.subsets) ? 'font-library-scripts' : undefined}>
-                      {i > 0 && '·\u00a0'}
-                      {f}
-                      {i < all.length - 1 && ' '}
-                    </span>
-                  ))}
+                <Facts>
+                  {[
+                    categoryLabel(current.category),
+                    ...(p?.facts ? [weightsText(p.facts.weights, p.facts.steps), ...(p.facts.italic ? ['Italics'] : [])] : []),
+                    scriptsText(current.subsets),
+                    ...(p?.facts ? [LICENSE_NAMES[p.facts.license] ?? p.facts.license] : [])
+                  ]
+                    .filter(Boolean)
+                    .map((f) =>
+                      f === scriptsText(current.subsets) ? (
+                        <span key={f} className="font-library-scripts">
+                          {f}
+                        </span>
+                      ) : (
+                        <span key={f}>{f}</span>
+                      )
+                    )}
+                </Facts>
               </p>
               {current.description && <p className="font-library-description">{current.description}</p>}
             </div>

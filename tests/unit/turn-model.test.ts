@@ -132,7 +132,7 @@ describe('the model that handled each turn', () => {
     const done = lastTurn();
     expect(done.result?.summary).toBe('Noted by A.');
     expect(done.model).toEqual({ provider: 'local', id: 'studio-a', label: 'studio-a' });
-    expect(turnModelText(done.model!)).toBe('Local model · studio-a');
+    expect(turnModelText(done.model!)).toBe('studio-a (Local model)');
     expect(models['studio-b'].requests).toHaveLength(0);
 
     // The follow-up goes to B, which is handed A's turn as earlier conversation: the turns say who handled each.
@@ -171,8 +171,8 @@ describe('the model that handled each turn', () => {
     await orch.newConversation();
     const reopened = await orch.openConversation(id);
     expect(reopened.messages.filter((m) => m.role === 'assistant').map((m) => turnModelText(readTurnModel(m.model)!))).toEqual([
-      'Local model · studio-a',
-      'OpenAI · GPT-6.2 Sol'
+      'studio-a (Local model)',
+      'GPT-6.2 Sol (OpenAI)'
     ]);
     // User messages never claim a model.
     expect(reopened.messages.filter((m) => m.role === 'user').every((m) => m.model === undefined)).toBe(true);
@@ -319,7 +319,7 @@ describe('the model that handled each turn', () => {
     expect(lastTurn().result).toMatchObject({
       status: 'failed',
       summary:
-        'Nothing was sent. This message was for Local model · studio-a, but it would now go to Local model · studio-b. Check where your next message goes, then send it again.'
+        'Nothing was sent. This message was for studio-a (Local model), but it would now go to studio-b (Local model). Check where your next message goes, then send it again.'
     });
     expect(lastTurn().model).toBeUndefined();
     expect(models['studio-a'].requests).toHaveLength(0);
@@ -330,7 +330,7 @@ describe('the model that handled each turn', () => {
     await orch.send('Still for studio-b', ctx, undefined, { provider: 'local', model: 'studio-b' });
     await settle();
     expect(lastTurn().result?.summary).toBe(
-      'Nothing was sent. This message was for Local model · studio-b, but it would now go to OpenAI · GPT-6.2 Sol. Check where your next message goes, then send it again.'
+      'Nothing was sent. This message was for studio-b (Local model), but it would now go to GPT-6.2 Sol (OpenAI). Check where your next message goes, then send it again.'
     );
     expect(models['gpt-6.2-sol'].requests).toHaveLength(0);
     // Sent where the composer said: it goes ahead. A server's own model not yet known matches whatever it offers.
@@ -362,7 +362,7 @@ describe('the model that handled each turn', () => {
     await orch.send('A note for this computer', ctx, undefined, { provider: 'local', model: 'studio-a', localServer: loopback });
     await settle();
     expect(lastTurn().result?.summary).toBe(
-      'Nothing was sent. This message was for Local model · studio-a, but it would now go to Remote server (10.0.0.5:8080) · studio-a. Check where your next message goes, then send it again.'
+      'Nothing was sent. This message was for studio-a (Local model), but it would now go to studio-a (Remote server at 10.0.0.5:8080). Check where your next message goes, then send it again.'
     );
     expect(lastTurn().model).toBeUndefined();
     expect(models['studio-a'].requests).toHaveLength(0);
@@ -503,7 +503,7 @@ describe('readTurnModel', () => {
         tier: 'frontier',
         escalatedFrom: { provider: 'siteorigin', id: 'm', label: 'Qwen 4 35B-A4B', tier: 'hosted', reason: 'validation' }
       })
-    ).toBe('Frontier tier, escalated from SiteOrigin AI · Qwen 4 35B-A4B (Free hosted tier) after its changes failed their checks');
+    ).toBe('Frontier tier, escalated from Qwen 4 35B-A4B (SiteOrigin AI) on the Free hosted tier after its changes failed their checks');
   });
 
   it('reads a routed recipient, which names no one model to check (#3866)', () => {

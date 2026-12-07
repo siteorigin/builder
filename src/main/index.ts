@@ -13,6 +13,7 @@ import {
   session as electronSession,
   shell,
   Menu,
+  systemPreferences,
   utilityProcess,
   webFrameMain
 } from 'electron';
@@ -48,10 +49,13 @@ import {
   type ComponentPreviewResult,
   type ComponentPreviewStep
 } from '@shared/component-preview';
-import type { PreviewControlRequest, PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
+import type { PreviewControlRequest, PreviewControlResult, PreviewControlSettings, PreviewSchemeChoice } from '@shared/preview-control';
+import { measuringScheme } from '@shared/measuring-frame';
+import { hasDarkPalette } from '@shared/color-scheme';
 import { editorBackground, editorScheme } from '@shared/appearance';
 import { externalLink } from '@shared/links';
 import { parseImageEdit } from '@shared/image-edit';
+import { isConvertMime } from '@shared/picture-formats';
 import { BAD_SOURCE_EXPORT_OPTIONS, Controller, isInside, resourcesDir, sourceExportOptions, suggestedProjectsFolder } from './controller';
 import {
   commitPacks,
@@ -132,6 +136,7 @@ import { discoverLocalContext, listedProblem, listLocalModels, openLocalAdapter,
 import { CompileCache, compileProject } from './compile';
 import { createCompilePool } from './compile-client';
 import { runThreadTask, stopThreadPool, trimThreadPool } from './thread-client';
+import { setDeployFileRunner } from './hosting/publish';
 import { checkSvelteSource, codeContractNames, codePropsTaken, componentSources, packagesUsed, projectTokenVars } from './codecheck';
 import { designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
@@ -146,6 +151,7 @@ import { readInsertPlace } from './saved-components';
 import { stopPostReads } from './posts-import/process';
 import { sourceSpoolRoot, stopSourceSyncs } from './sources/process';
 import { gitClient, gitRuntime, stopGitWorker } from './git/process';
+import { codeIntelClient, stopCodeIntel } from './code-intel/process';
 import { useVersionsGit } from './project/versions-git';
 import {
   canvasPreviewUrl,
@@ -159,6 +165,8 @@ import { createThumbCapturer } from './thumb-capture';
 import { createReviewShooter } from './review-capture';
 import { createKeptPageCamera } from './kept-page-capture';
 import { createMotionChecker } from './motion-check-window';
+import { createLayoutInspector } from './layout-inspection-window';
+import { measureWhenPublished } from './layout-inspection';
 import { KeptPageStore } from './kept-page-store';
 import { KeptDraftStore } from './kept-drafts';
 import { buildIdentity } from './kept-page-inputs';
@@ -168,16 +176,21 @@ import { readTableFile } from './text-file';
 import { desktopForLaunch, headlessSwitches, launchMode } from './headless-desktop';
 import { setEditorHandOff } from './external-editor';
 import { blockWebviews, hardenEditorSession, withEditorHeaders } from './editor-security';
+import { createDictation, type Dictation } from './dictation/dictation';
+import type { MicrophoneAccess } from '@shared/dictation';
 import { chromePlatformArgs } from '@shared/chrome-platform';
 import { PastedImages } from './pasted-images';
 import { downloadUrlImages } from './url-images';
 import { readChosenTextFiles, TEXT_FILE_FILTERS } from './chat-text-files';
+import { captureChatScreenshot, readCaptureRequest, screenshotDataUrl } from './chat-screenshots';
 import { saveGeneratedFile } from './chat-downloads';
 import { atomicWrite } from './project/fsutil';
 import { endpointDiagnostics } from './project/agent-endpoints';
 import { MAX_ENDPOINT_BYTES } from '@shared/endpoints';
 import { MAX_ENV_NAMES } from '@shared/endpoint-env';
 import { installHostingTestHook } from './hosting/test-hook';
+import { createNetlifyAdapter } from './hosting/netlify';
+import { threadModuleScanner } from './hosting/netlify-build';
 import { sweepSpools } from './sources/spool';
 import { EDITORIAL_SPOOL } from './editorial/intake';
 import { installAiJournal } from './ai-journal';
@@ -277,6 +290,11 @@ function applyWindowAppearance() {
   if (windowChrome(process.platform).titleBar === 'overlay') win.setTitleBarOverlay(titleBarOverlay(windowScheme()));
 }
 const controller = new Controller(() => win);
+// A full site's server code is read for what it loads on the task threads, never on this event loop (#4287).
+controller.hostingProviders = {
+  ...controller.hostingProviders,
+  netlify: createNetlifyAdapter({ scanModule: threadModuleScanner(runThreadTask) })
+};
 /** The editor's Copy, held for the life of the app (#3467). */
 const appClipboard = new AppClipboard();
 /** Images pasted into the AI composer, written as files for the importer while it reads them (#1410). */
@@ -398,6 +416,56 @@ const websiteInspector = createWebsiteInspector({ site: () => controller.session
 const keptCamera = createKeptPageCamera();
 /** Loads a page the AI's changed code component shows, with motion and with reduced motion (#3512), in a hidden window of its own. */
 const motionChecker = createMotionChecker();
+/** The palette the editor's canvas previews (#4279), as the editor last said: the AI's layout checks show pages in it. */
+let canvasScheme: PreviewSchemeChoice = 'system';
+/**
+ * Measures the AI's layout checks of the project's pages (#4279), each in a hidden window of its own, in a frame of the
+ * editor's own empty page as the editor's measuring frames were: the preview's page in the palette the canvas shows, with
+ * reduced motion when the canvas has it, its frames kept to where the canvas's may go.
+ */
+const layoutInspector = createLayoutInspector({
+  state: () => controller.session?.state,
+  preview: () => controller.previewServerUrl(),
+  scheme: (requested) =>
+    measuringScheme(requested, hasDarkPalette(controller.session?.state.tokens), canvasScheme, nativeTheme.shouldUseDarkColors),
+  host: () => new URL('measure.html', editorUrl()).href,
+  reduceMotion: () => !!win && !win.isDestroyed() && !!motionPreviews.get(win.webContents)?.isOn(),
+  guard: (wc) => {
+    wc.on('will-frame-navigate', (e) => {
+      if (e.isMainFrame) return;
+      const preview = controller.previewServerUrl();
+      // A video section's player or a map, which a press of Play or Show map adds to the page, as on the canvas.
+      if (playerFrameAllowed(e.url, e.frame, wc.mainFrame, preview)) return;
+      if (!navigationAllowed(e.url, preview)) e.preventDefault();
+    });
+    // A server-side redirect is a navigation too: the preview cannot bounce a frame to another origin.
+    wc.on('will-redirect', (e) => {
+      if (e.isMainFrame ? !isEditorUrl(e.url) : !navigationAllowed(e.url, controller.previewServerUrl())) e.preventDefault();
+    });
+  },
+  get timing() {
+    return perf.on;
+  },
+  // Each load of a measurement, by the request it is for (scripts/perf: the ai scenario): how long the page waited for
+  // its images, fonts and a frame before it was measured, and the pictures it held then.
+  mark: (name, load, report) => {
+    if (!perf.on) return;
+    const at = { req: load.requestId, attempt: load.attempt };
+    if (name !== 'inspect.done') return perf.mark(name, at);
+    const waited = (report as { settled?: Record<string, unknown> } | null)?.settled;
+    const ms = (k: string) => (typeof waited?.[k] === 'number' ? (waited[k] as number) : null);
+    const held = (report as { pictures?: { pictures?: unknown; pixels?: unknown } } | null)?.pictures;
+    const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    perf.mark(name, {
+      ...at,
+      images: ms('images'),
+      fonts: ms('fonts'),
+      frame: ms('frame'),
+      pictures: n(held?.pictures),
+      pixels: n(held?.pixels)
+    });
+  }
+});
 controller.keepPages({
   store: new KeptPageStore(join(app.getPath('userData'), 'kept-pages')),
   shoot: (server, route, frame, signal, headers) =>
@@ -425,6 +493,9 @@ controller.onSessionClosed = () => {
   reviewShooter.dispose();
   pageChecker.dispose();
   websiteInspector.dispose();
+  layoutInspector.dispose();
+  // The next project's canvas says its own palette as it opens.
+  canvasScheme = 'system';
   toolsChecker.release();
 };
 
@@ -480,13 +551,11 @@ protocol.registerSchemesAsPrivileged([
 // AI
 // ---------------------------------------------------------------------------
 
-const pendingInspections = new Map<string, (report: unknown) => void>();
 /**
  * The longest a page check (or a component preview) waits for the preview to publish the change it is about: past that
  * it is a check that could not run, never one of the page from before the change.
  */
 const PUBLISH_WAIT_MS = 5000;
-const NOT_CAUGHT_UP = 'The preview has not caught up with the latest changes to this page.';
 
 /** The revision the preview serves (null without one), once it has published it; `caughtUp` false when it did not in time. */
 async function publishedPreview(): Promise<{ previewRevision: number | null; caughtUp: boolean }> {
@@ -552,58 +621,29 @@ function controlPreview(settings: PreviewControlSettings, signal?: AbortSignal):
 }
 
 /**
- * Measure a page in the editor's hidden preview frame at `width` CSS px (see the renderer's runInspection). A report
+ * Measure a page for the AI at `width` CSS px, in a hidden window of the main process's own (layoutInspector). A report
  * says which project revision the preview served when the page was loaded for it (`previewRevision`). `targets`: measure
  * only these elements; `focus`: only findings on these elements are listed.
  */
 function inspectLayout(pageId: string, width: number, opts: InspectLayoutOptions = {}): Promise<unknown> {
   const requestId = Math.random().toString(36).slice(2);
-  // One measurement, from the request to its answer (scripts/perf: the ai scenario); the editor marks its load by `req`.
+  // One measurement, from the request to its answer (scripts/perf: the ai scenario); each load of it is marked by `req`.
   const end = perf.on ? perf.span('ai.inspect', { req: requestId, width, revision: controller.session?.revision ?? null }) : null;
-  const answer = new Promise<unknown>((resolve, reject) => {
-    let done = false;
-    const timer = setTimeout(() => {
-      done = true;
-      pendingInspections.delete(requestId);
-      reject(new Error('The preview did not respond in time.'));
-    }, 50000); // The renderer may load the page twice (two 20s attempts plus a pause) before answering.
-    // The deadline covers waiting for a private copy of the project to catch up too.
-    // The page is loaded once the preview has published what it is measured at: at once when nothing was just
-    // written, else as soon as the change's files are in the preview's hands.
-    const revision = controller.session?.revision ?? null;
-    publishedPreview()
-      .then(({ previewRevision, caughtUp }) => {
-        if (done) return;
-        if (!caughtUp) {
-          done = true;
-          clearTimeout(timer);
-          resolve({ error: NOT_CAUGHT_UP });
-          return;
-        }
-        pendingInspections.set(requestId, (r) => {
-          clearTimeout(timer);
-          resolve(
-            r && typeof r === 'object' && !(r as { error?: unknown }).error && previewRevision !== null ? { ...r, previewRevision } : r
-          );
-        });
-        controller.send('inspect:request', {
-          requestId,
-          pageId,
-          width,
-          ...(revision !== null ? { revision } : {}),
-          ...(opts.targets ? { targets: opts.targets } : {}),
-          ...(opts.focus ? { focus: opts.focus } : {}),
-          ...(opts.scheme ? { scheme: opts.scheme } : {})
-        });
-      })
-      .catch((e: unknown) => {
-        // A request that could not be made is answered now, not at the deadline.
-        clearTimeout(timer);
-        pendingInspections.delete(requestId);
-        if (!done) reject(e instanceof Error ? e : new Error(String(e)));
-        done = true;
-      });
-  });
+  // The deadline covers waiting for a window to be free too, and then for a private copy of the project to catch up.
+  const answer = measureWhenPublished(publishedPreview, (signal, admitted) =>
+    layoutInspector.inspect(
+      {
+        requestId,
+        pageId,
+        width,
+        ...(opts.targets ? { targets: opts.targets } : {}),
+        ...(opts.focus ? { focus: opts.focus } : {}),
+        ...(opts.scheme ? { scheme: opts.scheme } : {})
+      },
+      signal,
+      admitted
+    )
+  );
   if (end)
     answer.then(
       (r) => end({ ok: !!r && typeof r === 'object' && !(r as { error?: unknown }).error }),
@@ -938,6 +978,10 @@ const compileCacheFor = (session: object): CompileCache => {
   return cache;
 };
 
+// The code workspace's code intelligence (#4627): a TypeScript language service in a utility process, started with the
+// first question.
+controller.codeIntelClient = codeIntelClient;
+
 /**
  * The code workspace's Svelte check compiles in the same workers (#1483), from the same cache as the AI's checks: a file
  * whose source has not changed since it was last compiled is not compiled again, so the check takes the workers only
@@ -1174,6 +1218,8 @@ function importChoices(v: unknown): ImportChoices | undefined {
 controller.onSessionClosing = () => {
   // A picture's description is the project's: none is waited for, or kept, once it closes.
   imageDescriber.stopAll();
+  // A run's layout check under way ends now, so the run can: the project it measures is going.
+  layoutInspector.dispose();
   return orchestrator.close();
 };
 
@@ -1200,6 +1246,54 @@ function postImportChoices(v: unknown): PostImportChoices {
     ...(m ? { menus: { ...(header !== undefined ? { header } : {}), ...(footer !== undefined ? { footer } : {}) } } : {})
   };
 }
+
+/** What the system says about this app using the microphone: macOS and Windows keep an answer, Linux none. */
+function microphoneAccess(): MicrophoneAccess {
+  if (process.platform !== 'darwin' && process.platform !== 'win32') return 'unknown';
+  try {
+    return systemPreferences.getMediaAccessStatus('microphone') as MicrophoneAccess;
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * On-device dictation (#4535), made when first asked for: its models in the app's data folder, downloaded through
+ * Chromium's network stack (the system's proxy settings), and its engine in a utility process that gets nothing of
+ * the app's environment but what a process needs to start. An automated launch never asks the system about the
+ * microphone: a question would show a prompt.
+ */
+let dictationService: Dictation | null = null;
+function dictation(): Dictation {
+  return (dictationService ??= createDictation({
+    root: join(app.getPath('userData'), 'dictation-models'),
+    fetch: (url, init) => net.fetch(url, { headers: init.headers, signal: init.signal }),
+    spawn: () => {
+      const env: Record<string, string> = {};
+      for (const k of ['PATH', 'SystemRoot', 'TEMP', 'TMP', 'TMPDIR']) if (process.env[k]) env[k] = process.env[k]!;
+      return utilityProcess.fork(join(dirname(fileURLToPath(import.meta.url)), 'dictation-worker.js'), [], {
+        serviceName: 'SiteOrigin dictation',
+        env
+      });
+    },
+    // Whisper decodes on up to four cores, leaving one for the editor.
+    threads: Math.max(1, Math.min(4, availableParallelism() - 1)),
+    settings: async () => (await loadSettings()).settings.dictation,
+    microphone: {
+      status: microphoneAccess,
+      ask: async () => process.platform === 'darwin' && !automated && systemPreferences.askForMediaAccess('microphone')
+    },
+    reveal: (path) => void mkdir(path, { recursive: true }).then(() => shell.openPath(path)),
+    send: (channel, change) => controller.send(channel, change),
+    sendEvent: (event) => controller.send('dictation:event', event)
+  }));
+}
+
+/** The system's microphone privacy settings, where the app's access is allowed again (macOS and Windows). */
+const MICROPHONE_SETTINGS: Partial<Record<NodeJS.Platform, string>> = {
+  darwin: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone',
+  win32: 'ms-settings:privacy-microphone'
+};
 
 function isEditorUrl(url: string): boolean {
   try {
@@ -1248,7 +1342,7 @@ function handle(channel: string, fn: (...args: never[]) => unknown, { anytime = 
 }
 
 /** The requests made so often that tracing each would crowd out the steps around them. */
-const QUIET_IPC = new Set(['live:presence', 'remote:presence', 'menu:popup']);
+const QUIET_IPC = new Set(['live:presence', 'remote:presence', 'live:cursor', 'remote:cursor', 'menu:popup']);
 let ipcAsked = 0;
 
 /** The window's pages and frames in the trace: their loads, failures, console output and crashes. */
@@ -1366,6 +1460,19 @@ function registerIpc() {
   // Asked by Settings only while it shows Git snapshots: the first ask starts the Git worker and looks for the computer's Git.
   handle('app:gitRuntime', () => gitRuntime());
   handle('app:credentialProtection', () => credentialProtection(app.getPath('userData')));
+  // On-device dictation (#4535), from Settings › Dictation and, later, the chat's microphone.
+  handle('dictation:status', () => dictation().status());
+  handle('dictation:download', (tier: unknown) => dictation().download(tier));
+  handle('dictation:pause', (tier: unknown) => dictation().pause(tier));
+  handle('dictation:remove', (tier: unknown) => dictation().remove(tier));
+  handle('dictation:revealFolder', () => dictation().revealFolder());
+  handle('dictation:openMicrophoneSettings', async () => {
+    const link = MICROPHONE_SETTINGS[process.platform];
+    if (link) await shell.openExternal(link);
+  });
+  handle('dictation:check', () => dictation().check());
+  handle('dictation:start', () => dictation().start());
+  handle('dictation:stop', (session: unknown, mode: unknown) => dictation().stop(session, mode));
   handle('app:setCredentialProtection', async (on: unknown) => {
     const dir = app.getPath('userData');
     if (typeof on !== 'boolean') return credentialProtection(dir);
@@ -1480,6 +1587,7 @@ function registerIpc() {
     return pinRecent(dir, pinned);
   });
   handle('projects:create', (opts) => controller.create(opts));
+  handle('projects:checkCreateDestination', (name, parentDir, source) => controller.checkCreateDestination(name, parentDir, source));
   handle('projects:cancelCreate', () => controller.cancelCreate());
   handle('projects:websiteTools', () => controller.websiteTools());
   // The missing recent entry a chosen project may take over (#217): a folder path, or nothing.
@@ -1494,6 +1602,7 @@ function registerIpc() {
   });
   // Start from a WordPress site on Welcome (#3698): a file chosen for a new project to start from.
   handle('projects:chooseWordPress', () => controller.chooseWordPress());
+  handle('projects:chooseWebsiteFolder', () => controller.chooseWebsiteFolder());
   // The picture kept of a project's first page, decoded while it opens (#1766): asked for with the click on its card.
   handle('projects:keptPicture', (dir: unknown) => controller.keptPicture(dir));
   // The same picture on the newest project's card on Welcome, read as it is: asked for once the list is up.
@@ -1537,6 +1646,7 @@ function registerIpc() {
   handle('live:setGuestNotes', (run: unknown, allowed: unknown) => controller.live.setGuestNotes(run, allowed));
   handle('live:extend', (run: unknown, expiresAt: unknown) => controller.live.extend(run, expiresAt));
   handle('live:presence', (run: unknown, presence: unknown) => controller.live.setPresence(run, presence));
+  handle('live:cursor', (run: unknown, cursor: unknown) => controller.live.setCursor(run, cursor));
   handle('live:setAi', (run: unknown, guestId: unknown, grant: unknown) => controller.live.setAi(run, guestId, grant));
   handle('live:state', () => controller.live.state);
   // This app as a guest in another computer's live session (#766). Joining needs no project open here; each call
@@ -1554,6 +1664,7 @@ function registerIpc() {
   handle('remote:snapshot', (joinId: unknown, fresh?: unknown) => controller.remote.snapshot(joinId, fresh === true));
   handle('remote:apply', (joinId: unknown, batch: unknown) => controller.remote.apply(joinId, batch));
   handle('remote:presence', (joinId: unknown, presence: unknown) => controller.remote.presence(joinId, presence));
+  handle('remote:cursor', (joinId: unknown, cursor: unknown) => controller.remote.cursor(joinId, cursor));
   handle('remote:ai', (joinId: unknown) => controller.remote.ai(joinId));
   // A guest's own AI features off (#3385) send nothing to the host's AI either.
   // One turned off while the host was taking it is stopped as soon as the host names it (LiveGuestManager.stopOwnAi).
@@ -1977,6 +2088,18 @@ function registerIpc() {
       opening: o.opening
     });
   });
+  handle('project:convertImage', (assetId: unknown, opts: unknown) => {
+    const o = (opts ?? {}) as { target?: unknown; expected?: { file?: unknown; hash?: unknown } | null; opening?: unknown };
+    const e = o.expected && typeof o.expected === 'object' ? o.expected : null;
+    return typeof assetId === 'string' &&
+      typeof o.opening === 'string' &&
+      isConvertMime(o.target) &&
+      e &&
+      typeof e.file === 'string' &&
+      typeof e.hash === 'string'
+      ? controller.convertImage(assetId, { target: o.target, expected: { file: e.file, hash: e.hash }, opening: o.opening })
+      : { ok: false };
+  });
   handle('project:locateEditSource', (assetId: unknown, expected: unknown) => {
     const e = (expected ?? {}) as { file?: unknown; hash?: unknown };
     return typeof assetId === 'string' && typeof e.file === 'string' && typeof e.hash === 'string'
@@ -2008,6 +2131,18 @@ function registerIpc() {
   handle('project:endpointEnvironment', (opening: unknown) => controller.endpointEnvironment(opening));
   handle('project:changeEndpointVariable', (change: unknown, opening: unknown) => controller.changeEndpointVariable(change, opening));
   handle('project:reloadEndpointEnvironment', (opening: unknown) => controller.reloadEndpointEnvironment(opening));
+  // External media hosts (#4643): every argument is checked in the controller, and no secret is ever sent back.
+  handle('project:mediaHosts', (opening: unknown) => controller.mediaHosts(opening));
+  handle('project:mediaHostDiscover', (request: unknown, opening: unknown) => controller.mediaHostDiscover(request, opening));
+  handle('project:mediaHostCancel', (kind: unknown) => controller.mediaHostCancel(kind));
+  handle('project:mediaHostSave', (request: unknown, opening: unknown) => controller.mediaHostSave(request, opening));
+  handle('project:mediaHostRemove', (request: unknown, opening: unknown) => controller.mediaHostRemove(request, opening));
+  handle('project:mediaHostList', (request: unknown, opening: unknown) => controller.mediaHostList(request, opening));
+  handle('project:mediaHostCreateFolder', (request: unknown, opening: unknown) => controller.mediaHostCreateFolder(request, opening));
+  handle('project:mediaHostUpload', (request: unknown, opening: unknown) => controller.mediaHostUpload(request, opening));
+  handle('project:mediaHostReplace', (request: unknown, opening: unknown) => controller.mediaHostReplace(request, opening));
+  handle('project:mediaHostRename', (request: unknown, opening: unknown) => controller.mediaHostRename(request, opening));
+  handle('project:mediaHostDelete', (request: unknown, opening: unknown) => controller.mediaHostDelete(request, opening));
   // Site settings > Shopify (#3218): every argument is checked in the controller, which tests a store in this process.
   handle('project:shopifyStatus', (opening: unknown) => controller.shopifyStatus(opening));
   handle('project:shopifyTest', (request: unknown, opening: unknown) => controller.shopifyTest(request, opening));
@@ -2039,6 +2174,11 @@ function registerIpc() {
   handle('project:reviewVersion', (id: unknown, key: unknown) =>
     typeof id === 'string' && typeof key === 'string'
       ? controller.reviewVersion(id, key)
+      : { ok: false, message: 'That saved version is no longer there.' }
+  );
+  handle('project:prepareSavedVersionPage', (id: unknown, pageId: unknown, key: unknown) =>
+    typeof id === 'string' && (pageId === null || typeof pageId === 'string') && typeof key === 'string'
+      ? controller.prepareSavedVersionPage(id, pageId, key)
       : { ok: false, message: 'That saved version is no longer there.' }
   );
   const paths = (v: unknown): v is string[] => Array.isArray(v) && v.every((f) => typeof f === 'string');
@@ -2245,6 +2385,14 @@ function registerIpc() {
   handle('project:repairDependencies', () => controller.repairDependencies());
   handle('project:packages', () => controller.projectPackages());
   handle('project:changePackage', (change: unknown, opening: unknown) => controller.changeProjectPackage(change, opening));
+  handle('project:setPackageRegistryConsent', (opening: unknown, allowed: unknown) =>
+    controller.setPackageRegistryConsent(opening, allowed)
+  );
+  handle('project:searchPackages', (opening: unknown, query: unknown) => controller.searchPackages(opening, query));
+  handle('project:packageDetails', (opening: unknown, name: unknown, version: unknown) =>
+    controller.packageDetails(opening, name, version)
+  );
+  handle('project:cancelPackageLookups', (opening: unknown) => controller.cancelPackageLookups(opening));
   handle('project:readSource', (id: unknown) => controller.readSource(id));
   handle('project:codeFiles', (opening: string) => controller.codeFiles(opening));
   handle('project:readCodeFile', (opening: string, path: string) => controller.readCodeFile(opening, path));
@@ -2263,6 +2411,7 @@ function registerIpc() {
   handle('project:stopCheck', (opening: string, runId: string) => controller.stopProjectCheck(opening, runId));
   handle('project:checks', (opening: string) => controller.projectChecks(opening));
   handle('project:previewLog', (opening: string, since: number) => controller.previewLog(opening, since));
+  handle('project:codeIntel', (opening: unknown, query: unknown) => controller.codeIntel(opening, query));
   handle('project:generatedSource', (kind: unknown, id: unknown) => controller.generatedSource(kind, id));
   handle('project:restoreGenerated', (p: unknown) => controller.restoreGenerated(p));
   handle('project:resolveConflict', (p: string, choice: ConflictChoice, opts?: { expect?: unknown; opening?: unknown }) =>
@@ -2596,6 +2745,38 @@ function registerIpc() {
     });
     return r.canceled || !r.filePaths.length ? null : readChosenTextFiles(r.filePaths);
   });
+  // A region of the editor window for an AI message (#4538), taken as the window shows it and kept in the project's
+  // private chat folder; only in the opening it was asked from, and never in a project open read-only.
+  handle('ai:captureScreenshot', async (raw: unknown, key?: unknown) => {
+    const session = controller.session;
+    if (typeof key !== 'string' || key !== controller.openingKey || !session || !win)
+      return { ok: false, message: 'The project changed, so the screenshot was not taken.' };
+    if (session.readOnly) return { ok: false, message: session.readOnly.reason };
+    const request = readCaptureRequest(raw);
+    if (!request) return { ok: false, message: 'The screenshot couldn’t be taken. Try again.' };
+    const contents = win.webContents;
+    const [width, height] = win.getContentSize();
+    return captureChatScreenshot(
+      {
+        zoomFactor: contents.getZoomFactor(),
+        size: { width, height },
+        capture: (rect) => contents.capturePage(rect, { stayHidden: true })
+      },
+      request,
+      (...parts) => session.local(...parts),
+      {
+        still: () => controller.openingKey === key && controller.session === session && !session.readOnly && !contents.isDestroyed(),
+        own: (fn) => session.whileOwner(fn)
+      }
+    );
+  });
+  // A screenshot's picture for its chip and preview, in the opening it was asked from. Reading changes nothing, so a
+  // project open read-only shows its conversations' screenshots too.
+  handle('ai:screenshot', async (raw: unknown, key?: unknown) => {
+    const session = controller.session;
+    if (typeof key !== 'string' || key !== controller.openingKey || !session) return null;
+    return screenshotDataUrl((...parts) => session.local(...parts), raw);
+  });
   // A copy of a file a turn made (#1926), found by its conversation and ID, saved where the author chooses; only in the
   // opening it was asked from. Saving reads the project, so a read-only view can save one too.
   handle('ai:saveGeneratedFile', async (conversationId: unknown, fileId: unknown, key?: unknown) => {
@@ -2804,10 +2985,22 @@ function registerIpc() {
     dialogWindow = open ? win : null;
     updateProjectMenu();
   });
-  ipcMain.on('inspect:result', (event, requestId: string, report: unknown) => {
-    if (event.sender !== win?.webContents || event.senderFrame !== win.webContents.mainFrame) return;
-    pendingInspections.get(requestId)?.(report);
-    pendingInspections.delete(requestId);
+  // A dictation's audio, sent rather than asked, many times a second: dropped unless the editor's own page sent it.
+  ipcMain.on('dictation:audio', (event, session: unknown, samples: unknown) => {
+    if (event.sender !== win?.webContents || event.senderFrame !== win.webContents.mainFrame || !isEditorUrl(event.senderFrame.url)) return;
+    dictationService?.audio(session, samples);
+  });
+  // The palette the canvas previews (#4279): the AI's layout checks show the page in it too.
+  ipcMain.on('preview:scheme', (event, scheme: unknown) => {
+    if (
+      !win ||
+      event.sender !== win.webContents ||
+      !event.senderFrame ||
+      event.senderFrame !== win.webContents.mainFrame ||
+      !isEditorUrl(event.senderFrame.url)
+    )
+      return;
+    if (scheme === 'system' || scheme === 'light' || scheme === 'dark') canvasScheme = scheme;
   });
   ipcMain.on('preview-control:result', (event, requestId: unknown, result: unknown) => {
     if (event.sender !== win?.webContents || event.senderFrame !== win.webContents.mainFrame || typeof requestId !== 'string') return;
@@ -3048,6 +3241,8 @@ async function createWindow() {
     void controller.stopProjectChecks();
     controller.cancelSiteExports();
     controller.dropBackupPasswords();
+    // A dictation it started ends, and the microphone is no longer granted (#4535).
+    dictationService?.release();
     if (!self.webContents.isDestroyed()) self.webContents.setIgnoreMenuShortcuts(false);
     desktop?.windows.gone(selfId, { closed: false });
     committed = false;
@@ -3094,12 +3289,15 @@ async function createWindow() {
   self.on('unresponsive', () => leaveGate.editorUnresponsive());
   self.on('responsive', () => leaveGate.editorResponsive());
   self.webContents.on('did-start-navigation', (details) => {
-    if (details.isMainFrame && !details.isSameDocument) leaveGate.editorReplaced();
+    if (!details.isMainFrame || details.isSameDocument) return;
+    leaveGate.editorReplaced();
   });
   // A new page has replaced the editor (it committed): only it may say it is ready for menu commands from here on.
   // A navigation the editor refuses never commits, so it leaves the editor ready.
   // A project ZIP file being opened for the replaced editor is called off too: its trust prompt has no one to answer it.
   self.webContents.on('did-navigate', () => {
+    // The replaced page took its dictation with it: the new one is never granted the microphone it held (#4535).
+    dictationService?.release();
     // A new page is the editor again, however it was loaded: an answer to an earlier crash's question does nothing.
     recovery.settle();
     menuCommands.unready(self);
@@ -3117,6 +3315,8 @@ async function createWindow() {
   });
   self.on('closed', () => {
     recovery.settle();
+    // A dictation the closed editor started ends with it (#4535).
+    dictationService?.release();
     // Nobody is left to release the images it pasted or was downloading.
     pastedImages.releaseAll();
     if (win === self) win = null;
@@ -3136,6 +3336,11 @@ async function createWindow() {
     reviewShooter.dispose();
     pageChecker.dispose();
     websiteInspector.dispose();
+    // The AI's layout checks belong to the project, which stays open without a window on macOS; elsewhere the app is
+    // about to quit, and no window of theirs may keep it running.
+    if (process.platform !== 'darwin') layoutInspector.dispose();
+    // A window opened again says its own palette.
+    if (win === null) canvasScheme = 'system';
     menuCommands.closed(self);
     clearViewState(self);
     leaveGate.editorGone();
@@ -3702,7 +3907,8 @@ app.whenReady().then(async () => {
   });
   // Deny every permission request and check (camera, notifications, etc.) but the few the editor needs (its clipboard
   // writes, and reaching the preview server on this computer), and every download.
-  hardenEditorSession(electronSession.defaultSession, isEditorUrl);
+  // The microphone only while a dictation holds it (#4535).
+  hardenEditorSession(electronSession.defaultSession, isEditorUrl, () => dictationService?.capturing() ?? false);
   // The website's icons are drawn in the media worker, from before any project opens.
   // Named by this build on this system: icons it drew for a project are taken as they are when that project is opened
   // again. The record of them is the app's own, in its profile.
@@ -3710,6 +3916,9 @@ app.whenReady().then(async () => {
     id: `${app.getVersion()} ${BUILD.commit ?? 'unbundled'} ${BUILD.builtAt ?? ''} ${process.platform} ${release()}`,
     records: join(app.getPath('userData'), 'site-icons')
   });
+  // A website handed to a host has each of its files hashed and searched for the user's secrets on the task threads,
+  // never on this process (#4285).
+  setDeployFileRunner((run) => runThreadTask<typeof import('./thread-tasks/deploy-file').default>('deploy-file', run));
   // What a new project's website tools need is worked out in a process of its own, never on this one (#961).
   setToolsCheck((req, signal) => toolsChecker.check(req, signal));
   // Every project's website tools are kept in one store in the app's data folder, each install shared by the projects
@@ -3749,8 +3958,9 @@ app.whenReady().then(async () => {
   // With Appearance on System, the window's backing color follows this computer's setting (the editor follows it itself).
   nativeTheme.on('updated', () => applyWindowAppearance());
   // Registered before the first window loads: a first load that fails must not leave macOS without a way to open one.
+  // Only the editor counts: the hidden windows of the AI's checks are never one to show.
   app.on('activate', () => {
-    if (!BrowserWindow.getAllWindows().length) void createWindow();
+    if (!win || win.isDestroyed()) void createWindow();
   });
   await createWindow();
 });
@@ -3761,6 +3971,7 @@ app.on('window-all-closed', () => {
 
 // The media worker would be ended with the app anyway; stopping it first settles any import still waiting on it.
 app.on('will-quit', () => {
+  layoutInspector.dispose();
   perf.stop();
   updates?.dispose();
   // A sign-in through the browser still waiting for it leaves nothing listening on loopback.
@@ -3773,8 +3984,11 @@ app.on('will-quit', () => {
   stopThreadPool();
   stopPhotoDecoders();
   stopPostReads();
+  // A model download keeps what it has, for Resume next time; the dictation engine ends.
+  void dictationService?.dispose();
   stopSourceSyncs();
   stopGitWorker();
+  stopCodeIntel();
   stopToolsChecks();
   // A new project's native modules still loading would outlive the app.
   stopWarmers();

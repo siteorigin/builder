@@ -192,6 +192,19 @@ describe('the reference', () => {
     expect(rows('win32', 'Mod+Shift+L').get('Hide AI, from inside it')).toBe('Ctrl+Shift+L');
   });
 
+  it('lists the canvas’s own keys, which reach and move the selection (#4151)', () => {
+    for (const platform of ['darwin', 'win32', 'linux']) {
+      // In a group of their own, as the canvas takes them only while editing.
+      const group = shortcutReference(platform, 'Mod+J').find((g) => g.title === 'The canvas, while editing');
+      expect(group?.rows.map((r) => [r.action, r.keys.join(' or ')])).toEqual([
+        ['Go to the selection’s toolbar', 'Tab'],
+        ['Select the next or previous section or element', '↓ or ↑'],
+        ['Select the first thing inside the selection', '→'],
+        ['Select what holds the selection', '←']
+      ]);
+    }
+  });
+
   it('lists each action once in a group, with keys', () => {
     for (const g of shortcutReference('darwin', 'Mod+J')) {
       expect(new Set(g.rows.map((r) => r.action)).size, g.title).toBe(g.rows.length);

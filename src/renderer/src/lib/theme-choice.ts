@@ -37,13 +37,13 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 export function themeMeta(theme: Pick<ThemePack, 'siteKits' | 'styleVariations'>): string {
   const kits = theme.siteKits?.length ?? 0;
   const styles = theme.styleVariations?.length ?? 0;
-  // Each fact kept whole, so a narrow card breaks the line only between them.
+  // Each fact kept whole, so a narrow card breaks the line only after a comma.
   return [
     kits ? count(kits, 'site kit', 'site kits') : 'Blank site only',
-    styles ? count(styles, 'style', 'styles') : 'No style variations'
+    styles ? count(styles, 'style', 'styles') : 'no style variations'
   ]
     .map((f) => f.replace(/ /g, '\u00a0'))
-    .join(' · ');
+    .join(', ');
 }
 
 /** What comes later for the chosen theme: its style variations only when it has some, and Redesign either way. */

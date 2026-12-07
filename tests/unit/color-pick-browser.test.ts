@@ -29,7 +29,7 @@ const ENTRY = [
   "  window.undo = () => projectHistory('undo');",
   // An edit made in another field, which answers its own refusals.
   "  window.otherEdit = () => claimRefusals((e) => (window.claimed.push(e.message), true), () => applyOps([{ type: 'token.set', tokenId: 'color.text', value: '#111111' }], 'Change Text'));",
-  "  return open ? h(ColorPick, { value, label: 'Brand color', onPreview: (v) => window.previews.push(v), onPick: (v) => applyOps([{ type: 'token.set', tokenId: 'color.brand', value: v }], 'Change Brand', 'token:color.brand:picker') }) : null;",
+  "  return open ? h(ColorPick, { value, label: 'Brand color', onPreview: (v) => (window.previews.push(v), window.handing ? { handOver: (saved) => (window.handed.push(v), void Promise.resolve(saved).then((r) => window.answered.push(v + (r ? ' saved' : ' refused')))), cancel: () => window.handed.push('cancel ' + v) } : window.previews.length), onPick: (v) => applyOps([{ type: 'token.set', tokenId: 'color.brand', value: v }], 'Change Brand', 'token:color.brand:picker') }) : null;",
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));"
 ].join('\n');
@@ -42,6 +42,10 @@ const BRIDGE = `
   window.previews = [];
   /** The refusals the other field answered itself. */
   window.claimed = [];
+  /** With \`handing\` set, each step's preview is a shown colour: the steps whose save it was handed, and their answers. */
+  window.handing = false;
+  window.handed = [];
+  window.answered = [];
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
@@ -156,6 +160,18 @@ describe.skipIf(!browserInstalled)('a drag in the colour picker saves one step a
     await page.evaluate('window.land()');
     await expect.poll(() => field().inputValue()).toBe('#e76f51');
     expect(await calls()).toEqual(['#0000ff', '#e76f51']);
+  });
+
+  it('hands each step shown its own save, never a dropped step’s, and only a preview that is a shown colour', async () => {
+    // Without \`handing\`, a preview that returns something else (a number) is not taken for a shown colour.
+    await page.evaluate('window.handing = true');
+    await drag('#0000ff', '#336699', '#2a9d8f');
+    // The first step's save went at once; the middle step was dropped for the last, which waits.
+    expect(await page.evaluate('window.handed')).toEqual(['#0000ff']);
+    await page.evaluate('window.land()');
+    await expect.poll(() => page.evaluate('window.handed')).toEqual(['#0000ff', '#2a9d8f']);
+    await page.evaluate(`window.refuse(0, 'The color was refused.')`);
+    await expect.poll(() => page.evaluate('window.answered')).toEqual(['#0000ff saved', '#2a9d8f refused']);
   });
 
   it('saves the last step once the save before it is answered, though the picker closed mid-drag', async () => {

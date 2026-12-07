@@ -7,7 +7,16 @@ import { cleanTitle, matchConversation, TITLE_MAX, type ConversationMatch } from
 import { api, confirmDialog, errorText, getState, setState, toast, useStore } from '../store';
 import { Modal, Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
-import { draftFor, imagesFor, textFilesFor, withDraft, withImages, withTextFiles } from '../lib/chatDrafts';
+import {
+  draftFor,
+  imagesFor,
+  screenshotsFor,
+  textFilesFor,
+  withDraft,
+  withImages,
+  withScreenshots,
+  withTextFiles
+} from '../lib/chatDrafts';
 import { queuedFor, withQueued } from '../lib/chatQueue';
 import { retargetDrops } from '../lib/chat-drop';
 import { activityPhrase, cutFromRequest, matchExcerpt, runLabel } from '../lib/conversations';
@@ -247,6 +256,7 @@ export function ConversationsModal({
       !!draftFor(s.chatDrafts, c.id).trim() ||
       imagesFor(s.chatImages, c.id).length > 0 ||
       textFilesFor(s.chatTextFiles, c.id).length > 0 ||
+      screenshotsFor(s.chatScreenshots, c.id).length > 0 ||
       !!queuedFor(s.chatQueue, c.id);
     const first = c.prompts[0];
     const yes = await confirmDialog({
@@ -295,6 +305,7 @@ export function ConversationsModal({
       chatDrafts: withDraft(now.chatDrafts, c.id, ''),
       chatImages: withImages(now.chatImages, c.id, []),
       chatTextFiles: withTextFiles(now.chatTextFiles, c.id, []),
+      chatScreenshots: withScreenshots(now.chatScreenshots, c.id, []),
       chatCopiedComponent: withAttachedCopy(now.chatCopiedComponent, c.id, null),
       chatQueue: withQueued(now.chatQueue, c.id, null),
       ...(now.conversation?.id === c.id ? { conversation: r.active } : {})
@@ -546,7 +557,7 @@ export function ConversationsModal({
                                 </span>
                               )}
                               <span>
-                                {plural(c.prompts.length, 'request', 'requests')} · Last active{' '}
+                                {plural(c.prompts.length, 'request', 'requests')}, last active{' '}
                                 <Tooltip label={fullWhen(c.updatedAt)}>
                                   <time dateTime={c.updatedAt}>{clock(c.updatedAt)}</time>
                                 </Tooltip>

@@ -411,6 +411,67 @@ describe.runIf(BROWSER)('the stylesheet in a browser', () => {
     }
   });
 
+  it('keeps a secondary button’s own border at rest, hovered and pressed, over the theme’s hover border (#4175)', async () => {
+    let s = withBoxes();
+    (home(s).nodes.n_link as LinkNode).appearance = 'secondary';
+    home(s).nodes.n_plain = { ...(home(s).nodes.n_link as LinkNode), id: 'n_plain' };
+    home(s).rootIds.push('n_plain');
+    s = set(s, 'base', undefined, 'border', '3px solid #112233', 'n_link');
+    s = set(s, 'phone', undefined, 'border', '3px solid #223344', 'n_link');
+    s = set(s, 'base', 'hover', 'border', '3px solid #445566', 'n_link');
+    s = set(s, 'base', 'active', 'border', '3px solid #778899', 'n_link');
+    // The theme's sheet, then the site's, as the page loads them.
+    const sheets = (st: ProjectState) => {
+      const files = [...generateProject(st).entries()];
+      const one = (name: string) => files.find(([path]) => path.endsWith(`/${name}.css`))![1];
+      return `${one('theme')}\n${one('site')}`;
+    };
+    const css = sheets(s);
+    expect(css).toContain(':is(a, button).so-btn--secondary:hover');
+    const link = (id: string) =>
+      `<a href="#x" class="so-btn so-btn--secondary ${pageNodeClass(id)}" style="transition:none">Talk to us</a>`;
+    const borders = async (width: number, id: string, sheet = css) => {
+      const tab = await browser!.newPage({ viewport: { width, height: 600 } });
+      try {
+        await tab.setContent(
+          `<!doctype html><html><head><style>${sheet}</style></head><body><p>${link('n_link')}</p><p>${link('n_plain')}</p></body></html>`
+        );
+        const sel = `.${pageNodeClass(id)}`;
+        const read = () => tab.evaluate(`getComputedStyle(document.querySelector('${sel}')).borderTopColor`) as Promise<string>;
+        const resting = await read();
+        await tab.hover(sel);
+        const hovered = await read();
+        await tab.mouse.down();
+        const pressed = await read();
+        await tab.mouse.up();
+        return { resting, hovered, pressed };
+      } finally {
+        await tab.close();
+      }
+    };
+    expect(await borders(1200, 'n_link')).toEqual({
+      resting: 'rgb(17, 34, 51)',
+      hovered: 'rgb(68, 85, 102)',
+      pressed: 'rgb(119, 136, 153)'
+    });
+    expect(await borders(500, 'n_link')).toEqual({
+      resting: 'rgb(34, 51, 68)',
+      hovered: 'rgb(68, 85, 102)',
+      pressed: 'rgb(119, 136, 153)'
+    });
+    // Without a hover or pressed border of its own, its resting one stays.
+    s = set(s, 'base', 'hover', 'border', null, 'n_link');
+    s = set(s, 'base', 'active', 'border', null, 'n_link');
+    expect(await borders(1200, 'n_link', sheets(s))).toEqual({
+      resting: 'rgb(17, 34, 51)',
+      hovered: 'rgb(17, 34, 51)',
+      pressed: 'rgb(17, 34, 51)'
+    });
+    // A button with no border of its own still takes the theme's hover edge.
+    const plain = await borders(1200, 'n_plain');
+    expect(plain.hovered).not.toBe(plain.resting);
+  });
+
   it('shows the hover over a size’s own resting value, and a size’s own hover over the one for all sizes', async () => {
     const css = generateSiteCss(styledBox());
     expect(await backgrounds(css, 1200)).toEqual({ resting: 'rgb(238, 238, 238)', hovered: 'rgb(0, 0, 255)' });

@@ -224,10 +224,12 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       // By class: the open menu hides the rest of the page from role queries.
       expect(await page.locator('.pages-head-options').getAttribute('aria-expanded')).toBe('true');
       expect(await item(page).textContent()).toContain('Import…');
-      expect(await item(page).textContent()).toContain('A WordPress export’s pages come in as pages of the site, and its posts into Posts');
+      expect(await item(page).textContent()).toContain(
+        'A WordPress export’s pages, or a website folder’s, come in as pages of the site; an export’s posts go into Posts'
+      );
       await item(page).click();
       await importDialog(page).waitFor();
-      expect(await importDialog(page).getByText('Into the site’s pages, with any posts into Posts').count()).toBe(1);
+      expect(await importDialog(page).getByText('goes into the site’s pages, and any posts into Posts').count()).toBe(1);
       // Nothing is read until a file or folder is chosen or dropped.
       expect(await reads(page)).toEqual([]);
       await chooseFile(page).click();
@@ -240,11 +242,11 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       async (page) => {
         await options(page).click();
         expect(await item(page).textContent()).toContain(
-          'A WordPress export’s pages come in as pages of the site, and its posts into Journal'
+          'A WordPress export’s pages, or a website folder’s, come in as pages of the site; an export’s posts go into Journal'
         );
         await item(page).click();
         await importDialog(page).waitFor();
-        expect(await importDialog(page).getByText('Into the site’s pages, with any posts into Journal').count()).toBe(1);
+        expect(await importDialog(page).getByText('goes into the site’s pages, and any posts into Journal').count()).toBe(1);
         const formats = await importDialog(page).locator('.import-dialog-formats').textContent();
         expect(formats).toContain('Its pages come in as pages of the site.');
         expect(formats).not.toContain('left out');
@@ -287,7 +289,10 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       await page.keyboard.press('Enter');
       await importDialog(page).waitFor();
       expect(await page.getByRole('menu').count()).toBe(0);
-      // Focus in the dialog, on its first chooser; Escape closes it and gives focus back to the options button.
+      // Focus in the dialog, on where what is imported goes, read before anything a stray Enter could open; Tab reaches
+      // its first chooser. Escape closes it and gives focus back to the options button.
+      await expect.poll(() => page.evaluate<string>(`document.activeElement?.className ?? ''`)).toContain('import-dialog-where');
+      await page.keyboard.press('Tab');
       await expect.poll(() => page.evaluate<string>(`document.activeElement?.textContent ?? ''`)).toContain('Choose a file…');
       await page.keyboard.press('Escape');
       await expect.poll(() => importDialog(page).count()).toBe(0);

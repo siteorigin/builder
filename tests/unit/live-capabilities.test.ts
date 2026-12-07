@@ -102,7 +102,8 @@ const REFUSED_OPERATIONS = [
   'asset.remove',
   'asset.replace',
   'asset.relink',
-  'asset.edit'
+  'asset.edit',
+  'asset.convert'
 ];
 
 /** Host-only BuilderApi methods: projects, dialogs, export, settings and credentials, AI, source, versions, conflicts and history. */
@@ -127,6 +128,8 @@ const HOST_ONLY_METHODS = [
   'project.deleteReviewEdition',
   'project.exportComponent',
   'project.importComponent',
+  // A library image converted in place (#4635) is the host's to make, as a crop is.
+  'project.convertImage',
   // Site settings > Shopify (#3218): the store, its endpoints and private token, and a demo's delivery are the host's.
   'project.shopifyStatus',
   'project.shopifyTest',
@@ -140,6 +143,18 @@ const HOST_ONLY_METHODS = [
   'project.stopShopifyCatalogue',
   'project.shopifyCatalogueCount',
   'project.shopifyRemap',
+  // External media hosts (#4643): connections and their keys are the host's own, kept in the host's app data.
+  'project.mediaHosts',
+  'project.mediaHostDiscover',
+  'project.mediaHostCancel',
+  'project.mediaHostSave',
+  'project.mediaHostRemove',
+  'project.mediaHostList',
+  'project.mediaHostCreateFolder',
+  'project.mediaHostUpload',
+  'project.mediaHostReplace',
+  'project.mediaHostRename',
+  'project.mediaHostDelete',
   'project.renameSavedComponent',
   'project.exportSavedComponent',
   'project.importAssets',

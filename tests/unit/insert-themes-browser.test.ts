@@ -184,7 +184,7 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
       .toEqual(
         expect.arrayContaining([
           expect.stringContaining('Heroes & intros from Aurora'),
-          expect.stringContaining('Heroes & intros · Foundation')
+          expect.stringContaining('Heroes & intros from Foundation')
         ])
       );
     // The theme choice gives way to search, which reaches every theme.

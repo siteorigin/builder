@@ -233,7 +233,7 @@ try {
     }
     return said(texts);
   };
-  await eventually(async () => assert.deepEqual(await turnModels(), ['Handled by Local model · second-model']));
+  await eventually(async () => assert.deepEqual(await turnModels(), ['Handled by second-model (Local model)']));
 
   const openAi = async () => {
     await openAppSettings(win);
@@ -269,7 +269,7 @@ try {
   await eventually(async () => assert.ok(posts().length > sentBefore, 'the held request reached the server'));
   // The run's model is visually repeated only once the next message has a different recipient.
   const runModel = async () => said([(await strip.locator('.run-model, .sr-only').first().textContent()) ?? ''])[0];
-  await eventually(async () => assert.equal(await runModel(), 'Sent to Local model · second-model'));
+  await eventually(async () => assert.equal(await runModel(), 'Sent to second-model (Local model)'));
   const composerModel = win.locator('.composer-model');
   const chooseChatModel = async (name) => {
     await composerModel.click();
@@ -280,7 +280,7 @@ try {
   await chooseChatModel(/^first-model, Local model\b/);
   await win.getByRole('button', { name: 'Next: first-model, Local model. Change this chat’s model', exact: true }).waitFor();
   assert.equal((await composerModel.innerText()).trim(), 'Next: first-model');
-  assert.equal(await runModel(), 'Sent to Local model · second-model', 'the running turn still names the model it went to');
+  assert.equal(await runModel(), 'Sent to second-model (Local model)', 'the running turn still names the model it went to');
   assert.match(await strip.locator('.run-phase').innerText(), /Thinking/);
   const notice = win.locator('.switch-note');
   assert.equal(await notice.count(), 0, 'a running turn with an empty composer has no switch notice');
@@ -288,7 +288,7 @@ try {
   await eventually(async () =>
     assert.equal(
       await notice.innerText(),
-      'Your next message goes to Local model · first-model with recent messages from your conversation with Local model · second-model. Start fresh'
+      'Your next message goes to first-model (Local model) with recent messages from your conversation with second-model (Local model). Start fresh'
     )
   );
   // A new conversation could take it now (#1125); this one waits for the running request to finish, then starts fresh.
@@ -300,7 +300,7 @@ try {
   release();
   await win.locator('.msg-ai').last().getByText('Noted cobalt.').waitFor({ timeout: 60000 });
   assert.equal(posts().at(-1).body.model, 'second-model', 'the held request was sent to the model chosen when it started');
-  assert.deepEqual(await turnModels(), ['Handled by Local model · second-model', 'Handled by Local model · second-model']);
+  assert.deepEqual(await turnModels(), ['Handled by second-model (Local model)', 'Handled by second-model (Local model)']);
   // After the turn finishes, the picker names the model for this conversation.
   await win.getByRole('button', { name: 'This chat: first-model, Local model. Change this chat’s model', exact: true }).waitFor();
   assert.equal((await composerModel.innerText()).trim(), 'first-model');
@@ -322,14 +322,14 @@ try {
   assert.match(freshBody, /A fresh question for first-model/);
   // The site is now called Harbor Coffee, which every request's project summary says; the conversation's own words are not sent.
   assert.doesNotMatch(freshBody, /Remember cobalt|Noted cobalt|Rename the site/, 'nothing from the earlier conversation went with it');
-  assert.deepEqual(await turnModels(), ['Handled by Local model · first-model']);
+  assert.deepEqual(await turnModels(), ['Handled by first-model (Local model)']);
 
   step('the earlier conversation, reopened, still names the model of each turn');
   await win.getByRole('button', { name: 'Earlier conversations' }).click();
   await win.locator('.menu [role^="menuitem"]', { hasText: 'Rename the site to Harbor Coffee' }).click();
   await eventually(async () => assert.equal(await win.locator('.chat-title').innerText(), 'Rename the site to Harbor Coffee'));
-  assert.deepEqual(await turnModels(), ['Handled by Local model · second-model', 'Handled by Local model · second-model']);
-  await notice.filter({ hasText: 'from your conversation with Local model · second-model.' }).waitFor();
+  assert.deepEqual(await turnModels(), ['Handled by second-model (Local model)', 'Handled by second-model (Local model)']);
+  await notice.filter({ hasText: 'from your conversation with second-model (Local model).' }).waitFor();
 
   step('a message sent anyway goes to the new model with the recent messages, as the notice said');
   server.script(envelopeReply('finish', { message: 'Got it from first-model.' }));
@@ -341,9 +341,9 @@ try {
   assert.equal(posts().at(-1).body.model, 'first-model');
   assert.match(JSON.stringify(posts().at(-1).body.messages), /Remember cobalt/, 'the earlier note went with it');
   assert.deepEqual(await turnModels(), [
-    'Handled by Local model · second-model',
-    'Handled by Local model · second-model',
-    'Handled by Local model · first-model'
+    'Handled by second-model (Local model)',
+    'Handled by second-model (Local model)',
+    'Handled by first-model (Local model)'
   ]);
   await eventually(async () => assert.equal(await notice.count(), 0, 'first-model has now seen the conversation'));
 
@@ -366,7 +366,7 @@ try {
   await eventually(async () =>
     assert.equal(
       await notice.innerText(),
-      'Your next message goes to OpenAI · GPT-6.2 Sol with recent messages from your conversation with Local model · first-model and Local model · second-model. Those messages leave this computer. Start fresh'
+      'Your next message goes to GPT-6.2 Sol (OpenAI) with recent messages from your conversation with first-model (Local model) and second-model (Local model). Those messages leave this computer. Start fresh'
     )
   );
   assert.match((await notice.getAttribute('class')) ?? '', /\bdanger\b/);
@@ -384,7 +384,7 @@ try {
   await win
     .locator('.result-card')
     .last()
-    .getByText('Nothing was sent. This message was for Local model · first-model, but it would now go to Local model · second-model.', {
+    .getByText('Nothing was sent. This message was for first-model (Local model), but it would now go to second-model (Local model).', {
       exact: false
     })
     .waitFor();
@@ -562,7 +562,7 @@ try {
   assert.match(sentContext(pageRun).allowedScope, /^only the Home page \(page pg_\w+\)/);
   assert.ok(sentContext(pageRun).currentPage.sections.length > 0);
   assert.doesNotMatch(JSON.stringify(pageRun.response_format), /update_site_brand/, 'the site-wide brand tool is not offered');
-  assert.match(await win.locator('.msg-user').last().innerText(), /This page · Home/);
+  assert.match(await win.locator('.msg-user').last().innerText(), /This page: Home/);
   assert.deepEqual(errors, []);
   passed = true;
   console.log('\nlocal: all checks passed');

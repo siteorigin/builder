@@ -125,7 +125,8 @@ export function hoverPresetProblem(preset: HoverPreset, target: PresetTarget): s
   const kindProblem = (): string | null => {
     switch (preset) {
       case 'lift-card':
-        return (kind === undefined ? !controls?.includes('shadow') : kind !== 'element')
+        // A code part offering a drawn underline is a link or button, whatever else it offers (#4175).
+        return (kind === undefined ? !controls?.includes('shadow') || controls.includes('underlineReveal') : kind !== 'element')
           ? `${name} is for a card: a container (a box that holds content), or a component part that is one.`
           : null;
       case 'zoom-image':

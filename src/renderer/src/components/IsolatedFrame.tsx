@@ -18,8 +18,8 @@ import { TriangleAlert } from 'lucide-react';
 import type { ComponentPreviewSpec } from '@shared/component-preview';
 import type { PaletteScheme } from '@shared/color-scheme';
 import { api } from '../store';
-import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '../lib/bridge';
-import { MEASURING_SESSION_PREFIX } from '../lib/measuring-frame';
+import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
+import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
 import { STUDIO_SETTLE_MS, StudioLoads } from '@shared/studio';
 import { Spinner } from './ui';
 
@@ -204,6 +204,18 @@ export function IsolatedFrame({
     const again = setInterval(() => remeasure.current?.(), TRY_MEASURE_MS);
     return () => clearInterval(again);
   }, [fit, trying, ready]);
+
+  // A new width or height lays the page out again (Desktop to Phone, a board resized): measured again once it has, and
+  // once more as what reflowed settles, so the fitted height follows rather than keeping the last layout's.
+  useEffect(() => {
+    if (!fit) return;
+    const soon = setTimeout(() => remeasure.current?.(), 150);
+    const later = setTimeout(() => remeasure.current?.(), 900);
+    return () => {
+      clearTimeout(soon);
+      clearTimeout(later);
+    };
+  }, [fit, viewport, height]);
 
   // Fitted: the component's own height, never under a floor that keeps the frame's state readable, never over the room.
   const whole = height * scale;

@@ -53,7 +53,7 @@ export async function readImage(
     {
       model,
       system: '',
-      items: [{ kind: 'user', text: request.instruction, image: request.image }],
+      items: [{ kind: 'user', text: request.instruction, images: [request.image] }],
       tools: [],
       maxOutputTokens: Math.min(request.maxOutputTokens ?? IMAGE_READING_TOKENS, capabilities.maxOutputTokens),
       once: true

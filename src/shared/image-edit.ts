@@ -119,6 +119,33 @@ export function settleEdit(edit: ImageEdit, source: Size): ImageEdit | null {
   return { rotate: edit.rotate, ...(crop ? { crop } : {}) };
 }
 
+/**
+ * An edit made on a source of size `from`, as it applies to a new source of size `to` (#4640): a turn alone applies to
+ * any picture, and a crop to one of the same shape, scaled to its size so it cuts the same part of the picture. Null
+ * when the crop no longer fits: the new picture is another shape, or the crop would come out smaller than MIN_CROP.
+ * The result is settled (settleEdit), so a crop that now covers the whole picture is no crop.
+ */
+export function fitEdit(edit: ImageEdit, from: Size, to: Size): { edit: ImageEdit | null } | null {
+  if (!isQuarterTurn(edit.rotate) || !(to.width > 0 && to.height > 0)) return null;
+  if (!edit.crop) return { edit: settleEdit(edit, to) };
+  if (!(from.width > 0 && from.height > 0)) return null;
+  const was = turnedSize(from, edit.rotate);
+  const now = turnedSize(to, edit.rotate);
+  const kx = now.width / was.width;
+  const ky = now.height / was.height;
+  // The same shape: one side, scaled as the other is, lands within a pixel of it (either way round, as an export rounds
+  // its shorter side). Another shape is no fit.
+  if (Math.abs(was.height * kx - now.height) > 1 && Math.abs(was.width * ky - now.width) > 1) return null;
+  const c = edit.crop;
+  // Its edges are scaled, then rounded, so the crop never takes in a pixel past where it ended.
+  const [x0, x1] = [Math.round(c.x * kx), Math.round((c.x + c.width) * kx)];
+  const [y0, y1] = [Math.round(c.y * ky), Math.round((c.y + c.height) * ky)];
+  const crop = roundRect({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, now);
+  if (crop.width < Math.min(MIN_CROP, c.width) || crop.height < Math.min(MIN_CROP, c.height)) return null;
+  const fitted = { rotate: edit.rotate, crop };
+  return editProblem(fitted, to) ? null : { edit: settleEdit(fitted, to) };
+}
+
 /** Whether two edits make the same picture (null and undefined being none). */
 export function sameEdit(a: ImageEdit | null | undefined, b: ImageEdit | null | undefined): boolean {
   if (!a || !b) return !a && !b;

@@ -63,6 +63,21 @@ export async function importIntoChat(paths: string[], conversationId: string): P
 }
 
 /**
+ * Pictures chosen with the app's image chooser from the Attach files menu (#4189): imported and attached as dropped ones
+ * are, review included. Cancelling the chooser changes nothing.
+ */
+export async function chooseImagesIntoChat(conversationId: string): Promise<{ ids: string[]; to: string | null }> {
+  const drop = { to: conversationId as string | null };
+  pending.add(drop);
+  try {
+    const ids = await attachDropped(undefined, () => drop.to, false);
+    return { ids, to: drop.to };
+  } finally {
+    pending.delete(drop);
+  }
+}
+
+/**
  * Images pasted into the composer (#1410), attached as dropped ones are. A copied file is imported from where it is;
  * a picture with no file of its own (a screenshot) is written where the importer reads it first, and removed once the
  * import is done. Nothing is imported when the project was closed or opened again while the pictures were read.
@@ -190,7 +205,7 @@ function answered(added: boolean): null {
 
 /** One kind of dropped file imported through the verified importer, after its review: null when nothing was imported. */
 async function importDropped(
-  paths: string[],
+  paths: string[] | undefined,
   kind: 'image' | 'document' | 'font'
 ): Promise<{ opening: string; assetIds: string[]; message?: string; note?: string } | null> {
   const what = kind === 'image' ? 'images' : kind === 'font' ? 'fonts' : 'documents';
@@ -202,13 +217,14 @@ async function importDropped(
   return { opening: plan.choices.opening, assetIds: r.assetIds, message: r.message, note: r.note };
 }
 
-async function attachDropped(paths: string[], target: () => string | null, takesDocuments = true): Promise<string[]> {
-  if (!paths.length) return [];
+async function attachDropped(paths: string[] | undefined, target: () => string | null, takesDocuments = true): Promise<string[]> {
+  // No paths: the app's image chooser picks them.
+  if (paths && !paths.length) return [];
   // Downloadable documents (a PDF, a spreadsheet) are imported as documents (#1924) and web fonts as fonts (#2021);
   // everything else as images, which says why a file that is none of them can't be added.
-  const documents = takesDocuments ? paths.filter(isDroppedDocument) : [];
-  const fonts = takesDocuments ? paths.filter(isDroppedFont) : [];
-  const pictures = paths.filter((p) => !documents.includes(p) && !fonts.includes(p));
+  const documents = takesDocuments && paths ? paths.filter(isDroppedDocument) : [];
+  const fonts = takesDocuments && paths ? paths.filter(isDroppedFont) : [];
+  const pictures = paths ? paths.filter((p) => !documents.includes(p) && !fonts.includes(p)) : undefined;
   const started = getState().snapshot?.workspaceKey;
   const results = [];
   for (const [kind, list] of [
@@ -216,7 +232,7 @@ async function attachDropped(paths: string[], target: () => string | null, takes
     ['document', documents],
     ['font', fonts]
   ] as const) {
-    if (!list.length) continue;
+    if (list && !list.length) continue;
     // Another project opened while the first kind was imported: the rest of the drop was for this one, never that one.
     if (!started || getState().snapshot?.workspaceKey !== started) return [];
     const r = await importDropped(list, kind);
@@ -229,7 +245,7 @@ async function attachDropped(paths: string[], target: () => string | null, takes
   const message = results.flatMap((r) => (r.message ? [r.message] : [])).join(' ');
   const note = results.flatMap((r) => (r.note ? [r.note] : [])).join(' ');
   const assetIds = results.flatMap((r) => r.assetIds);
-  const noun = fonts.length && !documents.length && !pictures.length ? 'font' : documents.length || fonts.length ? 'file' : 'image';
+  const noun = fonts.length && !documents.length && !pictures?.length ? 'font' : documents.length || fonts.length ? 'file' : 'image';
   if (!assetIds.length) {
     if (message || note) toast([note, message].filter(Boolean).join(' '), message ? 'error' : 'info');
     return [];

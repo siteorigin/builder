@@ -58,6 +58,8 @@ const COMPONENTS = [
   'block.callout',
   'block.signup',
   'block.video',
+  'block.map',
+  'block.embed',
   'block.audio',
   'contact.form',
   'site.search',
@@ -414,6 +416,17 @@ describe('the blocks (#664)', () => {
     expect(tags(authoredHtml('block.video', { caption: 'Our studio, filmed in spring' }), 'figcaption')).toEqual([
       'Our studio, filmed in spring'
     ]);
+  });
+});
+
+describe('compact video, map and embed with nothing to load (#4676)', () => {
+  it('marks the figure empty, so the page hides it with its caption and tone box, and leaves it unmarked once there is something', () => {
+    const empty = /class="[^"]*--empty\b/;
+    for (const id of ['block.video', 'block.map', 'block.embed'] as const) expect(authoredHtml(id, { caption: 'Visit us' })).toMatch(empty);
+    expect(authoredHtml('block.map', { provider: 'openstreetmap', address: 'Main St' })).toMatch(empty);
+    expect(authoredHtml('block.map', { provider: 'openstreetmap', latitude: '51.5', longitude: '-0.1' })).not.toMatch(empty);
+    expect(authoredHtml('block.embed', { url: 'https://example.com/widget' })).not.toMatch(empty);
+    expect(authoredHtml('block.video', { url: { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' } })).not.toMatch(empty);
   });
 });
 

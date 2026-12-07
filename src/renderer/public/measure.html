@@ -1,0 +1,20 @@
+<!doctype html>
+<!--
+  The page the main process's hidden windows show the AI's layout checks in (src/main/layout-inspection-page.ts): on
+  the editor's own origin, so a frame of the preview inside it is the same frame of the same site as the editor's, with
+  what the canvas stored there. It holds nothing and runs nothing of its own; the frame is added through DevTools.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Measuring</title>
+    <style>
+      /* As in the editor (styles/reset.css): the page in a frame follows this computer's setting, unless the frame is
+         given a palette. */
+      iframe {
+        color-scheme: light dark;
+      }
+    </style>
+  </head>
+  <body></body>
+</html>

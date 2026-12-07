@@ -168,19 +168,19 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
     for (const id of [box, hero]) {
       expect(await field(s, id)).toEqual({ effective: 'None', chosen: '', options: options('no entrance') });
       expect(await field(lift, id)).toEqual({
-        effective: 'Lift · from Site styles',
+        effective: 'Lift, from Site styles',
         chosen: '',
-        options: options('Lift · from Site styles')
+        options: options('Lift, from Site styles')
       });
       expect(await field(choose(lift, id, 'fade'), id)).toEqual({
-        effective: 'Fade · set here',
+        effective: 'Fade, set here',
         chosen: 'fade',
-        options: options('Lift · from Site styles')
+        options: options('Lift, from Site styles')
       });
       expect(await field(choose(lift, id, 'none'), id)).toEqual({
-        effective: 'None · turned off here',
+        effective: 'None, turned off here',
         chosen: 'none',
-        options: options('Lift · from Site styles')
+        options: options('Lift, from Site styles')
       });
     }
     const designed = apply(lift, {
@@ -191,38 +191,38 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
       value: 'fade'
     });
     expect(await field(designed, hero)).toEqual({
-      effective: 'Fade · from the design',
+      effective: 'Fade, from the design',
       chosen: '',
-      options: options('Fade · from the design')
+      options: options('Fade, from the design')
     });
     expect(await field(choose(designed, hero, 'none'), hero)).toEqual({
-      effective: 'None · turned off here',
+      effective: 'None, turned off here',
       chosen: 'none',
-      options: options('Fade · from the design')
+      options: options('Fade, from the design')
     });
     expect(await field(choose(designed, hero, 'lift'), hero)).toEqual({
-      effective: 'Lift · set here',
+      effective: 'Lift, set here',
       chosen: 'lift',
-      options: options('Fade · from the design')
+      options: options('Fade, from the design')
     });
     await show(designed, hero);
-    expect(await summary()).toContain('Fade · from the design');
+    expect(await summary()).toContain('Fade, from the design');
     await show(choose(designed, hero, 'lift'), hero);
-    expect(await summary()).toContain('Lift · set here');
+    expect(await summary()).toContain('Lift, set here');
     const still = apply(s, { type: 'token.setMotion', motion: { entrance: 'none', speed: 'standard' } });
     expect(await field(still, hero)).toEqual({
-      effective: 'None · from Site styles',
+      effective: 'None, from Site styles',
       chosen: '',
-      options: options('None · from Site styles')
+      options: options('None, from Site styles')
     });
   });
 
   it('says the entrance and its source in the section’s summary line', async () => {
     for (const id of [box, hero]) {
       await show(lift, id);
-      expect(await summary()).toContain('Lift · from Site styles');
+      expect(await summary()).toContain('Lift, from Site styles');
       await show(choose(lift, id, 'none'), id);
-      expect(await summary()).toContain('None · turned off here');
+      expect(await summary()).toContain('None, turned off here');
       await show(s, id);
       expect(await summary()).not.toMatch(/Lift|None|Fade|Subtle|from|here/);
     }
@@ -301,7 +301,7 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
     await unfold();
     expect(await options('Direction')).toEqual(['Follow (From above)', 'From below', 'From above']);
     expect(await options('Delay')).toEqual(['Follow (1 step)', 'No delay', '1 step', '2 steps', '3 steps']);
-    expect(await page.getByTestId('entrance-options').locator('summary').innerText()).toMatch(/From above · waits 1 step/);
+    expect(await page.getByTestId('entrance-options').locator('summary').innerText()).toMatch(/From above, waits 1 step/);
     expect(await sent('Direction', 'below')).toBe(
       JSON.stringify([{ type: 'node.setContent', owner, nodeId: hero, field: 'appearFrom', value: 'below' }])
     );

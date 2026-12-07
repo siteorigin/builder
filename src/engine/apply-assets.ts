@@ -15,6 +15,8 @@ import { setAuthorAvatar } from './apply-authors';
 import { fail } from './tree';
 import { clone } from './install';
 import { isSvgIconAsset, assetIconValue } from '@shared/asset-icons';
+import { editProblem, sameEdit, settleEdit, turnedSize } from '@shared/image-edit';
+import { copyMime, isCopyMime } from '@shared/picture-formats';
 import type { ApplyContext, OpResult } from './apply-types';
 import {
   batchAssetUsages,
@@ -293,6 +295,27 @@ export function assetRelink(state: ProjectState, op: Op<'asset.relink'>): OpResu
   } else if (op.duration !== undefined) fail(`"${a.name}" is not a recording.`);
   else if (a.kind !== 'image' || !op.mime.startsWith('image/') || documentFormat(op.file) || videoFormat(op.file) || audioFormat(op.file))
     fail(`"${a.name}" is not an image.`);
+  if ((op.edit || op.copiesPending) && a.kind !== 'image') fail(`"${a.name}" is not an image.`);
+  // A crop and turn carried over to the new file (#4640) is held to what asset.edit takes: the new file is its source,
+  // and the file details are the picture it makes, in that source's format.
+  if (op.edit) {
+    const source = op.edit.source;
+    const name = a.name.trim() || 'This image';
+    if (!isCopyMime(source.mime) || copyMime(source.file) !== source.mime)
+      fail(`${name} can't be cropped or turned: only a JPEG, PNG, WebP or AVIF picture can.`);
+    if (op.mime !== source.mime || copyMime(op.file) !== source.mime)
+      fail(`The edited picture of ${name} must keep the format of the one it was made from.`);
+    const problem = editProblem(op.edit, source);
+    if (problem) fail(problem);
+    const settled = settleEdit(op.edit, source);
+    if (!settled || !sameEdit(settled, op.edit)) fail(`The crop and turn carried over to ${name} must be one Crop and rotate makes.`);
+    const shown = settled.crop ?? turnedSize(source, settled.rotate);
+    if (op.width !== shown.width || op.height !== shown.height)
+      fail(`The edited picture of ${name} is not the size its crop and turn make.`);
+    if (op.variants?.length) fail(`The copies of the edited picture of ${name} are made once it lands.`);
+    if (!Number.isSafeInteger(op.bytes) || op.bytes < 0 || !/^[a-f0-9]{64}$/.test(op.hash))
+      fail(`The edited picture of ${name} is not a file the library stored.`);
+  }
   // An SVG shown as an icon (#2112) keeps being one: its new file must be an SVG too.
   if (a.kind === 'image' && !isSvgIconAsset({ kind: 'image', mime: op.mime, file: op.file })) {
     const icons = imageUses(state, op.assetId).filter((u) => u.icon).length;
@@ -315,6 +338,11 @@ export function assetRelink(state: ProjectState, op: Op<'asset.relink'>): OpResu
   if (op.variants?.length) a.variants = clone(op.variants);
   if (op.originalName) a.originalName = op.originalName;
   if (op.duration !== undefined) a.duration = op.duration;
+  if (op.copiesPending) a.copiesPending = true;
+  if (op.edit) {
+    const { rotate, crop, source } = op.edit;
+    a.edit = { rotate, ...(crop ? { crop: { ...crop } } : {}), source: { ...source } };
+  }
   if (namedForFile) a.name = defaultAssetName(a);
   if (a.kind !== 'image') return {};
   // Another picture now shows wherever the image is used, so its suggested alt text, written for the old one, goes.

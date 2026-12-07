@@ -2,7 +2,8 @@
  * What a file or folder given to Import is (#3695), told from what it holds, never from its name or from where Import
  * was opened: a WordPress export (or one packed in a ZIP file with its uploads, #3702), a backup of a WordPress site
  * (Duplicator's ZIP file, #3704, or DupArchive, #3707, or All-in-One WP Migration's, #3703), a folder of Markdown
- * posts, or a spreadsheet or JSON file of records, each then read whole by its own import, with its own limits and
+ * posts, a plain static HTML website's folder (#4562), or a spreadsheet or JSON file of records, each then read whole by
+ * its own import, with its own limits and
  * errors; or something else, named so the author knows what it looks like. Only the start of a file (SNIFF_BYTES), a
  * ZIP file's list of contents or a folder's top is looked at here. A format Import comes to take later is one more
  * kind told apart here, not one more menu item.
@@ -33,6 +34,11 @@ export type ImportKind =
    */
   | { kind: 'wordpress'; zip?: ZipExport; dump?: true; backup?: WordPressBackup }
   | { kind: 'markdown' }
+  /**
+   * A plain static HTML website's folder (#4562): its home page (`index.html`) at its top, beside its other pages,
+   * stylesheets and pictures, and nothing a site generator keeps its source in. Its pages become the project's.
+   */
+  | { kind: 'static-site' }
   | { kind: 'records'; format: RecordFormat }
   /**
    * Something Import takes none of. `looks`: a sentence saying what it looks like (“notes.pdf” looks like a PDF.);
@@ -107,8 +113,9 @@ export async function identifyImport(path: string, platform: NodeJS.Platform = p
         looks: `${name} is a SiteOrigin Builder project folder.`,
         instead: `To open it, choose ${openFolderCommand(platform)}`
       };
-    // Any other folder is read for Markdown posts, where a site keeps them; one without says so as it is read.
-    return { kind: 'markdown' };
+    // A plain website's folder, by its home page at its top (#4562); any other folder is read for Markdown posts, where a
+    // site keeps them, and one without says so as it is read.
+    return (await staticSiteIndex(path)) !== null ? { kind: 'static-site' } : { kind: 'markdown' };
   }
   if (!stat.isFile()) return { kind: 'other', looks: `${name} isn’t a file or a folder.` };
   // An All-in-One WP Migration backup (.wpress), by its first header alone: nothing of what it holds is read before its
@@ -118,6 +125,54 @@ export async function identifyImport(path: string, platform: NodeJS.Platform = p
   const bytes = await readHead(path, SNIFF_BYTES);
   if (!bytes.length) return { kind: 'other', looks: `${name} is empty.` };
   return (await binaryKind(path, bytes)) ?? textKind(path, bytes);
+}
+
+/** The most names at a folder's top looked through to tell a website from a site generator's source. */
+const TOP_NAMES = 5000;
+/** A website's home page, as a web server finds it at a folder's address. */
+const INDEX_PAGE = /^index\.html?$/i;
+/**
+ * What a site generator keeps at its source's top (Jekyll, Hugo, Astro, Eleventy, Gatsby, Next): its settings, and the
+ * folders its posts and drafts are written in. Hugo's older `config.*` name, which other tools use too, counts only
+ * beside its `content` folder.
+ */
+const GENERATOR_SOURCE =
+  /^(?:_config\.(?:ya?ml|toml)|hugo\.(?:toml|ya?ml|json)|astro\.config\.[cm]?[jt]s|\.eleventy\.[cm]?js|eleventy\.config\.[cm]?[jt]s|gatsby-config\.[cm]?[jt]s|next\.config\.[cm]?[jt]s|_posts|_drafts|_layouts|_includes|archetypes)$/i;
+/** A Markdown file at the top that is the folder's notes, never a post. */
+const NOTES_FILE = /^(?:readme|license|licence|changelog|contributing|code_of_conduct|security|authors|notice)(?:\.[a-z]+)?$/i;
+
+/**
+ * Whether the folder at `path` is a plain static HTML website (#4562): a home page (`index.html` or `index.htm`, in any
+ * case) at its top that is a file of its own (never a link), written as a finished page rather than a generator's
+ * template (which starts with its settings, `---` or `+++`), and nothing at the top a site generator keeps its source
+ * in, nor Markdown posts. Only the folder's top and the start of its home page are looked at. Its home page's name when
+ * it is one, else null.
+ */
+export async function staticSiteIndex(path: string): Promise<string | null> {
+  const indexes: string[] = [];
+  const names = new Set<string>();
+  let markdown = false;
+  let seen = 0;
+  const dir = await fs.opendir(path);
+  try {
+    for await (const e of dir) {
+      if (++seen > TOP_NAMES) break;
+      names.add(e.name.toLowerCase());
+      if (INDEX_PAGE.test(e.name) && e.isFile()) indexes.push(e.name);
+      else if (/\.(?:md|mdx|markdown)$/i.test(e.name) && !NOTES_FILE.test(e.name)) markdown = true;
+    }
+  } finally {
+    await dir.close().catch(() => undefined);
+  }
+  if (!indexes.length || markdown) return null;
+  if ([...names].some((n) => GENERATOR_SOURCE.test(n))) return null;
+  if (['config.toml', 'config.yaml', 'config.yml', 'config.json'].some((n) => names.has(n)) && names.has('content')) return null;
+  // `index.html` first when there are several, as a web server takes it.
+  const index = indexes.find((n) => n === 'index.html') ?? indexes.sort()[0];
+  const head = await readHead(join(path, index), 4096).catch(() => null);
+  if (!head) return null;
+  const text = (decodeHead(head) ?? '').replace(/^\uFEFF/, '').trimStart();
+  return /^(?:---|\+\+\+)/.test(text) ? null : index;
 }
 
 /** What a file is by the bytes it starts with, for the formats that say so; null for text, or anything else. */
@@ -561,9 +616,10 @@ function isSpreadsheet(text: string): boolean {
   if (!header || header.some((f) => f.length > MAX_HEADER_FIELD || /[\r\n]/.test(f))) return false;
   // A spreadsheet saves every row as wide as its header; a hand-made one may leave a row's last cells off, which its
   // header naming a column every collection has makes plain.
+  // A first line alone is a header only when each field reads as a column's name: a sentence with a comma is prose.
+  if (header.length >= 2 && !next) return header.every((f) => COLUMN_NAME.test(f.trim()));
   if (header.length >= 2)
     return (
-      !next ||
       next.length === header.length ||
       (next.length < header.length && header.some((f) => ONE_COLUMN.test(f.trim())) && header.every((f) => COLUMN_NAME.test(f.trim())))
     );

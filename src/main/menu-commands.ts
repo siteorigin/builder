@@ -20,6 +20,7 @@
 export type MenuCommand =
   | 'new-project'
   | 'start-from-wordpress'
+  | 'start-from-website-folder'
   | 'open-project'
   | 'open-project-folder'
   | 'join-live'

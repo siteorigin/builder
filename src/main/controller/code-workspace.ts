@@ -44,6 +44,7 @@ import { isTrusted, loadSettings, setExternalEditor } from '../settings';
 import { svelteCompiler } from '../lazy-packages';
 import type { ControllerContext, Coordinators } from './context';
 import { toolsLocation } from '../runtime/project-tools';
+import { codeIntelQueryProblem, type CodeIntelQuery, type CodeIntelReply } from '@shared/code-intel';
 import { CHECKS_END_MS, TRUST_CHANGED, configHash } from './shared';
 
 /** A refusal from the project's code files (code-files.ts), as the code workspace is told it. */
@@ -70,6 +71,8 @@ export class CodeWorkspace {
    * project taken over, the editor gone): a save or a hand-off begun before then does nothing.
    */
   codeEpoch = 0;
+  /** Code intelligence questions asked so far, numbered in the order the editor asked them. */
+  private codeIntelAsked = 0;
 
   // -------------------------------------------------------------------------
   // Code workspace (#1483)
@@ -362,6 +365,8 @@ export class CodeWorkspace {
    */
   async stopProjectChecks(): Promise<void> {
     this.codeEpoch++;
+    // Code intelligence ends with the checks, at once: its worker reads the project, and its questions are this opening's.
+    this.context.codeIntelClient?.stop();
     const running = [...this.codeChecks.values()];
     this.codeChecks.clear();
     for (const c of running) {
@@ -485,6 +490,65 @@ export class CodeWorkspace {
       onOutput: (lines) => update({ lines: [...setup, ...lines] })
     });
     update({ status: outcome.status, exitCode: outcome.exitCode, summary: outcome.summary, endedAt: Date.now() });
+  }
+
+  // -------------------------------------------------------------------------
+  // Code intelligence (#4627)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Answer a code intelligence question about one of the project's own JavaScript or TypeScript files, in Developer mode
+   * and only in the opening that asked (a read-only one too: nothing is written). The worker reads the project from the
+   * disk, with the editor's text of the file asked about in place of the saved one.
+   */
+  async codeIntel(opening: unknown, query: unknown): Promise<CodeIntelReply> {
+    // When the editor asked, among its questions: checking one can take longer than checking the next, and the newer
+    // question of a kind about a file is the one answered whichever is checked first (client.ts).
+    const order = ++this.codeIntelAsked;
+    const problem = codeIntelQueryProblem(query);
+    if (problem) return { ok: false, reason: 'refused', message: problem };
+    const client = this.context.codeIntelClient;
+    if (!client) return { ok: false, reason: 'unavailable', message: 'Code intelligence is not available here.' };
+    // A stop while the question is being looked at (the project closing, Developer mode turned off) refuses it.
+    const epoch = this.codeEpoch;
+    const at = await this.codeSession(opening);
+    if (!at.ok) return { ok: false, reason: 'refused', message: at.message };
+    const s = at.session;
+    const q = query as CodeIntelQuery;
+    const file = await codeFilePath(s.dir, q.file, s.appWrites());
+    if (!file.ok) return { ok: false, reason: 'refused', message: file.message };
+    const gone = () =>
+      epoch !== this.codeEpoch || this.context.session !== s || this.context.closing || opening !== this.context.workspaceKey;
+    const closed: CodeIntelReply = {
+      ok: false,
+      reason: 'refused',
+      message: 'The project was closed, so its code can’t be reached from here.'
+    };
+    if (gone()) return closed;
+    // While the app is changing the project's packages, what is installed is half one thing and half another: nothing is
+    // asked until it is done, and an answer read while it started is not given. Each change moves the graph on (tools).
+    const settingUp: CodeIntelReply = {
+      ok: false,
+      reason: 'unavailable',
+      message: 'Code intelligence waits while the website tools are being set up.'
+    };
+    const begun = this.context.toolsWork.begun;
+    if (this.context.toolsWork.running > 0) return settingUp;
+    // Packages kept outside the project are read where they are (runtime/project-tools.ts).
+    const tools = toolsLocation(s.dir);
+    const reply = await client.ask(
+      opening as string,
+      { dir: s.dir, ...(tools.placement === 'external' ? { modules: tools.modules } : {}), tools: begun },
+      {
+        kind: q.kind,
+        file: q.file,
+        ...(q.text !== undefined ? { text: q.text } : {}),
+        ...(q.kind !== 'diagnostics' ? { offset: q.offset } : {})
+      },
+      order
+    );
+    if (gone()) return closed;
+    return this.context.toolsWork.begun !== begun ? settingUp : reply;
   }
 
   /** What the preview's server logged after line `since`, secrets masked, for the workspace's Preview log. */

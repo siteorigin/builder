@@ -281,7 +281,8 @@ function decodeItemId(segment: string): string {
   return segment.replace(/%(25|2C)/g, (_, c: string) => (c === '25' ? '%' : ','));
 }
 
-function refFromDesc(state: ProjectState, d: BridgeDesc): ElementRef | null {
+/** The element a preview descriptor names, exactly (no step out to an ancestor, as a pick makes); null when none. */
+export function refFromDesc(state: ProjectState, d: BridgeDesc): ElementRef | null {
   const p = parseCtx(d.ctx);
   if (!p) return null;
   if (d.part !== undefined)

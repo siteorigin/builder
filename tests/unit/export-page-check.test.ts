@@ -551,7 +551,8 @@ describe('what a website export measures of its pages (#1488)', () => {
       slotWidth,
       sizes,
       copyWidths: [320, 960, 1440],
-      inView: false
+      inView: false,
+      loading: 'lazy' as const
     });
     const pictured = {
       ...sample,

@@ -2215,6 +2215,17 @@ export class ProjectSession extends EventEmitter {
                 recoverable: true
               }
             };
+          // So is the picture a conversion makes (#4635).
+          if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.convert'))
+            return {
+              ok: false,
+              revision: this.revision,
+              error: {
+                code: 'SCOPE_MISMATCH',
+                message: 'Only the editor can convert an image. Ask the user to do it in Assets, with Convert format.',
+                recoverable: true
+              }
+            };
           // So is the picture a crop or turn makes (#1932), and the one it goes back to.
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.edit'))
             return {
@@ -3101,6 +3112,14 @@ export class ProjectSession extends EventEmitter {
   }
   reviewVersion(id: string): Promise<{ ok: boolean; message?: string; review?: VersionReview }> {
     return savedVersions.reviewVersion(this.host, id);
+  }
+  /** Saved version `id`'s site as it was saved, for its view (#4062). Changes nothing. */
+  savedVersionSite(id: string): ReturnType<typeof savedVersions.savedVersionSite> {
+    return savedVersions.savedVersionSite(this.host, id);
+  }
+  /** The saved bytes of media `paths` of saved version `id`, for its view (#4062). Changes nothing. */
+  savedVersionMedia(id: string, paths: readonly string[]): Promise<Map<string, Buffer> | null> {
+    return savedVersions.savedVersionMedia(this.host, id, paths);
   }
   restoreVersion(
     id: string,

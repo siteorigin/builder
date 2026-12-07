@@ -63,7 +63,7 @@ import { CopyText } from '../components/CopyText';
 import { HostAllowMore } from '../components/HostSignIn';
 import { Disclosure, DisclosureMark } from '../components/Disclosure';
 import { Tooltip } from '../components/Tooltip';
-import { Segmented, useMenu, type MenuItem } from '../components/ui';
+import { Facts, Segmented, useMenu, type MenuItem } from '../components/ui';
 import { api, confirmDialog, useStore, withdrawConfirm, type ConfirmDetail } from '../store';
 import { contentMode } from '../lib/content-mode';
 import { clock } from '../lib/when';
@@ -978,7 +978,7 @@ function StatusChip({
       data-tone={standing.tone}
     >
       <Icon aria-hidden />
-      {doing || (address ? `${standing.label} · Website address` : standing.label)}
+      {doing || (address ? `${standing.label}, website address` : standing.label)}
     </span>
   );
 }
@@ -1451,21 +1451,22 @@ function DomainRow({
   );
 }
 
-/** Every domain's state in the fold's own line: each by name while they are few, else how many stand where. */
+/**
+ * Every domain's state in the fold's own line, one fact each: each by name while they are few, else how many stand
+ * where. The facts can hold commas, so they are laid out apart (Facts), never joined into one string.
+ */
 function foldSummary(
   list: readonly HostingDomain[],
   standingFor: (d: HostingDomain) => DomainStanding,
   acting: (d: HostingDomain) => boolean,
   address: string | null,
   /** A live domain that can be the website's address. */ offered: string | null
-): string {
+): string[] {
   if (list.length <= 2)
-    return list
-      .map(
-        (d) =>
-          `${d.name}: ${standingFor(d).label}${d.name === address ? ', website address' : d.name === offered ? ', can be your website’s address' : ''}`
-      )
-      .join(' · ');
+    return list.map(
+      (d) =>
+        `${d.name}: ${standingFor(d).label}${d.name === address ? ', website address' : d.name === offered ? ', can be your website’s address' : ''}`
+    );
   const count = { need: 0, going: 0, live: 0, idle: 0 };
   for (const d of list) {
     const s = standingFor(d);
@@ -1481,9 +1482,7 @@ function foldSummary(
     count.live && `${count.live} live`,
     count.idle && `${count.idle} not used`,
     offered && `${offered} can be your website’s address`
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  ].filter((fact): fact is string => !!fact);
 }
 
 /**
@@ -1540,7 +1539,7 @@ function CheckLine({
             </>
           ) : time ? (
             <>
-              {polling ? 'Checks automatically · last checked ' : 'Last checked '}
+              {polling ? 'Checks automatically, last checked ' : 'Last checked '}
               {time}
             </>
           ) : (
@@ -2231,7 +2230,7 @@ export function PublishDomainsSection({
   // The same domain while it can still be offered: a check that finds another live never changes what the button does.
   const offered = offers.find((o) => o.name === offeredName.current) ?? offers[0];
   offeredName.current = offered?.name ?? null;
-  const summary = list.length ? foldSummary(list, standingFor, acting, address, offered?.name ?? null) : '';
+  const summary = list.length ? foldSummary(list, standingFor, acting, address, offered?.name ?? null) : [];
   const fieldShown = !!state.domains && (list.length === 0 || addingAnother || !!problem || !!state.adding);
   return (
     <section
@@ -2254,7 +2253,7 @@ export function PublishDomainsSection({
           <span className="publish-domains-summary">
             <span id={`${ids}-title`}>{list.length ? 'Your own domain' : 'Use your own domain'}</span>
             {/* Each domain's state, while folded: opened, its own row says it. */}
-            {summary && !(foldOpen ?? needsAuthor) && <span className="publish-domains-state">{summary}</span>}
+            {summary.length > 0 && !(foldOpen ?? needsAuthor) && <Facts className="publish-domains-state">{summary}</Facts>}
           </span>
         }
       >
@@ -2453,7 +2452,7 @@ export function PublishDomainsSection({
               {conflictRefusal.conflict.records.map((r, i) => (
                 <li key={i}>
                   <code className="publish-domain-conflict-type">{r.type}</code> <code>{r.value}</code>
-                  {r.proxied && <span className="publish-domain-conflict-proxied"> · proxied</span>}
+                  {r.proxied && <span className="publish-domain-conflict-proxied"> (proxied)</span>}
                 </li>
               ))}
             </ul>

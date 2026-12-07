@@ -234,7 +234,7 @@ describe('the @ being typed', () => {
     const rows = mentionOptions(state, 'Z\u00fcrich');
     expect(rows.map((r) => r.mention)).toMatchObject([{ assetId: 'a_nfd', label: nfd }, { assetId: 'a_nfc' }]);
     // The two look the same, so each carries its ID.
-    expect(rows.map((r) => r.detail)).toEqual(['Image · a_nfd', 'Image · a_nfc']);
+    expect(rows.map((r) => r.detail)).toEqual(['Image, a_nfd', 'Image, a_nfc']);
     expect(mentionOptions(state, 'Caf\u00e9-menu').map((r) => r.key)).toEqual(['asset:a_menu']);
     // And the other way round: decomposed words typed against composed names.
     expect(mentionOptions(state, 'Zu\u0308rich').map((r) => r.key)).toEqual(['asset:a_nfd', 'asset:a_nfc']);
@@ -479,7 +479,7 @@ describe('what the @ menu lists', () => {
       label: displayName(state, first),
       mention: { kind: 'section', pageId: home, nodeId: first.id }
     });
-    expect(shown[0].detail).toBe(`${state.pages[home].title} · section 1 of ${state.pages[home].rootIds.length}`);
+    expect(shown[0].detail).toBe(`Section 1 of ${state.pages[home].rootIds.length} on ${state.pages[home].title}`);
     expect(shown.every((o) => o.key.startsWith(`section:${home}/`))).toBe(true);
     // Named in the message: its sections can be named too, searched by its title.
     const text = `Move the hero of ${mentionToken({ kind: 'page', pageId: other.id, label: other.title })} to @`;
@@ -493,7 +493,7 @@ describe('what the @ menu lists', () => {
   it('tells same-named images apart by their IDs, and always leaves room for the last group', () => {
     const s = structuredClone(state);
     s.assets.assets.a_dup = asset('a_dup', 'Roof install', 'image', 'image/jpeg');
-    expect(mentionOptions(s, 'roof install').map((o) => o.detail)).toEqual(['Image · a_roof', 'Image · a_dup']);
+    expect(mentionOptions(s, 'roof install').map((o) => o.detail)).toEqual(['Image, a_roof', 'Image, a_dup']);
     expect(mentionOptions(state, 'roof install').map((o) => o.detail)).toEqual(['Image']);
     // Every group full of matches: the assets still show.
     for (let i = 0; i < 8; i++) {

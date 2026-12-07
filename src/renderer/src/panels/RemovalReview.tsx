@@ -21,7 +21,7 @@ import {
 import type { OwnerRef } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { commitOps, getState, setState, showLayer, toast, undoAction, useStore } from '../store';
-import { Modal } from '../components/ui';
+import { Facts, Modal } from '../components/ui';
 import { BlockedNote, BlockedStatus, projectBlock, type Blocked } from '../components/BlockedNote';
 import { treeFor } from '@shared/model';
 import { openEditorDestination } from '../lib/open-destination';
@@ -292,11 +292,11 @@ export function RemovalReviewModal({ opening, definitionId, slot }: { opening: s
                     <span className="placement-icon" aria-hidden="true">
                       {placeIcon(r.owner)}
                     </span>
-                    <span className="grow">
+                    <Facts className="grow">
                       {r.place}
-                      {r.where && <span className="placement-reach"> · {r.where}</span>}
-                      {heldOn(r) && <span className="placement-reach"> · {heldOn(r)}</span>}
-                    </span>
+                      {r.where && <span className="placement-reach">{r.where}</span>}
+                      {heldOn(r) && <span className="placement-reach">holds {heldOn(r)}</span>}
+                    </Facts>
                     <button className="btn btn-sm" disabled={busy} aria-label={`Go to placement: ${rowName(r)}`} onClick={() => go(r)}>
                       Go to placement
                     </button>
@@ -309,7 +309,7 @@ export function RemovalReviewModal({ opening, definitionId, slot }: { opening: s
                     </span>
                     <span className="grow">
                       {d.name}
-                      <span className="placement-reach"> · its code needs {name}</span>
+                      <span className="placement-reach">, whose code needs {name}</span>
                     </span>
                   </li>
                 ))}

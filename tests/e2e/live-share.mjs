@@ -87,7 +87,7 @@ try {
   assert.deepEqual(await lengths.getByRole('radio').allInnerTexts(), ['30 minutes', '2 hours', '8 hours', 'Until closed']);
   await lengths.getByRole('radio', { name: '30 minutes' }).click();
   await dialog.getByRole('button', { name: 'Start live session' }).click();
-  await eventually(async () => assert.match(await share().innerText(), /Live · 30m/));
+  await eventually(async () => assert.match(await share().innerText(), /Live, 30m/));
   const invite = await dialog.getByLabel('Invite link').inputValue();
   const parsed = parseInviteLink(invite);
   assert.ok(parsed, `the invite link is a room link: ${invite}`);
@@ -208,7 +208,7 @@ try {
   await win.getByRole('menuitem', { name: /30 minutes more/ }).click();
   const extended = await ann.guest.next('room:state');
   assert.equal(extended.expiresAt, before + 30 * 60_000);
-  await eventually(async () => assert.match(await share().innerText(), /Live · (59m|1h 00m)/));
+  await eventually(async () => assert.match(await share().innerText(), /Live, (59m|1h 00m)/));
 
   step('a collaborator’s selection and a guest’s spotlight show on the canvas, in their colors, with their names (#768)');
   await closeShare();

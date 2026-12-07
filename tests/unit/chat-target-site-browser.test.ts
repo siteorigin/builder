@@ -165,7 +165,7 @@ describe.skipIf(!browserInstalled)('Whole site chosen with a collection layout o
     await chip().click();
     await page.getByRole('menuitemradio', { name: /^Only the Team layout/ }).waitFor();
     await page.getByRole('menuitemradio', { name: /^Whole site/ }).click();
-    await expect.poll(async () => chip().getAttribute('aria-label')).toMatch(/^What the AI may change: Whole site · from the Team layout/);
+    await expect.poll(async () => chip().getAttribute('aria-label')).toMatch(/^What the AI may change: Whole site, from the Team layout/);
     expect(await chip().getAttribute('class')).toMatch(/\bsite\b/);
     const wide = await sendNext('Add a Client field and show it here');
     expect(wide).toMatchObject({ scope: 'site', template: { collectionId: 'team' } });
@@ -225,7 +225,7 @@ describe.skipIf(!browserInstalled)('Whole site chosen with a collection layout o
     await page.evaluate("so.openEntry('projects', 'en_river')");
 
     // Composer chip uses the singular noun and sends the captured noun in ChatContext.post.
-    await expect.poll(async () => chip().getAttribute('aria-label')).toBe('What the AI may change: River book · this project');
+    await expect.poll(async () => chip().getAttribute('aria-label')).toBe('What the AI may change: River book, this project');
     await expect.poll(async () => chip().locator('.scope-where').textContent()).toBe('this project');
     const narrow = (await sendNext('Tighten the summary')) as {
       post?: { collectionId: string; entryId: string; title: string; noun?: string };
@@ -236,10 +236,10 @@ describe.skipIf(!browserInstalled)('Whole site chosen with a collection layout o
 
     // Explicit Whole site from the entry names the project in the chip menu and sends scope: 'site'.
     await chip().click();
-    await page.getByRole('menuitemradio', { name: 'Whole site · from the project “River book”' }).click();
+    await page.getByRole('menuitemradio', { name: 'Whole site, from the project “River book”' }).click();
     await expect
       .poll(async () => chip().getAttribute('aria-label'))
-      .toBe('What the AI may change: Whole site · from the project “River book”');
+      .toBe('What the AI may change: Whole site, from the project “River book”');
     const wide = (await sendNext('Show credit on shared project pages')) as {
       post?: { collectionId: string; entryId: string; title: string; noun?: string };
       scope?: string;
@@ -360,13 +360,13 @@ describe.skipIf(!browserInstalled)('Whole site chosen with a collection layout o
 
     const targets = await page.locator('.msg-user .ctx').allTextContents();
     expect(targets).toEqual([
-      'Project · River book',
-      'Whole site · from the project “River book”',
-      'Whole site · from the R&D project “North poster”',
-      'R&D Project · North poster',
+      'Project “River book”',
+      'Whole site, from the project “River book”',
+      'Whole site, from the R&D project “North poster”',
+      'R&D Project “North poster”',
       'Entry'
     ]);
-    await expect.poll(async () => page.locator('.run-strip .run-target').textContent()).toBe('Project · River book');
+    await expect.poll(async () => page.locator('.run-strip .run-target').textContent()).toBe('Project “River book”');
 
     // Renaming the collection before widening is approved still keeps the origin frozen from when the run started.
     const renamedMidRun = applyOperations(deleted, [
@@ -423,6 +423,6 @@ describe.skipIf(!browserInstalled)('Whole site chosen with a collection layout o
       },
       { st: renamedMidRun as unknown, homeId: home }
     );
-    await expect.poll(async () => page.locator('.run-strip .run-target').textContent()).toBe('Whole site · from the project “River book”');
+    await expect.poll(async () => page.locator('.run-strip .run-target').textContent()).toBe('Whole site, from the project “River book”');
   });
 });

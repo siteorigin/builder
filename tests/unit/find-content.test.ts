@@ -205,9 +205,9 @@ describe('finding content', () => {
       expect(ms.map((m) => m.field.label)).toEqual(['Table › Column name › Start time']);
       const cells = findContent(s, 'ing').filter((m) => m.field.nodeId === nodeId);
       expect(cells.map((m) => m.field.label)).toEqual([
-        'Table › Workshop › Monday · Wheel throwing',
-        'Table › Workshop › Wednesday · Hand building',
-        'Table › Workshop › Saturday · Glazing'
+        'Table › Workshop › Monday, Wheel throwing',
+        'Table › Workshop › Wednesday, Hand building',
+        'Table › Workshop › Saturday, Glazing'
       ]);
       const { plan, after } = apply(s, [...ms, ...cells.slice(0, 2)], 'X');
       expect(
@@ -335,7 +335,7 @@ describe('finding content', () => {
     const s = fresh();
     const contact = pageAt(s, '/contact/');
     const found = placedSections(s).filter((x) => sectionMatches(x, 'contact details'));
-    expect(found.map((x) => [x.label, x.pageId])).toEqual([['Contact details · Contact', contact.id]]);
+    expect(found.map((x) => [x.label, x.pageId])).toEqual([['Contact details on Contact', contact.id]]);
     expect(found[0].ref).toEqual({
       owner: { kind: 'page', id: contact.id },
       instancePath: [],

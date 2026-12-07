@@ -65,9 +65,9 @@ describe('the slots of a placed component', () => {
   it('are listed in the order the component declares them, each with its description and contract', () => {
     const p = offerPage();
     expect(p.rows().map((r) => [r.slot, r.label, r.description, r.contract])).toEqual([
-      ['media', 'Media', 'A picture above the words.', 'Takes images · At most 1'],
-      ['body', 'Body', '', 'Takes anything · No limit'],
-      ['actions', 'Actions', '', 'Takes buttons and text · At most 2'],
+      ['media', 'Media', 'A picture above the words.', 'Takes images, at most 1'],
+      ['body', 'Body', '', 'Takes anything, no limit'],
+      ['actions', 'Actions', '', 'Takes buttons and text, at most 2'],
       ['quiet', 'Quiet', '', 'Takes nothing']
     ]);
   });
@@ -123,9 +123,9 @@ describe('the slots of a placed component', () => {
       { type: 'component.setSlot', definitionId: p.definitionId, slot: 'media', label: 'Media', primitives: [], categories: [] }
     ]);
     const [media, body] = p.rows();
-    expect(body.contract).toBe('Takes “Wide band” and “media.gallery” · No limit');
+    expect(body.contract).toBe('Takes “Wide band” and “media.gallery”, no limit');
     expect(body.closed).toBeNull();
-    expect(media.contract).toBe('Takes nothing · At most 1');
+    expect(media.contract).toBe('Takes nothing, at most 1');
     expect(media.closed).toBe('This slot takes no content.');
   });
 
@@ -155,7 +155,7 @@ describe('the slots of a placed component', () => {
     (home(state).nodes[p.card] as InstanceNode).slots = { body: 'n_lost' as unknown as string[] };
     const rows = slotOverviews(state, p.owner, home(state).nodes[p.card] as InstanceNode);
     expect(rows.map((r) => r.damaged)).toEqual([null, 'What “Body” holds is damaged.', null, null]);
-    expect(rows[1].contract).toBe('Takes anything · No limit');
+    expect(rows[1].contract).toBe('Takes anything, no limit');
   });
 
   it('are none for a component that declares none', () => {

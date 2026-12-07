@@ -199,7 +199,8 @@ describe.skipIf(!browserInstalled)('measuring a built page’s first visit in a 
       slotWidth: 1280,
       sizes: '100vw',
       copyWidths: [640, 1280],
-      inView: true
+      inView: true,
+      loading: 'eager'
     });
     const side = s.images.find((i) => i.url.includes('/side-'));
     expect(side).toMatchObject({

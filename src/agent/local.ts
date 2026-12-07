@@ -652,10 +652,13 @@ export class LocalAdapter implements AgentModelAdapter {
     for (const it of items) {
       if (it.kind !== 'tool_result') showPictures();
       if (it.kind === 'user')
-        // A picture the message shows (#4261) follows its text: Ollama splits the parts into messages of their own and
-        // keeps the last whatever else a small window drops, so the picture is never the one left out. streamTurn
-        // refuses one this model can't see.
-        out.push({ role: 'user', content: it.image && this.vision ? [{ type: 'text', text: it.text }, imagePart(it.image)] : it.text });
+        // The pictures the message shows (#4261, #4538) follow its text, in order: Ollama splits the parts into messages
+        // of their own and keeps the last whatever else a small window drops, so a picture is never the one left out.
+        // streamTurn refuses them for a model that can't see.
+        out.push({
+          role: 'user',
+          content: it.images?.length && this.vision ? [{ type: 'text', text: it.text }, ...it.images.map(imagePart)] : it.text
+        });
       else if (it.kind === 'assistant') {
         // A finish is replayed as an envelope too, so a repair turn still shows the format the model must use.
         const envelope = constrained ? (it.providerData as { envelope?: string } | undefined)?.envelope : undefined;
@@ -825,7 +828,7 @@ export class LocalAdapter implements AgentModelAdapter {
       return event;
     };
     // A picture the message shows is refused, never sent as its text alone, to a model that takes none (#4261).
-    if (!this.vision && req.items.some((it) => it.kind === 'user' && it.image)) {
+    if (!this.vision && req.items.some((it) => it.kind === 'user' && it.images?.length)) {
       yield fail({ code: 'invalid_request', message: noVisionMessage('local', req.model || this.endpoint.model), noVision: true });
       return;
     }

@@ -191,12 +191,12 @@ describe('the uses left to check', () => {
       {
         icon: 'page',
         where: 'Home',
-        what: 'Gallery · Image 3: Custom',
+        what: 'Gallery (Image 3: Custom)',
         reason: 'custom',
         alt: 'Our kitchen after the refit',
         at: { owner, nodeId: galleryId }
       },
-      { icon: 'page', where: 'Home', what: 'Gallery · Image 6: Cleared', reason: 'missing', alt: '', at: { owner, nodeId: galleryId } },
+      { icon: 'page', where: 'Home', what: 'Gallery (Image 6: Cleared)', reason: 'missing', alt: '', at: { owner, nodeId: galleryId } },
       {
         icon: 'component',
         where: 'Gallery default',
@@ -210,7 +210,7 @@ describe('the uses left to check', () => {
       { type: 'instance.listMove', owner, nodeId: galleryId, prop: 'images', itemId: 'g2', index: 0 }
     ]).state;
     expect(altChecks(moved, 'a_person1', review)[0]).toMatchObject({
-      what: 'Gallery · Image 1: Custom',
+      what: 'Gallery (Image 1: Custom)',
       alt: 'Our kitchen after the refit'
     });
     expect(valueAt((moved.pages[owner.id].nodes[galleryId] as InstanceNode).props, ['images', 'g2', 'image'])).toEqual({

@@ -132,7 +132,7 @@ describe('the uses of an image, one row each', () => {
       {
         icon: 'page',
         where: 'Home',
-        what: 'Gallery · Image 1: Studio front',
+        what: 'Gallery (Image 1: Studio front)',
         at: { owner: home, nodeId: galleryId },
         field: { prop: 'images', itemId: 'g1', field: 'image' },
         alt: PORTRAIT
@@ -140,7 +140,7 @@ describe('the uses of an image, one row each', () => {
       {
         icon: 'page',
         where: 'Home',
-        what: 'Gallery · Image 2: At work',
+        what: 'Gallery (Image 2: At work)',
         at: { owner: home, nodeId: galleryId },
         field: { prop: 'images', itemId: 'g2', field: 'image' },
         alt: 'Hannah sketching at her desk'
@@ -149,7 +149,7 @@ describe('the uses of an image, one row each', () => {
       {
         icon: 'page',
         where: 'About',
-        what: 'Team · Person 1: Hannah Wells',
+        what: 'Team (Person 1: Hannah Wells)',
         at: { owner: about, nodeId: teamId },
         field: { prop: 'people', itemId: 'p1', field: 'portrait' },
         alt: '  Hannah Wells, founder  '
@@ -171,7 +171,7 @@ describe('the uses of an image, one row each', () => {
       { type: 'instance.setProp', owner: home, nodeId: galleryId, prop: 'images', itemId: 'g2', field: 'caption', value: 'Sketching' }
     ]).state;
     const after = imageUseRows(moved, 'a_person1').find((r) => r.key === before.key)!;
-    expect(after.what).toBe('Gallery · Image 1: Sketching');
+    expect(after.what).toBe('Gallery (Image 1: Sketching)');
     expect(after.target).toEqual(before.target);
   });
 
@@ -204,8 +204,8 @@ describe('the uses of an image, one row each', () => {
     for (const row of (s.pages[home.id].nodes[galleryId] as InstanceNode).props.images as ListItem[]) delete (row as Partial<ListItem>).id;
     const rows = imageUseRows(s, 'a_person1').filter((r) => r.what.startsWith('Gallery'));
     expect(rows.map((r) => [r.what, r.target, r.field])).toEqual([
-      ['Gallery · Image 1: Studio front', null, undefined],
-      ['Gallery · Image 2: At work', null, undefined]
+      ['Gallery (Image 1: Studio front)', null, undefined],
+      ['Gallery (Image 2: At work)', null, undefined]
     ]);
     expect(new Set(rows.map((r) => r.key)).size).toBe(2);
     // Replace everywhere still reaches them.
@@ -336,7 +336,7 @@ describe('replacing an image in the places chosen', () => {
       ['missing', '', ['image']]
     ]);
     // Portrait 1 is still in use, in the one place left.
-    expect(imageUseRows(r.state, 'a_person1').map((x) => x.what)).toEqual(['Team · Person 1: Hannah Wells']);
+    expect(imageUseRows(r.state, 'a_person1').map((x) => x.what)).toEqual(['Team (Person 1: Hannah Wells)']);
   });
 
   it('changes one gallery row and leaves its sibling showing the same image as it was', () => {
@@ -408,8 +408,8 @@ describe('replacing an image in the places chosen', () => {
     // Listed apart, each by its own row, and only Replace everywhere changes them.
     const rows = imageUseRows(s, 'a_person1').filter((r) => r.what.startsWith('Gallery'));
     expect(rows.map((r) => [r.what, r.target, r.field])).toEqual([
-      ['Gallery · Image 1: Studio front', null, undefined],
-      ['Gallery · Image 2: At work', null, undefined]
+      ['Gallery (Image 1: Studio front)', null, undefined],
+      ['Gallery (Image 2: At work)', null, undefined]
     ]);
     expect(new Set(rows.map((r) => r.key)).size).toBe(2);
   });
@@ -420,7 +420,7 @@ describe('replacing an image in the places chosen', () => {
     // Samples (another image) now has At work's ID: At work is named by its position, and only that row is listed.
     ((s.pages[home.id].nodes[galleryId] as InstanceNode).props.images as ListItem[])[2].id = 'g2';
     const row = imageUseRows(s, 'a_person1').find((r) => r.what.includes('At work'))!;
-    expect([row.what, row.target, row.field]).toEqual(['Gallery · Image 2: At work', null, undefined]);
+    expect([row.what, row.target, row.field]).toEqual(['Gallery (Image 2: At work)', null, undefined]);
     expect(() => applyOperations(s, [replaceIn([uses.g2])])).toThrow(/no longer shows the image/);
     expect(read(applyOperations(s, [replaceIn([uses.g1])]).state).rows.map((i) => i.assetId)).toEqual([
       'a_publicity',
@@ -435,7 +435,7 @@ describe('replacing an image in the places chosen', () => {
       caption: 'Earlier'
     });
     const moved = imageUseRows(first, 'a_person1').find((r) => r.what.includes('At work'))!;
-    expect([moved.what, moved.target]).toEqual(['Gallery · Image 3: At work', null]);
+    expect([moved.what, moved.target]).toEqual(['Gallery (Image 3: At work)', null]);
     expect(() => applyOperations(first, [replaceIn([uses.g2])])).toThrow(/no longer shows the image/);
   });
 
@@ -454,12 +454,12 @@ describe('replacing an image in the places chosen', () => {
     const listed = altChecks(r.state, 'a_publicity', r.results[0].altReview as AltReview[]);
     expect(listed.map(({ what, field, at }) => ({ what, field, at }))).toEqual([
       {
-        what: 'Gallery · Image 2: At work',
+        what: 'Gallery (Image 2: At work)',
         field: { prop: 'images', itemId: 'g2', field: 'image' },
         at: { owner: home, nodeId: galleryId }
       },
       {
-        what: 'Team · Person 1: Hannah Wells',
+        what: 'Team (Person 1: Hannah Wells)',
         field: { prop: 'people', itemId: 'p1', field: 'portrait' },
         at: expect.objectContaining({ nodeId: expect.any(String) })
       }

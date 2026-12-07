@@ -171,7 +171,7 @@ try {
 
   step('drag the gap toward 25px: it snaps to Large (24px) as it moves, and nothing is saved yet');
   await dragBy('layout-gap-x-0', 25 - startGap);
-  await eventually(async () => assert.match(await hud.innerText(), /Gap\s*Large · 24px/));
+  await eventually(async () => assert.match(await hud.innerText(), /Gap\s*Large \(24px\)/));
   await eventually(async () => assert.equal(await gapOf(actions), 24, 'the page shows the snapped gap while dragging'));
   // Gap sets both gaps: the space between wrapped lines of buttons shows the change too.
   assert.equal(await rowGapOf(actions), 24, 'and the row gap with it');
@@ -220,7 +220,7 @@ try {
 
   step('drag the right edge in toward 720px: both edges move, and it snaps to Reading width');
   await dragBy('layout-width-right', -(startBox.width - 726) / 2);
-  await eventually(async () => assert.match(await hud.innerText(), /Max width\s*Reading width · 720px/));
+  await eventually(async () => assert.match(await hud.innerText(), /Max width\s*Reading width \(720px\)/));
   await eventually(async () => {
     const b = await edges(container);
     assert.equal(b.width, 720, 'the page shows the snapped width');
@@ -278,7 +278,7 @@ try {
 
   step('drag the divider a third of the way across: the columns preview at 1:2, and release saves 1fr 2fr');
   await dragBy('layout-split-0', -(a + b) / 6);
-  await eventually(async () => assert.match(await hud.innerText(), /Column sizes\s*33% · 67%/));
+  await eventually(async () => assert.match(await hud.innerText(), /Column sizes\s*33%, 67%/));
   await eventually(async () => {
     const [l, r] = await tracks();
     assert.ok(Math.abs(r / l - 2) < 0.02, `the page shows 1:2 while dragging: ${[l, r]}`);

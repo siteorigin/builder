@@ -59,10 +59,10 @@ import { settleEdits } from '../lib/leave';
 import { ColorPick, opacityWords } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { OPEN_SECTION_EVENT } from '../lib/open-section';
-import { Disclosure, DisclosureMark, DraftInput, Field, InfoTip, Segmented, Tabs, openSection } from '../components/ui';
+import { Disclosure, DisclosureMark, DraftInput, Facts, Field, InfoTip, Segmented, Tabs, openSection } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { SHOW_COLORS_EVENT, type ShowColors } from '../lib/open-destination';
-import { measuringScheme } from '../lib/measuring-frame';
+import { measuringScheme } from '@shared/measuring-frame';
 import { useDeviceDark } from '../lib/appearance';
 import { usePanelHidden, useShownValue } from '../lib/hideable';
 import { CustomTokens } from './CustomTokens';
@@ -75,6 +75,8 @@ import { BrandContrast, ContrastDetail, ContrastFlags, buildContrastModel, shade
 import { evaluatePairs, type ContrastPair, type ForegroundSuggestion } from '@shared/contrast';
 import './SiteStyles.css';
 import { perfTimed } from '../lib/perf';
+import { endTypedPreviews, previewTokens, sendTokens, showTyped, tokenPreviewId } from '../lib/token-preview';
+import type { Op } from '@shared/ops';
 
 /**
  * What the Foundation theme uses each colour for, checked against its base CSS and component styles, so an
@@ -293,6 +295,7 @@ function SizeControl({
   name,
   id,
   onCommit,
+  onLive,
   cssToggle = true,
   negative = false,
   css = false,
@@ -302,6 +305,8 @@ function SizeControl({
   name: string;
   id?: string;
   onCommit: (v: string) => void;
+  /** Each size typed that would be saved, as it is typed; null while the text is none, or once it is put back. */
+  onLive?: (v: string | null) => void;
   cssToggle?: boolean;
   negative?: boolean;
   css?: boolean;
@@ -316,6 +321,26 @@ function SizeControl({
   const range = clampRange(value);
   const px = toPx(value);
   const simple = !asCss && (range || px !== null);
+  // Typed text shows as it comes only once it is a size that would be saved; put back, it shows nothing.
+  const revert = onLive && (() => onLive(null));
+  /** A bound typed as the size it saves: null for no number, 'order' for a smallest above the largest. */
+  const boundValue = (i: 0 | 2, s: string): string | null | 'order' => {
+    const n = parseNum(s, negative);
+    if (n === null || !parts || !range) return null;
+    // The smallest size above the largest would stop the size growing at all.
+    if ((i === 0 && n > range[1]) || (i === 2 && n < range[0])) return 'order';
+    const next = [...parts];
+    next[i] = fromPx(n, unitOf(parts[i]));
+    return `clamp(${next.join(', ')})`;
+  };
+  /** A size typed in the pixel field as the size it saves, or null. */
+  const pxValue = (s: string): string | null => {
+    const n = parseNum(s, negative);
+    if (n !== null) return fromPx(n, unitOf(value));
+    /* A CSS length typed into the field (1.5rem, clamp(…)) is taken as written; the project refuses one it cannot use. */
+    if (!s.trim() || (/^-?\d/.test(s.trim()) && !/[a-z(%]/i.test(s))) return null;
+    return s.trim();
+  };
   const bound = (i: 0 | 2, label: string, first: boolean) => {
     const fieldId = first ? (id ?? `${uid}-min`) : `${uid}-max`;
     return parts && range ? (
@@ -329,18 +354,24 @@ function SizeControl({
           value={String(range[i === 0 ? 0 : 1])}
           ariaLabel={`${name}, ${label.toLowerCase()}, in pixels`}
           onCommit={(s) => {
-            const n = parseNum(s, negative);
-            if (n === null) return false;
-            // The smallest size above the largest would stop the size growing at all; say so and keep the value.
-            if ((i === 0 && n > range[1]) || (i === 2 && n < range[0])) {
+            const v = boundValue(i, s);
+            if (v === null) return false;
+            // Say so and keep the value.
+            if (v === 'order') {
               setOrder(true);
               return false;
             }
             setOrder(false);
-            const next = [...parts];
-            next[i] = fromPx(n, unitOf(parts[i]));
-            onCommit(`clamp(${next.join(', ')})`);
+            onCommit(v);
           }}
+          onLive={
+            onLive &&
+            ((s) => {
+              const v = boundValue(i, s);
+              onLive(v === 'order' ? null : v);
+            })
+          }
+          onRevert={revert}
         />
         <span className="ss-unit">px</span>
       </span>
@@ -364,15 +395,12 @@ function SizeControl({
             value={String(px)}
             ariaLabel={`${name}, in pixels or any CSS length`}
             onCommit={(s) => {
-              const n = parseNum(s, negative);
-              if (n !== null) return void onCommit(fromPx(n, unitOf(value)));
-              /* A CSS length typed into the field (1.5rem, clamp(…)) is taken as written; the project refuses one it cannot use. */ if (
-                !s.trim() ||
-                (/^-?\d/.test(s.trim()) && !/[a-z(%]/i.test(s))
-              )
-                return false;
-              onCommit(s.trim());
+              const v = pxValue(s);
+              if (v === null) return false;
+              onCommit(v);
             }}
+            onLive={onLive && ((s) => onLive(pxValue(s)))}
+            onRevert={revert}
           />
           <span className="ss-unit">px</span>
         </span>
@@ -383,6 +411,8 @@ function SizeControl({
           value={value}
           ariaLabel={`${name} as CSS`}
           onCommit={(v) => (v.trim() ? onCommit(v.trim()) : false)}
+          onLive={onLive && ((v) => onLive(v.trim() || null))}
+          onRevert={revert}
         />
       )}
       {hint && <div className="field-hint">{hint}</div>}
@@ -415,11 +445,14 @@ function ShadowControl({
   value,
   name,
   onCommit,
+  onLive,
   css = false
 }: {
   value: string;
   name: string;
   onCommit: (v: string) => void;
+  /** Each shadow typed, as it is typed; null while the text is none, or once it is put back. */
+  onLive?: (v: string | null) => void;
   css?: boolean;
 }) {
   // Switched from the group's heading, as every Layout group is: the sample explains it until then.
@@ -433,6 +466,8 @@ function ShadowControl({
         value={value}
         ariaLabel={`${name} as CSS`}
         onCommit={(v) => (v.trim() ? onCommit(v.replace(/\s+/g, ' ').trim()) : false)}
+        onLive={onLive && ((v) => onLive(v.replace(/\s+/g, ' ').trim() || null))}
+        onRevert={onLive && (() => onLive(null))}
       />
     </div>
   );
@@ -444,14 +479,18 @@ function BorderControl({
   name,
   colors,
   onCommit,
+  onLive,
   asCss = false
 }: {
   value: string;
   name: string;
   colors: TokenDef[];
   onCommit: (v: string) => void;
+  /** Each border typed, as it is typed; null while the text is none, or once it is put back. */
+  onLive?: (v: string | null) => void;
   asCss?: boolean;
 }) {
+  const revert = onLive && (() => onLive(null));
   // Switched from the group's heading, as every Layout group is.
   const m = /^(\d*\.?\d+)px\s+(solid|dashed|dotted|double)\s+var\((--so-[a-z0-9-]+)\)$/i.exec(value.trim());
   const color = m ? colors.find((c) => tokenVar(c.id) === m[3]) : undefined;
@@ -461,6 +500,8 @@ function BorderControl({
       value={value}
       ariaLabel={`${name} as CSS`}
       onCommit={(v) => (v.trim() ? onCommit(v.trim()) : false)}
+      onLive={onLive && ((v) => onLive(v.trim() || null))}
+      onRevert={revert}
     />
   );
   if (!m || !color) return css;
@@ -479,6 +520,14 @@ function BorderControl({
               if (n === null) return false;
               onCommit(build(String(n), m[2], color.id));
             }}
+            onLive={
+              onLive &&
+              ((s) => {
+                const n = parseNum(s);
+                onLive(n === null ? null : build(String(n), m[2], color.id));
+              })
+            }
+            onRevert={revert}
           />
           <span className="ss-unit">px</span>
         </label>
@@ -1208,6 +1257,12 @@ export function SiteStyles() {
   const deviceDark = useShownValue(useDeviceDark(), usePanelHidden());
   const dual = hasDarkPalette(snap?.state.tokens);
   const palette: PaletteScheme = measuringScheme(undefined, dual, previewScheme, deviceDark) ?? 'light';
+  // Each palette has its own colour fields: a colour typed in one and shown on the canvas goes with them when the
+  // other is shown (the other fields stay); everything typed goes with the panel.
+  const paletteIds = useRef(new Set<string>());
+  paletteIds.current = new Set(tokens.filter((t) => t.group === 'color').map((t) => t.id));
+  useEffect(() => () => endTypedPreviews((id) => paletteIds.current.has(id)), [palette]);
+  useEffect(() => () => endTypedPreviews(), []);
   const darkTokens = useMemo(
     () => (snap ? effectiveTokens(snap.state, 'dark') : []),
     [snap?.state.tokens, snap?.state.site.themeId, loadedPacks]
@@ -1311,11 +1366,19 @@ export function SiteStyles() {
       return TEXT_METRICS.some((k) => !sameValue(metricOf(v as TextStyleValue, k), metricOf(b as TextStyleValue, k)));
     return !sameValue(v, b);
   };
+  /**
+   * A change of a site style, shown on the canvas at once and handed to its save (lib/token-preview); a picker shows
+   * its own picks. Resolves to the save's result, or null when it was refused.
+   */
+  const send = (op: Op<'token.set'>, label: string, key?: string, by?: 'picker') =>
+    sendTokens(getState().snapshot?.state, [op], () => commitOps([op], label, key), by !== 'picker');
   /** A picker's changes merge with each other, never with a typed value: undo returns to what was typed. */
   const set = (id: string, value: unknown, by?: 'picker') =>
-    applyOps([{ type: 'token.set', tokenId: id, value }], `Change ${byId(id)?.label ?? id}`, by ? `token:${id}:${by}` : `token:${id}`);
+    send({ type: 'token.set', tokenId: id, value }, `Change ${byId(id)?.label ?? id}`, by ? `token:${id}:${by}` : `token:${id}`, by);
   /** Linking and unlinking are steps of their own, so undo always returns to the link before. */
-  const relink = (id: string, value: unknown) => applyOps([{ type: 'token.set', tokenId: id, value }], `Change ${byId(id)?.label ?? id}`);
+  const relink = (id: string, value: unknown) => send({ type: 'token.set', tokenId: id, value }, `Change ${byId(id)?.label ?? id}`);
+  /** A value being typed for a site style, shown on the canvas as it is typed (null: nothing to show). */
+  const live = (id: string, value: unknown) => showTyped(getState().snapshot?.state, { type: 'token.set', tokenId: id, value }, value);
   const group = (g: TokenDef['group']) => tokens.filter((t) => t.group === g);
   // The button styles have one place in the panel, Buttons: Text and Layout > Corners leave them out.
   const buttonIds = [themeButtons.radius, themeButtons.text].filter((id): id is string => !!id);
@@ -1326,11 +1389,14 @@ export function SiteStyles() {
     // The offer goes once it is taken, so focus moves to the colour's own row, or to Brand in Basics.
     const row = trigger.closest('[data-ss-row]');
     const panel = trigger.closest('[role="tabpanel"]');
-    void applyOps(
-      [{ type: 'token.set', tokenId: s.token, value: s.value, ...(palette === 'dark' ? { scheme: 'dark' as const } : {}) }],
-      `Use a readable ${label}${palette === 'dark' ? ' (dark colors)' : ''}`,
-      undefined,
-      snap.revision
+    const op: Op<'token.set'> = {
+      type: 'token.set',
+      tokenId: s.token,
+      value: s.value,
+      ...(palette === 'dark' ? { scheme: 'dark' as const } : {})
+    };
+    void sendTokens(snap.state, [op], () =>
+      commitOps([op], `Use a readable ${label}${palette === 'dark' ? ' (dark colors)' : ''}`, undefined, snap.revision)
     );
     // Brand's value is plain text while it follows another colour: then its "Use its own color" button is what can take focus.
     refocus(
@@ -1411,16 +1477,23 @@ export function SiteStyles() {
   const shownChanged = (id: string) => (palette === 'dark' ? Object.hasOwn(darkOwn, id) : changed(id));
   const setShown = (id: string, value: unknown, by?: 'picker') =>
     palette === 'dark'
-      ? applyOps(
-          [{ type: 'token.set', tokenId: id, value, scheme: 'dark' }],
+      ? send(
+          { type: 'token.set', tokenId: id, value, scheme: 'dark' },
           `Change ${byId(id)?.label ?? id} (dark colors)`,
-          by ? `token:dark:${id}:${by}` : `token:dark:${id}`
+          by ? `token:dark:${id}:${by}` : `token:dark:${id}`,
+          by
         )
       : set(id, value, by);
   const relinkShown = (id: string, value: unknown) =>
     palette === 'dark'
-      ? applyOps([{ type: 'token.set', tokenId: id, value, scheme: 'dark' }], `Change ${byId(id)?.label ?? id} (dark colors)`)
+      ? send({ type: 'token.set', tokenId: id, value, scheme: 'dark' }, `Change ${byId(id)?.label ?? id} (dark colors)`)
       : relink(id, value);
+  /** The palette shown's op for a colour, to show a pick or typed colour on the canvas as it comes. */
+  const shownOp = (id: string, value: unknown): Op<'token.set'> =>
+    palette === 'dark' ? { type: 'token.set', tokenId: id, value, scheme: 'dark' } : { type: 'token.set', tokenId: id, value };
+  const liveShown = (id: string, value: unknown) => showTyped(getState().snapshot?.state, shownOp(id, value), value);
+  const previewPick = (id: string, value: string) =>
+    previewTokens(tokenPreviewId(shownOp(id, value)), getState().snapshot?.state, [shownOp(id, value)]);
   /** Show and edit one palette, and preview it on the canvas. */
   const choosePalette = (p: PaletteScheme) => setState({ previewScheme: p });
   const fontStack = (id: string) => resolvedText(tokens, id);
@@ -1569,6 +1642,7 @@ export function SiteStyles() {
           onFollowed={lost ? undefined : () => jumpTo(ref!)}
           onOwn={value ? () => relinkShown(t.id, value) : undefined}
           onPick={(next) => setShown(t.id, next, 'picker')}
+          onPreview={(next) => previewPick(t.id, next)}
           presets={colorPresets(t.id)}
           label={`${t.label}${/\bcolor$/i.test(t.label) ? '' : ' color'}${darkShown ? ' (dark)' : ''}`}
         />
@@ -1601,9 +1675,10 @@ export function SiteStyles() {
           </div>
           {(desc || opacity) && (
             <div className="ss-desc">
-              {desc}
-              {desc && opacity && ' · '}
-              {opacity && <span className="ss-nowrap">{opacity}</span>}
+              <Facts>
+                {desc}
+                {opacity && <span className="ss-nowrap">{opacity}</span>}
+              </Facts>
             </div>
           )}
         </div>
@@ -1624,6 +1699,7 @@ export function SiteStyles() {
             errorClassName="ss-color-extra"
             value={value}
             onSave={(v) => setShown(t.id, v)}
+            onLive={(v) => liveShown(t.id, v)}
             ariaLabel={`${t.label.replace(/\s+colou?rs?$/i, '')} color value${darkShown ? ', dark palette' : ''}`}
           />
         )}
@@ -1645,7 +1721,6 @@ export function SiteStyles() {
             {/* With nothing to keep (the colour it followed is gone), the way out is to choose another colour in its details. */}
             {lost && !open && (
               <>
-                <span aria-hidden="true">·</span>
                 <button
                   className="link-btn"
                   aria-controls={compact ? undefined : detailId}
@@ -1663,7 +1738,6 @@ export function SiteStyles() {
             )}
             {value && (
               <>
-                <span aria-hidden="true">·</span>
                 <button
                   className="link-btn"
                   onClick={(e) => {
@@ -1838,7 +1912,14 @@ export function SiteStyles() {
         {metric(
           'size',
           (id, hint) => (
-            <SizeControl id={id} value={v.size} name={`${t.label} size`} hint={hint} onCommit={(size) => set(t.id, { size })} />
+            <SizeControl
+              id={id}
+              value={v.size}
+              name={`${t.label} size`}
+              hint={hint}
+              onCommit={(size) => set(t.id, { size })}
+              onLive={(size) => live(t.id, size && { size })}
+            />
           ),
           true
         )}
@@ -1847,7 +1928,7 @@ export function SiteStyles() {
             <select id={id} className="select sm" value={v.weight} onChange={(e) => set(t.id, { weight: Number(e.target.value) })}>
               {weights.map(([n, name]) => (
                 <option key={n} value={n}>
-                  {name === String(n) ? n : `${n} · ${name}`}
+                  {name === String(n) ? n : `${name} (${n})`}
                 </option>
               ))}
             </select>
@@ -1874,6 +1955,8 @@ export function SiteStyles() {
               className="input sm"
               value={v.lineHeight}
               onCommit={(lineHeight) => (lineHeight.trim() ? set(t.id, { lineHeight: lineHeight.trim() }) : false)}
+              onLive={(lineHeight) => live(t.id, lineHeight.trim() ? { lineHeight: lineHeight.trim() } : null)}
+              onRevert={() => live(t.id, null)}
             />
           ))}
           {metric('tracking', (id) => (
@@ -1882,6 +1965,8 @@ export function SiteStyles() {
               className="input sm"
               value={v.tracking}
               onCommit={(tracking) => (tracking.trim() ? set(t.id, { tracking: tracking.trim() }) : false)}
+              onLive={(tracking) => live(t.id, tracking.trim() ? { tracking: tracking.trim() } : null)}
+              onRevert={() => live(t.id, null)}
             />
           ))}
         </div>
@@ -1929,7 +2014,7 @@ export function SiteStyles() {
           </button>
           {changed(t.id) && <ResetDot label={t.label} theme="text style" onReset={() => set(t.id, null)} />}
           <span className="ss-text-meta" id={`${bodyId}-meta`}>
-            {friendlySize(v.size)} · {weightWords(v.weight)} · {famLabel}
+            {friendlySize(v.size)}, {weightWords(v.weight).toLowerCase()}, {famLabel}
           </span>
         </div>
         <div className="ss-text-body" id={bodyId} role="group" aria-labelledby={nameId} hidden={!open}>
@@ -2009,6 +2094,7 @@ export function SiteStyles() {
     const wide =
       !!follows || g === 'border' || !!clampRange(value) || cssGroups.has(g) || (g !== 'shadow' && px === null && value.length > 12);
     const commit = (v: string) => set(t.id, v);
+    const typed = (v: string | null) => live(t.id, v);
     return (
       <div className={`ss-token${wide ? ' wide' : ''}${changed(t.id) ? ' set' : ''}`} key={t.id} data-ss-row data-token-id={t.id}>
         <div className="ss-token-label">
@@ -2038,7 +2124,7 @@ export function SiteStyles() {
             <Link2 aria-hidden="true" />
             <span>
               Same as {follows}
-              {value && g !== 'shadow' && g !== 'border' && <span className="faint"> · {show(g, null, value)}</span>}
+              {value && g !== 'shadow' && g !== 'border' && <span className="faint"> ({show(g, null, value)})</span>}
             </span>
             {(value || typeof themeValue(t.id) === 'string') && (
               <button
@@ -2056,11 +2142,19 @@ export function SiteStyles() {
             )}
           </div>
         ) : g === 'border' ? (
-          <BorderControl value={value} name={name} colors={colors} onCommit={commit} asCss={cssGroups.has(g)} />
+          <BorderControl value={value} name={name} colors={colors} onCommit={commit} onLive={typed} asCss={cssGroups.has(g)} />
         ) : g === 'shadow' ? (
-          <ShadowControl value={value} name={name} onCommit={commit} css={cssGroups.has(g)} />
+          <ShadowControl value={value} name={name} onCommit={commit} onLive={typed} css={cssGroups.has(g)} />
         ) : (
-          <SizeControl value={value} name={name} onCommit={commit} cssToggle={false} negative={g === 'space'} css={cssGroups.has(g)} />
+          <SizeControl
+            value={value}
+            name={name}
+            onCommit={commit}
+            onLive={typed}
+            cssToggle={false}
+            negative={g === 'space'}
+            css={cssGroups.has(g)}
+          />
         )}
       </div>
     );
@@ -2116,7 +2210,13 @@ export function SiteStyles() {
           <option value="">Its own value</option>
         </select>
         {!ref && (
-          <SizeControl value={value} name="Button corners" hint="Buttons only. 0px makes them square." onCommit={(v) => set(t.id, v)} />
+          <SizeControl
+            value={value}
+            name="Button corners"
+            hint="Buttons only. 0px makes them square."
+            onCommit={(v) => set(t.id, v)}
+            onLive={(v) => live(t.id, v)}
+          />
         )}
         {ref && (
           <div className="field-hint">
@@ -2458,7 +2558,7 @@ export function SiteStyles() {
                                 {d.nowColor && <span className="ss-chip" style={{ background: d.nowColor }} aria-hidden="true" />}
                                 {d.now}
                                 <span className="ss-review-was">
-                                  {' · theme '}
+                                  {' instead of the theme’s '}
                                   {d.wasColor && <span className="ss-chip" style={{ background: d.wasColor }} aria-hidden="true" />}
                                   {d.was}
                                 </span>
@@ -2484,7 +2584,7 @@ export function SiteStyles() {
                         </button>
                         <span className="ss-review-vals">
                           {describeMotion(ownMotion)}
-                          <span className="ss-review-was">{` · theme ${themeMotionWords}`}</span>
+                          <span className="ss-review-was">{` instead of the theme’s ${themeMotionWords}`}</span>
                         </span>
                         <ResetDot label="Motion" theme={`motion, ${themeMotionWords}`} onReset={resetSiteMotion} />
                       </li>

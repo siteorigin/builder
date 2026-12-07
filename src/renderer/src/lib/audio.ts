@@ -18,14 +18,14 @@ export function libraryAudio(state: ProjectState): AssetRecord[] {
     .sort((a, b) => audioName(a).localeCompare(audioName(b)) || created(a).localeCompare(created(b)));
 }
 
-/** "MP3 audio · 3:05 · 2.4 MB": what kind of recording it is, how long it plays and how big it is. */
+/** "MP3 audio, 3:05, 2.4 MB": what kind of recording it is, how long it plays and how big it is. */
 export function audioFacts(a: AssetRecord): string {
-  const length = formatDuration(a.duration) || 'Length unknown';
+  const length = formatDuration(a.duration) || 'length unknown';
   return [
     audioTypeLabel(typeof a.mime === 'string' ? a.mime : '', typeof a.file === 'string' ? a.file : ''),
     length,
     typeof a.bytes === 'number' ? formatBytes(a.bytes) : ''
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(', ');
 }

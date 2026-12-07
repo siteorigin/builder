@@ -216,18 +216,18 @@ describe('queued follow-up messages (#1998)', () => {
     // One message cannot carry both drafts' images: the draft keeps its own, and the queued words still come back.
     const full = withQueued({}, 'c1', queued({ context: { ...queued().context, assetIds: ['a', 'b', 'c'] } }));
     const over = keptWithQueue({ c1: 'Next' }, { c1: ['d', 'e'] }, { c1: [file] }, full, 'w1');
-    expect(over).toEqual({ drafts: { c1: 'Now the footer\n\nNext' }, images: { c1: ['d', 'e'] }, files: { c1: [file] } });
+    expect(over).toEqual({ drafts: { c1: 'Now the footer\n\nNext' }, images: { c1: ['d', 'e'] }, files: { c1: [file] }, shots: {} });
     // With nothing typed since, the box comes back with the queued message alone.
     expect(keptWithQueue({}, {}, {}, queue, 'w1').drafts).toEqual({ c1: 'Now the footer' });
   });
 
   it('says what a queued message goes with, Whole site from a post or layout included (#1961)', () => {
     const page = queued().context;
-    expect(queuedTarget(page)).toBe('Edit · Home');
-    expect(queuedTarget({ ...page, scope: 'site' })).toBe('Edit · Whole site');
+    expect(queuedTarget(page)).toBe('Edit to Home');
+    expect(queuedTarget({ ...page, scope: 'site' })).toBe('Edit to the whole site');
     const post = { ...page, scope: undefined, post: { collectionId: 'blog', entryId: 'p1', title: 'Launch' } };
-    expect(queuedTarget(post)).toBe('Edit · Launch');
-    expect(queuedTarget({ ...post, scope: 'site', assetIds: ['a'] })).toBe('Edit · Whole site from Launch · 1 image');
-    expect(queuedTarget({ ...post, mode: 'ask' })).toBe('Question · Launch');
+    expect(queuedTarget(post)).toBe('Edit to Launch');
+    expect(queuedTarget({ ...post, scope: 'site', assetIds: ['a'] })).toBe('Edit to the whole site, from Launch, with 1 image');
+    expect(queuedTarget({ ...post, mode: 'ask' })).toBe('Question about Launch');
   });
 });

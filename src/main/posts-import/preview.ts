@@ -101,7 +101,12 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     id,
     kind: plan.source.kind,
     source: plan.source.label,
-    ...(plan.source.site ? { site: plan.source.site } : {}),
+    // A WordPress site by its whole address, the folder it was installed in too (#4102): the same as the key it is known by.
+    ...(plan.source.kind === 'wordpress' && plan.source.siteKey
+      ? { site: plan.source.siteKey }
+      : plan.source.site
+        ? { site: plan.source.site }
+        : {}),
     ...(plan.source.dump ? { dump: true as const } : {}),
     ...(plan.source.postTypes ? { postTypes: plan.source.postTypes.map(({ type, count, chosen }) => ({ type, count, chosen })) } : {}),
     ...(plan.customFields
@@ -185,6 +190,16 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     // The new pages' the same way, the old front page brought into Home among them (#2775).
     pageSearchSettings: plan.pages.filter((p) => !p.existing && bringsSeo(p.seo)).length,
     skipped: plan.skipped,
+    // A website's own files, which come into Assets with its pages (#4562).
+    ...(plan.siteFiles
+      ? {
+          siteFiles: {
+            stylesheets: plan.siteFiles.stylesheets.map((f) => f.rel),
+            fonts: plan.siteFiles.fonts.length,
+            pictures: plan.siteFiles.pictures.length
+          }
+        }
+      : {}),
     archiveRedirects: archiveRedirects(skip),
     oldSiteLinks: skip.oldSiteLinks,
     problems: skip.problems,

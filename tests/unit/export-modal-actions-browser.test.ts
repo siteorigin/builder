@@ -320,7 +320,7 @@ const SOURCE_BRIDGE = `
 /**
  * The bridge with publishing to a Git repository answered (#2289): no connection at first, then the one each connect
  * names; every call recorded on window.__calls, and a check and a publish answered as window.__check and
- * window.__publish say. Never answers with the token.
+ * window.__publish say (a check held while window.__holdCheck, until window.__releaseCheck()). Never answers with the token.
  */
 const GIT_BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
@@ -338,7 +338,7 @@ const GIT_BRIDGE = `
     : key === 'gitSetPublicationAuthor' ? async (a) => (window.__calls.push(['set-author', a]), (window.__author = a), { ok: true, author: a })
     : key === 'gitRemoteStatus' ? async () => (window.__calls.push(['status']), { ok: true, remote: window.__remote })
     : key === 'gitRemoteConnect' ? async (r) => (window.__calls.push(['connect', r]), (window.__remote = { bindingId: 'rb_0123456789abcdef01234567', url: r.url, branch: r.branch, acknowledged: null }), { ok: true, remote: window.__remote })
-    : key === 'gitRemoteCheck' ? async (id) => (window.__calls.push(['check', id]), window.__check)
+    : key === 'gitRemoteCheck' ? async (id) => (window.__calls.push(['check', id]), window.__holdCheck && (await new Promise((r) => (window.__releaseCheck = r))), window.__check)
     : key === 'gitRemotePublish' ? async (r) => (window.__calls.push(['publish', r]), window.__publish)
     : key === 'gitRemotePull' ? async (r) => (window.__calls.push(['pull', r]), window.__pull)
     : key === 'gitRemoteCancel' ? async () => void window.__calls.push(['cancel'])
@@ -1814,7 +1814,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const post = rows.filter({ hasText: 'Riverside inspection notes' });
     expect(
       await rows
-        .filter({ hasText: /^Home\b/ })
+        .filter({ hasText: /^\S.* on Home: / })
         .getByRole('button', { name: /^Open .* in the inspector$/ })
         .count()
     ).toBe(1);
@@ -1865,7 +1865,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.locator('[data-testid="export-why"] + .export-card:not(.secondary)').count()).toBe(1);
     expect(await card.getAttribute('aria-describedby')).toBe('export-draft-links-summary');
     expect(await page.locator('#export-draft-links-summary').count()).toBe(1);
-    const fix = why.getByRole('button', { name: /^Open to fix: Home/ });
+    const fix = why.getByRole('button', { name: /^Open to fix: \S.* on Home: / });
     await fix.focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => page.evaluate(`[window.__modal, window.__rightTab]`)).toEqual([null, 'inspect']);
@@ -2164,7 +2164,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     };
     await open(1100, 700, { quiet: true, bridge: LATER_BRIDGE, recent: [earlier], state: start, unexported });
     // Recent exports says of the last website export what it is missing now (#2137), not what was edited while it was built.
-    expect(await page.locator('.export-history-head').first().innerText()).toMatch(/revision 2 · newer changes not exported$/);
+    expect(await page.locator('.export-history-head').first().innerText()).toMatch(/revision 2[^]*newer changes not exported$/);
     await page.locator('.export-card:not(.secondary)').click();
     const later = page.getByTestId('export-later-edits');
     await later.waitFor();
@@ -2327,10 +2327,10 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await expect.poll(() => rows.count()).toBe(1);
     // Save as one file and Delete share one height (#3389).
     expect(await controlHeights(rows.first())).toEqual([26, 26]);
-    expect(await rows.first().innerText()).toContain('1 page · 1 of 2 pictures taken');
+    expect(await rows.first().innerText()).toContain('1 page, 1 of 2 pictures taken');
     // The picture it is missing is named, with its width and why, before it is saved (#1849).
     expect(await rows.first().getByRole('list', { name: 'The picture not taken' }).innerText()).toBe(
-      'Home (/) at Phone · 390 px: Some fonts failed to load: Inter.'
+      'Home (/) at Phone (390 px): Some fonts failed to load: Inter.'
     );
     expect(await rows.first().innerText()).toContain('2026-11-20T09-00-00Z-0badc0de');
     const home = page.getByRole('checkbox', { name: /^Home/ });
@@ -2350,7 +2350,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     );
     const outcome = page.locator('.client-review-outcome');
     await expect.poll(() => outcome.innerText()).toContain('Saved the review pages as one file.');
-    expect(await outcome.innerText()).toContain('Home (/) at Phone · 390 px: Some fonts failed to load: Inter.');
+    expect(await outcome.innerText()).toContain('Home (/) at Phone (390 px): Some fonts failed to load: Inter.');
     expect(await outcome.innerText()).toContain('/Users/me/Documents/test-studio-review.html');
     await expect
       .poll(() => page.evaluate<boolean>(`document.activeElement === document.querySelector('.client-review-outcome')`))
@@ -2386,7 +2386,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       `window.__settle({ ok: true, path: '/p', message: 'Captured 2 pictures.', edition: { ...window.__edition('2026-11-27T10-00-00Z-1badc0de', new Date().toISOString()), captures: [{ route: '/', width: 1440, status: 'captured', file: 'images/001-1440.png', height: 900, sha256: 'a' }, { route: '/', width: 390, status: 'captured', file: 'images/001-390.png', height: 900, sha256: 'a' }] } })`
     );
     await expect.poll(() => rows.count()).toBe(2);
-    expect(await rows.first().innerText()).toContain('1 page · 2 pictures');
+    expect(await rows.first().innerText()).toContain('1 page, 2 pictures');
     expect(await rows.first().getAttribute('class')).toBe('is-latest');
     expect(await outcome.innerText()).toContain('Captured 2 pictures.');
     // A whole edition names nothing missing, and is said as a success.
@@ -2406,7 +2406,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       `window.__settle({ ok: true, path: '/p', message: 'Captured 1 of 2 pictures; 1 could not be taken.', edition: { ...window.__edition('2026-11-27T11-00-00Z-2badc0de', new Date().toISOString()), routes: [{ route: '/guide/', title: 'Visitor guide' }], captures: [{ route: '/guide/', width: 1440, status: 'captured', file: 'images/001-1440.png', height: 14576, sha256: 'a' }, { route: '/guide/', width: 390, status: 'unavailable', reason: 'too-tall', detail: ${JSON.stringify(tall)} }] } })`
     );
     await expect.poll(() => rows.count()).toBe(3);
-    const said = `Visitor guide (/guide/) at Phone · 390 px: ${tall}`;
+    const said = `Visitor guide (/guide/) at Phone (390 px): ${tall}`;
     await expect.poll(() => outcome.innerText()).toContain('Captured 1 of 2 pictures; 1 could not be taken.');
     expect(await outcome.getByRole('list', { name: 'The picture not taken' }).innerText()).toBe(said);
     expect(await outcome.getAttribute('class')).toContain('instance');
@@ -2442,7 +2442,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await width(/^Phone/).uncheck();
     expect(await hint.innerText()).toBe('Choose at least one width to capture.');
     expect(await capture.getAttribute('aria-disabled')).toBe('true');
-    await width(/^Tablet · 834 px/).check();
+    await width(/^Tablet \(834 px\)/).check();
     expect(await capture.getAttribute('aria-disabled')).toBeNull();
     for (const bad of ['319', '2561', '12.5', 'wide', '   80000']) {
       await custom.fill(bad);
@@ -2554,7 +2554,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       `window.__settle({ ok: true, path: '/p', message: 'Captured 4 pictures.', edition: { ...window.__edition('2026-11-27T10-00-00Z-1badc0de', new Date().toISOString()), routes: [{ route: '/', title: 'Home' }, { route: '/bridge-plan/', title: 'Internal bridge plan', draft: true }], captures: ['/', '/bridge-plan/'].flatMap((route, i) => [1440, 390].map((width) => ({ route, width, status: 'captured', file: 'images/00' + (i + 1) + '-' + width + '.png', height: 900, sha256: 'a' }))) } })`
     );
     await expect.poll(() => rows.count()).toBe(2);
-    expect(await rows.first().innerText()).toContain('2 pages (1 draft) · 4 pictures');
+    expect(await rows.first().innerText()).toContain('2 pages (1 draft), 4 pictures');
     expect(errors).toEqual([]);
   });
 
@@ -2634,12 +2634,12 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await emit({ phase: 'build' });
     expect(await hint.innerText()).toBe('Building the website…');
     await emit({ phase: 'capture', done: 0, total: 4, route: '/', title: 'Home', label: 'Desktop' });
-    await expect.poll(() => hint.innerText()).toBe('Picturing Home at Desktop · 0 of 4 done');
+    await expect.poll(() => hint.innerText()).toBe('Picturing Home at Desktop, 0 of 4 done');
     await emit({ phase: 'capture', done: 2, total: 4, route: '/about/', title: 'About', label: 'Desktop' });
-    await expect.poll(() => hint.innerText()).toBe('Picturing About at Desktop · 2 of 4 done');
+    await expect.poll(() => hint.innerText()).toBe('Picturing About at Desktop, 2 of 4 done');
     // Another capture's word, arriving late, is not this one's.
     await page.evaluate(`window.__emit('review:progress', { id: 'earlier', phase: 'saving', done: 4, total: 4 })`);
-    expect(await hint.innerText()).toBe('Picturing About at Desktop · 2 of 4 done');
+    expect(await hint.innerText()).toBe('Picturing About at Desktop, 2 of 4 done');
     // The dialog stays put while it works, but the capture can be stopped.
     expect(await page.locator('.modal-foot > button', { hasText: 'Close' }).isDisabled()).toBe(true);
     const stop = page.getByRole('button', { name: 'Stop capture' });
@@ -2889,7 +2889,9 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await chooseGit();
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own');
 
-    // Stopped while its edits are still being saved (Escape, as the dialog's own way out): it is never asked for.
+    // Stopped while its edits are still being saved (Escape, as the dialog's own way out): it is never asked for. The
+    // branch is empty again, so pushing to it asks nothing (#4623).
+    await page.evaluate(`window.__check = { ok: true, relation: 'absent', tip: null, local: null }`);
     const held = await page.evaluateHandle('window.__holdEdits()');
     await section.getByRole('button', { name: 'Push to branch', exact: true }).click();
     await expect.poll(() => section.getByRole('button', { name: 'Stop pushing' }).count()).toBe(1);
@@ -2953,7 +2955,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     ]);
     // and the host's own history is published over only at the author's word, from a refused push as from a check.
     await page.evaluate(
-      `window.__publish = { ok: false, code: 'diverged', message: 'Refused.', actual: 'abcdef0123456789abcdef0123456789abcdef01' }`
+      `window.__publish = { ok: false, code: 'diverged', message: 'Refused.', actual: 'abcdef0123456789abcdef0123456789abcdef01' }; window.__check = { ok: true, relation: 'absent', tip: null, local: null }`
     );
     await section.getByRole('button', { name: 'Push to branch', exact: true }).click();
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own (abcdef0)');
@@ -2961,9 +2963,11 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       .poll(() => section.getByTestId('git-publish-outcome').innerText())
       .toContain('Publish over it to put your website on the branch');
     await page.evaluate(
-      `window.__publish = { ok: true, commit: 'c0ffee1234567890c0ffee1234567890c0ffee12', uploaded: true, reconciled: false }`
+      `window.__publish = { ok: true, commit: 'c0ffee1234567890c0ffee1234567890c0ffee12', uploaded: true, reconciled: false }; window.__check = { ok: true, relation: 'diverged', tip: 'abcdef0123456789abcdef0123456789abcdef01', local: null }`
     );
+    // Asked first, every time (#4623).
     await section.getByRole('button', { name: 'Publish over “main”' }).click();
+    await page.getByRole('dialog', { name: 'Publish over “main”?' }).getByRole('button', { name: 'Publish over “main”' }).click();
     await expect
       .poll(() => section.getByTestId('git-publish-outcome').innerText())
       .toContain('Published over “main” (c0ffee1). Its earlier history is kept beneath it.');
@@ -3010,14 +3014,199 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const publishOver = section.getByRole('button', { name: 'Publish over “main”' });
     await publishOver.waitFor();
     await page.evaluate(
-      `window.__publish = { ok: true, commit: 'c0ffee1234567890c0ffee1234567890c0ffee12', uploaded: true, reconciled: false }`
+      `window.__publish = { ok: true, commit: 'c0ffee1234567890c0ffee1234567890c0ffee12', uploaded: true, reconciled: false }; window.__check = { ok: true, relation: 'diverged', tip: 'abcdef0123456789abcdef0123456789abcdef01', local: null }`
     );
     await publishOver.click();
+    await page.getByRole('dialog', { name: 'Publish over “main”?' }).getByRole('button', { name: 'Publish over “main”' }).click();
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Netlify is open in your browser');
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish').at(-1)).toEqual([
       'publish',
       { bindingId: 'rb_0123456789abcdef01234567', opening: 'w1', host: 'netlify', over: 'abcdef0123456789abcdef0123456789abcdef01' }
     ]);
+    // Found by the check before a push to main (#4623) rather than by a refused push: still for the host asked for.
+    const pushed = (await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish').length;
+    await page.evaluate(
+      `window.__check = { ok: true, relation: 'diverged', tip: 'feed0123456789abcdef0123456789abcdef0123', local: null }`
+    );
+    await hosts.getByRole('button', { name: 'Push and import to Vercel' }).click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own (feed012)');
+    expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toHaveLength(pushed);
+    await publishOver.click();
+    await page.getByRole('dialog', { name: 'Publish over “main”?' }).getByRole('button', { name: 'Publish over “main”' }).click();
+    await expect.poll(() => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === 'publish')`)).toHaveLength(pushed + 1);
+    expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish').at(-1)).toEqual([
+      'publish',
+      { bindingId: 'rb_0123456789abcdef01234567', opening: 'w1', host: 'vercel', over: 'feed0123456789abcdef0123456789abcdef0123' }
+    ]);
+  });
+
+  it('asks before pushing to a shared branch with history or publishing over a branch’s own history, checking it first (#4623)', async () => {
+    const TIP = 'c0ffee1234567890c0ffee1234567890c0ffee12';
+    const OTHER = 'abcdef0123456789abcdef0123456789abcdef01';
+    const MOVED = 'beef0123456789abcdef0123456789abcdef0123';
+    const AGAIN = '0dd0123456789abcdef0123456789abcdef01234';
+    const SHOWN = 'rb_0123456789abcdef01234567';
+    const remote = `window.__remote = { bindingId: '${SHOWN}', url: 'https://git.example/team/site.git', branch: 'main', acknowledged: null }; window.__author = { name: 'Jane Citizen', email: 'jane@example.com' }; window.__check = { ok: true, relation: 'current', tip: '${TIP}', local: '${TIP}' };`;
+    await open(1100, 900, { quiet: true, bridge: GIT_BRIDGE + remote, ask: { kind: 'export' } });
+    await chooseGit();
+    const section = page.getByTestId('git-publish');
+    const push = section.getByRole('button', { name: 'Push to branch', exact: true });
+    const calls = (kind: string) => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === '${kind}')`);
+    const sharedQuestion = page.getByRole('dialog', { name: 'Push to “main”?' });
+
+    // main holding commits: checked again, then asked, before anything is prepared or sent; clicked twice at once, once.
+    await page.evaluate(
+      `(() => { const b = [...document.querySelectorAll('[data-testid="git-publish"] button')].find((e) => e.textContent.trim() === 'Push to branch'); b.click(); b.click(); })()`
+    );
+    await sharedQuestion.waitFor();
+    expect(await calls('check')).toEqual([['check', SHOWN]]);
+    expect(await sharedQuestion.innerText()).toContain('main at c0ffee1');
+    expect(await sharedQuestion.getByRole('checkbox', { name: 'Don’t ask again for “main” in this project' }).isChecked()).toBe(false);
+    // Cancel: nothing sent, nothing said, and the section free again.
+    await sharedQuestion.getByRole('button', { name: 'Cancel' }).click();
+    await sharedQuestion.waitFor({ state: 'hidden' });
+    await expect.poll(() => push.getAttribute('aria-disabled')).toBeNull();
+    expect(await calls('publish')).toEqual([]);
+    expect(await section.getByTestId('git-publish-outcome').count()).toBe(0);
+    // The box ticked, then cancelled: nothing kept.
+    await push.click();
+    await sharedQuestion.getByRole('checkbox', { name: 'Don’t ask again for “main” in this project' }).check();
+    await sharedQuestion.getByRole('button', { name: 'Cancel' }).click();
+    await sharedQuestion.waitFor({ state: 'hidden' });
+    expect(await page.evaluate(`Object.keys(localStorage).filter((k) => k.startsWith('git-shared-branch-ok:'))`)).toEqual([]);
+    await expect.poll(() => push.getAttribute('aria-disabled')).toBeNull();
+    // Escape answers the question, not the Publish dialog under it.
+    await push.click();
+    await sharedQuestion.waitFor();
+    await page.keyboard.press('Escape');
+    await sharedQuestion.waitFor({ state: 'hidden' });
+    await expect.poll(() => push.getAttribute('aria-disabled')).toBeNull();
+    expect(await section.isVisible()).toBe(true);
+    expect(await calls('publish')).toEqual([]);
+
+    // A yes once, the box left as it is: pushed with the yes, and asked again next time.
+    await push.click();
+    await sharedQuestion.getByRole('button', { name: 'Push to “main”' }).click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Pushed to “main” (c0ffee1).');
+    expect(await calls('publish')).toEqual([['publish', { bindingId: SHOWN, opening: 'w1', sharedBranchConfirmed: true }]]);
+    await push.click();
+    await sharedQuestion.waitFor();
+    // The box ticked: kept for this project and branch, and never asked again.
+    await sharedQuestion.getByRole('checkbox', { name: 'Don’t ask again for “main” in this project' }).check();
+    await sharedQuestion.getByRole('button', { name: 'Push to “main”' }).click();
+    await expect.poll(async () => (await calls('publish')).length).toBe(2);
+    expect(
+      await page.evaluate(
+        `Object.keys(localStorage).filter((k) => k.startsWith('git-shared-branch-ok:') && k.includes('https://git.example/team/site.git') && k.includes('"main"'))`
+      )
+    ).toHaveLength(1);
+    await expect.poll(() => push.getAttribute('aria-disabled')).toBeNull();
+    const checked = (await calls('check')).length;
+    await push.click();
+    await expect.poll(async () => (await calls('publish')).length).toBe(3);
+    expect((await calls('publish')).at(-1)).toEqual(['publish', { bindingId: SHOWN, opening: 'w1', sharedBranchConfirmed: true }]);
+    expect((await calls('check')).length, 'a remembered yes checks nothing').toBe(checked);
+    expect(await sharedQuestion.count()).toBe(0);
+
+    // Publishing over the branch's own history is asked every time, about the commit it is at now.
+    await expect.poll(() => push.getAttribute('aria-disabled')).toBeNull();
+    await page.evaluate(`window.__publish = { ok: false, code: 'diverged', message: 'Refused.', actual: '${OTHER}' }`);
+    await push.click();
+    const publishOver = section.getByRole('button', { name: 'Publish over “main”' });
+    await publishOver.waitFor();
+    await page.evaluate(
+      `window.__check = { ok: true, relation: 'diverged', tip: '${MOVED}', local: null }; window.__publish = { ok: true, commit: '${TIP}', uploaded: true, reconciled: false }`
+    );
+    const overQuestion = page.getByRole('dialog', { name: 'Publish over “main”?' });
+    await publishOver.click();
+    await overQuestion.waitFor();
+    // The branch, and the commit superseded as the fresh check found it.
+    expect(await overQuestion.innerText()).toContain('main at beef012');
+    expect(await overQuestion.innerText()).toContain('Its earlier commits stay in its history');
+    expect(await overQuestion.getByRole('checkbox').count(), 'never one to stop asking').toBe(0);
+    // Cancel: what the section said, and its way out, stay as they were.
+    await overQuestion.getByRole('button', { name: 'Cancel' }).click();
+    await overQuestion.waitFor({ state: 'hidden' });
+    await expect.poll(() => publishOver.getAttribute('aria-disabled')).toBeNull();
+    expect(await section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own (abcdef0)');
+    expect((await calls('publish')).length, 'nothing sent on Cancel').toBe(4);
+    // Asked again, the branch moved on once more: asked about, and published over, the commit the question named.
+    await page.evaluate(`window.__check = { ok: true, relation: 'diverged', tip: '${AGAIN}', local: null }`);
+    await publishOver.click();
+    await overQuestion.waitFor();
+    expect(await overQuestion.innerText()).toContain('main at 0dd0123');
+    await overQuestion.getByRole('button', { name: 'Publish over “main”' }).click();
+    await expect
+      .poll(() => section.getByTestId('git-publish-outcome').innerText())
+      .toContain('Published over “main” (c0ffee1). Its earlier history is kept beneath it.');
+    expect((await calls('publish')).at(-1)).toEqual(['publish', { bindingId: SHOWN, opening: 'w1', over: AGAIN }]);
+
+    // The branch no longer its own way when checked again: what it holds is said, and nothing is asked or sent.
+    await page.evaluate(`window.__publish = { ok: false, code: 'diverged', message: 'Refused.', actual: '${OTHER}' }`);
+    await push.click();
+    await publishOver.waitFor();
+    const published = (await calls('publish')).length;
+    await page.evaluate(`window.__check = { ok: true, relation: 'current', tip: '${TIP}', local: '${TIP}' }`);
+    await publishOver.click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds this project’s latest push (c0ffee1)');
+    expect(await overQuestion.count()).toBe(0);
+    expect((await calls('publish')).length).toBe(published);
+
+    // Stopped while the branch is checked again, and clicked twice: checked once, then never asked, never sent.
+    await page.evaluate(`window.__publish = { ok: false, code: 'diverged', message: 'Refused.', actual: '${OTHER}' }`);
+    await push.click();
+    await publishOver.waitFor();
+    await page.evaluate(`window.__check = { ok: true, relation: 'diverged', tip: '${OTHER}', local: null }; window.__holdCheck = true`);
+    const before = (await calls('check')).length;
+    await publishOver.click();
+    await expect.poll(() => section.locator('.git-publish-hint').innerText()).toContain('Asking the host what the branch holds');
+    await publishOver.click({ force: true });
+    expect((await calls('check')).length).toBe(before + 1);
+    await section.getByRole('button', { name: 'Stop pushing' }).click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Pushing was stopped, so nothing was sent.');
+    // The check is called off with it, so it holds nothing up at the main process.
+    expect((await page.evaluate<unknown[][]>('window.__calls')).at(-1)).toEqual(['cancel']);
+    // Any question opened from here on, however briefly, is counted.
+    await page.evaluate(
+      `window.__asked = 0; new MutationObserver(() => { if (document.querySelector('#confirm-body')) window.__asked++; }).observe(document.body, { childList: true, subtree: true })`
+    );
+    await page.evaluate('window.__holdCheck = false; window.__releaseCheck()');
+    await page.waitForTimeout(300);
+    expect(await page.evaluate('window.__asked')).toBe(0);
+    expect(await overQuestion.count()).toBe(0);
+    expect((await calls('publish')).length).toBe(published + 1);
+  });
+
+  it('pushes to a branch that is not shared, or one empty so far, without asking (#4623)', async () => {
+    const SHOWN = 'rb_0123456789abcdef01234567';
+    const remote = `window.__remote = { bindingId: '${SHOWN}', url: 'https://git.example/team/site.git', branch: 'gh-pages', acknowledged: null }; window.__author = { name: 'Jane Citizen', email: 'jane@example.com' }; window.__check = { ok: true, relation: 'current', tip: 'c0ffee1234567890c0ffee1234567890c0ffee12', local: null };`;
+    await open(1100, 900, { quiet: true, bridge: GIT_BRIDGE + remote, ask: { kind: 'export' } });
+    await chooseGit();
+    const section = page.getByTestId('git-publish');
+    await section.getByRole('button', { name: 'Push to branch', exact: true }).click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Pushed to “gh-pages”');
+    const calls = await page.evaluate<unknown[][]>('window.__calls');
+    expect(calls.filter((c) => c[0] === 'publish')).toEqual([['publish', { bindingId: SHOWN, opening: 'w1' }]]);
+    expect(
+      calls.filter((c) => c[0] === 'check'),
+      'a branch that is not shared is not checked first'
+    ).toEqual([]);
+
+    // main, empty so far: checked, and pushed without a question.
+    await page.context().close();
+    await open(1100, 900, {
+      quiet: true,
+      bridge: `${GIT_BRIDGE}window.__remote = { bindingId: '${SHOWN}', url: 'https://git.example/team/site.git', branch: 'main', acknowledged: null }; window.__author = { name: 'Jane Citizen', email: 'jane@example.com' };`,
+      ask: { kind: 'export' }
+    });
+    await chooseGit();
+    const again = page.getByTestId('git-publish');
+    await again.getByRole('button', { name: 'Push to branch', exact: true }).click();
+    await expect.poll(() => again.getByTestId('git-publish-outcome').innerText()).toContain('Pushed to “main”');
+    const after = await page.evaluate<unknown[][]>('window.__calls');
+    expect(after.filter((c) => c[0] === 'check')).toEqual([['check', SHOWN]]);
+    expect(after.filter((c) => c[0] === 'publish')).toEqual([['publish', { bindingId: SHOWN, opening: 'w1' }]]);
+    expect(await page.getByRole('dialog', { name: 'Push to “main”?' }).count()).toBe(0);
   });
 
   it('asks who publishes, leaves the branch to be chosen on connecting, and links the hosts that build from the repository (#2662)', async () => {
@@ -9381,7 +9570,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       );
       await section().getByTestId('publish-domain-form').getByRole('button', { name: 'Cancel' }).click();
       expect(await domain('www.test-studio.org').getByTestId('publish-domain-text').innerText()).toContain('up to 48 hours');
-      expect(await section().getByTestId('publish-domains-auto').innerText()).toMatch(/^Checks automatically · last checked \d/);
+      expect(await section().getByTestId('publish-domains-auto').innerText()).toMatch(/^Checks automatically, last checked \d/);
       const table = domain('www.test-studio.org').getByTestId('publish-domain-records');
       expect(await table.locator('th').allInnerTexts()).toEqual(['Type', 'Name/Host', 'Value/Points to']);
       const record = table.getByTestId('publish-domain-record');
@@ -9726,7 +9915,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       ]);
       expect(await builtWith()).toEqual(['https://www.test-studio.org']);
       expect(await lastPublish()).toMatchObject({ publicUrl: 'https://www.test-studio.org' });
-      await expect.poll(() => status('www.test-studio.org')).toBe('Live · Website address');
+      await expect.poll(() => status('www.test-studio.org')).toBe('Live, website address');
       expect(await offer.count()).toBe(0);
     });
 
@@ -9909,7 +10098,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await openDomains();
       await domain('www.test-studio.org').waitFor();
       const auto = section().getByTestId('publish-domains-auto');
-      await expect.poll(() => auto.innerText()).toBe('Checks automatically · last checked 3:10 PM');
+      await expect.poll(() => auto.innerText()).toBe('Checks automatically, last checked 3:10 PM');
       expect(await auto.locator('time').getAttribute('datetime')).toMatch(/^2026-12-01T15:10:/);
       // One line for the section: no row has a check of its own.
       expect(await section().getByRole('button', { name: 'Check now' }).count()).toBe(1);
@@ -9949,7 +10138,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(async () => (await domainCalls('domains')).length).toBe(beforeBackoff + 2);
       await page.clock.runFor(40_000);
       await expect.poll(async () => (await domainCalls('domains')).length).toBe(beforeBackoff + 3);
-      await expect.poll(() => auto.innerText()).toBe('Checks automatically · last checked 3:11 PM');
+      await expect.poll(() => auto.innerText()).toBe('Checks automatically, last checked 3:11 PM');
       expect(await page.evaluate<string[]>('window.__announceMutations')).toHaveLength(2);
 
       // A host read failure keeps the last known status, and the line says what failed over when it last worked.
@@ -9981,9 +10170,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => domainCalls('checkDomain')).toHaveLength(1);
       await page.clock.runFor(35_000);
       await page.evaluate('window.__releaseChecks()');
-      await expect
-        .poll(() => section().getByTestId('publish-domains-auto').innerText())
-        .toBe('Checks automatically · last checked 3:11 PM');
+      await expect.poll(() => section().getByTestId('publish-domains-auto').innerText()).toBe('Checks automatically, last checked 3:11 PM');
     });
 
     it('opens one row at a time for the author, and says each other domain’s state in one line (#3325)', async () => {
@@ -10450,7 +10637,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await page.evaluate('new Promise((r) => setTimeout(r, 80))');
       expect(await question('shop.test-studio.org').count()).toBe(0);
       await page.getByRole('tab', { name: 'Publish to web' }).click();
-      await expect.poll(() => status('shop.test-studio.org')).toBe('Live · Website address');
+      await expect.poll(() => status('shop.test-studio.org')).toBe('Live, website address');
       expect(await domainCalls('removeDomain')).toHaveLength(asksBefore);
 
       // A lookup overtaken by the domain leaving the list never opens the question.
@@ -10493,7 +10680,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       // Every record, as it is: never only the first.
       expect(await offer.getByTestId('publish-domain-conflict-records').getByRole('listitem').allInnerTexts()).toEqual([
         'A 192.0.2.10',
-        'AAAA 2001:db8::1 · proxied'
+        'AAAA 2001:db8::1 (proxied)'
       ]);
       // The field is described by what was refused, not by the list and its button.
       expect(await section().getByRole('textbox', { name: 'Your domain' }).getAttribute('aria-describedby')).toBe(

@@ -867,7 +867,7 @@ function TermList({
                 <span className="term-facts">
                   <span className="term-meta">
                     {count(n)}
-                    {archived && !moves ? ` · ${archiveOf(t.id)}` : ''}
+                    {archived && !moves ? `, listed at ${archiveOf(t.id)}` : ''}
                   </span>
                   {!open && describable && site && (
                     <button

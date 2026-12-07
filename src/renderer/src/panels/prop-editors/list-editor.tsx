@@ -547,7 +547,7 @@ export function ListEditor({
         </span>
         <span className="insp-count">
           <span aria-hidden="true">
-            {room?.maxTopLevel !== undefined ? `${topLevelCountText(room.topLevel, room.maxTopLevel)} · ` : ''}
+            {room?.maxTopLevel !== undefined ? `${topLevelCountText(room.topLevel, room.maxTopLevel)}, ` : ''}
             {countText(items.length, schema.max)}
           </span>
           <span className="sr-only">

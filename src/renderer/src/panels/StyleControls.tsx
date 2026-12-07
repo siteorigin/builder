@@ -1,5 +1,5 @@
 import './StyleControls.css';
-import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, EyeOff, Monitor, Palette, RotateCcw, RulerDimensionLine, Smartphone, Tablet } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
 import type {
@@ -67,6 +67,7 @@ import {
 } from '../lib/style-source';
 import { STATE_LABEL, StatePicker, stateWhen } from './StatePicker';
 import { HoverPresetField, type HoverPresetsAt } from './HoverPresets';
+import { isSpacingRow, showSpacingHint } from '../lib/spacing-hint';
 import { styleRowGroups, withGridChildProps } from '../lib/grid-child';
 
 type Size = Exclude<ResponsiveScope, 'base'>;
@@ -120,6 +121,37 @@ const labelOf = (p: StylePropDef) => LABELS[p.id] ?? p.label;
 /** A property's name as the inspector shows it, for other views of the same styles (Paste style). */
 export const styleLabel = (id: string, fallback: string) => (Object.hasOwn(STYLE_PROP_MAP, id) ? labelOf(STYLE_PROP_MAP[id]) : fallback);
 
+/**
+ * A row's control, which marks the sides it sets on the canvas while the pointer is on it or it holds keyboard focus
+ * (#4512), when `prop` names a padding or margin row of the selected element's own styles. Taken back before the
+ * next paint once it leaves, or the row goes.
+ */
+function HintedControl({ prop, children }: { prop: string | null; children: ReactNode }) {
+  const [pointed, setPointed] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => (prop && pointed ? showSpacingHint(prop, 'pointer') : undefined), [prop, pointed]);
+  useLayoutEffect(() => (prop && focused ? showSpacingHint(prop, 'focus') : undefined), [prop, focused]);
+  // A focused field the update just removed (its value now a site style's menu) takes its focus with it, unannounced.
+  useLayoutEffect(() => {
+    if (focused && !ref.current?.contains(document.activeElement)) setFocused(false);
+  });
+  return (
+    <div
+      ref={ref}
+      className="style-control"
+      onPointerEnter={() => setPointed(true)}
+      onPointerLeave={() => setPointed(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={(e) => {
+        if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setFocused(false);
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 const sizeForWidth = (w: number): Size => (w < 768 ? 'phone' : w < 1024 ? 'tablet' : 'desktop');
 /**
  * Whether a size has changes of its own: resting, or in a hover, focus or pressed state there (which its reset clears).
@@ -157,8 +189,8 @@ function tokenText(def: StylePropDef, tokens: TokenDef[], id: string): string {
   const t = tokenOf(tokens, id);
   if (!t) return id;
   const v = resolved(tokens, id);
-  if (def.kind === 'length' && typeof v === 'string' && v.length < 14) return `${t.label} · ${v}`;
-  if (def.kind === 'textStyle' && v && typeof v === 'object' && 'size' in v && v.size.length < 14) return `${t.label} · ${v.size}`;
+  if (def.kind === 'length' && typeof v === 'string' && v.length < 14) return `${t.label} (${v})`;
+  if (def.kind === 'textStyle' && v && typeof v === 'object' && 'size' in v && v.size.length < 14) return `${t.label} (${v.size})`;
   return t.label;
 }
 
@@ -433,7 +465,8 @@ export function StyleControls({
   onNewProperty,
   onPreview,
   hoverPresets,
-  start
+  start,
+  spacingHints
 }: {
   styles: ResponsiveStyles | undefined;
   inherited: ResponsiveStyles | undefined;
@@ -511,6 +544,11 @@ export function StyleControls({
    * them is a change, counted, marked and reset (to its starting value), while every value in `styles` shows in effect.
    */
   start?: ResponsiveStyles;
+  /**
+   * These are the selected canvas element's own styles: pointing at or focusing a padding or margin row marks the sides
+   * it sets on that box on the canvas, with their sizes (#4512).
+   */
+  spacingHints?: boolean;
 }) {
   const scope = useStore((s) => s.styleScope);
   const chosenState = useStore((s) => s.styleState);
@@ -685,8 +723,8 @@ export function StyleControls({
     const exceptions = scope === 'base' ? SIZES.filter((s) => (state ? styles?.[at(s)] : written?.[s])?.[p.id] !== undefined) : [];
     const lines: Array<{ text: string; previewed?: boolean; quiet?: boolean }> = [];
     // A size's own value, led by what it means for the canvas when that size is the one previewed.
-    // A value never breaks across its own separator ("2XS · 4px").
-    const whole = (v: StyleValue) => describeStyleValue(p, v, tokens, properties).replace(/ · /g, '\u00a0·\u00a0');
+    // A value never breaks before its own size ("2XS (4px)").
+    const whole = (v: StyleValue) => describeStyleValue(p, v, tokens, properties).replace(/ \(/g, '\u00a0(');
     const uses = (s: Size, v: StyleValue, from = '') => ({
       text: `${SCOPE_LABEL[s]}${s === preview ? ' preview' : ''} uses ${whole(v)}${from}`,
       previewed: s === preview
@@ -836,7 +874,7 @@ export function StyleControls({
             </Tooltip>
           )}
         </div>
-        <div className="style-control">
+        <HintedControl prop={spacingHints && !hidden && isSpacingRow(p.id) ? p.id : null}>
           {p.kind === 'media' ? (
             // Each size and state has its own fields: an overlay refused in one never shows, or saves, in another.
             <BackgroundImageControl
@@ -877,7 +915,7 @@ export function StyleControls({
               changed={changed}
             />
           )}
-        </div>
+        </HintedControl>
         {lines.length > 0 && (
           <div className={lines.every((l) => l.quiet) ? 'sr-only' : 'style-source'} id={sourceId}>
             {lines.map((l) => (

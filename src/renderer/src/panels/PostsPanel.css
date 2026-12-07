@@ -1625,6 +1625,10 @@
     line-height: 16px;
     color: var(--text-2);
   }
+  /* The heading and note are about the starters: the custom form, which creates nothing until its button, has its own. */
+  .posts-add-collection:has(.content-custom) > :is(.posts-add-heading, .posts-add-note) {
+    display: none;
+  }
   .posts-add-actions {
     display: flex;
     flex-wrap: wrap;

@@ -130,7 +130,7 @@ describe('a model listed by its file path', () => {
   it('is named by its file name in the composer, which sends its full ID', () => {
     const chosen = nextRecipient(local, { local: GGUF });
     expect(chosen).toMatchObject({ provider: 'local', id: GGUF, label: NAME });
-    expect(recipientText(chosen!)).toBe(`Local model · ${NAME}`);
+    expect(recipientText(chosen!)).toBe(`${NAME} (Local model)`);
     expect(fullModelId(chosen!)).toBe(GGUF);
     // The server's own first model, when none is chosen.
     expect(nextRecipient(local, { local: '' }, GGUF)).toMatchObject({ id: GGUF, label: NAME });
@@ -141,7 +141,7 @@ describe('a model listed by its file path', () => {
     expect(info).toMatchObject({ id: GGUF, label: NAME });
     const turn = readTurnModel({ provider: 'local', id: GGUF, label: info.label });
     expect(turn).toMatchObject({ id: GGUF, label: NAME });
-    expect(turnModelText(turn!)).toBe(`Local model · ${NAME}`);
+    expect(turnModelText(turn!)).toBe(`${NAME} (Local model)`);
     expect(fullModelId(turn!)).toBe(GGUF);
     // A turn saved without a label reads the same.
     expect(readTurnModel({ provider: 'local', id: GGUF })).toMatchObject({ label: NAME });
@@ -150,14 +150,14 @@ describe('a model listed by its file path', () => {
   it('says two models on one server apart when their file names read the same', () => {
     const a = { provider: 'local' as const, id: '/m/a/model.gguf', label: 'model.gguf', localServer: 'http://127.0.0.1:8080/v1' };
     const b = { ...a, id: '/m/b/model.gguf' };
-    expect(turnModelTexts([a, b])).toEqual(['Local model · model.gguf (a)', 'Local model · model.gguf (b)']);
-    expect(turnModelTexts([a, a])).toEqual(['Local model · model.gguf', 'Local model · model.gguf']);
+    expect(turnModelTexts([a, b])).toEqual(['model.gguf (a) (Local model)', 'model.gguf (b) (Local model)']);
+    expect(turnModelTexts([a, a])).toEqual(['model.gguf (Local model)', 'model.gguf (Local model)']);
     // Or on two servers of one host, which name only the host.
     const ra = { ...a, localServer: 'https://inference.example/a/v1' };
     const rb = { ...b, localServer: 'https://inference.example/b/v1' };
     expect(turnModelTexts([ra, rb])).toEqual([
-      'Remote server (inference.example) · model.gguf (a)',
-      'Remote server (inference.example) · model.gguf (b)'
+      'model.gguf (a) (Remote server at inference.example)',
+      'model.gguf (b) (Remote server at inference.example)'
     ]);
     // Other providers' labels are never changed.
     expect(
@@ -165,7 +165,7 @@ describe('a model listed by its file path', () => {
         { provider: 'openai', id: 'x', label: 'Same' },
         { provider: 'anthropic', id: 'y', label: 'Same' }
       ])
-    ).toEqual(['OpenAI · Same', 'Anthropic · Same']);
+    ).toEqual(['Same (OpenAI)', 'Same (Anthropic)']);
   });
 
   it('is named by its file name in the connection check', () => {

@@ -252,7 +252,7 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-row').count()).toBe(1);
     expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-body')).toBe('Swap this hero photo');
     expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-meta')).toMatch(
-      /^.+ on .+ · 5 min ago · Ann · Phone, 390 px$/
+      /^.+ on .+, 5 min ago by Ann, Phone, 390 px$/
     );
     expect(await page.textContent('.notes-view .notes-fold > summary')).toBe('Resolved 2');
     // Pinned to the page shown, since nothing on it is selected.
@@ -372,7 +372,7 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     // A width the canvas cannot show is said, and the canvas stays as it is. The window comes back at Notes.
     await page.click('.notes-btn');
     await page.click('.notes-fold summary');
-    expect(await page.textContent('.notes-fold .notes-row:has-text("Fixed the price") .notes-meta')).toContain('· 4000 px');
+    expect(await page.textContent('.notes-fold .notes-row:has-text("Fixed the price") .notes-meta')).toContain(', 4000 px');
     await page.click('.notes-fold .notes-jump >> text=Fixed the price');
     expect(await page.evaluate('window.__store.getState().viewport')).toBe(390);
   });

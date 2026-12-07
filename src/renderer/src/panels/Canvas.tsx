@@ -1,4 +1,5 @@
 import './Canvas.css';
+import { registerCanvasSurface } from '../lib/canvas-capture';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { canvasFoot } from '../lib/canvas-foot';
 import { createPortal } from 'react-dom';
@@ -47,6 +48,7 @@ import {
   scopeAtWidth,
   setOverlay,
   setState,
+  showLayer,
   stepHistory,
   stylePartKey,
   toast,
@@ -55,9 +57,12 @@ import {
   type State,
   type Rect
 } from '../store';
+import { canvasStep, type CanvasStep } from '../lib/canvas-steps';
+import { layerLists } from '../lib/layer-rows';
+import { selectionToolbarStop } from '../lib/selection-focus';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
-import { newSessionId, postToFrame, type BridgeMessage, type FrameView } from '../lib/bridge';
-import { selectedTextsOf, measuredRects, pointedAt, spaceSizes } from '../lib/payload';
+import { newSessionId, postToFrame, type BridgeMessage, type FrameView } from '@shared/bridge';
+import { descOrNull, selectedTextsOf, measuredRects, pointedAt, spaceSizes } from '../lib/payload';
 import { dropLineBox, edgeSpeed, type EdgeView } from '../lib/edge-scroll';
 import { createPageGate, failedWithRevision, PAGE_CATCH_UP_MS, type PageGate, type SeenFailure } from '../lib/page-gate';
 import { insertOps, insertRole, whereText, type InsertAt, type Where } from '@shared/insert-at';
@@ -90,10 +95,23 @@ import {
 import { askFrame, newFrameNav, samePath, sendsFrame } from '../lib/frame-nav';
 import { revealTarget, sameTarget, typedTarget, type RevealTarget } from '../lib/reveal';
 import { setStylePreviewSink } from '../lib/style-preview';
+import { setTokenPreviewSink } from '../lib/token-preview';
 import { ARRIVAL_MS } from '../lib/arrival';
 import { hasDarkPalette } from '@shared/color-scheme';
-import { marksAnnouncement, marksNow, PeerMarks, SpotlightPrompts, trackedMarks, useCanvasMarks } from './CanvasMarks';
+import {
+  cursorsNow,
+  marksAnnouncement,
+  marksNow,
+  LivePeerCursors,
+  PeerMarks,
+  SpotlightPrompts,
+  trackedCursors,
+  trackedMarks,
+  useCanvasMarks
+} from './CanvasMarks';
 import { presenceOf } from '../lib/live-host';
+import { sharedSelection } from '../lib/live-session';
+import { cursorLeft, cursorPlace, followCursorPlace, shareCursor, sharesCursor } from '../lib/live-cursor';
 import {
   definitionPick,
   descOf,
@@ -102,6 +120,7 @@ import {
   itemStep,
   needsStudio,
   placementsOn,
+  refFromDesc,
   refLabel,
   resolveRef,
   selectionFromChain,
@@ -170,6 +189,7 @@ import { FormPractice } from './FormPractice';
 import { aiChatOffered, editWithAiOffered, isRemoteShell, loadedRevision, structureOffered } from '../lib/remote-session';
 import { clickPickPanel } from '../lib/right-rail';
 import { SpacingHandles } from './SpacingHandles';
+import { SpacingHints } from './SpacingHints';
 import { QuickInsert } from './QuickInsert';
 import { addPoints, offeredAt, pointLabel, resolvePoint, type AddPoint, type QuickItem } from '../lib/inline-insert';
 import { placeAdds, underHeader, type AddBox } from '../lib/add-place';
@@ -1021,6 +1041,42 @@ export function Canvas() {
   /** What the frame of the current session shows, as it last reported (null before it reported a page). */
   const viewNow = () => (frameView.current.session === session ? frameView.current.view : null);
   const post = (type: string, payload: unknown = {}) => postToFrame(frameRef.current, origin, session, type, payload, viewNow());
+  /**
+   * What a canvas screenshot for the AI reads of the canvas (#4538): the page's frame, the part of the window the page
+   * shows in, and how far the page is scrolled, as the page says when asked (nothing, if it hasn't said within half a
+   * second). The latest render's `post` asks it, so it asks the page the frame shows now.
+   */
+  const postNow = useRef(post);
+  postNow.current = post;
+  useEffect(
+    () =>
+      registerCanvasSurface({
+        frame: () => frameRef.current,
+        // Its client area: never the scroll view's own scrollbars.
+        view: () => {
+          const el = scrollRef.current;
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return new DOMRect(r.x + el.clientLeft, r.y + el.clientTop, el.clientWidth, el.clientHeight);
+        },
+        scroll: () =>
+          new Promise((resolve) => {
+            const requestId = Math.random().toString(36).slice(2);
+            const timer = setTimeout(() => {
+              measureWaiters.current.delete(requestId);
+              resolve(null);
+            }, 500);
+            measureWaiters.current.set(requestId, (raw) => {
+              measureWaiters.current.delete(requestId);
+              clearTimeout(timer);
+              const at = (raw as { scroll?: unknown } | null)?.scroll;
+              resolve(Array.isArray(at) && typeof at[0] === 'number' && typeof at[1] === 'number' ? { x: at[0], y: at[1] } : null);
+            });
+            postNow.current('pointAt', { requestId, x: 0, y: 0 });
+          })
+      }),
+    []
+  );
 
   /**
    * The page said it is ready under the picture kept of it (#1766): it takes the picture's place once its first screen
@@ -1680,8 +1736,71 @@ export function Canvas() {
     syncTypedText,
     viewNow,
     visit,
-    visitorAt
+    visitorAt,
+    shareCursorAt
   });
+
+  /**
+   * The page reported where the pointer is (#4645): told to the others in the live session as a place on the page the
+   * canvas shows, and on the element there the editor names under it, when the others can be shown it; or, when the
+   * pointer left the page, or the frame shows another place than the editor's, taken off their canvases.
+   */
+  function shareCursorAt(p: Record<string, unknown>) {
+    const s = getState();
+    const st = s.snapshot?.state;
+    const place = cursorPlace(s);
+    // Only from a page the editor knows the frame is on, with no other on its way: a move still reported from the page
+    // being left is never shown on the next.
+    const onPlace = frameAt.current !== null && !nav.current.request && marksOnFrame();
+    if (!st || p.gone === true || place === null || !onPlace) return shareCursor(null);
+    const share = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1 ? v : null);
+    const page = p.page as { x?: unknown; y?: unknown } | null;
+    const px = share(page?.x);
+    const py = share(page?.y);
+    // A report the page could not have made (no point on it, or no time it was made) is not passed on.
+    if (px === null || py === null || typeof p.at !== 'number' || !Number.isFinite(p.at)) return;
+    const t = p.target as { desc?: unknown; x?: unknown; y?: unknown } | null;
+    const desc = t ? descOrNull(t.desc) : null;
+    let ref: ElementRef | null = null;
+    try {
+      ref = desc ? sharedSelection(refFromDesc(st, desc), presenceOf(s).pageId) : null;
+    } catch {
+      ref = null;
+    }
+    const tx = share(t?.x);
+    const ty = share(t?.y);
+    shareCursor(
+      { previewPath: place, page: { x: px, y: py }, target: ref && tx !== null && ty !== null ? { ref, x: tx, y: ty } : null },
+      p.at
+    );
+  }
+
+  // A move of the pointer this window sees outside the frame is off the page, whose moves it never sees (#4645): the
+  // others stop being shown this app's pointer, even when the page cannot tell it has gone (a frame of another process
+  // may not hear it). Over the frame (the editor's own controls drawn on it, a drag) it is still on the page.
+  // Taken off the others' canvases when the canvas leaves its place, and when it goes altogether.
+  useEffect(() => {
+    const unfollow = followCursorPlace();
+    return () => {
+      shareCursor(null);
+      unfollow();
+    };
+  }, []);
+
+  useEffect(() => {
+    const off = (e: PointerEvent) => {
+      // Over the canvas (not a panel), within the part of the frame's box its scroller shows.
+      const f = frameRef.current?.getBoundingClientRect();
+      const v = scrollRef.current?.getBoundingClientRect();
+      const overCanvas = e.target instanceof Element && e.target.closest('.canvas') !== null;
+      const inside = (r: DOMRect | undefined) =>
+        !r || (e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom);
+      if (f && overCanvas && inside(f) && inside(v)) return;
+      cursorLeft(performance.timeOrigin + e.timeStamp);
+    };
+    window.addEventListener('pointermove', off, true);
+    return () => window.removeEventListener('pointermove', off, true);
+  }, []);
 
   /**
    * While a post is previewed, the address the frame is now on, for the toolbar and the Inspector to name (lib/posts
@@ -1829,8 +1948,11 @@ export function Canvas() {
       // The part whose picture is framed first, so the page's limit on marks only ever leaves out a live one.
       marks: [
         ...(s.framedPart ? [{ key: framedKey(s.framedPart), desc: descFor(s.framedPart), point: null }] : []),
-        ...trackedMarks(st, marksNow(s).marks)
+        ...trackedMarks(st, marksNow(s).marks),
+        ...trackedCursors(st, cursorsNow(s))
       ],
+      // Whether the page reports the pointer, for the others in a live session to see (#4645).
+      cursor: sharesCursor(s),
       ...(perfOn ? { timed: true } : {})
     });
   }
@@ -1913,6 +2035,33 @@ export function Canvas() {
         // Its name went away under the pointer, which fires no pointer leave.
         overTag.current = false;
       }
+      if (queued) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
+        if (live && readyNow.current) syncTrackNow.current();
+      });
+    });
+    return () => {
+      live = false;
+      off();
+    };
+  }, []);
+
+  // The others' pointers move many times a second (#4645): the page is asked to measure them again whenever one moves,
+  // and told whether to report this app's own pointer, without the canvas being drawn again (PeerCursors draws them).
+  useEffect(() => {
+    const keyOf = (s: ReturnType<typeof getState>) => {
+      const cursors = cursorsNow(s);
+      return `${sharesCursor(s)}|${cursors.length ? JSON.stringify(cursors.map((c) => [c.key, c.page])) : ''}`;
+    };
+    let was = keyOf(getState());
+    let live = true;
+    let queued = false;
+    const off = useStore.subscribe((s) => {
+      const now = keyOf(s);
+      if (now === was) return;
+      was = now;
       if (queued) return;
       queued = true;
       queueMicrotask(() => {
@@ -2166,6 +2315,21 @@ export function Canvas() {
     });
     return () => setStylePreviewSink(null);
   });
+  // A site style changed in Site styles, shown on the page before its save (lib/token-preview): on the canvas in Edit,
+  // never in Preview or Component Studio. Site-wide, so not tied to the page shown: it goes on the same port.
+  useEffect(() => {
+    setTokenPreviewSink({
+      show: (id, seq, rules) => {
+        const s = getState();
+        if (!ready || s.mode !== 'edit' || s.definitionMode) return false;
+        sendStyle({ tokens: true, id, seq, rules }, 'tokenPreview');
+        return true;
+      },
+      handoff: (id, seq, revision) => sendStyle({ tokens: true, id, seq, handoff: revision }, 'tokenPreview'),
+      clear: (id, seq) => sendStyle({ tokens: true, id, seq, clear: true }, 'tokenPreview')
+    });
+    return () => setTokenPreviewSink(null);
+  });
   useEffect(
     () => () => {
       stylePort.current?.close();
@@ -2173,12 +2337,12 @@ export function Canvas() {
     },
     []
   );
-  /** A style preview's message, on the frame's own port when it has one (see openFramePort). */
-  function sendStyle(payload: Record<string, unknown>) {
+  /** A style or token preview's message, on the frame's own port when it has one (see openFramePort). */
+  function sendStyle(payload: Record<string, unknown>, type: 'stylePreview' | 'tokenPreview' = 'stylePreview') {
     // Stamped with the page the editor knows the frame to show, so a pick reaching a page it has since left shows nothing.
     const stamped = { ...payload, navigationId: viewNow()?.navigationId ?? '' };
     if (stylePort.current) stylePort.current.postMessage(stamped);
-    else post('stylePreview', stamped);
+    else post(type, stamped);
   }
   useEffect(() => {
     setFrameVisit((path, fullReload = false) => {
@@ -4015,14 +4179,8 @@ export function Canvas() {
   const customWidth = viewport !== VIEWPORT_PRESETS.desktop && viewport !== VIEWPORT_PRESETS.tablet && viewport !== VIEWPORT_PRESETS.phone;
   const fullLabel = (
     <>
-      <b>{viewport}</b>&nbsp;px<span className="sep">·</span>
-      {device}
-      {scalePct !== 100 && (
-        <>
-          <span className="sep">·</span>
-          {scalePct}% zoom
-        </>
-      )}
+      <b>{viewport}</b>&nbsp;px, {device.toLowerCase()}
+      {scalePct !== 100 && `, ${scalePct}% zoom`}
     </>
   );
   const noteLabel = <>{device}</>;
@@ -4228,6 +4386,15 @@ export function Canvas() {
       !snapshot?.readOnly &&
       !isContainerScope(styleScope) &&
       !selectionLock(state, selection);
+    /** What the canvas shows of the page, from the overlay's origin: the frame, less what the canvas has scrolled away. */
+    const hintClip = () => {
+      const c = shownFrame()?.clip;
+      const w = viewport * z;
+      const h = frameH * z;
+      return c
+        ? { left: Math.max(0, c.left), top: Math.max(0, c.top), right: Math.min(w, c.right), bottom: Math.min(h, c.bottom) }
+        : { left: 0, top: 0, right: w, bottom: h };
+    };
     /** Where a selected placement's Add button is drawn: on the selection's box, or on its own slot's (onSlot), once the
      *  page has measured that slot for it. */
     const selectedBox = (p: AddPoint): AddBox | null => {
@@ -4342,7 +4509,7 @@ export function Canvas() {
             >
               {insertDrop.refused ? <Ban /> : insertDrop.moving ? <GripVertical /> : <Plus />}
               <span className="what">{insertDrop.label}</span>
-              <span className="sep">·</span>
+              <span className="sr-only">, </span>
               <span className="hint">Esc to cancel</span>
             </div>
           )}
@@ -4355,7 +4522,7 @@ export function Canvas() {
             >
               {imageDrop.refused ? <Ban /> : <Image />}
               <span className="what">{imageDrop.label}</span>
-              <span className="sep">·</span>
+              <span className="sr-only">, </span>
               <span className="hint">Esc to cancel</span>
             </div>
           )}
@@ -4368,17 +4535,18 @@ export function Canvas() {
             >
               {reorder.refused ? <Ban /> : <GripVertical />}
               <span className="what">{reorder.refused ? `Can’t move ${reorder.name} here` : `Moving ${reorder.name}`}</span>
-              <span className="sep">·</span>
               <span className="hint">Esc to cancel</span>
             </div>
           )}
-          {frameNode}
+          {/* Before the page in the order Tab takes (#4151), so the selection's toolbar and its Add buttons are reached from
+              the canvas without passing through every link on the page. Drawn over it all the same (its z-index). */}
           <div className={`overlay-layer${inkPaged ? ' paged' : ''}`}>
             <div className="overlay-clip">
               {/* The others in a live session, under everything of the editor's own. */}
               {!staleFrame && peerMarks.marks.length > 0 && marksOnFrame() && (
                 <PeerMarks marks={peerMarks.marks} boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />
               )}
+              {!staleFrame && marksOnFrame() && <LivePeerCursors boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />}
               {hovering &&
                 hovBoxes.map((b, i) => {
                   // A tall container carries its name inside its top-left corner (kept in view when its top has
@@ -4514,6 +4682,19 @@ export function Canvas() {
                   </span>
                 );
               })}
+              {/* A Style panel spacing row's sides, under the handles. */}
+              {selBoxes.length > 0 && spaceFor && !!state && !reorder && !dragging && (
+                <SpacingHints
+                  state={state}
+                  selection={selection!}
+                  box={toBox(rects.selected[0])}
+                  clipNow={hintClip}
+                  scroller={scrollRef.current}
+                  spacing={spacing!}
+                  zoom={z}
+                  viewport={viewport}
+                />
+              )}
               {spaceShown && (
                 <SpacingHandles
                   // A drag belongs to one selection, at one size, zoom and page: any change ends it.
@@ -4672,9 +4853,52 @@ export function Canvas() {
               />
             )}
           </div>
+          {frameNode}
         </>
       )
     };
+  };
+
+  // The canvas's own keys, pressed with focus on the canvas itself while editing (#4151): Tab goes to the selection's
+  // toolbar, before the page's own links, and the arrows move the selection as Layers lists it (↑ and ↓ among its
+  // siblings, → into it, ← out to what holds it), the outline, the toolbar and Layers following. Keys pressed on the
+  // page, the toolbar or a notice inside it are theirs, and Preview keeps the page's own order for visitors.
+  const canvasKeys = mode === 'edit' && !covered && !boardShown && !themeShown;
+  const onCanvasKey = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (!canvasKeys || e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing) return;
+    const s = getState();
+    if (e.key === 'Tab') {
+      const stop = !e.shiftKey && s.selection ? selectionToolbarStop(e.currentTarget, refKey(s.selection)) : null;
+      if (stop) (e.preventDefault(), stop.focus());
+      return;
+    }
+    // Not while the page's text is being edited: the selection stays on what is being written in.
+    const how: CanvasStep | null =
+      e.shiftKey || openMenus.count || inlineEdit.active
+        ? null
+        : e.key === 'ArrowDown'
+          ? 'next'
+          : e.key === 'ArrowUp'
+            ? 'previous'
+            : e.key === 'ArrowRight'
+              ? 'in'
+              : e.key === 'ArrowLeft'
+                ? 'out'
+                : null;
+    if (!how) return;
+    e.preventDefault();
+    const st = s.snapshot?.state;
+    if (!st || !s.pageId || !Object.hasOwn(st.pages, s.pageId)) return;
+    const defOwner: OwnerRef | null = s.definitionMode ? { kind: 'component', id: s.definitionMode.definitionId } : null;
+    const layoutOwner = s.templateMode ? templateOwner(s.templateMode) : null;
+    const lists = layerLists(st, s.pageId, { kind: 'page', id: s.pageId }, defOwner, s.templateMode, layoutOwner);
+    const to = canvasStep(st, lists, s.selection, how, s.definitionMode);
+    if (!to) return;
+    showLayer(to);
+    // Picked on the page as a click picks: Site styles, which draws no selection, gives way to the Inspector.
+    const panel = clickPickPanel(getState());
+    if (panel) setState(panel);
+    setAnnouncement(`${refLabel(st, to)} selected.`);
   };
 
   return (
@@ -4684,6 +4908,8 @@ export function Canvas() {
       ref={canvasRef}
       dir="ltr"
       tabIndex={-1}
+      data-keys={canvasKeys ? 'selection' : undefined}
+      onKeyDown={onCanvasKey}
       className={`canvas${mode === 'edit' ? ' edit-mode' : ''}${selShared ? ' sel-shared' : ''}${reorder ? ' reordering' : ''}${insertDrop || imageDrop ? ' placing' : ''}${resizing ? ' resizing' : ''}`}
       aria-label="Website preview"
       // How high the foot stands, for the state card to keep clear of (PreviewStatus.css).

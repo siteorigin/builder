@@ -193,6 +193,11 @@ interface RuleOpts {
   /** Link nodes: colours also set --so-btn-bg / --so-btn-fg so button hover states follow them. */
   link?: boolean;
   /**
+   * The element may be a button though this node is not a link: a placed component whose root is one. Its borders are
+   * written again for a secondary button's hover too (see SECONDARY_HOVER), as a link's are.
+   */
+  edge?: boolean;
+  /**
    * Variants and instance overrides: a multi-column value set for all sizes applies from tablet up, so the
    * component's own phone layout (usually one column) still applies unless a phone value is set explicitly.
    */
@@ -369,6 +374,32 @@ const framedUnhide =
 
 /** Each declaration once, at its last place in the rule: for the generated declarations the builder writes itself. */
 const lastCopies = (decls: string[]) => decls.filter((d, i) => decls.lastIndexOf(d) === i);
+/**
+ * The theme's hover on a secondary button turns its border to the label's colour from `:is(a, button).so-btn--secondary:hover`
+ * (0,2,1), which beats a button's own one-class rules. Each of a button's rules that writes a border is written again for
+ * that moment with this after its subject: as strong as the theme's and later, every one raised alike, so the button's
+ * own resting, size and state borders keep their order among themselves (#4175).
+ */
+const SECONDARY_HOVER = ':is(a, button).so-btn--secondary:where(:hover)';
+const isBorderDecl = (d: string) => /^border(?:-[a-z-]+)?\s*:/i.test(d) && !/^border[a-z-]*radius\s*:/i.test(d);
+/** The border declarations of a button's rule, under `selector` for a secondary button being hovered, or null. */
+function secondaryHoverRule(selector: string, decls: string[], strong?: boolean): string | null {
+  const edge = decls.filter(isBorderDecl);
+  return edge.length
+    ? `${selector} {\n${lastCopies(edge)
+        .map((d) => `\t${strong ? important(d) : d};`)
+        .join('\n')}\n}`
+    : null;
+}
+/**
+ * Whether a design's node may draw a button: a link, a placed component (whatever its root turns out to be), or a part
+ * no tree describes (code). Every layer on such an element gets the secondary-hover copy alike, so their order holds
+ * however deep or converted what is placed there is; on anything else the copy matches nothing.
+ */
+function mayDrawLink(def: ComponentDefinition | undefined, nodeId: string): boolean {
+  const n = def?.tree && Object.hasOwn(def.tree.nodes, nodeId) ? def.tree.nodes[nodeId] : undefined;
+  return !n || n.kind === 'link' || n.kind === 'instance';
+}
 /** Both shift axes write the same translate: once is enough. Nothing else is touched, so no value can shift onto another. */
 const oneTranslate = (decls: string[]) => decls.filter((d, i) => d !== TRANSLATE_DECL || decls.lastIndexOf(d) === i);
 /** A rule that sets both a column start and a span composes the start line once. */
@@ -439,6 +470,9 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
           .join('\n')}\n}`
       );
     if (decls.length) rules[scope].push(rule(oneStartLine(oneTranslate(decls))));
+    const edge =
+      (opts.link || opts.edge) && decls.length ? secondaryHoverRule(wrap(`${raw}${SECONDARY_HOVER}`), decls, opts.important) : null;
+    if (edge) rules[scope].push(edge);
     if (movesNormal(opts.frame, decls)) rules[scope].push(whereMoving(rule(movingNormal(input, opts))));
     // The hide right after the rule it came from, per size, so it keeps its place in the cascade.
     if (gated && scope === 'base')
@@ -462,6 +496,9 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
     // Custom CSS has the last word in the wide range too, where these values land after the base rule.
     if (wide.length && props.customCss !== undefined) wide.push(...styleToCss('customCss', props.customCss).filter(safeDecl));
     if (wide.length) rules.wide.push(rule(oneStartLine(wide)));
+    const wideEdge =
+      (opts.link || opts.edge) && wide.length ? secondaryHoverRule(wrap(`${raw}${SECONDARY_HOVER}`), wide, opts.important) : null;
+    if (wideEdge) rules.wide.push(wideEdge);
   }
   addContainerRules(rules, raw, styles, input, opts);
   addStateRules(rules, raw, input, opts);
@@ -523,6 +560,9 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
           .map((d) => `\t${mark(d)};`)
           .join('\n')}\n}`
       );
+    const edge =
+      (opts.link || opts.edge) && decls.length ? secondaryHoverRule(wrap(`${raw}${SECONDARY_HOVER}`), decls, opts.important) : null;
+    if (edge) list.push(edge);
     if (movesNormal(opts.frame, decls))
       list.push(
         whereMoving(
@@ -642,6 +682,19 @@ function addStateRules(rules: RuleSet, raw: string, input: ResponsiveStyles, opt
           .map((d) => `\t${opts.important ? important(d) : d};`)
           .join('\n')}\n}`;
       if (decls.length) rules.states[state][scope].push(rule(decls));
+      const edge =
+        (opts.link || opts.edge) && decls.length
+          ? secondaryHoverRule(
+              wrap(
+                group
+                  ? groupStateSelector(`${base}${SECONDARY_HOVER}`, state)
+                  : `${base}${SECONDARY_HOVER}:where(${STATE_PSEUDO[state]})${state === 'selected' ? SELECTED_WEIGHT : ''}`
+              ),
+              decls,
+              opts.important
+            )
+          : null;
+      if (edge) rules.states[state][scope].push(edge);
       // Right after the state's other rule, so it keeps its place among the states and sizes.
       if (motion.length) rules.states[state][scope].push(`@media ${MOTION_OK_QUERY} {\n${rule(motion).replace(/^/gm, '\t')}\n}`);
     }
@@ -939,6 +992,7 @@ export function definitionRules(state: ProjectState, def: ComponentDefinition, s
     const n = def.tree.nodes[id];
     addRules(rules, `.${nodeClass(def, id)}`, boundStyles(def, n, n.styles), {
       link: n.kind === 'link',
+      edge: mayDrawLink(def, id),
       wrap,
       gateHides: standalone ? shownMark(def) : undefined,
       media: mediaFor(state, designMedia(state, def, id), files),
@@ -966,6 +1020,7 @@ export function definitionRules(state: ProjectState, def: ComponentDefinition, s
         // axes' share one stylesheet block, where it would come after another option's hide.
         const opts = {
           link: def.tree!.nodes[nid]?.kind === 'link',
+          edge: mayDrawLink(def, nid),
           wideColumns: true,
           unhide: unhider(def, nid, null, v.styles![nid], earlier),
           wrap,
@@ -1267,6 +1322,7 @@ function overrideOpts(
   const nodeId = def.parts[partId]?.nodeId ?? def.tree?.rootIds[0] ?? '';
   return {
     link: def.tree?.nodes[nodeId]?.kind === 'link',
+    edge: mayDrawLink(def, nodeId),
     wideColumns: true,
     unhide: unhider(def, nodeId, inst.variants, inst.overrides?.[partId] ?? {}),
     under: [def.tree?.nodes[nodeId]?.styles, ...selectedVariantStyles(def, inst.variants, nodeId)].filter(Boolean) as ResponsiveStyles[],
@@ -1290,6 +1346,7 @@ function itemOverrideOpts(
   const nodeId = def.parts[partId].nodeId;
   return {
     link: def.tree?.nodes[nodeId]?.kind === 'link',
+    edge: mayDrawLink(def, nodeId),
     wideColumns: true,
     unhide: unhider(def, nodeId, inst.variants, own, [], inst.overrides?.[partId] ? [inst.overrides[partId]] : []),
     under: [def.tree?.nodes[nodeId]?.styles, ...selectedVariantStyles(def, inst.variants, nodeId), inst.overrides?.[partId]].filter(

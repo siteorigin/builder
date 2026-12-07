@@ -188,10 +188,10 @@ async function spacingPeek(geo, how, dy = 0) {
       );
       const hud =
         how === 'focus'
-          ? `<span class="main"><span class="what">Padding top</span><span class="val">Large · ${geo.pad}px</span></span><span class="hint">Arrow keys, <kbd>Option</kbd>+arrow for 1px</span>`
+          ? `<span class="main"><span class="what">Padding top</span><span class="val">Large (${geo.pad}px)</span></span><span class="hint">Arrow keys, <kbd>Option</kbd>+arrow for 1px</span>`
           : how === 'drag'
-            ? `<span class="main"><span class="what">Padding top</span><span class="val">Extra large · ${pad}px</span><span class="was">was Large · ${geo.pad}px</span></span><span class="hint"><kbd>Option</kbd> for exact pixels</span>`
-            : `<span class="main"><span class="what">Padding top</span><span class="val">Large · ${geo.pad}px</span></span><span class="hint">Drag to change</span>`;
+            ? `<span class="main"><span class="what">Padding top</span><span class="val">Extra large (${pad}px)</span><span class="was">was Large (${geo.pad}px)</span></span><span class="hint"><kbd>Option</kbd> for exact pixels</span>`
+            : `<span class="main"><span class="what">Padding top</span><span class="val">Large (${geo.pad}px)</span></span><span class="hint">Drag to change</span>`;
       layer.insertAdjacentHTML(
         'beforeend',
         `<div class="ov-space-hud${how === 'drag' ? '' : ` peek ${how}`}" data-testid="spacing-hud" style="left:${geo.left + geo.width / 2 + 26}px;top:${geo.top + geo.depth + dy - 12}px">${hud}</div>`

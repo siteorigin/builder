@@ -161,9 +161,9 @@ try {
     'a question reports the rejected change without exposing tool internals'
   );
   assert.equal(await siteName(), nameBefore);
-  assert.equal(asked.shown.reply.result.heading, 'Answered · site unchanged', 'the reply says nothing changed');
+  assert.equal(asked.shown.reply.result.heading, 'Answered, site unchanged', 'the reply says nothing changed');
   assert.equal(asked.shown.reply.result.reply, true, 'an answer reads as a reply, with no card');
-  assert.match(asked.shown.request.caption, /Question · read only/);
+  assert.match(asked.shown.request.caption, /Read-only question/);
   assert.deepEqual(asked.shown.request.images, [assetId], 'the request shows its image');
   // The model is the one the composer names for the next message, so it is in the turn's details, not repeated under it.
   assert.equal(asked.shown.reply.model, undefined, "the composer's own model is not repeated under the turn");
@@ -295,7 +295,7 @@ try {
   });
   // The Call to action is still selected; an interview is about the page, so the scope chip goes to This page.
   await click('button', 'What the AI may change', { exact: false });
-  await click('menuitemradio', 'This page · Home');
+  await click('menuitemradio', 'This page: Home');
   await eventually(async () => assert.equal((await shown()).composer.scopeLabel, 'What the AI may change: Home'));
   await script({
     scenario: 'interview',
@@ -460,7 +460,7 @@ try {
   assert.deepEqual(Object.keys(headings), [ask.runId, edit.runId, decline.runId, approve.runId]);
   assert.deepEqual(
     [headings[ask.runId], headings[decline.runId], headings[approve.runId]],
-    ['Answered · site unchanged', 'Completed', 'Completed']
+    ['Answered, site unchanged', 'Completed', 'Completed']
   );
   assert.match(headings[edit.runId], /^Undone/, 'the undone turn still reads undone');
   assert.deepEqual(

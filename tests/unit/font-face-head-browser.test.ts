@@ -1,6 +1,6 @@
 /**
  * A font file's row header in Assets → Fonts wraps between its parts and never runs under its Remove button (#1788). Every
- * part ("Regular italic", "· Cyrillic Extended", "· 43 KB") stays whole, so before the fix the row had no place to
+ * part ("Regular italic,", "Cyrillic Extended,", "43 KB") stays whole, so before the fix the row had no place to
  * break at all and a long header ran on under the button. The real header is rendered with the editor's own styles in
  * a real browser, in the sidebar at its narrowest (200px), its default (260px) and between.
  */
@@ -75,17 +75,14 @@ describe.skipIf(!browserInstalled)('font file row header, in a browser', () => {
           // Nothing of the title runs under the button, or past the row.
           expect(r.titleRight, r.text).toBeLessThanOrEqual(r.removeLeft);
           expect(r.removeRight, r.text).toBeLessThanOrEqual(r.headRight + 4);
-          // Each part stays whole, on one line, separator and all.
+          // Each part stays whole, on one line, comma and all.
           expect(r.partLines, r.text).toEqual(r.partLines.map(() => 1));
-          // A wrapped line starts with its part's separator, never ends on one: every later part carries its own dot.
-          expect(
-            r.partTexts.slice(1).every((t) => t.startsWith('· ')),
-            r.text
-          ).toBe(true);
+          // A wrapped line never starts with a comma: every part but the last carries its own after it.
+          expect(r.partTexts.slice(0, -1).every((t) => t.endsWith(',')) && !r.partTexts.some((t) => t.startsWith(',')), r.text).toBe(true);
         }
         // The longest header needs more than one line at the default width and below, and gets it.
         if (width <= 240) expect((rows as Array<{ lines: number }>)[2].lines).toBeGreaterThan(1);
-        expect((rows as Array<{ text: string }>)[1].text).toBe('Regular italic · Cyrillic Extended · 43 KB');
+        expect((rows as Array<{ text: string }>)[1].text).toBe('Regular italic, Cyrillic Extended, 43 KB');
       } finally {
         await tab.close();
       }

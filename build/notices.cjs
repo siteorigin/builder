@@ -148,6 +148,28 @@ const PUBLIC_SUFFIX_LIST = {
  */
 const BINDING_SOURCES = [[/^@rolldown\/binding-/, 'rolldown']];
 
+/**
+ * Packages published with no licence text whose licences are kept here instead, by package name: sherpa-onnx's
+ * JavaScript and its native builds (the dictation engine, #4535), Apache-2.0, and in each native build the ONNX
+ * Runtime libraries it ships beside its module: MIT, with the notices of what ONNX Runtime itself is built from
+ * (Protocol Buffers among them), as its 1.28 release ships them.
+ */
+const KEPT_LICENCES = [
+  [/^sherpa-onnx-node$/, ['sherpa-onnx.LICENSE']],
+  [/^sherpa-onnx-(darwin|linux|win)-[\w-]+$/, ['sherpa-onnx.LICENSE', 'onnxruntime.LICENSE', 'onnxruntime-ThirdPartyNotices.txt']]
+];
+
+/** The licence texts kept in build/licences for package `name` (KEPT_LICENCES), or none. */
+function keptLicences(name) {
+  const files = KEPT_LICENCES.find(([pattern]) => pattern.test(name))?.[1] ?? [];
+  return files.map((file) => ({
+    file,
+    text: readFileSync(join(__dirname, 'licences', file), 'utf8')
+      .replace(/\r\n?/g, '\n')
+      .trim()
+  }));
+}
+
 /** The licence texts of the package the binding `name`@`version` at `dir` is built from (BINDING_SOURCES), or none. */
 function bindingLicences(name, version, dir) {
   const source = BINDING_SOURCES.find(([pattern]) => pattern.test(name))?.[1];
@@ -184,7 +206,7 @@ function readPackage(dir) {
     }
   }
   if (!ownFiles) {
-    const source = bindingLicences(pkg.name, pkg.version, dir);
+    const source = [...bindingLicences(pkg.name, pkg.version, dir), ...keptLicences(pkg.name)];
     if (source.length) {
       texts.push(...source);
       missing = false;

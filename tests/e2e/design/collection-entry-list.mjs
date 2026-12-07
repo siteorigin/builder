@@ -152,7 +152,7 @@ await until(async () => (await rows.count()) === people.length, 'the Team rows')
 await shot(
   'team-list',
   async () =>
-    (await rows.count()) === people.length && (await list.locator('.entry-list-count').innerText()) === '7 team members · 2 drafts'
+    (await rows.count()) === people.length && (await list.locator('.entry-list-count').innerText()) === '7 team members, including 2 drafts'
 );
 
 const find = list.getByRole('textbox', { name: /Find team members/ });
@@ -305,7 +305,7 @@ await showCollection('projects', 'Projects');
 await until(async () => (await rows.count()) === 42, 'the 42 project rows');
 await shot(
   'many-list',
-  async () => (await rows.count()) === 42 && (await list.locator('.entry-list-count').innerText()) === '42 projects · 6 drafts',
+  async () => (await rows.count()) === 42 && (await list.locator('.entry-list-count').innerText()) === '42 projects, including 6 drafts',
   BOTH
 );
 // Scrolled into the middle: the find and filter stay in reach.

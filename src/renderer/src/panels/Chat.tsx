@@ -3,11 +3,13 @@ import { createPortal } from 'react-dom';
 import {
   ArrowDown,
   ArrowUp,
+  Camera,
   ChevronDown,
   CircleAlert,
   CircleHelp,
   Clock,
   Component,
+  Copy,
   Cpu,
   FileText,
   Globe,
@@ -69,6 +71,7 @@ import {
 } from '../store';
 import {
   afterSendMessage,
+  afterSendScreenshots,
   afterSendTextFiles,
   attachableRef,
   attachImage,
@@ -78,15 +81,21 @@ import {
   lastSentText,
   moveDraft,
   moveImages,
+  moveScreenshots,
   moveTextFiles,
+  screenshotsFor,
   textFilesFor,
   unsentDrafts,
   withDraft,
   withImages,
+  withScreenshots,
   withTextFiles
 } from '../lib/chatDrafts';
+import { CAPTURING, isCapturingScreenshot, startRegionCapture } from '../lib/canvas-capture';
+import { ScreenshotChips } from '../components/ScreenshotChips';
 import {
   importAnswerImage,
+  chooseImagesIntoChat,
   importIntoChat,
   importPastedAnswerImage,
   importPastedIntoChat,
@@ -197,7 +206,7 @@ import { QuestionChoice } from '../components/QuestionChoice';
 import { attachTextFilesToChat, readDroppedTextFiles, splitDrop } from '../lib/chat-text-attach';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
 import { ConversationsModal } from './Conversations';
-import { activityHint, runLabel } from '../lib/conversations';
+import { activityHint, activityPhrase, runLabel } from '../lib/conversations';
 import {
   type TurnActions,
   requestBefore,
@@ -209,8 +218,10 @@ import {
   StripParts,
   previousUser
 } from './chat/turn';
-import { sizeToFit, FOLLOW_PX, reducedMotion, markScrolled, measureQuestion, RevealContext, type Reveal } from './chat/layout';
-import { widenNote, scopeOf, openFrom, boundaryOf, selectsPart, reachesSite } from './chat/scope';
+import { sizeToFit, FOLLOW_PX, reducedMotion, markScrolled, measureQuestion, RevealContext, FindContext, type Reveal } from './chat/layout';
+import { TranscriptFindBar, isFindKey, useTranscriptFind } from './chat/TranscriptFind';
+import { transcriptMarkdown, transcriptMatcher } from './chat/transcript';
+import { widenNote, scopeOf, openFrom, boundaryOf, selectsPart, reachesSite, readOnlyAbout } from './chat/scope';
 import { ATTACHING_COPY, attachingCopyEnded, attachingCopyStarted, isAttachingCopy, putBackRequest } from './chat/putBack';
 import { UserMessage, AssistantMessage } from './chat/Messages';
 import { DeveloperModeOffer } from './chat/TurnParts';
@@ -262,6 +273,8 @@ export function Chat() {
   const images = useStore(selectChatImages);
   // ...and the text files attached to it as source copy (#1925), whole.
   const textFiles = useStore((s) => textFilesFor(s.chatTextFiles, s.conversation?.id));
+  // Canvas screenshots attached to the message (#4538): what each shows; their pictures are in the chat folder.
+  const shots = useStore((s) => screenshotsFor(s.chatScreenshots, s.conversation?.id));
   // The copied component attached to the message (#3476), and the one Copy component holds, which the composer offers.
   const attachedCopy = useStore((s) => attachedCopyFor(s.chatCopiedComponent, s.conversation?.id));
   const offerCopyId = useStore((s) => componentCopyHere(s)?.definitionId ?? null);
@@ -430,6 +443,59 @@ export function Chat() {
   // The local server or model failed the last time anything asked it: Chat says so instead of offering starters.
   const notReady = configured && provider?.id === 'local' && provider.check && !provider.check.ok ? provider.check : null;
   const msgs = conversation?.messages ?? [];
+  // Find in this conversation (#4541): its words stay while the bar is closed, and are searched again when it reopens.
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const findInput = useRef<HTMLInputElement>(null);
+  const chatRoot = useRef<HTMLDivElement>(null);
+  /** Where focus was when Find opened, given back when it closes. */
+  const findReturn = useRef<HTMLElement | null>(null);
+  const findMatch = useMemo(() => (findOpen ? transcriptMatcher(findQuery) : null), [findOpen, findQuery]);
+  // Find taking the reader to a match is the reader's own scrolling: the log stops following its end and stays there.
+  const findHits = useTranscriptFind(logRef, findMatch, conversation?.id, () => {
+    following.current = false;
+    jumping.current = false;
+    opened.current = null;
+  });
+  // Another conversation starts without Find.
+  useEffect(() => setFindOpen(false), [conversation?.id]);
+  const openFind = () => {
+    if (!findOpen) findReturn.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setFindOpen(true);
+    requestAnimationFrame(() => {
+      findInput.current?.focus();
+      findInput.current?.select();
+    });
+  };
+  const closeFind = () => {
+    setFindOpen(false);
+    const back = findReturn.current;
+    findReturn.current = null;
+    // Once the disclosures Find held open have folded again: what focus was on may have gone with them.
+    requestAnimationFrame(() => {
+      if (back?.isConnected && back.offsetParent) back.focus();
+      if (!back || document.activeElement !== back) logRef.current?.focus();
+    });
+  };
+  /**
+   * Cmd/Ctrl+F with focus anywhere in the AI column (its heading and notes too) finds in the conversation;
+   * Shift+Cmd/Ctrl+F stays Find and replace. Heard on the column itself, before the editor's own shortcuts (Edit with AI
+   * can be bound to it), which never see it.
+   */
+  const findKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  findKey.current = (e) => {
+    if (!isFindKey(e, api.platform === 'darwin') || e.defaultPrevented || e.isComposing || !conversation || !msgs.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openFind();
+  };
+  useEffect(() => {
+    const at = chatRoot.current?.closest<HTMLElement>('#editor-ai') ?? chatRoot.current;
+    if (!at) return;
+    const onKey = (e: KeyboardEvent) => findKey.current(e);
+    at.addEventListener('keydown', onKey);
+    return () => at.removeEventListener('keydown', onKey);
+  }, []);
   /** A request is running, in this thread or another: the next message waits for it to end. */
   const running = busy;
   /** ...and it is this thread's. */
@@ -575,7 +641,8 @@ export function Chat() {
   // A message to a model that has not seen this conversation's recent messages says so before it is sent.
   // It is about the next message, so while a run is under way it waits until something is written for that message.
   // A chat that routes (#3866) sends each request where it suits, so it says only what may leave this computer.
-  const notice = asking || (pending && !draft.trim() && !images.length && !textFiles.length) ? null : chatNotice(msgs, next, routed);
+  const notice =
+    asking || (pending && !draft.trim() && !images.length && !textFiles.length && !shots.length) ? null : chatNotice(msgs, next, routed);
   const noticeId = useId();
   const headroomId = useId();
   const freshing = useRef(false);
@@ -1034,7 +1101,7 @@ export function Chat() {
         ? 'Stopping'
         : capturing
           ? 'Stopping the capture'
-          : 'Stopping · undoing changes'
+          : 'Stopping and undoing changes'
       : runStatus === 'awaiting-input'
         ? PHASE['awaiting-input']
         : askRun
@@ -1059,11 +1126,11 @@ export function Chat() {
         : '';
   const sentText = workingUser?.context
     ? widened && sentFrom
-      ? `Whole site · from ${sentFrom}`
+      ? `Whole site, from ${sentFrom}`
       : sentScope || scopeOf(workingUser.context, st)
     : '';
   // A question changes nothing, which its line says first, as its message's caption does.
-  const stripDetail = sentText && askRun ? `Read only · ${sentText}` : sentText;
+  const stripDetail = sentText && askRun && workingUser?.context ? readOnlyAbout(workingUser.context, sentText) : sentText;
   // How far an edit reaches, in the composer chip's house hues and with its icon, never in colour alone: amber and the
   // globe for the whole site, plum and the component mark for a component edited everywhere, green and the Layers
   // panel's mark for the shared header or footer. Read from the request as it was sent (and the widening allowed
@@ -1097,7 +1164,7 @@ export function Chat() {
     ? [
         questionHint(asking.question, reviewing),
         answerElsewhere && inFlight ? `Your answer goes to ${turnModelText(inFlight)}, which asked.` : '',
-        draft.trim() || images.length || textFiles.length ? 'Your unsent message is kept for afterwards.' : ''
+        draft.trim() || images.length || textFiles.length || shots.length ? 'Your unsent message is kept for afterwards.' : ''
       ]
         .filter(Boolean)
         .join(' ')
@@ -1124,8 +1191,8 @@ export function Chat() {
       />
     </span>
   ) : null;
-  // The model it went to, when shown, in the quiet line a turn's model takes under the turn, beside Stop. It wraps as
-  // one piece, so "OpenAI ·" is never left at the end of a line without its model.
+  // The model it went to, when shown, in the quiet line a turn's model takes under the turn, beside Stop: "GPT-6.2 Sol
+  // (OpenAI)".
   const stripModel = inFlight ? (
     runModelShown ? (
       <Tooltip label={fullModelId(inFlight)}>
@@ -1181,11 +1248,31 @@ export function Chat() {
       )
       .finally(() => setDroppingCount((n) => Math.max(0, n - 1)));
   };
+  /** Choose pictures from this computer for the message (#4189): imported into Assets as a drop is, then attached. */
+  const chooseImages = () => {
+    if (!conversation) return;
+    setDroppingCount((n) => n + 1);
+    void chooseImagesIntoChat(conversation.id)
+      .then(
+        ({ ids, to }) =>
+          ids.length &&
+          to === getState().conversation?.id &&
+          (document.activeElement === document.body || document.activeElement === taRef.current) &&
+          focusComposer()
+      )
+      .finally(() => setDroppingCount((n) => Math.max(0, n - 1)));
+  };
   const addImages = (el: HTMLElement, focusLast = false) => {
     attachMenu.openAt(
       el,
       [
         { heading: 'Add to your message' },
+        {
+          label: 'Images from your computer…',
+          icon: <ImagePlus />,
+          description: 'Photos and pictures, added to Assets and attached',
+          onSelect: chooseImages
+        },
         {
           label: 'Text files…',
           icon: <FileText />,
@@ -1306,14 +1393,14 @@ export function Chat() {
   const openNoun = scope.post ? entryNounLower(st.collections[scope.post.collectionId]) : entryNounLower(listedNow);
   // With none open, a change goes to the whole site (#1424): the chip says nothing is open, and its title how to change
   // one entry alone (open one from the collection shown; a synced one's entries are never changed here).
-  const emptyChip = listedNow ? `No ${openNoun} open` : 'Nothing open';
+  const emptyWhere = listedNow ? `no ${openNoun} open` : 'nothing open';
   // From the SEO view's Overview or an archive (#1962), the chip says which, and its title how to change one page alone.
   const seoName = seoViewName(scope.seo);
   const emptyTitle = seoName
-    ? `Whole site · from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}. To change one page or entry alone, choose it in the SEO list first`
+    ? `Whole site, from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}. To change one page or entry alone, choose it in the SEO list first`
     : listedNow && !isReadOnlyCollection(listedNow)
-      ? `Whole site · ${emptyChip}. To change one ${openNoun} alone, ${nothingOpenStep(listedNow)} first`
-      : `Whole site · ${emptyChip}`;
+      ? `Whole site, ${emptyWhere}. To change one ${openNoun} alone, ${nothingOpenStep(listedNow)} first`
+      : `Whole site, ${emptyWhere}`;
   // With a post, a layout or a component's design open, an edit keeps to it unless the author chooses the whole site
   // (#1961): what is open stays what "this" means. A question changes nothing, so it is never offered.
   const openName = scope.post
@@ -1332,7 +1419,7 @@ export function Chat() {
             label: 'Whole site',
             description: 'Any page, the header and footer, styles and collections',
             icon: <Globe />,
-            title: `Whole site · from ${openName}`,
+            title: `Whole site, from ${openName}`,
             chip: 'Whole site',
             where: `from ${openName}`
           }
@@ -1375,7 +1462,7 @@ export function Chat() {
                 icon: <Globe />,
                 title: emptyTitle,
                 chip: 'Whole site',
-                where: seoName ?? (listedNow ? `no ${openNoun} open` : 'nothing open')
+                where: seoName ?? emptyWhere
               }
         ]
       : scope.template
@@ -1458,7 +1545,7 @@ export function Chat() {
                   label: 'This page',
                   description: askMode ? `${page.title}, as a whole` : `${page.title}: its sections and settings`,
                   icon: <FileText />,
-                  title: `This page · ${page.title}`,
+                  title: `This page: ${page.title}`,
                   chip: page.title
                 },
                 ...(askMode
@@ -1469,7 +1556,7 @@ export function Chat() {
                         label: 'Whole site',
                         description: 'Any page, the header and footer, and styles',
                         icon: <Globe />,
-                        title: `Whole site · from ${page.title}`,
+                        title: `Whole site, from ${page.title}`,
                         chip: 'Whole site',
                         where: `from ${page.title}`
                       }
@@ -1536,7 +1623,7 @@ export function Chat() {
   const whereShown = scopeNow?.where && !(whereDroppable && dropWhere) ? scopeNow.where : '';
   /** The chip's name: its visible words first, then the full sentence of what it allows. */
   const scopeName = scopeNow
-    ? `${askMode ? 'Your question is about' : 'What the AI may change'}: ${scopeNow.chip}${scopeNow.where ? ` · ${scopeNow.where}` : ''}`
+    ? `${askMode ? 'Your question is about' : 'What the AI may change'}: ${scopeNow.chip}${scopeNow.where ? `, ${scopeNow.where}` : ''}`
     : '';
   const openScopeMenu = (el: HTMLElement, focusLast = false) =>
     scopeMenu.openAt(
@@ -1851,7 +1938,7 @@ export function Chat() {
           {routed
             ? 'Automatic'
             : next.id
-              ? `${remoteServerHost(next.localServer) ? 'Remote · ' : ''}${next.label}`
+              ? `${remoteServerHost(next.localServer) ? 'Remote: ' : ''}${next.label}`
               : providerLabel(next.provider, next.localServer)}
         </span>
         <ChevronDown className="caret" aria-hidden="true" />
@@ -2102,6 +2189,8 @@ export function Chat() {
     if (dropping && !(context && context.mode === 'ask'))
       return (toast('The dropped files are still being added. Send once they show under your message.', 'info'), false);
     if (!context && isAttachingCopy()) return (toast(ATTACHING_COPY, 'info'), false);
+    // Nor while a screenshot is being captured for it (#4538): the message would leave without it.
+    if (!context && isCapturingScreenshot()) return (toast(CAPTURING, 'info'), false);
     // A code component open in Component Studio is edited through its source, which only Developer mode lets the AI
     // change (#1410): without it the draft stays, and says how. A question changes nothing, so it is still asked.
     // Continue and Try again send the context they were written with, which is checked the same way.
@@ -2130,6 +2219,7 @@ export function Chat() {
         viewport,
         assetIds: images,
         textFiles,
+        screenshots: shots,
         mentions: named,
         copiedComponent: attachedCopy,
         ask: askMode,
@@ -2234,9 +2324,26 @@ export function Chat() {
       (ctx.textFiles ?? []).map((f) => f.id)
     );
     const copies = afterSendCopy(s.chatCopiedComponent, conversationId, ctx.copiedComponent);
-    if (after.drafts === s.chatDrafts && after.images === s.chatImages && files === s.chatTextFiles && copies === s.chatCopiedComponent)
+    const sentShots = afterSendScreenshots(
+      s.chatScreenshots,
+      conversationId,
+      (ctx.screenshots ?? []).map((x) => x.id)
+    );
+    if (
+      after.drafts === s.chatDrafts &&
+      after.images === s.chatImages &&
+      files === s.chatTextFiles &&
+      copies === s.chatCopiedComponent &&
+      sentShots === s.chatScreenshots
+    )
       return true;
-    setState({ chatDrafts: after.drafts, chatImages: after.images, chatTextFiles: files, chatCopiedComponent: copies });
+    setState({
+      chatDrafts: after.drafts,
+      chatImages: after.images,
+      chatTextFiles: files,
+      chatScreenshots: sentShots,
+      chatCopiedComponent: copies
+    });
     if (after.drafts !== s.chatDrafts && taRef.current && s.conversation?.id === conversationId) taRef.current.style.height = '';
     return true;
   };
@@ -2271,6 +2378,7 @@ export function Chat() {
     if (queued) return void toast('A follow-up is already queued. Edit or cancel it to queue another.', 'info');
     if (dropping) return void toast('The dropped files are still being added. Queue your message once they show under it.', 'info');
     if (isAttachingCopy()) return void toast(ATTACHING_COPY, 'info');
+    if (isCapturingScreenshot()) return void toast(CAPTURING, 'info');
     // Checked now as a send would be, so what is queued can be sent as it is.
     const about = askMode ? undefined : scope.component;
     const code = about ? codeDesign(st, about.id) : null;
@@ -2287,6 +2395,7 @@ export function Chat() {
       viewport,
       assetIds: images,
       textFiles,
+      screenshots: shots,
       mentions: named,
       copiedComponent: attachedCopy,
       ask: askMode,
@@ -2320,6 +2429,11 @@ export function Chat() {
       chatDrafts: after.drafts,
       chatImages: after.images,
       chatTextFiles: files,
+      chatScreenshots: afterSendScreenshots(
+        s.chatScreenshots,
+        conversation.id,
+        (ctx.screenshots ?? []).map((x) => x.id)
+      ),
       chatCopiedComponent: afterSendCopy(s.chatCopiedComponent, conversation.id, ctx.copiedComponent)
     });
     if (taRef.current) taRef.current.style.height = '';
@@ -2520,23 +2634,52 @@ export function Chat() {
       menu.close();
     }
   }, [runKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The conversation open now, copied as Markdown (#4541): what was asked and answered in order, attachments by name. */
+  const copyChat = () => {
+    const c = getState().conversation;
+    if (!c?.messages.length) return;
+    void Promise.resolve()
+      .then(() => {
+        const { markdown, truncated } = transcriptMarkdown(c, getState().snapshot?.history);
+        return (navigator.clipboard?.writeText(markdown) ?? Promise.reject(new Error('No clipboard'))).then(() => truncated);
+      })
+      .then(
+        (truncated) =>
+          toast(
+            truncated
+              ? 'Copied the start of the conversation as Markdown. It is too long to copy whole.'
+              : 'Copied the conversation as Markdown.',
+            truncated ? 'info' : 'success'
+          ),
+        () => toast('Could not copy the conversation. Try again.', 'error')
+      );
+  };
   const openHistory = async (el: HTMLElement) => {
     const listed = await api.ai.conversations().catch((e: Error) => {
       if (stillOpen()) toast(e.message || 'Could not list the earlier conversations.', 'error');
       return null;
     });
-    if (!listed || !stillOpen()) return;
-    const { list } = listed;
+    if (!stillOpen()) return;
+    // A list that could not be read still leaves the conversation open now to copy.
+    const list = listed?.list ?? [];
+    if (!listed && !getState().conversation?.messages.length) return;
     // A new conversation left before anything was sent is not saved, so its draft is offered here instead.
-    const unsent = unsentDrafts(
-      getState().chatDrafts,
-      list.map((c) => c.id),
-      getState().conversation?.id,
-      getState().chatImages,
-      getState().chatTextFiles,
-      getState().chatCopiedComponent
-    );
-    if (!list.length && !unsent.length) return toast('No earlier conversations yet.', 'info');
+    // Without the list, which drafts belong to saved conversations is unknown: none is offered.
+    const unsent = !listed
+      ? []
+      : unsentDrafts(
+          getState().chatDrafts,
+          list.map((c) => c.id),
+          getState().conversation?.id,
+          getState().chatImages,
+          getState().chatTextFiles,
+          getState().chatCopiedComponent,
+          getState().chatScreenshots
+        );
+    // The conversation open now, as it is at the moment of the copy: a reply still arriving is copied as far as it has come.
+    const current = getState().conversation;
+    const copyable = !!current?.messages.length;
+    if (!list.length && !unsent.length && !copyable) return toast('No earlier conversations yet.', 'info');
     const now = new Date();
     historyRun.current = `${getState().runStatus ?? ''}:${getState().runConversationId ?? ''}`;
     menu.openAt(
@@ -2549,7 +2692,7 @@ export function Chat() {
                 label:
                   plainMentions(d.text).trim().split('\n')[0].slice(0, 60) ||
                   `Message with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}`,
-                hint: d.images ? `Draft · ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}` : 'Draft',
+                hint: d.images ? `Draft with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}` : 'Draft',
                 onSelect: () =>
                   show(
                     api.ai.newConversation(),
@@ -2559,6 +2702,7 @@ export function Chat() {
                         chatDrafts: moveDraft(getState().chatDrafts, d.id, c.id),
                         chatImages: moveImages(getState().chatImages, d.id, c.id),
                         chatTextFiles: moveTextFiles(getState().chatTextFiles, d.id, c.id),
+                        chatScreenshots: moveScreenshots(getState().chatScreenshots, d.id, c.id),
                         chatCopiedComponent: moveAttachedCopy(getState().chatCopiedComponent, d.id, c.id),
                         chatModels: carryPick(getState().chatModels, d.id, c.id)
                       }
@@ -2571,20 +2715,20 @@ export function Chat() {
         ...(list.length
           ? [
               { heading: 'Recent conversations' },
-              ...list.map((c) => ({
-                label: c.title,
-                hint: [
-                  runLabel(c.id, { status: getState().runStatus, conversationId: getState().runConversationId }),
-                  activityHint(c.updatedAt, now)
-                ]
-                  .filter(Boolean)
-                  .join(' · '),
-                checked: c.id === conversation?.id,
-                onSelect: () => show(api.ai.openConversation(c.id))
-              }))
+              ...list.map((c) => {
+                // A request at work says so first, then when the conversation was last active, in words.
+                const run = runLabel(c.id, { status: getState().runStatus, conversationId: getState().runConversationId });
+                return {
+                  label: c.title,
+                  hint: run ? `${run}, last active ${activityPhrase(c.updatedAt, now)}` : activityHint(c.updatedAt, now),
+                  checked: c.id === conversation?.id,
+                  onSelect: () => show(api.ai.openConversation(c.id))
+                };
+              })
             ]
           : []),
-        { separator: true },
+        ...(list.length || unsent.length ? [{ separator: true }] : []),
+        ...(copyable ? [{ label: 'Copy chat as Markdown', icon: <Copy />, onSelect: () => copyChat() }] : []),
         ...(list.length
           ? [{ label: 'Find, rename or delete…', icon: <Search />, onSelect: () => stillOpen() && setManaging({ opening, list }) }]
           : []),
@@ -2653,7 +2797,14 @@ export function Chat() {
           if (!stillOpen()) return;
           retargetDrops(null, null);
           // A queued follow-up goes with the messages it followed (#1998).
-          replaceThread(c, { chatDrafts: {}, chatImages: {}, chatTextFiles: {}, chatCopiedComponent: {}, chatQueue: {} });
+          replaceThread(c, {
+            chatDrafts: {},
+            chatImages: {},
+            chatTextFiles: {},
+            chatScreenshots: {},
+            chatCopiedComponent: {},
+            chatQueue: {}
+          });
           focusComposer();
         },
         (e: Error) => stillOpen() && toast(e.message || 'Could not clear the history.', 'error')
@@ -2682,6 +2833,7 @@ export function Chat() {
           chatDrafts: moveDraft(getState().chatDrafts, from, c.id),
           chatImages: moveImages(getState().chatImages, from, c.id),
           chatTextFiles: moveTextFiles(getState().chatTextFiles, from, c.id),
+          chatScreenshots: moveScreenshots(getState().chatScreenshots, from, c.id),
           chatCopiedComponent: moveAttachedCopy(getState().chatCopiedComponent, from, c.id),
           chatModels: carryPick(getState().chatModels, from, c.id, carried)
         }
@@ -2846,7 +2998,7 @@ export function Chat() {
   ) : null;
   return (
     // Marked while a question waits (its card below), so the stylesheet need not ask with `:has()` at every change.
-    <div className={`chat${asking ? ' asking' : ''}`}>
+    <div className={`chat${asking ? ' asking' : ''}`} ref={chatRoot}>
       {/* Shown with or without a provider, so earlier conversations stay reachable after one is removed. */}
       {conversation && (
         <div className="chat-head">
@@ -2890,6 +3042,18 @@ export function Chat() {
         />
       )}
       <div className="chat-body">
+        {findOpen && (
+          <TranscriptFindBar
+            input={findInput}
+            query={findQuery}
+            onQuery={setFindQuery}
+            count={findHits.count}
+            active={findHits.active}
+            onNext={findHits.next}
+            onPrevious={findHits.previous}
+            onClose={closeFind}
+          />
+        )}
         <div
           className="chat-log"
           ref={logRef}
@@ -3165,37 +3329,39 @@ export function Chat() {
             </div>
           )}
           <RevealContext.Provider value={reveal}>
-            {msgs.map((m, i) =>
-              m.role === 'user' ? (
-                <UserMessage key={m.id} m={m} previous={previousRequest[i]} />
-              ) : (
-                <AssistantMessage
-                  key={m.id}
-                  m={m}
-                  modelChanged={modelShown.has(m.id)}
-                  live={m.runId === activeRunId && runHere}
-                  awaiting={waiting}
-                  undoable={m.id === undoableId}
-                  reviewEntry={reviewEntryId(m, history, m.id === undoableId)}
-                  latest={i === msgs.length - 1}
-                  // Edit and try again puts a request back in the box, which waits until the current run is over.
-                  canCompose={configured && !pending && !sending}
-                  asking={asking}
-                  onUndo={onUndoTurn}
-                  onReview={onReviewTurn}
-                  continueNote={configured && notice ? noticeId : undefined}
-                  onContinue={m.id === resumable && !sending && configured ? onContinueTurn : undefined}
-                  // Continue sends the request it carries on with that request's own reach: said on the button when it is
-                  // the whole site and the composer, beside it, now says less.
-                  continueLabel={
-                    m.id === resumable && scopeValue !== 'site' && scopeValue !== 'wide' && continuesSite(m, previousUser(msgs, i))
-                      ? 'Continue whole-site edit'
-                      : undefined
-                  }
-                  onRetry={m.id === retryable && !sending && configured ? onRetryTurn : undefined}
-                />
-              )
-            )}
+            <FindContext.Provider value={findMatch}>
+              {msgs.map((m, i) =>
+                m.role === 'user' ? (
+                  <UserMessage key={m.id} m={m} previous={previousRequest[i]} />
+                ) : (
+                  <AssistantMessage
+                    key={m.id}
+                    m={m}
+                    modelChanged={modelShown.has(m.id)}
+                    live={m.runId === activeRunId && runHere}
+                    awaiting={waiting}
+                    undoable={m.id === undoableId}
+                    reviewEntry={reviewEntryId(m, history, m.id === undoableId)}
+                    latest={i === msgs.length - 1}
+                    // Edit and try again puts a request back in the box, which waits until the current run is over.
+                    canCompose={configured && !pending && !sending}
+                    asking={asking}
+                    onUndo={onUndoTurn}
+                    onReview={onReviewTurn}
+                    continueNote={configured && notice ? noticeId : undefined}
+                    onContinue={m.id === resumable && !sending && configured ? onContinueTurn : undefined}
+                    // Continue sends the request it carries on with that request's own reach: said on the button when it is
+                    // the whole site and the composer, beside it, now says less.
+                    continueLabel={
+                      m.id === resumable && scopeValue !== 'site' && scopeValue !== 'wide' && continuesSite(m, previousUser(msgs, i))
+                        ? 'Continue whole-site edit'
+                        : undefined
+                    }
+                    onRetry={m.id === retryable && !sending && configured ? onRetryTurn : undefined}
+                  />
+                )
+              )}
+            </FindContext.Provider>
           </RevealContext.Provider>
         </div>
         {/* Its own row under the log rather than over it, so it never covers the turn being read. */}
@@ -3304,8 +3470,8 @@ export function Chat() {
           <span>
             <span className="queued-head">
               <strong>{queued.sending ? 'Sending' : queued.held ? 'Waiting for you' : 'Queued'}</strong>
-              {!queued.sending && !queued.held && ' · sent if this request finishes without a problem'}
-              {queued.held && !queued.sending && <span className="queued-why"> · {queued.held}</span>}
+              {!queued.sending && !queued.held && ' to send if this request finishes without a problem'}
+              {queued.held && !queued.sending && <span className="queued-why">: {queued.held}</span>}
             </span>
             <span className="queued-text">{queued.text.trim()}</span>
             <span className="queued-target">{queuedTarget(queued.context)}</span>
@@ -3641,6 +3807,7 @@ export function Chat() {
                         <span className="sr-only">{askMode ? 'Your question is about: ' : 'What the AI may change: '}</span>
                         {scopeNow.icon}
                         <span className="scope-label ellipsis">{scopeNow.chip}</span>
+                        {whereShown && <span className="sr-only">, </span>}
                         {whereShown && <span className="scope-where ellipsis">{whereShown}</span>}
                       </span>
                     </Tooltip>
@@ -3842,89 +4009,106 @@ export function Chat() {
           {/* What goes with the message, under it: what it applies to, then its images. While a question waits, the
               composer only answers it, and both come back afterwards. */}
           {/* What goes with the message, under its text: its images and documents, then its text files. */}
-          {!asking && (images.length > 0 || textFiles.length > 0 || !!attachedCopy || (!!offerCopyId && !!conversation)) && (
-            <div className="composer-attachments">
-              <ImageChips
-                images={images.map((id) => {
-                  const ref = Object.hasOwn(st.assets.assets, id) ? attachableRef(st.assets.assets[id]) : null;
-                  return ref
-                    ? { ...ref, name: (typeof st.assets.assets[id].name === 'string' && st.assets.assets[id].name.trim()) || id }
-                    : { assetId: id, name: id };
-                })}
-                label="Images and documents in your next message"
-                onRemove={(id) => {
-                  if (!conversation) return;
-                  setState({
-                    chatImages: withImages(
-                      getState().chatImages,
-                      conversation.id,
-                      imagesFor(getState().chatImages, conversation.id).filter((x) => x !== id)
-                    )
-                  });
-                  focusComposer();
-                }}
-              />
-              <TextFileChips
-                files={textFiles}
-                label="Text files in your next message"
-                onRemove={(id) => {
-                  if (!conversation) return;
-                  setState({
-                    chatTextFiles: withTextFiles(
-                      getState().chatTextFiles,
-                      conversation.id,
-                      textFilesFor(getState().chatTextFiles, conversation.id).filter((f) => f.id !== id)
-                    )
-                  });
-                  focusComposer();
-                }}
-              />
-              {/* The copied component, attached (#3476), or offered while Copy component holds one of this project's. */}
-              {attachedCopy ? (
-                <CopiedComponentChip
-                  copy={attachedCopy}
-                  onRemove={() => {
+          {!asking &&
+            (images.length > 0 || textFiles.length > 0 || shots.length > 0 || !!attachedCopy || (!!offerCopyId && !!conversation)) && (
+              <div className="composer-attachments">
+                <ImageChips
+                  images={images.map((id) => {
+                    const ref = Object.hasOwn(st.assets.assets, id) ? attachableRef(st.assets.assets[id]) : null;
+                    return ref
+                      ? { ...ref, name: (typeof st.assets.assets[id].name === 'string' && st.assets.assets[id].name.trim()) || id }
+                      : { assetId: id, name: id };
+                  })}
+                  label="Images and documents in your next message"
+                  onRemove={(id) => {
                     if (!conversation) return;
-                    setState({ chatCopiedComponent: withAttachedCopy(getState().chatCopiedComponent, conversation.id, null) });
-                    setAnnounce(`${attachedCopy.label} is no longer attached to your message.`);
+                    setState({
+                      chatImages: withImages(
+                        getState().chatImages,
+                        conversation.id,
+                        imagesFor(getState().chatImages, conversation.id).filter((x) => x !== id)
+                      )
+                    });
                     focusComposer();
                   }}
                 />
-              ) : (
-                offerCopyId &&
-                conversation && (
-                  <AttachCopyOffer
-                    label={offerCopyLabel}
-                    onAttach={() => {
-                      const offered = offerCopyId;
-                      const opening = getState().snapshot?.workspaceKey;
-                      // Only a copy the app has taken is attached, and only the one offered: a Copy refused meanwhile, or
-                      // replaced by another, attaches nothing.
-                      attachingCopyStarted();
-                      void confirmedComponentCopy()
-                        .finally(attachingCopyEnded)
-                        .then(
-                          (copy) => {
-                            // Nor into a conversation left while the Copy was being taken (a message waits for it to settle).
-                            if (
-                              !copy ||
-                              copy.definitionId !== offered ||
-                              getState().snapshot?.workspaceKey !== opening ||
-                              getState().conversation?.id !== conversation.id
-                            )
-                              return;
-                            setState({ chatCopiedComponent: withAttachedCopy(getState().chatCopiedComponent, conversation.id, copy) });
-                            setAnnounce(`${copy.label} is attached to your message.`);
-                          },
-                          () => undefined
-                        );
+                <TextFileChips
+                  files={textFiles}
+                  label="Text files in your next message"
+                  onRemove={(id) => {
+                    if (!conversation) return;
+                    setState({
+                      chatTextFiles: withTextFiles(
+                        getState().chatTextFiles,
+                        conversation.id,
+                        textFilesFor(getState().chatTextFiles, conversation.id).filter((f) => f.id !== id)
+                      )
+                    });
+                    focusComposer();
+                  }}
+                />
+                {/* Regions of the canvas captured for the AI (#4538), their pictures kept with the conversation. */}
+                <ScreenshotChips
+                  shots={shots}
+                  label="Screenshots in your next message"
+                  onRemove={(id) => {
+                    if (!conversation) return;
+                    setState({
+                      chatScreenshots: withScreenshots(
+                        getState().chatScreenshots,
+                        conversation.id,
+                        screenshotsFor(getState().chatScreenshots, conversation.id).filter((x) => x.id !== id)
+                      )
+                    });
+                    focusComposer();
+                  }}
+                />
+                {/* The copied component, attached (#3476), or offered while Copy component holds one of this project's. */}
+                {attachedCopy ? (
+                  <CopiedComponentChip
+                    copy={attachedCopy}
+                    onRemove={() => {
+                      if (!conversation) return;
+                      setState({ chatCopiedComponent: withAttachedCopy(getState().chatCopiedComponent, conversation.id, null) });
+                      setAnnounce(`${attachedCopy.label} is no longer attached to your message.`);
                       focusComposer();
                     }}
                   />
-                )
-              )}
-            </div>
-          )}
+                ) : (
+                  offerCopyId &&
+                  conversation && (
+                    <AttachCopyOffer
+                      label={offerCopyLabel}
+                      onAttach={() => {
+                        const offered = offerCopyId;
+                        const opening = getState().snapshot?.workspaceKey;
+                        // Only a copy the app has taken is attached, and only the one offered: a Copy refused meanwhile, or
+                        // replaced by another, attaches nothing.
+                        attachingCopyStarted();
+                        void confirmedComponentCopy()
+                          .finally(attachingCopyEnded)
+                          .then(
+                            (copy) => {
+                              // Nor into a conversation left while the Copy was being taken (a message waits for it to settle).
+                              if (
+                                !copy ||
+                                copy.definitionId !== offered ||
+                                getState().snapshot?.workspaceKey !== opening ||
+                                getState().conversation?.id !== conversation.id
+                              )
+                                return;
+                              setState({ chatCopiedComponent: withAttachedCopy(getState().chatCopiedComponent, conversation.id, copy) });
+                              setAnnounce(`${copy.label} is attached to your message.`);
+                            },
+                            () => undefined
+                          );
+                        focusComposer();
+                      }}
+                    />
+                  )
+                )}
+              </div>
+            )}
           <div className="composer-foot">
             {!asking && !configured && !anyConnected && <span className="composer-connect-note">Connect a provider to send</span>}
             {!asking && (configured || anyConnected) && modelButton}
@@ -3977,6 +4161,19 @@ export function Chat() {
                   }}
                 >
                   <Paperclip />
+                </button>
+              </Tooltip>
+            )}
+            {!asking && !snap.readOnly && (
+              // A region of the page on the canvas, captured for the AI (#4538): the picture stays out of Assets.
+              <Tooltip label="Capture a screenshot" shortcut="captureScreenshot" state="Drag over the page on the canvas">
+                <button
+                  type="button"
+                  className="icon-btn sm composer-attach"
+                  aria-label="Capture a screenshot of the canvas"
+                  onClick={() => startRegionCapture()}
+                >
+                  <Camera />
                 </button>
               </Tooltip>
             )}

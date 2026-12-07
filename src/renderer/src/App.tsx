@@ -20,9 +20,21 @@ import {
   toast,
   transport,
   useStore,
-  whenThemesReady
+  whenThemesReady,
+  type PreviewScheme
 } from './store';
-import { cleanDrafts, cleanGrants, cleanImages, cleanTextFiles, moveDraft, moveImages, moveTextFiles, restorePlan } from './lib/chatDrafts';
+import {
+  cleanDrafts,
+  cleanGrants,
+  cleanImages,
+  cleanScreenshots,
+  cleanTextFiles,
+  moveDraft,
+  moveImages,
+  moveScreenshots,
+  moveTextFiles,
+  restorePlan
+} from './lib/chatDrafts';
 import { readFirstSteps } from '@shared/first-steps';
 import { Welcome } from './Welcome';
 import { DamagedProjectModal, DownloadingModal, UnpackingModal } from './components/ProjectDialogs';
@@ -79,6 +91,19 @@ function historyContext(): HistoryContext {
     overlay: openDialogs.length > 0 || openMenus.count > 0,
     focus: focusedSurface(document.activeElement as HTMLElement | null)
   };
+}
+
+/** Tell the main process the palette the canvas previews now, and again whenever it changes. */
+function followPreviewScheme(): () => void {
+  let said: PreviewScheme | null = null;
+  const say = () => {
+    const scheme = getState().previewScheme;
+    if (scheme === said) return;
+    said = scheme;
+    api.setPreviewScheme(scheme);
+  };
+  say();
+  return useStore.subscribe(say);
 }
 
 export function App() {
@@ -223,6 +248,8 @@ export function App() {
           chatDrafts: {},
           chatImages: {},
           chatTextFiles: {},
+          chatScreenshots: {},
+          regionCapture: null,
           chatCopiedComponent: {},
           chatAnswer: { key: '', text: '' },
           chatSiteGrants: {},
@@ -269,14 +296,6 @@ export function App() {
       // Asked for only while a project is open, so the editor's code is loaded or on its way (in order: a cancel follows
       // the request it cancels). Answered whatever happens: an editor whose code could not be loaded says so, rather
       // than leave the assistant waiting for an answer.
-      api.on(
-        'inspect:request',
-        (req) =>
-          void loadEditor().then(
-            (m) => m.runInspection(req),
-            () => api.inspectResult(req.requestId, { error: 'The editor could not be loaded, so the preview could not be checked.' })
-          )
-      ),
       api.on(
         'component-preview:request',
         (req) =>
@@ -364,6 +383,8 @@ export function App() {
       }),
       useStore.subscribe(persistChatState),
       useStore.subscribe(persistPlaces),
+      // The palette the canvas previews, which the AI's layout checks (measured in the main process) show too (#4279).
+      followPreviewScheme(),
       // The live session this opening hosts, and where the host is for guests following it (#764).
       ...followLive(),
       syncPresence(),
@@ -538,6 +559,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     chatDrafts: cleanDrafts(local.chatDrafts),
     chatImages: cleanImages(local.chatImages),
     chatTextFiles: cleanTextFiles(local.chatTextFiles),
+    chatScreenshots: cleanScreenshots(local.chatScreenshots),
+    regionCapture: null,
     // A copied component attached to a draft (#3476) belongs to the project it was attached in, and is never kept.
     chatCopiedComponent: {},
     chatAnswer: { key: '', text: '' },
@@ -661,7 +684,15 @@ async function restoreConversation(seq: number, remembered: string | undefined) 
     const { active, list } = await api.ai.conversations();
     if (!current()) return;
     const saved = list.map((c) => c.id);
-    const plan = restorePlan(remembered, active.id, saved, getState().chatDrafts, getState().chatImages, getState().chatTextFiles);
+    const plan = restorePlan(
+      remembered,
+      active.id,
+      saved,
+      getState().chatDrafts,
+      getState().chatImages,
+      getState().chatTextFiles,
+      getState().chatScreenshots
+    );
     let conversation = active;
     if (!current()) return;
     if (plan.kind === 'open') conversation = await api.ai.openConversation(plan.id).catch(() => active);
@@ -680,6 +711,7 @@ async function restoreConversation(seq: number, remembered: string | undefined) 
             chatDrafts: moveDraft(s.chatDrafts, plan.from, id),
             chatImages: moveImages(s.chatImages, plan.from, id),
             chatTextFiles: moveTextFiles(s.chatTextFiles, plan.from, id),
+            chatScreenshots: moveScreenshots(s.chatScreenshots, plan.from, id),
             chatCopiedComponent: moveAttachedCopy(s.chatCopiedComponent, plan.from, id)
           }
         : {};
