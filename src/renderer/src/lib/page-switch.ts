@@ -69,6 +69,7 @@ function withinOneEdit(a: string, b: string): boolean {
 
 /** A word this short must match exactly: one slip would pull in unrelated rows ("faq", "hr"). */
 export const NEAR_MIN_LENGTH = 4;
+const NEAR_PREFIX_MIN_LENGTH = 6;
 
 /**
  * Whether every word of the query is in the text, as `matchesWords` finds it, or is a near miss of one of its words (or of
@@ -81,17 +82,22 @@ export function matchesNear(query: string, text: string): boolean {
   const words = fold(query.trim()).split(/\s+/).filter(Boolean);
   if (!words.length) return !query.trim();
   const tokens = hay.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const nearToken = (w: string) =>
+    w.length >= NEAR_MIN_LENGTH &&
+    tokens.some(
+      (t) =>
+        withinOneEdit(w, t) ||
+        // The start of a longer word, as it is typed ("seting" for settings); only for a word long enough that a start is not another word's ("hide" is not the "side" of sidebar).
+        (w.length >= NEAR_PREFIX_MIN_LENGTH && (withinOneEdit(w, t.slice(0, w.length)) || withinOneEdit(w, t.slice(0, w.length + 1))))
+    );
+  // A word with punctuation in it ("/contcat/", "robtos.txt") is found part by part, as the text is split.
   return words.every(
     (w) =>
       hay.includes(w) ||
-      (w.length >= NEAR_MIN_LENGTH &&
-        tokens.some(
-          (t) =>
-            withinOneEdit(w, t) ||
-            withinOneEdit(w, t.slice(0, w.length)) ||
-            withinOneEdit(w, t.slice(0, w.length + 1)) ||
-            withinOneEdit(w, t.slice(0, w.length - 1))
-        ))
+      w
+        .split(/[^\p{L}\p{N}]+/u)
+        .filter(Boolean)
+        .every((part) => hay.includes(part) || nearToken(part))
   );
 }
 

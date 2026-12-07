@@ -1366,16 +1366,18 @@ export function CommandMenu() {
   };
   // A page answers by its title, its whole label, or the last part of its address ("faq" is the page at /faq/). A
   // command that cannot run now never outranks one that can.
+  // Below every exact answer, the disabled ones included, and above only the AI hand-offs.
+  const NEAR_RANK = 4.5;
   let nearIds = new Set<string>();
   const rankOf = (c: Cmd) => {
     if (c.rank !== undefined) return c.rank;
+    // A near miss ("stlyes") answers after everything that matched as typed, whatever else ranks it.
+    if (nearIds.has(c.id)) return NEAR_RANK;
     // With AI features off, a search for AI finds the way to turn them back on first (#3385).
     if (c.id === 'settings-ai' && !aiOn && /(^| )ai( |$)/.test(folds)) return 0;
     // A command Content mode locks still answers a search that names it, so the reason shows where the author looks;
     // every other command that cannot run now never outranks one that can.
     if (unavailable(c) && !c.locked) return 4;
-    // A near miss ("stlyes") answers after everything that matched as typed.
-    if (nearIds.has(c.id)) return 3.5;
     // A tie goes to the command that can run.
     const own = strength(nameOf(c), folds) + (c.locked ? 0.05 : 0);
     if (!c.id.startsWith('page:')) return own;
@@ -1406,7 +1408,14 @@ export function CommandMenu() {
   const searchedBy = (c: Cmd) => `${commandText(c.label, c.detail)} ${c.keywords ?? ''}`;
   const exactNames = cmds.filter((c) => (c.locked ? namesLocked(c) && (!c.inserts || insertCut.has(c)) : matchesWords(q, searchedBy(c))));
   // A slip of the fingers still finds a command, page, section or Insert item by name or keyword, after the exact ones.
-  const nearNames = typed ? cmds.filter((c) => !c.locked && !exactNames.includes(c) && matchesNear(q, searchedBy(c))) : [];
+  // A command Content mode locks is found by its name alone, as it is when typed right, so the lock is explained.
+  const nearNames = typed
+    ? cmds.filter(
+        (c) =>
+          !exactNames.includes(c) &&
+          (c.locked ? !c.inserts && matchesNear(q, commandText(c.label, c.detail)) : matchesNear(q, searchedBy(c)))
+      )
+    : [];
   nearIds = new Set(nearNames.map((c) => c.id));
   const byName = [...exactDetailFirst(exactNames, q), ...nearNames];
   const unlock = cmds.find((c) => c.id === 'content-mode');
@@ -1552,7 +1561,7 @@ export function CommandMenu() {
               r: rankOf(c),
               t: titleRank(c),
               a: lastRank(c),
-              x: !c.id.startsWith('page:') && rankOf(c) > 1.5 ? 1 : 0
+              x: nearIds.has(c.id) || (!c.id.startsWith('page:') && rankOf(c) > 1.5) ? 1 : 0
             }))
             .sort((a, b) => (s.id === 'pages' ? a.x - b.x : 0) || a.r - b.r || a.t - b.t || a.a - b.a || a.i - b.i)
             .map((x) => x.c)

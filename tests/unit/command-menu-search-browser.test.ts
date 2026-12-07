@@ -105,6 +105,7 @@ function withAccentedPages(state: ProjectState): ProjectState {
   add('pg_routes', 'Routes', '/departments/transport/routes/');
   add('pg_ka', 'Plain', '/か/');
   add('pg_ga', 'Voiced', '/が/');
+  add('pg_plaid', 'Plaid', '/plaid/');
   return state;
 }
 
@@ -353,9 +354,15 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     // A word of three letters or fewer matches exactly or not at all.
     await box.fill('sxy');
     await expect.poll(() => page.getByText('No matches for “sxy”').count()).toBeGreaterThan(0);
-    // The exact match leads its near misses.
-    await box.fill('styles');
-    await expect.poll(() => options.first().textContent()).toMatch(/style/i);
+    // The exact match leads its near misses: the page Plain before the page Plaid.
+    await box.fill('plain');
+    await expect
+      .poll(async () => {
+        const rows = await options.allTextContents();
+        const at = (title: string) => rows.findIndex((t) => t.includes(title));
+        return at('Plain') >= 0 && at('Plaid') > at('Plain');
+      })
+      .toBe(true);
     expect(errors).toEqual([]);
   });
 
