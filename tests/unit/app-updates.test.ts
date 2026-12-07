@@ -636,6 +636,8 @@ describe('in-app updates (#3870)', () => {
       s.updates.install(failed);
       expect(s.updater.installs, platform).toEqual([[false, true]]);
       expect(s.relaunch).not.toHaveBeenCalled();
+      // The installer's own quit is never held.
+      expect(s.updates.holdsQuit(), platform).toBe(false);
       // The app quits; the watchdog goes with it.
       s.updates.dispose();
       await s.time.advance(60_000);
@@ -681,46 +683,164 @@ describe('in-app updates (#3870)', () => {
   });
 
   it('on Linux, puts the new AppImage in place itself, then starts it once the app has gone', async () => {
-    const install = vi.fn((downloaded: string) => `/home/a/Apps/${downloaded.split('/').pop()}`);
+    const install = vi.fn(async (downloaded: string, _signal: AbortSignal) => `/home/a/Apps/${downloaded.split('/').pop()}`);
     const s = await ready({ platform: 'linux', installAppImage: install });
     s.updates.install(vi.fn());
     // electron-updater's own AppImage install (which deletes the running image first) is never used.
     expect(s.updater.installs).toEqual([]);
-    expect(install).toHaveBeenCalledWith('/cache/pending/siteorigin-builder-1.1.0-linux-x86_64.AppImage');
-    expect(s.relaunch).toHaveBeenCalledWith('/home/a/Apps/siteorigin-builder-1.1.0-linux-x86_64.AppImage');
-    // The quit waits for the process that starts the new version to be running.
+    expect(install).toHaveBeenCalledWith('/cache/pending/siteorigin-builder-1.1.0-linux-x86_64.AppImage', expect.any(AbortSignal));
+    // Put in place off the main thread: nothing starts or quits until it is.
+    expect(s.relaunch).not.toHaveBeenCalled();
     expect(s.quit).not.toHaveBeenCalled();
     await flush();
+    expect(s.relaunch).toHaveBeenCalledWith('/home/a/Apps/siteorigin-builder-1.1.0-linux-x86_64.AppImage');
     expect(s.quit).toHaveBeenCalledOnce();
     expect(s.relaunch.mock.invocationCallOrder[0]).toBeLessThan(s.quit.mock.invocationCallOrder[0]!);
 
     const failing = await ready({
       platform: 'linux',
-      installAppImage: () => {
+      installAppImage: async () => {
         throw new Error('ENOSPC: no space left on device');
       }
     });
     const failed = vi.fn();
     failing.updates.install(failed);
+    await flush();
     expect(failing.relaunch).not.toHaveBeenCalled();
     expect(failing.quit).not.toHaveBeenCalled();
     expect(failed).toHaveBeenCalledWith('ENOSPC: no space left on device');
+    expect(failing.updates.holdsQuit()).toBe(false);
+    expect(failing.time.pending()).toEqual([]);
 
     // An AppImage run without its launcher cannot be replaced.
     const unsupported = await ready({ platform: 'linux' });
     const failedToo = vi.fn();
     unsupported.updates.install(failedToo);
     expect(failedToo).toHaveBeenCalledWith('This copy of SiteOrigin Builder cannot update itself.');
+    expect(unsupported.updates.holdsQuit()).toBe(false);
 
     // Nothing could be started to bring the new version up: the app stays open and says why.
-    const stranded = await ready({ platform: 'linux', installAppImage: (d: string) => d });
+    const stranded = await ready({ platform: 'linux', installAppImage: async (d: string) => d });
     stranded.relaunch.mockRejectedValueOnce(new Error('spawn /bin/sh EAGAIN'));
     const failedThird = vi.fn();
     stranded.updates.install(failedThird);
     await flush();
     expect(stranded.quit).not.toHaveBeenCalled();
     expect(failedThird).toHaveBeenCalledWith('spawn /bin/sh EAGAIN');
-    expect(stranded.time.pending()).toEqual(expect.not.arrayContaining([30_000]));
+    expect(stranded.updates.holdsQuit()).toBe(false);
+    expect(stranded.time.pending()).toEqual([]);
+  });
+
+  it('on Linux, holds every other quit while the new AppImage is put in place and set to start, never its own (#4294)', async () => {
+    const copy = deferred<string>();
+    const install = vi.fn((_downloaded: string, _signal: AbortSignal) => copy.promise);
+    const s = await ready({ platform: 'linux', installAppImage: install });
+    const waiter = deferred<void>();
+    s.relaunch.mockReturnValueOnce(waiter.promise);
+    // Restart Now: the app's quit closes the project and hands the quit over.
+    s.prompts.restart.mockResolvedValueOnce(true);
+    await s.updates.check(true);
+    expect(s.quit).toHaveBeenCalledOnce();
+    expect(s.updates.holdsQuit()).toBe(false);
+    expect(s.updates.takeInstall()).toBe(true);
+    // What index.ts's before-quit would see when the install itself quits.
+    const heldAtOwnQuit: boolean[] = [];
+    s.quit.mockImplementation(() => heldAtOwnQuit.push(s.updates.holdsQuit()));
+
+    const failed = vi.fn();
+    s.updates.install(failed);
+    // A second Quit, or the last window closed, meanwhile: held, and not another hand-over or install.
+    expect(s.updates.holdsQuit()).toBe(true);
+    expect(s.updates.takeInstall()).toBe(false);
+    s.updates.install(failed);
+    expect(install).toHaveBeenCalledOnce();
+    await flush();
+    expect(s.updates.holdsQuit()).toBe(true);
+    expect(s.relaunch).not.toHaveBeenCalled();
+
+    // In place: still held while the process that starts the new version gets going.
+    copy.resolve('/home/a/Apps/SiteOrigin.AppImage');
+    await flush();
+    expect(s.relaunch).toHaveBeenCalledWith('/home/a/Apps/SiteOrigin.AppImage');
+    expect(s.updates.holdsQuit()).toBe(true);
+    expect(s.quit).toHaveBeenCalledOnce();
+
+    // It is running: the install's own quit goes through, held no longer.
+    waiter.resolve();
+    await flush();
+    expect(s.quit).toHaveBeenCalledTimes(2);
+    expect(heldAtOwnQuit).toEqual([false]);
+    expect(s.updates.holdsQuit()).toBe(false);
+    expect(failed).not.toHaveBeenCalled();
+    expect(install.mock.calls[0]![1].aborted).toBe(false);
+    // The app quits; the watchdog goes with it.
+    s.updates.dispose();
+    await s.time.advance(60_000);
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it('on Linux, lets go of the quit when putting the AppImage in place or starting it takes too long, and ignores either ending late (#4294)', async () => {
+    const copy = deferred<string>();
+    const install = vi.fn((_downloaded: string, _signal: AbortSignal) => copy.promise);
+    const s = await ready({ platform: 'linux', installAppImage: install, installTimeoutMs: 30_000 });
+    const failed = vi.fn();
+    s.updates.install(failed);
+    await s.time.advance(29_999);
+    expect(failed).not.toHaveBeenCalled();
+    expect(s.updates.holdsQuit()).toBe(true);
+    await s.time.advance(1);
+    expect(failed).toHaveBeenCalledWith('The new version took too long to put in place.');
+    expect(s.prompts.failed).toHaveBeenCalledWith('The new version took too long to put in place.');
+    // The app can quit again, and the copy still under way is told not to put the new version in place.
+    expect(s.updates.holdsQuit()).toBe(false);
+    expect(install.mock.calls[0]![1].aborted).toBe(true);
+    copy.resolve('/home/a/Apps/SiteOrigin.AppImage');
+    await flush();
+    expect(s.relaunch).not.toHaveBeenCalled();
+    expect(s.quit).not.toHaveBeenCalled();
+    expect(failed).toHaveBeenCalledOnce();
+
+    // Restarting again tries afresh, and the waiter that never says it is ready times out the same way.
+    const again = deferred<string>();
+    install.mockReturnValueOnce(again.promise);
+    const waiter = deferred<void>();
+    s.relaunch.mockReturnValueOnce(waiter.promise);
+    s.updates.install(failed);
+    expect(install).toHaveBeenCalledTimes(2);
+    expect(install.mock.calls[1]![1].aborted).toBe(false);
+    await s.time.advance(20_000);
+    again.resolve('/home/a/Apps/SiteOrigin.AppImage');
+    await flush();
+    expect(s.relaunch).toHaveBeenCalledOnce();
+    // The copy took 20 s of its time: starting the new version gets a full INSTALL_TIMEOUT_MS of its own.
+    await s.time.advance(29_999);
+    expect(failed).toHaveBeenCalledOnce();
+    await s.time.advance(1);
+    expect(failed).toHaveBeenLastCalledWith('The installer did not start.');
+    expect(s.updates.holdsQuit()).toBe(false);
+    waiter.resolve();
+    await flush();
+    expect(s.quit).not.toHaveBeenCalled();
+
+    // The app going (dispose) while the copy is under way: nothing said, no quit held, and the copy not put in place.
+    const third = deferred<string>();
+    install.mockReturnValueOnce(third.promise);
+    s.updates.install(failed);
+    expect(s.updates.holdsQuit()).toBe(true);
+    s.updates.dispose();
+    expect(s.updates.holdsQuit()).toBe(false);
+    expect(install.mock.calls[2]![1].aborted).toBe(true);
+    third.resolve('/home/a/Apps/SiteOrigin.AppImage');
+    await flush();
+    expect(s.relaunch).toHaveBeenCalledOnce();
+    expect(failed).toHaveBeenCalledTimes(2);
+    expect(s.time.pending()).toEqual([]);
+  });
+
+  it('on Linux, index.ts hands replaceAppImage the install’s signal and holds every other quit while it is held (#4294)', () => {
+    const index = readFileSync('src/main/index.ts', 'utf8');
+    expect(index).toMatch(/installAppImage: appImage \? \(downloaded, signal\) => replaceAppImage\(appImage, downloaded, signal\)/);
+    expect(index).toMatch(/app\.on\('before-quit', \(e\) => \{\s*if \(handingOver \|\| updates\?\.holdsQuit\(\)\) \{\s*e\.preventDefault\(\);\s*return;/);
   });
 
   it('installs nothing without a downloaded update', async () => {
@@ -821,6 +941,42 @@ describe('replacing an AppImage (#3870)', () => {
       expect(readFileSync(old, 'utf8')).toBe('old');
       expect(readdirSync(join(dir, 'Apps'))).toEqual(['siteorigin-builder-1.0.0-linux-x86_64.AppImage']);
       await expect(replaceAppImage('Apps/x.AppImage', old)).rejects.toThrow(/full path/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('puts nothing in place once the install has given up on it, removing what it copied (#4294)', async () => {
+    const dir = folder();
+    try {
+      const old = join(dir, 'Apps', 'SiteOrigin.AppImage');
+      const downloaded = join(dir, 'cache', 'new.AppImage');
+      writeFileSync(old, 'old');
+      writeFileSync(downloaded, 'new');
+      const before = new AbortController();
+      before.abort();
+      await expect(replaceAppImage(old, downloaded, before.signal)).rejects.toThrow(/abort/i);
+      expect(readFileSync(old, 'utf8')).toBe('old');
+      expect(readdirSync(join(dir, 'Apps'))).toEqual(['SiteOrigin.AppImage']);
+
+      // Given up on while the copy was being made (a copy can't be stopped): the finished copy is not renamed in.
+      let copied = false;
+      const during = {
+        throwIfAborted() {
+          const stagedIn = readdirSync(join(dir, 'Apps')).find((name) => name.startsWith('.siteorigin-update-'));
+          copied = !!stagedIn && existsSync(join(dir, 'Apps', stagedIn, 'SiteOrigin.AppImage'));
+          if (copied) throw new DOMException('The install gave up waiting.', 'AbortError');
+        }
+      } as unknown as AbortSignal;
+      await expect(replaceAppImage(old, downloaded, during)).rejects.toThrow(/gave up/);
+      expect(copied).toBe(true);
+      expect(readFileSync(old, 'utf8')).toBe('old');
+      expect(readdirSync(join(dir, 'Apps'))).toEqual(['SiteOrigin.AppImage']);
+      expect(readFileSync(downloaded, 'utf8')).toBe('new');
+
+      // Not given up on: put in place.
+      await replaceAppImage(old, downloaded, new AbortController().signal);
+      expect(readFileSync(old, 'utf8')).toBe('new');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

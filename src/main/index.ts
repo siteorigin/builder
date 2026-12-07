@@ -3339,7 +3339,7 @@ function startUpdates() {
     currentVersion: app.getVersion(),
     platform: process.platform,
     native: macOS ? nativeUpdater : null,
-    installAppImage: appImage ? (downloaded) => replaceAppImage(appImage, downloaded) : undefined,
+    installAppImage: appImage ? (downloaded, signal) => replaceAppImage(appImage, downloaded, signal) : undefined,
     quit: () => app.quit(),
     // Not app.relaunch: on Linux, Electron starts its relauncher unable to gain privileges, so the new AppImage could
     // not mount itself (fusermount is setuid). With the arguments this launch was given.
@@ -3745,10 +3745,11 @@ app.on('will-quit', () => {
 let quitState: 'idle' | 'asking' | 'closing' | 'done' = 'idle';
 /** Set once a quit goes ahead without asking the editor. */
 let quitAccepted = false;
-/** From a restart's quit going ahead until the installer has been handed the app: any other quit meanwhile waits. */
+/** From a restart's quit going ahead until the installer has been handed the app: any other quit meanwhile waits. On
+ *  Linux the install itself holds them too, while it puts the new AppImage in place (updates.holdsQuit). */
 let handingOver = false;
 app.on('before-quit', (e) => {
-  if (handingOver) {
+  if (handingOver || updates?.holdsQuit()) {
     e.preventDefault();
     return;
   }
