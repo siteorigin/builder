@@ -1,4 +1,4 @@
-import type { ChatScreenshot, ScreenshotCaptureRequest } from './chat-screenshots';
+import type { ChatScreenshot, FrameKeepRequest, ScreenshotCaptureRequest, ScreenshotRect } from './chat-screenshots';
 import type { CommentPinsState, SentCommentPin } from './comment-pins';
 import type { DeepLinkAnswer, DeepLinkOutcome, DeepLinkPrompt } from './deep-link';
 import type { AiRouting, FrontierProvider } from './ai-routing';
@@ -4629,6 +4629,23 @@ export interface BuilderApi {
       request: ScreenshotCaptureRequest,
       workspaceKey: string
     ): Promise<{ ok: true; screenshot: ChatScreenshot } | { ok: false; message: string }>;
+    /**
+     * A frame of a recording of a region of the editor window (#4539): `rect` (in its CSS pixels) as the window shows it
+     * now, as a JPEG, and a small one for the picker's timeline. Nothing is kept: the editor holds the recording.
+     * Refused outside the opening `workspaceKey` names, and in a project open read-only.
+     */
+    captureFrame(
+      rect: ScreenshotRect,
+      workspaceKey: string
+    ): Promise<{ ok: true; data: Uint8Array; thumb: Uint8Array; width: number; height: number } | { ok: false; message: string }>;
+    /**
+     * Keep the frames picked from a recording (#4539) in the project's private chat folder, as screenshots that say
+     * which frame each is and when it was taken: all of them or none.
+     */
+    keepFrames(
+      request: FrameKeepRequest,
+      workspaceKey: string
+    ): Promise<{ ok: true; screenshots: ChatScreenshot[] } | { ok: false; message: string }>;
     /** A screenshot's picture as a data URL, for its chip and preview; null when its file is gone. */
     screenshot(screenshot: Pick<ChatScreenshot, 'id' | 'mediaType'>, workspaceKey: string): Promise<string | null>;
     /**
