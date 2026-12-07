@@ -2077,10 +2077,20 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           options={[
             { value: 'all' as const, label: <>All {filterCounts && <span className="asset-count">{found.length}</span>}</> },
             ...(unused.length
-              ? [{ value: 'unused' as const, label: <>Unused {filterCounts && <span className="asset-count">{foundUnused.length}</span>}</> }]
+              ? [
+                  {
+                    value: 'unused' as const,
+                    label: <>Unused {filterCounts && <span className="asset-count">{foundUnused.length}</span>}</>
+                  }
+                ]
               : []),
             ...(damaged.length
-              ? [{ value: 'missing' as const, label: <>Missing {filterCounts && <span className="asset-count">{foundDamaged.length}</span>}</> }]
+              ? [
+                  {
+                    value: 'missing' as const,
+                    label: <>Missing {filterCounts && <span className="asset-count">{foundDamaged.length}</span>}</>
+                  }
+                ]
               : []),
             ...(unchecked.length
               ? [
@@ -2845,8 +2855,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               <Sparkles aria-hidden="true" />
               <div>
                 <span id="asset-alt-unchecked-note">
-                  <b>Written by AI, not checked yet.</b> New places start with it and sharing cards show it as it is. Change it, or
-                  confirm it if it’s right.
+                  <b>Written by AI, not checked yet.</b> New places start with it and sharing cards show it as it is. Change it, or confirm
+                  it if it’s right.
                 </span>
                 <div className="asset-note-actions">
                   <button

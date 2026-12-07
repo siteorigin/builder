@@ -378,7 +378,12 @@ describe('component packages: export and import (#371)', () => {
     const landed = Object.values(dest.state.assets.assets).filter((a) => a.hash === src.s.state.assets.assets[src.imageId].hash);
     expect(landed).toEqual([expect.objectContaining({ altSuggestion: words, altSuggestionUnchecked: true })]);
     // Checked before it goes, it lands checked.
-    ok(await src.s.apply({ operations: [{ type: 'asset.update', assetId: src.imageId, altSuggestionUnchecked: false }] }, { label: 'Confirm' }));
+    ok(
+      await src.s.apply(
+        { operations: [{ type: 'asset.update', assetId: src.imageId, altSuggestionUnchecked: false }] },
+        { label: 'Confirm' }
+      )
+    );
     const checked = JSON.parse(readFileSync((await exportTo(src.s, src.rootId)).path, 'utf8')) as ComponentPackage;
     expect(checked.images[0].altSuggestion).toBe(words);
     expect(checked.images[0]).not.toHaveProperty('altSuggestionUnchecked');

@@ -1392,28 +1392,28 @@ function offeredOperations(
                     : t === 'asset.update'
                       ? // Whether AI's alt text is checked is the author's word, from Assets (#4263).
                         OPERATION_SCHEMAS[t].omit({ altSuggestionUnchecked: true })
-                    : t === 'instance.swapComponent'
-                      ? // Content a new design has no place for is let go only by the author, from the preview in the Inspector.
-                        OPERATION_SCHEMAS[t].omit({ allowDrops: true })
-                      : t === 'site.update'
-                        ? // A recovery link's label alone is the editor's field-by-field save; the model sends the list whole.
-                          // The site's password is the author's alone, set in Site visibility (#2618).
-                          OPERATION_SCHEMAS[t].omit({ notFoundLinkText: true, password: true })
-                        : t === 'page.update'
-                          ? // A run limited to a page changes its own settings: a new route or translation reaches other pages.
-                            // Marking a translation up to date is the author's word that it was checked (#2127).
-                            // Only a posts import knows a page was live at its address on another website.
-                            OPERATION_SCHEMAS[t].omit({
-                              translationUpToDate: true,
-                              liveAddress: true,
-                              ...(only ? { route: true, linkTranslationTo: true } : {})
-                            })
-                          : t === 'node.setBinding'
-                            ? OPERATION_SCHEMAS[t].extend({ binding: layout === 'entry' ? LAYOUT_BINDING : MODEL_BINDING })
-                            : t === 'component.setPropDefault'
-                              ? // A table default's grid steps are the editor's; the model sends the new default whole.
-                                OPERATION_SCHEMAS[t].omit({ tableEdit: true }).extend({ value: PROP_DEFAULT_VALUE })
-                              : OPERATION_SCHEMAS[t]
+                      : t === 'instance.swapComponent'
+                        ? // Content a new design has no place for is let go only by the author, from the preview in the Inspector.
+                          OPERATION_SCHEMAS[t].omit({ allowDrops: true })
+                        : t === 'site.update'
+                          ? // A recovery link's label alone is the editor's field-by-field save; the model sends the list whole.
+                            // The site's password is the author's alone, set in Site visibility (#2618).
+                            OPERATION_SCHEMAS[t].omit({ notFoundLinkText: true, password: true })
+                          : t === 'page.update'
+                            ? // A run limited to a page changes its own settings: a new route or translation reaches other pages.
+                              // Marking a translation up to date is the author's word that it was checked (#2127).
+                              // Only a posts import knows a page was live at its address on another website.
+                              OPERATION_SCHEMAS[t].omit({
+                                translationUpToDate: true,
+                                liveAddress: true,
+                                ...(only ? { route: true, linkTranslationTo: true } : {})
+                              })
+                            : t === 'node.setBinding'
+                              ? OPERATION_SCHEMAS[t].extend({ binding: layout === 'entry' ? LAYOUT_BINDING : MODEL_BINDING })
+                              : t === 'component.setPropDefault'
+                                ? // A table default's grid steps are the editor's; the model sends the new default whole.
+                                  OPERATION_SCHEMAS[t].omit({ tableEdit: true }).extend({ value: PROP_DEFAULT_VALUE })
+                                : OPERATION_SCHEMAS[t]
     )
     // The layout tool names its layout once, for every operation it sends.
     .map((o) => (ownerless && 'owner' in (o as z.ZodObject).shape ? (o as z.ZodObject).omit({ owner: true }) : o));

@@ -46,7 +46,10 @@ function library(extra: Partial<AssetRecord> = {}): ProjectState {
 }
 
 const door = (s: ProjectState) => s.assets.assets.a_door;
-const notes = (s: ProjectState) => adviceValidation(s).flat().filter((d) => d.code === ASSET_ALT_UNCHECKED);
+const notes = (s: ProjectState) =>
+  adviceValidation(s)
+    .flat()
+    .filter((d) => d.code === ASSET_ALT_UNCHECKED);
 const apply = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 
 describe('the mark on AI-written suggested alt text', () => {
@@ -120,7 +123,9 @@ describe('the mark on AI-written suggested alt text', () => {
     let s = library({ altSuggestion: 'Shop front' });
     const owner: OwnerRef = { kind: 'page', id: s.site.homePageId };
     let r = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, index: 0, componentId: 'layout.section' }]);
-    r = applyOperations(r.state, [{ type: 'node.insert', owner, parentId: r.results[0].nodeId as string, slot: 'content', primitive: 'image' }]);
+    r = applyOperations(r.state, [
+      { type: 'node.insert', owner, parentId: r.results[0].nodeId as string, slot: 'content', primitive: 'image' }
+    ]);
     const nodeId = r.results[0].nodeId as string;
     s = apply(r.state, { type: 'node.setContent', owner, nodeId, field: 'image', value: { assetId: 'a_door', alt: 'Our door' } });
     s = apply(s, write(GUESS, true));

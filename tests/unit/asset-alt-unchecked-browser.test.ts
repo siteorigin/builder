@@ -138,7 +138,8 @@ describe.skipIf(!browserInstalled)('AI-written alt text to check, in Assets (#42
     expect(errors).toEqual([]);
   });
 
-  const mount = (s: ProjectState) => page.evaluate((x) => (globalThis as unknown as { so: { mount(s: unknown): void } }).so.mount(x), s as unknown);
+  const mount = (s: ProjectState) =>
+    page.evaluate((x) => (globalThis as unknown as { so: { mount(s: unknown): void } }).so.mount(x), s as unknown);
   const receive = (s: ProjectState, revision: number) =>
     page.evaluate(([x, r]) => (globalThis as unknown as { so: { receive(s: unknown, r: unknown): void } }).so.receive(x, r), [
       s,
