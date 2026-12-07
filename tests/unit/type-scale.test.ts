@@ -425,6 +425,9 @@ describe('applying a type scale', () => {
     // The theme's scale puts back the size, leading and spacing alone, keeping the font of its own.
     const ownBack = apply(ownScaled, opsFor(ownScaled, 'theme'));
     expect(metrics(ownBack, 'text.h4')).toEqual({ ...theme, family: { token: 'font.display' } });
+    // A case set as typed is the site's own, not the theme's surrounding case: the theme's scale keeps it.
+    const typed = set(back, 'text.h4', { transform: 'none' });
+    expect(apply(typed, opsFor(typed, 'theme')).tokens.overrides['text.h4']).toMatchObject({ transform: 'none' });
   });
 
   it('sets only the styles a theme has', () => {

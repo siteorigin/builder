@@ -112,6 +112,12 @@ describe.skipIf(!browserInstalled)('a Heading 4 inside text', () => {
       tracking: '0.48px',
       transform: 'uppercase'
     });
+    // And back to the surrounding text's case: a post's text as typed, the block's own in capitals.
+    s = setH4(s, { transform: 'inherit' });
+    expect(s.tokens.overrides['text.h4']).toMatchObject({ transform: 'inherit' });
+    await page.setContent(html(s));
+    expect((await drawn(page, 'post-h4')).transform).toBe('none');
+    expect((await drawn(page, 'own-h4')).transform).toBe('uppercase');
   });
 
   it('drops its letter spacing and capitals in right-to-left text, as every text style does', async () => {

@@ -259,6 +259,8 @@ const emOf = (v: string): number | null => {
   const m = /^(\d*\.?\d+)em$/i.exec(v.trim());
   return m ? parseFloat(m[1]) : null;
 };
+/** Whether a size has a term in em anywhere (`clamp(1em, …)`), whose pixels depend on the text it sits in. */
+const hasEm = (v: string) => /\d(?:\.\d+)?em\b/i.test(v.replace(/rem\b/gi, ''));
 /** clamp(min, preferred, max) as its two ends in pixels; null for anything else. */
 const clampRange = (v: string): [number, number] | null => {
   const m = /^clamp\(\s*([^,]+),[^,]+,\s*([^)]+)\)$/.exec(v.trim());
@@ -274,6 +276,7 @@ const clampRange = (v: string): [number, number] | null => {
 const friendlySize = (v: string, text = false) => {
   const em = text ? emOf(v) : null;
   if (em !== null) return `${em}× the surrounding text`;
+  if (text && hasEm(v)) return v;
   const r = clampRange(v);
   if (r) return `${r[0]}–${r[1]}px`;
   const p = toPx(v);
@@ -344,8 +347,10 @@ function SizeControl({
   const asCss = ownCss || css;
   const uid = useId();
   const parts = clampParts(value);
-  const range = clampRange(value);
-  const px = relativeEm && emOf(value) !== null ? null : toPx(value);
+  // A text size in em follows the text it sits in: edited as the CSS it is, never as pixels worked out from 16px.
+  const relative = relativeEm && hasEm(value);
+  const range = relative ? null : clampRange(value);
+  const px = relative ? null : toPx(value);
   const simple = !asCss && (range || px !== null);
   // Typed text shows as it comes only once it is a size that would be saved; put back, it shows nothing.
   const revert = onLive && (() => onLive(null));
@@ -1625,7 +1630,8 @@ export function SiteStyles() {
    */
   const sizeAt = (id: string, size: string, width: number): number | null => {
     const em = emOf(size);
-    if (em === null) return sizeAtWidth(size, width);
+    // Any other size with a term in em (inside clamp()) is shown as written.
+    if (em === null) return hasEm(size) ? null : sizeAtWidth(size, width);
     const body = textMetrics(tokens, 'text.body', themeValue('text.body'));
     // Body itself, and a Body in em, are relative to the page's 16px.
     const bodyEm = body ? emOf(body.size) : null;
@@ -2093,11 +2099,15 @@ export function SiteStyles() {
               value={String(metricOf(v, 'transform'))}
               onChange={(e) => set(t.id, { transform: e.target.value })}
             >
-              {CASES.map(([c, label]) => (
-                <option key={c} value={c}>
-                  {label}
-                </option>
-              ))}
+              {/* The surrounding text's case is offered where the style or its theme has it (Heading 4): an element given a
+                  text style draws its case with a fallback of its own, so elsewhere it would read as typed. */}
+              {CASES.filter(([c]) => c !== 'inherit' || [metricOf(v, 'transform'), metricOf(base, 'transform')].includes('inherit')).map(
+                ([c, label]) => (
+                  <option key={c} value={c}>
+                    {label}
+                  </option>
+                )
+              )}
             </select>
           ))}
         </div>
