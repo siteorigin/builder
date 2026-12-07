@@ -9,7 +9,7 @@ import type {
   TokenValue
 } from '@shared/types';
 import { isBinding, parseStyleScopeKey } from '@shared/types';
-import { STATE_WORDS, STYLE_PROP_MAP, followToken, isStylePropRef } from '@shared/styles';
+import { RADIUS_CORNERS, STATE_WORDS, STYLE_PROP_MAP, followToken, isStylePropRef } from '@shared/styles';
 import { parseColor } from '@shared/color';
 import { isNamedColor } from '@shared/color-names';
 import { richTextToPlain, toRichText } from '@shared/richtext';
@@ -43,7 +43,8 @@ const SURFACE_PROPS = [
   'borderInlineStart',
   'borderInlineEnd',
   'shadow',
-  'radius'
+  'radius',
+  ...RADIUS_CORNERS
 ];
 const PADDING_PROPS = new Set([
   'paddingBlock',
@@ -61,7 +62,7 @@ const PLAIN_LINKS = new Set(['text', 'link', 'plain']);
 /** An image capped at this or less across or down at every width is a detail (an avatar, a logo), not a card's picture. */
 const ACCESSORY_IMAGE_PX = 64;
 /** A frame's style controls that change how the picture inside it is cropped or cornered. */
-const CROP_CONTROLS = ['aspectRatio', 'radius', 'width', 'height', 'maxWidth', 'maxHeight'];
+const CROP_CONTROLS = ['aspectRatio', 'radius', ...RADIUS_CORNERS, 'width', 'height', 'maxWidth', 'maxHeight'];
 /** A card named for what it is: "Card", "Service card", "Panel", "Tile" (but not "Card grid" or "Card item"). */
 const CARD_NAME = /\b(card|panel|tile)s?\s*$/i;
 /** Below this a spacing length is a hairline adjustment that no spacing style stands for, unless one matches it exactly. */

@@ -127,6 +127,10 @@ describe('copy style', () => {
       'objectPosition',
       'parallax',
       'radius',
+      'radiusStartStart',
+      'radiusStartEnd',
+      'radiusEndStart',
+      'radiusEndEnd',
       'shadow',
       'hidden'
     ]);
@@ -149,6 +153,10 @@ describe('copy style', () => {
       'objectPosition',
       'parallax',
       'radius',
+      'radiusStartStart',
+      'radiusStartEnd',
+      'radiusEndStart',
+      'radiusEndEnd',
       'shadow'
     ]);
     const heading = styleSelection(s, part(s, 'content.media', 'heading'))!;
@@ -234,6 +242,10 @@ describe('copy style', () => {
       'color',
       'border',
       'radius',
+      'radiusStartStart',
+      'radiusStartEnd',
+      'radiusEndStart',
+      'radiusEndEnd',
       'shadow',
       'opacity',
       'backdropBlur',

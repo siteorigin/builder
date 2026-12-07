@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import {
+  RADIUS_CORNERS,
+  STYLE_PROP_MAP,
+  cascadeStyles,
+  cornerRules,
+  flattenContainers,
+  flattenStates,
+  flattenStyles,
+  partStyleControls,
+  placementStyleControls,
+  styleSetFor,
+  styleToCss,
+  validateStyleValue
+} from '@shared/styles';
+import { styleUnder } from '../../src/renderer/src/lib/style-source';
+
+describe('per-corner radius', () => {
+  it('writes each corner as its logical CSS longhand, from a length or a radius style', () => {
+    expect(RADIUS_CORNERS.flatMap((c) => styleToCss(c, '4px'))).toEqual([
+      'border-start-start-radius: 4px',
+      'border-start-end-radius: 4px',
+      'border-end-start-radius: 4px',
+      'border-end-end-radius: 4px'
+    ]);
+    for (const c of RADIUS_CORNERS) {
+      expect(STYLE_PROP_MAP[c]).toMatchObject({ kind: 'length', tokenGroup: 'radius', advanced: true });
+      expect(validateStyleValue(c, '50%')).toBeNull();
+      expect(validateStyleValue(c, { token: 'radius.md' })).toBeNull();
+      expect(validateStyleValue(c, '-4px')).not.toBeNull();
+      expect(validateStyleValue(c, { token: 'color.text' })).not.toBeNull();
+    }
+  });
+
+  it('is offered wherever Corner radius is', () => {
+    for (const kind of ['element', 'text', 'image', 'link', 'icon']) expect(styleSetFor({ kind })).toEqual(expect.arrayContaining(RADIUS_CORNERS));
+    const def = { kind: 'managed' as const, parts: { card: { nodeId: 'card', label: 'Card', styleControls: ['radius', 'shadow'] } } };
+    expect(partStyleControls(def as never, 'card')).toEqual(['radius', ...RADIUS_CORNERS, 'shadow']);
+    expect(placementStyleControls(def as never, 'card', false)).toEqual(['radius', ...RADIUS_CORNERS, 'shadow']);
+    const code = { kind: 'code' as const, parts: {} };
+    expect(placementStyleControls(code as never, 'root', true)).toEqual(expect.arrayContaining(RADIUS_CORNERS));
+  });
+
+  it('shows through the shorthand that wins the corner', () => {
+    // A Corner radius for phones beats a corner set for All sizes there.
+    const styles = { base: { radiusStartStart: '20px' }, phone: { radius: '4px' } };
+    const read = cornerRules(styles);
+    expect(styleUnder({ prop: 'radiusStartStart', scope: 'tablet', styles: read, inherited: undefined }).value).toBe('20px');
+    expect(read?.phone?.radiusStartStart).toBe('4px');
+    expect(styleUnder({ prop: 'radiusEndEnd', scope: 'phone', styles: cornerRules({ base: { radius: '8px' } }), inherited: undefined })).toEqual(
+      { value: '8px', from: 'all-sizes' }
+    );
+  });
+
+  it('leaves out a corner that a stronger Corner radius beats', () => {
+    const won = cascadeStyles([
+      { styles: { base: { radiusStartStart: '2px' } }, strength: 1 },
+      { styles: { base: { radius: '18px', radiusEndEnd: '6px' } }, strength: 2 }
+    ]);
+    expect(won.phone).toEqual({ radius: '18px', radiusEndEnd: '6px' });
+  });
+
+  it('keeps the cascade when layers are folded into one element', () => {
+    const flat = flattenStyles([
+      { styles: { base: { radiusStartStart: '2px' } }, strength: 1 },
+      { styles: { base: { radius: '18px', radiusEndEnd: '6px' } }, strength: 2 }
+    ]);
+    expect(flat.base).toEqual({ radius: '18px', radiusEndEnd: '6px' });
+    // A corner over weaker Extra CSS replays after its shorthand, which keeps the other corners.
+    const custom = flattenStyles([
+      { styles: { base: { customCss: 'border-radius: 12px' } }, strength: 1 },
+      { styles: { base: { radiusStartStart: '2px' } }, strength: 2 }
+    ]);
+    expect(custom.base?.customCss).toContain('border-radius: 12px');
+    expect(custom.base?.customCss).toContain('border-start-start-radius: 2px');
+  });
+
+  it('drops a hover corner a stronger hover radius beats', () => {
+    const states = flattenStates([
+      { styles: { 'phone:hover': { radiusStartStart: '2px' } }, strength: 1 },
+      { styles: { 'base:hover': { radius: '18px' } }, strength: 2 }
+    ]);
+    expect(states?.['phone:hover']?.radiusStartStart).toBeUndefined();
+  });
+
+  it('folds different corners from different layers in a container width', () => {
+    const out = flattenContainers([
+      { styles: { 'cq-narrow': { radiusStartStart: '2px' } }, strength: 1 },
+      { styles: { base: { radiusEndEnd: '6px' } }, strength: 2 }
+    ]);
+    expect(out?.['cq-narrow']).toEqual({ radiusStartStart: '2px' });
+  });
+});

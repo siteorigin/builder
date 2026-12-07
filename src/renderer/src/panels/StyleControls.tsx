@@ -46,6 +46,8 @@ import {
   pairSidesOverridden,
   partStrength,
   SPACING_PAIRS,
+  RADIUS_CORNERS,
+  cornerRules,
   winningRival,
   stylePropBindingError,
   validateStyleValue,
@@ -122,6 +124,10 @@ const SIDES: Record<string, { pair: string; short: string }> = {
   borderBlockEnd: { pair: 'border', short: 'Bottom' },
   borderInlineStart: { pair: 'border', short: 'Left' },
   borderInlineEnd: { pair: 'border', short: 'Right' },
+  radiusStartStart: { pair: 'radius', short: 'Top left' },
+  radiusStartEnd: { pair: 'radius', short: 'Top right' },
+  radiusEndStart: { pair: 'radius', short: 'Bottom left' },
+  radiusEndEnd: { pair: 'radius', short: 'Bottom right' },
   rowGap: { pair: 'gap', short: 'Rows' },
   columnGap: { pair: 'gap', short: 'Columns' }
 };
@@ -714,17 +720,33 @@ export function StyleControls({
           ];
   // What shows through in the container width being edited when nothing is set there: the previewed size's cascade,
   // with each layer's own rules for that width over its screen sizes.
-  const rangeUnder = (prop: string, at: Size = preview) =>
+  const rangeUnder = (prop: string, at: Size = preview, from = { styles, inherited, cascadeLayers }) =>
     containerUnder({
       prop,
       range: range!,
       preview: at,
-      styles,
-      layers: cascadeLayers,
+      styles: from.styles,
+      layers: from.cascadeLayers,
       ownLayer: ownIndex >= 0 ? ownIndex : designSizesWin && !layers ? 0 : cascadeLayers.length - 1,
-      inherited,
+      inherited: from.inherited,
       designSizesWin
     });
+  // The same sources with Corner radius given to each corner (see cornerRules). A set of rules read twice stays one
+  // object, which is how the edited one is told among the layers.
+  const cornerSources = () => {
+    const made = new Map<ResponsiveStyles, ResponsiveStyles | undefined>();
+    const give = (rules: ResponsiveStyles | undefined, beside?: ResponsiveStyles) => {
+      if (!rules) return rules;
+      if (!made.has(rules)) made.set(rules, cornerRules(rules, beside));
+      return made.get(rules);
+    };
+    // Editing a design everywhere, a changed Corner radius sits in one rule with the design's own corners.
+    const mine = give(styles, designSizesWin ? inherited : undefined);
+    const theirs = give(inherited);
+    const layered = <T extends StyleLayer>(list: T[]) =>
+      list.map((l) => ({ ...l, styles: give(l.styles, designSizesWin ? inherited : undefined) }));
+    return { styles: mine, inherited: theirs, layers: layers && layered(layers), cascadeLayers: layered(cascadeLayers) };
+  };
   // Under All sizes every size counts, so a phone-only preset still offers the duration that would apply to it. A
   // container width applies at every screen size too, so what the element shows there at each of them counts.
   const reached = (id: string): StyleValue[] => {
@@ -771,18 +793,32 @@ export function StyleControls({
     // for All sizes, the design's (or its look's) in this state, or the resting style.
     // In a container width, it is what the previewed size shows, from this element's own value for that size, for all
     // sizes, or the design.
+    // A corner is also set by Corner radius, so it is looked up in rules that give each corner its shorthand's value.
+    const corner = RADIUS_CORNERS.includes(p.id);
+    const read = corner ? cornerSources() : { styles, inherited, layers, cascadeLayers };
     const showsThrough = (prop: string) =>
       state
-        ? stateUnder({ prop, scope, state, preview, styles, inherited, designSizesWin, wideColumns, layers })
+        ? stateUnder({ ...read, prop, scope, state, preview, designSizesWin, wideColumns })
         : range
-          ? rangeUnder(prop)
-          : styleUnder({ prop, scope: scope as ResponsiveScope, styles, inherited, designSizesWin, wideColumns });
+          ? rangeUnder(prop, preview, read)
+          : styleUnder({ ...read, prop, scope: scope as ResponsiveScope, designSizesWin, wideColumns });
     const shownUnder = (prop: string) => showsThrough(prop).value;
-    const shows = showsThrough(p.id);
+    // An unset corner takes the Corner radius set in the very rule being edited, which is written before it; a design's
+    // own corner in that rule still comes after.
+    const here = corner ? { ...(designSizesWin ? inherited?.[at(scope)] : undefined), ...own, [p.id]: undefined } : {};
+    const kept = designSizesWin ? inherited?.[at(scope)]?.[p.id] : undefined;
+    const shows =
+      kept !== undefined && corner
+        ? ({ value: kept, from: 'design' } as const)
+        : here.radius !== undefined
+          ? ({ value: here.radius, from: 'shorthand' } as const)
+          : showsThrough(p.id);
     const under = shows.value;
     const underText = describeStyleValue(p, under, tokens, properties);
     const underFrom =
-      shows.from === 'all-sizes'
+      shows.from === 'shorthand'
+        ? 'From Corner radius'
+        : shows.from === 'all-sizes'
         ? 'From All sizes'
         : shows.from === 'size'
           ? `From ${SCOPE_LABEL[preview]}`
@@ -795,8 +831,8 @@ export function StyleControls({
     // design's own value for the previewed size when nothing here overrides it (or, for a component's own
     // design, whenever it has one).
     // A column count that the same styles' column sizes override is never written, so it is no exception.
-    const written = styles ? withColumnSizes(styles) : styles;
-    const exceptions = scope === 'base' ? SIZES.filter((s) => (state ? styles?.[at(s)] : written?.[s])?.[p.id] !== undefined) : [];
+    const written = read.styles ? withColumnSizes(read.styles) : read.styles;
+    const exceptions = scope === 'base' ? SIZES.filter((s) => (state ? read.styles?.[at(s)] : written?.[s])?.[p.id] !== undefined) : [];
     const lines: Array<{ text: string; previewed?: boolean; quiet?: boolean }> = [];
     // A size's own value, led by what it means for the canvas when that size is the one previewed.
     // A value never breaks before its own size ("2XS (4px)").
@@ -818,14 +854,14 @@ export function StyleControls({
     };
     // A background image showing through says where it comes from inside its own card.
     if (value === undefined && underFrom && p.kind !== 'media') lines.push({ text: underFrom, quiet: underFrom === 'From the design' });
-    for (const s of exceptions) lines.push(insteadAt(s) ?? uses(s, styles![at(s)]![p.id]!));
+    for (const s of exceptions) lines.push(insteadAt(s) ?? uses(s, read.styles![at(s)]![p.id]!));
     // At one size, a value set here that a rival set here outranks.
     const outranked = scope !== 'base' && value !== undefined ? rivalAt(scope) : undefined;
     if (outranked) lines.push({ text: `${rivalName(outranked)} wins here`, previewed: scope === preview });
-    const designAtPreview = inherited?.[preview]?.[p.id];
+    const designAtPreview = read.inherited?.[preview]?.[p.id];
     // A value for All sizes that the stylesheet keeps off phones (a grid of several columns): phones show the design.
     const ownReachesPreview = allSizesReach(p.id, value, preview, wideColumns);
-    const designOnPhone = inherited?.phone?.[p.id];
+    const designOnPhone = read.inherited?.phone?.[p.id];
     const skipsPhone =
       !state &&
       scope === 'base' &&
@@ -845,7 +881,7 @@ export function StyleControls({
       // Editing a design: each size it gives its own value keeps that value over any change for All sizes, even one
       // that happens to match it now, so it is always named, size by size.
       for (const s of SIZES) {
-        const own = inherited?.[s]?.[p.id];
+        const own = read.inherited?.[s]?.[p.id];
         if (!exceptions.includes(s) && !(s === 'phone' && skipsPhone) && own !== undefined)
           lines.push({
             text: `${SCOPE_LABEL[s]}${s === preview ? ' preview' : ''} keeps ${whole(own)} from the design`,
@@ -858,7 +894,7 @@ export function StyleControls({
       !ownReachesPreview &&
       !exceptions.includes(preview) &&
       designAtPreview !== undefined &&
-      JSON.stringify(designAtPreview) !== JSON.stringify(inherited?.base?.[p.id])
+      JSON.stringify(designAtPreview) !== JSON.stringify(read.inherited?.base?.[p.id])
     )
       lines.push(uses(preview, designAtPreview, ' from the design'));
     // A size where only a rival is set (nothing of this property's own there) is named too.
@@ -896,8 +932,8 @@ export function StyleControls({
     for (const c of CONTAINER_SCOPES) {
       if (c === range) continue;
       const key = styleScopeKey(c, state ?? undefined);
-      const mine = styles?.[key]?.[p.id];
-      const v = mine ?? inherited?.[key]?.[p.id];
+      const mine = read.styles?.[key]?.[p.id];
+      const v = mine ?? read.inherited?.[key]?.[p.id];
       if (v !== undefined)
         lines.push({
           text: `${CONTAINER_SCOPE_LABEL[c]} (${CONTAINER_SCOPE_RANGE[c]}) uses ${whole(v)}${mine === undefined ? ' from the design' : ''}`
@@ -906,7 +942,7 @@ export function StyleControls({
     // A change for one size: what its reset brings back, when that is known and different.
     if (scope !== 'base' && value !== undefined && under !== undefined && JSON.stringify(under) !== JSON.stringify(value))
       lines.push({
-        text: `${underFrom === 'From All sizes' ? 'All sizes has' : underFrom === 'From Default' ? 'Default has' : shows.from === 'size' ? `${SCOPE_LABEL[preview]} has` : 'The design has'} ${whole(under)}`
+        text: `${shows.from === 'shorthand' ? 'Corner radius has' : underFrom === 'From All sizes' ? 'All sizes has' : underFrom === 'From Default' ? 'Default has' : shows.from === 'size' ? `${SCOPE_LABEL[preview]} has` : 'The design has'} ${whole(under)}`
       });
     // An outline draws nothing without a line style. The theme's keyboard focus ring brings its own.
     if (
@@ -928,7 +964,7 @@ export function StyleControls({
       startValue !== undefined
         ? ` to ${describeStyleValue(p, startValue, tokens, properties)}`
         : underText
-          ? ` to ${underText} ${underFrom === 'From All sizes' ? 'from All sizes' : underFrom === 'From Default' ? 'from Default' : shows.from === 'size' ? `from ${SCOPE_LABEL[preview]}` : 'from the design'}`
+          ? ` to ${underText} ${shows.from === 'shorthand' ? 'from Corner radius' : underFrom === 'From All sizes' ? 'from All sizes' : underFrom === 'From Default' ? 'from Default' : shows.from === 'size' ? `from ${SCOPE_LABEL[preview]}` : 'from the design'}`
           : '';
     const resetName = `Reset ${label}${inState}${scope === 'base' ? '' : ` on ${sizeName(scope)}`}${resetTo}`;
     return (
