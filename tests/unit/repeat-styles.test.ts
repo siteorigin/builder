@@ -121,9 +121,11 @@ describe('styles on a repeat (#3091)', () => {
     const loop = Object.values(layout.nodes).find((n) => n.kind === 'repeat')!;
     expect(loop.styles).toBeUndefined();
     const section = layout.nodes[layout.rootIds[0]];
-    expect(section.kind === 'element' && section.children).toEqual([loop.id]);
+    // The section holds a row (held to the page width, #4229) around the loop, which that row lays out.
+    const row = layout.nodes[section.kind === 'element' ? section.children[0] : ''];
+    expect(row.kind === 'element' && row.children).toEqual([loop.id]);
     // The default ready-made layout, Featured first, starts as a grid of its three columns (#3095).
-    expect(section.styles?.base).toMatchObject({ layout: 'grid', columns: 3, gap: { token: 'space.xl' } });
+    expect(row.styles?.base).toMatchObject({ layout: 'grid', columns: 3, gap: { token: 'space.xl' } });
     expect(errors(s)).toEqual([]);
   });
 });
