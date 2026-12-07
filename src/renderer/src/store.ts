@@ -42,6 +42,7 @@ import type {
   HistoryExpectation
 } from '@shared/api';
 import type { LiveNotes } from '@shared/live/notes';
+import { NO_COMMENT_PINS, type CommentPinsState } from '@shared/comment-pins';
 import type { FrameEmptyArea, FrameSpacing, SlotBox } from './lib/payload';
 import type { LiveAiContext } from '@shared/live/ai';
 import type { ApplyResult, EditOperation } from '@shared/ops';
@@ -907,6 +908,14 @@ export interface State {
    * selector covers the window until it is taken or cancelled.
    */
   regionCapture: { conversationId: string; workspaceKey: string } | null;
+  /** The comment pins dropped on the open project's canvas and not yet sent (#4547, lib/comment-pins), kept in its workspace state. */
+  commentPins: CommentPinsState;
+  /** Comment pin mode (#4547): on for the opening it was turned on in, while the canvas edits a page there. */
+  commentMode: { workspaceKey: string } | null;
+  /** The pin whose editor is open beside it, by ID. */
+  openPin: string | null;
+  /** The pins whose crop is being taken, by ID. */
+  pinCrops: Record<string, true>;
   /** The copied component attached to each conversation's unsent message (#3476), by conversation ID. Never saved. */
   chatCopiedComponent: Record<string, ChatCopiedComponent>;
   /** The answer being typed to the waiting question (by its run and question), so leaving the project can keep it. */
@@ -915,7 +924,15 @@ export interface State {
    * A request another part of the editor asked the chat to send (Create component's Build with AI). `held` once it
    * waits for the author to send it from the chat, or while it is being sent.
    */
-  chatRequest: { id: string; text: string; context: ChatContext; workspaceKey: string; held?: boolean } | null;
+  chatRequest: {
+    id: string;
+    text: string;
+    context: ChatContext;
+    workspaceKey: string;
+    held?: boolean;
+    /** A Send of comment pins (#4547): each pin it sends, as it was sent, which leaves the canvas once the request is sent. */
+    pins?: Array<{ id: string; key: string }>;
+  } | null;
   /** Follow-ups written while a request ran, each sent after it (#1998): one per conversation, this opening's alone. */
   chatQueue: ChatQueue;
   /** What the next message is about: the open page (or Home), and how far an edit may reach (see chatTarget.editScope). */
@@ -1187,6 +1204,10 @@ const live = create<State>((set) => ({
   chatTextFiles: {},
   chatScreenshots: {},
   regionCapture: null,
+  commentPins: NO_COMMENT_PINS,
+  commentMode: null,
+  openPin: null,
+  pinCrops: {},
   chatCopiedComponent: {},
   chatAnswer: { key: '', text: '' },
   chatRequest: null,

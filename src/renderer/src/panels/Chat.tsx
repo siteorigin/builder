@@ -92,6 +92,7 @@ import {
   withTextFiles
 } from '../lib/chatDrafts';
 import { CAPTURING, isCapturingScreenshot, startRegionCapture } from '../lib/canvas-capture';
+import { pinsSent, pinsStillAsSent, withoutCrops } from '../lib/comment-pins';
 import { ScreenshotChips } from '../components/ScreenshotChips';
 import {
   importAnswerImage,
@@ -2541,10 +2542,19 @@ export function Chat() {
   const sendHanded = (req: NonNullable<typeof handed>) => {
     // Only the request still waiting: one discarded since this render is never sent.
     if (getState().chatRequest?.id !== req.id) return;
+    // A Send of comment pins (#4547) goes only as the canvas still has them: one changed, left out or deleted since,
+    // or one whose element has gone, means the pins are sent again from the canvas.
+    const now = getState();
+    if (req.pins && (now.snapshot?.workspaceKey !== req.workspaceKey || !pinsStillAsSent(now.commentPins, now.snapshot.state, req.pins))) {
+      setState({ chatRequest: null });
+      return void toast('The pins changed while they waited, so they were not sent. Send them again from the canvas.', 'info');
+    }
     // Held from the moment it starts, so whatever renders meanwhile never sends it twice.
     setState({ chatRequest: { ...req, held: true } });
     void send(req.text, req.context).then(
       (sent) => {
+        // A Send of comment pins (#4547): they leave the canvas once sent, in the project they were sent from.
+        if (sent && req.pins && getState().snapshot?.workspaceKey === req.workspaceKey) pinsSent(req.pins);
         if (sent && getState().chatRequest?.id === req.id) setState({ chatRequest: null });
       },
       () => undefined
@@ -2803,7 +2813,11 @@ export function Chat() {
             chatTextFiles: {},
             chatScreenshots: {},
             chatCopiedComponent: {},
-            chatQueue: {}
+            chatQueue: {},
+            // The comment pins stay, but their crops went with the chat folder (#4547), and a Send of them waiting here
+            // with it.
+            commentPins: withoutCrops(getState().commentPins),
+            ...(getState().chatRequest?.pins ? { chatRequest: null } : {})
           });
           focusComposer();
         },

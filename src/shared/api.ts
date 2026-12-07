@@ -1,4 +1,5 @@
 import type { ChatScreenshot, ScreenshotCaptureRequest } from './chat-screenshots';
+import type { CommentPinsState, SentCommentPin } from './comment-pins';
 import type { AiRouting, FrontierProvider } from './ai-routing';
 import type { PaletteScheme } from './color-scheme';
 import type { DraftCopy } from './draft-copies';
@@ -885,6 +886,8 @@ export interface LocalWorkspaceState {
   chatTextFiles?: Record<string, ChatTextFile[]>;
   /** Canvas screenshots attached to those unsent messages (#4538), keyed the same way; their pictures are in the chat folder. */
   chatScreenshots?: Record<string, ChatScreenshot[]>;
+  /** The comment pins dropped on the canvas and not yet sent (#4547), with the number the next takes; their crops are in the chat folder. */
+  commentPins?: CommentPinsState;
   /** The AI conversations in which the author allowed the whole site, by ID (#1412): they keep it when reopened. */
   chatSiteGrants?: Record<string, true>;
   /** The AI conversation that was open, shown again (with its draft) when the project reopens. */
@@ -1774,6 +1777,12 @@ export interface ChatContext {
    * shown them with this request alone, and told only what they showed after.
    */
   screenshots?: ChatScreenshot[];
+  /**
+   * The comment pins the author dropped on the canvas and sent together (#4547), in number order: each the element it
+   * is on, the width and place it was dropped at, its words, and its crop (one of `screenshots`) and library images (of
+   * `assetIds`). The message's text names each by number. Absent from any other message.
+   */
+  pins?: SentCommentPin[];
   /**
    * The items the message names with `@` (#1999), each once, as its `@[Name](kind:ids)` tokens name them
    * (shared/chat-mentions): the AI is told their IDs and current names, so it never guesses between items that share a

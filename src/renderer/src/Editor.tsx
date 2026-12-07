@@ -26,6 +26,7 @@ import { templateKindOf } from '@engine/storefront-templates';
 import { DialogHandoff, openDialogs, openMenus, openRecentDir, useMenu, useWindowWidth, type MenuItem } from './components/ui';
 import { RegionCapture } from './components/RegionCapture';
 import { cancelRegionCapture, startRegionCapture } from './lib/canvas-capture';
+import { closePin, commentModeOn, exitCommentMode } from './lib/comment-pins';
 import {
   api,
   applyOps,
@@ -376,6 +377,11 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     // Site settings is left the same way, back to where it was opened from (#2894).
     else if (s.workspace === 'site' && !openMenus.count && !openDialogs.length) leaveSiteSettings();
     else if (covered) return true;
+    // Comment pin mode (#4547): the open pin's editor closes, putting back what was kept; then the mode ends.
+    else if (commentModeOn(s)) {
+      if (s.openPin) closePin(true);
+      else exitCommentMode();
+    }
     // Component Studio's board closes first, back to the one option it was opened over; what is selected stays.
     else if (s.definitionMode?.studio?.board) setStudioView({ board: undefined });
     // Several layers selected together: the first Escape keeps only the one everything follows.

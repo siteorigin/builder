@@ -288,6 +288,8 @@ const chatContext = shape({
   viewport: num,
   assetIds: opt(strings),
   textFiles: opt(list),
+  screenshots: opt(list),
+  pins: opt(list),
   mentions: opt(list),
   copiedComponent: opt(obj),
   mode: opt(oneOf('edit', 'ask')),

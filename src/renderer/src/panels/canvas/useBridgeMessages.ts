@@ -24,6 +24,7 @@ import { PROTOCOL, acceptMessage, frameShowsOrigin, inPage, staleFor, viewAfter,
 import {
   bindDescOf,
   chainOf,
+  commentPointOf,
   descOrNull,
   selectedTextsOf,
   emptyAreaOf,
@@ -65,6 +66,7 @@ import { isRemoteShell, loadedRevision, shellRole } from '../../lib/remote-sessi
 import { canvasPickPanel, clickPickPanel, doubleClickPanel, rightSideKey } from '../../lib/right-rail';
 import { contentJumpsOffered, entryTitle, openEntryFrom, sectionOf } from '../../lib/collection-jumps';
 import { codeTextEntry, entryAt } from '../../lib/entry-source';
+import { dropPin } from '../../lib/comment-pins';
 import { isReadOnlyCollection } from '@shared/content';
 import { shownView, viewKey, type ShownView } from '@shared/template-view';
 import { addressPath, frameEntry, observe, type FrameEntry, type VisitorHistory } from '../../lib/preview-history';
@@ -690,7 +692,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // The others' marks: kept only when they move, as the slots' are.
           const peerBoxes: Record<string, Rect> = {};
           if (Array.isArray(p.marks))
-            for (const m of p.marks.slice(0, 40))
+            // As many as the page measures: the others' marks, then the comment pins' (#4547).
+            for (const m of p.marks.slice(0, 80))
               if (m && typeof m.key === 'string') for (const r of rectList([m.box])) peerBoxes[m.key] = r;
           const peerSeen = JSON.stringify(peerBoxes);
           if (peerSeen !== markBoxesSeen.current) {
@@ -1033,6 +1036,13 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // Enter or Escape ended an edit of the page's text, which keeps the focus: it comes back for the selection.
           if (keyboardLeavesPage(keyboardAt(s))) frameRef.current?.blur();
           break;
+        case 'commentPoint': {
+          // A click on the page in Comment pin mode (#4547): a pin dropped where it landed, on the page the editor shows.
+          if (!st || !s.frameReady || leavingForPage() || canvasCovered(activeWorkspace(s))) return;
+          const at = commentPointOf(p);
+          if (at) dropPin(at.chain, at.rects, at.at, at.scroll, at.nths);
+          break;
+        }
         case 'contextmenu': {
           if (!st || !s.frameReady || leavingForPage() || canvasCovered(activeWorkspace(s))) return;
           pagePick();

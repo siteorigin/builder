@@ -37,7 +37,11 @@ function pointBox(point) {
   const height = Math.max(root.scrollHeight, document.body?.scrollHeight ?? 0);
   return { x: point.x * width - scrollX, y: point.y * height - scrollY, width: 0, height: 0 };
 }
-/** The marks a `track` names, as far as they are well formed: at most 40 (the others' outlines and pointers), each keyed, an element or a point. */
+/**
+ * The marks a `track` names, as far as they are well formed: at most 80 (the others' outlines and pointers, then up to
+ * 30 comment pins, #4547), each keyed, an element or a point, and for an element the page shows several copies of, the
+ * one it is (`nth`, in the page's order).
+ */
 export function marksOf(list) {
   if (!Array.isArray(list)) return [];
   const share = (n) => typeof n === 'number' && n >= 0 && n <= 1;
@@ -46,13 +50,21 @@ export function marksOf(list) {
       if (!m || typeof m.key !== 'string' || m.key.length > 8192) return [];
       const desc = m.desc && typeof m.desc.ctx === 'string' && typeof m.desc.node === 'string' ? m.desc : null;
       const point = m.point && share(m.point.x) && share(m.point.y) ? { x: m.point.x, y: m.point.y } : null;
-      return desc || point ? [{ key: m.key, desc, point }] : [];
+      const nth = desc && Number.isInteger(m.nth) && m.nth >= 0 && m.nth < 10000 ? m.nth : null;
+      return desc || point ? [{ key: m.key, desc, point, ...(nth !== null ? { nth } : {}) }] : [];
     })
-    .slice(0, 40);
+    .slice(0, 80);
 }
 export const sameMarks = (a, b) =>
   a.length === b.length &&
-  a.every((m, i) => m.key === b[i].key && sameDesc(m.desc, b[i].desc) && m.point?.x === b[i].point?.x && m.point?.y === b[i].point?.y);
+  a.every(
+    (m, i) =>
+      m.key === b[i].key &&
+      sameDesc(m.desc, b[i].desc) &&
+      m.nth === b[i].nth &&
+      m.point?.x === b[i].point?.x &&
+      m.point?.y === b[i].point?.y
+  );
 /** A divider the page renders: a plain rule, or one of the decorative rules drawn in its place. */
 export function isSeparator(el) {
   return el.tagName === 'HR' || el.classList.contains('so-band') || el.classList.contains('so-band-icon');
@@ -145,13 +157,12 @@ export function sendRects() {
         })
       : [];
   const marks = bridge.trackedMarks.flatMap((m) => {
-    // An element that shows nowhere at this width (a spotlight on a copy hidden here) falls back to its point.
-    const box =
-      (m.desc
-        ? findAll(m.desc)
-            .map(rectOf)
-            .find((r) => r && (r.width || r.height))
-        : null) ?? (m.point ? pointBox(m.point) : null);
+    const els = m.desc ? findAll(m.desc) : [];
+    // The copy it names (a comment pin's, #4547), only while that copy is there and shows; otherwise the first copy that
+    // shows. An element that shows nowhere at this width (a spotlight on a copy hidden here) falls back to its point.
+    const shows = (r) => r && (r.width || r.height);
+    const own = m.nth !== undefined ? (els[m.nth] ? rectOf(els[m.nth]) : null) : els.map(rectOf).find(shows);
+    const box = (shows(own) ? own : null) ?? (m.point ? pointBox(m.point) : null);
     return box ? [{ key: m.key, box }] : [];
   });
   // Every element of the part the Inspector's Style edits, each copy a repeated part shows included (#4179), in every

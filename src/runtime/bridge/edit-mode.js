@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { chainFrom, pointedAt, sameDesc, send, textBindAt } from './dom.js';
+import { chainFrom, pinChain, pointedAt, sameDesc, send, textBindAt } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { toggleOverlayShown } from './overlays.js';
 import { occurrence, revealOpened } from './reveal.js';
@@ -52,6 +52,15 @@ export function installEditMode() {
     'click',
     (e) => {
       if (ownUi(e.target)) return;
+      // Comment pin mode (#4547): the click drops a pin where it landed, and nothing on the page answers it, not even a
+      // shop section's way to its store.
+      if (bridge.comment && bridge.mode === 'edit') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (bridge.editing) commitEdit();
+        send('commentPoint', { ...pinChain(e.target), x: e.clientX, y: e.clientY, scroll: [window.scrollX, window.scrollY] });
+        return;
+      }
       if (bridge.editing && bridge.editing.el.contains(e.target)) {
         // Clicks place the caret in the text being edited; they never follow a link, toggle a disclosure or reach the
         // site's own click handlers (a button that changes what its component shows).
@@ -125,6 +134,8 @@ export function installEditMode() {
       if (bridge.mode !== 'edit' || bridge.editing) return;
       e.preventDefault();
       e.stopPropagation();
+      // In Comment pin mode each click has dropped its pin: nothing is edited (#4547).
+      if (bridge.comment) return;
       // The shop section's way to its store is a button, with no text to edit: each of its clicks has answered.
       if (e.target.closest && e.target.closest('[data-so-shopify-settings]')) return;
       bridge.pendingHit = { id: String(++hitCount), target: new WeakRef(e.target), at: textAt(e.clientX, e.clientY) };
@@ -141,6 +152,8 @@ export function installEditMode() {
       // paste) opens for the word under the pointer, and the selection stays where it is.
       if (bridge.editing && bridge.editing.el.contains(e.target)) return;
       e.preventDefault();
+      // Comment pin mode has no menu for the page's elements (#4547).
+      if (bridge.comment) return;
       send('contextmenu', { chain: chainFrom(e.target, true), x: e.clientX, y: e.clientY });
     },
     true
@@ -215,6 +228,13 @@ export function installEditMode() {
       (e) => {
         // The link field takes focus from a press. A press on the toolbar keeps it in the text, where its command acts.
         if (bridge.linkEditor && e.target === bridge.linkEditor.host) return;
+        // In Comment pin mode (#4547) a press is the start of a pin's click: the page's own code never hears it. A touch
+        // goes on to the click it makes (and may scroll the page).
+        if (bridge.comment && bridge.mode === 'edit' && !ownUi(e.target)) {
+          if (t !== 'touchstart') e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         // A tap on a shop section's way to its store is let through to the click it makes (#4224): a cancelled touch
         // makes none.
         if (t === 'touchstart' && e.target.closest && e.target.closest('[data-so-shopify-settings]')) return;

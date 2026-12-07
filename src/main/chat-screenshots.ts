@@ -185,16 +185,17 @@ export async function screenshotDataUrl(local: (...parts: string[]) => string, r
 export const UNNAMED_SCREENSHOT_MS = 60 * 60 * 1000;
 
 /**
- * Remove the screenshots in the project's private chat folder that no stored conversation and no unsent draft names
- * (`drafts`, the workspace state's), once they are older than UNNAMED_SCREENSHOT_MS: one removed from its message
- * before it was sent, or whose conversation was deleted. Nothing is removed unless every name could be read: `drafts`
- * null (the workspace state could not be read), a chat folder that can't be listed, or a conversation that can't be
- * read keeps every screenshot. The removals run under `own`, while this app still owns the project.
+ * Remove the screenshots in the project's private chat folder that no stored conversation, no unsent draft (`drafts`,
+ * the workspace state's) and no unsent comment pin (`pinned`, the IDs the workspace state's pins name, #4547) names,
+ * once they are older than UNNAMED_SCREENSHOT_MS: one removed from its message or pin before it was sent, or whose
+ * conversation was deleted. Nothing is removed unless every name could be read: `drafts` null (the workspace state
+ * could not be read), a chat folder that can't be listed, or a conversation that can't be read keeps every screenshot.
+ * The removals run under `own`, while this app still owns the project.
  */
 export async function pruneChatScreenshots(
   local: (...parts: string[]) => string,
   drafts: Record<string, unknown> | null,
-  { now = Date.now(), own = anyway }: { now?: number; own?: WhileOwner } = {}
+  { now = Date.now(), own = anyway, pinned = [] }: { now?: number; own?: WhileOwner; pinned?: readonly string[] } = {}
 ): Promise<number> {
   if (!drafts || typeof drafts !== 'object' || Array.isArray(drafts)) return 0;
   const chat = local('sessions', 'chat');
@@ -208,6 +209,7 @@ export async function pruneChatScreenshots(
     if (Array.isArray(list)) for (const s of list) if (typeof s?.id === 'string') named.add(s.id);
   };
   for (const list of Object.values(drafts)) name(list);
+  for (const id of pinned) named.add(id);
   const stored = await fs.readdir(chat).catch(() => null);
   if (!stored) return 0;
   for (const f of stored) {

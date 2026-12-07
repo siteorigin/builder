@@ -238,24 +238,43 @@ export function pointedAt(target) {
 /**
  * The editor's elements at `target`, innermost first. Only attributes and tag names are read: anything that makes
  * the browser lay the page out (an element's text, its box) would do so on every move of the pointer. With `parts`,
- * the parts a code component's author marked are named too, each just inside the placement it belongs to.
+ * the parts a code component's author marked are named too, each just inside the placement it belongs to. `els`, when
+ * given, gets the element each descriptor names, in the same order.
  */
-export function chainFrom(target, parts = false) {
+export function chainFrom(target, parts = false, els = null) {
   const chain = [];
   for (
     let el = parts ? (target instanceof Element ? target : target?.parentElement) : innermost(target);
     el && el !== document.documentElement;
     el = el.parentElement
   ) {
-    if (el.hasAttribute('data-so-node'))
+    if (el.hasAttribute('data-so-node')) {
       chain.push({ ...descOf(el), tag: el.tagName.toLowerCase(), code: el.hasAttribute('data-so-code') });
-    else if (parts) {
+      if (els) els.push(el);
+    } else if (parts) {
       // An empty slot's placeholder names that slot of its placement, innermost.
       const desc = slotDescOf(el) || partDesc(el);
-      if (desc) chain.push({ ...desc, tag: el.tagName.toLowerCase() });
+      if (desc) {
+        chain.push({ ...desc, tag: el.tagName.toLowerCase() });
+        if (els) els.push(el);
+      }
     }
   }
   return chain;
+}
+
+/**
+ * What a comment pin dropped at `target` lands on (#4547): the editor's elements there, innermost first, with each one's
+ * box, for the editor to choose the element and place the pin in it. Read on a click or a drop, never on a move.
+ */
+export function pinChain(target) {
+  const els = [];
+  const chain = chainFrom(target, true, els);
+  // Which of the elements its descriptor finds each one is, in the page's order: a part a code component shows several
+  // times, with nothing in the model to tell the copies apart (a header's links), is told apart by it. Counted as the
+  // editor looks for it again (descOf): a code part among every copy of its placement, whatever list item it is in.
+  const counted = (d) => (d.part !== undefined ? { ...d, items: '' } : d);
+  return { chain, rects: els.map(rectOf), nths: els.map((el, i) => Math.max(0, findAll(counted(chain[i])).indexOf(el))) };
 }
 let plainSheet = null;
 /**

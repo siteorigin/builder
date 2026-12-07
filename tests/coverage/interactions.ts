@@ -4931,6 +4931,30 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'assistant.comment-pins',
+    area: 'assistant',
+    intent: 'Pin comments on the elements of the page I mean, then send them to the assistant together',
+    start: 'a page on the canvas and the AI column open',
+    routes: ['item:CommentPins:<data>', 'item:CommentPins:Delete pin *: *', 'item:CommentPins:Pin *: *'],
+    outcome:
+      'The toolbar button turns Comment pin mode on; a click drops a numbered pin on the element, takes its crop and opens its editor; a pin can be moved, kept with the project, and deleted when its element has gone; Send hands every pin to the assistant as one message with each crop beside the pin’s facts (#4547)',
+    scenario: 'Business starter · fake model adapter',
+    proof: [
+      { test: 'tests/e2e/comment-pins.mjs', kind: 'e2e', step: 'the toolbar button turns the mode on, with its bar at the canvas’s foot' },
+      {
+        test: 'tests/e2e/comment-pins.mjs',
+        kind: 'e2e',
+        step: 'a click on the hero heading drops pin 1 there, takes its crop and opens its editor'
+      },
+      { test: 'tests/e2e/comment-pins.mjs', kind: 'e2e', step: 'the pins are kept with the project and come back after a restart' },
+      {
+        test: 'tests/e2e/comment-pins.mjs',
+        kind: 'e2e',
+        step: 'Send hands the pins to the AI as one message, with the crop beside the pin’s facts'
+      }
+    ]
+  },
+  {
     id: 'assistant.text-files',
     area: 'assistant',
     intent: 'Give the assistant my own copy from a Markdown, text, CSV, TSV or JSON file to build pages from',

@@ -1,5 +1,7 @@
 import './Canvas.css';
 import { registerCanvasSurface } from '../lib/canvas-capture';
+import { commentModeOn, trackedPins } from '../lib/comment-pins';
+import { CommentPinBar, CommentPinLayer } from '../components/CommentPins';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { canvasFoot } from '../lib/canvas-foot';
 import { createPortal } from 'react-dom';
@@ -20,7 +22,7 @@ import {
 } from 'lucide-react';
 import { findParent } from '@engine/tree';
 import { newId } from '@shared/ids';
-import { presetForWidth } from '@shared/styles';
+import { presetForWidth, scopeForWidth } from '@shared/styles';
 import { commitOps } from '../store';
 import { MOVE_SHOW_MS, moveLists, moveShow, saveShown, type NodeMove } from '../lib/move-preview';
 import { REPLAY_ENTRANCE_EVENT, type ReplayEntranceDetail } from '../lib/entrance-replay';
@@ -64,7 +66,7 @@ import { layerLists } from '../lib/layer-rows';
 import { selectionToolbarStop } from '../lib/selection-focus';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
 import { newSessionId, postToFrame, type BridgeMessage, type FrameView } from '@shared/bridge';
-import { descOrNull, selectedTextsOf, measuredRects, pointedAt, spaceSizes } from '../lib/payload';
+import { descOrNull, selectedTextsOf, measuredRects, pinChainOf, pointedAt, spaceSizes } from '../lib/payload';
 import { dropLineBox, edgeSpeed, type EdgeView } from '../lib/edge-scroll';
 import { createPageGate, failedWithRevision, PAGE_CATCH_UP_MS, type PageGate, type SeenFailure } from '../lib/page-gate';
 import { insertOps, insertRole, whereText, type InsertAt, type Where } from '@shared/insert-at';
@@ -655,6 +657,9 @@ export function Canvas() {
   const peerMarks = useCanvasMarks();
   // What the page is asked to measure, so the page is asked again whenever any of it changes.
   const peerMarksKey = JSON.stringify(peerMarks.marks.map((m) => [m.key, m.ref, m.point]));
+  /** The comment pins the page is asked to track (#4547): asked again whenever the mode, the pins or the width change. */
+  const pinsTracked = useStore((s) => (commentModeOn(s) ? s.commentPins : null));
+  const pinsWhere = useStore((s) => (commentModeOn(s) ? `${s.pageId}|${scopeForWidth(s.viewport)}` : ''));
   /** The part whose picture is framed while its placement is selected (the store's `framedPart`), measured with them. */
   const framed = useStore((s) => (s.framedPart ? framedKey(s.framedPart) : null));
   /** The part of the selection its Style edits, when the page is to mark it (see shownStylePart). */
@@ -1092,6 +1097,28 @@ export function Canvas() {
               resolve(Array.isArray(at) && typeof at[0] === 'number' && typeof at[1] === 'number' ? { x: at[0], y: at[1] } : null);
             });
             postNow.current('pointAt', { requestId, x: 0, y: 0 });
+          }),
+        // What a comment pin let go at a point lands on (#4547): the page's elements there, with their boxes.
+        pointPin: (x, y) =>
+          new Promise((resolve) => {
+            const requestId = Math.random().toString(36).slice(2);
+            const timer = setTimeout(() => {
+              measureWaiters.current.delete(requestId);
+              resolve(null);
+            }, 1000);
+            measureWaiters.current.set(requestId, (raw) => {
+              measureWaiters.current.delete(requestId);
+              clearTimeout(timer);
+              const r = raw as { pin?: unknown; scroll?: unknown } | null;
+              const pin = r ? pinChainOf(r.pin) : null;
+              const at = r?.scroll;
+              resolve(
+                pin && Array.isArray(at) && typeof at[0] === 'number' && typeof at[1] === 'number'
+                  ? { ...pin, scroll: { x: at[0], y: at[1] } }
+                  : null
+              );
+            });
+            postNow.current('pointAt', { requestId, x, y, pin: true });
           })
       }),
     []
@@ -2035,10 +2062,14 @@ export function Canvas() {
       marks: [
         ...(s.framedPart ? [{ key: framedKey(s.framedPart), desc: descFor(s.framedPart), point: null }] : []),
         ...trackedMarks(st, marksNow(s).marks),
-        ...trackedCursors(st, cursorsNow(s))
+        ...trackedCursors(st, cursorsNow(s)),
+        // The comment pins shown (#4547), each on its element: after the others', whose room on the page they never take.
+        ...(commentModeOn(s) ? trackedPins(s) : [])
       ],
       // Whether the page reports the pointer, for the others in a live session to see (#4645).
       cursor: sharesCursor(s),
+      // Comment pin mode (#4547): a click drops a pin instead of selecting.
+      comment: commentModeOn(s),
       ...(perfOn ? { timed: true } : {})
     });
   }
@@ -2103,7 +2134,7 @@ export function Canvas() {
   // arrival cue waits for that, and the page sends no report that would only repeat the last).
   useEffect(() => {
     if (ready) syncTrack();
-  }, [ready, selection, snapshot?.revision, stylesOpen, mode, peerMarksKey, framed, stylePartShown]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready, selection, snapshot?.revision, stylesOpen, mode, peerMarksKey, framed, stylePartShown, pinsTracked, pinsWhere]); // eslint-disable-line react-hooks/exhaustive-deps
   // The hover changes many times a second, and the canvas is not drawn again for it (#3885): CanvasChrome draws it, and
   // what else follows it follows it here, once the update that changed it is done.
   const readyNow = useRef(ready);
@@ -5173,6 +5204,7 @@ export function Canvas() {
       {/* The canvas's foot: one column of bars, bottom-up from its floor (Canvas.css). In tab order the Previewing bar
           comes first, then a page problem (recovery close at hand), Form practice and the AI's notice. */}
       <div ref={footRef} className="canvas-foot" dir={editorDir}>
+        <CommentPinBar />
         {mode === 'preview' && (
           <div className="preview-pill" role="group" aria-label="Preview">
             <Tooltip
@@ -5495,6 +5527,8 @@ export function Canvas() {
             }}
           >
             <CanvasChrome render={chrome} session={session} onGhost={ghostChanged} onCommit={chromeCommitted} />
+            {/* The comment pins on the page (#4547), over the editor's marks. */}
+            {!staleFrame && marksOnFrame() && <CommentPinLayer z={z} width={frameW} height={frameH * z} />}
             {/* A guest pointed at another page: who, where, and a way there (#768). */}
             <SpotlightPrompts away={peerMarks.away} />
             <span className="sr-only" role="status">

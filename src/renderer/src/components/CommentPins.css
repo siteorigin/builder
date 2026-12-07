@@ -1,0 +1,274 @@
+/* Comment pin mode (#4547): the numbered markers over the page, the editor beside the open one, and the bar at the
+   canvas's foot. A marker is the accent's solid fill with its number, a round badge whose point sits on the place the
+   pin was dropped; one left out of Send is drawn hollow. None of it is ever in a canvas screenshot or a pin's crop:
+   RegionCapture.css hides the frame's overlays and the foot while one is taken, and the editor goes with them here. */
+@layer components {
+  /* The Comment pins button beside Edit and Preview, drawn as Notes & tasks is (NotesPopover.css): the page's pin count
+     beside its glyph while the bar has room, a dot in its corner when it has not. */
+  .toolbar .comment-pins-btn {
+    position: relative;
+  }
+  .toolbar .comment-pins-btn.counted {
+    display: inline-flex;
+    align-items: center;
+    width: auto;
+    min-width: 28px;
+    gap: 4px;
+    padding-block: 0;
+    padding-inline: 6px 8px;
+  }
+  .comment-pins-btn .comment-pins-total {
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-2);
+  }
+  .comment-pins-btn:is(:hover, [aria-pressed='true']) .comment-pins-total {
+    color: var(--text);
+  }
+  .comment-pins-btn .comment-pins-dot {
+    position: absolute;
+    top: 4px;
+    inset-inline-end: 4px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--text-2);
+    box-shadow: 0 0 0 1.5px var(--panel);
+  }
+
+  .comment-pin-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .comment-pin {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    min-width: 24px;
+    height: 24px;
+    margin: -24px 0 0 -2px;
+    padding: 0 6px;
+    border: 2px solid var(--on-accent);
+    border-radius: 12px 12px 12px 2px;
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    box-shadow:
+      0 0 0 1px var(--accent-fill),
+      0 4px 10px rgb(0 0 0 / 0.25);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    cursor: grab;
+    pointer-events: auto;
+    touch-action: none;
+    user-select: none;
+  }
+  .comment-pin:hover,
+  .comment-pin.open {
+    background: var(--accent-fill-hover);
+    box-shadow:
+      0 0 0 3px var(--accent-soft),
+      0 0 0 1px var(--accent-fill),
+      0 4px 10px rgb(0 0 0 / 0.25);
+  }
+  .comment-pin.excluded {
+    background: var(--raised);
+    color: var(--accent-text);
+    border-color: var(--accent);
+    box-shadow: 0 4px 10px rgb(0 0 0 / 0.2);
+  }
+  .comment-pin.dragging {
+    cursor: grabbing;
+    opacity: 0.85;
+  }
+  /* A marker pressed (CommentPins.tsx, Marker): the page's frame lets the pointer through until it is let go. */
+  html.pin-dragging .frame-box iframe {
+    pointer-events: none;
+  }
+  html.pin-dragging,
+  html.pin-dragging * {
+    cursor: grabbing !important;
+  }
+  .comment-pin.cropping {
+    animation: comment-pin-busy 1s ease-in-out infinite alternate;
+  }
+  @keyframes comment-pin-busy {
+    to {
+      opacity: 0.55;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .comment-pin.cropping {
+      animation: none;
+    }
+  }
+  .comment-pin:focus-visible {
+    outline: 2px solid var(--focus, var(--accent));
+    outline-offset: 2px;
+  }
+  @media (forced-colors: active) {
+    .comment-pin {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+      border-color: HighlightText;
+    }
+    .comment-pin.excluded {
+      background: Canvas;
+      color: CanvasText;
+      border-color: CanvasText;
+    }
+  }
+
+  /* The editor: a small card beside the marker, on the window over everything on the canvas, under menus it opens. */
+  .comment-pin-editor {
+    position: fixed;
+    z-index: var(--z-under-dialog);
+    width: 320px;
+    max-width: calc(100vw - 16px);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 0 10px;
+    border: 1px solid var(--border-strong, var(--border));
+    border-radius: var(--r-md);
+    background: var(--raised);
+    color: var(--text);
+    box-shadow: var(--shadow-lg);
+    font-size: 13px;
+  }
+  /* Out of a crop or screenshot, but still focused: hidden by its visibility it would lose the keyboard (or never take
+     it, opened while the pin's crop is taken). Nor is it what the capture finds over the page beside it. */
+  html.region-capturing .comment-pin-editor {
+    opacity: 0 !important;
+    transition: none !important;
+    pointer-events: none !important;
+  }
+  .comment-pin-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+    min-width: 0;
+  }
+  .comment-pin-number {
+    flex: none;
+    display: grid;
+    place-items: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 10px;
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .comment-pin-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+  .comment-pin-where {
+    flex: none;
+    color: var(--text-3);
+    font-size: 12px;
+  }
+  /* The comment, laid out as the composer's box is, so the composer's mention chips (Chat.css, .composer-marks) line
+     up under its words. */
+  .comment-pin-field {
+    position: relative;
+    margin: 0 10px;
+    border: 1px solid var(--border-strong, var(--border));
+    border-radius: var(--r-sm);
+    background: var(--field, var(--raised));
+  }
+  .comment-pin-field:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+  .comment-pin-field textarea {
+    position: relative;
+    display: block;
+    width: 100%;
+    min-height: 64px;
+    max-height: 180px;
+    overflow-y: auto;
+    padding: 4px 12px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    resize: none;
+    outline: none;
+    font: inherit;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  /* The menu of mentions opens under the box: over it would cover the pin's name. */
+  .comment-pin-field .mention-menu {
+    top: calc(100% + 6px);
+    bottom: auto;
+    z-index: var(--z-popover);
+  }
+  .comment-pin-editor .image-chips {
+    padding: 0 10px;
+  }
+  .comment-pin-crop {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+  }
+  .comment-pin-crop .image-chips {
+    padding: 0;
+  }
+  .comment-pin-note {
+    color: var(--text-3);
+    font-size: 12px;
+  }
+  .comment-pin-crop .btn svg {
+    width: 14px;
+    height: 14px;
+  }
+  .comment-pin-foot {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 10px 0;
+  }
+  .comment-pin-include {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-2);
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  /* The bar at the canvas's foot (Canvas.css, .preview-pill). */
+  .canvas-foot > .comment-pin-bar {
+    order: 0;
+  }
+  .comment-pin-bar .comment-pin-count {
+    font-variant-numeric: tabular-nums;
+  }
+  .comment-pin-bar button[aria-disabled='true'] {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .comment-pin-bar .pill-icon {
+    width: 26px;
+    padding: 0;
+    justify-content: center;
+  }
+}

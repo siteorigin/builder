@@ -42,8 +42,13 @@ export interface ScreenshotCaptureRequest {
   region: ScreenshotRect;
 }
 
-/** The most screenshots one message carries, beside its images and documents from Assets. */
+/** The most screenshots one message written in the composer carries, beside its images and documents from Assets. */
 export const MAX_CHAT_SCREENSHOTS = 4;
+/**
+ * The most a sent message can carry: a Send of comment pins (#4547, shared/comment-pins) brings one crop for each of up
+ * to eight pins. What reads a stored message back reads this many.
+ */
+export const MAX_MESSAGE_SCREENSHOTS = 8;
 /** The longest side a screenshot is kept at, in pixels: room for small text, inside every provider's limit. */
 export const SCREENSHOT_MAX_EDGE = 1600;
 /** The largest file a screenshot is kept as: past it, a PNG is sent as a JPEG instead. */
@@ -101,14 +106,17 @@ export function readScreenshot(raw: unknown): ChatScreenshot | null {
   };
 }
 
-/** A message's or draft's screenshots, each once, those that can't be read left out, at most MAX_CHAT_SCREENSHOTS. */
-export function readScreenshots(raw: unknown): ChatScreenshot[] {
+/**
+ * A message's or draft's screenshots, each once, those that can't be read left out, at most `max`: a draft's
+ * MAX_CHAT_SCREENSHOTS, or MAX_MESSAGE_SCREENSHOTS for a sent message, which a Send of pins can fill.
+ */
+export function readScreenshots(raw: unknown, max = MAX_CHAT_SCREENSHOTS): ChatScreenshot[] {
   if (!Array.isArray(raw)) return [];
   const out: ChatScreenshot[] = [];
   for (const r of raw) {
     const s = readScreenshot(r);
     if (s && !out.some((o) => o.id === s.id)) out.push(s);
-    if (out.length >= MAX_CHAT_SCREENSHOTS) break;
+    if (out.length >= max) break;
   }
   return out;
 }

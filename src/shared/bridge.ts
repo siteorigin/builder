@@ -47,6 +47,7 @@ const VIEW_MESSAGES = new Set([
   'select',
   'dblclick',
   'contextmenu',
+  'commentPoint',
   'hover',
   'cursor',
   'key',
@@ -83,9 +84,9 @@ export function staleFor(m: BridgeMessage, view: FrameView | null): boolean {
   return !view || m.navigationId !== view.navigationId || m.revision < view.revision;
 }
 
-/** Reports of the person working in the page: a pick, a double-click, its menu. (Not its text's focus: a page that
+/** Reports of the person working in the page: a pick, a double-click, its menu, a comment pin dropped. (Not its text's focus: a page that
  *  loads says its text has none, under a pointer that may still be on the control.) */
-const PAGE_WORK = new Set(['select', 'dblclick', 'contextmenu']);
+const PAGE_WORK = new Set(['select', 'dblclick', 'contextmenu', 'commentPoint']);
 
 /**
  * Whether a report says the person is in the page now, so a tooltip left on the editor's chrome gives way (#3762): the

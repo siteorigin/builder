@@ -275,6 +275,39 @@ export function chainOf(v: unknown): BridgeDesc[] {
   }));
 }
 
+/**
+ * What a comment pin lands on (#4547), as the page reports a click in Comment pin mode (`commentPoint`) or a pin let go
+ * over it (`pointed`'s `pin`): the elements there, innermost first, each with its box (null where it shows none), and
+ * for a click, where it landed in the frame's view and how far the page was scrolled. Null when malformed.
+ */
+export function pinChainOf(v: unknown): { chain: BridgeDesc[]; rects: Array<FrameRect | null>; nths: number[] } | null {
+  if (!v || typeof v !== 'object') return null;
+  const p = v as Record<string, unknown>;
+  const chain = chainOf(p.chain);
+  if (!Array.isArray(p.rects) || p.rects.length !== chain.length || (!chain.length && Array.isArray(p.chain) && p.chain.length))
+    return null;
+  const rects = p.rects.map((r: unknown) => (isRect(r) ? { x: r.x, y: r.y, width: r.width, height: r.height } : null));
+  // Which copy of its descriptor's elements each one is: the first, unless the page says otherwise.
+  const nths = chain.map((_, i) => {
+    const n = Array.isArray(p.nths) ? (p.nths[i] as unknown) : 0;
+    return Number.isInteger(n) && (n as number) > 0 && (n as number) < 10000 ? (n as number) : 0;
+  });
+  return { chain, rects, nths };
+}
+export function commentPointOf(v: unknown): {
+  chain: BridgeDesc[];
+  rects: Array<FrameRect | null>;
+  nths: number[];
+  at: { x: number; y: number };
+  scroll: { x: number; y: number };
+} | null {
+  const pin = pinChainOf(v);
+  const p = v as Record<string, unknown> | null;
+  if (!pin || !p || !finite(p.x) || !finite(p.y)) return null;
+  const scroll = Array.isArray(p.scroll) && p.scroll.length === 2 && p.scroll.every(finite) ? { x: p.scroll[0], y: p.scroll[1] } : null;
+  return scroll ? { ...pin, at: { x: p.x, y: p.y }, scroll } : null;
+}
+
 /** What the page says is at a point while something is dragged over it (see the bridge's pointAt), or null. */
 export function pointedAt(v: unknown): {
   chain: BridgeDesc[];

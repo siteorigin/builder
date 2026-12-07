@@ -9,6 +9,7 @@
  * the page shows in, and how far the page is scrolled.
  */
 import { isRemoteOpening } from '@shared/remote-snapshot';
+import type { BridgeDesc } from '@shared/model';
 import {
   clipRect,
   MAX_CHAT_SCREENSHOTS,
@@ -31,6 +32,20 @@ export interface CanvasSurface {
   view(): DOMRect | null;
   /** How far the page in the frame is scrolled, as it reports it; null when it can't say in time. */
   scroll(): Promise<{ x: number; y: number } | null>;
+  /**
+   * What is at a point of the page (in its own pixels from the frame's view), as a comment pin let go there lands on it
+   * (#4547): the elements there, innermost first, with their boxes and which copy of their descriptor's elements each
+   * is, and how far the page is scrolled. Null when it can't say in time.
+   */
+  pointPin?(
+    x: number,
+    y: number
+  ): Promise<{
+    chain: BridgeDesc[];
+    rects: Array<ScreenshotRect | null>;
+    nths: number[];
+    scroll: { x: number; y: number };
+  } | null>;
 }
 
 let surface: CanvasSurface | null = null;
@@ -284,4 +299,120 @@ export async function captureRegion(drag: ScreenshotRect, hide: () => void, show
   // Taken, but still being kept: the selector goes now, and the screenshot joins the message once it is kept.
   toast(SLOW, 'info');
   return attach(asked, await taking, false);
+}
+
+/** The page's frame on the canvas while one shows and takes the pointer: what a pin's crop is measured against. */
+export const canvasFrame = (): HTMLIFrameElement | null => {
+  const frame = surface?.frame();
+  return frameLive(frame) ? frame : null;
+};
+
+/**
+ * Capture `rect` (a region of the window, in its CSS pixels) as it shows the page on the canvas, for a comment pin's
+ * crop (#4547, lib/comment-pins): the part of it over the page, taken without the editor's marks and the pins' own, as
+ * a region dragged out is. Nothing is taken when `still` turns false meanwhile (the pin moved or went, the project
+ * closed), or the canvas moved or something opened over it; `message` says why, when the author should hear it.
+ */
+export async function captureCanvasRect(
+  rect: ScreenshotRect | (() => ScreenshotRect | null),
+  still: () => boolean
+): Promise<{ ok: true; screenshot: ChatScreenshot } | { ok: false; message: string | null }> {
+  const opening = getState().snapshot?.workspaceKey;
+  const live = () => still() && getState().snapshot?.workspaceKey === opening;
+  if (!opening) return { ok: false, message: null };
+  const scroll = await surface?.scroll();
+  if (!live()) return { ok: false, message: null };
+  if (!scroll) return { ok: false, message: 'The page didn’t answer in time, so no crop was taken.' };
+  // Where it is now, with the frame as it is measured below: given as a function, read once the page has answered.
+  const want = typeof rect === 'function' ? rect() : rect;
+  const area = canvasArea();
+  const clip = area && want && clipRect(want, area);
+  const frame = surface?.frame();
+  if (!frameLive(frame) || !clip || !takesRegion(clip))
+    return { ok: false, message: 'The pin’s element doesn’t show on the canvas now, so no crop was taken.' };
+  const s = getState();
+  const f = frame.getBoundingClientRect();
+  const width = frame.offsetWidth || s.viewport;
+  const height = frame.offsetHeight || f.height;
+  const zoom = width ? f.width / width : 1;
+  const request: ScreenshotCaptureRequest = {
+    rect: clip,
+    page: shownPage(),
+    viewport: { width, height },
+    region: pageRegion(clip, { x: f.x, y: f.y }, zoom, scroll)
+  };
+  hideChrome();
+  try {
+    await nextFrame();
+    await nextFrame();
+    if (!live()) return { ok: false, message: null };
+    const now = getState();
+    // Something over the page is in the picture instead of it: a dialog or menu, or another view.
+    if (now.modal || openDialogs.length || openMenus.count || !showsPage(frame, clip.x + clip.width / 2, clip.y + clip.height / 2))
+      return { ok: false, message: 'Something opened over the page while the crop was being taken, so no crop was taken.' };
+    const g = surface?.frame()?.getBoundingClientRect() ?? null;
+    const areaNow = canvasArea();
+    if (
+      surface?.frame() !== frame ||
+      !frameLive(frame) ||
+      !sameRect(g, f) ||
+      (frame.offsetWidth || now.viewport) !== width ||
+      shownPage()?.id !== request.page?.id ||
+      !sameRect(areaNow && clipRect(want!, areaNow), clip) ||
+      // What it is of moved on the page meanwhile (the page scrolled under it).
+      (typeof rect === 'function' && !sameRect(rect(), want))
+    )
+      return { ok: false, message: 'The canvas changed while the crop was being taken, so no crop was taken. Take it again from the pin.' };
+    const r = await api.ai.captureScreenshot(request, opening).catch((e: unknown) => ({
+      ok: false as const,
+      message: e instanceof Error && e.message ? e.message : 'The crop couldn’t be taken.'
+    }));
+    return r.ok ? { ok: true, screenshot: r.screenshot } : { ok: false, message: r.message };
+  } finally {
+    showChrome();
+  }
+}
+
+/**
+ * Wait, a few frames at most, for the page's frame to hold still on the canvas (it moves as the canvas makes room for
+ * something, such as the comment pins' bar, #4547) while `ready` holds. True once it has.
+ */
+export async function frameSettled(ready: () => boolean = () => true, frames = 30): Promise<boolean> {
+  let last: ScreenshotRect | null = null;
+  // A window that paints seldom (or not at all, hidden) waits a second at most.
+  const until = performance.now() + 1000;
+  for (let i = 0, held = 0; i < frames && performance.now() < until; i++) {
+    await Promise.race([nextFrame(), new Promise<void>((resolve) => setTimeout(resolve, 100))]);
+    const f = surface?.frame();
+    const r = frameLive(f) ? f.getBoundingClientRect() : null;
+    held = r && last && sameRect(r, last) && ready() ? held + 1 : 0;
+    if (held >= 2) return true;
+    last = r;
+  }
+  return false;
+}
+
+/**
+ * What a comment pin let go at a point of the window would land on (#4547): the page's elements there with their boxes,
+ * where the point is in the page's own pixels, and how far it is scrolled. Null off the page shown on the canvas.
+ */
+export async function pointPin(
+  clientX: number,
+  clientY: number
+): Promise<{
+  chain: BridgeDesc[];
+  rects: Array<ScreenshotRect | null>;
+  nths: number[];
+  at: { x: number; y: number };
+  scroll: { x: number; y: number };
+} | null> {
+  const frame = canvasFrame();
+  const area = canvasArea();
+  if (!frame || !area || !clipRect({ x: clientX, y: clientY, width: 1, height: 1 }, area) || !showsPage(frame, clientX, clientY))
+    return null;
+  const f = frame.getBoundingClientRect();
+  const zoom = frame.offsetWidth ? f.width / frame.offsetWidth : 1;
+  const at = { x: (clientX - f.x) / zoom, y: (clientY - f.y) / zoom };
+  const hit = await surface?.pointPin?.(at.x, at.y);
+  return hit ? { ...hit, at } : null;
 }
