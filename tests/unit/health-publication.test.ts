@@ -263,6 +263,68 @@ describe('images the published website shows as empty placeholder boxes', () => 
   });
 });
 
+describe('where an image with no picture is chosen from (#4112)', () => {
+  const unfilled = (s: ProjectState, nodeId: string) => of(s, 'IMAGE_UNFILLED').filter((d) => d.nodeId === nodeId);
+
+  it('is the section’s image field, its picker focused', () => {
+    const empty = createStarterState('business', 'Riverside Studio', false);
+    const home: OwnerRef = { kind: 'page', id: empty.site.homePageId };
+    const hero = of(empty, 'IMAGE_UNFILLED').find((d) => d.message.includes('Split hero'))!;
+    expect(destinationForDiagnostic(empty, hero)).toEqual({ kind: 'prop', owner: home, nodeId: hero.nodeId, prop: 'image' });
+  });
+
+  it('is a design section’s image field', () => {
+    const s = createStarterState('blank', 'Studio', true);
+    const home: OwnerRef = { kind: 'page', id: s.site.homePageId };
+    const t = run(s, { type: 'node.insert', newNodeId: 'n_hero', owner: home, parentId: null, definitionId: projectDesign(s, SPLIT_HERO).id });
+    const [hero] = unfilled(t, 'n_hero');
+    expect(destinationForDiagnostic(t, hero)).toEqual({ kind: 'prop', owner: home, nodeId: 'n_hero', prop: 'image' });
+  });
+
+  it('is each gallery item’s own image field', () => {
+    const s = createStarterState('blank', 'Studio', true);
+    const home: OwnerRef = { kind: 'page', id: s.site.homePageId };
+    const rows = ['it_dock', 'it_pier'].map((id, i) => ({ id, image: { assetId: null, alt: '' }, caption: `Photo ${i + 1}` }));
+    const t = run(
+      s,
+      { type: 'node.insert', newNodeId: 'n_gallery', owner: home, parentId: null, componentId: 'media.gallery' },
+      { type: 'instance.setProp', owner: home, nodeId: 'n_gallery', prop: 'images', value: rows }
+    );
+    expect(unfilled(t, 'n_gallery').map((d) => destinationForDiagnostic(t, d))).toEqual(
+      rows.map((r) => ({ kind: 'prop', owner: home, nodeId: 'n_gallery', prop: 'images', itemId: r.id, field: 'image' }))
+    );
+  });
+
+  it('is each item’s field of a design that repeats a list', () => {
+    const SHOWN: DesignSpec = {
+      ...TEAM,
+      componentId: 'project.team-shown',
+      name: 'Team shown',
+      build: (b) =>
+        b.el('root', 'section', { name: 'Section' }, [
+          b.repeat('members', 'people', [b.el('member', 'div', { name: 'Person' }, [b.image('portrait', item('portrait'), { name: 'Portrait' })])])
+        ])
+    };
+    const s = createStarterState('blank', 'Studio', true);
+    const home: OwnerRef = { kind: 'page', id: s.site.homePageId };
+    const t = run(s, { type: 'node.insert', newNodeId: 'n_team', owner: home, parentId: null, definitionId: projectDesign(s, SHOWN).id });
+    const people = (t.pages[home.id].nodes.n_team as InstanceNode).props.people as Array<{ id: string }>;
+    expect(unfilled(t, 'n_team').map((d) => destinationForDiagnostic(t, d))).toEqual(
+      people.map((p) => ({ kind: 'prop', owner: home, nodeId: 'n_team', prop: 'people', itemId: p.id, field: 'portrait' }))
+    );
+  });
+
+  it('is the element itself for a plain Image element, which has no field to fill', () => {
+    const s = createStarterState('blank', 'Studio', true);
+    const home: OwnerRef = { kind: 'page', id: s.site.homePageId };
+    const t = run(s, { type: 'node.insert', newNodeId: 'n_photo', owner: home, parentId: null, primitive: 'image' });
+    const [photo] = unfilled(t, 'n_photo');
+    expect(photo).toBeDefined();
+    expect(photo.at).toBeUndefined();
+    expect(destinationForDiagnostic(t, photo)).toBeNull();
+  });
+});
+
 describe('the starter’s sample contact details in Project health', () => {
   /** A business site whose publisher, in Site settings, is still given the sample details. */
   const withIdentity = () =>

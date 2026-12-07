@@ -32,8 +32,8 @@ export interface Diagnostic {
    */
   prop?: string;
   /**
-   * The content field that holds what it is about (an image with no description, a button with no link, a link to a
-   * draft), so Project health opens that field. Where to fix it, not what the problem is: no part of telling it apart.
+   * The content field that holds what it is about (an image with no description or no picture, a button with no link, a
+   * link to a draft), so Project health opens that field. Where to fix it, not what the problem is: no part of telling it apart.
    */
   at?: ContentField;
 }
