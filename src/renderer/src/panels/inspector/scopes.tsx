@@ -147,6 +147,11 @@ function ShellLanguageAction({
   );
 }
 
+/** The pages a shared part reaches, as the Inspector's note says them: "the 1 page that uses it", "all 4 pages that use it". */
+export function sharedPagesPhrase(n: number): string {
+  return n === 1 ? 'the 1 page that uses it' : `all ${n} pages that use it`;
+}
+
 /**
  * Who a change affects. `reach`: where else a placed project component's shared design shows (see sharedReach), said
  * first, so a placement on one page never reads as page-only (#2147).
@@ -184,7 +189,7 @@ export function OwnerScope({
           'No page shows it.'
         ) : (
           <>
-            Changes show on {n === 1 ? 'the 1 page' : `all ${n} pages`} that use it:{' '}
+            Changes show on {sharedPagesPhrase(n)}:{' '}
             <Tooltip label={names.all} silent={names.all === names.text}>
               <span className="insp-scope-pages">
                 {/* Each name is isolated, so an RTL page title keeps the commas and "and" between names in place. */}
