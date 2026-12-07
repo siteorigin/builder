@@ -291,6 +291,47 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
     expect((await offset('position:relative'))?.top).toMatchObject({ px: 40 });
   });
 
+  it('says nothing rather than name a winner from part of the margins that meet (#4513 review)', async () => {
+    // A positioned badge, or a cleared box, further along: the 80px margin above still wins, but the walk cannot tell.
+    expect(
+      await read(`<div style="height:20px;margin-bottom:80px">A</div><div style="position:absolute;top:0;left:0;width:4px;height:4px"></div>
+        <section style="margin-top:40px"><div id="sel" style="height:20px;margin-top:12px">x</div></section>`)
+    ).toBeNull();
+    expect(
+      await read(`<div style="height:20px;margin-bottom:80px;clear:both">A</div>
+        <section style="margin-top:40px"><div id="sel" style="height:20px;margin-top:12px">x</div></section>`)
+    ).toBeNull();
+  });
+
+  it('says nothing where a zoom, an anchor, a ::marker or a closed shadow tree changes what the boxes do', async () => {
+    // A zoom of their own scales margins the walk compares unscaled: the selected 20px margin is the larger one here.
+    expect(
+      await read(
+        `<main style="display:flow-root"><div style="zoom:.5;height:20px;margin-bottom:40px">A</div><div id="sel" style="zoom:2;height:20px;margin-top:20px">B</div></main>`
+      )
+    ).toBeNull();
+    // An empty box something else is placed by moves with the margins.
+    expect(
+      await read(`<main style="display:flow-root;position:relative">
+        <div id="sel" style="height:20px;margin-bottom:12px">A</div><div style="anchor-name:--pin"></div>
+        <div style="height:20px;margin-top:40px">B</div>
+        <div style="position:absolute;top:anchor(--pin top);left:0;width:4px;height:4px"></div></main>`)
+    ).toBeNull();
+    // A list item's own ::marker makes a line, with no list style.
+    expect(
+      await read(`<style>li::marker{content:"x"}</style><div style="height:20px"></div>
+        <ul style="margin:0;padding:0"><li style="list-style:none inside;font:16px/20px sans-serif;margin-top:48px">
+          <div id="sel" style="height:20px;margin-top:12px"><div style="height:10px;margin-top:-32px"></div></div></li></ul>`)
+    ).toBeNull();
+    // Boxes slotted into a closed shadow tree's scaled flex column, measured as if they collapsed.
+    expect(
+      await read(`<div id="host">
+        <div style="height:20px;margin-bottom:39px">A</div>
+        <div id="sel" style="height:20px;margin-top:13px">B</div></div>
+        <script>document.getElementById('host').attachShadow({ mode: 'closed' }).innerHTML = '<div style="display:flex;flex-direction:column;transform:scaleY(.75);transform-origin:0 0"><slot style="display:contents"></slot></div>';</script>`)
+    ).toBeNull();
+  });
+
   it('says nothing past its budget rather than name a nearer winner', async () => {
     const comments = '<!-- x -->'.repeat(201);
     expect(
@@ -302,7 +343,7 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
 
   it('reads a form among the boxes whose controls shadow its methods', async () => {
     const r = await read(
-      `<form style="margin-bottom:40px" data-so-ctx="page:home" data-so-node="f"><input name="contains"><input name="hasAttribute"><input name="getAttribute"></form><div id="sel" style="margin-top:12px">B</div>`
+      `<form style="margin-bottom:40px" data-so-ctx="page:home" data-so-node="f"><input name="contains"><input name="hasAttribute"><input name="getAttribute"><input name="namespaceURI"><input name="localName"></form><div id="sel" style="margin-top:12px">B</div>`
     );
     expect(r?.top).toEqual({ px: 40, side: 'bottom', relation: 'previous', ctx: 'page:home', node: 'f', items: '' });
   });

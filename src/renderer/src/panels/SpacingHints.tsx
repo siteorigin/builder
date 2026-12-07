@@ -32,6 +32,17 @@ const TAG_ROOM = 8;
 const TAG_GAP = 4;
 
 /**
+ * Where a collapsed margin's tag is centred, across its line at `y`: past it on the margin's side (`dir` -1 above, 1
+ * below), clear of the line by a gap, or on the other side where what the canvas shows has no room for it there.
+ */
+function beside(y: number, dir: -1 | 1, clip: Clip): number {
+  const off = TAG_H / 2 + TAG_GAP + 1;
+  const fits = (c: number) => c - TAG_H / 2 >= clip.top + TAG_ROOM / 2 && c + TAG_H / 2 <= clip.bottom - TAG_ROOM / 2;
+  const want = y + dir * off;
+  return fits(want) ? want : y - dir * off;
+}
+
+/**
  * The name the canvas gives the box whose margin wins, when the page names it and it is still in the project: as the
  * selection chip would name it (a placed section by its placement, not the element its design draws it with), and in
  * Component Studio as one of the edited component's own nodes.
@@ -114,13 +125,14 @@ export function SpacingHints({
         // A long tag is cut short to what the canvas shows, rather than running off it.
         const room = Math.max(0, clip.right - clip.left - TAG_ROOM);
         const width = Math.min(text.length * TAG_CHAR + TAG_PAD, room);
-        // A collapsed margin's tag sits beside its line, in the margin's own space, so it never covers the line.
-        const at = collapse ? { ...band, top: band.top + (s.side === 'top' ? -1 : 1) * (TAG_H / 2 + TAG_GAP) } : band;
+        // A collapsed margin's tag sits beside its line, never over it: in the margin's own space, or on the box's side
+        // of the line where the canvas has no room past it.
+        const at = collapse ? { ...band, top: beside(band.top, s.side === 'top' ? -1 : 1, clip) } : band;
         const tag = tagAt(at, clip, { width, height: TAG_H });
         return (
           <div key={`${s.box}-${s.side}`} data-side={`${s.box}-${s.side}`} data-collapsed={collapse ? '' : undefined}>
             <div className={`ov-space-band hint ${s.box}${edge ? ' edge' : ''}${collapse ? ' collapsed' : ''}`} style={edge ?? band} />
-            <div className="ov-space-tag" style={{ ...tag, maxWidth: room }}>
+            <div className="ov-space-tag" style={{ ...tag, maxWidth: Math.max(0, Math.min(room, clip.right - TAG_ROOM / 2 - tag.left)) }}>
               {text}
             </div>
           </div>

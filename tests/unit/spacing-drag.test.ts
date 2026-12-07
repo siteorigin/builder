@@ -579,6 +579,7 @@ describe('the frame\u2019s spacing report', () => {
     expect(at({ bottom: { ...named, side: 'left' } })).not.toHaveProperty('collapse');
     expect(at({ bottom: { ...named, px: Infinity } })).not.toHaveProperty('collapse');
     expect(at({ bottom: { ...named, px: 100000 } })).not.toHaveProperty('collapse');
+    expect(at({ bottom: { ...named, px: 100001 } })).not.toHaveProperty('collapse');
     expect(at({ top: { ...named, px: 'x' }, bottom: named })?.collapse).toEqual({ bottom: expect.objectContaining({ px: 24 }) });
     // Nor is a margin of its own that is not positive ever marked.
     const flat = spacingOf({ padding: sides, border: sides, margin: { ...sides, top: 0 }, ...desc, collapse: { top: named } });

@@ -64,6 +64,11 @@ const getter = (proto, name) => Object.getOwnPropertyDescriptor(proto, name)?.ge
 const SHADOW_ROOT = getter(Element.prototype, 'shadowRoot');
 const ASSIGNED_SLOT = getter(Element.prototype, 'assignedSlot');
 const OFFSET_HEIGHT = getter(HTMLElement.prototype, 'offsetHeight');
+const OFFSET_WIDTH = getter(HTMLElement.prototype, 'offsetWidth');
+const NAMESPACE = getter(Element.prototype, 'namespaceURI');
+const LOCAL_NAME = getter(Element.prototype, 'localName');
+/** Whether an element is HTML's, and its tag, read past any control a form names the same. */
+const isHtml = (el) => NAMESPACE.call(el) === HTML_NS;
 const contains = (a, b) => CONTAINS.call(a, b);
 const attr = (el, name) => GET_ATTRIBUTE.call(el, name);
 /** Whether a box is laid out somewhere other than where it sits in the page's tree: in or as a shadow root's slot. */
@@ -120,7 +125,7 @@ function layoutParent(r, el) {
 
 /** Whether a box's margins meet its children's, as far as what it is goes: no new block formatting context. */
 function sharesContext(r, el) {
-  if (el === document.documentElement || el.namespaceURI !== HTML_NS || OWN_LAYOUT.has(el.localName)) return false;
+  if (el === document.documentElement || !isHtml(el) || OWN_LAYOUT.has(LOCAL_NAME.call(el))) return false;
   const s = r.style(el);
   if (OWN_CONTEXT.has(s.display) || !FLOW_CONTAINER.has(s.display)) return false;
   if (s.float !== 'none' || /^(absolute|fixed)$/.test(s.position)) return false;
@@ -138,12 +143,14 @@ function sharesContext(r, el) {
  * a flex or grid item, a float, a box taken out of the flow, an inline box, or one set in vertical writing.
  */
 function inFlowBlock(r, el) {
-  if (!el || el.nodeType !== 1 || el === document.documentElement || el.namespaceURI !== HTML_NS) return false;
-  if (reslotted(el)) {
+  if (!el || el.nodeType !== 1 || el === document.documentElement || !isHtml(el)) return false;
+  const s = r.style(el);
+  // Laid out in a shadow tree's slot, scaled by a zoom of its own, or an anchor something else is placed by: what the
+  // walk reads of it may not be what the page does with it.
+  if (reslotted(el) || (s.zoom && s.zoom !== '1') || (s.anchorName && s.anchorName !== 'none')) {
     r.unknown = true;
     return false;
   }
-  const s = r.style(el);
   if (!BLOCK_LEVEL.has(s.display) || s.float !== 'none' || !/^(static|relative|sticky)$/.test(s.position)) return false;
   if (s.writingMode !== 'horizontal-tb') return false;
   const p = layoutParent(r, el);
@@ -180,9 +187,8 @@ function flowOf(r, box) {
       return false;
     }
     const ps = r.style(p);
-    // A list item's marker sits on a line of its own beside the first box.
-    if (p === box && /list-item/.test(ps.display) && (ps.listStyleType !== 'none' || ps.listStyleImage !== 'none'))
-      out.push({ kind: 'content', node: null });
+    // A list item's marker (from its list style, or a ::marker of its own) can sit on a line beside the first box.
+    if (p === box && /list-item/.test(ps.display)) out.push({ kind: 'content', node: null });
     generated(p, '::before');
     for (const n of CHILD_NODES.call(p)) {
       if (!r.spend()) return false;
@@ -251,6 +257,7 @@ function besideOf(r, el, dir) {
   }
   const next = flow[at + dir];
   if (!next) return { edge: p };
+  if (next.kind === 'aside') r.unknown = true;
   return next.kind === 'block' ? { sibling: next.node } : null;
 }
 
@@ -259,6 +266,7 @@ function endChild(r, el, dir) {
   const flow = flowOf(r, el);
   if (!flow || !flow.length) return null;
   const f = dir > 0 ? flow[0] : flow[flow.length - 1];
+  if (f.kind === 'aside') r.unknown = true;
   return f.kind === 'block' ? f.node : null;
 }
 
@@ -270,13 +278,18 @@ function meets(r, el, side) {
   const s = r.style(el);
   const out = [];
   const top = side === 'top';
-  // Clearance (a box cleared past a float) can stand between margins that would otherwise meet: the walk goes through
-  // no cleared box but the selected one, and from that one never above it.
-  const open = (e) => inFlowBlock(r, e) && r.style(e).clear === 'none';
+  // Clearance (a box cleared past a float) can stand between margins that would otherwise meet, and a float or a
+  // positioned box between them moves with them: the walk then says nothing, rather than name a winner from part of
+  // the margins that meet. The selected box's own clearance only keeps it from what is above it.
+  const open = (e) => {
+    const ok = inFlowBlock(r, e) && r.style(e).clear === 'none';
+    if (!ok) r.unknown = true;
+    return ok;
+  };
   if (top && s.clear !== 'none') return out;
   const by = besideOf(r, el, top ? -1 : 1);
   if (by?.sibling && open(by.sibling)) out.push([by.sibling, top ? 'bottom' : 'top']);
-  else if (by?.edge && open(by.edge) && sharesContext(r, by.edge)) {
+  else if (by?.edge && inFlowBlock(r, by.edge) && sharesContext(r, by.edge) && open(by.edge)) {
     const ps = r.style(by.edge);
     const meet = top
       ? !px(ps.borderTopWidth) && !px(ps.paddingTop)
@@ -303,7 +316,11 @@ function displaced(r, el) {
   const s = r.style(el);
   if (s.position === 'sticky') return true;
   if (s.position === 'relative' && ['top', 'right', 'bottom', 'left'].some((k) => s[k] !== 'auto' && px(s[k]) !== 0)) return true;
-  return [s.transform, s.translate, s.scale, s.rotate].some((v) => v && v !== 'none');
+  if ([s.transform, s.translate, s.scale, s.rotate].some((v) => v && v !== 'none')) return true;
+  // Drawn at another size than it is laid out: scaled by something the walk cannot see (a shadow tree's transform).
+  if (!(el instanceof HTMLElement)) return false;
+  const b = rect(el);
+  return Math.abs(b.height - OFFSET_HEIGHT.call(el)) > 1 || Math.abs(b.width - OFFSET_WIDTH.call(el)) > 1;
 }
 
 /**

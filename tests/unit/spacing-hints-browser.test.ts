@@ -258,6 +258,24 @@ describe.skipIf(!browserInstalled)('Style panel spacing rows mark their sides on
     expect((await bands()).map((b) => b.tag)).toEqual(['Collapses with the 24px top margin of the element below']);
   });
 
+  it('keeps a collapsed margin\u2019s tag off its line where the canvas has no room past it', async () => {
+    // The box's top edge is at 20px: no room above it for the tag, which goes below the line instead.
+    await open({ collapse: { top: { px: 40, side: 'bottom', relation: 'previous', desc: null } } });
+    await control('marginBlockStart').hover();
+    const [top] = await bands();
+    expect(top).toMatchObject({ side: 'margin-top', band: '100px 19px 400px 2px' });
+    expect(top.tagAt[1]).toBeGreaterThanOrEqual(21);
+    // The bottom edge at 170px, with the canvas ending at 180px: the tag goes above the line.
+    await page.context().close();
+    await open({
+      clip: { left: 0, top: 0, right: 600, bottom: 180 },
+      collapse: { bottom: { px: 24, side: 'top', relation: 'next', desc: null } }
+    });
+    await control('marginBlockEnd').hover();
+    const [bottom] = await bands();
+    expect(bottom.tagAt[1] + 20).toBeLessThanOrEqual(169);
+  });
+
   it('cuts a collapsed margin\u2019s long tag short to what the canvas shows', async () => {
     await open({
       clip: { left: 120, top: 0, right: 300, bottom: 400 },
