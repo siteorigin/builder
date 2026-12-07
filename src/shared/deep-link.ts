@@ -54,8 +54,8 @@ export type DeepLink =
 export type DeepLinkResult = { ok: true; link: DeepLink } | { ok: false; reason: string };
 
 export interface DeepLinkOptions {
-  /** Which system's paths `folder` is read as: Windows takes `C:\…`, every other `/…`. */
-  platform: NodeJS.Platform;
+  /** Which system's paths `folder` is read as (`process.platform`): Windows (`win32`) takes `C:\…`, every other `/…`. */
+  platform: string;
 }
 
 const PARAMS = new Set(['folder', 'repo', 'branch', 'path', 'page', 'v']);
@@ -139,7 +139,7 @@ export function parseDeepLink(raw: unknown, opts: DeepLinkOptions): DeepLinkResu
 }
 
 /** A folder on this computer, as an absolute path in this system's form, with one trailing separator taken off. */
-function checkFolder(folder: string, platform: NodeJS.Platform): string | DeepLinkResult {
+function checkFolder(folder: string, platform: string): string | DeepLinkResult {
   if (folder.length > MAX_FOLDER) return fail('The link’s folder is too long.');
   const windows = platform === 'win32';
   let root: string;

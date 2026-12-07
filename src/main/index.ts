@@ -20,7 +20,7 @@ import {
 import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions, WebContents } from 'electron';
 import { basename, join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { availableParallelism, release } from 'node:os';
+import { availableParallelism, homedir, release } from 'node:os';
 import { mkdir, open as fsOpen, rm, stat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 // First, so the trace (src/main/perf.ts) starts before anything else this module imports is evaluated.
@@ -93,6 +93,7 @@ import { MANIFEST_FILE } from './project/documents';
 import { canonicalDir } from '../runtime/policy';
 import { validateRoute } from '@shared/routes';
 import { takeOverLinks } from './early-links';
+import { registerLinuxLinkHandler } from './linux-link-handler';
 import { detectSystemGit } from './git/system-git';
 import { DEEP_LINK_SCHEME, type DeepLinkAnswer, type DeepLinkOutcome } from '@shared/deep-link';
 import { replaceAppImage, startAfterExit, startAppUpdates, type AppUpdates, type Updater } from './app-updates';
@@ -3729,6 +3730,15 @@ async function cloneLink(link: RepoLink, destination: string, signal: AbortSigna
  */
 function registerLinkScheme() {
   if (automated || (!app.isPackaged && process.env.SITEORIGIN_DEEP_LINKS !== '1')) return;
+  // An AppImage registers a desktop entry of its own, since the image's is not installed (linux-link-handler.ts).
+  const appImage = process.platform === 'linux' ? process.env.APPIMAGE : undefined;
+  if (appImage) {
+    const dataHome = process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share');
+    void registerLinuxLinkHandler({ appImage, dataHome }).catch((e: unknown) => {
+      if (logging) mainLog.write('warn', `siteorigin:// links could not be registered with the system: ${errorText(e)}`);
+    });
+    return;
+  }
   try {
     // Windows starts the app with the link after `--`, so nothing in a link is read as one of Chromium's switches. macOS
     // and Linux take no program or arguments: the app's bundle, or its desktop entry, names them.

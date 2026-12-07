@@ -129,16 +129,18 @@ export async function cloneRepository(opts: CloneOptions): Promise<DeepLinkOutco
   const spawn = opts.spawn ?? (nodeSpawn as SpawnFn);
   const { destination, link, signal } = opts;
   if (signal.aborted) return { ok: false, canceled: true };
+  let step: 'parent' | 'own' = 'parent';
   try {
     await fs.mkdir(dirname(destination), { recursive: true });
     // Made here, alone: a folder that appeared since the author was asked is never cloned into or removed.
+    step = 'own';
     await fs.mkdir(destination);
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     return {
       ok: false,
       message:
-        code === 'EEXIST'
+        step === 'own' && code === 'EEXIST'
           ? `${destination} was made while you were asked, so the repository was not cloned. Open the link again.`
           : `The folder for the repository could not be made: ${(e as Error).message}`
     };
