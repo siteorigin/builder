@@ -6,7 +6,8 @@
  * a command spoken after a pause is found whatever punctuation it comes with.
  */
 
-export type DictationCommand = 'newline' | 'paragraph' | 'scratch' | 'send';
+/** `newline` starts a new paragraph (a blank line, as the chat shows a message's paragraphs). */
+export type DictationCommand = 'newline' | 'scratch' | 'send';
 
 export type DictationPart = { kind: 'text'; text: string } | { kind: 'command'; command: DictationCommand };
 
@@ -15,8 +16,8 @@ const PHRASES: ReadonlyArray<readonly [string, DictationCommand]> = [
   ['new line', 'newline'],
   ['newline', 'newline'],
   ['next line', 'newline'],
-  ['new paragraph', 'paragraph'],
-  ['next paragraph', 'paragraph'],
+  ['new paragraph', 'newline'],
+  ['next paragraph', 'newline'],
   ['scratch that', 'scratch'],
   ['send', 'send'],
   ['send it', 'send'],
@@ -69,12 +70,10 @@ export function parseDictation(text: string): DictationPart[] {
   return parts;
 }
 
-/** Whether a stretch ends the dictation by sending: "send" said on its own. */
-export const sendsMessage = (parts: readonly DictationPart[]) => parts.some((p) => p.kind === 'command' && p.command === 'send');
-
 /**
  * The words to write after `before` (the text up to the caret) and before `after`: a space between them and what is
- * already there unless a line break or space is there already, and a capital where a sentence or line begins.
+ * already there unless a space, a line break or an opening bracket or quote is there already, and a capital where a
+ * sentence or line begins. Whisper's own capitals and punctuation are kept.
  */
 export function joinDictated(before: string, words: string, after = ''): string {
   let out = words.trim();
@@ -82,12 +81,7 @@ export function joinDictated(before: string, words: string, after = ''): string 
   const lead = before.trimEnd();
   const startsSentence = lead === '' || /[.!?…]$/u.test(lead) || /\n\s*$/u.test(before);
   if (startsSentence) out = out.charAt(0).toLocaleUpperCase() + out.slice(1);
-  if (before !== '' && !/\s$/u.test(before)) out = ` ${out}`;
+  if (before !== '' && !/[\s(\[{"“‘]$/u.test(before)) out = ` ${out}`;
   if (after !== '' && !/^[\s.,!?;:…)]/u.test(after)) out = `${out} `;
   return out;
-}
-
-/** What a line or paragraph break writes after `before`: no spaces left dangling at the end of the line. */
-export function breakText(command: 'newline' | 'paragraph'): string {
-  return command === 'paragraph' ? '\n\n' : '\n';
 }
