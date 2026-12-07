@@ -41,6 +41,10 @@ const REFUSED_OPERATIONS = [
   'task.move',
   'task.remove',
   'task.clearCompleted',
+  // The site's author directory is the host's to keep (#4325): a profile credits a writer and grants no one anything.
+  'author.create',
+  'author.update',
+  'author.remove',
   'source.upsert',
   'source.remove',
   // The site's Shopify connection, and what components chose from it, are tested and saved on the host's computer (#3218).
@@ -222,6 +226,9 @@ const HOST_ONLY_METHODS = [
   'ai.undoTurn',
   'ai.fixCode',
   'ai.cancelFix',
+  // Describing a library image sends its picture to the host's provider (#4262).
+  'ai.describeImage',
+  'ai.cancelDescribeImage',
   'on',
   'platform',
   'constructor',

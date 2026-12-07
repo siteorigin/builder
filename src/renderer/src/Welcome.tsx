@@ -48,6 +48,7 @@ import { useRecentPicture } from './lib/recent-picture';
 import starterRoom from './assets/starter-room.webp';
 import './Welcome.css';
 import { prefetchKeptPage, releaseKeptPage } from './lib/kept-page';
+import { WORDPRESS_SOURCE_KINDS, WORDPRESS_SOURCE_WHERE } from '@shared/wordpress-sources';
 import { droppedProject, isFileDrag } from './lib/welcome-drop';
 import { Tooltip } from './components/Tooltip';
 
@@ -308,6 +309,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
         perfMark('newProject.requested', { from: 'menu' });
         setCreating({});
       }
+      if (cmd === 'start-from-wordpress' && !openingRef.current) void startFromWordPress();
       if (cmd === 'open-project') void open();
       if (cmd === 'open-project-folder') void open(undefined, { folder: true });
       if (cmd === 'join-live' && !openingRef.current) setState({ joinOpen: true });
@@ -846,6 +848,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             <span className="grow">
               <strong>Start from a WordPress site…</strong>
               <span>Bring its posts and pages into a new project</span>
+              <span>
+                From {WORDPRESS_SOURCE_KINDS}. {WORDPRESS_SOURCE_WHERE}
+              </span>
             </span>
           </button>
           {/* One project opens at a time: a second open while one is on its way would not close the first. */}
@@ -1115,7 +1120,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           <div className="welcome-drop-card" aria-hidden="true">
             <FolderOpen size={28} />
             <strong>Drop to open</strong>
-            <span>A project folder or its ZIP file, or a WordPress export to start a new project from</span>
+            <span>A project folder or its ZIP file, or a WordPress export, database dump or backup to start a new project from</span>
           </div>
         </div>
       )}

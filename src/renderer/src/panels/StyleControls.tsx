@@ -27,7 +27,6 @@ import {
   STYLE_PROP_MAP,
   VIEWPORT_PRESETS,
   colorAtStrength,
-  cssRivals,
   hasStateStyles,
   isStateStyleProp,
   isStylePropRef,
@@ -35,7 +34,7 @@ import {
   pairSidesOverridden,
   partStrength,
   SPACING_PAIRS,
-  styleDeclOrder,
+  winningRival,
   stylePropBindingError,
   validateStyleValue,
   withColumnSizes,
@@ -661,12 +660,7 @@ export function StyleControls({
     // Another control writing the same CSS, set at a size: a size's own rule beats All sizes, and within one rule the
     // later declaration wins (Column sizes over Columns). The winner at a size is named on this row.
     // Column sizes set for All sizes also override a column count saved for tablet or desktop: that count is never written.
-    const rivalAt = (s: StyleScope) =>
-      state
-        ? undefined
-        : (cssRivals(p.id).find(
-            (r) => styles?.[s]?.[r] !== undefined && (styles?.[s]?.[p.id] === undefined || styleDeclOrder(r) > styleDeclOrder(p.id))
-          ) ?? (styles?.[s]?.[p.id] !== undefined && written?.[s]?.[p.id] === undefined ? cssRivals(p.id)[0] : undefined));
+    const rivalAt = (s: StyleScope) => (state ? undefined : winningRival(p.id, s, styles));
     const rivalName = (r: string) => (STYLE_PROP_MAP[r] ? labelOf(STYLE_PROP_MAP[r]) : r);
     const insteadAt = (s: Size) => {
       const r = rivalAt(s);

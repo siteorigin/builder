@@ -684,9 +684,12 @@ describe('starting a new project from a WordPress site given to Welcome (#3698)'
     expect(await c.chooseWordPress()).toEqual({
       ok: false,
       message: expect.stringMatching(
-        /^“notes\.pdf” looks like a PDF document\..* To start from a WordPress site, choose Tools → Export in WordPress and choose the file it saves\.$/
+        /^“notes\.pdf” looks like a PDF document\. To start from a WordPress site, choose a WordPress export, a database dump \(\.sql or \.sql\.gz\), or a Duplicator \(\.zip or \.daf\) or All-in-One WP Migration \(\.wpress\) backup\. In WordPress: Tools → Export;/
       )
     });
+    // Welcome has no Assets: Import's pointer there is left out of the refusal (#4201).
+    answer([join(dir, 'notes.pdf')]);
+    expect(((await c.chooseWordPress()) as { message: string }).message).not.toMatch(/Assets/);
     answer([join(dir, 'gone.xml')]);
     expect(await c.chooseWordPress()).toEqual({ ok: false, message: '“gone.xml” can’t be read: it is no longer there.' });
     answer([]);

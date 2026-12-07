@@ -882,6 +882,9 @@ export function nodeSetRepeatSource(
   return {};
 }
 
+/** The page width the index's heading sits in, centred. */
+const WIDTH = { maxWidth: { token: 'container.content' }, marginInline: 'auto', width: 'fill' } as const;
+
 /**
  * A collection's first archive layout (#3095): a section whose collection loop shows each entry the page lists as a
  * card, seeded from the ready-made layout the collection has chosen, so designing the index starts from what it already
@@ -1030,16 +1033,24 @@ export function starterArchiveLayout(state: ProjectState, collection: Collection
   }
   // The loop renders no element of its own: the section around it lays out the entries, in columns or one under another.
   const loop = add({ kind: 'repeat', name: `${collection.settings.name} on this page`, list: { $archive: true }, children: [card] });
-  const spacing = { paddingBlock: { token: 'space.2xl' }, paddingInline: { token: 'space.lg' } };
+  // The section keeps the page's gutter and a row inside it holds the entries to the page width the index's heading sits
+  // in (a page width and its gutter cannot be added in one style), so both line up with the heading at every width.
   const columns = layout === 'grid' || layout === 'masonry' || layout === 'featured';
-  const sectionStyles = columns
+  const rowStyles = columns
     ? {
-        base: { layout: 'grid', columns: preset.columns, gap: { token: 'space.xl' }, ...spacing },
+        base: { layout: 'grid', columns: preset.columns, gap: { token: 'space.xl' }, ...WIDTH },
         ...(preset.columns > 2 ? { tablet: { columns: 2 } } : {}),
         phone: { columns: 1 }
       }
-    : { base: { layout: 'stack', gap: { token: 'space.xl' }, ...spacing } };
-  const section = add({ kind: 'element', tag: 'section', name: 'Entries', children: [loop], styles: sectionStyles });
+    : { base: { layout: 'stack', gap: { token: 'space.xl' }, ...WIDTH } };
+  const row = add({ kind: 'element', tag: 'div', name: 'Entries list', children: [loop], styles: rowStyles });
+  const section = add({
+    kind: 'element',
+    tag: 'section',
+    name: 'Entries',
+    children: [row],
+    styles: { base: { paddingBlock: { token: 'space.2xl' }, paddingInline: { token: 'container.gutter' } } }
+  });
   return { rootIds: [section], nodes };
 }
 

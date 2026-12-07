@@ -249,6 +249,13 @@ function operationProblem(
     case 'task.remove':
     case 'task.clearCompleted':
       return null;
+    // The site's author profiles (#4325) are its writers' words and pictures, as its posts are; a record of where one
+    // was imported from is the site's setup, as an entry's is.
+    case 'author.create':
+    case 'author.update':
+      return op.imported !== undefined ? STRUCTURE : null;
+    case 'author.remove':
+      return null;
     case 'asset.add':
       return op.asset.kind === 'font' || op.asset.font !== undefined || op.asset.fontSource !== undefined
         ? 'Fonts are part of the site’s design.'

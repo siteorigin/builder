@@ -9,6 +9,7 @@ import type { EditorDestination } from '@shared/api';
 import type {
   ElementRef,
   GraphNode,
+  ImageValue,
   InstanceNode,
   LinkValue,
   ListItem,
@@ -23,7 +24,7 @@ import type {
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { articleProblem, cleanBlocks, cleanSpans, isImageBlock, isTextBlock, spanRuns, toRichText } from '@shared/richtext';
 import { archivePages, collectionIndexRoutes, termArchiveKey, termArchiveRoutes } from '@shared/archives';
-import { renderedContent, type ContentSource, type RenderedContent } from '@generator/checks';
+import { describedImage, renderedContent, type ContentSource, type RenderedContent } from '@generator/checks';
 import { applyOperations } from '@pipeline/apply';
 import { BUSINESS_DETAILS, DETAIL_NAMES, detailTexts, says } from '@engine/business-details';
 import { normalizeImage, normalizeLink } from '@engine/values';
@@ -45,6 +46,7 @@ import {
   orderedEntries
 } from '@shared/collections';
 import { TEXT_LIMITS } from '@shared/text-limits';
+import { featuredPicture, storedPicture } from '@shared/entry-fields';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
 import { patchIdentity, type IdentityPatch } from '@shared/site-identity';
 import { walkCount } from '@shared/perf-walks';
@@ -90,8 +92,12 @@ const IDENTITY_LISTS: Array<[IdentityListField, string]> = [
 ];
 const isIdentityList = (field: IdentityTextField): field is IdentityListField => field === 'areaServed' || field === 'openingHours';
 
-/** The fields of an entry Find reads: its title, excerpt and text, and its own search title and description. */
-export type EntryField = 'title' | 'author' | 'excerpt' | 'body' | 'seoTitle' | 'seoDescription' | 'value';
+/**
+ * The fields of an entry Find reads: its title, excerpt and text, its own search title and description, a custom
+ * field's value, and its pictures' alternative text (#4140): the featured image's, and a picture's in its text.
+ */
+export type EntryField =
+  'title' | 'author' | 'excerpt' | 'body' | 'seoTitle' | 'seoDescription' | 'value' | 'featuredImageAlt' | 'pictureAlt';
 
 /** One field of the site that shows content: a text, a button's label, a list item's field, or a destination. */
 export interface ContentField {
@@ -141,6 +147,12 @@ export interface ContentField {
   /** A site or page setting, changed with a site or page edit, and where it is changed by hand. */
   setting?: ContentSetting;
   destination?: EditorDestination;
+  /**
+   * The alternative text of an image (#4140), which `value` holds as words: `image` is the image as stored, written
+   * back whole with its new words; for a picture in an entry's text, `picture` counts it among the text's pictures
+   * (from 1), as the writer shows them.
+   */
+  alt?: { image?: ImageValue; picture?: number };
 }
 
 /** A searchable run of one field: its text, a block or list item of rich text, a destination. */
@@ -257,7 +269,7 @@ function fieldLabel(state: ProjectState, tree: NodeTree, c: RenderedContent): { 
   if (!node) return { label: c.kind === 'link' ? 'Destination' : 'Text' };
   if (!s) {
     const def = node.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
-    return { label: `${c.kind === 'link' ? 'Link' : 'Text'} in the ${def?.name ?? 'component'} design` };
+    return { label: `${c.alt ? 'Image' : c.kind === 'link' ? 'Link' : 'Text'} in the ${def?.name ?? 'component'} design` };
   }
   if (s.kind === 'node') {
     const name = displayName(state, node);
@@ -481,15 +493,32 @@ function fieldTrees(state: ProjectState, layouts: boolean): FieldTree[] {
   return trees;
 }
 
-/** The fields one of pageFields' trees shows, in reading order; `seo` adds a page's search settings. */
-function treeFields(state: ProjectState, { owner, tree, where, shared }: FieldTree, seo: boolean): ContentField[] {
+/**
+ * The fields one of pageFields' trees shows, in reading order; `seo` adds a page's search settings, and `alts` its
+ * images' alt text (left out of the sample contact audit, which reads what the page says).
+ */
+function treeFields(state: ProjectState, { owner, tree, where, shared }: FieldTree, seo: boolean, alts = true): ContentField[] {
   const out: ContentField[] = [];
   const sectionOf = sectionsOf(tree);
-  for (const c of renderedContent(state, tree)) {
+  for (const c of renderedContent(state, tree, { alts })) {
     const root = own(tree.nodes, sectionOf(c.nodeId));
     const { label, plainAs } = fieldLabel(state, tree, c);
+    const s = c.source;
+    // An image's alt text opens at its description, rather than its picker (#4140).
+    const altAt: EditorDestination | undefined =
+      c.alt && (s?.kind === 'node' || s?.kind === 'prop')
+        ? {
+            kind: 'prop',
+            owner,
+            nodeId: c.nodeId,
+            prop: s.kind === 'node' ? 'image' : s.prop,
+            ...(s.kind === 'prop' && s.itemId ? { itemId: s.itemId } : {}),
+            ...(s.kind === 'prop' && s.field !== undefined ? { field: s.field } : {}),
+            control: 'alt'
+          }
+        : undefined;
     out.push({
-      key: JSON.stringify([owner.kind, owner.id, c.nodeId, c.kind, ...sourceKey(c)]),
+      key: JSON.stringify([owner.kind, owner.id, c.nodeId, c.alt ? 'alt' : c.kind, ...sourceKey(c)]),
       owner,
       nodeId: c.nodeId,
       kind: c.kind,
@@ -506,11 +535,14 @@ function treeFields(state: ProjectState, { owner, tree, where, shared }: FieldTr
       where,
       ...(shared ? { sharedPages: shared } : {}),
       section: root ? displayName(state, root) : where,
-      label,
+      label: c.alt ? `${label} › Alt text` : label,
+      ...(c.alt ? { alt: { image: c.alt } } : {}),
       // A layout is no page of its own: it opens in the collection's layout, on the element.
-      ...(owner.kind === 'template' || owner.kind === 'archive'
-        ? { destination: { kind: 'element' as const, owner, nodeId: c.nodeId } }
-        : {})
+      ...(altAt
+        ? { destination: altAt }
+        : owner.kind === 'template' || owner.kind === 'archive'
+          ? { destination: { kind: 'element' as const, owner, nodeId: c.nodeId } }
+          : {})
     });
   }
   if (seo && owner.kind === 'page') out.push(...pageSeoFields(state, owner.id));
@@ -524,7 +556,9 @@ const ENTRY_LABELS: Record<EntryField, string> = {
   body: 'Text',
   seoTitle: 'Search title',
   seoDescription: 'Search description',
-  value: 'Field'
+  value: 'Field',
+  featuredImageAlt: 'Featured image › Alt text',
+  pictureAlt: 'Picture › Alt text'
 };
 
 /**
@@ -544,6 +578,39 @@ function entryFields(state: ProjectState): ContentField[] {
     const paged = hasDetailPages(c.settings);
     const bodied = collectionHasBody(c.settings);
     for (const e of orderedEntries(c)) {
+      const where = (typeof e.title === 'string' && e.title.trim()) || 'Untitled entry';
+      /** A picture's alt text (#4140), found as the site publishes it and changed with an entry edit. */
+      const alt = (
+        key: unknown[],
+        field: EntryField,
+        words: string,
+        label: string,
+        at: { image?: ImageValue; picture?: number; valueName?: string } = {},
+        held?: { problem: string }
+      ) =>
+        out.push({
+          key: JSON.stringify(['entry', c.settings.id, e.id, 'alt', ...key]),
+          owner: { kind: 'entry', id: e.id, collectionId: c.settings.id },
+          nodeId: e.id,
+          kind: 'text',
+          value: words,
+          rich: false,
+          richLinks: false,
+          direct: false,
+          where,
+          section: c.settings.name,
+          label,
+          alt: { ...(at.image ? { image: at.image } : {}), ...(at.picture ? { picture: at.picture } : {}) },
+          entry: {
+            collectionId: c.settings.id,
+            entryId: e.id,
+            field,
+            ...(at.valueName ? { valueName: at.valueName } : {}),
+            draft: e.draft !== false,
+            synced,
+            ...(held ? { problem: held.problem } : {})
+          }
+        });
       const fields: Array<[EntryField, unknown]> = [
         ['title', e.title],
         ['author', e.author],
@@ -590,6 +657,17 @@ function entryFields(state: ProjectState): ContentField[] {
       }
       // Its custom fields: the words of a text or rich text field and the destination of a link field, in the order the collection lists them.
       for (const [name, schema] of Object.entries(c.settings.fields ?? {})) {
+        // A picture field's alt text: its own words, else the library's suggestion for the picture, as published.
+        if (schema?.type === 'image') {
+          const raw: unknown = own(e.values ?? {}, name) ?? schema.default;
+          const shown = describedImage(storedPicture(state, raw));
+          if (shown)
+            alt(['value', name], 'value', shown.alt, `${schema.label || name} › Alt text`, {
+              image: { ...(raw && typeof raw === 'object' ? (raw as ImageValue) : {}), assetId: shown.assetId, alt: shown.alt },
+              valueName: name
+            });
+          continue;
+        }
         if (!schema || (schema.type !== 'string' && schema.type !== 'richtext' && schema.type !== 'link')) continue;
         // A field the entry leaves unset shows its default, which is then what is found (and written back when changed).
         const stored = own(e.values ?? {}, name);
@@ -628,6 +706,21 @@ function entryFields(state: ProjectState): ContentField[] {
             ...(held ? { problem: held.problem, ...(held.unreadable ? { unreadable: true } : {}) } : {})
           }
         });
+      }
+      // The featured image's alt text: the entry's own words, else the library's suggestion, as published.
+      const featured = describedImage(featuredPicture(state, e));
+      if (featured) alt(['featured'], 'featuredImageAlt', featured.alt, ENTRY_LABELS.featuredImageAlt);
+      // Each picture's in its text, numbered as the writer shows them: changed with the text, so held as its words are.
+      if (bodied && Array.isArray(e.body) && e.body.length) {
+        const held = textProblem(state, e.body);
+        if (held?.unreadable) continue;
+        let n = 0;
+        for (const b of e.body as unknown[]) {
+          if (!isImageBlock(b as RichText[number])) continue;
+          n++;
+          const shown = describedImage(b);
+          if (shown) alt(['picture', n], 'pictureAlt', shown.alt, `Picture ${n} in the text › Alt text`, { picture: n }, held ?? undefined);
+        }
       }
     }
   }
@@ -1264,7 +1357,7 @@ export function sameSurroundings(prev: ProjectState, next: ProjectState): boolea
 
 /** The sample details one tree of the published state shows, one list for each in SAMPLE_CONTACT_VALUES' order. */
 function treeSampleMatches(live: ProjectState, t: FieldTree, reach: { header: number; footer: number }): ContentMatch[][] {
-  const fields = treeFields(live, t, false).map((f) =>
+  const fields = treeFields(live, t, false, false).map((f) =>
     f.owner.kind === 'shell' && f.sharedPages !== undefined && (f.owner.id === 'header' || f.owner.id === 'footer')
       ? { ...f, sharedPages: reach[f.owner.id] }
       : f
@@ -1546,14 +1639,18 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     {
       collectionId: string;
       entryId: string;
-      value: Partial<Record<Exclude<EntryField, 'body' | 'value'>, string>> & { body?: RichText };
+      value: Partial<Record<Exclude<EntryField, 'body' | 'value' | 'pictureAlt'>, string>> & { body?: RichText };
       values?: Record<string, unknown>;
+      /** The alt text of pictures in its text, by their number there (from 1). */
+      pictures?: Map<number, string>;
     }
   >();
   const siteEdit: { name?: string; description?: string } = {};
   const identityEdit: Partial<Record<Exclude<IdentityTextField, IdentityListField>, string>> &
     Partial<Record<IdentityListField, unknown[]>> = {};
   const pageEdits = new Map<string, { seoTitle?: string; description?: string }>();
+  const tooLong = (what: string, max: number) =>
+    `Replacing would make ${what} longer than ${max} characters. Use shorter words, or leave that match out.`;
   for (const ms of groups.values()) {
     const f = ms[0].field;
     const s = f.source;
@@ -1561,6 +1658,26 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     const next = replaceIn(state, f, ms, replacement);
     if (!next) continue;
     if (next.error) return { operations: [], changes: [], error: next.error, skipped };
+    // An image left without words says nothing to a screen reader: it is described again, or marked decorative, by hand.
+    if (f.alt) {
+      const words = String(next.value).trim();
+      if (!words)
+        return {
+          operations: [],
+          changes: [],
+          error: `Replacing would leave ${f.label.replace(/ › Alt text$/, '')} on ${f.where} without alt text. Use other words, or leave that match out.`,
+          skipped
+        };
+      if (words.length > TEXT_LIMITS.imageAlt)
+        return {
+          operations: [],
+          changes: [],
+          error: tooLong(`the alt text of ${f.label.replace(/ › Alt text$/, '')} on ${f.where}`, TEXT_LIMITS.imageAlt),
+          skipped
+        };
+    }
+    // An image's words are written back with the image they describe.
+    const value = storedFieldValue(f, next.value);
     planned.add(f.key);
     replacedBy.set(f.key, next.ids);
     changes.push(...next.changes);
@@ -1577,12 +1694,13 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       const { collectionId, entryId, field } = f.entry!;
       const k = JSON.stringify([collectionId, entryId]);
       const edit = entryEdits.get(k) ?? { collectionId, entryId, value: {} };
-      if (field === 'value') edit.values = { ...edit.values, [f.entry!.valueName!]: next.value };
+      if (field === 'value') edit.values = { ...edit.values, [f.entry!.valueName!]: value };
       else if (field === 'body') edit.value.body = next.value as RichText;
+      else if (field === 'pictureAlt') (edit.pictures ??= new Map()).set(f.alt!.picture!, next.value as string);
       else edit.value[field] = next.value as string;
       entryEdits.set(k, edit);
     } else if (!s || owner.kind === 'site') continue;
-    else if (s.kind === 'node') operations.push({ type: 'node.setContent', owner, nodeId: f.nodeId, field: s.field, value: next.value });
+    else if (s.kind === 'node') operations.push({ type: 'node.setContent', owner, nodeId: f.nodeId, field: s.field, value });
     // A table's column name and cell, each changed by its own IDs: the rest of the table stays as it is.
     else if (s.kind === 'tableColumn')
       operations.push({
@@ -1617,12 +1735,12 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
         nodeId: f.nodeId,
         prop: s.prop,
         ...(!s.itemId && s.field !== undefined ? { field: s.field } : {}),
-        value: next.value
+        value
       });
     else {
       const k = JSON.stringify([owner.kind, owner.id, f.nodeId, s.prop, s.itemId]);
       const patch = patches.get(k) ?? { owner, nodeId: f.nodeId, prop: s.prop, itemId: s.itemId, value: {} };
-      patch.value[s.field] = next.value;
+      patch.value[s.field] = value;
       patches.set(k, patch);
     }
   }
@@ -1631,8 +1749,6 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     planned.delete(key);
     for (let i = changes.length - 1; i >= 0; i--) if (changes[i].field.key === key) changes.splice(i, 1);
   };
-  const tooLong = (what: string, max: number) =>
-    `Replacing would make ${what} longer than ${max} characters. Use shorter words, or leave that match out.`;
   // The site first: renaming it carries the new name into the header and footer that show it, and a header given the
   // new name before the rename would be taken for a label of the author's own, which no later rename changes.
   const site: { name?: string; description?: string } = {};
@@ -1748,6 +1864,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       body?: RichText;
       seoTitle?: string;
       description?: string;
+      featuredImageAlt?: string;
       values?: Record<string, unknown>;
     } = {};
     if (e.value.title !== undefined) {
@@ -1792,6 +1909,26 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     }
     // Its text, as the replacement left it (the edit tidies it as the writer's save does).
     if (e.value.body !== undefined) edit.body = e.value.body;
+    // The featured image's own alt text, as the entry stores it (on one line). Words that read as the picture's do now
+    // change nothing, and are not stored: one taking the library's suggestion keeps following it.
+    if (e.value.featuredImageAlt !== undefined) {
+      const words = oneLineAlt(e.value.featuredImageAlt);
+      if (entry && words !== oneLineAlt(featuredPicture(state, entry)?.alt)) edit.featuredImageAlt = words;
+      else unplanned(JSON.stringify(['entry', e.collectionId, e.entryId, 'alt', 'featured']));
+    }
+    // Its pictures' alt text, in its text as any other change of the words leaves it: pictures keep their order. Each
+    // as the text stores it (on one line): one that reads as before changes nothing.
+    if (e.pictures && entry) {
+      const blocks = structuredClone(edit.body ?? toRichText(entry.body));
+      let n = 0;
+      for (const b of blocks) {
+        if (!isImageBlock(b) || !e.pictures.has(++n)) continue;
+        const words = oneLineAlt(e.pictures.get(n));
+        if (words !== oneLineAlt(b.alt)) b.alt = words;
+        else unplanned(JSON.stringify(['entry', e.collectionId, e.entryId, 'alt', 'picture', n]));
+      }
+      if (JSON.stringify(blocks) !== JSON.stringify(edit.body ?? toRichText(entry.body))) edit.body = blocks;
+    }
     // Its own search title and description, as written; left empty, the entry's defaults show again.
     // Trimmed, as the entry edit stores them.
     if (e.value.seoTitle !== undefined) {
@@ -1814,7 +1951,9 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       excerpt: 'excerpt',
       body: 'body',
       seoTitle: 'seoTitle',
-      seoDescription: 'description'
+      seoDescription: 'description',
+      featuredImageAlt: 'featuredImageAlt',
+      pictureAlt: 'body'
     };
     for (const field of ['title', 'author', 'excerpt', 'body', 'seoTitle', 'seoDescription'] as const) {
       if (Object.hasOwn(e.value, field) && !Object.hasOwn(edit, stores[field]))
@@ -1968,11 +2107,20 @@ export function contentTarget(state: ProjectState, field: ContentField, currentP
 /** Where a match in an entry's text opens in the writer: its words, selected (see writerAt). None for any other match. */
 export const entryTextAt = (m: ContentMatch): EntryTextAt | undefined => m.writer;
 
-/** Where an entry's title, excerpt or text opens: the entry in the writer, at that field. Null when the entry has gone. */
+/**
+ * Where an entry's title, excerpt or text opens: the entry in the writer, at that field. A picture's alt text in its
+ * text opens that picture's description (`picture`). Null when the entry has gone.
+ */
 export function entryTarget(
   state: ProjectState,
   field: ContentField
-): { collectionId: string; entryId: string; field: Exclude<EntryField, 'value'>; valueName?: string } | null {
+): {
+  collectionId: string;
+  entryId: string;
+  field: Exclude<EntryField, 'value' | 'pictureAlt'>;
+  valueName?: string;
+  picture?: number;
+} | null {
   const e = field.entry;
   if (!e) return null;
   const c = own(state.collections ?? {}, e.collectionId);
@@ -1981,11 +2129,22 @@ export function entryTarget(
     ? {
         collectionId: e.collectionId,
         entryId: e.entryId,
-        field: e.field === 'value' ? 'body' : e.field,
-        ...(e.valueName ? { valueName: e.valueName } : {})
+        field: e.field === 'value' || e.field === 'pictureAlt' ? 'body' : e.field,
+        ...(e.valueName ? { valueName: e.valueName } : {}),
+        ...(e.field === 'pictureAlt' && field.alt?.picture ? { picture: field.alt.picture } : {})
       }
     : null;
 }
+
+/** The value an edit stores for a field holding `value`: an image's alt text is written back with its image. */
+/** Alt text as an entry stores it, on one line: an entry's edit and its text's pictures both tidy it so. */
+const oneLineAlt = (v: unknown): string =>
+  String(v ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+export const storedFieldValue = (f: ContentField, value: unknown = f.value): unknown =>
+  f.alt?.image ? { ...f.alt.image, alt: value } : value;
 
 // ---------------------------------------------------------------------------
 // Sections already on the site

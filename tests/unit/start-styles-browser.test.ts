@@ -213,9 +213,10 @@ describe.skipIf(!browserInstalled)('starting styles in the Inspector (#4172)', {
     expect(await scopes().getByRole('radio', { name: 'Desktop, has its own changes' }).locator('.style-scope-dot').count()).toBe(1);
     await page.getByRole('button', { name: 'Reset the change for Desktop' }).click();
     expect((await sent()).at(-1)).toEqual({ type: 'node.resetStyles', owner, nodeId: 'n_columns01', scope: 'desktop' });
+    // Desktop's two columns come back, and Tablet keeps its own starting two (#4136).
     await expect
       .poll(async () => home(await project()).nodes.n_columns01.styles)
-      .toEqual({ base: { layout: 'grid', columns: 1, gap: { token: 'space.lg' } }, desktop: { columns: 2 } });
+      .toEqual({ base: { layout: 'grid', columns: 1, gap: { token: 'space.lg' } }, tablet: { columns: 2 }, desktop: { columns: 2 } });
     await expect.poll(() => count().count()).toBe(0);
   });
 

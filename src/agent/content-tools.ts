@@ -7,7 +7,7 @@
 import { z } from 'zod';
 import type { EditOperation } from '@shared/ops';
 import type { OwnerRef } from '@shared/types';
-import { findContent, planReplace, type ContentChange, type ContentField, type ContentMatch } from '@shared/find-content';
+import { findContent, planReplace, storedFieldValue, type ContentChange, type ContentField, type ContentMatch } from '@shared/find-content';
 import { applyFailure, toolError, type ToolOutcome } from './result';
 import type { ToolHost } from './tools';
 
@@ -52,11 +52,11 @@ export const REPLACE_TEXT_ARGS = z.object({
 });
 
 export const SEARCH_CONTENT_DESCRIPTION =
-  'Find words anywhere in the site, as written: its name, description and publisher details (Published by), pages (sections, table cells, search settings), header, footer, collection layouts and entries, and link destinations. Use it rather than reading pages and entries one by one. Returns total and matches, each with id, the words around it and where: owner and nodeId with prop, itemId, field or rowId and columnId; entry; or setting. blocked: why it cannot be replaced. More: offset=nextOffset.';
+  'Find words anywhere in the site, as written: its name, description and publisher details (Published by), pages (sections, table cells, search settings), header, footer, collection layouts and entries, link destinations, and images’ alt text (altText). Use it rather than reading pages and entries one by one. Returns total and matches, each with id, the words around it and where: owner and nodeId with prop, itemId, field or rowId and columnId; entry; or setting. blocked: why it cannot be replaced. More: offset=nextOffset.';
 export const SEARCH_CONTENT_BRIEF =
   'Find words across the site (pages, header, footer, tables, search settings, entries): each match with its id, where it is and the words around it. More: offset=nextOffset.';
 export const REPLACE_TEXT_DESCRIPTION =
-  'Replace words wherever they appear in what this request may change, as one undoable step: text, rich text (formatting and links kept), lists, table cells, site and page settings, and entries. Matches as search_site_content does; includeLinks also changes destinations. Returns how many it replaced and where, and what it left alone, with why. Call it once, not once per page.';
+  'Replace words wherever they appear in what this request may change, as one undoable step: text, rich text (formatting and links kept), lists, table cells, images’ alt text, site and page settings, and entries. Matches as search_site_content does; includeLinks also changes destinations. Returns how many it replaced and where, and what it left alone, with why. Call it once, not once per page.';
 export const REPLACE_TEXT_BRIEF =
   'Replace words everywhere this request may change, in one undoable step. Returns how many it replaced and where, and what it left alone, with why.';
 
@@ -69,6 +69,7 @@ function located(f: ContentField): Located {
     ...(f.section !== f.where ? { section: clip(f.section, 80) } : {}),
     label: clip(f.label, 120)
   };
+  if (f.alt) out.altText = true;
   if (f.sharedPages) out.sharedPages = f.sharedPages;
   if (f.setting) return { ...out, setting: f.setting };
   if (f.entry)
@@ -160,7 +161,9 @@ function reachProbe(f: ContentField): EditOperation | null {
   const s = f.source;
   const owner = f.owner as OwnerRef;
   if (!s) return null;
-  if (s.kind === 'node') return { type: 'node.setContent', owner, nodeId: f.nodeId, field: s.field, value: f.value } as EditOperation;
+  // An image's alt text goes with its image.
+  const value = storedFieldValue(f);
+  if (s.kind === 'node') return { type: 'node.setContent', owner, nodeId: f.nodeId, field: s.field, value } as EditOperation;
   if (s.kind === 'tableColumn')
     return {
       type: 'instance.editTable',
@@ -189,7 +192,7 @@ function reachProbe(f: ContentField): EditOperation | null {
       nodeId: f.nodeId,
       prop: s.prop,
       itemId: s.itemId,
-      value: { [s.field]: f.value }
+      value: { [s.field]: value }
     } as EditOperation;
   return {
     type: 'instance.setProp',
@@ -197,7 +200,7 @@ function reachProbe(f: ContentField): EditOperation | null {
     nodeId: f.nodeId,
     prop: s.prop,
     ...(s.field !== undefined ? { field: s.field } : {}),
-    value: f.value
+    value
   } as EditOperation;
 }
 

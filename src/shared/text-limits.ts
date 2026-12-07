@@ -27,6 +27,12 @@ export const TEXT_LIMITS = {
   taskTitle: 200,
   /** A project task's note. */
   taskNote: 2000,
+  /** An author profile's name (#4325), as a byline shows it. */
+  authorName: 80,
+  /** An author profile's role: one line, such as "Editor". */
+  authorRole: 80,
+  /** An author profile's bio, as plain text. */
+  authorBio: 2000,
   /** A collection list's empty-state message (#2870): one line shown in the list's place while its query finds nothing. */
   listEmpty: 300
 } as const;

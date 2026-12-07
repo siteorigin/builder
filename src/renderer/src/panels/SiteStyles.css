@@ -1468,12 +1468,12 @@
   .ss-harmony {
     gap: 10px;
   }
-  /* Four moods in a narrow dock: each label on one line, the row wrapping before a label does. */
+  /* Four moods: always two by two, so no choice is stranded alone on a row whatever the dock's width. */
   .ss-harmony .segmented {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .ss-harmony .segmented button {
-    flex: 1 0 auto;
     padding: 0 7px;
     white-space: nowrap;
   }
