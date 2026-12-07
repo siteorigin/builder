@@ -1069,7 +1069,13 @@ export const OPERATION_SCHEMAS = {
         .boolean()
         .optional()
         .describe(
-          "Also add a link to the new page to the shared header navigation (a child page's link goes under its parent's) and, for a page at the top level, to the end of the shared footer's links. Each menu takes it while it has room; the result says which did (addedToNavigation, addedToFooter)."
+          "Also add a link to the new page to the shared header navigation (a child page's link goes under its parent's) and, for a page at the top level, to the end of the shared footer's links, unless addToFooter says otherwise. Each menu takes it while it has room; the result says which did (addedToNavigation, addedToFooter)."
+        ),
+      addToFooter: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the new page's link joins the shared footer's links, apart from the header menu: true without addToNavigation for a footer-only page (a privacy policy, terms), false with it to keep the page out of the footer. Omitted: as addToNavigation. A page inside another never joins the footer."
         ),
       draft: z
         .boolean()

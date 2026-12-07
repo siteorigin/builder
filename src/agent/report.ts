@@ -1598,7 +1598,7 @@ export function pagesTouched(ops: EditOperation[], state?: ProjectState): Set<st
       pages.add(op.owner.id);
     } else if (op.type === 'page.create') {
       // A new page's menu links show on other pages.
-      if (op.addToNavigation) return 'all';
+      if (op.addToNavigation || op.addToFooter) return 'all';
     } else if (op.type === 'page.setHeaderMenu') {
       // The header is on every page.
       return 'all';

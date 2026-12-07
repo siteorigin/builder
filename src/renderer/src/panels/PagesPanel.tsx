@@ -72,7 +72,8 @@ import { Tooltip, TOOLTIP_DELAY } from '../components/Tooltip';
 import { isImeComposing } from '../lib/ime';
 import { openArchiveLayout, openLayout, openSeoChat, selectPage, setMode } from '../lib/actions';
 import { viewIndex } from './collection-preview';
-import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder, shellMenus } from '@engine/tree';
+import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder, shellMenu, shellMenus } from '@engine/tree';
+import { lockedAt } from '@engine/locks';
 import { pageLanguage } from '@shared/languages';
 import { translationsToReview } from '@shared/translation-review';
 import { openEditorDestination } from '../lib/open-destination';
@@ -273,10 +274,12 @@ export function PagesPanel() {
   const [title, setTitle] = useState('');
   // The page the new page goes inside (its section), or null for the top level.
   const [parentId, setParentId] = useState<string | null>(null);
+  // The new page's two menu choices: the header menu's, and the footer links' for one at the top level.
   const [addToNav, setAddToNav] = useState(true);
+  const [addToFooter, setAddToFooter] = useState(true);
   // What the new page starts with: one of the installed themes' page layouts, or nothing. News and announcements are posts, never pages (#2318).
   const [starter, setStarter] = useState<string>(() => (snap ? firstLayout(snap.state) : ''));
-  // Whether the author chose the menu option themselves: choosing a section then leaves it alone.
+  // Whether the author chose the header menu option themselves: choosing a section then leaves it alone.
   const navChosen = useRef(false);
   const [query, setQuery] = useState('');
   // The sections folded away while finding, for the query they were folded for: a new query shows every match again,
@@ -828,6 +831,7 @@ export function PagesPanel() {
     setParentId(null);
     // The author's own header-menu choice lasts as long as the form it was made in.
     setAddToNav(true);
+    setAddToFooter(true);
     navChosen.current = false;
   };
   const cancelAdd = () => {
@@ -880,27 +884,38 @@ export function PagesPanel() {
   // the submenus have room of their own, so a full bar still takes a page inside another (#1931).
   const room = headerMenuRoom(st, newLanguage);
   const menuFull = !!room && !(slotUnder?.sub ? room.sub : room.top);
+  // A locked menu takes no link either (#2404), full or not: it isn't offered, and the form says why.
+  const headerLocked = !!room && !!menuOf && !!lockedAt(st.site.shell.header, menuOf.node.id);
   const fullNote =
-    !room || !menuFull
+    !room || !menuFull || headerLocked
       ? null
       : room.max !== undefined && room.count >= room.max
         ? `The header menu is full: it holds ${room.max} links.`
         : `The header menu’s top level is full: it shows ${room.maxTopLevel} links.`;
   // A page at the top level joins the footer's links too, while they have room (#1882); one inside another doesn't.
   const footerRoom = parent ? null : footerMenuRoom(st, newLanguage);
+  const footerOf = footerRoom ? shellMenu(st, 'footer', newLanguage) : null;
+  const footerLocked = !!footerOf && !!lockedAt(st.site.shell.footer, footerOf.node.id);
+  const headerNote = headerLocked ? 'The header menu is locked, so it takes no new link.' : fullNote;
   // A menu filled from somewhere else (a connected list) has no room: the engine adds no link to it.
-  const toHeader = !!room && !menuFull;
-  const toFooter = !!footerRoom?.top;
-  const navLabel = toHeader
-    ? `Add to header menu${toFooter ? ' and footer links' : ''}${navNote ? `, ${navNote}` : ''}`
-    : toFooter || !headerMenu
-      ? 'Add to footer links'
-      : 'Add to header menu';
+  const toHeader = !!room && !menuFull && !headerLocked;
+  const toFooter = !!footerRoom?.top && !footerLocked;
+  // The first checkbox is the header menu's, unless only the footer links can take the page: then it is theirs. Where
+  // both can, the footer links have a second checkbox of their own (#4086).
+  const footerOnly = !toHeader && (toFooter || !headerMenu);
+  const navLabel = footerOnly ? 'Add to footer links' : `Add to header menu${toHeader && navNote ? `, ${navNote}` : ''}`;
+  const joinHeader = toHeader && addToNav;
+  const joinFooter = toFooter && addToFooter;
+  /** A menu checkbox changed by the author: the header menu's, or the footer links'. */
+  const chooseMenu = (menu: 'header' | 'footer', on: boolean) => {
+    if (menu === 'footer') return setAddToFooter(on);
+    navChosen.current = true;
+    setAddToNav(on);
+  };
   const add = async () => {
     const t = title.trim();
     if (!t || creating || titleOver || !canEdit) return;
     setCreating(true);
-    const nav = addToNav && (toHeader || toFooter);
     // The layout's sample pictures are added to the library with the page, in the same step (#4055).
     const chosen = parseOfferKey(starter);
     const offer = chosen ? pageLayoutsOffered(st).find((o) => o.pack.id === chosen.packId) : undefined;
@@ -917,7 +932,9 @@ export function PagesPanel() {
           ...layoutOp,
           ...(savedAfter ? { afterPageId: savedAfter } : {}),
           ...(newLanguage ? { language: newLanguage } : {}),
-          addToNavigation: nav || undefined
+          addToNavigation: joinHeader || undefined,
+          // Sent only where the two choices differ: left out, the footer links follow the header menu.
+          ...(joinFooter !== joinHeader ? { addToFooter: joinFooter } : {})
         }
       ],
       `Add page ${t}`,
@@ -932,8 +949,8 @@ export function PagesPanel() {
     // A menu offered that didn't take the link (its rows can't hold the title, say) is named, so the page is not
     // taken to be in it.
     const missed = [
-      nav && toHeader && r?.[0]?.addedToNavigation === false && 'header menu',
-      nav && toFooter && r?.[0]?.addedToFooter === false && 'footer links'
+      joinHeader && r?.[0]?.addedToNavigation === false && 'header menu',
+      joinFooter && r?.[0]?.addedToFooter === false && 'footer links'
     ].filter(Boolean);
     if (missed.length)
       toast(
@@ -1521,34 +1538,59 @@ export function PagesPanel() {
                 <label className="pages-add-check">
                   <input
                     type="checkbox"
-                    checked={addToNav && (toHeader || toFooter)}
+                    checked={footerOnly ? joinFooter : joinHeader}
                     disabled={creating || !canEdit || !(toHeader || toFooter)}
-                    aria-describedby={menuFull ? 'pages-add-menu-full' : toHeader && deepNote ? 'pages-add-menu-deep' : undefined}
-                    onChange={(e) => {
-                      navChosen.current = true;
-                      setAddToNav(e.target.checked);
-                    }}
+                    aria-describedby={
+                      [
+                        headerNote ? 'pages-add-menu-full' : toHeader && deepNote ? 'pages-add-menu-deep' : '',
+                        footerLocked ? 'pages-add-footer-locked' : ''
+                      ]
+                        .filter(Boolean)
+                        .join(' ') || undefined
+                    }
+                    onChange={(e) => chooseMenu(footerOnly ? 'footer' : 'header', e.target.checked)}
                   />
                   {navLabel}
                 </label>
+                {toHeader && toFooter && (
+                  <label className="pages-add-check">
+                    <input
+                      type="checkbox"
+                      checked={joinFooter}
+                      disabled={creating || !canEdit}
+                      onChange={(e) => chooseMenu('footer', e.target.checked)}
+                    />
+                    Add to footer links
+                  </label>
+                )}
                 {toHeader && deepNote && (
                   <span className="note" id="pages-add-menu-deep">
                     {deepNote}
                   </span>
                 )}
-                {menuFull && (
+                {headerNote && (
                   <span className="note" id="pages-add-menu-full">
-                    {fullNote}{' '}
-                    <button
-                      type="button"
-                      className="link-btn"
-                      disabled={creating}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => editHeaderMenu(menuOf)}
-                    >
-                      Edit menu
-                    </button>{' '}
-                    to make room.
+                    {headerNote}
+                    {!headerLocked && (
+                      <>
+                        {' '}
+                        <button
+                          type="button"
+                          className="link-btn"
+                          disabled={creating}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => editHeaderMenu(menuOf)}
+                        >
+                          Edit menu
+                        </button>{' '}
+                        to make room.
+                      </>
+                    )}
+                  </span>
+                )}
+                {footerLocked && (
+                  <span className="note" id="pages-add-footer-locked">
+                    The footer links are locked, so they take no new link.
                   </span>
                 )}
               </div>
