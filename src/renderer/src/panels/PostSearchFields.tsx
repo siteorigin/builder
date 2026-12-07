@@ -248,6 +248,7 @@ export function PostSearchFields({
           />
           <div data-entry-field="canonical" style={{ display: 'contents' }}>
             <CanonicalUrlField
+              id={ids && `${ids}-canonical`}
               keep={`${home}:canonical`}
               keepWhile={alive}
               value={seo.canonical}

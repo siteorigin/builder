@@ -50,6 +50,8 @@ import { PageAddressField } from '../components/PageAddressField';
 import { entryNounLower } from '@shared/content';
 import { isImeComposing } from '../lib/ime';
 import {
+  ALWAYS_WARNINGS,
+  auditProblem,
   seoOverviewOnce,
   seoOverviewProblems,
   type SeoImageStatus,
@@ -363,6 +365,9 @@ const PROBLEM_LABELS: Record<SeoOverviewProblem, string> = {
   'home-hidden': 'Home is hidden from search engines',
   'archive-empty': 'Index lists nothing',
   'archive-unlinked': 'Nothing links to it',
+  canonical: 'Canonical URL sends search engines wrong',
+  'structured-data': 'Page type details incomplete',
+  readiness: 'Search & AI readiness warning',
   'title-missing': 'No search title',
   'title-duplicate': 'Search title repeated',
   'description-missing': 'No description',
@@ -382,7 +387,10 @@ const WARNING_PROBLEMS: ReadonlySet<SeoOverviewProblem> = new Set([
   'description-inherited',
   'image-missing',
   'archive-empty',
-  'archive-unlinked'
+  'archive-unlinked',
+  'canonical',
+  'structured-data',
+  'readiness'
 ]);
 
 /** The column a problem shows in, when it has one: the cell then leaves it to the row's name when that leads with it. */
@@ -419,8 +427,9 @@ function rowSummary(r: SeoOverviewRow): {
   // What follows the first: more to fix, or notes, said as such so a note never borrows a warning's weight.
   const rest = problems.slice(1);
   const count = (of: SeoOverviewProblem[]) => {
-    // As the document's findings rank them: for a document search engines can't list, only Home hidden is to fix.
-    const notes = of.filter((p) => !(p === 'home-hidden' || (r.listed && WARNING_PROBLEMS.has(p)))).length;
+    // As the document's findings rank them: for a document search engines can't list, only Home hidden and what the audit
+    // warns of (#4109) are to fix.
+    const notes = of.filter((p) => !(ALWAYS_WARNINGS.has(p) || (r.listed && WARNING_PROBLEMS.has(p)))).length;
     const fixes = of.length - notes;
     // A count stays with its words when the line wraps.
     const said = [fixes ? `${fixes}\u00a0more to\u00a0fix` : '', notes ? `${notes}\u00a0${notes === 1 ? 'note' : 'notes'}` : '']
@@ -1082,9 +1091,13 @@ function SeoViewDocument({
   );
   // What the overview says of it, carried here so a finding is in sight, a click from the field that fixes it.
   const row = useMemo(() => seoOverviewOnce(seen).find((r) => r.key === doc.key), [seen, doc.key]);
-  // The page type's own details, as its field checks them: what the overview doesn't rank, said here too, so the
-  // all-clear never stands over a Service or Product the page can't describe yet.
-  const findings = [...(row ? docFindings(row, docWords(seen)) : []), ...(page && row?.listed ? structuredFinding(seen, page) : [])];
+  // The page type's own details, as its field checks them and in its words (the overview counts the audit's warning
+  // about them as `structured-data`), so the all-clear never stands over a Service or Product the page can't describe
+  // yet. Warnings first, then notes, each in its own order.
+  const findings = [...(row ? docFindings(row, docWords(seen)) : []), ...(page && row?.listed ? structuredFinding(seen, page) : [])]
+    .map((f, i) => ({ f, i }))
+    .sort((a, b) => (a.f.tone === b.f.tone ? a.i - b.i : a.f.tone === 'warn' ? -1 : 1))
+    .map(({ f }) => f);
   const reason =
     row && !row.listed && !doc.draft
       ? row.noindex
@@ -1194,7 +1207,9 @@ function SeoViewDocument({
                                   ? 'Show the search title'
                                   : f.field === 'noindex'
                                     ? 'Show the setting'
-                                    : 'Show the description'
+                                    : f.field === 'canonical'
+                                      ? 'Show the canonical URL'
+                                      : 'Show the description'
                             : f.field === 'structured'
                               ? 'Edit the page type'
                               : f.field === 'image'
@@ -1203,7 +1218,9 @@ function SeoViewDocument({
                                   ? 'Edit the search title'
                                   : f.field === 'noindex'
                                     ? 'Review search visibility'
-                                    : 'Edit the description'}
+                                    : f.field === 'canonical'
+                                      ? 'Edit the canonical URL'
+                                      : 'Edit the description'}
                         </button>
                       )}
                     </li>
@@ -1503,7 +1520,7 @@ function SeoViewArchive({
   );
 }
 
-type FindingField = 'title' | 'description' | 'image' | 'noindex' | 'structured';
+type FindingField = 'title' | 'description' | 'image' | 'noindex' | 'structured' | 'canonical';
 
 /** The project with an index's or a term archive's description as typed, for its previews while it is not saved yet. */
 function withArchiveDescription(state: ProjectState, subject: ArchiveViewSubject, text: string): ProjectState {
@@ -1528,8 +1545,11 @@ function withArchiveDescription(state: ProjectState, subject: ArchiveViewSubject
   return { ...state, collections: { ...state.collections, [subject.collectionId]: { ...collection, settings: next } } };
 }
 
-/** A page type whose details can't all be used, as a note: what search engines get without them is still the web page. */
-function structuredFinding(state: ProjectState, pageId: string): Array<{ tone: 'note'; label: string; field: FindingField }> {
+/**
+ * A page type whose details can't all be used, in the view's words. The audit warns of it (Project health lists it as a
+ * warning), so it is one here too (#4109); its row in the overview carries the same warning as `structured-data`.
+ */
+function structuredFinding(state: ProjectState, pageId: string): Array<{ tone: 'warn'; label: string; field: FindingField }> {
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
   const found = inspectPageStructuredData(page?.seo?.structuredData);
   if (!found.issues.length) return [];
@@ -1539,7 +1559,7 @@ function structuredFinding(state: ProjectState, pageId: string): Array<{ tone: '
     : found.ready
       ? `Some of its ${what} details can’t be used, so search engines get it without them.`
       : `Its ${what} details aren’t complete, so search engines don’t get them yet.`;
-  return [{ tone: 'note', label, field: 'structured' }];
+  return [{ tone: 'warn', label, field: 'structured' }];
 }
 const FINDING_FIELDS: Partial<Record<SeoOverviewProblem, FindingField>> = {
   // An archive's findings are fixed in its collection and on the rest of the site, not in a field here.
@@ -1551,8 +1571,16 @@ const FINDING_FIELDS: Partial<Record<SeoOverviewProblem, FindingField>> = {
   'description-duplicate': 'description',
   'description-inherited': 'description',
   'description-length': 'description',
-  'image-missing': 'image'
+  'image-missing': 'image',
+  canonical: 'canonical'
 };
+
+/**
+ * The problems that are the audit's own findings, said in its words, one line each: Project health's warning about the
+ * document, word for word. A page type's details are said by structuredFinding, with the field that fixes them.
+ */
+type AuditProblem = 'canonical' | 'structured-data' | 'readiness';
+const AUDIT_PROBLEMS: ReadonlySet<SeoOverviewProblem> = new Set<AuditProblem>(['canonical', 'structured-data', 'readiness']);
 
 /** A document's findings in full sentences, the ones that count in search results first, each with the field that fixes it. */
 function docFindings(
@@ -1560,8 +1588,9 @@ function docFindings(
   noun: { one: string; many: string }
 ): Array<{ tone: 'warn' | 'note'; label: string; field?: FindingField }> {
   // Amber only for what counts in search results now: anything a document search engines can't list would need is a
-  // note, Home hidden aside, which is the problem itself.
-  const tone = (p: SeoOverviewProblem) => (p === 'home-hidden' ? 'warn' : !r.listed || !WARNING_PROBLEMS.has(p) ? 'note' : 'warn');
+  // note, Home hidden aside, which is the problem itself, and the audit's own warnings, which Project health lists as
+  // warnings however the document is listed (#4109).
+  const tone = (p: SeoOverviewProblem) => (ALWAYS_WARNINGS.has(p) ? 'warn' : !r.listed || !WARNING_PROBLEMS.has(p) ? 'note' : 'warn');
   // The documents it shares words with, by name while they are few.
   const others = (t: SeoOverviewText, verb: boolean) => {
     const names = t.peers.length && t.peers.length <= 3 ? t.peers.map((n) => `“${n}”`) : null;
@@ -1572,7 +1601,7 @@ function docFindings(
       : plural(t.duplicates, `${r.listed ? 'other' : 'published'} ${noun.one}`, `${r.listed ? 'other' : 'published'} ${noun.many}`);
     return `${who}${verb ? (t.duplicates === 1 ? ' has' : ' have') : ''}`;
   };
-  const said: Record<SeoOverviewProblem, string> = {
+  const said: Record<Exclude<SeoOverviewProblem, AuditProblem>, string> = {
     'home-hidden': 'Home, the site’s main page, asks search engines to leave it out of their results.',
     'title-missing': 'It has no search title.',
     'title-duplicate': `${others(r.title, true)} the same search title, so results can’t tell them apart.`,
@@ -1589,11 +1618,15 @@ function docFindings(
     'archive-unlinked':
       'No link on the rest of the site leads to it or to any of its entries, so visitors and search engines may never find it. Link to it from a menu or a page.'
   };
-  return PROBLEM_ORDER.filter((p) => r.problems.includes(p)).map((p) => ({
-    tone: tone(p) as 'warn' | 'note',
-    label: said[p],
-    field: FINDING_FIELDS[p]
-  }));
+  return PROBLEM_ORDER.filter((p) => r.problems.includes(p)).flatMap((p) =>
+    p === 'structured-data'
+      ? []
+      : AUDIT_PROBLEMS.has(p)
+        ? r.findings
+            .filter((f) => auditProblem(f.code) === p)
+            .map((f) => ({ tone: 'warn' as const, label: f.message, field: FINDING_FIELDS[p] }))
+        : [{ tone: tone(p) as 'warn' | 'note', label: said[p as Exclude<SeoOverviewProblem, AuditProblem>], field: FINDING_FIELDS[p] }]
+  );
 }
 
 /**
