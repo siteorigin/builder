@@ -51,37 +51,18 @@
     .export-dialog .export-choice > :is(.export-choice-head, .export-why) {
       grid-column: 1 / -1;
     }
-    /* The editable project's options run under both cards, so they wrap to a line or two and the cards stay in reach
-       however far the body scrolls: the project's card stands on its own beside the website's, on the website card's
-       row below any line saying why one can't start. */
+    /* The editable project keeps its options in its own card, beside the website's: they change only that copy, so they
+       never run under both cards where they could read as the website's. */
     .export-dialog .export-choice > .export-source-group {
-      display: contents;
-    }
-    .export-dialog .export-source-group > .export-card {
       grid-column: 2;
-      border-radius: var(--r-md);
-      box-shadow: var(--card-ring);
+      min-width: 0;
     }
-    .export-dialog .export-source-group > .export-card:hover:not(:disabled, [aria-disabled='true']) {
-      background: var(--raised);
-      box-shadow: var(--card-ring-hover);
+    .export-dialog .export-choice {
+      align-items: start;
     }
-    .export-dialog .export-choice .export-source-group > .export-card[aria-disabled='true'] {
-      box-shadow: 0 0 0 1px var(--border);
-    }
-    .export-dialog .export-choice .export-source-group > .export-card.is-running[aria-disabled='true'] {
-      box-shadow: 0 0 0 1px var(--border-strong);
-    }
-    .export-dialog .export-source-group > .export-source-options {
-      grid-column: 1 / -1;
-      padding: 2px 2px 0;
-      border-top: 0;
-    }
-    /* The website card's Cloudflare Pages switch (#3101) runs under both cards, after the project's options, so the two
-       cards keep their row. */
-    .export-dialog .export-choice > .export-pages-gate {
-      grid-column: 1 / -1;
-      order: 1;
+    /* The website's column: its card, its pages by name and its Cloudflare Pages switch (#3101), in reading order. */
+    .export-dialog .export-choice > .export-site-group {
+      grid-column: 1;
     }
   }
   /* The body is the one strip that scrolls. Where
@@ -126,14 +107,6 @@
     padding-top: 6px;
     border-top: 1px solid color-mix(in srgb, var(--red) 18%, transparent);
   }
-  /* A disclosure inside a note or row: its chevron sits on the text edge above it. */
-  .export-note-toggle {
-    align-self: flex-start;
-    margin-inline-start: -6px;
-    padding-inline-start: 4px;
-    padding-inline-end: 8px;
-    gap: 4px;
-  }
 
   /* Blockers: one bold sentence saying what is stopped, then why and how to clear it. */
   .export-blocker {
@@ -175,11 +148,10 @@
     gap: 6px;
     margin-top: 8px;
   }
+  /* The folded list's disclosure, under the sentence it unfolds. */
   .export-blocker-toggle {
-    flex: none;
-    gap: 4px;
-    margin-top: -2px;
-    padding-inline-start: 6px;
+    align-self: flex-start;
+    margin-top: 4px;
   }
   .scope-note.danger.export-blocker,
   .export-failure {
@@ -312,12 +284,13 @@
   }
   .export-review-row {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 12px;
   }
   .export-review-what {
     flex: 1;
     min-width: 0;
+    padding-top: 4px;
     line-height: 1.45;
     overflow-wrap: anywhere;
   }
@@ -346,37 +319,16 @@
     background: var(--hover);
     border-color: var(--border-control);
   }
-  /* Inline in the sentence it ends, so it keeps the line's own height (WCAG 2.5.8's inline exception). */
-  .export-inline-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 1px;
-    padding: 0 1px;
-    border: 0;
-    border-radius: var(--r-xs);
-    background: none;
-    color: var(--text);
-    font-size: 12.5px;
-    font-weight: 500;
-    line-height: inherit;
-    vertical-align: baseline;
-    white-space: nowrap;
-    text-decoration: underline;
-    text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
-    text-underline-offset: 2px;
-  }
-  .export-inline-toggle svg {
-    color: var(--text-2);
-    align-self: center;
-  }
-  .export-inline-toggle:hover {
-    text-decoration-color: currentColor;
+  /* Under the row, its mark on the row's text edge; the places it opens hang from the mark's centre. */
+  .export-where-toggle {
+    display: flex;
+    width: fit-content;
+    margin-top: 2px;
   }
   .export-samples-places {
     list-style: none;
-    margin: 6px 0 0;
-    padding-block: 0;
-    padding-inline: 10px 0;
+    margin: 4px 0 0 6px;
+    padding: 0 0 0 12px;
     display: flex;
     flex-direction: column;
     border-inline-start: 2px solid var(--border);
@@ -392,8 +344,8 @@
     overflow-wrap: anywhere;
     color: var(--text-2);
   }
-  .export-samples-places li .btn {
-    margin-inline-end: -6px;
+  .export-samples-places li {
+    min-height: 26px;
   }
   .export-samples-kept {
     display: flex;
@@ -449,11 +401,16 @@
     color: var(--text-2);
   }
   /* The project's own problems and warnings lead the line with a warning's mark, as the folded card does (#4050). */
+  .export-health > span:has(> .export-health-mark) {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
   .export-health-mark {
+    flex: none;
     width: 14px;
     height: 14px;
-    margin-inline-end: 6px;
-    vertical-align: -2px;
+    margin-top: 2px;
     color: var(--amber);
   }
   .export-samples-kept > svg {
@@ -477,6 +434,12 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+  }
+  .export-site-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
   }
   /* The author's own notes (#2194), asked for beside the editable project they would travel with. */
   .export-private-notes {
@@ -552,6 +515,9 @@
   .export-choice .export-source-group > .export-card[aria-disabled='true'],
   .export-choice .export-source-group > .export-card.is-running[aria-disabled='true'] {
     box-shadow: none;
+  }
+  .export-choice .export-source-group:has(> .export-card[aria-disabled='true']:not(.is-running)) {
+    box-shadow: 0 0 0 1px var(--border-strong);
   }
   /* The replace question, among the destinations it was asked from. */
   .publish-replace:focus-visible {
@@ -678,20 +644,24 @@
     height: 14px;
   }
   /* An export that cannot start stays readable: its photo note still informs the choice. */
+  /* Unavailable is drawn as every unavailable control is (tokens.css): the neutral disabled face, a --border-strong edge,
+     the title, glyph and status in --disabled-ink. What the card says it holds stays readable, in secondary ink. */
   .export-choice .export-card[aria-disabled='true'] {
     opacity: 1;
-    background: var(--panel-2);
-    box-shadow: 0 0 0 1px var(--border);
+    background: var(--disabled-fill);
+    box-shadow: 0 0 0 1px var(--border-strong);
   }
-  .export-choice .export-card[aria-disabled='true'] strong {
-    color: var(--text-2);
+  .export-choice .export-card[aria-disabled='true'] :is(strong, .ico, .export-card-end) {
+    color: var(--disabled-ink);
   }
   .export-choice .export-card[aria-disabled='true'] .ico {
-    color: var(--text-3);
+    background: transparent;
+  }
+  .export-choice .export-card[aria-disabled='true'] :is(.export-card-line, .export-card-line span) {
+    color: var(--text-2);
   }
   .export-choice .export-card[aria-disabled='true'] .export-card-end {
     font-weight: 500;
-    color: var(--text-3);
   }
   .export-choice .export-card.is-running[aria-disabled='true'] {
     background: var(--raised);
@@ -699,6 +669,10 @@
   }
   .export-choice .export-card.is-running[aria-disabled='true'] strong {
     color: var(--text);
+  }
+  .export-choice .export-card.is-running[aria-disabled='true'] .ico {
+    background: var(--active);
+    color: var(--text-2);
   }
   .export-choice .export-card.is-running[aria-disabled='true'] .export-card-end {
     font-weight: 600;
@@ -720,11 +694,6 @@
     align-self: stretch;
   }
   /* The disclosure sits beside the counts it opens, not on a row of its own. */
-  .export-pages-toggle {
-    gap: 4px;
-    margin-inline-start: -6px;
-    padding-inline-start: 4px;
-  }
   .export-pages-all {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
@@ -782,7 +751,7 @@
   }
   /* While a job runs, scrolling to a focused control keeps it clear of the banner (WCAG 2.4.11). */
   .modal-body:has(.export-progress:not(.is-idle)) {
-    scroll-padding-top: 76px;
+    scroll-padding-top: 96px;
   }
   .export-progress.is-idle {
     position: absolute;
@@ -860,7 +829,6 @@
     margin-top: 2px;
   }
   .export-hosting-guide {
-    margin-top: 8px;
     padding: 10px 12px;
   }
   .export-hosting-guide > svg {
@@ -869,12 +837,14 @@
   .export-hosting-guide .export-note-body {
     gap: 2px;
   }
-  .export-hosting-steps > summary {
-    cursor: pointer;
-    color: var(--text-muted, inherit);
+  .export-hosting-steps {
+    margin-top: 2px;
   }
-  .export-hosting-steps[open] > summary {
-    margin-bottom: 4px;
+  /* The steps under their fold, on the label's edge, as the other folds' contents are. */
+  .export-hosting-steps > span {
+    display: block;
+    margin-top: 2px;
+    padding-left: 18px;
   }
   .export-hosting-guide strong {
     color: var(--text);
@@ -901,6 +871,9 @@
   }
   .scope-note.shared.export-result .export-note-body > span:not(.export-path) {
     color: var(--text-2);
+  }
+  .scope-note.shared.export-result .export-note-body > .export-note-line + .export-note-line {
+    margin-top: 4px;
   }
   /* The result's lines, bulleted as an export's own notes are; the starter's sample contact details keep their warning
      glyph in the bullet's place and full ink, as the dialog's Visitors can't reach you yet does before the export. */
@@ -950,6 +923,26 @@
   .scope-note.shared.export-result .export-note-body > span.export-note-line.warn {
     color: var(--text);
   }
+  /* The browser check, a section of its own after the receipt: drawn neutral when it leaves pages to fix or check, so
+     what visitors would see fail never reads as part of the green verdict. */
+  .export-result-browser {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .export-result-browser.is-open {
+    margin: 6px 0 4px;
+    padding: 8px 10px 2px;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--border);
+  }
+  .export-result-browser > .export-note-line {
+    color: var(--text-2);
+  }
+  .export-result-browser > .export-note-line.warn {
+    color: var(--text);
+  }
   .export-result .export-note-line .export-health-go {
     display: inline-flex;
     min-height: 0;
@@ -962,6 +955,44 @@
   .export-failure > .scope-note.export-result {
     background: none;
   }
+  /* A success is one green card too: the verdict, where the files went and the way to them, then what is worth checking,
+     the browser check's pages and the export's own notes, in the text column under the verdict. */
+  .export-done {
+    border-radius: var(--r-sm);
+    background: var(--green-soft);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 22%, transparent);
+  }
+  .export-done > .scope-note.shared.export-result {
+    background: none;
+    box-shadow: none;
+  }
+  .export-result-check > .export-browser-check {
+    padding: 0 0 0 14px;
+    margin: -2px 0 6px;
+  }
+  /* This export's own notes, under a hairline in the card, however they are headed. */
+  .export-outcome-notes {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0 12px 0 34px;
+    padding: 8px 0 10px;
+    border-top: 1px solid color-mix(in srgb, var(--green) 22%, transparent);
+  }
+  .export-outcome-notes > .disclosure-trigger {
+    align-self: flex-start;
+  }
+  /* Show in folder, and the preview beside it: the dialog's one primary action once the export is done. */
+  .export-receipt {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 6px 0 4px;
+  }
+  .scope-note.shared.export-result .export-note-body > .export-receipt > span {
+    color: var(--text-2);
+  }
   .export-failure > .build-details {
     padding-top: 2px;
   }
@@ -970,8 +1001,8 @@
     overflow-wrap: anywhere;
     user-select: text;
     font-family: var(--mono);
-    font-size: 11.5px;
-    line-height: 1.55;
+    font-size: 12px;
+    line-height: 1.5;
     color: var(--text-3);
   }
   .export-path strong {
@@ -1029,34 +1060,27 @@
     font-size: 12px;
     color: var(--text-2);
   }
-  .export-history ul {
+  .export-history > ul {
     list-style: none;
     margin: 0;
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
   }
-  .export-history li {
+  /* Rows on hairlines, as a list is: no tile, no lift. */
+  .export-history > ul > li {
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 9px 12px 10px;
-    border-radius: var(--r-sm);
-    background: var(--panel-2);
+    padding: 10px 0;
     font-size: 12px;
     line-height: 1.45;
   }
-  .export-history li.is-latest:not(:last-child) {
-    margin-bottom: 8px;
+  .export-history > ul > li:first-child {
+    padding-top: 4px;
   }
-  .export-history li.is-latest {
-    gap: 6px;
-    padding: 12px;
-    background: var(--raised);
-    box-shadow:
-      0 0 0 1px var(--border-strong),
-      var(--shadow-sm);
+  .export-history > ul > li + li {
+    border-top: 1px solid var(--border);
   }
   .export-history-head {
     display: flex;
@@ -1080,7 +1104,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    margin-top: 4px;
+    margin-top: 2px;
   }
   .export-history-hint {
     margin-inline-start: 2px;
@@ -1090,9 +1114,19 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    margin-top: 6px;
-    padding-top: 8px;
-    border-top: 1px solid var(--border);
+    margin-top: 4px;
+  }
+  .export-row-notes-title.warn {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .export-row-notes-title.warn > svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin-top: 2px;
+    color: var(--amber);
   }
   .export-row-notes-title {
     margin: 0;
@@ -1112,46 +1146,84 @@
   .export-browser-check {
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: 6px;
-    padding-top: 6px;
+    padding-top: 4px;
   }
-  .export-browser-check:focus {
+  /* Focused by script once the last page is checked, so the check's own words keep the place: drawn for the keyboard. */
+  .export-browser-check:focus:not(:focus-visible) {
     outline: none;
+  }
+  .export-browser-check:focus-visible {
+    outline-offset: 2px;
   }
   .export-browser-check-how {
     margin: 0;
     color: var(--text-2);
     text-wrap: pretty;
   }
+  .export-browser-check-actions {
+    gap: 6px;
+  }
+  /* Under its fold as the sample details' places are: rows on a rule, grouped by what the check found. */
   .export-browser-check-list {
-    margin: 0;
-    padding-block: 6px;
-    padding-inline: 22px 8px;
-    max-height: 180px;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 220px;
     overflow: auto;
-    border-radius: 6px;
-    background: var(--panel-2);
-    color: var(--text-2);
+    margin: 0 0 2px 6px;
+    padding: 2px 0 2px 10px;
+    border-left: 2px solid var(--border);
     font-size: 12px;
+    line-height: 1.45;
     user-select: text;
   }
   .export-browser-check-list[hidden] {
     display: none;
   }
-  /* A list item of its own, never one of Recent exports' rows it sits in. */
-  .export-browser-check-list li {
-    display: list-item;
+  .export-browser-check-list h4 {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin: 0 0 2px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .export-browser-check-list h4 > svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    color: var(--amber);
+  }
+  .export-browser-check-list ul {
+    list-style: none;
+    margin: 0;
     padding: 0;
+  }
+  /* A row of its own, never one of Recent exports' rows it sits in. */
+  .export-browser-check-list li {
+    display: block;
+    padding: 2px 0;
+    border: 0;
     border-radius: 0;
     background: none;
     box-shadow: none;
     overflow-wrap: anywhere;
+    color: var(--text-2);
   }
-  .export-browser-check-list li.is-failed code {
-    color: var(--red);
-  }
-  .export-browser-check-list code {
+  .export-browser-check-page {
     color: var(--text);
+  }
+  .export-browser-check-page code {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .export-browser-check-why::before {
+    content: ' · ';
   }
   .export-row-notes .export-note-line {
     position: relative;
@@ -1169,8 +1241,8 @@
     background: var(--text-3);
   }
   /* Folded notes open under their disclosure's label. */
-  .export-note-toggle + .export-row-notes {
-    padding-inline-start: 14px;
+  .disclosure-trigger + .export-row-notes {
+    padding-left: 18px;
   }
 
   /* A failed build's report: closed until asked for, copyable either way. */
@@ -1181,9 +1253,8 @@
     padding-block: 0 10px;
     padding-inline: 34px 12px;
   }
-  .build-details .export-details-toggle {
-    gap: 4px;
-    padding-inline-start: 6px;
+  .build-details > .disclosure-trigger {
+    align-self: flex-start;
   }
   /* The fix names a page, and a long title wraps inside the button rather than pushing past the card. */
   .build-details .export-fix {
@@ -1193,10 +1264,6 @@
     padding-block: 4px;
     white-space: normal;
     text-align: start;
-  }
-  .build-details .row > .export-details-toggle:first-child {
-    margin-inline-start: -6px;
-    padding-inline-start: 4px;
   }
   .export-failure .build-details [role='status'] {
     color: var(--text-2);
@@ -1210,7 +1277,7 @@
     background: var(--panel);
     box-shadow: inset 0 0 0 1px var(--border);
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.5;
     white-space: pre-wrap;
     word-break: break-word;
@@ -1219,17 +1286,27 @@
   }
 
   /* An export note's way to fix what it names, and what it says once that was fixed after the export (issue 17). */
+  /* The way out to the fix, drawn as the dialog's other ways out are (Review in Project health): full ink, underlined,
+     with a trailing chevron, never a second accent beside the export's own action. */
   .export-note-go {
     display: inline;
     min-height: 0;
     padding: 0;
     text-indent: 0;
     font: inherit;
-    font-weight: 600;
-    color: var(--accent-text);
+    font-weight: 500;
+    color: var(--text);
   }
-  .export-note-go:hover:not(:disabled) {
-    text-decoration: underline;
+  .export-note-go svg {
+    width: 13px;
+    height: 13px;
+    margin-left: 1px;
+    vertical-align: -2px;
+    color: var(--text-2);
+  }
+  .export-note-go:disabled,
+  .export-note-go:disabled svg {
+    color: var(--disabled-ink);
   }
   .export-note-since {
     display: flex;
@@ -1246,15 +1323,7 @@
     margin-top: 2px;
     color: var(--green);
   }
-  :is(
-      .export-pages-toggle,
-      .export-review-toggle,
-      .export-inline-toggle,
-      .export-details-toggle,
-      .export-note-toggle,
-      .export-blocker-toggle
-    )[aria-expanded='true']
-    > svg {
+  .export-review-toggle[aria-expanded='true'] > svg {
     transform: rotate(90deg);
   }
   /* Client review pages (#1134): folded under the exports' setup, opened to capture pages and save an edition as one file. */
@@ -1266,22 +1335,27 @@
     padding-top: 12px;
     border-top: 1px solid var(--border);
   }
+  /* A whole-row fold (primitives' .disclosure-row): the section's title, led by the house mark. */
   .client-review-title {
-    margin: 0;
+    margin: 0 -4px;
     font-size: 13px;
     font-weight: 600;
   }
-  .client-review-toggle {
-    gap: 4px;
-    margin-inline-start: -6px;
-    padding-inline-start: 4px;
-    font-weight: 600;
+  .client-review-title > .client-review-toggle {
+    min-height: 28px;
+    padding: 4px;
+    font-weight: inherit;
   }
-  .client-review-toggle:not(:disabled, [aria-disabled='true']) {
-    color: var(--text);
+  .client-review-title > .client-review-toggle:focus-visible {
+    outline-offset: 2px;
   }
-  .client-review-toggle[aria-expanded='true'] > svg {
-    transform: rotate(90deg);
+  /* Held open while it works: drawn as unavailable, with no hover to suggest otherwise. */
+  .client-review-title > .client-review-toggle[aria-disabled='true'] {
+    color: var(--disabled-ink);
+    background: none;
+  }
+  .client-review-title > .client-review-toggle[aria-disabled='true'] > .disclosure-mark {
+    color: var(--disabled-ink);
   }
   .client-review-body {
     display: flex;
@@ -1303,20 +1377,24 @@
     border: 0;
     min-width: 0;
   }
-  .client-review-pages legend {
+  /* The form's group names, as its fields' labels are. */
+  :is(.client-review-pages, .client-review-widths) legend {
     padding: 0;
     margin-bottom: 4px;
-    font-weight: 600;
-    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
   }
+  /* Room for seven rows, so a short site lists every page without a scroll bar. */
   .client-review-pages ul {
     list-style: none;
     margin: 0;
-    padding: 0;
-    max-height: 168px;
+    padding: 2px 0;
+    max-height: 212px;
     overflow-y: auto;
     border-radius: var(--r-sm);
     background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
   }
   .client-review-pages label {
     display: flex;
@@ -1324,7 +1402,20 @@
     gap: 8px;
     padding: 5px 10px;
     min-width: 0;
+    border-radius: var(--r-sm);
     cursor: pointer;
+  }
+  .client-review-pages:not(:disabled) label:hover {
+    background: var(--hover);
+  }
+  .client-review-pages:disabled label,
+  .client-review-widths:disabled > label {
+    cursor: default;
+  }
+  .client-review-pages:disabled label,
+  .client-review-widths:disabled > label:not(.client-review-custom-field),
+  :is(.client-review-pages, .client-review-widths):disabled :is(.client-review-route, .client-review-px) {
+    color: var(--disabled-ink);
   }
   .client-review-pages label > .grow {
     min-width: 0;
@@ -1340,45 +1431,91 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: 12px;
     color: var(--text-2);
   }
+  /* The ghost buttons' labels on the legend's edge. */
   .client-review-bulk {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px;
-    margin-bottom: 4px;
+    gap: 2px;
+    margin: 0 0 4px -9px;
+  }
+  .client-review-bulk > .btn:not(:disabled, [aria-disabled='true']) {
+    color: var(--text-2);
+  }
+  .client-review-bulk > .btn:not(:disabled, [aria-disabled='true']):hover {
+    color: var(--text);
   }
   .client-review-count {
     margin-inline-start: auto;
     color: var(--text-2);
   }
+  /* The widths in one row of like hit areas, each a checkbox, a name and its pixels; Custom width ends the row. */
   .client-review-widths {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 16px;
+    gap: 4px 2px;
     margin: 0;
     padding: 0;
     border: 0;
     min-width: 0;
   }
-  .client-review-widths legend {
-    padding: 0;
-    margin-bottom: 4px;
-    font-weight: 600;
-    color: var(--text);
-  }
-  .client-review-widths label {
+  .client-review-widths > label {
     display: flex;
     align-items: center;
     gap: 6px;
-    min-height: 26px;
+    min-height: 28px;
+    padding: 0 8px 0 6px;
+    border-radius: var(--r-sm);
     cursor: pointer;
   }
+  .client-review-widths > label:first-of-type {
+    margin-left: -6px;
+  }
+  .client-review-widths:not(:disabled) > label:not(.client-review-custom-field):hover {
+    background: var(--hover);
+  }
+  .client-review-px {
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  /* A line of its own under the presets, its label on their checkboxes' edge. */
+  .client-review-widths > .client-review-custom-field {
+    flex-basis: 100%;
+    gap: 8px;
+    padding-left: 0;
+    cursor: default;
+  }
+  /* Named as the form's other fields are. */
+  .client-review-custom-field > .client-review-custom-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .client-review-custom-input {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
   .client-review-custom {
-    width: 72px;
+    width: 84px;
+  }
+  .client-review-error {
+    flex-basis: 100%;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 2px 0 0;
+    color: var(--red-ink);
+  }
+  .client-review-error > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
   }
   .client-review-round {
     display: flex;
@@ -1402,6 +1539,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+    margin-top: 2px;
   }
   .client-review-hint {
     display: inline-flex;
@@ -1409,51 +1547,67 @@
     gap: 6px;
     color: var(--text-2);
   }
-  .client-review-path {
-    overflow-wrap: anywhere;
-    color: var(--text-2);
+  .client-review-reveal {
+    display: flex;
+    margin-top: 4px;
+  }
+  .client-review-editions {
+    margin-top: 4px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
   }
   .client-review-editions h4 {
-    margin: 0 0 4px;
+    margin: 0 0 6px;
     font-size: 12px;
-    font-weight: 600;
-    color: var(--text);
+    font-weight: 500;
+    color: var(--text-2);
   }
+  /* Rows on hairlines, newest first, as Recent exports are: the name, when and what in one line, the note; the actions
+     at the name's line. */
   .client-review-editions > ul {
     list-style: none;
     margin: 0;
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
   }
   .client-review-editions > ul > li {
     display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 12px;
-    border-radius: var(--r-sm);
-    background: var(--panel-2);
+    align-items: flex-start;
+    gap: 6px;
+    padding: 10px 0;
   }
-  .client-review-editions > ul > li.is-latest {
-    background: var(--raised);
-    box-shadow: 0 0 0 1px var(--border-strong);
+  .client-review-editions > ul > li:first-child {
+    padding-top: 4px;
+  }
+  .client-review-editions > ul > li + li {
+    border-top: 1px solid var(--border);
   }
   .client-review-editions > ul > li > .grow {
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 2px;
     min-width: 0;
+    margin-right: 6px;
     overflow-wrap: anywhere;
   }
-  .client-review-editions > ul > li > .grow > :is(span, time),
-  .client-review-editions code {
+  .client-review-editions > ul > li > .grow > strong {
+    padding-top: 4px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--text);
+  }
+  .client-review-editions > ul > li > .btn:not(.btn-ghost, .icon-btn, :disabled, [aria-disabled='true']) {
+    background: transparent;
+    border-color: var(--border-control);
+    box-shadow: none;
+  }
+  .client-review-editions > ul > li > .btn:not(.btn-ghost, .icon-btn):hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--hover);
+  }
+  .client-review-meta {
     color: var(--text-2);
-  }
-  .client-review-editions code {
-    font-family: var(--mono);
-    font-size: 11px;
-    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
   }
   .client-review-empty {
     margin: 0;
@@ -1484,7 +1638,7 @@
     height: 12px;
     margin-top: 2px;
     align-self: flex-start;
-    color: var(--red-ink);
+    color: var(--amber);
   }
 
   /* The Publish dialog's tabs (#2497): what stops the website, and one folded line of what to check before it goes out,
@@ -1528,10 +1682,10 @@
   .publish-checks-toggle {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
+    gap: 8px;
     width: 100%;
     min-height: 44px;
-    padding: 10px 12px 10px 12px;
+    padding: 10px 12px 10px 10px;
     border: 0;
     border-radius: var(--r-md);
     background: none;
@@ -1541,19 +1695,20 @@
     cursor: pointer;
   }
   .publish-checks-toggle[aria-expanded='true'] {
+    min-height: 0;
     border-radius: var(--r-md) var(--r-md) 0 0;
   }
   .publish-checks-toggle:hover:not(:disabled) {
     background: var(--hover);
   }
-  .publish-checks-mark {
-    width: 16px;
-    height: 16px;
-    flex: none;
+  .publish-checks-toggle > .disclosure-mark {
     margin-top: 2px;
-    color: var(--text-2);
   }
-  .publish-checks.is-advisory .publish-checks-toggle:not(:disabled) .publish-checks-mark {
+  .publish-checks-mark {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    margin: 2px -2px 0 0;
     color: var(--amber);
   }
   .publish-checks-text {
@@ -1585,26 +1740,6 @@
     font-size: 12px;
     color: var(--text-2);
   }
-  .publish-checks-go {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    flex: none;
-    align-self: center;
-    margin-inline-start: 8px;
-    height: 26px;
-    padding-block: 0;
-    padding-inline: 10px 6px;
-    border-radius: var(--r-sm);
-    background: var(--raised);
-    box-shadow: inset 0 0 0 1px var(--border-control);
-    font-size: 12.5px;
-    font-weight: 500;
-    color: var(--text);
-  }
-  .publish-checks-go svg {
-    color: var(--text-2);
-  }
   .publish-checks-toggle:disabled {
     cursor: default;
   }
@@ -1613,9 +1748,6 @@
   }
   .publish-checks:has(> .publish-checks-toggle:disabled) {
     background: var(--disabled-fill);
-  }
-  .publish-checks-toggle[aria-expanded='true'] .publish-checks-go svg {
-    transform: rotate(90deg);
   }
   .publish-checks-body {
     display: flex;
@@ -1686,12 +1818,34 @@
   .export-review.is-flat .export-samples-list .export-review-what {
     color: var(--text);
   }
+  /* A line and the way to it, the way always at the row's end, however long the line wraps. */
   .publish-checks-body > .export-health {
-    justify-content: space-between;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 4px 12px;
     padding: 10px 0 0;
     border-top: 1px solid var(--border);
     font-size: 12.5px;
     color: var(--text);
+  }
+  .publish-checks-body > .export-health > span {
+    flex: 1 1 240px;
+    min-width: 0;
+    padding-top: 3px;
+  }
+  .publish-checks-body > .export-health > .export-health-go {
+    flex: none;
+  }
+  .publish-checks-body > .export-pages {
+    padding: 10px 0 0;
+    border-top: 1px solid var(--border);
+  }
+  .publish-checks-body .export-samples-kept {
+    padding: 0;
+  }
+  .publish-checks-body > .export-pages:first-child {
+    border-top: 0;
+    padding-top: 0;
   }
   .publish-checks-body > .export-visitors + .export-health,
   .publish-checks-body > .export-health:first-child {

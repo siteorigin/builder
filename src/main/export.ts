@@ -3634,7 +3634,9 @@ function generalFailure(read: ExplainedBuild): {
         ? `The production build failed in ${at}.`
         : BUILD_FAILED_UNPLACED;
   const warnings = [...read.causes];
-  if (at && (page || route)) warnings.push(`The build was working in ${at}.`);
+  // A component is named as the author knows it, its file and line left to the technical details for a developer; a
+  // file with no component is the only name there is.
+  if (at && (page || route)) warnings.push(component ? `It stopped in the “${component}” component.` : `The build was working in ${at}.`);
   if (!warnings.length) warnings.push('The build did not say what went wrong. The technical details list everything it printed.');
   return {
     message,

@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, withTimeout } from '../harness.mjs';
+import { createProject, eventually, launch, openPublishChecks, scratch, withTimeout } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('export dialog capture: set DESIGN_CAPTURE=1 to run');
@@ -108,13 +108,17 @@ await pause(1200);
 // ---- Choosing what to export ----
 await openDialog();
 await shot('rest', '.modal [data-testid="export-pages"]');
-// The starter's sample contact details, opened from their one line, one of them to show where it appears.
-await modal.getByTestId('export-sample-contacts').getByRole('button', { name: 'Review', exact: true }).click();
-await modal.getByTestId('export-sample-email').getByRole('button', { name: 'Show where' }).click();
+// What is worth checking before the website goes out, opened from its one line below the exports: the starter's sample
+// contact details are listed in it outright.
+await openPublishChecks(modal);
+await shot('checks-open', '.modal #publish-checks-body [data-testid="export-sample-email"]', BOTH, { reveal: true });
+// One of them opened to show where it appears.
+await modal.getByTestId('export-sample-email').getByRole('button', { name: 'Where it appears' }).click();
 await shot('samples-where', '.modal [data-testid="export-sample-email"] li', LIGHT);
-await modal.getByTestId('export-sample-email').getByRole('button', { name: 'Show where' }).click();
+await modal.getByTestId('export-sample-email').getByRole('button', { name: 'Where it appears' }).click();
+await win.locator('.modal-body').evaluate((el) => (el.scrollTop = 0));
 await modal.getByRole('radio', { name: 'ZIP file', exact: true }).click();
-await shot('format-zip', '.modal [aria-pressed="true"]:has-text("ZIP file")', LIGHT);
+await shot('format-zip', '.modal [role="radio"][aria-checked="true"]:has-text("ZIP file")', LIGHT);
 // Keyboard: Tab from the format control lands on the first export choice.
 await modal.getByRole('radio', { name: 'ZIP file', exact: true }).focus();
 await win.keyboard.press('Tab');
@@ -179,7 +183,7 @@ await apply(
   })),
   'Add more links'
 );
-await modal.getByRole('button', { name: 'Review links to drafts' }).waitFor();
+await modal.getByRole('button', { name: /^The \d+ links$/ }).waitFor();
 await shot('draft-links-many', '.modal [data-testid="export-draft-links"]', LIGHT);
 await closeDialog();
 await apply([{ type: 'page.remove', pageId: 'pg_offers' }], 'Remove offers');
@@ -250,7 +254,7 @@ await modal
 await shot('building', '.modal [role="status"]:has-text("Building")');
 await withTimeout(modal.getByRole('alert').waitFor({ timeout: BUILD_MS }), BUILD_MS + 5000, 'The failed export');
 await pause(400);
-await shot('failed', '.modal [role="alert"]');
+await shot('failed', '.modal .export-failure [role="alert"]');
 await modal.getByRole('button', { name: 'Technical details' }).click();
 await modal.getByRole('button', { name: 'Copy details' }).click();
 await modal.getByText(/^Copied/).waitFor();
@@ -281,6 +285,46 @@ await modal.getByRole('region', { name: 'Recent exports' }).getByRole('listitem'
 await shot('history', '.modal .export-history h3', BOTH, { reveal: true });
 await win.locator('.modal-body').evaluate((el) => (el.scrollTop = el.scrollHeight));
 await shot('history-scrolled', '.modal .export-history li:last-child', LIGHT);
+await closeDialog();
+
+// ---- An edit since the last website export: the dialog says what the exported files are missing ----
+await apply([{ type: 'page.create', pageId: 'pg_news', title: 'Studio news', route: '/studio-news/' }], 'Add a page');
+await pause(800);
+await openDialog();
+await modal.getByTestId('export-unexported').waitFor();
+await shot('unexported', '.modal [data-testid="export-unexported"]', LIGHT, { reveal: true });
+
+// ---- Client review pages: opened, a round captured for real, and its edition saved as one file ----
+await modal.getByRole('button', { name: 'Client review pages' }).click();
+await modal.locator('.client-review-pages li').first().waitFor();
+await win.locator('.modal .client-review').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+await shot('client-review', '.modal .client-review-pages li');
+await modal.getByLabel('Round name (optional)').fill('First look for Aroha');
+await modal
+  .getByLabel('Note for the reviewer (optional)')
+  .fill('The new home page and the pricing copy. Reply with anything that reads wrong.');
+await modal.getByRole('button', { name: /^Capture (page|\d+ pages)$/ }).click();
+await modal.locator('.client-review-hint .spinner').waitFor({ timeout: 30000 });
+await shot('client-review-capturing', '.modal .client-review-hint .spinner', LIGHT);
+await withTimeout(modal.locator('.client-review-outcome').waitFor({ timeout: BUILD_MS }), BUILD_MS + 5000, 'The review capture');
+await pause(400);
+await win.locator('.modal .client-review-actions').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+await shot('client-review-captured', '.modal .client-review-editions li');
+await app.evaluate(({ dialog }, parent) => {
+  dialog.showSaveDialog = async () => ({ canceled: false, filePath: `${parent}/harbour-lane-studio-review.html` });
+}, exportsDir);
+await modal
+  .getByRole('button', { name: /^Save as one file/ })
+  .first()
+  .click();
+await withTimeout(
+  modal.locator('.client-review-outcome .export-path').waitFor({ timeout: BUILD_MS }),
+  BUILD_MS + 5000,
+  'Saving the review'
+);
+await pause(400);
+await win.locator('.modal .client-review-actions').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+await shot('client-review-saved', '.modal .client-review-outcome .export-path', LIGHT);
 await closeDialog();
 
 // ---- Stress: many pages and drafts with long titles, and a small window ----
@@ -321,7 +365,7 @@ await app.evaluate(
     message: 'Exported 12 pages as a ZIP file.',
     // Notes the website export really gives (main/controller.ts), worded as it words them.
     warnings: [
-      'No public site URL is set, so canonical links, social image URLs and the sitemap were omitted. If the site will have its own address, add it as the Public URL in Site styles › Site details.',
+      'No public site URL is set, so canonical links, social image URLs and the sitemap were omitted. If the site will have its own address, add it as the Public URL in Site settings › Site details.',
       'One image has not been chosen yet and shows a placeholder.',
       'kitchen.jpg is 2.4 MB. Consider a smaller image for faster pages.'
     ]
@@ -329,9 +373,46 @@ await app.evaluate(
 );
 await openDialog();
 await websiteButton.click();
-await modal.getByRole('button', { name: 'Review 3 export notes' }).click();
+await modal.getByRole('button', { name: '3 notes about this export' }).click();
 await pause(300);
 await shot('success-notes', '.modal .export-row-notes', LIGHT);
+await closeDialog();
+// A delivered website whose browser check left pages to do: one showed the error page, four were never opened.
+await app.evaluate(
+  ({ ipcMain }, result) => {
+    ipcMain.removeHandler('project:exportStatic');
+    ipcMain.handle('project:exportStatic', () => result);
+  },
+  {
+    ok: true,
+    path: (await snapshot()).recentExports[0].path,
+    message: 'Exported 16 pages as a ZIP file.',
+    warnings: [],
+    browserCheck: {
+      id: 'design-capture-check',
+      total: 16,
+      basePath: '',
+      failed: [{ route: '/pricing/', title: 'Pricing', detail: 'it showed the site’s error page' }],
+      unchecked: [
+        { route: '/journal/', title: 'Journal', detail: 'the export ran out of time to open it' },
+        { route: '/portfolio/', title: 'Portfolio', detail: 'the export ran out of time to open it' },
+        { route: '/careers/', title: 'Careers', detail: 'the page stopped responding' },
+        { route: '/privacy-policy/', title: 'Privacy policy', detail: 'the export ran out of time to open it' }
+      ]
+    }
+  }
+);
+await openDialog();
+await websiteButton.click();
+await modal.getByTestId('export-browser-check').waitFor();
+await pause(300);
+await shot('browser-check', '.modal [data-testid="export-browser-check"]', LIGHT);
+await modal
+  .getByTestId('export-browser-check')
+  .getByRole('button', { name: /^The \d+ pages$/ })
+  .click();
+await pause(300);
+await shot('browser-check-open', '.modal .export-browser-check-list', LIGHT);
 await closeDialog();
 await win.setViewportSize({ width: 1024, height: 640 });
 await pause(300);
@@ -343,7 +424,7 @@ await pause(300);
 
 // ---- Every sample detail kept on purpose: the review settles to one line ----
 await openDialog();
-await modal.getByTestId('export-sample-contacts').getByRole('button', { name: 'Review', exact: true }).click();
+await openPublishChecks(modal);
 for (let left = await modal.getByRole('button', { name: 'Keep it' }).count(); left > 0; left--) {
   await modal.getByRole('button', { name: 'Keep it' }).first().click();
   await pause(200);
