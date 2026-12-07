@@ -131,13 +131,24 @@ describe('the application menu (#810)', () => {
         // macOS still runs the item for Cmd+/ when the page left the key alone (the code editor with nothing to comment):
         // that press is the page's. Choosing the item, with the pointer or Return, opens the reference.
         const fire = (event?: object) => (item!.click as (i: unknown, w: unknown, e: unknown) => void)(undefined, undefined, event);
-        fire(p === 'darwin' ? { triggeredByAccelerator: true, metaKey: true } : { triggeredByAccelerator: true, ctrlKey: true });
-        expect(a.command, p).not.toHaveBeenCalled();
-        fire({ triggeredByAccelerator: true });
-        fire({ triggeredByAccelerator: false });
-        fire();
-        expect(a.command, p).toHaveBeenCalledTimes(3);
-        expect(a.command).toHaveBeenCalledWith('keyboard-shortcuts');
+        const sent = (event?: object) => {
+          a.command.mockClear();
+          fire(event);
+          return a.command.mock.calls;
+        };
+        // The key itself: Cmd on macOS, Ctrl elsewhere.
+        const key = p === 'darwin' ? 'metaKey' : 'ctrlKey';
+        const other = p === 'darwin' ? 'ctrlKey' : 'metaKey';
+        expect(sent({ triggeredByAccelerator: true, [key]: true }), p).toEqual([]);
+        // Return in the open menu, a click, and a click with a modifier held all choose it.
+        for (const event of [
+          { triggeredByAccelerator: true },
+          { triggeredByAccelerator: true, [other]: true },
+          { triggeredByAccelerator: false },
+          { triggeredByAccelerator: false, [key]: true },
+          undefined
+        ])
+          expect(sent(event), `${p} ${JSON.stringify(event)}`).toEqual([['keyboard-shortcuts']]);
         // Settings opens over a dialog no more than Settings… does (#4119).
         expect(menu(p, 'Help', false, a, { projectOpen, dialogOpen: true })?.find((i) => i.label === 'Keyboard Shortcuts')?.enabled).toBe(
           false

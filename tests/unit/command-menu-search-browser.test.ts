@@ -33,6 +33,8 @@ const ENTRY = [
   // The test reads the store, and opens the menu again for the next search.
   'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, shareOpen: s.shareOpen, rightTab: s.rightTab, dockOpen: s.dockOpen, workspace: s.workspace, group: s.siteSettingsGroup, section: document.activeElement?.closest?.("[data-section]")?.dataset.section ?? null, focused: document.activeElement?.id || document.activeElement?.closest?.("[id]")?.id || null }; };',
   "window.__reopen = () => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, shareOpen: false, rightTab: 'inspect', dockOpen: false, leftTab: 'pages', siteSettingsGroup: 'details' }));",
+  // What the project's history can step, as the main process says it (#4154).
+  'window.__history = (history) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, history } })));',
   // The project open again under another key, which mounts Export's Client review afresh.
   "window.__rekey = () => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, workspaceKey: 'w2' } })));",
   // Site settings, built once the menu opens it, so where a row lands can be read.
@@ -193,17 +195,29 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     const keysOf = async (query: string, label: string) => {
       await page.evaluate('window.__reopen()');
       await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill(query);
-      const row = page.locator('[role="option"]').filter({ has: page.locator('.cmdk-label', { hasText: label }) });
-      await row.first().waitFor();
-      return row.first().evaluate((o) => o.querySelector('kbd')?.textContent ?? null);
+      const row = page
+        .locator('[role="option"]')
+        .filter({ has: page.locator('.cmdk-label', { hasText: label }) })
+        .first();
+      await row.waitFor();
+      const kbd = row.locator('kbd');
+      return (await kbd.count()) ? kbd.textContent() : null;
     };
-    // The bridge names no platform, so the keys are written as Windows and Linux write them.
+    // The bridge names no platform, so the keys are written as Linux writes them.
     expect(await keysOf('App settings', 'App settings…')).toBe('Ctrl+,');
     expect(await keysOf('Keyboard shortcuts', 'Keyboard shortcuts')).toBe('Ctrl+/');
     expect(await keysOf('Find and replace', 'Find and replace…')).toBe('Ctrl+Shift+F');
     expect(await keysOf('Add a project task', 'Add a project task…')).toBe('Ctrl+Shift+T');
-    expect(await keysOf('Hide the right panel', 'right panel')).toBe('Ctrl+Shift+\\');
+    expect(await keysOf('right panel', 'Show the right panel')).toBe('Ctrl+Shift+\\');
     expect(await keysOf('Publish or export', 'Publish or export your website…')).toBe('Ctrl+E');
+    // Redo, once there is something to redo, shows the reference's key for the platform, not Undo's with Shift by habit.
+    await page.evaluate('window.__history({ canUndo: true, canRedo: true, entries: [] })');
+    try {
+      expect(await keysOf('Redo', 'Redo')).toBe('Ctrl+Shift+Z');
+      expect(await keysOf('Undo', 'Undo')).toBe('Ctrl+Z');
+    } finally {
+      await page.evaluate('window.__history(undefined)');
+    }
     // A command the reference has no row for shows no keys.
     expect(await keysOf('Project tasks', 'Project tasks')).toBeNull();
     expect(errors).toEqual([]);

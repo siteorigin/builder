@@ -6,7 +6,8 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { visitorStepKey } from '../../src/shared/preview-keys';
 
-// What the keys do is left out: only whether the handler takes a press matters here.
+// What the keys do is left out: only whether the handler takes a press matters here, and what Add a project task asks for.
+const showProjectTasks = vi.hoisted(() => vi.fn());
 vi.mock('../../src/renderer/src/store', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   projectHistory: vi.fn(),
@@ -40,7 +41,7 @@ vi.mock('../../src/renderer/src/lib/publish-changes', async (importOriginal) => 
 }));
 vi.mock('../../src/renderer/src/lib/project-tasks', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  showProjectTasks: vi.fn()
+  showProjectTasks
 }));
 vi.mock('../../src/renderer/src/lib/pane-cycle', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -52,11 +53,14 @@ const EDITOR = '../../src/renderer/src/Editor';
 const STORE = '../../src/renderer/src/store';
 const REFERENCE = '../../src/renderer/src/lib/shortcut-reference';
 const KEY_LABELS = '../../src/renderer/src/lib/shortcut-keys';
+const UI = '../../src/renderer/src/components/ui';
 type Group = { title: string; rows: { action: string; keys: string[]; join: 'or' | 'then' }[] };
 let handleShortcut: (key: string, mod: boolean, shift: boolean) => boolean;
 let setState: (patch: Record<string, unknown>) => void;
 let shortcutReference: (platform: string, askAi: string) => Group[];
 let shortcutLabel: (keys: string, platform: string) => string;
+let openDialogs: unknown[];
+let openMenus: { count: number };
 
 beforeAll(async () => {
   // The renderer modules read the preload bridge at import time; no text is selected on the page.
@@ -70,6 +74,7 @@ beforeAll(async () => {
   ({ setState } = await import(/* @vite-ignore */ STORE));
   ({ shortcutReference } = await import(/* @vite-ignore */ REFERENCE));
   ({ shortcutLabel } = await import(/* @vite-ignore */ KEY_LABELS));
+  ({ openDialogs, openMenus } = await import(/* @vite-ignore */ UI));
 });
 
 const PLATFORMS = ['darwin', 'win32', 'linux'];
@@ -128,39 +133,77 @@ const SAME_AS: Record<string, string> = {
   '⇧Esc': 'Step out of the selection'
 };
 
-/** The reference's keys on a platform, with the actions listed under each, and the actions it lists. */
+/** The reference's groups for the editor's own shortcut handler: what works anywhere, on the project, and on what is
+ *  selected. The others are a panel's or a field's own keys, which the handler never sees. */
+const EDITOR_GROUPS = ['Anywhere in the editor', 'Project', 'Selected sections and elements'];
+
+/** The reference on a platform, and the keys and actions its editor-wide groups list. */
 function listed(platform: string) {
   const groups = shortcutReference(platform, 'Mod+J');
-  const keys = new Map<string, string[]>();
-  for (const g of groups) for (const r of g.rows) for (const k of r.keys) keys.set(k, [...(keys.get(k) ?? []), `${g.title}: ${r.action}`]);
-  return { groups, keys, actions: new Set(groups.flatMap((g) => g.rows.map((r) => r.action))) };
+  const editor = groups.filter((g) => EDITOR_GROUPS.includes(g.title));
+  expect(editor.map((g) => g.title)).toEqual(EDITOR_GROUPS);
+  return {
+    groups,
+    keys: new Set(editor.flatMap((g) => g.rows.flatMap((r) => r.keys))),
+    actions: new Set(editor.flatMap((g) => g.rows.map((r) => r.action)))
+  };
 }
 
-/** Every press the editor's shortcut handler takes, written the Mac way, with an element selected while editing. */
+const SELECTED = { owner: { kind: 'page', id: 'home' }, instancePath: [], nodeId: 'n1' };
+/** The editor as the sweep finds it: editing or previewing, with an element selected or none. */
+const STATES = [
+  { mode: 'edit', selection: SELECTED },
+  { mode: 'edit', selection: null },
+  { mode: 'preview', selection: SELECTED },
+  { mode: 'preview', selection: null }
+];
+
+/** Every press the editor's shortcut handler takes in any of STATES, written the Mac way. */
 function takenPresses(): string[] {
   const taken: string[] = [];
-  for (const key of KEYS)
-    for (const mod of [false, true])
-      for (const shift of [false, true]) {
-        setState({
-          modal: null,
-          leaving: false,
-          mode: 'edit',
-          selection: { owner: { kind: 'page', id: 'home' }, instancePath: [], nodeId: 'n1' },
-          layerSet: null,
-          slotTarget: null,
-          definitionMode: null,
-          templateMode: null
-        });
-        // A key held with Shift reports its shifted letter, as a browser does.
-        const pressed = shift && key.length === 1 ? key.toUpperCase() : key;
-        if (handleShortcut(pressed, mod, shift)) taken.push(hint(key, { mod, shift }));
-      }
+  for (const state of STATES)
+    for (const key of KEYS)
+      for (const mod of [false, true])
+        for (const shift of [false, true]) {
+          setState({
+            ...state,
+            modal: null,
+            leaving: false,
+            layerSet: null,
+            slotTarget: null,
+            definitionMode: null,
+            templateMode: null
+          });
+          // A key held with Shift reports its shifted letter, as a browser does.
+          const pressed = shift && key.length === 1 ? key.toUpperCase() : key;
+          if (handleShortcut(pressed, mod, shift)) taken.push(hint(key, { mod, shift }));
+        }
   return [...new Set(taken)];
 }
 
 describe('the keyboard shortcuts reference', () => {
   beforeEach(() => setState({ modal: null, leaving: false }));
+
+  it('opens Notes & tasks at a new task on Shift+Cmd/Ctrl+T, but not over a dialog or an open menu (#4154)', () => {
+    showProjectTasks.mockClear();
+    expect(handleShortcut('T', true, true)).toBe(true);
+    expect(showProjectTasks.mock.calls).toEqual([[true]]);
+    setState({ modal: { kind: 'export' } });
+    expect(handleShortcut('T', true, true)).toBe(true);
+    setState({ modal: null });
+    openDialogs.push({});
+    expect(handleShortcut('T', true, true)).toBe(true);
+    openDialogs.splice(0);
+    openMenus.count++;
+    try {
+      expect(handleShortcut('T', true, true)).toBe(true);
+    } finally {
+      openMenus.count--;
+    }
+    expect(showProjectTasks).toHaveBeenCalledTimes(1);
+    // Cmd/Ctrl+T alone is not the editor's.
+    expect(handleShortcut('t', true, false)).toBe(false);
+  });
 
   it('finds the editor’s shortcuts by pressing every key (the sweep itself works)', () => {
     const taken = takenPresses();

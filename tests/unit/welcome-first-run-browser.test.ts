@@ -144,4 +144,18 @@ describe.skipIf(!browserInstalled)('First-run Welcome keyboard', { timeout: 30_0
       await close();
     }
   });
+
+  it('opens Settings at the keyboard shortcuts reference on Meta+/ (macOS preload), as Help names it (#4154)', async () => {
+    const { page, close } = await open();
+    try {
+      await page.keyboard.press('Control+/');
+      await page.waitForTimeout(300);
+      expect(await page.locator('[role="dialog"]').count()).toBe(0);
+      await page.keyboard.press('Meta+/');
+      await page.waitForSelector('[role="dialog"]', { timeout: 8000 });
+      await expect.poll(() => page.evaluate(`document.activeElement?.id`)).toBe('settings-keyboard-shortcuts');
+    } finally {
+      await close();
+    }
+  });
 });

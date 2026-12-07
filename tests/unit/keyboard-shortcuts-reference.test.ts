@@ -105,6 +105,7 @@ describe('Shift+Cmd/Ctrl+T, Add a project task, from anywhere in the editor (#41
     // Cmd/Ctrl+T alone, and with Alt, stay the page's.
     expect(forwardsKey(t({ meta: true, shift: false, key: 't' }), 'Mod+J', true)).toBe(false);
     expect(forwardsKey(t({ meta: true, alt: true }), 'Mod+J', true)).toBe(false);
+    expect(forwardsKey(t({ ctrl: true, alt: true }), 'Mod+J', false)).toBe(false);
     expect(forwardsKey(t(), 'Mod+J', true)).toBe(false);
     expect(forwardedKeyRuns(canvas, 'T', true)).toBe(true);
     expect(forwardedKeyRuns({ ...canvas, mode: 'preview' }, 'T', true)).toBe(true);
@@ -166,6 +167,7 @@ describe('the reference', () => {
     const anywhere = (platform: string) => shortcutReference(platform, 'Mod+J').find((g) => g.title === 'Anywhere in the editor')!;
     expect(anywhere('darwin').rows.find((r) => r.action === 'Add a project task')?.keys).toEqual(['⇧⌘T']);
     expect(anywhere('win32').rows.find((r) => r.action === 'Add a project task')?.keys).toEqual(['Ctrl+Shift+T']);
+    expect(anywhere('linux').rows.find((r) => r.action === 'Add a project task')?.keys).toEqual(['Ctrl+Shift+T']);
   });
 
   it('names the keys each platform has its own of', () => {

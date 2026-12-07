@@ -1041,11 +1041,11 @@ export function CommandMenu() {
         icon: <PanelRight />,
         run: toggleRightPanel
       },
-      // Closing the host's project is leaving its live session, as the toolbar's App menu says it.
+      // Closing the host's project is leaving its live session, as the toolbar's App menu says it. Close project's key
+      // is no way out of it (the menu's Close Project is this computer's own project's), so the row shows none.
       role
         ? {
             id: 'close',
-            shortcut: 'closeProject',
             label: 'Leave live session…',
             keywords: 'close project exit',
             action: 'Leave the live session',

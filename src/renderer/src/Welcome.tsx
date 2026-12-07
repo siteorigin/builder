@@ -329,11 +329,16 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     };
     window.addEventListener('builder-command', onCmd);
     // Cmd/Ctrl+N is free on Welcome (there is no page to add), so it starts a project here as the menu's Shift+N does.
+    // Cmd/Ctrl+/ opens the keyboard shortcuts reference, as Help → Keyboard Shortcuts names it (#4154): that item shows
+    // the key without taking it, so Welcome hears it here as the editor does (with Shift too, where / takes it).
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || e.isComposing || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'n') return;
+      if (e.defaultPrevented || e.repeat || e.isComposing || e.altKey) return;
       if (!(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
+      const reference = e.key === '/';
+      if (!reference && (e.shiftKey || e.key.toLowerCase() !== 'n')) return;
       if (openDialogs.length || openingRef.current) return;
       e.preventDefault();
+      if (reference) return void setState({ modal: KEYBOARD_SHORTCUTS });
       perfMark('newProject.requested', { from: 'shortcut' });
       setCreating({});
     };
