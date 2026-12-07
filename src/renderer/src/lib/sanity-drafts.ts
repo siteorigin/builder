@@ -19,7 +19,7 @@ import {
 } from '@shared/sanity-drafts';
 
 /** A document's text as its boxes hold it: one box a run, the blocks kept between them as they were read. */
-export interface TextForm {
+interface TextForm {
   runs: string[];
   kept: KeptBlock[];
 }
@@ -30,7 +30,7 @@ export type FormValue = string | TextForm;
 export const isTextForm = (v: FormValue | undefined): v is TextForm => !!v && typeof v === 'object';
 
 /** Whether two controls hold the same. */
-export const sameFormValue = (a: FormValue | undefined, b: FormValue | undefined): boolean =>
+const sameFormValue = (a: FormValue | undefined, b: FormValue | undefined): boolean =>
   isTextForm(a) || isTextForm(b) ? JSON.stringify(a ?? null) === JSON.stringify(b ?? null) : (a ?? '') === (b ?? '');
 
 /** Whether a text's two forms are read with the same blocks kept, in the same places. */

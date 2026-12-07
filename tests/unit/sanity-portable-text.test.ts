@@ -9,7 +9,14 @@ import { draftRichTextProblem, draftTextForm, draftTextOf, MAX_PT_BLOCKS, type D
 type Pt = Record<string, unknown>;
 
 const span = (key: string, text: string, marks: string[] = []) => ({ _type: 'span', _key: key, text, marks });
-const block = (key: string, children: Pt[], more: Pt = {}) => ({ _type: 'block', _key: key, style: 'normal', markDefs: [], children, ...more });
+const block = (key: string, children: Pt[], more: Pt = {}) => ({
+  _type: 'block',
+  _key: key,
+  style: 'normal',
+  markDefs: [],
+  children,
+  ...more
+});
 const para = (key: string, text: string, more: Pt = {}) => block(key, [span(`${key}s`, text)], more);
 const item = (key: string, text: string, level: number, listItem = 'bullet') => para(key, text, { listItem, level });
 
@@ -62,7 +69,13 @@ describe('reading a document’s text to edit', () => {
       para('q', 'Quoted', { style: 'blockquote' }),
       block(
         'm',
-        [span('m1', 'Bold', ['strong']), span('m2', ' and '), span('m3', 'linked', ['l1']), span('m4', ' and '), span('m5', 'mail', ['l2'])],
+        [
+          span('m1', 'Bold', ['strong']),
+          span('m2', ' and '),
+          span('m3', 'linked', ['l1']),
+          span('m4', ' and '),
+          span('m5', 'mail', ['l2'])
+        ],
         {
           markDefs: [
             { _type: 'link', _key: 'l1', href: 'https://example.com/a' },
@@ -122,7 +135,12 @@ describe('reading a document’s text to edit', () => {
   it('refuses a text beyond its bounds without walking it', () => {
     const many = Array.from({ length: MAX_PT_BLOCKS + 1 }, (_, i) => para(`k${i}`, `Line ${i}`));
     expect(readPortableText(many)).toBeNull();
-    const wide = [block('w', Array.from({ length: 50_001 }, (_, i) => span(`s${i}`, 'x')))];
+    const wide = [
+      block(
+        'w',
+        Array.from({ length: 50_001 }, (_, i) => span(`s${i}`, 'x'))
+      )
+    ];
     expect(readPortableText(wide)).toBeNull();
     expect(readPortableText([para('big', 'x'.repeat(1_000_001))])).toBeNull();
   });
@@ -193,7 +211,13 @@ describe('writing an edited text back', () => {
     ];
     const out = roundTrip(orig, () => ['Keep this.']);
     expect(out).toEqual([
-      { _type: 'block', _key: 'a', style: 'normal', markDefs: [], children: [{ _key: 'new1', _type: 'span', marks: [], text: 'Keep this.' }] }
+      {
+        _type: 'block',
+        _key: 'a',
+        style: 'normal',
+        markDefs: [],
+        children: [{ _key: 'new1', _type: 'span', marks: [], text: 'Keep this.' }]
+      }
     ]);
   });
 
@@ -367,9 +391,9 @@ describe('checking an edited text', () => {
     expect(one('```\ncode\n```')).toMatch(/code in Sanity Studio/);
     expect(one('---')).toMatch(/rules/);
     expect(draftRichTextProblem({ runs: [[], []], kept: [] })).toMatch(/could not be read/);
-    expect(draftRichTextProblem({ runs: [[{ type: 'p', spans: [{ text: 'x', link: { type: 'page', target: 'home' } }] }]], kept: [] })).toMatch(
-      /web address/
-    );
+    expect(
+      draftRichTextProblem({ runs: [[{ type: 'p', spans: [{ text: 'x', link: { type: 'page', target: 'home' } }] }]], kept: [] })
+    ).toMatch(/web address/);
     const many = Array.from({ length: MAX_PT_BLOCKS + 1 }, () => ({ type: 'p' as const, spans: [{ text: 'x' }] }));
     expect(draftRichTextProblem({ runs: [many], kept: [] })).toMatch(/too long/);
   });

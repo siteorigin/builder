@@ -296,7 +296,7 @@ export function readPortableText(v: unknown): DraftRichText | null {
 // ---------------------------------------------------------------------------
 
 /** A new `_key`, as Sanity Studio makes them: twelve hexadecimal digits. */
-export type KeyMaker = () => string;
+type KeyMaker = () => string;
 const randomKey: KeyMaker = () => randomBytes(6).toString('hex');
 
 /** What the author sees of a block: its kind, depth, words, marks and where its links go. */
