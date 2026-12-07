@@ -488,39 +488,39 @@ export function Toolbar() {
                           }
                         : { kind: 'pending', icon: <Pencil />, text: 'Not saved', title: checkRefusal }
                       : refused
-                      ? {
-                          kind: 'pending',
-                          icon: <Pencil />,
-                          text: 'Not saved',
-                          title:
-                            refusedNote ??
-                            'Some text is too long to save. Shorten it where it is marked, or press Escape there to put back the saved text.'
-                        }
-                      : drafting
                         ? {
                             kind: 'pending',
                             icon: <Pencil />,
-                            text: 'Unsaved change',
+                            text: 'Not saved',
                             title:
-                              workspace === 'write' && writerTyped
-                                ? 'Your text is saved as you pause typing'
-                                : 'Press Enter or click away to save this change'
+                              refusedNote ??
+                              'Some text is too long to save. Shorten it where it is marked, or press Escape there to put back the saved text.'
                           }
-                        : pending
+                        : drafting
                           ? {
                               kind: 'pending',
-                              icon: spin,
-                              text: 'Saving…',
-                              title: remoteShell ? 'Sending your change to the host' : 'Saving to this computer'
+                              icon: <Pencil />,
+                              text: 'Unsaved change',
+                              title:
+                                workspace === 'write' && writerTyped
+                                  ? 'Your text is saved as you pause typing'
+                                  : 'Press Enter or click away to save this change'
                             }
-                          : {
-                              kind: 'saved',
-                              icon: <Check />,
-                              text: 'Saved',
-                              title: remoteShell
-                                ? 'Your changes are saved on the host’s computer'
-                                : 'All changes are saved on this computer'
-                            };
+                          : pending
+                            ? {
+                                kind: 'pending',
+                                icon: spin,
+                                text: 'Saving…',
+                                title: remoteShell ? 'Sending your change to the host' : 'Saving to this computer'
+                              }
+                            : {
+                                kind: 'saved',
+                                icon: <Check />,
+                                text: 'Saved',
+                                title: remoteShell
+                                  ? 'Your changes are saved on the host’s computer'
+                                  : 'All changes are saved on this computer'
+                              };
   // The AI's question goes straight to the answer field, in the thread that asked (#1125); the other AI states land on
   // the AI panel's tab, so a click shows where it went even when the panel was already open.
   const openAi = () => {

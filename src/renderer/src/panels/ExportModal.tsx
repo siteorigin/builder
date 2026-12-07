@@ -1645,7 +1645,13 @@ export function ExportModal() {
       }
       if (!started.ok) {
         settle.current = 'result';
-        setResult({ ok: false, message: NOT_STARTED, warnings: started.problems, report: newReportId(), refused: started.refused ?? undefined });
+        setResult({
+          ok: false,
+          message: NOT_STARTED,
+          warnings: started.problems,
+          report: newReportId(),
+          refused: started.refused ?? undefined
+        });
         return;
       }
       const r = started.value;
