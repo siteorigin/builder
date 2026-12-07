@@ -24,10 +24,11 @@ const ENTRY = [
   'registerPacks([window.__theme]);',
   "useStore.setState({ snapshot: { workspaceKey: 'opening-1', revision: 1, state: window.__project } });",
   'window.sets = [];',
+  'window.useStore = useStore;',
   // With window.holding, a save lands only when the test answers it, as one on its way to the project does.
   'window.held = [];',
   'function Host() {',
-  '  const [styles, setStyles] = useState({ base: window.__start ?? {} });',
+  '  const [styles, setStyles] = useState(window.__scoped ?? { base: window.__start ?? {} });',
   '  const apply = (prop, value) =>',
   '    setStyles((s) => { const base = { ...(s.base ?? {}) }; if (value === null) delete base[prop]; else base[prop] = value; return { base }; });',
   '  const onSet = (prop, value) => {',
@@ -116,13 +117,13 @@ describe.skipIf(!browserInstalled)('Custom border and shadow fields (#4178)', { 
     expect(errors).toEqual([]);
   });
 
-  const open = async (start: Record<string, unknown> = {}) => {
+  const open = async (start: Record<string, unknown> = {}, scoped: unknown = null) => {
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__theme = ${theme}; window.__project = ${project}; window.__start = ${JSON.stringify(start)};</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__theme = ${theme}; window.__project = ${project}; window.__start = ${JSON.stringify(start)}; window.__scoped = ${JSON.stringify(scoped)};</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -139,7 +140,7 @@ describe.skipIf(!browserInstalled)('Custom border and shadow fields (#4178)', { 
     await open();
     await choose('Border');
     expect(await field('Border width').inputValue()).toBe('1px');
-    expect(await field('Border width').evaluate((el) => el.matches(':focus'))).toBe(true);
+    expect(await page.locator(':focus').getAttribute('aria-label')).toBe('Border width');
     await field('Border width').blur();
     expect(await sets()).toEqual([]);
     await commit('Border width', '2');
@@ -176,6 +177,14 @@ describe.skipIf(!browserInstalled)('Custom border and shadow fields (#4178)', { 
     await width.fill('6');
     await width.press('Enter');
     expect(await sets()).toEqual([['borderBlockStart', '6px dashed red']]);
+  });
+
+  it('starts a side from the Border set for the size, over a side value for all sizes', async () => {
+    await open({}, { base: { borderBlockStart: '2px dotted blue' }, phone: { border: '4px dashed red' } });
+    await page.evaluate("window.useStore.setState({ styleScope: 'phone' })");
+    await choose('Top, border top');
+    expect(await page.getByLabel(/top.* width$/i).inputValue()).toBe('4px');
+    expect(await page.getByLabel(/top.* line style$/i).inputValue()).toBe('dashed');
   });
 
   it('says so before replacing a value in use that the fields cannot show', async () => {

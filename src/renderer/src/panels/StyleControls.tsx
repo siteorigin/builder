@@ -839,7 +839,7 @@ export function StyleControls({
               under={under}
               underText={underText}
               underFrom={underFrom}
-              seedFrom={SIDES[p.id]?.pair === 'border' ? (own.border ?? shownUnder('border')) : undefined}
+              seedFrom={SIDES[p.id]?.pair === 'border' ? { here: own.border, under: shownUnder('border') } : undefined}
               tokens={tokens}
               properties={properties}
               onNewProperty={properties && onNewProperty ? (start) => onNewProperty(p.id, start, state ?? undefined) : undefined}
@@ -1170,8 +1170,12 @@ function Control({
   underText: string;
   /** Where the value showing through comes from, named in the open menu. */
   underFrom?: string;
-  /** For a side of the border with no value of its own: the whole Border in effect, where its custom fields start. */
-  seedFrom?: StyleValue;
+  /**
+   * For a side of the border: the whole Border set here and the one showing through. A side with no value of its own
+   * starts its custom fields from the one here, which draws over a side value from elsewhere, else from the side's, else
+   * from the one showing through.
+   */
+  seedFrom?: { here?: StyleValue; under?: StyleValue };
   tokens: TokenDef[];
   /** The component properties a style here may follow (see StyleControls). */
   properties?: Record<string, PropSchema>;
@@ -1545,8 +1549,7 @@ function Control({
               kind={def.kind}
               label={label}
               value={literal ? String(value) : ''}
-              // A side with nothing of its own draws the whole Border in effect.
-              seed={currentText ?? writtenOut(seedFrom)}
+              seed={(set ? undefined : writtenOut(seedFrom?.here)) ?? currentText ?? writtenOut(seedFrom?.under)}
               colors={tokens.filter((t) => t.group === 'color')}
               paint={(id) => linkedColor(tokens, { token: id })}
               autoFocus={!literal}

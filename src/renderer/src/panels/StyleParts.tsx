@@ -122,7 +122,7 @@ export function StyleParts({
     const site = variable ? colors.find((c) => tokenVar(c.id) === variable) : undefined;
     const own = !variable && written.toLowerCase() !== 'currentcolor';
     return (
-      <div className="style-part style-piece-color">
+      <div className="style-piece style-piece-color">
         <span>
           <ColorPick
             className="md"
