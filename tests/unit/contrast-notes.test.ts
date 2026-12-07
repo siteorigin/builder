@@ -67,8 +67,51 @@ describe('the Brand shortcut in Basics', () => {
     // The value it sets is on the button, not only in a tooltip, and the button is neutral, not a second primary.
     expect(html).toMatch(/<button type="button" class="btn btn-sm"[^>]*>.*Darken brand color.*#826a00<\/span><\/button>/);
     expect(html).not.toMatch(/title="#826a00"/);
-    // While the brand can be fixed on its own, no second route trades button text for other pairs.
-    expect(t).not.toContain('Use dark button text');
+    // The shade comes first: it is the only change that fixes links too.
+    expect(t.indexOf('Darken brand color')).toBeLessThan(t.indexOf('Use dark button text'));
+  });
+
+  it('offers a readable button text beside the darker brand, for a brand that has to keep its value (#4181)', () => {
+    const html = renderToStaticMarkup(
+      createElement(BrandContrast, { model: model({ 'color.brand': '#E07A5F' }), onUse: noop, onJump: noop })
+    );
+    const t = text(html);
+    expect(t).toContain('A darker brand color makes buttons and links readable.');
+    expect(html).toMatch(/Darken brand color.*#b04f36/);
+    // Second, the way through that keeps the brand: what it fixes and breaks, then what a darker brand would have fixed.
+    expect(t).toContain(
+      'To keep the brand color as it is: dark text fixes button text, but makes button text on hover and light button text (at rest and on hover) hard to read. Brand-colored links, icons and eyebrows stay hard to read.'
+    );
+    expect(html).toMatch(/<button type="button" class="btn btn-sm"[^>]*>.*Use dark button text.*#14181a<\/span><\/button>/);
+    expect(t.indexOf('Darken brand color')).toBeLessThan(t.indexOf('Use dark button text'));
+  });
+
+  it('names only what the brand colour still leaves hard to read', () => {
+    const say = (values: Record<string, string>) =>
+      text(renderToStaticMarkup(createElement(BrandContrast, { model: model(values), onUse: noop, onJump: noop })));
+    // Grey text on a mid blue: the button fails, but blue links read everywhere, so nothing is said to stay.
+    const blue = { 'color.brand': '#2f6db5', 'color.on-brand': '#d0d0d0' };
+    expect(say(blue)).toContain('To keep the brand color as it is: white text fixes button text.Aa');
+    expect(say(blue)).not.toContain('stay hard to read');
+    // On a grey alternate section the links fail too, and only they are named.
+    expect(say({ ...blue, 'color.surface-alt': '#c8c8c8' })).toContain(
+      'To keep the brand color as it is: white text fixes button text. Brand-colored links stay hard to read.'
+    );
+  });
+
+  it('offers nothing beside the darker brand once the button already reads', () => {
+    // Dark text on the terracotta: the button reads, so only links are left for the darker brand to fix.
+    const t = text(
+      renderToStaticMarkup(
+        createElement(BrandContrast, {
+          model: model({ 'color.brand': '#E07A5F', 'color.on-brand': '#14181a' }),
+          onUse: noop,
+          onJump: noop
+        })
+      )
+    );
+    expect(t).not.toContain('To keep the brand color as it is: dark text');
+    expect(t).toContain('Button text6.05:1Readable');
   });
 
   it('keeps its word: the shade it offers leaves Basics readable', () => {
