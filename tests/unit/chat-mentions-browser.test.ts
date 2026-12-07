@@ -1,7 +1,8 @@
 /**
  * Typing `@` in the AI chat composer opens a menu of the project's pages, sections, components, collections, entries
  * and assets (#1999): the arrows and Enter or Tab choose from it, a click does too, Escape puts it away without
- * touching the message, and the chosen item is written in as its token and sent with its IDs in the request's context.
+ * touching the message, and the chosen item is written in as its token and sent with its IDs in the request's context,
+ * while the box shows it by its name (#4187).
  * The real Chat panel and store run in a real browser over a fake preload bridge that records what it is asked.
  */
 import { existsSync } from 'node:fs';
@@ -272,6 +273,157 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     await box().pressSequentially('example.com and @zzz qqq');
     expect(await menu().count()).toBe(0);
     expect(await page.getByRole('status').filter({ hasText: 'match' }).count()).toBe(0);
+  });
+
+  // The box shows each mention by its name, never its kind or IDs (#4187), while the draft keeps the token it sends.
+  const shownBox = () => box().inputValue();
+  const marks = () => page.locator('.composer-marks mark').allInnerTexts();
+  const caretTo = (at: number) =>
+    page.evaluate((n) => {
+      const ta = document.querySelector('textarea')!;
+      ta.focus();
+      ta.setSelectionRange(n, n);
+    }, at);
+  const undo = () => page.evaluate(() => document.execCommand('undo'));
+  const redo = () => page.evaluate(() => document.execCommand('redo'));
+
+  it('shows a chosen item in the box by its name, marked, with no kind or IDs, and sends it with its IDs', async () => {
+    await mount();
+    await box().click();
+    await box().pressSequentially(`Link the hero to @${other.title.slice(0, 4)}`);
+    await menu().waitFor();
+    const rows = await menu().getByRole('option').allInnerTexts();
+    for (let i = 0; i < rows.findIndex((t) => t.startsWith(other.title)); i++) await box().press('ArrowDown');
+    await box().press('Enter');
+    const token = mentionToken({ kind: 'page', pageId: other.id, label: other.title });
+    await expect.poll(draft).toBe(`Link the hero to ${token} `);
+    expect(await shownBox()).toBe(`Link the hero to @${other.title} `);
+    expect(await marks()).toEqual([`@${other.title}`]);
+    // The marks are paint only: a screen reader hears the box's own words, the name.
+    expect(await page.locator('.composer-marks').getAttribute('aria-hidden')).toBe('true');
+    // Typing right after it goes on after the mention, which keeps its item.
+    await box().pressSequentially('please');
+    await expect.poll(draft).toBe(`Link the hero to ${token} please`);
+    expect(await shownBox()).toBe(`Link the hero to @${other.title} please`);
+    await box().press('Enter');
+    await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
+    const [[text, ctx]] = (await calls('ai.send')) as Array<[string, ChatContext]>;
+    expect(text).toBe(`Link the hero to ${token} please`);
+    expect(ctx.mentions).toEqual([{ kind: 'page', pageId: other.id, label: other.title }]);
+  });
+
+  it('shows a kept draft’s mentions by name, and a token typed out in full by its name too', async () => {
+    const token = mentionToken({ kind: 'asset', assetId: 'a_roof2', label: 'Roof install' });
+    await mount(`Use ${token} for the hero`);
+    expect(await shownBox()).toBe('Use @Roof install for the hero');
+    expect(await marks()).toEqual(['@Roof install']);
+    await mount();
+    await box().click();
+    await box().pressSequentially('See ');
+    await page.keyboard.insertText(token);
+    await expect.poll(shownBox).toBe('See @Roof install');
+    expect(await draft()).toBe(`See ${token}`);
+    // The caret is after the name it became.
+    await box().pressSequentially(' now');
+    await expect.poll(draft).toBe(`See ${token} now`);
+  });
+
+  it('takes a mention out whole with Backspace or Delete, and Undo and Redo take it back and out again', async () => {
+    const token = mentionToken({ kind: 'page', pageId: other.id, label: other.title });
+    await mount();
+    await box().click();
+    await box().pressSequentially(`Fix @${other.title.slice(0, 4)}`);
+    await menu().waitFor();
+    const rows = await menu().getByRole('option').allInnerTexts();
+    for (let i = 0; i < rows.findIndex((t) => t.startsWith(other.title)); i++) await box().press('ArrowDown');
+    await box().press('Enter');
+    await box().pressSequentially('now');
+    await expect.poll(draft).toBe(`Fix ${token} now`);
+    const end = 'Fix @'.length + other.title.length;
+    await caretTo(end);
+    await box().press('Backspace');
+    await expect.poll(draft).toBe('Fix  now');
+    expect(await marks()).toEqual([]);
+    await undo();
+    await expect.poll(draft).toBe(`Fix ${token} now`);
+    expect(await shownBox()).toBe(`Fix @${other.title} now`);
+    expect(await marks()).toEqual([`@${other.title}`]);
+    await redo();
+    await expect.poll(draft).toBe('Fix  now');
+    await undo();
+    await expect.poll(draft).toBe(`Fix ${token} now`);
+    // Delete from just before it does the same.
+    await caretTo('Fix '.length);
+    await box().press('Delete');
+    await expect.poll(draft).toBe('Fix  now');
+    await undo();
+    await expect.poll(draft).toBe(`Fix ${token} now`);
+    // Undo of the choice itself takes the mention out and leaves what was typed after the @.
+    await undo();
+    await undo();
+    await expect.poll(shownBox).toBe(`Fix @${other.title.slice(0, 4)}`);
+    expect(await draft()).toBe(`Fix @${other.title.slice(0, 4)}`);
+    await redo();
+    await expect.poll(draft).toBe(`Fix ${token} `);
+  });
+
+  it('leaves a mention typed into as the plain words it shows, unmarked, until Undo puts it back', async () => {
+    const token = mentionToken({ kind: 'asset', assetId: 'a_roof1', label: 'Roof install' });
+    await mount(`Use ${token} here`);
+    await caretTo('Use @Roof'.length);
+    await box().pressSequentially('x');
+    await expect.poll(draft).toBe('Use @Roofx install here');
+    expect(await shownBox()).toBe('Use @Roofx install here');
+    expect(await marks()).toEqual([]);
+    await undo();
+    await expect.poll(draft).toBe(`Use ${token} here`);
+    expect(await marks()).toEqual(['@Roof install']);
+  });
+
+  it('cuts and pastes a mention with its item, and copies its name as the plain words', async () => {
+    const roof = mentionToken({ kind: 'asset', assetId: 'a_roof2', label: 'Roof install' });
+    await mount(`Use ${roof} here`);
+    await box().click();
+    const clip = (type: 'copy' | 'cut', start: number, end: number) =>
+      page.evaluate(
+        ([t, s, e]) => {
+          const ta = document.querySelector('textarea')!;
+          ta.focus();
+          ta.setSelectionRange(s as number, e as number);
+          const data = new DataTransfer();
+          ta.dispatchEvent(new ClipboardEvent(t as string, { clipboardData: data, bubbles: true, cancelable: true }));
+          return Object.fromEntries(data.types.map((k) => [k, data.getData(k)]));
+        },
+        [type, start, end] as const
+      );
+    const copied = await clip('copy', 0, 'Use @Roof install'.length);
+    expect(copied['text/plain']).toBe('Use @Roof install');
+    expect(Object.values(copied)).toContain(`Use ${roof}`);
+    // Words with no mention in them copy as the box would.
+    expect(await clip('copy', 0, 3)).toEqual({});
+    const cut = await clip('cut', 'Use '.length, 'Use @Roof install'.length);
+    expect(cut['text/plain']).toBe('@Roof install');
+    await expect.poll(draft).toBe('Use  here');
+    // Pasted back at the end, as the browser pastes: the paste event, then its words written in.
+    await page.evaluate((c) => {
+      const ta = document.querySelector('textarea')!;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+      const data = new DataTransfer();
+      for (const [k, v] of Object.entries(c)) data.setData(k, v);
+      if (ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })))
+        document.execCommand('insertText', false, data.getData('text/plain'));
+    }, cut);
+    await expect.poll(draft).toBe(`Use  here${roof}`);
+    expect(await marks()).toEqual(['@Roof install']);
+    // Plain words pasted stay plain words.
+    await page.evaluate(() => {
+      const ta = document.querySelector('textarea')!;
+      ta.setSelectionRange(0, 0);
+      document.execCommand('insertText', false, '@Roof install ');
+    });
+    await expect.poll(draft).toBe(`@Roof install Use  here${roof}`);
+    expect(await marks()).toEqual(['@Roof install']);
   });
 
   it('shows a sent message’s mentions as chips of their names, not their tokens', async () => {

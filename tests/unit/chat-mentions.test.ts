@@ -22,7 +22,18 @@ import {
   readMentions
 } from '@shared/chat-mentions';
 import { storedTitle } from '@shared/conversations';
-import { insertMention, mentionMenuShows, mentionOptions, mentionQuery } from '../../src/renderer/src/lib/chatMentions';
+import {
+  draftBetween,
+  draftOffset,
+  editedDraft,
+  insertMention,
+  mentionMenuShows,
+  mentionOptions,
+  mentionQuery,
+  shownDraft,
+  shownOffset,
+  wholeMentionAt
+} from '../../src/renderer/src/lib/chatMentions';
 import { chatContextFor, composerScope } from '../../src/renderer/src/lib/chatTarget';
 
 const asset = (id: string, name: string, kind: 'image' | 'document' | 'font', mime: string): AssetRecord =>
@@ -291,6 +302,94 @@ describe('the @ being typed', () => {
       text: `Link ${token} now`,
       caret: 5 + token.length + 1
     });
+  });
+});
+
+describe('the box shows each mention by its name (#4187)', () => {
+  const hero: ChatMention = { kind: 'section', pageId: 'pg_2fk61659', nodeId: 'n_glas9aya', label: 'Split hero' };
+  const pricing: ChatMention = { kind: 'page', pageId: 'pg_price', label: 'Pricing' };
+  const H = mentionToken(hero);
+  const P = mentionToken(pricing);
+  const draft = `Move ${H} above ${P} now`;
+
+  it('shows a token as @ and its name, with no kind or ID, and finds each offset in both', () => {
+    const shown = shownDraft(draft);
+    expect(shown.text).toBe('Move @Split hero above @Pricing now');
+    expect(shown.text).toBe(plainMentions(draft));
+    expect(shown.mentions.map((m) => [m.start, m.end, draft.slice(m.from, m.to)])).toEqual([
+      [5, 16, H],
+      [23, 31, P]
+    ]);
+    // Either side of a mention, offsets move by what its IDs take; inside its name, they are at the token's end.
+    expect(draftOffset(shown, 5)).toBe(5);
+    expect(draftOffset(shown, 16)).toBe(5 + H.length);
+    expect(draftOffset(shown, 10)).toBe(5 + H.length);
+    expect(draftOffset(shown, shown.text.length)).toBe(draft.length);
+    expect(shownOffset(shown, 5 + H.length)).toBe(16);
+    expect(shownOffset(shown, 8)).toBe(16);
+    expect(shownOffset(shown, draft.length)).toBe(shown.text.length);
+    expect(shownDraft('No mentions here')).toEqual({ text: 'No mentions here', mentions: [] });
+  });
+
+  it('keeps every mention through typing before, between and after them', () => {
+    // Typed at the start, between the two, at the end, and right against a mention's last letter.
+    expect(editedDraft(draft, 'Now move @Split hero above @Pricing now', { caret: 4 }).draft).toBe(`Now move ${H} above ${P} now`);
+    expect(editedDraft(draft, 'Move @Split hero just above @Pricing now', { caret: 22 }).draft).toBe(`Move ${H} just above ${P} now`);
+    expect(editedDraft(draft, 'Move @Split hero above @Pricing now!', { caret: 36 })).toEqual({
+      draft: `${draft}!`,
+      caret: draft.length + 1
+    });
+    expect(editedDraft(draft, 'Move @Split heros above @Pricing now', { caret: 17 }).draft).toBe(`Move ${H}s above ${P} now`);
+    // A newline typed between two mentions with nothing else between them.
+    const pair = `${H}${P}`;
+    expect(editedDraft(pair, '@Split hero\n@Pricing', { caret: 12 }).draft).toBe(`${H}\n${P}`);
+  });
+
+  it('turns a mention an edit cuts into back into the plain words it showed, and keeps the others', () => {
+    // A letter typed inside the name: the same text as one typed after it, told apart by the caret.
+    expect(editedDraft(draft, 'Move @Split heroo above @Pricing now', { caret: 16 }).draft).toBe(`Move @Split heroo above ${P} now`);
+    expect(editedDraft(draft, 'Move @Split heroo above @Pricing now', { caret: 17 }).draft).toBe(`Move ${H}o above ${P} now`);
+    // A letter of the name deleted, and a selection across a name's end replaced.
+    expect(editedDraft(draft, 'Move @Split her above @Pricing now', { caret: 15 }).draft).toBe(`Move @Split her above ${P} now`);
+    expect(editedDraft(draft, 'Move @Split X @Pricing now', { caret: 13 }).draft).toBe(`Move @Split X ${P} now`);
+    // A whole mention deleted leaves no trace of its item.
+    expect(editedDraft(draft, 'Move  above @Pricing now', { caret: 5 }).draft).toBe(`Move  above ${P} now`);
+    // What the box shows always reads back as the box.
+    for (const [next, caret] of [
+      ['Move @Spl hero above @Pricing now', 9],
+      ['Mo@Pricing now', 2],
+      ['', 0]
+    ] as const)
+      expect(shownDraft(editedDraft(draft, next, { caret }).draft).text).toBe(next);
+  });
+
+  it('writes a known edit exactly as given, and falls back to the difference when the box reads otherwise', () => {
+    // A mention chosen from the menu replaces the `@` typed, which shares its first letters with the name.
+    const typed = 'Link @Spl';
+    const known = { start: 5, end: 9, shown: '@Split hero ', draft: `${H} ` };
+    expect(editedDraft(typed, 'Link @Split hero ', { caret: 17, known })).toEqual({ draft: `Link ${H} `, caret: 5 + H.length + 1 });
+    // A paste the box changed on the way in is read as plain words.
+    expect(editedDraft(typed, 'Link @Split  hero ', { caret: 18, known }).draft).toBe('Link @Split  hero ');
+  });
+
+  it('copies a stretch with each mention wholly inside it as its token, and any it cuts as plain words', () => {
+    const shown = shownDraft(draft);
+    expect(draftBetween(draft, shown, 0, shown.text.length)).toBe(draft);
+    expect(draftBetween(draft, shown, 5, 16)).toBe(H);
+    expect(draftBetween(draft, shown, 0, 10)).toBe('Move @Spli');
+    expect(draftBetween(draft, shown, 10, 31)).toBe(`t hero above ${P}`);
+    expect(draftBetween(draft, shown, 3, 3)).toBe('');
+  });
+
+  it('takes a whole mention for Backspace from its end or inside it, and Delete from its start or inside it', () => {
+    const shown = shownDraft(draft);
+    expect(wholeMentionAt(shown, 16, true)).toEqual({ start: 5, end: 16 });
+    expect(wholeMentionAt(shown, 9, true)).toEqual({ start: 5, end: 16 });
+    expect(wholeMentionAt(shown, 5, true)).toBeNull();
+    expect(wholeMentionAt(shown, 5, false)).toEqual({ start: 5, end: 16 });
+    expect(wholeMentionAt(shown, 16, false)).toBeNull();
+    expect(wholeMentionAt(shown, 23, false)).toEqual({ start: 23, end: 31 });
+    expect(wholeMentionAt(shown, 2, true)).toBeNull();
   });
 });
 

@@ -169,7 +169,17 @@ import { isImeComposing } from '../lib/ime';
 import { composerKeyHint } from '../lib/shortcut-keys';
 import { afterSendCopy, attachedCopyFor, moveAttachedCopy, withAttachedCopy } from '../lib/chatCopiedComponent';
 import { componentCopyHere, confirmedComponentCopy } from '../lib/clipboard';
-import { insertMention, mentionMenuShows, mentionOptions, mentionQuery, type MentionOption, type MentionQuery } from '../lib/chatMentions';
+import {
+  draftOffset,
+  insertMention,
+  mentionMenuShows,
+  mentionOptions,
+  mentionQuery,
+  shownDraft,
+  shownOffset,
+  type MentionOption,
+  type MentionQuery
+} from '../lib/chatMentions';
 import { MAX_MENTIONS, messageMentions, plainMentions } from '@shared/chat-mentions';
 import { requestRoutingReview } from '../lib/formRoutingReview';
 import { perfOn, perfWork } from '../lib/perf';
@@ -204,7 +214,7 @@ import { widenNote, scopeOf, openFrom, boundaryOf, selectsPart, reachesSite } fr
 import { ATTACHING_COPY, attachingCopyEnded, attachingCopyStarted, isAttachingCopy, putBackRequest } from './chat/putBack';
 import { UserMessage, AssistantMessage } from './chat/Messages';
 import { DeveloperModeOffer } from './chat/TurnParts';
-import { MentionMenu } from './chat/Mentions';
+import { MentionMarks, MentionMenu, useMentionBox } from './chat/Mentions';
 import './Chat.css';
 
 export { Md } from './chat/Markdown';
@@ -447,14 +457,18 @@ export function Chat() {
     setState({ chatAnswer: typeof next === 'function' ? next(getState().chatAnswer) : next });
   const answerText = askingKey && answerBox.key === askingKey ? answerBox.text : '';
   const composerText = asking ? answerText : draft;
+  // The box shows each mention in the draft by its name (#4187), and reads each edit back onto the draft.
+  const mentionBox = useMentionBox(draft, conversation?.id);
+  const boxText = asking ? answerText : mentionBox.shown.text;
   // An `@` put away with Escape belongs to the message it was typed in: a message sent or cleared, or another
   // conversation, starts with the menu ready again.
   useEffect(() => setMentionShut(null), [conversation?.id]);
   useEffect(() => {
     if (!draft) setMentionShut(null);
   }, [draft]);
-  /** Where the caret goes once the message shows an item just written in from the `@` menu: set in the same commit as the
-   *  text, so no key typed straight after lands anywhere else. */
+  /** Where the caret goes once the box shows text the draft was given rather than typed (an item written in from the `@`
+   *  menu without the box's own edit, or a token typed out in full, which then shows by its name): set in the same
+   *  commit as the text, so no key typed straight after lands anywhere else. Both in the box's text. */
   const caretAfterPick = useRef<{ text: string; caret: number } | null>(null);
   useLayoutEffect(() => {
     const want = caretAfterPick.current;
@@ -1995,17 +2009,22 @@ export function Chat() {
     else {
       // Editing the message that came back makes its next Enter a deliberate send.
       answeredAt.current = 0;
-      setChatDraft(conversation?.id, box.value);
-      const at = box.selectionStart === box.selectionEnd ? box.selectionStart : null;
+      const typedAt = box.selectionStart === box.selectionEnd ? box.selectionStart : null;
+      const next = mentionBox.read(box.value, typedAt, selectChatDraft(getState()));
+      setChatDraft(conversation?.id, next.draft);
+      const at = next.caret;
+      if (next.shown.text !== box.value && at !== null) caretAfterPick.current = { text: next.shown.text, caret: at };
       setCaret(at);
       // An `@` put away with Escape stays away only while it is being typed after.
-      if (mentionShut !== null && mentionQuery(box.value, at)?.start !== mentionShut) setMentionShut(null);
+      if (mentionShut !== null && mentionQuery(next.draft, at === null ? null : draftOffset(next.shown, at))?.start !== mentionShut)
+        setMentionShut(null);
     }
     sizeToFit(box);
   };
 
   /** The `@` being typed and the rows its menu offers, while the message box has focus and no question waits. */
-  const typedMention: MentionQuery | null = !asking && conversation && boxFocused ? mentionQuery(composerText, caret) : null;
+  const typedMention: MentionQuery | null =
+    !asking && conversation && boxFocused ? mentionQuery(draft, caret === null ? null : draftOffset(mentionBox.shown, caret)) : null;
   // One put away with Escape is not searched for at all.
   const mention = typedMention && mentionShut !== typedMention.start ? typedMention : null;
   const mentionPage = scope.page?.id ?? pageId ?? null;
@@ -2021,14 +2040,32 @@ export function Chat() {
   const mentionKey = mention ? `${mention.start}:${mention.query}` : '';
   const mentionAt = mentionActive.key === mentionKey ? Math.min(mentionActive.i, Math.max(0, mentionRows.length - 1)) : 0;
   const mentionOption = (i: number) => `${mentionListId}-o${i}`;
-  /** Write the chosen item in place of the `@` being typed, as its token, with the caret after it. */
+  /** Write the chosen item in place of the `@` being typed, as its token, shown by its name, with the caret after it. As the
+   *  box's own edit where it can be, so the box's Undo takes it out again. */
   const pickMention = (row: MentionOption | undefined) => {
     if (!row || !mention || !conversation) return;
-    const next = insertMention(composerText, mention, row.mention);
+    const next = insertMention(draft, mention, row.mention);
     answeredAt.current = 0;
-    caretAfterPick.current = next;
+    const before = mentionBox.shown;
+    const after = shownDraft(next.text);
+    const start = shownOffset(before, mention.start);
+    const end = shownOffset(before, mention.end);
+    const caretAt = shownOffset(after, next.caret);
+    const edit = {
+      start,
+      end,
+      shown: after.text.slice(start, after.text.length - (before.text.length - end)),
+      draft: next.text.slice(mention.start, next.text.length - (draft.length - mention.end))
+    };
+    const ta = taRef.current;
+    if (ta && mentionBox.write(ta, edit)) {
+      ta.setSelectionRange(caretAt, caretAt);
+      setCaret(caretAt);
+      return;
+    }
+    caretAfterPick.current = { text: after.text, caret: caretAt };
     setChatDraft(conversation.id, next.text);
-    setCaret(next.caret);
+    setCaret(caretAt);
   };
 
   // One send at a time, whoever starts it (the composer, a handed request, a queued follow-up): two started in the same
@@ -3615,165 +3652,173 @@ export function Chat() {
                 .join(', ')}
             </span>
           )}
-          <textarea
-            ref={taRef}
-            value={composerText}
-            // Emptied by the editor (a message sent, nothing typed yet), it holds no draft to undo: Cmd/Ctrl+Z and Edit → Undo
-            // undo the project, such as the turn just sent (#2758). Emptied by the author's own edit, its Undo and Redo stay
-            // with the text, so Redo after undoing a draft away brings the draft back rather than a project step.
-            data-empty-history={composerText === '' && typedValue.current !== '' ? 'project' : undefined}
-            placeholder={
-              asking
-                ? 'Type your answer…'
-                : waiting
-                  ? 'Waiting for the question…'
-                  : runHere && !queued
-                    ? 'Queue a follow-up…'
-                    : running
-                      ? 'Draft your next message…'
-                      : // What it applies to is named on the chip above the text, so the prompt can simply ask.
-                        askMode
-                        ? 'What would you like to know?'
-                        : 'What would you like to change?'
-            }
-            aria-label={asking ? 'Your answer' : 'Message'}
-            aria-describedby={
-              asking
-                ? `ai-question-text${asking.question.widen ? ' ai-question-scope' : ''}${askingHint ? ' ai-question-hint' : ''}`
-                : [
-                    `${headroomId}-sends`,
-                    `${headroomId}-keys`,
-                    headroom ? headroomId : '',
-                    scope.empty && !askMode && scopeChoices.length <= 1 ? `${headroomId}-scope` : '',
-                    msgs.length === 0 && privacyLead ? `${headroomId}-privacy` : ''
-                  ]
-                    .filter(Boolean)
-                    .join(' ')
-            }
-            rows={1}
-            // The `@` menu (#1999) lists what can be named; the cursor stays in the text while its rows are chosen.
-            aria-autocomplete={asking ? undefined : 'list'}
-            aria-controls={mentionOpen && mentionRows.length ? mentionListId : undefined}
-            aria-activedescendant={mentionOpen && mentionRows.length ? mentionOption(mentionAt) : undefined}
-            onFocus={(e) => {
-              setBoxFocused(true);
-              setCaret(e.currentTarget.selectionStart === e.currentTarget.selectionEnd ? e.currentTarget.selectionStart : null);
-            }}
-            onBlur={() => setBoxFocused(false)}
-            onSelect={(e) =>
-              setCaret(e.currentTarget.selectionStart === e.currentTarget.selectionEnd ? e.currentTarget.selectionStart : null)
-            }
-            // Until the project's conversation has loaded, there is no thread to write in.
-            readOnly={!conversation}
-            // Each keystroke timed with the render it sets off, while marks are on (scripts/perf: the chat scenario).
-            onChange={perfOn ? (e) => perfWork('chat.keystroke', () => typed(e.target)) : (e) => typed(e.target)}
-            // An image pasted here (a screenshot, a copied picture) is imported into Assets and attached, as a dropped
-            // one is (#1410). Text pastes as it always has.
-            onPaste={(e) => {
-              const files = pastedImageFiles(e.clipboardData);
-              if (!files.length || !conversation) return;
-              e.preventDefault();
-              if (asking && !takesNewImage(asking))
-                return void toast(
-                  takesImage(asking)
-                    ? 'Answer with a library image or in words: an image from your computer can’t answer a collaborator’s question.'
-                    : 'Answer the question first. Images can go with your next message.',
-                  'info'
-                );
-              if (asking) return answerWithNewImage(asking, (target, still) => importPastedAnswerImage(files, target, still));
-              setDroppingCount((n) => n + 1);
-              void importPastedIntoChat(files, conversation.id)
-                .then(
-                  ({ ids, to }) =>
-                    ids.length &&
-                    to === getState().conversation?.id &&
-                    (document.activeElement === document.body || document.activeElement === taRef.current) &&
-                    focusComposer()
-                )
-                .finally(() => setDroppingCount((n) => Math.max(0, n - 1)));
-            }}
-            onKeyDown={(e) => {
-              // While the `@` menu is open, its keys choose from it: the arrows move through its rows, Enter or Tab
-              // writes in the highlighted one, and Escape puts it away (and nothing else) until another `@`.
-              if (mentionOpen && mention && !isImeComposing(e) && !e.altKey && !e.metaKey && !e.ctrlKey) {
-                if (e.key === 'Escape') {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setMentionShut(mention.start);
-                  return;
+          <div className="composer-field">
+            {!asking && mentionBox.shown.mentions.length > 0 && <MentionMarks shown={mentionBox.shown} box={taRef} />}
+            <textarea
+              ref={taRef}
+              value={boxText}
+              // Emptied by the editor (a message sent, nothing typed yet), it holds no draft to undo: Cmd/Ctrl+Z and Edit → Undo
+              // undo the project, such as the turn just sent (#2758). Emptied by the author's own edit, its Undo and Redo stay
+              // with the text, so Redo after undoing a draft away brings the draft back rather than a project step.
+              data-empty-history={composerText === '' && typedValue.current !== '' ? 'project' : undefined}
+              placeholder={
+                asking
+                  ? 'Type your answer…'
+                  : waiting
+                    ? 'Waiting for the question…'
+                    : runHere && !queued
+                      ? 'Queue a follow-up…'
+                      : running
+                        ? 'Draft your next message…'
+                        : // What it applies to is named on the chip above the text, so the prompt can simply ask.
+                          askMode
+                          ? 'What would you like to know?'
+                          : 'What would you like to change?'
+              }
+              aria-label={asking ? 'Your answer' : 'Message'}
+              aria-describedby={
+                asking
+                  ? `ai-question-text${asking.question.widen ? ' ai-question-scope' : ''}${askingHint ? ' ai-question-hint' : ''}`
+                  : [
+                      `${headroomId}-sends`,
+                      `${headroomId}-keys`,
+                      headroom ? headroomId : '',
+                      scope.empty && !askMode && scopeChoices.length <= 1 ? `${headroomId}-scope` : '',
+                      msgs.length === 0 && privacyLead ? `${headroomId}-privacy` : ''
+                    ]
+                      .filter(Boolean)
+                      .join(' ')
+              }
+              rows={1}
+              // The `@` menu (#1999) lists what can be named; the cursor stays in the text while its rows are chosen.
+              aria-autocomplete={asking ? undefined : 'list'}
+              aria-controls={mentionOpen && mentionRows.length ? mentionListId : undefined}
+              aria-activedescendant={mentionOpen && mentionRows.length ? mentionOption(mentionAt) : undefined}
+              onFocus={(e) => {
+                setBoxFocused(true);
+                setCaret(e.currentTarget.selectionStart === e.currentTarget.selectionEnd ? e.currentTarget.selectionStart : null);
+              }}
+              onBlur={() => setBoxFocused(false)}
+              onSelect={(e) =>
+                setCaret(e.currentTarget.selectionStart === e.currentTarget.selectionEnd ? e.currentTarget.selectionStart : null)
+              }
+              // Until the project's conversation has loaded, there is no thread to write in.
+              readOnly={!conversation}
+              // Each keystroke timed with the render it sets off, while marks are on (scripts/perf: the chat scenario).
+              onChange={perfOn ? (e) => perfWork('chat.keystroke', () => typed(e.target)) : (e) => typed(e.target)}
+              // An image pasted here (a screenshot, a copied picture) is imported into Assets and attached, as a dropped
+              // one is (#1410). Text pastes as it always has.
+              onCopy={(e) => !asking && mentionBox.copy(e, false)}
+              onCut={(e) => !asking && mentionBox.copy(e, true)}
+              onPaste={(e) => {
+                const files = pastedImageFiles(e.clipboardData);
+                if (!files.length && !asking) mentionBox.paste(e);
+                if (!files.length || !conversation) return;
+                e.preventDefault();
+                if (asking && !takesNewImage(asking))
+                  return void toast(
+                    takesImage(asking)
+                      ? 'Answer with a library image or in words: an image from your computer can’t answer a collaborator’s question.'
+                      : 'Answer the question first. Images can go with your next message.',
+                    'info'
+                  );
+                if (asking) return answerWithNewImage(asking, (target, still) => importPastedAnswerImage(files, target, still));
+                setDroppingCount((n) => n + 1);
+                void importPastedIntoChat(files, conversation.id)
+                  .then(
+                    ({ ids, to }) =>
+                      ids.length &&
+                      to === getState().conversation?.id &&
+                      (document.activeElement === document.body || document.activeElement === taRef.current) &&
+                      focusComposer()
+                  )
+                  .finally(() => setDroppingCount((n) => Math.max(0, n - 1)));
+              }}
+              onKeyDown={(e) => {
+                if (!asking) mentionBox.keyDown(e);
+                // While the `@` menu is open, its keys choose from it: the arrows move through its rows, Enter or Tab
+                // writes in the highlighted one, and Escape puts it away (and nothing else) until another `@`.
+                if (mentionOpen && mention && !isImeComposing(e) && !e.altKey && !e.metaKey && !e.ctrlKey) {
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setMentionShut(mention.start);
+                    return;
+                  }
+                  if (mentionRows.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.shiftKey) {
+                    e.preventDefault();
+                    const last = mentionRows.length - 1;
+                    setMentionActive({
+                      key: mentionKey,
+                      i: e.key === 'ArrowDown' ? (mentionAt >= last ? 0 : mentionAt + 1) : mentionAt <= 0 ? last : mentionAt - 1
+                    });
+                    return;
+                  }
+                  if (mentionRows.length && (e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+                    e.preventDefault();
+                    if (!e.repeat) pickMention(mentionRows[mentionAt]);
+                    return;
+                  }
                 }
-                if (mentionRows.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.shiftKey) {
+                // ArrowUp in an empty box brings back the last message sent in this conversation, to edit and send again
+                // (#1410). Its images and target stay as the composer has them now.
+                if (
+                  e.key === 'ArrowUp' &&
+                  !asking &&
+                  conversation &&
+                  !e.shiftKey &&
+                  !e.altKey &&
+                  !e.metaKey &&
+                  !e.ctrlKey &&
+                  !isImeComposing(e) &&
+                  e.currentTarget.value === ''
+                ) {
+                  const last = lastSentText(conversation.messages);
+                  if (last === null) return;
                   e.preventDefault();
-                  const last = mentionRows.length - 1;
-                  setMentionActive({
-                    key: mentionKey,
-                    i: e.key === 'ArrowDown' ? (mentionAt >= last ? 0 : mentionAt + 1) : mentionAt <= 0 ? last : mentionAt - 1
+                  answeredAt.current = 0;
+                  setChatDraft(conversation.id, last);
+                  // The caret goes to the end of what came back, once the box shows it.
+                  const lastShown = shownDraft(last).text;
+                  requestAnimationFrame(() => {
+                    const ta = taRef.current;
+                    if (!ta || ta.value !== lastShown) return;
+                    ta.setSelectionRange(ta.value.length, ta.value.length);
+                    sizeToFit(ta);
                   });
                   return;
                 }
-                if (mentionRows.length && (e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+                const sendOnEnter = getState().settings?.ai.sendOnEnter ?? true;
+                if (
+                  e.key === 'Enter' &&
+                  !isImeComposing(e) &&
+                  (sendOnEnter ? !e.shiftKey : e.metaKey || e.ctrlKey) &&
+                  (configured || asking)
+                ) {
                   e.preventDefault();
-                  if (!e.repeat) pickMention(mentionRows[mentionAt]);
-                  return;
+                  // A held-down Enter submits once; and the message that comes back after an answer is never sent
+                  // by an Enter meant for the answer.
+                  if (e.repeat) return;
+                  // An empty box sends nothing; a waiting question takes the text as its answer.
+                  const action = composerAction({
+                    text: composerText,
+                    waiting: !!asking || waiting,
+                    running,
+                    queue: runHere,
+                    sinceAnswerMs: Date.now() - answeredAt.current
+                  });
+                  if (action === 'answer') {
+                    // The run waits on a question that has not shown yet: the text is neither an answer nor a follow-up.
+                    if (asking) void answer(asking, composerText, true);
+                  } else if (action === 'queue') queueDraft();
+                  else if (action === 'hold')
+                    toast('Your message is kept here. You can send it when the request in the other conversation finishes.', 'info');
+                  else if (action === 'send') void send();
+                  else if (action === 'clear') void clearCommand();
                 }
-              }
-              // ArrowUp in an empty box brings back the last message sent in this conversation, to edit and send again
-              // (#1410). Its images and target stay as the composer has them now.
-              if (
-                e.key === 'ArrowUp' &&
-                !asking &&
-                conversation &&
-                !e.shiftKey &&
-                !e.altKey &&
-                !e.metaKey &&
-                !e.ctrlKey &&
-                !isImeComposing(e) &&
-                e.currentTarget.value === ''
-              ) {
-                const last = lastSentText(conversation.messages);
-                if (last === null) return;
-                e.preventDefault();
-                answeredAt.current = 0;
-                setChatDraft(conversation.id, last);
-                // The caret goes to the end of what came back, once the box shows it.
-                requestAnimationFrame(() => {
-                  const ta = taRef.current;
-                  if (!ta || ta.value !== last) return;
-                  ta.setSelectionRange(ta.value.length, ta.value.length);
-                  sizeToFit(ta);
-                });
-                return;
-              }
-              const sendOnEnter = getState().settings?.ai.sendOnEnter ?? true;
-              if (
-                e.key === 'Enter' &&
-                !isImeComposing(e) &&
-                (sendOnEnter ? !e.shiftKey : e.metaKey || e.ctrlKey) &&
-                (configured || asking)
-              ) {
-                e.preventDefault();
-                // A held-down Enter submits once; and the message that comes back after an answer is never sent
-                // by an Enter meant for the answer.
-                if (e.repeat) return;
-                // An empty box sends nothing; a waiting question takes the text as its answer.
-                const action = composerAction({
-                  text: composerText,
-                  waiting: !!asking || waiting,
-                  running,
-                  queue: runHere,
-                  sinceAnswerMs: Date.now() - answeredAt.current
-                });
-                if (action === 'answer') {
-                  // The run waits on a question that has not shown yet: the text is neither an answer nor a follow-up.
-                  if (asking) void answer(asking, composerText, true);
-                } else if (action === 'queue') queueDraft();
-                else if (action === 'hold')
-                  toast('Your message is kept here. You can send it when the request in the other conversation finishes.', 'info');
-                else if (action === 'send') void send();
-                else if (action === 'clear') void clearCommand();
-              }
-            }}
-          />
+              }}
+            />
+          </div>
           {/* What goes with the message, under it: what it applies to, then its images. While a question waits, the
               composer only answers it, and both come back afterwards. */}
           {/* What goes with the message, under its text: its images and documents, then its text files. */}

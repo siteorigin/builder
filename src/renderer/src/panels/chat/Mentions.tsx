@@ -1,5 +1,25 @@
-import { useEffect, type ReactNode } from 'react';
-import { type MentionOption } from '../../lib/chatMentions';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ClipboardEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject
+} from 'react';
+import {
+  draftBetween,
+  editedDraft,
+  shownDraft,
+  shownOffset,
+  wholeMentionAt,
+  type KnownEdit,
+  type MentionOption,
+  type ShownDraft
+} from '../../lib/chatMentions';
+import { isImeComposing } from '../../lib/ime';
+import { setChatDraft } from '../../store';
 import { mentionSpans } from '@shared/chat-mentions';
 import { openMenus } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
@@ -109,6 +129,155 @@ export function MentionMenu({
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The clipboard type a copy from the composer carries its mentions in, beside the plain words, for a paste back into it. */
+const DRAFT_TYPE = 'application/x-siteorigin-chat-draft';
+/** The most texts the box remembers the mentions of, for Undo and Redo to bring back. */
+const REMEMBERED = 100;
+
+/**
+ * The composer's box with each mention of the draft shown by its name (#4187): what the box shows, and the handlers
+ * that read each edit of it back onto the draft. A mention chosen from the menu goes in as an edit of the box's own,
+ * so its Undo takes the mention out and Redo puts it back; Backspace or Delete into a mention takes it out whole; a copy
+ * keeps the mentions it holds for a paste back into the box; and a text the box showed before, as Undo and Redo bring
+ * back, comes back with the mentions it had.
+ */
+export function useMentionBox(draft: string, conversationId: string | null | undefined) {
+  const shown = useMemo(() => shownDraft(draft), [draft]);
+  /** An edit the box is about to make whose words are known: a mention chosen, or one pasted. */
+  const known = useRef<KnownEdit | null>(null);
+  /** The drafts with mentions the box has shown since its text was last set from elsewhere, by the text it showed. */
+  const seen = useRef<{ conversationId: string | null | undefined; last: string | null; drafts: Map<string, string> }>({
+    conversationId: undefined,
+    last: null,
+    drafts: new Map()
+  });
+
+  const remember = (d: string, s: ShownDraft = shownDraft(d)) => {
+    if (!s.mentions.length) return;
+    const drafts = seen.current.drafts;
+    drafts.delete(s.text);
+    drafts.set(s.text, d);
+    if (drafts.size > REMEMBERED) drafts.delete(drafts.keys().next().value as string);
+  };
+
+  /**
+   * The draft once the box reads `value` after an edit (the draft being `prev` before it), what the box shows for it,
+   * and where its caret goes. The box shows `value` unless the edit wrote a token out in full (typed or pasted), which
+   * then shows by its name too.
+   */
+  const read = (value: string, caret: number | null, prev: string): { draft: string; shown: ShownDraft; caret: number | null } => {
+    const k = known.current;
+    known.current = null;
+    const memo = seen.current;
+    // Text set from elsewhere (a message sent, recalled or put back) has an Undo of its own, never one of these.
+    if (memo.conversationId !== conversationId || memo.last !== prev) memo.drafts.clear();
+    memo.conversationId = conversationId;
+    remember(prev);
+    const back = k ? undefined : memo.drafts.get(value);
+    const next = back ?? editedDraft(prev, value, { caret, known: k });
+    const d = typeof next === 'string' ? next : next.draft;
+    const s = shownDraft(d);
+    remember(d, s);
+    memo.last = d;
+    return { draft: d, shown: s, caret: s.text === value || typeof next === 'string' ? caret : shownOffset(s, next.caret) };
+  };
+
+  /**
+   * Make an edit in the box as the box's own (so Undo and Redo take it out and put it back), its words known. False when
+   * the box cannot take it so, and the draft is to be set instead.
+   */
+  const write = (box: HTMLTextAreaElement, edit: KnownEdit): boolean => {
+    if (document.activeElement !== box || box.readOnly || box.value !== shown.text) return false;
+    const want = box.value.slice(0, edit.start) + edit.shown + box.value.slice(edit.end);
+    known.current = edit;
+    box.setSelectionRange(edit.start, edit.end);
+    let done = false;
+    try {
+      done = document.execCommand(edit.shown ? 'insertText' : 'delete', false, edit.shown);
+    } catch {
+      done = false;
+    }
+    known.current = null;
+    return done && box.value === want;
+  };
+
+  return {
+    shown,
+    read,
+    write,
+    /** Backspace or Delete into a mention selects it first, so the key takes it out whole. */
+    keyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+      known.current = null;
+      const box = e.currentTarget;
+      if ((e.key !== 'Backspace' && e.key !== 'Delete') || e.metaKey || isImeComposing(e)) return;
+      if (box.selectionStart !== box.selectionEnd || box.value !== shown.text) return;
+      const whole = wholeMentionAt(shown, box.selectionStart, e.key === 'Backspace');
+      if (whole) box.setSelectionRange(whole.start, whole.end);
+    },
+    /** A copy or cut of words holding a mention carries its token beside them, for a paste back into the box. */
+    copy(e: ClipboardEvent<HTMLTextAreaElement>, cut: boolean) {
+      const box = e.currentTarget;
+      const { selectionStart: start, selectionEnd: end } = box;
+      if (box.value !== shown.text || !shown.mentions.some((m) => m.start >= start && m.end <= end)) return;
+      e.preventDefault();
+      e.clipboardData.setData('text/plain', shown.text.slice(start, end));
+      e.clipboardData.setData(DRAFT_TYPE, draftBetween(draft, shown, start, end));
+      if (!cut || box.readOnly) return;
+      const edit = { start, end, shown: '', draft: '' };
+      if (!write(box, edit))
+        setChatDraft(conversationId, editedDraft(draft, shown.text.slice(0, start) + shown.text.slice(end), { known: edit }).draft);
+    },
+    /** Words copied from the box with their mentions go back in with them. */
+    paste(e: ClipboardEvent<HTMLTextAreaElement>) {
+      const box = e.currentTarget;
+      const words = e.clipboardData.getData(DRAFT_TYPE);
+      const plain = e.clipboardData.getData('text/plain');
+      if (!words || box.value !== shown.text || shownDraft(words).text !== plain) return;
+      known.current = { start: box.selectionStart, end: box.selectionEnd, shown: plain, draft: words };
+    }
+  };
+}
+
+/**
+ * The chips under the composer's words (#4187): a layer laid out as the box is, behind its text, that marks each
+ * mention the draft holds, so one an edit has broken shows as the plain words it now is. The box's own text is what is
+ * read and selected; this layer is only paint, and a screen reader never meets it.
+ */
+export function MentionMarks({ shown, box }: { shown: ShownDraft; box: RefObject<HTMLTextAreaElement | null> }) {
+  const layer = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const ta = box.current;
+    const el = layer.current;
+    if (!ta || !el) return;
+    // The box's width without its scroll bar, and where it is scrolled to.
+    const follow = () => {
+      el.style.width = `${ta.clientWidth}px`;
+      el.style.transform = `translateY(${-ta.scrollTop}px)`;
+    };
+    follow();
+    ta.addEventListener('scroll', follow, { passive: true });
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(follow);
+    watch?.observe(ta);
+    return () => {
+      ta.removeEventListener('scroll', follow);
+      watch?.disconnect();
+    };
+  }, [box, shown]);
+  const out: ReactNode[] = [];
+  let at = 0;
+  for (const m of shown.mentions) {
+    if (m.start > at) out.push(shown.text.slice(at, m.start));
+    out.push(<mark key={m.start}>{shown.text.slice(m.start, m.end)}</mark>);
+    at = m.end;
+  }
+  out.push(shown.text.slice(at));
+  return (
+    <div className="composer-marks" aria-hidden="true">
+      <div ref={layer}>{out}</div>
     </div>
   );
 }
