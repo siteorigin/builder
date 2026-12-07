@@ -17,26 +17,36 @@ export function useAiCodeFix(code: string, alive: () => boolean, definitionId?: 
   const [answer, setAnswer] = useState<{ from: string; fix: AiFix } | null>(null);
   // Set the moment a fix is asked for, so a save pressed before the next render still sees it.
   const asking = useRef(false);
-  const now = useRef(code);
-  now.current = code;
+  // Counts each change to the code, so an answer for code that changed and changed back (A, B, A) is still dropped.
+  const edits = useRef(0);
+  const seen = useRef(code);
+  if (!sameCode(seen.current, code)) {
+    seen.current = code;
+    edits.current++;
+  }
+  const [answerAt, setAnswerAt] = useState(0);
+  const current = !!answer && answerAt === edits.current && sameCode(answer.from, code);
   useEffect(() => {
-    if (answer && !sameCode(answer.from, code)) setAnswer(null);
-  }, [answer, code]);
-  const offer = answer && sameCode(answer.from, code) ? answer : null;
+    if (answer && !current) setAnswer(null);
+  }, [answer, current]);
+  const offer = current ? answer : null;
   const ask = async () => {
     if (asking.current) return;
     asking.current = true;
     const from = code;
+    const at = edits.current;
     setAnswer(null);
     setFixing(true);
     try {
       const fix = await fixCodeWithAi(from, definitionId);
       // Closed, stopped, or the code changed meanwhile (a Properties action, a newer version taken): nothing to offer.
-      if (!alive() || (!fix.ok && fix.cancelled) || !sameCode(now.current, from)) return;
+      if (!alive() || (!fix.ok && fix.cancelled) || edits.current !== at) return;
+      setAnswerAt(at);
       setAnswer({ from, fix });
     } catch {
-      if (alive() && sameCode(now.current, from))
-        setAnswer({ from, fix: { ok: false, message: 'The AI could not be reached. Try again.' } });
+      if (!alive() || edits.current !== at) return;
+      setAnswerAt(at);
+      setAnswer({ from, fix: { ok: false, message: 'The AI could not be reached. Try again.' } });
     } finally {
       asking.current = false;
       if (alive()) setFixing(false);
@@ -55,7 +65,7 @@ export function useAiCodeFix(code: string, alive: () => boolean, definitionId?: 
 /** The footer's way to ask the AI for a fix, marked as the AI's, and saying where the code goes. */
 export function AiFixButton({ fixing, disabled, onClick }: { fixing: boolean; disabled: boolean; onClick: () => void }) {
   return (
-    <Tooltip label="Sends this code to your AI provider. You see its fix before anything is saved." side="top">
+    <Tooltip state="Sends this code to your AI provider. You see its fix before anything is saved." side="top">
       <button className="btn code-ai-fix-btn" disabled={disabled} aria-disabled={fixing || undefined} onClick={() => !fixing && onClick()}>
         <Sparkles aria-hidden="true" />
         {fixing ? 'Fixing…' : 'Fix with AI'}
@@ -81,6 +91,8 @@ export function AiFixOffer({
 }) {
   const headId = useId();
   const box = useRef<HTMLElement>(null);
+  // Every change is there to see before the fix is taken: a long list shows all of it on request.
+  const [all, setAll] = useState(false);
   // The answer takes focus from the Fix with AI button it answers; focus the author moved elsewhere stays there.
   useEffect(() => {
     const at = document.activeElement;
@@ -99,13 +111,14 @@ export function AiFixOffer({
         </button>
       </section>
     );
-  const { lines, more } = fixLines(offer.from, fix.source);
+  const { lines, more, approximate } = fixLines(offer.from, fix.source, all ? Infinity : undefined);
   return (
     <section ref={box} className="code-ai-fix" aria-labelledby={headId} tabIndex={-1}>
       <p className="code-ai-fix-head" id={headId}>
         <Sparkles aria-hidden="true" />
         <span className="grow">
           <strong>The AI suggests a fix.</strong> {fix.explanation} Nothing is saved until you save.
+          {approximate && ' The code is too long to compare line by line, so every line from its first change to its last is listed.'}
         </span>
       </p>
       {lines.length > 0 && (
@@ -122,7 +135,13 @@ export function AiFixOffer({
               <code>{l.text || ' '}</code>
             </li>
           ))}
-          {more > 0 && <li className="more">{`and ${more} more changed line${more === 1 ? '' : 's'}`}</li>}
+          {more > 0 && (
+            <li className="more">
+              <button type="button" className="btn btn-sm" onClick={() => setAll(true)}>
+                {`Show ${more} more changed line${more === 1 ? '' : 's'}`}
+              </button>
+            </li>
+          )}
         </ol>
       )}
       <div className="code-ai-fix-actions">

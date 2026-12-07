@@ -786,9 +786,12 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     const saveButton = page.locator('.code-save');
     await expect.poll(() => saveButton.textContent()).toBe('Review errors');
     expect(await page.locator('body').textContent()).not.toMatch(/Fix and save|fixes and saves|repairs the errors/);
-    // Cmd+S shows the errors: nothing goes to the AI and nothing is saved.
-    await save(page);
+    // Save, and Cmd+S, show the errors: nothing goes to the AI and nothing is saved.
+    await saveButton.click();
     await page.locator('.code-problems', { hasText: 'Block was left open' }).waitFor();
+    await page.locator('.cm-content').click();
+    await save(page);
+    await page.waitForTimeout(300);
     expect(await sent('fix')).toEqual([]);
     expect(await sent('apply')).toEqual([]);
     // Fixing with the AI is its own action, marked as the AI's.
@@ -805,7 +808,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     // Keeping the author's code leaves it as it was.
     await offer.getByRole('button', { name: 'Keep my code' }).click();
     await offer.waitFor({ state: 'detached' });
-    expect(await page.locator('.cm-content').textContent()).not.toContain('{/if}');
+    expect(await page.locator('.cm-content').textContent()).toBe(`${source}${OPEN_IF}`.replace(/\n/g, ''));
     // Taking the fix puts it in the editor, still unsaved: only the author's own save writes it.
     await fix.click();
     await offer.getByRole('button', { name: 'Use the AI’s fix' }).click();

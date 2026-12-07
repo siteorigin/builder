@@ -151,15 +151,15 @@ export interface FixLine {
   gap: boolean;
 }
 
-/** Past this many changed lines, the rest is counted rather than listed. */
-const SHOWN = 80;
+/** Past this many changed lines, the rest is counted rather than listed, until all are asked for. */
+export const FIX_LINES_SHOWN = 80;
 
 /**
  * What a fix (#4118) changes, line by line, in reading order: each run of the author's lines it takes out, then what it
  * puts in. One alignment of the two versions (their shared start and end, the rest by longest common subsequence)
  * places both sides, so a line moved within the code shows as taken out and put back, never skipped.
  */
-export function fixLines(from: string, to: string): { lines: FixLine[]; more: number } {
+export function fixLines(from: string, to: string, shown = FIX_LINES_SHOWN): { lines: FixLine[]; more: number; approximate: boolean } {
   const a = from.replace(/\r\n?/g, '\n').split('\n');
   const b = to.replace(/\r\n?/g, '\n').split('\n');
   let start = 0;
@@ -176,10 +176,11 @@ export function fixLines(from: string, to: string): { lines: FixLine[]; more: nu
   let total = 0;
   let gap = start > 0;
   const push = (kind: FixLine['kind'], index: number, text: string) => {
-    if (total++ < SHOWN) lines.push({ kind, line: index + 1, text, gap });
+    if (total++ < shown) lines.push({ kind, line: index + 1, text, gap });
     gap = false;
   };
-  if (n * m > DIFF_LIMIT) {
+  const approximate = n * m > DIFF_LIMIT;
+  if (approximate) {
     // Too long to match line by line: everything between the shared start and end is taken out and put back.
     for (let i = start; i < endA; i++) push('removed', i, a[i]);
     for (let j = start; j < endB; j++) push('added', j, b[j]);
@@ -205,7 +206,7 @@ export function fixLines(from: string, to: string): { lines: FixLine[]; more: nu
       }
     }
   }
-  return { lines, more: Math.max(0, total - SHOWN) };
+  return { lines, more: Math.max(0, total - shown), approximate };
 }
 
 /** Which lines of `text` (by index) are not in `against`. */

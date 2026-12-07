@@ -158,5 +158,15 @@ describe('showing what a fix changes (#4118)', () => {
     const { lines, more } = fixLines('', many);
     expect(lines).toHaveLength(80);
     expect(more).toBe(21);
+    expect(fixLines('', many, Infinity)).toMatchObject({ more: 0 });
+    expect(fixLines('', many, Infinity).lines).toHaveLength(101);
+  });
+
+  it('says when the code is too long to compare line by line', () => {
+    const body = Array.from({ length: 2001 }, (_, i) => `x${i}`);
+    const { approximate, more, lines } = fixLines(['a', ...body, 'z'].join('\n'), ['A', ...body, 'Z'].join('\n'));
+    expect(approximate).toBe(true);
+    expect(lines.length + more).toBe(2 * 2003);
+    expect(fixLines('a\nb', 'a\nc').approximate).toBe(false);
   });
 });

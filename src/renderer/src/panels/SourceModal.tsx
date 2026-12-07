@@ -767,8 +767,10 @@ export function ComponentSourceEditor({
   const behind = !!src?.editable && def.kind === 'code' && src.source !== (def.source ?? '');
   const blocked = (reviewing && listed) || codeStale || refreshFailed || !!refused || behind || propIssues > 0;
   // The AI is offered for code with errors that could be saved once fixed: its fix goes into the editor, not the file.
+  // A property conflict is no fault in the code: it never makes the code one to fix.
+  const codeListed = errors.some((p) => !isAdvice(p) && p !== STALE_PROPERTIES);
   const fixable =
-    canFix && !!src?.editable && dirty && (settledErrors > 0 || listed) && !codeStale && !refreshFailed && !refused && !behind;
+    canFix && !!src?.editable && dirty && (settledErrors > 0 || codeListed) && !codeStale && !refreshFailed && !refused && !behind;
   const takeFix = (fixed: string) => {
     changeCode(fixed);
     setTab('source');

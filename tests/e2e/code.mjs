@@ -205,6 +205,10 @@ if (LIVE_FIX) {
   await use.waitFor({ timeout: 120000 });
   await use.click();
   await eventually(async () => assert.equal(await win.locator('.cm-lint-marker-error').count(), 0, 'the AI’s fix clears the error'), 30000);
+  await eventually(
+    async () => assert.equal(await win.getByRole('button', { name: 'Create and insert' }).isEnabled(), true, 'Create is ready'),
+    30000
+  );
   await win.locator('.modal .cm-content').click();
 }
 // Out of the editor to Create, past whatever lies between, and never through the discard prompt.
