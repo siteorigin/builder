@@ -399,10 +399,18 @@ describe('reading', () => {
   });
 
   it('leaves out a title too long to show rather than cutting it, so no part of a longer text is shown', async () => {
-    const long = 'x'.repeat(201);
-    const api = await sanity([published], { queries: { drafts: [], published: [{ _id: 'post-1', title: long }] } });
+    const fits = 'y'.repeat(200);
+    const api = await sanity([published, { ...published, _id: 'post-2' }], {
+      queries: {
+        drafts: [],
+        published: [
+          { _id: 'post-1', title: 'x'.repeat(201) },
+          { _id: 'post-2', title: fits }
+        ]
+      }
+    });
     const r = await run(api.origin, { kind: 'list' });
-    expect(r.ok && r.draft.kind === 'list' && r.draft.rows[0].title).toBe('');
+    expect(r.ok && r.draft.kind === 'list' && r.draft.rows.map((x) => x.title)).toEqual(['', fits]);
   });
 
   it('reads a document’s versions, keeping a detail it holds in a shape it cannot edit as shown only', async () => {

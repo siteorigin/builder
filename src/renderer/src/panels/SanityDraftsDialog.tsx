@@ -18,6 +18,7 @@ import type {
 import { publishProblems } from '@shared/sanity-drafts';
 import { api, confirmDialog, useStore } from '../store';
 import { Field, Modal } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { sourceOfCollection } from '../lib/sources';
 import { changedKeys, draftStatus, formValue, formValues, saveValues, type FormValue } from '../lib/sanity-drafts';
 import { dayAndTime, fullWhen } from '../lib/when';
@@ -198,6 +199,12 @@ export function SanityDraftsDialog({
   const doc = shown?.document;
   const dirty = shown ? changedKeys(fields, form, shown.was).filter((k) => !doc!.locked.includes(k)) : [];
   const writing = WRITES.has(busy);
+  /** Why Publish waits, while it does. */
+  const publishWait = dirty.length
+    ? 'Save the draft before publishing it.'
+    : aside
+      ? 'Put back or let go of your set-aside changes first.'
+      : undefined;
   const errorOf = (key: string) => errors.find((e) => e.key === key)?.message;
   const title = (d: DraftDocument) => {
     const t = (d.draft ?? d.published)?.title;
@@ -514,12 +521,12 @@ export function SanityDraftsDialog({
           <ul className="sdr-list" aria-label="Earlier versions">
             {history.map((h) => (
               <li key={`${h.variant}:${h.revision}`}>
-                <button type="button" className="sdr-row" onClick={() => void view(h)} disabled={busy !== null}>
-                  <time dateTime={h.at} title={fullWhen(h.at)}>
-                    {dayAndTime(h.at)}
-                  </time>
-                  <span className="sdr-quiet">{h.variant === 'draft' ? 'Draft' : 'Published'}</span>
-                </button>
+                <Tooltip state={fullWhen(h.at)}>
+                  <button type="button" className="sdr-row" onClick={() => void view(h)} disabled={busy !== null}>
+                    <time dateTime={h.at}>{dayAndTime(h.at)}</time>
+                    <span className="sdr-quiet">{h.variant === 'draft' ? 'Draft' : 'Published'}</span>
+                  </button>
+                </Tooltip>
               </li>
             ))}
           </ul>
@@ -594,22 +601,17 @@ export function SanityDraftsDialog({
             >
               {busy === 'save' ? 'Saving…' : 'Save draft'}
             </button>
-            <button
-              type="button"
-              className={`btn${dirty.length ? '' : ' btn-primary'}`}
-              onClick={() => void publish()}
-              disabled={readOnly || busy !== null || !doc.draft || dirty.length > 0 || !!aside}
-              title={
-                dirty.length
-                  ? 'Save the draft before publishing it.'
-                  : aside
-                    ? 'Put back or let go of your set-aside changes first.'
-                    : undefined
-              }
-              data-testid="sanity-draft-publish"
-            >
-              {busy === 'publish' ? 'Publishing…' : 'Publish'}
-            </button>
+            <Tooltip state={publishWait} silent={!publishWait}>
+              <button
+                type="button"
+                className={`btn${dirty.length ? '' : ' btn-primary'}`}
+                onClick={() => void publish()}
+                disabled={readOnly || busy !== null || !doc.draft || dirty.length > 0 || !!aside}
+                data-testid="sanity-draft-publish"
+              >
+                {busy === 'publish' ? 'Publishing…' : 'Publish'}
+              </button>
+            </Tooltip>
           </>
         ) : (
           <>

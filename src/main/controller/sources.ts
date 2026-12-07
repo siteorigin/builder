@@ -367,9 +367,17 @@ export class SourceCoordinator {
               ...(synced ? { synced } : {})
             }
           : leaked;
-      // Only a change refused or whose answer was lost is withheld, and their words name nothing of the source.
-      const code = withheld.code as DraftRunError['code'];
-      return { ok: false, code, message: draftFailureMessage('', code, ''), document: null, ...(synced ? { synced } : {}) };
+      // Only a change refused or whose answer was lost is withheld: said without claiming the document was read again.
+      return {
+        ok: false,
+        code: withheld.code,
+        message:
+          withheld.code === 'conflict'
+            ? 'This document changed in Sanity since it was opened here, so nothing was changed. Read it again before saving again.'
+            : 'Sanity’s answer could not be shown, so whether the change was made is not known here. Read the document again before trying again.',
+        document: null,
+        ...(synced ? { synced } : {})
+      };
     };
     // Settings changed outside the app (where it points, which detail is read from where) never edit anything.
     if (!secret || !(await stores.approvals.approved(projectId, source, { write: true }).catch(() => false)))
