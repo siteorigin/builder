@@ -9,6 +9,7 @@ import { postAt, postShown } from './posts';
 import { activeWorkspace } from './workspace';
 import { admittedRemote, isRemoteShell } from './remote-session';
 import { sharedSelection } from './live-session';
+import { previewAddress } from './preview-place';
 import { noteTargetShown as targetShown } from '@shared/noteHandoff';
 export { notePlaceLabel } from '@shared/noteHandoff';
 import { dayAndTime } from './when';
@@ -56,16 +57,21 @@ export type NotePlaceNow = { pageId: string; target: ElementRef | null } | { col
 /**
  * Where a note left now is pinned: the page the canvas shows and, when one is selected there, the element; or, in the
  * Posts workspace, the post its writer or preview shows (#4035), as the toolbar names it (lib/posts postShown), or the
- * page its preview went on to. Null off any page or post: Site settings and the SEO view over the canvas, the writer
- * with no post chosen, an address that is neither. A guest in the remote shell names pages alone, as the host takes them.
+ * page its preview went on to. Null off any page or post: Site settings and the SEO view over the canvas, a component's
+ * design, the writer with no post chosen, a preview at an address that is neither (an index, an old address). A guest
+ * in the remote shell names pages alone, as the host takes them.
  */
-export function notePlaceNow(s: Parameters<typeof hostPresenceOf>[0] & Pick<State, 'remote'> = getState()): NotePlaceNow | null {
+export function notePlaceNow(
+  s: Parameters<typeof hostPresenceOf>[0] & Pick<State, 'remote' | 'sitePreviewAt'> = getState()
+): NotePlaceNow | null {
   const state = s.snapshot?.state;
-  if (!state || s.definitionMode) return null;
+  if (!state) return null;
   const workspace = activeWorkspace(s);
   if (workspace === 'seo' || workspace === 'site') return null;
-  const page = (pageId: string | null, selection = s.selection): NotePlaceNow | null =>
-    pageId && Object.hasOwn(state.pages, pageId) ? { pageId, target: sharedSelection(selection, pageId) } : null;
+  // The writer covers whatever the canvas holds, a component's design too; anywhere else that design is what shows.
+  if (s.definitionMode && workspace !== 'write') return null;
+  const page = (pageId: string | null): NotePlaceNow | null =>
+    pageId && Object.hasOwn(state.pages, pageId) ? { pageId, target: sharedSelection(s.selection, pageId) } : null;
   if (workspace === 'write' || workspace === 'preview') {
     // Asked once: in a preview that went on elsewhere it reads every entry's address.
     const shown = postShown(state, workspace, s.post, s.postPreviewAt);
@@ -73,11 +79,10 @@ export function notePlaceNow(s: Parameters<typeof hostPresenceOf>[0] & Pick<Stat
     if (shown.kind === 'address' || !shown.ref || isRemoteShell(s) || !postAt(state, shown.ref)) return null;
     return { collectionId: shown.ref.collectionId, entryId: shown.ref.entryId, target: null };
   }
+  // The site's preview at an address no page of the editor's has shows that, not the page under it (#3102).
+  if (previewAddress(s) !== null) return null;
   return page(hostPresenceOf(s).pageId);
 }
-
-/** Whether a note left now is pinned to a collection's entry (#4035), which has no part of its own to select. */
-export const notePlaceIsEntry = (place: NotePlaceNow | null): boolean => !!place && !('pageId' in place);
 
 /** Leave a note where the editor is now. True once it is kept. */
 export async function addNote(text: string): Promise<boolean> {
@@ -85,7 +90,7 @@ export async function addNote(text: string): Promise<boolean> {
   const opening = s.snapshot?.workspaceKey;
   const place = notePlaceNow(s);
   if (!opening || !place) {
-    toast('Open a page or entry to leave a note on it.', 'error');
+    toast(isRemoteShell(s) ? 'Open a page to leave a note on it.' : 'Open a page or entry to leave a note on it.', 'error');
     return false;
   }
   // Written at the canvas's width, which whoever opens it is shown (#2188).

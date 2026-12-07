@@ -55,8 +55,7 @@ import { isImeComposing } from '../lib/ime';
 import { isMac } from './canvas/shortcut-text';
 import { AI_BATCH_MAX, openTaskTarget, queuedTasksHandoff, taskLanes, taskLinkChoices, taskTargetLabel } from '../lib/project-tasks';
 import { aiHandoffOffered } from '../lib/remote-session';
-import { notePlaceNow } from '../lib/notes';
-import { copyText } from '../lib/live-host';
+import { copyText, hostPresenceOf } from '../lib/live-host';
 import { AiHandoffButton } from '../components/AiHandoff';
 import { Tooltip } from '../components/Tooltip';
 
@@ -127,9 +126,11 @@ function TaskList({ panelId, portalOwner, onNavigate, draft, onDraftChange, pend
     pageOnlyFor.set(opening, on);
     setPageOnlyNow(on);
   };
+  // The page in view, as guests are told it: none under the writer or in Component Studio. Not a note's place, which
+  // is none under the SEO view or Site settings either; the filter, and what Clear done clears, holds there.
   const pageId = useStore((s) => {
-    const place = notePlaceNow(s);
-    return place && 'pageId' in place ? place.pageId : null;
+    const id = hostPresenceOf(s).pageId;
+    return id && s.snapshot && Object.hasOwn(s.snapshot.state.pages, id) ? id : null;
   });
   const pageName = useStore((s) => (pageId && s.snapshot?.state.pages[pageId]?.title) || 'Untitled page');
   const filtering = pageOnly && !!pageId;

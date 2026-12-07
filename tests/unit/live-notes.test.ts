@@ -304,23 +304,51 @@ describe('where a note is', () => {
   it('keeps a note on the collection entry an editor names, whatever its address, and nothing else with it', () => {
     const state = applyOperations(project().state, [
       { type: 'collection.create', collectionId: 'posts' },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft', title: 'Secret plans', publishedAt: '2026-04-01', body: ['Shh.'] }
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_draft',
+        title: 'Secret plans',
+        publishedAt: '2026-04-01',
+        body: ['Shh.']
+      },
+      // A collection whose entries have no page of their own, so no address.
+      { type: 'collection.create', collectionId: 'team', pages: { detail: false, archive: false } },
+      {
+        type: 'entry.create',
+        collectionId: 'team',
+        entryId: 'en_ann',
+        title: 'Ann',
+        publishedAt: '2026-04-01',
+        draft: false,
+        body: ['Ann.']
+      }
     ] as EditOperation[]).state;
+    expect(state.collections.posts.entries.en_draft.draft).not.toBe(false);
+    expect(entryRoute(state.collections.team, state.collections.team.entries.en_ann)).toBeUndefined();
     const { home } = project();
     const draft = { text: 'Tighten the intro', collectionId: 'posts', entryId: 'en_draft' };
     expect(NOTE_DRAFT_SCHEMA.safeParse(draft).success).toBe(true);
     expect(NOTE_DRAFT_SCHEMA.safeParse({ ...draft, target: null }).success).toBe(true);
     expect(notePlace(state, draft)).toEqual({ collectionId: 'posts', entryId: 'en_draft', target: null });
     expect(notePlace(state, { ...draft, target: null })).toEqual({ collectionId: 'posts', entryId: 'en_draft', target: null });
+    expect(notePlace(state, { text: 'x', collectionId: 'team', entryId: 'en_ann' })).toEqual({
+      collectionId: 'team',
+      entryId: 'en_ann',
+      target: null
+    });
     const kept = makeNote(draft, { collectionId: 'posts', entryId: 'en_draft', target: null }, { name: 'Host', role: 'host' }, 5);
     expect(kept).toMatchObject({ collectionId: 'posts', entryId: 'en_draft', target: null, authorRole: 'host' });
     expect(kept).not.toHaveProperty('pageId');
     expect(isLiveNotes({ notes: [kept], guestNotes: false })).toBe(true);
-    // Gone, or in another collection: refused.
+    // Gone, in another collection, or in none: refused.
     expect(notePlace(state, { ...draft, entryId: 'en_gone' })).toBe('That entry is no longer in the site.');
+    expect(notePlace(state, { ...draft, collectionId: 'team' })).toBe('That entry is no longer in the site.');
     expect(notePlace(state, { ...draft, collectionId: 'work' })).toBe('That entry is no longer in the site.');
-    // Exactly one place, the pair whole, and no element on an entry.
-    const element = { owner: { kind: 'page', id: home }, instancePath: [], nodeId: 'n1' };
+    expect(notePlace(state, { ...draft, collectionId: 'toString' })).toBe('That entry is no longer in the site.');
+    // Exactly one place, the pair whole, and no element on an entry, whoever checks it.
+    const element = { owner: { kind: 'page', id: home }, instancePath: [], nodeId: 'n1' } as const;
+    expect(notePlace(state, { ...draft, target: element })).toBe('A note on a collection’s entry cannot be pinned to something on it.');
     for (const bad of [
       { text: 'x', entryId: 'en_draft' },
       { text: 'x', collectionId: 'posts' },
