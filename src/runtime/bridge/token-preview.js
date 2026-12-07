@@ -102,6 +102,17 @@ function place(el) {
   while (at.nextElementSibling && at.nextElementSibling.hasAttribute('data-so-token-preview')) at = at.nextElementSibling;
   at.after(el);
 }
+/**
+ * Put the changes shown back after the saved token stylesheet if it has moved past them (replaced, or moved by the
+ * page), in the order they were shown, so the saved value never wins by coming later.
+ */
+function keepPlaced() {
+  const saved = [...document.querySelectorAll(SAVED_SHEET)].pop();
+  if (!saved) return;
+  const els = [...document.querySelectorAll('style[data-so-token-preview]')];
+  if (els.every((el) => saved.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+  saved.after(...els);
+}
 
 function showTokens(id, seq, rules) {
   const now = tokensShown.get(id);
@@ -120,6 +131,7 @@ function showTokens(id, seq, rules) {
   p.timer = setTimeout(() => drop(p), TOKEN_SHOW_MS);
   tokensShown.set(id, p);
   // Shown in the same frame.
+  keepPlaced();
   place(el);
 }
 
@@ -130,9 +142,13 @@ function showTokens(id, seq, rules) {
 const HOLD = ['', '::before', '::after'].map((pseudo) => `*:not(#so-tp-hold):not(#so-tp-hold):not(#so-tp-hold)${pseudo}`).join(', ');
 
 const squash = (v) => v.replace(/\s+/g, ' ').trim();
-/** The rules of the page's stylesheets other than the changes shown, nested rules within their @media, in order. */
+/**
+ * The rules of the saved token stylesheet, nested rules within their @media, in order: every stylesheet but the
+ * changes shown on a page where it cannot be told apart.
+ */
 function* savedRules() {
-  for (const sheet of document.styleSheets) {
+  const own = new Set([...document.querySelectorAll(SAVED_SHEET)].map((n) => n.sheet).filter(Boolean));
+  for (const sheet of own.size ? own : document.styleSheets) {
     if (sheet.ownerNode && sheet.ownerNode.hasAttribute && sheet.ownerNode.hasAttribute('data-so-token-preview')) continue;
     let rules;
     try {
@@ -178,6 +194,7 @@ function savedMatches(p) {
 function settleTokens(p) {
   p.raf = 0;
   if (tokensShown.get(p.key) !== p) return;
+  keepPlaced();
   if (p.until !== null && bridge.revision >= p.until) {
     if (!p.landed) {
       p.landed = true;
@@ -234,8 +251,9 @@ export function tokenPreviewMessage(p) {
   const seq = Number(p.seq);
   if (!id || !Number.isSafeInteger(seq)) return;
   if (p.clear) {
-    const now = tokensShown.get(id) ?? tokensShown.get(`${id}#${seq}`);
-    if (now && now.seq === seq) drop(now);
+    // The change of that number, shown or handed over: never the control's newer one.
+    const now = [tokensShown.get(id), tokensShown.get(`${id}#${seq}`)].find((x) => x && x.seq === seq);
+    if (now) drop(now);
   } else if (p.handoff !== undefined) handoffTokens(id, seq, p.handoff);
   else showTokens(id, seq, p.rules);
 }

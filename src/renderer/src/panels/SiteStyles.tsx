@@ -1257,9 +1257,11 @@ export function SiteStyles() {
   const deviceDark = useShownValue(useDeviceDark(), usePanelHidden());
   const dual = hasDarkPalette(snap?.state.tokens);
   const palette: PaletteScheme = measuringScheme(undefined, dual, previewScheme, deviceDark) ?? 'light';
-  // Each palette has its own fields: text typed in one and shown on the canvas goes with it when the other is shown,
-  // and all of it when the panel goes.
-  useEffect(() => () => endTypedPreviews(), [palette]);
+  // Each palette has its own colour fields: a colour typed in one and shown on the canvas goes with them when the
+  // other is shown (the other fields stay); everything typed goes with the panel.
+  const colorIdSet = useMemo(() => new Set(tokens.filter((t) => t.group === 'color').map((t) => t.id)), [tokens]);
+  useEffect(() => () => endTypedPreviews((id) => colorIdSet.has(id)), [palette]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => endTypedPreviews(), []);
   const darkTokens = useMemo(
     () => (snap ? effectiveTokens(snap.state, 'dark') : []),
     [snap?.state.tokens, snap?.state.site.themeId, loadedPacks]

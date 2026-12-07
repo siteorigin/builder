@@ -130,7 +130,14 @@ describe('the way a token change reaches the canvas', () => {
     });
   const tick = () => new Promise((r) => setTimeout(r, 0));
   afterEach(() => {
-    for (const id of ['a', 'b', tokenPreviewId(set('color.brand', 0)), tokenPreviewId(set('color.accent', 0))]) endTokenPreview(id);
+    for (const id of [
+      'a',
+      'b',
+      tokenPreviewId(set('color.brand', 0)),
+      tokenPreviewId(set('color.accent', 0)),
+      tokenPreviewId(set('text.h1', 0))
+    ])
+      endTokenPreview(id);
     setTokenPreviewSink(null);
     sent.length = 0;
   });
@@ -201,10 +208,15 @@ describe('the way a token change reaches the canvas', () => {
     showTyped(state, op, null);
     endTypedPreviews();
     expect(sent.length).toBe(shownCount);
-    // Typed text still shown goes with its fields.
+    // Typed text still shown goes with its fields: only the styles named, when only theirs went.
     showTyped(state, set('color.accent', null), '#0000ff');
+    showTyped(state, set('text.h1', null), { size: '41px' });
+    endTypedPreviews((tokenId) => tokenId.startsWith('color.'));
+    expect(sent.at(-1)).toEqual(['clear', tokenPreviewId(set('color.accent', null)), sent.at(-3)?.[2]]);
+    const kept = sent.length;
     endTypedPreviews();
-    expect(sent.at(-1)).toEqual(['clear', tokenPreviewId(set('color.accent', null)), sent.at(-2)?.[2]]);
+    expect(sent.length).toBe(kept + 1);
+    expect(sent.at(-1)?.slice(0, 2)).toEqual(['clear', tokenPreviewId(set('text.h1', null))]);
   });
 
   it('shows typed text under the same control its save takes over, and nothing for no value', async () => {

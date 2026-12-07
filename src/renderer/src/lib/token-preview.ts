@@ -163,8 +163,8 @@ export interface TokenPreview {
   cancel(): void;
 }
 
-/** The controls whose change shown now is text being typed (showTyped), not yet sent. */
-const typedNow = new Set<string>();
+/** The controls whose change shown now is text being typed (showTyped), not yet sent, with the style each is of. */
+const typedNow = new Map<string, string>();
 
 /** Take a control's change off the canvas, if it shows one. */
 export function endTokenPreview(id: string): void {
@@ -175,9 +175,12 @@ export function endTokenPreview(id: string): void {
   sink?.clear(id, now.n);
 }
 
-/** Take every change shown for text being typed off the canvas: the fields typed in have gone (another palette shown). */
-export function endTypedPreviews(): void {
-  for (const id of [...typedNow]) endTokenPreview(id);
+/**
+ * Take changes shown for text being typed off the canvas, the fields typed in having gone: every one, or those of the
+ * styles `of` names (the colours, when the other palette's fields take their place).
+ */
+export function endTypedPreviews(of?: (tokenId: string) => boolean): void {
+  for (const [id, tokenId] of [...typedNow]) if (!of || of(tokenId)) endTokenPreview(id);
 }
 
 /**
@@ -269,5 +272,5 @@ export function showTyped(state: ProjectState | undefined, op: Op<'token.set'>, 
   const id = tokenPreviewId(op);
   // Nothing to show: only what was typed goes, never a change the control sent since (a pick, a save on its way).
   if (value === null || value === undefined) return void (typedNow.has(id) && endTokenPreview(id));
-  if (previewTokens(id, state, [{ ...op, value } as Op<'token.set'>], { unchanged: false })) typedNow.add(id);
+  if (previewTokens(id, state, [{ ...op, value } as Op<'token.set'>], { unchanged: false })) typedNow.set(id, op.tokenId);
 }

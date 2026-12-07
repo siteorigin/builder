@@ -130,6 +130,27 @@ describe.skipIf(!browserInstalled)('the page’s side of a site style shown befo
     ).toBe('true');
   });
 
+  it('stays after the saved token stylesheet when the page moves it past the change', async () => {
+    await show('a', 1, [ROOT([['--so-color-brand', RED]])]);
+    await inFrame(`doc.head.appendChild(doc.getElementById('tokens'));`);
+    await show('b', 1, [ROOT([['--so-text-eyebrow-transform', 'lowercase']])]);
+    expect(await css('b', 'color')).toBe(RED);
+    expect(
+      await inFrame<string>(`return doc.getElementById('tokens').nextElementSibling.hasAttribute('data-so-token-preview') + '';`)
+    ).toBe('true');
+    await inFrame(`doc.head.insertBefore(doc.getElementById('tokens'), doc.head.firstChild);`);
+  });
+
+  it('checks the save against the saved token stylesheet alone, not another sheet saying the same', async () => {
+    await show('d', 1, DARK([['--so-color-brand', GREEN]]));
+    await inFrame(
+      `doc.getElementById('global').textContent = '@media print{:root{--so-color-x:1}} @media screen and (prefers-color-scheme: dark){:root:not([data-so-theme="light"]){--so-color-brand:${GREEN}}} @media screen{:root[data-so-theme="dark"]{--so-color-brand:${GREEN}}}';`
+    );
+    await send('tokenPreview', { id: 'd', seq: 1, handoff: revision + 1 });
+    await send('revision', { revision: revision + 1 });
+    expect(await shown()).toBe(1);
+  });
+
   it('keeps a change handed to its save while the control shows its next one, and lets it go once the page has it', async () => {
     await show('a', 1, [ROOT([['--so-color-brand', RED]])]);
     await send('tokenPreview', { id: 'a', seq: 1, handoff: revision + 1 });
