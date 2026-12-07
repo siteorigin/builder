@@ -94,8 +94,10 @@ const SHARED_UNCONFIRMED = (branch: string) =>
   `The branch “${branch}” holds commits that others may build from, so nothing was sent. Push again to confirm pushing to it.`;
 
 /** A Git repository's binding as the editor is shown it (#2289): never a credential. */
-const shownRemote = (state: RemoteState | null): GitRemote | null =>
-  state ? { bindingId: state.binding.id, url: state.binding.url, branch: state.binding.branch, acknowledged: state.acknowledged } : null;
+const shownRemote = (state: RemoteState | null, username: string | null = null): GitRemote | null =>
+  state
+    ? { bindingId: state.binding.id, url: state.binding.url, branch: state.binding.branch, username, acknowledged: state.acknowledged }
+    : null;
 
 /** A failure as the editor is sent it: only its code, words and the commit it names. */
 const shownRemoteFailure = (f: RemoteFailure): GitRemoteFailure => ({
@@ -217,9 +219,17 @@ export class GitPublishing {
    *
    * `branch` null has the host asked which (#2662): for an empty repository, the branch its HEAD names (`main` when
    * it names none), so the publication lands where hosts deploy from; for one with history, `siteorigin-publish`, so
-   * nothing of its own is in the way. The host is told nothing but the request for its branches.
+   * nothing of its own is in the way. The host is told nothing but the request for its branches. `test`: that request is
+   * made with a branch named too, so the sign-in and the address are known good before they are kept (Test and connect).
    */
-  bindRemote(opts: { url: string; username: string; token: string; branch?: string | null; site?: string | null }): Promise<RemoteResult> {
+  bindRemote(opts: {
+    url: string;
+    username: string;
+    token: string;
+    branch?: string | null;
+    site?: string | null;
+    test?: boolean;
+  }): Promise<RemoteResult> {
     const s = this.context.session;
     return this.exports.onePublication(async (): Promise<RemoteResult> => {
       const blocked = await this.remoteBlocked(s);
@@ -245,7 +255,7 @@ export class GitPublishing {
       // Checked before the host is asked anything, so a token in the address is never sent there.
       if (holdsToken([url, opts.branch ?? '', site ?? ''])) return { ok: false, code: 'invalid', message: tokenMessage };
       let branch = opts.branch ?? DEFAULT_PUBLISH_BRANCH;
-      if (opts.branch === null) {
+      if (opts.branch === null || opts.test) {
         // The credential as it is kept (trimmed, as the credential store keeps it), so the host is asked with what publishes.
         const credential = { username: typeof opts.username === 'string' ? opts.username.trim() : '', token };
         try {
@@ -254,7 +264,7 @@ export class GitPublishing {
             binding: '',
             credentials: async (u) => (u === url ? credential : null)
           });
-          branch = head.empty ? (head.head ?? EMPTY_REPOSITORY_BRANCH) : DEFAULT_PUBLISH_BRANCH;
+          if (opts.branch === null) branch = head.empty ? (head.head ?? EMPTY_REPOSITORY_BRANCH) : DEFAULT_PUBLISH_BRANCH;
         } catch (e) {
           return remoteFailed(e, [token, opts.token]);
         }
@@ -296,6 +306,48 @@ export class GitPublishing {
         await this.remoteCredentials.forget(replaced.binding.id, this.credentialOwner(s, replaced.binding)).catch(() => undefined);
       await this.exports.refreshPublishing(s);
       return { ok: true, state };
+    });
+  }
+
+  /**
+   * Keep `username` and `token` as the sign-in for the open project's connection `bindingId` (#2289), in place of the one
+   * kept for it, once the host takes them: asked for its branches with them first, as connecting is. The connection, its
+   * branch and what it published stay as they are, so a token that expired is replaced without losing the last push.
+   */
+  replaceRemoteCredential(opts: { bindingId: string; username: string; token: string }): Promise<RemoteResult> {
+    const s = this.context.session;
+    return this.exports.onePublication(async (): Promise<RemoteResult> => {
+      const blocked = await this.remoteBlocked(s);
+      if (blocked || !s) return blocked!;
+      const bound = async (): Promise<RemoteState | RemoteFailure> => {
+        const state = await readRemoteState(s.dir).catch(() => null);
+        if (!state) return { ok: false, code: 'not-bound', message: 'This project is not connected to a host yet.' };
+        return state.binding.id === opts.bindingId ? state : { ok: false, code: 'not-bound', message: BINDING_CHANGED };
+      };
+      const before = await bound();
+      if ('ok' in before) return before;
+      const url = before.binding.url;
+      const token = typeof opts.token === 'string' ? opts.token.trim() : '';
+      const credential = { username: typeof opts.username === 'string' ? opts.username.trim() : '', token };
+      try {
+        await this.remoteTransport.head({ endpoint: url, binding: '', credentials: async (u) => (u === url ? credential : null) });
+      } catch (e) {
+        return remoteFailed(e, [token, opts.token]);
+      }
+      // The project closed, was taken over, or connected elsewhere while the host was asked: nothing is kept.
+      const after = await this.remoteBlocked(s);
+      if (after) return after;
+      const now = await bound();
+      if ('ok' in now) return now;
+      try {
+        await this.remoteCredentials.set(now.binding.id, this.credentialOwner(s, now.binding), {
+          username: opts.username,
+          token: opts.token
+        });
+      } catch (e) {
+        return remoteFailed(e, [token, opts.token]);
+      }
+      return { ok: true, state: now };
     });
   }
 
@@ -485,18 +537,20 @@ export class GitPublishing {
     if (!r.ok) return shownRemoteFailure(r);
     // Connected from the folder the project was in before (#2654), and not kept for this one: not connected here, so a
     // repository can be chosen for it, until its author keeps that one (publishingAdopt).
+    let here: { username: string } | null = null;
     if (r.state && s && this.context.session === s) {
       const owner = this.credentialOwner(s, r.state.binding);
-      const here = await this.remoteCredentials.resolve(r.state.binding.id, owner).catch(() => null);
+      here = await this.remoteCredentials.resolve(r.state.binding.id, owner).catch(() => null);
       if (!here && (await this.remoteCredentials.former(r.state.binding.id, owner).catch(() => null))) return { ok: true, remote: null };
     }
-    return { ok: true, remote: shownRemote(r.state) };
+    return { ok: true, remote: shownRemote(r.state, here?.username ?? null) };
   }
 
   /**
    * Connect the open project to the Git repository the editor names (bindRemote): `url`, `branch` there, and the
-   * `username` and `token` to sign in with. With a branch named, nothing is sent to the host until the project is
-   * checked or published; with none (#2662), the host is asked for its branches, to choose one.
+   * `username` and `token` to sign in with. The host is asked for its branches either way, as Test and connect says it
+   * is tested: with none named (#2662), to choose one; with one named, so a refused sign-in or an address that isn't a
+   * repository is said now, at the form, rather than at the first push.
    */
   async gitRemoteConnect(request: unknown): Promise<GitRemoteResult> {
     const r = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>;
@@ -504,16 +558,46 @@ export class GitPublishing {
       typeof r.url !== 'string' ||
       typeof r.username !== 'string' ||
       typeof r.token !== 'string' ||
-      (r.branch !== undefined && typeof r.branch !== 'string')
+      (r.branch !== undefined && typeof r.branch !== 'string') ||
+      (r.keep !== undefined && (typeof r.keep !== 'string' || !r.keep))
     )
-      return { ok: false, code: 'invalid', message: 'Give the repository’s address, a username and an access token.' };
+      return { ok: false, code: 'invalid', message: 'Give the repository’s address, a user name and an access token.' };
+    let { username, token } = r as { username: string; token: string };
+    // A new sign-in for the connection there is: tested, then kept in place of the one the host no longer takes.
+    if (typeof r.keep === 'string') {
+      if (!token.trim()) return { ok: false, code: 'invalid', message: 'Give an access token that can push to the repository.' };
+      const kept = await this.replaceRemoteCredential({ bindingId: r.keep, username, token });
+      return kept.ok ? { ok: true, remote: shownRemote(kept.state, username.trim()) } : shownRemoteFailure(kept);
+    }
+    // No token: another branch of the repository connected now, signed in to with the credential kept for it.
+    if (!token) {
+      const kept = await this.keptCredential(r.url);
+      if (!kept) return { ok: false, code: 'invalid', message: 'Give an access token that can push to the repository.' };
+      ({ username, token } = kept);
+    }
     const bound = await this.bindRemote({
       url: r.url,
-      username: r.username,
-      token: r.token,
-      branch: r.branch === undefined ? null : r.branch
+      username,
+      token,
+      branch: r.branch === undefined ? null : r.branch,
+      test: true
     });
-    return bound.ok ? { ok: true, remote: shownRemote(bound.state) } : shownRemoteFailure(bound);
+    return bound.ok ? { ok: true, remote: shownRemote(bound.state, username.trim()) } : shownRemoteFailure(bound);
+  }
+
+  /** The credential kept for the open project's connection, when `url` is the repository it is connected to; else null. */
+  private async keptCredential(url: string): Promise<{ username: string; token: string } | null> {
+    const s = this.context.session;
+    if (!s) return null;
+    const state = await readRemoteState(s.dir).catch(() => null);
+    let address: string;
+    try {
+      address = approveEndpoint(url);
+    } catch {
+      return null;
+    }
+    if (!state || state.binding.url !== address) return null;
+    return this.remoteCredentials.resolve(state.binding.id, this.credentialOwner(s, state.binding)).catch(() => null);
   }
 
   /**

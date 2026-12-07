@@ -74,6 +74,8 @@ export interface GitRemote {
   bindingId: string;
   url: string;
   branch: string;
+  /** Whom it signs in as, once the credential kept for it is read: never the token. */
+  username?: string | null;
   /** The publication the host last said its branch holds, and when. */
   acknowledged: { commit: string; at: string } | null;
 }
@@ -85,7 +87,10 @@ export interface GitRemoteConnectRequest {
   /** The repository's HTTPS address. */
   url: string;
   username: string;
-  /** An access token: kept in the user's own credential file once connected, and never sent back. */
+  /**
+   * An access token: kept in the user's own credential file once connected, and never sent back. Empty, to connect
+   * another branch of the repository connected now with the credential kept for it, so it is never asked for again.
+   */
   token: string;
   /**
    * The branch there to publish to, by its short name (publishBranchProblem). Left out, it is chosen on connecting
@@ -93,6 +98,12 @@ export interface GitRemoteConnectRequest {
    * `siteorigin-publish` for one with history.
    */
   branch?: string;
+  /**
+   * The connection whose sign-in is replaced (a token that expired, say): its address, branch and what it published stay
+   * as they are, and only the credential kept for it changes, once the host takes the new one. `url` and `branch` are
+   * then the connection's own.
+   */
+  keep?: string;
 }
 
 /** The branch an empty repository's publication goes to when its host names no default (#2662). */

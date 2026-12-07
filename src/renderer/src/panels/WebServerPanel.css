@@ -7,31 +7,12 @@
     gap: 10px;
     font-size: 12.5px;
   }
-  .web-server-head {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .web-server-head-text {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-    color: var(--text-2);
-  }
-  .web-server-head-text strong {
-    color: var(--text);
-  }
-  .web-server-head > .btn {
-    flex: none;
-  }
   /* The form in three groups (connection, sign in, where the site goes), told apart by a quiet legend and the space between
      them rather than by boxes: it stays flat in the card. Fields sit closer together inside a group than groups do. */
   .web-server-form {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 16px;
     margin: 0;
   }
   .web-server-group {
@@ -44,7 +25,7 @@
     border: 0;
   }
   .web-server-legend {
-    margin: 0 0 6px;
+    margin: 0 0 2px;
     padding: 0;
     font-size: 13px;
     font-weight: 600;
@@ -55,16 +36,9 @@
   .web-server-note + .web-server-form {
     margin-top: 6px;
   }
-  .web-server-head ~ .web-server-form {
-    padding-top: 14px;
-    border-top: 1px solid var(--border);
-  }
-  /* Under the password, the note reads as the password's; under a key and passphrase, it keeps the group's spacing. */
-  .web-server-kept.is-tight {
-    margin-top: -4px;
-  }
-  .web-server-kept:not(.is-tight) {
-    margin-top: 4px;
+  /* Under the password, or the key and passphrase, the note reads as theirs: as close as a field's own hint is. */
+  .web-server-kept {
+    margin-top: -5px;
   }
   /* Hints wrap without a lone last word; scoped here rather than changed for every .field-hint. */
   .web-server-form .field-hint {
@@ -96,6 +70,38 @@
   }
   .web-server-group.is-paired > :not(.web-server-half) {
     grid-column: 1 / -1;
+  }
+  /* What is said under the pair (a refused sign-in, the user name's hint) sits as close to it as a field's own words do. */
+  .web-server-group.is-paired > .field-error,
+  .web-server-group.is-paired > .field-hint {
+    margin-top: -5px;
+  }
+  /* Website address, with the form's action beside it. */
+  .web-server-submit-row > .btn {
+    flex: none;
+  }
+  .web-server-status.field-hint {
+    gap: 6px;
+  }
+  /* What Test and connect does, and in the same cell what it is doing while it works: the form keeps its height. */
+  .web-server-submit-foot {
+    display: grid;
+  }
+  .web-server-submit-foot > * {
+    grid-area: 1 / 1;
+  }
+  .web-server-submit-note.is-hidden {
+    visibility: hidden;
+  }
+  /* A site with a server's action, after the cPanel step it needs: the address's hint, problem and note go with it. */
+  .web-server-app-submit,
+  .web-server-app-unavailable {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .web-server-app-submit > .host-panel-actions {
+    margin: 0;
   }
   .web-server-actions {
     display: flex;
@@ -130,17 +136,11 @@
     color: var(--text-2);
     text-wrap: pretty;
   }
-  .web-server-problem {
-    display: flex;
-    align-items: flex-start;
-    gap: 6px;
-    margin: 0;
-    color: var(--red-ink);
-    overflow-wrap: anywhere;
+  .web-server-note-line {
+    display: block;
   }
-  .web-server-problem > svg {
-    flex: none;
-    margin-top: 2px;
+  .web-server-note-line + .web-server-note-line {
+    margin-top: 4px;
   }
   .web-server-status {
     display: flex;
@@ -195,9 +195,10 @@
     align-items: center;
     gap: 6px;
     width: 100%;
-    padding: 5px 6px;
+    min-height: 28px;
+    padding: 4px 8px;
     border: 0;
-    border-radius: var(--r-xs);
+    border-radius: var(--r-sm);
     background: none;
     color: var(--text);
     font: inherit;
@@ -207,6 +208,11 @@
   .web-server-folder:hover,
   .web-server-folder:focus-visible {
     background: var(--hover);
+  }
+  /* Inside the list's scroller, so drawn 2px in, where it isn't clipped. */
+  .web-server-folder:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
   }
   .web-server-folder > span:first-of-type {
     flex: 1;
@@ -252,11 +258,48 @@
   .web-server-report-note {
     flex: 1 1 220px;
     margin: 0;
+    font-size: 12px;
     color: var(--text-2);
     text-wrap: pretty;
   }
-  .web-server-report > .btn {
-    flex: none;
+  /* Secondary ink, as the card's Change where it publishes: the one blue on the card stays Publish. Only the words are
+     underlined, not the gap after the glyph. */
+  .web-server-report-copy {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 12px;
+    color: var(--text-2);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .web-server-report-copy > span {
+    text-decoration: underline;
+    text-decoration-color: var(--border-strong);
+    text-underline-offset: 2px;
+  }
+  .web-server-report-copy:hover {
+    color: var(--text);
+  }
+  .web-server-report-copy:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: var(--r-sm);
+  }
+  /* On the target card: where it uploads, then the report to copy, on one line where it fits. */
+  .web-server-target {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 12px;
+    font-size: 12px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
   }
   .web-server-report-said {
     flex: 0 1 auto;

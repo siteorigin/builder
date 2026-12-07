@@ -15,7 +15,7 @@ import {
   type ReactElement,
   type ReactNode
 } from 'react';
-import { CircleAlert, CircleCheck, ExternalLink, TriangleAlert } from 'lucide-react';
+import { CircleAlert, CircleCheck, ExternalLink, Info, TriangleAlert } from 'lucide-react';
 import type { HostingConnectionMethod, HostingProviderId } from '@shared/hosting';
 import { HostMark } from '../components/HostMark';
 import { Disclosure } from '../components/Disclosure';
@@ -158,7 +158,8 @@ export function HostProblem({ id, testId, children }: { id?: string; testId?: st
 
 /**
  * Connected, but something stops a publish that the author fixes at the host (a permission the token lacks, a saved
- * token the host refuses): the cause in a line with a warning mark, then `actions`, the fix first as the primary.
+ * token the host refuses), or news that asks for a choice first (a Git branch pushed to from elsewhere, `info`): the
+ * cause in a line with its mark, then `actions`, the fix first as the primary.
  */
 export function HostBlocked({
   testId,
@@ -167,15 +168,17 @@ export function HostBlocked({
   actions
 }: {
   testId?: string;
-  /** Refused outright (red), or held until something is allowed (amber). */ tone?: 'warning' | 'refused';
+  /** Refused outright (red), held until something is allowed (amber), or news to act on first (`info`). */ tone?:
+    'warning' | 'refused' | 'info';
   children: ReactNode;
   actions?: ReactNode;
 }) {
   return (
     <div className={`host-panel-blocked is-${tone}`} data-testid={testId}>
-      <p className="host-panel-blocked-text" role="alert">
+      <p className="host-panel-blocked-text" role={tone === 'info' ? 'status' : 'alert'}>
         {/* Refused: the head above already carries the red mark, so the cause under it is plain words. */}
         {tone === 'warning' && <TriangleAlert aria-hidden />}
+        {tone === 'info' && <Info aria-hidden />}
         <span>{children}</span>
       </p>
       {actions && <div className="host-panel-actions">{actions}</div>}

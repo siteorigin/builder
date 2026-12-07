@@ -444,16 +444,16 @@ try {
   assert.equal(await envRow('HOST_KEY').getAttribute('data-place'), 'host');
   assert.match(await envRow('HOST_KEY').innerText(), /Set on Netlify/);
   assert.equal(await envRow('LOCAL_KEY').getAttribute('data-place'), 'local');
-  assert.match(await envRow('LOCAL_KEY').innerText(), /Set only on this computer/);
+  assert.match(await envRow('LOCAL_KEY').innerText(), /Not on Netlify yet · in \.env/);
   assert.match(await envRow('MISSING_A').innerText(), /Not set anywhere/);
   assert.deepEqual(await app.evaluate(() => globalThis.__fakeNetlify.envSets), [], 'nothing is sent to the host on opening');
-  await envRow('MISSING_A').getByRole('button', { name: 'Set the value of MISSING_A' }).click();
+  await envRow('MISSING_A').getByRole('button', { name: 'Set value MISSING_A' }).click();
   const valueField = envRow('MISSING_A').getByLabel('Value for MISSING_A on Netlify');
   await valueField.fill('typed-at-publish-7');
   await envRow('MISSING_A').getByRole('button', { name: 'Save on Netlify' }).click();
   await eventually(async () => assert.equal(await envRow('MISSING_A').getAttribute('data-place'), 'host'));
   assert.equal(await valueField.count(), 0, 'the typed value is gone with its field');
-  await envRow('LOCAL_KEY').getByRole('button', { name: 'Send LOCAL_KEY from this computer’s .env' }).click();
+  await envRow('LOCAL_KEY').getByRole('button', { name: 'Send from .env LOCAL_KEY' }).click();
   await eventually(async () => assert.equal(await envRow('LOCAL_KEY').getAttribute('data-place'), 'host'));
   const keptEnv = await app.evaluate(() => Object.fromEntries(globalThis.__fakeNetlify.env));
   assert.deepEqual(

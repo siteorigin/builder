@@ -586,11 +586,16 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
     const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'main' });
     expect(connected).toEqual({
       ok: true,
-      remote: { bindingId: expect.stringMatching(/^rb_[0-9a-f]{24}$/), url: h.url, branch: 'main', acknowledged: null }
+      remote: { bindingId: expect.stringMatching(/^rb_[0-9a-f]{24}$/), url: h.url, branch: 'main', acknowledged: null, username: USER }
     });
     if (!connected.ok || !connected.remote) throw new Error('not connected');
     const { bindingId } = connected.remote;
-    expect(h.requests, 'connecting sends nothing to the host').toEqual([]);
+    // Test and connect signs in to read the repository's branches, and sends nothing to it.
+    expect(h.requests.length, 'the sign-in was tested').toBeGreaterThan(0);
+    expect(
+      h.requests.filter((r) => r.path.includes('git-receive-pack') && r.method === 'POST'),
+      'connecting sends nothing to the host'
+    ).toEqual([]);
     // Asked from an opening of the project since closed: nothing is prepared or sent.
     expect(await c.gitRemotePublish({ opening: `${c.snapshot()!.workspaceKey}-gone`, bindingId })).toMatchObject({
       ok: false,
@@ -722,13 +727,13 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
     if (!published.ok) throw new Error(published.message);
     expect(h.git(['rev-parse', 'refs/heads/siteorigin-publish']).trim()).toBe(published.commit);
     expect(h.git(['rev-parse', 'refs/heads/main']).trim(), 'the repository’s own branch is left as it is').toBe(main);
-    // A branch named is taken as it is, without asking the host.
+    // A branch named is taken as it is: the host is asked only to test the sign-in, and nothing is sent to it.
     const asked = h.requests.length;
     expect(await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'manual/deploy' })).toMatchObject({
       ok: true,
       remote: { branch: 'manual/deploy' }
     });
-    expect(h.requests).toHaveLength(asked);
+    expect(h.requests.slice(asked).filter((r) => r.path.includes('git-receive-pack') && r.method === 'POST')).toEqual([]);
   });
 
   it('connected with no branch named to an empty repository whose host names no default, publishes to main (#2662)', async () => {
@@ -752,11 +757,13 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
     c.publicationAuthors = { ...c.publicationAuthors, saved: async () => null };
     const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'main' });
     if (!connected.ok || !connected.remote) throw new Error('not connected');
+    // Past the sign-in Test and connect tried, the host is asked nothing.
+    const tested = h.requests.length;
     expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: connected.remote.bindingId })).toMatchObject({
       ok: false,
       code: 'no-author'
     });
-    expect(h.requests).toEqual([]);
+    expect(h.requests).toHaveLength(tested);
     expect(await c.repository(dir).exists(), 'nothing was prepared').toBe(false);
     expect(await c.gitSetPublicationAuthor({ name: 'Bad <name>', email: 'jane@example.com' })).toMatchObject({
       ok: false,
@@ -801,13 +808,15 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
     const { c } = await open(dir, h.ca);
     const first = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'main' });
     if (!first.ok || !first.remote) throw new Error('not connected');
+    // What one Test and connect asks of the host: its sign-in, tested.
+    const perConnect = h.requests.length;
     // Connected again while a publish for the first connection waits its turn: that publish sends nothing.
     const again = c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'pages' });
     const stale = c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: first.remote.bindingId });
     expect(await again).toMatchObject({ ok: true, remote: { branch: 'pages' } });
     expect(await stale).toMatchObject({ ok: false, code: 'not-bound' });
     expect(await c.gitRemoteCheck(first.remote.bindingId)).toMatchObject({ ok: false, code: 'not-bound' });
-    expect(h.requests).toEqual([]);
+    expect(h.requests, 'only the two connections’ sign-ins were tested').toHaveLength(2 * perConnect);
     // The branch moved in the project's file by hand: the credential was kept for the branch connected to, so none is given.
     const kept = JSON.parse(readFileSync(join(dir, REMOTE_STATE_FILE), 'utf8'));
     writeFileSync(join(dir, REMOTE_STATE_FILE), JSON.stringify({ ...kept, binding: { ...kept.binding, branch: 'main' } }));
@@ -816,7 +825,7 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
       ok: false,
       code: 'auth-rejected'
     });
-    expect(h.requests, 'the host was never asked').toEqual([]);
+    expect(h.requests, 'the host was never asked').toHaveLength(2 * perConnect);
     // Disconnected, there is nothing to check or publish to, and the credential goes though its branch was changed by hand.
     expect(await c.gitRemoteDisconnect()).toEqual({ ok: true, remote: null });
     expect(readFileSync(join(env.userData, REMOTE_CREDENTIALS_FILE), 'utf8')).not.toContain(TOKEN);
@@ -1087,9 +1096,19 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('what a publish to a Git rep
     readmeAt(h, 'refs/heads/main');
     const dir = await project();
     const { c } = await open(dir, h.ca);
+    // A token Test and connect is refused with never connects: nothing is kept to publish with.
+    expect(await c.gitRemoteConnect({ url: h.url, username: USER, token: `${TOKEN}-wrong`, branch: 'pages' })).toMatchObject({
+      ok: false,
+      code: 'auth-rejected'
+    });
     for (const token of [TOKEN, `${TOKEN}-wrong`]) {
-      const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token, branch: token === TOKEN ? 'main' : 'pages' });
+      const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: token === TOKEN ? 'main' : 'pages' });
       if (!connected.ok || !connected.remote) throw new Error('not connected');
+      // One the host stops taking after it connected (revoked, expired): the saved token is the one refused at publishing.
+      if (token !== TOKEN) {
+        const file = join(env.userData, REMOTE_CREDENTIALS_FILE);
+        writeFileSync(file, readFileSync(file, 'utf8').split(TOKEN).join(token));
+      }
       expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: connected.remote.bindingId })).toMatchObject({
         ok: false,
         code: token === TOKEN ? 'diverged' : 'auth-rejected'
@@ -1103,6 +1122,8 @@ describe('stopping a publish to a Git repository (#2289)', { timeout: 60_000 }, 
   it('stops at the author’s word before anything is sent, and says a push stopped once sent as unknown', async () => {
     const dir = await project();
     const { c } = await open(dir, '');
+    // Test and connect signs in to the repository the fake transport stands for.
+    c.remoteTransport = { ...c.remoteTransport, head: async () => ({ empty: true, head: null }) };
     const connected = await c.gitRemoteConnect({ url: 'https://git.example/site.git', username: USER, token: TOKEN, branch: 'main' });
     if (!connected.ok || !connected.remote) throw new Error('not connected');
     const { bindingId } = connected.remote;
@@ -1147,6 +1168,7 @@ describe('pushing for a host to import (#3820)', { timeout: 60_000 }, () => {
   async function connected(node: boolean) {
     const dir = await project((s) => ({ ...s, site: { ...s.site, ...(node ? { deployTarget: 'node' as const } : {}) } }));
     const { c } = await open(dir, '');
+    c.remoteTransport = { ...c.remoteTransport, head: async () => ({ empty: true, head: null }) };
     const made = await c.gitRemoteConnect({ url: 'https://git.example/site.git', username: USER, token: TOKEN, branch: 'main' });
     if (!made.ok || !made.remote) throw new Error('not connected');
     const pushed: string[] = [];

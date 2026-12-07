@@ -2843,42 +2843,54 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const urlId = await section.getByLabel('Repository address').getAttribute('id');
     await expect.poll(() => page.evaluate('document.activeElement?.id')).toBe(urlId);
     await section.getByLabel('Repository address').fill('https://git.example/team/site.git');
-    await section.getByLabel('Username').fill('publisher');
+    await section.getByLabel('User name').fill('publisher');
     await section.getByLabel('Access token').fill('tok_0123456789abcdef');
     // Who publishes is asked with the connection, filled from the user's Git settings (#2662).
     expect(await section.getByLabel('Your name').inputValue()).toBe('Jane Citizen');
     expect(await section.getByLabel('Email').inputValue()).toBe('jane@example.com');
     await section.getByRole('button', { name: 'Test and connect' }).click();
+    // Connected first; who publishes is saved once the repository took the sign-in, then what the branch holds is asked
+    // before Push is offered.
     await expect
-      .poll(() => page.evaluate('window.__calls.at(-1)'))
+      .poll(async () =>
+        (await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'connect' || c[0] === 'set-author' || c[0] === 'check')
+      )
       .toEqual([
-        'connect',
-        { url: 'https://git.example/team/site.git', username: 'publisher', token: 'tok_0123456789abcdef', branch: 'main' }
+        ['connect', { url: 'https://git.example/team/site.git', username: 'publisher', token: 'tok_0123456789abcdef', branch: 'main' }],
+        ['set-author', { name: 'Jane Citizen', email: 'jane@example.com' }],
+        ['check', 'rb_0123456789abcdef01234567']
       ]);
-    // Saved before the repository is connected.
-    expect(await page.evaluate('window.__calls.at(-2)')).toEqual(['set-author', { name: 'Jane Citizen', email: 'jane@example.com' }]);
-    await expect.poll(() => section.locator('.git-publish-binding').innerText()).toContain('main');
-    expect(await section.locator('input[type="password"]').count(), 'the token is not kept in the form').toBe(0);
-    await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('Pushed as Jane Citizen <jane@example.com>.');
-    // Nothing is published while who publishes is being changed.
-    await section.getByTestId('git-publish-author').getByRole('button', { name: 'Change' }).click();
-    expect(await section.getByRole('button', { name: 'Push to branch', exact: true }).getAttribute('aria-disabled')).toBe('true');
-    await section.getByRole('button', { name: 'Push to branch', exact: true }).click({ force: true });
+    // A branch that isn't there yet needs no choice: nothing is said beyond Connected.
     await expect
-      .poll(() => section.getByTestId('git-publish-outcome').innerText())
-      .toContain('Save or cancel the change to who you push as first');
+      .poll(() => section.locator('.git-publish-progress [role="status"]').textContent())
+      .toBe('Connected. Pushing sends the website’s source to the branch “main”.');
+    expect(await section.getByTestId('git-publish-outcome').count()).toBe(0);
+    await expect
+      .poll(() => section.getByTestId('git-publish-binding').innerText())
+      .toContain('Pushes to the branch main of git.example/team/site.git');
+    expect(await section.locator('input[type="password"]').count(), 'the token is not kept in the form').toBe(0);
+    await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('Commits by Jane Citizen <jane@example.com>.');
+    // Nothing is published while who publishes is being changed: Push to branch isn't offered until it is saved or closed.
+    await section.getByTestId('git-publish-author').getByRole('button', { name: 'Change' }).click();
+    await section.getByRole('button', { name: 'Save author' }).waitFor();
+    expect(await section.getByRole('button', { name: 'Push to branch', exact: true }).count()).toBe(0);
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([]);
     await section.getByRole('button', { name: 'Save author' }).click();
-    await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('Pushed as Jane Citizen <jane@example.com>.');
+    await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('Commits by Jane Citizen <jane@example.com>.');
     expect(await page.evaluate('window.__calls.at(-1)')).toEqual(['set-author', { name: 'Jane Citizen', email: 'jane@example.com' }]);
 
     // A branch with history of its own is said to be left as it is, before publishing.
     await page.evaluate(`window.__check = { ok: true, relation: 'diverged', tip: 'abcdef0123456789abcdef0123456789abcdef01' }`);
     await section.getByRole('button', { name: 'Check branch' }).click();
-    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own (abcdef0)');
-    // Publish and Check branch share one height, as does every other row in the panel (#2986).
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history this project didn’t push');
+    expect(await section.getByTestId('git-publish-outcome').innerText()).toContain('its earlier commits (to abcdef0) are kept beneath');
+    // Its own block says what to do: choose another branch first, or publish over it. Push isn't offered beside it.
+    expect(await section.getByRole('button', { name: 'Choose another branch' }).getAttribute('class')).toContain('btn-primary');
+    expect(await section.getByRole('button', { name: 'Publish over “main”' }).count()).toBe(1);
+    expect(await section.getByRole('button', { name: 'Push to branch', exact: true }).count()).toBe(0);
+    // Its buttons and Check branch share one height, as does every other row in the panel (#2986).
     expect(await uneven(page)).toEqual([]);
-    expect(await section.getByTestId('git-publish-outcome').getAttribute('role')).toBe('alert');
+    expect(await section.getByTestId('git-publish-outcome').locator('[role="alert"]').count()).toBe(1);
     expect(await page.evaluate('window.__calls.at(-1)'), 'the connection shown is the one checked').toEqual([
       'check',
       'rb_0123456789abcdef01234567'
@@ -2887,7 +2899,13 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await showAnotherDestination();
     expect(await section.isVisible()).toBe(false);
     await chooseGit();
-    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own');
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history this project didn’t push');
+    // Cleared at the host since: checked again, Push is offered once more.
+    await page.evaluate(`window.__check = { ok: true, relation: 'absent', tip: null }`);
+    await section.getByRole('button', { name: 'Check branch' }).click();
+    await expect
+      .poll(() => section.getByTestId('git-publish-outcome').innerText())
+      .toContain('The branch “main” isn’t in the repository yet. Pushing makes it.');
 
     // Stopped while its edits are still being saved (Escape, as the dialog's own way out): it is never asked for. The
     // branch is empty again, so pushing to it asks nothing (#4623).
@@ -2911,7 +2929,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // Publishing waits for the edits still being saved, then asks for the connection shown.
     const release = await page.evaluateHandle('window.__holdEdits()');
     await section.getByRole('button', { name: 'Push to branch', exact: true }).click();
-    await expect.poll(() => section.locator('.git-publish-hint').innerText()).toContain('Preparing the push');
+    await expect.poll(() => section.locator('.git-publish-progress').innerText()).toContain('Preparing the push');
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([]);
     // Everything else in the dialog waits for it.
     expect(await page.getByRole('tab', { name: 'Export files' }).getAttribute('aria-disabled')).toBe('true');
@@ -2921,7 +2939,15 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([
       ['publish', { bindingId: 'rb_0123456789abcdef01234567', opening: 'w1' }]
     ]);
-    await expect.poll(() => page.evaluate('document.activeElement?.dataset.testid')).toBe('git-publish-outcome');
+    // Nothing pushed before: importing the repository at a host is what comes next, so its links open and Push is no
+    // longer the primary action.
+    expect(await section.getByTestId('git-publish-outcome').innerText()).toContain(
+      'Next, import the repository at a host that builds from it, with “main” as its production branch: the links are below.'
+    );
+    expect(await section.getByTestId('git-publish-hosts').getAttribute('open')).not.toBeNull();
+    expect(await section.getByRole('button', { name: 'Push to branch', exact: true }).getAttribute('class')).not.toContain('btn-primary');
+    // Focus stays on Push to branch, still there: the result is announced where it is said.
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Push to branch');
 
     // A refusal from the host is said with what to do.
     await page.evaluate(
@@ -2939,7 +2965,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await section.getByRole('button', { name: 'Check branch' }).click();
     await expect
       .poll(() => section.getByTestId('git-publish-outcome').innerText())
-      .toContain('holds pushes made elsewhere since this computer’s last (feed012)');
+      .toContain('Another computer has pushed to “main” (now at feed012) since this one did.');
+    expect(await section.getByRole('button', { name: 'Pull from branch' }).getAttribute('class')).toContain('btn-primary');
     await section.getByRole('button', { name: 'Pull from branch' }).click();
     await expect
       .poll(() => section.getByTestId('git-publish-outcome').innerText())
@@ -2958,10 +2985,12 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       `window.__publish = { ok: false, code: 'diverged', message: 'Refused.', actual: 'abcdef0123456789abcdef0123456789abcdef01' }; window.__check = { ok: true, relation: 'absent', tip: null, local: null }`
     );
     await section.getByRole('button', { name: 'Push to branch', exact: true }).click();
-    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own (abcdef0)');
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history this project didn’t push');
     await expect
       .poll(() => section.getByTestId('git-publish-outcome').innerText())
-      .toContain('Publish over it to put your website on the branch');
+      .toContain(
+        'or publish over this one: its files are replaced by your website, and its earlier commits (to abcdef0) are kept beneath.'
+      );
     await page.evaluate(
       `window.__publish = { ok: true, commit: 'c0ffee1234567890c0ffee1234567890c0ffee12', uploaded: true, reconciled: false }; window.__check = { ok: true, relation: 'diverged', tip: 'abcdef0123456789abcdef0123456789abcdef01', local: null }`
     );
@@ -3029,7 +3058,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       `window.__check = { ok: true, relation: 'diverged', tip: 'feed0123456789abcdef0123456789abcdef0123', local: null }`
     );
     await hosts.getByRole('button', { name: 'Push and import to Vercel' }).click();
-    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own (feed012)');
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history this project didn’t push');
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toHaveLength(pushed);
     await publishOver.click();
     await page.getByRole('dialog', { name: 'Publish over “main”?' }).getByRole('button', { name: 'Publish over “main”' }).click();
@@ -3128,7 +3157,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await overQuestion.getByRole('button', { name: 'Cancel' }).click();
     await overQuestion.waitFor({ state: 'hidden' });
     await expect.poll(() => publishOver.getAttribute('aria-disabled')).toBeNull();
-    expect(await section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own (abcdef0)');
+    expect(await section.getByTestId('git-publish-outcome').innerText()).toContain('holds history this project didn’t push');
     expect((await calls('publish')).length, 'nothing sent on Cancel').toBe(4);
     // Asked again, the branch moved on once more: asked about, and published over, the commit the question named.
     await page.evaluate(`window.__check = { ok: true, relation: 'diverged', tip: '${AGAIN}', local: null }`);
@@ -3159,8 +3188,9 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await page.evaluate(`window.__check = { ok: true, relation: 'diverged', tip: '${OTHER}', local: null }; window.__holdCheck = true`);
     const before = (await calls('check')).length;
     await publishOver.click();
-    await expect.poll(() => section.locator('.git-publish-hint').innerText()).toContain('Asking the host what the branch holds');
-    await publishOver.click({ force: true });
+    await expect.poll(() => section.locator('.git-publish-progress [role="status"]').innerText()).toContain('Asking the host what the branch holds');
+    // Its button goes while the push asks: a second click has nothing to land on.
+    expect(await publishOver.count()).toBe(0);
     expect((await calls('check')).length).toBe(before + 1);
     await section.getByRole('button', { name: 'Stop pushing' }).click();
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Pushing was stopped, so nothing was sent.');
@@ -3233,7 +3263,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await expect.poll(() => email.inputValue()).toBe('jane@example.com');
     expect(await section.getByLabel('Your name').inputValue()).toBe('Jane Citizen');
     await section.getByLabel('Repository address').fill('https://git.example/team/site.git');
-    await section.getByLabel('Username').fill('publisher');
+    await section.getByLabel('User name').fill('publisher');
     await section.getByLabel('Access token').fill('tok_0123456789abcdef');
     for (const bad of ['jane', 'jane@example.com,']) {
       await email.fill(bad);
@@ -3280,13 +3310,13 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     });
     const again = page.getByTestId('git-publish');
     await chooseGit();
-    await expect.poll(() => again.locator('.git-publish-binding').innerText()).toContain('main');
-    expect(await again.getByRole('button', { name: 'Push to branch', exact: true }).getAttribute('aria-disabled')).toBe('true');
-    await again.getByRole('button', { name: 'Push to branch', exact: true }).click({ force: true });
-    await expect.poll(() => again.getByTestId('git-publish-outcome').innerText()).toContain('Say who you push as first');
+    await expect.poll(() => again.getByTestId('git-publish-binding').innerText()).toContain('main');
+    // Push to branch isn't offered until it is said: Save author is what to do next.
+    expect(await again.getByRole('button', { name: 'Push to branch', exact: true }).count()).toBe(0);
+    expect(await again.getByRole('button', { name: 'Save author' }).getAttribute('class')).toContain('btn-primary');
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([]);
     await again.getByRole('button', { name: 'Save author' }).click();
-    await expect.poll(() => again.getByTestId('git-publish-author').innerText()).toContain('Pushed as Jane Citizen <jane@example.com>.');
+    await expect.poll(() => again.getByTestId('git-publish-author').innerText()).toContain('Commits by Jane Citizen <jane@example.com>.');
     expect(await page.evaluate('window.__calls.at(-1)')).toEqual(['set-author', { name: 'Jane Citizen', email: 'jane@example.com' }]);
     expect(await again.getByRole('button', { name: 'Push to branch', exact: true }).getAttribute('aria-disabled')).toBeNull();
   });
@@ -3681,9 +3711,12 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // While it signs in, the button says so.
     await page.evaluate('window.__setHold = true');
     await panel.getByRole('button', { name: 'Test and connect' }).click();
-    await expect.poll(() => panel.locator('button[type="submit"]').innerText()).toContain('Connecting…');
-    // One spinner while it runs: the status line's, not the button's.
-    expect(await panel.locator('button[type="submit"] [role="status"], button[type="submit"] .spinner').count()).toBe(0);
+    await expect.poll(() => panel.locator('button[type="submit"]').innerText()).toContain('Testing…');
+    // One spinner while it runs, the button's, as each host's Test and connect has it (#3429): the line beside it says
+    // what is being done, in words.
+    expect(await panel.locator('button[type="submit"] .spinner').count()).toBe(1);
+    expect(await panel.locator('.web-server-status .spinner').count()).toBe(0);
+    expect(await panel.locator('.web-server-status').innerText()).toBe('Signing in and checking the folder…');
     await page.evaluate('window.__setHold = false; window.__settleSet()');
     // The host key is new: asked about under the button, and nothing is saved until the author trusts it.
     const trust = panel.getByTestId('web-server-trust');
@@ -3744,7 +3777,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // Saved: the form closes, and the password is not kept on screen.
     expect(await panel.locator('input[type="password"]').count()).toBe(0);
     expect(await page.locator('body').innerHTML()).not.toContain('s3cret-password');
-    expect(await panel.innerText()).toContain('SFTP to books@ftp.example.com, folder public_html');
+    // The account in the head, where it uploads under it; the target's card says both in one line.
+    expect(await panel.innerText()).toContain('Connected as books');
+    expect(await panel.innerText()).toContain('SFTP to ftp.example.com, folder public_html');
+    expect(await page.getByTestId('publish-target').innerText()).toContain('SFTP to ftp.example.com as books, folder public_html');
     // What Test and connect found the server can run (#3336): its host report, on the saved target's card, copied in
     // one click.
     const card = page.getByTestId('publish-target');
@@ -3753,7 +3789,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.evaluate('window.__copied')).toBe('SiteOrigin Builder host report\nProtocol: SFTP\nFolder: public_html\n');
     await expect.poll(() => report.getByRole('status').innerText()).toBe('Copied.');
     expect(await report.getByRole('status').isVisible()).toBe(true);
-    expect(await report.getByRole('button').innerText()).toBe('Copy host report');
+    expect(await report.getByRole('button').innerText()).toBe('Copy host report for support');
     // Two copies at once: what the later one came to is said, whatever the earlier one comes to after it.
     await page.evaluate(
       'window.__writes = []; navigator.clipboard.writeText = () => new Promise((resolve, reject) => window.__writes.push({ resolve, reject }))'
@@ -4225,9 +4261,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     });
     await chooseDestination(page, 'Web server');
     const panel = page.getByTestId('web-server-host');
-    // What cPanel's Setup Node.js App must have first: the app, its Node.js and its startup file.
+    // What cPanel's Setup Node.js App must have first: the app and its Node.js (its startup file is in the step's values).
     expect(await panel.getByTestId('web-server-app-note').innerText()).toMatch(
-      /Setup Node\.js App, with Node\.js \d+\.\d+\.\d+ or newer and its Application startup file set to app\.cjs\./
+      /Setup Node\.js App, with Node\.js \d+\.\d+\.\d+ or newer\./
     );
     await panel.getByLabel('Server', { exact: true }).fill('ftp.example.com');
     await panel.getByLabel('User name').fill('books');
@@ -4250,7 +4286,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.getByRole('button', { name: 'Browse…' }).click();
     await expect.poll(() => panel.getByTestId('web-server-folders').innerText()).toContain('apps');
     expect(await panel.getByTestId('web-server-browser').innerText()).not.toContain('Suggested');
-    await panel.getByRole('button', { name: 'Close folders' }).click();
+    await panel.getByTestId('web-server-browser').getByRole('button', { name: 'Close', exact: true }).click();
     await panel.getByLabel('App folder', { exact: true }).fill('apps/books/');
     // The Setup Node.js App step (#3343), with this site's values as typed: an app at the root of its domain.
     const draft = panel.getByTestId('web-server-app-setup-draft');
@@ -4315,7 +4351,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       { ...sent, folder: 'apps/books/', appRoot: 'apps/books' }
     ]);
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "browse").map((c) => c[1].mode)')).toEqual(['full']);
-    expect(await panel.innerText()).toContain('FTPS to books@ftp.example.com, Node.js app in apps/books');
+    expect(await panel.innerText()).toContain('Connected as books');
+    expect(await panel.innerText()).toContain('FTPS to ftp.example.com, Node.js app in apps/books');
   });
 
   it('opens the Node.js app’s own form when the site gets a server, from the static site’s server and sign-in, and offers no subfolder for an app (#3339)', async () => {
@@ -4344,7 +4381,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       setup: `window.__binding = null; window.__bind(${JSON.stringify(folder)}); window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }; window.__setAnswer = (r) => r.folder === 'apps/gone' ? { ok: false, code: 'not-found', message: 'SiteOrigin Builder can’t open the app’s folder apps/gone with this connection.', canMakeFolder: true } : null;`
     });
     const panel = page.getByTestId('web-server-host');
-    await expect.poll(() => panel.innerText()).toContain('SFTP to books@ftp.example.com, folder public_html');
+    await expect.poll(() => panel.innerText()).toContain('SFTP to ftp.example.com, folder public_html');
     await page.evaluate("window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, deployTarget: 'node' } })");
     // The app's own form: the static site's server and sign-in, and none of its folder or address.
     await expect.poll(() => panel.getByTestId('web-server-app-note').count()).toBe(1);
@@ -4377,7 +4414,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.getByRole('button', { name: 'Browse…' }).click();
     await expect.poll(() => panel.getByTestId('web-server-folders').innerText()).toContain('apps');
     expect(await panel.getByRole('button', { name: 'Use the home folder' }).count()).toBe(0);
-    await panel.getByRole('button', { name: 'Close folders' }).click();
+    await panel.getByTestId('web-server-browser').getByRole('button', { name: 'Close', exact: true }).click();
     await panel.getByLabel('App folder', { exact: true }).fill('apps/books');
     await panel.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to app.books.example on Web server');
@@ -4430,7 +4467,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.getByLabel('User name').fill('shop@books.example');
     await panel.locator('input[type="password"]').fill('s3cret-password');
     // The account sees the app's folder as its home: Browse offers it, once cPanel's name for it is given apart.
-    await panel.getByLabel('Application root in cPanel (if different)').fill('apps/shop');
+    await panel.locator('summary', { hasText: 'FTP account limited to the app’s folder?' }).click();
+    await panel.getByLabel('Application root in cPanel').fill('apps/shop');
     await page.evaluate("window.__browseAnswer = (r) => ({ ok: true, directory: r.directory, folders: ['tmp'], truncated: false })");
     await panel.getByRole('button', { name: 'Browse…' }).click();
     await panel.getByRole('button', { name: 'Use the home folder' }).click();
@@ -4526,7 +4564,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.getByRole('button', { name: 'Save changes' }).click();
     await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(3);
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer")[2][1].port')).toBe(2222);
-    await expect.poll(() => panel.innerText()).toContain('SFTP to nonode@ftp.example.com:2222, Node.js app in apps/shop');
+    await expect.poll(() => panel.innerText()).toContain('SFTP to ftp.example.com:2222, Node.js app in apps/shop');
     await reopen();
     await expect.poll(() => panel.getByTestId('web-server-app-setup-draft').count()).toBe(1);
     expect(await panel.getByTestId('web-server-app-unavailable').count()).toBe(0);
@@ -5788,7 +5826,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await problem.waitFor();
       expect(await problem.innerText()).toContain('.env is too large to read here.');
       // API endpoints shows only with Developer mode on.
-      expect(await page.getByTestId('publish-env').locator('.publish-env-intro').innerText()).toContain(
+      expect(await page.getByTestId('publish-env').locator('.publish-env-intro').first().innerText()).toContain(
         'Site settings › API endpoints, with Developer mode on'
       );
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
@@ -5870,36 +5908,53 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await place('HOST_KEY')).toBe('host');
       expect(await place('LOCAL_KEY')).toBe('local');
       expect(await row('HOST_KEY').textContent()).toContain('Set on Netlify');
-      expect(await row('LOCAL_KEY').textContent()).toContain('Set only on this computer');
+      expect(await row('LOCAL_KEY').textContent()).toContain('Not on Netlify yet and in .env');
       expect(await row('MISSING_A').textContent()).toContain('Not set anywhere');
       // Asked only which are set: nothing is sent to the host until the author says so.
       expect(await envCalls()).toEqual([]);
       expect(
         await row('MISSING_A')
-          .getByRole('button', { name: /from this computer/ })
+          .getByRole('button', { name: /Send from \.env/ })
           .count()
       ).toBe(0);
 
-      await row('MISSING_A').getByRole('button', { name: 'Set the value of MISSING_A' }).click();
+      await row('MISSING_A').getByRole('button', { name: 'Set value MISSING_A' }).click();
       const field = row('MISSING_A').getByLabel('Value for MISSING_A on Netlify');
       expect(await field.getAttribute('type')).toBe('password');
       await field.fill('typed-secret-1');
       await page.evaluate('window.__setHold = true');
       await row('MISSING_A').getByRole('button', { name: 'Save on Netlify' }).click();
-      // Off the screen as soon as it is sent, and Publish waits for the host's answer.
-      expect(await field.inputValue()).toBe('');
+      // Masked and held while it is sent, and Publish waits for the host's answer.
+      await expect.poll(() => field.getAttribute('readonly')).toBe('');
+      expect(await field.getAttribute('type')).toBe('password');
       expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
       // The dialog stays until the host answers.
       expect(await page.locator('.modal-foot').getByRole('button', { name: 'Close' }).isDisabled()).toBe(true);
+      // Refused: said at the field, with the host's name, and what was typed is still there to send again, never shown.
+      await page.evaluate(
+        "const settle = window.__settleSet; window.__settleSet = undefined; settle({ ok: false, code: 'failed', message: 'The host couldn’t save MISSING_A just now. Try again.' })"
+      );
+      await expect
+        .poll(() => row('MISSING_A').getByTestId('publish-env-failure').innerText())
+        .toBe('Netlify couldn’t save MISSING_A just now.');
+      expect(await field.getAttribute('aria-invalid')).toBe('true');
+      expect(await field.inputValue()).toBe('typed-secret-1');
+      expect(await field.getAttribute('type')).toBe('password');
+      expect(await place('MISSING_A')).toBe('none');
+      await expect.poll(() => page.evaluate('document.activeElement?.id')).toBe(await field.getAttribute('id'));
+      // Sent again as it is: once the host has it, the field goes, and the value with it.
+      await row('MISSING_A').getByRole('button', { name: 'Save on Netlify' }).click();
+      await expect.poll(() => page.evaluate('typeof window.__settleSet')).toBe('function');
       await page.evaluate(
         "window.__env[2].host = true; window.__setHold = false; window.__settleSet({ ok: true, variable: { name: 'MISSING_A', host: true, local: false } })"
       );
       await expect.poll(() => place('MISSING_A')).toBe('host');
       expect(await field.count()).toBe(0);
 
-      await row('LOCAL_KEY').getByRole('button', { name: 'Send LOCAL_KEY from this computer’s .env' }).click();
+      await row('LOCAL_KEY').getByRole('button', { name: 'Send from .env LOCAL_KEY' }).click();
       await expect.poll(() => place('LOCAL_KEY')).toBe('host');
       expect(await envCalls()).toEqual([
+        ['setEnv', { bindingId: 'hb_0123456789abcdef01234567', name: 'MISSING_A', source: 'entered', value: 'typed-secret-1' }],
         ['setEnv', { bindingId: 'hb_0123456789abcdef01234567', name: 'MISSING_A', source: 'entered', value: 'typed-secret-1' }],
         ['setEnv', { bindingId: 'hb_0123456789abcdef01234567', name: 'LOCAL_KEY', source: 'local' }]
       ]);
@@ -5913,7 +5968,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const CONFIRM = 'Cf'.repeat(21) + 'x';
       await open({ state: full(), setup: `${ENV} window.__devValue = { LOCAL_KEY: { warning: 'test-key', confirm: '${CONFIRM}' } };` });
       await expect.poll(() => place('LOCAL_KEY')).toBe('local');
-      const send = () => row('LOCAL_KEY').getByRole('button', { name: 'Send LOCAL_KEY from this computer’s .env' });
+      const send = () => row('LOCAL_KEY').getByRole('button', { name: 'Send from .env LOCAL_KEY' });
       const question = page.getByRole('dialog', { name: 'LOCAL_KEY looks like a test key' });
       const field = row('LOCAL_KEY').getByLabel('Value for LOCAL_KEY on Netlify');
 
@@ -5928,7 +5983,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
       await question.getByRole('button', { name: 'Enter a different value' }).click();
       await expect.poll(() => question.count()).toBe(0);
-      await expect.poll(() => page.evaluate(`document.activeElement?.getAttribute('placeholder')`)).toBe('Value for LOCAL_KEY');
+      const fieldId = await field.getAttribute('id');
+      await expect.poll(() => page.evaluate('document.activeElement?.id')).toBe(fieldId);
       expect(await field.inputValue()).toBe('');
       expect(await place('LOCAL_KEY')).toBe('local');
       expect(await row('LOCAL_KEY').getByTestId('publish-env-failure').count()).toBe(0);
@@ -5993,7 +6049,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         setup: ENV.replace("{ name: 'MISSING_A', host: false, local: false }, { name: 'MISSING_B', host: false, local: false }", '')
       });
       await expect.poll(() => place('LOCAL_KEY')).toBe('local');
-      await row('LOCAL_KEY').getByRole('button', { name: 'Send LOCAL_KEY from this computer’s .env' }).click();
+      await row('LOCAL_KEY').getByRole('button', { name: 'Send from .env LOCAL_KEY' }).click();
       await expect.poll(() => place('LOCAL_KEY')).toBe('host');
       await publishButton().click();
       await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
@@ -6010,9 +6066,14 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const removeCalls = () => page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'removeEnv')");
       await open({ state: full(), setup: ENV });
       await expect.poll(() => place('HOST_KEY')).toBe('host');
-      // Offered only where the host has it.
-      for (const name of ['LOCAL_KEY', 'MISSING_A']) expect(await row(name).getByTestId('publish-env-remove').count(), name).toBe(0);
-      const remove = row('HOST_KEY').getByRole('button', { name: 'Remove HOST_KEY from Netlify' });
+      // Offered only where the host has it, in the row's menu.
+      for (const name of ['LOCAL_KEY', 'MISSING_A']) expect(await row(name).getByTestId('publish-env-more').count(), name).toBe(0);
+      const remove = {
+        click: async () => {
+          await row('HOST_KEY').getByRole('button', { name: 'Change HOST_KEY on Netlify' }).click();
+          await page.getByRole('menuitem', { name: 'Remove HOST_KEY from Netlify' }).click();
+        }
+      };
 
       // Asked first: canceling, or pressing Escape, sends nothing.
       await remove.click();
@@ -6047,22 +6108,29 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await remove.click();
       await question.getByRole('button', { name: 'Remove variable' }).click();
       await expect.poll(() => removeCalls()).toEqual([['removeEnv', { bindingId: 'hb_0123456789abcdef01234567', name: 'HOST_KEY' }]]);
-      await expect.poll(() => row('HOST_KEY').getByTestId('publish-env-remove').innerText()).toBe('Removing…');
+      await expect.poll(async () => (await row('HOST_KEY').locator('.publish-env-busy').innerText()).trim()).toBe('Removing…');
+      expect(await row('HOST_KEY').getByTestId('publish-env-more').count()).toBe(0);
       expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
       expect(await page.locator('.modal-foot').getByRole('button', { name: 'Close' }).isDisabled()).toBe(true);
       await page.evaluate(
         "window.__env[0].host = false; window.__removeHold = false; window.__settleRemove({ ok: true, variable: { name: 'HOST_KEY', host: false, local: true } })"
       );
       await expect.poll(() => place('HOST_KEY')).toBe('local');
-      expect(await row('HOST_KEY').getByTestId('publish-env-remove').count()).toBe(0);
+      expect(await row('HOST_KEY').getByTestId('publish-env-more').count()).toBe(0);
       // The row keeps the focus, on what is left of it.
-      await expect.poll(() => page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('Set the value of HOST_KEY');
+      await expect
+        .poll(() =>
+          page.evaluate(
+            `[document.activeElement?.closest('[data-testid="publish-env-row"]')?.dataset.name, document.activeElement?.textContent]`
+          )
+        )
+        .toEqual(['HOST_KEY', 'Set value']);
       expect(await page.getByTestId('publish-env-changed').innerText()).toBe(
         'HOST_KEY was removed from Netlify from this dialog, and stays removed.'
       );
 
       // Set again afterwards: said as set, no longer as removed.
-      await row('HOST_KEY').getByRole('button', { name: 'Send HOST_KEY from this computer’s .env' }).click();
+      await row('HOST_KEY').getByRole('button', { name: 'Send from .env HOST_KEY' }).click();
       await expect.poll(() => place('HOST_KEY')).toBe('host');
       expect(await page.getByTestId('publish-env-changed').innerText()).toBe(
         'HOST_KEY was set on Netlify from this dialog, and stays as set.'
@@ -6074,22 +6142,33 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => place('HOST_KEY')).toBe('host');
       const unsure =
         'The host stopped answering while HOST_KEY was removed, so it may or may not still have it. Check it at the host, or remove it again.';
-      // Set from the dialog first: once its removal may or may not have happened, it is no longer said to stay as set.
-      await row('HOST_KEY').getByRole('button', { name: 'Replace HOST_KEY from this computer’s .env' }).click();
+      const menu = async (item: string) => {
+        await row('HOST_KEY').getByRole('button', { name: 'Change HOST_KEY on Netlify' }).click();
+        await page.getByRole('menuitem', { name: item }).click();
+      };
+      // Set from the dialog first (a value the host has is replaced only once the author says so): once its removal may
+      // or may not have happened, it is no longer said to stay as set.
+      await menu('Replace HOST_KEY with the value in .env on this computer');
+      await page.getByRole('dialog', { name: 'Replace HOST_KEY on Netlify?' }).getByRole('button', { name: 'Replace value' }).click();
       await expect.poll(() => page.getByTestId('publish-env-changed').count()).toBe(1);
       await page.evaluate('window.__removeHold = true');
-      await row('HOST_KEY').getByRole('button', { name: 'Remove HOST_KEY from Netlify' }).click();
+      await menu('Remove HOST_KEY from Netlify');
       await page.getByRole('dialog', { name: 'Remove HOST_KEY from Netlify?' }).getByRole('button', { name: 'Remove variable' }).click();
       await expect.poll(() => page.evaluate('typeof window.__settleRemove')).toBe('function');
       await page.evaluate(
         `window.__removeHold = false; window.__settleRemove({ ok: false, code: 'outcome-unknown', message: ${JSON.stringify(unsure)} })`
       );
-      await expect.poll(() => row('HOST_KEY').getByTestId('publish-env-failure').innerText()).toBe(unsure);
+      // Said in the row with the host's name for it.
+      await expect
+        .poll(() => row('HOST_KEY').getByTestId('publish-env-failure').innerText())
+        .toBe(
+          'Netlify stopped answering while HOST_KEY was removed, so it may or may not still have it. Check it at Netlify, or remove it again.'
+        );
       expect(await place('HOST_KEY')).toBe('host');
       expect(await page.getByTestId('publish-env-changed').count()).toBe(0);
 
       // Removed after all, then a publish that fails: the removal is not undone, and the dialog says so.
-      await row('HOST_KEY').getByRole('button', { name: 'Remove HOST_KEY from Netlify' }).click();
+      await menu('Remove HOST_KEY from Netlify');
       await page.getByRole('dialog', { name: 'Remove HOST_KEY from Netlify?' }).getByRole('button', { name: 'Remove variable' }).click();
       await expect.poll(() => place('HOST_KEY')).toBe('local');
       expect(await row('HOST_KEY').getByTestId('publish-env-failure').count()).toBe(0);
@@ -6113,7 +6192,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const remedy =
         'Cloudflare could not set LOCAL_KEY: the Worker’s latest version was uploaded but never deployed. Deploy it at Cloudflare, or publish the site again, then set the variable.';
       await page.evaluate(`window.__setHold = true`);
-      await row('LOCAL_KEY').getByRole('button', { name: 'Send LOCAL_KEY from this computer’s .env' }).click();
+      await row('LOCAL_KEY').getByRole('button', { name: 'Send from .env LOCAL_KEY' }).click();
       await page.evaluate(
         `window.__setHold = false; window.__settleSet({ ok: false, code: 'failed', message: ${JSON.stringify(remedy)} })`
       );
@@ -6125,7 +6204,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => page.evaluate('(window.__envReads ?? []).length')).toBe(1);
       const stale = await page.evaluateHandle('window.__envReads.shift()');
       await page.evaluate('window.__envHold = false');
-      await row('LOCAL_KEY').getByRole('button', { name: 'Send LOCAL_KEY from this computer’s .env' }).click();
+      await row('LOCAL_KEY').getByRole('button', { name: 'Send from .env LOCAL_KEY' }).click();
       await expect.poll(() => place('LOCAL_KEY')).toBe('host');
       await page.evaluate('window.__env[1].host = false');
       await stale.evaluate((f: () => void) => f());
@@ -6284,7 +6363,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => row('API_KEY').getAttribute('data-place')).toBe('none');
       expect(await section().getAttribute('data-setup')).toBeNull();
       expect(await section().getByTestId('publish-env-setup').count()).toBe(0);
-      expect(await row('API_KEY').getByRole('button', { name: 'Set the value of API_KEY' }).count()).toBe(1);
+      expect(await row('API_KEY').getByRole('button', { name: 'Set value API_KEY' }).count()).toBe(1);
     });
 
     it('reads them again when the app’s server is saved with another way of connecting, under the same target', async () => {
@@ -6313,7 +6392,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => row('API_KEY').getAttribute('data-place')).toBe('host');
       // Only what to know before setting one is said; the rest waits under How variables work (#3515).
       expect(await section().locator('.publish-env-intro').first().innerText()).toBe(
-        'The site’s code reads these. Values stay hidden once entered.'
+        'The site’s code reads these: one isn’t on your web server yet. Values stay hidden once entered.'
       );
       const how = section().getByTestId('publish-env-how');
       expect(await how.getAttribute('open')).toBe(null);
@@ -6323,7 +6402,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await how.innerText()).toContain('A value in .env on this computer goes to your web server only when you send it.');
       expect(await how.innerText()).toContain('A public one’s value is sent to every visitor’s browser.');
       expect(await row('API_KEY').textContent()).toContain('Set on your web server');
-      await row('API_KEY').getByRole('button', { name: 'Remove API_KEY from your web server' }).click();
+      await row('API_KEY').getByRole('button', { name: 'Change API_KEY on your web server' }).click();
+      await page.getByRole('menuitem', { name: 'Remove API_KEY from your web server' }).click();
       const question = page.getByRole('dialog', { name: 'Remove API_KEY from your web server?' });
       await question.waitFor();
       expect(await question.innerText()).toContain('SiteOrigin Builder restarts the app without it straight away.');
@@ -6332,7 +6412,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
       // Set, but the app couldn't be restarted: said in its row, as what to do.
       await page.evaluate('window.__setHold = true');
-      await row('MAIL_KEY').getByRole('button', { name: 'Set the value of MAIL_KEY' }).click();
+      await row('MAIL_KEY').getByRole('button', { name: 'Set value MAIL_KEY' }).click();
       await row('MAIL_KEY').getByLabel('Value for MAIL_KEY on your web server').fill('mail-secret');
       await row('MAIL_KEY').getByRole('button', { name: 'Save on your web server' }).click();
       const notice =
@@ -6341,14 +6421,16 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         `window.__env[1].host = true; window.__setHold = false; window.__settleSet({ ok: true, variable: { name: 'MAIL_KEY', host: true, local: false }, notice: ${JSON.stringify(notice)} })`
       );
       await expect.poll(() => row('MAIL_KEY').getAttribute('data-place')).toBe('host');
-      expect(await row('MAIL_KEY').getByTestId('publish-env-failure').innerText()).toBe(notice);
+      // Saved, so a note rather than a failure.
+      expect(await row('MAIL_KEY').getByTestId('publish-env-notice').innerText()).toBe(notice);
+      expect(await row('MAIL_KEY').getByTestId('publish-env-failure').count()).toBe(0);
 
       // A later change that restarts the app runs MAIL_KEY too: its word is taken back.
-      await row('API_KEY').getByRole('button', { name: 'Set the value of API_KEY' }).click();
+      await row('API_KEY').getByRole('button', { name: 'Set value API_KEY' }).click();
       await row('API_KEY').getByLabel('Value for API_KEY on your web server').fill('api-secret');
       await row('API_KEY').getByRole('button', { name: 'Save on your web server' }).click();
       await expect.poll(() => row('API_KEY').getAttribute('data-place')).toBe('host');
-      await expect.poll(() => row('MAIL_KEY').getByTestId('publish-env-failure').count()).toBe(0);
+      await expect.poll(() => row('MAIL_KEY').getByTestId('publish-env-notice').count()).toBe(0);
     });
   });
 
@@ -11060,7 +11142,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await uneven(page)).toEqual([]);
 
       // PublishEnv secret value Save and Cancel buttons match their password input height and share one row.
-      await page.getByTestId('publish-env').getByRole('button', { name: 'Set the value of API_SECRET' }).click();
+      await page.getByTestId('publish-env').getByRole('button', { name: 'Set value API_SECRET' }).click();
       expect(await uneven(page)).toEqual([]);
       const envInputH = await boxHeight(page.getByTestId('publish-env').locator('input[type="password"]'));
       const envSaveBox = (await page.getByTestId('publish-env').getByRole('button', { name: 'Save on Netlify' }).boundingBox())!;
