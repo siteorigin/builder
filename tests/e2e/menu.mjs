@@ -1,6 +1,7 @@
 // The native File menu works from Welcome, from a project and, on macOS, from the running app with no window
 // left: New Project and Open Project bring a window back and do what was asked once it is ready, and Export
-// and Close Project are offered only while a project is open (#255). Settings… opens Settings from Welcome and the
+// and Close Project are offered only while a project is open (#255), and no command the screen would drop while a dialog
+// is open over it (#4119). Settings… opens Settings from Welcome and the
 // editor, Help links to the website and to reporting a problem and reveals the main process's log, which names the
 // build (#887), and Reload and the developer tools are offered only in Developer mode, since an
 // automated run gets the menu a packaged build has (#810). Needs no preview.
@@ -110,9 +111,30 @@ const expectProjectItems = async (enabled, where) => {
 };
 const newProjectDialog = () => win.getByRole('dialog', { name: 'New project' });
 const exportDialog = () => win.getByRole('dialog', { name: 'Publish your website' });
+/** Close a dialog with Escape: once it has gone, the menu offers its commands again (#4119). */
 async function dismiss(dialog) {
   await win.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
+  await eventually(async () => {
+    const items = await fileMenu();
+    assert.equal(items['New Project…'].enabled, true, 'New Project is offered again once the dialog has gone');
+    assert.equal((await menuItem(app, ...SETTINGS)).enabled, true, 'Settings… is offered again once the dialog has gone');
+  });
+}
+/** While a dialog is open over the screen, the menu offers none of the commands the screen would drop: File's, Settings…
+ *  and, over a project, the View menu's panels (#4119). Closing the window, or quitting, stays. */
+async function expectCommandsUnavailable(where, { project }) {
+  const labels = ['New Project…', 'Open Project…', 'Join Live Session…'];
+  if (project) labels.push('Publish…', 'Publish Changes', 'Export…', 'Import…', 'Duplicate Project…', 'Close Project');
+  await eventually(async () => {
+    const items = await fileMenu();
+    for (const label of labels) assert.equal(items[label].enabled, false, `${label} is unavailable ${where}`);
+    assert.equal((await menuItem(app, ...SETTINGS)).enabled, false, `Settings… is unavailable ${where}`);
+    if (project) assert.equal((await menuItem(app, 'View', 'Sidebar')).enabled, false, `View > Sidebar is unavailable ${where}`);
+  });
+  const leave = (await menuItem(app, 'File')).items.filter((i) => ['close', 'quit'].includes(String(i.role ?? '').toLowerCase()));
+  assert.equal(leave.length, 1, `File closes the window or quits ${where}`);
+  assert.equal(leave[0].enabled, true, `closing the window or quitting stays available ${where}`);
 }
 
 step('the File menu keeps its shortcuts');
@@ -219,9 +241,10 @@ if (process.platform !== 'darwin') {
   );
 }
 
-step('Welcome: Settings… opens the Settings dialog');
+step('Welcome: Settings… opens the Settings dialog, and the menu offers no command over it (#4119)');
 await chooseMenu(app, SETTINGS);
 await settingsDialog().waitFor();
+await expectCommandsUnavailable('with Settings open over Welcome', { project: false });
 await dismiss(settingsDialog());
 
 step('Welcome: Export and Close Project are unavailable, New Project opens its dialog');
@@ -245,10 +268,12 @@ for (const [name, dir] of [
   await expectEditorFor(name, dir);
 }
 await expectProjectItems(true, 'with a project open');
-step('a project: Settings… opens the Settings dialog over the editor, and the menu still offers Export');
+step('a project: Settings… opens the Settings dialog over the editor, which takes no command, and Export comes back after it');
 await chooseMenu(app, SETTINGS);
 await settingsDialog().waitFor();
+await expectCommandsUnavailable('with Settings open over the editor', { project: true });
 await dismiss(settingsDialog());
+await expectProjectItems(true, 'once Settings has closed');
 await win.evaluate(() => window.builder.app.setSettings({ developerMode: true }));
 await eventually(async () =>
   assert.deepEqual(await developerItems(), DEVELOPER_ROLES, 'Developer mode offers Reload and the developer tools')
@@ -360,8 +385,9 @@ if (process.platform === 'darwin') {
   await expectEditorFor('Quay Books', dirB);
   await newProjectDialog().waitFor();
   assert.equal(await opening(), keptForNew, 'the project stayed open');
-  await expectProjectItems(true, 'with the New project dialog over the project');
+  await expectCommandsUnavailable('with the New project dialog over the project', { project: true });
   await dismiss(newProjectDialog());
+  await expectProjectItems(true, 'once the New project dialog has closed');
 
   step('no window with a project open (macOS): Close Project brings up the window and closes the project');
   const reopened = await win.evaluate((d) => window.builder.projects.open(d), dirA);
@@ -414,6 +440,8 @@ const crashed = await app.evaluate(({ BrowserWindow, Menu }) => {
       try {
         const file = Menu.getApplicationMenu().items.find((i) => i.label === 'File');
         const item = file.submenu.items.find((i) => i.label === 'New Project…');
+        // The New project dialog open in the crashed page went with it, so the menu offers New Project again (#4119).
+        if (!item.enabled) throw new Error('New Project… is still unavailable after the page with its dialog crashed');
         item.click({ triggeredByAccelerator: false, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false }, editor, contents);
         resolve(details.reason);
       } catch (e) {
