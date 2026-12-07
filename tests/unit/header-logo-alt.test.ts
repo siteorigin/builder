@@ -9,6 +9,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { headerLogo } from '@engine/tree';
+import { headerLogoBesideName } from '@shared/header-logo';
 
 const header: OwnerRef = { kind: 'shell', id: 'header' };
 
@@ -49,7 +50,7 @@ describe('the shared header’s logo and its description (#4081)', () => {
   it('asks for one once the logo shows alone', () => {
     const { s, nodeId } = withLogo();
     const alone = set(s, nodeId, 'showSiteName', false);
-    expect(logoAltWarnings(alone, nodeId)).toHaveLength(1);
+    expect(logoAltWarnings(alone, nodeId)).toEqual([expect.objectContaining({ at: { prop: 'logo' } })]);
     // Described, it names the home link, and the warning goes.
     expect(logoAltWarnings(set(alone, nodeId, 'logo', { assetId: 'as_mark', alt: 'Test Studio' }), nodeId)).toEqual([]);
   });
@@ -57,5 +58,51 @@ describe('the shared header’s logo and its description (#4081)', () => {
   it('asks for one when the name it would show beside is empty', () => {
     const { s, nodeId } = withLogo();
     expect(logoAltWarnings(set(s, nodeId, 'siteName', '   '), nodeId)).toHaveLength(1);
+  });
+
+  it('reads a name left to its default as the name shown', () => {
+    const { s, nodeId } = withLogo();
+    delete (s.site.shell.header.nodes[nodeId] as { props: Record<string, unknown> }).props.siteName;
+    expect(logoAltWarnings(s, nodeId)).toEqual([]);
+  });
+
+  it('asks for one in each language’s header that shows the logo alone, and no other', () => {
+    const { s: base } = withLogo();
+    const s = applyOperations(base, [
+      { type: 'page.create', pageId: 'pg_fr', title: 'Équipe', language: 'fr' },
+      { type: 'shell.localize', part: 'header', language: 'fr' }
+    ]).state;
+    const english = headerLogo(s)!.id;
+    const french = headerLogo(s, 'fr')!.id;
+    expect(french).not.toBe(english);
+    const alone = set(s, french, 'showSiteName', false);
+    expect(validateState(alone).filter((d) => d.code === 'ALT_MISSING' && d.owner?.kind === 'shell').map((d) => d.nodeId)).toEqual([
+      french
+    ]);
+  });
+
+  it('asks for one from a header whose code is not Foundation’s as it ships', () => {
+    const { s, nodeId } = withLogo();
+    const node = s.site.shell.header.nodes[nodeId] as { definitionId: string };
+    const def = s.components[node.definitionId];
+    // A copy made unique keeps the same code, but it is the project's own to change.
+    s.components.cmp_mine = { ...structuredClone(def), id: 'cmp_mine', owner: 'project' };
+    node.definitionId = 'cmp_mine';
+    expect(logoAltWarnings(s, nodeId)).toHaveLength(1);
+    // So is the theme's own whose code has been changed.
+    node.definitionId = def.id;
+    def.source = `${def.source}\n<!-- changed -->`;
+    expect(logoAltWarnings(s, nodeId)).toHaveLength(1);
+  });
+
+  it('takes a logo, name or switch bound to data as not known to sit beside the name', () => {
+    const { s, nodeId } = withLogo();
+    const node = s.site.shell.header.nodes[nodeId] as { definitionId: string; props: Record<string, unknown> };
+    const def = s.components[node.definitionId];
+    expect(headerLogoBesideName(def, node.props)).toBe(true);
+    expect(headerLogoBesideName(def, { ...node.props, logo: { $prop: 'brand' } })).toBe(false);
+    expect(headerLogoBesideName(def, { ...node.props, siteName: { $prop: 'name' } })).toBe(false);
+    expect(headerLogoBesideName(def, { ...node.props, showSiteName: { $prop: 'show' } })).toBe(false);
+    expect(headerLogoBesideName(undefined, node.props)).toBe(false);
   });
 });

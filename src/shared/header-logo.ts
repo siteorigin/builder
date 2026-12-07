@@ -1,8 +1,12 @@
 /**
  * The shared header's logo size (#576) only means something once the header shows a logo, so its Content leaves the
  * choice out until a logo is chosen. Clearing the logo keeps the size it was given, ready for the next one.
+ *
+ * Beside the site name, Foundation's header shows its logo decorative (#4081): the name announces the brand once, and
+ * the logo's description is never read, so nothing asks for one there.
  */
-import { isBinding, type ComponentDefinition, type ProjectState } from './types';
+import { rendersAsShipped } from '@engine/shipped-copy';
+import { isBinding, isBindingRef, type ComponentDefinition, type ProjectState } from './types';
 
 /** The header property that holds the logo's size. */
 export const LOGO_SIZE_PROP = 'logoSize';
@@ -22,4 +26,31 @@ export function headerHiddenProps(state: ProjectState, def: ComponentDefinition 
   const assetId = logo && typeof logo === 'object' ? (logo as { assetId?: unknown }).assetId : undefined;
   const shown = typeof assetId === 'string' && Object.hasOwn(state.assets.assets, assetId) && state.assets.assets[assetId].kind === 'image';
   return shown ? [] : [LOGO_SIZE_PROP];
+}
+
+/** Said in the logo's card in place of its description while the site name shows beside it (headerLogoBesideName). */
+export const LOGO_BESIDE_NAME_NOTE =
+  'Screen readers skip the logo beside the site name, which already names the link, so it needs no description. Shown alone, it needs one.';
+
+/**
+ * Whether a header placement shows its logo beside the site name, where Foundation's header shows the logo decorative
+ * (#4081; tests/unit/foundation-html.test.ts holds the release to that). Only for the header exactly as Foundation
+ * ships it (rendersAsShipped): a copy made unique decides in its own code what it does with its logo. Each setting is
+ * read as the code is given it, its own value or else its default; one bound to data or state is known only where the
+ * header renders, so the logo is not taken to sit beside the name.
+ */
+export function headerLogoBesideName(def: ComponentDefinition | undefined, props: Record<string, unknown>): boolean {
+  if (!def || def.componentId !== 'shell.header' || !rendersAsShipped(def)) return false;
+  const given = (key: string): unknown => (Object.hasOwn(props, key) ? props[key] : undefined) ?? def.properties[key]?.default;
+  const logo = given('logo');
+  const name = given('siteName');
+  return (
+    def.properties.logo?.type === 'image' &&
+    !!logo &&
+    typeof logo === 'object' &&
+    !isBindingRef(logo) &&
+    given('showSiteName') === true &&
+    typeof name === 'string' &&
+    !!name.trim()
+  );
 }

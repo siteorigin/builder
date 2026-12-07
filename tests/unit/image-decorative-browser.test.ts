@@ -42,10 +42,13 @@ const ENTRY = [
   // then the editor is drawn again at once with the value as it was (a copy, as another snapshot would bring it).
   'function Host({ state, start }) {',
   '  const [value, setValue] = useState(start);',
+  // Props the field's placement gives the editor, changed while it is open (the header's name shown or not, #4081).
+  '  const [given, setGiven] = useState({});',
+  '  window.give = setGiven;',
   '  window.value = () => value;',
   // Another window's change, heard while the author types.
   '  window.replace = setValue;',
-  '  return h(ImageEditor, { value, state, title: "Image", onChange: (v) => { window.writes.push(v); setValue((was) => ({ ...was })); setTimeout(() => setValue(v), 150); } });',
+  '  return h(ImageEditor, { value, state, title: "Image", ...given, onChange: (v) => { window.writes.push(v); setValue((was) => ({ ...was })); setTimeout(() => setValue(v), 150); } });',
   '}',
   'window.image = (state, start) => {',
   "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: snapshot(state), runtime: { state: 'ready', url: " +
@@ -185,6 +188,21 @@ describe.skipIf(!browserInstalled)(
       await page.evaluate("window.replace({ assetId: 'hero', alt: 'Old description' })");
       await decorative().click();
       expect((await writes()).at(-1)).toEqual({ assetId: 'hero', alt: 'Old description', decorative: true });
+    });
+
+    it('says why a picture needs no description in place of it and the switch, and keeps both for when it does (#4081)', async () => {
+      const why = 'Beside the site name, it needs no description.';
+      await page.evaluate(`window.give({ undescribed: ${JSON.stringify(why)} })`);
+      await expect.poll(() => page.getByText(why).count()).toBe(1);
+      expect(await description().count()).toBe(0);
+      expect(await decorative().count()).toBe(0);
+      // The picture can still be changed or removed.
+      expect(await page.getByRole('button', { name: 'Remove image' }).count()).toBe(1);
+      await page.evaluate('window.give({})');
+      expect(await description().inputValue()).toBe('Old description');
+      expect(await decorative().isChecked()).toBe(false);
+      expect(await page.getByText(why).count()).toBe(0);
+      expect(await writes()).toEqual([]);
     });
 
     it('keeps the new description when the image is removed straight from the field', async () => {

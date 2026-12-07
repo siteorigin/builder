@@ -34,7 +34,8 @@ export function ScalarField({
   copyOnly,
   sameTab,
   clearable,
-  tooLong
+  tooLong,
+  undescribed
 }: {
   schema: ScalarPropSchema;
   value: unknown;
@@ -55,6 +56,8 @@ export function ScalarField({
   sameTab?: boolean;
   clearable?: boolean;
   tooLong?: (text: string) => string | undefined;
+  /** For an image: why it needs no description where it shows (see ImageEditor). */
+  undescribed?: string;
 }) {
   const id = useId();
   const shown = label ?? schema.label;
@@ -87,6 +90,7 @@ export function ScalarField({
           describedBy={`${id}-note`}
           copyOnly={copyOnly}
           action={action}
+          undescribed={undescribed}
         />
         <div className={error ? 'field-error' : 'field-hint'} id={`${id}-note`}>
           {error ?? hint}
@@ -101,6 +105,7 @@ export function ScalarField({
         mark={mark}
         copyOnly={copyOnly}
         action={action}
+        undescribed={undescribed}
       />
     );
   // A link is two controls (kind and destination) that name themselves; the label names the pair.

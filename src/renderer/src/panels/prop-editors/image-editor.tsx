@@ -78,7 +78,8 @@ export function ImageEditor({
   info,
   describedBy,
   copyOnly,
-  action
+  action,
+  undescribed
 }: {
   value: ImageValue;
   onChange: (v: ImageValue) => void;
@@ -91,6 +92,11 @@ export function ImageEditor({
   describedBy?: string;
   /** For a live session's copy editor (#1318): a picture already set is replaced from the library and described, and nothing more. */ copyOnly?: boolean;
   /** A way from the card to where its picture is framed (a section's Style on the part that shows it, #4219). */ action?: FieldAction;
+  /**
+   * Why the picture needs no description where it shows (a header's logo beside the site name, #4081): said in place
+   * of the description and the Decorative switch, which change nothing there. Both keep their values for when it does.
+   */
+  undescribed?: string;
 }) {
   const runtime = useStore((s) => s.runtime);
   // Locked (a copy editor's editing paused): nothing is chosen, and the description is read-only.
@@ -137,7 +143,7 @@ export function ImageEditor({
     // A site image carries no description, and must never clear the flag another field has for the same picture.
     if (plain) return;
     const k = carryKey(of, project, field);
-    if (on && !of.decorative && !carriedDescriptions.has(k))
+    if (on && !of.decorative && !undescribed && !carriedDescriptions.has(k))
       setCarriedSaid(
         (s) => announcementText('The description was kept from the previous image. Check it still describes this one.', s.count) ?? s
       );
@@ -213,7 +219,7 @@ export function ImageEditor({
           const next = chosen(state, start, a.id, a.altSuggestion);
           carry = { on: next.carried, value: next.value };
           write(next.value);
-          if (next.carried && !start.decorative) return 'Check its description still fits.';
+          if (next.carried && !start.decorative && !undescribed) return 'Check its description still fits.';
         }
       });
       if (r.kind !== 'placed' || !alive.current) return;
@@ -445,7 +451,8 @@ export function ImageEditor({
           onClose={closeBrowser}
         />
       )}
-      {details && !v.decorative && (
+      {details && undescribed && <div className="field-hint">{undescribed}</div>}
+      {details && !undescribed && !v.decorative && (
         <Field
           label="Image description"
           hint={
@@ -489,7 +496,7 @@ export function ImageEditor({
           />
         </Field>
       )}
-      {details && !v.decorative && carried && (
+      {details && !undescribed && !v.decorative && carried && (
         <button
           type="button"
           className="btn btn-sm insp-image-fits"
@@ -501,7 +508,7 @@ export function ImageEditor({
           It still fits
         </button>
       )}
-      {details && !copyOnly && (
+      {details && !copyOnly && !undescribed && (
         <SwitchRow
           checked={!!v.decorative}
           onChange={(d) => onChange({ ...latest.current, decorative: d })}
