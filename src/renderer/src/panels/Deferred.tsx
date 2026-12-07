@@ -67,8 +67,12 @@ export const ExportModal = deferred(
   (_p, load) => <DialogSkeleton title="Publish your website" icon={<Upload />} load={load} onClose={closeModal} />,
   dialog
 );
-/** A section of Site settings, not a dialog: its place in the section shows it loading. */
+/**
+ * Site settings' cards, not a dialog: the API endpoints card shows it loading (where a link waits for it; lib/site-settings),
+ * and the environment variables' card comes with the code.
+ */
 export const EndpointsPanel = deferred(
   () => import('./EndpointsPanel').then((m) => m.EndpointsPanel),
-  (_p, load) => <Loading load={load} />
+  (p, load) =>
+    p.frame ? p.frame({ endpoints: <Loading load={load} />, variables: null, count: null, tally: null }) : <Loading load={load} />
 );

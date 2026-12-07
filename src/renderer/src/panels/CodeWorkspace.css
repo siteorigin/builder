@@ -602,6 +602,32 @@
     padding-top: 0;
     border-top: 0;
   }
+  /* The request tester fills its tab: an answer's body takes the height left under the request, scrolled within it,
+     so a long answer never pushes the request out of view (and the pane scrolls only once even its floor won't fit). */
+  .cw-side-panel > .ep-tester {
+    height: 100%;
+  }
+  .cw-side-panel > .ep-tester .ep-answer {
+    flex: 1 1 0;
+    min-height: auto;
+  }
+  /* Never squeezed shut by the response headers opened above it: below its floor, the pane scrolls instead. */
+  .cw-side-panel > .ep-tester .ep-body {
+    flex: 0 1 auto;
+    min-height: 120px;
+    max-height: none;
+  }
+  .cw-side-panel > .ep-tester .ep-headers .ep-pre {
+    max-height: 160px;
+  }
+  /* The pane is narrower than a card: a variable's name takes a line of its own, the value and Add the next, and the
+     intro's code examples break where they must rather than run past the pane. */
+  .cw-side-panel .ep-var-add > .ep-var-field-name {
+    flex-basis: 100%;
+  }
+  .cw-side-panel .ep-intro code {
+    white-space: normal;
+  }
   .cw-preview-note.over {
     position: absolute;
     inset: auto 8px 8px;

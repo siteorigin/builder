@@ -155,6 +155,8 @@ export function sectionRefusal(section: SiteSettingsSection, s: Pick<State, 'rem
 
 /** Frames to wait for the workspace to show a field (built the first time it shows), before giving up quietly. */
 const REVEAL_FRAMES = 60;
+/** Frames to wait, its heading focused, for a section to load its code and be built again with it (panels/Deferred.tsx). */
+const LOAD_FRAMES = 600;
 /** Frames a section may stay open without its control before the control is given up for the section's own heading. */
 const CONTROL_FRAMES = 12;
 /** The newest request to show a field: an older one still waiting for its field gives way to it. */
@@ -171,7 +173,8 @@ useStore.subscribe((s, prev) => {
  * is opened first. `control` may list several, the first that shows taking focus. What is selected or typed on the page is
  * left as it is: the page waits under the workspace. Nothing opens where the group asked for is not offered (the website's
  * own groups, or Project; see siteSettingsGroups), where Site settings is not at all, or for a section not shown (see
- * siteSectionShown): that is said instead. False then.
+ * siteSectionShown): that is said instead. False then. `fold` names a card the section's code builds beside its own
+ * (API endpoints' Environment variables): it is opened and searched in place of the section's, once it is built.
  */
 /**
  * Said on the window as Chat opens API endpoints (#3062): the panel, which stays built once shown, reads its endpoints
@@ -179,18 +182,21 @@ useStore.subscribe((s, prev) => {
  */
 export const ENDPOINTS_SHOWN = 'siteorigin:endpoints-shown';
 
+/** The card beside API endpoints' own in Site settings that holds their environment variables (panels/EndpointsPanel). */
+export const ENDPOINT_VARIABLES_SECTION = 'site-endpoint-variables';
+
 /**
  * Site settings' API endpoints, at their environment variables, where the author types each local value (#3062): read
- * again first. For Chat.
+ * again first, and their card opened at its heading. For Chat.
  */
 export function openApiEndpoints(): boolean {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(ENDPOINTS_SHOWN));
-  return openSiteSettings(null, { section: 'site-endpoints', control: '#ep-env-label' });
+  return openSiteSettings(null, { section: 'site-endpoints', fold: ENDPOINT_VARIABLES_SECTION });
 }
 
 export function openSiteSettings(
   field?: SiteDetailsField | null,
-  opts: { group?: SiteSettingsGroup; section?: SiteSettingsSection; control?: string | string[] } = {}
+  opts: { group?: SiteSettingsGroup; section?: SiteSettingsSection; control?: string | string[]; fold?: string } = {}
 ): boolean {
   const s = getState();
   if (!s.snapshot) return false;
@@ -211,6 +217,8 @@ export function openSiteSettings(
   if (!control && !section) return true;
   const opening = s.snapshot.workspaceKey;
   let frames = 0;
+  // Focus put on a section's heading while the section loads its code.
+  let landed = false;
   const step = () => {
     const now = getState();
     // Left, another project open, a newer request, or the group or section gone (access lost): this one is let go.
@@ -224,23 +232,28 @@ export function openSiteSettings(
       return;
     const view = document.querySelector<HTMLElement>('.site-settings-view');
     const box = section ? view?.querySelector<HTMLElement>(`[data-section="${section}"]`) : view;
+    // A card the section's code builds beside its own (API endpoints' environment variables): opened and landed in
+    // instead, once it is there.
+    const beside = opts.fold ? (view?.querySelector<HTMLElement>(`[data-section="${opts.fold}"]`) ?? null) : null;
     // The first of the controls asked for that shows.
     const find = (within: HTMLElement) =>
       (typeof control === 'string' ? [control] : (control ?? []))
         .map((c) => within.querySelector<HTMLElement>(c))
         .find((e) => e && e.getClientRects().length) ?? null;
     let el: HTMLElement | null = null;
-    if (section && box && box.getClientRects().length) {
+    // A section whose body is still loading its code (API endpoints, the first time; panels/Deferred.tsx).
+    let loading = false;
+    if (section && box && box.getClientRects().length && (!opts.fold || beside)) {
+      const within = beside ?? box;
       // Its body opens once it is built (a group is built the first time it shows): asked again until the control is there.
-      openSection(section, { scroll: false });
+      openSection(beside ? opts.fold! : section, { scroll: false });
       // A group's one section has no fold of its own (Site search, Redirects): its card, named by the group's title,
       // stands for it.
-      const fold = box.querySelector<HTMLElement>('.section-head');
-      const head = fold ?? box;
-      el = control ? find(box) : head;
-      // A section whose body is still loading its code (API endpoints, the first time; panels/Deferred.tsx) is waited
-      // for, the control asked for coming with it.
-      const loading = !!box.querySelector('.dialog-loading[role="status"]');
+      const fold = within.querySelector<HTMLElement>('.section-head');
+      const head = fold ?? within;
+      el = control ? find(within) : head;
+      // Waited for, the control asked for coming with it.
+      loading = !!box.querySelector('.dialog-loading[role="status"]');
       if (
         (!el || !el.getClientRects().length) &&
         control &&
@@ -250,13 +263,20 @@ export function openSiteSettings(
       )
         el = head;
     } else if (!section && box && control) el = find(box);
-    if (el && el.getClientRects().length) {
+    // Its heading focused while its code loads, a section is built again as the code comes, with a heading of its own:
+    // focus that fell to the page with the old heading goes to the new one, and focus the author moved on stays there.
+    if (landed && (loading || document.activeElement !== document.body)) {
+      if (!loading) return;
+    } else if (el && el.getClientRects().length) {
       el.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       el.focus({ preventScroll: true });
       // A dialog closing may still hold the editor inert for a frame: focus is tried again until it lands.
-      if (document.activeElement === el) return;
+      if (document.activeElement === el) {
+        if (!loading) return;
+        landed = true;
+      }
     }
-    if (++frames < REVEAL_FRAMES) requestAnimationFrame(step);
+    if (++frames < (landed ? LOAD_FRAMES : REVEAL_FRAMES)) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
   return true;

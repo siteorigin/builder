@@ -1010,13 +1010,15 @@ export function Section({
   scope,
   level,
   remember = true,
-  keepMounted
+  keepMounted,
+  headId
 }: {
   title: ReactNode;
   children: ReactNode;
   defaultOpen?: boolean;
   actions?: ReactNode;
   id?: string;
+  /** An id for the head's button, for a link that lands on the section by it. */ headId?: string;
   scope?: ReactNode;
   level?: number;
   remember?: boolean;
@@ -1071,6 +1073,7 @@ export function Section({
     <div className="section" ref={rootRef} data-section={id}>
       <div className="row" role={level ? 'heading' : undefined} aria-level={level}>
         <button
+          id={headId}
           className="section-head grow"
           aria-expanded={open}
           aria-controls={bodyId}

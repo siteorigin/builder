@@ -49,6 +49,9 @@ try {
   await win.getByRole('button', { name: /^Deployment and API endpoints/ }).click();
   const endpoints = win.locator('.site-settings-view [data-section="site-endpoints"] .section-head');
   if ((await endpoints.getAttribute('aria-expanded')) === 'false') await endpoints.click();
+  // New endpoint's form is open by itself while there are none; otherwise it opens from the list's head.
+  const newEndpoint = panel.getByRole('button', { name: 'New endpoint' });
+  if (await newEndpoint.count()) await newEndpoint.click();
   await panel.getByRole('textbox', { name: 'New endpoint' }).fill('availability');
   await panel.getByRole('combobox', { name: 'Language' }).selectOption('js');
   await panel.getByRole('button', { name: 'Add endpoint' }).click();

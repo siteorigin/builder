@@ -330,7 +330,13 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
 
   it("checks the method again when the endpoint's handlers change, keeping what was typed", async () => {
     await openPanel();
-    const bookHandlers = () => endpoint('/api/book').locator('.ep-methods').innerText();
+    // Each handler its own badge: read as one line.
+    const handlersOf = (route: string) =>
+      endpoint(route)
+        .locator('.ep-methods')
+        .innerText()
+        .then((t) => t.split(/\s+/).join(' '));
+    const bookHandlers = () => handlersOf('/api/book');
     /** The endpoints' handlers changed on disk (as by a save), then the list read again. */
     const handlersNow = async (book: string[], quote: string[]) => {
       await page.evaluate(
@@ -338,7 +344,7 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
       );
       await page.getByRole('button', { name: 'Refresh list' }).click();
       // Pricing quote's row changes each time, so its text shows the list was read again.
-      await expect.poll(() => endpoint('/api/pricing-quote').locator('.ep-methods').innerText()).toBe(quote.join(' '));
+      await expect.poll(() => handlersOf('/api/pricing-quote')).toBe(quote.join(' '));
     };
     await choose('/api/book');
     await path().fill('/api/book?when=today');
@@ -368,6 +374,7 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
   it('holds Add endpoint busy until the new endpoint is made and open', async () => {
     await openPanel();
     await choose('/api/pricing-quote');
+    await page.getByRole('button', { name: 'New endpoint' }).click();
     const route = page.locator('#ep-new-route');
     await route.fill('/api/contact');
     await page.evaluate("window.__hold('create')");
@@ -393,18 +400,18 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     await page.evaluate('window.__release()');
     await page.locator('.ep-editor-file', { hasText: 'src/routes/api/contact/+server.ts' }).waitFor();
     expect(await path().inputValue()).toBe('/api/contact');
-    expect(await page.evaluate('document.activeElement?.id')).toBe('ep-new-route');
+    // Made, the form closes, its work done, and focus goes on to the new endpoint's code.
+    await expect.poll(() => page.evaluate("document.activeElement?.classList.contains('cm-content')")).toBe(true);
+    expect(await page.locator('form.ep-new').count()).toBe(0);
     await page.evaluate('window.__release()');
-    const add = page.getByRole('button', { name: 'Add endpoint' });
-    expect(await add.isDisabled()).toBe(false);
-    expect(await route.isDisabled()).toBe(false);
-    expect(await page.locator('form.ep-new').getAttribute('aria-busy')).toBeNull();
+    expect(await page.getByRole('button', { name: 'New endpoint' }).isDisabled()).toBe(false);
     expect(await page.evaluate('window.__created')).toBe(1);
   });
 
   it('makes an endpoint at an address with a parameter, and asks for a value in its place to test it (#3040)', async () => {
     await openPanel();
     await choose('/api/pricing-quote');
+    await page.getByRole('button', { name: 'New endpoint' }).click();
     await page.locator('#ep-new-route').fill('appointments/[id]');
     await page.getByRole('button', { name: 'Add endpoint' }).click();
     await page.locator('.ep-editor-file', { hasText: 'src/routes/api/appointments/[id]/+server.ts' }).waitFor();
@@ -417,6 +424,7 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     await page.getByRole('button', { name: 'Send' }).click();
     await expect.poll(() => page.evaluate('window.__sent.at(-1)?.path')).toBe('/api/appointments/42?full=[yes]');
     // Brackets that are not a parameter are refused before anything is made.
+    await page.getByRole('button', { name: 'New endpoint' }).click();
     await page.locator('#ep-new-route').fill('/api/[id');
     await page.getByRole('button', { name: 'Add endpoint' }).click();
     expect(await page.locator('form.ep-new').innerText()).toContain('a parameter is a whole part in brackets');
@@ -467,7 +475,7 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     await note.waitFor();
     expect(await note.innerText()).toContain('PUBLIC_MAP_KEY is public: its value is sent to every visitor’s browser');
     // Read with the value it would be given, which a screen reader reaches next.
-    const valueField = page.getByRole('textbox', { name: 'Value on this computer (optional)' });
+    const valueField = page.getByRole('textbox', { name: 'Value (optional)' });
     const noteId = await note.getAttribute('id');
     expect(noteId).toBeTruthy();
     expect(await valueField.getAttribute('aria-describedby')).toBe(noteId);
@@ -496,7 +504,7 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     await expect.poll(() => page.evaluate('typeof window.__releaseEnv')).toBe('function');
     await page.getByRole('textbox', { name: 'Variable name' }).fill('PUBLIC_MAP_KEY');
     await page.waitForTimeout(100);
-    const valueField = page.getByLabel('Value on this computer (optional)');
+    const valueField = page.getByLabel('Value (optional)');
     expect(await page.getByTestId('ep-var-public-note').count()).toBe(0);
     expect(await valueField.getAttribute('aria-describedby')).toBeNull();
     await page.evaluate('window.__releaseEnv()');

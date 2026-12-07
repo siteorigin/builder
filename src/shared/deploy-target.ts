@@ -88,7 +88,7 @@ export function settledDeployTarget(
 /** What each target delivers, as Site settings explains it. */
 export const DEPLOY_TARGET_HINTS: Record<DeployTarget, string> = {
   static:
-    'Every page is built into plain files that any host serves. API endpoints that need a server stop the build: choose Site with server to publish them.',
+    'Every page is built into plain files that any host serves. Publish to web adds a server by itself while an API endpoint needs one. To export the site with its endpoints, choose Site with server.',
   node: 'Your site’s own server code (API endpoints, server hooks) goes with its pages, which are still prerendered. Publish it to Vercel, Netlify or Cloudflare under Publish › Publish to web, or export it as a Node.js server (SvelteKit adapter-node) under Export files and start it with node index.js on any host that runs Node.js 22 or later.'
 };
 

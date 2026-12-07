@@ -538,7 +538,8 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     const state = () => vars.locator('.ep-var', { hasText: 'SEARCH_API_KEY' }).locator('.ep-var-state').textContent();
     expect(await state()).toBe('Not set on this computer');
     await vars.getByRole('button', { name: 'Set value' }).click();
-    const value = pane.getByLabel('Value of SEARCH_API_KEY');
+    // Its whole label: Clear's, "Clear value of SEARCH_API_KEY", holds it too.
+    const value = pane.getByLabel('Value of SEARCH_API_KEY', { exact: true });
     expect(await value.getAttribute('type')).toBe('password');
     await value.fill('sk-secret');
     await pane.getByRole('button', { name: 'Save value' }).click();
@@ -548,7 +549,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(await page.evaluate(`[...document.querySelectorAll('.cw-preview input')].some((i) => i.value === 'sk-secret')`)).toBe(false);
     await vars.getByRole('button', { name: 'Change value' }).click();
     expect(await value.inputValue()).toBe('');
-    await vars.getByRole('button', { name: 'Change value' }).click();
+    await vars.getByRole('button', { name: 'Cancel' }).click();
     await vars.getByRole('button', { name: 'Clear value' }).click();
     await expect.poll(state).toBe('Not set on this computer');
     // Every other copy of the variables (Site settings, behind the workspace) is told to read them again.
