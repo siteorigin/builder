@@ -284,10 +284,11 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     const selection = { owner: { kind: 'page', id: home.id }, instancePath: [], nodeId: grid.id };
     let revision = 0;
     const show = () =>
-      page.evaluate(
-        ([state, rev, sel]) => (globalThis as unknown as { __project: (...a: unknown[]) => void }).__project(state, rev, sel),
-        [s, ++revision, selection] as const
-      );
+      page.evaluate(([state, rev, sel]) => (globalThis as unknown as { __project: (...a: unknown[]) => void }).__project(state, rev, sel), [
+        s,
+        ++revision,
+        selection
+      ] as const);
     await page.evaluate((list) => (globalThis as unknown as { __packs: (l: unknown) => void }).__packs(list), listThemes() as unknown);
     await show();
     await page.evaluate('window.__inspect()');
