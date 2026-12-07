@@ -11,8 +11,8 @@ import { closeLinkEditor, coveredText, linkAt, openLinkEditor } from './link-edi
 import { addItem, markLists, moveItem, removeItem, toggleList } from './lists.js';
 
 /**
- * The toolbar's groups, in the Inspector's order (RichTextField GROUPS): marks, the link, the kinds of list, then the
- * list item commands, which show only while the caret is in a list.
+ * The toolbar's groups, in the Inspector's order (RichTextField GROUPS): marks, the link, subheadings and quotes, the
+ * kinds of list, then the list item commands, which show only while the caret is in a list.
  */
 const TOOLBAR_GROUPS = [
   [
@@ -20,6 +20,11 @@ const TOOLBAR_GROUPS = [
     { cmd: 'italic', label: 'Italic', key: 'I' }
   ],
   [{ cmd: 'link', label: 'Link', key: 'K' }],
+  [
+    { cmd: 'h3', label: 'Heading 3' },
+    { cmd: 'h4', label: 'Heading 4' },
+    { cmd: 'blockquote', label: 'Quote' }
+  ],
   [
     { cmd: 'ul', label: 'Bulleted list' },
     { cmd: 'ol', label: 'Numbered list' }
@@ -32,6 +37,9 @@ const TOOLBAR_GROUPS = [
   ]
 ];
 const ITEM_COMMANDS = new Set(['add', 'remove', 'up', 'down']);
+const BLOCK_COMMANDS = new Set(['h3', 'h4', 'blockquote']);
+/** The page's block elements as the editor reads them back (blocksFromDom): the innermost one a word is in wins. */
+const TEXT_BLOCKS = { H1: 'h3', H2: 'h3', H3: 'h3', H4: 'h4', H5: 'h4', H6: 'h4', BLOCKQUOTE: 'blockquote' };
 
 /** Shown while rich text is edited: marks, link and list commands, reached with a press or with Tab from the text. */
 export function openToolbar() {
@@ -40,7 +48,11 @@ export function openToolbar() {
   host.style.cssText = 'position: fixed; z-index: 2147483646; left: 0; top: 0;';
   const root = host.attachShadow({ mode: 'open' });
   let first = true;
-  root.innerHTML = `<style>${CHROME_CSS}</style><div class="wrap"><div class="bar row" role="toolbar" aria-label="Text formatting">${TOOLBAR_GROUPS.map(
+  // Subheadings and quotes are blocks of their own: only text that holds blocks (RichText's <div>) can take them, never
+  // text whose own element is a list, a paragraph or a line.
+  const blocks = bridge.editing.el.tagName === 'DIV';
+  const groups = TOOLBAR_GROUPS.filter((g) => blocks || !BLOCK_COMMANDS.has(g[0].cmd));
+  root.innerHTML = `<style>${CHROME_CSS}</style><div class="wrap"><div class="bar row" role="toolbar" aria-label="Text formatting">${groups.map(
     (g, gi) =>
       `${gi ? `<i aria-hidden="true"${ITEM_COMMANDS.has(g[0].cmd) ? ' data-items' : ''}></i>` : ''}${g
         .map((b) => {
@@ -153,8 +165,39 @@ function markOn(r, sel, command) {
   }
   return any;
 }
+/**
+ * The kind of each block the selection covers (at a caret, the one it is in): 'h3', 'h4', 'blockquote', 'p', or 'li'
+ * for words in a list, as the editor reads them back.
+ */
+function coveredBlocks(r) {
+  const el = bridge.editing.el;
+  const kindOf = (n) => {
+    let kind = null;
+    for (let at = elementOf(n); at && at !== el && el.contains(at); at = at.parentElement) {
+      if (at.tagName === 'LI' || at.tagName === 'UL' || at.tagName === 'OL') return 'li';
+      if (!kind && Object.hasOwn(TEXT_BLOCKS, at.tagName)) kind = TEXT_BLOCKS[at.tagName];
+    }
+    return kind || 'p';
+  };
+  if (!r) return [];
+  if (r.collapsed) return [kindOf(r.startContainer)];
+  const kinds = [];
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let t = walker.nextNode(); t; t = walker.nextNode()) if (coveredText(r, t).trim()) kinds.push(kindOf(t));
+  return kinds.length ? kinds : [kindOf(r.startContainer)];
+}
+/** A subheading or quote button's state: pressed when every block the selection covers is one; unavailable in a list. */
+function blockButton(kinds, cmd, label) {
+  const inList = kinds.includes('li');
+  return {
+    pressed: !inList && kinds.length > 0 && kinds.every((k) => k === cmd),
+    disabled: inList,
+    title: inList ? `${label}: take the words out of the list first` : label
+  };
+}
 function toolbarState() {
   const r = bridge.toolbar.range;
+  const kinds = coveredBlocks(r);
   const inLink = !!r && !!linkAt(r);
   const li = currentItem();
   const list = li && li.parentElement;
@@ -176,6 +219,9 @@ function toolbarState() {
           ? `Select words to add a link (${keyName('K')})`
           : `Link (${keyName('K')})`
     },
+    h3: blockButton(kinds, 'h3', 'Heading 3'),
+    h4: blockButton(kinds, 'h4', 'Heading 4'),
+    blockquote: blockButton(kinds, 'blockquote', 'Quote'),
     // A check list shows check marks, not bullets: Bulleted list turns it into one.
     ul: { disabled: rootList, pressed: !!list && list.tagName === 'UL' && !list.classList.contains('so-rich--check') },
     ol: { disabled: rootList, pressed: !!list && list.tagName === 'OL' },
@@ -320,6 +366,13 @@ function onToolbarKey(e) {
     endEditByKey(commitEdit);
   }
 }
+/**
+ * The blocks the selection covers become subheadings or quotes of `cmd`, or paragraphs again when they already are (`on`),
+ * with the browser's own command: one Undo step.
+ */
+function toggleBlock(cmd, on) {
+  document.execCommand('formatBlock', false, on ? 'p' : cmd);
+}
 /** Each command is one step of the text's own Undo while editing; the whole edit is one step once it is done. */
 function runToolbarCommand(cmd) {
   if (!bridge.editing || !bridge.toolbar) return;
@@ -334,6 +387,7 @@ function runToolbarCommand(cmd) {
   restoreText();
   if (cmd === 'link') return openLinkEditor();
   if (cmd === 'bold' || cmd === 'italic') document.execCommand(cmd);
+  else if (BLOCK_COMMANDS.has(cmd)) toggleBlock(cmd, b.getAttribute('aria-pressed') === 'true');
   else if (cmd === 'ul' || cmd === 'ol') toggleList(cmd);
   else {
     const li = currentItem();
