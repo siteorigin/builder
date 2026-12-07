@@ -24,15 +24,22 @@ const RENDER_ERROR_NOTE = /<div data-so-render-error="/;
 /** The site's not-found page (generateNotFound): an address the site does not have yet, whatever else it shows. */
 const NOT_FOUND_PAGE = /<section class="so-not-found"/;
 
-/** SvelteKit can serve a new route before Vite has updated the browser's node loaders for it. */
-async function clientNodesReady(html: string, pageUrl: URL, request: typeof fetch): Promise<boolean> {
+/** The browser's route loaders a server-rendered page hydrates with: its node ids, and the client manifest it imports. */
+type ClientNodes = { ids: number[]; appUrl: URL };
+
+/** What `html` will ask the browser's client manifest for, or null when it asks for nothing (no SvelteKit hydration). */
+function clientNodes(html: string, pageUrl: URL): ClientNodes | null {
   const ids = html
     .match(/\bnode_ids:\s*\[([^\]]+)\]/)?.[1]
     ?.match(/\d+/g)
     ?.map(Number);
   const appPath = html.match(/\bimport\(["']([^"']*\/generated\/dev\/client\/app\.js)["']\)/)?.[1];
-  if (!ids?.length || !appPath) return true;
-  const appUrl = new URL(appPath, pageUrl);
+  if (!ids?.length || !appPath) return null;
+  return { ids, appUrl: new URL(appPath, pageUrl) };
+}
+
+/** SvelteKit can serve a new route before Vite has updated the browser's node loaders for it. */
+async function clientNodesReady({ ids, appUrl }: ClientNodes, request: typeof fetch): Promise<boolean> {
   // Check the exact URL the browser imports. A query string gets a fresh Vite transform while the unversioned URL
   // can still serve an older loader table, so a new route would hydrate with `loader is not a function`.
   const response = await request(appUrl, { signal: AbortSignal.timeout(5000) });
@@ -41,6 +48,18 @@ async function clientNodesReady(html: string, pageUrl: URL, request: typeof fetc
   const loaders = module.match(/export const nodes\s*=\s*\[([\s\S]*?)\];/)?.[1];
   return !!loaders && ids.every((id) => new RegExp(`\\/nodes\\/${id}(?:\\.js)?(?:\\?[^"']*)?["']`).test(loaders));
 }
+
+/** How long the page waits between its requests while it is not served yet. */
+const RETRY_MS = 200;
+
+/**
+ * A page that has rendered cleanly but whose loaders the browser's manifest does not have yet (#4402): the manifest
+ * alone is asked again, every `intervalMs` for `windowMs` from its first check, before the page is rendered again. The
+ * server's check of the manifest's file (clientManifestPlugin) runs every 200 ms, so the window takes in one whole
+ * check and then some; a page that still does not match may name other nodes by now (a route added before it
+ * renumbers them), which only rendering it again says.
+ */
+export const CLIENT_NODES_POLL = { intervalMs: 50, windowMs: 300 };
 
 /**
  * Wait until the preview has API endpoint `route`, whose module exports `methods`, in its route list (#2234):
@@ -86,12 +105,14 @@ export async function waitForPreviewPage(
    * A server's first page can take a while to compile (#3264): `requestMs` is how long each request may take (the last
    * one may run that long past `timeoutMs`), and once the server has answered at all, `answeredMs` is how long it then
    * has to serve the page, so one that answers with an error is reported in that time rather than at `timeoutMs`.
+   * `rendered` is called once, when the page is first served (the benchmark's mark of it: worker.ts).
    */
-  { requestMs = 5000, answeredMs = timeoutMs }: { requestMs?: number; answeredMs?: number } = {}
+  { requestMs = 5000, answeredMs = timeoutMs, rendered }: { requestMs?: number; answeredMs?: number; rendered?: () => void } = {}
 ): Promise<void> {
   const url = new URL(route, address);
   let deadline = Date.now() + timeoutMs;
   let answered = false;
+  let served = false;
   let last = 'No response';
   do {
     try {
@@ -105,16 +126,29 @@ export async function waitForPreviewPage(
       // A page whose code component threw while it rendered is served, with that component's note in its place, as a
       // 500 (#1526): the page is there, and the editor shows it to say what went wrong. The not-found page with a note
       // (its shared header's component threw) is still an address the preview does not have yet.
-      const rendered = response.status === 500 && RENDER_ERROR_NOTE.test(html) && !NOT_FOUND_PAGE.test(html);
-      if ((response.ok || rendered) && !errorPage) {
-        if (await clientNodesReady(html, url, request)) return;
+      const renderError = response.status === 500 && RENDER_ERROR_NOTE.test(html) && !NOT_FOUND_PAGE.test(html);
+      if ((response.ok || renderError) && !errorPage) {
+        if (!served) {
+          served = true;
+          rendered?.();
+        }
+        const nodes = clientNodes(html, url);
+        if (!nodes) return;
+        // A page served whole waits on the manifest alone for a while (CLIENT_NODES_POLL), never so long that the page
+        // cannot be rendered again before the deadline. One with a component's note in it is rendered again each time.
+        const until = response.ok ? Math.min(Date.now() + CLIENT_NODES_POLL.windowMs, deadline - RETRY_MS) : -Infinity;
+        for (;;) {
+          if (await clientNodesReady(nodes, request)) return;
+          if (Date.now() >= until) break;
+          await new Promise((resolve) => setTimeout(resolve, CLIENT_NODES_POLL.intervalMs));
+        }
         last = 'Browser routes are still updating';
       } else last = errorPage ? 'Preview error page' : `HTTP ${response.status}`;
     } catch (error) {
       last = error instanceof Error ? error.message : String(error);
     }
     if (Date.now() >= deadline) break;
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
   } while (true);
   throw new Error(`The preview could not serve ${route}: ${last}`);
 }

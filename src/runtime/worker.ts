@@ -370,6 +370,10 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
       held.applied(Number((data as { batch?: unknown } | null)?.batch));
     });
     await s.listen();
+    // The benchmark's marks of the first page's wait, in three (#4402): the server bound, the page first served
+    // (`runtime.firstPageRendered`), and its loaders found in the browser's manifest (`runtime.clientNodesReady`), which
+    // the editor's `runtime.ready` follows once it hears of it.
+    mark('runtime.listening');
     server = s as never;
     serverDir = dir;
     const addr = (s.httpServer as { address(): { port: number } | string | null } | null)?.address();
@@ -379,7 +383,11 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
     post({ type: 'trace', message: `listening at ${url}; waiting for ${home.route} to answer` });
     // A cold first page can take a while to compile: waited for inside the step's own limit, so what it last got is
     // the cause the editor shows if it never comes, rather than a step that ran out of time.
-    await waitForPreviewPage(url, home.route, fetch, PREVIEW_FIRST_PAGE.timeoutMs, PREVIEW_FIRST_PAGE);
+    await waitForPreviewPage(url, home.route, fetch, PREVIEW_FIRST_PAGE.timeoutMs, {
+      ...PREVIEW_FIRST_PAGE,
+      rendered: () => mark('runtime.firstPageRendered')
+    });
+    mark('runtime.clientNodesReady');
     post({ type: 'trace', message: `${home.route} answered` });
     post({ type: 'ready', url });
     // The canvas loads the home page next, module by module, one import deep at a time: what it will ask for is
