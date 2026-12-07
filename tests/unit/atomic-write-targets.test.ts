@@ -10,15 +10,19 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync
 } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   atomicWrite,
+  landingDir,
   renameReplacing,
   RenameConflict,
   stageWrite,
@@ -41,8 +45,9 @@ afterEach(() => {
   });
 });
 
+/** A new folder, by its real path (macOS's temporary folder is reached through a link), so paths compare as written. */
 function folder(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'so-atomic-'));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'so-atomic-')));
   dirs.push(dir);
   return dir;
 }
@@ -100,6 +105,10 @@ describe.each(Object.entries(writers))('%s onto what is already there (#4571)', 
     await expect(write(link, 'new')).rejects.toMatchObject({ reason: 'dangling-link' });
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
     expect(readdirSync(dir)).toEqual(['link.json']);
+    // A link that leads round in a circle is no link to nothing: the system's own error, not a refusal.
+    const loop = join(dir, 'loop.json');
+    symlinkSync(loop, loop);
+    await expect(write(loop, 'new')).rejects.toMatchObject({ code: 'ELOOP' });
   });
 
   it.skipIf(!posix)('refuses a file with another name (a hard link), leaving both as they are', async () => {
@@ -112,6 +121,9 @@ describe.each(Object.entries(writers))('%s onto what is already there (#4571)', 
     expect(readFileSync(join(dir, 'b.json'), 'utf8')).toBe('shared');
     expect(statSync(a).nlink).toBe(2);
     expect(readdirSync(dir).sort()).toEqual(['a.json', 'b.json']);
+    linkSync(a, join(dir, 'c.json'));
+    await expect(write(join(dir, 'c.json'), 'new')).rejects.toMatchObject({ reason: 'hard-link' });
+    expect(readFileSync(a, 'utf8')).toBe('shared');
   });
 
   it.skipIf(!posix)('refuses a link that leads to a file it would refuse, leaving both as they are', async () => {
@@ -130,6 +142,14 @@ describe.each(Object.entries(writers))('%s onto what is already there (#4571)', 
     expect(readFileSync(locked, 'utf8')).toBe('old');
     expect(leftovers(dir)).toEqual([]);
     chmodSync(locked, 0o644);
+    // Writable by anyone at all is not read-only, though its owner may not write it.
+    const grouped = join(dir, 'grouped.json');
+    writeFileSync(grouped, 'old');
+    chmodSync(grouped, 0o464);
+    symlinkSync(grouped, join(dir, 'to-grouped.json'));
+    await write(join(dir, 'to-grouped.json'), 'new');
+    expect(readFileSync(grouped, 'utf8')).toBe('new');
+    expect(statSync(grouped).mode & 0o777).toBe(0o464);
   });
 
   it('refuses anything but a file, leaving it as it is', async () => {
@@ -138,6 +158,10 @@ describe.each(Object.entries(writers))('%s onto what is already there (#4571)', 
     await expect(write(join(dir, 'page.json'), 'new')).rejects.toMatchObject({ name: 'WriteRefused', reason: 'not-a-file' });
     expect(statSync(join(dir, 'page.json')).isDirectory()).toBe(true);
     expect(readdirSync(dir)).toEqual(['page.json']);
+    if (!posix) return;
+    execFileSync('mkfifo', [join(dir, 'pipe.json')]);
+    await expect(write(join(dir, 'pipe.json'), 'new')).rejects.toMatchObject({ reason: 'not-a-file' });
+    expect(lstatSync(join(dir, 'pipe.json')).isFIFO()).toBe(true);
   });
 
   it('refuses a read-only file, leaving it as it is', async () => {
@@ -157,13 +181,46 @@ describe.each(Object.entries(writers))('%s onto what is already there (#4571)', 
     const dir = folder();
     const path = join(dir, 'tool.sh');
     writeFileSync(path, 'old');
-    for (const mode of [0o755, 0o666, 0o640, 0o600, 0o200]) {
+    // 0o464 is writable by its group alone, and 0o200 by its owner alone: neither is read-only.
+    for (const mode of [0o755, 0o666, 0o640, 0o600, 0o464, 0o200]) {
       chmodSync(path, mode);
       await write(path, `new ${mode}`);
       expect(statSync(path).mode & 0o777).toBe(mode);
-      // A write-only file is still written, never read back.
-      if (mode & 0o400) expect(readFileSync(path, 'utf8')).toBe(`new ${mode}`);
+      // A file its owner may not read is still written: read back once it may be.
+      chmodSync(path, 0o600);
+      expect(readFileSync(path, 'utf8')).toBe(`new ${mode}`);
     }
+    expect(leftovers(dir)).toEqual([]);
+  });
+
+  it.skipIf(!posix)('keeps the set-group bit of the file it replaces', async ({ skip }) => {
+    const dir = folder();
+    const path = join(dir, 'tool');
+    writeFileSync(path, 'old');
+    chmodSync(path, 0o2755);
+    if ((statSync(path).mode & 0o7777) !== 0o2755) skip(); // A system that takes it away from its owner here.
+    await write(path, 'new');
+    expect(statSync(path).mode & 0o7777).toBe(0o2755);
+    expect(readFileSync(path, 'utf8')).toBe('new');
+  });
+
+  it.skipIf(!posix)('refuses a file whose set-group bit its replacement would silently lose, leaving it as it is', async ({ skip }) => {
+    const dir = folder();
+    const path = join(dir, 'tool');
+    writeFileSync(path, 'old');
+    chmodSync(path, 0o2755);
+    if ((statSync(path).mode & 0o7777) !== 0o2755) skip();
+    // As Linux does for an owner outside the file's group: the bit is dropped, and the change still succeeds.
+    const handle = await fsp.open(path, 'r');
+    const proto = Object.getPrototypeOf(handle) as { chmod: (mode: number) => Promise<void> };
+    await handle.close();
+    const chmod = proto.chmod;
+    vi.spyOn(proto, 'chmod').mockImplementation(function (this: unknown, m: number) {
+      return chmod.call(this, m & ~0o6000);
+    });
+    await expect(write(path, 'new')).rejects.toMatchObject({ name: 'WriteRefused', reason: 'mode' });
+    expect(readFileSync(path, 'utf8')).toBe('old');
+    expect(statSync(path).mode & 0o7777).toBe(0o2755);
     expect(leftovers(dir)).toEqual([]);
   });
 
@@ -171,12 +228,14 @@ describe.each(Object.entries(writers))('%s onto what is already there (#4571)', 
     const dir = folder();
     const path = join(dir, 'secret.json');
     writeFileSync(path, 'old');
-    chmodSync(path, 0o644);
-    await write(path, 'new', 0o600);
-    expect(statSync(path).mode & 0o777).toBe(0o600);
+    for (const mode of [0o600, 0o640]) {
+      chmodSync(path, 0o644);
+      await write(path, 'new', mode);
+      expect(statSync(path).mode & 0o777).toBe(mode);
+    }
   });
 
-  it.skipIf(!posix)('keeps the group of the file it replaces', async () => {
+  it.skipIf(!posix)('keeps the group of the file it replaces', async ({ skip }) => {
     const dir = folder();
     const probe = join(dir, 'probe');
     writeFileSync(probe, '');
@@ -185,7 +244,7 @@ describe.each(Object.entries(writers))('%s onto what is already there (#4571)', 
     const path = join(dir, 'shared.json');
     writeFileSync(path, 'old');
     // Any other group this user is in, which the owner may give a file without any privilege.
-    const other = process.getgroups().find((g) => {
+    const other = (process.getgroups?.() ?? []).find((g) => {
       if (g === fresh) return false;
       try {
         chownSync(path, process.getuid!(), g);
@@ -194,7 +253,7 @@ describe.each(Object.entries(writers))('%s onto what is already there (#4571)', 
         return false;
       }
     });
-    if (other === undefined) return; // A user in one group only: nothing to tell apart.
+    if (other === undefined) skip(); // A user in one group only: nothing to tell apart.
     await write(path, 'new');
     expect(statSync(path).gid).toBe(other);
     expect(statSync(path).uid).toBe(process.getuid!());
@@ -295,6 +354,31 @@ describe('rename retries (#4571)', () => {
     expect(readFileSync(target, 'utf8')).toBe('saved by another program');
   });
 
+  it('counts a change that keeps the size, and one on a later try, as a change', async () => {
+    for (const on of [1, 2]) {
+      const dir = folder();
+      const target = join(dir, 'page.json');
+      writeFileSync(target, 'old');
+      let calls = 0;
+      await expect(
+        renameReplacing(join(dir, 'page.tmp'), target, {
+          platform: 'linux',
+          rename: async () => {
+            if (++calls === on) {
+              // The same number of bytes, saved at a time of its own (a clock too coarse could give the same one).
+              writeFileSync(target, 'odd');
+              utimesSync(target, new Date(2000, 0, 1), new Date(2000, 0, 1));
+            }
+            throw fail('EBUSY');
+          },
+          sleep: async () => undefined
+        })
+      ).rejects.toBeInstanceOf(RenameConflict);
+      expect(calls).toBe(on);
+      expect(readFileSync(target, 'utf8')).toBe('odd');
+    }
+  });
+
   it('counts a file that appears, or goes, between tries as a change', async () => {
     for (const before of [true, false]) {
       const dir = folder();
@@ -352,19 +436,128 @@ describe('rename retries (#4571)', () => {
     expect(staged.replaced).toBe(false);
     expect(readdirSync(dir)).toEqual(['page.json']);
   });
+
+  it.skipIf(!posix)(
+    'replaces nothing when a link it writes through is led to another file, before the first try or between tries',
+    async () => {
+      const dir = folder();
+      const [a, b, link] = ['a.json', 'b.json', 'current.json'].map((f) => join(dir, f));
+      writeFileSync(a, 'a');
+      writeFileSync(b, 'b');
+      const retarget = () => {
+        rmSync(link);
+        symlinkSync(b, link);
+      };
+      symlinkSync(a, link);
+      const staged = await stageWrite(link, 'new');
+      retarget();
+      await expect(staged.replace()).rejects.toBeInstanceOf(RenameConflict);
+      symlinkSync(a, join(dir, 'next.json'));
+      const rename = vi.spyOn(fsp, 'rename').mockImplementationOnce(async () => {
+        rmSync(join(dir, 'next.json'));
+        symlinkSync(b, join(dir, 'next.json'));
+        throw fail('EBUSY');
+      });
+      await expect(atomicWrite(join(dir, 'next.json'), 'new')).rejects.toBeInstanceOf(RenameConflict);
+      expect(rename).toHaveBeenCalledTimes(1);
+      expect(readFileSync(a, 'utf8')).toBe('a');
+      expect(readFileSync(b, 'utf8')).toBe('b');
+      expect(leftovers(dir)).toEqual([]);
+    }
+  );
+
+  it('asks a staged write’s own check again before each retry, replacing nothing once it says no', async () => {
+    const dir = folder();
+    const path = join(dir, 'journal.json');
+    writeFileSync(path, 'old');
+    const staged = await stageWrite(path, 'new');
+    vi.spyOn(fsp, 'rename').mockRejectedValueOnce(fail('EBUSY'));
+    const answers = [true, false];
+    const check = vi.fn(async () => answers.shift()!);
+    expect(await staged.replace(check)).toBe(false);
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(staged.replaced).toBe(false);
+    expect(readFileSync(path, 'utf8')).toBe('old');
+    expect(leftovers(dir)).toEqual([]);
+  });
 });
 
-/** Make flushing `dir` fail with `code`, as a disk does that cannot complete it; every other open is real. */
-function failFlushOf(dir: string, code: string) {
+describe('writing several files together (#4571)', () => {
+  it.skipIf(!posix)('refuses two that lead to one file, writing neither', async () => {
+    const dir = folder();
+    const [pkg, lock] = ['package.json', 'package-lock.json'].map((f) => join(dir, f));
+    writeFileSync(pkg, 'pkg');
+    symlinkSync(pkg, lock);
+    await expect(
+      stageWrites([
+        { path: lock, data: 'new lock' },
+        { path: pkg, data: 'new pkg' }
+      ])
+    ).rejects.toMatchObject({ name: 'WriteRefused', reason: 'same-file', path: pkg });
+    expect(readFileSync(pkg, 'utf8')).toBe('pkg');
+    expect(leftovers(dir)).toEqual([]);
+  });
+});
+
+describe('the project’s own folder (#4571)', () => {
+  it.skipIf(!posix)('replaces whatever is in .siteorigin as it is, never writing through a link there', async () => {
+    const project = folder();
+    const outside = folder();
+    const store = join(project, '.siteorigin');
+    mkdirSync(store);
+    writeFileSync(join(outside, 'other.json'), 'someone else’s');
+    symlinkSync(join(outside, 'other.json'), join(store, 'sync-status.json'));
+    symlinkSync(join(outside, 'other.json'), join(store, 'journal.json'));
+    writeFileSync(join(store, 'state.json'), 'old');
+    chmodSync(join(store, 'state.json'), 0o444);
+    expect(await atomicWrite(join(store, 'sync-status.json'), 'status')).toBe(true);
+    const [journal] = await stageWrites([{ path: join(store, 'journal.json'), data: 'journal' }]);
+    expect(await journal.replace()).toBe(true);
+    await syncStaged([journal]);
+    expect(await atomicWrite(join(store, 'state.json'), 'state')).toBe(true);
+    expect(readFileSync(join(outside, 'other.json'), 'utf8')).toBe('someone else’s');
+    for (const [name, text] of [
+      ['sync-status.json', 'status'],
+      ['journal.json', 'journal'],
+      ['state.json', 'state']
+    ]) {
+      expect(lstatSync(join(store, name)).isFile()).toBe(true);
+      expect(readFileSync(join(store, name), 'utf8')).toBe(text);
+    }
+    // The folder flushed for one written there is its own, never one a link there led to.
+    symlinkSync(join(outside, 'other.json'), join(store, 'thumbs.json'));
+    expect(await landingDir(join(store, 'thumbs.json'))).toBe(store);
+  });
+
+  it.skipIf(!posix)('flushes the folder a link elsewhere leads to, for what was written through it', async () => {
+    const dir = folder();
+    mkdirSync(join(dir, 'real'));
+    writeFileSync(join(dir, 'real', 'page.json'), '');
+    symlinkSync(join(dir, 'real', 'page.json'), join(dir, 'page.json'));
+    expect(await landingDir(join(dir, 'page.json'))).toBe(join(dir, 'real'));
+    expect(await landingDir(join(dir, 'real', 'page.json'))).toBe(join(dir, 'real'));
+    expect(await landingDir(join(dir, 'missing.json'))).toBe(dir);
+  });
+});
+
+/**
+ * Make flushing `dir` (or any path `dir` says yes to) fail with `code`, as a disk does that cannot complete it; every
+ * other open is real. The paths it failed are in `failed`.
+ */
+function failFlushOf(dir: string | ((path: string) => boolean), code: string) {
   const open = fsp.open.bind(fsp);
-  return vi.spyOn(fsp, 'open').mockImplementation((async (...args: Parameters<typeof fsp.open>) => {
+  const failed: string[] = [];
+  const spy = vi.spyOn(fsp, 'open').mockImplementation((async (...args: Parameters<typeof fsp.open>) => {
     const handle = await open(...args);
-    if (args[0] !== dir) return handle;
+    const path = String(args[0]);
+    if (typeof dir === 'string' ? path !== dir : !dir(path)) return handle;
+    failed.push(path);
     handle.sync = async () => {
       throw Object.assign(new Error(`${code}: i/o error, fsync`), { code });
     };
     return handle;
   }) as typeof fsp.open);
+  return Object.assign(spy, { failed });
 }
 
 describe('a folder that cannot be flushed once the file is in place (#4571)', () => {
@@ -381,6 +574,37 @@ describe('a folder that cannot be flushed once the file is in place (#4571)', ()
     expect(error).toMatchObject({ code: 'not-durable', dir, paths: [path], cause: { code: 'EIO' } });
     expect(readFileSync(path, 'utf8')).toBe('new');
     expect(readdirSync(dir)).toEqual(['page.json']);
+  });
+
+  it.skipIf(!posix)('names the link it was asked to write, and the folder of the file it leads to', async () => {
+    const dir = folder();
+    const real = join(dir, 'real');
+    mkdirSync(real);
+    writeFileSync(join(real, 'page.json'), 'old');
+    const link = join(dir, 'page.json');
+    symlinkSync(join(real, 'page.json'), link);
+    failFlushOf(real, 'EIO');
+    await expect(atomicWrite(link, 'new')).rejects.toMatchObject({ code: 'not-durable', dir: real, paths: [link] });
+    const [staged] = await stageWrites([{ path: link, data: 'newer' }]);
+    expect(await staged.replace()).toBe(true);
+    await expect(syncStaged([staged])).rejects.toMatchObject({ code: 'not-durable', dir: real, paths: [link] });
+    expect(readFileSync(join(real, 'page.json'), 'utf8')).toBe('newer');
+  });
+
+  it('flushes every folder even once one cannot be, naming only the files in those that could not', async () => {
+    const dir = folder();
+    const [a, b] = ['a', 'b'].map((f) => join(dir, f));
+    const files = [join(a, '1.json'), join(a, '2.json'), join(b, '3.json')];
+    const staged = await stageWrites(files.map((path) => ({ path, data: 'new' })));
+    for (const s of staged) expect(await s.replace()).toBe(true);
+    const flush = failFlushOf(a, 'EIO');
+    const error = await syncStaged(staged).then(
+      () => null,
+      (e: unknown) => e
+    );
+    expect(error).toMatchObject({ code: 'not-durable', dir: a });
+    expect((error as WriteNotDurable).paths.sort()).toEqual(files.slice(0, 2).sort());
+    expect(flush.mock.calls.map(([p]) => p)).toContain(b);
   });
 
   it('says so for staged writes, naming each file replaced in that folder', async () => {
@@ -403,9 +627,10 @@ describe('a folder that cannot be flushed once the file is in place (#4571)', ()
   it('still takes a folder the system cannot flush at all for flushed, as before', async () => {
     const dir = folder();
     const path = join(dir, 'page.json');
-    failFlushOf(dir, 'EINVAL');
+    const flush = failFlushOf(dir, 'EINVAL');
     expect(await atomicWrite(path, 'new')).toBe(true);
     expect(readFileSync(path, 'utf8')).toBe('new');
+    expect(flush.failed).toContain(dir);
   });
 
   it('is an ordinary failure, not a not-durable one, when nothing was replaced yet', async () => {
@@ -419,12 +644,26 @@ describe('a folder that cannot be flushed once the file is in place (#4571)', ()
     );
     expect(error).toMatchObject({ code: 'EIO' });
     expect(error).not.toBeInstanceOf(WriteNotDurable);
+    // Nor when it is the new file itself that cannot be flushed: the old one is still in place.
+    vi.restoreAllMocks();
+    const page = join(dir, 'page.json');
+    writeFileSync(page, 'old');
+    failFlushOf((p) => p.endsWith('.tmp'), 'EIO');
+    const second = await atomicWrite(page, 'new').then(
+      () => null,
+      (e: unknown) => e
+    );
+    expect(second).toMatchObject({ code: 'EIO' });
+    expect(second).not.toBeInstanceOf(WriteNotDurable);
+    expect(readFileSync(page, 'utf8')).toBe('old');
+    expect(leftovers(dir)).toEqual([]);
   });
 
   it('never flushes the folder of a write that was not asked to be durable', async () => {
     const dir = folder();
     const path = join(dir, 'variant.svelte');
-    failFlushOf(dir, 'EIO');
+    // Neither the folder nor the new file itself.
+    failFlushOf(() => true, 'EIO');
     expect(await atomicWrite(path, 'new', { durable: false })).toBe(true);
     expect(readFileSync(path, 'utf8')).toBe('new');
   });
@@ -447,6 +686,7 @@ describe('replacing whatever is at the path, for a copy of the app’s own (#457
     expect(readFileSync(join(dir, 'linked.jpg'), 'utf8')).toBe('cleaned');
     expect(statSync(join(dir, 'hard.jpg')).nlink).toBe(1);
     expect(statSync(join(dir, 'locked.json')).mode & 0o777).toBe(0o444);
+    expect(readFileSync(join(dir, 'locked.json'), 'utf8')).toBe('new');
     expect(leftovers(dir)).toEqual([]);
     chmodSync(join(dir, 'locked.json'), 0o644);
   });
@@ -467,5 +707,22 @@ describe('a chosen place to save that is a link (#4571)', () => {
     expect(isInside(project, join(outside, 'nowhere.csv'))).toBe(false);
     expect(isInside(project, join(project, 'new.csv'))).toBe(true);
     expect(isInside(project, join(outside, 'new.csv'))).toBe(false);
+    // A link in the project that leads out of it is still in it: a ZIP or review sheet saved there replaces the link.
+    symlinkSync(join(outside, 'elsewhere.csv'), join(project, 'out.csv'));
+    expect(isInside(project, join(project, 'out.csv'))).toBe(true);
+  });
+
+  it.skipIf(!posix)('follows a link as the system does, even through `..` after a linked folder', async () => {
+    const project = folder();
+    const outside = folder();
+    mkdirSync(join(project, 'sub'));
+    for (const d of [project, outside]) writeFileSync(join(d, 'data.csv'), 'old');
+    symlinkSync(join(project, 'sub'), join(outside, 'portal'));
+    symlinkSync('portal/../data.csv', join(outside, 'export.csv'));
+    expect(isInside(project, join(outside, 'export.csv'))).toBe(true);
+    // Where a write through it lands, as the check said.
+    await atomicWrite(join(outside, 'export.csv'), 'new');
+    expect(readFileSync(join(project, 'data.csv'), 'utf8')).toBe('new');
+    expect(readFileSync(join(outside, 'data.csv'), 'utf8')).toBe('old');
   });
 });

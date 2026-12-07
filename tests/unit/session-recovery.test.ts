@@ -1,6 +1,7 @@
 import { SCHEMA_VERSION } from '@shared/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -790,6 +791,27 @@ describe('comparing conflict versions and saved copies (#82)', () => {
     expect(s.conflicts).toEqual([expect.objectContaining({ path: HOME, kind: 'generated' })]);
     return { dir, s };
   }
+
+  it.skipIf(process.platform === 'win32')(
+    'keeps a generated file it may not replace (read-only) as a conflict that says why, and saves the change (#4571)',
+    async () => {
+      const { dir, s } = await make();
+      const before = readFileSync(join(dir, HOME), 'utf8');
+      chmodSync(join(dir, HOME), 0o444);
+      try {
+        const r = await s.apply({ operations: [{ type: 'site.update', name: 'Renamed by hand' }] }, { label: 'Rename site' });
+        expect(r.ok).toBe(true);
+        expect(s.state.site.name).toBe('Renamed by hand');
+        expect(s.saveFailure).toBeNull();
+        expect(readFileSync(join(dir, HOME), 'utf8')).toBe(before);
+        expect(s.conflicts).toEqual([
+          expect.objectContaining({ path: HOME, kind: 'generated', reason: expect.stringMatching(/“\+page\.svelte” is read-only/) })
+        ]);
+      } finally {
+        chmodSync(join(dir, HOME), 0o644);
+      }
+    }
+  );
 
   it('shows both versions of a generated file, keeps the hand-edited one under Saved copies when the generated one is used, and still lists it after reopening', async () => {
     const { dir, s } = await generatedConflict();

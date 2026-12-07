@@ -174,10 +174,20 @@ function contain(root: string, rel: string, leaf?: { st: Looked }, pass?: Folder
     probe = dirname(probe);
   }
   perf.count('fs.syncCalls', 2);
-  const realRoot = realpathSync(root);
-  const realProbe = realpathSync(probe);
+  const realRoot = realPath(root);
+  const realProbe = realPath(probe);
   if (realProbe !== realRoot && !realProbe.startsWith(realRoot + sep)) throw new Error(`Path escapes the project through a link: ${rel}`);
   return abs;
+}
+
+/**
+ * Where `path` really is, as the system finds it when a file there is opened. Node's own resolver joins a link's target
+ * to the path before the system would follow a link inside it, so `a/../b` through a linked `a` can name another
+ * folder than the one a write reaches; the system's own resolver (realpath) is used instead. Windows joins a link's
+ * target that way itself, and its resolver can fail on some drives, so there Node's is used, as ever.
+ */
+export function realPath(path: string): string {
+  return process.platform === 'win32' ? realpathSync(path) : realpathSync.native(path);
 }
 
 /**
@@ -283,14 +293,16 @@ export class RenameConflict extends Error {
 }
 
 /** Why a write left what is at its path as it was (WriteRefused). */
-export type WriteRefusal = 'dangling-link' | 'not-a-file' | 'hard-link' | 'read-only' | 'owner';
+export type WriteRefusal = 'dangling-link' | 'not-a-file' | 'hard-link' | 'read-only' | 'owner' | 'mode' | 'same-file';
 
 const REFUSALS: Record<WriteRefusal, (name: string) => string> = {
   'dangling-link': (name) => `“${name}” is a link to a file that is not there, so nothing was written.`,
   'not-a-file': (name) => `“${name}” is not a file, so it was left as it is.`,
   'hard-link': (name) => `“${name}” is one file with more than one name (a hard link), so it was left as it is.`,
   'read-only': (name) => `“${name}” is read-only, so it was left as it is.`,
-  owner: (name) => `“${name}” belongs to another user or group, which its replacement could not be given, so it was left as it is.`
+  owner: (name) => `“${name}” belongs to another user or group, which its replacement could not be given, so it was left as it is.`,
+  mode: (name) => `“${name}” has permissions its replacement could not be given, so it was left as it is.`,
+  'same-file': (name) => `“${name}” leads to the same file as another file written with it, so none of them was written.`
 };
 
 /**
@@ -313,7 +325,8 @@ export class WriteRefused extends Error {
 /**
  * A write that is in place but may not survive a power loss: the folder it went into could not be flushed to disk
  * after the rename. Readers see the new file already; nothing of the old one is left to put back. `dir` is the folder
- * that could not be flushed, `paths` the files written there, as the writer named them, and `cause` the system's error.
+ * that could not be flushed (the first, when several could not), `paths` the files written into any folder that could
+ * not be, as the writer named them, and `cause` the system's error.
  */
 export class WriteNotDurable extends Error {
   readonly code = 'not-durable';
@@ -325,7 +338,7 @@ export class WriteNotDurable extends Error {
     super(
       paths.length === 1
         ? `“${basename(paths[0])}” is in place, but the disk could not confirm it is stored, so a power loss could still undo it.`
-        : `${paths.length} files in “${basename(dir)}” are in place, but the disk could not confirm they are stored, so a power loss could still undo them.`,
+        : `${paths.length} files are in place, but the disk could not confirm they are stored, so a power loss could still undo them.`,
       { cause }
     );
     this.name = 'WriteNotDurable';
@@ -393,14 +406,23 @@ export async function renameReplacing(from: string, to: string, opts: RenameRepl
 }
 
 /**
- * What a write will replace (targetOf): the file at its path, followed through a link there, as it was when looked at.
- * `real` is where the new file goes (the path itself, or the file a link there leads to); `st` is null when nothing is
- * there yet.
+ * What a write will replace (targetOf), as it was when looked at. `real` is where the new file goes: the path itself,
+ * or the file a link there leads to. `st` is what is at `real`, null when nothing is there yet.
  */
 interface WriteTarget {
   readonly real: string;
   readonly st: BigIntStats | null;
 }
+
+/** The folder in every project that is the app's own (LOCAL_DIR in session-shared.ts). */
+const APP_FOLDER = '.siteorigin';
+
+/**
+ * Whether `path` is in a project's own folder, whose files are the app's records and caches: written as `replaceEntry`
+ * asks (see atomicWrite), whatever is there replaced as it is. They are read only when they are files of their own,
+ * never through a link, and a link one came with could otherwise lead the app's writes anywhere.
+ */
+const inAppFolder = (path: string) => path.split(sep).some((part) => part.toLowerCase() === APP_FOLDER);
 
 /**
  * Look at what a write to `path` would replace, refusing (WriteRefused) anything it must leave as it is: a link that
@@ -431,16 +453,28 @@ async function targetOf(path: string): Promise<WriteTarget> {
   return { real, st };
 }
 
+/** Whether a link at `path` still leads to the file `target` found it leading to (true for no link). */
+async function leadsTo(path: string, target: WriteTarget): Promise<boolean> {
+  if (target.real === path) return true;
+  return (await fs.realpath(path).catch((e: unknown) => (isMissing(e) ? null : Promise.reject(e)))) === target.real;
+}
+
 /**
  * Whether `path` still leads where it did when `target` was looked at, to that file just as it was then (stampOf), or
  * still to nothing: asked before each retry of the rename, so a retry never replaces what another program saved.
  */
 async function stillTarget(path: string, target: WriteTarget): Promise<boolean> {
-  if (target.real !== path) {
-    const real = await fs.realpath(path).catch((e: unknown) => (isMissing(e) ? null : Promise.reject(e)));
-    if (real !== target.real) return false;
-  }
-  return (await stampAt(target.real)) === (target.st && stampOf(target.st));
+  return (await leadsTo(path, target)) && (await stampAt(target.real)) === (target.st && stampOf(target.st));
+}
+
+/**
+ * Rename the temporary file `tmp` onto `target`, first making sure a link at `path` still leads to the file the write
+ * was made for (one led elsewhere since is RenameConflict: the write was made for another file); each retry is
+ * stillTarget's to allow, and `again`'s when given.
+ */
+async function renameOnto(tmp: string, path: string, target: WriteTarget, again?: () => Promise<boolean>): Promise<void> {
+  if (!(await leadsTo(path, target))) throw new RenameConflict(path);
+  await renameReplacing(tmp, target.real, { ...(again ? { again } : {}), unchanged: () => stillTarget(path, target) });
 }
 
 /**
@@ -463,6 +497,9 @@ async function writeTemp(
     // Given away before its mode is set: a change of owner can clear the set-user and set-group bits.
     if (st && process.platform !== 'win32') await keepOwner(handle, st, path);
     if (mode !== undefined) await handle.chmod(mode);
+    // Linux takes the set-group bit away, saying nothing, from a file whose group its owner is not in.
+    if (mode !== undefined && mode & 0o6000 && process.platform !== 'win32' && Number((await handle.stat()).mode & 0o7777) !== mode)
+      throw new WriteRefused(path, 'mode');
     if (opts.durable) {
       await handle.sync();
       perf.count('fs.fsyncs');
@@ -496,7 +533,8 @@ async function keepOwner(handle: FileHandle, st: BigIntStats, path: string) {
  * the one it replaces. Anything else is refused with WriteRefused, nothing written: a link that leads nowhere,
  * anything but a file, a file with more than one name, a read-only file, or one whose owner and group cannot be kept.
  * `replaceEntry` is for a copy of the app's own making (an export's staging folder): whatever is at the path is
- * replaced as it is, by a new file with only the `mode` given, as a rename alone would.
+ * replaced as it is, by a new file with only the `mode` given, as a rename alone would. Every write into a project's
+ * own folder (`.siteorigin`) is written so too.
  *
  * Durable by default: the data is flushed before the rename and the folder after it, so when this returns the new
  * file survives a power loss, and a later write that depends on it cannot reach the disk first. A folder that cannot
@@ -523,7 +561,7 @@ export async function atomicWrite(
   } = {}
 ): Promise<boolean> {
   const durable = opts.durable !== false;
-  const target = opts.replaceEntry ? null : await targetOf(path);
+  const target = opts.replaceEntry || inAppFolder(path) ? null : await targetOf(path);
   const dest = target?.real ?? path;
   const dir = dirname(dest);
   await ensureDir(dir, { durable });
@@ -534,10 +572,8 @@ export async function atomicWrite(
       await fs.rm(tmp, { force: true });
       return false;
     }
-    await renameReplacing(tmp, dest, {
-      ...(opts.retryCheck ? { again: opts.retryCheck } : {}),
-      ...(target ? { unchanged: () => stillTarget(path, target) } : {})
-    });
+    if (target) await renameOnto(tmp, path, target, opts.retryCheck);
+    else await renameReplacing(tmp, dest, opts.retryCheck ? { again: opts.retryCheck } : {});
   } catch (e) {
     await fs.rm(tmp, { force: true }).catch(() => undefined);
     if (e instanceof RenameWithdrawn) return false;
@@ -563,7 +599,12 @@ export interface StagedWrite {
   readonly path: string;
   /** The folder the file goes into: the path's own, or that of the file a link at the path leads to (see atomicWrite). */
   readonly dir: string;
-  /** Rename into place once `beforeReplace` agrees (see atomicWrite); says whether it was replaced. */
+  /** Where the file goes: the path, or the file a link at the path leads to. */
+  readonly real: string;
+  /**
+   * Rename into place once `beforeReplace` agrees (see atomicWrite), asking it again before each retry of a rename
+   * refused for a moment; says whether it was replaced.
+   */
   replace(beforeReplace?: () => Promise<boolean>): Promise<boolean>;
   /** Remove the temporary file of a write that will not be replaced. */
   discard(): Promise<void>;
@@ -576,12 +617,13 @@ export interface StagedWrite {
  * beside the file it replaces and flushed. Several staged at once flush together.
  */
 export async function stageWrite(path: string, data: string | Buffer, opts: { mode?: number } = {}): Promise<StagedWrite> {
-  const target = await targetOf(path);
-  const dir = dirname(target.real);
+  const target = inAppFolder(path) ? null : await targetOf(path);
+  const real = target?.real ?? path;
+  const dir = dirname(real);
   await ensureDir(dir);
   const tmp = join(dir, `.${randomBytes(6).toString('hex')}.tmp`);
   try {
-    await writeTemp(tmp, data, target.st, path, { mode: opts.mode, durable: true });
+    await writeTemp(tmp, data, target?.st ?? null, path, { mode: opts.mode, durable: true });
   } catch (e) {
     await fs.rm(tmp, { force: true }).catch(() => undefined);
     throw e;
@@ -590,6 +632,7 @@ export async function stageWrite(path: string, data: string | Buffer, opts: { mo
   return {
     path,
     dir,
+    real,
     get replaced() {
       return state === 'replaced';
     },
@@ -601,10 +644,13 @@ export async function stageWrite(path: string, data: string | Buffer, opts: { mo
           await fs.rm(tmp, { force: true });
           return false;
         }
-        await renameReplacing(tmp, target.real, { unchanged: () => stillTarget(path, target) });
+        // Asked again before each retry too: what allowed it may no longer hold once a held file is let go.
+        if (target) await renameOnto(tmp, path, target, beforeReplace);
+        else await renameReplacing(tmp, path, beforeReplace ? { again: beforeReplace } : {});
       } catch (e) {
         state = 'gone';
         await fs.rm(tmp, { force: true }).catch(() => undefined);
+        if (e instanceof RenameWithdrawn) return false;
         throw e;
       }
       state = 'replaced';
@@ -649,6 +695,12 @@ export async function stageWrites(files: ReadonlyArray<{ path: string; data: str
     await eachAtOnce(files, async (f, i) => {
       staged[i] = await stageWrite(f.path, f.data);
     });
+    // Two that lead to one file (a link to another of them) would leave it holding whichever went last.
+    const reals = new Set<string>();
+    for (const s of staged) {
+      if (reals.has(s.real)) throw new WriteRefused(s.path, 'same-file');
+      reals.add(s.real);
+    }
   } catch (e) {
     await Promise.all(staged.map((s) => s?.discard()));
     throw e;
@@ -680,16 +732,27 @@ export async function stageEach(
  */
 export async function syncStaged(staged: Iterable<StagedWrite>): Promise<void> {
   const done = [...staged].filter((s) => s.replaced);
-  await eachAtOnce([...new Set(done.map((s) => s.dir))], (dir) =>
-    syncDir(dir).catch((cause: unknown) => {
-      throw new WriteNotDurable(
-        dir,
-        done.filter((s) => s.dir === dir).map((s) => s.path),
-        cause
-      );
-    })
-  );
-  for (let i = 0; i < done.length; i++) perf.count('fs.durableWrites');
+  // Every folder is flushed, even once one cannot be: the files in the others are in place all the same.
+  const failed: Array<{ dir: string; cause: unknown }> = [];
+  await eachAtOnce([...new Set(done.map((s) => s.dir))], (dir) => syncDir(dir).catch((cause: unknown) => void failed.push({ dir, cause })));
+  const lost = done.filter((s) => failed.some((f) => f.dir === s.dir));
+  for (let i = lost.length; i < done.length; i++) perf.count('fs.durableWrites');
+  if (failed.length)
+    throw new WriteNotDurable(
+      failed[0].dir,
+      lost.map((s) => s.path),
+      failed[0].cause
+    );
+}
+
+/**
+ * The folder a write to `abs` (atomicWrite) puts its new file in: the path's own, or, for a link it writes through,
+ * that of the file the link leads to. For flushing what an earlier write may have left unflushed.
+ */
+export async function landingDir(abs: string): Promise<string> {
+  const st = await fs.lstat(abs).catch(() => null);
+  if (!st?.isSymbolicLink() || inAppFolder(abs)) return dirname(abs);
+  return dirname(await fs.realpath(abs).catch(() => abs));
 }
 
 /** Remove a file and flush its folder, so the removal is on disk before anything that depends on it. */

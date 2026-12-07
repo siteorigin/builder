@@ -35,6 +35,7 @@ import {
   ensureParents,
   FolderPass,
   inBatches,
+  landingDir,
   type Looked,
   readBytesIfExists,
   readIfExists,
@@ -50,7 +51,8 @@ import {
   syncDir,
   syncStaged,
   toJson,
-  WRITES_AT_ONCE
+  WRITES_AT_ONCE,
+  WriteRefused
 } from './fsutil';
 import { designAt, textOfBytes } from './edited-design';
 import { keepPageCopies, wipedPages } from './page-recovery';
@@ -1226,7 +1228,10 @@ export async function publishGeneratedNow(
   const codeOf = (e: unknown) => (e as NodeJS.ErrnoException | null)?.code ?? '';
   // A folder on the way that is a file is someone else's, and one that went is made again (below); anything else that
   // kept a file from being staged stops the publication before any of them takes its path.
-  const unstaged = staged.find((w) => !isStaged(w) && !['ENOTDIR', 'EEXIST', 'ENOENT'].includes(codeOf(w.error)));
+  // A file that cannot be replaced as it is (WriteRefused: read-only, say) is someone else's too: kept, as a conflict.
+  const unstaged = staged.find(
+    (w) => !isStaged(w) && !(w.error instanceof WriteRefused) && !['ENOTDIR', 'EEXIST', 'ENOENT'].includes(codeOf(w.error))
+  );
   if (unstaged) {
     await discardStaged();
     throw (unstaged as { error: unknown }).error;
@@ -1253,6 +1258,8 @@ export async function publishGeneratedNow(
       let theirs = false;
       /** Saved by someone else since the check above: not a path the next publication would find blocked again. */
       let raced = false;
+      /** Why the file there could not be replaced as it is (WriteRefused), when that kept it. */
+      let refused: string | null = null;
       // Checked again once the new file is ready, just before it takes the path: a file that changed since it was
       // looked at (saved by an editor meanwhile, say) is decided again on what is there now.
       const replace = async () => {
@@ -1281,10 +1288,12 @@ export async function publishGeneratedNow(
         const write = staged[i];
         written = await (isStaged(write) ? write.replace(replace).catch(again) : again(write.error));
       } catch (e) {
-        // A folder on the way that is now a file, or a file saved outside the app while its rename waited to be tried
-        // again: what is in the way is someone else's, never a reason to stop.
-        if (initial || !(e instanceof RenameConflict || ['ENOTDIR', 'EEXIST'].includes(codeOf(e)))) throw e;
+        // A folder on the way that is now a file, a file that cannot be replaced as it is, or one saved outside the app
+        // while its rename waited to be tried again: what is in the way is someone else's, never a reason to stop.
+        if (initial || !(e instanceof RenameConflict || e instanceof WriteRefused || ['ENOTDIR', 'EEXIST'].includes(codeOf(e)))) throw e;
         theirs = true;
+        if (e instanceof RenameConflict) raced = true;
+        if (e instanceof WriteRefused) refused = e.message;
       }
       if (written) {
         changedFiles.push(path);
@@ -1296,7 +1305,9 @@ export async function publishGeneratedNow(
         } else delete nextFiles[path];
         session.conflicts.push({
           path,
-          reason: 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.',
+          reason: refused
+            ? `Generated file could not be replaced: ${refused} Once it can be, restore it to resume generation.`
+            : 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.',
           kind: 'generated'
         });
         // Too late for this publication to keep pages from being served as plain HTML for it (above): owed to the next.
@@ -1389,13 +1400,18 @@ export async function publishGeneratedNow(
   }
   // A publication that stopped part way may have renamed files into folders it never flushed; found already right
   // here, they were not written again. Their folders are flushed before the manifest stops claiming what they replaced.
-  const interrupted = Object.keys(inflight).flatMap((path) => {
-    try {
-      return [dirname(safeJoin(session.dir, path))];
-    } catch {
-      return [];
-    }
-  });
+  // A link written through put its file in the folder of the file it leads to (landingDir).
+  const interrupted = (
+    await Promise.all(
+      Object.keys(inflight).map(async (path) => {
+        try {
+          return [await landingDir(safeJoin(session.dir, path))];
+        } catch {
+          return [];
+        }
+      })
+    )
+  ).flat();
   // A folder that is gone holds nothing to flush; any other failure stops the publication, so the claims stay.
   if (interrupted.length)
     await inBatches([...new Set(interrupted)], (dir) =>

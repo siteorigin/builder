@@ -29,6 +29,7 @@ import {
   atomicWrite,
   FolderPass,
   inBatches,
+  landingDir,
   type Looked,
   readIfExists,
   removeDurable,
@@ -1705,7 +1706,11 @@ export async function recoverInterruptedRun(session: ConflictsHost, strict = fal
  */
 export async function syncFoldersOf(session: ConflictsHost, paths: string[]) {
   const dirs = new Set<string>();
-  for (const p of paths)
-    for (let d = dirname(safeJoin(session.dir, p)); d.startsWith(session.dir) && !dirs.has(d); d = dirname(d)) dirs.add(d);
+  for (const p of paths) {
+    const abs = safeJoin(session.dir, p);
+    for (let d = dirname(abs); d.startsWith(session.dir) && !dirs.has(d); d = dirname(d)) dirs.add(d);
+    // A link written through put its file in the folder of the file it leads to: that folder took the rename.
+    dirs.add(await landingDir(abs));
+  }
   for (const dir of dirs) if (existsSync(dir)) await syncDir(dir);
 }

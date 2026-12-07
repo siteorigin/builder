@@ -263,8 +263,9 @@ const readNpmrc = (dir: string): Promise<string | null> => readStrict(join(dir, 
  * the pair never disagree and an edit made meanwhile outside the app is never written over. Says whether they landed.
  */
 async function writePackageFiles(dir: string, files: PackageFiles, before: ConfigFiles, ready: () => Promise<boolean>): Promise<boolean> {
-  const lockPath = join(dir, 'package-lock.json');
-  const pkgPath = join(dir, 'package.json');
+  // Through safeJoin: a package file that is a link out of the project is refused, never written through (atomicWrite).
+  const lockPath = safeJoin(dir, 'package-lock.json');
+  const pkgPath = safeJoin(dir, 'package.json');
   const [lock, pkg] = await stageWrites([
     { path: lockPath, data: files['package-lock.json'] },
     { path: pkgPath, data: files['package.json'] }
@@ -1226,7 +1227,8 @@ export class ProjectLifecycle {
               () => false
             );
       const kept = dropped.manifest;
-      if (!closed && kept) await session!.whileOwner(() => atomicWrite(manifestPath, kept)).catch(() => false);
+      // Put back in its own place, where it was removed from: never written through a link that came there since.
+      if (!closed && kept) await session!.whileOwner(() => atomicWrite(manifestPath, kept, { replaceEntry: true })).catch(() => false);
       if (!ours || !closed) {
         if (wrote.size) note(`The new project’s files were left in ${dir}.`);
         wrote.clear();
