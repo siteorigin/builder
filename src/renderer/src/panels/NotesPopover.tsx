@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Circle,
   CircleCheck,
+  Copy,
   Ellipsis,
   File,
   ListChecks,
@@ -38,6 +39,8 @@ import { registerUnsent } from '../lib/pending';
 import { jumpToCollectionNote } from './collection-preview';
 import {
   addNote,
+  clearResolvedNotes,
+  copyNotesAsText,
   deleteNote,
   editNote,
   jumpToNote,
@@ -340,6 +343,7 @@ function NotesPopover({
   const canAdd = useStore((s) => noteRights(s).add);
   const canManage = useStore((s) => noteRights(s).manage);
   const hosting = useStore((s) => shownLive(s).phase !== 'idle');
+  const listMenu = useMenu();
   const asking = useDialogOpen();
   const wasAsking = useRef(asking);
   const hadFocus = useRef(false);
@@ -602,6 +606,38 @@ function NotesPopover({
               ? 'Guests in this session see notes'
               : 'Only you see notes until you share the project'}
         </span>
+        {list.length > 0 && (
+          <Tooltip label="List options">
+            <button
+              type="button"
+              className="icon-btn sm notes-foot-menu"
+              aria-label="Notes list options"
+              {...listMenu.triggerProps('list')}
+              onClick={(e) =>
+                listMenu.openAt(
+                  e.currentTarget,
+                  [
+                    { label: 'Copy notes as text', icon: <Copy />, onSelect: () => void copyNotesAsText() },
+                    ...(canManage
+                      ? [
+                          {
+                            label: 'Clear resolved',
+                            icon: <Trash2 />,
+                            disabled: !done.length,
+                            onSelect: () => void clearResolvedNotes()
+                          } as MenuItem
+                        ]
+                      : [])
+                  ],
+                  'Notes list options',
+                  { portalOwner: id, above: true }
+                )
+              }
+            >
+              <Ellipsis />
+            </button>
+          </Tooltip>
+        )}
       </div>
     </div>
   );
@@ -721,7 +757,10 @@ function NotesPopover({
         )}
       </div>
       {remote || view === 'notes' ? (
-        notesView
+        <>
+          {notesView}
+          {listMenu.node}
+        </>
       ) : (
         <ProjectTasks
           panelId={panel}

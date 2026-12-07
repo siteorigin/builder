@@ -1,16 +1,16 @@
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import type { LiveNote, LiveNoteResult, NoteDraft } from '@shared/live/notes';
 import { VIEWPORT_PRESET_NAMES, presetForWidth } from '@shared/styles';
-import { api, getState, setState, setViewport, showLayer, toast, type State } from '../store';
+import { api, confirmDialog, getState, setState, setViewport, showLayer, toast, type State } from '../store';
 import { VIEWPORT_LIMITS } from './layout';
 import { selectPage, setMode } from './actions';
-import { hostPresenceOf } from './live-host';
+import { copyText, hostPresenceOf } from './live-host';
 import { postAt, postShown } from './posts';
 import { activeWorkspace } from './workspace';
 import { admittedRemote, isRemoteShell } from './remote-session';
 import { sharedSelection } from './live-session';
 import { previewAddress } from './preview-place';
-import { noteTargetShown as targetShown, placeAtPath } from '@shared/noteHandoff';
+import { noteTargetShown as targetShown, notePlaceLabel as placeLabel, placeAtPath } from '@shared/noteHandoff';
 export { notePlaceLabel } from '@shared/noteHandoff';
 import { dayAndTime } from './when';
 
@@ -168,6 +168,50 @@ export async function deleteNote(id: string): Promise<boolean> {
   const opening = getState().snapshot?.workspaceKey;
   if (!opening) return false;
   return took(await api.notes.delete(opening, id).catch(failed), opening);
+}
+
+/** The notes as a plain-text checklist, open first and then resolved, each with the place it is pinned to. */
+export function notesAsText(state: ProjectState, notes: readonly LiveNote[]): string {
+  const line = (n: LiveNote) => `- [${n.resolved ? 'x' : ' '}] ${n.text} (${placeLabel(state, n)})`;
+  return [...notes.filter((n) => !n.resolved), ...notes.filter((n) => n.resolved)].map(line).join('\n');
+}
+
+/** Copy the shown project's notes as text, and say whether it worked. */
+export async function copyNotesAsText(): Promise<boolean> {
+  const s = getState();
+  const state = s.snapshot?.state;
+  const list = s.notes && s.notes.opening === s.snapshot?.workspaceKey ? s.notes.notes : [];
+  if (!state || !list.length) return false;
+  const ok = await copyText(notesAsText(state, list));
+  toast(ok ? 'Copied the notes.' : 'Couldn’t copy the notes.', ok ? 'info' : 'error');
+  return ok;
+}
+
+/**
+ * Delete every resolved note after one confirmation (notes are outside History, so there is no undo). Deleted one at a
+ * time, stopping at the first refusal, which is toasted. True when they are all gone.
+ */
+export async function clearResolvedNotes(): Promise<boolean> {
+  const opening = getState().snapshot?.workspaceKey;
+  const count = (getState().notes?.notes ?? []).filter((n) => n.resolved).length;
+  if (!opening || !count) return false;
+  const ok = await confirmDialog({
+    title: count === 1 ? 'Clear 1 resolved note?' : `Clear ${count} resolved notes?`,
+    body: 'Resolved notes are deleted for everyone in the session.',
+    details: [
+      { kind: 'risk', text: 'Notes are not part of History, so this can’t be undone.' },
+      { kind: 'keep', text: 'Open notes stay as they are.' }
+    ],
+    confirmLabel: 'Clear resolved',
+    cancelLabel: 'Keep them',
+    tone: 'caution'
+  });
+  if (ok !== true || getState().snapshot?.workspaceKey !== opening) return false;
+  // Read again after the question: notes resolved, reopened or deleted meanwhile are as they are now.
+  for (const n of (getState().notes?.notes ?? []).filter((x) => x.resolved)) {
+    if (!(await deleteNote(n.id))) return false;
+  }
+  return true;
 }
 
 /**
