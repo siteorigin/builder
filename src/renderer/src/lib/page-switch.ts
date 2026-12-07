@@ -88,17 +88,12 @@ export function matchesNear(query: string, text: string): boolean {
       (t) =>
         withinOneEdit(w, t) ||
         // The start of a longer word, as it is typed ("seting" for settings); only for a word long enough that a start is not another word's ("hide" is not the "side" of sidebar).
-        (w.length >= NEAR_PREFIX_MIN_LENGTH && (withinOneEdit(w, t.slice(0, w.length)) || withinOneEdit(w, t.slice(0, w.length + 1))))
+        (w.length >= NEAR_PREFIX_MIN_LENGTH &&
+          (withinOneEdit(w, t.slice(0, w.length - 1)) ||
+            withinOneEdit(w, t.slice(0, w.length)) ||
+            withinOneEdit(w, t.slice(0, w.length + 1))))
     );
-  // A word with punctuation in it ("/contcat/", "robtos.txt") is found part by part, as the text is split.
-  return words.every(
-    (w) =>
-      hay.includes(w) ||
-      w
-        .split(/[^\p{L}\p{N}]+/u)
-        .filter(Boolean)
-        .every((part) => hay.includes(part) || nearToken(part))
-  );
+  return words.every((w) => hay.includes(w) || nearToken(w));
 }
 
 /** The text a command is searched by: its label, then its detail (a page's address) when it has one. */

@@ -1367,12 +1367,12 @@ export function CommandMenu() {
   // A page answers by its title, its whole label, or the last part of its address ("faq" is the page at /faq/). A
   // command that cannot run now never outranks one that can.
   // Below every exact answer, the disabled ones included, and above only the AI hand-offs.
-  const NEAR_RANK = 4.5;
+  const NEAR_RANK = 4.5; // 4.75 where it cannot run now
   let nearIds = new Set<string>();
   const rankOf = (c: Cmd) => {
     if (c.rank !== undefined) return c.rank;
     // A near miss ("stlyes") answers after everything that matched as typed, whatever else ranks it.
-    if (nearIds.has(c.id)) return NEAR_RANK;
+    if (nearIds.has(c.id)) return NEAR_RANK + (unavailable(c) && !c.locked ? 0.25 : 0);
     // With AI features off, a search for AI finds the way to turn them back on first (#3385).
     if (c.id === 'settings-ai' && !aiOn && /(^| )ai( |$)/.test(folds)) return 0;
     // A command Content mode locks still answers a search that names it, so the reason shows where the author looks;

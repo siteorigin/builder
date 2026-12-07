@@ -108,10 +108,12 @@ describe('page switchers', () => {
     expect(matchesNear('fqa', 'FAQ')).toBe(false);
     expect(matchesNear('hx', 'hr')).toBe(false);
     expect(matchesNear('', 'Undo')).toBe(true);
-    // The start of a longer word counts only for a word of six letters or more, and punctuation does not block a swap.
+    // The start of a longer word counts only for a word of six letters or more, and a typed address is never read as words.
     expect(matchesNear('hide sidebar', 'Show the sidebar')).toBe(false);
-    expect(matchesNear('/contcat/', 'Contact /contact/')).toBe(true);
-    expect(matchesNear('robtos.txt', 'robots.txt')).toBe(true);
+    expect(matchesNear('publosh', 'Publish')).toBe(true);
+    expect(matchesNear('setttin', 'App settings')).toBe(true);
+    expect(matchesNear('/publish/changes/', 'Publish changes')).toBe(false);
+    expect(matchesNear('!!!', 'Publish changes')).toBe(false);
   });
 
   it('puts an exact address first so a result cap cannot drop it', () => {
