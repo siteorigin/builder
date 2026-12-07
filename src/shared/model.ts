@@ -22,7 +22,7 @@ import type { InspectionDesc, InspectionRef } from '@shared/inspection';
 import { placementItems, repeatedPartList } from '@shared/item-styles';
 import { isShellPart, pagesShowing, partsShown, showsPart } from '@shared/page-shell';
 import { isDraftPage } from '@engine/published-state';
-import { hasArchivePages, hasDetailPages } from '@shared/collections';
+import { hasArchivePages, hasDetailPages, isDraftEntry } from '@shared/collections';
 import { collectionLanguage, siteLanguage } from '@shared/languages';
 import { shellLanguages, shellMarkFor, shellMarkOf } from '@shared/shell-languages';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
@@ -1078,7 +1078,11 @@ export function shellCollections(
   for (const [id, c] of Object.entries(state.collections)) {
     if (!hasDetailPages(c.settings)) continue;
     if (mark !== undefined && shellMarkFor(marks, collectionLanguage(state, c.settings), siteLanguage(state.site)) !== mark) continue;
-    out.push({ id, name: c.settings.name || 'Collection', index: hasArchivePages(c.settings), entries: Object.keys(c.entries).length });
+    // A draft entry has no page on the website, so it isn't counted; a collection with no index and no entry has no page.
+    const entries = Object.values(c.entries).filter((e) => !isDraftEntry(e)).length;
+    const index = hasArchivePages(c.settings);
+    if (!index && entries === 0) continue;
+    out.push({ id, name: c.settings.name || 'Collection', index, entries });
   }
   return out;
 }
@@ -1086,7 +1090,7 @@ export function shellCollections(
 /** What a collection's pages are called in the note: "the Events index and its 4 entries". */
 export function collectionReachText(c: { name: string; index: boolean; entries: number }): string {
   const entries = c.entries === 1 ? '1 entry' : `${c.entries} entries`;
-  if (!c.index) return `the ${c.name} ${entries}`;
+  if (!c.index) return `the ${c.entries === 1 ? '1' : c.entries} ${c.name} ${c.entries === 1 ? 'entry' : 'entries'}`;
   return c.entries === 0 ? `the ${c.name} index` : `the ${c.name} index and its ${entries}`;
 }
 

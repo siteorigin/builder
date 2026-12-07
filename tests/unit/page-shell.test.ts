@@ -341,12 +341,17 @@ describe('choosing the shared header and footer per page', () => {
     const events = shellCollections(withEvents, 'footer');
     expect(events.map((c) => [c.id, c.index, c.entries])).toEqual([['events', true, 4]]);
     expect(collectionReachText(events[0])).toBe('the Events index and its 4 entries');
-    expect(collectionReachText({ name: 'Team', index: false, entries: 1 })).toBe('the Team 1 entry');
+    expect(collectionReachText({ name: 'Team', index: false, entries: 1 })).toBe('the 1 Team entry');
     expect(collectionReachText({ name: 'Events', index: true, entries: 0 })).toBe('the Events index');
     // On a collection's own layout the part is on screen, whatever the site's pages show.
     expect(shellReach(withEvents, 'footer', null, undefined, { collectionId: 'events' }).here).toBe(true);
     expect(shellReach(withEvents, 'footer', null, undefined, { collectionId: 'events', archive: true }).here).toBe(true);
     expect(shellReach(withEvents, 'footer', null, undefined, { collectionId: 'nope' }).here).toBe(false);
+    // A draft entry has no page on the website: not counted.
+    const drafted = applyOperations(withEvents, [
+      { type: 'entry.create', collectionId: 'events', entryId: 'en_5', title: 'Soon', draft: true, values: { place: 'Hall' } }
+    ]).state;
+    expect(shellCollections(drafted, 'footer')[0].entries).toBe(4);
     // A data-only collection has no page of its own to show it on.
     withEvents = applyOperations(withEvents, [
       { type: 'collection.update', collectionId: 'events', pages: { detail: false, archive: false } }
