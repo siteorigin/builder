@@ -4,7 +4,7 @@
  * text style's metric accept one, a shift only within its limits.
  */
 import { describe, expect, it } from 'vitest';
-import { findTokenRefs, hasTokenRefs, tokenRefText, tokenVarIndex } from '@shared/token-refs';
+import { findTokenRefs, hasTokenRefs, metricRefError, tokenRefText, tokenVarIndex } from '@shared/token-refs';
 import { STYLE_PROP_MAP, stylePropBindingError, linkedValueError, validateStyleValue } from '@shared/styles';
 import type { ProjectState, TokenDef } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
@@ -83,6 +83,20 @@ describe('lengths that take site styles (#4530)', () => {
     expect(validateStyleValue('fontSize', 'var(--so-text-h1-size) 2px')).toMatch(/not a valid length/);
   });
 
+  it("names a text style's metric only for a style the site has, by the property's own metric", () => {
+    expect(validateStyleValue('fontSize', 'VAR(--so-text-h1-size)')).toBeNull();
+    expect(metricRefError('fontSize', 'var(--so-text-h1-size)', tokens)).toBeNull();
+    expect(metricRefError('fontSize', 'VAR(--SO-TEXT-H1-SIZE)', tokenVarIndex(tokens))).toBeNull();
+    expect(metricRefError('fontSize', 'var(--so-text-missing-size)', tokens)).toMatch(
+      /has no text style that writes --so-text-missing-size/
+    );
+    expect(metricRefError('lineHeight', 'var(--so-text-h1-size)', tokens)).toMatch(/line height/);
+    // Math around it, a literal, or a property with no metric is not its business.
+    expect(metricRefError('fontSize', 'calc(var(--so-text-missing-size) * 2)', tokens)).toBeNull();
+    expect(metricRefError('fontSize', '2rem', tokens)).toBeNull();
+    expect(metricRefError('minHeight', 'var(--so-text-missing-size)', tokens)).toBeNull();
+  });
+
   it('takes a reference as one of an offset’s values', () => {
     expect(validateStyleValue('inset', 'var(--so-space-md) auto auto 0')).toBeNull();
     expect(validateStyleValue('inset', 'calc(var(--so-header-offset, 4.5rem) + 1.5rem) auto auto auto')).toBeNull();
@@ -137,6 +151,44 @@ describe('site styles in a document (#4530)', () => {
         (t) => t.id === 'space.custom-nudge'
       )?.value
     ).toBe('8px');
+  });
+
+  it('refuses only an edit that takes a link past its limits, not one beside a link already past them', () => {
+    const s = setup();
+    s.tokens.custom.push({ id: 'space.custom-huge', label: 'Huge', group: 'space', value: '900px' } as never);
+    s.tokens.custom.push({ id: 'space.custom-alias', label: 'Alias', group: 'space', value: { token: 'space.custom-nudge' } } as never);
+    s.tokens.custom.push({ id: 'space.custom-nudge', label: 'Nudge', group: 'space', value: '4px' } as never);
+    // A hand-edited document already past the limit, which the edits themselves would refuse.
+    s.pages[s.site.homePageId].nodes.n_box.styles = {
+      base: { translateY: { token: 'space.custom-huge' }, translateX: { token: 'space.custom-alias' } }
+    } as never;
+    expect(() => applyOperations(s, [{ type: 'token.set', tokenId: 'space.custom-nudge', value: '8px' } as never])).not.toThrow();
+    // Through a style that follows it, a change still reaches the shift.
+    expect(() => applyOperations(s, [{ type: 'token.set', tokenId: 'space.custom-nudge', value: '600px' } as never])).toThrow(
+      /at most 500px.*It is used in/
+    );
+  });
+
+  it("refuses resetting a theme style to a default past a shift's limits", () => {
+    const s = setup();
+    const id = 'space.section';
+    const set = applyOperations(s, [{ type: 'token.set', tokenId: id, value: '4px' } as never]).state;
+    const linked = style(set, 'translateY', { token: id }).state;
+    expect(() => applyOperations(linked, [{ type: 'token.set', tokenId: id, value: null } as never])).toThrow(/It is used in/);
+  });
+
+  it('never brings back a starting shift whose style has grown past its limits', () => {
+    const s = setup();
+    s.tokens.custom.push({ id: 'space.custom-nudge', label: 'Nudge', group: 'space', value: '4px' } as never);
+    const node = s.pages[s.site.homePageId].nodes.n_box as { startStyles?: unknown; styles?: unknown };
+    node.startStyles = { base: { translateY: { token: 'space.custom-nudge' } } };
+    node.styles = { base: { translateY: '0' } };
+    const grown = applyOperations(s, [{ type: 'token.set', tokenId: 'space.custom-nudge', value: '900px' } as never]).state;
+    const reset = applyOperations(grown, [
+      { type: 'node.resetStyles', owner: { kind: 'page', id: s.site.homePageId }, nodeId: 'n_box' } as never
+    ]).state;
+    const after = reset.pages[s.site.homePageId].nodes.n_box as { styles?: { base?: Record<string, unknown> } };
+    expect(after.styles?.base?.translateY).toBeUndefined();
   });
 
   it("refuses a text style's metric variable the site doesn't have", () => {

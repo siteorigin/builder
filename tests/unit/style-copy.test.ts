@@ -840,6 +840,42 @@ describe('paste style', () => {
     expect(() => applyOperations(s, plan.operations)).not.toThrow();
   });
 
+  it('holds back a Size naming a text style the site has never had, and a shift past its limits, pasting the rest (#4530)', () => {
+    let s = blankWithSection();
+    s = applyOperations(s, [{ type: 'token.create', group: 'space', label: 'Far', value: '900px' }]).state;
+    const far = s.tokens.custom[0].id;
+    const page = s.pages[homeId(s)];
+    const holder = page.nodes[page.rootIds[0]] as InstanceNode;
+    const ins = applyOperations(s, [
+      { type: 'node.insert', owner: owner(s), parentId: holder.id, slot: 'content', primitive: 'heading', text: 'Hello' }
+    ]);
+    s = ins.state;
+    const heading = { owner: owner(s), instancePath: [], nodeId: ins.results[0].nodeId as string };
+    const copy = {
+      kind: 'single',
+      label: 'Heading',
+      vars: [],
+      sets: [
+        {
+          part: null,
+          label: 'Heading',
+          styles: { base: { fontSize: 'var(--so-text-missing-size)', translateY: { token: far }, opacity: 0.5 } }
+        }
+      ]
+    } as unknown as StyleCopy;
+    const plan = planStylePaste(s, copy, heading, 'every');
+    expect(plan.rows.find((r) => r.property === 'fontSize')).toMatchObject({
+      status: 'skip',
+      reason: expect.stringContaining('no text style')
+    });
+    expect(plan.rows.find((r) => r.property === 'translateY')).toMatchObject({
+      status: 'skip',
+      reason: expect.stringContaining('at most 500px')
+    });
+    expect(plan.operations.map((o) => (o.type === 'node.setStyle' ? o.property : ''))).toEqual(['opacity']);
+    expect(() => applyOperations(s, plan.operations)).not.toThrow();
+  });
+
   it('holds back a value that names a removed site style in its CSS text', () => {
     let s = heroPadded();
     s = applyOperations(s, [{ type: 'token.create', group: 'color', label: 'Sea', value: '#2a7f9e' }]).state;

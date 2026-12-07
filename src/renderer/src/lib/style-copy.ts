@@ -42,6 +42,7 @@ import {
   STRICT_COLOR_PROPS
 } from '@shared/styles';
 import { codeTakesOverrides, enclosingRepeatProp } from '@engine/tree';
+import { metricRefError } from '@shared/token-refs';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { backgroundAssetIds, backgroundPaints, isBackgroundImageValue, isPictureAsset } from '@shared/background-image';
 import { filterColors, isFilterValue } from '@shared/filters';
@@ -493,6 +494,9 @@ function prepare(
   // A style whose value here is past what the property allows (a shift beyond its limits), as the edit refuses it.
   const beyond = token ? linkedValueError(known.list, property, { token }) : null;
   if (beyond) return { error: beyond };
+  // A text metric's variable names a text style this site has, by that metric.
+  const metric = metricRefError(property, v, known.list);
+  if (metric) return { error: metric };
   // CSS text naming a site style's variable (or one of a text style's metrics): only a style there was when copied,
   // and is no longer, is missing.
   // A transform's axes are CSS text too.

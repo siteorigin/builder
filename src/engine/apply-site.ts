@@ -116,8 +116,9 @@ export function tokenSet(state: ProjectState, op: Op<'token.set'>, carried?: rea
         `"${custom.label}" is one of your own site styles, so it has no theme default to go back to. Give it a new value, or remove it.`
       );
     delete state.tokens.overrides[op.tokenId];
-    // The theme's own value can link to a style that now links back.
+    // The theme's own value can link to a style that now links back, or be past what a property following it allows.
     assertNoTokenCycles(state);
+    assertLinksFit(state, op.tokenId);
     return {};
   }
   const v = op.value as Record<string, unknown>;
@@ -139,7 +140,7 @@ export function tokenSet(state: ProjectState, op: Op<'token.set'>, carried?: rea
     delete state.tokens.overrides[op.tokenId];
   }
   assertNoTokenCycles(state);
-  assertLinksFit(state);
+  assertLinksFit(state, op.tokenId);
   return {};
 }
 
@@ -581,7 +582,7 @@ export function tokenReplace(state: ProjectState, fromId: string, toId: string):
     if (!site.start) replaced++;
   });
   assertNoTokenCycles(state);
-  assertLinksFit(state);
+  assertLinksFit(state, to.id);
   return { replaced };
 }
 
@@ -590,10 +591,22 @@ export function tokenReplace(state: ProjectState, fromId: string, toId: string):
  * shift beyond its limits, a size or padding below zero. The edit is refused, naming where the style is used, rather
  * than moving an element off the page. A starting style is kept for its reset and is checked when it is set again.
  */
-function assertLinksFit(state: ProjectState) {
+function assertLinksFit(state: ProjectState, changed: string) {
   const tokens = effectiveTokens(state);
+  const byId = new Map(tokens.map((t) => [t.id, t]));
+  // Only the links that reach the changed style: another already past its limits is no reason to refuse this edit.
+  const reaches = (id: string) => {
+    const seen = new Set<string>();
+    for (let cur: string | undefined = id; cur && !seen.has(cur);) {
+      if (cur === changed) return true;
+      seen.add(cur);
+      cur = linkOf(byId.get(cur)?.value, byId.get(cur)?.group) ?? undefined;
+    }
+    return false;
+  };
   forEachTokenRef(state, (id, site) => {
     if (site.start || site.kind !== 'style' || !site.property || !Object.hasOwn(STYLE_PROP_MAP, site.property)) return;
+    if (!reaches(id)) return;
     const err = linkedValueError(tokens, site.property, { token: id });
     if (err) fail(`${err} It is used in ${site.label}.`);
   });

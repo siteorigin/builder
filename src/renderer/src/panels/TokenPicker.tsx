@@ -131,7 +131,8 @@ export function TokenPicker({
   paint?: (id: string) => string;
   onPick: (row: TokenRow) => void;
   /** `back`: focus goes back to where it was opened from (Escape, Tab); otherwise it stays where it went. */
-  onClose: (back: boolean) => void;
+  /** `back`: focus returns to what opened it. `press`: what a press outside it, closing it, landed on. */
+  onClose: (back: boolean, press?: EventTarget | null) => void;
 }) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -166,7 +167,7 @@ export function TokenPicker({
       // A press on what opened it toggles it: that control closes it itself.
       const a = anchorEl();
       if (a && e.target instanceof Node && a.contains(e.target)) return;
-      close.current(false);
+      close.current(false, e.target);
     };
     // The Inspector scrolling carries its field away: it goes too, rather than pointing at nothing.
     const scroll = (e: Event) => !inside(e.target) && close.current(false);

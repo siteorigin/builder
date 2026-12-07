@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
-import { Annotation, EditorState, StateEffect, StateField, type Extension, type Range } from '@codemirror/state';
+import { EditorState, StateEffect, StateField, type Extension, type Range } from '@codemirror/state';
 import {
   Decoration,
   EditorView,
@@ -39,16 +39,16 @@ export interface TokenExprHandle {
   text: () => string;
   /** Put focus back in the field, where its caret was. */
   focus: () => void;
-  /** Where the caret is in the text. */
-  caret: () => number;
-  /** Remember where the caret is now (or, false, forget it), for a style put in once the picker it opens is done. */
+  /** The selection in the text (the caret when empty). */
+  caret: () => { from: number; to: number };
+  /** Remember the selection now (or, false, forget it), for a style put in once the picker it opens is done. */
   capture: (keep: boolean) => void;
-  /** Save a draft left while its picker was open, now the picker has gone without coming back to it. */
-  settle: () => void;
+  /**
+   * Save a draft left while its picker was open, now the picker has gone without coming back to it. A press back into
+   * the field keeps the draft going, and one on a control that discards it (Cancel) saves nothing.
+   */
+  settle: (press?: EventTarget | null) => void;
 }
-
-/** A change the field makes to show the saved value, not one the author made. */
-const external = Annotation.define<boolean>();
 
 class ChipWidget extends WidgetType {
   constructor(
@@ -127,8 +127,8 @@ export function TokenExprField({
   value: string;
   /** Text to start from instead of the saved text (a chip just put into a draft), with the caret at `at`. */
   initial?: { text: string; at: number };
-  /** Where the caret starts in the saved text: where it was in the typed field this one takes over from. */
-  caret?: number;
+  /** The selection to start with in the saved text: where it was in the typed field this one takes over from. */
+  caret?: { from: number; to: number };
   index: ReadonlyMap<string, TokenVarTarget>;
   info: (ref: TokenRefRange) => ChipInfo;
   className: string;
@@ -142,7 +142,7 @@ export function TokenExprField({
   check: (text: string) => string | null;
   onSet: (text: string | null) => unknown;
   /** A chip pressed: choose another style for it. `replace` puts the CSS given in its place. */
-  onChip: (chip: HTMLElement, ref: TokenRefRange, replace: (text: string) => void, settle: () => void) => void;
+  onChip: (chip: HTMLElement, ref: TokenRefRange, replace: (text: string) => void, settle: (press?: EventTarget | null) => void) => void;
   handle?: MutableRefObject<TokenExprHandle | null>;
   /** CSS text as words, chips by name, for the saved value the error names. */
   words: (text: string) => string;
@@ -170,8 +170,13 @@ export function TokenExprField({
   // changed under an untouched field (an undo, the AI, a collaborator) is never written back over.
   const pending = useRef<{ onSet: (text: string | null) => unknown } | null>(null);
   const destroyed = useRef(false);
-  const show = (v: EditorView, text: string, at = text.length) =>
-    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text }, selection: { anchor: at }, annotations: external.of(true) });
+  const extensionsRef = useRef<Extension[]>([]);
+  // The saved value shown afresh: a new state, so nothing before it can be undone back into the field (an undo would
+  // bring back text the author never typed, or a draft they put back) and the caret stays where it was.
+  const show = (v: EditorView, text: string, at = text.length) => {
+    setProblem(null);
+    v.setState(EditorState.create({ doc: text, selection: { anchor: Math.min(at, text.length) }, extensions: extensionsRef.current }));
+  };
   const commit = (v: EditorView) => {
     const edit = pending.current;
     if (!edit) return;
@@ -197,22 +202,33 @@ export function TokenExprField({
   };
   // A press on a chip, or Alt+Down beside one: choose another style in its place. The choice lands on that very
   // occurrence only while it is still where it was, so an edit meanwhile never moves it onto another.
-  const swap = (v: EditorView, ref: TokenRefRange, chip: HTMLElement) =>
+  const swap = (v: EditorView, ref: TokenRefRange, chip: HTMLElement) => {
+    // The text as it was when the choice opened: changed meanwhile (the AI, a collaborator), the chip it was for may be
+    // gone or another in its place, so nothing is swapped.
+    const doc = v.state.doc;
     live.current.onChip(
       chip,
       ref,
       (text) => {
-        if (destroyed.current) return;
-        const at = findTokenRefs(v.state.doc.toString(), live.current.index).find((r) => r.name === ref.name && r.from === ref.from);
+        if (destroyed.current || v.state.doc !== doc) return;
+        const at = findTokenRefs(doc.toString(), live.current.index).find((r) => r.name === ref.name && r.from === ref.from);
         if (!at) return;
         v.dispatch({ changes: { from: at.from, to: at.to, insert: text }, selection: { anchor: at.from + text.length } });
         v.focus();
         commit(v);
       },
-      () => !destroyed.current && !v.hasFocus && commit(v)
+      (press) => settle(v, press)
     );
+  };
+  const settle = (v: EditorView, press?: EventTarget | null) => {
+    if (destroyed.current || v.hasFocus) return;
+    if (press instanceof Node && (v.dom.contains(press) || (press instanceof Element && press.closest('[data-draft-discard]')))) return;
+    commit(v);
+  };
   useLayoutEffect(() => {
-    const start = initial ?? { text: value, at: caret ?? value.length };
+    const start = initial
+      ? { text: initial.text, from: initial.at, to: initial.at }
+      : { text: value, from: caret?.from ?? value.length, to: caret?.to ?? value.length };
     // A draft handed over (a chip put into typed text) is the author's edit, to be saved as theirs.
     if (initial) pending.current = { onSet: live.current.onSet };
     const extensions: Extension[] = [
@@ -295,7 +311,7 @@ export function TokenExprField({
       }),
       EditorView.updateListener.of((u) => {
         if (!u.docChanged) return;
-        if (!u.transactions.some((t) => t.annotation(external))) pending.current ??= { onSet: live.current.onSet };
+        pending.current ??= { onSet: live.current.onSet };
         checkText(u.state.doc.toString());
       }),
       EditorView.contentAttributes.of({
@@ -305,9 +321,11 @@ export function TokenExprField({
       }),
       ...(placeholder ? [cmPlaceholder(placeholder)] : [])
     ];
+    extensionsRef.current = extensions;
+    const clamp = (n: number) => Math.min(n, start.text.length);
     const v = new EditorView({
       parent: host.current!,
-      state: EditorState.create({ doc: start.text, selection: { anchor: Math.min(start.at, start.text.length) }, extensions })
+      state: EditorState.create({ doc: start.text, selection: { anchor: clamp(start.from), head: clamp(start.to) }, extensions })
     });
     view.current = v;
     if (initial) checkText(initial.text);
@@ -352,12 +370,14 @@ export function TokenExprField({
       owns: (el) => !!view.current && (view.current.hasFocus || (el instanceof Node && view.current.dom.contains(el))),
       text: () => view.current?.state.doc.toString() ?? value,
       focus: () => view.current?.focus(),
-      caret: () => view.current?.state.selection.main.head ?? value.length,
+      caret: () => {
+        const sel = view.current?.state.selection.main;
+        return sel ? { from: sel.from, to: sel.to } : { from: value.length, to: value.length };
+      },
       // The editor keeps its selection while the picker has focus.
       capture: () => {},
-      settle: () => {
-        const v = view.current;
-        if (v && !v.hasFocus) commit(v);
+      settle: (press) => {
+        if (view.current) settle(view.current, press);
       }
     };
   return (

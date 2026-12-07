@@ -269,6 +269,9 @@ describe.skipIf(!browserInstalled)('Site styles in Style values (#4530)', { time
     // Focused, untouched: an undo or the AI changes the value under it, and the field shows it.
     await page.evaluate(`window.change('fontSize', ${JSON.stringify(`calc(var(${varOf(style.id)}-size) + 2rem)`)})`);
     await expect.poll(() => expr.textContent()).toBe(`calc(${style.label} size + 2rem)`);
+    // Undo has nothing of the author's to take back: it never brings the old value back to be saved over the new one.
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await expr.textContent()).toBe(`calc(${style.label} size + 2rem)`);
     await page.mouse.click(5, 5);
     await page.waitForTimeout(50);
     expect(await sets()).toEqual([]);
@@ -303,6 +306,21 @@ describe.skipIf(!browserInstalled)('Site styles in Style values (#4530)', { time
     await field.focus();
     await page.keyboard.press('Tab');
     await page.keyboard.press('Enter');
+    await picker('Min height').locator(`[data-token="${size.id}"]`).click();
+    await expect.poll(async () => (await sets()).at(-1)).toEqual(['minHeight', { token: size.id }]);
+  });
+
+  it('links the whole value rather than gluing a style onto a number inside math', async () => {
+    const size = spacing[0];
+    const field = page.getByRole('textbox', { name: 'Min height', exact: true });
+    await field.fill('calc(1rem + 2rem)');
+    await field.press('Enter');
+    await expect.poll(() => sets()).toEqual([['minHeight', 'calc(1rem + 2rem)']]);
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    await field.focus();
+    // Right after 1rem: no operand can go there.
+    await field.evaluate((el) => (el as unknown as { setSelectionRange(a: number, b: number): void }).setSelectionRange(9, 9));
+    await connect('Min height').click();
     await picker('Min height').locator(`[data-token="${size.id}"]`).click();
     await expect.poll(async () => (await sets()).at(-1)).toEqual(['minHeight', { token: size.id }]);
   });

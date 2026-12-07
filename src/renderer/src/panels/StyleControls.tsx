@@ -88,7 +88,15 @@ import { parseColor } from '@shared/color';
 import { cascadedStyle, cropAxis, fitCrops, parseFocus, parseRatio } from '@shared/focus';
 import { parseRatioPair, ratioPreset } from '@shared/ratio';
 import { FitControl, RatioControl } from './AspectControls';
-import { findTokenRefs, hasTokenRefs, tokenRefText, tokenVarIndex, type TokenRefRange, type TokenVarTarget } from '@shared/token-refs';
+import {
+  findTokenRefs,
+  hasTokenRefs,
+  metricRefError,
+  tokenRefText,
+  tokenVarIndex,
+  type TokenRefRange,
+  type TokenVarTarget
+} from '@shared/token-refs';
 import { TokenPicker, tokenDetail, tokenRows, type TokenRow } from './TokenPicker';
 import { TokenExprField, type ChipInfo, type TokenExprHandle } from './TokenExprField';
 import { ColorChip, ColorPick, opacityWords } from '../components/ColorPick';
@@ -2082,8 +2090,8 @@ function Control({
     rows?: TokenRow[];
     pick: (row: TokenRow) => void;
     back: () => void;
-    /** Gone without a choice and without coming back: a draft left for it is saved. */
-    away?: () => void;
+    /** Gone without a choice and without coming back (`press`: where a press closing it landed): a draft left for it is saved. */
+    away?: (press?: EventTarget | null) => void;
   } | null>(null);
   // Another size, state or value closes it: a choice never lands somewhere it was not opened for.
   useEffect(() => setPicking(null), [scope, styleState, def.id]);
@@ -2095,7 +2103,7 @@ function Control({
   const armed = useRef(false);
   // A chip in the text is swapped for a style of its own kind (a text style by the same metric), whatever the value
   // takes as a whole: Size reading a spacing size inside calc() swaps it for another spacing size.
-  const openChip = (el: HTMLElement, ref: TokenRefRange, replace: (text: string) => void, settle: () => void) =>
+  const openChip = (el: HTMLElement, ref: TokenRefRange, replace: (text: string) => void, settle: (press?: EventTarget | null) => void) =>
     setPicking({
       anchor: el,
       current: ref.id,
@@ -2159,15 +2167,17 @@ function Control({
             armed.current = false;
             // Straight from the text, with the caret inside its math (or between an offset's values), the style goes in
             // at the caret; otherwise it is the whole value.
-            if (!field || !insertsAt(def.id, field.text(), field.caret())) {
+            const pad = field ? insertsAt(def.id, field.text(), field.caret()) : null;
+            if (!pad) {
               expr.current?.capture(false);
               return openWhole(btn);
             }
             // The field as it is when the choice lands: the typed one may have handed over to the chip field meanwhile.
             setPicking({
               anchor: btn,
-              pick: (row) => expr.current?.insert(tokenRefText(row.id, metric)),
-              back: () => expr.current?.focus()
+              pick: (row) => expr.current?.insert(pad[0] + tokenRefText(row.id, metric) + pad[1]),
+              back: () => expr.current?.focus(),
+              away: (press) => expr.current?.settle(press)
             });
           }}
         >
@@ -2187,10 +2197,10 @@ function Control({
           setPicking(null);
           picking.pick(row);
         }}
-        onClose={(back) => {
+        onClose={(back, press) => {
           setPicking(null);
           if (back) picking.back();
-          else picking.away?.();
+          else picking.away?.(press);
         }}
       />
     );
@@ -2768,6 +2778,7 @@ function Control({
                 type="button"
                 className="style-scope-link"
                 tabIndex={-1}
+                data-draft-discard=""
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={cancelDraft}
               >
@@ -2889,7 +2900,7 @@ function TokenValueInput({
   info: (ref: TokenRefRange) => ChipInfo;
   words: (text: string) => string;
   handle: MutableRefObject<TokenExprHandle | null>;
-  onChip: (chip: HTMLElement, ref: TokenRefRange, replace: (text: string) => void, settle: () => void) => void;
+  onChip: (chip: HTMLElement, ref: TokenRefRange, replace: (text: string) => void, settle: (press?: EventTarget | null) => void) => void;
 }) {
   // A style put into typed text: the text with it, and where the caret goes, until the chip field takes it over.
   const [draft, setDraft] = useState<{ text: string; at: number } | null>(null);
@@ -2902,7 +2913,7 @@ function TokenValueInput({
       <TokenExprField
         value={field.value}
         initial={draft ?? undefined}
-        caret={caret.current?.to}
+        caret={caret.current ?? undefined}
         index={index}
         info={info}
         className={field.className}
@@ -2911,7 +2922,7 @@ function TokenValueInput({
         describedBy={field.describedBy}
         autoFocus={field.autoFocus}
         clearable={field.clearable}
-        check={(t) => validateStyleValue(field.def.id, t)}
+        check={(t) => validateStyleValue(field.def.id, t) ?? metricRefError(field.def.id, t, index)}
         onSet={field.onSet}
         onChip={onChip}
         handle={handle}
@@ -2933,7 +2944,7 @@ function TokenValueInput({
     owns: (el) => !!input.current && (document.activeElement === input.current || el === input.current),
     text: () => input.current?.value ?? field.value,
     focus: () => input.current?.focus(),
-    caret: () => at().to,
+    caret: () => at(),
     capture: (keep) => {
       caret.current = null;
       if (keep) caret.current = at();
@@ -2944,18 +2955,29 @@ function TokenValueInput({
 }
 
 /**
- * Whether a style chosen from the connect button goes into a value's text at the caret rather than replacing it: with
- * the caret inside a function's parentheses (`calc( | + 1rem)`), or between an offset's values, where a site style may
- * stand alone. Anywhere else (after `8px`) the text would not read as CSS, so the style is the whole value instead.
+ * Whether a style chosen from the connect button goes into a value's text at the selection rather than replacing the
+ * whole value, and the spaces it needs around it there: only where a value can stand. Inside a function's parentheses
+ * that is an operand's place (`calc( | + 1rem)`, `calc(1rem + |)`, or a selected operand), so a style is never glued to
+ * a number (`1remvar(…)`); in an offset it is between its values. Anywhere else (after `8px`) it is the whole value.
  */
-function insertsAt(propId: string, text: string, caret: number): boolean {
+function insertsAt(propId: string, text: string, sel: { from: number; to: number }): [string, string] | null {
+  const before = text.slice(0, sel.from);
+  const after = text.slice(sel.to);
   let depth = 0;
-  for (const ch of text.slice(0, caret)) depth += ch === '(' ? 1 : ch === ')' ? -1 : 0;
-  if (depth > 0) return true;
-  if (propId !== 'inset' || !text.trim()) return false;
-  const before = text.slice(0, caret);
-  const after = text.slice(caret);
-  return (before === '' || /\s$/.test(before)) && (after === '' || /^\s/.test(after));
+  for (const ch of before) depth += ch === '(' ? 1 : ch === ')' ? -1 : 0;
+  const prev = before.slice(-1);
+  const next = after.slice(0, 1);
+  const spaced = (c: string) => !c || /\s/.test(c);
+  if (depth > 0) {
+    // The nearest characters that aren't spaces: an opening bracket, a comma or an operator on each side.
+    const p = before.trimEnd().slice(-1);
+    const n = after.trimStart().slice(0, 1);
+    if (!/[(,+\-*/]/.test(p) || !/[),+\-*/]/.test(n)) return null;
+    return [spaced(prev) || prev === '(' || prev === ',' ? '' : ' ', spaced(next) || next === ')' || next === ',' ? '' : ' '];
+  }
+  if (propId !== 'inset' || !text.trim()) return null;
+  if (!spaced(prev) && !spaced(next)) return null;
+  return [spaced(prev) ? '' : ' ', spaced(next) ? '' : ' '];
 }
 
 /**

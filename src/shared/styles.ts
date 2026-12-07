@@ -104,7 +104,7 @@ type TokenMetric = 'size' | 'line-height' | 'tracking';
 /** A whole value that is one site style's variable and nothing else (`var(--so-space-md)`). */
 const BARE_TOKEN_VAR_RE = /^var\(\s*--so-[a-z0-9-]+\s*\)$/i;
 /** A whole value that is one metric of a text style and nothing else: `var(--so-text-h1-size)` for Size. */
-const metricVarRe = (metric: TokenMetric) => new RegExp(`^var\\(\\s*--so-text-[a-z0-9-]+-${metric}\\s*\\)$`);
+const metricVarRe = (metric: TokenMetric) => new RegExp(`^var\\(\\s*--so-text-[a-z0-9-]+-${metric}\\s*\\)$`, 'i');
 
 /** How far a shift can move an element, by unit. */
 export const TRANSLATE_LIMITS = { px: 500, rem: 32, em: 32, '%': 100 } as const;

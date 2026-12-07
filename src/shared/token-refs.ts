@@ -1,5 +1,5 @@
 import type { TokenDef } from './types';
-import { TEXT_VAR_SUFFIXES, tokenVar } from './styles';
+import { STYLE_PROP_MAP, TEXT_VAR_SUFFIXES, tokenVar } from './styles';
 
 /**
  * Site styles named inside a Style value's CSS text (#4530): `calc(var(--so-space-md) + 1rem)`, or a text style's one
@@ -63,4 +63,25 @@ export function findTokenRefs(text: string, index: ReadonlyMap<string, TokenVarT
 /** Whether CSS text reads any site style by its variable. */
 export function hasTokenRefs(text: string, index: ReadonlyMap<string, TokenVarTarget>): boolean {
   return findTokenRefs(text, index).length > 0;
+}
+
+/**
+ * Why a text metric's value names a style the site doesn't have, or another metric: Size as `var(--so-text-h1-size)`
+ * reads a text style the site has, by its size. Math around a variable is left to the CSS (its syntax is checked).
+ */
+export function metricRefError(
+  propId: string,
+  value: unknown,
+  tokens: ReadonlyArray<Pick<TokenDef, 'id' | 'group'>> | ReadonlyMap<string, TokenVarTarget>
+): string | null {
+  const def = Object.hasOwn(STYLE_PROP_MAP, propId) ? STYLE_PROP_MAP[propId] : undefined;
+  const metric = def?.tokenMetric;
+  if (!def || !metric || typeof value !== 'string') return null;
+  const name = /^var\(\s*(--[a-z0-9-]+)\s*\)$/i.exec(value.trim())?.[1];
+  if (!name) return null;
+  const index = tokens instanceof Map ? (tokens as ReadonlyMap<string, TokenVarTarget>) : tokenVarIndex(tokens as TokenDef[]);
+  const target = index.get(name.toLowerCase());
+  return target?.metric === metric
+    ? null
+    : `${def.label} can follow a text style's ${metric.replace('-', ' ')}, and the site has no text style that writes ${name}.`;
 }
