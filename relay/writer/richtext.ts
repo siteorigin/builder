@@ -637,9 +637,10 @@ export class RichTextEditor {
     const b = path[0];
     const block = this.blocks[b];
     if (block.type === 'table') return;
-    // A checklist keeps as many items as it has.
+    // A checklist keeps as many items as it has, and a heading or a quote stays whole: only at its very end does Enter
+    // start a paragraph after it.
     const keep = this.offers.keepStructure && !PROSE.has(block.type);
-    if (keep && 'items' in block) return;
+    if (keep && ('items' in block || tail.length || start !== end)) return;
     this.checkpoint();
     if ('items' in block) {
       const i = path[1]!;
@@ -660,7 +661,7 @@ export class RichTextEditor {
     }
     if ('spans' in block) {
       block.spans = head;
-      // A quote goes on in another quote, unless the text keeps its structure: then the next line is a paragraph.
+      // A quote goes on in another quote, unless the text keeps its structure: then a paragraph follows it.
       const next: TextType = block.type === 'blockquote' && !keep ? 'blockquote' : 'p';
       this.blocks.splice(b + 1, 0, { type: next, spans: tail });
       this.changed(this.ordinal(b + 1));
@@ -700,6 +701,15 @@ export class RichTextEditor {
     }
     const prev = this.blocks[b - 1];
     if (!prev) return;
+    if (keep && !PROSE.has(prev.type)) {
+      // A paragraph never joins a heading, a quote or a checklist the text keeps as it is; an empty one just goes.
+      if (runText(block.spans)) return;
+      this.blocks.splice(b, 1);
+      if ('spans' in prev) this.changed(this.ordinal(b - 1), runText(prev.spans).length);
+      else if ('items' in prev) this.changed(this.ordinal(b - 1, prev.items.length - 1), runText(prev.items.at(-1)!).length);
+      else this.changed(null);
+      return;
+    }
     if (prev.type === 'hr') {
       this.blocks.splice(b - 1, 1);
       this.changed(this.ordinal(b - 1));

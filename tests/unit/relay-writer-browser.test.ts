@@ -540,7 +540,8 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
               label: 'Introduction',
               value: [
                 { type: 'h3', spans: [{ text: 'Lunch' }] },
-                { type: 'p', spans: [{ text: 'See the ' }, { text: 'menu', link }] }
+                { type: 'p', spans: [{ text: 'See the ' }, { text: 'menu', link }] },
+                { type: 'blockquote', spans: [{ text: 'Fresh daily' }] }
               ],
               locator: { at: 'prop', nodeId: 'n1', prop: 'body' }
             },
@@ -616,6 +617,25 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       await page.keyboard.press('Backspace');
       expect(await page.locator('.field[data-field="intro"] h3[data-path="0"]').textContent()).toBe('Lunch');
       expect(await page.locator('.field[data-field="intro"] select[aria-label="Block style"]').inputValue()).toBe('h3');
+      // Nor does the paragraph under it join it.
+      await page.locator('.field[data-field="intro"] p[data-path="1"]').click();
+      await page.keyboard.press('Home');
+      await page.keyboard.press('Backspace');
+      expect(await page.locator('.field[data-field="intro"] h3[data-path="0"]').textContent()).toBe('Lunch');
+      expect(await page.locator('.field[data-field="intro"] p[data-path="1"]').textContent()).toBe('See the menu');
+      // A quote stays whole: Enter inside it does nothing, and at its end starts a paragraph after it.
+      const quote = page.locator('.field[data-field="intro"] blockquote[data-path="2"]');
+      await quote.click();
+      await page.keyboard.press('Home');
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Shift+Enter');
+      expect(await quote.textContent()).toBe('Fresh daily');
+      expect(await page.locator('.field[data-field="intro"] [data-path="3"]').count()).toBe(0);
+      await page.keyboard.press('End');
+      await page.keyboard.press('Enter');
+      expect(await page.locator('.field[data-field="intro"] p[data-path="3"]').count()).toBe(1);
+      expect(await quote.textContent()).toBe('Fresh daily');
 
       // Copy on the page is reworded, never removed, and a cell keeps to its length: nothing is sent until both are
       // fixed, and the cell itself is where the writer is taken, not the first column name of its table.

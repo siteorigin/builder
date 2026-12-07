@@ -376,6 +376,9 @@ describe('a page-copy worksheet', () => {
     expect(fields.find((f) => f.locator.at === 'list-item' && f.locator.itemId === email.id && f.locator.field === 'value')?.opens).toBe(
       slot(email.id, 'value')?.opens
     );
+    expect(fields.find((f) => f.locator.at === 'list-item' && f.locator.itemId === phone.id && f.locator.field === 'value')?.opens).toBe(
+      slot(phone.id, 'value')?.opens
+    );
   });
 
   it('applies approved changes as a Copy Editor’s edits to that page alone, and they pass the Copy Editor check', async () => {

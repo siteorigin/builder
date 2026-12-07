@@ -219,6 +219,9 @@ describe('a prose page draft', () => {
       { type: 'h2', spans: [{ text: 'Cookie ' }, { text: 'settings', link: { type: 'url', target: '/c/' } }] }
     ];
     expect(pageTextProblem(linked, { sectionHeadings: true, limits: false })).toMatch(/plain words/);
+    expect(pageTextProblem([{ type: 'h2', spans: [{ text: 'Cookies', strong: true }] }], { sectionHeadings: true, limits: false })).toMatch(
+      /plain words/
+    );
     expect(pageTextProblem([{ type: 'h2', spans: [{ text: 'Cookies', em: true }] }], { sectionHeadings: true, limits: false })).toMatch(
       /plain words/
     );
@@ -333,7 +336,12 @@ describe('a page-copy worksheet', () => {
     expect(copyProblem(f('r1a'), [{ text: 'Stew today' }])).toMatch(/links/);
     // A link left on nothing but a space is gone once the owner's Builder cleans the cell, and so is rich text's.
     expect(copyProblem(f('r1a'), [{ text: 'Soup ' }, { text: ' ', link: cellLink }])).toMatch(/links/);
-    expect(copyProblem(f('intro'), [{ type: 'h3', spans: [{ text: 'Hi' }] }, p(' ', 'https://example.com/menu')])).toMatch(/links/);
+    expect(
+      copyProblem(f('intro'), [
+        { type: 'h3', spans: [{ text: 'Hi' }] },
+        { type: 'p', spans: [{ text: 'Read the' }, { text: ' ', link: { type: 'url', target: 'https://example.com/menu' } }] }
+      ])
+    ).toMatch(/links/);
     // Words beside a contact link show where it goes, or say something else.
     expect(copyProblem(f('email'), 'support@example.com')).toMatch(/address or number/);
     expect(copyProblem(f('email'), 'HELLO@example.com')).toBeNull();
