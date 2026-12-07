@@ -83,14 +83,15 @@ export class OpenAIAdapter implements AgentModelAdapter {
     const input: unknown[] = [];
     for (const it of req.items) {
       if (it.kind === 'user')
-        // A picture the message shows (#4261) leads it, then its text; streamTurn refuses one this model can't see.
+        // A picture the message shows (#4261) follows its text, as OpenAI's own examples send one; streamTurn refuses one
+        // this model can't see.
         input.push({
           role: 'user',
           content:
             it.image && sees
               ? [
-                  { type: 'input_image', image_url: `data:${it.image.mediaType};base64,${it.image.data}`, detail: 'auto' },
-                  { type: 'input_text', text: it.text }
+                  { type: 'input_text', text: it.text },
+                  { type: 'input_image', image_url: `data:${it.image.mediaType};base64,${it.image.data}`, detail: 'auto' }
                 ]
               : it.text
         });

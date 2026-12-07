@@ -258,6 +258,9 @@ function retriesFullSchema(text: string, param: string): boolean {
 
 /** A refusal that names pictures, as the orchestrator reads one to ask again without them. */
 const PICTURE_WORDS = /(?<![a-z])(?:images?|vision)(?![a-z])/i;
+/** A picture the server could not use this time (its data, its format, its size, the server's memory), rather than one its model can't take at all. */
+const PICTURE_UNUSABLE =
+  /(?:invalid|corrupt|malformed|unsupported) image|image (?:is )?(?:invalid|corrupt|too (?:large|big))|(?:decod|load|read|process)\w* (?:the )?image|out of memory|(?<![a-z])oom(?![a-z])/i;
 
 const CONTEXT_FULL = /context (size|length|window)|exceeds? .*context|n_ctx|too many tokens|prompt is too long/i;
 
@@ -640,8 +643,10 @@ export class LocalAdapter implements AgentModelAdapter {
     for (const it of items) {
       if (it.kind !== 'tool_result') showPictures();
       if (it.kind === 'user')
-        // A picture the message shows (#4261) leads it, then its text; streamTurn refuses one this model can't see.
-        out.push({ role: 'user', content: it.image && this.vision ? [imagePart(it.image), { type: 'text', text: it.text }] : it.text });
+        // A picture the message shows (#4261) follows its text: Ollama splits the parts into messages of their own and
+        // keeps the last whatever else a small window drops, so the picture is never the one left out. streamTurn
+        // refuses one this model can't see.
+        out.push({ role: 'user', content: it.image && this.vision ? [{ type: 'text', text: it.text }, imagePart(it.image)] : it.text });
       else if (it.kind === 'assistant') {
         // A finish is replayed as an envelope too, so a repair turn still shows the format the model must use.
         const envelope = constrained ? (it.providerData as { envelope?: string } | undefined)?.envelope : undefined;
@@ -732,18 +737,40 @@ export class LocalAdapter implements AgentModelAdapter {
 
   /**
    * Whether a failed request was refused for the picture it carried (#3864, #4261), a tool result's or a message's own:
-   * its error names images, or the message content a picture made a list of parts, rather than an option the server can
-   * do without, or the context's size. llama.cpp answers a model loaded without its vision part with a 500. A refused
-   * key, a busy server or one still loading keeps its own handling, whatever it says.
+   * its error names images, or the message content a picture made a list of parts (or the picture's part of it), rather
+   * than an option the server can do without, or the context's size. llama.cpp answers a model loaded without its vision
+   * part with a 500, before the stream opens or inside it (`status` unknown). A refused key, a busy server or one still
+   * loading keeps its own handling, whatever it says. `unseen`: the model takes no pictures; `unusable`: it could not
+   * use this one (PICTURE_UNUSABLE). Null for any other failure.
    */
-  private refusesPicture(status: number, body: string, sent: ChatMessage[]): boolean {
-    if (![400, 404, 415, 422, 500].includes(status) || !sent.some(showsPicture)) return false;
-    const text = serverMessage(body);
+  private pictureRefusal(status: number | undefined, body: string, sent: ChatMessage[], model: string): 'unseen' | 'unusable' | null {
+    if ((status !== undefined && ![400, 404, 415, 422, 500].includes(status)) || !sent.some(showsPicture)) return null;
+    // The model's own name ("llama3.2-vision" not found) says nothing about pictures.
+    const text = model ? serverMessage(body).split(model).join('') : serverMessage(body);
     const param = serverParam(body);
-    if (CONTEXT_FULL.test(text) || /loading/i.test(text) || /^(?:response_format|stream_options)\b/.test(param)) return false;
-    const part = /^messages\[(\d+)\]\.content\b/.exec(param);
-    if (part) return Array.isArray(sent[Number(part[1])]?.content);
-    return PICTURE_WORDS.test(text);
+    if (
+      CONTEXT_FULL.test(text) ||
+      /loading/i.test(text) ||
+      /^(?:response_format|stream_options)\b/.test(param) ||
+      (!param && /response_format|stream_options/.test(text))
+    )
+      return null;
+    const part = /^messages\[(\d+)\]\.content(?:\[(\d+)\])?/.exec(param);
+    if (part) {
+      const content = sent[Number(part[1])]?.content;
+      // A part the server names is the picture's only when it is the picture.
+      if (!Array.isArray(content) || (part[2] !== undefined && content[Number(part[2])]?.type !== 'image_url')) return null;
+    } else if (!PICTURE_WORDS.test(text)) return null;
+    return PICTURE_UNUSABLE.test(text) ? 'unusable' : 'unseen';
+  }
+
+  /** The error a picture refusal ends the turn with: `noVision` only when the model takes no pictures at all (#4261). */
+  private pictureError(refusal: 'unseen' | 'unusable', body: string, status?: number): LocalError {
+    return {
+      code: 'invalid_request',
+      message: `The local server would not take the image: ${serverMessage(body, this.endpoint.apiKey) || (status ? `status ${status}` : 'no reason given')}`,
+      ...(refusal === 'unseen' ? { noVision: true as const } : {})
+    };
   }
 
   /**
@@ -833,6 +860,16 @@ export class LocalAdapter implements AgentModelAdapter {
         return;
       }
       if (result.kind === 'error') {
+        // A picture the server refuses once the stream has opened, before any of the reply (#4261), as below.
+        const code = result.errorBody ? (JSON.parse(result.errorBody) as { error?: { code?: unknown } }).error?.code : undefined;
+        const refusal =
+          !result.streamed && result.errorBody
+            ? this.pictureRefusal(typeof code === 'number' ? code : undefined, result.errorBody, body.messages as ChatMessage[], req.model)
+            : null;
+        if (refusal) {
+          yield fail(this.pictureError(refusal, result.errorBody!), corrections.length > 0);
+          return;
+        }
         // A server may only find out it cannot build the compact grammar once the stream has opened.
         if (
           !result.streamed &&
@@ -860,16 +897,10 @@ export class LocalAdapter implements AgentModelAdapter {
       }
       if (result.kind === 'http') {
         // A picture the server will not take is the run's to leave out (#3864): it asks the same step again without it.
-        // A request that is only about the picture (#4261) learns the model can't see it.
-        if (this.refusesPicture(result.status, result.body, body.messages as ChatMessage[])) {
-          yield fail(
-            {
-              code: 'invalid_request',
-              message: `The local server would not take the image: ${serverMessage(result.body, this.endpoint.apiKey) || `status ${result.status}`}`,
-              noVision: true
-            },
-            corrections.length > 0
-          );
+        // A request that is only about the picture (#4261) learns whether the model can see one at all.
+        const refusal = this.pictureRefusal(result.status, result.body, body.messages as ChatMessage[], req.model);
+        if (refusal) {
+          yield fail(this.pictureError(refusal, result.body, result.status), corrections.length > 0);
           return;
         }
         if (fallbacks < MAX_FALLBACKS && this.fallBack(result.status, result.body, constrained, req.tools)) {

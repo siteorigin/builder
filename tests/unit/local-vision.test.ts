@@ -460,19 +460,26 @@ describe('inspect_website on a local model', () => {
 
 describe('a picture in a request of its own (#4261)', () => {
   const PNG = { mediaType: 'image/png' as const, data: 'iVBORw0K' };
-  const ask = { instruction: 'Describe this picture for its alt text.', image: PNG };
-  const read = (a: LocalAdapter, signal = new AbortController().signal) =>
-    readImage({ adapter: a, model: 'test-model', provider: 'local' }, ask, signal);
+  const JPEG = { mediaType: 'image/jpeg' as const, data: '/9j/4AAQ' };
+  const INSTRUCTION = 'Describe this picture for its alt text.';
+  const read = (a: LocalAdapter, signal = new AbortController().signal, image: typeof PNG | typeof JPEG = PNG, model = 'test-model') =>
+    readImage({ adapter: a, model, provider: 'local' }, { instruction: INSTRUCTION, image }, signal);
+  const seeing = (endpoint: Partial<LocalEndpoint> = {}) => adapter(endpoint, { context: { vision: true } });
   const refusal = (status: number, message: string, param?: string) => ({
     status,
     body: JSON.stringify({ error: { code: status, message, ...(param ? { param } : {}) } })
   });
 
-  it.each(['native', 'constrained-json'] as const)(
-    'goes as one user message, the picture then the instruction, with no instructions or grammar: %s',
-    async (toolMode) => {
+  it.each([
+    ['native', PNG],
+    ['constrained-json', JPEG]
+  ] as const)(
+    'goes as one user message, the instruction then the picture, with no instructions or grammar: %s',
+    async (toolMode, image) => {
       server.script(textReply('A red door in a stone wall.', { usage: { prompt_tokens: 300, completion_tokens: 8 } }));
-      expect(await read(adapter({ toolMode }, { context: { vision: true } }))).toEqual({
+      const a = seeing({ toolMode });
+      expect(a.capabilities().toolCalling).toBe(toolMode);
+      expect(await read(a, undefined, image)).toEqual({
         ok: true,
         text: 'A red door in a stone wall.',
         usage: { inputTokens: 300, outputTokens: 8 }
@@ -483,8 +490,8 @@ describe('a picture in a request of its own (#4261)', () => {
         {
           role: 'user',
           content: [
-            { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0K' } },
-            { type: 'text', text: 'Describe this picture for its alt text.' }
+            { type: 'text', text: INSTRUCTION },
+            { type: 'image_url', image_url: { url: `data:${image.mediaType};base64,${image.data}` } }
           ]
         }
       ]);
@@ -498,7 +505,16 @@ describe('a picture in a request of its own (#4261)', () => {
     expect(await read(a)).toEqual({ ok: false, reason: 'no-vision', message: 'test-model can’t read images.' });
     const events: ModelEvent[] = [];
     for await (const ev of a.streamTurn(
-      { model: 'test-model', system: '', items: [{ kind: 'user', text: ask.instruction, image: PNG }], tools: [], maxOutputTokens: 400 },
+      {
+        model: 'test-model',
+        system: '',
+        items: [
+          { kind: 'user', text: 'Earlier words.' },
+          { kind: 'user', text: INSTRUCTION, image: PNG }
+        ],
+        tools: [],
+        maxOutputTokens: 400
+      },
       new AbortController().signal
     ))
       events.push(ev);
@@ -506,13 +522,26 @@ describe('a picture in a request of its own (#4261)', () => {
     expect(chats()).toHaveLength(0);
   });
 
+  it('is refused for a profiled model the server reports takes no pictures, as the app opens it', async () => {
+    server.routes['/props'] = { body: { default_generation_settings: { n_ctx: 8192 }, modalities: { vision: false } } };
+    const opened = await openLocalAdapter({ baseURL: server.baseURL, model: 'Qwen3.5-4B-Q4_K_M.gguf' });
+    if ('error' in opened) throw new Error(opened.error);
+    expect(localModelProfile('Qwen3.5-4B-Q4_K_M.gguf').vision).toBe(true);
+    expect(
+      await readImage({ ...opened, provider: 'local' }, { instruction: INSTRUCTION, image: PNG }, new AbortController().signal)
+    ).toMatchObject({ ok: false, reason: 'no-vision' });
+    expect(chats()).toHaveLength(0);
+  });
+
   it.each([
     ['a 400 that names images', refusal(400, 'image input is not supported - hint: you may need to provide the mmproj')],
+    ['a 400 in other words', refusal(400, 'This model does not support vision')],
     ["llama.cpp's 500 for a model loaded without its vision part", refusal(500, 'image input is not supported')],
-    ['a refusal of the content a picture made a list, naming nothing else', refusal(422, 'Expected a string', 'messages[0].content')]
+    ['a refusal of the content a picture made a list, naming nothing else', refusal(422, 'Expected a string', 'messages[0].content')],
+    ["a refusal of the picture's own part", refusal(422, 'Unknown part type', 'messages[0].content[1].type')]
   ])('reports a server that will not take the picture as a model that cannot see it: %s', async (_, reply) => {
     server.script(reply, textReply('A red door.'));
-    expect(await read(adapter({}, { context: { vision: true } }))).toEqual({
+    expect(await read(seeing())).toEqual({
       ok: false,
       reason: 'no-vision',
       message: expect.stringMatching(/would not take the image/)
@@ -521,28 +550,63 @@ describe('a picture in a request of its own (#4261)', () => {
     expect(chats()).toHaveLength(1);
   });
 
-  it('leaves a failure that is not about the picture as an ordinary one', async () => {
-    server.script(refusal(401, 'Invalid API key for the vision model'));
-    expect(await read(adapter({}, { context: { vision: true } }))).toMatchObject({ ok: false, reason: 'failed', code: 'auth' });
-    server.script(refusal(400, 'Bad request'));
-    expect(await read(adapter({}, { context: { vision: true } }))).toMatchObject({ ok: false, reason: 'failed', code: 'invalid_request' });
+  it('reports the same refusal sent inside the stream, before any of the reply', async () => {
+    server.script({ frames: [{ error: { code: 500, message: 'image input is not supported' } }] }, textReply('A red door.'));
+    expect(await read(seeing())).toEqual({
+      ok: false,
+      reason: 'no-vision',
+      message: 'The local server would not take the image: image input is not supported'
+    });
+    expect(chats()).toHaveLength(1);
   });
 
-  it('still drops an option the server names, keeping the picture', async () => {
-    server.script(refusal(400, 'Vision backend does not support stream_options', 'stream_options'), textReply('A red door.'));
-    expect(await read(adapter({}, { context: { vision: true } }))).toMatchObject({ ok: true, text: 'A red door.' });
+  it.each([
+    ['a picture whose data the server could not read', refusal(400, 'invalid image input'), 'invalid_request'],
+    ['a server out of memory for the picture', refusal(500, 'Vision backend ran out of memory'), 'invalid_request'],
+    ['a refused key', refusal(401, 'Invalid API key for the vision model'), 'auth'],
+    ['a model of that name the server does not have', refusal(404, "model 'test-vision' not found"), 'invalid_request'],
+    ["a refusal of the instruction's part", refusal(422, 'Expected a string', 'messages[0].content[0].text'), 'invalid_request'],
+    ['a refusal that is about nothing in particular', refusal(400, 'Bad request'), 'invalid_request']
+  ])('leaves %s as an ordinary failure, not a model that cannot see', async (_, reply, code) => {
+    server.script(reply);
+    const model = 'test-vision';
+    expect(await read(seeing({ model }), undefined, PNG, model)).toMatchObject({ ok: false, reason: 'failed', code });
+    expect(chats()).toHaveLength(1);
+  });
+
+  it.each([
+    ['naming it', refusal(400, 'Vision backend does not support stream_options', 'stream_options')],
+    ['in words alone', refusal(400, 'Unsupported parameter: stream_options (vision backend)')]
+  ])('still drops an option the server refuses, %s, and asks again with the picture', async (_, reply) => {
+    server.script(reply, textReply('A red door.'));
+    expect(await read(seeing())).toMatchObject({ ok: true, text: 'A red door.' });
     expect(chats()).toHaveLength(2);
+    expect(chats()[0].body.stream_options).toEqual({ include_usage: true });
     expect(chats()[1].body.stream_options).toBeUndefined();
+    expect(chats()[1].body.messages).toEqual(chats()[0].body.messages);
     expect(imageParts(chats()[1].body)).toHaveLength(1);
   });
 
-  it('is cancelled by its signal while the answer streams', async () => {
+  it('is cancelled by its signal while the answer streams, closing the request', async () => {
     server.script({ ...textReply('A red door in a stone wall.', { size: 2 }), stallAfter: 3 });
+    const a = seeing();
     const ctl = new AbortController();
-    const reading = read(adapter({}, { context: { vision: true } }), ctl.signal);
-    await vi.waitFor(() => expect(chats()).toHaveLength(1));
-    await new Promise((r) => setTimeout(r, 30));
-    ctl.abort();
+    const events: ModelEvent[] = [];
+    for await (const ev of a.streamTurn(
+      { model: 'test-model', system: '', items: [{ kind: 'user', text: INSTRUCTION, image: PNG }], tools: [], maxOutputTokens: 400 },
+      ctl.signal
+    )) {
+      events.push(ev);
+      if (ev.type === 'text') ctl.abort();
+    }
+    expect(events.at(-1)).toEqual({ type: 'error', code: 'cancelled', message: 'Canceled' });
+    await vi.waitFor(() => expect(server.disconnects).toBe(1));
+    // readImage reports the same stop.
+    server.script({ ...textReply('A red door in a stone wall.', { size: 2 }), stallAfter: 3 });
+    const late = new AbortController();
+    const reading = read(seeing(), late.signal);
+    await vi.waitFor(() => expect(chats()).toHaveLength(2), { timeout: 5000 });
+    late.abort();
     expect(await reading).toEqual({ ok: false, reason: 'failed', code: 'cancelled', message: 'Canceled' });
   });
 });
