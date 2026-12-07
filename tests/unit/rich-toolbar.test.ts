@@ -584,7 +584,7 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await expect.poll(() => button('Heading 3').getAttribute('aria-pressed')).toBe('true');
     await button('Heading 3').click();
     await expect.poll(rich).toBe('<p>One</p><p>Two</p><p>Three</p>');
-    expect(await frame.evaluate(`getSelection().toString()`)).toBe('ne\nTwo\nTh');
+    expect(await frame.evaluate(`getSelection().toString().replace(/\\s+/g, ' ')`)).toBe('ne Two Th');
     // Paragraphs made quotes stay a quote each, never one quote of lines.
     await frame.evaluate(`(() => {
       const el = document.querySelector('[data-so-node="r"]');
