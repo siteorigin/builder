@@ -6,6 +6,7 @@ import { bridge, MAX_TEXT_CHARS } from './state.js';
 import { cssEscape, findAll, rectOf } from './dom.js';
 import { isSeparator, scheduleRects } from './rects.js';
 import { clearTop, comfortable, scrollShown } from './scroll-to.js';
+import { lookAgain } from './hidden-reveal.js';
 
 let revealKey = '';
 /**
@@ -126,6 +127,8 @@ export function reconcileReveal() {
     revealOpened.delete(d);
     // A detached one too: it may be put back.
     d.open = false;
+    // The element the editor last asked to show may be in it: shown there for the moment instead (#4516).
+    lookAgain(d);
   }
   for (const d of need) {
     if (d.open) continue;

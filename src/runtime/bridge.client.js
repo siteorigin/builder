@@ -26,6 +26,7 @@ import { installCommands } from './bridge/commands.js';
 import { livenessPort } from './bridge/liveness.js';
 import { endMove, MOVE_INTO, settleMove } from './bridge/move-preview.js';
 import { installPageWatch } from './bridge/page-watch.js';
+import { hiddenWatched } from './bridge/hidden-reveal.js';
 import { installReporting, reportError, reportHistory, reportRenderErrors, retryRenderErrors } from './bridge/reporting.js';
 import { EDITOR_FRAME_NAME } from '../shared/preview-frame.ts';
 
@@ -58,6 +59,8 @@ if (import.meta.hot) {
     const applied = data.revision;
     const batch = data.batch;
     bridge.revision = applied;
+    // An element asked for at this revision is looked for now (#4516).
+    if (hiddenWatched()) bridge.hiddenDirty = true;
     // A move shown before its save gives way to the page, which has rendered the update by now (Vite applies an update
     // before it passes on what was sent after it).
     settleMove();
@@ -158,7 +161,9 @@ style.textContent =
   ' html[data-so-editing] [data-so-overlay]:is([data-so-peek], [data-so-overlay-open]) { outline: 2px dashed rgba(100, 116, 139, 0.6); outline-offset: 3px; }' +
   ' html[data-so-editing] .so-overlay-peek { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; margin: 4px 0; padding: 6px 10px; border: 1px dashed rgba(100, 116, 139, 0.7); border-radius: 6px; background: #f8fafc; color: #334155; font: 600 12px/1.35 system-ui, -apple-system, sans-serif; letter-spacing: normal; text-align: start; text-transform: none; cursor: pointer; }' +
   ' html[data-so-editing] .so-overlay-peek::after { content: "Show to edit"; margin-inline-start: auto; font-weight: 500; opacity: 0.75; }' +
-  ' html[data-so-editing] .so-overlay-peek[aria-expanded="true"]::after { content: "Hide"; }';
+  ' html[data-so-editing] .so-overlay-peek[aria-expanded="true"]::after { content: "Hide"; }' +
+  // A closed disclosure the selection is inside, in Edit (hidden-reveal.js): its content shows without it opening.
+  ' html[data-so-editing] details[data-so-shown]::details-content { content-visibility: visible !important; }';
 // The same in the editor's frames for a page whose body scrolls on its own, and for one whose own code replaces the
 // style the page's root was given: neither scrollbar takes room from the page.
 if (editorFrame) style.textContent += ' html:not(#so-editor), body:not(#so-editor) { scrollbar-width: none !important; }';

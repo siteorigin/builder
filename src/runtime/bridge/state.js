@@ -178,6 +178,10 @@ export const bridge = {
    */
   typed: null,
 
+  // hidden-reveal.js
+  /** The page changed: what the selection needs shown is checked again before the next frame is drawn. */
+  hiddenDirty: false,
+
   // forms.js
   /** The reply practice sends get: 'success' or 'error'. */
   practiceResult: 'success',

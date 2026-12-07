@@ -10,6 +10,7 @@ import { layoutReport, spacingOf } from './spacing.js';
 import { keepInView, sampleSelection } from './keep-in-view.js';
 import { retryScroll, settleShown } from './scroll-to.js';
 import { placeReveal, reconcileReveal, revealRoots } from './reveal.js';
+import { reconcileHidden } from './hidden-reveal.js';
 
 let raf = 0;
 export function scheduleRects() {
@@ -18,6 +19,8 @@ export function scheduleRects() {
     raf = 0;
     if (bridge.revealDirty) reconcileReveal();
     else if (bridge.revealPlace) placeReveal();
+    // What the selection needs shown where the page hides it, once the page has changed (#4516).
+    if (bridge.hiddenDirty) reconcileHidden();
     retryScroll();
     settleShown();
     keepInView();

@@ -1118,6 +1118,12 @@ export const SCRIPTS_CLASS = 'so-js';
 export const CHOICE_GROUP_CLASS = 'so-choice-group';
 /** The class an item of a list takes while its category filter hides it (see FilterGen). */
 export const FILTER_OFF_CLASS = 'so-filter-off';
+/**
+ * The attribute the editor's preview marks content hidden by STATE_OFF_CLASS or CHOICE_OFF_CLASS with while the
+ * selection is inside it (#4516, src/runtime/bridge/hidden-reveal.js): shown, as the rest of its styles lay it out,
+ * without the component's own state changing. Only the instrumented styles know it.
+ */
+const SHOWN_ATTR = 'data-so-shown';
 
 /**
  * The screen-only hiding and print rules of category filters (see FilterGen), as generated CSS: the items a filter
@@ -1253,13 +1259,15 @@ const OVERLAY_CSS = `/* Components' dialogs and drawers. */
 \tdialog.so-overlay:not(#so-print), dialog.so-overlay:not(#so-print)::backdrop { display: none !important; }
 }`;
 
-export function generateComponentsCss(state: ProjectState): string {
+export function generateComponentsCss(state: ProjectState, instrument = false): string {
   const parts: string[] = ['/* Component definition styles. Generated from siteorigin/components. */'];
   // A tab's panel while another tab is chosen, or a closed disclosure's content, stays in the page hidden on screen
   // only, so printing shows it with its own layout. An id no element has (#so-print) outweighs a placement's styles.
+  // In the editor's preview, content the selection is inside shows while editing (SHOWN_ATTR).
+  const shown = instrument ? `:not(html[data-so-editing] [${SHOWN_ATTR}])` : '';
   if (sortedDefs(state).some((def) => def.kind === 'managed' && stateLocals(def).size))
     parts.push(
-      `/* Content a component's state hides on screen, while scripts run (without them, its buttons do nothing). */\n@media not print {\n\t.${SCRIPTS_CLASS} .${STATE_OFF_CLASS}:not(#so-print) { display: none !important; }\n}\n.${SCRIPTS_CLASS} .${CHOICE_OFF_CLASS}:not(#so-print) { display: none !important; }`
+      `/* Content a component's state hides on screen, while scripts run (without them, its buttons do nothing). */\n@media not print {\n\t.${SCRIPTS_CLASS} .${STATE_OFF_CLASS}:not(#so-print)${shown} { display: none !important; }\n}\n.${SCRIPTS_CLASS} .${CHOICE_OFF_CLASS}:not(#so-print)${shown} { display: none !important; }`
     );
   if (sortedDefs(state).some(hasOverlays)) parts.push(OVERLAY_CSS);
   // Items a list's category filter hides stay in the page, hidden on screen only, so printing shows them all; the

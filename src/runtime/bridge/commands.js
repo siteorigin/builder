@@ -43,6 +43,7 @@ import {
 } from './scroll-to.js';
 import { applyOverlaysShown } from './overlays.js';
 import { reconcileReveal, setReveal, setTyped } from './reveal.js';
+import { askHidden, hiddenWatched, reconcileHidden, selectionChanged } from './hidden-reveal.js';
 import { liveTestForm } from './forms.js';
 import { beginTextEdit, commitEdit, committed, editedForm, noteChanged } from './inline-text.js';
 import { setChrome } from './chrome.js';
@@ -119,8 +120,10 @@ export function installCommands() {
         bridge.hovered = null;
         bridge.pointerAt = null;
         bridge.pointerEl = null;
-        // Preview shows the disclosures as visitors find them; editing reveals the item again.
+        // Preview shows the disclosures as visitors find them; editing reveals the item again, and the selection where
+        // the page hides it.
         reconcileReveal();
+        reconcileHidden();
         applyOverlaysShown();
         scheduleRects();
         break;
@@ -148,6 +151,12 @@ export function installCommands() {
         setCursorOn(m.payload.cursor === true);
         bridge.comment = m.payload.comment === true;
         bridge.timeRects = m.payload.timed === true;
+        // What was shown for the moment where the page hides the last selection is put back, unless this one is inside
+        // it too (#4516).
+        if (!sameDesc(was.selected, bridge.selected)) {
+          selectionChanged();
+          reconcileHidden();
+        }
         bridge.rectsPosted = '';
         // Only what is hovered changed, and the next frame has nothing to do before it measures (a reveal to put in place, a
         // scroll the editor asked for, the selection held in view): measured at once too, so the editor draws the hover's
@@ -196,6 +205,12 @@ export function installCommands() {
         const after = Number.isSafeInteger(m.payload.revision) ? m.payload.revision : 0;
         stopShowing();
         const wanted = bridge.mode === 'edit' && desc && typeof desc.ctx === 'string' && typeof desc.node === 'string';
+        // Where the page hides it (an inactive tab's panel, a closed disclosure, a dialog), what hides it is shown for
+        // the moment first, so it is scrolled to where it shows (#4516).
+        if (wanted) {
+          askHidden(desc, after);
+          reconcileHidden();
+        }
         if (wanted && after > bridge.revision) bridge.pendingScroll = { desc, show, until: performance.now() + REVISION_WAIT_MS, after };
         else if (!scrollToDesc(desc, show) && wanted)
           bridge.pendingScroll = { desc, show, until: performance.now() + SCROLL_WAIT_MS, after: 0 };
@@ -563,6 +578,11 @@ export function installCommands() {
       }
       case 'revision':
         bridge.revision = m.payload.revision;
+        // An element asked for at this revision is looked for now (#4516).
+        if (hiddenWatched()) {
+          bridge.hiddenDirty = true;
+          scheduleRects();
+        }
         stopReplay();
         settleMove();
         break;

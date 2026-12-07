@@ -173,7 +173,9 @@ describe('incremental generation (#183)', () => {
       value: '40px'
     });
     made = check(s, cache);
-    expect(made.clean).toEqual(expect.arrayContaining(['components.css']));
+    expect(made.clean).toEqual(expect.arrayContaining(['components.css#clean']));
+    // The editor's preview has its own (#4516).
+    expect(made.dev).toEqual(expect.arrayContaining(['components.css#dev']));
 
     // A code component's source, a new address for a page, a new Home page (its old address keeps working), then a
     // new and a removed page.
@@ -432,7 +434,8 @@ describe('incremental generation (#183)', () => {
       source: site.components[codeId].source!.replace('<p', '<!-- Shown in the footer too. -->\n<p')
     } as EditOperation);
     const made = check(s, cache);
-    expect(made.clean.filter((k) => k.startsWith('component:') || k === 'components.css')).toEqual([]);
+    for (const keys of [made.clean, made.dev])
+      expect(keys.filter((k) => k.startsWith('component:') || k.startsWith('components.css'))).toEqual([]);
   });
 
   it('follows a card link that becomes broken and whole again', () => {

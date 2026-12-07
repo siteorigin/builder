@@ -452,6 +452,8 @@ const laidOut = (el) => Element.prototype.getClientRects.call(el).length > 0 && 
 function shownIn(el, host) {
   if (getComputedStyle(host).contentVisibility === 'hidden') return false;
   if (host.tagName !== 'DETAILS' || host.open) return true;
+  // A closed one whose content the editor shows for the selection (hidden-reveal.js, the bridge's own styles).
+  if (host.hasAttribute('data-so-shown') && document.documentElement.hasAttribute('data-so-editing')) return true;
   let child = el;
   while (child.parentElement !== host) child = child.parentElement;
   return child.tagName === 'SUMMARY' && child === host.querySelector(':scope > summary');

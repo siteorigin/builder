@@ -426,7 +426,7 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   put(`${STYLES_DIR}/tokens.css`, () => file('tokens.css', generateTokensCss));
   put(`${FONTS_DIR}/NOTICE.txt`, () => file('fonts/NOTICE.txt', (s) => generateFontNotice(s) ?? '') || null);
   put(`${STYLES_DIR}/theme.css`, () => theme.baseCss);
-  put(`${STYLES_DIR}/components.css`, () => file('components.css', generateComponentsCss));
+  put(`${STYLES_DIR}/components.css`, () => file(`components.css${mode}`, (s) => generateComponentsCss(s, !!opts.instrument)));
   put(`${STYLES_DIR}/site.css`, () => file('site.css', generateSiteCss));
   // The author's own stylesheet, after every other (empty while there is none, so adding one changes no imports).
   put(`${STYLES_DIR}/${GLOBAL_CSS_FILE}`, () => file(GLOBAL_CSS_FILE, generateGlobalCss));

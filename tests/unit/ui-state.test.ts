@@ -1264,6 +1264,22 @@ describe('generated buttons, tabs and disclosures', () => {
     expect(openTag(shown, nodeClass(def, 'wrap'))).not.toContain(STATE_OFF_CLASS);
   });
 
+  it("lets the editor's preview show hidden content the selection is in, and leaves the site's styles without it (#4516)", () => {
+    const s = fresh();
+    place(s, tabsDef(s));
+    const css = (instrument: boolean) =>
+      [...generateProject(s, { instrument })].find(([path]) => path.endsWith('/components.css'))![1] as string;
+    const clean = css(false);
+    expect(clean).toContain(`.${SCRIPTS_CLASS} .${STATE_OFF_CLASS}:not(#so-print) { display: none !important; }`);
+    expect(clean).toContain(`.${SCRIPTS_CLASS} .${CHOICE_OFF_CLASS}:not(#so-print) { display: none !important; }`);
+    expect(clean).not.toContain('data-so-shown');
+    // While editing, content the bridge marks for the selection is laid out by the rest of its styles.
+    const dev = css(true);
+    const marked = ':not(html[data-so-editing] [data-so-shown])';
+    expect(dev).toContain(`.${SCRIPTS_CLASS} .${STATE_OFF_CLASS}:not(#so-print)${marked} { display: none !important; }`);
+    expect(dev).toContain(`.${SCRIPTS_CLASS} .${CHOICE_OFF_CLASS}:not(#so-print)${marked} { display: none !important; }`);
+  });
+
   it('falls back to buttons that say whether they are pressed where the shape is not a tab list or disclosure', async () => {
     const s = fresh();
     const { def } = billingDef(s);

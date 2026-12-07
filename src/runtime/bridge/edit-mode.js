@@ -6,6 +6,7 @@ import { bridge } from './state.js';
 import { chainFrom, eventTarget, pinChain, pointedAt, sameDesc, send, textBindAt } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { toggleOverlayShown } from './overlays.js';
+import { declineHidden } from './hidden-reveal.js';
 import { occurrence, revealOpened } from './reveal.js';
 import { answersOf } from './forms.js';
 import { commitEdit, textAt } from './inline-text.js';
@@ -100,13 +101,26 @@ export function installEditMode() {
       // A dialog or drawer's button of the editor's own shows it in place, or hides it, and selects nothing.
       const overlayButton = e.target.closest && e.target.closest('[data-so-overlay-peek]');
       if (overlayButton) {
-        toggleOverlayShown(overlayButton);
+        // One shown for the moment because the selection is inside it: the press hides it, as its button says. One the
+        // author hides stays hidden while the selection is inside it.
+        const host = document.getElementById(overlayButton.getAttribute('aria-controls') || '');
+        // Still shown by the author's own choice as well (another copy of the same placement shown with its button):
+        // that goes too.
+        if (!(host && declineHidden(host, 'overlay')) || host.hasAttribute('data-so-peek')) toggleOverlayShown(overlayButton);
+        if (host && !host.hasAttribute('data-so-peek')) declineHidden(host, 'overlay');
+        scheduleRects();
         return;
       }
       // A disclosure (an FAQ question) still opens and closes while editing, so what is inside can be reached.
       const summary = e.target.closest && e.target.closest('summary');
       const details = summary && summary.parentElement;
       if (details && details.tagName === 'DETAILS') {
+        // Shown for the selection without being opened (#4516): the press closes it, as it shows open, and so does a
+        // press on one the inspector opened as well.
+        if (declineHidden(details, 'details') && !details.open) {
+          scheduleRects();
+          return;
+        }
         details.open = !details.open;
         // Closed by the author while the inspector reveals its item: it stays closed, and is no longer the bridge's.
         if (details.open) bridge.revealDeclined.delete(occurrence(details));
