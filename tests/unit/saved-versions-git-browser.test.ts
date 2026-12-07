@@ -23,7 +23,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { SavedVersionsPanel } from ${renderer('panels/SavedVersions')};`,
   `import { useStore } from ${renderer('store')};`,
-  "flushSync(() => useStore.setState({ screen: 'editor', settings: window.__settings, modal: { kind: 'history', tab: 'versions' }, snapshot: { workspaceKey: 'w1', revision: 1, state: { site: {} }, conflicts: [], diagnostics: [], versions: window.__versions } }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', settings: window.__settings, modal: { kind: 'history', tab: 'versions' }, snapshot: { workspaceKey: 'w1', revision: 1, state: { manifest: {}, site: {} }, conflicts: [], diagnostics: [], versions: window.__versions } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(SavedVersionsPanel, { active: true, foot: null, onBusy: () => {} })));",
   'window.__modal = () => useStore.getState().modal;'
 ].join('\n');
