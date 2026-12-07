@@ -53,6 +53,9 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { ExportModal } from ${renderer('panels/ExportModal')};`,
   `import { useStore } from ${renderer('store')};`,
+  // The shown project's notes read as the app reads them (#4037), for a test to start.
+  `import { followNotes } from ${renderer('lib/notes-feed')};`,
+  'window.__followNotes = followNotes;',
   // The project, made here with the theme packs loaded (tests/unit/setup.ts), as a snapshot brings it.
   'const state = window.__project;',
   // Opened on Export files unless a test asks for the dialog another way (#2497).
@@ -1417,10 +1420,11 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
   });
 
   it('reminds of open pinned notes until they are resolved, leading to Notes (#4037)', async () => {
-    await open(1480, 920, { quiet: true });
+    const state = withPublicUrl(createStarterState('blank', 'Test Studio', false));
+    await open(1480, 920, { quiet: true, state });
     const note = (id: string, resolved: boolean) => ({
       id,
-      pageId: 'pg_home',
+      pageId: state.site.homePageId,
       target: null,
       text: `Note ${id}`,
       authorName: 'Client',
@@ -1437,16 +1441,18 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await setNotes([note('a', false)], 'w0');
     expect(await page.getByTestId('publish-checks').count()).toBe(0);
 
-    await setNotes([note('a', false), note('b', false), note('c', true)]);
+    await setNotes([note('c', true), note('a', false), note('b', false)]);
     await page.getByTestId('publish-checks').waitFor();
     expect(await page.locator('#publish-checks-line').innerText()).toMatch(/\b2 open pinned notes\b/i);
     await openChecks(page);
     expect(await line.locator('span').first().innerText()).toBe('2 pinned notes are still open.');
     await setNotes([note('a', false), note('b', true)]);
     await expect.poll(() => line.locator('span').first().innerText()).toBe('1 pinned note is still open.');
+    await line.getByRole('button', { name: 'View notes' }).focus();
     await setNotes([note('a', true), note('b', true)]);
     await expect.poll(() => line.count()).toBe(0);
     expect(await page.getByTestId('publish-checks').count()).toBe(0);
+    await expect.poll(() => page.evaluate<boolean>('document.activeElement !== document.body')).toBe(true);
 
     // Beside an open task the fold stays, and only the notes line goes once they are resolved.
     await page.evaluate(
@@ -1466,6 +1472,31 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
         '(() => { const s = window.__store.getState(); return { modal: s.modal, notesOpen: s.notesOpen, notesFocusRequest: s.notesFocusRequest }; })()'
       )
     ).toEqual({ modal: null, notesOpen: true, notesFocusRequest: { opening: 'w1', target: 'notes' } });
+  });
+
+  it('reads the notes again as it opens, after a read that failed, and says them on Publish to web too (#4037)', async () => {
+    const state = withPublicUrl(createStarterState('blank', 'Test Studio', false));
+    state.site.baseUrl = 'https://test-studio.netlify.app';
+    const note = { id: 'a', pageId: state.site.homePageId, target: null, text: 'Note', authorName: 'Client', createdAt: 0 };
+    const bridge = `${HOSTING_BRIDGE}
+      const hosted = window.builder;
+      window.__noteReads = 0;
+      const notes = { list: async () => {
+        if (!window.__noteReads++) throw new Error('not read');
+        return { notes: [${JSON.stringify({ ...note, authorRole: 'viewer', resolved: false })}], guestNotes: true };
+      } };
+      window.builder = new Proxy({}, { get: (_, key) => (key === 'notes' ? notes : hosted[key]) });
+    `;
+    await open(1480, 920, { quiet: true, state, bridge });
+    await page.evaluate('void window.__followNotes()');
+    await page.waitForFunction('window.__noteReads === 1');
+    await page.evaluate('window.__reopen()');
+    await page.getByRole('tab', { name: 'Publish to web' }).click();
+    await openChecks(page);
+    const line = page.getByTestId('export-notes-summary');
+    await line.waitFor();
+    expect(await line.locator('span').first().innerText()).toBe('1 pinned note is still open.');
+    expect(await line.getByRole('button', { name: 'View notes' }).count()).toBe(1);
   });
 
   it('says Coming soon is on above both tabs, exports the holding page past links to drafts, and leads back to Site visibility (#2616)', async () => {

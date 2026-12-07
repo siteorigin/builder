@@ -139,7 +139,7 @@ await modal.getByRole('tab', { name: 'Export files' }).click();
 await openPublishChecks(modal);
 const notesLine = modal.getByTestId('export-notes-summary');
 await notesLine.waitFor();
-assert.match(await notesLine.locator('span').first().innerText(), /10 pinned notes are still open\./);
+assert.match(await notesLine.locator('span').first().innerText(), /^10 pinned notes are still open\.$/);
 await notesLine.getByRole('button', { name: 'View notes' }).click();
 await modal.waitFor({ state: 'detached' });
 await eventually(async () =>

@@ -780,11 +780,10 @@ describe('Before you publish, folded to one line (#4050)', () => {
 
   it('counts open pinned notes among the rest, apart from Project health’s notes (#4037)', () => {
     expect(publishChecksText({ ...none, openNotes: 1 })).toMatchObject({ lead: '1 open pinned note.', advisory: false, kinds: 1 });
-    expect(publishChecksText({ ...none, warnings: 1, tasks: 2, openNotes: 3, other: 1 }).also).toEqual([
-      '2 open tasks',
-      '3 open pinned notes',
-      '1 note'
-    ]);
+    expect(publishChecksText({ ...none, warnings: 1, tasks: 2, openNotes: 3, other: 1 })).toMatchObject({
+      lead: '1 warning.',
+      also: ['2 open tasks', '3 open pinned notes', '1 note']
+    });
   });
 
   it('names the sample content the pages still show, beside what else visitors would meet, without a warning’s weight', () => {
