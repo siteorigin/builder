@@ -326,7 +326,9 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
       const start = head ? (rtl ? head.left : head.right) - box.left : rtl ? r.clientWidth : 0;
       return { rtl, start: Math.round(start), width: r.clientWidth, height: r.clientHeight };
     });
-    const { data, info } = await sharp(await region.screenshot()).raw().toBuffer({ resolveWithObject: true });
+    const { data, info } = await sharp(await region.screenshot())
+      .raw()
+      .toBuffer({ resolveWithObject: true });
     const luminance = (from: number, to: number) => {
       let sum = 0;
       let n = 0;
@@ -710,25 +712,29 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
   // Each edge it continues past is shaded, and the shade goes from the edge it reaches: drawn by the stylesheet alone,
   // on the server's page before its script runs as after (a page served as plain HTML has none), and beside the pinned
   // row headings rather than over them.
-  it.each(['ltr', 'rtl'] as const)('shades each edge a wide table continues past, and no other (%s)', async (dir) => {
-    for (const hydrated of [false, true]) {
-      await serve({ name: 'parts', dir, width: 360 }, async (page, problems) => {
-        await page.addStyleTag({ content: SEE_THROUGH });
-        if (hydrated) await hydrate(page, 'parts');
-        for (const selector of ['.standard', '.pinned-plain']) {
-          expect(await page.locator(selector).evaluate((r: any) => r.scrollWidth > r.clientWidth + 50)).toBe(true);
-          await expect.poll(() => cues(page, selector)).toEqual({ start: false, end: true });
-          await scrollTo(page, selector, 0.5);
-          await expect.poll(() => cues(page, selector)).toEqual({ start: true, end: true });
-          await scrollTo(page, selector, 1);
-          await expect.poll(() => cues(page, selector)).toEqual({ start: true, end: false });
-          await scrollTo(page, selector, 0);
-          await expect.poll(() => cues(page, selector)).toEqual({ start: false, end: true });
-        }
-        expect(problems).toEqual([]);
-      });
-    }
-  }, 60_000);
+  it.each(['ltr', 'rtl'] as const)(
+    'shades each edge a wide table continues past, and no other (%s)',
+    async (dir) => {
+      for (const hydrated of [false, true]) {
+        await serve({ name: 'parts', dir, width: 360 }, async (page, problems) => {
+          await page.addStyleTag({ content: SEE_THROUGH });
+          if (hydrated) await hydrate(page, 'parts');
+          for (const selector of ['.standard', '.pinned-plain']) {
+            expect(await page.locator(selector).evaluate((r: any) => r.scrollWidth > r.clientWidth + 50)).toBe(true);
+            await expect.poll(() => cues(page, selector)).toEqual({ start: false, end: true });
+            await scrollTo(page, selector, 0.5);
+            await expect.poll(() => cues(page, selector)).toEqual({ start: true, end: true });
+            await scrollTo(page, selector, 1);
+            await expect.poll(() => cues(page, selector)).toEqual({ start: true, end: false });
+            await scrollTo(page, selector, 0);
+            await expect.poll(() => cues(page, selector)).toEqual({ start: false, end: true });
+          }
+          expect(problems).toEqual([]);
+        });
+      }
+    },
+    60_000
+  );
 
   it('leaves a table that fits its region unshaded, at a phone’s width and wider', async () => {
     await serve({ width: 360 }, async (page) => {
