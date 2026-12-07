@@ -1632,7 +1632,7 @@ function docFindings(
     'archive-unlinked':
       'No link on the rest of the site leads to it or to any of its entries, so visitors and search engines may never find it. Link to it from a menu or a page.'
   };
-  return PROBLEM_ORDER.filter((p) => r.problems.includes(p)).flatMap((p) =>
+  return PROBLEM_ORDER.filter((p) => r.problems.includes(p)).flatMap<{ tone: 'warn' | 'note'; label: string; field?: FindingField }>((p) =>
     p === 'structured-data' && structuredSaid
       ? []
       : AUDIT_PROBLEMS.has(p)
