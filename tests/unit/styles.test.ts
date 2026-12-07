@@ -26,6 +26,8 @@ import { applyOperations } from '@pipeline/apply';
 import { makeInstance } from '@engine/install';
 import { STYLES_DIR, generateProject, generateStandaloneComponent } from '@generator/index';
 import { GRID_CLASS, placeGrid } from './fixtures/styles-designs';
+import { projectDesign } from './fixtures/packs';
+import { hoverPresetProblem } from '@shared/hover-presets';
 import { withoutThemeMotion } from './fixtures/packs';
 
 // What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
@@ -1772,6 +1774,39 @@ describe("a basic Button's type, padding, border and shadow (#4175)", () => {
     expect(site).toMatch(
       /n_link:is\(a, button\)\.so-btn--secondary:where\(:hover\):where\(:hover\) \{\n\t+border: 3px solid #445566;\n\t*\}/
     );
+  });
+
+  it('keeps the border a placement gives a component whose root is a button, through a component around it', () => {
+    const s = fresh();
+    const button = projectDesign(s, {
+      componentId: 'project.cta',
+      name: 'Call to action',
+      properties: {},
+      parts: { root: { nodeId: 'cta', label: 'Button' } },
+      build: (b) => b.link('cta', { type: 'url', target: 'https://example.com/' }, 'Talk to us', 'secondary')
+    });
+    const inner = makeInstance(button);
+    inner.overrides = { root: { base: { border: '3px solid #0000ff' } } };
+    s.components['project.wrapper'] = {
+      ...structuredClone(button),
+      id: 'project.wrapper',
+      componentId: 'project.wrapper',
+      parts: { root: { nodeId: inner.id, label: 'Button' } },
+      tree: { rootIds: [inner.id], nodes: { [inner.id]: inner } }
+    };
+    const placed = makeInstance(s.components['project.wrapper']);
+    placed.overrides = { root: { base: { border: '3px solid #ff0000' } } };
+    home(s).nodes[placed.id] = placed;
+    home(s).rootIds.push(placed.id);
+    const hovered = /so-btn--secondary:where\(:hover\) \{\n\t+border: 3px solid #(\w+);/g;
+    // The placement's border is written for the theme's hover as the nested one is, so it still wins there.
+    expect([...css(s, 'site').matchAll(hovered)].map((m) => m[1])).toContain('ff0000');
+    expect([...css(s, 'components').matchAll(hovered)].map((m) => m[1])).toContain('0000ff');
+  });
+
+  it('keeps a button that offers a shadow from being taken for a card', () => {
+    expect(hoverPresetProblem('lift-card', { controls: styleSetFor({ kind: 'link' }) })).not.toBeNull();
+    expect(hoverPresetProblem('lift-card', { controls: styleSetFor({ kind: 'element' }) })).toBeNull();
   });
 
   it('leaves a button with none of them set as it was', () => {

@@ -193,6 +193,11 @@ interface RuleOpts {
   /** Link nodes: colours also set --so-btn-bg / --so-btn-fg so button hover states follow them. */
   link?: boolean;
   /**
+   * The element may be a button though this node is not a link: a placed component whose root is one. Its borders are
+   * written again for a secondary button's hover too (see SECONDARY_HOVER), as a link's are.
+   */
+  edge?: boolean;
+  /**
    * Variants and instance overrides: a multi-column value set for all sizes applies from tablet up, so the
    * component's own phone layout (usually one column) still applies unless a phone value is set explicitly.
    */
@@ -386,6 +391,16 @@ function secondaryHoverRule(selector: string, decls: string[], strong?: boolean)
         .join('\n')}\n}`
     : null;
 }
+/** Whether a design's node draws a button: a link, or a placed component whose root does, followed a few levels down. */
+function drawsLink(state: ProjectState, def: ComponentDefinition | undefined, nodeId: string, depth = 0): boolean {
+  const n = def?.tree && Object.hasOwn(def.tree.nodes, nodeId) ? def.tree.nodes[nodeId] : undefined;
+  if (!n) return false;
+  if (n.kind === 'link') return true;
+  if (n.kind !== 'instance' || depth > 8 || !Object.hasOwn(state.components, n.definitionId)) return false;
+  const inner = state.components[n.definitionId];
+  const root = inner.parts.root?.nodeId ?? inner.tree?.rootIds[0];
+  return !!root && drawsLink(state, inner, root, depth + 1);
+}
 /** Both shift axes write the same translate: once is enough. Nothing else is touched, so no value can shift onto another. */
 const oneTranslate = (decls: string[]) => decls.filter((d, i) => d !== TRANSLATE_DECL || decls.lastIndexOf(d) === i);
 /** A rule that sets both a column start and a span composes the start line once. */
@@ -456,7 +471,8 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
           .join('\n')}\n}`
       );
     if (decls.length) rules[scope].push(rule(oneStartLine(oneTranslate(decls))));
-    const edge = opts.link && decls.length ? secondaryHoverRule(wrap(`${raw}${SECONDARY_HOVER}`), decls, opts.important) : null;
+    const edge =
+      (opts.link || opts.edge) && decls.length ? secondaryHoverRule(wrap(`${raw}${SECONDARY_HOVER}`), decls, opts.important) : null;
     if (edge) rules[scope].push(edge);
     if (movesNormal(opts.frame, decls)) rules[scope].push(whereMoving(rule(movingNormal(input, opts))));
     // The hide right after the rule it came from, per size, so it keeps its place in the cascade.
@@ -481,6 +497,9 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
     // Custom CSS has the last word in the wide range too, where these values land after the base rule.
     if (wide.length && props.customCss !== undefined) wide.push(...styleToCss('customCss', props.customCss).filter(safeDecl));
     if (wide.length) rules.wide.push(rule(oneStartLine(wide)));
+    const wideEdge =
+      (opts.link || opts.edge) && wide.length ? secondaryHoverRule(wrap(`${raw}${SECONDARY_HOVER}`), wide, opts.important) : null;
+    if (wideEdge) rules.wide.push(wideEdge);
   }
   addContainerRules(rules, raw, styles, input, opts);
   addStateRules(rules, raw, input, opts);
@@ -542,7 +561,8 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
           .map((d) => `\t${mark(d)};`)
           .join('\n')}\n}`
       );
-    const edge = opts.link && decls.length ? secondaryHoverRule(wrap(`${raw}${SECONDARY_HOVER}`), decls, opts.important) : null;
+    const edge =
+      (opts.link || opts.edge) && decls.length ? secondaryHoverRule(wrap(`${raw}${SECONDARY_HOVER}`), decls, opts.important) : null;
     if (edge) list.push(edge);
     if (movesNormal(opts.frame, decls))
       list.push(
@@ -664,7 +684,7 @@ function addStateRules(rules: RuleSet, raw: string, input: ResponsiveStyles, opt
           .join('\n')}\n}`;
       if (decls.length) rules.states[state][scope].push(rule(decls));
       const edge =
-        opts.link && decls.length
+        (opts.link || opts.edge) && decls.length
           ? secondaryHoverRule(
               wrap(
                 group
@@ -973,6 +993,7 @@ export function definitionRules(state: ProjectState, def: ComponentDefinition, s
     const n = def.tree.nodes[id];
     addRules(rules, `.${nodeClass(def, id)}`, boundStyles(def, n, n.styles), {
       link: n.kind === 'link',
+      edge: drawsLink(state, def, id),
       wrap,
       gateHides: standalone ? shownMark(def) : undefined,
       media: mediaFor(state, designMedia(state, def, id), files),
@@ -1000,6 +1021,7 @@ export function definitionRules(state: ProjectState, def: ComponentDefinition, s
         // axes' share one stylesheet block, where it would come after another option's hide.
         const opts = {
           link: def.tree!.nodes[nid]?.kind === 'link',
+          edge: drawsLink(state, def, nid),
           wideColumns: true,
           unhide: unhider(def, nid, null, v.styles![nid], earlier),
           wrap,
@@ -1301,6 +1323,7 @@ function overrideOpts(
   const nodeId = def.parts[partId]?.nodeId ?? def.tree?.rootIds[0] ?? '';
   return {
     link: def.tree?.nodes[nodeId]?.kind === 'link',
+    edge: drawsLink(state, def, nodeId),
     wideColumns: true,
     unhide: unhider(def, nodeId, inst.variants, inst.overrides?.[partId] ?? {}),
     under: [def.tree?.nodes[nodeId]?.styles, ...selectedVariantStyles(def, inst.variants, nodeId)].filter(Boolean) as ResponsiveStyles[],
@@ -1324,6 +1347,7 @@ function itemOverrideOpts(
   const nodeId = def.parts[partId].nodeId;
   return {
     link: def.tree?.nodes[nodeId]?.kind === 'link',
+    edge: drawsLink(state, def, nodeId),
     wideColumns: true,
     unhide: unhider(def, nodeId, inst.variants, own, [], inst.overrides?.[partId] ? [inst.overrides[partId]] : []),
     under: [def.tree?.nodes[nodeId]?.styles, ...selectedVariantStyles(def, inst.variants, nodeId), inst.overrides?.[partId]].filter(

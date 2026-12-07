@@ -437,7 +437,7 @@ describe.runIf(BROWSER)('the stylesheet in a browser', () => {
           `<!doctype html><html><head><style>${sheet}</style></head><body><p>${link('n_link')}</p><p>${link('n_plain')}</p></body></html>`
         );
         const sel = `.${pageNodeClass(id)}`;
-        const read = () => tab.$eval(sel, (el) => getComputedStyle(el).borderTopColor);
+        const read = () => tab.evaluate(`getComputedStyle(document.querySelector('${sel}')).borderTopColor`) as Promise<string>;
         const resting = await read();
         await tab.hover(sel);
         const hovered = await read();
