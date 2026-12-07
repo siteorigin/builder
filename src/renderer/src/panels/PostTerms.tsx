@@ -1,6 +1,6 @@
 import './PostTerms.css';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Check, ChevronRight, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import type { Collection, EntryDoc } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { assignedTermIds, entriesWithTerm, hasArchivePages, isArchiveGrouping, termIdFor } from '@shared/collections';
@@ -9,11 +9,11 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { termFeedUses } from '@engine/terms';
 import { commitOps, confirmDialog, getState, shownAt, toast, undoAction, useStore } from '../store';
 import { Tooltip, untruncated } from '../components/Tooltip';
-import { DraftInput, Modal, Tabs } from '../components/ui';
+import { DisclosureMark, DraftInput, Modal, Tabs } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
 import { trackApply } from '../lib/pending';
 import { postAt, type PostRef } from '../lib/posts';
-import { entriesCount, entryNounLower, pluralNoun, termNoun, termsEmptyNote } from '@shared/content';
+import { entriesCount, entryNounLower, inSentence, pluralNoun, termNoun, termsEmptyNote } from '@shared/content';
 
 /**
  * The groupings a post is filed under: those its collection declares (the blog starts with categories and tags). One
@@ -71,8 +71,9 @@ const refusedFor = (message: string, revision = getState().snapshot?.revision ??
 });
 
 /**
- * The categories and tags of the post open in the writer: each term a checkbox, and a name typed below adds a term
- * and files the post under it in one step. Each change is worked out from the project as it is when its turn comes,
+ * The categories and tags of the post open in the writer: what it is filed under as removable chips, and a chooser,
+ * opened on demand, whose field finds a term or adds a new one (filing the post under it in one step) above the terms
+ * to tick. Each change is worked out from the project as it is when its turn comes,
  * after the one before it has landed, and sent checked against that revision, so it never writes over another change
  * to the post; Publish and Save draft wait for every change asked for, from the moment it is asked.
  */
@@ -243,7 +244,19 @@ export function PostTermFields({
   );
 }
 
-/** Past this many terms a grouping's list is filtered by what is typed and scrolls, its chosen terms shown above it. */
+/**
+ * What one term of a grouping is called in a sentence: "category" and "tag", or the grouping's own name made singular
+ * ("Course types" → "course type"), else "category" or "tag" by what it is.
+ */
+function termSingular(taxonomy: { id: string; label: string }): string {
+  const own = inSentence(taxonomy.label.trim());
+  if (!own || /^(categories|tags)$/i.test(own)) return termNoun(taxonomy.id);
+  if (/[^aeiou]ies$/i.test(own)) return `${own.slice(0, -3)}y`;
+  if (/[^s]s$/i.test(own) && !/(ss|us|is)$/i.test(own)) return own.slice(0, -1);
+  return termNoun(taxonomy.id);
+}
+
+/** Past this many terms the chooser lists the first of them, with the rest a click away (what is typed finds any). */
 const MANY_TERMS = 12;
 
 function TermChecks({
@@ -321,18 +334,37 @@ function TermChecks({
     });
   };
   const ticked = (id: string) => (Object.hasOwn(pending, id) ? pending[id].on : chosen.includes(id));
-  const noun = termNoun(taxonomy.id);
-  const plural = taxonomy.label.toLowerCase();
-  const many = terms.length > MANY_TERMS;
+  const noun = termSingular(taxonomy);
+  const plural = inSentence(taxonomy.label);
+  /** The chooser under the chips: the field that finds or adds a term, and the terms to tick. Closed until asked for. */
+  const [open, setOpen] = useState(false);
+  /** Which page of MANY_TERMS terms the chooser shows: a long list, or a broad match, is turned through, never piled up. */
+  const [page, setPage] = useState(0);
+  /** Turned since it opened or last cleared: the range is said on every turn, the first page's too. */
+  const [turned, setTurned] = useState(false);
+  /** What the entry was filed under when the chooser opened: listed after the rest while nothing is typed. */
+  const [chosenAtOpen, setChosenAtOpen] = useState<string[]>([]);
+  const opener = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const typed = name.trim();
   const needle = typed.toLowerCase();
   const refusedBox = (id: string) => failures.some((f) => f.kind === 'toggle' && f.id === id);
-  // With many terms what is typed finds them too; with few, every one is in view anyway.
-  const matches = many && needle ? terms.filter((t) => t.label.toLowerCase().includes(needle)) : terms;
-  const noMatch = many && !!needle && !matches.length;
-  // A term whose change was refused stays in the list whatever is typed, marked, until it lands or is left.
-  const shown = many && needle ? terms.filter((t) => matches.includes(t) || refusedBox(t.id)) : terms;
+  const matches = needle ? terms.filter((t) => t.label.toLowerCase().includes(needle)) : terms;
+  // Nothing typed, the terms not yet chosen come first (the chips already say what is), then the chosen ones, ticked:
+  // ordered as the chooser opened, so nothing moves while terms are ticked. Typed, the matches in the site's order.
+  const listed = needle
+    ? matches
+    : [...terms.filter((t) => !chosenAtOpen.includes(t.id)), ...terms.filter((t) => chosenAtOpen.includes(t.id))];
+  // A long list, or a broad match, shows a page of terms at a time with Previous and Next, so the chooser keeps its height.
+  const pages = Math.max(1, Math.ceil(listed.length / MANY_TERMS));
+  const at = Math.min(page, pages - 1);
+  const onPage = listed.slice(at * MANY_TERMS, (at + 1) * MANY_TERMS);
+  // A term whose change was refused stays in view, marked, until it lands or is left, whatever is typed or turned to:
+  // after the page, never counted in it.
+  const shown = [...onPage, ...terms.filter((t) => refusedBox(t.id) && !onPage.includes(t))];
   const same = typed ? terms.find((t) => t.label.trim().toLowerCase() === needle) : undefined;
+  // Part of a name or more: Enter goes to the terms that match rather than making a new one of a few letters.
+  const partial = !!needle && !same && matches.length > 0;
   // Typing a term's exact name and adding it files the entry under that term; one it is already under adds nothing.
   const canAdd = !!typed && !(same && ticked(same.id)) && (!!same || !!onAdd);
   const choose = !!same && !ticked(same.id);
@@ -352,14 +384,13 @@ function TermChecks({
     // From the field or its button, which a save can take the caret from (the button goes unavailable, the field moves).
     const hadFocus = !!group.current?.querySelector('.post-terms-add')?.contains(document.activeElement);
     const r = existing ? await onToggle(existing.id, true, existing.label) : onAdd ? await onAdd(label) : null;
-    // Kept when refused, to try again, and said beside the field; anything typed meanwhile is never cleared.
+    // Kept when refused, to try again, and said under the chips; anything typed meanwhile is never cleared.
     if (r === null || (r && !r.ok)) return (fail({ kind: 'add', label, termId: existing?.id, why: refusalReason(r) }), false);
     settle(`add:${label.toLowerCase()}`);
     // Filed under an existing term this way: a refused tick of its box is answered too.
     if (existing) settle(`toggle:${existing.id}`);
     setName((n) => (n.trim() === label ? '' : n));
     setAdded({ label: existing?.label ?? label, created });
-    // The 13th term moves the field above the list, a new field: the caret goes with it, unless it has moved on.
     if (hadFocus)
       requestAnimationFrame(
         () =>
@@ -389,6 +420,26 @@ function TermChecks({
     requestAnimationFrame(() => !from.isConnected && (!document.activeElement || document.activeElement === document.body) && backTo(f));
   };
   const refusalOf = (id: string) => failures.find((f) => f.kind === 'toggle' && f.id === id);
+  /** What is typed, and what it last said, cleared; the list back at its first page. */
+  const clearName = () => {
+    setName('');
+    setAdded(null);
+    setAgain('');
+    setPage(0);
+    setTurned(false);
+  };
+  /** Open or close the chooser: opened, the caret goes to its field; closed, back to the button that opened it. */
+  const show = (on: boolean) => {
+    setOpen(on);
+    if (on) setChosenAtOpen(chosen);
+    if (!on) clearName();
+    requestAnimationFrame(() => (on ? field.current : opener.current)?.focus());
+  };
+  /** The caret on the first term the list shows that matches what is typed (what Enter or the down arrow goes to). */
+  const toList = () => {
+    const first = shown.find((t) => matches.includes(t));
+    if (first) list.current?.querySelector<HTMLInputElement>(`input[data-term="${CSS.escape(first.id)}"]`)?.focus();
+  };
   const box = (t: { id: string; label: string }) => {
     const refusal = refusalOf(t.id);
     return (
@@ -401,29 +452,37 @@ function TermChecks({
           aria-invalid={!!refusal || undefined}
           aria-describedby={refusal ? failedId(refusal) : undefined}
           onChange={(e) => toggle(t.id, e.target.checked, t.label)}
+          // Enter ticks too, as Space does: it is what Enter in the field went here to do.
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            void toggle(t.id, !ticked(t.id), t.label);
+          }}
         />
         <span>{t.label}</span>
       </label>
     );
   };
-  /** Take a chosen term off with its chip, the caret on the next chip (or the field when none is left). */
+  /** Take a chosen term off with its chip, the caret on the next chip (or the Choose button when none is left). */
   const removeChip = (i: number, t: { id: string; label: string }) => {
     toggle(t.id, false, t.label);
     requestAnimationFrame(() => {
       const left = group.current?.querySelectorAll<HTMLButtonElement>('.post-term-chip button');
-      (left?.length ? left[Math.min(i, left.length - 1)] : field.current)?.focus();
+      (left?.length ? left[Math.min(i, left.length - 1)] : opener.current)?.focus();
     });
   };
-  /** After answering a refusal, the caret on the box it was about (the field when filtering hides it, or for an add). */
+  /** After answering a refusal, the caret on the box it was about (the field, or the Choose button, when it is not shown). */
   const backTo = (f: Failure) =>
     requestAnimationFrame(() =>
       (
         (f.kind === 'toggle' && group.current?.querySelector<HTMLElement>(`input[data-term="${CSS.escape(f.id)}"]`)) ||
-        field.current
+        field.current ||
+        opener.current
       )?.focus()
     );
   const addRefused = typed ? failures.find((f) => f.kind === 'add' && f.label.toLowerCase() === needle) : undefined;
   const lastAdded = added && terms.find((t) => t.label.trim().toLowerCase() === added.label.toLowerCase());
+  const matchCount = `${matches.length} ${matches.length === 1 ? noun : plural}`;
   // What Enter will do with what is typed, said as it changes (and what the last add did), so it never surprises.
   const hint = !typed
     ? lastAdded && ticked(lastAdded.id)
@@ -435,38 +494,53 @@ function TermChecks({
       ? ticked(same.id)
         ? `This ${entry} is already filed under “${same.label}”.`
         : `Enter files this ${entry} under “${same.label}”.`
-      : onAdd
-        ? `Enter adds “${typed}” as a new ${noun}.`
-        : `No ${noun} is called “${typed}”. Only the host can add one.`;
+      : partial
+        ? onAdd
+          ? `${matchCount} ${matches.length === 1 ? 'matches. Enter moves to it' : 'match. Enter moves to the first'}, or Add makes “${typed}” a new ${noun}.`
+          : `${matchCount} ${matches.length === 1 ? 'matches. Enter moves to it.' : 'match. Enter moves to the first.'}`
+        : onAdd
+          ? `${terms.length ? `No ${noun} matches. ` : ''}Enter adds “${typed}” and files this ${entry} under it.`
+          : `No ${noun} is called “${typed}”. Only the host can add one.`;
+  // With nothing typed the line says what Enter will do with a name.
+  const idle = terms.length
+    ? onAdd
+      ? `Enter files this ${entry} under a ${noun} by its exact name, or adds a new one.`
+      : `Enter files this ${entry} under a ${noun} by its exact name. Only the host can add new ${plural}.`
+    : `Enter adds it and files this ${entry} under it.`;
+  const findId = `${uid}-find`;
   const addRow = (
     <div className="post-terms-add">
-      {many && <Search className="post-terms-find" aria-hidden="true" />}
+      <Search className="post-terms-find" aria-hidden="true" />
       <input
         ref={field}
-        className={`input sm${many ? ' with-icon' : ''}`}
-        placeholder={many ? `Find or add a ${noun}` : `New ${noun}`}
-        aria-label={many ? `Find or add a ${noun} for this ${entry}` : `Add a ${noun} to this ${entry}`}
-        aria-describedby={[addRefused && failedId(addRefused), hint && `${uid}-hint`].filter(Boolean).join(' ') || undefined}
+        id={findId}
+        className="input sm with-icon"
+        aria-describedby={[addRefused && failedId(addRefused), `${uid}-hint`].filter(Boolean).join(' ')}
         maxLength={80}
         value={name}
         aria-invalid={!!addRefused || undefined}
-        onChange={(e) => (setName(e.target.value), setAdded(null), setAgain(''))}
+        onChange={(e) => (setName(e.target.value), setAdded(null), setAgain(''), setPage(0), setTurned(false))}
         onKeyDown={(e) => {
-          if (e.key !== 'Enter' || isImeComposing(e)) return;
+          if (isImeComposing(e)) return;
+          if (e.key === 'ArrowDown' && shown.some((t) => matches.includes(t))) return (e.preventDefault(), toList());
+          if (e.key !== 'Enter') return;
           e.preventDefault();
+          if (partial) return toList();
           void submit();
         }}
       />
-      <button type="button" className="btn btn-sm post-terms-add-btn" disabled={!canAdd} onClick={() => void submit()}>
-        {choose ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />} {choose ? 'Choose' : 'Add'}
-      </button>
+      {(onAdd || terms.length > 0) && (
+        // A guest only ever chooses: the button never offers to add what only the host can.
+        <button type="button" className="btn btn-sm post-terms-add-btn" disabled={!canAdd} onClick={() => void submit()}>
+          {choose || !onAdd ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />} {choose || !onAdd ? 'Select' : 'Add'}
+        </button>
+      )}
     </div>
   );
-  // Seen beside the field; heard through the status below, which stays in one place whatever the layout.
-  // Over a long list the line is always there (so the list never drops as you type), saying what the field is for.
+  // Seen under the field; heard through the status below, which stays in one place whether the chooser is open or not.
   const hintLine = (
     <p id={`${uid}-hint`} className="post-terms-hint">
-      {hint || (many ? `Type to find a ${noun}, or a new name to add one.` : '')}
+      {hint || idle}
     </p>
   );
   const failedLine = (f: Failure) => (
@@ -495,75 +569,156 @@ function TermChecks({
       </span>
     </p>
   );
-  const toggleLines = failures.filter((f) => f.kind === 'toggle').map(failedLine);
-  const addLines = failures.filter((f) => f.kind === 'add').map(failedLine);
-  const list =
-    terms.length > 0 &&
-    (many ? (
-      <div className="post-terms-list many">
-        {noMatch && (
-          <p className="post-terms-none" aria-hidden="true">
-            No {plural} match “{typed}”.
-          </p>
-        )}
-        {shown.map(box)}
-      </div>
-    ) : (
-      <div className="post-terms-list">{terms.map(box)}</div>
-    ));
-  const fieldBlock = (
-    <div className={`post-terms-field${many ? ' many' : ''}`}>
+  const panelId = `${uid}-chooser`;
+  // "13–24 of 26": the page shown, of every term or of the matches.
+  const range = `${at * MANY_TERMS + 1}–${Math.min(listed.length, (at + 1) * MANY_TERMS)} of ${listed.length}${needle ? (listed.length === 1 ? ' match' : ' matches') : ''}`;
+  /** Turn to another page; the caret stays on Previous or Next, so turning again is one more press, and the range is said. */
+  const turn = (to: number) => {
+    if (to < 0 || to >= pages) return;
+    setPage(to);
+    setTurned(true);
+  };
+  const chooser = open && (
+    <div
+      id={panelId}
+      className="post-terms-chooser"
+      // Escape clears what is typed (the caret back in the field), then closes the chooser, the caret back on Choose.
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || isImeComposing(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (typed) return void (clearName(), field.current?.focus());
+        show(false);
+      }}
+    >
+      <label htmlFor={findId} className="post-terms-find-label">
+        {!terms.length ? `New ${noun}` : onAdd ? `Find or add a ${noun}` : `Find a ${noun}`}
+      </label>
       {addRow}
       {hintLine}
-      {addLines}
+      {shown.length > 0 && (
+        <div
+          ref={list}
+          className="post-terms-list"
+          role="group"
+          aria-label={`${taxonomy.label} to choose from`}
+          // The arrows move through the terms as they are laid out, a row of columns at a time up and down; up from the
+          // first row goes back to the field.
+          onKeyDown={(e) => {
+            if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+            const boxes = [...(list.current?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? [])];
+            const i = boxes.indexOf(e.target as HTMLInputElement);
+            if (i < 0) return;
+            e.preventDefault();
+            const cols = Math.max(1, getComputedStyle(list.current!).gridTemplateColumns.split(' ').filter(Boolean).length);
+            const step = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' ? -cols : cols;
+            const to = i + step;
+            (to >= 0 ? boxes[Math.min(to, boxes.length - 1)] : field.current)?.focus();
+          }}
+        >
+          {shown.map(box)}
+        </div>
+      )}
+      {pages > 1 && (
+        <div className="post-terms-pager">
+          <span className="post-terms-range">{range}</span>
+          <Tooltip label="Previous">
+            <button
+              type="button"
+              className="icon-btn sm"
+              aria-label={`Previous ${needle ? 'matches' : plural}`}
+              // Unavailable at the first page but still focusable, so the caret is not lost from a button just pressed.
+              aria-disabled={at === 0 || undefined}
+              onClick={() => turn(at - 1)}
+            >
+              <ChevronLeft />
+            </button>
+          </Tooltip>
+          <Tooltip label="Next">
+            <button
+              type="button"
+              className="icon-btn sm"
+              aria-label={`Next ${needle ? 'matches' : plural}`}
+              aria-disabled={at === pages - 1 || undefined}
+              onClick={() => turn(at + 1)}
+            >
+              <ChevronRight />
+            </button>
+          </Tooltip>
+        </div>
+      )}
     </div>
   );
+  const count = !terms.length ? '' : picked.length ? `${picked.length} of ${terms.length} chosen` : 'None chosen';
   return (
     <div ref={group} className="post-terms" role="group" aria-labelledby={`${uid}-label`} data-taxonomy={taxonomy.id}>
-      <span id={`${uid}-label`} className="post-terms-label">
-        {taxonomy.label}
-        {many && (
-          <span className="post-terms-count">
-            {picked.length ? `${picked.length} of ${terms.length} chosen` : `${terms.length}, none chosen`}
+      {/* One row: the grouping's name, how many it is filed under, and the button that opens the chooser, which stays in
+          the same place however many chips wrap under it. */}
+      <div className="post-terms-head">
+        <span id={`${uid}-label`} className="post-terms-label">
+          {taxonomy.label}
+        </span>
+        {count && (
+          <span id={`${uid}-count`} className="post-terms-count">
+            {count}
           </span>
         )}
-      </span>
-      {/* Mounted from the start and in the same place in both layouts, so what it says is heard when it changes. */}
+        {(terms.length > 0 || onAdd) && (
+          <button
+            ref={opener}
+            type="button"
+            className="disclosure-trigger post-terms-choose"
+            aria-expanded={open}
+            aria-controls={open ? panelId : undefined}
+            // Marked while a change is refused, open or closed, so the writer counts it as not saved and it is heard.
+            aria-invalid={failures.length > 0 || undefined}
+            aria-describedby={
+              [count ? `${uid}-count` : '', !terms.length ? `${uid}-empty` : '', ...failures.map(failedId)].filter(Boolean).join(' ') ||
+              undefined
+            }
+            onClick={() => show(!open)}
+          >
+            <DisclosureMark />
+            {terms.length ? 'Choose' : `Add a ${noun}`}
+            {terms.length > 0 && <span className="sr-only"> {plural}</span>}
+          </button>
+        )}
+      </div>
+      {/* Mounted from the start and in one place, so what it says is heard when it changes, chooser open or not. */}
       <span className="sr-only" role="status">
-        {noMatch ? `No ${plural} match. ` : ''}
-        {hint} {again}
+        {hint} {open && turned ? `${range} shown.` : ''} {again}
       </span>
-      {many ? (
-        <>
-          {/* With many terms, those chosen stay together above the list, each removable. */}
-          {picked.length > 0 && (
-            <ul className="post-term-chips" aria-label={`Chosen ${plural}`}>
-              {picked.map((t, i) => (
-                <li key={t.id} className="post-term-chip">
-                  <Tooltip label={t.label} skip={untruncated}>
-                    <span className="ellipsis">{t.label}</span>
-                  </Tooltip>
-                  <Tooltip label="Remove">
-                    <button type="button" className="icon-btn sm" aria-label={`Remove “${t.label}”`} onClick={() => removeChip(i, t)}>
-                      <X />
-                    </button>
-                  </Tooltip>
-                </li>
-              ))}
-            </ul>
-          )}
-          {fieldBlock}
-          {/* Between the chips and the list, near both places the change can come from. */}
-          {toggleLines}
-          {list}
-        </>
-      ) : (
-        <>
-          {list}
-          {toggleLines}
-          {fieldBlock}
-        </>
+      {/* What the entry is filed under, each removable. */}
+      {picked.length > 0 && (
+        <ul className="post-term-chips" aria-label={`Chosen ${plural}`}>
+          {picked.map((t, i) => (
+            <li key={t.id} className="post-term-chip">
+              <Tooltip label={t.label} skip={untruncated}>
+                <span className="ellipsis">{t.label}</span>
+              </Tooltip>
+              <Tooltip label="Remove">
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  aria-label={`Remove “${t.label}”`}
+                  aria-describedby={refusalOf(t.id) ? failedId(refusalOf(t.id)!) : undefined}
+                  onClick={() => removeChip(i, t)}
+                >
+                  <X />
+                </button>
+              </Tooltip>
+            </li>
+          ))}
+        </ul>
       )}
+      {!terms.length && (
+        <p id={`${uid}-empty`} className="post-terms-empty">
+          {onAdd ? `No ${plural} yet.` : `No ${plural} yet. Only the host can add one.`}
+        </p>
+      )}
+      {/* A refused change is said here, under what it is about, whether the chooser is open or not. */}
+      {failures.map(failedLine)}
+      {chooser}
     </div>
   );
 }

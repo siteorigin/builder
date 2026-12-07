@@ -1750,6 +1750,7 @@ export function Switch({
   id,
   labelledBy,
   describedBy,
+  invalid,
   disabled: own
 }: {
   checked: boolean;
@@ -1758,6 +1759,8 @@ export function Switch({
   id?: string;
   labelledBy?: string;
   describedBy?: string;
+  /** A change to it was refused: marked, so a writer counting what is not saved counts it. */
+  invalid?: boolean;
   disabled?: boolean;
 }) {
   const disabled = useContext(LockedFieldsContext) || own;
@@ -1771,6 +1774,7 @@ export function Switch({
       aria-label={labelledBy ? undefined : label}
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}
+      aria-invalid={invalid || undefined}
       disabled={disabled}
       onClick={() => onChange(!checked)}
     />
@@ -1791,6 +1795,8 @@ export function SwitchRow({
   info,
   infoLabel,
   id: explicitId,
+  invalid,
+  errorId,
   disabled
 }: {
   checked: boolean;
@@ -1800,12 +1806,15 @@ export function SwitchRow({
   info?: ReactNode;
   /** The info button's name, when the label is not plain text. */ infoLabel?: string;
   id?: string;
+  /** A change to it was refused, said in the element `errorId` names (beside it, with a way to try again). */
+  invalid?: boolean;
+  errorId?: string;
   disabled?: boolean;
 }) {
   const generated = useId();
   // A switch a destination focuses has an ID of its own (see open-destination).
   const id = explicitId ?? generated;
-  const describedBy = [hint ? `${id}-h` : '', info ? `${id}-i` : ''].filter(Boolean).join(' ') || undefined;
+  const describedBy = [hint ? `${id}-h` : '', info ? `${id}-i` : '', errorId ?? ''].filter(Boolean).join(' ') || undefined;
   const hintNode = hint && (
     <span className="field-hint" id={`${id}-h`}>
       {hint}
@@ -1834,7 +1843,15 @@ export function SwitchRow({
           {hintNode}
         </label>
       )}
-      <Switch id={id} checked={checked} onChange={onChange} labelledBy={`${id}-l`} describedBy={describedBy} disabled={disabled} />
+      <Switch
+        id={id}
+        checked={checked}
+        onChange={onChange}
+        labelledBy={`${id}-l`}
+        describedBy={describedBy}
+        invalid={invalid}
+        disabled={disabled}
+      />
     </div>
   );
 }

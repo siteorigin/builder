@@ -7,8 +7,8 @@
  */
 import { entryByline } from '@shared/authors';
 import './PostTerms.css';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
 import type {
   Collection,
   CollectionFieldSchema,
@@ -26,7 +26,7 @@ import { isDraftEntry, orderedEntries } from '@shared/collections';
 import { formatCalendarDate, formatDateFieldValue, isCalendarDate, isCalendarDateTime } from '@shared/dates';
 import { MAX_REFERENCES } from '@engine/collections';
 import { Tooltip, untruncated } from '../components/Tooltip';
-import { AutosaveFields, DraftInput, Field, LockedFields } from '../components/ui';
+import { AutosaveFields, DisclosureMark, DraftInput, Field, LockedFields } from '../components/ui';
 import { PropField, ScalarField, type ListOp } from './PropEditors';
 import { galleryListProp, galleryRows } from '@shared/gallery-field';
 import { listFieldProp, listFieldRows } from '@shared/list-field';
@@ -40,9 +40,32 @@ export function entryValue(entry: EntryDoc, name: string, schema: CollectionFiel
   return entry.values && Object.hasOwn(entry.values, name) ? entry.values[name] : schema.default;
 }
 
-/** A field whose value is a word, a number or a date: in a record's form, two sit side by side. */
+/** A field whose value is a word, a choice, a number or a date: in the form, two sit side by side. */
 function shortField(schema: CollectionFieldSchema): boolean {
-  return (schema.type === 'string' && !schema.multiline) || schema.type === 'number' || schema.type === 'date';
+  return (schema.type === 'string' && !schema.multiline) || schema.type === 'enum' || schema.type === 'number' || schema.type === 'date';
+}
+
+/**
+ * The fields that take half a row, in the fields' own order: short values in pairs. A short value left alone (the last of
+ * an odd run) takes the whole row when it is words or a choice, so its text has room, and keeps half when it is a number
+ * or a date, which a whole row would only stretch.
+ */
+function halfFields(fields: Array<[string, CollectionFieldSchema]>): Set<string> {
+  const half = new Set<string>();
+  let run: Array<[string, CollectionFieldSchema]> = [];
+  const flush = () => {
+    run.forEach(([name, schema], i) => {
+      const alone = run.length % 2 === 1 && i === run.length - 1;
+      if (!alone || schema.type === 'number' || schema.type === 'date') half.add(name);
+    });
+    run = [];
+  };
+  for (const field of fields) {
+    if (shortField(field[1])) run.push(field);
+    else flush();
+  }
+  flush();
+  return half;
 }
 
 /**
@@ -69,6 +92,7 @@ export function EntryValueFields({
 }) {
   const fields = Object.entries(collection.settings.fields ?? {});
   if (!fields.length) return null;
+  const half = halfFields(fields);
   // A field's value as the project holds it now (an edit that waited for the one before builds on it); undefined once
   // the entry is gone.
   const readValue = (name: string): unknown => {
@@ -84,7 +108,7 @@ export function EntryValueFields({
       {fields.map(([name, schema]) => {
         const locked = !!readOnly || (!!writable && !writable(schema));
         return (
-          <div key={name} data-entry-value={name} className="entry-value" data-short={shortField(schema) || undefined}>
+          <div key={name} data-entry-value={name} className="entry-value" data-short={half.has(name) || undefined}>
             <fieldset disabled={locked} style={{ display: 'contents' }}>
               <LockedFields value={locked}>
                 <EntryValueField
@@ -522,7 +546,7 @@ function DateValue({
   );
 }
 
-/** Past this many entries to choose from, a reference's list is filtered by what is typed and scrolls (as Categories and tags do). */
+/** Past this many entries to choose from, a reference's chooser finds by what is typed and lists the first of them, the rest a click away. */
 const MANY_ENTRIES = 12;
 
 /** An entry as a reference shows it: its title, then what tells it apart (a draft; the date or address of one that shares its title). */
@@ -600,8 +624,8 @@ const plain = (n: Named) => {
 
 /**
  * The entries a reference names: one chosen from a list, or with `multiple` any number of them, in the order they were
- * chosen. Several are shown, in that order, as removable chips above their checkboxes; past MANY_ENTRIES the
- * checkboxes are found by typing and scroll in a box. An entry that has gone is named as deleted, never by its ID.
+ * chosen. What it names shows as removable chips, in that order, with a Choose button that opens the entries to tick
+ * (as Categories and tags do); past MANY_ENTRIES the chooser finds them by typing. An entry that has gone is named as deleted, never by its ID.
  */
 function ReferenceValue({
   state,
@@ -623,6 +647,24 @@ function ReferenceValue({
   /** Said once when what was typed is cleared and every entry is back. */
   const [cleared, setCleared] = useState(false);
   const picker = useRef<HTMLDivElement>(null);
+  /** The chooser under the chips: the find field (past MANY_ENTRIES) and the entries to tick. Closed until asked for. */
+  const [open, setOpen] = useState(false);
+  /** Which page of MANY_ENTRIES entries the chooser shows: a long list, or a broad match, is turned through. */
+  const [page, setPage] = useState(0);
+  /** Turned since it opened or last cleared: the range is said on every turn, the first page's too. */
+  const [turned, setTurned] = useState(false);
+  /** What the field named when the chooser opened: listed after the rest while nothing is typed. */
+  const [chosenAtOpen, setChosenAtOpen] = useState<string[]>([]);
+  const opener = useRef<HTMLButtonElement>(null);
+  const finder = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  /**
+   * A change the project refused, said under the field with Try again and Leave it until it lands or is left: for
+   * several, the entries it added and took out (tried again on the list as it is then); for one, the entry it chose.
+   */
+  const [refused, setRefused] = useState<{ add: string[]; remove: string[] } | { one: string } | null>(null);
+  /** A refused change being tried again: its line stays, its Try again unavailable, until the project answers. */
+  const [retrying, setRetrying] = useState(false);
   const chosen = Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
   /**
    * The list last sent and not yet back from the project: the next tick builds on it (read from the ref when it
@@ -659,79 +701,278 @@ function ReferenceValue({
   const many = options.length > MANY_ENTRIES;
   const needle = find.trim().toLowerCase();
   // Found by the words each row shows (its title, and what tells it apart: a date, Draft), and by its address and author.
-  const shown =
+  // Nothing typed, the entries not yet chosen come first (the chips say what is), ordered as the chooser opened, so
+  // nothing moves while they are ticked.
+  const found =
     many && needle
       ? options.filter((o) =>
           `${o.title} ${named(o.id).which} ${named(o.id).draft ? 'draft' : ''} ${o.publishedAt} ${formatCalendarDate(o.publishedAt, state.site.language)} ${o.slug} ${entryByline(state, o)}`
             .toLowerCase()
             .includes(needle)
         )
-      : options;
+      : [...options.filter((o) => !chosenAtOpen.includes(o.id)), ...options.filter((o) => chosenAtOpen.includes(o.id))];
+  // A long list, or a broad match, shows a page of entries at a time with Previous and Next, so the chooser keeps its height.
+  const pages = Math.max(1, Math.ceil(found.length / MANY_ENTRIES));
+  const at = Math.min(page, pages - 1);
+  const shown = found.slice(at * MANY_ENTRIES, (at + 1) * MANY_ENTRIES);
+  // "13–24 of 30": the page shown, of every entry or of the matches.
+  const span = `${at * MANY_ENTRIES + 1}–${Math.min(found.length, (at + 1) * MANY_ENTRIES)}`;
+  const range = `${span} of ${found.length}`;
+  /** What is typed cleared, the list back to its first page, said once. */
+  const clearFind = () => {
+    setFind('');
+    setPage(0);
+    setTurned(false);
+    setCleared(true);
+  };
+  /** Open or close the chooser: opened, the caret goes to its find field (or its first entry); closed, back to Choose. */
+  const show = (on: boolean) => {
+    setOpen(on);
+    if (on) setChosenAtOpen(typeof value === 'string' ? [value] : chosen);
+    if (!on) (setFind(''), setPage(0), setTurned(false), setCleared(false));
+    requestAnimationFrame(() =>
+      (on ? (finder.current ?? list.current?.querySelector<HTMLInputElement>('input:not(:disabled)')) : opener.current)?.focus()
+    );
+  };
   const findBox = many && (
-    <div className="post-terms-add entry-ref-find">
-      <Search className="post-terms-find" aria-hidden="true" />
-      <input
-        className="input sm with-icon"
-        value={find}
-        placeholder={`Find in ${noun}`}
-        aria-label={`Find in ${noun}`}
-        onChange={(e) => (setCleared(!e.target.value.trim() && !!find.trim()), setFind(e.target.value))}
-      />
-    </div>
+    <>
+      <label htmlFor={`${uid}-find`} className="post-terms-find-label">
+        Find in {noun}
+      </label>
+      <div className="post-terms-add entry-ref-find">
+        <Search className="post-terms-find" aria-hidden="true" />
+        <input
+          ref={finder}
+          id={`${uid}-find`}
+          className="input sm with-icon"
+          value={find}
+          onChange={(e) => (setCleared(!e.target.value.trim() && !!find.trim()), setFind(e.target.value), setPage(0), setTurned(false))}
+          onKeyDown={(e) => {
+            // Down, or Enter, goes to the entries it found.
+            if ((e.key !== 'ArrowDown' && e.key !== 'Enter') || !shown.length) return;
+            e.preventDefault();
+            list.current?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus();
+          }}
+        />
+      </div>
+    </>
   );
+  /**
+   * The arrows move through the entries, up from the first back to the find field. They only move: an entry is
+   * chosen with Space or Enter, so stepping through radios never saves each one on the way.
+   */
+  const stepList = (e: KeyEvent<HTMLUListElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    const boxes = [...(list.current?.querySelectorAll<HTMLInputElement>('input:not(:disabled)') ?? [])];
+    const i = boxes.indexOf(e.target as HTMLInputElement);
+    if (i < 0) return;
+    e.preventDefault();
+    const to = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? i + 1 : i - 1;
+    (to >= 0 ? boxes[Math.min(to, boxes.length - 1)] : (finder.current ?? boxes[0]))?.focus();
+  };
   const findStatus = (
     <span className="sr-only" role="status">
-      {many && needle ? `${shown.length} of ${options.length} match.` : cleared ? `All ${options.length} shown.` : ''}
+      {turned
+        ? `${range} shown.`
+        : many && needle
+          ? `${found.length} of ${options.length} match.${pages > 1 ? ` ${span} shown.` : ''}`
+          : cleared
+            ? `${range} shown.`
+            : ''}
     </span>
   );
-  const noMatch = many && needle && !shown.length && (
+  const noMatch = many && needle && !found.length && (
     <li className="post-terms-none" aria-hidden="true">
       No {inSentence(noun)} match “{find.trim()}”.
     </li>
   );
+  const panelId = `${uid}-chooser`;
+  /** Turn to another page; the caret stays on Previous or Next, so turning again is one more press, and the range is said. */
+  const turn = (to: number) => {
+    if (to < 0 || to >= pages) return;
+    setPage(to);
+    setTurned(true);
+  };
+  const refusedId = `${uid}-refused`;
+  const countId = `${uid}-count`;
+  /** Where the caret goes once a refusal is settled: Choose, or the menu a read-only or empty field keeps. */
+  const home = () => requestAnimationFrame(() => (opener.current ?? document.getElementById(`${uid}-ref`))?.focus());
+  /** Whether the refusal line holds the caret: a retry that lands only moves it if the author has not moved on. */
+  const onRefusal = () => !!document.getElementById(refusedId)?.contains(document.activeElement);
+  /**
+   * The line under the field saying a change was not saved, with a way to send it again or let it go. Tried again, it
+   * stays (its Try again unavailable) until the project answers: landed, the caret goes back to Choose.
+   */
+  const refusedLine = (retry: () => void) => (
+    <p id={refusedId} className="field-error post-terms-failed" role="alert">
+      <span>This change to {inSentence(schema.label)} was not saved.</span>
+      <span className="post-terms-failed-actions">
+        <button
+          type="button"
+          className="link-btn"
+          aria-disabled={retrying || undefined}
+          onClick={() => !retrying && (setRetrying(true), retry())}
+        >
+          Try again
+        </button>
+        <button type="button" className="link-btn" onClick={() => (setRefused(null), setRetrying(false), home())}>
+          Leave it
+        </button>
+      </span>
+    </p>
+  );
+  /** The button that opens the chooser, after the chips. */
+  const choose = (
+    <button
+      ref={opener}
+      type="button"
+      className="disclosure-trigger post-terms-choose"
+      aria-expanded={open}
+      aria-controls={open ? panelId : undefined}
+      // Marked while a change was refused, so the writer counts the field as not saved and can show it.
+      aria-invalid={!!refused || undefined}
+      aria-describedby={
+        [(schema.multiple ? options.length > 0 : !value) ? countId : '', refused ? refusedId : ''].filter(Boolean).join(' ') || undefined
+      }
+      onClick={() => show(!open)}
+    >
+      <DisclosureMark />
+      Choose<span className="sr-only"> {inSentence(schema.label)}</span>
+    </button>
+  );
+  /** The chooser: find (past MANY_ENTRIES), the entries, and the rest of a long list a click away. Escape closes it. */
+  const chooser = (rows: ReactNode) =>
+    open && (
+      <div
+        id={panelId}
+        className="post-terms-chooser entry-ref-chooser"
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (find.trim()) return void (clearFind(), finder.current?.focus());
+          show(false);
+        }}
+      >
+        {findBox}
+        {findStatus}
+        {rows}
+        {pages > 1 && (
+          <div className="post-terms-pager">
+            <span className="post-terms-range">{range}</span>
+            <Tooltip label="Previous">
+              <button
+                type="button"
+                className="icon-btn sm"
+                aria-label={`Previous ${needle ? 'matches' : inSentence(noun)}`}
+                // Unavailable at the first page but still focusable, so the caret is not lost from a button just pressed.
+                aria-disabled={at === 0 || undefined}
+                onClick={() => turn(at - 1)}
+              >
+                <ChevronLeft />
+              </button>
+            </Tooltip>
+            <Tooltip label="Next">
+              <button
+                type="button"
+                className="icon-btn sm"
+                aria-label={`Next ${needle ? 'matches' : inSentence(noun)}`}
+                aria-disabled={at === pages - 1 || undefined}
+                onClick={() => turn(at + 1)}
+              >
+                <ChevronRight />
+              </button>
+            </Tooltip>
+          </div>
+        )}
+      </div>
+    );
 
   if (!schema.multiple) {
     const current = typeof value === 'string' ? value : '';
     const gone = !!current && !names.has(current);
-    if (many && !disabled) {
+    /** Choose one (or none, ''); refused, it is said under the field until it is tried again and lands, or left. */
+    const choose1 = (id: string, again = false) => {
+      if (!again) setRefused(null);
+      void Promise.resolve(onSet(id)).then((r) => {
+        setRetrying(false);
+        if (!r) return setRefused({ one: id });
+        if (again) {
+          const back = onRefusal();
+          setRefused(null);
+          if (back) home();
+        }
+      });
+    };
+    const refusal = refused && 'one' in refused ? refusedLine(() => choose1(refused.one, true)) : undefined;
+    // Editable with something to choose: the chosen one as a chip, and the chooser, as a field naming several has.
+    if (!disabled && options.length > 0) {
       const n = current ? named(current) : undefined;
       return (
         <Field
           label={schema.label}
           hint={schema.description}
-          error={gone ? 'The entry this named has been deleted. Choose another, or None.' : undefined}
+          error={gone ? 'The entry this named has been deleted. Choose another, or remove it.' : undefined}
+          extra={
+            !n && (
+              <span id={countId} className="post-terms-count">
+                None chosen
+              </span>
+            )
+          }
+          action={choose}
         >
-          <div ref={picker} className="entry-ref-picker" role="radiogroup" aria-label={schema.label}>
+          <div ref={picker} className="entry-ref-picker">
             {n && (
               <ol className="post-term-chips entry-ref-chips" aria-label={`${schema.label}, chosen`}>
                 <li className={`post-term-chip${n.gone ? ' gone' : ''}`}>
                   <Tooltip label={plain(n)} skip={untruncated}>
                     <ChipName n={n} />
                   </Tooltip>
-                  <Tooltip label="Choose None">
-                    <button type="button" className="icon-btn sm" aria-label="Choose None" onClick={() => onSet('')}>
+                  <Tooltip label="Remove">
+                    <button
+                      type="button"
+                      className="icon-btn sm"
+                      aria-label={`Remove “${plain(n)}”`}
+                      aria-describedby={refusal ? refusedId : undefined}
+                      onClick={() => (choose1(''), requestAnimationFrame(() => opener.current?.focus()))}
+                    >
                       <X />
                     </button>
                   </Tooltip>
                 </li>
               </ol>
             )}
-            {findBox}
-            {findStatus}
-            <ul className="entry-refs many" aria-label={`${noun} to choose from`}>
-              {shown.map((o) => {
-                const m = named(o.id);
-                return (
-                  <li key={o.id}>
-                    <label>
-                      <input type="radio" name={`${uid}-ref`} checked={current === o.id} onChange={() => onSet(o.id)} />
-                      <RowName n={m} />
-                    </label>
-                  </li>
-                );
-              })}
-              {noMatch}
-            </ul>
+            {refusal}
+            {chooser(
+              <ul
+                ref={list}
+                className="entry-refs"
+                role="radiogroup"
+                aria-label={`${schema.label}: ${noun} to choose from`}
+                onKeyDown={stepList}
+              >
+                {shown.map((o) => {
+                  const m = named(o.id);
+                  return (
+                    <li key={o.id}>
+                      <label>
+                        <input
+                          type="radio"
+                          name={`${uid}-ref`}
+                          checked={current === o.id}
+                          onChange={() => choose1(o.id)}
+                          // Enter chooses too, as it does in Categories and tags.
+                          onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), choose1(o.id))}
+                        />
+                        <RowName n={m} />
+                      </label>
+                    </li>
+                  );
+                })}
+                {noMatch}
+              </ul>
+            )}
           </div>
         </Field>
       );
@@ -749,7 +990,19 @@ function ReferenceValue({
         }
         controlId={`${uid}-ref`}
       >
-        <select id={`${uid}-ref`} className="select" value={current} onChange={(e) => onSet(e.target.value)}>
+        {/* With the refusal beside it the menu is not the field's only child, so it is described by the field's note here. */}
+        <select
+          id={`${uid}-ref`}
+          className="select"
+          value={current}
+          aria-invalid={gone || !!refusal || undefined}
+          aria-describedby={
+            [gone || (options.length || disabled ? schema.description : none) ? `${uid}-ref-note` : '', refusal ? refusedId : '']
+              .filter(Boolean)
+              .join(' ') || undefined
+          }
+          onChange={(e) => choose1(e.target.value)}
+        >
           <option value="">None</option>
           {gone && <option value={current}>Deleted entry</option>}
           {options.map((o) => (
@@ -758,22 +1011,33 @@ function ReferenceValue({
             </option>
           ))}
         </select>
+        {refusal}
       </Field>
     );
   }
 
   const ticked = pending ?? chosen;
   const missing = ticked.filter((id) => !names.has(id));
-  const send = (next: string[]) => {
-    sent.current = next;
-    setPending(next);
-    // Refused: the next change starts from what the project holds.
-    void Promise.resolve(onSet(next)).then((r) => {
-      if (!r && sent.current === next) ((sent.current = null), setPending(null));
-    });
-  };
   /** What a change starts from, read when it happens (not when the form last drew), so quick ticks all count. */
   const now = () => sent.current ?? chosen;
+  const send = (next: string[], again = false) => {
+    const before = now();
+    sent.current = next;
+    setPending(next);
+    void Promise.resolve(onSet(next)).then((r) => {
+      if (again) setRetrying(false);
+      // Landed: a refusal it answers (what was refused is now so) is answered too; tried again, the caret goes to Choose.
+      if (r) {
+        if (again && onRefusal()) home();
+        return setRefused((x) =>
+          x && 'add' in x && x.add.every((id) => next.includes(id)) && x.remove.every((id) => !next.includes(id)) ? null : x
+        );
+      }
+      // Refused: the next change starts from what the project holds, and what this one asked for is kept to try again.
+      if (sent.current === next) ((sent.current = null), setPending(null));
+      setRefused({ add: next.filter((id) => !before.includes(id)), remove: before.filter((id) => !next.includes(id)) });
+    });
+  };
   // A list naming an entry that has gone cannot be saved as it is: any change leaves the deleted ones out, as the note says.
   const toggle = (id: string, on: boolean) => {
     const from = now().filter((x) => names.has(x));
@@ -786,10 +1050,7 @@ function ReferenceValue({
     requestAnimationFrame(() => {
       if (document.activeElement && document.activeElement !== document.body) return;
       const left = picker.current?.querySelectorAll<HTMLButtonElement>('.entry-ref-chips button');
-      (left?.length
-        ? left[Math.min(i, left.length - 1)]
-        : picker.current?.querySelector<HTMLElement>('.entry-ref-find input, .entry-refs input')
-      )?.focus();
+      (left?.length ? left[Math.min(i, left.length - 1)] : opener.current)?.focus();
     });
   const remove = (id: string, i: number) => (send(now().filter((x) => x !== id && names.has(x))), refocus(i));
   const clearGone = () => (send(now().filter((x) => names.has(x))), refocus(0));
@@ -802,6 +1063,16 @@ function ReferenceValue({
         ? `${kept} of ${options.length} chosen`
         : 'None chosen'
     : undefined;
+  // A change the project refused, said under the chips until it is tried again and lands, or left. Tried again, what it
+  // added and took out is applied to the list as it is now, so a change made since is kept.
+  const refusal =
+    refused && 'add' in refused && !disabled
+      ? refusedLine(() => {
+          const from = now().filter((id) => names.has(id) && !refused.remove.includes(id));
+          const add = refused.add.filter((id) => names.has(id) && !from.includes(id));
+          send([...from, ...add].slice(0, MAX_REFERENCES), true);
+        })
+      : undefined;
   const gone = missing.length === 1 ? 'An entry this named has been deleted.' : `${missing.length} entries this named have been deleted.`;
   const error = missing.length ? (
     disabled ? (
@@ -833,7 +1104,13 @@ function ReferenceValue({
             {/* A deleted one goes with the error's Remove (any change takes every deleted one out). */}
             {!disabled && !n.gone && (
               <Tooltip label="Remove">
-                <button type="button" className="icon-btn sm" aria-label={`Remove “${plain(n)}”`} onClick={() => remove(id, i)}>
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  aria-label={`Remove “${plain(n)}”`}
+                  aria-describedby={refusal ? refusedId : undefined}
+                  onClick={() => remove(id, i)}
+                >
                   <X />
                 </button>
               </Tooltip>
@@ -844,14 +1121,21 @@ function ReferenceValue({
     </ol>
   );
   const rows = (
-    <ul className={`entry-refs${many ? ' many' : ''}`} aria-label={many ? `${noun} to choose from` : undefined}>
+    <ul ref={list} className="entry-refs" aria-label={`${schema.label}: ${noun} to choose from`} onKeyDown={stepList}>
       {shown.map((o) => {
         const n = named(o.id);
         const on = ticked.includes(o.id);
         return (
           <li key={o.id}>
             <label>
-              <input type="checkbox" checked={on} disabled={full && !on} onChange={(e) => toggle(o.id, e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={on}
+                disabled={full && !on}
+                onChange={(e) => toggle(o.id, e.target.checked)}
+                // Enter ticks too, as it does in Categories and tags.
+                onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), toggle(o.id, !on))}
+              />
               <RowName n={n} />
             </label>
           </li>
@@ -861,22 +1145,28 @@ function ReferenceValue({
     </ul>
   );
   return (
-    <Field label={schema.label} hint={hint} error={error} extra={count && <span className="post-terms-count">{count}</span>}>
+    <Field
+      label={schema.label}
+      hint={hint}
+      error={error}
+      extra={
+        count && (
+          <span id={countId} className="post-terms-count">
+            {count}
+          </span>
+        )
+      }
+      action={!disabled && options.length > 0 ? choose : undefined}
+    >
       <div ref={picker} className="entry-ref-picker">
+        {/* What it names, in order, each removable; the Choose button sits in the label's row, above them. */}
         {chips}
-        {/* Read-only: what it names, not every entry it could. */}
-        {!disabled && options.length > 0 && (
-          <>
-            {findBox}
-            {findStatus}
-            {/* Its own region, so it is said once when the field fills, not again with every letter typed. */}
-            <span className="sr-only" role="status">
-              {full ? `${MAX_REFERENCES} chosen, the most a field can name. Remove one to choose another.` : ''}
-            </span>
-            {rows}
-          </>
-        )}
-        {disabled && !ticked.length && <span className="entry-ref-empty">None chosen</span>}
+        {/* Its own region, so it is said once when the field fills, not again with every letter typed. */}
+        <span className="sr-only" role="status">
+          {full && !disabled ? `${MAX_REFERENCES} chosen, the most a field can name. Remove one to choose another.` : ''}
+        </span>
+        {refusal}
+        {!disabled && options.length > 0 && chooser(rows)}
       </div>
     </Field>
   );

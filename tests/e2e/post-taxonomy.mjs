@@ -114,13 +114,16 @@ await win.locator('.post-body').waitFor();
 await win.locator('.post-details:not(.post-seo, .post-translations) .section-head').click();
 const writerCategories = win.locator('.post-terms[data-taxonomy="categories"]');
 const writerTags = win.locator('.post-terms[data-taxonomy="tags"]');
-await writerCategories.getByLabel('Studio news').check();
+// Each grouping shows what the post is filed under; its terms are in the chooser its Choose button opens.
+await writerCategories.locator('.post-terms-choose').click();
+await writerTags.locator('.post-terms-choose').click();
+await writerCategories.getByLabel('Studio news', { exact: true }).check();
 await eventually(() =>
   assert.deepEqual(entryFile('en_kiln').terms, { categories: ['studio-news'] }, 'the post is filed under the category')
 );
-await writerTags.getByLabel('Glaze').check();
-await writerTags.getByLabel('Add a tag to this post').fill('Firing');
-await writerTags.getByLabel('Add a tag to this post').press('Enter');
+await writerTags.getByLabel('Glaze', { exact: true }).check();
+await writerTags.getByLabel('Find or add a tag', { exact: true }).fill('Firing');
+await writerTags.getByLabel('Find or add a tag', { exact: true }).press('Enter');
 await eventually(() =>
   assert.deepEqual(
     entryFile('en_kiln').terms,
@@ -128,35 +131,41 @@ await eventually(() =>
     'and under both tags, the new one added on the way'
   )
 );
-await eventually(async () => assert.equal(await writerTags.getByLabel('Firing').isChecked(), true, 'the new tag is ticked'));
+await eventually(async () =>
+  assert.equal(await writerTags.getByLabel('Firing', { exact: true }).isChecked(), true, 'the new tag is ticked')
+);
 assert.equal(collectionFile().taxonomies.tags.terms.firing.label, 'Firing');
 const detailsHeading = win.locator('[data-section="post-details"] .section-head');
 await detailsHeading.click();
 await eventually(async () =>
-  assert.match(await detailsHeading.locator('.scope').innerText(), /Studio news$/, 'the collapsed details name its category')
+  assert.match(
+    await detailsHeading.locator('.scope').textContent(),
+    /Studio news · Tags: (Glaze, Firing|Firing, Glaze)$/,
+    'the collapsed details name its category and its tags'
+  )
 );
 await detailsHeading.click();
 await win.screenshot({ path: join(SHOTS, 'post-taxonomy-writer.png') });
-await writerTags.getByLabel('Glaze').uncheck();
+await writerTags.getByLabel('Glaze', { exact: true }).uncheck();
 await eventually(() =>
   assert.deepEqual(entryFile('en_kiln').terms, { categories: ['studio-news'], tags: ['firing'] }, 'unticking takes the post out of the tag')
 );
-await writerTags.getByLabel('Glaze').check();
+await writerTags.getByLabel('Glaze', { exact: true }).check();
 await eventually(() => assert.deepEqual(entryFile('en_kiln').terms.tags, ['firing', 'glaze']));
 // Opened again, the post shows what it is filed under.
 await win.locator('.post-row[data-post="en_glaze"] ').click({ position: { x: 48, y: 12 } });
 await eventually(async () =>
   assert.equal(
-    await win.locator('.post-terms[data-taxonomy="categories"]').getByLabel('Studio news').isChecked(),
-    false,
+    await win.locator('.post-terms[data-taxonomy="categories"] .post-term-chip', { hasText: 'Studio news' }).count(),
+    0,
     'another post is not filed under it'
   )
 );
 await win.locator('.post-row[data-post="en_kiln"] ').click({ position: { x: 48, y: 12 } });
 await eventually(async () =>
   assert.equal(
-    await win.locator('.post-terms[data-taxonomy="categories"]').getByLabel('Studio news').isChecked(),
-    true,
+    await win.locator('.post-terms[data-taxonomy="categories"] .post-term-chip', { hasText: 'Studio news' }).count(),
+    1,
     'the post shows its category when opened again'
   )
 );

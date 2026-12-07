@@ -224,6 +224,21 @@ const REFUSAL_WINDOW_MS = 1500;
 const MAX_AUTHOR = TEXT_LIMITS.entryCredit;
 
 /** A checked write's outcome, as the draft hears it. */
+/** "Nov 12, 2026": a date short enough to keep its room in a closed section's one-line summary. */
+function shortDate(date: string, language: string | undefined): string {
+  if (!isCalendarDate(date)) return date;
+  try {
+    return new Intl.DateTimeFormat([language?.trim() || 'en', 'en'], {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC'
+    }).format(new Date(`${date}T00:00:00Z`));
+  } catch {
+    return formatCalendarDate(date, language);
+  }
+}
+
 function draftOutcome(o: CheckedOutcome): DraftSaveOutcome {
   switch (o.kind) {
     case 'applied':
@@ -696,6 +711,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const { entry, collection } = last.current;
   const devUrl = runtime.state === 'ready' ? runtime.url : null;
   const root = useRef<HTMLDivElement>(null);
+  /**
+   * A Decorative change not made, said under the switch with Try again and Leave it until it lands or is left: `stale`,
+   * the picture changed meanwhile (to be looked at before it is marked); otherwise the project refused it.
+   */
+  const [decorativeRefused, setDecorativeRefused] = useState<{ on: boolean; stale: boolean } | null>(null);
+  /** Decorative tried again: its note stays, its Try again unavailable, until the project answers. */
+  const [decorativeRetrying, setDecorativeRetrying] = useState(false);
   /** The page: the title, the fields and the text. */
   const pageRef = useRef<HTMLElement>(null);
   /** The editable element, kept after React lets go of it: a writer going away still saves what it held. */
@@ -2320,7 +2342,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         <DraftInput
           autosave
           multiline
-          rows={3}
+          rows={2}
+          quietCount
           value={entry.excerpt ?? ''}
           limit={MAX_EXCERPT}
           onCommit={(v) => update({ excerpt: v.trim() || null }, `Change ${nounLower} excerpt`)}
@@ -2330,54 +2353,60 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   );
   // Words of the entry's own for its featured image, rather than the library's (a hand-edited value that isn't text has none).
   const ownFeaturedAlt = typeof entry.featuredImageAlt === 'string' && !!entry.featuredImageAlt.trim();
-  const featuredImageField = (
-    <div className="post-image-field">
-      <SiteImageField
-        title="Featured image"
-        plain="featured"
-        state={state}
-        value={entry.featuredImage}
-        describedBy={`${groupId}-featured`}
-        onChange={(id) => {
-          // A description being written or offered was of the picture this replaces.
-          featuredAi.drop();
-          void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null));
-        }}
-      />
-      {/* Its description is the picture's own in Assets unless the entry gives its own below: said before it is needed. */}
-      <p className="field-hint post-image-hint" id={`${groupId}-featured`}>
-        {entry.featuredImage
-          ? entry.featuredImageDecorative
-            ? 'Screen readers skip it.'
-            : ownFeaturedAlt
-              ? `Described in this ${nounLower}’s own words.`
-              : 'Alt text as it is in Assets.'
-          : 'Its alt text comes from Assets.'}
-      </p>
-      {/* Wherever the post shows it, a decorative picture is described as nothing, never with the library's words (#2786). */}
-      {entry.featuredImage && (
-        <SwitchRow
-          checked={entry.featuredImageDecorative === true}
-          onChange={(on) => {
-            // Only the picture shown: one chosen meanwhile (in another window, by a guest) is never marked unseen. An
-            // edit to another field meanwhile is no reason to refuse it, and one held for the AI is checked the same way.
-            const now = getState().snapshot;
-            if (!now || now.workspaceKey !== snap.workspaceKey || postAt(now.state, post)?.featuredImage !== entry.featuredImage)
-              return void toast('The featured image changed meanwhile. Check it, then try again.', 'error');
-            featuredAi.drop();
-            void update({ featuredImageDecorative: on }, on ? 'Mark featured image decorative' : 'Describe featured image');
-          }}
-          label="Decorative featured image"
-          hint={
-            entry.featuredImageDecorative
-              ? ownFeaturedAlt
-                ? `Turn this off to describe it in this ${nounLower}’s own words again.`
-                : 'Turn this off to describe it as it is in Assets.'
-              : undefined
-          }
-        />
-      )}
-    </div>
+  // The picture's own words in Assets, shown in the field while the entry has none of its own.
+  const assetAlt = entry.featuredImage
+    ? libraryAlt(Object.hasOwn(state.assets.assets, entry.featuredImage) ? state.assets.assets[entry.featuredImage] : undefined)
+    : '';
+  /**
+   * Mark the picture shown decorative, or not. Only the picture shown: one chosen meanwhile (in another window, by a
+   * guest) is never marked unseen, but said under the switch to be looked at first. An edit to another field meanwhile is
+   * no reason to refuse it, and one held for the AI is checked the same way.
+   */
+  const setDecorative = (on: boolean, again = false) => {
+    const now = getState().snapshot;
+    if (!now || now.workspaceKey !== snap.workspaceKey || postAt(now.state, post)?.featuredImage !== entry.featuredImage)
+      return void (refused(), setDecorativeRetrying(false), setDecorativeRefused({ on, stale: true }));
+    if (!again) setDecorativeRefused(null);
+    featuredAi.drop();
+    void update({ featuredImageDecorative: on }, on ? 'Mark featured image decorative' : 'Describe featured image').then((r) => {
+      setDecorativeRetrying(false);
+      if (!r) return setDecorativeRefused({ on, stale: false });
+      // Tried again and saved: the note goes, the caret back on the switch.
+      if (again) {
+        // The caret back on the switch only if it was still on the note: an author who moved on keeps their place.
+        const back = !!document.getElementById(`${groupId}-decorative-note`)?.contains(document.activeElement);
+        setDecorativeRefused(null);
+        if (back) requestAnimationFrame(() => document.getElementById(`${groupId}-decorative`)?.focus());
+      }
+    });
+  };
+  /**
+   * The caret in the text, wherever the form above has taken the author: `close`, the article's details are closed first
+   * (so the text is just under the title again).
+   */
+  const toText = (close = false) => {
+    if (close) {
+      const head = pageRef.current?.querySelector<HTMLButtonElement>('[data-section="post-details"] .section-head');
+      if (head?.getAttribute('aria-expanded') === 'true') head.click();
+    }
+    requestAnimationFrame(() => {
+      const body = root.current;
+      if (!body) return;
+      body.focus({ preventScroll: true });
+      // Its start in view below the formatting bar (which sticks to the pane's top), unless it already is.
+      const start = body.closest('.post-fieldset')?.querySelector<HTMLElement>('.post-tools') ?? body;
+      const top = body.getBoundingClientRect().top;
+      const under = start === body ? 48 : start.getBoundingClientRect().bottom;
+      if (top >= under - 1 && top <= window.innerHeight - 120) return;
+      start.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    });
+  };
+  // A record's fields stay in view above its text; this skips past them, for an author who came to write. At the head
+  // of each group, so it is near wherever the author finishes with the fields.
+  const goToText = structured && bodyOn && (
+    <button type="button" className="link-btn post-to-text" onClick={() => toText()}>
+      Go to text
+    </button>
   );
   // Write with AI on the featured image's alt text (#4268), from the entry's words and in its collection's language. The
   // library's text the field shows in its place counts as text already there: a description never silently replaces it.
@@ -2415,36 +2444,134 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     name: 'Featured image alt text',
     hidden: !entry.featuredImage || entry.featuredImageDecorative === true || readOnly || copyOnly || gone
   });
-  // The entry's own words for its featured image, which Replace everywhere and Locate file list for checking against a
-  // new picture (#3115). Left empty, the picture's suggested alt text in Assets shows, as the placeholder says. Words
-  // are a copy editor's to write, so it sits outside the picture's lock.
-  const featuredAltField = entry.featuredImage && !entry.featuredImageDecorative && (
-    <div data-entry-field="featuredImageAlt" className="post-field-wide">
-      <Field
-        label="Featured image alt text"
-        action={featuredAi.action}
-        hint="What the picture shows, for people who cannot see it. Leave empty to use its suggested alt text in Assets."
-      >
-        <DraftInput
-          autosave
-          wrap
-          value={entry.featuredImageAlt ?? ''}
-          onDirty={(dirty) => {
-            featuredTyping.current = dirty;
-          }}
-          limit={TEXT_LIMITS.imageAlt}
-          placeholder={
-            libraryAlt(Object.hasOwn(state.assets.assets, entry.featuredImage) ? state.assets.assets[entry.featuredImage] : undefined) ||
-            undefined
-          }
-          onCommit={(v) => update({ featuredImageAlt: v.trim() || null }, 'Change featured image alt text')}
-        />
-      </Field>
-      {featuredAi.panel}
+  // The picture, then what belongs to it hung under it, as the Inspector's image field has it: its alt text, saying whose
+  // words it shows, and Decorative. The picture and Decorative are a collaborator's and the host's (#2187); words are a
+  // copy editor's to write too, so the alt text sits outside the picture's lock. The alt text is the entry's own words,
+  // which Replace everywhere and Locate file list for checking against a new picture (#3115); left empty, the picture's
+  // suggested alt text in Assets shows, as the placeholder and the line under it say.
+  const featuredImageField = (
+    <div className="post-image-field">
+      <fieldset className="post-fields-lock" disabled={pictureLocked} style={{ display: 'contents' }}>
+        <LockedFields value={pictureLocked}>
+          <SiteImageField
+            title="Featured image"
+            plain="featured"
+            state={state}
+            value={entry.featuredImage}
+            describedBy={entry.featuredImageDecorative ? `${groupId}-featured` : undefined}
+            onChange={(id) => {
+              // A description being written or offered was of the picture this replaces.
+              featuredAi.drop();
+              void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null));
+            }}
+          />
+        </LockedFields>
+      </fieldset>
+      {entry.featuredImage && !entry.featuredImageDecorative && (
+        <div data-entry-field="featuredImageAlt" className="post-image-alt">
+          <Field
+            label="Alt text"
+            action={featuredAi.action}
+            hint={
+              <span className="post-image-hint">
+                {ownFeaturedAlt
+                  ? `Described in this ${nounLower}’s own words.`
+                  : assetAlt
+                    ? 'Described as it is in Assets.'
+                    : 'Assets has no description for it. Describe it here, or mark it decorative.'}
+              </span>
+            }
+          >
+            <DraftInput
+              autosave
+              wrap
+              quietCount
+              onDirty={(dirty) => {
+                featuredTyping.current = dirty;
+              }}
+              className="input input-wrap"
+              value={entry.featuredImageAlt ?? ''}
+              limit={TEXT_LIMITS.imageAlt}
+              placeholder={assetAlt || undefined}
+              onCommit={(v) => update({ featuredImageAlt: v.trim() || null }, 'Change featured image alt text')}
+            />
+          </Field>
+          {featuredAi.panel}
+        </div>
+      )}
+      {/* Wherever the post shows it, a decorative picture is described as nothing, never with the library's words (#2786). */}
+      {entry.featuredImage && entry.featuredImageDecorative && (
+        <p className="field-hint post-image-hint" id={`${groupId}-featured`}>
+          Screen readers skip it.
+        </p>
+      )}
+      {entry.featuredImage && (
+        <fieldset className="post-fields-lock" disabled={pictureLocked} style={{ display: 'contents' }}>
+          <LockedFields value={pictureLocked}>
+            <SwitchRow
+              id={`${groupId}-decorative`}
+              checked={entry.featuredImageDecorative === true}
+              onChange={setDecorative}
+              invalid={!!decorativeRefused}
+              errorId={decorativeRefused ? `${groupId}-decorative-note` : undefined}
+              label="Decorative featured image"
+              hint={
+                entry.featuredImageDecorative
+                  ? ownFeaturedAlt
+                    ? `Turn this off to describe it in this ${nounLower}’s own words again.`
+                    : 'Turn this off to describe it as it is in Assets.'
+                  : undefined
+              }
+            />
+          </LockedFields>
+        </fieldset>
+      )}
+      {/* Said beside the switch it is about, not in a toast that goes, and counted as not saved until tried again or left. */}
+      {/* Kept while the picture is removed meanwhile too (with Leave it alone): it says why the switch went. */}
+      {decorativeRefused && (
+        <p id={`${groupId}-decorative-note`} className="field-error post-terms-failed post-image-note" role="alert">
+          <span>
+            {!entry.featuredImage
+              ? 'The featured image was removed meanwhile, so it was not marked.'
+              : decorativeRefused.stale
+                ? 'The featured image changed meanwhile. Check the one above, then try again.'
+                : 'This change to Decorative was not saved.'}
+          </span>
+          <span className="post-terms-failed-actions">
+            {entry.featuredImage && (
+              <button
+                type="button"
+                className="link-btn"
+                aria-disabled={decorativeRetrying || undefined}
+                onClick={() => !decorativeRetrying && (setDecorativeRetrying(true), setDecorative(decorativeRefused.on, true))}
+              >
+                Try again
+              </button>
+            )}
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                setDecorativeRefused(null);
+                setDecorativeRetrying(false);
+                // The switch, or (the picture gone) the picker's own button, in whichever group holds the picture.
+                (
+                  document.getElementById(`${groupId}-decorative`) ??
+                  pageRef.current?.querySelector<HTMLElement>('.post-image-field button:not(:disabled)')
+                )?.focus();
+              }}
+            >
+              Leave it
+            </button>
+          </span>
+        </p>
+      )}
     </div>
   );
+  // The details, most asked-for first: when and by whom on one row, the address, what the entry is filed under, then how
+  // it shows in lists (its excerpt and picture), so filing is checked without scrolling past the picture.
   const details = (
-    <div className="post-fields">
+    <div className="post-fields post-details-fields">
       {/* Its date, revision date and address are the host's in a live session (#2187). */}
       <fieldset disabled={guest} style={{ display: 'contents' }}>
         <LockedFields value={guest}>
@@ -2457,8 +2584,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                   {websiteUpdate(site).schedule}
                 </>
               ) : (
-                (futureDraft ??
-                (structured && !paged ? 'Lists can be ordered by this date.' : `A date in the past backdates the ${nounLower}.`))
+                (futureDraft ?? (structured && !paged ? 'Lists can be sorted by it.' : 'A past date backdates it.'))
               )
             }
           >
@@ -2477,35 +2603,19 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           <div data-entry-field="updatedAt" style={{ display: 'contents' }}>
             <RevisionDateField
               label="Last updated"
-              hint={
-                paged
-                  ? `When the ${nounLower} was last revised, for search engines. Leave empty when it hasn’t been.`
-                  : 'When this entry was last revised. Leave empty until it is.'
-              }
+              hint="Leave empty until revised."
               value={entry.updatedAt}
               onSet={(v) => update({ updatedAt: v }, `Change ${nounLower} revision date`)}
               onClear={() => update({ updatedAt: null }, `Clear ${nounLower} revision date`)}
               refuse={refuse}
             />
           </div>
-          {paged && (
-            <div className="post-field-wide">
-              <Field label="Address" hint={`The last part of ${route}`}>
-                <DraftInput
-                  value={entry.slug}
-                  onCommit={(v) =>
-                    v.trim() ? (v.trim() !== entry.slug ? update({ slug: v.trim() }, `Change ${nounLower} address`) : undefined) : refuse()
-                  }
-                />
-              </Field>
-            </div>
-          )}
         </LockedFields>
       </fieldset>
       {/* data-entry-field: where Go to form lands, for a layout's form that reads this field (see open-destination). */}
-      {/* One name written out is typed here; a byline that credits an author of the site's directory, or several
-          names, reads as its names and is changed with the authors themselves (#4327). */}
       <div data-entry-field="author" style={{ display: 'contents' }}>
+        {/* One name written out is typed here; a byline that credits an author of the site's directory, or several
+            names, reads as its names and is changed with the authors themselves (#4327). */}
         {/* Keyed apart, so a draft typed in one never carries into the other when the credits change under it. */}
         {soleWrittenCredit(entry) === null ? (
           <Field
@@ -2519,6 +2629,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           <Field key="written" label="Author">
             <DraftInput
               autosave
+              quietCount
               value={soleWrittenCredit(entry) ?? ''}
               limit={MAX_AUTHOR}
               placeholder={bodyOn ? 'Who wrote it' : undefined}
@@ -2527,16 +2638,26 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           </Field>
         )}
       </div>
-      {!structured && excerptField}
-      {/* The image editor's picker: a thumbnail of the one chosen, the library to browse, import or drop, and Remove. */}
+      {paged && (
+        <fieldset disabled={guest} style={{ display: 'contents' }}>
+          <LockedFields value={guest}>
+            <div className="post-field-wide">
+              <Field label="Address" hint={`The last part of ${route}`}>
+                <DraftInput
+                  value={entry.slug}
+                  onCommit={(v) =>
+                    v.trim() ? (v.trim() !== entry.slug ? update({ slug: v.trim() }, `Change ${nounLower} address`) : undefined) : refuse()
+                  }
+                />
+              </Field>
+            </div>
+          </LockedFields>
+        </fieldset>
+      )}
       {/* A copy editor writes words: the picture and the groupings are a collaborator's and the host's (#2187). */}
-      <fieldset className="post-fields-lock" disabled={pictureLocked} style={{ display: 'contents' }}>
-        <LockedFields value={pictureLocked}>{!structured && featuredImageField}</LockedFields>
-      </fieldset>
-      {!structured && featuredAltField}
-      <fieldset className="post-fields-lock" disabled={pictureLocked} style={{ display: 'contents' }}>
-        <LockedFields value={pictureLocked}>
-          {!structured && (
+      {!structured && (
+        <fieldset className="post-fields-lock" disabled={pictureLocked} style={{ display: 'contents' }}>
+          <LockedFields value={pictureLocked}>
             <PostTermFields
               post={post}
               collection={collection}
@@ -2546,9 +2667,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               refused={refused}
               canAddTerms={!guest}
             />
-          )}
-        </LockedFields>
-      </fieldset>
+          </LockedFields>
+        </fieldset>
+      )}
+      {!structured && excerptField}
+      {/* The image editor's picker: a thumbnail of the one chosen, the library to browse, import or drop, and Remove. */}
+      {!structured && featuredImageField}
     </div>
   );
   const values = (
@@ -2701,16 +2825,46 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // What needs everything saved first (Publish, Save draft, Move to drafts, Preview) is off while something cannot be,
   // or is not yet (the AI working: the text saves once it finishes).
   const held = !!problem || fieldHeld;
-  // A short scope for the closed details: when, by whom, and what it is filed under. The address is inside. Laid out as
-  // a line of facts, since a date and a list of terms hold commas of their own.
+  // A short scope for the closed details: when, by whom, and what it is filed under. The address is inside.
+  // Closed, the details say when, by whom and what it is filed under in one line: the date (short, and kept whole), the
+  // author, the first two categories, the first two tags, each with how many more. Each part shortens on its own, its
+  // count kept whole, so a long name never pushes the others out.
   const byline = entryByline(state, entry);
-  const detailsScope = (
-    <Facts>
-      {formatCalendarDate(entry.publishedAt, collectionLanguage(state, collection.settings))}
-      {byline}
-      {filedUnder.join(', ')}
-    </Facts>
-  );
+  const tagNames = collection ? entryTermLabels(collection, entry, 'tags') : [];
+  const when = isCalendarDate(entry.publishedAt) ? shortDate(entry.publishedAt, collectionLanguage(state, collection.settings)) : '';
+  const scopePart = (key: string, names: string[], lead = '') =>
+    names.length > 0 && (
+      <span key={key} className="scope-part">
+        <span className="scope-names">
+          {lead}
+          {names.slice(0, 2).join(', ')}
+        </span>
+        {names.length > 2 && <span className="scope-counts">{` +${names.length - 2}`}</span>}
+      </span>
+    );
+  const detailsParts = [
+    when && (
+      <span key="when" className="scope-part scope-date">
+        {when}
+      </span>
+    ),
+    byline && scopePart('author', [byline]),
+    scopePart('categories', filedUnder),
+    scopePart('tags', tagNames, 'Tags: ')
+  ].filter((p) => !!p);
+  const detailsScope = detailsParts.length
+    ? detailsParts.flatMap((p, i) =>
+        i
+          ? [
+              // Told apart by spacing, and by a comma for a screen reader (docs/ui-copy.md).
+              <span key={`sep${i}`} className="scope-sep">
+                <span className="sr-only">, </span>
+              </span>,
+              p
+            ]
+          : [p]
+      )
+    : undefined;
   const hasFields = Object.keys(collection.settings.fields ?? {}).length > 0;
   // From deep in a long article back to its details: opens them if closed, brings them under the bar and focuses them.
   const showDetails = () => {
@@ -3012,9 +3166,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                 <div className="post-record">
                   {(hasFields || postTaxonomies(collection).length > 0) && (
                     <section className="post-group" aria-labelledby={`${groupId}-own`}>
-                      <h2 className="post-group-title" id={`${groupId}-own`}>
-                        {noun} details
-                      </h2>
+                      <div className="post-group-head">
+                        <h2 className="post-group-title" id={`${groupId}-own`}>
+                          {noun} details
+                        </h2>
+                        {goToText}
+                      </div>
                       {values}
                       <fieldset disabled={copyOnly} style={{ display: 'contents' }}>
                         <PostTermFields
@@ -3030,9 +3187,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                     </section>
                   )}
                   <section className="post-group" aria-labelledby={`${groupId}-cards`}>
-                    <h2 className="post-group-title" id={`${groupId}-cards`}>
-                      Cards and lists
-                    </h2>
+                    <div className="post-group-head">
+                      <h2 className="post-group-title" id={`${groupId}-cards`}>
+                        Cards and lists
+                      </h2>
+                      {goToText}
+                    </div>
                     <p className="post-group-hint">
                       {paged
                         ? `The summary and picture shown in lists, and when the ${nounLower}’s page is shared.`
@@ -3041,11 +3201,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                     </p>
                     <div className="post-fields">
                       {excerptField}
-                      {/* A copy editor writes words, not the picture (#2187). */}
-                      <fieldset className="post-fields-lock" disabled={pictureLocked} style={{ display: 'contents' }}>
-                        <LockedFields value={pictureLocked}>{featuredImageField}</LockedFields>
-                      </fieldset>
-                      {featuredAltField}
+                      {/* A copy editor writes words, not the picture (#2187): the picture locks itself, its alt text stays open. */}
+                      {featuredImageField}
                     </div>
                   </section>
                 </div>
@@ -3060,7 +3217,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                   scope={
                     structured ? (
                       <Facts>
-                        {formatCalendarDate(entry.publishedAt, state.site.language)}
+                        {shortDate(entry.publishedAt, collectionLanguage(state, collection.settings))}
+                        {entryByline(state, entry)}
                         {paged ? route : ''}
                       </Facts>
                     ) : (
@@ -3069,7 +3227,17 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                   }
                   level={2}
                   defaultOpen={false}
+                  // Each entry opens with its text first: opened for one entry, the details do not stay open on the next.
+                  remember={false}
                   keepMounted
+                  // Open, the way back to the text sits beside the heading, in view however far down the details go.
+                  actions={
+                    !structured && bodyOn ? (
+                      <button type="button" className="link-btn post-to-text" onClick={() => toText(true)}>
+                        Back to the text
+                      </button>
+                    ) : undefined
+                  }
                 >
                   <fieldset
                     className="post-fieldset"
@@ -3079,6 +3247,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                     {!structured && hasFields && <div className="post-custom">{values}</div>}
                     {details}
                   </fieldset>
+                  {/* Done with the details: closed again, the caret in the text just under them. */}
+                  {!structured && bodyOn && (
+                    <button type="button" className="link-btn post-to-text" onClick={() => toText(true)}>
+                      Back to the text
+                    </button>
+                  )}
                 </Section>
               </div>
               {paged && (
@@ -4095,7 +4269,7 @@ function PostSearchSettings({
   const ai = useMemo(() => (hidden || off ? undefined : { typed: seoTyped, from: 'inline' as const }), [hidden, off, seoTyped]);
   return (
     <div className="post-details post-seo">
-      <Section id="post-seo" title="Search & sharing" scope={seoScope} level={2} defaultOpen={false} keepMounted>
+      <Section id="post-seo" title="Search & sharing" scope={seoScope} level={2} defaultOpen={false} remember={false} keepMounted>
         <fieldset className="post-fieldset" disabled={off}>
           <div className="post-fields">
             <Hideable hidden={hidden}>
