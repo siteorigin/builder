@@ -324,4 +324,21 @@ describe.skipIf(!browserInstalled)('Site styles in Style values (#4530)', { time
     await picker('Min height').locator(`[data-token="${size.id}"]`).click();
     await expect.poll(async () => (await sets()).at(-1)).toEqual(['minHeight', { token: size.id }]);
   });
+
+  it('puts a style at the end of an expression still being typed, as its next operand', async () => {
+    const size = spacing[1];
+    await page.getByLabel('Vertical padding', { exact: true }).selectOption({ label: 'Custom value…' });
+    const field = page.getByLabel('Vertical padding value');
+    await field.fill('calc(1rem + ');
+    await connect('Vertical padding').click();
+    await picker('Vertical padding').locator(`[data-token="${size.id}"]`).click();
+    const expr = page.locator('.token-expr');
+    await expr.waitFor();
+    // Not the whole value: the draft goes on, with the style after the plus, still to be closed.
+    expect(await expr.textContent()).toBe(`calc(1rem + ${size.label}`);
+    expect(await sets()).toEqual([]);
+    await page.keyboard.type(')');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await sets()).at(-1)).toEqual(['paddingBlock', `calc(1rem + var(${varOf(size.id)}))`]);
+  });
 });

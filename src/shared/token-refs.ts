@@ -80,7 +80,8 @@ export function metricRefError(
   const name = /^var\(\s*(--[a-z0-9-]+)\s*\)$/i.exec(value.trim())?.[1];
   if (!name) return null;
   const index = tokens instanceof Map ? (tokens as ReadonlyMap<string, TokenVarTarget>) : tokenVarIndex(tokens as TokenDef[]);
-  const target = index.get(name.toLowerCase());
+  // Custom property names are case-sensitive: `--SO-TEXT-H1-SIZE` is no variable the site writes.
+  const target = index.get(name);
   return target?.metric === metric
     ? null
     : `${def.label} can follow a text style's ${metric.replace('-', ' ')}, and the site has no text style that writes ${name}.`;

@@ -86,7 +86,9 @@ describe('lengths that take site styles (#4530)', () => {
   it("names a text style's metric only for a style the site has, by the property's own metric", () => {
     expect(validateStyleValue('fontSize', 'VAR(--so-text-h1-size)')).toBeNull();
     expect(metricRefError('fontSize', 'var(--so-text-h1-size)', tokens)).toBeNull();
-    expect(metricRefError('fontSize', 'VAR(--SO-TEXT-H1-SIZE)', tokenVarIndex(tokens))).toBeNull();
+    expect(metricRefError('fontSize', 'VAR(--so-text-h1-size)', tokenVarIndex(tokens))).toBeNull();
+    // A variable's name is case-sensitive in CSS: this one is no variable the site writes.
+    expect(metricRefError('fontSize', 'var(--SO-TEXT-H1-SIZE)', tokens)).toMatch(/has no text style/);
     expect(metricRefError('fontSize', 'var(--so-text-missing-size)', tokens)).toMatch(
       /has no text style that writes --so-text-missing-size/
     );

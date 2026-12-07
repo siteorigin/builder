@@ -43,10 +43,7 @@ export interface TokenExprHandle {
   caret: () => { from: number; to: number };
   /** Remember the selection now (or, false, forget it), for a style put in once the picker it opens is done. */
   capture: (keep: boolean) => void;
-  /**
-   * Save a draft left while its picker was open, now the picker has gone without coming back to it. A press back into
-   * the field keeps the draft going, and one on a control that discards it (Cancel) saves nothing.
-   */
+  /** Save a draft left while its picker was open, now the picker has gone without coming back. A press back into the field keeps the draft going. */
   settle: (press?: EventTarget | null) => void;
 }
 
@@ -173,8 +170,10 @@ export function TokenExprField({
   const extensionsRef = useRef<Extension[]>([]);
   // The saved value shown afresh: a new state, so nothing before it can be undone back into the field (an undo would
   // bring back text the author never typed, or a draft they put back) and the caret stays where it was.
-  const show = (v: EditorView, text: string, at = text.length) => {
+  const show = (v: EditorView, value: string, at = value.length) => {
     setProblem(null);
+    // On one line, as anything typed or pasted is (a new state skips the filter that joins lines).
+    const text = value.replace(/\s*[\r\n]+\s*/g, ' ');
     v.setState(EditorState.create({ doc: text, selection: { anchor: Math.min(at, text.length) }, extensions: extensionsRef.current }));
   };
   const commit = (v: EditorView) => {
@@ -198,7 +197,8 @@ export function TokenExprField({
     const saved = live.current.value;
     setProblem(null);
     pending.current = null;
-    if (v.state.doc.toString() !== saved) show(v, saved);
+    // Afresh even when the text already matches, so Undo has no discarded draft to bring back.
+    show(v, saved, Math.min(v.state.selection.main.head, saved.length));
   };
   // A press on a chip, or Alt+Down beside one: choose another style in its place. The choice lands on that very
   // occurrence only while it is still where it was, so an edit meanwhile never moves it onto another.
@@ -222,7 +222,7 @@ export function TokenExprField({
   };
   const settle = (v: EditorView, press?: EventTarget | null) => {
     if (destroyed.current || v.hasFocus) return;
-    if (press instanceof Node && (v.dom.contains(press) || (press instanceof Element && press.closest('[data-draft-discard]')))) return;
+    if (press instanceof Node && v.dom.contains(press)) return;
     commit(v);
   };
   useLayoutEffect(() => {

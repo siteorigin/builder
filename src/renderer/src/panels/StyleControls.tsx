@@ -2100,6 +2100,7 @@ function Control({
   // The custom value's field, which a style can be put into at its caret, and whether it had focus just before the
   // connect button: then a choice goes into its text, else it links the whole value.
   const expr = useRef<TokenExprHandle | null>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const armed = useRef(false);
   // A chip in the text is swapped for a style of its own kind (a text style by the same metric), whatever the value
   // takes as a whole: Size reading a spacing size inside calc() swaps it for another spacing size.
@@ -2116,7 +2117,7 @@ function Control({
       ),
       pick: (row) => replace(tokenRefText(row.id, ref.metric)),
       back: () => expr.current?.focus(),
-      away: settle
+      away: (press) => !discards(press) && settle(press)
     });
   // The style the value follows as a whole now: a link, or a text style's metric by its variable alone.
   const wholeRef = isToken(value) ? value.token : typeof value === 'string' && metric ? findTokenRefs(value, refIndex)[0]?.id : undefined;
@@ -2177,7 +2178,7 @@ function Control({
               anchor: btn,
               pick: (row) => expr.current?.insert(pad[0] + tokenRefText(row.id, metric) + pad[1]),
               back: () => expr.current?.focus(),
-              away: (press) => expr.current?.settle(press)
+              away: (press) => !discards(press) && expr.current?.settle(press)
             });
           }}
         >
@@ -2472,6 +2473,8 @@ function Control({
   };
   // While a custom value is drafted over a stored or inherited one, that one still applies until the draft commits.
   const keeps = set ? describeStyleValue(def, value, tokens, properties) : underText;
+  // A press on this field's own Cancel, closing a picker, takes the draft away rather than saving it.
+  const discards = (press?: EventTarget | null) => press instanceof Node && !!cancelRef.current?.contains(press);
   const cancelDraft = () => {
     setDrafting(false);
     requestAnimationFrame(() => picker.current?.focus());
@@ -2778,7 +2781,7 @@ function Control({
                 type="button"
                 className="style-scope-link"
                 tabIndex={-1}
-                data-draft-discard=""
+                ref={cancelRef}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={cancelDraft}
               >
@@ -2907,13 +2910,18 @@ function TokenValueInput({
   const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   // Where the caret was in the typed text when the picker opened: a style goes in there, in this field or in the chip
   // field that takes over once the text is saved with a style in it.
-  const caret = useRef<{ from: number; to: number } | null>(null);
+  const caret = useRef<{ from: number; to: number; lead: number } | null>(null);
+  // The saved text is trimmed: the selection moves with it.
+  const handed = caret.current && {
+    from: Math.max(0, caret.current.from - caret.current.lead),
+    to: Math.max(0, caret.current.to - caret.current.lead)
+  };
   if (draft || hasTokenRefs(field.value, index))
     return (
       <TokenExprField
         value={field.value}
         initial={draft ?? undefined}
-        caret={caret.current ?? undefined}
+        caret={handed ?? undefined}
         index={index}
         info={info}
         className={field.className}
@@ -2932,7 +2940,9 @@ function TokenValueInput({
   const at = () => {
     const el = input.current;
     const end = el?.value.length ?? field.value.length;
-    return caret.current ?? { from: el?.selectionStart ?? end, to: el?.selectionEnd ?? end };
+    return caret.current
+      ? { from: caret.current.from, to: caret.current.to }
+      : { from: el?.selectionStart ?? end, to: el?.selectionEnd ?? end };
   };
   handle.current = {
     insert: (text) => {
@@ -2947,7 +2957,8 @@ function TokenValueInput({
     caret: () => at(),
     capture: (keep) => {
       caret.current = null;
-      if (keep) caret.current = at();
+      const text = input.current?.value ?? field.value;
+      if (keep) caret.current = { ...at(), lead: text.length - text.trimStart().length };
     },
     settle: () => {}
   };
@@ -2972,7 +2983,8 @@ function insertsAt(propId: string, text: string, sel: { from: number; to: number
     // The nearest characters that aren't spaces: an opening bracket, a comma or an operator on each side.
     const p = before.trimEnd().slice(-1);
     const n = after.trimStart().slice(0, 1);
-    if (!/[(,+\-*/]/.test(p) || !/[),+\-*/]/.test(n)) return null;
+    // The end of the text counts: an expression still being typed (`calc(1rem + |`) takes its next operand there.
+    if (!/[(,+\-*/]/.test(p) || (n && !/[),+\-*/]/.test(n))) return null;
     return [spaced(prev) || prev === '(' || prev === ',' ? '' : ' ', spaced(next) || next === ')' || next === ',' ? '' : ' '];
   }
   if (propId !== 'inset' || !text.trim()) return null;
