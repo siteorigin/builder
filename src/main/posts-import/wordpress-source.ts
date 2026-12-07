@@ -282,6 +282,21 @@ export async function wordpressSource(
   // WordPress shows a page there only when one is named; otherwise its latest posts.
   const frontId = option('page_on_front');
   const front: SourceSettings['front'] = option('show_on_front') === 'page' && /^[1-9]\d{0,19}$/.test(frontId) ? 'page' : 'posts';
+  // The page that listed its latest posts (`page_for_posts`) while its front page was set to a page (#4102), even with
+  // none chosen for it: those posts are the collection's here, so the page, which WordPress shows empty of its own
+  // text, is never imported as one.
+  const postsId = option('page_for_posts');
+  // One an earlier import brought as a page (from an export, which doesn't name it) stays that page, updated as one.
+  const postsPageId =
+    option('show_on_front') === 'page' &&
+    /^[1-9]\d{0,19}$/.test(postsId) &&
+    postsId !== (front === 'page' ? frontId : '') &&
+    !(siteKey && Object.hasOwn(pages, importedPageId(siteKey, postsId)))
+      ? postsId
+      : '';
+  /** That page, published, which the collection's index takes the place of, with its title for the report. */
+  let postsPage: { id: string; oldPath?: string } | undefined;
+  let postsPageTitle: string | undefined;
   /** What the site says of `item` that its SEO plugin's placeholders can stand for. */
   const seoItem = (item: WordPressItem, title: string): SeoItem => ({
     title,
@@ -483,6 +498,13 @@ export async function wordpressSource(
   const unpublishedPages: string[] = [];
   for (const item of pageItems) {
     const status = statusDraft(item.status, item.password);
+    // One in the trash is told of as any other page there is.
+    if (postsPageId && item.id === postsPageId && status) {
+      const oldPath = oldPathOf(item.link, siteOrigin);
+      postsPage = { id: postsPageId, ...(oldPath ? { oldPath } : {}) };
+      postsPageTitle = htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled page';
+      continue;
+    }
     if (!status) {
       unpublishedPages.push(item.title.trim());
       continue;
@@ -516,6 +538,7 @@ export async function wordpressSource(
   };
   const menuRead = wordpressMenus(site, menuItems, {
     imported: (id) => byId.get(id),
+    ...(postsPage ? { postsPage: postsPage.id } : {}),
     atPath: (path) => byPath.get(path),
     why,
     home: site.home
@@ -979,6 +1002,8 @@ export async function wordpressSource(
   await media.resolve(progress);
 
   const out: string[] = [...lostPictures];
+  if (withPages && postsPageTitle !== undefined)
+    out.push(`The page “${postsPageTitle}”: it listed the site’s latest posts, which the collection’s index lists here.`);
   for (const [type, titles] of skipped) {
     const n = titles.length;
     // A type the author can choose in the review is named by its key, which is all the export says of it.
@@ -1021,6 +1046,7 @@ export async function wordpressSource(
     pictures: lookup.origin,
     ...(siteOrigin ? { site: siteOrigin } : {}),
     ...(siteKey ? { siteKey } : {}),
+    ...(withPages && postsPage ? { postsPage } : {}),
     ...(categorySlugs.size ? { categorySlugs: Object.fromEntries(categorySlugs) } : {}),
     ...(folders !== undefined ? { wordpressFolders: folders } : {}),
     ...(Object.keys(nested).length ? { categoryPaths: nested } : {}),
@@ -1122,13 +1148,14 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
 }
 
 /**
- * The options wordpressSource reads of a site that keeps them (#3705): its tagline, front page, icon and logo, and
- * what its archives' addresses are made from (#4103).
+ * The options wordpressSource reads of a site that keeps them (#3705): its tagline, front page, posts page (#4102), icon
+ * and logo, and what its archives' addresses are made from (#4103).
  */
 const SETTING_OPTIONS: ReadonlySet<string> = new Set([
   'blogdescription',
   'show_on_front',
   'page_on_front',
+  'page_for_posts',
   'site_icon',
   'custom_logo',
   'permalink_structure',

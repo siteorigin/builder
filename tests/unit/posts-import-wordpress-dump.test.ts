@@ -621,7 +621,17 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     expect(fromDump.menus?.map((m) => m.locations)).toEqual([['primary']]);
     expect(fromExport.menus?.map((m) => m.locations)).toEqual([[]]);
     expect(suggestedParts(fromDump.menus!)).toEqual(new Map([[fromDump.menus![0].id, 'header']]));
-    expect({ ...fromDump, menus: fromDump.menus!.map((m) => ({ ...m, locations: [] })) }).toEqual(fromExport);
+    // Only a database names the page that listed the latest posts (#4102): the collection's index is that page here, so
+    // it is left out of the pages, its old address kept and the report saying so.
+    const journal = 'The page “Journal”: it listed the site’s latest posts, which the collection’s index lists here.';
+    const { postsPage, skipped, ...dumped } = fromDump;
+    expect([postsPage, skipped]).toEqual([{ id: '23', oldPath: `${new URL(at.home).pathname.replace(/\/$/, '')}/journal/` }, [journal]]);
+    expect({ ...dumped, menus: fromDump.menus!.map((m) => ({ ...m, locations: [] })) }).toEqual({
+      ...fromExport,
+      pages: fromExport.pages!.filter((p) => p.title !== 'Journal'),
+      skipped: undefined
+    });
+    expect(fromExport.pages!.map((p) => p.title)).toContain('Journal');
 
     // Read for what the site holds, not as one empty source matching another.
     const paths = PATHS[at.structure];
@@ -637,8 +647,7 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     expect(fromDump.pages?.map((p) => [p.title, p.oldPath, p.parent, p.menuOrder, p.frontPage])).toEqual([
       ['About us', `${sub}/about/`, undefined, undefined, undefined],
       ['Team', `${sub}/about/team/`, 'wp:20', 2, undefined],
-      ['Home', `${sub}/`, undefined, undefined, true],
-      ['Journal', `${sub}/journal/`, undefined, undefined, undefined]
+      ['Home', `${sub}/`, undefined, undefined, true]
     ]);
     const [winter] = fromDump.posts;
     expect(winter).toMatchObject({
@@ -668,7 +677,7 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     expect(fromDump.menus?.map((m) => [m.name, m.items.map((it) => [it.label, it.target.kind])])).toEqual([
       ['Main menu', [['About us', 'page']]]
     ]);
-    expect(fromDump.skipped).toEqual([]);
+    expect(fromExport.skipped).toEqual([]);
   });
 
   it('keeps each archive at the address the site’s settings give it: its own bases, a category’s parents, the structure’s front (#4103)', async () => {
@@ -950,7 +959,8 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
       );
       expect(source).toMatchObject({ kind: 'wordpress', label: name, siteKey: 'https://riverside.example' });
       expect(source.posts.map((p) => p.title)).toEqual(['Winter workshop & tasting', 'Spring menu', 'Café notes', 'Draft idea']);
-      expect(source.pages?.map((p) => p.title)).toEqual(['About us', 'Team', 'Home', 'Journal']);
+      // Journal, the posts page its settings name, is the collection's index (#4102).
+      expect(source.pages?.map((p) => p.title)).toEqual(['About us', 'Team', 'Home']);
       expect(source.media.filter((m) => m.path)).toHaveLength(2);
       // Read twice, start to end.
       expect([read[0], read.at(-1)]).toEqual([0, bytes.length * 2]);
@@ -1290,7 +1300,8 @@ describe('a WordPress site’s own settings, from its database (#3705)', () => {
       null,
       false
     ]);
-    expect(plan.skipped[0]).toBe('4 posts and 4 pages: only the site’s settings are chosen for this import.');
+    // Journal, its posts page, is the collection's index rather than a page (#4102).
+    expect(plan.skipped[0]).toBe('4 posts and 3 pages: only the site’s settings are chosen for this import.');
     expect(planOperations(plan, new Map(plan.media.map((m) => [m.key, m.key]))).map((o) => o.type)).toEqual(['site.update']);
     checkPlan(state, plan);
     expect(plan.problems).toEqual([]);
@@ -1609,5 +1620,176 @@ describe('a database dump of a whole WordPress network (#4438)', () => {
     await expect(readWordPressDump(path, pages)).rejects.toThrow(
       `many.sql is a database dump of a WordPress network of more than 1,000 sites, more than Import can offer to choose from. Make a dump of the one site’s tables, then import that.`
     );
+  });
+});
+
+describe('a WordPress site installed in a folder of its own (#4102)', () => {
+  // The café: installed at /cafe, its front page Home and its posts page Journal, as the dump's settings name them.
+  const CAFE: SiteAt = { home: 'https://example.com/cafe', siteurl: 'https://example.com/cafe', structure: '/%postname%/' };
+  const sourceOf = async (options: Array<[string, string]> = [], posts: Post[] = [], withPages = true, into = pages) => {
+    const dir = uploadsFolder();
+    return wordpressSource(await readDumpSite(chunks(dumpOf(CAFE, 'wp_', options, posts))), {
+      label: 'cafe.sql',
+      pictures: folderLookup(dir, realpathSync(dir)),
+      pages: into,
+      withPages,
+      postTypes: ['post']
+    });
+  };
+  const blank = createStarterState('blank', 'Café', false);
+  const homeId = blank.site.homePageId;
+  const rows = (plan: PostImportPlan) =>
+    plan.pages.map((p) => [p.title, p.pageId === homeId, p.route, p.redirectFrom ?? null, p.lostAddress ?? null]);
+
+  it('gives its pages their addresses without the folder, sending the old ones on, and offers its front page for Home', async () => {
+    const source = await sourceOf();
+    // The posts page is the collection's index here: never a page of its own, its old address kept for the index.
+    expect(source.pages?.map((p) => [p.title, p.oldPath, p.frontPage ?? false])).toEqual([
+      ['About us', '/cafe/about/', false],
+      ['Team', '/cafe/about/team/', false],
+      ['Home', '/cafe/', true]
+    ]);
+    expect(source.postsPage).toEqual({ id: '23', oldPath: '/cafe/journal/' });
+    expect(source.skipped).toContain('The page “Journal”: it listed the site’s latest posts, which the collection’s index lists here.');
+
+    const offered = planPostImport(blank, structuredClone(source), '2026-12-07');
+    expect(offered.frontPage).toMatchObject({ title: 'Home', into: false });
+    expect(rows(offered)).toEqual([
+      ['About us', false, '/about/', '/cafe/about/', null],
+      ['Team', false, '/about/team/', '/cafe/about/team/', null],
+      ['Home', false, '/home/', '/cafe/', null]
+    ]);
+
+    const plan = planPostImport(blank, structuredClone(source), '2026-12-07', { frontPage: 'home' });
+    expect(plan.frontPage).toMatchObject({ title: 'Home', into: true });
+    expect(rows(plan)).toEqual([
+      ['About us', false, '/about/', '/cafe/about/', null],
+      ['Team', false, '/about/team/', '/cafe/about/team/', null],
+      ['Home', true, '/', '/cafe/', null]
+    ]);
+    // The posts are where the collection puts them, their old addresses sent on, and the posts page's to its index.
+    expect(plan.collection.route).toBe('/blog/');
+    expect(plan.posts.slice(0, 2).map((p) => [p.route, p.redirectFrom])).toEqual([
+      ['/blog/winter-workshop/', '/cafe/winter-workshop/'],
+      ['/blog/spring-menu/', '/cafe/spring-menu/']
+    ]);
+    expect(plan.archiveRedirects).toContainEqual({ from: '/cafe/journal/', to: '/blog/' });
+    expect(postImportPreview('r', plan).site).toBe('https://example.com/cafe');
+    expect(postImportPreview('r', plan).pageAddresses).toMatchObject({ kept: 3, lost: 0 });
+
+    const chosen = selectPlan(plan, 'skip');
+    checkPlan(blank, chosen);
+    expect(chosen.problems).toEqual([]);
+    const after = applyOperations(blank, planOperations(chosen, new Map())).state;
+    expect(
+      Object.values(after.pages)
+        .map((p) => p.route)
+        .sort()
+    ).toEqual(['/', '/about/', '/about/team/']);
+    expect(after.pages[homeId].title).toBe('Home');
+    const sent = Object.fromEntries((after.site.redirects ?? []).map((r) => [r.from, 'pageId' in r && r.pageId ? r.pageId : r.to]));
+    const byRoute = Object.fromEntries(Object.values(after.pages).map((p) => [p.route, p.id]));
+    expect(sent).toMatchObject({
+      '/cafe/': homeId,
+      '/cafe/about/': byRoute['/about/'],
+      '/cafe/about/team/': byRoute['/about/team/'],
+      '/cafe/journal/': '/blog/'
+    });
+  });
+
+  it('keeps every old address as it is on a website published in that very folder', async () => {
+    const mounted = applyOperations(blank, [{ type: 'site.update', baseUrl: 'https://example.com/cafe' }]).state;
+    const plan = planPostImport(mounted, await sourceOf(), '2026-12-07', { frontPage: 'home' });
+    expect(rows(plan)).toEqual([
+      ['About us', false, '/about/', null, null],
+      ['Team', false, '/about/team/', null, null],
+      ['Home', true, '/', null, null]
+    ]);
+    // The posts page's old address is the website's /journal/ there, sent on to the index.
+    expect(plan.archiveRedirects).toContainEqual({ from: '/journal/', to: '/blog/' });
+  });
+
+  it('sends links and menu items to the posts page to the collection’s index, by its address or its ID', async () => {
+    const linking: Post = {
+      id: 90,
+      type: 'post',
+      status: 'publish',
+      slug: 'all-the-news',
+      title: 'All the news',
+      date: '2019-08-01 00:00:00',
+      content:
+        '<p><a href="https://example.com/cafe/journal/">Every post</a> and <a href="https://example.com/cafe/?page_id=23">by its ID</a>.</p>',
+      terms: [2]
+    };
+    const menuItem: Post = {
+      id: 41,
+      type: 'nav_menu_item',
+      status: 'publish',
+      slug: '41',
+      title: '',
+      date: '2019-01-05 00:00:00',
+      order: 2,
+      terms: [5],
+      meta: [
+        ['_menu_item_type', 'post_type'],
+        ['_menu_item_object', 'page'],
+        ['_menu_item_object_id', '23'],
+        ['_menu_item_menu_item_parent', '0']
+      ]
+    };
+    const source = await sourceOf([], [linking, menuItem]);
+    expect(source.menus?.[0].items.map((it) => [it.label, it.target])).toEqual([
+      ['About us', expect.objectContaining({ kind: 'page' })],
+      ['Journal', { kind: 'index', postType: 'post' }]
+    ]);
+    const plan = planPostImport(blank, source, '2026-12-07');
+    const post = plan.posts.find((p) => p.title === 'All the news')!;
+    const links = JSON.stringify(post.body).match(/"link":\{[^}]*\}/g);
+    expect(links).toEqual(['"link":{"type":"collection","target":"posts"}', '"link":{"type":"collection","target":"posts"}']);
+    expect(plan.oldSiteLinks.some((l) => l.url.includes('journal') || l.url.includes('page_id'))).toBe(false);
+  });
+
+  it('keeps the posts page’s old address for the index when the posts already here are skipped', async () => {
+    // The posts alone first: no pages, so no posts page either.
+    const first = await sourceOf([], [], false);
+    expect(first.postsPage).toBeUndefined();
+    const before = applyOperations(blank, planOperations(planPostImport(blank, first, '2026-12-07'), new Map())).state;
+    const again = planPostImport(
+      before,
+      await sourceOf([], [], true, Object.fromEntries(Object.values(before.pages).map((p) => [p.id, { id: p.id, route: p.route }]))),
+      '2026-12-07'
+    );
+    expect(again.posts.every((p) => p.existing)).toBe(true);
+    expect(selectPlan(again, 'skip').archiveRedirects).toContainEqual({ from: '/cafe/journal/', to: '/blog/' });
+    expect(selectPlan(again, 'update').archiveRedirects).toContainEqual({ from: '/cafe/journal/', to: '/blog/' });
+  });
+
+  it('keeps a posts page an earlier import brought as a page that page, its links and address with it', async () => {
+    // Imported before from what didn't name it as the posts page: Journal is a page of the project.
+    const first = await sourceOf([['page_for_posts', '0']]);
+    expect(first.pages?.map((p) => p.title)).toContain('Journal');
+    const before = applyOperations(blank, planOperations(planPostImport(blank, first, '2026-12-07'), new Map())).state;
+    const here = Object.fromEntries(Object.values(before.pages).flatMap((p) => [[p.id, { id: p.id, route: p.route }]]));
+    for (const p of Object.values(before.pages)) if (p.importedFrom) here[p.importedFrom] = { id: p.id, route: p.route };
+    const again = await sourceOf([], [], true, here);
+    expect(again.postsPage).toBeUndefined();
+    expect(again.pages?.map((p) => p.title)).toContain('Journal');
+    const plan = planPostImport(before, again, '2026-12-07');
+    expect(plan.pages.find((p) => p.title === 'Journal')?.existing).toBeTruthy();
+    expect(plan.archiveRedirects.some((r) => r.from === '/cafe/journal/')).toBe(false);
+  });
+
+  it('leaves the posts page out when the site was set to a static front page with none chosen', async () => {
+    const source = await sourceOf([['page_on_front', '0']]);
+    expect(source.settings?.front).toBe('posts');
+    expect(source.postsPage).toEqual({ id: '23', oldPath: '/cafe/journal/' });
+    expect(source.pages?.map((p) => p.title)).toEqual(['About us', 'Team', 'Home']);
+  });
+
+  it('imports the posts page as a page when the site showed its latest posts on its front page', async () => {
+    const source = await sourceOf([['show_on_front', 'posts']]);
+    expect(source.postsPage).toBeUndefined();
+    expect(source.pages?.map((p) => p.title)).toEqual(['About us', 'Team', 'Home', 'Journal']);
+    expect(rows(planPostImport(blank, source, '2026-12-07')).map((r) => r[2])).toEqual(['/about/', '/about/team/', '/home/', '/journal/']);
   });
 });

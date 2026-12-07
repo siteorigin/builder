@@ -101,7 +101,12 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     id,
     kind: plan.source.kind,
     source: plan.source.label,
-    ...(plan.source.site ? { site: plan.source.site } : {}),
+    // A WordPress site by its whole address, the folder it was installed in too (#4102): the same as the key it is known by.
+    ...(plan.source.kind === 'wordpress' && plan.source.siteKey
+      ? { site: plan.source.siteKey }
+      : plan.source.site
+        ? { site: plan.source.site }
+        : {}),
     ...(plan.source.dump ? { dump: true as const } : {}),
     ...(plan.source.postTypes ? { postTypes: plan.source.postTypes.map(({ type, count, chosen }) => ({ type, count, chosen })) } : {}),
     ...(plan.customFields
