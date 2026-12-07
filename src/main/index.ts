@@ -208,6 +208,7 @@ import {
 } from './code-cache';
 import { createWindowHealth, type WindowHealth } from './window-health';
 import { crashQuestion, RECOVERY_CSP, RECOVERY_HOST, recoveryPage, recoveryPageUrl, recoveryReloadUrl } from './recovery-page';
+import { endStuckFrame } from './preview-frame-process';
 import { createDraftCopies } from './draft-copies';
 import { createMainErrorReporter, errorText } from './main-errors';
 import { fixComponentSource } from '@agent/fixer';
@@ -1393,6 +1394,15 @@ function registerIpc() {
     if (typeof on !== 'boolean') throw new Error('Reduced motion is on or off');
     if (!win) return false;
     return motionPreviewOf(win.webContents).set(on);
+  });
+  // A canvas preview frame that stopped answering (#4510): its process is ended, so the page loaded in its place gets one
+  // of its own. Never the editor's.
+  handle('preview:endFrameProcess', (frame: unknown) => {
+    if (typeof frame !== 'string' || !frame || frame.length > 200) throw new Error('A frame is named');
+    if (!win) return 'none';
+    // A page paused at a breakpoint answers nothing either: while the developer tools are open it is left as it is.
+    if (win.webContents.isDevToolsOpened()) return 'debugging';
+    return endStuckFrame(win.webContents.mainFrame, frame);
   });
   handle('app:catalogue', () => installedCatalogue());
   // For the failure screens (FailureScreen.tsx): the build to quote in a report, the themes folder, and Quit.

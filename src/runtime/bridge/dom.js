@@ -6,11 +6,13 @@
 import { bridge, parentWin, PROTOCOL, sessionId } from './state.js';
 import { shownPath } from './navigation.js';
 
-export function send(type, payload = {}) {
+/** Tells the editor `type`, handing it `transfer` (a port) with it. */
+export function send(type, payload = {}, transfer = []) {
   if (!sessionId || parentWin === window) return;
   parentWin.postMessage(
     { protocolVersion: PROTOCOL, sessionId, navigationId: bridge.navigationId, revision: bridge.revision, type, payload },
-    '*'
+    '*',
+    transfer
   );
 }
 

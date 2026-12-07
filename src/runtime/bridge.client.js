@@ -23,6 +23,7 @@ import { previewState, settled } from './bridge/layout.js';
 import { installForcedStates } from './bridge/forced-states.js';
 import { installReplay, reducedMotion, stopReplay } from './bridge/replay.js';
 import { installCommands } from './bridge/commands.js';
+import { livenessPort } from './bridge/liveness.js';
 import { installPageWatch } from './bridge/page-watch.js';
 import { installReporting, reportError, reportHistory, reportRenderErrors, retryRenderErrors } from './bridge/reporting.js';
 import { EDITOR_FRAME_NAME } from '../shared/preview-frame.ts';
@@ -194,7 +195,13 @@ if (parentWin === window && previewAtStart) {
 }
 
 if (!reloadMissingPage()) {
-  send('ready', { path: shownPath(), title: document.title, ...(previewAtStart ? { preview: previewAtStart } : {}) });
+  // With the port the editor asks on whether the page is still there (bridge/liveness).
+  const liveness = livenessPort();
+  send(
+    'ready',
+    { path: shownPath(), title: document.title, ...(previewAtStart ? { preview: previewAtStart } : {}) },
+    liveness ? [liveness] : []
+  );
   // Whether the canvas shows reduced motion, for the Inspector's Replay (said again whenever it changes).
   send('motion', { reduce: reducedMotion.matches });
   // A code placement that threw while the page was rendered on the server is the page's problem from the start.

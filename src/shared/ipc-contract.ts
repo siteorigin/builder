@@ -850,6 +850,7 @@ export const IPC = {
   'test:exportComponent': ch('test.exportComponent', str, str),
   'test:importComponent': ch('test.importComponent', str, opt(bool)),
   'preview:setReducedMotion': ch('setPreviewReducedMotion', bool),
+  'preview:endFrameProcess': ch('endPreviewFrameProcess', str),
   'menu:popup': ch('popupMenu', shape({ x: num, y: num }))
 } as const satisfies Record<string, Channel>;
 

@@ -30,6 +30,7 @@ import { slotOverviews } from '../lib/slot-overview';
 import { openInsertSearch } from '../lib/insert-focus';
 import { editLabel } from '../lib/edit-label';
 import type { ElementRef, OwnerRef, StyleScope } from '@shared/types';
+import type { PreviewFrameEnd } from '@shared/api';
 import { isContainerScope, refKey, sameRef } from '@shared/types';
 import { canOpenInBrowser, openPreviewInBrowser, setPreviewAddress } from '../lib/open-in-browser';
 import {
@@ -229,6 +230,8 @@ import { CanvasChrome } from './canvas/CanvasChrome';
 import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
 import { useEditorDirection } from '../lib/i18n';
 import { type HeldPick, useBridgeMessages } from './canvas/useBridgeMessages';
+import { usePreviewLiveness } from './canvas/usePreviewLiveness';
+import { PREVIEW_STALLED } from '../lib/preview-liveness';
 import { openCanvasContextMenu } from './canvas/context-menu';
 import { startSiblingReorder } from './canvas/reorder';
 
@@ -1643,6 +1646,67 @@ export function Canvas() {
     return s.zoom === 'fit' ? Math.min(1, (size.w - 56) / s.viewport) : s.zoom;
   };
 
+  /**
+   * A page that stopped answering (#4510, lib/preview-liveness): its renderer crashed, or its own script is stuck in a
+   * loop. Its process is ended first (the editor's own never is), so the page loaded in its place gets a working one
+   * rather than the stuck one, and a page loaded again twice in five minutes is left behind the notice instead, with
+   * Restart. Nothing of the editor's goes with it: the project, the selection and History are the editor's, and text
+   * being typed on the page is offered back as a draft, as any new page load does (endInlineEdit).
+   */
+  const endStuckFrame = (frame: string): Promise<PreviewFrameEnd> =>
+    Promise.resolve()
+      .then(() => api.endPreviewFrameProcess(frame))
+      .catch(() => 'none' as const);
+  /** The preview server and Revert as the latest render has them, for a step taken after a wait. */
+  const urlNow = useRef(url);
+  urlNow.current = url;
+  const revertingNow = useRef(reverting);
+  revertingNow.current = reverting;
+  /** The frame the page stopped answering in, while it is still the one shown, on the same server. */
+  const stillStuck = (current: () => boolean) => {
+    const frame = sessionNow.current;
+    const at = urlNow.current;
+    return () => current() && sessionNow.current === frame && urlNow.current === at;
+  };
+  /** The page is gone: text being typed on it is offered back as a draft now, and it takes nothing more. */
+  const leaveStuckPage = () => {
+    frameTextFocus.active = false;
+    endInlineEdit();
+    setState({ frameReady: false });
+  };
+  const liveness = usePreviewLiveness(
+    !!url && frameReady && runtime.state === 'ready' && !retrying,
+    (current, veto) => {
+      const still = stillStuck(current);
+      const frame = sessionNow.current;
+      api.trace?.('canvas', 'the preview stopped answering: loading it again');
+      void endStuckFrame(frame).then((ended) => {
+        // Not when another page or frame has come since (Try again, another server, a page loaded in full), nor while
+        // the window's developer tools are open: a page paused at a breakpoint answers nothing either. A Revert on its
+        // way loads a page of its own, in a process of its own now this one is ended.
+        if (!still() || ended === 'debugging' || revertingNow.current) return veto();
+        // Before Component Studio is asked again: it prepares its next preview only once no text is being edited.
+        leaveStuckPage();
+        setRetrying(true);
+        if (getState().definitionMode?.studio) setStudioRetry((n) => n + 1);
+        else setSession(newSessionId());
+      });
+    },
+    (current, veto) => {
+      const still = stillStuck(current);
+      void endStuckFrame(sessionNow.current).then((ended) => {
+        if (!still()) return;
+        if (ended === 'debugging') return veto();
+        api.trace?.('canvas', 'the preview stopped answering again: leaving the restart to the author');
+        setRetrying(false);
+        setFrameError(PREVIEW_STALLED);
+        // Kept until the page says it is ready again: a change it showed before it stopped never clears it.
+        markTimedOut(true);
+        leaveStuckPage();
+      });
+    }
+  );
+
   // Bridge messages
   useBridgeMessages({
     origin,
@@ -1726,6 +1790,7 @@ export function Canvas() {
     setJourney,
     setLiveRequest,
     showsStudio,
+    adoptLivenessPort: liveness.adopt,
     studioClicked,
     studioDefName,
     swapStudio,
@@ -4087,8 +4152,10 @@ export function Canvas() {
       }
     );
   };
+  /** The page stopped answering and was loaded again as often as it may be (#4510): Restart is left to the author. */
+  const stalled = frameError === PREVIEW_STALLED;
   const issueText =
-    mode === 'edit' && slowPage && frameError
+    (mode === 'edit' && slowPage && frameError) || stalled
       ? frameError
       : frameReady
         ? 'Something on this page didn’t work.'
@@ -5137,7 +5204,7 @@ export function Canvas() {
                   restartPreview();
                 }}
               >
-                Try again
+                {stalled ? 'Restart' : 'Try again'}
               </button>
             </div>
           </div>

@@ -3197,6 +3197,9 @@ export interface ProviderConnectResult {
   providers?: ProviderStatus[];
 }
 
+/** What became of a canvas preview frame that stopped answering (BuilderApi.endPreviewFrameProcess). */
+export type PreviewFrameEnd = 'ended' | 'none' | 'debugging';
+
 export interface BuilderApi {
   platform: string;
   /** The window's zoom factor (the View menu's App zoom): the window pixels one of the editor's CSS pixels spans. */
@@ -4580,6 +4583,13 @@ export interface BuilderApi {
    * they show it now: false when it could not be turned on.
    */
   setPreviewReducedMotion(on: boolean): Promise<boolean>;
+  /**
+   * Ends the process of the canvas's preview frame named `frame`, which stopped answering (#4510): a page stuck in a loop
+   * of its own keeps its process, and a page loaded again into it would never arrive. Never the editor's own process,
+   * and nothing while the window's developer tools are open (`debugging`: a page paused at a breakpoint answers nothing
+   * either, and is left as it is).
+   */
+  endPreviewFrameProcess(frame: string): Promise<PreviewFrameEnd>;
   /**
    * The palette the canvas previews a site with a dark palette in (`system` follows this computer), said whenever it
    * changes: the AI's layout checks, measured in the main process, show the page in the same one (#4279).
