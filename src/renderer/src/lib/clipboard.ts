@@ -486,7 +486,7 @@ function stillWhere(s: State, opening: string, owner: InsertAt['owner']): boolea
  */
 async function pasteCopied(latest: Copied, opening: string, follow: boolean) {
   // Pasted beside a new element selected as the canvas shows it once the project has it (actions' afterEarly).
-  await afterEarly();
+  if (waitsForEarly()) await afterEarly();
   // Pressed while a Cut is on its way: pasted where the page is once what was cut has gone, never at a place counted
   // with it still there; and only while the author is still on the page (or component) they pressed it on, editing.
   if (cutting.size) {

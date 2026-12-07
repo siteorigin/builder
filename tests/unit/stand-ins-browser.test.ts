@@ -100,9 +100,13 @@ describe.skipIf(!browserInstalled)('the page’s side of an element inserted or 
       entries: [{ desc: d('n'), to: [d('a'), d('n'), d('b'), d('c')], at: 1, into: null, el: heading('n') }]
     });
 
+  /** The last batch the frame was told to take away: every batch of a test goes before the next, or one it left would
+   *  stand in again on the page the next one renders. */
+  let cleared = 0;
   beforeEach(async () => {
     await send('mode', { mode: 'edit' });
-    await send('standIn', { id: `s${n}`, clear: true });
+    for (; cleared < n;) await page.evaluate(`window.post('standIn', { id: 's${++cleared}', clear: true })`);
+    await settle();
     await inFrame(`doc.getElementById('root').innerHTML = ${JSON.stringify(PAGE)};`);
     revision += 10;
     await send('revision', { revision });
@@ -210,7 +214,7 @@ describe.skipIf(!browserInstalled)('the page’s side of an element inserted or 
       entries: [{ desc: d('c2'), to: [d('a'), d('b'), d('c'), d('c2')], at: 3, into: null, clone: [d('c')] }]
     });
     expect(await shown('#page section')).toEqual(['a', 'b', 'c', 'c2*']);
-    const copy = await inFrame(`
+    const copy = await inFrame<Record<string, unknown>>(`
       const copy = doc.querySelector('[data-so-stand-in]');
       return {
         tag: copy.tagName,

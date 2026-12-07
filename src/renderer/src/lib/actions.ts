@@ -262,7 +262,9 @@ export async function deletePart(ref: ElementRef | null = getState().selection, 
 export function waitsForEarly(s: State = getState()): boolean {
   return !!s.selection && selectedEarly(s.selection) && !!s.snapshot && !refExists(s.snapshot.state, s.selection);
 }
-/** Once the selection no longer waits for its save (the project has it, or it was refused and let go), at most 10 s. */
+/** Once the selection no longer waits for its save (the project has it, or it was refused and let go), at most 10 s.
+ *  An action awaits this only when `waitsForEarly()`, so otherwise it reads the selection in the same task it was
+ *  asked in, before the author can pick something else. */
 export function afterEarly(): Promise<void> {
   if (!waitsForEarly()) return Promise.resolve();
   return new Promise((done) => {
@@ -282,7 +284,7 @@ export function afterEarly(): Promise<void> {
  * (ungroupLayers), never a question Delete asks.
  */
 export async function deleteSelection() {
-  await afterEarly();
+  if (waitsForEarly()) await afterEarly();
   const s = getState();
   const t = structuralTarget(s.selection);
   let snap = s.snapshot;
@@ -366,7 +368,7 @@ export async function deleteSelection() {
  * it standing in for the copy until the page renders it (lib/stand-ins, #4593).
  */
 export async function duplicateSelection() {
-  await afterEarly();
+  if (waitsForEarly()) await afterEarly();
   const s = getState();
   const t = structuralTarget(s.selection);
   const snap = s.snapshot;
@@ -422,7 +424,7 @@ export async function detachPlacement(ref: ElementRef | null = getState().select
 }
 
 export async function moveSelection(dir: -1 | 1) {
-  await afterEarly();
+  if (waitsForEarly()) await afterEarly();
   const s = getState();
   const t = structuralTarget(s.selection);
   if (!t || !s.snapshot || saidLocked(t)) return;
@@ -1089,7 +1091,7 @@ export async function insert(
   selected?: (ref: ElementRef) => void
 ): Promise<string | undefined> {
   // Placed by the selection: a new element selected before its save landed is waited for, so this goes beside it.
-  await afterEarly();
+  if (waitsForEarly()) await afterEarly();
   const planned = getState().snapshot;
   const { role, at } = insertPlan(spec, planned);
   const st = planned?.state;
