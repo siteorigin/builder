@@ -605,6 +605,10 @@
     color: var(--text-2);
     font-style: italic;
   }
+  /* Upright for the moment Italic runs (post-dom's toggleItalic): the browser's command then goes by the words' own marks. */
+  .post-body.post-body--upright blockquote {
+    font-style: normal;
+  }
   .post-body ul,
   .post-body ol {
     padding-left: 1.4em;
