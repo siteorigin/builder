@@ -2759,6 +2759,7 @@ export type RemoteEnding =
   | 'replaced'
   | 'lost'
   | 'unavailable'
+  | 'missing'
   | 'refused';
 
 /**

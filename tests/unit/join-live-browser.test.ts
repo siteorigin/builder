@@ -23,7 +23,8 @@ const ENTRY = [
   `import { useStore } from ${renderer('store')};`,
   // No project of this computer's is open, the themes are ready, and Join live session was asked for.
   'flushSync(() => useStore.setState((s) => ({ packs: { ...s.packs, ready: true }, joinOpen: true })));',
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(JoinLiveDialog)));"
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(JoinLiveDialog)));",
+  'window.store = useStore;'
 ].join('\n');
 
 /** The preload bridge: every join is recorded and answered with `window.joinAnswer`; every other call answers nothing. */
@@ -97,6 +98,14 @@ describe.skipIf(!browserInstalled)('Join live session’s form', { timeout: 30_0
   });
 
   const link = () => page.getByLabel('Invite link');
+  const name = () => page.getByLabel('Your name');
+  /** Ask to join with a whole link, and have it fail as a relay that cannot be reached fails it. */
+  const failOnce = async () => {
+    await link().fill(`https://siteorigin.link/s/${ROOM}`);
+    await name().fill('Sarah');
+    await ask();
+    await expect.poll(said).toEqual([UNREACHABLE]);
+  };
   const ask = () => page.getByRole('button', { name: 'Ask to join' }).click();
   /** What the form says is wrong, in order: the join's failure at the top, then each field's error. */
   const said = () =>
@@ -105,18 +114,33 @@ describe.skipIf(!browserInstalled)('Join live session’s form', { timeout: 30_0
 
   it('asks with the whole https:// link when the invite was pasted without its scheme', async () => {
     await link().fill(`siteorigin.link/s/${ROOM}`);
-    await page.getByLabel('Your name').fill('Sarah');
+    await name().fill('Sarah');
     await ask();
     await expect.poll(() => page.evaluate('window.joins')).toEqual([{ inviteLink: `https://siteorigin.link/s/${ROOM}`, displayName: 'Sarah' }]);
     await expect.poll(said).toEqual([UNREACHABLE]);
   });
 
   it('lets go of the last attempt’s failure when Ask to join finds a field to fix', async () => {
-    await link().fill(`https://siteorigin.link/s/${ROOM}`);
-    await page.getByLabel('Your name').fill('Sarah');
+    await failOnce();
+    // The name emptied, and asked with again: only what is wrong now is said.
+    await name().fill('');
     await ask();
+    await expect.poll(said).toEqual(['field: Enter the name the host will see.']);
+    expect(await page.evaluate('window.joins.length')).toBe(1);
+  });
+
+  it('lets go of the last attempt’s failure once the link is edited, and never brings it back', async () => {
+    await failOnce();
+    // The main process says the same ending again (another window's state, a reload): the dialog said it already.
+    await page.evaluate(`window.store.setState({ remote: { phase: 'idle', ended: { reason: 'unavailable', message: ${JSON.stringify(UNREACHABLE)} } } })`);
     await expect.poll(said).toEqual([UNREACHABLE]);
-    // The link edited into something that is not one, and asked with again: only what is wrong now is said.
+    await link().press('End');
+    await page.keyboard.type('x');
+    await expect.poll(said).toEqual([]);
+    await page.evaluate(`window.store.setState({ remote: { phase: 'idle', ended: { reason: 'unavailable', message: ${JSON.stringify(UNREACHABLE)} } } })`);
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    expect(await said()).toEqual([]);
+    // The link edited into something that is not one, and asked with: only what is wrong now is said.
     await link().fill('not a link');
     await ask();
     await expect

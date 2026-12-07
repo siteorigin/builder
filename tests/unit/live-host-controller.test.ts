@@ -23,6 +23,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LiveHostState, LiveJoinRequest, LiveRun } from '../../src/shared/api';
 import type { GuestRole } from '../../src/shared/live/limits';
+import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import type { LiveProjectChanged, LiveProjectSnapshot } from '../../src/shared/live/snapshot';
 import { GUEST_NOTES_SCHEMA, isGuestNotes, type GuestNotes } from '../../src/shared/live/notes';
 import { notePlaceLabel } from '@shared/noteHandoff';
@@ -231,7 +232,7 @@ describe('a live session hosted by the open project', () => {
     expect(await c.closeProject()).toEqual({ ok: true });
     expect(await guest.guest.next('guest:status')).toEqual({ type: 'guest:status', status: 'ended' });
     expect(c.live.state.phase).toBe('idle');
-    expect((await relay.fetch(`/s/${state.roomId}/ws`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
+    expect(await relay.noRoomAnswer(state.roomId)).toBe(LIVE_CLOSE_CODES.NO_ROOM);
     // The editor was told before the project was gone.
     const idleAt = sent.findIndex(([ch, p]) => ch === 'live:state' && (p as LiveHostState).phase === 'idle');
     expect(idleAt).toBeGreaterThan(-1);
@@ -269,7 +270,7 @@ describe('a live session hosted by the open project', () => {
     expect(c.session?.dir).toBe(next);
     expect(await guest.guest.next('guest:status')).toEqual({ type: 'guest:status', status: 'ended' });
     expect(c.live.state.phase).toBe('idle');
-    expect((await relay.fetch(`/s/${state.roomId}/ws`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
+    expect(await relay.noRoomAnswer(state.roomId)).toBe(LIVE_CLOSE_CODES.NO_ROOM);
   });
 
   it('carries on when a switch to another project is called off', async () => {

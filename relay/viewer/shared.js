@@ -36,7 +36,8 @@ export const CLOSE_CODES = Object.freeze({
   REPLACED: 4003,
   REMOVED: 4004,
   REFUSED: 4005,
-  HANDSHAKE_TIMEOUT: 4006
+  HANDSHAKE_TIMEOUT: 4006,
+  NO_ROOM: 4007
 });
 
 /** Where, on the room's preview origin, a preview ticket is redeemed (PREVIEW_ADMISSION_PATH in src/shared/live/relay-url.ts). */

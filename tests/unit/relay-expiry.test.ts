@@ -62,7 +62,7 @@ describe('the session’s end', () => {
     expect(Date.now()).toBeGreaterThanOrEqual(deadline);
     expect((await ann.guest.closed()).code).toBe(LIVE_CLOSE_CODES.SESSION_EXPIRED);
     expect((await room.host.closed()).code).toBe(LIVE_CLOSE_CODES.SESSION_EXPIRED);
-    expect((await relay.fetch(`/s/${room.roomId}/ws`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
+    expect(await relay.noRoomAnswer(room.roomId)).toBe(LIVE_CLOSE_CODES.NO_ROOM);
   }, 15_000);
 });
 
@@ -78,7 +78,7 @@ describe('a host that drops', () => {
       expect((await guest.closed()).code).toBe(LIVE_CLOSE_CODES.HOST_GONE);
     }
     expect(Date.now() - leftAt).toBeGreaterThanOrEqual(1000);
-    expect((await relay.fetch(`/s/${room.roomId}/ws`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
+    expect(await relay.noRoomAnswer(room.roomId)).toBe(LIVE_CLOSE_CODES.NO_ROOM);
   }, 15_000);
 
   it('loses the room when the relay closes it for an oversized frame and it stays away', async () => {
@@ -123,7 +123,7 @@ describe('a host that drops', () => {
     const room = await openRoom(relay);
     room.host.close();
     await wait(1800);
-    expect((await relay.fetch(`/s/${room.roomId}/ws`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
+    expect(await relay.noRoomAnswer(room.roomId)).toBe(LIVE_CLOSE_CODES.NO_ROOM);
   }, 15_000);
 
   it('keeps the room when it proves itself again within the grace', async () => {
@@ -161,7 +161,7 @@ describe('a restart that drops every socket', () => {
     // A whole grace after the reset at least, and soon after one from the guest's return: the alarm, not a later probe.
     expect(Date.now() - resetAt).toBeGreaterThanOrEqual(1000);
     expect(Date.now() - backAt).toBeLessThan(2500);
-    expect((await relay.fetch(`/s/${room.roomId}/ws`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
+    expect(await relay.noRoomAnswer(room.roomId)).toBe(LIVE_CLOSE_CODES.NO_ROOM);
   }, 15_000);
 
   it('lets a guest whose place it kept lose that place after the guest grace', async () => {

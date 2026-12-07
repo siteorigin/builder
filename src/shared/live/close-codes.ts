@@ -21,7 +21,12 @@ export const LIVE_CLOSE_CODES = {
   /** The room turned the socket away: it is full or locked. */
   REFUSED: 4005,
   /** The socket did not create, join or prove itself in time. */
-  HANDSHAKE_TIMEOUT: 4006
+  HANDSHAKE_TIMEOUT: 4006,
+  /**
+   * There is no room at this address: it never existed, or it has ended. Said by closing the socket rather than by
+   * refusing it, as a WebSocket client is never told why its upgrade was refused (#4209).
+   */
+  NO_ROOM: 4007
 } as const;
 
 export type LiveCloseCode = (typeof LIVE_CLOSE_CODES)[keyof typeof LIVE_CLOSE_CODES];

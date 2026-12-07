@@ -10,7 +10,7 @@ import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import type { GuestRole } from '../../src/shared/live/limits';
 import type { LiveProjectSnapshot } from '../../src/shared/live/snapshot';
 import { createStarterState } from '../../src/catalogue/starters';
-import { LiveGuestManager, type LiveGuestTimings, type RemotePreviewAccess } from '../../src/main/live/guest';
+import { ENDING_MESSAGES, LiveGuestManager, type LiveGuestTimings, type RemotePreviewAccess } from '../../src/main/live/guest';
 import { snapshotChunks } from '../../src/main/live/snapshot-chunks';
 
 const ROOM = 'abcdefghijkmnpqrstuvwxyz';
@@ -773,7 +773,9 @@ describe('ending', () => {
     const joined = g.manager.join({ inviteLink: INVITE, displayName: 'Sarah' });
     await until(() => g.sockets.length, 'the socket');
     g.socket().drop(1006);
-    expect(await joined).toMatchObject({ ok: false });
+    // Nothing says the room is not there: the connection is what to check.
+    expect(await joined).toEqual({ ok: false, message: ENDING_MESSAGES.unavailable });
+    expect(ENDING_MESSAGES.unavailable).toContain('your connection');
     expect(g.manager.state).toMatchObject({ phase: 'idle', ended: { reason: 'unavailable' } });
     const again = g.manager.join({ inviteLink: INVITE, displayName: 'Sarah' });
     await until(() => g.sockets.length === 2, 'the socket');
@@ -781,6 +783,56 @@ describe('ending', () => {
     g.socket().receive({ type: 'guest:status', status: 'locked' });
     expect(await again).toMatchObject({ ok: false });
     expect(g.manager.state).toMatchObject({ phase: 'idle', ended: { reason: 'locked' } });
+  });
+
+  it('says a room the relay does not have may have ended or be the wrong link, not to check the connection (#4209)', async () => {
+    const g = guest();
+    const joined = g.manager.join({ inviteLink: INVITE, displayName: 'Sarah' });
+    await until(() => g.sockets.length, 'the socket');
+    g.socket().open();
+    g.socket().drop(LIVE_CLOSE_CODES.NO_ROOM);
+    expect(await joined).toEqual({ ok: false, message: ENDING_MESSAGES.missing });
+    expect(ENDING_MESSAGES.missing).toMatch(/no live session at this invite link.*may have ended.*link may be wrong/);
+    expect(ENDING_MESSAGES.missing).not.toContain('connection');
+    expect(g.manager.state).toEqual({ phase: 'idle', ended: { reason: 'missing', message: ENDING_MESSAGES.missing } });
+    // Said once, and nothing is left trying.
+    expect(g.states.filter((s) => s.phase === 'idle' && s.ended?.reason === 'missing')).toHaveLength(1);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(g.sockets).toHaveLength(1);
+  });
+
+  it('says a room that ended before its socket asked to join is not there either', async () => {
+    const g = guest();
+    const joined = g.manager.join({ inviteLink: INVITE, displayName: 'Sarah' });
+    await until(() => g.sockets.length, 'the socket');
+    g.socket().open();
+    // The relay let the socket in, then the host ended the room before any place was given: it closes with ENDED.
+    g.socket().drop(LIVE_CLOSE_CODES.ENDED);
+    expect(await joined).toEqual({ ok: false, message: ENDING_MESSAGES.missing });
+    expect(g.manager.state).toMatchObject({ phase: 'idle', ended: { reason: 'missing' } });
+  });
+
+  it('ends a place it held, rather than trying again, when the relay no longer has its room', async () => {
+    const g = guest();
+    await inRoom(g);
+    g.socket().drop(1006);
+    await until(() => g.sockets.length === 2, 'the reconnect');
+    g.socket().drop(LIVE_CLOSE_CODES.NO_ROOM);
+    expect(g.manager.state).toMatchObject({ phase: 'idle', ended: { reason: 'ended' } });
+    await new Promise((r) => setTimeout(r, 60));
+    expect(g.sockets).toHaveLength(2);
+  });
+
+  it('keeps a Leave made before the relay says the room is not there', async () => {
+    const g = guest();
+    const joined = g.manager.join({ inviteLink: INVITE, displayName: 'Sarah' });
+    await until(() => g.sockets.length, 'the socket');
+    const socket = g.socket();
+    socket.open();
+    g.manager.leave();
+    socket.drop(LIVE_CLOSE_CODES.NO_ROOM);
+    expect(await joined).toMatchObject({ ok: false });
+    expect(g.manager.state).toMatchObject({ phase: 'idle', ended: { reason: 'left' } });
   });
 
   it('leaves for good: the relay is told, the socket closes and the preview goes', async () => {

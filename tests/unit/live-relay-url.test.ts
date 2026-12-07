@@ -150,7 +150,11 @@ describe('invite links', () => {
     const relay = { relayUrl: 'https://siteorigin.link', roomId: ROOM };
     expect(parsePastedInviteLink(`siteorigin.link/s/${ROOM}`)).toEqual(relay);
     expect(parsePastedInviteLink(`  SiteOrigin.link/s/${ROOM}/  `)).toEqual(relay);
-    expect(parsePastedInviteLink(`relay.localhost:8787/s/${ROOM}`)).toEqual({ relayUrl: 'https://relay.localhost:8787', roomId: ROOM });
+    // A development relay, which only ever runs on a localhost name, is plain http.
+    expect(parsePastedInviteLink(`relay.localhost:8787/s/${ROOM}`)).toEqual({ relayUrl: 'http://relay.localhost:8787', roomId: ROOM });
+    expect(parsePastedInviteLink(`localhost:8787/s/${ROOM}`)).toEqual({ relayUrl: 'http://localhost:8787', roomId: ROOM });
+    expect(parsePastedInviteLink(`notlocalhost.link/s/${ROOM}`)).toEqual({ relayUrl: 'https://notlocalhost.link', roomId: ROOM });
+    expect(parsePastedInviteLink(`siteorigin.link:8443/s/${ROOM}`)).toEqual({ relayUrl: 'https://siteorigin.link:8443', roomId: ROOM });
     // A whole link is read as it is, on its own scheme.
     expect(parsePastedInviteLink(`https://siteorigin.link/s/${ROOM}`)).toEqual(relay);
     expect(parsePastedInviteLink(`http://relay.localhost:8787/s/${ROOM}`)).toEqual({ relayUrl: 'http://relay.localhost:8787', roomId: ROOM });

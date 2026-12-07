@@ -123,12 +123,16 @@ export function parseInviteLink(text: unknown): InviteLink | null {
 
 /**
  * The relay and room of an invite link as a person pastes it: exactly what parseInviteLink takes, or that link
- * without its scheme, as a chat or mail client often shows it (`siteorigin.link/s/<roomId>`), which is the https one.
- * Text that names a scheme of its own is never given another.
+ * without its scheme, as a chat or mail client often shows it (`siteorigin.link/s/<roomId>`). That is the https link,
+ * except on a `localhost` name, where only a development relay runs, over http. Text that names a scheme of its own
+ * is never given another.
  */
 export function parsePastedInviteLink(text: unknown): InviteLink | null {
   const link = typeof text === 'string' ? text.trim() : '';
-  return parseInviteLink(link) ?? (/^[a-z][a-z0-9+.-]*:\/\//i.test(link) ? null : parseInviteLink(`https://${link}`));
+  const strict = parseInviteLink(link);
+  if (strict || /^[a-z][a-z0-9+.-]*:\/\//i.test(link)) return strict;
+  const host = /^[^/:?#]*/.exec(link)![0];
+  return parseInviteLink(`${/(^|\.)localhost$/i.test(host) ? 'http' : 'https'}://${link}`);
 }
 
 /**

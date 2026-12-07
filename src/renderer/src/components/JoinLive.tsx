@@ -118,6 +118,13 @@ function JoinLiveForm() {
     if (remote.phase === 'idle' && asked.current && remote.ended && remote.ended.reason !== 'left') setFailure(remote.ended.message);
   }, [remote]);
 
+  // What the last attempt ended with goes once the next begins, or once the link it was asked with changes: and a join
+  // that ended is no longer this dialog's to say again, so a repeat of the same idle state cannot bring it back.
+  const forgetFailure = () => {
+    setFailure(null);
+    asked.current = false;
+  };
+
   const close = () => {
     attempt.current++;
     // A request already on its way is given up too, so the host never sees one the guest cancelled.
@@ -129,7 +136,7 @@ function JoinLiveForm() {
     e.preventDefault();
     if (submitting || inRoom) return;
     // Each press is a new attempt: what the last one ended with goes, whether or not the fields pass their checks.
-    setFailure(null);
+    forgetFailure();
     const problems = joinProblems(inviteLink, displayName);
     setShown(problems);
     setProblemSaid(problems.link ?? problems.name ?? '');
@@ -149,8 +156,8 @@ function JoinLiveForm() {
     await whenThemesReady();
     const result = await joinLive(formatInviteLink(invite.relayUrl, invite.roomId), name, () => attempt.current === mine);
     setSubmitting(false);
-    // The dialog was closed meanwhile: whatever came of it is the session's to show.
-    if (!getState().joinOpen) return;
+    // The dialog was closed meanwhile, or the attempt called off: whatever came of it is the session's to show.
+    if (!getState().joinOpen || attempt.current !== mine) return;
     if (!result.ok) setFailure(result.message);
   };
 
@@ -277,6 +284,7 @@ function JoinLiveForm() {
               onChange={(e) => {
                 setInviteLink(e.target.value);
                 setProblemSaid('');
+                forgetFailure();
                 // Once Ask to join has found it wrong, it is checked again as it is corrected: the error goes when it is right.
                 if (shown.link) setShown({ ...shown, link: joinProblems(e.target.value, displayName).link });
               }}
