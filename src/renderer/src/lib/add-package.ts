@@ -28,7 +28,11 @@ export function useAddPackage(onAdded?: (name: string) => void): AddPackage {
     setAdding({ name, working: true });
     let ok = false;
     try {
-      const r = await api.project.changePackage({ add: name }, opening);
+      // Worked out and applied as reviewed (#4634): the quick action is the author's own ask, so there is nothing to look over.
+      const id = `add-package-${name}`;
+      const reviewed = await api.project.reviewPackageChange({ add: name }, opening, id);
+      const r =
+        reviewed.ok && reviewed.review ? await api.project.applyPackageChange(opening, reviewed.review.token, id) : reviewed;
       ok = r.ok;
       setAdding({ name, working: false, ok, message: r.message ?? (ok ? `Added “${name}”.` : 'Nothing was changed.') });
     } catch (e) {
