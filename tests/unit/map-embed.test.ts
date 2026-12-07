@@ -80,11 +80,49 @@ const EMBEDS: [string, string][] = [
   ['<iframe src=https://calendar.example/widget?room=west></iframe>', 'https://calendar.example/widget?room=west'],
   ['<iframe src="https://calendar.example/book&sol;intro"></iframe>', 'https://calendar.example/book/intro'],
   // A name that is no character reference, even one every object has, stays as it is.
-  ['<iframe src="https://calendar.example/book?a=&constructor;&tilde;"></iframe>', 'https://calendar.example/book?a=&constructor;&tilde;']
+  ['<iframe src="https://calendar.example/book?a=&constructor;&tilde;"></iframe>', 'https://calendar.example/book?a=&constructor;&tilde;'],
+  // Spotify frames only its /embed/ pages, so a page of one track, album, playlist, episode or show becomes its embed.
+  ['https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=abc123', 'https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC'],
+  ['open.spotify.com/album/1DFixLWuPkv3KT3TnV35m3/', 'https://open.spotify.com/embed/album/1DFixLWuPkv3KT3TnV35m3'],
+  ['https://OPEN.SPOTIFY.COM/intl-de/playlist/37i9dQZF1DXcBWIGoYBM5M', 'https://open.spotify.com/embed/playlist/37i9dQZF1DXcBWIGoYBM5M'],
+  ['https://open.spotify.com/episode/512ojhOuo1ktJprKbVcKyQ#t=30', 'https://open.spotify.com/embed/episode/512ojhOuo1ktJprKbVcKyQ'],
+  ['https://open.spotify.com/show/abc', 'https://open.spotify.com/embed/show/abc'],
+  [
+    'https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC?utm_source=generator',
+    'https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC?utm_source=generator'
+  ],
+  // Spotify's own players stay as they are, an artist's and an older podcast player's included.
+  ['https://open.spotify.com/embed/artist/0OdUWJ0sBjDrqHygGUXeCF', 'https://open.spotify.com/embed/artist/0OdUWJ0sBjDrqHygGUXeCF'],
+  [
+    'https://open.spotify.com/embed-podcast/episode/512ojhOuo1ktJprKbVcKyQ',
+    'https://open.spotify.com/embed-podcast/episode/512ojhOuo1ktJprKbVcKyQ'
+  ],
+  ['https://open.spotify.com/embed/album/1DFixLWuPkv3KT3TnV35m3/', 'https://open.spotify.com/embed/album/1DFixLWuPkv3KT3TnV35m3/'],
+  ['https://open.spotify.com/embed-podcast/show/abc#x', 'https://open.spotify.com/embed-podcast/show/abc#x'],
+  ['https://open.spotify.com/intl-pt-BR/TRACK/AbC123', 'https://open.spotify.com/embed/track/AbC123'],
+  // Spotify's other addresses are another site's.
+  ['https://spotify.link/abc', 'https://spotify.link/abc'],
+  ['https://notopen.spotify.com/search/jazz', 'https://notopen.spotify.com/search/jazz']
 ];
 /** Pastes both readers refuse. */
 const NOT_EMBEDS = [
   '',
+  // Spotify pages it won't let another site frame, and that have no embed of their own.
+  'https://open.spotify.com/',
+  'https://open.spotify.com/search/jazz',
+  'https://open.spotify.com/user/someone',
+  'https://open.spotify.com/track/',
+  'https://open.spotify.com/track/abc/extra',
+  'https://open.spotify.com/track//abc',
+  'https://open.spotify.com/track/abc-def',
+  'https://open.spotify.com/artist/0OdUWJ0sBjDrqHygGUXeCF',
+  'https://open.spotify.com/embed',
+  'https://open.spotify.com/embed/iframe-api/v1',
+  'https://open.spotify.com/embed/track/abc/extra',
+  'https://open.spotify.com/embed/track/',
+  'https://open.spotify.com/EMBED/track/abc',
+  'https://open.spotify.com/intl-de/embed/track/abc',
+  'spotify:track:4uLU6hMCjMI75M1A2tKUQC',
   '   ',
   'http://cal.com/harbour-studio',
   'javascript:alert(1)',
@@ -531,6 +569,13 @@ describe('what the inspector says at a map’s and an embed’s fields', () => {
     expect(notes.url?.hint).toMatch(/from cal\.com only when they press Show\. The editor never loads it/);
     expect(notes.title?.error).toMatch(/Add a title/);
     expect(embedFieldNotes({ url: BOOKING, title: 'Book', clickToLoad: false }).url?.hint).toMatch(/as the page opens/);
+    // A Spotify page that has no embed says what to paste instead.
+    expect(embedFieldNotes({ url: 'https://open.spotify.com/search/jazz' }).url?.error).toMatch(
+      /Spotify only shows its content in other sites through its embed code.*Share, then Embed.*Visitors see nothing here until then/
+    );
+    expect(embedFieldNotes({ url: 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC', title: 'Song' })).toEqual({
+      url: { hint: expect.stringMatching(/^Content from open\.spotify\.com\./) }
+    });
     // A title of invisible characters says nothing, so it is no title.
     expect(embedFieldNotes({ url: BOOKING, title: '\u200b \ufeff' }).title?.error).toMatch(/Add a title/);
   });
