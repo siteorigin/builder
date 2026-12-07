@@ -61,6 +61,10 @@
     font-weight: 600;
     color: var(--text-2);
   }
+  /* The details a kind reads by default, folded away (#4203): their boxes sit below the summary once it opens. */
+  .sd-defaults > .sd-map {
+    margin-top: 12px;
+  }
   .sd-row {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

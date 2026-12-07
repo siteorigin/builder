@@ -49,6 +49,7 @@ import { ChoiceField, Disclosure, Field, Modal, Spinner } from '../components/ui
 import { Tooltip } from '../components/Tooltip';
 import { graphqlLanguage, variablesProblem } from '../lib/code-languages';
 import { readPath } from '@shared/source-paths';
+import { listOf } from '../lib/list-of';
 import {
   ADAPTER_IDS,
   ADDRESS_EXAMPLES,
@@ -1440,6 +1441,13 @@ export function SourceDialog({
   const testAgain = useRef<HTMLButtonElement>(null);
   /** Every empty field shown, once the person asked for the ones past the first few. */
   const [allGaps, setAllGaps] = useState(false);
+  /**
+   * How the details a kind reads by default were last left open or closed, for that kind and the author's own values in
+   * them at the time; until then, or once those values change, they follow `defaultsOpen`.
+   */
+  const [defaultsFold, setDefaultsFold] = useState<{ adapter: string; own: string; open: boolean }>();
+  /** The Test last seen, so a new one that finds a folded detail empty opens them again though they were closed. */
+  const [defaultsSample, setDefaultsSample] = useState<SampleShown | null>(null);
   const testButton = useRef<HTMLButtonElement>(null);
   /** The secrets the settings named when they last made sense: a slip elsewhere in the form never takes away a secret's row (and what is typed in it). */
   const lastSecrets = useRef<string[]>([]);
@@ -1540,6 +1548,9 @@ export function SourceDialog({
   /** Takes the person to the control a prerequisite names. */
   const goTo = (id: string) => {
     const el = document.getElementById(id);
+    // A box folded away (the details a kind reads by default) is opened first, so the way to it ends at it.
+    const fold = el?.closest('details');
+    if (fold && !fold.open) fold.open = true;
     el?.scrollIntoView({ block: 'center', behavior: scrollBehavior() });
     el?.focus({ preventScroll: true });
   };
@@ -1961,6 +1972,72 @@ export function SourceDialog({
     ...emptyDetails.filter((d) => !view?.typed?.includes(d.from)).map((d) => `detail:${d.key}`)
   ]);
   const given = givenDetails(view?.result.ok ? view.result.records : [], routed);
+  /** The entry details the mapping has a box for, in the form's order. */
+  const entryBoxes = MAPPED_DETAILS.filter((d) => !d.seo && (d.key !== 'body' || collection.settings.hasBody !== false));
+  /**
+   * The boxes a kind of source fills by its own defaults, folded away until the author opens them (#4203): only for a
+   * kind whose defaults reach past the ID, title and address, as a REST or GraphQL source's don't.
+   */
+  const foldsDefaults = Object.keys(defaults).some((k) => k !== 'values' && !['externalId', 'title', 'slug'].includes(k));
+  const defaulted = foldsDefaults ? entryBoxes.filter((d) => !!defaults[d.key]) : [];
+  const formatDefaulted = foldsDefaults && !!defaults.bodyFormat && collection.settings.hasBody !== false;
+  /**
+   * Shown open while one of the folded boxes holds the author's own value, or the Test of the settings as they are found
+   * nothing where one of them reads, or failed on the records it read (a detail it needs may be read where they have
+   * none). How the author last left them holds for that kind until its values change, or a new such Test; an open one
+   * holds when the values are cleared too, so clearing a box never folds it away mid-edit.
+   */
+  const ownValues = [
+    ...defaulted.filter((d) => (form.mapping[d.key] ?? '').trim()).map((d) => `${d.key}=${form.mapping[d.key]}`),
+    ...(formatDefaulted && form.bodyFormat ? [`bodyFormat=${form.bodyFormat}`] : [])
+  ];
+  const ownDefaulted = ownValues.join('\n');
+  const testedDefaulted =
+    defaulted.length > 0 &&
+    !!sample &&
+    current &&
+    sample.shape === 'mapping' &&
+    form.shape === 'mapping' &&
+    (sample.result.ok ? viewCurrent && emptyDetails.some((e) => defaulted.some((d) => d.key === e.from)) : !!sample.result.raw?.length);
+  if ((sample ?? null) !== defaultsSample) {
+    setDefaultsSample(sample ?? null);
+    if (testedDefaulted) setDefaultsFold({ adapter: form.adapter, own: ownDefaulted, open: true });
+  }
+  const left =
+    defaultsFold?.adapter === form.adapter && (defaultsFold.own === ownDefaulted || (defaultsFold.open && !ownValues.length))
+      ? defaultsFold
+      : undefined;
+  const defaultsOpen = left ? left.open : ownValues.length > 0 || testedDefaulted;
+  // Shown open by itself, it is kept open as though the author opened it: clearing the box that opened it never folds it
+  // away mid-edit.
+  if (defaultsOpen && !left) setDefaultsFold({ adapter: form.adapter, own: ownDefaulted, open: true });
+  const detailBox = (d: (typeof MAPPED_DETAILS)[number]) => (
+    <Field key={d.key} label={d.label} controlId={`${uid}-map-${d.key}`}>
+      <input
+        id={`${uid}-map-${d.key}`}
+        className="input"
+        placeholder={defaults[d.key] ?? 'Not read'}
+        value={form.mapping[d.key] ?? ''}
+        onChange={(e) => set({ mapping: { ...form.mapping, [d.key]: e.target.value } })}
+      />
+    </Field>
+  );
+  const formatBox = (
+    <Field label="Text is written in" controlId={`${uid}-format`}>
+      <select
+        id={`${uid}-format`}
+        className="select"
+        value={bodyFormatShown(form.bodyFormat, defaults.bodyFormat)}
+        onChange={(e) => set({ bodyFormat: e.target.value as SourceForm['bodyFormat'] })}
+      >
+        {bodyFormatChoices(defaults.bodyFormat).map((c) => (
+          <option key={c.value} value={c.value}>
+            {c.label}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
   /** The sample's repairs act on the form only while it reads records the way the sample did. */
   const repairable = !!view && view.shape === form.shape;
   /** The script's problems, while the failed Test is of the settings as they are now. */
@@ -2487,35 +2564,38 @@ export function SourceDialog({
                 For each detail, the name it has in a record, such as <code>name</code> or <code>author.name</code>. Leave a box empty to
                 use the default shown in it.
               </p>
-              <div className="sd-map" role="group" aria-label="Where each detail is read from">
-                {MAPPED_DETAILS.filter((d) => !d.seo && (d.key !== 'body' || collection.settings.hasBody !== false)).map((d) => (
-                  <Field key={d.key} label={d.label} controlId={`${uid}-map-${d.key}`}>
-                    <input
-                      id={`${uid}-map-${d.key}`}
-                      className="input"
-                      placeholder={defaults[d.key] ?? 'Not read'}
-                      value={form.mapping[d.key] ?? ''}
-                      onChange={(e) => set({ mapping: { ...form.mapping, [d.key]: e.target.value } })}
-                    />
-                  </Field>
-                ))}
-                {collection.settings.hasBody !== false && (
-                  <Field label="Text is written in" controlId={`${uid}-format`}>
-                    <select
-                      id={`${uid}-format`}
-                      className="select"
-                      value={bodyFormatShown(form.bodyFormat, defaults.bodyFormat)}
-                      onChange={(e) => set({ bodyFormat: e.target.value as SourceForm['bodyFormat'] })}
-                    >
-                      {bodyFormatChoices(defaults.bodyFormat).map((c) => (
-                        <option key={c.value} value={c.value}>
-                          {c.label}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                )}
-              </div>
+              {(defaulted.length > 0 || formatDefaulted) && (
+                <p className="sd-part-hint" data-testid="source-defaults-used">
+                  {spec.label}’s defaults are used for{' '}
+                  {listOf([...defaulted.map((d) => d.label), ...(formatDefaulted ? ['the format of the text'] : [])])}, unless changed
+                  below.
+                </p>
+              )}
+              {(defaulted.length > 0 || formatDefaulted) && (
+                <Disclosure
+                  className="sd-defaults"
+                  testId="source-defaults"
+                  open={defaultsOpen}
+                  // Every opening is kept (so clearing the box that opened it doesn't fold it away); a close only when it is
+                  // the author's own, not the closed state it was rendered with on a change of kind.
+                  onToggle={(e) =>
+                    (e.currentTarget.open || defaultsOpen) &&
+                    setDefaultsFold({ adapter: form.adapter, own: ownDefaulted, open: e.currentTarget.open })
+                  }
+                  summary={`Details ${spec.label} reads by default`}
+                >
+                  <div className="sd-map" role="group" aria-label={`Where each detail ${spec.label} has a default for is read from`}>
+                    {defaulted.map(detailBox)}
+                    {formatDefaulted && formatBox}
+                  </div>
+                </Disclosure>
+              )}
+              {(entryBoxes.length > defaulted.length || (collection.settings.hasBody !== false && !formatDefaulted)) && (
+                <div className="sd-map" role="group" aria-label="Where each detail is read from">
+                  {entryBoxes.filter((d) => !defaulted.includes(d)).map(detailBox)}
+                  {collection.settings.hasBody !== false && !formatDefaulted && formatBox}
+                </div>
+              )}
               <h4 className="sd-subhead">Search settings</h4>
               <div className="sd-map" role="group" aria-label="Where each search setting is read from">
                 {MAPPED_DETAILS.filter((d) => d.seo).map((d) => (
