@@ -1245,11 +1245,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const first = el
       ? ([
           ...(pageRef.current?.querySelectorAll<HTMLElement>(
-            '.post-record .entry-value :is(input, textarea, select, button):not(:disabled)'
+            '.post-record .entry-value :is(input, textarea, select, button:not(.info-tip)):not(:disabled)'
           ) ?? [])
         ].find((f) => !f.closest('.entry-ref-find')) ?? null)
       : null;
-    const top = () => void (first && pageRef.current?.closest<HTMLElement>('.post-scroll')?.scrollTo({ top: 0 }));
+    const record = !!el && !!pageRef.current?.querySelector('.post-record .entry-value');
+    const top = () => void (record && pageRef.current?.closest<HTMLElement>('.post-scroll')?.scrollTo({ top: 0 }));
     const at = el ?? words ?? fields[0];
     if (!at) return !typed;
     if (first && !typed) {
