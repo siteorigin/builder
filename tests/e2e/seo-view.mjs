@@ -121,9 +121,9 @@ assert.equal(await crumbs.count(), 0, 'no path in the status bar leads to the se
 await noWindowShown('opening the view');
 
 step('the list: pages in the site’s page order, then posts by collection, drafts included');
-const groups = await panel.locator('.seo-group').evaluateAll((els) =>
+const groups = await panel.locator('.seo-list').evaluateAll((els) =>
   els.map((g) => ({
-    head: g.querySelector('.seo-group-head')?.textContent,
+    head: document.getElementById(g.getAttribute('aria-labelledby'))?.textContent,
     rows: [...g.querySelectorAll('.seo-open')].map((b) => ({
       title: b.querySelector('.seo-row-title')?.textContent,
       address: b.querySelector('.seo-row-address')?.textContent,
@@ -431,7 +431,7 @@ await win.keyboard.press('ArrowDown');
 await eventually(async () =>
   assert.equal(
     await panel
-      .locator('.seo-group .seo-open')
+      .locator('.seo-list .seo-open')
       .first()
       .evaluate((el) => el === document.activeElement),
     true,

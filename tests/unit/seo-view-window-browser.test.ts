@@ -1,0 +1,297 @@
+/**
+ * The SEO view of a large site in a real browser (#4304): the sidebar's list and the overview's table hold only the rows
+ * in and near their views, however many documents the site has, and each says its place in the whole; the keyboard, the
+ * chosen document brought into view, the filters and Back still reach every document, drawn or not.
+ */
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { EditOperation } from '@shared/ops';
+import { appCss } from './control-heights';
+import { run, seoSite } from './fixtures/seo-site';
+// Imported only so a change to the view reaches this test through the import graph (test:changed runs the tests a
+// branch's changes reach). The page bundles them for the browser below.
+import '../../src/renderer/src/panels/SeoView.tsx?raw';
+import '../../src/renderer/src/components/WindowedRows.tsx?raw';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://seo-window.test';
+const src = (path: string) => JSON.stringify(resolve('src', path));
+
+const ENTRY = [
+  "import { createElement as h, Fragment } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { SeoPanel, SeoView } from ${src('renderer/src/panels/SeoView')};`,
+  `import { useStore } from ${src('renderer/src/store')};`,
+  'window.set = (patch) => flushSync(() => useStore.setState(patch));',
+  'window.subject = () => useStore.getState().seoSubject;',
+  'window.mount = (state, subject) => {',
+  '  flushSync(() => useStore.setState({',
+  "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId,",
+  "    leftTab: 'seo', mode: 'edit', seoSubject: subject",
+  '  }));',
+  "  const View = () => { const tab = useStore((s) => s.leftTab); return h(Fragment, null, h('aside', null, h(SeoPanel)), h('main', null, h(SeoView, { shown: tab === 'seo' }))); };",
+  "  flushSync(() => createRoot(document.getElementById('root')).render(h(View)));",
+  '};'
+].join('\n');
+
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: () => (path === 'on' ? () => {} : Promise.resolve(undefined))
+  });
+  window.builder = any('');
+`;
+
+/** The sidebar and the view side by side, as tall as a short window: the panel's body and the view's own scroll. */
+const FRAME = `#root { height: 600px; display: flex; } aside { width: 280px; display: flex; flex-direction: column; min-height: 0; }
+main { width: 920px; display: flex; min-height: 0; }`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'seo-window',
+        enforce: 'pre',
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The view did not bundle');
+  return chunk.code;
+}
+
+const POSTS = 320;
+const id = (n: number) => `en_p${String(n).padStart(4, '0')}`;
+const entry = (n: number) => `entry:posts:${id(n)}`;
+const project = run(
+  seoSite().state,
+  ...Array.from({ length: POSTS }, (_, i): EditOperation => {
+    const n = i + 1;
+    return {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: id(n),
+      title: `Post ${n}`,
+      publishedAt: new Date(Date.UTC(2020, 0, n)).toISOString().slice(0, 10),
+      draft: false
+    } as EditOperation;
+  })
+);
+
+/** The page's own, for what runs in it: the tests are typed without the DOM. */
+type El = {
+  getAttribute(n: string): string | null;
+  closest(s: string): El | null;
+  getBoundingClientRect(): { top: number; bottom: number; height: number };
+  scrollTop: number;
+  scrollHeight: number;
+};
+type Doc = { activeElement: El | null; querySelector(s: string): El | null };
+
+const LIST = {
+  scroller: 'aside .panel-body',
+  rows: 'aside [role="listitem"]',
+  key: 'data-seo',
+  row: (k: string) => `aside [data-seo="${k}"]`
+};
+const TABLE = { scroller: '.seo-scroll', rows: '.seo-ov-row', key: 'data-seo-row', row: (k: string) => `[data-seo-row="${k}"]` };
+
+describe.skipIf(!browserInstalled)('the SEO view of a large site (#4304)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+
+  async function mount(subject: unknown = null) {
+    await page.evaluate(([s, t]) => (globalThis as unknown as { mount(s: unknown, t: unknown): void }).mount(s, t), [
+      project,
+      subject
+    ] as const);
+    await page.locator('aside [role="listitem"]').first().waitFor();
+  }
+  const set = (patch: unknown) => page.evaluate((p) => (globalThis as unknown as { set(p: unknown): void }).set(p), patch);
+  const drawn = (of: typeof LIST) => page.locator(of.rows).count();
+  const scroll = (of: typeof LIST, to: 'half' | 'end' | number) =>
+    page.locator(of.scroller).evaluate((el, to) => {
+      const b = el as unknown as El;
+      b.scrollTop = to === 'half' ? b.scrollHeight / 2 : to === 'end' ? b.scrollHeight : to;
+    }, to);
+  const inView = (of: typeof LIST, key: string) =>
+    page.evaluate(
+      ([row, scroller]) => {
+        const doc = (globalThis as unknown as { document: Doc }).document;
+        const el = doc.querySelector(row);
+        const box = doc.querySelector(scroller);
+        if (!el || !box) return false;
+        const r = el.getBoundingClientRect();
+        const b = box.getBoundingClientRect();
+        return r.height > 0 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1;
+      },
+      [of.row(key), of.scroller] as const
+    );
+  /** The key of the document whose row has the focus, in the list or the table. */
+  const focused = () =>
+    page.evaluate(() => {
+      const el = (globalThis as unknown as { document: Doc }).document.activeElement;
+      return el?.getAttribute('data-seo') ?? el?.closest('[data-seo-row]')?.getAttribute('data-seo-row') ?? null;
+    });
+  const total = async () => Number(await page.locator('.seo-ov-table').getAttribute('aria-rowcount')) - 1;
+  const keys = (of: typeof LIST) =>
+    page
+      .locator(of === TABLE ? TABLE.rows : 'aside .seo-open')
+      .evaluateAll((els, attr) => els.map((e) => (e as unknown as El).getAttribute(attr)), of.key);
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  beforeEach(async () => {
+    context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+    context.setDefaultTimeout(10_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const css = `${appCss('panels/SeoView.css')}\n${FRAME}`;
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  it('draws only the rows near each view, with the whole list’s height and each row’s place in it', async () => {
+    await mount();
+    for (const of of [LIST, TABLE]) {
+      await expect.poll(() => drawn(of)).toBeLessThan(50);
+      expect(await page.locator(of.scroller).evaluate((el) => (el as unknown as El).scrollHeight)).toBeGreaterThan(POSTS * 40);
+      await scroll(of, 'half');
+      await expect.poll(() => drawn(of)).toBeLessThan(50);
+      await scroll(of, 'end');
+      await expect.poll(() => drawn(of)).toBeLessThan(50);
+    }
+    expect(await total()).toBeGreaterThan(POSTS);
+    // The table's last row says it is the last, and the list's posts say their place among the posts.
+    expect(await page.locator('.seo-ov-row').last().getAttribute('aria-rowindex')).toBe(String((await total()) + 1));
+    const posts = page.getByRole('list', { name: 'Posts' }).getByRole('listitem').last();
+    expect(await posts.getAttribute('aria-posinset')).toBe(await posts.getAttribute('aria-setsize'));
+    expect(Number(await posts.getAttribute('aria-setsize'))).toBeGreaterThanOrEqual(POSTS);
+    // The spacers are not rows to assistive tech: only the header and the rows drawn are.
+    expect(await page.getByRole('table').getByRole('row').count()).toBe((await drawn(TABLE)) + 1);
+    // The columns are the header's, spacers or not.
+    const widths = await page
+      .locator('.seo-ov-table thead th')
+      .evaluateAll((els) => els.map((e) => (e as unknown as { offsetWidth: number }).offsetWidth));
+    expect(widths.reduce((a, b) => a + b, 0)).toBeCloseTo(
+      await page.locator('.seo-ov-table').evaluate((e) => (e as unknown as { offsetWidth: number }).offsetWidth),
+      -1
+    );
+  });
+
+  it('moves over every document in the sidebar with the arrows, Home and End, drawn or not', async () => {
+    await mount();
+    await page.locator('aside [data-seo="overview"]').focus();
+    await page.keyboard.press('End');
+    const last = (await keys(LIST)).at(-1)!;
+    await expect.poll(focused).toBe(last);
+    expect(await inView(LIST, last)).toBe(true);
+    // Scrolled away from the focused row: it stays in the page as the list's tab stop, and Up reaches the one before.
+    await scroll(LIST, 0);
+    expect(await page.locator(`aside [data-seo="${last}"]`).getAttribute('tabindex')).toBe('0');
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(focused).not.toBe(last);
+    expect(await inView(LIST, (await focused())!)).toBe(true);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(focused).toBe(last);
+    await page.keyboard.press('Home');
+    await expect.poll(focused).toBe('overview');
+  });
+
+  it('brings the chosen document’s row into view in the sidebar', async () => {
+    await mount();
+    expect(await page.locator(`aside [data-seo="${entry(40)}"]`).count()).toBe(0);
+    await set({ seoSubject: { kind: 'entry', collectionId: 'posts', entryId: id(40) } });
+    await expect.poll(() => inView(LIST, entry(40))).toBe(true);
+    expect(await page.locator(`aside [data-seo="${entry(40)}"]`).getAttribute('aria-current')).toBe('true');
+  });
+
+  it('tabs through the table a row at a time, even from a row scrolled out of sight', async () => {
+    await mount();
+    await page.getByRole('checkbox', { name: 'Problems only' }).focus();
+    await scroll(TABLE, 'half');
+    await page.getByRole('checkbox', { name: 'Problems only' }).focus();
+    await page.keyboard.press('Tab');
+    const first = await focused();
+    expect(await page.locator(`[data-seo-row="${first}"]`).getAttribute('aria-rowindex')).toBe('2');
+    for (let i = 3; i < 20; i++) {
+      await page.keyboard.press('Tab');
+      await expect.poll(async () => page.locator(`[data-seo-row="${await focused()}"]`).getAttribute('aria-rowindex')).toBe(String(i));
+    }
+    await scroll(TABLE, 'end');
+    await page.keyboard.press('Tab');
+    await expect.poll(async () => page.locator(`[data-seo-row="${await focused()}"]`).getAttribute('aria-rowindex')).toBe('20');
+    await page.keyboard.press('Shift+Tab');
+    await expect.poll(async () => page.locator(`[data-seo-row="${await focused()}"]`).getAttribute('aria-rowindex')).toBe('19');
+  });
+
+  it('returns Back to the row it left, far down the table, in view and focused', async () => {
+    await mount();
+    await scroll(TABLE, 'half');
+    await expect.poll(async () => (await keys(TABLE)).length).toBeGreaterThan(3);
+    // A row in view, past the first few kept ones.
+    let key = '';
+    for (const k of await keys(TABLE)) if (await inView(TABLE, k!)) key ||= k!;
+    await page.locator(`[data-seo-row="${key}"] .seo-ov-open`).click();
+    await page.getByRole('button', { name: 'Back to overview' }).click();
+    await expect.poll(focused).toBe(key);
+    await expect.poll(() => inView(TABLE, key)).toBe(true);
+    // Re-entering the view after another panel goes back to it too.
+    await set({ leftTab: 'layers' });
+    await set({ leftTab: 'seo' });
+    await expect.poll(focused).toBe(key);
+    await expect.poll(() => inView(TABLE, key)).toBe(true);
+    expect(await drawn(TABLE)).toBeLessThan(50);
+  });
+
+  it('narrows a scrolled table and shows it all again, with the search where it was', async () => {
+    await mount();
+    await scroll(TABLE, 'end');
+    const search = page.getByRole('textbox', { name: 'Search by title or address' });
+    await scroll(TABLE, 0);
+    await search.fill('Post 31');
+    await expect.poll(total).toBeLessThan(20);
+    await scroll(TABLE, 20);
+    await search.press('Escape');
+    await expect.poll(total).toBeGreaterThan(POSTS);
+    // The search is still in view: a table whose head shows is not held to a row.
+    expect(await page.locator(TABLE.scroller).evaluate((el) => (el as unknown as El).scrollTop)).toBeLessThanOrEqual(20);
+    await expect.poll(() => drawn(TABLE)).toBeLessThan(50);
+  });
+});
