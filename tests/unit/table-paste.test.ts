@@ -149,7 +149,12 @@ describe('cells pasted into one cell of a table (#4127)', () => {
       ['', ''],
       ['Wed', '18:30 late']
     ]);
-    expect(readPastedBlock('a\n\nb')).toEqual([['a'], [], ['b']]);
+    // A trailing tab is an empty cell to clear.
+    expect(readPastedBlock('a\t\nb\tc')).toEqual([
+      ['a', ''],
+      ['b', 'c']
+    ]);
+    expect(readPastedBlock('a\n\nb')).toEqual([['a'], [''], ['b']]);
     expect(readPastedBlock('\na\tb\n  ')).toEqual([['a', 'b']]);
     // A quote a spreadsheet didn't put there is part of the words.
     expect(readPastedBlock('"Best" seller\t£5\nx\ty')).toEqual([

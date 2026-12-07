@@ -186,4 +186,8 @@
     background: var(--red-soft);
     color: var(--red-ink);
   }
+  /* Cells pasted as a block (TablePasteDialog.tsx): those it writes, marked in the table around them. */
+  .table-import-scroll td.is-pasted {
+    background: var(--accent-soft);
+  }
 }

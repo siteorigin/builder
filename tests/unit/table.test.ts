@@ -559,22 +559,22 @@ describe('duplicating and importing rows', () => {
     expect(t.rows[2].cells.col_workshop).toEqual([{ text: '*optional*' }]);
   });
 
-  it('adds the rows and columns a pasted block reaches past the table, and pads short rows to the block', () => {
+  it('adds the rows and columns a pasted block reaches past the table, leaving cells past a short row as they are', () => {
     const t = step({
       action: 'pasteCells',
-      rowId: 'row_3',
+      rowId: 'row_2',
       columnId: 'col_time',
-      rows: [['11:00', '£20'], ['12:00'], ['13:00', '£30', 'Bring an apron']]
+      rows: [['11:00', '£20'], ['12:00'], ['13:00', '£30', 'Bring an apron'], ['14:00']]
     });
     expect(names(t)).toEqual(['Day', 'Workshop', 'Start time', 'Column 4', 'Column 5']);
     expect(t.rows).toHaveLength(5);
-    expect(t.rows.slice(0, 2).map((r) => r.id)).toEqual(['row_1', 'row_2']);
+    expect(t.rows.slice(0, 3).map((r) => r.id)).toEqual(['row_1', 'row_2', 'row_3']);
     expect(grid(t)).toEqual([
       ['Monday', 'Wheel throwing', '10:00', '', ''],
-      ['Wednesday', 'Hand building', '18:30', '', ''],
-      ['Saturday', 'Glazing', '11:00', '£20', ''],
-      ['', '', '12:00', '', ''],
-      ['', '', '13:00', '£30', 'Bring an apron']
+      ['Wednesday', 'Hand building', '11:00', '£20', ''],
+      ['Saturday', 'Glazing', '12:00', '', ''],
+      ['', '', '13:00', '£30', 'Bring an apron'],
+      ['', '', '14:00', '', '']
     ]);
     expect(new Set(t.rows.map((r) => r.id)).size).toBe(5);
   });

@@ -156,8 +156,8 @@ export function readPastedRows(text: string, chosen?: PasteFormat, max = Infinit
 
 /**
  * Text pasted into one cell of a table, read as the block of cells it spreads over from there (issue #4127): one row
- * per line, cells parted by tabs as a spreadsheet copies them, each one line. A line left empty inside the block is a
- * row of empty cells, so the rows under it stay in their places. Null when the text is one value (no tab, one line,
+ * per line, cells parted by tabs as a spreadsheet copies them, each one line. A line left empty inside the block is an
+ * empty cell, so the rows under it stay in their places. Null when the text is one value (no tab, one line,
  * whatever line break a spreadsheet adds after it), which goes into the cell as it always has.
  */
 export function readPastedBlock(text: string): string[][] | null {
@@ -170,7 +170,8 @@ export function readPastedBlock(text: string): string[][] | null {
     const read = parseCsv(src, { separator: '\t', at });
     rows = [];
     for (const [i, row] of read.entries()) {
-      if (i > 0) for (let n = at[i - 1] + 1; n < at[i]; n++) rows.push([]);
+      // An empty line is an empty cell, as a spreadsheet copies one from a single column.
+      if (i > 0) for (let n = at[i - 1] + 1; n < at[i]; n++) rows.push(['']);
       rows.push(row);
     }
   } catch {
@@ -181,5 +182,6 @@ export function readPastedBlock(text: string): string[][] | null {
   const block = rows.map((r) => r.map(tidy));
   // Nothing but spaces after the last cells is no row to clear.
   while (block.length > 1 && block[block.length - 1].every((c) => !c)) block.pop();
+  while (block.length > 1 && block[0].every((c) => !c)) block.shift();
   return block.length && (block.length > 1 || block[0].length > 1) ? block : null;
 }

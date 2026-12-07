@@ -342,7 +342,8 @@ function importRows(table: TableValue, edit: TableEdit, label: string, cell: Cel
 /**
  * Cells pasted as a block (from a spreadsheet), written from one cell rightwards and downwards as a spreadsheet does:
  * each value replaces the cell it lands on, an empty one clears it, and the rows and columns the block reaches past
- * the table's end are added (columns named by their place, as a new one is).
+ * the table's end are added (columns named by their place, as a new one is). A row shorter than the block leaves the
+ * cells past its last value as they are.
  */
 function pasteCells(table: TableValue, edit: TableEdit, label: string, cell: CellReader, at: { row: number; column: number }) {
   const given = edit.rows;
@@ -378,9 +379,9 @@ function pasteCells(table: TableValue, edit: TableEdit, label: string, cell: Cel
   }
   for (const [i, values] of given.entries()) {
     const row = rows[at.row + i];
-    for (let j = 0; j < width; j++) {
+    // A row shorter than the block leaves the cells past its end as they are.
+    for (const [j, text] of values.entries()) {
       const column = columns[at.column + j];
-      const text = values[j] ?? '';
       // Spans, so `*optional*` or `[1]` stays the words it was in the spreadsheet.
       row.cells[column.id] = cell(text ? [{ text }] : [], `${label} → row ${at.row + i + 1} → ${column.label}`);
     }
