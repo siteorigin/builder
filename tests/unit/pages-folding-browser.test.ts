@@ -858,6 +858,17 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(await row(page, 'Home').getAttribute('aria-label')).toBe('Home, home page, English, no linked translations');
       expect(await row(page, 'Home').innerText()).not.toMatch(/home page/i);
       expect(await row(page, 'Home').locator('.page-glyph svg.lucide-house').count()).toBe(1);
+      // At the narrowest width, a long code on the deepest row leaves the title some room and keeps clear of the ….
+      await page.evaluate(
+        `window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${json(idOf('Marcus'))}: { ...s.snapshot.state.pages[${json(idOf('Marcus'))}], language: 'zh-Hant-TW' } } } } }))`
+      );
+      await page.evaluate(`document.getElementById('editor-sidebar').style.width = '200px'`);
+      await expect.poll(() => marcus.locator('.page-language').innerText()).toMatch(/^ZH/);
+      expect((await marcus.locator('.page-title').boundingBox())!.width).toBeGreaterThan(20);
+      const narrow = (await marcus.locator('.page-language').boundingBox())!;
+      const options = (await marcus.locator('.page-head > .actions').boundingBox())!;
+      expect(narrow.x + narrow.width).toBeLessThanOrEqual(options.x + 0.5);
+      await page.evaluate(`document.getElementById('editor-sidebar').style.width = '260px'`);
       // A folded section's count sits on its title line, and the row stays two lines.
       await row(page, 'About').locator('.page-fold').click();
       expect((await measure())[1].text).toBeLessThanOrEqual(36.5);

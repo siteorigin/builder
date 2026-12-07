@@ -253,10 +253,16 @@
   .pages-list .page-row.solo .page-head > .actions {
     transform: translateY(-50%);
   }
-  /* The page's language, at the end of the title line so the codes line up down the list. The title gives way to it; a
-     long code is cut, and its tooltip names the language. */
+  /* The page's language, at the end of the title line so the codes line up down the list. The title gives way to it down
+     to a few characters, then the code is cut, and its tooltip names the language. */
+  .page-head:has(> .page-language) > .page-title {
+    flex-shrink: 10000;
+    min-width: 4ch;
+  }
   .page-language.badge {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 30px;
+    overflow: hidden;
     height: 16px;
     margin-inline-start: auto;
     padding: 0 5px;
@@ -268,6 +274,7 @@
     color: inherit;
   }
   .page-language-code {
+    min-width: 0;
     max-width: 8ch;
     overflow: hidden;
     text-overflow: ellipsis;

@@ -30,14 +30,27 @@ describe('page language marks', () => {
       site(
         'en',
         { id: 'a', translationGroup: 'one' },
-        { id: 'b', language: 'fr', translationGroup: 'one' },
-        { id: 'c', language: 'es', translationGroup: 'one' },
+        { id: 'b', language: 'es', translationGroup: 'one' },
+        { id: 'c', language: 'fr', translationGroup: 'one' },
         { id: 'd', translationGroup: 'alone' }
       )
     )!;
-    expect(marks.get('a')!.translations).toEqual(['French', 'Spanish']);
-    expect(marks.get('c')!.translations).toEqual(['English', 'French']);
+    expect(marks.get('a')!.translations).toEqual(['Spanish', 'French']);
+    expect(marks.get('c')!.translations).toEqual(['English', 'Spanish']);
     expect(marks.get('d')!.translations).toEqual([]);
+  });
+
+  it('names a replaced tag by the code that replaced it, and finds a name with punctuation as written', () => {
+    const marks = pageLanguageMarks(
+      site('en', { id: 'nan', language: 'zh-min-nan' }, { id: 'ci', language: 'fr-CI' }, { id: 'gw', language: 'pt-GW' })
+    )!;
+    const found = (query: string) =>
+      [...marks].filter(([, m]) => query.split(' ').every((word) => languageFound(m, word))).map(([id]) => id);
+    expect(marks.get('nan')!.name).not.toBe('zh-min-nan');
+    expect(found(marks.get('nan')!.name)).toEqual(['nan']);
+    expect(found('French (Côte d’Ivoire)')).toEqual(['ci']);
+    expect(found('Guinea-Bissau')).toEqual(['gw']);
+    expect(found('nan')).toContain('nan');
   });
 
   it('finds a language by its code or name, without taking one language for another', () => {

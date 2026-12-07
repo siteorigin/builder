@@ -3,8 +3,8 @@
  */
 import { languageKey, pageLanguage, translationGroup } from '@shared/languages';
 import type { ProjectState } from '@shared/types';
-import { languageName } from './VisitorText';
-import { ownLanguageName } from './site-details';
+import { ownLanguageName } from '@generator/language-selector';
+import { languageName } from '../lib/language-name';
 
 export interface PageLanguageMark {
   /** The page's code as the row shows it: "EN", "ES", "EN-GB". */
@@ -43,12 +43,16 @@ export function pageLanguageMarks(state: Pick<ProjectState, 'site' | 'pages'>): 
   const describe = (code: string) => {
     let language = named.get(code);
     if (!language) {
-      const name = languageName(code);
+      const key = languageKey(code);
+      // A replaced tag ("zh-min-nan") may have no name of its own: the one for the code that replaced it.
+      const written = languageName(code);
+      const current = written === code ? languageName(key) : written;
+      const name = current === key ? code : current;
       language = {
         code: code.toUpperCase(),
         name,
-        codes: [...new Set([code.toLowerCase(), languageKey(code)])],
-        words: wordsOf(`${name} ${ownLanguageName(code) ?? ''}`)
+        codes: [...new Set([code.toLowerCase(), key])],
+        words: wordsOf(`${name} ${ownLanguageName(code)}`)
       };
       named.set(code, language);
     }
@@ -66,12 +70,13 @@ export function pageLanguageMarks(state: Pick<ProjectState, 'site' | 'pages'>): 
 
 /**
  * Whether a find's word names this language: its code, or the code's start up to a subtag ("zh-hant" for
- * "zh-Hant-TW"), or one of the words of its name. A name's word may be typed in part from three letters, so a
- * two-letter code never finds another language by the start of its name ("es" is not Estonian).
+ * "zh-Hant-TW"), or words of its name, every one where punctuation joins several ("d’Ivoire", "Guinea-Bissau"). A
+ * name's word may be typed in part from three letters, so a two-letter code never finds another language by the start
+ * of its name ("es" is not Estonian).
  */
 export function languageFound(mark: PageLanguageMark, word: string): boolean {
   const typed = fold(word).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
   if (!typed) return false;
   if (mark.codes.some((code) => code === typed || code.startsWith(`${typed}-`))) return true;
-  return mark.words.some((w) => w === typed || (typed.length >= 3 && w.startsWith(typed)));
+  return wordsOf(typed).every((part) => mark.words.some((w) => w === part || (part.length >= 3 && w.startsWith(part))));
 }
