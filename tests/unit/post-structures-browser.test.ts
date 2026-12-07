@@ -257,14 +257,20 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     for (const [markup, at] of [
       ['<blockquote>A<br>&nbsp;<br></blockquote>', "document.querySelector('blockquote'), 3"],
       ['<blockquote>A<br>&nbsp;<br></blockquote>', "document.querySelector('blockquote'), 2"],
-      ['<blockquote>A<em><br><br></em></blockquote>', "document.querySelector('em'), 1"]
+      ['<blockquote>A<em><br><br></em></blockquote>', "document.querySelector('em'), 1"],
+      ['<blockquote><strong>A<em><br><br></em></strong></blockquote>', "document.querySelector('em'), 1"]
     ]) {
       await writer({ html: markup });
       await page.evaluate(`getSelection().collapse(${at})`);
       await page.keyboard.press('Enter');
       await page.keyboard.type('After');
-      expect(await html()).toBe('<blockquote>A</blockquote><p>After</p>');
+      expect(await html()).toMatch(/^<blockquote>(?:A|<strong>A<\/strong>)<\/blockquote><p>After<\/p>$/);
     }
+    // A line of only a space before the empty one stays a line of the quote.
+    await writer({ html: '<blockquote>A<br> <br>&nbsp;<br></blockquote>' });
+    await page.evaluate(`getSelection().collapse(document.querySelector('blockquote'), 4)`);
+    await page.keyboard.press('Enter');
+    expect(await html()).toBe('<blockquote>A<br> <br></blockquote><p><br></p>');
   });
 
   it("adds a quote line on Enter in a quote's words, and keeps an empty line with words after it", async () => {
@@ -287,6 +293,18 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     await writer({ html: '<blockquote>One<br><br><br></blockquote>' });
     await page.evaluate(`getSelection().collapse(document.querySelector('blockquote'), 2)`);
     await page.keyboard.press('Enter');
+    expect(await html()).not.toContain('<p>');
+    // Nor does it take anything with the line but breaks and the marks of words.
+    await writer({ html: '<blockquote>One<br><br><hr></blockquote>' });
+    await page.evaluate(`getSelection().collapse(document.querySelector('blockquote'), 2)`);
+    await page.keyboard.press('Enter');
+    expect(await html()).toContain('<hr>');
+    expect(await html()).not.toContain('<p>');
+    // A line break written into the words is not a line of the quote: the words before it stay.
+    await writer({ html: '<blockquote>A<br>B\n&nbsp;<br></blockquote>' });
+    await page.evaluate(`getSelection().collapse(document.querySelector('blockquote'), 3)`);
+    await page.keyboard.press('Enter');
+    expect(await html()).toContain('B');
     expect(await html()).not.toContain('<p>');
     // Words or a break chosen in a quote are replaced as Enter always does.
     await writer({ html: '<blockquote>One</blockquote>' });
@@ -334,6 +352,10 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     expect(await page.evaluate(`getSelection().anchorNode.parentElement.tagName`)).toBe('EM');
     expect(await page.evaluate(`postDom.marksAtCaret(document.getElementById('body')).italic`)).toBe(false);
     expect(await choose('slanted', 'slanted')).toBe(true);
+    // Italic words chosen across marks of their own are italic.
+    await writer({ html: '<blockquote><em>all <b>marked</b></em></blockquote>' });
+    await drawnAsTheWriter();
+    expect(await choose('all', 'marked')).toBe(true);
   });
 
   it("makes a quote's plain words italic with Italic, and takes italic off the words that carry it", async () => {

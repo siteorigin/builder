@@ -1845,6 +1845,9 @@ export function headingEnter(root: HTMLElement): (() => boolean) | null {
   };
 }
 
+/** The marks a quote's words are written in: the only elements Enter takes off with a quote's empty last line. */
+const QUOTE_MARKS = new Set(['EM', 'I', 'STRONG', 'B', 'A', 'CODE', 'SPAN', 'U', 'S', 'SUB', 'SUP', 'MARK', 'KBD', 'SAMP', 'TT']);
+
 /**
  * What Enter does on an empty last line of a quote: the quote ends there and the text goes on in a plain paragraph after
  * it, as a list's Enter on an empty item leaves the list. The empty line goes with it: a quote line Enter left with no
@@ -1868,23 +1871,28 @@ export function quoteEnter(root: HTMLElement): (() => boolean) | null {
   let lead = '';
   const walk = doc.createTreeWalker(before.cloneContents(), NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   for (let n = walk.nextNode(); n; n = walk.nextNode())
-    lead += n.nodeName === 'BR' ? '\n' : n.nodeType === Node.TEXT_NODE ? (n as Text).data : '';
+    lead += n.nodeName === 'BR' ? '\n' : n.nodeType === Node.TEXT_NODE ? (n as Text).data.replace(/\n/g, ' ') : '';
   // The caret's line has no words (spaces at most): the whole quote is empty, or the line after its last break is.
   const lineStart = lead.lastIndexOf('\n');
   if (/\S/.test(lead.slice(lineStart + 1))) return null;
   const lastBreak = [...block.querySelectorAll('br')].filter((br) => before.intersectsNode(br)).at(-1);
+  // What goes (the line, or the whole quote) holds nothing but spaces, breaks and the marks they are in.
+  const line = doc.createRange();
+  if (lastBreak) line.setStartBefore(lastBreak);
+  else line.setStart(block, 0);
+  line.setEnd(block, block.childNodes.length);
+  if ([...line.cloneContents().querySelectorAll('*')].some((e) => e.nodeName !== 'BR' && !QUOTE_MARKS.has(e.nodeName))) return null;
+  // The line before it, which stays: one of only spaces after a break is an empty line of the quote.
+  const rest = lead.slice(0, Math.max(lineStart, 0));
+  const emptyBefore = rest.includes('\n') && !/\S/.test(rest.slice(rest.lastIndexOf('\n') + 1));
   return () => {
     if (lastBreak) {
-      // The empty line goes, from the break that opened it to the end of the quote, with any mark left empty by it.
-      const line = doc.createRange();
-      line.setStartBefore(lastBreak);
-      line.setEnd(block, block.childNodes.length);
+      // The empty line goes, from the break that opened it to the end of the quote, with any mark it leaves empty.
       line.deleteContents();
-      const emptied = (n: ChildNode | null) =>
-        !!n && n.nodeName !== 'BR' && !n.textContent && !(n instanceof Element && n.querySelector('br, img'));
-      while (emptied(block.lastChild)) block.lastChild!.remove();
+      for (const mark of [...block.querySelectorAll('*')].reverse())
+        if (QUOTE_MARKS.has(mark.nodeName) && !mark.textContent && !mark.querySelector('br')) mark.remove();
       // A line left empty before it is still the quote's: a break holds it open.
-      if (lead.slice(0, lineStart).endsWith('\n')) block.appendChild(doc.createElement('br'));
+      if (emptyBefore) block.appendChild(doc.createElement('br'));
     }
     const p = emptyParagraph(doc);
     // A quote with no words left is not kept (nor stored): the paragraph takes its place.

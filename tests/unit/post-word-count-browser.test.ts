@@ -318,6 +318,9 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
     await expect.poll(saved).toBe(JSON.stringify(quote));
     await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(saved).toContain('A five-gallon pot\\n');
+    // And Redo takes it off again.
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect.poll(saved).toBe(JSON.stringify(quote));
     // Words of the quote made italic, from the key, light it.
     await page.evaluate(`{
       const t = document.querySelector('#writer .post-body blockquote').firstChild;
@@ -330,6 +333,10 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
     await page.keyboard.press('ControlOrMeta+i');
     await expect.poll(async () => JSON.parse(await saved())[0].spans).toContainEqual({ text: 'five', em: true });
     await expect.poll(() => italic.getAttribute('aria-pressed')).toBe('true');
+    // The toolbar's button takes it off again.
+    await italic.click();
+    await expect.poll(saved).toBe(JSON.stringify(quote));
+    await expect.poll(() => italic.getAttribute('aria-pressed')).toBe('false');
   });
 
   it('stays whole on one line at the foot of the paper, under the text, as the writer narrows', async () => {
