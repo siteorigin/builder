@@ -57,7 +57,9 @@ import {
   type ParsedSource,
   type PictureOrigin,
   type SourceMedia,
+  type DumpNetwork,
   type WordPressBackup,
+  type WordPressDump,
   type ZipExport
 } from '../posts-import/source';
 import { POSTS_COLLECTION_ID, collectionKind } from '@shared/collections';
@@ -89,8 +91,8 @@ interface PostReviewRead {
    * ZIP file was when Import looked at it, which every read of the review (its first, and each choice after) reads.
    */
   zip?: ZipExport;
-  /** A WordPress database dump rather than an export (#3701). */
-  dump?: true;
+  /** A WordPress database dump rather than an export (#3701): with a site, the one chosen of a network's (#4438). */
+  dump?: WordPressDump;
   /** `file` is a backup of the whole WordPress site (#3704), as Import recognised it: each read reads that very file. */
   backup?: WordPressBackup;
   collectionId: string | null;
@@ -161,7 +163,8 @@ const isLocked = (r: PostImportReviewResult | SitesToChoose | Locked): r is Lock
 type MenuChoice = NonNullable<PostImportChoices['menus']>;
 
 /**
- * A backup of a WordPress network read for Import (#3710), its sites offered to choose one from: what it was read for,
+ * A backup of a WordPress network, or a network's database dump (#4438), read for Import (#3710), its sites offered to
+ * choose one from: what it was read for (for a dump, where its network's tables are),
  * the sites, and its review's place in line (`generation`), which a review begun since takes. `reading`: the read of
  * the site chosen, by its request ID, while it is under way. It holds nothing on disk.
  */
@@ -170,7 +173,7 @@ interface PendingSiteChoice {
   session: ProjectSession;
   opening: string;
   generation: number;
-  read: Pick<PostReviewRead, 'kind' | 'file' | 'collectionId'> & { backup: WordPressBackup };
+  read: Pick<PostReviewRead, 'kind' | 'file' | 'collectionId'> & ({ backup: WordPressBackup } | { dump: DumpNetwork });
   sites: ImportSite[];
   reading?: string;
   /** The password the backup was opened with (#3709), in memory alone, for the site chosen's read. */
@@ -537,13 +540,15 @@ export class PostsImport {
     const before = gone();
     if (before) return before;
     // One site read at a time: the first decides what the review becomes.
-    if (choice.reading !== undefined) return { ok: false, message: 'A site of this backup is already being read.' };
+    if (choice.reading !== undefined)
+      return { ok: false, message: `A site of this ${'dump' in choice.read ? 'database dump' : 'backup'} is already being read.` };
     if (!choice.sites.some((site) => site.id === siteId))
       return { ok: false, message: 'That site can’t be imported. Choose Import… again.' };
     // Taken over by an import begun since: that one stands.
     if (choice.generation !== this.postReviews) return { ok: false, message: 'Another import has begun since. Choose Import… again.' };
     // Where it goes is checked again, as the project is now.
     const { read } = choice;
+    const { kind, file, collectionId } = read;
     const target = postImportTargetProblem(s.state, read.collectionId);
     const pagesMayCome =
       (read.collectionId === null || read.collectionId === POSTS_COLLECTION_ID) && Object.hasOwn(s.state.collections, POSTS_COLLECTION_ID);
@@ -554,7 +559,9 @@ export class PostsImport {
       const r = await this.planReview(
         s,
         opening,
-        { ...read, backup: { ...read.backup, site: siteId } },
+        'backup' in read
+          ? { kind, file, collectionId, backup: { ...read.backup, site: siteId } }
+          : { kind, file, collectionId, dump: { ...read.dump, site: siteId } },
         undefined,
         () => choice.generation === this.postReviews && this.siteChoice === choice,
         undefined,
@@ -606,7 +613,7 @@ export class PostsImport {
     this.cancelPostImport(r.choice.id);
     return {
       ok: false,
-      message: `${r.choice.source} is a backup of a WordPress network. Choose Import… to choose which of its sites to import.`
+      message: `${r.choice.source} is a ${r.choice.dump ? 'database dump' : 'backup'} of a WordPress network. Choose Import… to choose which of its sites to import.`
     };
   }
 
@@ -841,10 +848,14 @@ export class PostsImport {
           ...(backup ? { backup } : {}),
           ...(password !== undefined ? { password } : {})
         });
-        // A network's backup read with no site chosen (#3710): its sites are offered, and nothing it read is kept.
+        // A network's backup (#3710) or dump (#4438) read with no site chosen: its sites are offered, and nothing it read
+        // is kept.
         if ('sites' in got) {
-          if (!backup || backup.site !== undefined || again) throw new Error(`${basename(file)} could not be read.`);
-          return this.offerSites(s, opening, { kind, file, collectionId, backup }, got.sites, current, password);
+          if (!again && backup && backup.site === undefined && !got.dump)
+            return this.offerSites(s, opening, { kind, file, collectionId, backup }, got.sites, current, password);
+          if (!again && !backup && dump === true && got.dump)
+            return this.offerSites(s, opening, { kind, file, collectionId, dump: got.dump }, got.sites, current);
+          throw new Error(`${basename(file)} could not be read.`);
         }
         // Its pictures are where what was read keeps them: an All-in-One WP Migration backup's members, of the file read
         // and no other (#3703), or wherever an export's or another backup's are.
@@ -1072,7 +1083,7 @@ export class PostsImport {
       sites,
       ...(password !== undefined ? { password } : {})
     };
-    return { ok: true, choice: { id, source: basename(read.file), sites } };
+    return { ok: true, choice: { id, source: basename(read.file), sites, ...('dump' in read ? { dump: true as const } : {}) } };
   }
 
   /** Cancel read `requestId` (reviewPostImport's): its reader is ended and its review answers with nothing to say (#3691). */

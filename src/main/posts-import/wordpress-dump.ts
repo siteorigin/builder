@@ -12,9 +12,10 @@
  */
 import { promises as fs } from 'node:fs';
 import { basename, dirname } from 'node:path';
+import type { ImportSite } from '@shared/api';
 import type { RichPages } from '@shared/richtext';
 import { openRegularFile } from '../regular-file';
-import { folderLookup } from './pictures';
+import { folderLookup, networkScoped } from './pictures';
 import { phpUnserialize } from './siteorigin';
 import {
   DumpError,
@@ -28,7 +29,9 @@ import {
 } from './sql-dump';
 import { keepSite, keptSite } from './kept-site';
 import { segmentsWithin } from './media';
-import type { KnownPosts, ReportProgress, SourcePost } from './source';
+import { MAX_NETWORK_SITES, type DumpNetwork, type KnownPosts, type NetworkRead, type ReportProgress, type SourcePost } from './source';
+import { blogId, blogPrefix, offeredSite } from './network';
+import { archiveStamp } from './files';
 import { postMeta, type PostMeta } from './wordpress-meta';
 import { SEO_META_KEYS } from './wordpress-seo';
 import {
@@ -334,40 +337,62 @@ export interface DumpSiteOptions {
  * Throws a DumpError (a DumpPrefixError naming the sites found when the dump holds more than one) for a dump that can't
  * be read or holds no WordPress site, never quoting what a row held.
  */
-export async function readDumpSite(
-  open: () => DumpFiles,
-  { prefix, schema, addresses, active, signal, ended = false, network }: DumpSiteOptions = {}
-): Promise<WordPressSite> {
-  // Both reads find the site's tables alike, from the same bytes.
-  const at = { ...(prefix !== undefined ? { prefix } : {}), ...(schema !== undefined ? { schema } : {}), ...(signal ? { signal } : {}) };
-  // First, which items are kept: their IDs alone. An ID any dropped row has (an order written over a post) is never
-  // kept, so nothing filed under it is.
+export async function readDumpSite(open: () => DumpFiles, options: DumpSiteOptions = {}): Promise<WordPressSite> {
+  return readSiteRows(open, await readSiteItems(open, options), options);
+}
+
+/** What a dump's first read finds (readDumpSite): the items kept, and where the site's tables are. */
+interface SiteItems {
+  kept: Kept;
+  /** Whether the site has any items at all, dropped ones included. */
+  any: boolean;
+  summary: DumpSummary;
+}
+
+/** The read options both of readDumpSite's reads find the site's tables by, alike, from the same bytes. */
+const siteAt = ({ prefix, schema, signal }: DumpSiteOptions) => ({
+  ...(prefix !== undefined ? { prefix } : {}),
+  ...(schema !== undefined ? { schema } : {}),
+  ...(signal ? { signal } : {})
+});
+
+/** readDumpSite's first read: which items are kept, their IDs alone. */
+async function readSiteItems(open: () => DumpFiles, options: DumpSiteOptions): Promise<SiteItems> {
+  const { prefix, ended = false } = options;
+  // An ID any dropped row has (an order written over a post) is never kept, so nothing filed under it is.
   const items = new Set<string>();
   const dropped = new Set<string>();
-  const { tables, completed } = await readFiles(open(), {
+  const summary = await readFiles(open(), {
     tables: { posts: ['ID', 'post_type', 'post_status'] },
-    ...at,
+    ...siteAt(options),
     onRow: ({ values }) =>
       (isDropped(trimmed(values, 'post_type'), trimmed(values, 'post_status')) ? dropped : items).add(idOf(values, 'ID'))
   });
+  const { tables, completed } = summary;
   if (ended && !completed) throw new DumpError('one of its files ends before its end marker, so it was cut short.');
   // A prefix given (a backup's own, #3704) reads only the tables it names: one that names none is said so, never read as
   // an empty site.
   if (prefix !== undefined && tables.length < MAX_TABLE_NAMES && !tables.some((t) => t.toLowerCase() === `${prefix}posts`.toLowerCase()))
     throw new DumpError(`it holds no WordPress tables named with the prefix ${JSON.stringify(prefix)}.`);
+  const any = items.size > 0 || dropped.size > 0;
   for (const id of dropped) items.delete(id);
-  const kept = new Kept(items, dropped);
+  return { kept: new Kept(items, dropped), any, summary };
+}
+
+/** readDumpSite's second read: the site, of the items its first kept. */
+async function readSiteRows(open: () => DumpFiles, { kept, any }: SiteItems, options: DumpSiteOptions): Promise<WordPressSite> {
+  const { addresses, network } = options;
   // A network's site shares the network's users, under its base prefix (#3710).
   await readFiles(open(), {
     tables: TABLES,
-    ...at,
+    ...siteAt(options),
     ...(network ? { named: { users: `${network.base}users` } } : {}),
     onRow: (row) => kept.row(row)
   });
   if (kept.changed) throw new DumpError('it changed while it was being read.');
   // A WordPress site has its options and its posts (#3701): tables of WordPress's shape without them are no site's.
   if (!kept.options.size) throw new DumpPrefixError('it holds no WordPress posts and options tables.', []);
-  if (!items.size && !dropped.size) throw new DumpError('its WordPress site holds no posts or pages.');
+  if (!any) throw new DumpError('its WordPress site holds no posts or pages.');
   // Rows stand only once the whole dump has been read: a damaged one fails above, with nothing of it put together.
   return assemble(kept, addresses, network, active);
 }
@@ -391,7 +416,26 @@ export async function readNetworkNames(
   sites: ReadonlyArray<{ id: string; prefix: string }>,
   signal?: AbortSignal
 ): Promise<Map<string, NetworkSiteNames>> {
-  const out = new Map<string, NetworkSiteNames>();
+  return (await readNetwork(open, sites, { ...(signal ? { signal } : {}) })).names;
+}
+
+/** What one read of a network's dump finds of its sites (readNetwork). */
+interface NetworkFound {
+  names: Map<string, NetworkSiteNames>;
+  /** The sites the network's `<base>blogs` lists, by blog ID, but those marked deleted or spam: with no roster asked for, empty. */
+  listed: Set<string>;
+}
+
+/**
+ * readNetworkNames' read, in database `schema` when one is given, and with `roster` (the network's base prefix), of the
+ * sites its `<base>blogs` lists too (#4438): only each one's blog ID and whether it is deleted or spam.
+ */
+async function readNetwork(
+  open: () => DumpFiles,
+  sites: ReadonlyArray<{ id: string; prefix: string }>,
+  { signal, schema, roster }: { signal?: AbortSignal; schema?: string; roster?: string }
+): Promise<NetworkFound> {
+  const out: NetworkFound = { names: new Map(), listed: new Set() };
   if (!sites.length) return out;
   const tables: Record<string, readonly string[]> = {};
   const named: Record<string, string> = {};
@@ -399,22 +443,79 @@ export async function readNetworkNames(
     tables[`site_${id}`] = ['option_name', 'option_value'];
     named[`site_${id}`] = `${prefix}options`;
   }
+  if (roster !== undefined) {
+    tables.blogs = ['blog_id', 'deleted', 'spam'];
+    named.blogs = `${roster}blogs`;
+  }
   await readFiles(open(), {
     tables,
     prefix: sites[0].prefix,
     named,
+    ...(schema !== undefined ? { schema } : {}),
     ...(signal ? { signal } : {}),
     onRow: ({ table, values }) => {
+      if (table === 'blogs') {
+        const id = blogId(text(values, 'blog_id'));
+        const flagged = (column: string) => text(values, column).trim() === '1';
+        // Only the sites asked about: a roster's other rows have no tables of their own to read.
+        if (id !== null && Object.hasOwn(tables, `site_${id}`) && !flagged('deleted') && !flagged('spam')) out.listed.add(id);
+        return;
+      }
       // A site with any options has tables to read, whether or not it names itself.
       const id = table.slice('site_'.length);
-      const site = out.get(id) ?? {};
-      out.set(id, site);
+      const site = out.names.get(id) ?? {};
+      out.names.set(id, site);
       const option = NAME_OPTIONS.find((n) => n === text(values, 'option_name'));
       // WordPress keeps one of each: a second row of one is never taken over the first.
       if (option) site[option] ??= text(values, 'option_value');
     }
   });
   return out;
+}
+
+/** A network's dump with more sites than Import offers to choose from (#4438). */
+class TooManySites extends Error {}
+
+/**
+ * The sites of the WordPress network whose whole database a dump is (#4438), found from the first read's `summary` (the
+ * found site's prefix, its database, and the tables the dump holds): each site its `<base>blogs` lists, but those
+ * deleted or spam, that has its own posts and options tables (`<base><id>_…`, the main site's the base's) and options
+ * in them, as an author would see it named. Null when the dump is no network's, or holds no site but its main one:
+ * then the found site is the one read, as before.
+ */
+async function dumpNetworkSites(
+  open: () => DumpFiles,
+  summary: DumpSummary,
+  signal?: AbortSignal
+): Promise<{ sites: ImportSite[]; base: string; schema: string | null } | null> {
+  const base = summary.prefix;
+  if (base === null) return null;
+  const lower = new Set(summary.networkTables.map((t) => t.toLowerCase()));
+  const b = base.toLowerCase();
+  if (!lower.has(`${b}blogs`)) return null;
+  // Each site with its own tables, as the dump names them: its posts and options both.
+  const ids = new Set<string>(['1']);
+  for (const t of lower) {
+    const m = t.startsWith(b) ? /^(\d{1,18})_options$/.exec(t.slice(b.length)) : null;
+    if (m && blogId(m[1]) === m[1] && lower.has(`${b}${m[1]}_posts`)) ids.add(m[1]);
+    if (ids.size > MAX_NETWORK_SITES) throw new TooManySites();
+  }
+  if (ids.size < 2) return null;
+  const candidates = [...ids].sort(byId).map((id) => ({ id, prefix: blogPrefix(base, id) }));
+  const { names, listed } = await readNetwork(open, candidates, {
+    ...(signal ? { signal } : {}),
+    ...(summary.schema !== null ? { schema: summary.schema } : {}),
+    roster: base
+  });
+  // A site the network lists with options of its own to read.
+  const sites = candidates
+    .filter(({ id }) => listed.has(id) && names.has(id))
+    .map(({ id }) => {
+      const own = names.get(id)!;
+      return offeredSite(id, own.blogname, [own.home, own.siteurl], id === '1');
+    });
+  if (!sites.some((s) => s.id !== '1')) return null;
+  return { sites, base, schema: summary.schema };
 }
 
 /** Numeric IDs in order, however long: `9` before `10`. */
@@ -890,6 +991,10 @@ class Permalinks {
  * `wp-content/uploads` folder beside it. `progress` is told how many of the file's bytes have been read. `keeping` is
  * readWordPress's (#3699): a review's first read keeps the site it read, and each choice after converts that instead
  * of reading the dump again.
+ *
+ * A dump of a whole WordPress network (#4438), its sites listed in its `<base>blogs`, is read for the site `site` names,
+ * by its blog ID, from the very file whose sites were offered, as a dump of that site alone would be (with the users the
+ * network shares, and only its own uploads). With none named, its sites are what is read (NetworkRead).
  */
 export async function readWordPressDump(
   file: string,
@@ -900,16 +1005,18 @@ export async function readWordPressDump(
   postTypes?: readonly string[],
   progress?: ReportProgress,
   keeping?: SiteKeeping,
-  signal?: AbortSignal
-): Promise<WordPressRead> {
+  signal?: AbortSignal,
+  site?: DumpNetwork & { site: string }
+): Promise<WordPressRead | NetworkRead> {
   const root = dirname(file);
   const realRoot = await fs.realpath(root);
   const label = basename(file);
-  const site = keeping && 'from' in keeping ? await keptSite(keeping.from, progress) : await readDumpFile(file, label, progress, signal);
+  const read = keeping && 'from' in keeping ? await keptSite(keeping.from, progress) : await readDumpFile(file, label, progress, signal, site);
+  if ('sites' in read) return read;
   let kept: WordPressRead['kept'];
   if (keeping && 'keep' in keeping) {
     // Kept before it is converted, which lets go of its items.
-    kept = await keepSite(site, keeping.keep, progress).catch(() => {
+    kept = await keepSite(read, keeping.keep, progress).catch(() => {
       throw new Error(
         `${label} was read, but the review could not keep what was read on this computer. Check that there is space on the disk, then try again.`
       );
@@ -917,9 +1024,12 @@ export async function readWordPressDump(
   }
   // Stopped while the site kept was read or written: nothing is converted.
   signal?.throwIfAborted();
-  const source = await wordpressSource(site, {
+  // A network's site takes only its own pictures (#4438), in either folder they may be beside the dump.
+  const lookup = folderLookup(root, realRoot);
+  const place = read.uploads?.network;
+  const source = await wordpressSource(read, {
     label,
-    pictures: folderLookup(root, realRoot),
+    pictures: place ? networkScoped(networkScoped(lookup, place, []), place, ['wp-content']) : lookup,
     pages,
     emit,
     known,
@@ -939,15 +1049,28 @@ const NUMBERED = /^.+_\d+_$/;
 const siteLabel = (site: DumpSite) =>
   `“${`${site.schema === null ? '' : `${site.schema}.`}${site.prefix}`.replace(/[\u0000-\u001f\u007f“”]/g, '').slice(0, 64)}”`;
 
-/** The site in dump `file`, read twice from one open file that must not change between its reads. */
-async function readDumpFile(file: string, label: string, progress?: ReportProgress, signal?: AbortSignal): Promise<WordPressSite> {
+/**
+ * The site in dump `file`, read twice from one open file that must not change between its reads: the site `chosen` of a
+ * network's (#4438), from that very file (its stamp), or, with none chosen, the network's sites when the dump is a
+ * whole network's.
+ */
+async function readDumpFile(
+  file: string,
+  label: string,
+  progress?: ReportProgress,
+  signal?: AbortSignal,
+  chosen?: DumpNetwork & { site: string }
+): Promise<WordPressSite | NetworkRead> {
   const { handle, stat } = await openRegularFile(file).catch((e: Error) => {
     throw new Error(`${label} can’t be read: ${e.message}`);
   });
-  let site: WordPressSite;
+  let read: WordPressSite | NetworkRead;
   try {
+    const stamp = archiveStamp(await handle.stat({ bigint: true }));
+    // A network's site is read only from the file its sites were offered from: another may number its sites otherwise.
+    if (chosen && chosen.stamp !== stamp) throw new Changed();
     // The file is read twice (readDumpSite): its bytes count twice, and once more when the first read says which
-    // site to read again.
+    // site to read again, or that it is a network's whose sites are to be found.
     let total = stat.size * 2;
     progress?.({ phase: 'file', done: 0, total });
     let done = 0;
@@ -958,26 +1081,54 @@ async function readDumpFile(file: string, label: string, progress?: ReportProgre
         yield chunk;
       }
     }
-    site = await readDumpSite(bytes, { ...(signal ? { signal } : {}) }).catch((e: unknown) => {
-      // One site alone, whose prefix is shaped like a network site's (`client_2024_`, or one site of a network dumped
-      // on its own), is read as the site it is.
-      const only =
-        e instanceof DumpPrefixError && e.candidates.length === 1 && NUMBERED.test(e.candidates[0].prefix) ? e.candidates[0] : null;
-      if (!only) throw e;
-      // What was read so far stays read, so progress only ever moves on.
-      total = done + stat.size * 2;
-      return readDumpSite(bytes, {
-        prefix: only.prefix,
-        ...(only.schema !== null ? { schema: only.schema } : {}),
+    if (chosen) {
+      // A network's site has its own tables, and shares the network's users (#3710).
+      read = await readDumpSite(bytes, {
+        prefix: blogPrefix(chosen.base, chosen.site),
+        ...(chosen.schema !== null ? { schema: chosen.schema } : {}),
+        network: { id: chosen.site, main: chosen.site === '1', base: chosen.base },
         ...(signal ? { signal } : {})
       });
-    });
-    // Both reads must have read one file.
+    } else {
+      const options = { ...(signal ? { signal } : {}) };
+      const first = await readSiteItems(bytes, options).catch((e: unknown) => {
+        // One site alone, whose prefix is shaped like a network site's (`client_2024_`, or one site of a network dumped
+        // on its own), is read as the site it is.
+        const only =
+          e instanceof DumpPrefixError && e.candidates.length === 1 && NUMBERED.test(e.candidates[0].prefix) ? e.candidates[0] : null;
+        if (!only) throw e;
+        // What was read so far stays read, so progress only ever moves on.
+        total = done + stat.size * 2;
+        return readDumpSite(bytes, {
+          prefix: only.prefix,
+          ...(only.schema !== null ? { schema: only.schema } : {}),
+          ...(signal ? { signal } : {})
+        });
+      });
+      if ('summary' in first) {
+        // A whole network's (#4438): read once more, for its sites, which are offered in place of its main one.
+        const { prefix } = first.summary;
+        const lists = prefix !== null && first.summary.networkTables.some((t) => t.toLowerCase() === `${prefix}blogs`.toLowerCase());
+        if (lists) total = done + stat.size * 2;
+        const network = lists ? await dumpNetworkSites(bytes, first.summary, signal) : null;
+        if (network) {
+          total = done;
+          progress?.({ phase: 'file', done, total });
+          read = { sites: network.sites, dump: { base: network.base, schema: network.schema, stamp } };
+        } else read = await readSiteRows(bytes, first, options);
+      } else read = first;
+    }
+    // Every read must have read one file.
     const after = await handle.stat();
     if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) throw new DumpError('it changed while it was being read.');
     signal?.throwIfAborted();
   } catch (e) {
     if (signal?.aborted && e === signal.reason) throw e;
+    if (e instanceof Changed) throw new Error(`${label} changed after it was read. Choose Import… again.`);
+    if (e instanceof TooManySites)
+      throw new Error(
+        `${label} is a database dump of a WordPress network of more than ${MAX_NETWORK_SITES.toLocaleString('en-US')} sites, more than Import can offer to choose from. Make a dump of the one site’s tables, then import that.`
+      );
     // Not a WordPress site's, or more than one site's (#3701): said plainly, since which to read can't be chosen here.
     if (e instanceof DumpPrefixError && !e.candidates.length)
       throw new Error(`${label} is a database dump, but not of a WordPress site: it has no WordPress posts and options tables.`);
@@ -995,5 +1146,8 @@ async function readDumpFile(file: string, label: string, progress?: ReportProgre
   } finally {
     await handle.close().catch(() => undefined);
   }
-  return site;
+  return read;
 }
+
+/** The file a network's site was chosen from was replaced or written to since its sites were offered (#4438). */
+class Changed extends Error {}

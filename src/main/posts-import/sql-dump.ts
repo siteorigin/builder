@@ -82,8 +82,16 @@ export interface DumpReadOptions {
 export interface DumpSummary {
   /** The prefix the rows were read with: the one given or the one found. Null only when no tables were asked for. */
   prefix: string | null;
+  /** The database the rows were read from, when the dump names one (USE, or `db`.`wp_posts`): null when it names none. */
+  schema: string | null;
   /** Every table the dump creates or fills, by its full name, in the order they first appear (at most MAX_TABLE_NAMES). */
   tables: string[];
+  /**
+   * The tables of the dump that may be a WordPress network's (#4438), by their full names, kept apart from `tables` so a
+   * network of many sites still shows them all: its list of sites (`wp_blogs`) and each site's posts and options tables
+   * past its main one's (`wp_2_posts`, `wp_2_options`), at most MAX_NETWORK_TABLE_NAMES of them (a few more lists of sites past that).
+   */
+  networkTables: string[];
   /** Rows read, by table asked for. */
   rows: Record<string, number>;
   /** Every stream read ended with the marker a finished dump ends with (mysqldump's "Dump completed", Duplicator's end marker). */
@@ -119,6 +127,10 @@ export const WORDPRESS_TABLES: Readonly<Record<string, readonly string[]>> = {
 export const SERVMASK_PREFIX = 'SERVMASK_PREFIX_';
 
 export const MAX_TABLE_NAMES = 10_000;
+/** The most of a network's tables a summary names (DumpSummary.networkTables): a list of sites, and two tables each for thousands of them. */
+export const MAX_NETWORK_TABLE_NAMES = 4096;
+/** A table a WordPress network has (DumpSummary.networkTables): its list of sites, or a site's posts or options past its main one's. */
+const NETWORK_TABLE = /(?:blogs|_\d+_(?:posts|options))$/i;
 /** The most tables the reader keeps columns, checks or passed-over rows for: a dump with more that may be the site's fails. */
 const MAX_TRACKED = 10_000;
 /** How much of an unquoted value that is not kept is held to tell what it is: the longest number a dump writes fits. */
@@ -292,6 +304,7 @@ export class DumpReader {
   private readonly noticed = new Set<string>();
   private readonly tableNames: string[] = [];
   private readonly seenTables = new Set<string>();
+  private readonly networkNames = new Set<string>();
   private readonly rows: Record<string, number> = {};
   private allCompleted = true;
   private reads = 0;
@@ -426,7 +439,9 @@ export class DumpReader {
     }
     return {
       prefix: this.site?.prefix ?? null,
+      schema: this.site?.schema ?? null,
       tables: [...this.tableNames],
+      networkTables: [...this.networkNames],
       rows: { ...this.rows },
       completed: this.reads > 0 && this.allCompleted,
       peakHeldBytes: this.peakHeld
@@ -535,6 +550,8 @@ export class DumpReader {
   }
 
   private noteTable(name: string) {
+    // A list of sites is kept past the cap: what the network's sites are is told only from it.
+    if (NETWORK_TABLE.test(name) && this.networkNames.size < MAX_NETWORK_TABLE_NAMES + (/blogs$/i.test(name) ? 64 : 0)) this.networkNames.add(name);
     if (this.tableNames.length >= MAX_TABLE_NAMES || this.seenTables.has(name)) return;
     this.seenTables.add(name);
     this.tableNames.push(name);

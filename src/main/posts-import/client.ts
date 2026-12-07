@@ -11,14 +11,16 @@ import type { RichPages } from '@shared/richtext';
 import {
   BackupLocked,
   MAX_NETWORK_SITES,
+  type DumpNetwork,
   type KnownPosts,
   type NetworkRead,
   type SourceKind,
   type SourcePost,
   type WordPressBackup,
+  type WordPressDump,
   type ZipExport
 } from './source';
-import { isOfferedSites } from './network';
+import { isDumpNetwork, isOfferedSites } from './network';
 import type { SiteKeeping, WordPressRead } from './wxr';
 
 export interface ReadRequest {
@@ -31,8 +33,8 @@ export interface ReadRequest {
   known?: KnownPosts;
   /** Read a WordPress export's ordinary pages too (#1847): an import into Posts brings them. */
   withPages?: boolean;
-  /** `path` is a WordPress database dump rather than an export (#3701). */
-  dump?: boolean;
+  /** `path` is a WordPress database dump rather than an export (#3701): with a site, the one chosen of a network's (#4438). */
+  dump?: WordPressDump;
   /** The WordPress post types read as posts (#2132); the reader's default without. */
   postTypes?: string[];
   /** A WordPress review's site, kept by its first read or converted again from what it kept (#3699). */
@@ -81,7 +83,7 @@ export type ReadReply =
   | { id: number; progress: ReadProgress }
   | { id: number; posts: SourcePost[] }
   | { id: number; ok: true; source: WordPressRead }
-  | { id: number; ok: true; sites: NetworkRead['sites'] }
+  | { id: number; ok: true; sites: NetworkRead['sites']; dump?: DumpNetwork }
   // `locked`: a backup protected by a password, read with none or the wrong one (#3709).
   | { id: number; ok: false; error: string; locked?: 'required' | 'incorrect' }
   | { id: number; stats: ReadStats };
@@ -127,8 +129,8 @@ export interface ReadOptions {
   keeping?: SiteKeeping;
   /** A WordPress export packed in ZIP file `path` with its uploads (#3702). */
   zip?: ZipExport;
-  /** The WordPress site is a database dump rather than an export (#3701). */
-  dump?: boolean;
+  /** The WordPress site is a database dump rather than an export (#3701): with a site, the one chosen of a network's (#4438). */
+  dump?: WordPressDump;
   /** `path` is a backup of the whole WordPress site (#3704), as Import recognised it. */
   backup?: WordPressBackup;
   /** The password given for a backup protected by one (#3709). Without it, or with the wrong one, the read rejects with a BackupLocked. */
@@ -252,10 +254,19 @@ export function createSourceReader(
           } else if (m.ok && 'source' in m && m.source && Array.isArray(m.source.posts) && Array.isArray(m.source.media)) {
             const source = received.length ? { ...m.source, posts: [...received, ...m.source.posts] } : m.source;
             finish(() => resolve(source), !!opts.onStats);
-          } else if (m.ok && 'sites' in m && !received.length && backup && !backup.site && isOfferedSites(m.sites, MAX_NETWORK_SITES)) {
-            // A network's sites (#3710), only from a backup read with none chosen, and only as a list the main process takes.
+          } else if (
+            m.ok &&
+            'sites' in m &&
+            !received.length &&
+            !(keeping && 'from' in keeping) &&
+            ((backup && !backup.site && m.dump === undefined) || (!backup && dump === true && isDumpNetwork(m.dump))) &&
+            isOfferedSites(m.sites, MAX_NETWORK_SITES)
+          ) {
+            // A network's sites (#3710), only from a backup, or a network's dump (#4438), read with none chosen, and only
+            // as a list the main process takes.
             const sites = m.sites.map(({ id, name, address, main }) => ({ id, name, address, ...(main ? { main } : {}) }));
-            finish(() => resolve({ sites }), !!opts.onStats);
+            const network = m.dump ? { dump: { base: m.dump.base, schema: m.dump.schema, stamp: m.dump.stamp } } : {};
+            finish(() => resolve({ sites, ...network }), !!opts.onStats);
           } else if (!m.ok && (m.locked === 'required' || m.locked === 'incorrect'))
             finish(() => reject(new BackupLocked(m.locked === 'incorrect')));
           else fail(m.ok ? `${name} could not be read.` : m.error);
@@ -273,7 +284,7 @@ export function createSourceReader(
             ...(postTypes ? { postTypes } : {}),
             ...(keeping ? { keeping } : {}),
             ...(zip ? { zip } : {}),
-            ...(dump ? { dump: true } : {}),
+            ...(dump ? { dump } : {}),
             ...(backup ? { backup } : {}),
             ...(password !== undefined && backup ? { password } : {}),
             ...(opts.onStats ? { stats: true } : {})

@@ -2585,7 +2585,7 @@ export interface ImportSite {
 }
 
 /**
- * A backup of a whole WordPress network that Import read (#3710): the file's name (`source`) and its sites, one of
+ * A backup or database dump (#4438) of a whole WordPress network that Import read (#3710): the file's name (`source`) and its sites, one of
  * which the author chooses (chooseImportSite) to review as a backup of that site alone. `id` names the choice, which
  * holds until a site's review takes its place, it is cancelled (cancelPostImport), or another import begins.
  */
@@ -2593,6 +2593,8 @@ export interface ImportSiteChoice {
   id: string;
   source: string;
   sites: ImportSite[];
+  /** The file is a database dump of the whole network (#4438) rather than a backup of it. */
+  dump?: true;
 }
 
 /**
