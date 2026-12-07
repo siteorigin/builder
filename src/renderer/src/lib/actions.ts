@@ -624,9 +624,7 @@ export async function removeCut(plan: LayersPlan): Promise<boolean> {
   if (!r || getState().snapshot?.workspaceKey !== r.workspaceKey) return false;
   if (!r.ok) {
     toast(
-      g.ids.length > 1
-        ? `${name} changed before they could be cut, so they stay where they are. They are copied: delete them, or cut them again.`
-        : `${name} changed before it could be cut, so it stays where it is. It is copied: delete it, or cut it again.`,
+      `The page changed before ${name} could be cut, so nothing was removed. ${g.ids.length > 1 ? 'They are' : 'It is'} copied: cut again to remove ${g.ids.length > 1 ? 'them' : 'it'}.`,
       'error'
     );
     return false;

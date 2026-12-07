@@ -137,7 +137,8 @@ export function openCanvasContextMenu(
     if (now && refExists(now, target)) void fn();
   };
   // Every place in its own list, in one step (#4170): for what the menu moves (a part's placement), as the project is now.
-  const alone = reorderable && t ? planOne(t) : null;
+  // Not the shared header or footer, whose list holds each language's own (Layers moves neither).
+  const alone = reorderable && t && t.owner.kind !== 'shell' ? planOne(t) : null;
   const aloneTree = alone && !alone.several ? treeFor(alone.snap.state, alone.group.owner) : undefined;
   const moved = alone ? chromeLabel(alone.snap.state, layerRef(alone.group.owner, alone.group.ids[0])) : '';
   const placesWithin = alone && aloneTree ? withinPlaces(alone.snap.state, aloneTree, alone.group, moved) : null;

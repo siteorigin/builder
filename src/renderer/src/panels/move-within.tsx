@@ -30,7 +30,7 @@ export function listName(st: ProjectState, ref: ElementRef): string | null {
   if (here.parentId === null)
     return ref.owner.kind === 'component'
       ? 'the top level of this component'
-      : ref.owner.kind === 'template'
+      : ref.owner.kind === 'template' || ref.owner.kind === 'archive'
         ? 'the top level of the layout'
         : 'the top level of the page';
   const holder = tree.nodes[here.parentId];

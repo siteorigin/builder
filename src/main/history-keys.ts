@@ -37,7 +37,7 @@ export function forwardsKey(k: ShortcutChord, askAi: string, mac: boolean): bool
   const key = k.key.toLowerCase();
   return (
     // With Shift held, macOS reports the backslash key as "|".
-    (mod && ['z', 'y', 'k', 'd', 'c', 'x', 'v', 's', 'e', 'f', '\\', '|', 'arrowup', 'arrowdown'].includes(key)) ||
+    (mod && ['z', 'y', 'k', 'd', 'c', 'v', 's', 'e', 'f', '\\', '|', 'arrowup', 'arrowdown'].includes(key)) ||
     matchesShortcut(k, askAi, mac) ||
     // Wrap in Stack and Ungroup; with Alt it is another key (AltGr on some layouts).
     (mod && !k.alt && key === 'g') ||

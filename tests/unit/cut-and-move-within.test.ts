@@ -53,6 +53,7 @@ type Plan = { group: { ids: string[] }; several: boolean };
 const load = (path: string) => import(/* @vite-ignore */ path);
 let store: { getState: () => EditorState; setState: (p: Partial<EditorState>) => void };
 let clipboard: {
+  copySelection: (plan?: unknown) => boolean;
   cutSelection: (plan?: unknown) => boolean;
   cutRefusal: (plan: unknown) => string | null;
   cutOffered: (s?: unknown) => boolean;
@@ -191,6 +192,9 @@ describe('Cut', () => {
     expect(roots()).toHaveLength(before - 2);
     expect(entries()).toBe(n + 1);
     expect(clipboard.copiedHere()).toMatchObject({ count: 2 });
+    // Both go back in, together, as a copy of both does.
+    expect(clipboard.pasteCopy()).toBe(true);
+    await vi.waitFor(() => expect(roots()).toHaveLength(before));
   });
 
   it('pastes what was cut once it has gone when ⌘V follows at once, so the page holds it once', async () => {
@@ -206,15 +210,61 @@ describe('Cut', () => {
     await pending;
     expect(roots()).not.toContain(cut);
     expect(roots().filter((id) => componentIdOf(homeId(), id) === kind)).toHaveLength(1);
+    // Placed as the page is once the section has gone: nothing is selected then, so at its end.
+    expect(componentIdOf(homeId(), roots().at(-1)!)).toBe(kind);
+  });
+
+  it('pastes nothing when the author has gone to another page while the Cut was on its way', async () => {
+    const cut = roots()[1];
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    bridge.project.copy = async (...args) => (await held, ownCopy(...args));
+    setState({ selection: ref(home(), cut) });
+    clipboard.cutSelection();
+    expect(clipboard.pasteCopy()).toBe(true);
+    const other = session.state.site.pageOrder.find((id) => id !== homeId())!;
+    const otherBefore = session.state.pages[other].rootIds.length;
+    actions.selectPage(other);
+    release();
+    await vi.waitFor(() => expect(roots()).not.toContain(cut));
+    await new Promise((r) => setTimeout(r, 50));
+    await pending;
+    expect(session.state.pages[other].rootIds).toHaveLength(otherBefore);
+  });
+
+  it('cuts again when another Copy came between two Cuts of the same section still on their way', async () => {
+    const [a, b] = [roots()[1], roots()[2]];
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    bridge.project.copy = async (...args) => (await held, ownCopy(...args));
+    setState({ selection: ref(home(), a) });
+    clipboard.cutSelection();
+    setState({ selection: ref(home(), b) });
+    clipboard.copySelection();
+    // A again: B is the latest copy now, so this is a Cut of its own, and A is what is held to paste.
+    setState({ selection: ref(home(), a) });
+    clipboard.cutSelection();
+    const aLabel = clipboard.copiedHere()!.label;
+    release();
+    await vi.waitFor(() => expect(roots()).not.toContain(a));
+    await new Promise((r) => setTimeout(r, 50));
+    await pending;
+    expect(roots()).toContain(b);
+    expect(clipboard.copiedHere()).toMatchObject({ label: aLabel, count: 1 });
   });
 
   it('removes nothing when its copy is refused', async () => {
     const cut = roots()[1];
-    setState({ selection: ref(home(), cut), snapshot: { ...getState().snapshot!, revision: session.revision - 1 } });
+    const n = entries();
+    // Refused with the project as the Cut planned it, so a removal sent after the refusal would land.
+    bridge.project.copy = async () => ({ ok: false, message: 'Not copied.' });
+    setState({ selection: ref(home(), cut) });
     clipboard.cutSelection();
-    await vi.waitFor(() => expect(lastToast()).toMatchObject({ kind: 'error' }));
+    await vi.waitFor(() => expect(lastToast()).toMatchObject({ kind: 'error', text: 'Not copied.' }));
+    await new Promise((r) => setTimeout(r, 50));
     await pending;
     expect(roots()).toContain(cut);
+    expect(entries()).toBe(n);
     expect(clipboard.copiedHere()).toBeNull();
   });
 
@@ -232,7 +282,9 @@ describe('Cut', () => {
     };
     setState({ selection: ref(home(), cut) });
     clipboard.cutSelection();
-    await vi.waitFor(() => expect(lastToast()?.text).toMatch(/changed before it could be cut, so it stays where it is\. It is copied/));
+    await vi.waitFor(() =>
+      expect(lastToast()?.text).toMatch(/^The page changed before .+ could be cut, so nothing was removed\. It is copied/)
+    );
     expect(roots()).toContain(cut);
     expect(entries()).toBe(n + 1);
     expect(clipboard.copiedHere()).toMatchObject({ count: 1 });
@@ -255,19 +307,36 @@ describe('Cut', () => {
     const part = { ...actions.planLayers()!, selection: { owner: home(), instancePath: [placed], nodeId: 'n_part' } };
     expect(clipboard.cutRefusal(part)).toMatch(/part of a placed component/);
 
-    const header = session.state.shell?.header?.rootIds?.[0];
-    if (header) {
-      setState({ selection: ref({ kind: 'shell', id: 'header' }, header) });
-      const plan = actions.planLayers();
-      if (plan) expect(clipboard.cutRefusal(plan)).toMatch(/shared header and footer/);
-    }
+    const header = session.state.site.shell.header.rootIds[0];
+    expect(header).toBeTruthy();
+    setState({ selection: ref({ kind: 'shell', id: 'header' }, header) });
+    expect(clipboard.cutRefusal(actions.planLayers())).toMatch(/shared header and footer/);
   });
 
-  it('is not the author’s while the project is read-only or in a live session’s guest', () => {
-    setState({ selection: ref(home(), roots()[1]), snapshot: { ...getState().snapshot!, readOnly: true } as unknown as ProjectSnapshot });
+  it('is not the author’s while the project is read-only, only previewed or in Content mode', async () => {
+    const cut = roots()[1];
+    setState({ selection: ref(home(), cut) });
+    expect(clipboard.cutOffered(getState())).toBe(true);
+    setState({ snapshot: { ...getState().snapshot!, readOnly: true } as unknown as ProjectSnapshot });
+    expect(clipboard.cutOffered(getState())).toBe(false);
     expect(clipboard.cutSelection()).toBe(false);
     refresh(null);
-    expect(clipboard.cutOffered(getState())).toBe(true);
+    setState({ mode: 'preview' });
+    expect(clipboard.cutOffered(getState())).toBe(false);
+    expect(clipboard.cutSelection()).toBe(false);
+    setState({ mode: 'edit' });
+    const st = session.state;
+    setState({
+      snapshot: {
+        ...getState().snapshot!,
+        state: { ...st, manifest: { ...st.manifest, editingMode: 'content' } }
+      } as unknown as ProjectSnapshot
+    });
+    expect(clipboard.cutOffered(getState())).toBe(false);
+    refresh(null);
+    await pending;
+    expect(roots()).toContain(cut);
+    expect(clipboard.copiedHere()).toBeNull();
   });
 });
 
@@ -276,10 +345,26 @@ describe('⌘X', () => {
     const cut = roots()[1];
     setState({ selection: ref(home(), cut) });
     expect(editor.handleShortcut('x', true, false, false, true)).toBe(true);
-    await pending;
-    expect(roots()).toContain(cut);
+    // A repeat takes no copy at all.
+    expect(clipboard.copiedHere()).toBeNull();
     expect(editor.handleShortcut('x', true, false)).toBe(true);
     await vi.waitFor(() => expect(roots()).not.toContain(cut));
+  });
+
+  it('undoes the Cut, not the change before it, when ⌘Z follows while its copy is being taken', async () => {
+    const first = roots()[0];
+    await bridge.project.apply({ operations: [{ type: 'node.move', owner: home(), nodeId: first, parentId: null, index: 1 }] } as never);
+    const order = [...roots()];
+    const cut = order[2];
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    bridge.project.copy = async (...args) => (await held, ownCopy(...args));
+    setState({ selection: ref(home(), cut) });
+    editor.handleShortcut('x', true, false);
+    editor.handleShortcut('z', true, false);
+    release();
+    await vi.waitFor(() => expect(lastToast()?.text).toMatch(/^Cut /));
+    await vi.waitFor(() => expect(roots()).toEqual(order));
   });
 
   it('is taken only where Delete is, so a field or another panel keeps its own Cut', () => {
@@ -293,14 +378,13 @@ describe('⌘X', () => {
       expect(clipKeys.clipKeyIsEditors('cut', control, body)).toBe(false);
   });
 
-  it('is passed on from the page frame while editing, never while its text is being edited or selected', () => {
+  it('is never taken from the page frame, whose own fields and text keep it, as Delete is not', () => {
     const press = { key: 'x', code: 'KeyX', meta: true, ctrl: false, shift: false, alt: false };
-    expect(forwardsKey(press, '', true)).toBe(true);
+    expect(forwardsKey(press, '', true)).toBe(false);
     const at = { editor: true, mode: 'edit' as const, inlineEdit: false, frameText: false, overlay: false, focus: 'canvas' as const };
-    expect(forwardedKeyRuns(at, 'x', true)).toBe(true);
-    expect(forwardedKeyRuns({ ...at, inlineEdit: true }, 'x', true)).toBe(false);
-    expect(forwardedKeyRuns({ ...at, frameText: true }, 'x', true)).toBe(false);
-    expect(forwardedKeyRuns({ ...at, mode: 'preview' }, 'x', true)).toBe(false);
+    expect(forwardedKeyRuns(at, 'x', true)).toBe(false);
+    // ⌘C still is, from the page while nothing in it is being typed.
+    expect(forwardedKeyRuns(at, 'c', true)).toBe(true);
   });
 });
 

@@ -145,6 +145,9 @@ export function forwardedKeyRuns(c: HistoryContext, key: string, mod: boolean, a
   if (c.inlineEdit) return mod && key.toLowerCase() === 's';
   // Shift or Alt held is still the editor's Delete (Editor's handleShortcut), so only Cmd/Ctrl makes it another key.
   if (!mod && (key === 'Delete' || key === 'Backspace')) return false;
+  // Cut (#4170) removes the selection as Delete does, and never from the page either: its focus can be on one of the
+  // website's own fields, whose text ⌘X cuts. Once the author has picked something there, focus is the editor's.
+  if (mod && key.toLowerCase() === 'x') return false;
   if (c.mode === 'edit' && !c.frameText && !c.overlay) return true;
   return mod ? askAi || PREVIEW_KEYS.has(key.toLowerCase()) : key === 'Escape';
 }

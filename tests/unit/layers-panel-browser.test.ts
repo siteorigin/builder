@@ -223,6 +223,8 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     await menu.waitFor();
     const pointer = await rect();
     expect(pointer.deleteInView).toBe(true);
+    // Beside the sidebar, never over the rows it acts on.
+    expect(pointer.left).toBeGreaterThanOrEqual(300);
     expect(pointer.top).toBeCloseTo(keyboard.top, 0);
     expect(pointer.left).toBeCloseTo(keyboard.left, 0);
     await page.keyboard.press('Escape');

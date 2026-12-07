@@ -31,6 +31,7 @@ import {
 } from './actions';
 import { markArrival } from './arrival';
 import { isRemoteShell, structureOffered } from './remote-session';
+import { contentMode } from './content-mode';
 import { isVersionOf, originOf, themeCopyHere, themeCopyRefusal } from '@shared/component-lineage';
 import { catalogueDefinition } from '@engine/install';
 import { insertAt, insertOps, insertRole, insertSelection, placeRefusal, placementOf, specPlace } from '@shared/insert-at';
@@ -235,42 +236,51 @@ export function copySelection(plan: LayersPlan | null = planLayers()): boolean {
   return true;
 }
 
-/** A Cut on its way: its copy being taken, then its layers removed, and which layers it is for. A Paste waits for it,
- *  so it pastes what was cut where the page is once they have gone; a second Cut of the same layers meanwhile is the same Cut. */
-let cutting: { key: string; run: Promise<unknown> } | null = null;
+/** The Cuts on their way, by the layers each is for: its copy being taken, then its layers removed. A Paste and an
+ *  Undo from the keys wait for them (afterCuts), so what was cut has gone first; a second Cut of the same layers
+ *  meanwhile, while its copy is still the latest, is the same Cut. */
+const cutting = new Map<string, { entry: ElementCopied; run: Promise<unknown> }>();
+
+/** Run `fn` once every Cut on its way has settled: at once when there is none. */
+export function afterCuts(fn: () => void): void {
+  if (!cutting.size) return fn();
+  void Promise.allSettled([...cutting.values()].map((c) => c.run)).then(() => afterCuts(fn));
+}
 
 /**
  * Cut (#4170): copy the selected section or element, or the ones selected together in Layers (or what `plan` names, a
  * menu's), as Copy does, then remove them in one change once the copy has been taken, so one Undo puts them back. A
  * copy that fails removes nothing. Refused, and said, for what Delete or Copy can't take: a part of a placed section,
  * a locked layer, the shared header and footer, a component's own layers. False when nothing is selected to cut, or
- * cutting isn't the author's to do here (a live session's guest, a version being looked at): the menus never offer it then.
+ * cutting isn't the author's to do here (a live session's guest, a version being looked at, Preview, Content mode):
+ * the menus never offer it then.
  */
 export function cutSelection(plan: LayersPlan | null = planLayers()): boolean {
-  const s = getState();
-  if (!plan || !cutOffered(s) || plan.snap.readOnly) return false;
+  if (!plan || !cutOffered(getState())) return false;
   const why = cutRefusal(plan);
   if (why) return (toast(why, 'error'), true);
   const snap = plan.snap;
   if (!snap.workspaceKey || snap.workspaceKey !== openingNow()) return true;
   const key = [snap.workspaceKey, plan.group.owner.kind, plan.group.owner.id, ...plan.group.ids].join('\n');
-  if (cutting?.key === key) return true;
+  if (cutting.get(key)?.entry === copied) return true;
   const entry = takeCopy(plan, true);
   const mine = {
-    key,
+    entry,
     run: entry.clipboardId
       .then((id) => (id && openingNow() === snap.workspaceKey ? removeCut(plan) : false))
       .finally(() => {
-        if (cutting === mine) cutting = null;
+        if (cutting.get(key) === mine) cutting.delete(key);
       })
   };
-  cutting = mine;
+  cutting.set(key, mine);
   return true;
 }
 
-/** Whether Cut is the author's to use here: changes to the page's structure are (structureOffered), on this computer's own
- *  project, whose copy a cut takes (a live session's guest has none of its own to take it in). */
-export const cutOffered = (s: Pick<State, 'remote' | 'snapshot'> = getState()): boolean => structureOffered(s) && !isRemoteShell(s);
+/** Whether Cut is the author's to use here: while editing, where changes to the page's structure are (structureOffered,
+ *  and not Content mode), on this computer's own project as it is now, whose copy a cut takes (a live session's guest
+ *  has none of its own to take it in). */
+export const cutOffered = (s: Pick<State, 'remote' | 'snapshot' | 'mode'> = getState()): boolean =>
+  s.mode === 'edit' && !!s.snapshot && !s.snapshot.readOnly && !contentMode(s.snapshot) && structureOffered(s) && !isRemoteShell(s);
 
 /** Why `plan`'s layers can't be cut, or null when they can: what Delete or Copy can't take. */
 export function cutRefusal(plan: LayersPlan): string | null {
@@ -451,8 +461,13 @@ function stillWhere(s: State, opening: string, owner: InsertAt['owner']): boolea
  */
 async function pasteCopied(latest: Copied, opening: string, follow: boolean) {
   // Pressed while a Cut is on its way: pasted where the page is once what was cut has gone, never at a place counted
-  // with it still there.
-  if (cutting) await cutting.run.catch(() => undefined);
+  // with it still there; and only while the author is still on the page (or component) they pressed it on, editing.
+  if (cutting.size) {
+    const pressed = currentOwner();
+    await new Promise<void>((done) => afterCuts(done));
+    const now = currentOwner();
+    if (openingNow() !== opening || getState().mode !== 'edit' || now?.kind !== pressed?.kind || now?.id !== pressed?.id) return;
+  }
   const s = getState();
   const plan = planLayers(s);
   const group = plan?.several ? plan.group : null;
