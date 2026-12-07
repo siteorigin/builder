@@ -748,6 +748,17 @@
   .style-custom > .input {
     flex: 1;
   }
+  /* A length with no menu: its field, and the reason under it for text it refuses. */
+  .style-typed {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+  }
+  .style-typed > .input {
+    flex: 1;
+  }
   .style-custom > .font-select-group {
     flex: 1 0 100%;
   }

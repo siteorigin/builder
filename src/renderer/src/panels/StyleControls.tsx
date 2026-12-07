@@ -1199,7 +1199,7 @@ function Control({
   // Gone for good once left: coming back to the same size, state and value never opens it again.
   useEffect(() => setDraftingAt((at) => (at === here ? at : null)), [here]);
   const setDrafting = (on: boolean) => setDraftingAt(on ? here : null);
-  const tokOpts = tokenOptions(tokens, def.tokenGroup, def.containerTokens);
+  const tokOpts = tokenOptions(tokens, def.tokenGroup, def.containerTokens, def.menuHides);
   const set = value !== undefined;
   const state = !set ? ' is-inherited' : changed === false ? ' is-start' : ' is-set';
   // A colour showing through at a strength is named alone: its Strength field, right under it, says how strong.
@@ -1325,6 +1325,25 @@ function Control({
     !isStylePropRef(shown) &&
     groups.some((g) => !stylePropBindingError(def.id, 'new', { type: 'token', tokenGroup: g }));
   const carried = creatable && set ? carriedStyleToken(def.id, value) : null;
+  // A length with nothing to choose from is its value field: a menu would only be a step on the way to it. A link set
+  // here keeps the menu, which names it.
+  if (def.kind === 'length' && !def.options?.length && !tokOpts.length && !followable.length && !creatable && !linked && !bound)
+    return (
+      <div className="style-typed">
+        <CheckedValueInput
+          // Each size and state has its own field: text refused in one never shows, or saves, in another.
+          key={`${scope}:${styleState ?? ''}`}
+          def={def}
+          className={`input sm style-input${state}`}
+          value={set ? String(value) : ''}
+          placeholder={underText || 'Default'}
+          clearable
+          onSet={onSet}
+          ariaLabel={label}
+          describedBy={describedBy}
+        />
+      </div>
+    );
   const literal = set && !linked && !bound && !def.options?.some((o) => o.value === String(value));
   const selectValue =
     drafting || literal ? 'custom' : !set ? '' : linked ? `token:${value.token}` : bound ? `prop:${bound.$prop}` : String(value);
@@ -1620,6 +1639,7 @@ function CheckedValueInput({
   value,
   placeholder,
   autoFocus,
+  clearable,
   onSet,
   ariaLabel,
   describedBy
@@ -1628,7 +1648,9 @@ function CheckedValueInput({
   className: string;
   value: string;
   placeholder?: string;
-  autoFocus: boolean;
+  autoFocus?: boolean;
+  /** Emptying the field removes the value; otherwise, beside a menu that does that, it puts the saved text back. */
+  clearable?: boolean;
   onSet: (v: StyleValue | null) => void;
   ariaLabel: string;
   describedBy?: string;
@@ -1649,7 +1671,7 @@ function CheckedValueInput({
         check={refuse}
         onProblem={(p) => setProblem(p?.message ?? null)}
         // Refused text never reaches the project, even from a field that goes away while focused.
-        onCommit={(t) => (t.trim() ? (refuse(t) ? false : onSet(t.trim())) : false)}
+        onCommit={(t) => (t.trim() ? (refuse(t) ? false : onSet(t.trim())) : clearable ? onSet(null) : false)}
         ariaLabel={ariaLabel}
         aria-invalid={problem ? true : undefined}
         aria-describedby={[problem ? problemId : undefined, describedBy].filter(Boolean).join(' ') || undefined}
