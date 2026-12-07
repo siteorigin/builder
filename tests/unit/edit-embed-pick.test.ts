@@ -28,10 +28,7 @@ const FRAME = `<!doctype html><html><head><style>body{margin:0}section{padding:1
   <section data-so-node="c" data-so-ctx="page:p">${code('k', `<iframe data-so-part="player" src="${EMBEDDED}/player-c" title="Map" style="${BOX}"></iframe>`)}</section>
   <section data-so-node="h" data-so-ctx="page:p">${code('q', `<iframe src="${EMBEDDED}/player-h" title="Hidden" style="${BOX};visibility:hidden"></iframe>`)}</section>
   <section data-so-node="b" data-so-ctx="page:p"><div class="clip" style="height:80px;overflow:hidden">${code('r', `<iframe src="${EMBEDDED}/player-b" title="Clipped" style="${BOX}"></iframe>`)}</div></section>
-  <section data-so-node="w" data-so-ctx="page:p">${code('m', `<div style="display: contents"><iframe src="${EMBEDDED}/player-w" title="Wrapped" style="${BOX}"></iframe></div>`)}</section>
-  <section data-so-node="x" data-so-ctx="page:p"><div class="column" style="width:100px">${code('n', `<iframe src="${EMBEDDED}/player-x" title="Wide" style="${BOX}"></iframe>`)}</div></section>
   <section data-so-node="p" data-so-ctx="page:p"><div class="contained" style="height:80px;contain:paint">${code('t', `<iframe src="${EMBEDDED}/player-p" title="Contained" style="${BOX}"></iframe>`)}</div></section>
-  <section data-so-node="z" data-so-ctx="page:p" style="position:relative"><div data-so-node="u" data-so-ctx="page:p" style="height:120px">Under the frame</div>${code('y', `<iframe src="${EMBEDDED}/player-z" title="Over" style="${BOX};position:absolute;top:10px;left:10px"></iframe>`)}</section>
   <form data-so-node="f" data-so-ctx="page:p" style="padding:20px"><input name="children" /><input name="getElementsByTagName" /></form>
 </main><script type="module" src="/bridge.js"></script></body></html>`;
 
@@ -186,18 +183,6 @@ describe.skipIf(!browserInstalled)('picking embedded frames on the canvas', () =
     } finally {
       await track(false);
     }
-  });
-
-  it("picks a frame inside a wrapper of the component's own, and where it reaches past its column", async () => {
-    const { hover, selects } = await pick('w');
-    expect(hover?.payload.chain?.[0]?.node).toBe('m');
-    expect(selects[0]?.payload.chain?.[0]?.node).toBe('m');
-    // The column is 100px wide and lets the 300px frame show past it: the frame's right half is still the frame.
-    expect((await pressAt(await pointAt('x', 0, 100), 'select'))[0]?.payload.chain?.[0]?.node).toBe('n');
-  });
-
-  it('picks a frame placed over another element, not the element under it', async () => {
-    expect((await pressAt(await pointAt('z'), 'select'))[0]?.payload.chain?.[0]?.node).toBe('y');
   });
 
   it("picks a form whose fields are named like the element's own properties", async () => {

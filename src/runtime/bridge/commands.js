@@ -7,13 +7,13 @@ import { ASKED_KEY, askedFor, leftBehind, shownPath } from './navigation.js';
 import {
   chainFrom,
   findAll,
+  frameAt,
   pinChain,
   innermost,
   keepTyped,
   layoutItem,
   ownOrder,
   plainText,
-  pointHit,
   rectOf,
   sameDesc,
   send,
@@ -410,8 +410,9 @@ export function installCommands() {
         }
         const x = Number(m.payload.x);
         const y = Number(m.payload.y);
-        // An embedded frame shown at the point is what is there, as a click on it picks it (pointHit).
-        const hit = Number.isFinite(x) && Number.isFinite(y) ? pointHit(x, y) : null;
+        // An embedded frame shown at the point is what is there, as a click on it picks it (frameAt).
+        const at = Number.isFinite(x) && Number.isFinite(y) ? document.elementFromPoint(x, y) : null;
+        const hit = at ? frameAt(at, x, y) : null;
         const el = hit ? innermost(hit) : null;
         // A picture settling in is its frame (SoImage's), which holds still while the image inside it scales.
         const pic = hit && (hit.closest('.so-img-frame') || hit.closest('.so-img, img, picture'));
