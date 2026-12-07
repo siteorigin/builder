@@ -123,12 +123,14 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
   };
 
   /**
-   * Whether this network's answer for NAT64_PROBE is understood, so its IPv6 addresses can be checked for the IPv4 ones
-   * they stand for: its own IPv4 addresses alone (no translator), or IPv6 ones that show the prefix a translator uses.
-   * Any other answer (none, or one a filter made up) leaves IPv6 unverifiable.
+   * Whether this network's answer for NAT64_PROBE shows the prefixes its translator uses, so its IPv6 addresses can be
+   * checked for the IPv4 ones they stand for: IPv6 answers that each show one (beside the name's own IPv4 ones). Any
+   * other answer leaves IPv6 unverifiable: IPv4 alone says only that the resolver makes up nothing, not that no
+   * translator routes a prefix of its own; none, or one a filter made up, says less.
    */
   const understood = (probed: readonly string[]): boolean =>
-    probed.length > 0 && probed.every((p) => (isIP(p) === 4 ? /^192\.0\.0\.17[01]$/.test(p) : translatedBy(p, [p]).length > 0));
+    probed.some((p) => isIP(p) === 6) &&
+    probed.every((p) => (isIP(p) === 4 ? /^192\.0\.0\.17[01]$/.test(p) : translatedBy(p, [p]).length > 0));
 
   /**
    * The addresses `u`'s host is dialled at: every one it resolves to checked, all of them public (or, at a source's
@@ -279,7 +281,8 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
         if (!hop.atOwn) loopback = undefined;
         first ??= u.origin;
         if (u.origin !== first) mine = false;
-        const release = await net.limiter.acquire(hostName(u).toLowerCase(), signal);
+        // A source's own server on this computer waits for room but not for the rate: the rate spares the web's.
+        const release = await net.limiter.acquire(hostName(u).toLowerCase(), signal, !hop.atOwn);
         const budget = headerBudget();
         let res: IncomingMessage | undefined;
         try {

@@ -65,12 +65,16 @@ class Bucket {
 
 interface Waiter {
   host: string;
+  metered: boolean;
   grant: (release: Release) => void;
 }
 
 export interface Limiter {
-  /** Wait for a turn to fetch from `host`: settles with how to give it back, or rejects as `signal` aborts. */
-  acquire(host: string, signal: AbortSignal): Promise<Release>;
+  /**
+   * Wait for a turn to fetch from `host`: settles with how to give it back, or rejects as `signal` aborts. A turn that
+   * is not `metered` (a source's own server on this computer) waits only for room, not for the rate.
+   */
+  acquire(host: string, signal: AbortSignal, metered?: boolean): Promise<Release>;
   /** Hops under way and waiting, for tests. */
   readonly active: number;
   readonly waiting: number;
@@ -106,17 +110,20 @@ export function createLimiter(limits: Limits = LIMITS, now: () => number = () =>
         i++;
         continue;
       }
-      if (!global.ready(t)) {
+      if (w.metered && !global.ready(t)) {
         soonest = Math.min(soonest, global.waitMs(t));
-        break;
+        i++;
+        continue;
       }
-      if (!h.bucket.ready(t)) {
+      if (w.metered && !h.bucket.ready(t)) {
         soonest = Math.min(soonest, h.bucket.waitMs(t));
         i++;
         continue;
       }
-      global.take();
-      h.bucket.take();
+      if (w.metered) {
+        global.take();
+        h.bucket.take();
+      }
       h.active++;
       active++;
       queue.splice(i, 1);
@@ -142,7 +149,7 @@ export function createLimiter(limits: Limits = LIMITS, now: () => number = () =>
     get waiting() {
       return queue.length;
     },
-    acquire(host, signal) {
+    acquire(host, signal, metered = true) {
       if (signal.aborted) return Promise.reject(signal.reason as Error);
       if (queue.length >= limits.queue) return Promise.reject(new QueueFullError());
       return new Promise<Release>((resolve, reject) => {
@@ -155,6 +162,7 @@ export function createLimiter(limits: Limits = LIMITS, now: () => number = () =>
         };
         const waiter: Waiter = {
           host,
+          metered,
           grant: (release) => {
             signal.removeEventListener('abort', onAbort);
             resolve(release);

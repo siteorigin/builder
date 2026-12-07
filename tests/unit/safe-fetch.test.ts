@@ -85,10 +85,21 @@ describe('where a fetch may go', () => {
     });
     expect(await filtered.fetch('https://acme.com/', ok)).toMatchObject({ ok: true });
     expect(filtered.dialled[0].address).toBe(PUBLIC);
-    // The probe's own IPv4 addresses alone: there is no translator, and IPv6 is dialled as it is.
-    const direct = testNetwork({ resolve: { 'ipv4only.arpa': ['192.0.0.170'], 'acme.com': ['2606:4700::1111'] }, port: s.port });
-    expect(await direct.fetch('https://acme.com/', ok)).toMatchObject({ ok: true });
-    expect(direct.dialled[0].address).toBe('2606:4700::1111');
+    // The probe's own IPv4 addresses alone show no prefix a translator may still route: IPv6 stays unchecked.
+    const direct = testNetwork({
+      resolve: { 'ipv4only.arpa': ['192.0.0.170'], 'acme.com': ['2606:4700::1111'], 'both.com': ['2606:4700::1111', PUBLIC] },
+      port: s.port
+    });
+    expect(failed(await direct.fetch('https://acme.com/', ok))).toBe('unverifiable');
+    expect(await direct.fetch('https://both.com/', ok)).toMatchObject({ ok: true });
+    expect(direct.dialled.map((d) => d.address)).toEqual([PUBLIC]);
+    // One prefix shown and one answer that shows none: IPv6 stays unchecked.
+    const partly = testNetwork({
+      resolve: { 'ipv4only.arpa': ['64:ff9b::c000:aa', '2606:4700::6810:1'], 'acme.com': ['2606:4700::1111', PUBLIC] },
+      port: s.port
+    });
+    expect(await partly.fetch('https://acme.com/', ok)).toMatchObject({ ok: true });
+    expect(partly.dialled.map((d) => d.address)).toEqual([PUBLIC]);
   });
 
   it('reads an address strictly as written', async () => {
@@ -522,6 +533,23 @@ describe('time and turns', () => {
     expect(s.requests.map((q) => q.url).sort()).toEqual(['/1', '/1', '/2', '/4']);
   });
 
+  it('space a host’s fetches by its rate, but not a source’s own server on this computer', async () => {
+    const s = await start((_q, res) => res.end('x'));
+    const net = testNetwork({
+      port: s.port,
+      limits: { hostRate: 10, hostBurst: 1 },
+      resolve: { 'acme.com': [PUBLIC], localhost: ['127.0.0.1'] }
+    });
+    let started = performance.now();
+    for (let i = 0; i < 4; i++) expect(await net.fetch(`https://acme.com/${i}`, ok)).toMatchObject({ ok: true });
+    // One at once, then one each tenth of a second.
+    expect(performance.now() - started).toBeGreaterThanOrEqual(250);
+    const own = `http://localhost:${s.port}`;
+    started = performance.now();
+    for (let i = 0; i < 6; i++) expect(await net.fetch(`${own}/${i}`, { ...ok, loopbackOrigin: own })).toMatchObject({ ok: true });
+    expect(performance.now() - started).toBeLessThan(250);
+  });
+
   it('turn a fetch away when too many are waiting', async () => {
     const s = await start(() => undefined);
     const net = testNetwork({ port: s.port, limits: { perHost: 1, queue: 1 } });
@@ -531,6 +559,14 @@ describe('time and turns', () => {
     expect(failed(await net.fetch('https://acme.com/3', ok))).toBe('busy');
     stop.abort();
     await Promise.all([first, second]);
+  });
+});
+
+describe('the harness', () => {
+  it('refuses a connection a test gave no server for, whatever its scheme, reaching nothing on this computer', async () => {
+    const net = testNetwork();
+    for (const url of ['https://acme.com/', 'http://acme.com/']) expect(failed(await net.fetch(url, ok)), url).toBe('network');
+    expect(net.dialled.map((d) => d.port)).toEqual([443, 80]);
   });
 });
 

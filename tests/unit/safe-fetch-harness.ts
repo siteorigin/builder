@@ -92,6 +92,10 @@ export function testNetwork(opts: TestNetworkOptions = {}): TestNetwork {
       if (opts.port === undefined)
         return httpRequest({
           ...options,
+          // No agent, so the connection is the one made here; plain http, so an https address is no different.
+          agent: undefined,
+          protocol: 'http:',
+          host: '127.0.0.1',
           lookup: undefined,
           createConnection: () => {
             const socket = new Socket();
