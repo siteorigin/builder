@@ -86,7 +86,7 @@ export function selectionVisibilityMenu(state: ProjectState, ref: ElementRef | n
   if (!resolveRef(state, ref).node) return [];
   const size = scopeForWidth(getState().viewport);
   const ownerDef = ref.owner.kind === 'component' ? state.components[ref.owner.id] : undefined;
-  const name = layerLabel(state, node, ownerDef).label || displayName(state, node);
+  const name = layerLabel(state, tree, node, ownerDef).label || displayName(state, node);
   const vis = rowVisibility(state, tree, node, size);
   const { show, hide } = visibilityCommands(state, ref.owner, node, name, size, !!vis.hiddenBy);
   const items = [...show, ...hide];

@@ -271,7 +271,7 @@ export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, pat
     const { id, depth, path: at } = row;
     const d = depth + 1;
     const anc = [...row.anc, row.key];
-    const name = id === defRoot ? (ownerDef?.name ?? displayName(state, n)) : layerLabel(state, n, ownerDef).label;
+    const name = id === defRoot ? (ownerDef?.name ?? displayName(state, n)) : layerLabel(state, tree, n, ownerDef).label;
     const childPath = intern([...at, name]);
     const vis = rowVisibility(state, tree, n, size);
     const hidden = vis.hiddenHere;
