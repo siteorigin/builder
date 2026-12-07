@@ -117,6 +117,19 @@ describe('opening a received project', () => {
     for (const m of [r.message, e.message]) expect(m).not.toMatch(/not a SiteOrigin Builder project|Choose a folder/);
   });
 
+  // #4146: chosen from Open Recent, a listed folder that has gone is found with Find folder…, never said to be gone or
+  // read as a ZIP file that now sits where it was.
+  it('answers Open Recent’s folder that holds no project any more as missing, before anything is read or asked', async () => {
+    const gone = join(tmp('so-recent-gone-'), 'mill-road');
+    expect(await new Controller(() => null).open(gone, { recent: true })).toEqual({ ok: false, missing: true });
+    const emptied = tmp('so-recent-emptied-');
+    expect(await new Controller(() => null).open(emptied, { recent: true })).toEqual({ ok: false, missing: true });
+    const zip = join(emptied, 'Studio.zip');
+    // A ZIP file's signature, where the folder was: never unpacked for the entry.
+    writeFileSync(zip, Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 0]));
+    expect(await new Controller(() => null).open(zip, { recent: true })).toEqual({ ok: false, missing: true });
+  });
+
   it('still says a folder the author chose is not a project', async () => {
     const dir = tmp('so-chosen-');
     vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: false, filePaths: [dir] });
