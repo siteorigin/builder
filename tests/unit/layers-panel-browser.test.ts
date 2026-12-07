@@ -169,6 +169,36 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     expect(await chat()).toEqual(['edit', true]);
   });
 
+  it('opens a right-clicked row’s menu where its keyboard menu opens, with Delete in view (#4157)', async () => {
+    // A sidebar's width, as in the app, so there is room beside it for the menu.
+    await page.addStyleTag({ content: '.side-panel-view { width: 300px; }' });
+    const row = sections().nth(1);
+    const menu = page.locator('[role="menu"]');
+    const rect = () =>
+      page.evaluate<{ left: number; top: number; deleteInView: boolean }>(`(() => {
+        const m = document.querySelector('[role="menu"]').getBoundingClientRect();
+        const del = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find((r) => r.textContent.trim().startsWith('Delete'));
+        const d = del?.getBoundingClientRect();
+        return { left: m.left, top: m.top, deleteInView: !!d && d.top >= 0 && d.bottom <= innerHeight };
+      })()`);
+    // The row's own keyboard menu opens beside the sidebar, level with the row.
+    await row.locator('.layer-name').click();
+    await row.focus();
+    await page.keyboard.press('Shift+F10');
+    await menu.waitFor();
+    const keyboard = await rect();
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+    // A right-click opens the same menu in the same place, not at the pointer.
+    await row.locator('.layer-name').click({ button: 'right' });
+    await menu.waitFor();
+    const pointer = await rect();
+    expect(pointer.deleteInView).toBe(true);
+    expect(pointer.top).toBeCloseTo(keyboard.top, 0);
+    expect(pointer.left).toBeCloseTo(keyboard.left, 0);
+    await page.keyboard.press('Escape');
+  });
+
   it('offers no move or delete for layers selected together with a locked one (#2615)', async () => {
     const a = await sections().nth(0).getAttribute('data-node');
     const b = await sections().nth(1).getAttribute('data-node');

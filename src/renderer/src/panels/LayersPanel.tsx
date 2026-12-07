@@ -2431,7 +2431,8 @@ function LayerRowBody({
         onMouseLeave={hover.leave}
         onContextMenu={(e) => {
           e.preventDefault();
-          onMenu({ x: e.clientX, y: e.clientY, returnTo: e.currentTarget }, ref, true, startRename);
+          // Opens beside the sidebar like the row's ⋯, not at the pointer: a long menu keeps Delete in view.
+          onMenu(e.currentTarget, ref, true, startRename);
         }}
         onKeyDown={(e) => {
           // Keys reach the row from the row itself or from its chevron and options buttons (focus can land
@@ -2804,7 +2805,8 @@ function PartRowBody({
       }}
       onContextMenu={(e) => {
         e.preventDefault();
-        onMenu({ x: e.clientX, y: e.clientY, returnTo: e.currentTarget }, pref, false);
+        // Beside the sidebar like the row's ⋯, so a long menu keeps Delete in view.
+        onMenu(e.currentTarget, pref, false);
       }}
       onMouseEnter={() => hover.enter(pref)}
       onMouseLeave={hover.leave}
