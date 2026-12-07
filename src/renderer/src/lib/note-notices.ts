@@ -1,6 +1,6 @@
-import type { LiveNote } from '@shared/live/notes';
+import type { LiveNote, NotesChangedEvent } from '@shared/live/notes';
 import { dismissToast, getState, setState, toastWithId } from '../store';
-import { hasRoom, liveFor, namesOf } from './live-session';
+import { distinctNames, hasRoom, liveFor, namesOf } from './live-session';
 
 /**
  * The host's notice that a live session's guest left a note (#4038), for a host working with Notes & tasks closed. Only
@@ -19,14 +19,19 @@ function preview(text: string): string {
   return `${cut.trimEnd()}…`;
 }
 
-function wording(notes: readonly LiveNote[]): string {
-  if (notes.length === 1) return `${notes[0].authorName} left a note: “${preview(notes[0].text)}”`;
-  return `${notes.length} new notes from ${namesOf([...new Set(notes.map((n) => n.authorName))])}`;
+/** A note the notice is about, and its author as the notice names them. */
+type Said = { note: LiveNote; guestId: string; name: string };
+
+function wording(said: readonly Said[]): string {
+  if (said.length === 1) return `${said[0].name} left a note: “${preview(said[0].note.text)}”`;
+  // One name for each guest, not for each spelling: two going by one name are two.
+  const names = new Map(said.map((x) => [x.guestId, x.name]));
+  return `${said.length} new notes from ${namesOf([...names.values()])}`;
 }
 
 export function noteNotices() {
-  /** The notice last shown, the notes it is about and the session they were left in. */
-  let shown: { toast: number; ids: string[]; runId: string } | null = null;
+  /** The notice last shown, what it is about and the session that was said in. */
+  let shown: { toast: number; said: Said[]; runId: string } | null = null;
   const dismiss = () => {
     if (!shown) return;
     const { toast } = shown;
@@ -38,19 +43,27 @@ export function noteNotices() {
   };
   return {
     dismiss,
-    /** A guest left the note `added`, one of `notes`: say so, while there is a session and Notes & tasks is closed. */
-    arrived(notes: readonly LiveNote[], added: string) {
-      const note = notes.find((n) => n.id === added);
+    /** A guest left a note, one of `notes`: say so, while there is a session and Notes & tasks is closed. */
+    arrived(notes: readonly LiveNote[], { noteId, guestId }: NonNullable<NotesChangedEvent['added']>) {
+      const note = notes.find((n) => n.id === noteId);
       const s = getState();
       if (!note || note.resolved || note.authorRole === 'host') return;
       const live = liveFor(s.live, s.snapshot?.workspaceKey);
       if (s.notesOpen || !hasRoom(live)) return;
-      const still = shown?.runId === live.runId && s.toasts.some((t) => t.id === shown!.toast) ? shown.ids : [];
-      const about = [note, ...notes.filter((n) => still.includes(n.id) && !n.resolved)];
+      const before = shown?.runId === live.runId && s.toasts.some((t) => t.id === shown!.toast) ? shown.said : [];
+      const still = before.flatMap((x) => {
+        const now = notes.find((n) => n.id === x.note.id);
+        return now && !now.resolved ? [{ ...x, note: now }] : [];
+      });
+      // Named as Share names them ("Ann (2)"). A name the notice already gives someone else stays theirs, should they
+      // have left since.
+      const gone = still.filter((x) => !live.participants.some((p) => p.guestId === x.guestId)).map((x) => x.name);
+      const name = still.find((x) => x.guestId === guestId)?.name ?? distinctNames(live.participants, gone).get(guestId) ?? note.authorName;
+      const about = [{ note, guestId, name }, ...still];
       dismiss();
       const id = toastWithId(wording(about), 'info');
       setState({ toasts: getState().toasts.map((t) => (t.id === id ? { ...t, guestNotes: true as const } : t)) });
-      shown = { toast: id, ids: about.map((n) => n.id), runId: live.runId };
+      shown = { toast: id, said: about, runId: live.runId };
     }
   };
 }

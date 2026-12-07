@@ -109,14 +109,15 @@ export class PinnedNotes {
     s: ProjectSession,
     store: NotesStore,
     draft: NoteDraft,
-    author: { name: string; role: NoteAuthorRole },
+    author: { name: string; role: NoteAuthorRole; guestId?: string },
     authorize?: () => string | null
   ): Promise<NotesChange> {
     const place = notePlace(s.state, draft);
     if (typeof place === 'string') return Promise.resolve({ ok: false, message: place });
     const note = makeNote(draft, place, author);
     if (typeof note === 'string') return Promise.resolve({ ok: false, message: note });
-    return store.add(note, authorize).then((r) => (r.ok && author.role !== 'host' ? { ...r, added: note.id } : r));
+    const { guestId } = author;
+    return store.add(note, authorize).then((r) => (r.ok && guestId ? { ...r, added: { noteId: note.id, guestId } } : r));
   }
 
   /** Make a change to the notes of the opening `key`; once it is kept, the editor and the session's guests are told. */
@@ -209,7 +210,7 @@ export class PinnedNotes {
   }
 
   /** The notes changed: the editor is sent them, and the live session's guests are told. */
-  private notesChanged(notes: readonly LiveNote[], added?: string): void {
+  private notesChanged(notes: readonly LiveNote[], added?: NotesChangedEvent['added']): void {
     this.context.send('notes:changed', {
       notes: [...notes],
       guestNotes: this.context.live.guestNotes,

@@ -97,8 +97,11 @@ export interface LiveNotes {
 
 /** The notes as the editor is sent them when they change (`notes:changed`). */
 export interface NotesChangedEvent extends LiveNotes {
-  /** The note a guest just left, when that is the change (#4038): the host is told of it. */
-  added?: string;
+  /**
+   * The note a guest just left, when that is the change (#4038): the host is told of it. Which guest is said here only,
+   * to tell apart two going by one name; a saved note keeps the name alone.
+   */
+  added?: { noteId: string; guestId: string };
 }
 
 export const NOTES_SCHEMA = z.object({ notes: z.array(NOTE_SCHEMA).max(MAX_NOTES), guestNotes: z.boolean() }).strict();

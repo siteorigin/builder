@@ -48,10 +48,13 @@ const note = (id: string, extra: Partial<LiveNote> = {}): LiveNote => ({
 });
 
 const flush = () => vi.advanceTimersByTimeAsync(0);
-const changed = (notes: LiveNote[], added?: string) =>
+const changed = (notes: LiveNote[], added?: { noteId: string; guestId: string }) =>
   handlers.get('notes:changed')?.forEach((h) => h({ notes, guestNotes: true, ...(added ? { added } : {}) }));
-/** A guest leaves `note`: the newest of the notes, as the main process says it. */
-const left = (note: LiveNote, ...before: LiveNote[]) => changed([note, ...before], note.id);
+/** The guest `guestId` leaves `note`: the newest of the notes, as the main process says it. */
+const leftBy = (guestId: string, note: LiveNote, ...before: LiveNote[]) => changed([note, ...before], { noteId: note.id, guestId });
+/** The same, one guest to a name. */
+const left = (note: LiveNote, ...before: LiveNote[]) => leftBy(note.authorName, note, ...before);
+const guest = (guestId: string, displayName: string) => ({ guestId, displayName, status: 'admitted' });
 const said = () => store.getState().toasts.map((t) => t.text);
 const hosting = (workspaceKey: string) => ({ phase: 'active', workspaceKey, runId: 'run-1', participants: [] });
 const open = async (workspaceKey: string) => {
@@ -117,6 +120,28 @@ describe('a note a guest leaves while Notes & tasks is closed', () => {
     left(c, b, old);
     left(note('d', { authorName: 'Lou' }), c, b, old);
     expect(said()).toEqual(['3 new notes from Lou, Kit and 1 more']);
+  });
+
+  it('tells apart two guests going by one name, as Share does', () => {
+    store.setState({ live: { ...hosting('w1'), participants: [guest('g1', 'Ann'), guest('g2', 'Ann')] } });
+    const a = note('a');
+    const b = note('b');
+    leftBy('g2', a, old);
+    expect(said()).toEqual(['Ann (2) left a note: “Note a”']);
+    leftBy('g1', b, a, old);
+    expect(said()).toEqual(['2 new notes from Ann and Ann (2)']);
+    // Another from one of them counts the note, not another person.
+    leftBy('g1', note('c'), b, a, old);
+    expect(said()).toEqual(['3 new notes from Ann and Ann (2)']);
+  });
+
+  it('keeps them apart when the first has left before the second writes', () => {
+    store.setState({ live: { ...hosting('w1'), participants: [guest('g1', 'Ann'), guest('g2', 'Ann')] } });
+    const a = note('a');
+    leftBy('g1', a, old);
+    store.setState({ live: { ...hosting('w1'), participants: [guest('g2', 'Ann')] } });
+    leftBy('g2', note('b'), a, old);
+    expect(said()).toEqual(['2 new notes from Ann (2) and Ann']);
   });
 
   it('is not counted with one left in an earlier session', () => {
@@ -187,8 +212,8 @@ describe('what brings no notice', () => {
     changed([]);
     changed([note('mine', { authorName: 'Host', authorRole: 'host' }), old]);
     // Nor were either marked as added.
-    changed([note('mine', { authorName: 'Host', authorRole: 'host' }), old], 'mine');
-    changed([{ ...old, resolved: true }], 'old');
+    changed([note('mine', { authorName: 'Host', authorRole: 'host' }), old], { noteId: 'mine', guestId: 'g1' });
+    changed([{ ...old, resolved: true }], { noteId: 'old', guestId: 'g1' });
     expect(said()).toEqual([]);
   });
 

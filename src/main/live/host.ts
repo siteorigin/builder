@@ -200,7 +200,12 @@ export type GuestNotesAnswer = { ok: true; notes: GuestNotes } | { ok: false; er
 
 export interface LiveHostNotes {
   list(opening: string): Promise<GuestNotesAnswer>;
-  add(opening: string, author: { name: string; role: GuestRole }, draft: NoteDraft, check: () => RpcError | null): Promise<LiveNotesAnswer>;
+  add(
+    opening: string,
+    author: { name: string; role: GuestRole; guestId: string },
+    draft: NoteDraft,
+    check: () => RpcError | null
+  ): Promise<LiveNotesAnswer>;
   resolve(opening: string, id: string, resolved: boolean, check: () => RpcError | null): Promise<LiveNotesAnswer>;
   delete(opening: string, id: string, check: () => RpcError | null): Promise<LiveNotesAnswer>;
 }
@@ -1647,7 +1652,7 @@ export class LiveHostManager {
       call.method === 'notes.list'
         ? notes.list(opening)
         : call.method === 'notes.add'
-          ? notes.add(opening, { name: grant.displayName, role: grant.role }, call.args[0], check)
+          ? notes.add(opening, { name: grant.displayName, role: grant.role, guestId }, call.args[0], check)
           : call.method === 'notes.resolve'
             ? notes.resolve(opening, call.args[0], call.args[1], check)
             : notes.delete(opening, (call as Extract<LiveCall, { method: 'notes.delete' }>).args[0], check);

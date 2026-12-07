@@ -2471,7 +2471,7 @@ describe('guests’ notes (#770)', () => {
     const { socket } = await letIn(h, 'viewer');
     call(socket, 'q1', 'notes.add', [NOTE]);
     const add = await until(() => h.changes[0], 'the note');
-    expect(add.args).toEqual([{ name: 'Ann', role: 'viewer' }, NOTE]);
+    expect(add.args).toEqual([{ name: 'Ann', role: 'viewer', guestId: 'g1' }, NOTE]);
     add.release();
     expect(await answerTo(socket, 'q1')).toEqual({
       type: 'rpc:response',
