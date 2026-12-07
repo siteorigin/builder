@@ -343,7 +343,7 @@ export function ImageEditor({
     decorate: () => onChange({ ...latest.current, decorative: true }, OWN_STEP),
     request: () => place?.request(item) ?? null,
     field: `${field}\u0000${v.assetId ?? ''}\u0000${asset?.hash ?? ''}`,
-    name: title ? `${title} description` : 'Image description',
+    name: title ? `${title} alt text` : 'Alt text',
     hidden: !place || !details || !asset || !!why || !!v.decorative || locked || !!copyOnly
   });
   dropAi.current = altAi.drop;

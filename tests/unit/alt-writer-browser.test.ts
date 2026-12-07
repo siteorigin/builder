@@ -178,8 +178,8 @@ describe.skipIf(!browserInstalled)('Write with AI on an image placement’s desc
   const requests = () => page.evaluate<DescribeImageRequest[]>('window.described.requests');
   const answer = (r: DescribeImageResult) =>
     page.evaluate((r) => (globalThis as unknown as { described: { answer(r: unknown): void } }).described.answer(r), r);
-  const description = () => page.getByRole('textbox', { name: 'Image description' });
-  const write = () => page.getByRole('button', { name: 'Write with AI: Image description' });
+  const description = () => page.getByRole('textbox', { name: 'Alt text' });
+  const write = () => page.getByRole('button', { name: 'Write with AI: Alt text' });
   const by = { provider: 'openai', model: 'gpt-6-luna' } as const;
   const said = () => page.locator('[role="status"]').allTextContents();
 
