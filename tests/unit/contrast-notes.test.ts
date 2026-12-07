@@ -24,10 +24,12 @@ type FlagProps = {
 };
 let buildContrastModel: (tokens: TokenDef[], pairs: readonly ContrastPair[]) => Model;
 let ContrastFlags: FunctionComponent<FlagProps>;
+let summaryLead: (failing: Array<{ pair: ContrastPair }>) => string;
 let BrandContrast: FunctionComponent<{ model: Model; onUse: () => void; onJump?: () => void }>;
 
 beforeAll(async () => {
-  ({ buildContrastModel, ContrastFlags, BrandContrast } = (await import(/* @vite-ignore */ NOTES_PATH)) as {
+  ({ buildContrastModel, ContrastFlags, BrandContrast, summaryLead } = (await import(/* @vite-ignore */ NOTES_PATH)) as {
+    summaryLead: typeof summaryLead;
     buildContrastModel: typeof buildContrastModel;
     ContrastFlags: typeof ContrastFlags;
     BrandContrast: typeof BrandContrast;
@@ -123,5 +125,16 @@ describe('the notes under a colour’s row', () => {
       "Muted text on cards and panels and 1 more can't be checked until Cards and panels has a plain color."
     );
     expect(flags(model({}), 'color.muted')).toBe('');
+  });
+});
+
+describe('the summary lead', () => {
+  const pair = (use: string, min: number) => ({ pair: { use, min } as ContrastPair });
+  it('says see for outlines only, read for text only, and both for a mix', () => {
+    expect(summaryLead([pair('keyboard focus outline', 3), pair('focus ring', 3)])).toBe('Hard to see');
+    expect(summaryLead([pair('text on cards', 4.5)])).toBe('Hard to read');
+    expect(summaryLead([pair('keyboard focus outline', 3), pair('text on cards', 4.5), pair('text on page', 4.5)])).toBe(
+      'Hard to read or see'
+    );
   });
 });
