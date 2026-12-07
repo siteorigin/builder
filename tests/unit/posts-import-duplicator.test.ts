@@ -943,3 +943,47 @@ describe('a Duplicator backup of a WordPress network, one of its sites chosen (#
     );
   });
 });
+
+describe('a Duplicator backup holding a file whose name can’t be used on every computer (#4105)', () => {
+  // wp-cli's tar extraction cuts WordPress's names at 100 characters, so a site installed with `wp core download` keeps
+  // this file under a name ending in a dot, and every backup of it carries it. The import never reads it.
+  const CORE = 'wp-includes/php-ai-client/src/Providers/Http/Contracts/WithRequestAuthenticationInterface.';
+  const ODD = {
+    ...PICTURES,
+    [CORE]: Buffer.from('<?php\n'),
+    'wp-admin/includes/aux.php': Buffer.from('<?php\n'),
+    'wp-content/plugins/x/a:b.php': Buffer.from('<?php\n')
+  };
+
+  const daf = () => {
+    const file = join(scratch, `${++n}-riverside_archive.daf`);
+    writeFileSync(file, duplicatorDaf({ layout: 'foldered', perTable: true, pictures: ODD }));
+    return file;
+  };
+  it.each([
+    ['a ZIP file', () => backup({ layout: 'foldered', pictures: ODD }), undefined],
+    ['a ZIP file protected by a password', () => backup({ layout: 'hashed', password: PASSWORD, pictures: ODD }), PASSWORD],
+    ['a .daf file', async () => daf(), undefined]
+  ] as Array<[string, () => Promise<string>, string | undefined]>)(
+    'is taken and read from %s, the file passed over',
+    async (_, make, password) => {
+      const file = await make();
+      const { source } = await read(file, password ? { password } : {});
+      expect(source.posts.map((p) => p.title).sort()).toEqual(['Gone', 'Summer loaf']);
+      expect(
+        source.media
+          .filter((m) => m.path)
+          .map((m) => m.path)
+          .sort()
+      ).toEqual(['wp-content/uploads/2026/03/loaf.jpg', 'wp-content/uploads/2026/03/snow.jpg']);
+      // Its pictures are read again as the review found them.
+      const loaf = source.media.find((m) => m.path === 'wp-content/uploads/2026/03/loaf.jpg')!;
+      const reader = await openPictures(source.pictures, password);
+      try {
+        expect(await reader.read(loaf.path!, loaf.stamp, 1024 * 1024)).toEqual({ bytes: LOAF, name: 'loaf.jpg' });
+      } finally {
+        await reader.close();
+      }
+    }
+  );
+});

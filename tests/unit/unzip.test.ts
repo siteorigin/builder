@@ -29,6 +29,7 @@ import {
   readZipEntries,
   safeEntryPath,
   unpackProject,
+  UnusableName,
   ZipError
 } from '../../src/main/unzip';
 
@@ -410,6 +411,26 @@ describe('an archive that could do harm', () => {
     expect(safeEntryPath('a\\b.txt', true)).toBe('a/b.txt');
     expect(safeEntryPath('cafe\u0301.svg')).toBe('cafe\u0301.svg');
     expect(() => safeEntryPath('./')).toThrow(ZipError);
+  });
+
+  it('tells a name that would leave its folder from one only this computer can’t use, the first whatever else is wrong (#4105)', () => {
+    const thrown = (raw: string, windows = false) => {
+      try {
+        safeEntryPath(raw, false, windows);
+      } catch (e) {
+        return e;
+      }
+      return null;
+    };
+    for (const raw of ['a.', 'wp-admin/aux.php', 'a:b', 'tab\tname', 'x'.repeat(4200), './'])
+      expect(thrown(raw), raw).toBeInstanceOf(UnusableName);
+    expect(thrown('a\\b', true)).toBeInstanceOf(UnusableName);
+    for (const raw of ['../a.', '../aux.php', '/etc/x.', 'C:/a:b', 'a/../../b\u0001', `../${'x'.repeat(5000)}`]) {
+      const e = thrown(raw);
+      expect(e, raw).toBeInstanceOf(ZipError);
+      expect(e, raw).not.toBeInstanceOf(UnusableName);
+      expect((e as Error).message, raw).toMatch(/outside its folder/);
+    }
   });
 
   it('refuses two names one folder cannot tell apart', async () => {

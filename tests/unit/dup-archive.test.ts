@@ -354,6 +354,77 @@ describe('reading a DupArchive', () => {
     ).rejects.toThrow(/^That backup is damaged or incomplete/);
   });
 
+  it('passes over a file or folder whose name can’t be used safely on this computer, walking its globs to the next (#4105)', async () => {
+    const dotted = 'wp-includes/php-ai-client/src/Providers/Http/Contracts/WithRequestAuthenticationInterface.';
+    const files = [
+      { name: 'index.php', data: Buffer.from('silence') },
+      { name: dotted, data: BIG },
+      { name: 'odd. /inside.bin', data: BIG },
+      { name: 'wp-admin/includes/aux.php', data: Buffer.from('x') },
+      { name: 'wp-content/after.txt', data: Buffer.from('after') }
+    ];
+    for (const o of [{ compress: false }, {}, { version: '4.0.0' }] as DafOptions[]) {
+      const what = JSON.stringify(o);
+      const bytes = dupArchive(files, { ...o, globSize: 64 * 1024 });
+      const archive = await open(bytes);
+      let after;
+      try {
+        expect(
+          archive.members.map((m) => m.path).filter((p) => p !== '__dup__archive__index.json'),
+          what
+        ).toEqual([
+          'wp-admin',
+          'wp-admin/includes',
+          'wp-content',
+          'wp-includes',
+          'wp-includes/php-ai-client',
+          'wp-includes/php-ai-client/src',
+          'wp-includes/php-ai-client/src/Providers',
+          'wp-includes/php-ai-client/src/Providers/Http',
+          'wp-includes/php-ai-client/src/Providers/Http/Contracts',
+          'index.php',
+          'wp-content/after.txt'
+        ]);
+        expect(archive.get(dotted), what).toBeUndefined();
+        expect((await text(archive, 'index.php')).toString(), what).toBe('silence');
+        expect((await text(archive, 'wp-content/after.txt')).toString(), what).toBe('after');
+        after = archive.get('wp-content/after.txt')!;
+      } finally {
+        await archive.close();
+      }
+      // Where a review found a file, one passed over is never found, and the one after it is.
+      const located = await readDupArchive(source(bytes), { locate: true });
+      try {
+        const at = bytes.lastIndexOf(Buffer.from('<F>'), bytes.indexOf(Buffer.from(`<RP>${dotted}</RP>`)));
+        expect(at, what).toBeGreaterThan(0);
+        expect(await located.locate!(dotted, at), what).toBeUndefined();
+        const found = await located.locate!(after.path, after.offset);
+        expect(found, what).toMatchObject({ path: after.path, size: 5 });
+        expect(await located.readBuffer(found!, { maxBytes: 100 }), what).toEqual(Buffer.from('after'));
+      } finally {
+        await located.close();
+      }
+    }
+    // A glob of one passed over that is not one Duplicator writes is damage all the same.
+    const damagedSkip = dupArchive(files, {
+      compress: false,
+      globSize: 64 * 1024,
+      damage: (p, globs) => void (p === dotted && (globs[0].stored = globs[0].stored.subarray(0, 5)))
+    });
+    const failed = await open(damagedSkip).then(
+      () => null,
+      (e: Error) => e
+    );
+    expect(failed).toBeInstanceOf(ZipError);
+    expect(failed!.message).toMatch(/^That backup is damaged or incomplete/);
+    // One that would leave its folder still refuses the backup, whatever else is wrong with its name.
+    const outside = await open(dupArchive([{ name: '../aux.php.', data: Buffer.from('x') }])).then(
+      () => null,
+      (e: Error) => e
+    );
+    expect(outside?.message).toMatch(/^That backup contains a file that would be saved outside its folder/);
+  });
+
   it('refuses one that is cut short, has a header that is not one, or a name that can’t be used', async () => {
     const whole = dupArchive(FILES, { globSize: 64 * 1024 });
     const latin = whole.toString('latin1');
