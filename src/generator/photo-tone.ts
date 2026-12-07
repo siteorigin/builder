@@ -55,21 +55,37 @@ export function darkensPicture(scrim: string): boolean {
   if (!read || !stops?.length || stops.some((s) => s.color === null)) return false;
   const colors = stops as Array<{ color: Rgba; at: string[] }>;
   if (!colors.every(({ color: c }) => c.a === 0 || relativeLuminance(c) <= DARKEST)) return false;
-  const middle = read.kind === 'linear' && (read.lead === null || UPRIGHT.test(read.lead)) ? middleCover(colors) : null;
-  const cover = middle ?? Math.min(...colors.map((s) => s.color.a));
+  const marks = read.kind === 'color' ? null : placed(colors);
+  // Top to bottom, across the middle. Any other way, the faintest the section shows: along the line from its start to
+  // its end (a radial one's last colour carries on past it), or, with a stop placed in pixels, any stop's.
+  const cover = !marks
+    ? Math.min(...colors.map((s) => s.color.a))
+    : read.kind === 'linear' && upright(read.lead)
+      ? alphaAt(marks, 0.5)
+      : Math.min(
+          alphaAt(marks, 0),
+          alphaAt(marks, 1),
+          ...(read.kind === 'radial' ? [marks[marks.length - 1].a] : []),
+          ...marks.filter((m) => m.at >= 0 && m.at <= 1).map((m) => m.a)
+        );
   // The tolerance is for the sums: Darken toward the bottom is 40% in the middle, which adds up to a hair under it.
   return cover >= MIN_COVER - 1e-9;
 }
 
-/** A linear gradient's direction when it runs top to bottom, or bottom to top. */
-const UPRIGHT = /^(to (bottom|top)|0|(0|180|360)deg|(0|0\.5|1)turn)$/i;
+/** Whether a linear gradient runs top to bottom, or bottom to top: no direction, or one of those, or an angle that is. */
+function upright(lead: string | null): boolean {
+  if (lead === null || /^to (bottom|top)$/i.test(lead)) return true;
+  const m = /^(-?(?:\d+(?:\.\d+)?|\.\d+))(deg|grad|rad|turn)$/i.exec(lead);
+  const turns = m ? parseFloat(m[1]) / { deg: 360, grad: 400, rad: 2 * Math.PI, turn: 1 }[m[2].toLowerCase() as 'deg'] : NaN;
+  return Math.abs(turns * 2 - Math.round(turns * 2)) < 1e-4;
+}
 
 /**
- * How opaque a linear gradient is halfway along its line, as CSS places its stops: the first at the start and the last
- * at the end unless placed, none before one earlier, and those left out spread evenly between their neighbours. Null
- * when a stop is placed in pixels, whose place in the section depends on its size.
+ * A gradient's stops placed along its line (0 its start, 1 its end), as CSS places them: the first at the start and the
+ * last at the end unless placed, none before one earlier, and those left out spread evenly between their neighbours.
+ * Null when a stop is placed in pixels, whose place in the section depends on its size.
  */
-function middleCover(stops: Array<{ color: Rgba; at: string[] }>): number | null {
+function placed(stops: Array<{ color: Rgba; at: string[] }>): Array<{ a: number; at: number }> | null {
   const marks: Array<{ a: number; at: number | undefined }> = [];
   for (const { color, at } of stops) {
     if (at.some((x) => x !== '0' && !x.endsWith('%'))) return null;
@@ -87,10 +103,15 @@ function middleCover(stops: Array<{ color: Rgba; at: string[] }>): number | null
     const from = marks[i - 1].at!;
     for (let k = i; k < j; k++) marks[k].at = from + ((marks[j].at! - from) * (k - i + 1)) / (j - i + 1);
   }
-  if (0.5 <= marks[0].at!) return marks[0].a;
+  return marks as Array<{ a: number; at: number }>;
+}
+
+/** How opaque placed stops paint at a place along the line. */
+function alphaAt(marks: Array<{ a: number; at: number }>, t: number): number {
+  if (t <= marks[0].at) return marks[0].a;
   for (let i = 1; i < marks.length; i++) {
     const [a, b] = [marks[i - 1], marks[i]];
-    if (0.5 <= b.at!) return b.at! === a.at! ? b.a : a.a + ((b.a - a.a) * (0.5 - a.at!)) / (b.at! - a.at!);
+    if (t <= b.at) return b.at === a.at ? b.a : a.a + ((b.a - a.a) * (t - a.at)) / (b.at - a.at);
   }
   return marks[marks.length - 1].a;
 }

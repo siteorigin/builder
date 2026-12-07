@@ -60,7 +60,8 @@ describe('an overlay that darkens the picture (#4089)', () => {
     expect(darkensPicture('color-mix(in srgb, black 65%, transparent)')).toBe(true);
     // Top to bottom, read across the middle, as CSS places the stops.
     expect(darkensPicture('linear-gradient(transparent, rgb(0 0 0 / 80%) 50%)')).toBe(true);
-    expect(darkensPicture('linear-gradient(180deg, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.7))')).toBe(true);
+    for (const angle of ['180deg', '.5turn', '200grad', '-3.14159rad'])
+      expect(darkensPicture(`linear-gradient(${angle}, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.7))`)).toBe(true);
     expect(darkensPicture('linear-gradient(to top, transparent 0 20%, rgb(0 0 0 / 60%) 40% 60%, transparent 80%)')).toBe(true);
     expect(darkensPicture('linear-gradient(rgb(0 0 0 / 80%) 60%, transparent 40%)')).toBe(true);
     // Any other way, or placed in pixels, at its faintest.
@@ -68,6 +69,9 @@ describe('an overlay that darkens the picture (#4089)', () => {
     expect(darkensPicture('radial-gradient(circle, rgb(0 0 0 / 50%), rgb(0 0 0 / 80%))')).toBe(true);
     expect(darkensPicture('radial-gradient(circle at top left, rgb(0 0 0 / 80%), rgb(0 0 0 / 60%))')).toBe(true);
     expect(darkensPicture('linear-gradient(rgb(0 0 0 / 80%) 0, rgb(0 0 0 / 60%) 400px)')).toBe(true);
+    // A stop past the section's edge paints nothing there.
+    expect(darkensPicture('linear-gradient(to right, transparent -20%, black 0%, black)')).toBe(true);
+    expect(darkensPicture('linear-gradient(45deg, black, black 100%, transparent 120%)')).toBe(true);
   });
 
   it('is not a light one, a faint one, one that leaves the words light anywhere, or one that follows a site colour', () => {
@@ -82,6 +86,8 @@ describe('an overlay that darkens the picture (#4089)', () => {
     expect(darkensPicture('radial-gradient(circle, transparent, rgb(0 0 0 / 80%))')).toBe(false);
     expect(darkensPicture('radial-gradient(circle at center, rgb(0 0 0 / 50%), transparent)')).toBe(false);
     expect(darkensPicture('radial-gradient(black 0%, transparent 0%)')).toBe(false);
+    expect(darkensPicture('linear-gradient(90deg, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.7))')).toBe(false);
+    expect(darkensPicture('radial-gradient(closest-side, black, black 100%, transparent 120%)')).toBe(false);
     expect(darkensPicture('linear-gradient(rgb(0 0 0 / 80%) 0, transparent 400px)')).toBe(false);
     expect(darkensPicture('var(--so-color-inverse)')).toBe(false);
     expect(darkensPicture('rgba(255, 255, 255, 0.6)')).toBe(false);
