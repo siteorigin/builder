@@ -82,7 +82,7 @@ import {
 } from '../lib/actions';
 import { beginAssetDrag } from '../lib/asset-drag';
 import { SHOW_ASSET_EVENT, takeShowAsset } from '../lib/place';
-import { formatBytes, plural } from '../lib/storage';
+import { formatBytes, plural, unusedImagesNote } from '../lib/storage';
 import { sameNameLabels } from '../lib/same-name';
 import { FreeSpaceDialog, StorageSummary, useProjectStorage } from './AssetStorage';
 import { assetArrived, reviewImport } from '../lib/import-review';
@@ -2074,14 +2074,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       )}
       {!replacing && mode === 'unused' && removable.length > 0 && (
         <div className="asset-cleanup">
-          <p>
-            {needle
-              ? `${plural(removable.length, 'unused image matches', 'unused images match')} your search${series.key ? ` in ${series.label}` : ''}.`
-              : series.key
-                ? `${plural(removable.length, 'image', 'images')} in ${series.label} ${removable.length === 1 ? 'isn’t' : 'aren’t'} used anywhere.`
-                : `${plural(removable.length, 'image isn’t', 'images aren’t')} used anywhere.`}{' '}
-            You can undo this.
-          </p>
+          <p>{unusedImagesNote(removable.length, { search: !!needle, series: series.key ? series.label : undefined })}</p>
           <button className="btn btn-sm btn-danger" onClick={() => void removeMany(removable)}>
             <Trash2 />{' '}
             {removable.length === 1
