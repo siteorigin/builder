@@ -42,6 +42,7 @@ body{margin:0} section{height:100px} p{margin:0;height:20px}
 <span class="so-choice-off" ${at('annual')}>$90 a year</span>
 <div hidden ${at('hidden-attr')}><p ${at('in-hidden-attr')}>Hidden attr</p></div>
 <div style="display:none"><p ${at('in-display-none')}>Hidden at this size</p></div>
+<details data-so-ctx="page:home|faq" data-so-node="item" data-so-items="q1"><summary data-so-ctx="page:home|faq" data-so-node="summary" data-so-items="q1">Q1</summary><p data-so-ctx="page:home|faq" data-so-node="answer" data-so-items="q1">A1</p></details>
 <section ${at('bottom')}>Bottom</section>
 </main>
 <script type="module" src="/bridge.js"></script></body></html>`;
@@ -299,5 +300,35 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
     expect(await frame.evaluate(`${q('more')}.open`)).toBe(false);
     await jump('in-details');
     await expect.poll(() => frame.evaluate(`${q('more')}.open`)).toBe(true);
+  });
+  it("shares a disclosure with the inspector's reveal of its item: it closes once neither wants it, in either order", async () => {
+    const answer = { ctx: 'page:home|faq', node: 'answer', items: 'q1' };
+    const item = (on: boolean) =>
+      post('reveal', {
+        target: on
+          ? { ctx: 'page:home|faq', list: 'items', items: 'q1', nodes: ['item'], within: { item: 0, summary: 0, answer: 0 } }
+          : null
+      });
+    const open = () => frame.evaluate(`document.querySelector('[data-so-node="item"]').open`);
+    // The inspector's first, then the selection's: the inspector lets go, the selection still holds it open.
+    await item(true);
+    await expect.poll(open).toBe(true);
+    await post('track', { selected: answer, hovered: null, slots: [] });
+    await post('scrollTo', { desc: answer, show: true });
+    await item(false);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(await open()).toBe(true);
+    await select('top');
+    await expect.poll(open).toBe(false);
+    // The selection's first, then the inspector's: the selection leaves, the inspector still holds it open.
+    await post('track', { selected: answer, hovered: null, slots: [] });
+    await post('scrollTo', { desc: answer, show: true });
+    await expect.poll(open).toBe(true);
+    await item(true);
+    await select('top');
+    await new Promise((r) => setTimeout(r, 100));
+    expect(await open()).toBe(true);
+    await item(false);
+    await expect.poll(open).toBe(false);
   });
 });
