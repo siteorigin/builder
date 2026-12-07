@@ -3118,7 +3118,7 @@ export class ProjectSession extends EventEmitter {
     return savedVersions.savedVersionSite(this.host, id);
   }
   /** The saved bytes of media `paths` of saved version `id`, for its view (#4062). Changes nothing. */
-  savedVersionMedia(id: string, paths: readonly string[]): Promise<Map<string, Buffer>> {
+  savedVersionMedia(id: string, paths: readonly string[]): Promise<Map<string, Buffer> | null> {
     return savedVersions.savedVersionMedia(this.host, id, paths);
   }
   restoreVersion(

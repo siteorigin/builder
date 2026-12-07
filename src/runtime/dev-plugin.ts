@@ -147,8 +147,11 @@ try {
 	// preview did not get on the page then, as when the throw reached here.
 	await new Promise((resolve) => setTimeout(resolve));
 	const failed = document.querySelector('[data-so-render-error]');
-	if (failed) preview.error = (failed.getAttribute('data-so-render-error') || 'Something went wrong.').slice(0, 2000);
-	else preview.mounted = true;
+	if (failed) {
+		preview.error = (failed.getAttribute('data-so-render-error') || 'Something went wrong.').slice(0, 2000);
+		// The rest is on the page, the part that threw showing its note in its place.
+		preview.noted = true;
+	} else preview.mounted = true;
 } catch (e) {
 	preview.error = String((e && e.message) || e).slice(0, 2000);
 }
@@ -384,12 +387,21 @@ export function devPlugin(dir: string, count?: DevCount, marks?: PreviewMarks) {
         const media = savedMediaRequest(req.url, typeof referer === 'string' ? referer : undefined, names);
         const mediaFile = media && previewFile(media.key, media.rel);
         if (mediaFile) {
-          fsp.readFile(mediaFile).then((bytes) => {
-            res.statusCode = 200;
-            res.setHeader('Cache-Control', 'no-store');
-            res.setHeader('Content-Type', RAW_TYPES[extname(mediaFile).toLowerCase()] ?? 'application/octet-stream');
-            res.end(req.method === 'HEAD' ? undefined : bytes);
-          }, next);
+          // Only a file the view keeps: a folder of them, or one gone as the preview is let go of, is the project's to answer.
+          fsp
+            .stat(mediaFile)
+            .then((st) => (st.isFile() ? fsp.readFile(mediaFile) : null))
+            .then(
+              (bytes) => {
+                if (!bytes) return next();
+                res.statusCode = 200;
+                res.setHeader('Cache-Control', 'no-store');
+                res.setHeader('Content-Type', RAW_TYPES[extname(mediaFile).toLowerCase()] ?? 'application/octet-stream');
+                res.setHeader('Content-Length', String(bytes.length));
+                res.end(req.method === 'HEAD' ? undefined : bytes);
+              },
+              () => next()
+            );
           return;
         }
         // A module of a released preview is gone, even where Vite still holds what it made of it.

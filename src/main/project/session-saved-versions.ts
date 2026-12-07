@@ -984,13 +984,14 @@ export function savedVersionSite(
 /**
  * The saved bytes of media `paths` of saved version `id`, by path, for its view (#4062): each file the version holds,
  * read and checked as restoring reads it. A file it holds none of (or can't be read) is left out, and the view shows
- * what the project has there now. Never writes.
+ * what the project has there now; null when the version has gone. Never writes.
  */
-export function savedVersionMedia(session: SavedVersionsHost, id: string, paths: readonly string[]): Promise<Map<string, Buffer>> {
+export function savedVersionMedia(session: SavedVersionsHost, id: string, paths: readonly string[]): Promise<Map<string, Buffer> | null> {
   return session.serialize(async () => {
     const out = new Map<string, Buffer>();
     const v = session.versions.versions.find((x) => x.id === id);
-    if (!v) return out;
+    // Deleted since its site was read: nothing of it is mixed with the project's files as if it were.
+    if (!v) return null;
     for (const path of new Set(paths)) {
       const h = Object.hasOwn(v.media, path) ? v.media[path] : null;
       if (!h || !heldAsMedia(path)) continue;

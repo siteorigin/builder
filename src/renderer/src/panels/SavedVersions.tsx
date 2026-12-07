@@ -448,6 +448,8 @@ export function SavedVersionsPanel({
       </span>
       {viewing ? (
         <SavedVersionView
+          // Another project's or version's view starts afresh: nothing of one carries to the next.
+          key={`${snap?.workspaceKey}:${viewing.id}`}
           version={list.find((v) => v.id === viewing.id) ?? viewing}
           twin={list.find((v) => v.id === viewing.id) ? twins.get(viewing.id) : undefined}
           active={active}

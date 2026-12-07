@@ -2533,14 +2533,26 @@ describe('the saved version wording', () => {
 });
 
 describe('looking at a saved version (#4062)', () => {
-  /** Every file of the project's documents, by path: what a look must leave exactly as it was. */
-  const documents = (dir: string) =>
+  /**
+   * Every file of the project's folder by path, with a hash of its bytes: what a look must leave exactly as it was. Its
+   * documents, generated site, media and saved versions (either store) are all in it; only the app's own scratch (the
+   * preview cache, the lock it renews) is left out.
+   */
+  const folder = (dir: string) =>
     Object.fromEntries(
-      (readdirSync(join(dir, 'siteorigin'), { recursive: true }) as string[])
-        .filter((f) => lstatSync(join(dir, 'siteorigin', f)).isFile())
+      (readdirSync(dir, { recursive: true }) as string[])
+        .map((f) => f.split(sep).join('/'))
+        .filter((f) => !/^(?:node_modules|\.svelte-kit)(?:\/|$)|^\.siteorigin\/(?!versions)/.test(f))
+        .filter((f) => lstatSync(join(dir, f)).isFile())
         .sort()
-        .map((f) => [f, readFileSync(join(dir, 'siteorigin', f), 'utf8')])
+        .map((f) => [f, sha(readFileSync(join(dir, f)))])
     );
+  /** The site a version saved, or the test fails with why it couldn't be read. */
+  const site = async (s: ProjectSession, id: string) => {
+    const r = await s.savedVersionSite(id);
+    if (!r.ok) throw new Error(r.message);
+    return r;
+  };
 
   both('reads the site a version saved, and the saved bytes of its media, changing nothing', async () => {
     const { dir, s } = await make();
@@ -2561,29 +2573,37 @@ describe('looking at a saved version (#4062)', () => {
     const revision = s.revision;
     const history = s.historyInfo().entries.map((e) => e.id);
     const versions = s.versionsInfo().list.map((v) => [v.id, v.name]);
-    const docs = documents(dir);
-    const site = await ok(s.savedVersionSite(saved.id!));
-    expect(site.name).toBe('Before the redesign');
-    expect(site.state.pages[home].title).toBe(title);
-    expect(site.state.assets.assets.a_photo.file).toBe(a.files[0]);
-    expect(site.media[a.files[0]]).toBe(sha(a.bytes[0]));
+    const before = folder(dir);
+    expect(Object.keys(before).some((f) => f.startsWith('siteorigin/'))).toBe(true);
+    expect(Object.keys(before).some((f) => f.startsWith('.siteorigin/versions'))).toBe(true);
+    const read = await site(s, saved.id!);
+    expect(read.name).toBe('Before the redesign');
+    expect(read.state.pages[home].title).toBe(title);
+    expect(read.state.assets.assets.a_photo.file).toBe(a.files[0]);
+    expect(read.media[a.files[0]]).toBe(sha(a.bytes[0]));
     // Each file it holds, read and checked; a path it holds none of, or that no project file could be, is left out.
     const media = await s.savedVersionMedia(saved.id!, [...a.files, `${ASSETS}/never-12345678.png`, '../outside.png', a.files[0]]);
-    expect([...media.keys()].sort()).toEqual([...a.files].sort());
-    a.files.forEach((f, i) => expect(media.get(f)).toEqual(a.bytes[i]));
-    // The project is as it was: its documents, revision, History, versions and folder.
+    expect([...(media?.keys() ?? [])].sort()).toEqual([...a.files].sort());
+    a.files.forEach((f, i) => expect(media?.get(f)).toEqual(a.bytes[i]));
+    // The project is as it was: its revision, History, versions, and every byte of its folder.
     expect(s.revision).toBe(revision);
     expect(s.historyInfo().entries.map((e) => e.id)).toEqual(history);
     expect(s.versionsInfo().list.map((v) => [v.id, v.name])).toEqual(versions);
-    expect(documents(dir)).toEqual(docs);
+    expect(folder(dir)).toEqual(before);
     expect(s.state.pages[home].title).toBe('Redesigned home');
     for (const f of a.files) expect(existsSync(join(dir, f))).toBe(false);
   });
 
-  it('says a version that has gone is gone', async () => {
-    const { s } = await make();
-    expect(await s.savedVersionSite('vnotthere1')).toEqual({ ok: false, message: 'That saved version is no longer there.' });
-    expect((await s.savedVersionMedia('vnotthere1', ['static/assets/a.png'])).size).toBe(0);
+  both('says a version deleted since it was read is gone, and gives none of its media', async () => {
+    const { dir, s } = await make();
+    const a = picture(dir, 'photo', 1);
+    await ok(s.apply({ operations: [{ type: 'asset.add', asset: { id: 'a_photo', ...a.asset } }] }, { label: 'Import photo' }));
+    const saved = await ok(s.saveVersion('Short-lived'));
+    expect((await site(s, saved.id!)).name).toBe('Short-lived');
+    expect((await s.savedVersionMedia(saved.id!, a.files))?.size).toBe(a.files.length);
+    await ok(s.deleteVersion(saved.id!));
+    expect(await s.savedVersionSite(saved.id!)).toEqual({ ok: false, message: 'That saved version is no longer there.' });
+    expect(await s.savedVersionMedia(saved.id!, a.files)).toBeNull();
   });
 
   it('can be read while the project is open read-only', async () => {
@@ -2596,7 +2616,6 @@ describe('looking at a saved version (#4062)', () => {
     const viewer = await ProjectSession.openReadOnly(dir, { reason: 'Open in another window', canUnlock: false });
     open.push(viewer);
     expect(viewer.readOnly).toBeTruthy();
-    const site = await ok(viewer.savedVersionSite(saved.id!));
-    expect(site.state.pages[home].title).toBe(title);
+    expect((await site(viewer, saved.id!)).state.pages[home].title).toBe(title);
   });
 });

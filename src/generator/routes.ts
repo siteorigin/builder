@@ -78,7 +78,9 @@ import {
   isShopifyDemo,
   SHOPIFY_DEMO_NOTE,
   SHOPIFY_DEMO_META,
-  SEARCH_NOINDEX_META
+  SEARCH_NOINDEX_META,
+  VISITOR_TEXT_FILE,
+  relImport
 } from './primitives';
 import { translationVersions, languageSelectorSets } from './translations';
 import { resolveImage, type ImageSource } from './resolve';
@@ -488,7 +490,12 @@ export function generateSavedPageView(state: ProjectState, file: string, page: P
   const footer = shown(fctx, 'footer');
   useImport(hctx, 'SoSavedPage', pageModule);
   hctx.usesEditing ||= fctx.usesEditing;
-  return `<!-- SiteOrigin Builder's view of a page of a saved version. Editor-only: never part of the website. -->\n<script>\n${renderImports(hctx.imports)}\n${editingState(hctx)}</script>\n\n<div style="display: contents">\n${header ? `${header}\n` : ''}<main id="main">\n\t<SoSavedPage />\n</main>\n${footer ? `${footer}\n` : ''}</div>\n`;
+  // On a site in more than one language, the header and footer speak the page's, as the layout has them speak the
+  // language of the page shown: their search links and listings' controls in its words.
+  const speaks = languagesByRoute(state).length
+    ? `\timport { speak } from ${js(relImport(file, `${RUNTIME_DIR}/${VISITOR_TEXT_FILE}`))};\n\tspeak(() => ${js(language)});\n`
+    : '';
+  return `<!-- SiteOrigin Builder's view of a page of a saved version. Editor-only: never part of the website. -->\n<script>\n${renderImports(hctx.imports)}\n${speaks}${editingState(hctx)}</script>\n\n<div style="display: contents">\n${header ? `${header}\n` : ''}<main id="main">\n\t<SoSavedPage />\n</main>\n${footer ? `${footer}\n` : ''}</div>\n`;
 }
 
 /**

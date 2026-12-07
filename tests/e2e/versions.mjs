@@ -104,13 +104,16 @@ async function run(mode) {
       const inside = view.frameLocator('.version-view-frame iframe');
       await inside.locator('main#main').waitFor();
       assert.ok((await inside.locator('main#main').innerText()).trim().length > 0, 'the saved page’s content is shown');
-      assert.ok((await inside.locator('header').count()) > 0, 'with the header it was saved with');
+      // The header as it was saved: the site's name then, not the one it has now.
+      const header = await inside.locator('header').first().innerText();
+      assert.ok(header.includes(approved) && !header.includes('Redesign'), `the header it was saved with: ${header}`);
     };
 
     step(`[${mode}] look at the version’s pages as they were saved, from its row and from its review (#4062)`);
+    const unlooked = await snapshot();
     await row.getByRole('button', { name: 'View “Approved by client” as it was saved' }).click();
     await viewed('Home');
-    assert.match(await view.innerText(), /This is the site as this version saved it, not as it is now/);
+    assert.match(await view.innerText(), /These are this version’s pages as it saved them, not as they are now/);
     const pages = await view.getByRole('combobox', { name: 'Page' }).locator('option').allTextContents();
     assert.ok(pages.length > 1 && pages[0] === 'Home (/)', `its pages, Home first: ${pages.join(', ')}`);
     assert.ok(!pages.some((p) => p.startsWith('Experiments')), 'the page added since isn’t one of its pages');
@@ -119,7 +122,15 @@ async function run(mode) {
     await viewed(about.replace(/ \(.*\)$/, ''));
     await footer.getByRole('button', { name: 'All saved versions' }).click();
     await row.waitFor();
-    assert.equal((await snapshot()).state.site.name, 'Redesign', 'looking changes nothing');
+    const looked = await snapshot();
+    assert.equal(looked.state.site.name, 'Redesign', 'looking changes nothing');
+    assert.equal(looked.revision, unlooked.revision, 'looking makes no revision');
+    assert.deepEqual(
+      looked.history.entries.map((e) => e.id),
+      unlooked.history.entries.map((e) => e.id),
+      'nor a step in History'
+    );
+    assert.deepEqual(looked.versions.list, unlooked.versions.list, 'nor a version');
     await row.getByRole('button', { name: 'Restore “Approved by client”…' }).click();
     const review = history.getByTestId('version-review');
     await eventually(async () => {

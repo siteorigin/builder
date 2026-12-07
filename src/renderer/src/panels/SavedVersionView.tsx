@@ -25,11 +25,12 @@ const PREPARE_MS = 15_000;
 /** The width the page is laid out at when the canvas has none yet. */
 const DEFAULT_WIDTH = 1280;
 
-/** What the frame holds: the page prepared, its address on the preview server, and the frame's own session. */
+/** What the frame holds: the page prepared (its key and title), its address on the preview server, and the frame's own session. */
 interface Shown {
+  key: string;
   src: string;
   session: string;
-  title: string;
+  page: string;
 }
 
 export function SavedVersionView({
@@ -61,20 +62,24 @@ export function SavedVersionView({
   const [pageId, setPageId] = useState<string | null>(null);
   const [shown, setShown] = useState<Shown | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  /** A part of the page shown that could not be shown as saved: the rest is, that part showing its note. */
+  const [partial, setPartial] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  /** Asked again after a failure: the same page, prepared afresh. */
+  const [tries, setTries] = useState(0);
 
   useEffect(() => {
-    if (!active || !url || !workspaceKey) {
-      // Nothing to prepare on (or nobody to see it): what was shown goes, and is prepared again once there is.
-      loads.end();
-      setShown(null);
-      setReady(false);
-      setProblem(null);
-      return;
-    }
+    // The page shown goes before the next is asked for, its frame first and then its files: the frame never shows
+    // another page than the one named, nor waits behind it, and nothing of it is held while the next is prepared.
+    loads.end();
+    setShown(null);
+    setReady(false);
+    setProblem(null);
+    setPartial(null);
+    // Nothing to prepare on (or nobody to see it): prepared again once there is.
+    if (!active || !url || !workspaceKey) return;
     const request = loads.begin();
     let settled = false;
-    setProblem(null);
     const timeout = setTimeout(() => {
       if (settled || !loads.latest(request)) return;
       settled = true;
@@ -94,14 +99,20 @@ export function SavedVersionView({
           setReady(false);
           const page = r.pages.find((p) => p.id === r.pageId);
           setShown({
+            key: r.key,
             src: url + r.path,
             session: MEASURING_SESSION_PREFIX + newSessionId(),
-            title: `“${page?.title ?? 'Page'}” as saved in “${version.name}”`
+            page: page?.title ?? 'Page'
           });
           return;
         }
         if (settled || !loads.latest(request)) return;
         settled = true;
+        // The version's other pages stay to choose from when only this one couldn't be shown.
+        if (r && r.ok === false && r.pages) {
+          setPages(r.pages);
+          if (r.pageId) setPageId(r.pageId);
+        }
         setProblem(r && r.ok === false ? r.message : 'The page could not be prepared.');
       })
       .catch((e: unknown) => {
@@ -117,11 +128,12 @@ export function SavedVersionView({
     };
     // The version's name only titles the frame: a rename prepares nothing again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, url, workspaceKey, version.id, asked, loads]);
+  }, [active, url, workspaceKey, version.id, asked, tries, loads]);
 
   const frame = useRef<HTMLIFrameElement>(null);
   const origin = url ? new URL(url).origin : null;
   const session = shown?.session ?? null;
+  const shownKey = shown?.key ?? null;
   useEffect(() => {
     if (!session) return;
     let view: FrameView | null = null;
@@ -132,13 +144,17 @@ export function SavedVersionView({
       if (!m) return;
       view = viewAfter(m, view);
       if (m.type !== 'ready') return;
+      // Only the page prepared for this frame speaks for it: anything else it came to show is not the saved page.
+      const p = m.payload as { preview?: { key?: unknown; mounted?: unknown; noted?: unknown; error?: unknown } };
+      if (!p.preview || p.preview.key !== shownKey || !loads.shows(shownKey)) return;
       // Shown as visitors see it, with nothing of the editor's on it.
       postToFrame(frame.current, origin, session, 'mode', { mode: 'preview' }, view);
-      const p = m.payload as { preview?: { mounted?: unknown; error?: unknown } };
-      if (p.preview && p.preview.mounted === false)
-        setProblem(
-          typeof p.preview.error === 'string' ? `The page could not be shown: ${p.preview.error}` : 'The page could not be shown.'
-        );
+      const error = typeof p.preview.error === 'string' ? p.preview.error : null;
+      if (p.preview.mounted !== true) {
+        // A part that threw shows its note in its place, the rest of the page as saved around it: shown, and said.
+        if (p.preview.noted === true) setPartial(error ?? 'Something went wrong.');
+        else setProblem(error ? `The page could not be shown: ${error}` : 'The page could not be shown.');
+      }
       clearTimeout(deadline);
       setReady(true);
     };
@@ -149,7 +165,7 @@ export function SavedVersionView({
       window.removeEventListener('message', onMsg);
       off();
     };
-  }, [session, origin]);
+  }, [session, shownKey, origin, loads]);
 
   // Laid out at the canvas's width, scaled to the room the view has, and as tall as that room.
   const box = useRef<HTMLDivElement>(null);
@@ -163,20 +179,26 @@ export function SavedVersionView({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const scale = room ? Math.min(1, room.w / width) : 1;
+  // A room not laid out yet (its tab hidden) has no size to fit the page to: the frame waits for one.
+  const fits = !!room && room.w > 0 && room.h > 0;
+  const scale = fits ? Math.min(1, room.w / width) : 1;
 
-  const waiting =
-    runtime.state === 'starting' || runtime.state === 'preparing'
-      ? 'Waiting for the preview to start…'
-      : runtime.state === 'error' || runtime.state === 'unavailable'
-        ? `The saved version can’t be shown while the preview isn’t running: ${runtime.message}`
-        : !url
-          ? 'The saved version can be shown once the preview is running.'
-          : null;
+  const starting = runtime.state === 'starting' || runtime.state === 'preparing';
+  const stopped = runtime.state === 'error' || runtime.state === 'unavailable';
+  const waiting = starting
+    ? 'Waiting for the preview to start…'
+    : stopped
+      ? `The saved version can’t be shown while the preview isn’t running: ${runtime.message}`
+      : !url
+        ? 'The saved version can be shown once the preview is running.'
+        : null;
+  // What went wrong is said at once; what is still to come is a status.
+  const alert = problem ?? (stopped ? waiting : null);
+  const showing = !!shown && ready && !waiting && !problem;
   const page = pages?.find((p) => p.id === pageId);
   return (
     <div className="history-scroll version-review version-view" data-testid="version-view">
-      <h3 ref={heading} tabIndex={-1} aria-describedby="version-view-when">
+      <h3 ref={heading} tabIndex={-1} aria-describedby="version-view-when version-view-note">
         {version.auto ? <ArchiveRestore aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
         <span>{version.name}</span>
       </h3>
@@ -191,7 +213,9 @@ export function SavedVersionView({
       {/* History's pinned note (HistoryNote), in its neutral face: what is shown is not the site as it is. */}
       <div className="scope-note info history-note version-view-note">
         <Eye aria-hidden="true" />
-        <span>This is the site as this version saved it, not as it is now. Looking at it changes nothing.</span>
+        <span id="version-view-note">
+          These are this version’s pages as it saved them, not as they are now. Looking at them changes nothing.
+        </span>
       </div>
       <div className="version-view-bar">
         <label className="version-view-page">
@@ -201,10 +225,8 @@ export function SavedVersionView({
             value={pageId ?? ''}
             disabled={!pages?.length}
             onChange={(e) => {
-              // The page shown before is hidden while the one chosen is prepared: the frame never shows another page than the list names.
               setPageId(e.target.value);
               setAsked(e.target.value);
-              setReady(false);
             }}
           >
             {!pages && <option value="">Loading pages…</option>}
@@ -221,31 +243,43 @@ export function SavedVersionView({
           </span>
         )}
       </div>
-      <div className="version-view-frame" ref={box} data-state={problem || waiting ? 'problem' : ready && shown ? 'ready' : 'loading'}>
-        {shown && !waiting && room && (
+      {partial && showing && (
+        <p className="version-view-partial" role="status">
+          <CircleAlert aria-hidden="true" /> Part of this page couldn’t be shown as it was saved, and shows a note in its place: {partial}
+        </p>
+      )}
+      <div className="version-view-frame" ref={box} data-state={alert ? 'problem' : showing ? 'ready' : 'loading'}>
+        {shown && !waiting && fits && (
           <iframe
             key={shown.session}
             ref={frame}
             name={shown.session}
-            title={shown.title}
+            title={`“${shown.page}” as saved in “${version.name}”`}
             src={shown.src}
             sandbox="allow-scripts allow-same-origin"
             style={{
               width,
               height: Math.max(1, Math.round(room.h / scale)),
               transform: `scale(${scale})`,
-              visibility: ready && !problem ? undefined : 'hidden'
+              visibility: showing ? undefined : 'hidden'
             }}
           />
         )}
-        {problem || (waiting && runtime.state !== 'starting' && runtime.state !== 'preparing') ? (
-          <p className="version-view-state" role="alert">
-            <CircleAlert aria-hidden="true" /> {problem ?? waiting}
-          </p>
+        {alert ? (
+          <div className="version-view-state" role="alert">
+            <p>
+              <CircleAlert aria-hidden="true" /> {alert}
+            </p>
+            {problem && (
+              <button className="btn btn-sm" onClick={() => setTries((n) => n + 1)}>
+                Try again
+              </button>
+            )}
+          </div>
         ) : (
-          (!shown || !ready || waiting) && (
-            <p className="version-view-state">
-              <Spinner decorative /> {waiting ?? 'Preparing the page as it was saved…'}
+          !showing && (
+            <p className="version-view-state" role="status">
+              {(starting || (url && active)) && <Spinner decorative />} {waiting ?? 'Preparing the page as it was saved…'}
             </p>
           )
         )}

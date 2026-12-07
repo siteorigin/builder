@@ -121,8 +121,29 @@
     text-align: center;
     text-wrap: pretty;
   }
+  .version-view-state[role='alert'] {
+    flex-direction: column;
+  }
+  .version-view-state p {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+  }
   .version-view-state[role='alert'] svg {
     flex: none;
     color: var(--red);
+  }
+  .version-view-partial {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0 !important;
+    color: var(--text-2);
+  }
+  .version-view-partial svg {
+    flex: none;
+    margin-top: 2px;
+    color: var(--amber);
   }
 }

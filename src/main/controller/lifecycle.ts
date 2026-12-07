@@ -3694,14 +3694,17 @@ export class ProjectLifecycle {
     const shown = pageId ?? savedVersionFirstPage(pages);
     if (!shown) return { ok: false, message: `“${site.name}” has no pages.` };
     if (!pages.some((p) => p.id === shown)) return { ok: false, message: 'That page isn’t in this saved version.' };
+    // A page that can't be shown still leaves the version's other pages to choose from.
+    const failed = (message: string): SavedVersionPage => ({ ok: false, message, pages, pageId: shown });
     const made = generateSavedPagePreview(site.state, shown);
-    if ('error' in made) return { ok: false, message: made.error };
+    if ('error' in made) return failed(made.error);
     const inlined = await inlinePackFonts(made.files, site.state, readPackFile);
-    if ('error' in inlined) return { ok: false, message: inlined.error };
+    if ('error' in inlined) return failed(inlined.error);
     const files = new Map<string, string | Uint8Array>(inlined.files);
     // Every image and font the page names that the version holds, as saved: one deleted or replaced since included.
-    for (const [path, bytes] of await session.savedVersionMedia(versionId, referencedMedia(inlined.files, site.media)))
-      files.set(`${PREVIEW_MEDIA_DIR}/${path}`, bytes);
+    const media = await session.savedVersionMedia(versionId, referencedMedia(inlined.files, site.media));
+    if (!media) return { ok: false, message: 'That saved version is no longer there.' };
+    for (const [path, bytes] of media) files.set(`${PREVIEW_MEDIA_DIR}/${path}`, bytes);
     const stillShown = () =>
       this.context.session === session && this.context.dev === dev && dev.status.state === 'ready' && this.openedAs(opening) === session;
     if (!stillShown()) return notRunning;
@@ -3712,7 +3715,7 @@ export class ProjectLifecycle {
     try {
       written = await writeComponentPreview(root, files);
     } catch (e) {
-      return { ok: false, message: `The saved version could not be prepared: ${(e as Error).message}` };
+      return failed(`The saved version could not be prepared: ${(e as Error).message}`);
     }
     // The preview server it was made for stopped (or started stopping), or the project closed, meanwhile: its files go with it.
     if (!stillShown() || (this.stage ?? session.dir) !== root) {

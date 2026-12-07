@@ -58,16 +58,24 @@ describe('a saved version’s page as its view shows it', () => {
     expect(JSON.stringify(state)).toBe(before);
   });
 
-  it('shows no header or footer on a page that hides them', () => {
+  it('shows the header and footer each only on a page that shows it', () => {
     const state = business();
     const page = state.site.pageOrder.find((id) => id !== state.site.homePageId)!;
-    state.pages[page] = { ...state.pages[page], showHeader: false, showFooter: false };
-    const view = saved(state, page).files.get(PREVIEW_MODULE)!;
-    expect(view).not.toContain('shell:header');
-    expect(view).not.toContain('shell:footer');
-    expect(view).toContain('<main id="main">');
     const route = pageFile(state.pages[page]).replace(/^src\//, '');
-    expect(view).toContain(`import SoSavedPage from "../../../${route}";`);
+    for (const [showHeader, showFooter] of [
+      [false, false],
+      [true, false],
+      [false, true]
+    ]) {
+      state.pages[page] = { ...state.pages[page], showHeader, showFooter };
+      const view = saved(state, page).files.get(PREVIEW_MODULE)!;
+      expect([view.includes('shell:header'), view.includes('shell:footer')], `${showHeader}/${showFooter}`).toEqual([
+        showHeader,
+        showFooter
+      ]);
+      expect(view).toContain('<main id="main">');
+      expect(view).toContain(`import SoSavedPage from "../../../${route}";`);
+    }
   });
 
   it('carries every stylesheet of the saved site, page styles included, and what the modules import of the library', () => {
@@ -84,7 +92,11 @@ describe('a saved version’s page as its view shows it', () => {
     const library = generateLibrary(state, { instrument: true });
     for (const path of SAVED_PAGE_STYLES) expect(files.get(path), path).toBe(rootedUrls(library.get(path)!, path));
     expect(files.get(PREVIEW_PAGE_STYLES)).toBe(rootedUrls(generateSiteCss(state), PREVIEW_PAGE_STYLES));
-    // Every library file a module of the view imports is the view's own copy, as the library makes it.
+    // The components the page places, and the rest of the library its modules import: the view's own copies.
+    const copied = [...files.keys()].filter((f) => library.has(f) && !SAVED_PAGE_STYLES.includes(f));
+    expect(copied.some((f) => f.startsWith('src/lib/siteorigin/generated/'))).toBe(true);
+    expect(copied.some((f) => f.startsWith('src/lib/siteorigin/runtime/'))).toBe(true);
+    for (const f of copied) expect(files.get(f), f).toBe(library.get(f));
     for (const [path, text] of files)
       for (const imported of relativeImports(path, text)) {
         const own = library.has(imported) ? imported : library.has(`${imported}.ts`) ? `${imported}.ts` : null;
@@ -92,12 +104,21 @@ describe('a saved version’s page as its view shows it', () => {
       }
   });
 
-  it('is laid out in the page’s own language and direction', () => {
+  it('is laid out in the page’s own language and direction, its header and footer speaking it', () => {
     const state = business();
-    const page = state.site.pageOrder.find((id) => id !== state.site.homePageId)!;
+    const home = state.site.homePageId;
+    // One language: the header and footer speak the site's, as the layout leaves them.
+    expect(saved(state, home).files.get(PREVIEW_MODULE)).not.toContain('speak(');
+    const page = state.site.pageOrder.find((id) => id !== home)!;
     state.pages[page] = { ...state.pages[page], language: 'ar' };
-    expect(JSON.parse(saved(state, page).files.get(PREVIEW_META)!)).toEqual({ lang: 'ar', dir: 'rtl' });
-    expect(JSON.parse(saved(state, state.site.homePageId).files.get(PREVIEW_META)!)).toEqual({ lang: 'en', dir: 'ltr' });
+    const ar = saved(state, page).files;
+    expect(JSON.parse(ar.get(PREVIEW_META)!)).toEqual({ lang: 'ar', dir: 'rtl' });
+    expect(ar.get(PREVIEW_MODULE)).toContain(`\timport { speak } from "../runtime/visitor-text.js";\n\tspeak(() => "ar");`);
+    expect(ar.has('src/lib/siteorigin/runtime/visitor-text.js')).toBe(true);
+    const en = saved(state, home).files;
+    expect(JSON.parse(en.get(PREVIEW_META)!)).toEqual({ lang: 'en', dir: 'ltr' });
+    expect(en.get(PREVIEW_MODULE)).toContain('speak(() => "en");');
+    expect(() => compile(ar.get(PREVIEW_MODULE)!, { generate: 'client', filename: 'Preview.svelte' })).not.toThrow();
   });
 
   it('refuses a page the version doesn’t have', () => {
@@ -119,8 +140,9 @@ describe('the pages a saved version’s view offers', () => {
       p_home: { title: 'Home', route: '/' },
       p_b: { title: 'About', route: '/about/' },
       p_c: { title: '  ', route: '/contact/' },
-      p_z: { title: 'Zebra', route: '/zebra/' },
-      p_a: { title: 'Apple', route: '/apple/' }
+      // Ordered by title, not by ID or address, which run the other way.
+      p_a: { title: 'Zebra', route: '/a/' },
+      p_z: { title: 'Apple', route: '/z/' }
     } as unknown as ProjectState['pages'];
     const site = { pageOrder: ['p_b', 'p_home', 'p_gone', 'p_c', 'p_b'] } as unknown as ProjectState['site'];
     const listed = savedVersionPages({ pages, site });
@@ -128,8 +150,8 @@ describe('the pages a saved version’s view offers', () => {
       { id: 'p_b', title: 'About', route: '/about/' },
       { id: 'p_home', title: 'Home', route: '/' },
       { id: 'p_c', title: 'Untitled page', route: '/contact/' },
-      { id: 'p_a', title: 'Apple', route: '/apple/' },
-      { id: 'p_z', title: 'Zebra', route: '/zebra/' }
+      { id: 'p_z', title: 'Apple', route: '/z/' },
+      { id: 'p_a', title: 'Zebra', route: '/a/' }
     ]);
     expect(savedVersionFirstPage(listed)).toBe('p_home');
     expect(savedVersionFirstPage(listed.filter((p) => p.id !== 'p_home'))).toBe('p_b');
@@ -145,7 +167,9 @@ describe('the media a saved page shows', () => {
         `<img src="/assets/hero-1a2b3c4d.webp" srcset="/assets/hero-1a2b3c4d-480w.webp 480w, /assets/hero-1a2b3c4d.webp 960w" />`
       ],
       ['b.css', `.x { background: url(/assets/paper-0f0f0f0f.png); } @font-face { src: url('/fonts/brand-9a9a9a9a.woff2'); }`],
-      ['c.js', `const a = "/assets/caf%C3%A9-12345678.jpg"; const off = "https://example.com/assets/elsewhere-11111111.png";`]
+      ['c.js', `const a = "/assets/caf%C3%A9-12345678.jpg"; const off = "https://example.com/assets/elsewhere-11111111.png";`],
+      // A name written as it is, ended by a typographic quote; and the one missing when it was saved, named all the same.
+      ['d.css', `.y { background: url(/brand/été.png); } /* “/brand/logo.svg” */ .z { background: url(/assets/gone-22222222.png); }`]
     ]);
     const media = {
       'static/assets/hero-1a2b3c4d.webp': 'h1',
@@ -157,13 +181,17 @@ describe('the media a saved page shows', () => {
       'static/assets/gone-22222222.png': null,
       // Held, but no file of the view names it.
       'static/assets/unused-33333333.png': 'h6',
-      'static/assets/elsewhere-11111111.png': 'h7'
+      'static/assets/elsewhere-11111111.png': 'h7',
+      'static/brand/été.png': 'h8',
+      'static/brand/logo.svg': 'h9'
     };
     expect(referencedMedia(files, media)).toEqual([
       'static/assets/café-12345678.jpg',
       'static/assets/hero-1a2b3c4d-480w.webp',
       'static/assets/hero-1a2b3c4d.webp',
       'static/assets/paper-0f0f0f0f.png',
+      'static/brand/logo.svg',
+      'static/brand/été.png',
       'static/fonts/brand-9a9a9a9a.woff2'
     ]);
     expect(referencedMedia(files, {})).toEqual([]);
@@ -244,13 +272,35 @@ describe('serving a saved page’s media', () => {
     expect(Buffer.from(got.body as Buffer)).toEqual(bytes);
     const head = await request('/assets/hero-1a2b3c4d.png', page, 'HEAD');
     if (head === 'next') throw new Error('passed on');
-    expect([head.statusCode, head.body]).toEqual([200, undefined]);
-    // A file the view keeps none of is the project's; the canvas asking for the same file gets the project's too.
+    expect([head.statusCode, head.body, head.headers['content-length']]).toEqual([200, undefined, String(bytes.length)]);
+    // A file the view keeps none of is the project's, and so is a folder of them.
     expect(await request('/assets/other-1a2b3c4d.png', page)).toBe('next');
+    expect(await request('/assets', page)).toBe('next');
+    // The project has a file of its own at that address now: the canvas, and a request saying nothing of where it is
+    // from, get it; another saved version's view, its own bytes; a preview keeping none, the project's.
+    mkdirSync(join(dir, 'static/assets'), { recursive: true });
+    writeFileSync(join(dir, 'static/assets/hero-1a2b3c4d.png'), Buffer.from('the project’s own'));
     expect(await request('/assets/hero-1a2b3c4d.png', 'http://127.0.0.1:5173/')).toBe('next');
     expect(await request('/assets/hero-1a2b3c4d.png')).toBe('next');
-    // Another preview asking is answered from its own folder alone.
-    expect(await request('/assets/hero-1a2b3c4d.png', `http://127.0.0.1:5173/__siteorigin/component/${'f'.repeat(24)}/`)).toBe('next');
+    const otherBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 9, 9, 9]);
+    const other = await writeComponentPreview(
+      dir,
+      new Map<string, string | Uint8Array>([...made.files, [`${PREVIEW_MEDIA_DIR}/static/assets/hero-1a2b3c4d.png`, otherBytes]])
+    );
+    const fromOther = await request('/assets/hero-1a2b3c4d.png', `http://127.0.0.1:5173${other.path}`);
+    if (fromOther === 'next') throw new Error('passed on');
+    expect(Buffer.from(fromOther.body as Buffer)).toEqual(otherBytes);
+    const again = await request('/assets/hero-1a2b3c4d.png', page);
+    if (again === 'next') throw new Error('passed on');
+    expect(Buffer.from(again.body as Buffer)).toEqual(bytes);
+    const component = generateComponentPreview(state, { definitionId: Object.keys(state.components)[0] });
+    if ('error' in component) throw new Error(component.error);
+    const plain = await writeComponentPreview(dir, component.files);
+    expect(await request('/assets/hero-1a2b3c4d.png', `http://127.0.0.1:5173${plain.path}`)).toBe('next');
+    // A component's own preview loads no page styles.
+    const plainEntry = plugin.load(`\0virtual:siteorigin-component-preview/${plain.key}.js`) as string;
+    expect(plainEntry).toContain(PREVIEW_COMPONENT_STYLES);
+    expect(plainEntry).not.toContain(PREVIEW_PAGE_STYLES);
     // The view's entry loads the page styles it carries, after the component styles and before the Custom CSS.
     const entry = plugin.load(`\0virtual:siteorigin-component-preview/${key}.js`) as string;
     const base = `/.siteorigin/cache/dev/isolated/${key}`;
@@ -264,5 +314,29 @@ describe('serving a saved page’s media', () => {
     ].map((s) => entry.indexOf(s));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it('serves a page in another language than the site’s in that language and direction', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-saved-view-')));
+    dirs.push(dir);
+    mkdirSync(join(dir, 'src'), { recursive: true });
+    writeFileSync(join(dir, 'src/app.html'), '<!doctype html>\n<html lang="en">\n</html>\n');
+    const state = business();
+    const id = state.site.pageOrder.find((p) => p !== state.site.homePageId)!;
+    state.pages[id] = { ...state.pages[id], language: 'ar' };
+    const { path } = await writeComponentPreview(dir, saved(state, id).files);
+    let middleware: ((req: object, res: object, next: () => void) => void) | null = null;
+    devPlugin(dir).configureServer({
+      middlewares: { use: (fn) => (middleware = fn as never) },
+      transformIndexHtml: async (_url, html) => html
+    });
+    const body = await new Promise<string>((resolve, reject) =>
+      middleware!(
+        { url: path, method: 'GET', headers: {} },
+        { statusCode: 0, setHeader: () => undefined, end: (b?: string) => resolve(b ?? '') },
+        () => reject(new Error('passed on'))
+      )
+    );
+    expect(body).toContain('<html lang="ar" dir="rtl" class="so-js">');
   });
 });
