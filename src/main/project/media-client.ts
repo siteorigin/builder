@@ -8,7 +8,7 @@
  * them, as a very large picture already is. The worker starts on the first request and is stopped once it
  * has been idle for a while.
  */
-import type { EditedPicture, Variant, VariantTarget, WebCopy } from './image-variants';
+import type { EditedPicture, ModelCopy, Variant, VariantTarget, WebCopy } from './image-variants';
 import type { CopyMime } from '@shared/picture-formats';
 import type { ImageEdit } from '@shared/image-edit';
 import type { PhotoCredits, PhotoMetadata } from './photo-metadata';
@@ -32,10 +32,10 @@ export function webCopySize(width: number, height: number, edge = WEB_EDGE): { w
 export interface VariantRequest {
   id: number;
   /**
-   * What the worker is asked for: responsive copies (the default), a web-sized copy, whether it is opaque, or the
-   * website's square PNG icons (see site-icons.ts).
+   * What the worker is asked for: responsive copies (the default), a web-sized copy, whether it is opaque, the
+   * website's square PNG icons (see site-icons.ts), or a library image's small copy for a model to read (#4262).
    */
-  kind?: 'variants' | 'web' | 'opaque' | 'icons' | 'library' | 'edit';
+  kind?: 'variants' | 'web' | 'opaque' | 'icons' | 'library' | 'edit' | 'model';
   data: Uint8Array;
   mime: string;
   width: number;
@@ -45,7 +45,7 @@ export interface VariantRequest {
   targets?: VariantTarget[];
   /**
    * For a web-sized copy: read the picture from this file (a decoded photo too large to send) instead of `data`. For a
-   * library image: its file, read here so the editor's main process never holds it.
+   * library image (and its model's copy): its file, read here so the editor's main process never holds it.
    */
   path?: string;
   /**
@@ -55,6 +55,10 @@ export interface VariantRequest {
   library?: { expect: string; plan: boolean; known: string[] };
   /** For a web-sized copy: its longest side. */
   maxEdge?: number;
+  /** For a model's copy of a library image: the SHA-256 its bytes must have (its record's). */
+  hash?: string;
+  /** For a model's copy of a library image: the real path of the project's static/assets/, which `path` must be in. */
+  folder?: string;
   /** For icons: each one's square size, and the opaque colour behind it when it has one. */
   icons?: IconSpec[];
   /** For icons: the picture is a file of the project's, cleaned here first when it is SVG (see renderSiteIcons). */
@@ -131,9 +135,10 @@ export type VariantReply = (
       icons?: Uint8Array[];
       library?: LibraryReply;
       edited?: { data: Uint8Array; width: number; height: number; source: { width: number; height: number } };
+      model?: { data: Uint8Array; mime: ModelCopy['mime']; width: number; height: number };
       /** Sent ahead of the reply: what a library image says, before its copy is made. */ early?: true;
     }
-  | { id: number; ok: false; error: string; unreadable?: boolean }
+  | { id: number; ok: false; error: string; unreadable?: boolean; changed?: boolean }
 ) & { stats?: MediaStats };
 
 /** A picture checked by the worker: unreadable only when the decoder refused it, never because the worker failed. */
@@ -150,6 +155,14 @@ export type WebCopyResult = { ok: true; copy: WebCopy } | { ok: false; unreadabl
  * picture, `error` the worker's reason otherwise (none when the worker itself failed).
  */
 export type EditResult = { ok: true; picture: EditedPicture } | { ok: false; unreadable: boolean; error?: string };
+
+/**
+ * A library image's small copy for a model to read (#4262), or why there is none: `changed` when its file is no longer
+ * the picture its record names (replaced outside the app), `unreadable` when its bytes are not the picture its type
+ * names or the decoder refused them, otherwise the file could not be read, the worker failed, or the request was
+ * cancelled.
+ */
+export type ModelCopyResult = { ok: true; copy: ModelCopy } | { ok: false; unreadable: boolean; changed?: true };
 
 /** The worker process as the client uses it: Electron's UtilityProcess, or a stand-in in tests. */
 export interface WorkerHandle {
@@ -198,6 +211,13 @@ export interface VariantClient {
    * that fails says so. `pixels` is the source's: a small crop still decodes all of it. Never rejects.
    */
   edit(buf: Buffer, mime: string, edit: ImageEdit, pixels?: number): Promise<EditResult>;
+  /**
+   * A library image's small copy for a model to read (#4262), read from its file (`path`, typed `mime`, directly in
+   * `folder`, the real path of the project's static/assets/) in the worker when its bytes have the SHA-256 `hash`: see
+   * renderModelCopy. `signal` cancels a request still waiting for the worker (one under way finishes, unseen). Never
+   * rejects.
+   */
+  modelCopy(path: string, folder: string, mime: string, hash: string, pixels?: number, signal?: AbortSignal): Promise<ModelCopyResult>;
   /** Whether every pixel of a picture with an alpha channel is opaque; null when the worker could not tell. Never rejects. */
   opaque(buf: Buffer, mime: string, pixels?: number): Promise<boolean | null>;
   /** Square PNG icons of a picture, one for each of `icons`, or why there are none. Never rejects. */
@@ -356,7 +376,7 @@ export function createVariantClient(
         resolve: answer,
         timer: setTimeout(
           () => (kill(), lose(id)),
-          ask.kind === 'web' || ask.kind === 'library' || ask.kind === 'edit'
+          ask.kind === 'web' || ask.kind === 'library' || ask.kind === 'edit' || ask.kind === 'model'
             ? webTimeoutMs
             : !ask.kind || ask.kind === 'variants'
               ? copiesTimeoutMs
@@ -372,8 +392,11 @@ export function createVariantClient(
       }
     });
 
-  /** One go at a request once it is let through: `alone` with the worker to itself, first in line. */
-  const attempt = async (ask: Ask, weight: number, alone: boolean, early?: (m: VariantReply) => void) => {
+  /**
+   * One go at a request once it is let through: `alone` with the worker to itself, first in line. One whose `signal` has
+   * stopped it meanwhile is not sent, and gives its turn back at once.
+   */
+  const attempt = async (ask: Ask, weight: number, alone: boolean, early?: (m: VariantReply) => void, signal?: AbortSignal) => {
     await new Promise<void>((go) => {
       const turn = { pixels: weight, alone, go };
       if (alone) waiting.unshift(turn);
@@ -381,6 +404,7 @@ export function createVariantClient(
       admit();
     });
     try {
+      if (signal?.aborted) return null;
       return await run(ask, early);
     } finally {
       admitted--;
@@ -389,7 +413,12 @@ export function createVariantClient(
       admit();
     }
   };
-  const request = async (ask: Ask, pixels?: number, early?: (m: VariantReply) => void): Promise<VariantReply | null> => {
+  const request = async (
+    ask: Ask,
+    pixels?: number,
+    early?: (m: VariantReply) => void,
+    signal?: AbortSignal
+  ): Promise<VariantReply | null> => {
     pending++;
     // Someone wants the worker again: it keeps its usual idle time.
     releasing = false;
@@ -399,12 +428,12 @@ export function createVariantClient(
         ? Math.min(pixels, pixelBudget)
         : pixelBudget / parallel;
     try {
-      const r = await attempt(ask, weight, false, early);
+      const r = await attempt(ask, weight, false, early, signal);
       // Lost with a worker that went down for another request, or for one of those it had: asked once more with the
       // worker to itself, so it is never left without its copies by another picture, and a picture that brings the
       // worker down again does so alone.
       if (r !== LOST) return r;
-      const again = await attempt(ask, weight, true, early);
+      const again = await attempt(ask, weight, true, early, signal);
       return again === LOST ? null : again;
     } finally {
       pending--;
@@ -469,6 +498,16 @@ export function createVariantClient(
         r?.ok && r.edited
           ? { ok: true, picture: { ...r.edited, data: toBuffer(r.edited.data) } }
           : { ok: false, unreadable: !!(r && !r.ok && r.unreadable), ...(r && !r.ok && !r.unreadable ? { error: r.error } : {}) }
+      ),
+    modelCopy: (path, folder, mime, hash, pixels, signal) =>
+      request({ kind: 'model', path, folder, data: new Uint8Array(0), mime, width: 0, hash }, pixels, undefined, signal).then(
+        (r): ModelCopyResult =>
+          // A cancelled request's answer, whatever it is, is no one's.
+          signal?.aborted || !r
+            ? { ok: false, unreadable: false }
+            : r.ok && r.model
+              ? { ok: true, copy: { ...r.model, data: toBuffer(r.model.data) } }
+              : { ok: false, unreadable: !r.ok && !!r.unreadable, ...(!r.ok && r.changed ? { changed: true as const } : {}) }
       ),
     opaque: (buf, mime, pixels) =>
       request({ kind: 'opaque', data: bytes(buf), mime, width: 0 }, pixels).then((r) =>

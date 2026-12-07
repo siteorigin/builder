@@ -36,6 +36,14 @@
     line-height: 16px;
     color: var(--text-3);
   }
+  /* Off with no store to choose from, as a disabled field looks, but kept focusable to say where to connect one. */
+  .shopify-binding-btn[aria-disabled='true'],
+  .shopify-binding-btn[aria-disabled='true']:hover {
+    background-color: var(--disabled-fill);
+    border-color: var(--border-strong);
+    color: var(--disabled-ink);
+    cursor: default;
+  }
   .shopify-binding-btn > svg {
     flex: none;
     width: 14px;

@@ -100,6 +100,7 @@ import {
   otherPages,
   planLayers,
   selectPage,
+  structuralTarget,
   ungroupLayers,
   wrapLayers,
   WRAP_NAMES,
@@ -344,6 +345,24 @@ function conditionsTip(conditions: string[]): string {
  */
 let nav: { items: () => readonly ItemRow[]; reveal: (key: string) => HTMLElement | null } = { items: () => [], reveal: () => null };
 /** A row's place among the tree's rows, by its key; -1 when it has none. */
+/** Scroll `tree` the least that shows the row with the first of `keys` wholly, and the row with the second too when the
+ *  two fit in the view (a row not drawn is not shown). */
+function showRows(tree: HTMLElement, keys: readonly string[]) {
+  const drawn = (key: string | undefined) => (key ? tree.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`) : null);
+  const row = drawn(keys[0]);
+  if (!row || !tree.clientHeight) return;
+  const top = tree.getBoundingClientRect().top + tree.clientTop;
+  const bottom = top + tree.clientHeight;
+  const r = row.getBoundingClientRect();
+  const b = drawn(keys[1])?.getBoundingClientRect();
+  const want =
+    b && Math.max(r.bottom, b.bottom) - Math.min(r.top, b.top) <= tree.clientHeight
+      ? { top: Math.min(r.top, b.top), bottom: Math.max(r.bottom, b.bottom) }
+      : r;
+  const by = want.top < top - 0.5 ? want.top - top : want.bottom > bottom + 0.5 ? want.bottom - bottom : 0;
+  if (by) tree.scrollTop += Math.round(by);
+}
+
 const itemIndex = (key: string | null | undefined) => (key ? nav.items().findIndex((r) => r.key === key) : -1);
 /** The row at a place in the tree, put in the page. */
 const rowAt = (index: number) => {
@@ -785,7 +804,61 @@ export function LayersPanel() {
         : [];
     });
   }, [items, selection, slotTarget, definitionMode, snap]);
-  const keep = useMemo(() => [...primary, focusedKey, dragKey], [primary, focusedKey, dragKey]);
+  // A move from the keys or a menu (Move up, Move down) is followed here (#4169): once the tree has the move, its row is
+  // scrolled wholly into view with the row beside it on the side it went, when they are not already. The canvas takes
+  // each `showMoved` as soon as it is set, so it is caught as it is set. A later move's takes its place; a reply for an
+  // earlier move of the same opening, come after it, is let go. Another sidebar list shown lets go of it too: the tree
+  // shown again shows the selection as it does any other.
+  const [moved, setMoved] = useState<{ ref: ElementRef; revision: number; dir: -1 | 1 } | null>(null);
+  const heard = useRef<{ opening: string; revision: number } | null>(null);
+  useEffect(
+    () =>
+      useStore.subscribe((s, prev) => {
+        if (s.leftTab !== 'layers' && prev.leftTab === 'layers') setMoved(null);
+        const m = s.showMoved;
+        if (!m || m === prev.showMoved) return;
+        const opening = s.snapshot?.workspaceKey ?? '';
+        const last = heard.current;
+        if (last && last.opening === opening && m.revision <= last.revision) return;
+        heard.current = { opening, revision: m.revision };
+        setMoved(m);
+      }),
+    []
+  );
+  // The moved layer's row and the one beside it, drawn while the move is followed: null until the tree has the move,
+  // and empty when its row is not in the tree.
+  const followRows = useMemo(() => {
+    if (!moved || !snap || snap.revision < moved.revision || selection !== moved.ref) return null;
+    const t = structuralTarget(moved.ref, { state: snap.state });
+    const at = t ? items.findIndex((it) => it.key === layerKey(t.owner, t.nodeId)) : -1;
+    if (at < 0) return [];
+    const beside = items[at + moved.dir];
+    return beside ? [items[at].key, beside.key] : [items[at].key];
+  }, [moved, snap, selection, items]);
+  const keep = useMemo(() => [...primary, focusedKey, dragKey, ...(followRows ?? [])], [primary, focusedKey, dragKey, followRows]);
+  const settle = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(settle.current), []);
+  // After the list's own layout (its rows drawn and placed), before the frame is painted.
+  useLayoutEffect(() => {
+    if (!moved) return;
+    // Something else selected meanwhile, or another sidebar list shown (this one held as it was): not followed.
+    if (selection !== moved.ref || getState().leftTab !== 'layers') return void setMoved(null);
+    if (!followRows) return;
+    setMoved(null);
+    // The tree out of sight (the headings outline, another sidebar list) has nothing to scroll: shown again, it shows
+    // the selection as it does any other.
+    const box = treeRef.current;
+    if (!box?.clientHeight) return;
+    showRows(box, followRows);
+    // Rows drawn for the first time can change the heights of the rows around them in the list's next pass: the moved
+    // row is looked at again once that is done, unless the tree has been scrolled or something else selected since.
+    const at = box.scrollTop;
+    const ref = moved.ref;
+    cancelAnimationFrame(settle.current);
+    settle.current = requestAnimationFrame(() => {
+      if (Math.abs(box.scrollTop - at) < 1 && getState().selection === ref) showRows(box, followRows);
+    });
+  }, [moved, followRows, selection]);
   // A layer taken out of the tree while it is dragged (a live edit) ends the drag here: its dragend left with its row.
   useEffect(() => {
     if (!dragKey || items.some((it) => it.key === dragKey)) return;

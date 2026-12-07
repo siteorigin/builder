@@ -66,7 +66,7 @@ import {
   insertOps,
   insertRole,
   insertSelection,
-  listPlace,
+  specPlace,
   nodeBefore,
   nodeLabel,
   slotInsertAt,
@@ -386,17 +386,19 @@ export async function moveSelection(dir: -1 | 1) {
     [{ type: 'node.move', owner: t.owner, nodeId: t.nodeId, parentId: info.parentId, slot: info.slot, index }],
     editLabel(s.snapshot.state, 'Move', t, dir < 0 ? 'up' : 'down')
   );
-  showMovedSelection(s.selection, r);
+  showMovedSelection(s.selection, r, dir);
 }
 
 /**
- * After a move from the keyboard or a menu, the selection is shown where it went (issue #902), once the page has the
- * move: unless the author has picked something else, or left the project, meanwhile.
+ * After a move from the keyboard or a menu, the selection is shown where it went (issue #902), on the page and in
+ * Layers (#4169), once each has the move: unless the author has picked something else, or left the project, meanwhile.
  */
-function showMovedSelection(ref: ElementRef | null, r: (ApplyResult & { workspaceKey: string }) | null) {
+function showMovedSelection(ref: ElementRef | null, r: (ApplyResult & { workspaceKey: string }) | null, dir: -1 | 1) {
   const now = getState();
   if (!ref || !r?.ok || now.selection !== ref || now.snapshot?.workspaceKey !== r.workspaceKey) return;
-  setState({ showMoved: { ref, revision: r.revision } });
+  // A press sent before the one before it landed can ask for the same place again, and change nothing: nothing to show.
+  if (r.changed?.length === 0) return;
+  setState({ showMoved: { ref, revision: r.revision, dir } });
 }
 
 // ---------------------------------------------------------------------------
@@ -558,7 +560,7 @@ export async function moveLayers(dir: -1 | 1, plan = planLayers()) {
   const ops = moveStepOps(plan.group, dir);
   if (!ops) return;
   const r = await commitOps(ops, groupLabel(plan.snap.state, 'Move', plan.group, dir < 0 ? 'up' : 'down'), undefined, plan.snap.revision);
-  showMovedSelection(plan.selection, r);
+  showMovedSelection(plan.selection, r, dir);
 }
 
 /** Duplicate the layers selected together: the copies go together after the last of them, and are selected (with
@@ -952,7 +954,7 @@ export function insertPlan(
   }
   const role = snapshot ? insertRole(snapshot.state, spec) : spec.primitive ? 'element' : 'section';
   const at = insertionPoint(role, getState().selection, snapshot, spec.definitionId, getState().slotTarget);
-  return { role, at: snapshot ? listPlace(snapshot.state, at, spec) : at };
+  return { role, at: snapshot ? specPlace(snapshot.state, at, spec) : at };
 }
 
 /**
@@ -2681,7 +2683,14 @@ export function openSeoViewFrom(subject: SeoSubject, place: SeoSettingsPlace): b
  * to bring that picture of its text into view, as Show in Assets does, and `text` to select those words of it, as a
  * Find and Replace match does. False when the post open now has text that could not be saved, which keeps it open.
  */
-export async function openPost(collectionId: string, entryId: string, picture?: number, text?: PostTextAt): Promise<boolean> {
+export async function openPost(
+  collectionId: string,
+  entryId: string,
+  picture?: number,
+  text?: PostTextAt,
+  /** Picture `picture` opens at its description. */
+  alt?: boolean
+): Promise<boolean> {
   const s = getState();
   // Never over text the open post could not save: it stays, with its note above the text.
   if (s.post?.entryId !== entryId && !(await flushOpenPost())) {
@@ -2695,7 +2704,12 @@ export async function openPost(collectionId: string, entryId: string, picture?: 
     postView: 'write',
     postReveal:
       picture || text
-        ? { entryId, ...(picture ? { picture } : {}), ...(text ? { text } : {}), seq: (getState().postReveal?.seq ?? 0) + 1 }
+        ? {
+            entryId,
+            ...(picture ? { picture, ...(alt ? { alt: true } : {}) } : {}),
+            ...(text ? { text } : {}),
+            seq: (getState().postReveal?.seq ?? 0) + 1
+          }
         : null
   });
   return true;
@@ -2972,6 +2986,50 @@ export async function openCollectionList(collectionId: string, still: () => bool
   }
   setState({ leftTab: 'posts', contentCollection: collectionId, contentIndex: false, post: null, postView: 'write', postReveal: null });
   return true;
+}
+
+/**
+ * A collection's entries, listed in Content, from a dialog that names the collection (the Export dialog's failed
+ * syncs, Project health's empty index, #4213), as the command menu goes there. Everything the entry open now holds is
+ * saved first, with the dialog still open: when it can't be, the entry and the dialog stay as they are, as on the way to
+ * an entry (openPost). Then the dialog closes (`beforeClose` runs just before, to claim focus for where the jump leads),
+ * and whatever the author goes to meanwhile (another page, panel, entry or dialog, or another project) takes its place.
+ * True when it opened.
+ */
+export async function openCollectionFromDialog(collectionId: string, beforeClose?: () => void): Promise<boolean> {
+  // A new or duplicated entry on its way holds what is typed ahead for it, and would take the list's place once made.
+  if (getState().postOpening) {
+    toast('A new entry is still opening. Try again once it has.', 'info');
+    return false;
+  }
+  const dialog = getState().modal;
+  const asked = document.activeElement;
+  if (getState().post && !(await saveOpenPost())) {
+    toast(OPEN_ENTRY_NOT_SAVED, 'error');
+    return false;
+  }
+  // The author has moved on while it saved: the dialog closed or another took its place, focus went on from the control
+  // that asked (an export started in the dialog, say, which closing it would cut off), or an entry started opening.
+  if (getState().modal !== dialog || document.activeElement !== asked || getState().postOpening) return false;
+  beforeClose?.();
+  setState({ modal: null });
+  noteContentChoice();
+  const choice = contentChoiceCount();
+  const start = getState();
+  // The held workspace, whether or not its list shows; outside one, the sidebar's list.
+  const view = (s: typeof start) =>
+    JSON.stringify([s.snapshot?.workspaceKey, s.workspace ?? s.leftTab, s.mode, s.post?.entryId, s.postView]);
+  const from = view(start);
+  // Another page chosen, not one that stands in for a page removed meanwhile.
+  const moved = () => getState().pageId !== start.pageId && Object.hasOwn(getState().snapshot?.state.pages ?? {}, start.pageId ?? '');
+  // A dialog opened since (the writer's own picture dialog, say) is in the way; this one, still closing, is not.
+  const modals = () => [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')];
+  const closing = new Set(modals());
+  return openCollectionList(
+    collectionId,
+    () =>
+      view(getState()) === from && !moved() && contentChoiceCount() === choice && !getState().modal && modals().every((d) => closing.has(d))
+  );
 }
 
 /** Focus a control of the Content sidebar once it has drawn, unless the author has put focus somewhere else meanwhile. */
