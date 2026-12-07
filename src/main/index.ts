@@ -69,7 +69,7 @@ import { createPacksGate } from './packs/gate';
 import { usePackThreads } from './packs/loader';
 import { createCloudProviders } from './cloud-providers';
 import { createLeaveGate, type LeaveAnswer } from './leave-gate';
-import { forwardsKey, historyExpectation, menuKeyCopy } from './history-keys';
+import { canvasKeyRoute, forwardsKey, historyExpectation, menuKeyCopy } from './history-keys';
 import { createMenuCommands, type MenuCommand } from './menu-commands';
 import { appMenuTemplate, menuCommandsOffered, noticesFile, offersDeveloperItems, viewMenuAiAvailable, viewMenuItems } from './app-menu';
 import { replaceAppImage, startAfterExit, startAppUpdates, type AppUpdates, type Updater } from './app-updates';
@@ -2951,6 +2951,15 @@ async function createWindow() {
   win.webContents.on('before-input-event', (e, input) => {
     if (input.type !== 'keyDown') return;
     const chord = { key: input.key, code: input.code, meta: input.meta, ctrl: input.control, shift: input.shift, alt: input.alt };
+    // The canvas's zoom and Edit and Preview keys (#4198): from a frame on the page, the editor's alone.
+    const canvasRoute = canvasKeyRoute(chord, process.platform === 'darwin', !!editorContents.focusedFrame?.parent);
+    if (canvasRoute) {
+      if (canvasRoute === 'forward') {
+        e.preventDefault();
+        controller.send('input:key', { ...chord, repeat: input.isAutoRepeat });
+      }
+      return;
+    }
     // Edit with AI's key is no editor shortcut while AI features are off (#3385): it goes where it was pressed.
     // With whether the key is held down repeating: a held Undo's repeats are dropped while a step is on its way, where
     // separate presses each take one (#4058).

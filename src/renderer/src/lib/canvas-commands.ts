@@ -5,6 +5,7 @@
 import type { CanvasCommand } from '@shared/shortcuts';
 import { getState, setZoom } from '../store';
 import { setMode } from './actions';
+import { focusedSurface } from './history';
 import { steppedZoom } from './layout';
 import { activeWorkspace, canvasCovered } from './workspace';
 
@@ -38,10 +39,12 @@ export function runCanvasCommand(command: CanvasCommand, repeat = false): boolea
 
 /**
  * Whether a key press in the editor's own document is free to be a canvas command: never from text being typed (a
- * field, a select, the code editor or any other editable region), mid-composition, or a key a control already used.
+ * field that takes typing, the code editor or any other editable region, an empty chat composer too), mid-composition,
+ * or a key a control already used. A checkbox, a select or a slider takes no typing, so the keys work from there.
  */
 export function canvasKeyFree(e: { target: EventTarget | null; defaultPrevented: boolean; isComposing: boolean }): boolean {
-  const t = e.target as HTMLElement | null;
-  const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || !!t.isContentEditable);
+  const t = e.target as HTMLInputElement | null;
+  // As focusedSurface sees it, but an empty chat composer is still somewhere being typed.
+  const typing = !!t && focusedSurface({ tagName: t.tagName, type: t.type, isContentEditable: t.isContentEditable }) === 'text';
   return !typing && !e.defaultPrevented && !e.isComposing;
 }

@@ -31,8 +31,9 @@ const shadowsHeard = new WeakSet();
 /**
  * What has focus, inside a web component's open shadow root too: the document names only the component, so a field
  * inside one would pass for something that takes no typing, and the editor's keys would act from it. Focus moving
- * from one control to another inside the same component never reaches the document, so each root focus goes into is
- * listened to as well.
+ * within one component (to another of its controls, or back to the component itself) never reaches the document, so
+ * each root focus goes into is listened to as well. A closed shadow root is the component's alone: nothing outside it
+ * can see in.
  */
 const focusedElement = () => {
   let el = document.activeElement;
@@ -41,11 +42,13 @@ const focusedElement = () => {
     if (!shadowsHeard.has(root)) {
       shadowsHeard.add(root);
       root.addEventListener('focusin', reportTextFocus, true);
+      root.addEventListener('focusout', checkSoon, true);
     }
     el = root.activeElement;
   }
   return el;
 };
+const checkSoon = () => setTimeout(reportTextFocus);
 let textFocused = null;
 export function reportTextFocus() {
   const on = takesTyping(focusedElement());
@@ -58,5 +61,5 @@ export function installTextFocus() {
   document.addEventListener('focusin', reportTextFocus, true);
   // Focus has not moved on yet while focusout runs. A field removed while focused may not report leaving, so a
   // press anywhere checks again.
-  for (const t of ['focusout', 'pointerdown']) document.addEventListener(t, () => setTimeout(reportTextFocus), true);
+  for (const t of ['focusout', 'pointerdown']) document.addEventListener(t, checkSoon, true);
 }

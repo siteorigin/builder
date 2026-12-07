@@ -144,6 +144,7 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
     'New project…',
     'Open project…',
     'Preview at phone width',
+    'Zoom to 100%',
     'AI chat',
     'Site styles',
     'Redirects',
@@ -184,6 +185,7 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
       [
         'Leave live session…',
         'Preview at phone width',
+        'Zoom to 100%',
         'AI chat',
         'Site styles',
         'Redirects',
@@ -207,6 +209,7 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
       [
         'Leave live session…',
         'Preview at phone width',
+        'Zoom to 100%',
         'Site styles',
         'Redirects',
         'Project health…',
@@ -218,7 +221,15 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
     ],
     [
       'copy-editor',
-      ['Leave live session…', 'Preview at phone width', 'Project health…', 'App settings…', 'Find and replace…', 'Show the page outline'],
+      [
+        'Leave live session…',
+        'Preview at phone width',
+        'Zoom to 100%',
+        'Project health…',
+        'App settings…',
+        'Find and replace…',
+        'Show the page outline'
+      ],
       ['Show the Pages panel', 'Show the Content panel', 'Show the Layers panel', 'Show the SEO panel']
     ]
   ] as const)('opens for a %s with only the commands and panels its role reaches', async (role, commands, panels) => {

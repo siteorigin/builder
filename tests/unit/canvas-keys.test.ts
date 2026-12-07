@@ -6,7 +6,7 @@
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CANVAS_SHORTCUTS, canvasCommandKey, shortcutConflict, type CanvasCommand, type ShortcutChord } from '@shared/shortcuts';
-import { forwardsKey } from '../../src/main/history-keys';
+import { canvasKeyRoute, forwardsKey } from '../../src/main/history-keys';
 import { forwardedCanvasCommandRuns, forwardedKeyRuns, type HistoryContext } from '../../src/renderer/src/lib/history';
 import { steppedZoom } from '../../src/renderer/src/lib/layout';
 
@@ -155,6 +155,8 @@ describe('a canvas command', () => {
     // Already there, nothing is saved again.
     saveLocalState.mockClear();
     expect(runCanvasCommand('zoom-100')).toBe(true);
+    setState({ zoom: 'fit' });
+    expect(runCanvasCommand('zoom-fit')).toBe(true);
     expect(saveLocalState).not.toHaveBeenCalled();
   });
 
@@ -174,31 +176,51 @@ describe('a canvas command', () => {
     setState({ leftTab: 'pages', leaving: true });
     expect(runCanvasCommand('zoom-in')).toBe(false);
     expect(runCanvasCommand('switch-mode')).toBe(false);
+    // Nor from Welcome, with no canvas at all.
+    setState({ leaving: false, screen: 'welcome' });
+    for (const c of Object.keys(CANVAS_SHORTCUTS) as CanvasCommand[]) expect(runCanvasCommand(c), c).toBe(false);
     expect(getState()).toMatchObject({ zoom: 'fit', mode: 'edit' });
     expect(saveLocalState).not.toHaveBeenCalled();
   });
 
   it('is never run from the editor’s text being typed, mid-composition, or from a key a control used', () => {
-    const el = (tagName: string, isContentEditable = false) => ({ tagName, isContentEditable });
+    const el = (tagName: string, isContentEditable = false, more = {}) => ({ tagName, isContentEditable, ...more });
     const press = (target: unknown, over = {}) => ({ target, defaultPrevented: false, isComposing: false, ...over });
     expect(canvasKeyFree(press(el('BUTTON')))).toBe(true);
     expect(canvasKeyFree(press(el('BODY')))).toBe(true);
     expect(canvasKeyFree(press(null))).toBe(true);
-    for (const tag of ['INPUT', 'TEXTAREA', 'SELECT']) expect(canvasKeyFree(press(el(tag))), tag).toBe(false);
+    // Fields that take typing.
+    for (const type of ['text', 'search', 'number', 'email']) expect(canvasKeyFree(press(el('INPUT', false, { type }))), type).toBe(false);
+    expect(canvasKeyFree(press(el('TEXTAREA')))).toBe(false);
+    // The AI chat's composer is somewhere being typed even while empty, where Undo is the project's.
+    const composer = el('TEXTAREA', false, { value: '', dataset: { emptyHistory: 'project' } });
+    expect(canvasKeyFree(press(composer))).toBe(false);
     // The code editor's text is an editable region.
     expect(canvasKeyFree(press(el('DIV', true)))).toBe(false);
+    // A checkbox, a slider, a color well or a select takes no typing: the keys work from there.
+    for (const type of ['checkbox', 'radio', 'range', 'color']) expect(canvasKeyFree(press(el('INPUT', false, { type }))), type).toBe(true);
+    expect(canvasKeyFree(press(el('SELECT')))).toBe(true);
     expect(canvasKeyFree(press(el('BUTTON'), { defaultPrevented: true }))).toBe(false);
     expect(canvasKeyFree(press(el('BUTTON'), { isComposing: true }))).toBe(false);
   });
 });
 
 describe('the canvas’s keys from the preview frame', () => {
-  it('are passed on by the main process on every platform, and app zoom’s are not', () => {
-    expect(forwardsKey(chord(), 'Mod+J', true)).toBe(true);
-    expect(forwardsKey(chord({ key: 'P', code: 'KeyP' }), 'Mod+J', true)).toBe(true);
-    expect(forwardsKey(chord({ meta: false, ctrl: true, key: ')', code: 'Digit0' }), 'Mod+J', false)).toBe(true);
-    expect(forwardsKey(chord({ key: '=', code: 'Equal', shift: false }), 'Mod+J', true)).toBe(false);
-    expect(forwardsKey(chord({ key: '0', code: 'Digit0', shift: false }), 'Mod+J', true)).toBe(false);
+  it('are the editor’s alone when a frame on the page has focus, and its keydown handler’s otherwise', () => {
+    // From the page: kept from the page and the menu, and sent to the editor.
+    expect(canvasKeyRoute(chord(), true, true)).toBe('forward');
+    expect(canvasKeyRoute(chord({ key: 'P', code: 'KeyP' }), true, true)).toBe('forward');
+    expect(canvasKeyRoute(chord({ meta: false, ctrl: true, key: ')', code: 'Digit0' }), false, true)).toBe('forward');
+    // From the editor's own document: no copy, which focus moving into the page could run a second time.
+    expect(canvasKeyRoute(chord(), true, false)).toBe('editor');
+    expect(canvasKeyRoute(chord({ meta: false, ctrl: true, key: '!', code: 'Digit1' }), false, false)).toBe('editor');
+    // App zoom's keys, and any other key, go on as before.
+    for (const framed of [true, false]) {
+      expect(canvasKeyRoute(chord({ key: '=', code: 'Equal', shift: false }), true, framed)).toBe(null);
+      expect(canvasKeyRoute(chord({ key: '0', code: 'Digit0', shift: false }), true, framed)).toBe(null);
+      expect(canvasKeyRoute(chord({ key: 'k', code: 'KeyK', shift: false }), true, framed)).toBe(null);
+    }
+    expect(forwardsKey(chord({ key: 'k', code: 'KeyK', shift: false }), 'Mod+J', true)).toBe(true);
   });
 
   it('run from the page in Edit and in Preview, never from text being typed there or under a menu or dialog', () => {
