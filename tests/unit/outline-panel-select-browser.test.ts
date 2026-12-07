@@ -1,16 +1,17 @@
 /**
  * Layers → Headings in a real browser (#2304): a heading row on one of Foundation's sections (code components) selects
  * the heading itself, for the card it is in, and every click asks the canvas to scroll to it, also when the heading is
- * selected already and has scrolled away.
+ * selected already and has scrolled away. And the outline follows the selection into view (#4176).
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { ElementRef, InstanceNode } from '@shared/types';
+import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
+import { headingTarget, pageOutline } from '@shared/outline';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://outline-panel.test';
@@ -27,7 +28,11 @@ const ENTRY = [
   'registerPacks(window.__packs);',
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'layers', pageId: state.site.homePageId, snapshot: { state, revision: 1, workspaceKey: 'w1' }, selection: null }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'side-panel-view' }, h(OutlinePanel, { pageId: state.site.homePageId }))));",
+  "const root = createRoot(document.getElementById('root'));",
+  // Each call opens Headings afresh, as switching to its tab does.
+  'let opened = 0;',
+  "window.reopen = () => flushSync(() => root.render(h('div', { className: 'side-panel-view' }, h(OutlinePanel, { key: ++opened, pageId: state.site.homePageId }))));",
+  'window.reopen();',
   'window.store = useStore;'
 ].join('\n');
 
@@ -66,15 +71,36 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
+let bundled: Promise<string> | undefined;
+
+/** The outline of the business starter's home page, open in a page of its own. */
+async function openPanel(browser: Browser, state: ProjectState): Promise<{ page: Page; errors: string[] }> {
+  const script = await (bundled ??= bundle());
+  const project = JSON.stringify(state).replace(/</g, '\\u003c');
+  const packs = JSON.stringify(listThemes()).replace(/</g, '\\u003c');
+  const page = await (await browser.newContext()).newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.route(`${SITE}/**`, (route) =>
+    new URL(route.request().url()).pathname === '/app.js'
+      ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+      : route.fulfill({
+          contentType: 'text/html; charset=utf-8',
+          // The sidebar's height: the outline is longer than it, and scrolls.
+          body: `<!doctype html><meta charset="utf-8"><style>.outline-view{height:200px;overflow:auto}</style><body><button id="canvas">Canvas</button><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__packs = ${packs};</script><script src="/app.js"></script>`
+        })
+  );
+  await page.goto(`${SITE}/`);
+  await page.locator('.outline-list .outline-row').first().waitFor();
+  return { page, errors };
+}
+
 describe.skipIf(!browserInstalled)('Layers → Headings on Foundation’s sections (#2304)', { timeout: 60_000 }, () => {
   let browser: Browser;
-  let script: string;
   let page: Page;
   let errors: string[];
   // The business starter's home page: a hero, then a features grid whose cards each have a Heading 3.
   const state = createStarterState('business', 'Test Studio', false);
-  const project = JSON.stringify(state).replace(/</g, '\\u003c');
-  const packs = JSON.stringify(listThemes()).replace(/</g, '\\u003c');
   const home = state.site.homePageId;
   const grid = state.pages[home].rootIds.find((id) => {
     const n = state.pages[home].nodes[id];
@@ -82,25 +108,13 @@ describe.skipIf(!browserInstalled)('Layers → Headings on Foundation’s sectio
   })!;
 
   beforeAll(async () => {
-    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+    [, browser] = await Promise.all([(bundled ??= bundle()), chromium.launch({ headless: true })]);
   }, 180_000);
   afterAll(async () => {
     await browser?.close();
   }, 60_000);
   beforeEach(async () => {
-    page = await (await browser.newContext()).newPage();
-    errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    await page.route(`${SITE}/**`, (route) =>
-      new URL(route.request().url()).pathname === '/app.js'
-        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({
-            contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__packs = ${packs};</script><script src="/app.js"></script>`
-          })
-    );
-    await page.goto(`${SITE}/`);
-    await page.locator('.outline-list .outline-row').first().waitFor();
+    ({ page, errors } = await openPanel(browser, state));
   });
   afterEach(async () => {
     await page.context().close();
@@ -153,5 +167,77 @@ describe.skipIf(!browserInstalled)('Layers → Headings on Foundation’s sectio
     await page.evaluate(`window.store.setState({ aiOpen: false, dockOpen: false })`);
     await row(cards[2].title).click();
     expect(await right()).toMatchObject({ aiOpen: false, dockOpen: true, rightTab: 'inspect', nodeId: 'cardTitle' });
+  });
+});
+
+describe.skipIf(!browserInstalled)('Layers → Headings follows the selection (#4176)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let page: Page;
+  let errors: string[];
+  const state = createStarterState('business', 'Test Studio', false);
+  const home = state.site.homePageId;
+  const owner = { kind: 'page' as const, id: home };
+  const own = pageOutline(state, home).rows.filter((r) => r.heading.owner.kind === 'page');
+  const last = own.at(-1)!;
+  const section: ElementRef = { owner, instancePath: [], nodeId: last.heading.nodeId };
+  const first = own.find((r) => r.heading.nodeId === section.nodeId)!;
+
+  beforeAll(async () => {
+    browser = await chromium.launch({ headless: true });
+  }, 60_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  beforeEach(async () => {
+    ({ page, errors } = await openPanel(browser, state));
+  });
+  afterEach(async () => {
+    await page.context().close();
+    expect(errors).toEqual([]);
+  });
+
+  const select = (ref: ElementRef | null) => page.evaluate(`window.store.setState({ selection: ${JSON.stringify(ref)} })`);
+  const reopen = () => page.evaluate(`window.reopen()`);
+  const scrolled = () => page.evaluate<number>(`document.querySelector('.outline-view').scrollTop`);
+  const inView = () =>
+    page.evaluate<boolean>(`(() => {
+      const view = document.querySelector('.outline-view').getBoundingClientRect();
+      const row = document.querySelector('.outline-row[aria-current]').getBoundingClientRect();
+      return row.top >= view.top - 1 && row.bottom <= view.bottom + 1;
+    })()`);
+  const current = () =>
+    page.evaluate<[string, string, number] | null>(`(() => {
+      const row = document.querySelector('.outline-row[aria-current]');
+      return row && [row.dataset.heading, row.getAttribute('aria-current'), row.tabIndex];
+    })()`);
+
+  it('opens at the selected heading, at the selected section’s first heading, or at the top', async () => {
+    expect(await current()).toBeNull();
+    expect(await scrolled()).toBe(0);
+
+    await select(headingTarget(state, last.heading));
+    await reopen();
+    await expect.poll(current).toEqual([last.key, 'true', 0]);
+    expect(await scrolled()).toBeGreaterThan(0);
+    expect(await inView()).toBe(true);
+
+    await select(section);
+    await reopen();
+    await expect.poll(current).toEqual([first.key, 'location', 0]);
+    expect(await inView()).toBe(true);
+    expect(await page.locator('.outline-row[aria-current]').getAttribute('aria-label')).toContain('First heading in the selection');
+    expect(await page.locator('.outline-row[aria-current] .outline-here').textContent()).toBe('In selection');
+    expect(await page.locator('.outline-row[tabindex="0"]').count()).toBe(1);
+    // Marked, not selected.
+    expect(await page.evaluate(`window.store.getState().selection`)).toEqual(section);
+  });
+
+  it('follows a selection made on the canvas without taking focus', async () => {
+    await page.locator('#canvas').focus();
+    await select(section);
+    await expect.poll(current).toEqual([first.key, 'location', 0]);
+    await expect.poll(inView).toBe(true);
+    expect(await scrolled()).toBeGreaterThan(0);
+    expect(await page.evaluate(`document.activeElement.id`)).toBe('canvas');
   });
 });

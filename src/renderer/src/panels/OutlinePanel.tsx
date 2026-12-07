@@ -1,10 +1,21 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CircleCheck, FileText, Info, PanelBottom, PanelTop, Plus, TriangleAlert } from 'lucide-react';
 import { sameRef, type ElementRef, type ProjectState } from '@shared/types';
 import type { OutlineHeading } from '@generator/checks';
 import { applyOps, getState, setState, useStore } from '../store';
 import { openInsertSearch } from '../lib/insert-focus';
-import { headingLevelOps, headingTarget, headingWords, levelField, pageOutline, type OutlineOwner, type OutlineRow } from '@shared/outline';
+import {
+  headingLevelOps,
+  headingTarget,
+  headingWords,
+  isSelectedHeading,
+  levelField,
+  pageOutline,
+  selectionPlace,
+  type OutlineOwner,
+  type OutlinePlace,
+  type OutlineRow
+} from '@shared/outline';
 import { inspectUnlessAi } from '../lib/right-rail';
 import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/BlockedNote';
 import { Tooltip, quietFocus } from '../components/Tooltip';
@@ -99,6 +110,13 @@ function diagnosis(rows: OutlineRow[]): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** How the row standing for a selection that is no heading is marked: its badge, and what its name adds. */
+const PLACE: Record<OutlinePlace['where'], { badge: string; name: string }> = {
+  inside: { badge: 'In selection', name: 'First heading in the selection' },
+  before: { badge: 'Before selection', name: 'Last heading before the selection' },
+  near: { badge: 'Near selection', name: 'Heading near the selection' }
+};
+
 const rowSelector = (key: string) => `.outline-list .outline-row[data-heading="${CSS.escape(key)}"]`;
 
 /**
@@ -106,8 +124,8 @@ const rowSelector = (key: string) => `.outline-list .outline-row[data-heading="$
  * level, selectable, and flagged where the page has a second title or skips a level, with a one-step fix that changes
  * the level and never the look.
  *
- * The list is one tab stop, like the Layers tree beside it: the row focus is on (else the selected heading's, else
- * the first) takes Tab; ↑/↓/Home/End and typing a heading's first letters move between rows and select as they go;
+ * The list is one tab stop, like the Layers tree beside it: the row focus is on (else the selected heading's or the
+ * selection's place, else the first) takes Tab; ↑/↓/Home/End and typing a heading's first letters move between rows and select as they go;
  * and Tab from a focused row reaches its own next step before leaving the list.
  */
 export function OutlinePanel({
@@ -138,9 +156,32 @@ export function OutlinePanel({
   const [picked, setPicked] = useState<{ key: string; selection: ElementRef } | null>(null);
   const uid = useId();
   const typed = useRef({ text: '', at: 0 });
+  const listRef = useRef<HTMLOListElement>(null);
+  // The selection already brought into view, and the row it was shown at.
+  const revealed = useRef<{ selection: ElementRef; key: string } | null>(null);
   // Held (read-only, or the AI changing the site), nothing here can be fixed: why is said once on its own note, and no
   // warning promises a fix.
   const hold = useProjectBlock('change heading levels');
+  // The selection's row comes into view as the outline opens and as the selection moves, as in Layers; focus stays
+  // where it is. A row picked in the list is left where it is.
+  useEffect(() => {
+    const list = listRef.current;
+    const row = list?.querySelector<HTMLElement>('.outline-row[aria-current]');
+    const key = row?.dataset.heading;
+    if (!list || !row || !key || !selection) {
+      revealed.current = null;
+      return;
+    }
+    if (revealed.current?.selection === selection && revealed.current.key === key) return;
+    revealed.current = { selection, key };
+    if (list.contains(document.activeElement)) return;
+    const item = row.closest<HTMLElement>('.outline-item')!;
+    const view = list.closest('.outline-view')!.getBoundingClientRect();
+    const box = item.getBoundingClientRect();
+    if (box.top >= view.top && box.bottom <= view.bottom) return;
+    // A section's first heading opens the view, so the rest of its headings follow it down.
+    item.scrollIntoView({ block: row.getAttribute('aria-current') === 'location' ? 'start' : 'nearest' });
+  });
   if (!snap || !state || !outline) return null;
   const collectionName = layoutId ? state.collections[layoutId].settings.name : '';
   const subject = layoutId ? `${collectionName} ${layoutKind === 'archive' ? 'index layout' : 'layout'}` : state.pages[pageId].title;
@@ -218,7 +259,7 @@ export function OutlinePanel({
   };
 
   // The selected heading's row: the one picked here when it is among those that select it, else the first of them.
-  const matching = rows.filter((r) => sameRef(selection, headingTarget(state, r.heading)));
+  const matching = rows.filter((r) => isSelectedHeading(state, r.heading, selection));
   // The row picked here stays marked while the selection it made stands, also when that is its placement (editLevel).
   const pickedRow = picked?.selection === selection ? rows.find((r) => r.key === picked.key) : undefined;
   // Only while that row still selects it, or its level field's placement (editLevel): an edit can move the row's heading.
@@ -227,8 +268,11 @@ export function OutlinePanel({
     (sameRef(selection, headingTarget(state, pickedRow.heading)) ||
       (selection?.instancePath.length === 0 && levelField(state, pickedRow.heading)?.nodeId === selection.nodeId));
   const current = (stillPicked ? pickedRow : undefined) ?? matching[0];
-  // The one row that takes Tab: the one focus is on, else the selected heading's, else the first.
-  const stop = (focused && rows.some((r) => r.key === focused) ? focused : null) ?? current?.key ?? rows[0]?.key;
+  // A selection that is no heading is shown by the row it sits at, which does not select it.
+  const of = { kind: layoutKind ?? ('page' as const), id: layoutId ?? pageId };
+  const place = !current && selection ? selectionPlace(state, of, rows, selection) : null;
+  // The one row that takes Tab: the one focus is on, else the selection's, else the first.
+  const stop = (focused && rows.some((r) => r.key === focused) ? focused : null) ?? current?.key ?? place?.key ?? rows[0]?.key;
 
   const onListKey = (e: React.KeyboardEvent<HTMLOListElement>) => {
     const t = e.target as HTMLElement;
@@ -385,7 +429,7 @@ export function OutlinePanel({
           )}
         </div>
       ) : (
-        <ol className="outline-list" onKeyDown={onListKey} onBlur={onListBlur}>
+        <ol ref={listRef} className="outline-list" onKeyDown={onListKey} onBlur={onListBlur}>
           {rows.map((r, i) => {
             const h = r.heading;
             const flag = rowFlag(r);
@@ -406,6 +450,7 @@ export function OutlinePanel({
             const mainNote = r.title && titled ? 'Main heading' : null;
             const tab = r.key === stop ? 0 : -1;
             const isCurrent = r === current;
+            const here = r.key === place?.key ? PLACE[place.where] : null;
             const hintId = hint ? `${uid}-hint-${i}` : undefined;
             // A subheading in text is styled by its level: its fix says so beside it, before it is pressed.
             const lookId = r.fix && h.rich ? `${uid}-look-${i}` : undefined;
@@ -438,8 +483,8 @@ export function OutlinePanel({
                       data-node={h.nodeId}
                       data-level={h.level}
                       tabIndex={tab}
-                      aria-current={isCurrent ? 'true' : undefined}
-                      aria-label={`Heading ${h.level}, ${words}${flag ? `. ${flag}` : mainNote ? `. ${mainNote}` : ''}${h.repeated && !r.extraTitle ? '. Shown more than once' : ''}${shellName ? `. ${shellName}` : ''}`}
+                      aria-current={isCurrent ? 'true' : here ? 'location' : undefined}
+                      aria-label={`Heading ${h.level}, ${words}${flag ? `. ${flag}` : mainNote ? `. ${mainNote}` : ''}${h.repeated && !r.extraTitle ? '. Shown more than once' : ''}${shellName ? `. ${shellName}` : ''}${here ? `. ${here.name}` : ''}`}
                       aria-describedby={hintId}
                       onFocus={() => setFocused(r.key)}
                       onClick={() => select(r)}
@@ -454,6 +499,11 @@ export function OutlinePanel({
                           <span className={`outline-state${flag ? ' warn' : ''}`} aria-hidden="true">
                             {flag && <TriangleAlert />}
                             {unbroken(flag ?? mainNote ?? '')}
+                          </span>
+                        )}
+                        {here && (
+                          <span className="badge outline-here" aria-hidden="true">
+                            {here.badge}
                           </span>
                         )}
                       </span>

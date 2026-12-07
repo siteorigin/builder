@@ -2,9 +2,20 @@
  * The page outline: the headings a page renders, in the order a screen reader's heading list reads them, with what
  * each one asks its author to review (a second page title, a skipped level) and the edit that settles it.
  */
-import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
+import {
+  sameRef,
+  slotChildren,
+  type ComponentDefinition,
+  type ElementRef,
+  type GraphNode,
+  type InstanceNode,
+  type NodeTree,
+  type OwnerRef,
+  type ProjectState
+} from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { layoutOutline, pageHeadings, type HeadingReview, type OutlineHeading } from '@generator/checks';
+import { shippedOutline } from '@generator/shipped-outlines';
 import { isCodePart, partIdFor, treeFor } from '@shared/model';
 
 /** One row of the outline. */
@@ -129,6 +140,207 @@ export function headingTarget(state: ProjectState, h: OutlineHeading): ElementRe
   if (partId) part.partId = partId;
   if (h.itemPath?.length) part.itemPath = h.itemPath;
   return part;
+}
+
+/**
+ * The row standing for a selection that is no heading itself, and how it relates to it: the first heading inside the
+ * selection, the last one before it, or, inside a component whose layout is not known here, one near it.
+ */
+export interface OutlinePlace {
+  key: string;
+  where: 'inside' | 'before' | 'near';
+}
+
+/** The definition a node places, when it places one. */
+function placedBy(state: ProjectState, node: GraphNode | undefined): ComponentDefinition | undefined {
+  return node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+}
+
+/** The slots a design shows, in the order of its outlets. This design only: not those of components placed in it. */
+function outlets(design: NodeTree): string[] {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  const walk = (id: string) => {
+    const n = Object.hasOwn(design.nodes, id) ? design.nodes[id] : undefined;
+    if (!n || seen.has(id)) return;
+    seen.add(id);
+    if (n.kind === 'slot') names.push(n.slot);
+    if ('children' in n && Array.isArray(n.children)) n.children.forEach(walk);
+    if (n.kind === 'instance') Object.keys(n.slots ?? {}).forEach((slot) => slotChildren(n, slot).forEach(walk));
+  };
+  design.rootIds.forEach(walk);
+  return names;
+}
+
+/** A placement's slots in the order its design shows them (code: as it declares them), whichever was filled first. */
+function slotNames(state: ProjectState, node: InstanceNode): string[] {
+  const def = placedBy(state, node);
+  const shown = def?.kind === 'managed' && def.tree ? outlets(def.tree) : [];
+  return [...new Set([...shown, ...Object.keys(def?.slots ?? {}), ...Object.keys(node.slots ?? {})])];
+}
+
+/** Each node of a tree in the order it is shown, with where its subtree ends. */
+function spans(state: ProjectState, tree: NodeTree): Map<string, { at: number; end: number }> {
+  const out = new Map<string, { at: number; end: number }>();
+  let next = 0;
+  const walk = (id: string) => {
+    const n = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
+    if (!n || out.has(id)) return;
+    const span = { at: next++, end: 0 };
+    out.set(id, span);
+    if ('children' in n && Array.isArray(n.children)) n.children.forEach(walk);
+    if (n.kind === 'instance') for (const slot of slotNames(state, n)) slotChildren(n, slot).forEach(walk);
+    span.end = next;
+  };
+  tree.rootIds.forEach(walk);
+  return out;
+}
+
+/** The items listed before `itemId` in whichever of a placement's lists holds it. */
+function itemsBefore(state: ProjectState, node: GraphNode | undefined, itemId: string): Set<string> {
+  const def = placedBy(state, node);
+  if (!def || node?.kind !== 'instance') return new Set();
+  for (const [name, schema] of Object.entries(def.properties)) {
+    const list = Object.hasOwn(node.props, name) ? node.props[name] : schema.type === 'list' ? schema.default : undefined;
+    if (!Array.isArray(list)) continue;
+    const ids = list.map((item) => String((item as { id?: unknown } | null)?.id));
+    if (ids.includes(itemId)) return new Set(ids.slice(0, ids.indexOf(itemId)));
+  }
+  return new Set();
+}
+
+/** Whether a selection is this heading itself, not something that only holds it and is what clicking its row selects. */
+export function isSelectedHeading(state: ProjectState, h: OutlineHeading, selection: ElementRef | null): boolean {
+  const target = headingTarget(state, h);
+  if (h.rich || !sameRef(selection, target)) return false;
+  return target.instancePath.length > 0 || (!h.defNodeId && treeFor(state, h.owner)?.nodes[h.nodeId]?.kind === 'text');
+}
+
+/** Where an owner's content comes on the page: the shared header, then the page's or layout's own, then the footer. */
+const ownerRank = (owner: OwnerRef) => (owner.kind !== 'shell' ? 1 : owner.id === 'header' ? 0 : 2);
+
+const startsWith = (path: string[] | undefined, start: string[]) => start.every((id, i) => path?.[i] === id);
+
+/**
+ * Where a selection sits in an outline of `of` (the page or layout listed): null with nothing to say, such as a
+ * selection elsewhere, or one with no heading inside it or before it.
+ */
+export function selectionPlace(state: ProjectState, of: OwnerRef, rows: OutlineRow[], selection: ElementRef): OutlinePlace | null {
+  const { owner } = selection;
+  if (owner.kind !== 'shell' && (owner.kind !== of.kind || owner.id !== of.id)) return null;
+  const tree = treeFor(state, owner);
+  if (!tree) return null;
+  const order = spans(state, tree);
+  const placement = selection.instancePath[0];
+  const node = placement ?? selection.nodeId;
+  const span = order.get(node);
+  if (!span) return null;
+  const same = (r: OutlineRow) => r.heading.owner.kind === owner.kind && r.heading.owner.id === owner.id;
+  const at = (r: OutlineRow) => order.get(r.heading.nodeId)?.at ?? -1;
+  /** The last heading before what is written from `start` on. */
+  const before = (start: number, later?: (r: OutlineRow) => boolean): OutlinePlace | null => {
+    const rank = ownerRank(owner);
+    const r = rows.findLast((r) => ownerRank(r.heading.owner) < rank || (same(r) && at(r) < start && !later?.(r)));
+    return r ? { key: r.key, where: 'before' } : null;
+  };
+  const place = (r: OutlineRow | undefined, where: OutlinePlace['where']) => (r ? { key: r.key, where } : null);
+
+  if (placement === undefined) {
+    if (selection.slot !== undefined) {
+      const holder = tree.nodes[node];
+      if (holder?.kind !== 'instance') return null;
+      const inside = (slot: string) => slotChildren(holder, slot).flatMap((id) => order.get(id) ?? []);
+      const mine = inside(selection.slot);
+      const hit = rows.find((r) => same(r) && mine.some((s) => at(r) >= s.at && at(r) < s.end));
+      // Else what comes before the slot: the placement's own headings and the content of the slots above it.
+      const names = slotNames(state, holder);
+      const above = names.slice(0, names.indexOf(selection.slot)).flatMap(inside);
+      // A design's own heading below the slot's outlet is not before it.
+      const def = placedBy(state, holder);
+      const design = def?.kind === 'managed' ? def.tree : undefined;
+      const shown = design ? spans(state, design) : undefined;
+      const outlet = [...(shown ?? [])].find(([id]) => {
+        const n = design!.nodes[id];
+        return n.kind === 'slot' && n.slot === selection.slot;
+      })?.[1].at;
+      const below = (r: OutlineRow) =>
+        outlet !== undefined && r.heading.nodeId === node && (shown!.get(r.heading.defNodeId ?? '')?.at ?? -1) > outlet;
+      return place(hit, 'inside') ?? before(Math.max(span.at + 1, ...above.map((s) => s.end)), below);
+    }
+    return (
+      place(
+        rows.find((r) => same(r) && at(r) >= span.at && at(r) < span.end),
+        'inside'
+      ) ?? before(span.at)
+    );
+  }
+
+  // Inside a placed component: only its own headings can be told apart by where they are in it.
+  const mine = rows.filter((r) => same(r) && r.heading.nodeId === placement);
+  if (!mine.length) return before(span.at);
+  let narrowed = mine;
+  if (selection.instancePath.length > 1) {
+    narrowed = narrowed.filter((r) => startsWith(r.heading.instancePath, selection.instancePath));
+    if (!narrowed.length) {
+      // A component placed in the design that shows no heading: the last one above where it is placed.
+      const placed = placedBy(state, tree.nodes[placement])?.tree;
+      const outer = placed ? spans(state, placed) : undefined;
+      const start = outer?.get(selection.instancePath[1])?.at;
+      if (start === undefined) return place(mine[0], 'near');
+      const earlier = mine.findLast(({ heading: h }) => {
+        const p = outer!.get((h.instancePath ? h.instancePath[1] : h.direct ? h.defNodeId : undefined) ?? '')?.at;
+        return p !== undefined && p < start;
+      });
+      return place(earlier, 'before') ?? before(span.at);
+    }
+  }
+  if (selection.itemPath?.length) narrowed = narrowed.filter((r) => startsWith(r.heading.itemPath, selection.itemPath!));
+  // The design the selection is in, down the placements entered: a design's own tree, or the one a Foundation
+  // section's headings are read through, whose parts have its names.
+  let def: ComponentDefinition | undefined;
+  let read: ComponentDefinition | undefined;
+  let nodes = tree.nodes;
+  for (const id of selection.instancePath) {
+    def = placedBy(state, nodes[id]);
+    read = def?.kind === 'code' ? shippedOutline(state, def) : def;
+    nodes = read?.tree?.nodes ?? {};
+  }
+  const partNode =
+    def?.kind !== 'code'
+      ? selection.nodeId
+      : selection.partId && read && Object.hasOwn(read.parts, selection.partId)
+        ? read.parts[selection.partId].nodeId
+        : undefined;
+  const design = read?.tree && partNode !== undefined ? spans(state, read.tree) : undefined;
+  const part = design?.get(partNode ?? '');
+  const depth = selection.instancePath.length;
+  // A heading of a component placed in the design is where that placement is.
+  const inDesign = ({ heading: h }: OutlineRow) => {
+    if (!h.direct && !h.instancePath) return -1;
+    const trail = h.instancePath ?? [h.nodeId];
+    return design?.get((trail.length > depth ? trail[depth] : h.defNodeId) ?? '')?.at ?? -1;
+  };
+  // The list the selected item is in: a design can show one list twice, each with headings of its own.
+  const itemId = selection.itemPath?.[0];
+  const list =
+    itemId === undefined
+      ? undefined
+      : [...(design ?? [])].find(([id, s]) => read!.tree!.nodes[id].kind === 'repeat' && part && s.at <= part.at && part.at < s.end)?.[1];
+  const inList = (r: OutlineRow) => !list || (inDesign(r) >= list.at && inDesign(r) < list.end);
+  narrowed = narrowed.filter(inList);
+  if (!narrowed.length) {
+    // An item with no heading: the last one in an item above it.
+    const above = itemId === undefined ? new Set<string>() : itemsBefore(state, tree.nodes[placement], itemId);
+    const earlier = mine.findLast((r) => above.has(r.heading.itemPath?.[0] ?? '') && inList(r));
+    return place(earlier, 'before') ?? place(mine[0], 'near');
+  }
+  if (part && narrowed.some((r) => inDesign(r) >= 0)) {
+    const hit = narrowed.find((r) => inDesign(r) >= part.at && inDesign(r) < part.end);
+    if (hit) return place(hit, 'inside');
+    const earlier = narrowed.findLast((r) => inDesign(r) >= 0 && inDesign(r) < part.at);
+    return place(earlier ?? rows[rows.indexOf(narrowed[0]) - 1], 'before');
+  }
+  return place(narrowed[0], 'near');
 }
 
 /** The placement field that sets a heading's level, for the Inspector to open with focus on it, when it can. */

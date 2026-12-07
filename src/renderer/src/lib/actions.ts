@@ -2458,10 +2458,13 @@ export function openOutline(of?: string | { kind: 'template' | 'archive'; id: st
     if (pageOutOfSight(s, target)) selectPage(target);
   }
   setState({ modal: null, leftTab: 'layers', layersView: 'outline' });
-  // The first heading's row, or the outline itself when the page has none.
+  // The row that takes Tab (the selection's, else the first heading's), or the outline itself when the page has none.
   requestAnimationFrame(() =>
     requestAnimationFrame(() =>
-      (document.querySelector<HTMLElement>('.outline-view .outline-row') ?? document.querySelector<HTMLElement>('.outline-view'))?.focus()
+      (
+        document.querySelector<HTMLElement>('.outline-view .outline-row[tabindex="0"]') ??
+        document.querySelector<HTMLElement>('.outline-view')
+      )?.focus()
     )
   );
   return true;
