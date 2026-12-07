@@ -690,6 +690,13 @@ describe('placed section names (#4171)', () => {
       t.run([{ type: 'node.insert', owner: t.owner, parentId: t.grid, primitive: 'heading', text }]);
     // The grid sits in the section's content: its first heading names the section.
     expect(label(t, t.section).label).toBe('Section · Our makers');
+    // A copy made unique is filed as custom, and still holds what it holds.
+    const def = t.s.components[(t.node(t.section) as InstanceNode).definitionId];
+    const as = (change: Partial<typeof def>) => ({ ...t.s, components: { ...t.s.components, [def.id]: { ...def, ...change } } });
+    expect(layerLabel(as({ category: 'custom' }), t.tree, t.node(t.section)).label).toBe('Section · Our makers');
+    // Code with a heading level of its own heads itself, whatever its slots hold.
+    const headed = { ...def.properties, headingLevel: { type: 'string' as const, label: 'Heading level', default: 'h2' } };
+    expect(layerLabel(as({ properties: headed }), t.tree, t.node(t.section)).label).toBe('Section');
   });
 
   /** A component made in this project from the nested grid, with the heading it holds. */

@@ -68,9 +68,9 @@ function placementHeading(state: ProjectState, n: InstanceNode, frame: Frame, wa
   if (!def.tree) {
     const prop = headingProp(def);
     if (prop) return headingFrom(given(prop));
-    // A layout has no heading of its own: it is told apart by the first one put in it. Other code may not render
-    // what its slots hold (a gallery column its arrangement leaves out).
-    if (def.category !== 'layout') return null;
+    // A layout has no heading of its own: it is told apart by the first one put in it. Code with a heading level heads
+    // itself (a product's name), and may not render what its slots hold (a gallery its arrangement leaves out).
+    if (own(def.properties, 'headingLevel')) return null;
     for (const slot of Object.keys(def.slots ?? {})) {
       const found = firstHeading(state, slotChildren(n, slot), frame, walk);
       if (found) return found;
