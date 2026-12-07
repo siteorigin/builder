@@ -546,7 +546,11 @@ describe('a layout of its own, started from the ready-made one (#3095)', () => {
     expect(picture(text)).toBeUndefined();
     expect(layoutRow(text).styles).toMatchObject({ base: { layout: 'stack' } });
     const featured = start(blog());
-    expect(layoutRow(featured).styles).toMatchObject({ base: { layout: 'grid', columns: 3 }, tablet: { columns: 2 }, phone: { columns: 1 } });
+    expect(layoutRow(featured).styles).toMatchObject({
+      base: { layout: 'grid', columns: 3 },
+      tablet: { columns: 2 },
+      phone: { columns: 1 }
+    });
     expect(picture(featured)).toMatchObject({ styles: { base: { aspectRatio: '3/2' } } });
     // Masonry leaves each picture its shape.
     expect((picture(start(set(blog(), { layout: 'masonry', columns: 2 }))) as { styles: { base: object } }).styles.base).not.toHaveProperty(

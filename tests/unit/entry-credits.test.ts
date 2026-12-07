@@ -38,10 +38,18 @@ const image = (id: string): AssetRecord => ({
   createdAt: '2026-01-01T00:00:00.000Z'
 });
 
-const apply = (s: ProjectState, ops: EditOperation[], ctx: Parameters<typeof applyOperations>[2] = {}) => applyOperations(s, ops, ctx).state;
+const apply = (s: ProjectState, ops: EditOperation[], ctx: Parameters<typeof applyOperations>[2] = {}) =>
+  applyOperations(s, ops, ctx).state;
 const entry = (s: ProjectState, id: string): EntryDoc => s.collections.posts.entries[id];
 const post = (entryId: string, extra: Record<string, unknown> = {}): EditOperation =>
-  ({ type: 'entry.create', collectionId: 'posts', entryId, title: `Post ${entryId}`, publishedAt: '2026-03-01', ...extra }) as EditOperation;
+  ({
+    type: 'entry.create',
+    collectionId: 'posts',
+    entryId,
+    title: `Post ${entryId}`,
+    publishedAt: '2026-03-01',
+    ...extra
+  }) as EditOperation;
 const update = (entryId: string, extra: Record<string, unknown>): EditOperation =>
   ({ type: 'entry.update', collectionId: 'posts', entryId, ...extra }) as EditOperation;
 
@@ -123,7 +131,9 @@ describe('an entry’s credits', () => {
     expect(() => apply(s, [post('en_one', { authors: [{ authorId: D }] })])).toThrow(
       'The site’s author directory has no author au_dddd4444, who would be credited by “Post en_one”. Add the author first, or credit someone who is there.'
     );
-    expect(() => apply(s, [{ type: 'collection.update', collectionId: 'posts', defaultAuthorId: D }])).toThrow(/no author au_dddd4444, who would be the default author of /);
+    expect(() => apply(s, [{ type: 'collection.update', collectionId: 'posts', defaultAuthorId: D }])).toThrow(
+      /no author au_dddd4444, who would be the default author of /
+    );
     // An author added later in the same batch is there by the time it is done.
     const later = apply(s, [
       { type: 'collection.update', collectionId: 'posts', defaultAuthorId: D },
@@ -166,7 +176,10 @@ describe('removing an author a post or a collection names', () => {
       update('en_draft', { authors: [{ authorId: B }] }),
       { type: 'collection.update', collectionId: 'posts', defaultAuthorId: null }
     ];
-    for (const ops of [[{ type: 'author.remove', authorId: A } as EditOperation, ...reassign], [...reassign, { type: 'author.remove', authorId: A } as EditOperation]]) {
+    for (const ops of [
+      [{ type: 'author.remove', authorId: A } as EditOperation, ...reassign],
+      [...reassign, { type: 'author.remove', authorId: A } as EditOperation]
+    ]) {
       const done = apply(s, ops);
       expect(done.authors?.authors[A]).toBeUndefined();
       expect(entry(done, 'en_live').authors).toEqual([{ credit: 'Ana Ruiz' }, { credit: 'Guest Writer' }]);
@@ -190,7 +203,9 @@ describe('removing an author a post or a collection names', () => {
     // A damaged list of credits is named too.
     const damaged = structuredClone(s);
     damaged.collections.posts.entries.en_live.authors = [{ credit: '' }];
-    expect(validateState(damaged).find((d) => d.code === 'ENTRY_AUTHORS_INVALID')).toMatchObject({ owner: { kind: 'entry', id: 'en_live' } });
+    expect(validateState(damaged).find((d) => d.code === 'ENTRY_AUTHORS_INVALID')).toMatchObject({
+      owner: { kind: 'entry', id: 'en_live' }
+    });
   });
 });
 
@@ -251,7 +266,10 @@ describe('a live session’s guests', () => {
     expect(guest(s, [post('en_fresh01', { authors: [{ credit: 'Sam' }] })])).toBeNull();
     expect(guest(s, [post('en_fresh02')])).toBeNull();
     for (const role of ['collaborator', 'copy-editor'] as const)
-      expect(checkEditBatch(role, { operations: [update('en_draft', { authors: [{ authorId: A }, { credit: 'Sam' }] })] }), role).toMatchObject({
+      expect(
+        checkEditBatch(role, { operations: [update('en_draft', { authors: [{ authorId: A }, { credit: 'Sam' }] })] }),
+        role
+      ).toMatchObject({
         ok: true
       });
   });
@@ -277,7 +295,9 @@ describe('a live session’s guests', () => {
       expect(checkEditBatch(role, { operations: [draft([{ credit: 'Sam' }])] }), role).toMatchObject({ ok: true });
     }
     // And a published post's byline is the host's, as the rest of it is (#4323).
-    expect(guest(s, [update('en_live', { authors: [{ authorId: B }, { credit: 'Sam' }] })])).toMatch(/Only the host can change a published entry/);
+    expect(guest(s, [update('en_live', { authors: [{ authorId: B }, { credit: 'Sam' }] })])).toMatch(
+      /Only the host can change a published entry/
+    );
   });
 
   it('are given each author’s public fields, never where an import found them', () => {

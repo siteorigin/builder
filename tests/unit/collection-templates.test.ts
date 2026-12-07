@@ -791,9 +791,9 @@ describe('content checks on entries’ pages', () => {
     const button = r.results[2].nodeId as string;
     s = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: button, field: 'when', binding: { $entry: 'author' } });
     expect(publicationPlan(s).draftLinks).toHaveLength(1);
-    expect(publicationPlan(run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', authors: null })).draftLinks).toEqual(
-      []
-    );
+    expect(
+      publicationPlan(run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', authors: null })).draftLinks
+    ).toEqual([]);
     // A section placed in the layout whose button's words are each entry's title is checked with those words.
     const placed = applyOperations(s, [{ type: 'node.insert', owner: POSTS, parentId: null, componentId: 'cta.banner' }]);
     const cta = placed.results[0].nodeId as string;
@@ -818,9 +818,9 @@ describe('content checks on entries’ pages', () => {
         .map((i) => i.owner.id)
     ).toEqual(['en_spring']);
     expect(
-      missingSectionLinks(run(anchored, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', authors: [{ credit: 'Ana' }] })).filter(
-        (i) => i.fragment === 'byline'
-      )
+      missingSectionLinks(
+        run(anchored, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', authors: [{ credit: 'Ana' }] })
+      ).filter((i) => i.fragment === 'byline')
     ).toEqual([]);
   });
 });

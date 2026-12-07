@@ -96,7 +96,10 @@ export function websitePrint(state: ProjectState): WebsitePrint {
     if (!collection || typeof collection !== 'object') continue;
     const { entries, settings } = collection;
     // Read as before without one, so a collection that never had a default prints as it always did.
-    print[`collection:${cid}`] = { h: digest(settings?.defaultAuthorId === undefined ? settings : settingsPart(settings)), n: settings?.name || cid };
+    print[`collection:${cid}`] = {
+      h: digest(settings?.defaultAuthorId === undefined ? settings : settingsPart(settings)),
+      n: settings?.name || cid
+    };
     for (const [eid, entry] of Object.entries(entries ?? {}))
       print[`entry:${eid}`] = {
         // An entry crediting an author of the directory reads their name now (#4327): renamed, its page reads otherwise.

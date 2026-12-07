@@ -2321,7 +2321,9 @@ describe('a post’s text saved while its fields save as the author pauses (#313
     const texts: Array<{ kind: string; message?: string }> = [];
     try {
       // The fields save as the author pauses in each, one after another, while the text saves as it is typed.
-      const typed = fields.map(([k, v]) => typeAndCommit(entry({ [k]: k === 'authors' ? [{ credit: v }] : v }), 'Edit post details', v, store.getState().snapshot));
+      const typed = fields.map(([k, v]) =>
+        typeAndCommit(entry({ [k]: k === 'authors' ? [{ credit: v }] : v }), 'Edit post details', v, store.getState().snapshot)
+      );
       let agreed: unknown = stored(session).body;
       for (let i = 1; i <= 4; i++) {
         const outcome = await saveText(`Draft ${i}`, agreed);

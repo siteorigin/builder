@@ -231,7 +231,8 @@ export function entryCreditsProblem(credits: unknown): string | null {
     const keys = Object.keys(c);
     const o = c as Record<string, unknown>;
     if (keys.length === 1 && keys[0] === 'authorId') {
-      if (typeof o.authorId !== 'string' || !AUTHOR_ID_RE.test(o.authorId)) return 'An author ID is au_ followed by lowercase letters and numbers.';
+      if (typeof o.authorId !== 'string' || !AUTHOR_ID_RE.test(o.authorId))
+        return 'An author ID is au_ followed by lowercase letters and numbers.';
       if (ids.has(o.authorId)) return `The byline credits ${o.authorId} twice.`;
       ids.add(o.authorId);
     } else if (keys.length === 1 && keys[0] === 'credit') {
@@ -359,7 +360,8 @@ export const authorReferenceKey = (r: AuthorReference): string =>
 export function creditedAuthorIds(state: Pick<ProjectState, 'collections'>): Set<string> {
   const out = new Set<string>();
   for (const c of Object.values(state.collections ?? {}))
-    for (const e of Object.values(c?.entries && typeof c.entries === 'object' ? c.entries : {})) for (const id of entryAuthorIds(e)) out.add(id);
+    for (const e of Object.values(c?.entries && typeof c.entries === 'object' ? c.entries : {}))
+      for (const id of entryAuthorIds(e)) out.add(id);
   return out;
 }
 

@@ -93,7 +93,11 @@ describe('the RSS feed', () => {
     const { state } = seoSite();
     const s = run(
       state,
-      create('en_older', 'Winter kiln report', { publishedAt: '2026-12-01', authors: [{ credit: 'Ana Ruiz' }], excerpt: 'How the winter firing went.' }),
+      create('en_older', 'Winter kiln report', {
+        publishedAt: '2026-12-01',
+        authors: [{ credit: 'Ana Ruiz' }],
+        excerpt: 'How the winter firing went.'
+      }),
       create('en_newer', 'Summer open studio', { publishedAt: '2027-06-20' }),
       create('en_draft', 'Unannounced workshop', { publishedAt: '2027-07-01', draft: true })
     );
@@ -188,7 +192,9 @@ describe('the RSS feed', () => {
     expect(placed).not.toHaveLength(0);
     for (const n of placed) n.when = { $entry: 'author' };
     // Shown for a post with a byline, so quoted for that one; without one, not.
-    expect(first(run(hidden, update('en_plain', { authors: [{ credit: 'Ana Ruiz' }] })))).toBe('Doors open at nine. Bring an apron A lovely morning.');
+    expect(first(run(hidden, update('en_plain', { authors: [{ credit: 'Ana Ruiz' }] })))).toBe(
+      'Doors open at nine. Bring an apron A lovely morning.'
+    );
     expect(first(hidden)).toBeUndefined();
     expect(generateLlmsTxt(hidden)).toMatch(/\/blog\/open-day\/\)\n/);
     // A post with no words at all has none to give.

@@ -756,7 +756,12 @@ const PostListRow = memo(function PostListRow({
       aria-label={status ? `${r.title}, ${status}` : r.title}
       // What the preview card shows the eye, said once: the byline and opening words (an article's), the address.
       aria-description={
-        [summary?.spoken, why?.text, ...(dated ? articleWordsOf(byline, entry, r.matched) : []), r.matched === 'route' ? undefined : r.route]
+        [
+          summary?.spoken,
+          why?.text,
+          ...(dated ? articleWordsOf(byline, entry, r.matched) : []),
+          r.matched === 'route' ? undefined : r.route
+        ]
           .filter(Boolean)
           .join('. ') || undefined
       }

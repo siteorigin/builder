@@ -1123,7 +1123,12 @@ describe('groupings, dates, authors and status (#2129)', () => {
     });
     expect([published.problems, published.creates, published.published]).toEqual([[], 3, 2]);
     const after = apply(s, published);
-    expect(bySlug(after, 'a')).toMatchObject({ draft: false, publishedAt: '2025-02-03', updatedAt: '2025-03-04', authors: [{ credit: 'Ana' }] });
+    expect(bySlug(after, 'a')).toMatchObject({
+      draft: false,
+      publishedAt: '2025-02-03',
+      updatedAt: '2025-03-04',
+      authors: [{ credit: 'Ana' }]
+    });
     expect(bySlug(after, 'b').draft).toBe(true);
     expect(bySlug(after, 'c').draft).toBe(false);
     expect(bySlug(after, 'c').authors).toBeUndefined();

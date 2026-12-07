@@ -897,7 +897,8 @@ function applyIdentity(
   // an author and make them the default, in either order.
   if (op.defaultAuthorId === null) delete settings.defaultAuthorId;
   else if (op.defaultAuthorId !== undefined) {
-    if (!AUTHOR_ID_RE.test(op.defaultAuthorId)) fail(`"${op.defaultAuthorId.slice(0, 40)}" is no author’s ID: au_ followed by lowercase letters and numbers.`);
+    if (!AUTHOR_ID_RE.test(op.defaultAuthorId))
+      fail(`"${op.defaultAuthorId.slice(0, 40)}" is no author’s ID: au_ followed by lowercase letters and numbers.`);
     settings.defaultAuthorId = op.defaultAuthorId;
   }
 }

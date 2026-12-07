@@ -75,7 +75,14 @@ function blog(): ProjectState {
       publishedAt: '2027-03-02',
       draft: false
     },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_winter', title: 'Winter hours', publishedAt: '2026-11-14', authors: [{ credit: 'Ana' }] }
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_winter',
+      title: 'Winter hours',
+      publishedAt: '2026-11-14',
+      authors: [{ credit: 'Ana' }]
+    }
   );
 }
 

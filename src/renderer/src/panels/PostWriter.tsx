@@ -2446,7 +2446,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           names, reads as its names and is changed with the authors themselves (#4327). */}
       <div data-entry-field="author" style={{ display: 'contents' }}>
         {soleWrittenCredit(entry) === null ? (
-          <Field label="Author" hint="It credits an author of the site’s author directory or several names, so it is shown here as visitors read it.">
+          <Field
+            label="Author"
+            hint="It credits an author of the site’s author directory or several names, so it is shown here as visitors read it."
+          >
             <DraftInput value={entryByline(state, entry)} readOnly onCommit={() => undefined} />
           </Field>
         ) : (
