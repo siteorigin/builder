@@ -2920,6 +2920,11 @@ export interface PublishedDoc {
    * working when the collection moves. An address is in one of the three maps, never more.
    */
   archives?: Record<string, string>;
+  /**
+   * Each of those addresses that was a page of an author's archive (#4333), lowercased, and the ID of the author it
+   * was then, so the address follows that author when their slug changes, and no other who has the slug later.
+   */
+  archiveAuthors?: Record<string, string>;
 }
 
 // ---------------------------------------------------------------------------

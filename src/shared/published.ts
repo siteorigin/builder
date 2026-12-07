@@ -40,6 +40,10 @@ export const publishedEntryAt = (state: Pick<ProjectState, 'published'>, address
 export const publishedArchiveAt = (state: Pick<ProjectState, 'published'>, address: string): string | undefined =>
   recordedAt(state.published?.archives, address);
 
+/** The author whose archive page an export last delivered at `address`, or undefined for any other address (#4333). */
+export const publishedArchiveAuthorAt = (state: Pick<ProjectState, 'published'>, address: string): string | undefined =>
+  recordedAt(state.published?.archiveAuthors, address);
+
 /** What an export last delivered at `address`, or undefined for an address no export has had. */
 export function publishedOwnerAt(state: Pick<ProjectState, 'published'>, address: string): AddressOwner | undefined {
   const pageId = publishedPageAt(state, address);
@@ -182,11 +186,12 @@ export function withPublished(
   current: PublishedDoc | undefined,
   live: Pick<ProjectState, 'pages'>,
   entries: ReadonlyArray<{ id: string; route: string }> = [],
-  archives: ReadonlyArray<{ collectionId: string; route: string }> = []
+  archives: ReadonlyArray<{ collectionId: string; route: string; authorId?: string }> = []
 ): PublishedDoc | undefined {
   const pages: Record<string, string> = { ...(current?.pages ?? {}) };
   const byEntry: Record<string, string> = { ...(current?.entries ?? {}) };
   const byArchive: Record<string, string> = { ...(current?.archives ?? {}) };
+  const byAuthor: Record<string, string> = { ...(current?.archiveAuthors ?? {}) };
   let changed = !current?.entries;
   const maps = [pages, byEntry, byArchive];
   const record = (into: Record<string, string>, route: unknown, id: unknown) => {
@@ -203,7 +208,23 @@ export function withPublished(
   };
   for (const p of Object.values(live.pages)) record(pages, p?.route, p?.id);
   for (const e of entries) record(byEntry, e.route, e.id);
-  for (const a of archives) record(byArchive, a.route, a.collectionId);
+  for (const a of archives) {
+    record(byArchive, a.route, a.collectionId);
+    // An author's archive page names its author; any other archive page at an address an author's had, none.
+    if (typeof a.route !== 'string') continue;
+    const key = a.route.toLowerCase();
+    if (typeof a.authorId === 'string' ? byAuthor[key] !== a.authorId : Object.hasOwn(byAuthor, key)) {
+      if (typeof a.authorId === 'string') byAuthor[key] = a.authorId;
+      else delete byAuthor[key];
+      changed = true;
+    }
+  }
+  // Only an archive page's address has an author.
+  for (const key of Object.keys(byAuthor))
+    if (!Object.hasOwn(byArchive, key)) {
+      delete byAuthor[key];
+      changed = true;
+    }
   if (!changed) return undefined;
   const sorted = (m: Record<string, string>) =>
     Object.fromEntries(
@@ -211,7 +232,12 @@ export function withPublished(
         .sort()
         .map((k) => [k, m[k]])
     );
-  return { pages: sorted(pages), entries: sorted(byEntry), ...(Object.keys(byArchive).length ? { archives: sorted(byArchive) } : {}) };
+  return {
+    pages: sorted(pages),
+    entries: sorted(byEntry),
+    ...(Object.keys(byArchive).length ? { archives: sorted(byArchive) } : {}),
+    ...(Object.keys(byAuthor).length ? { archiveAuthors: sorted(byAuthor) } : {})
+  };
 }
 
 /** A stored record, checked: an object whose `pages` map addresses to page IDs. Null when it is not one. */
@@ -239,5 +265,12 @@ export function publishedDocProblem(doc: unknown): string | null {
     if (Object.hasOwn(pages, address) || Object.hasOwn(entries, address))
       return `records ${JSON.stringify(address)} as both an archive page’s address and a page’s or post’s`;
   }
+  const authors = (doc as { archiveAuthors?: unknown }).archiveAuthors;
+  if (authors === undefined) return null;
+  if (!authors || typeof authors !== 'object' || Array.isArray(authors))
+    return 'has a list of the authors of exported archive addresses that is not one';
+  for (const [address, id] of Object.entries(authors))
+    if (!Object.hasOwn(archives as object, address) || typeof id !== 'string')
+      return `names an author for ${JSON.stringify(address)}, which is not an exported archive address`;
   return null;
 }

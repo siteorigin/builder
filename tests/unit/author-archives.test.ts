@@ -15,7 +15,7 @@ import { archiveFile } from '@generator/archive';
 import { languageSwitch } from '@generator/language-switcher';
 import { publishedState } from '@engine/published-state';
 import { liveRedirects } from '@shared/redirects';
-import { withPublished } from '@shared/published';
+import { publishedDocProblem, withPublished } from '@shared/published';
 import { deliveredEntries, hasAuthorArchives, RESERVED_GROUPING_IDS } from '@shared/collections';
 import {
   archivePages,
@@ -460,6 +460,49 @@ describe("an author's archive's old addresses", () => {
     ]);
     const off = run(swapped, { type: 'collection.update', collectionId: 'posts', authorArchives: false } as EditOperation);
     expect(validateState(off).filter((d) => d.code === 'REDIRECT_LOOP')).toEqual([]);
+    // Swapped while their archives are off: no loop either, and each delivered address follows its own author.
+    const offFirst = run(exported(blog()), { type: 'collection.update', collectionId: 'posts', authorArchives: false } as EditOperation);
+    const swappedOff = run(offFirst, rename('spare'), rename('ana', 'au_sam1'), rename('sam'));
+    expect(validateState(swappedOff).filter((d) => d.code === 'REDIRECT_LOOP')).toEqual([]);
+    const stored = Object.fromEntries((swappedOff.site.redirects ?? []).map((r) => [r.from, r.to]));
+    expect(stored).toEqual({ '/blog/author/ana/': '/blog/author/sam/', '/blog/author/ana/page/2/': '/blog/author/sam/page/2/' });
+  });
+
+  it('stay with the author an export delivered them for, never one who had the slug only in the editor', () => {
+    const renamed = run(exported(blog()), rename('ana-ruiz'));
+    // Noor, with no archive in the collection, takes Ana's old slug and leaves it again.
+    const passing = run(renamed, rename('ana', 'au_noor'), rename('noor', 'au_noor'));
+    expect(sent(passing)).toMatchObject({ '/blog/author/ana/': '/blog/author/ana-ruiz/' });
+    // Noor, credited in the collection but never exported at the slug, when the collection moves.
+    const credited = run(renamed, rename('ana', 'au_noor'), post('en_noor', '2026-05-01', [{ authorId: 'au_noor' }]), {
+      type: 'collection.update',
+      collectionId: 'posts',
+      route: '/journal/'
+    } as EditOperation);
+    expect(authorPages(credited).find((p) => p.authorId === 'au_noor')?.route).toBe('/journal/author/ana/');
+    expect(sent(credited)).toMatchObject({ '/blog/author/ana/': '/journal/author/ana-ruiz/' });
+  });
+
+  it("keep an imported author's fallback at a slug an author passes through", () => {
+    const imported = run(exported(blog()), {
+      type: 'redirect.add',
+      from: '/blog/author/jane/',
+      to: '/blog/',
+      archiveOf: 'posts'
+    } as EditOperation);
+    const off = run(imported, rename('jane'), { type: 'collection.update', collectionId: 'posts', authorArchives: false } as EditOperation);
+    expect(sent(off)['/blog/author/jane/']).toBe('/blog/');
+  });
+
+  it("are recorded with the author an export delivered each for, and only for an archive's address", () => {
+    const record = exported(blog()).published!;
+    expect(record.archiveAuthors).toMatchObject({ '/blog/author/ana/': 'au_ana1', '/blog/author/sam/page/2/': 'au_sam1' });
+    expect(Object.keys(record.archiveAuthors!).every((k) => k.includes('/author/'))).toBe(true);
+    expect(publishedDocProblem(record)).toBeNull();
+    expect(publishedDocProblem({ ...record, archiveAuthors: { '/nowhere/': 'au_ana1' } })).toMatch(/not an exported archive address/);
+    // Delivered again for another author, the address is theirs.
+    const again = exported(run(exported(blog()), rename('ana-ruiz'), rename('ana', 'au_sam1'))).published!;
+    expect(again.archiveAuthors!['/blog/author/ana/']).toBe('au_sam1');
   });
 
   it('are not kept when no export ever delivered them', () => {
@@ -510,5 +553,9 @@ describe("an author's archive's old addresses", () => {
     expect(validateState(s).filter((d) => d.code === 'ARCHIVE_ADDRESS_TAKEN')).toEqual([]);
     // Not an author's own: a page address in the folder stays the archive's.
     expect(() => run(blog(), { type: 'redirect.add', from: '/blog/author/ana/', to: '/' } as EditOperation)).toThrow();
+    // Nor one leading on to another author's address, which could loop once author pages are off.
+    expect(() =>
+      run(blog(), { type: 'redirect.add', from: '/blog/author/jane/', to: '/blog/author/ana/', archiveOf: 'posts' } as EditOperation)
+    ).toThrow(/not an author's/);
   });
 });

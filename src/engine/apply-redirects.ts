@@ -131,6 +131,9 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
     (!isArchiveAddressOf(state.collections[owner.collectionId], from) ||
       (typeof ownPrefix === 'string' && authorArchiveTail(ownPrefix, from) !== null));
   if (owner && !ownedAlias) fail(`${from} is the address of ${owner.label}. Choose another address.`);
+  // One in the author folder leads out of it, never on to another author's address, so no chain of them can loop
+  // once the collection's author pages are off.
+  const authorAlias = owner?.kind === 'collection' && typeof ownPrefix === 'string' && authorArchiveTail(ownPrefix, from) !== null;
   const asset = libraryFileAt(state, from);
   if (asset) fail(`${from} is the address of “${asset.name}” in Assets. Choose another address.`);
   if (redirectIndex(state, from) >= 0 || keptPublishedAt(state, from))
@@ -144,6 +147,8 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
     const c = own(state.collections, op.archiveOf) ?? fail('The collection whose archive the old address leads to does not exist.');
     if (target.to === undefined || !isArchiveAddressOf(c, splitRedirectTarget(target.to).path))
       fail(`${target.to ?? 'That'} is not an address of the ${c.settings.name} collection's archive pages.`);
+    if (authorAlias && authorArchiveTail(c.settings.route, splitRedirectTarget(target.to).path) !== null)
+      fail(`${from} can lead to the ${c.settings.name} collection's index or a category's or tag's archive, not an author's.`);
     archiveOf = { archiveOf: c.settings.id };
   }
   const temporary = op.temporary ? { temporary: true as const } : {};
