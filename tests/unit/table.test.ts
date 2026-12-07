@@ -538,6 +538,99 @@ describe('duplicating and importing rows', () => {
     expect(Date.now() - started).toBeLessThan(2000);
   });
 
+  /** A paste as the editor sends it: lined up with the table it showed. */
+  const paste = (e: Omit<TableEdit, 'action' | 'seen'>, from: TableValue = TIMETABLE) =>
+    step({ action: 'pasteCells', ...e, seen: tableSeen(from, 'replace') }, from);
+
+  it('pastes a block of cells from one cell rightwards and downwards, overwriting what it lands on (#4127)', () => {
+    const t = paste({
+      rowId: 'row_2',
+      columnId: 'col_day',
+      rows: [
+        ['', 'Raku', '17:00'],
+        ['Sunday', '*optional*', '']
+      ]
+    });
+    expect(t.columns).toEqual(TIMETABLE.columns);
+    expect(t.rows.map((r) => r.id)).toEqual(['row_1', 'row_2', 'row_3']);
+    expect(grid(t)).toEqual([
+      ['Monday', 'Wheel throwing', '10:00'],
+      // An empty pasted cell clears the one it lands on, wherever it is in its row; words that look like formatting
+      // stay words.
+      ['', 'Raku', '17:00'],
+      ['Sunday', '*optional*', '']
+    ]);
+    expect(t.rows[2].cells.col_workshop).toEqual([{ text: '*optional*' }]);
+  });
+
+  it('adds the rows and columns a pasted block reaches past the table, leaving cells past a short row as they are', () => {
+    const t = paste({
+      rowId: 'row_2',
+      columnId: 'col_time',
+      rows: [['11:00', '£20'], ['12:00'], ['13:00', '£30', 'Bring an apron'], ['14:00']]
+    });
+    expect(names(t)).toEqual(['Day', 'Workshop', 'Start time', 'Column 4', 'Column 5']);
+    expect(t.rows).toHaveLength(5);
+    expect(t.rows.slice(0, 3).map((r) => r.id)).toEqual(['row_1', 'row_2', 'row_3']);
+    expect(grid(t)).toEqual([
+      ['Monday', 'Wheel throwing', '10:00', '', ''],
+      ['Wednesday', 'Hand building', '11:00', '£20', ''],
+      ['Saturday', 'Glazing', '12:00', '', ''],
+      ['', '', '13:00', '£30', 'Bring an apron'],
+      ['', '', '14:00', '', '']
+    ]);
+    expect(new Set(t.rows.map((r) => r.id)).size).toBe(5);
+  });
+
+  it('takes no pasted cells when the block would break a limit or names a cell that is gone', () => {
+    const at = { rowId: 'row_3', columnId: 'col_day' };
+    const tall = Array.from({ length: TABLE_LIMITS.rows - 1 }, () => ['x']);
+    expect(refused(() => paste({ ...at, rows: tall }))).toContain(`at most ${TABLE_LIMITS.rows} rows`);
+    expect(paste({ ...at, rows: tall.slice(1) }).rows).toHaveLength(TABLE_LIMITS.rows);
+    const wide = (n: number) => [Array.from({ length: n }, () => 'x')];
+    expect(refused(() => paste({ ...at, rows: wide(TABLE_LIMITS.columns + 1) }))).toContain(`at most ${TABLE_LIMITS.columns} columns`);
+    expect(paste({ ...at, rows: wide(TABLE_LIMITS.columns) }).columns).toHaveLength(TABLE_LIMITS.columns);
+    expect(refused(() => paste({ ...at, rows: [['ok', 'x'.repeat(TABLE_LIMITS.cell + 1)]] }))).toContain('row 3 → Workshop');
+    expect(refused(() => paste({ ...at, rows: [] }))).toContain('no cells to paste');
+    expect(refused(() => paste({ ...at, rowId: 'row_gone', rows: [['x']] }))).toContain('no row has the ID');
+    expect(refused(() => paste({ ...at, columnId: 'col_gone', rows: [['x']] }))).toContain('no column has the ID');
+    // Only the editor's paste, lined up with the table it showed, spreads cells.
+    expect(refused(() => step({ action: 'pasteCells', ...at, rows: [['x']] }))).toContain("comes from the editor's paste");
+  });
+
+  it('refuses pasted cells lined up with a table that has since changed', () => {
+    const seen = tableSeen(TIMETABLE, 'replace');
+    const paste = { action: 'pasteCells' as const, rowId: 'row_1', columnId: 'col_day', rows: [['Friday', 'Raku']], seen };
+    expect(grid(step(paste))[0]).toEqual(['Friday', 'Raku', '10:00']);
+    const edited = step({ action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value: 'Coiling' });
+    expect(refused(() => step(paste, edited))).toContain('the table changed');
+    const renamed = step({ action: 'renameColumn', columnId: 'col_time', value: 'Starts' });
+    expect(refused(() => step(paste, renamed))).toContain('the table changed');
+  });
+
+  it('pastes cells as one undoable operation on a placed table', () => {
+    const { s, owner, nodeId } = withTable();
+    const before = tableOf(s, owner, nodeId);
+    const op = edit(nodeId, owner, {
+      action: 'pasteCells',
+      rowId: before.rows[0].id,
+      columnId: before.columns[0].id,
+      rows: [
+        ['A1', 'B1'],
+        ['A2', 'B2']
+      ],
+      seen: tableSeen(before, 'replace')
+    });
+    expect(validateOperation(op).ok).toBe(true);
+    const r = applyOperations(s, [op]);
+    const after = tableOf(r.state, owner, nodeId);
+    expect(after.rows.slice(0, 2).map((row) => after.columns.slice(0, 2).map((c) => cellWords(row.cells[c.id])))).toEqual([
+      ['A1', 'B1'],
+      ['A2', 'B2']
+    ]);
+    expect(describeOps([op], s, r.state, r.results)[0].label).toContain('Pasted cells into the');
+  });
+
   it('refuses rows lined up with a table that has since changed', () => {
     const rows = [['Friday']];
     const append = tableSeen(TIMETABLE, 'append');

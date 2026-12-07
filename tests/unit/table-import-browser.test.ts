@@ -1,6 +1,7 @@
 /**
  * Importing rows into a table and duplicating one (issue #2193), in the real table editor: what is pasted or chosen is
- * shown before anything changes, imported as one step, and focus goes on to the first row it added.
+ * shown before anything changes, imported as one step, and focus goes on to the first row it added. Cells pasted into
+ * one cell spread over the table the same way (#4127).
  */
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -193,6 +194,120 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
     await page.getByRole('dialog').waitFor({ state: 'detached' });
     await expect.poll(() => page.evaluate<string>('document.activeElement.getAttribute("aria-label")')).toBe('Import rows…');
     expect(await steps(page)).toEqual([]);
+  });
+
+  /**
+   * Paste `text` into the open row's field for this column over all it holds, as a clipboard paste event carries it
+   * (the page is no secure context, so the real clipboard can't be granted). Says whether the field took the paste
+   * itself rather than leaving it to the browser.
+   */
+  const pasteInto = async (page: Page, column: string, text: string, select: [number, number] | 'all' = 'all') => {
+    const field = page.locator(`[data-cell-field="${column}"] textarea`);
+    await field.click();
+    if (select === 'all') await field.press('ControlOrMeta+a');
+    else
+      await field.evaluate(
+        (el, [start, end]) => (el as unknown as { setSelectionRange(a: number, b: number): void }).setSelectionRange(start, end),
+        select
+      );
+    // The DOM's clipboard event, named loosely: these tests are typed without the DOM's types.
+    return field.evaluate((el, t) => {
+      const dom = globalThis as unknown as {
+        DataTransfer: new () => { setData(type: string, data: string): void };
+        ClipboardEvent: new (type: string, init: object) => object;
+      };
+      const clipboardData = new dom.DataTransfer();
+      clipboardData.setData('text/plain', t);
+      const event = new dom.ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+      return !(el as unknown as { dispatchEvent(e: object): boolean }).dispatchEvent(event);
+    }, text);
+  };
+  /** Each row's cells as shown, in the editor's grid or a dialog's preview. */
+  const cells = (rows: ReturnType<Page['locator']>) =>
+    rows.evaluateAll((list) =>
+      list.map((row) =>
+        Array.from(
+          (row as unknown as { querySelectorAll(s: string): ArrayLike<{ innerText: string }> }).querySelectorAll('td'),
+          (td) => td.innerText
+        )
+      )
+    );
+  const grid = (page: Page) => cells(page.locator('.table-grid-row'));
+
+  it('spreads cells pasted into a cell over the table, after showing where they go, in one step (#4127)', async () => {
+    const { page, errors } = await open();
+    await page.getByRole('button', { name: 'Soup · £5', exact: true }).click();
+    await pasteInto(page, 'col_price', '£6\tNew\r\n£8\tLarge\r\n');
+    const dialog = page.getByRole('dialog', { name: 'Paste cells into Table' });
+    await dialog.waitFor();
+    expect(await dialog.getByTestId('table-paste-outcome').textContent()).toBe(
+      'Fills 4 cells, 2 rows by 2 columns, from the “Price” cell of row 1. Adds a row. Adds the column “Column 3”.'
+    );
+    expect(await dialog.getByText('Replaces the words in a cell').count()).toBe(1);
+    expect(await cells(dialog.locator('tbody tr'))).toEqual([
+      ['Soup', '£6', 'New'],
+      ['', '£8', 'Large']
+    ]);
+    expect(await dialog.locator('td.is-pasted').allInnerTexts()).toEqual(['£6', 'New', '£8', 'Large']);
+    await shot(page, 'paste-dialog');
+    expect(await steps(page)).toEqual([]);
+    await dialog.getByRole('button', { name: 'Paste 4 cells' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    expect(await steps(page)).toMatchObject([
+      {
+        action: 'pasteCells',
+        rowId: 'row_soup',
+        columnId: 'col_price',
+        rows: [
+          ['£6', 'New'],
+          ['£8', 'Large']
+        ],
+        seen: expect.any(String)
+      }
+    ]);
+    await expect
+      .poll(() => grid(page))
+      .toEqual([
+        ['Soup', '£6', 'New'],
+        ['Row 2', '£8', 'Large']
+      ]);
+    expect(await said(page)).toContain('Pasted 4 cells');
+    expect(errors).toEqual([]);
+  });
+
+  it('puts a single pasted value in the cell as before, and a block there only when asked', async () => {
+    const { page, errors } = await open();
+    await page.getByRole('button', { name: 'Soup · £5', exact: true }).click();
+    // A value with no line break is left to the browser, as it always was; one a spreadsheet ends with a line break
+    // goes in on one line, as it always did.
+    expect(await pasteInto(page, 'col_dish', 'Broth')).toBe(false);
+    expect(await pasteInto(page, 'col_dish', 'Broth\r\n')).toBe(true);
+    expect(await page.getByRole('dialog').count()).toBe(0);
+    expect(await page.locator('[data-cell-field="col_dish"] textarea').inputValue()).toBe('Broth');
+    // Over the selection it was pasted on: the £ sign stays.
+    await pasteInto(page, 'col_price', '4 or less\nfor a cup', [1, 2]);
+    const dialog = page.getByRole('dialog', { name: 'Paste cells into Table' });
+    await dialog.getByTestId('table-paste-one').click();
+    await dialog.waitFor({ state: 'detached' });
+    await expect.poll(() => page.locator('[data-cell-field="col_price"] textarea').inputValue()).toBe('£4 or less for a cup');
+    // Nothing spread: the cells are saved as typed ones are, one at a time.
+    expect((await steps(page)).map((s) => s.action)).not.toContain('pasteCells');
+    expect(errors).toEqual([]);
+  });
+
+  it('says why a pasted block can’t go in, with nothing changed', async () => {
+    const { page, errors } = await open();
+    await page.getByRole('button', { name: 'Soup · £5', exact: true }).click();
+    await pasteInto(page, 'col_dish', Array.from({ length: 13 }, (_, i) => `c${i}`).join('\t'));
+    const dialog = page.getByRole('dialog', { name: 'Paste cells into Table' });
+    expect(await dialog.getByTestId('table-paste-problem').textContent()).toContain('at most 12 columns');
+    expect(await dialog.getByTestId('table-paste-confirm').getAttribute('aria-disabled')).toBe('true');
+    // Kept focusable so its reason can be read from it, it does nothing when pressed.
+    await dialog.getByTestId('table-paste-confirm').click({ force: true });
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    expect(await steps(page)).toEqual([]);
+    expect(errors).toEqual([]);
   });
 
   it('duplicates the open row below itself and opens the copy', async () => {

@@ -856,6 +856,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
               return `Duplicated ${count(n, 'row')} in the ${label}`;
             case 'importRows':
               return op.mode === 'replace' ? `Replaced the rows of the ${label}` : `Added rows to the ${label}`;
+            case 'pasteCells':
+              return `Pasted cells into the ${label}`;
             case 'insertColumn':
               return `Added ${count(n, 'column')} to the ${label}`;
             case 'removeRow':

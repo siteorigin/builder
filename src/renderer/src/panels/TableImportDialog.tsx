@@ -20,7 +20,7 @@ const EXAMPLE = 'Paste here, for example:\nPlan\tPrice\nStarter\t$19\nStudio\t$4
 const alignClass = (align: string) => (align === 'start' ? undefined : `is-${align}`);
 
 /** The engine's reading of a cell, as far as it can be checked here: its words, within what a cell holds. */
-const previewCell: CellReader = (raw, what) => {
+export const previewCell: CellReader = (raw, what) => {
   const spans = cellSpans(raw);
   if (spans.reduce((n, s) => n + s.text.length, 0) > TABLE_LIMITS.cell)
     fail(`${what}: text is longer than ${TABLE_LIMITS.cell} characters.`);

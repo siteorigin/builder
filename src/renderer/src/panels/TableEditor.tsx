@@ -22,6 +22,9 @@ import { DraftInput, Field, missingNote, RequiredMark, useFieldHome } from '../c
 import { announcementText } from '../lib/announce';
 import './TableEditor.css';
 import { TableImportDialog } from './TableImportDialog';
+import { TablePasteDialog } from './TablePasteDialog';
+import { oneLine } from '../lib/one-line';
+import { readPastedBlock } from '@shared/table-paste';
 import {
   addColumnNote,
   addRowNote,
@@ -107,6 +110,19 @@ export function TableEditor({
   // A row opened or closed by hand stays where it was on screen, though the table grows or shrinks around it.
   const anchor = useRef<{ id: string; top: number } | null>(null);
   const [importing, setImporting] = useState(false);
+  // Cells pasted into a cell as a block (#4127), waiting on the author to see where they go: where they were pasted,
+  // and the field, its selection and the text, for putting them in that one cell instead.
+  const [pasting, setPasting] = useState<{
+    rowId: string;
+    columnId: string;
+    block: string[][];
+    text: string;
+    field: HTMLInputElement | HTMLTextAreaElement;
+    /** What the field held, which its selection is a part of. */
+    value: string;
+    start: number;
+    end: number;
+  } | null>(null);
   // An accepted import may be shown before or after its answer comes, so the answer asks for another look.
   const [accepted, setAccepted] = useState(0);
   // The table is a tab stop of its own only while it has something to scroll to. While it is wider than the panel,
@@ -282,6 +298,30 @@ export function TableEditor({
     setImporting(false);
     setAccepted((n) => n + 1);
     return true;
+  };
+
+  /** Paste a block of cells as one step. Once accepted the dialog closes and focus goes back to the cell. */
+  const pasteCells = async (edit: TableEdit) => {
+    if (!(await onTable(edit))) return false;
+    const count = (edit.rows ?? []).reduce((n, r) => n + r.length, 0);
+    setPasting(null);
+    setSaid((p) => announcementText(`Pasted ${count} cells`, p.count) ?? p);
+    return true;
+  };
+  /** The pasted text in the one cell it was pasted into, on one line, as a paste there always went. */
+  const pasteInCell = () => {
+    const p = pasting;
+    setPasting(null);
+    if (!p) return;
+    // After the dialog has handed focus back.
+    setTimeout(() => {
+      if (!p.field.isConnected) return;
+      p.field.focus();
+      // Saved since in another form (its spaces tidied, or someone else's change): the words go at its end.
+      if (p.field.value === p.value) p.field.setSelectionRange(p.start, p.end);
+      else p.field.setSelectionRange(p.field.value.length, p.field.value.length);
+      document.execCommand('insertText', false, oneLine(p.text));
+    }, 0);
   };
 
   const addRowBlocked = addRowNote(rows.length);
@@ -504,6 +544,28 @@ export function TableEditor({
                                       value={cellSource(r, c.id, pages)}
                                       aria-describedby={ci === 0 ? key(`cellhint-${r.id}`) : undefined}
                                       onCommit={(v) => void onTable({ action: 'setCell', rowId: r.id, columnId: c.id, value: v })}
+                                      onPaste={
+                                        copyOnly
+                                          ? undefined
+                                          : (e) => {
+                                              // Several cells (tabs, or lines) spread over the table from here, once seen.
+                                              const text = e.clipboardData.getData('text/plain');
+                                              const block = readPastedBlock(text);
+                                              if (!block) return;
+                                              e.preventDefault();
+                                              const field = e.currentTarget;
+                                              setPasting({
+                                                rowId: r.id,
+                                                columnId: c.id,
+                                                block,
+                                                text,
+                                                field,
+                                                value: field.value,
+                                                start: field.selectionStart ?? field.value.length,
+                                                end: field.selectionEnd ?? field.value.length
+                                              });
+                                            }
+                                      }
                                     />
                                   </Field>
                                 </div>
@@ -737,6 +799,19 @@ export function TableEditor({
           </p>
         )}
       </div>
+      {pasting && !copyOnly && (
+        <TablePasteDialog
+          schema={schema}
+          table={table}
+          rowId={pasting.rowId}
+          columnId={pasting.columnId}
+          block={pasting.block}
+          refused={refused}
+          onPaste={pasteCells}
+          onOneCell={pasteInCell}
+          onClose={() => setPasting(null)}
+        />
+      )}
       {importing && !copyOnly && (
         <TableImportDialog schema={schema} table={table} refused={refused} onImport={importRows} onClose={() => setImporting(false)} />
       )}

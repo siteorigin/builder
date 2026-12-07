@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { csvFileFormat, MAX_PASTE_CHARS, MAX_TABLE_FILE_BYTES, pasteFormat, readPastedRows } from '@shared/table-paste';
+import { csvFileFormat, MAX_PASTE_CHARS, MAX_TABLE_FILE_BYTES, pasteFormat, readPastedBlock, readPastedRows } from '@shared/table-paste';
 import { readTableFile } from '../../src/main/text-file';
 
 const rows = (text: string, format?: Parameters<typeof readPastedRows>[1]) => {
@@ -129,5 +129,65 @@ describe('reading pasted rows', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('cells pasted into one cell of a table (#4127)', () => {
+  it('reads one value, with or without the line break a spreadsheet adds, as no block', () => {
+    expect(readPastedBlock('Raku')).toBeNull();
+    expect(readPastedBlock('Raku\r\n')).toBeNull();
+    expect(readPastedBlock('  Raku firing  \n\n')).toBeNull();
+    // One cell from a sheet with a line break in it comes quoted: still one value.
+    expect(readPastedBlock('"Raku\nfiring"')).toBeNull();
+  });
+
+  it('reads tabs and lines as a block, keeping empty cells and rows in their places', () => {
+    expect(readPastedBlock('a\tb')).toEqual([['a', 'b']]);
+    expect(readPastedBlock('a\nb\n')).toEqual([['a'], ['b']]);
+    expect(readPastedBlock('Mon\t10:00\r\n\t\r\nWed\t"18:30\nlate"\r\n')).toEqual([
+      ['Mon', '10:00'],
+      ['', ''],
+      ['Wed', '18:30 late']
+    ]);
+    // A trailing tab is an empty cell to clear.
+    expect(readPastedBlock('a\t\nb\tc')).toEqual([
+      ['a', ''],
+      ['b', 'c']
+    ]);
+    expect(readPastedBlock('a\n\nb')).toEqual([['a'], [''], ['b']]);
+    expect(readPastedBlock('\na\tb\n  ')).toEqual([['a', 'b']]);
+    // A quote a spreadsheet didn't put there is part of the words, beside a cell it did quote.
+    expect(readPastedBlock('"Best" seller\t£5\nx\ty')).toEqual([
+      ['"Best" seller', '£5'],
+      ['x', 'y']
+    ]);
+    expect(readPastedBlock('"Best" seller\t"Line one\r\nLine two"\r\nC\tD\r\n')).toEqual([
+      ['"Best" seller', 'Line one Line two'],
+      ['C', 'D']
+    ]);
+    expect(readPastedBlock('"Say ""hi"""\tx\n"open\ty')).toEqual([
+      ['Say "hi"', 'x'],
+      ['"open', 'y']
+    ]);
+    // Rows of empty cells at either end are still rows when tabs mark their cells.
+    expect(readPastedBlock('\t\r\nA\tB\r\n\t\r\n')).toEqual([
+      ['', ''],
+      ['A', 'B'],
+      ['', '']
+    ]);
+    expect(readPastedBlock('\t')).toEqual([['', '']]);
+    // Blank lines inside a column whose quote closes nothing.
+    expect(readPastedBlock('"a\n\nb')).toEqual([['"a'], [''], ['b']]);
+  });
+
+  it('reads a huge paste quickly, as cells for the table to refuse', () => {
+    const started = Date.now();
+    expect(readPastedBlock(`A${'\n'.repeat(200_000)}B`)).toHaveLength(200_001);
+    expect(readPastedBlock('A\n'.repeat(150_000))).toHaveLength(150_000);
+    expect(readPastedBlock(`"${'x\t'.repeat(100_000)}`)?.[0]).toHaveLength(100_001);
+    // Blank lines around one value, however many, leave it one value.
+    expect(readPastedBlock(`${'\n'.repeat(500_000)}A${'\r\n'.repeat(500_000)}`)).toBeNull();
+    expect(readPastedBlock(`${'\n'.repeat(100_000)}A\tB\n  \n`)).toEqual([['A', 'B']]);
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 });

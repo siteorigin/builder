@@ -47,7 +47,8 @@ import { codeTakesOverrides, getTree } from '@engine/tree';
 import { TABLE_ACTIONS, TABLE_LIMITS, type TableAction } from '@engine/table';
 
 /** The table steps a selection run takes: rows by the dozen are written as the whole table (update_selected_props). */
-const SELECTION_TABLE_ACTIONS = TABLE_ACTIONS.filter((a): a is Exclude<TableAction, 'importRows'> => a !== 'importRows');
+type SelectionTableAction = Exclude<TableAction, 'importRows' | 'pasteCells'>;
+const SELECTION_TABLE_ACTIONS = TABLE_ACTIONS.filter((a): a is SelectionTableAction => a !== 'importRows' && a !== 'pasteCells');
 import { checkProps, chooseVariants, fieldError, variantsJsonSchema, type FieldIssue } from './macros';
 import { propJsonSchema, propsJsonSchema, type JsonSchema } from './propschema';
 import type { ToolDefinition } from './types';
@@ -77,7 +78,7 @@ export const SELECTION_ARGS = {
   }),
   edit_selected_table: z.object({
     prop: z.string(),
-    action: z.enum(SELECTION_TABLE_ACTIONS as [Exclude<TableAction, 'importRows'>, ...Exclude<TableAction, 'importRows'>[]]),
+    action: z.enum(SELECTION_TABLE_ACTIONS as [SelectionTableAction, ...SelectionTableAction[]]),
     rowId: z.string().optional(),
     columnId: z.string().optional(),
     index: z.number().int().min(0).optional(),
