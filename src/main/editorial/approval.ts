@@ -9,22 +9,38 @@
  * it rests on is asked again as the save's journal is about to take its place (TrustFence): a grant revoked, or the
  * owner's trust changed, meanwhile stops it whole.
  *
- * Before it changes the project, it is recorded as started; once it has, its outcome. One found started with no
- * outcome (the app stopped part way) is left for the owner as interrupted, and never tried again unattended. Once it is
- * accepted, the writer is sent the owner's acceptance (sealed and kept first, staging.ts), and when the owner also
+ * Only while this opening holds the mailbox's lease: a folder that is not consuming the mailbox approves nothing.
+ *
+ * Before it changes the project, it is marked started, by the one try that wins the mark; once it has, its outcome.
+ * One found started with no outcome (the app stopped part way) is left for the owner as interrupted and never tried
+ * again unattended, unless its save is known to have landed (an entry's save records its decision as it lands). Once it
+ * is accepted, the writer is sent the owner's acceptance (sealed and kept first, staging.ts), and when the owner also
  * turned on Auto-deploy for the grant and the bound host, the site is deployed (deploy.ts), or the approval recorded as
- * Accepted for next site publish.
+ * Accepted for next site publish. What a stop cut short after the acceptance (the reply, the deploy's record) is
+ * finished the next time it is looked at; a deploy itself is never tried again.
  */
 import { toBase64Url } from '@shared/editorial/bytes';
 import { sealDecision } from '@shared/editorial/envelope';
 import type { DecisionBody } from '@shared/editorial/briefs';
+import type { DeployBaseline } from './deploy';
 import type { EntryDecisionResult } from './entries';
 import type { PageApplyResult } from './apply-pages';
 import { effectiveExpiry, type EditorialAuthority, type EditorialKeyStore, type StoredGrant, type WorkingCopy } from './keys';
-import { verifyDelivery, type Delivery, type EditorialStaging, type Reply, type StagedProposal, type SubmissionRef } from './staging';
+import {
+  verifyDelivery,
+  type AutoOutcome,
+  type Delivery,
+  type EditorialStaging,
+  type Reply,
+  type StagedProposal,
+  type SubmissionRef
+} from './staging';
 
 /** How long before a grant lapses an approval resting on it is no longer started or saved. */
 const EXPIRY_MARGIN_MS = 60_000;
+
+/** A grant as the fence knows it: its ID at one generation, so a reissue is never caught by a revocation of the one before. */
+export const fenceKey = (grantId: string, generation: number) => `${grantId}/${generation}`;
 
 /**
  * The owner's word on trust, as it stands in this process: a revocation or a change of policy is made here first, at
@@ -37,19 +53,19 @@ export class TrustFence {
   get epoch(): number {
     return this.changes;
   }
-  revoke(grantId: string): void {
-    this.revoked.add(grantId);
+  revoke(grantId: string, generation: number): void {
+    this.revoked.add(fenceKey(grantId, generation));
     this.changes++;
   }
   changed(): void {
     this.changes++;
   }
   /**
-   * Whether an approval begun at `epoch`, resting on `grantIds`, may still be saved: nothing changed, none revoked, and
-   * the monotonic clock (which a clock set back never stretches) short of `deadline` (performance.now()).
+   * Whether an approval begun at `epoch`, resting on the grants `keys` (fenceKey), may still be saved: nothing changed,
+   * none revoked, and the monotonic clock (which a clock set back never stretches) short of `deadline` (performance.now()).
    */
-  holds(grantIds: readonly string[], epoch: number, deadline: number): boolean {
-    return this.changes === epoch && grantIds.every((id) => !this.revoked.has(id)) && performance.now() < deadline;
+  holds(keys: readonly string[], epoch: number, deadline: number): boolean {
+    return this.changes === epoch && keys.every((k) => !this.revoked.has(k)) && performance.now() < deadline;
   }
 }
 
@@ -57,6 +73,7 @@ export class TrustFence {
 export type Trusted = { grant: StoredGrant; decisionId: string | null };
 
 const scopeOf = (g: StoredGrant) => g.registration.header.grant;
+const keyOf = (g: StoredGrant) => fenceKey(scopeOf(g).grantId, scopeOf(g).generation);
 
 /**
  * The grant an unattended approval of a submission rests on, or null when none of the owner's trust covers it (it
@@ -87,13 +104,16 @@ export function unattendedTrust(
 }
 
 /** What came of deploying, as the host publish said. */
-export type DeployResult = { result: 'deployed'; deployId: string } | { result: 'next-publish' | 'unknown'; reason: string };
+export type DeployResult =
+  { result: 'deployed'; deployId: string; reason?: string } | { result: 'next-publish' | 'unknown' | 'unchanged'; reason: string };
 
 export interface ApprovalDeps {
   copy: WorkingCopy;
   keys: EditorialKeyStore;
   staging: EditorialStaging;
   fence: TrustFence;
+  /** Whether this opening holds the mailbox's lease: nothing is approved, or saved, unless it does. */
+  holding(): boolean;
   /** Approve an entry proposal unattended (decideEntryProposal with `unattended`), saved only while `still()`. */
   approveEntry(
     ref: SubmissionRef & { payloadDigest: string },
@@ -102,10 +122,16 @@ export interface ApprovalDeps {
   ): Promise<EntryDecisionResult>;
   /** Accept a page proposal unattended (applyPageProposal with `unattended`), saved only while `still()`. */
   approvePage(ref: SubmissionRef, proposal: StagedProposal, still: () => boolean): Promise<PageApplyResult>;
-  /** Before the approval: whether the site at `bindingId` is exactly the project now (deployBaseline). */
-  baseline(bindingId: string): Promise<{ baseline: string; authored: string } | { reason: string }>;
-  /** Once it landed at `revision`: deploy it, held to the baseline (HostingPublishing.publishEditorial). */
-  deploy(bindingId: string, baseline: { baseline: string; authored: string }, revision: number): Promise<DeployResult>;
+  /**
+   * Before the approval: whether the site at `bindingId` is exactly the project now (deployBaseline), with the revision
+   * that was judged at.
+   */
+  baseline(bindingId: string): Promise<(DeployBaseline & { revision: number }) | { reason: string }>;
+  /**
+   * Once it landed at `revision`: deploy it, held to the baseline (HostingPublishing.publishEditorial), only while
+   * `still()`.
+   */
+  deploy(bindingId: string, baseline: DeployBaseline & { revision: number }, revision: number, still: () => boolean): Promise<DeployResult>;
   /** A reply was kept to be sent: the sync sends it. */
   replied(): void;
   now?: () => number;
@@ -167,59 +193,99 @@ function notAccepted(r: EntryDecisionResult | PageApplyResult): string | null {
  */
 export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, submissionId: string): Promise<void> {
   const now = deps.now ?? Date.now;
+  // Taken before anything is read: trust changed while it is read stops the approval, never lends it the new count.
+  const epoch = deps.fence.epoch;
   const { staging } = deps;
   const ref = { mailboxId, submissionId };
-  if (await staging.outcome(ref)) return;
+  if (!deps.holding()) return;
   const a = await deps.keys.authority(deps.copy);
   if (!a || a.mailboxId !== mailboxId) return;
   const trusted = await staging.trustedProposal(ref, a.owner.signing.publicKey);
   if (!trusted) return;
   const { proposal, delivery } = trusted;
-  // Decided by the owner already: nothing for this to do.
-  if ((await staging.decision(ref, 'approve')) || (await staging.decision(ref, 'accept-draft')) || (await staging.reply(ref))) return;
-  const outcome = (result: 'accepted' | 'review' | 'interrupted', reasons: string[]) =>
-    staging.putOutcome({ mailboxId, submissionId, payloadDigest: delivery.relay.digest, result, reasons, at: now() });
-  const started = await staging.autoStart(ref);
-  if (started) {
-    await outcome('interrupted', ['An unattended approval of this submission stopped part way. Check it before deciding.']);
-    return;
-  }
   const grantOf = (grantId: string, generation: number) =>
     a.grants.find((g) => scopeOf(g).grantId === grantId && scopeOf(g).generation === generation) ?? null;
   const writer = grantOf(proposal.context.grantId, proposal.context.generation);
+  const outcome = (result: AutoOutcome['result'], reasons: string[]) =>
+    staging.putOutcome({ mailboxId, submissionId, payloadDigest: delivery.relay.digest, result, reasons, at: now() });
+
+  /** What an acceptance cut short by a stop left undone: the writer's reply, and the record of the deploy it never had. */
+  const finish = async (done: AutoOutcome) => {
+    if (done.result !== 'accepted') return;
+    if (writer && !(await staging.reply(ref))) {
+      await keepReply(staging, a, delivery, writer, { v: 1, decision: 'accept' }, now());
+      deps.replied();
+    }
+    const started = await staging.autoStart(ref);
+    const policy = started && grantOf(started.grantId, started.generation)?.policy;
+    if (policy?.autoDeploy && !(await staging.deploy(ref)))
+      await staging.putDeploy({
+        mailboxId,
+        submissionId,
+        result: 'next-publish',
+        reason: 'The app stopped before the site could be deployed.',
+        deployId: null,
+        at: now()
+      });
+  };
+
+  const done = await staging.outcome(ref);
+  if (done) return finish(done);
+  if (await staging.autoStart(ref).catch(() => true)) {
+    // Started before and never finished. An entry's save records its decision as it lands: one found landed.
+    const landed = proposal.brief.target === 'entry' && !!(await staging.decision(ref, 'approve'));
+    return finish(
+      await outcome(
+        landed ? 'accepted' : 'interrupted',
+        landed ? [] : ['An unattended approval of this submission stopped part way. Check it before deciding.']
+      )
+    );
+  }
+  // Decided by the owner already: nothing for this to do.
+  if ((await staging.decision(ref, 'approve')) || (await staging.decision(ref, 'accept-draft')) || (await staging.reply(ref))) return;
   if (!writer) return;
   const reviews: Array<{ editor: StoredGrant; decisionId: string; body: DecisionBody }> = [];
   for (const d of await staging.deliveries()) {
     if (d.mailboxId !== mailboxId || d.relay.kind !== 'decision' || d.submissionId !== submissionId || !d.review) continue;
-    const signer = d.envelope.context.kind === 'decision' ? d.envelope.context.signer : null;
-    if (signer?.kind !== 'grant' || !(await verifyDelivery(a.owner.signing.publicKey, d))) continue;
-    const editor = grantOf(signer.grantId, signer.generation);
+    const context = d.envelope.context;
+    // About this very payload: a decision about another submission that shared its ID is not about this one.
+    if (context.kind !== 'decision' || context.subject.envelopeDigest !== delivery.relay.digest) continue;
+    if (context.signer.kind !== 'grant' || !(await verifyDelivery(a.owner.signing.publicKey, d))) continue;
+    const editor = grantOf(context.signer.grantId, context.signer.generation);
     if (editor) reviews.push({ editor, decisionId: d.relay.messageId, body: d.review });
   }
   const at = now();
   const trust = unattendedTrust(writer, proposal.context.assignmentId, reviews, at);
   if (!trust) return;
 
-  const resting = [...new Set([scopeOf(writer).grantId, scopeOf(trust.grant).grantId])];
-  const epoch = deps.fence.epoch;
+  const resting = [...new Set([keyOf(writer), keyOf(trust.grant)])];
   // By the monotonic clock: the earlier of the two grants' ends, less the margin.
   const ends = Math.min(effectiveExpiry(writer), effectiveExpiry(trust.grant)) - EXPIRY_MARGIN_MS;
   const deadline = performance.now() + (ends - at);
-  const still = () => deps.fence.holds(resting, epoch, deadline);
+  const still = () => deps.holding() && deps.fence.holds(resting, epoch, deadline);
+  if (!still()) return;
   // Where it may be deployed, judged on the project before it changes.
   const bindingId = trust.grant.policy.autoDeploy?.bindingId ?? null;
   const baseline = bindingId ? await deps.baseline(bindingId) : null;
   if (!still()) return;
 
-  await staging.putAutoStart({
-    mailboxId,
-    submissionId,
-    payloadDigest: delivery.relay.digest,
-    grantId: scopeOf(trust.grant).grantId,
-    generation: scopeOf(trust.grant).generation,
-    decisionId: trust.decisionId,
-    at
-  });
+  let claimed: boolean;
+  try {
+    claimed = await staging.claimAutoStart({
+      mailboxId,
+      submissionId,
+      payloadDigest: delivery.relay.digest,
+      grantId: scopeOf(trust.grant).grantId,
+      generation: scopeOf(trust.grant).generation,
+      decisionId: trust.decisionId,
+      at
+    });
+  } catch (e) {
+    await outcome('interrupted', [`The approval could not be marked as started: ${(e as Error).message}`]);
+    return;
+  }
+  // Another try marked it first: that one decides.
+  if (!claimed) return;
   const receipt = { ...ref, payloadDigest: delivery.relay.digest };
   let landed: EntryDecisionResult | PageApplyResult;
   try {
@@ -244,15 +310,17 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
       ? { result: 'next-publish', reason: baseline.reason }
       : revision === null
         ? { result: 'next-publish', reason: 'The project already held this submission.' }
-        : await deps.deploy(bindingId, baseline, revision).catch((e: unknown) => ({
-            result: 'unknown' as const,
-            reason: (e as Error).message
-          }));
+        : !still()
+          ? { result: 'next-publish', reason: 'The owner’s trust changed before the site was deployed.' }
+          : await deps.deploy(bindingId, baseline, revision, still).catch((e: unknown) => ({
+              result: 'unknown' as const,
+              reason: (e as Error).message
+            }));
   await staging.putDeploy({
     mailboxId,
     submissionId,
     result: deployed.result,
-    reason: deployed.result === 'deployed' ? null : deployed.reason.slice(0, 500),
+    reason: deployed.reason?.slice(0, 500) ?? null,
     deployId: deployed.result === 'deployed' ? deployed.deployId : null,
     at: now()
   });

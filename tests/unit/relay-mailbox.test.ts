@@ -24,6 +24,7 @@ import {
   signMailboxCreate,
   signOwnerChallenge,
   WATCH_CLOSE,
+  MAX_WATCH_SOCKETS,
   WATCH_PING,
   WATCH_PONG,
   type MailboxOperation,
@@ -790,16 +791,50 @@ describe('the owner’s wakeup socket', () => {
     expect((await call(relay, mailbox.path(MAILBOX_WATCH), { method: 'GET' })).status).toBe(426);
   });
 
-  it('is closed once its lease is someone else’s, at the next message', async () => {
+  it('is closed once its lease is let go or someone else’s, with no message needed', async () => {
     const mailbox = await (await newMailbox(relay)).enrolled();
     const lease = (await mailbox.as('owner', 'lease/acquire', { holderId: newId() })).body.lease;
     const socket = await holdWatch(mailbox, lease);
     expect(await socket.wake()).toEqual({ seq: 0 });
     expect((await mailbox.as('owner', 'lease/release', { lease })).status).toBe(204);
-    expect((await mailbox.as('owner', 'lease/acquire', { holderId: newId() })).status).toBe(200);
-    const sealed = await writerSubmission(mailbox.world, Date.now());
-    expect((await mailbox.as('writer', 'submissions', { envelope: sealed.envelope, body: frames64(sealed.body) })).status).toBe(201);
     expect((await socket.closed())?.code).toBe(WATCH_CLOSE.stale);
+    // Held again, then taken over by another holder.
+    const next = (await mailbox.as('owner', 'lease/acquire', { holderId: newId() })).body.lease;
+    const held = await holdWatch(mailbox, next);
+    expect(await held.wake()).toEqual({ seq: 0 });
+    // Not the holder's any more once it lapses and another takes it: here, released and taken at once.
+    await mailbox.as('owner', 'lease/release', { lease: next });
+    expect((await mailbox.as('owner', 'lease/acquire', { holderId: newId() })).status).toBe(200);
+    expect((await held.closed())?.code).toBe(WATCH_CLOSE.stale);
+  });
+
+  it('is opened only for a mailbox made here', async () => {
+    const unmade = await newMailbox(relay);
+    const response = await relay.fetch(`${MAILBOX}${unmade.path(MAILBOX_WATCH)}`, { headers: { upgrade: 'websocket' } });
+    expect(response.status).toBe(404);
+    expect(response.webSocket).toBeFalsy();
+  });
+
+  it('is never pushed out by sockets anyone can open: past the cap, unproved ones go first', async () => {
+    const mailbox = await (await newMailbox(relay)).enrolled();
+    const lease = (await mailbox.as('owner', 'lease/acquire', { holderId: newId() })).body.lease;
+    const held = await holdWatch(mailbox, lease);
+    expect(await held.wake()).toEqual({ seq: 0 });
+    // Twice the cap of sockets that never prove anything, the owner's the oldest of all.
+    const strangers = [];
+    for (let i = 0; i < 2 * MAX_WATCH_SOCKETS; i++) strangers.push(await watchSocket(mailbox));
+    // The holder's socket is still held, and still told of what arrives.
+    held.send(WATCH_PING);
+    expect(await held.next()).toBe(WATCH_PONG);
+    const sealed = await writerSubmission(mailbox.world, Date.now());
+    const sent = (await mailbox.as('writer', 'submissions', { envelope: sealed.envelope, body: frames64(sealed.body) })).body;
+    expect(await held.wake()).toEqual({ seq: sent.seq });
+    for (const s of [...strangers, held])
+      try {
+        s.close();
+      } catch {
+        // Closed by the relay already.
+      }
   });
 });
 
@@ -959,7 +994,7 @@ describe('the owner’s Builder', () => {
       sync = start();
       await until(() => sync.holding);
       await new Promise((r) => setTimeout(r, 300));
-      expect(events.slice(before).filter((e) => e.kind !== 'refused')).toEqual([]);
+      expect(events.slice(before).filter((e) => e.kind !== 'refused' && e.kind !== 'holding')).toEqual([]);
       await sync.stop();
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -1014,9 +1049,60 @@ describe('the owner’s Builder', () => {
         backoff: () => 50
       });
       await until(() => events.some((e) => e.kind === 'refused'));
-      expect(events).toEqual([{ kind: 'refused', seq: sent.seq, reason: 'The message is from a grant that was revoked.' }]);
+      expect(events.filter((e) => e.kind !== 'holding')).toEqual([
+        { kind: 'refused', seq: sent.seq, reason: 'The message is from a grant that was revoked.' }
+      ]);
       expect(await staging.list()).toEqual([]);
       expect((await mailbox.as('owner', 'inbox/fetch', { seq: sent.seq })).status).toBe(200);
+      // And the relay is told of the revocation, until it has it: the writer can send nothing more.
+      await until(async () => !!(await keys.authority(copy))!.grants[0].revokeConfirmed);
+      const second = await writerSubmission(world, Date.now());
+      expect((await mailbox.as('writer', 'submissions', { envelope: second.envelope, body: frames64(second.body) })).status).toBe(403);
+      await sync.stop();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('a grant the owner issued while the relay could not be reached', () => {
+  it('is registered by the sync, the very registration kept, and its link can then be claimed', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'so-editorial-sync-'));
+    try {
+      const keys = createEditorialKeyStore(() => join(root, 'userData', 'editorial-keys.json'));
+      mkdirSync(join(root, 'userData'));
+      const copy = { projectId: 'p_site', dir: join(root, 'site') };
+      mkdirSync(copy.dir);
+      writeFileSync(join(copy.dir, 'siteorigin.project.json'), JSON.stringify({ projectId: copy.projectId }));
+      const ownerKeys = await newOwnerKeys();
+      const mailboxId = await mailboxIdForKeys({ encryptionKey: ownerKeys.encryption.publicKey, signingKey: ownerKeys.signing.publicKey });
+      await keys.enroll(copy, { mailboxId, relay: ORIGIN, owner: ownerKeys });
+      const owner = (await keys.authority(copy))!.owner;
+      const world = await makeWorld({ now: Date.now(), certified: true, writerRole: 'author', owner });
+      const mailbox = new Mailbox(relay, world);
+      // Kept with its sealed invitation, never sent: the link cannot be claimed yet.
+      const link = await newLink(world, world.writer.invitation);
+      await keys.putGrant(copy, {
+        registration: link.registration,
+        briefs: [world.brief],
+        deviceKey: null,
+        claimedBefore: null,
+        revoked: false,
+        policy: NO_TRUST,
+        unregistered: link.sealed
+      });
+      const sync = startMailboxSync({
+        copy,
+        keys,
+        staging: createEditorialStaging(copy.dir),
+        stage: async () => ({ status: 'conflict' }),
+        client: (a) =>
+          createMailboxClient({ relay: a.relay, mailboxId: a.mailboxId, owner: a.owner.signing, transport: relayTransport(relay) }),
+        event: () => {},
+        backoff: () => 50
+      });
+      await until(async () => !(await keys.authority(copy))!.grants[0].unregistered);
+      expect((await mailbox.claim(link.fragment, world.writer.device)).status).toBe(201);
       await sync.stop();
     } finally {
       rmSync(root, { recursive: true, force: true });

@@ -128,7 +128,10 @@ const { deployBuilt, deployDigest, PREVIEW_CHANGED, secretInFile } = await impor
 const { applyOperations } = await import('@pipeline/apply');
 const { hostRulesStop } = await import('../../src/main/export');
 const { websitePrint } = await import('../../src/main/later-edits');
+const { printDigest } = await import('../../src/main/editorial/deploy');
 type EditorialDeployGuard = import('../../src/main/editorial/deploy').EditorialDeployGuard;
+type DeployBaseline = import('../../src/main/editorial/deploy').DeployBaseline;
+type PublishedAttest = import('../../src/main/editorial/keys').PublishedAttest;
 /** What a Cloudflare sign-in allows in these tests: publishing either way (#2637). */
 const CF_SCOPES = ['account-settings.read', 'offline_access', 'page.write', 'workers-scripts.write'];
 const { fakeCloudflare } = await import('./fake-cloudflare');
@@ -2039,34 +2042,58 @@ describe('publishing a website the host already serves (#2651)', () => {
 });
 
 describe('a contributor’s approval deployed unattended (#4341)', () => {
-  type Baseline = { baseline: string; authored: string } | { reason: string };
+  type Baseline = (DeployBaseline & { revision: number }) | { reason: string };
+  type Attested = { host?: PublishedAttest; hostFull?: PublishedAttest };
   /**
    * Published once from here, then changed as an approval changes it: the controller, the bound target, the fake host,
-   * what the publish left as its baseline, and the guard the approval holds its deploy to.
+   * this app's own record of each publish (what the contributor mailbox keeps), what the publish left as its baseline,
+   * and the guard the approval holds its deploy to.
    */
   async function approved() {
     const at = await bound();
+    const attested: Attested = {};
+    const hosting = partOf<{
+      onPublished: ((s: unknown, slot: 'host' | 'hostFull', a: PublishedAttest) => Promise<void>) | null;
+      publishEditorial(r: unknown, g: EditorialDeployGuard): Promise<{ ok: boolean; code?: string; message?: string }>;
+    }>(at.c, 'hosting');
+    hosting.onPublished = async (_s, slot, a) => void (attested[slot] = a);
     const first = await publish(at.c, 'p-first');
     if (!first.ok || !('receipt' in first)) throw new Error('not published');
     const session = () => (at.c as unknown as { session: InstanceType<typeof ProjectSession> }).session;
-    const baseline = (): Promise<Baseline> =>
-      partOf<{ editorialBaseline(s: unknown, bindingId: string): Promise<Baseline> }>(at.c, 'exports').editorialBaseline(
-        session(),
-        at.binding.id
-      );
+    const baseline = (from: Attested = attested): Promise<Baseline> =>
+      partOf<{ editorialBaseline(s: unknown, bindingId: string, published: Attested): Promise<Baseline> }>(
+        at.c,
+        'exports'
+      ).editorialBaseline(session(), at.binding.id, from);
     const before = await baseline();
-    expect(before).toEqual({ baseline: first.receipt.deployId, authored: expect.any(String) });
+    expect(before).toEqual({
+      baseline: first.receipt.deployId,
+      authored: expect.any(String),
+      print: await printDigest(websitePrint(session().state)),
+      target: {
+        provider: at.binding.provider,
+        accountId: at.binding.accountId,
+        kind: at.binding.kind,
+        siteId: at.binding.siteId,
+        mode: 'static'
+      },
+      revision: session().revision
+    });
     if ('reason' in before) throw new Error(before.reason);
     expect((await at.c.apply({ operations: [{ type: 'site.update', name: 'Bookshop & Café' }] })).ok).toBe(true);
     // Changed, the project is no longer what the target serves.
     expect(await baseline()).toEqual({ reason: 'Other changes are waiting to be published.' });
-    const guard: EditorialDeployGuard = { baseline: before.baseline, print: websitePrint(session().state), authored: before.authored };
+    let trusted = true;
+    const guard: EditorialDeployGuard = {
+      baseline: before.baseline,
+      target: before.target,
+      print: websitePrint(session().state),
+      authored: before.authored,
+      still: () => trusted
+    };
     const deploy = (g: EditorialDeployGuard = guard, extra: Record<string, unknown> = {}) =>
-      partOf<{ publishEditorial(r: unknown, g: EditorialDeployGuard): Promise<{ ok: boolean; code?: string; message?: string }> }>(
-        at.c,
-        'hosting'
-      ).publishEditorial({ bindingId: at.binding.id, mode: 'static', checked: at.c.snapshot()!.revision, ...extra }, g);
-    return { ...at, first, before, guard, deploy, baseline };
+      hosting.publishEditorial({ bindingId: at.binding.id, mode: 'static', checked: at.c.snapshot()!.revision, ...extra }, g);
+    return { ...at, first, before, guard, deploy, baseline, attested, distrust: () => (trusted = false) };
   }
 
   it('sends the approved website over the deployment last published from here, and it becomes the next baseline', async () => {
@@ -2074,7 +2101,20 @@ describe('a contributor’s approval deployed unattended (#4341)', () => {
     const r = await deploy();
     expect(r).toMatchObject({ ok: true, receipt: { deployId: 'dpl_2' } });
     expect(host.deploys).toHaveLength(2);
-    expect(await baseline()).toEqual({ baseline: 'dpl_2', authored: expect.any(String) });
+    expect(await baseline()).toMatchObject({ baseline: 'dpl_2', authored: expect.any(String) });
+  });
+
+  it('stands only on this app’s own record of the last publish, never the project folder’s', async () => {
+    const { baseline, attested, first } = await approved();
+    expect(await baseline({})).toEqual({ reason: 'The site has not been published from this project yet.' });
+    // A record of another site, or of another deployment at it.
+    const host = attested.host!;
+    expect(await baseline({ host: { ...host, target: { ...host.target, siteId: 'elsewhere' } } })).toEqual({
+      reason: 'The site this grant may publish to is not the one last published.'
+    });
+    expect(await baseline({ host: { ...host, delivery: `${first.ok && 'receipt' in first ? first.receipt.deployId : ''}x` } })).toEqual({
+      reason: 'The site was published since in a way this project has no record of.'
+    });
   });
 
   it('sends nothing when the target serves anything but that deployment', async () => {
@@ -2084,6 +2124,28 @@ describe('a contributor’s approval deployed unattended (#4341)', () => {
       ok: false,
       code: 'failed',
       message: 'The site at the host is not the one last published from this project.'
+    });
+    expect(host.deploys).toHaveLength(1);
+  });
+
+  it('sends nothing to a target other than the one last published to', async () => {
+    const { host, deploy, guard } = await approved();
+    expect(await deploy({ ...guard, target: { ...guard.target, siteId: 'elsewhere' } })).toMatchObject({
+      ok: false,
+      code: 'failed',
+      message: 'The site this project is bound to is not the one last published from here.'
+    });
+    expect(await deploy({ ...guard, target: { ...guard.target, mode: 'full' } })).toMatchObject({ ok: false, code: 'failed' });
+    expect(host.deploys).toHaveLength(1);
+  });
+
+  it('sends nothing once the owner’s trust in the approval changed', async () => {
+    const { host, deploy, distrust } = await approved();
+    distrust();
+    expect(await deploy()).toMatchObject({
+      ok: false,
+      code: 'failed',
+      message: 'The owner’s trust in the approval changed, so nothing was sent.'
     });
     expect(host.deploys).toHaveLength(1);
   });

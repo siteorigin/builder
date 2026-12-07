@@ -372,15 +372,24 @@ export function validateState(state: ProjectState, opts: { sectionLinks?: boolea
 }
 
 /**
- * The errors and warnings `after` has that `before` did not (validateState, sections' links and advice included): what
- * a change brought in. One already there before is the project's, not the change's. An unattended approval of a
- * contributor's proposal (#4341) that would bring one in is left for the owner to review.
+ * The errors and warnings a change brings in (an unattended approval of a contributor's proposal that would is left for
+ * the owner to review, #4341): every one `after` has more of than `before` did (validateState, sections' links and
+ * advice included), each told apart by where it is, down to the field and the text it quotes, and counted, so a second
+ * of the same kind in the same place is one more. One the project had already is the project's, not the change's.
  */
 export function introducedProblems(before: ProjectState, after: ProjectState): Diagnostic[] {
-  const keyOf = (d: Diagnostic) => JSON.stringify([d.severity, d.code, d.message, d.owner?.kind, d.owner?.id, d.nodeId, d.site, d.entryId]);
+  const keyOf = (d: Diagnostic) =>
+    JSON.stringify([d.severity, d.code, d.message, d.owner?.kind, d.owner?.id, d.nodeId, d.site, d.entryId, d.prop, d.at, d.sample]);
   const serious = (d: Diagnostic) => d.severity === 'error' || d.severity === 'warning';
-  const was = new Set(validateState(before).filter(serious).map(keyOf));
-  return validateState(after).filter((d) => serious(d) && !was.has(keyOf(d)));
+  const was = new Map<string, number>();
+  for (const d of validateState(before).filter(serious)) was.set(keyOf(d), (was.get(keyOf(d)) ?? 0) + 1);
+  return validateState(after)
+    .filter(serious)
+    .filter((d) => {
+      const left = was.get(keyOf(d)) ?? 0;
+      if (left) was.set(keyOf(d), left - 1);
+      return !left;
+    });
 }
 
 /** Adds what was found to the end of `out`, one by one: a list can be longer than a call's arguments may be. */

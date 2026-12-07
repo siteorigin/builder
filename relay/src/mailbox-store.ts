@@ -425,8 +425,7 @@ export class MailboxStore {
   private ready: boolean;
   /**
    * The newest message queued for the owner since takeQueued() last read it, or null: what the owner's wakeup socket
-   * is told of (MAILBOX_WATCH). Set as a message is inserted; one whose transaction then rolls back costs only a nudge
-   * that finds nothing new.
+   * is told of (MAILBOX_WATCH). Set as a message is inserted, and put back as it was when its transaction rolls back.
    */
   private queued: number | null = null;
 
@@ -448,10 +447,21 @@ export class MailboxStore {
    */
   private tx<T>(now: number, fn: () => Outcome<T>): Outcome<T> {
     if (!this.ready) return refuse(404, 'no_mailbox');
-    return this.transaction(() => {
-      this.purge(now);
-      return fn();
-    });
+    const queued = this.queued;
+    try {
+      return this.transaction(() => {
+        this.purge(now);
+        return fn();
+      });
+    } catch (e) {
+      this.queued = queued;
+      throw e;
+    }
+  }
+
+  /** Whether the mailbox has been made here. Reads only. */
+  exists(): boolean {
+    return this.mailbox() !== null;
   }
 
   private rows<T>(query: string, ...bindings: SqlValue[]): T[] {

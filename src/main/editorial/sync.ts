@@ -17,21 +17,23 @@
  * owner's own decisions (replies to a writer) are sealed and kept before they are sent (staging.ts), and sent again as
  * those very bytes until the relay has them.
  *
- * A message that is not one to keep (a grant revoked, a device not the one bound, a frame that does not verify) is
- * left at the relay, which lets it go when it lapses, and the sync goes on with the next.
+ * A message that is not one to keep (a grant revoked, a device not the one bound, a frame that does not verify), or
+ * that cannot be had (a chunk the relay no longer holds), is left at the relay, which lets it go when it lapses, and
+ * the sync goes on with the next.
+ *
+ * The owner's word that has not reached the relay yet is sent on every pass until it has: a grant issued whose
+ * registration's answer was lost (issueGrant), and a revocation made while the relay could not be reached.
  */
-import { fromBase64Url, toBase64Url } from '@shared/editorial/bytes';
+import { canonicalJson, fromBase64Url, newId, toBase64Url } from '@shared/editorial/bytes';
 import { verifyGrantDevice } from '@shared/editorial/bootstrap';
 import { decisionDigest, openDecision, openSubmission, submissionDigest, verifyDecisionEnvelope } from '@shared/editorial/envelope';
 import type { Lease, MailboxMessage, Receipt } from '@shared/editorial/mailbox';
 import { signingKeyId } from '@shared/editorial/signatures';
-import { canonicalJson } from '@shared/editorial/bytes';
-import { newId } from '@shared/editorial/bytes';
 import type { DecisionEnvelope, SubmissionEnvelope } from '@shared/editorial/wire';
 import type { IncomingSubmission, IntakeResult } from './intake';
 import { effectiveExpiry, type EditorialAuthority, type EditorialKeyStore, type StoredGrant, type WorkingCopy } from './keys';
 import { MailboxRequestError, type MailboxClient } from './mailbox-client';
-import { signDelivery, verifyDelivery, type EditorialStaging } from './staging';
+import { EditorialConflictError, signDelivery, verifyDelivery, type Delivery, type EditorialStaging } from './staging';
 
 /** How often the lease is renewed: well inside its minute (CONSUMER_LEASE_MS), so a slow request never loses it. */
 export const RENEW_MS = 20_000;
@@ -39,11 +41,16 @@ export const RENEW_MS = 20_000;
 export const RECONCILE_MS = 5 * 60_000;
 /** The longest wait between tries after a failure. */
 const MAX_BACKOFF_MS = 5 * 60_000;
+/** The longest wait before the wakeup socket is opened again after it closed; a socket that lasted this long resets it. */
+const MAX_WATCH_RETRY_MS = 60_000;
+/** How long letting the lease go at stop may take before it is left to lapse. */
+const RELEASE_MS = 5_000;
 /** How many refused messages are remembered, so one is not fetched again each pass. */
 const MAX_REFUSED = 1000;
 
-/** Something the sync kept, for whoever acts on it: approving it unattended, or showing it for review. */
+/** Something the sync did, for whoever acts on it: approving what it kept unattended, or showing it for review. */
 export type SyncEvent =
+  | { kind: 'holding' }
   | { kind: 'submission'; submissionId: string }
   | { kind: 'review'; submissionId: string; decisionId: string }
   | { kind: 'refused'; seq: number; reason: string };
@@ -56,7 +63,7 @@ export interface MailboxSyncDeps {
   stage(incoming: IncomingSubmission): Promise<IntakeResult>;
   /** The relay client for the mailbox (createMailboxClient). */
   client(authority: EditorialAuthority): MailboxClient;
-  /** Told of each message kept, and each refused. */
+  /** Told when the lease is taken, and of each message kept and each refused. */
   event?(e: SyncEvent): void;
   now?: () => number;
   /** How long to wait before try `attempt` (from 1) after a failure; capped exponential with jitter by default. */
@@ -80,8 +87,17 @@ const defaultBackoff = (attempt: number) => {
 
 /** Thrown to give up on one message: it is left at the relay. */
 class Refused extends Error {}
+/** Thrown to stop at once, writing and acknowledging nothing more: the sync was stopped. */
+class Stopped extends Error {}
 /** Thrown when the lease was lost: everything stops until it is taken again. */
 class LeaseLost extends Error {}
+/** Thrown when this folder no longer takes contributions from the mailbox: this opening's sync ends. */
+class Ended extends Error {}
+
+/** A refusal about one message (not the connection, nor the lease): that message is left, and the next taken. */
+const aboutMessage = (e: unknown) =>
+  e instanceof EditorialConflictError ||
+  (e instanceof MailboxRequestError && (e.code === 'not_found' || e.code === 'invalid_message' || e.code === 'protocol'));
 
 const frames = (b64: readonly string[]): Uint8Array[] =>
   b64.map((f) => {
@@ -94,15 +110,24 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
   const now = deps.now ?? Date.now;
   const backoff = deps.backoff ?? defaultBackoff;
   const log = deps.log ?? (() => undefined);
+  /** One holder for this opening: a lease taken whose answer was lost is had again by asking again. */
+  const holderId = newId();
   let stopped = false;
+  /** The lease to act with while it is held; null once lost or let go. */
   let lease: Lease | null = null;
+  /** The newest lease the relay gave, held or not: what is let go at stop. */
+  let latest: Lease | null = null;
   let client: MailboxClient | null = null;
   let socket: { close(): void } | null = null;
   let renewer: ReturnType<typeof setInterval> | null = null;
+  let watchRetry: ReturnType<typeof setTimeout> | null = null;
+  let watchFailures = 0;
   /** Wakes the loop's wait. */
   let poke: (() => void) | null = null;
   let wanted = true;
   const refused = new Map<string, string>();
+  /** Replies the relay refused for good, in this opening: not sent again until the next. */
+  const unsendable = new Set<string>();
   /** Lease operations, one at a time: a renewal never races an acknowledgement with the token it replaces. */
   let leaseQueue: Promise<unknown> = Promise.resolve();
   const withLease = <T>(f: (l: Lease) => Promise<T>): Promise<T> => {
@@ -115,6 +140,9 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
       () => undefined
     );
     return run;
+  };
+  const live = () => {
+    if (stopped) throw new Stopped();
   };
 
   const wake = () => {
@@ -133,26 +161,64 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
       poke = done;
     });
 
-  const dropLease = () => {
-    lease = null;
+  const closeSocket = () => {
     socket?.close();
     socket = null;
+    if (watchRetry) clearTimeout(watchRetry);
+    watchRetry = null;
+  };
+  const dropLease = () => {
+    lease = null;
+    closeSocket();
     if (renewer) clearInterval(renewer);
     renewer = null;
   };
 
   const lost = (e: unknown) => e instanceof MailboxRequestError && (e.code === 'stale_lease' || e.code === 'lease_held');
 
+  /**
+   * Hold the wakeup socket for the lease. Closed for any reason while the lease is still held, it is opened again
+   * after a wait that grows while sockets keep closing soon after they open, so a refused one is never opened in a loop.
+   */
+  const openWatch = (c: MailboxClient) => {
+    if (!lease || socket || watchRetry || stopped) return;
+    const opened = Date.now();
+    const mine = c.watch(lease, {
+      wake: () => wake(),
+      closed: (code, reason) => {
+        if (socket !== mine) return;
+        socket = null;
+        if (stopped || !lease) return;
+        log(`editorial sync: wakeup socket closed (${code} ${reason})`);
+        watchFailures = Date.now() - opened >= MAX_WATCH_RETRY_MS ? 0 : watchFailures + 1;
+        const wait = Math.min(MAX_WATCH_RETRY_MS, 1000 * 2 ** Math.min(watchFailures, 6));
+        watchRetry = setTimeout(() => {
+          watchRetry = null;
+          openWatch(c);
+          // A nudge may have been missed while it was closed.
+          wake();
+        }, wait);
+        watchRetry.unref?.();
+      }
+    });
+    socket = mine;
+  };
+
   /** Take the lease, renew it while it is held, and hold the wakeup socket for it. */
   const takeLease = async (c: MailboxClient) => {
-    const taken = await c.acquireLease(newId());
+    const taken = await c.acquireLease(holderId);
+    latest = taken.lease;
+    live();
     lease = taken.lease;
     renewer = setInterval(() => {
       void withLease(async (l) => {
         try {
-          lease = (await c.renewLease(l)).lease;
+          const renewed = (await c.renewLease(l)).lease;
+          latest = renewed;
+          if (lease) lease = renewed;
         } catch (e) {
-          // Lost, or not known to be held: nothing more is acknowledged with it until it is taken again.
+          // Lost, or not known to be held: nothing more is acknowledged with it until it is taken again (by the same
+          // holder, which has it back as it stands should the relay still hold it for this opening).
           log(`editorial sync: lease renewal failed: ${(e as Error).message}`);
           dropLease();
           wake();
@@ -160,23 +226,14 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
       }).catch(() => undefined);
     }, RENEW_MS);
     renewer.unref?.();
-    const held = lease;
-    socket = c.watch(held, {
-      wake: () => wake(),
-      closed: (code, reason) => {
-        if (stopped || lease?.holderId !== held.holderId) return;
-        log(`editorial sync: wakeup socket closed (${code} ${reason})`);
-        socket = null;
-        // Opened again on the next pass, after a wait so a socket refused at once is not opened in a loop.
-        wake();
-      }
-    });
+    openWatch(c);
+    deps.event?.({ kind: 'holding' });
   };
 
   /** Fresh from the key store each time: a grant revoked or reissued meanwhile is seen at once. */
   const authorityNow = async (): Promise<EditorialAuthority> => {
     const a = await deps.keys.authority(deps.copy);
-    if (!a) throw new Refused('This folder no longer takes contributions from the mailbox.');
+    if (!a) throw new Ended('This folder no longer takes contributions from the mailbox.');
     return a;
   };
 
@@ -199,11 +256,13 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
     if ((await signingKeyId(proved.deviceKey)) !== deviceKeyId) throw new Refused('The message was signed by another device.');
     if (grant.deviceKey && grant.deviceKey !== proved.deviceKey) throw new Refused('The grant is bound to another device.');
     let kept = grant;
-    if (!grant.deviceKey)
+    if (!grant.deviceKey) {
+      live();
       kept = await deps.keys.updateGrant(deps.copy, grantId, generation, (g) => {
         g.deviceKey = proved.deviceKey;
         g.claimedBefore = msg.signer!.claim.claim.challengeExpiresAt;
       });
+    }
     // Accepted by the relay while the grant still held: by the relay's clock, as early as the claim could have been.
     if (msg.receipt.acceptedAt >= effectiveExpiry(kept)) throw new Refused('The message came after its grant lapsed.');
     return { grant: kept, deviceKey: proved.deviceKey };
@@ -211,6 +270,20 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
 
   const sameReceipt = (a: Receipt, b: Receipt) =>
     a.kind === b.kind && a.messageId === b.messageId && a.digest === b.digest && a.seq === b.seq;
+
+  /**
+   * Keep the owner's signed record of a delivery, on the disk for good. One kept before (the app stopped before the
+   * relay was told) must still bear the owner's signature: a record whose signature no longer holds is never let stand
+   * for the delivery, and the message is left at the relay.
+   */
+  const keepDelivery = async (a: EditorialAuthority, record: Delivery) => {
+    live();
+    if ((await deps.staging.putDelivery(record)) === 'already') {
+      const kept = await deps.staging.delivery({ mailboxId: record.mailboxId, kind: record.relay.kind, messageId: record.relay.messageId });
+      if (!kept || !(await verifyDelivery(a.owner.signing.publicKey, kept))) throw new Refused('The record of this delivery is damaged.');
+    }
+    await deps.staging.settle();
+  };
 
   const takeSubmission = async (c: MailboxClient, r: Receipt) => {
     const msg = await c.fetchMessage(r.seq);
@@ -228,7 +301,10 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
     const attachments: Uint8Array[][] = [];
     for (const d of envelope.attachments) {
       const got: Uint8Array[] = [];
-      for (let index = 0; index < d.totalChunks; index++) got.push(await c.chunk(r.seq, d.attachmentId, index));
+      for (let index = 0; index < d.totalChunks; index++) {
+        live();
+        got.push(await c.chunk(r.seq, d.attachmentId, index));
+      }
       attachments.push(got);
     }
     const opened = await openSubmission(
@@ -237,6 +313,7 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
       { recipient: { kind: 'owner', keyId: a.owner.encryptionKeyId }, keyPair: a.owner.encryption }
     );
     if (!opened.ok) throw new Refused(opened.problem);
+    live();
     const staged = await deps.stage({
       context,
       payloadDigest: r.digest,
@@ -249,15 +326,13 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
         })()
       }))
     });
-    if (staged.status === 'paused') {
-      wanted = false;
-      throw new Refused('This folder no longer takes contributions from the mailbox.');
-    }
+    if (staged.status === 'paused') throw new Ended('This folder no longer takes contributions from the mailbox.');
     if (staged.status === 'refused') throw new Refused(staged.reason);
     if (staged.status === 'conflict') throw new Refused('This submission was staged already, with other content.');
     const files = await deps.staging.stagedFiles(staged.receipt);
     if (!files) throw new Error('The staged submission could not be read back.');
-    await deps.staging.putDelivery(
+    await keepDelivery(
+      a,
       await signDelivery(a.owner.signing, {
         mailboxId: a.mailboxId,
         relay: { kind: 'submission', messageId: r.messageId, digest: r.digest, seq: r.seq, acceptedAt: r.acceptedAt },
@@ -269,9 +344,9 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
         at: now()
       })
     );
-    await deps.staging.settle();
-    await acknowledge(c, r);
+    // Kept for good: whatever becomes of telling the relay, it is the project's to act on now.
     deps.event?.({ kind: 'submission', submissionId: context.submissionId });
+    await acknowledge(c, r);
   };
 
   const takeDecision = async (c: MailboxClient, r: Receipt) => {
@@ -288,6 +363,7 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
       // The owner's own reply, as the relay keeps it for the writer: once it is the owner's, it is known to be sent.
       if (!(await verifyDecisionEnvelope(envelope, a.owner.signing.publicKey))) throw new Refused('The owner’s decision does not verify.');
       const reply = await deps.staging.reply({ mailboxId: a.mailboxId, submissionId });
+      live();
       if (reply?.envelope.context.decisionId === context.decisionId)
         await deps.staging.putSent({ mailboxId: a.mailboxId, decisionId: context.decisionId, seq: r.seq, digest: r.digest, at: now() });
       await acknowledge(c, r);
@@ -320,7 +396,8 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
       { recipient: { kind: 'owner', keyId: a.owner.encryptionKeyId }, keyPair: a.owner.encryption }
     );
     if (!opened.ok) throw new Refused(opened.problem);
-    await deps.staging.putDelivery(
+    await keepDelivery(
+      a,
       await signDelivery(a.owner.signing, {
         mailboxId: a.mailboxId,
         relay: { kind: 'decision', messageId: r.messageId, digest: r.digest, seq: r.seq, acceptedAt: r.acceptedAt },
@@ -332,19 +409,22 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
         at: now()
       })
     );
-    await deps.staging.settle();
-    await acknowledge(c, r);
     deps.event?.({ kind: 'review', submissionId, decisionId: context.decisionId });
+    await acknowledge(c, r);
   };
 
-  const acknowledge = (c: MailboxClient, r: Receipt) =>
-    withLease((l) => c.ack(l, r)).catch((e: unknown) => {
+  const acknowledge = (c: MailboxClient, r: Receipt) => {
+    live();
+    return withLease((l) => c.ack(l, r)).catch((e: unknown) => {
+      // Acknowledged already (an answer lost on the way): done.
+      if (e instanceof MailboxRequestError && e.code === 'not_pending') return;
       if (lost(e)) {
         dropLease();
         throw new LeaseLost();
       }
       throw e;
     });
+  };
 
   /** Every pending message, in order, from the start. */
   const drain = async (c: MailboxClient) => {
@@ -359,12 +439,12 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
         try {
           await (r.kind === 'submission' ? takeSubmission(c, r) : takeDecision(c, r));
         } catch (e) {
-          if (!(e instanceof Refused)) throw e;
+          if (!(e instanceof Refused) && !aboutMessage(e)) throw e;
+          const reason = (e as Error).message;
           if (refused.size >= MAX_REFUSED) refused.delete(refused.keys().next().value!);
-          refused.set(key, e.message);
-          log(`editorial sync: message ${r.seq} left at the relay: ${e.message}`);
-          deps.event?.({ kind: 'refused', seq: r.seq, reason: e.message });
-          if (!wanted) return;
+          refused.set(key, reason);
+          log(`editorial sync: message ${r.seq} left at the relay: ${reason}`);
+          deps.event?.({ kind: 'refused', seq: r.seq, reason });
         }
       }
       if (!page.items.length || page.next <= after) return;
@@ -372,22 +452,50 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
     }
   };
 
-  /** Send the owner's replies the relay does not have yet, as the very bytes kept. */
+  /** Send the owner's replies the relay does not have yet, as the very bytes kept. One that fails waits for the next pass. */
   const sendReplies = async (c: MailboxClient, mailboxId: string) => {
     for (const reply of await deps.staging.replies()) {
       if (stopped) return;
       const decisionId = reply.envelope.context.decisionId;
-      if (reply.mailboxId !== mailboxId || (await deps.staging.sent({ mailboxId, decisionId }))) continue;
+      if (reply.mailboxId !== mailboxId || unsendable.has(decisionId) || (await deps.staging.sent({ mailboxId, decisionId }))) continue;
       try {
         const receipt = await c.decide(reply.envelope, reply.body);
+        if (receipt.messageId !== decisionId || receipt.digest !== (await decisionDigest(reply.envelope)))
+          throw new MailboxRequestError('protocol', 200, 'The relay’s receipt is for another decision.');
+        live();
         await deps.staging.putSent({ mailboxId, decisionId, seq: receipt.seq, digest: receipt.digest, at: now() });
       } catch (e) {
-        // One the relay will never take (its submission long gone) is left as it is; anything else is tried again later.
-        if (e instanceof MailboxRequestError && e.status >= 400 && e.status < 500 && e.code !== 'rate_limited') {
-          log(`editorial sync: a reply was refused: ${e.code}`);
-          continue;
+        if (e instanceof Stopped) return;
+        // Too many for now: the rest wait for the next pass, which intake never waits on.
+        if (e instanceof MailboxRequestError && (e.code === 'rate_limited' || e.code === 'quota_exceeded' || e.code === 'network')) {
+          log(`editorial sync: replies wait: ${e.message}`);
+          return;
         }
-        throw e;
+        // One the relay will never take (its submission long gone) is not asked again in this opening.
+        if (e instanceof MailboxRequestError && e.status >= 400 && e.status < 500) unsendable.add(decisionId);
+        log(`editorial sync: a reply was not sent: ${(e as Error).message}`);
+      }
+    }
+  };
+
+  /** The owner's word on grants the relay has not had yet: registrations whose answer was lost, and revocations. */
+  const reconcileGrants = async (c: MailboxClient, a: EditorialAuthority) => {
+    for (const g of a.grants) {
+      if (stopped) return;
+      const { grantId, generation } = g.registration.header.grant;
+      try {
+        if (g.revoked && !g.revokeConfirmed) {
+          await c.revoke({ grantId, generation });
+          live();
+          await deps.keys.updateGrant(deps.copy, grantId, generation, (x) => void (x.revokeConfirmed = true));
+        } else if (!g.revoked && g.unregistered) {
+          await c.register({ registration: g.registration, sealed: g.unregistered });
+          live();
+          await deps.keys.updateGrant(deps.copy, grantId, generation, (x) => void delete x.unregistered);
+        }
+      } catch (e) {
+        if (e instanceof Stopped) return;
+        log(`editorial sync: the relay was not told of grant ${grantId} yet: ${(e as Error).message}`);
       }
     }
   };
@@ -400,26 +508,20 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
         client ??= deps.client(a);
         if (!a.provisioned) {
           await client.create(toBase64Url(a.owner.encryption.publicKey));
+          live();
           await deps.keys.markProvisioned(deps.copy);
         }
         if (!lease) await takeLease(client);
-        else if (!socket) {
-          const held = lease;
-          socket = client.watch(held, {
-            wake: () => wake(),
-            closed: () => {
-              if (!stopped && lease?.holderId === held.holderId) socket = null;
-            }
-          });
-        }
+        else openWatch(client);
         wanted = false;
-        await sendReplies(client, a.mailboxId);
+        await reconcileGrants(client, a);
         await drain(client);
+        await sendReplies(client, a.mailboxId);
         failures = 0;
         if (!wanted && !stopped) await sleep(RECONCILE_MS);
       } catch (e) {
-        if (stopped) return;
-        if (e instanceof Refused) {
+        if (stopped || e instanceof Stopped) return;
+        if (e instanceof Ended) {
           // The folder stopped consuming the mailbox: nothing more to do in this opening.
           log(`editorial sync: stopped: ${e.message}`);
           return;
@@ -432,26 +534,46 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
     }
   };
 
-  const running = loop();
+  /** Let the newest lease go, once nothing can renew it any more, within RELEASE_MS. */
+  const release = async () => {
+    dropLease();
+    await leaseQueue;
+    dropLease();
+    const held = latest;
+    latest = null;
+    if (!held || !client) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    await Promise.race([
+      client.releaseLease(held).catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, RELEASE_MS);
+        timer.unref?.();
+      })
+    ]);
+    if (timer) clearTimeout(timer);
+  };
+
+  // However the loop ends (stopped, or the folder no longer consuming the mailbox), nothing it started outlives it.
+  const running = loop().finally(() => {
+    stopped = true;
+    poke?.();
+    return release();
+  });
+  let stopping: Promise<void> | null = null;
   return {
     wake,
     get holding() {
       return !!lease;
     },
-    async stop() {
-      if (stopped) return running;
-      stopped = true;
-      poke?.();
-      const held = lease;
-      const c = client;
-      dropLease();
-      await running.catch(() => undefined);
-      // Let go at once, so another opening can take it without waiting the minute out.
-      if (held && c) {
-        lease = held;
-        await withLease((l) => c.releaseLease(l)).catch(() => undefined);
-        lease = null;
-      }
+    stop() {
+      stopping ??= (async () => {
+        stopped = true;
+        poke?.();
+        dropLease();
+        // Let go at once, so another opening can take it without waiting the minute out.
+        await running.catch(() => undefined);
+      })();
+      return stopping;
     }
   };
 }

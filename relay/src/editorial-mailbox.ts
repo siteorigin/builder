@@ -123,6 +123,8 @@ export class EditorialMailbox extends DurableObject<Env> {
     // A message joined the owner's inbox: its wakeup socket is told, once the change it rode in is stored.
     const queued = this.store.takeQueued();
     if (queued !== null) this.wake(queued);
+    // The lease changed hands, or was let go: a socket held for anyone but its holder now goes.
+    else if (operation.startsWith('lease/')) this.retireStale(Date.now());
     return answer;
   }
 
@@ -135,14 +137,18 @@ export class EditorialMailbox extends DurableObject<Env> {
    */
   private openWatch(origin: string, mailboxId: string): Response {
     const now = Date.now();
+    // None for a mailbox never made here.
+    if (!this.store.exists()) return mailboxResponse(refuse(404, 'no_mailbox'));
     this.sweepWatchers(now);
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ origin, mailboxId, openedAt: now, holderId: null } satisfies WatchAttachment);
-    // More than a mailbox ever needs: the newcomer is let in, and the socket open longest closed.
+    // More than a mailbox ever needs: the one waiting longest for its first frame goes, never one the owner proved,
+    // so sockets anyone can open never push the owner's out. With none waiting, the newcomer goes.
     const open = this.ctx.getWebSockets();
     if (open.length > MAX_WATCH_SOCKETS) {
-      const oldest = open.filter((ws) => ws !== server).reduce((a, b) => (watcherOf(a).openedAt <= watcherOf(b).openedAt ? a : b));
+      const waiting = open.filter((ws) => ws !== server && watcherOf(ws).holderId === null);
+      const oldest = waiting.length ? waiting.reduce((a, b) => (watcherOf(a).openedAt <= watcherOf(b).openedAt ? a : b)) : server;
       closeWatcher(oldest, WATCH_CLOSE.busy, 'Too many wakeup sockets.');
     }
     return new Response(null, { status: 101, webSocket: client });
@@ -154,13 +160,14 @@ export class EditorialMailbox extends DurableObject<Env> {
     if (watcher.holderId !== null) return;
     if (typeof message !== 'string' || message.length > MAX_SMALL_REQUEST_BYTES)
       return closeWatcher(ws, WATCH_CLOSE.refused, 'bad_request');
+    // Its first frame came too late, whether or not anything swept it meanwhile.
+    if (Date.now() - watcher.openedAt >= WATCH_HANDSHAKE_MS) return closeWatcher(ws, WATCH_CLOSE.timeout, 'timeout');
     let body: unknown;
     try {
       body = JSON.parse(message);
     } catch {
       return closeWatcher(ws, WATCH_CLOSE.refused, 'bad_request');
     }
-    const now = Date.now();
     const held = await this.withProof(
       watcher.origin,
       watcher.mailboxId,
@@ -168,9 +175,12 @@ export class EditorialMailbox extends DurableObject<Env> {
       WATCH_DATA_SCHEMA,
       body,
       ['owner'],
-      async (proof, data) => this.store.watch(proof, data.lease, now)
+      // As of when the store is asked, after the proof's signature was checked: the lease as it is then.
+      async (proof, data) => this.store.watch(proof, data.lease, Date.now())
     );
     if (!held.ok) return closeWatcher(ws, held.error === 'stale_lease' ? WATCH_CLOSE.stale : WATCH_CLOSE.refused, held.error);
+    // Proved within its time, but closed meanwhile (replaced, swept): nothing to hold.
+    if (Date.now() - watcher.openedAt >= WATCH_HANDSHAKE_MS) return closeWatcher(ws, WATCH_CLOSE.timeout, 'timeout');
     const { holderId, seq } = held.body as { holderId: string; seq: number };
     // One socket for the lease's holder: an earlier one of its own (a reconnect whose old socket has not closed) goes.
     for (const other of this.ctx.getWebSockets())
@@ -198,14 +208,22 @@ export class EditorialMailbox extends DurableObject<Env> {
    */
   private wake(seq: number): void {
     const now = Date.now();
+    const holder = this.retireStale(now);
+    for (const ws of this.ctx.getWebSockets()) if (holder !== null && watcherOf(ws).holderId === holder) sendWake(ws, seq);
+  }
+
+  /**
+   * Close every socket held for anyone but the lease's holder now (a lease since lapsed, let go or taken over), so its
+   * consumer knows to take the lease again, and every one never answered in time. Gives back the holder.
+   */
+  private retireStale(now: number): string | null {
     this.sweepWatchers(now);
     const holder = this.store.leaseHolder(now);
     for (const ws of this.ctx.getWebSockets()) {
       const { holderId } = watcherOf(ws);
-      if (holderId === null) continue;
-      if (holderId !== holder) closeWatcher(ws, WATCH_CLOSE.stale, 'stale_lease');
-      else sendWake(ws, seq);
+      if (holderId !== null && holderId !== holder) closeWatcher(ws, WATCH_CLOSE.stale, 'stale_lease');
     }
+    return holder;
   }
 
   /** Close every socket whose first frame never came in time. */

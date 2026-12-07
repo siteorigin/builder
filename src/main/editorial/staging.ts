@@ -269,7 +269,8 @@ export type AutoOutcome = z.infer<typeof OUTCOME_SCHEMA>;
 const DEPLOY_SCHEMA = z.strictObject({
   mailboxId: ID_SCHEMA,
   submissionId: ID_SCHEMA,
-  result: z.enum(['deployed', 'next-publish', 'unknown']),
+  /** `unchanged`: the approval changed nothing the website shows (a draft), so nothing was sent. */
+  result: z.enum(['deployed', 'next-publish', 'unknown', 'unchanged']),
   reason: REASON_SCHEMA.nullable(),
   deployId: z.string().min(1).max(200).nullable(),
   at: TIME_SCHEMA
@@ -413,8 +414,11 @@ export interface EditorialStaging {
   replies(): Promise<Reply[]>;
   putSent(record: SentReply): Promise<SentReply>;
   sent(ref: { mailboxId: string; decisionId: string }): Promise<SentReply | null>;
-  /** Keep a record once, durably: the one kept (an earlier one when its slot was taken). */
-  putAutoStart(record: AutoStart): Promise<AutoStart>;
+  /**
+   * Mark an unattended approval started, once, durably: true for the call that marked it, false when it was marked
+   * already (by an earlier try, or another meanwhile). Rejects when the slot holds something unreadable.
+   */
+  claimAutoStart(record: AutoStart): Promise<boolean>;
   autoStart(ref: SubmissionRef): Promise<AutoStart | null>;
   putOutcome(record: AutoOutcome): Promise<AutoOutcome>;
   outcome(ref: SubmissionRef): Promise<AutoOutcome | null>;
@@ -700,8 +704,9 @@ export function createEditorialStaging(dir: string): EditorialStaging {
     settle() {
       return serial(async () => {
         for (const at of [dir, join(dir, '.siteorigin'), root, folderOf('proposals'), folderOf('receipts')]) await syncDir(at);
-        // A submission without pictures leaves no folder for them.
-        await syncDir(folderOf('media')).catch((e: unknown) => (missing(e) ? undefined : Promise.reject(e as Error)));
+        // A submission without pictures leaves no folder for them; one taken before any delivery was kept, none for those.
+        for (const kind of ['media', 'deliveries'] as const)
+          await syncDir(folderOf(kind)).catch((e: unknown) => (missing(e) ? undefined : Promise.reject(e as Error)));
       });
     },
     async proposal(ref) {
@@ -783,7 +788,8 @@ export function createEditorialStaging(dir: string): EditorialStaging {
     replies: () => every('replies', REPLY_SCHEMA, MAX_REPLY_BYTES, bySubmission),
     putSent: (record) => keepOnce('sent', [record.mailboxId, record.decisionId], SENT_SCHEMA, record, MAX_RECORD_BYTES),
     sent: (ref) => look('sent', [ref.mailboxId, ref.decisionId], SENT_SCHEMA, MAX_RECORD_BYTES, (r) => [r.mailboxId, r.decisionId]),
-    putAutoStart: (record) => keepOnce('autostarts', bySubmission(record), AUTOSTART_SCHEMA, record, MAX_RECORD_BYTES),
+    claimAutoStart: async (record) =>
+      'stored' in (await keep('autostarts', bySubmission(record), AUTOSTART_SCHEMA, record, MAX_RECORD_BYTES)),
     autoStart: (ref) => look('autostarts', bySubmission(ref), AUTOSTART_SCHEMA, MAX_RECORD_BYTES, bySubmission),
     putOutcome: (record) => keepOnce('outcomes', bySubmission(record), OUTCOME_SCHEMA, record, MAX_RECORD_BYTES),
     outcome: (ref) => look('outcomes', bySubmission(ref), OUTCOME_SCHEMA, MAX_RECORD_BYTES, bySubmission),

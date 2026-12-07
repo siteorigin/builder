@@ -3,18 +3,19 @@
  * or a change of trust stops a save at, what must hold for the site to be deployed with it, and the records that make
  * an approval safe across a restart.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { considerUnattended, TrustFence, unattendedTrust, type ApprovalDeps } from '../../src/main/editorial/approval';
-import { deployBaseline, samePrint } from '../../src/main/editorial/deploy';
+import { considerUnattended, fenceKey, TrustFence, unattendedTrust, type ApprovalDeps } from '../../src/main/editorial/approval';
+import { deployBaseline, printDigest, samePrint } from '../../src/main/editorial/deploy';
 import { stageSubmission } from '../../src/main/editorial/intake';
 import {
   createEditorialKeyStore,
   newOwnerKeys,
   NO_TRUST,
   type EditorialKeyStore,
+  type PublishedAttest,
   type StoredGrant,
   type TrustPolicy
 } from '../../src/main/editorial/keys';
@@ -23,7 +24,10 @@ import { createEditorialStaging, signDelivery, type EditorialStaging } from '../
 import type { WebsitePrint } from '../../src/main/later-edits';
 import type { PublishRecord } from '../../src/main/publish-status';
 import { createInvitation } from '../../src/shared/editorial/bootstrap';
-import { openSubmission, submissionDigest } from '../../src/shared/editorial/envelope';
+import { canonicalJson, fromBase64Url } from '../../src/shared/editorial/bytes';
+import { openDecision, openSubmission, submissionDigest } from '../../src/shared/editorial/envelope';
+import { signingKeyId } from '../../src/shared/editorial/signatures';
+import type { SubmissionEnvelope } from '../../src/shared/editorial/wire';
 import { mailboxIdForKeys } from '../../src/shared/editorial/mailbox';
 import { makeWorld, type World } from './editorial-fixtures';
 import { writerSubmission } from './mailbox-fixtures';
@@ -100,73 +104,127 @@ describe('whose trust an unattended approval rests on', () => {
     // A writer revoked since is never approved, whoever accepted.
     expect(unattendedTrust({ ...contributor, revoked: true }, 'as1', [accept(ed)], now)).toBeNull();
   });
+
+  it('holds the named Editor to its generation, its role and its time, and the writer to its own', () => {
+    const contributor = grant('co', 'contributor', assignment, TRUSTED);
+    const reissued = editor();
+    (reissued.registration.header.grant as { generation: number }).generation = 2;
+    expect(unattendedTrust(contributor, 'as1', [accept(reissued)], now)).toBeNull();
+    // The same ID, but an Author's grant: only an Editor's acceptance is one to carry out.
+    expect(unattendedTrust(contributor, 'as1', [accept(grant('ed', 'author', [], TRUSTED))], now)).toBeNull();
+    const lapsing = editor(TRUSTED, { claimedBefore: now - 30 * DAY + 30_000 });
+    expect(unattendedTrust(contributor, 'as1', [accept(lapsing)], now)).toBeNull();
+    expect(unattendedTrust({ ...contributor, claimedBefore: now - 30 * DAY + 30_000 }, 'as1', [accept(editor())], now)).toBeNull();
+  });
 });
 
 describe('the trust fence', () => {
   it('stops an approval when a grant it rests on is revoked, the owner’s trust changes, or its time runs out', () => {
     const fence = new TrustFence();
     const later = performance.now() + 60_000;
+    const [a, b] = [fenceKey('a', 1), fenceKey('b', 1)];
     const epoch = fence.epoch;
-    expect(fence.holds(['a', 'b'], epoch, later)).toBe(true);
-    fence.revoke('b');
-    expect(fence.holds(['a', 'b'], epoch, later)).toBe(false);
-    expect(fence.holds(['a'], fence.epoch, later)).toBe(true);
-    expect(fence.holds(['b'], fence.epoch, later)).toBe(false);
+    expect(fence.holds([a, b], epoch, later)).toBe(true);
+    fence.revoke('b', 1);
+    expect(fence.holds([a, b], epoch, later)).toBe(false);
+    // Under the count as it is now, only the grants revoked stop it: every one is asked, not only the first.
+    expect(fence.holds([a], fence.epoch, later)).toBe(true);
+    expect(fence.holds([a, b], fence.epoch, later)).toBe(false);
+    expect(fence.holds([b], fence.epoch, later)).toBe(false);
+    // A reissue of the grant (its next generation) is not the one revoked.
+    expect(fence.holds([fenceKey('b', 2)], fence.epoch, later)).toBe(true);
     const before = fence.epoch;
     fence.changed();
-    expect(fence.holds(['a'], before, later)).toBe(false);
-    expect(fence.holds(['a'], fence.epoch, performance.now() - 1)).toBe(false);
+    expect(fence.holds([a], before, later)).toBe(false);
+    expect(fence.holds([a], fence.epoch, performance.now() - 1)).toBe(false);
   });
 });
 
 describe('the baseline an unattended deploy replaces', () => {
-  const print: WebsitePrint = { 'page:home': { h: 'a', n: 'Home' }, 'site:settings': { h: 'b' } };
+  const target = { provider: 'netlify', accountId: 'team', kind: 'site', siteId: 'site-1', mode: 'static' as const };
+  const attested = (extra: Partial<PublishedAttest> = {}): PublishedAttest => ({
+    bindingId: 'b1',
+    target,
+    delivery: 'dep_1',
+    print: 'P'.repeat(43),
+    authored: 'hand',
+    at: 1,
+    ...extra
+  });
   const record = (extra: Partial<PublishRecord> = {}): PublishRecord => ({
     bindingId: 'b1',
     dir: '/site',
     publishedAt: new Date().toISOString(),
     url: 'https://example.com',
     delivery: 'dep_1',
-    print,
+    print: {},
     authored: 'hand',
     ...extra
   });
-  const input = (extra: Partial<Parameters<typeof deployBaseline>[0]> = {}) => ({
+  const input = (extra: Partial<Parameters<typeof deployBaseline>[0]> = {}): Parameters<typeof deployBaseline>[0] => ({
+    attested: attested(),
     record: record(),
     bindingId: 'b1',
-    bound: { bindingId: 'b1', last: { delivery: 'dep_1' } },
-    dir: '/site',
-    print,
+    bound: { bindingId: 'b1', target, last: { delivery: 'dep_1' } },
+    print: 'P'.repeat(43),
     authored: 'hand',
     ...extra
   });
 
-  it('is the last publish to the bound target, when the project is exactly what it published', () => {
-    expect(deployBaseline(input())).toEqual({ baseline: 'dep_1', authored: 'hand' });
+  it('is the last publish to the bound target as this app recorded it, when the project is exactly what it sent', () => {
+    expect(deployBaseline(input())).toEqual({ baseline: 'dep_1', authored: 'hand', print: 'P'.repeat(43), target });
+    const other = attested({ delivery: 'dep_7', authored: 'files', print: 'Q'.repeat(43) });
+    expect(
+      deployBaseline(
+        input({
+          attested: other,
+          bound: { bindingId: 'b1', target, last: { delivery: 'dep_7' } },
+          print: 'Q'.repeat(43),
+          authored: 'files'
+        })
+      )
+    ).toEqual({ baseline: 'dep_7', authored: 'files', print: 'Q'.repeat(43), target });
+    // The project folder's own record says nothing of what was sent: only whether its publish was heard from.
+    expect(deployBaseline(input({ record: record({ delivery: 'forged', print: { x: { h: 'y' } }, authored: 'other' }) }))).toHaveProperty(
+      'baseline',
+      'dep_1'
+    );
   });
 
   it('is none while anything else is waiting to be published, or the last publish is not one to stand on', () => {
     const cases: Array<Partial<Parameters<typeof deployBaseline>[0]>> = [
-      { print: { ...print, 'page:about': { h: 'c' } } },
-      { print: { 'page:home': { h: 'z' }, 'site:settings': { h: 'b' } } },
+      { print: 'Q'.repeat(43) },
       { authored: 'edited' },
       { authored: null },
-      { record: undefined },
+      { attested: undefined },
+      { attested: attested({ bindingId: 'b2' }) },
+      { attested: attested({ target: { ...target, siteId: 'site-2' } }) },
+      { attested: attested({ target: { ...target, mode: 'full' } }) },
       { record: record({ unconfirmed: true }) },
-      { record: record({ bindingId: 'b2' }) },
-      { record: record({ dir: '/copy' }) },
       { bound: null },
-      { bound: { bindingId: 'b2', last: null } },
-      { bound: { bindingId: 'b1', last: { delivery: 'dep_2' } } },
-      { bound: { bindingId: 'b1', last: { delivery: 'dep_1' }, checkFailed: 'failed' } }
+      { bound: { bindingId: 'b2', target, last: { delivery: 'dep_1' } } },
+      // The binding's file pointed at another site, or with no receipt of the publish at all.
+      { bound: { bindingId: 'b1', target: { ...target, accountId: 'other' }, last: { delivery: 'dep_1' } } },
+      { bound: { bindingId: 'b1', target, last: null } },
+      { bound: { bindingId: 'b1', target, last: { delivery: 'dep_2' } } },
+      { bound: { bindingId: 'b1', target, last: { delivery: 'dep_1' }, checkFailed: 'interrupted' } }
     ];
     for (const c of cases) expect(deployBaseline(input(c)), JSON.stringify(c)).toHaveProperty('reason');
   });
 
-  it('compares prints part for part, an image added or gone included', () => {
+  it('compares prints part for part, an image added or gone included', async () => {
+    const print: WebsitePrint = { 'page:home': { h: 'a', n: 'Home' }, 'site:settings': { h: 'b' } };
     expect(samePrint(print, { ...print })).toBe(true);
     expect(samePrint(print, { ...print, 'asset:x': { h: 'x' } })).toBe(false);
     expect(samePrint({ ...print, 'asset:x': { h: 'x' } }, print)).toBe(false);
+    // The second part changed alone, or one part swapped for another of the same count.
+    expect(samePrint(print, { ...print, 'site:settings': { h: 'c' } })).toBe(false);
+    expect(samePrint(print, { 'page:home': { h: 'a' }, 'page:other': { h: 'b' } })).toBe(false);
+    // The order parts are listed in is nothing.
+    const reversed = { 'site:settings': { h: 'b' }, 'page:home': { h: 'a', n: 'Home' } };
+    expect(samePrint(print, reversed)).toBe(true);
+    expect(await printDigest(print)).toBe(await printDigest(reversed));
+    expect(await printDigest(print)).not.toBe(await printDigest({ ...print, 'site:settings': { h: 'c' } }));
   });
 });
 
@@ -238,6 +296,13 @@ describe('an unattended approval', () => {
     return { ref, digest };
   }
 
+  const BASELINE = {
+    baseline: 'dep_1',
+    authored: 'hand',
+    print: 'P'.repeat(43),
+    target: { provider: 'netlify', accountId: 'team', kind: 'site', siteId: 'site-1', mode: 'static' as const },
+    revision: 6
+  };
   const deps = (extra: Partial<ApprovalDeps> = {}): ApprovalDeps & { calls: string[] } => {
     const calls: string[] = [];
     return {
@@ -246,6 +311,7 @@ describe('an unattended approval', () => {
       keys,
       staging,
       fence: new TrustFence(),
+      holding: () => true,
       approveEntry: vi.fn(async (ref) => {
         calls.push(`entry ${ref.submissionId}`);
         return {
@@ -256,27 +322,51 @@ describe('an unattended approval', () => {
         };
       }),
       approvePage: vi.fn(async () => ({ status: 'refused' as const, reason: 'not a page' })),
-      baseline: vi.fn(async () => ({ baseline: 'dep_1', authored: 'hand' })),
+      baseline: vi.fn(async () => BASELINE),
       deploy: vi.fn(async () => ({ result: 'deployed' as const, deployId: 'dep_2' })),
       replied: () => calls.push('replied'),
       ...extra
     };
   };
 
+  /** The writer's reading of the owner's reply: its decision. */
+  const replyBody = async (delivery: { envelope: unknown }) => {
+    const reply = (await staging.reply(lastRef))!;
+    const opened = await openDecision(
+      { envelope: reply.envelope, body: reply.body.map((f) => fromBase64Url(f)!) },
+      {
+        mailboxId: world.mailboxId,
+        signerKey: world.owner.signing.publicKey,
+        ownerSigningKeyId: await signingKeyId(world.owner.signing.publicKey),
+        ownerKeyId: (world.owner.reader.recipient as { keyId: string }).keyId,
+        subjectGrant: world.writer.scope,
+        subject: delivery.envelope as SubmissionEnvelope
+      },
+      world.writer.reader
+    );
+    if (!opened.ok) throw new Error(opened.problem);
+    return opened.value.body;
+  };
+  let lastRef: { mailboxId: string; submissionId: string };
+
   it('lands a trusted Author’s submission, records it, replies to the writer and deploys it where allowed', async () => {
     const { ref } = await received({ autoAccept: true, autoDeploy: { bindingId: 'b1' } });
+    lastRef = ref;
     const d = deps();
     await considerUnattended(d, ref.mailboxId, ref.submissionId);
     expect(d.calls).toEqual([`entry ${ref.submissionId}`, 'replied']);
     expect(await staging.autoStart(ref)).toMatchObject({ grantId: world.writer.scope.grantId, decisionId: null });
     expect(await staging.outcome(ref)).toMatchObject({ result: 'accepted', reasons: [] });
-    expect((await staging.reply(ref))?.envelope.context.signer.kind).toBe('owner');
+    // The writer opens it, and reads an acceptance of this very submission.
+    const delivery = (await staging.delivery({ mailboxId: ref.mailboxId, kind: 'submission', messageId: ref.submissionId }))!;
+    expect(await replyBody(delivery)).toEqual({ v: 1, decision: 'accept' });
     expect(d.baseline).toHaveBeenCalledWith('b1');
-    expect(d.deploy).toHaveBeenCalledWith('b1', { baseline: 'dep_1', authored: 'hand' }, 7);
+    expect(d.deploy).toHaveBeenCalledWith('b1', BASELINE, 7, expect.any(Function));
     expect(await staging.deploy(ref)).toMatchObject({ result: 'deployed', deployId: 'dep_2' });
     // Decided once: looked at again, nothing more happens.
     await considerUnattended(d, ref.mailboxId, ref.submissionId);
     expect(d.calls).toHaveLength(2);
+    expect(d.deploy).toHaveBeenCalledTimes(1);
   });
 
   it('records the approval as Accepted for next site publish when the site is not exactly what was last published', async () => {
@@ -294,6 +384,7 @@ describe('an unattended approval', () => {
     await considerUnattended(d, ref.mailboxId, ref.submissionId);
     expect(await staging.outcome(ref)).toMatchObject({ result: 'accepted' });
     expect(d.baseline).not.toHaveBeenCalled();
+    expect(d.deploy).not.toHaveBeenCalled();
     expect(await staging.deploy(ref)).toBeNull();
 
     rmSync(root, { recursive: true, force: true });
@@ -304,23 +395,67 @@ describe('an unattended approval', () => {
     const d2 = deps();
     await considerUnattended(d2, off.ref.mailboxId, off.ref.submissionId);
     expect(d2.calls).toEqual([]);
+    expect(d2.deploy).not.toHaveBeenCalled();
     expect(await staging.outcome(off.ref)).toBeNull();
   });
 
-  it('leaves a submission whose staged proposal was changed on disk for the owner', async () => {
+  it('approves nothing while this opening does not hold the mailbox’s lease', async () => {
     const { ref } = await received(TRUSTED);
-    // The proposal and its receipt, replaced together as a copy of the folder could: the owner's signature no longer holds.
+    const d = deps({ holding: () => false });
+    await considerUnattended(d, ref.mailboxId, ref.submissionId);
+    expect(d.calls).toEqual([]);
+    expect(await staging.autoStart(ref)).toBeNull();
+  });
+
+  it('approves nothing when the owner’s trust changes while it is being read', async () => {
+    const { ref } = await received(TRUSTED);
+    const fence = new TrustFence();
+    // Auto-accept turned off while the proposal is read back: what was read before is not the owner's word any more.
+    const watched = {
+      ...staging,
+      trustedProposal: async (...args: Parameters<EditorialStaging['trustedProposal']>) => {
+        const r = await staging.trustedProposal(...args);
+        fence.changed();
+        return r;
+      }
+    };
+    const d = deps({ fence, staging: watched });
+    await considerUnattended(d, ref.mailboxId, ref.submissionId);
+    expect(d.calls).toEqual([]);
+    expect(await staging.autoStart(ref)).toBeNull();
+  });
+
+  it('leaves a submission whose staged proposal was changed on disk for the owner, receipt and all', async () => {
+    const { ref } = await received(TRUSTED);
+    // The proposal and its receipt, replaced together as a copy of the folder could: staged whole, but not what the
+    // owner signed for.
     const listed = await staging.list();
     const proposal = { ...listed[0].proposal, body: { ...listed[0].proposal.body, note: 'Changed.' } };
-    const other = createEditorialStaging(join(root, 'elsewhere'));
     mkdirSync(join(root, 'elsewhere'));
+    const other = createEditorialStaging(join(root, 'elsewhere'));
     expect(await other.putProposal(proposal as never)).toBe('stored');
-    rmSync(join(copy().dir, '.siteorigin', 'editorial', 'proposals'), { recursive: true });
-    rmSync(join(copy().dir, '.siteorigin', 'editorial', 'receipts'), { recursive: true });
-    const { cpSync } = await import('node:fs');
-    cpSync(join(root, 'elsewhere', '.siteorigin', 'editorial', 'proposals'), join(copy().dir, '.siteorigin', 'editorial', 'proposals'), {
-      recursive: true
-    });
+    await other.putReceipt({ ...ref, payloadDigest: proposal.payloadDigest });
+    for (const kind of ['proposals', 'receipts']) {
+      rmSync(join(copy().dir, '.siteorigin', 'editorial', kind), { recursive: true });
+      cpSync(join(root, 'elsewhere', '.siteorigin', 'editorial', kind), join(copy().dir, '.siteorigin', 'editorial', kind), {
+        recursive: true
+      });
+    }
+    expect(await staging.received({ ...ref, payloadDigest: proposal.payloadDigest })).toBe(true);
+    const d = deps();
+    await considerUnattended(d, ref.mailboxId, ref.submissionId);
+    expect(d.calls).toEqual([]);
+    expect(await staging.outcome(ref)).toBeNull();
+  });
+
+  it('leaves a submission whose delivery record’s signature no longer holds for the owner', async () => {
+    const { ref } = await received(TRUSTED);
+    const folder = join(copy().dir, '.siteorigin', 'editorial', 'deliveries');
+    const file = readdirSync(folder, { recursive: true, withFileTypes: true }).find((e) => e.isFile())!;
+    const path = join(file.parentPath, file.name);
+    const record = JSON.parse(readFileSync(path, 'utf8')) as { signature: string };
+    record.signature = `${record.signature.slice(0, 10)}${record.signature[10] === 'A' ? 'B' : 'A'}${record.signature.slice(11)}`;
+    writeFileSync(path, canonicalJson(record));
     const d = deps();
     await considerUnattended(d, ref.mailboxId, ref.submissionId);
     expect(d.calls).toEqual([]);
@@ -336,9 +471,72 @@ describe('an unattended approval', () => {
     expect(d.deploy).not.toHaveBeenCalled();
   });
 
+  it('keeps a conflict in review too', async () => {
+    const { ref } = await received({ autoAccept: true, autoDeploy: { bindingId: 'b1' } });
+    const d = deps({
+      approveEntry: async () => ({
+        status: 'conflict',
+        conflicts: [{ path: 'title', base: 'a', current: 'b', proposed: 'c', conflict: true }]
+      })
+    });
+    await considerUnattended(d, ref.mailboxId, ref.submissionId);
+    expect(await staging.outcome(ref)).toMatchObject({
+      result: 'review',
+      reasons: ['The proposal conflicts with changes made since the brief.']
+    });
+    expect(await staging.reply(ref)).toBeNull();
+    expect(d.deploy).not.toHaveBeenCalled();
+  });
+
+  it('marks itself started before it saves, and one stopped part way is interrupted, never tried again', async () => {
+    const { ref } = await received(TRUSTED);
+    let marked: unknown = null;
+    const crashed = deps({
+      approveEntry: async () => {
+        marked = await staging.autoStart(ref);
+        throw new Error('The app stopped.');
+      }
+    });
+    await considerUnattended(crashed, ref.mailboxId, ref.submissionId);
+    expect(marked).toMatchObject({ grantId: world.writer.scope.grantId });
+    expect(await staging.outcome(ref)).toMatchObject({ result: 'interrupted' });
+    const again = deps();
+    await considerUnattended(again, ref.mailboxId, ref.submissionId);
+    expect(again.calls).toEqual([]);
+    expect(await staging.reply(ref)).toBeNull();
+  });
+
   it('takes one found started with no outcome (the app stopped part way) as interrupted, and never tries it again', async () => {
     const { ref, digest } = await received(TRUSTED);
-    await staging.putAutoStart({
+    expect(
+      await staging.claimAutoStart({
+        ...ref,
+        payloadDigest: digest,
+        grantId: world.writer.scope.grantId,
+        generation: 1,
+        decisionId: null,
+        at: 1
+      })
+    ).toBe(true);
+    const d = deps();
+    await considerUnattended(d, ref.mailboxId, ref.submissionId);
+    expect(d.calls).toEqual([]);
+    expect(await staging.outcome(ref)).toMatchObject({ result: 'interrupted' });
+    expect(await staging.reply(ref)).toBeNull();
+  });
+
+  it('applies only when it is the try that marked it started', async () => {
+    const { ref } = await received(TRUSTED);
+    const d = deps({ staging: { ...staging, claimAutoStart: async () => false } });
+    await considerUnattended(d, ref.mailboxId, ref.submissionId);
+    expect(d.calls).toEqual([]);
+    expect(await staging.outcome(ref)).toBeNull();
+  });
+
+  it('finishes what a stop cut short after the acceptance: the reply, and the record of the deploy it never had', async () => {
+    const { ref, digest } = await received({ autoAccept: true, autoDeploy: { bindingId: 'b1' } });
+    lastRef = ref;
+    await staging.claimAutoStart({
       ...ref,
       payloadDigest: digest,
       grantId: world.writer.scope.grantId,
@@ -346,10 +544,47 @@ describe('an unattended approval', () => {
       decisionId: null,
       at: 1
     });
+    await staging.putOutcome({ ...ref, payloadDigest: digest, result: 'accepted', reasons: [], at: 2 });
     const d = deps();
     await considerUnattended(d, ref.mailboxId, ref.submissionId);
-    expect(d.calls).toEqual([]);
-    expect(await staging.outcome(ref)).toMatchObject({ result: 'interrupted' });
+    expect(d.calls).toEqual(['replied']);
+    const delivery = (await staging.delivery({ mailboxId: ref.mailboxId, kind: 'submission', messageId: ref.submissionId }))!;
+    expect(await replyBody(delivery)).toEqual({ v: 1, decision: 'accept' });
+    expect(d.deploy).not.toHaveBeenCalled();
+    expect(await staging.deploy(ref)).toMatchObject({
+      result: 'next-publish',
+      reason: 'The app stopped before the site could be deployed.'
+    });
+  });
+
+  it('takes an entry whose save landed before the app stopped as accepted, and replies', async () => {
+    const { ref, digest } = await received(TRUSTED);
+    await staging.claimAutoStart({
+      ...ref,
+      payloadDigest: digest,
+      grantId: world.writer.scope.grantId,
+      generation: 1,
+      decisionId: null,
+      at: 1
+    });
+    // The entry's save records its decision as it lands.
+    await staging.putDecision(
+      {
+        ...ref,
+        payloadDigest: digest,
+        decision: 'approve',
+        outcome: 'updated',
+        collectionId: 'c',
+        entryId: 'e',
+        at: 2
+      },
+      () => true
+    );
+    const d = deps();
+    await considerUnattended(d, ref.mailboxId, ref.submissionId);
+    expect(d.calls).toEqual(['replied']);
+    expect(await staging.outcome(ref)).toMatchObject({ result: 'accepted' });
+    expect(await staging.reply(ref)).not.toBeNull();
   });
 
   it('saves only while the grant it rests on still holds: a revocation meanwhile stops it', async () => {
@@ -359,7 +594,7 @@ describe('an unattended approval', () => {
     const d = deps({
       fence,
       approveEntry: async (_ref, _proposal, still) => {
-        fence.revoke(world.writer.scope.grantId);
+        fence.revoke(world.writer.scope.grantId, world.writer.scope.generation);
         stillAtSave = still();
         return { status: 'refused', reason: 'The decision was stopped.' };
       }
@@ -367,5 +602,31 @@ describe('an unattended approval', () => {
     await considerUnattended(d, ref.mailboxId, ref.submissionId);
     expect(stillAtSave).toBe(false);
     expect(await staging.outcome(ref)).toMatchObject({ result: 'review' });
+  });
+
+  it('deploys only while the owner’s trust holds: Auto-deploy turned off after the save sends nothing', async () => {
+    const { ref } = await received({ autoAccept: true, autoDeploy: { bindingId: 'b1' } });
+    const fence = new TrustFence();
+    const d = deps({
+      fence,
+      approveEntry: async () => {
+        // Saved; then, before the deploy, the owner changes their trust in the grant.
+        queueMicrotask(() => fence.changed());
+        await new Promise((r) => setTimeout(r, 0));
+        return {
+          status: 'updated',
+          target: { kind: 'entry', collectionId: 'c', entryId: 'e', mode: 'update' },
+          revision: 7,
+          drift: []
+        };
+      }
+    });
+    await considerUnattended(d, ref.mailboxId, ref.submissionId);
+    expect(await staging.outcome(ref)).toMatchObject({ result: 'accepted' });
+    expect(d.deploy).not.toHaveBeenCalled();
+    expect(await staging.deploy(ref)).toMatchObject({
+      result: 'next-publish',
+      reason: 'The owner’s trust changed before the site was deployed.'
+    });
   });
 });

@@ -493,10 +493,11 @@ export class Controller {
       importImage: (s, name, bytes, known) => importImageBytes(s.dir, name, bytes, known, this.assets.writeFence(s)),
       importPicture: (s, image, known) => importPackageImage(s.dir, image, known, this.assets.writeFence(s)),
       serialImport: (fn) => this.assets.serialImport(fn),
-      baseline: (s, bindingId) => this.exports.editorialBaseline(s, bindingId),
+      baseline: (s, bindingId, published) => this.exports.editorialBaseline(s, bindingId, published),
       publishEditorial: (request, guard) => this.hosting.publishEditorial(request, guard),
       log: (message) => console.warn(message)
     });
+    this.hosting.onPublished = (s, slot, attest) => this.editorial.attest(s, slot, attest);
   }
 
   /** The open project's contributor mailbox: its sync, and what it approves unattended (#4341). */

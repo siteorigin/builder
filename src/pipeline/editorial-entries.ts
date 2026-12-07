@@ -971,6 +971,10 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
   const asBriefed = digest === brief.baseDigest && now.unavailable.size === 0;
   if (input.strict && !asBriefed) return refused('The entry changed since the brief was issued.');
   if (input.strict && input.accepted) return refused('The submission was accepted as a draft before.');
+  // Approving a draft puts all of it on the website, the owner's own unpublished work in it beside the writer's: never
+  // unattended.
+  if (input.strict && decision === 'approve' && isDraftEntry(entry))
+    return refused('The entry is a draft, so putting it on the website is left to the owner.');
   if (input.accepted && !asBriefed) return publishAsIs(entry.id);
   // A taxonomy the proposal leaves out stays as the entry has it.
   const proposedAt = (p: string) => (p.startsWith('terms.') && at(draft, p) === undefined ? at(base, p) : at(draft, p));

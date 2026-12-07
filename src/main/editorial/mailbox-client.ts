@@ -44,12 +44,40 @@ import type { DecisionEnvelope, GrantRegistration, SealedInvite } from '@shared/
 
 /** The largest answer read from the relay: a fetched message's body and envelope, or one chunk, with room to spare. */
 const MAX_ANSWER_BYTES = 2 * 1024 * 1024;
+/** How long one request may take, answer and all, before it is given up as a network failure. */
+const REQUEST_MS = 60_000;
 
 /** An HTTP answer, as much of one as the client reads. */
 export interface TransportResponse {
   status: number;
   headers: { get(name: string): string | null };
+  /** Its body as it arrives, when the transport has it: read only as far as the bound. */
+  body?: ReadableStream<Uint8Array> | null;
   text(): Promise<string>;
+}
+
+/** The answer's body as text, refused past `max` bytes before more of it is read. */
+async function boundedText(response: TransportResponse, max: number): Promise<string | null> {
+  const length = Number(response.headers.get('content-length'));
+  if (Number.isFinite(length) && length > max) return null;
+  if (!response.body) {
+    const text = await response.text();
+    return Buffer.byteLength(text, 'utf8') > max ? null : text;
+  }
+  const reader = response.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    parts.push(value);
+  }
+  return Buffer.concat(parts).toString('utf8');
 }
 
 /** One open wakeup socket, from the client's side. */
@@ -153,24 +181,26 @@ export function createMailboxClient(opts: MailboxClientOptions): MailboxClient {
     route: MailboxRoute | undefined,
     body: unknown
   ): Promise<{ status: number; json: unknown }> => {
+    const deadline = AbortSignal.timeout(REQUEST_MS);
+    const signal = opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline;
     let response: TransportResponse;
     try {
       response = await transport.fetch(url(route), {
         method,
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
-        ...(opts.signal ? { signal: opts.signal } : {})
+        signal
       });
     } catch (e) {
       throw new MailboxRequestError('network', 0, `The relay could not be reached: ${(e as Error).message}`);
     }
-    let text: string;
+    let text: string | null;
     try {
-      text = await response.text();
+      text = await boundedText(response, MAX_ANSWER_BYTES);
     } catch (e) {
       throw new MailboxRequestError('network', response.status, `The relay’s answer was cut off: ${(e as Error).message}`);
     }
-    if (text.length > MAX_ANSWER_BYTES) throw new MailboxRequestError('protocol', response.status, 'The relay’s answer was too large.');
+    if (text === null) throw new MailboxRequestError('protocol', response.status, 'The relay’s answer was too large.');
     let json: unknown = null;
     if (text) {
       try {

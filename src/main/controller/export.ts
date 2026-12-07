@@ -321,7 +321,8 @@ import {
 } from './shared';
 import type { GitPublishing } from './git-publishing';
 import { HostingPublishing } from './hosting';
-import { deployBaseline } from '../editorial/deploy';
+import { deployBaseline, printDigest, type DeployBaseline } from '../editorial/deploy';
+import type { PublishedAttest } from '../editorial/keys';
 
 /** Said with every editable project export: a statement, never a note to review, since nothing needs doing about it. */
 const PRIVATE_FILES_LEFT_OUT = 'Private files such as .env, keys and credentials were left out.';
@@ -3696,10 +3697,18 @@ export class ExportCoordinator {
 
   /**
    * Whether the site bound as `bindingId` serves exactly the open project as it is now (editorial/deploy.ts), so a
-   * contributor's approval can be deployed unattended (#4341): the deployment it may replace, or why there is none.
+   * contributor's approval can be deployed unattended (#4341): the deployment it may replace, what it was made from and
+   * the revision it was judged at, or why there is none. `published`: this app's own records of the last publish each
+   * way (keys.ts).
    */
-  async editorialBaseline(s: ProjectSession, bindingId: string): Promise<{ baseline: string; authored: string } | { reason: string }> {
+  async editorialBaseline(
+    s: ProjectSession,
+    bindingId: string,
+    published: { host?: PublishedAttest; hostFull?: PublishedAttest }
+  ): Promise<(DeployBaseline & { revision: number }) | { reason: string }> {
+    const revision = s.revision;
     const mode = runsOnNode(s.state.site) ? 'full' : 'static';
+    const slot = publishSlot('host', mode) as 'host' | 'hostFull';
     const host = await this.hosting.hostingBinding(mode).then(
       (r) => (r.ok ? r.binding : null),
       () => null
@@ -3707,21 +3716,29 @@ export class ExportCoordinator {
     // Written in turn with any record on its way, so what is read is what the last publish left.
     await this.publishingWrites;
     const { records } = await readPublishRecords(s.local(PUBLISH_HISTORY_FILE));
-    const print = websitePrint(s.state);
+    const print = await printDigest(websitePrint(s.state));
     const authored = await s.authoredDigest(this.authoredHashes);
+    if (s.revision !== revision) return { reason: 'The project changed while it was checked.' };
     const smoke = host?.receipt?.smoke;
-    return deployBaseline({
-      record: records[publishSlot('host', mode)],
+    const found = deployBaseline({
+      attested: published[slot],
+      record: records[slot],
       bindingId,
       bound: host && {
         bindingId: host.id,
+        target: { provider: host.provider, accountId: host.accountId, kind: host.kind, siteId: host.siteId, mode: host.mode },
         last: host.receipt ? { delivery: host.receipt.deployId } : null,
-        ...(smoke && (smoke.status === 'failed' || appRestartPending(host.receipt!)) ? { checkFailed: smoke.status } : {})
+        // A check that did not pass, or did not finish (the project closed while it ran), is not one to stand on.
+        ...(smoke && smoke.status !== 'passed'
+          ? { checkFailed: smoke.status }
+          : appRestartPending(host.receipt)
+            ? { checkFailed: 'restart' }
+            : {})
       },
-      dir: canonicalDir(s.dir),
       print,
       authored
     });
+    return 'reason' in found ? found : { ...found, revision };
   }
 
   /** Files of the open project may have changed: look at its publishing state, and its endpoints, once they have settled. */

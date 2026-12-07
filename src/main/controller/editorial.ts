@@ -4,8 +4,9 @@
  * (editorial/approval.ts), and deployed where the owner allowed that too (editorial/deploy.ts). It stops as the
  * project closes, letting the mailbox's lease go so another opening need not wait it out.
  *
- * The owner's word on a grant (revoking it, or the trust in it) is taken here: in this process at once (TrustFence),
- * so an unattended save already under way is stopped by it, then in the key store, then at the relay.
+ * The owner's word on a grant (issuing it, revoking it, or the trust in it) is taken here: in this process at once
+ * (TrustFence), so an unattended save already under way is stopped by it, then in the key store, then at the relay
+ * (where what could not be said yet is said again by the sync until it is).
  */
 import { join } from 'node:path';
 import type { EditOperation, ApplyResult } from '@shared/ops';
@@ -15,23 +16,27 @@ import { websitePrint } from '../later-edits';
 import type { ProjectSession } from '../project/session';
 import { sanitizeContributorPictureInWorker } from '../project/assets';
 import { considerUnattended, TrustFence, type ApprovalDeps, type DeployResult } from '../editorial/approval';
+import { createInvitation } from '@shared/editorial/bootstrap';
+import type { InvitationPayload } from '@shared/editorial/briefs';
 import { applyPageProposal } from '../editorial/apply-pages';
 import { decideEntryProposal } from '../editorial/entries';
 import { EDITORIAL_SPOOL, stageSubmission } from '../editorial/intake';
 import {
   createEditorialKeyStore,
   EDITORIAL_KEYS_FILE,
+  NO_TRUST,
   type EditorialKeyStore,
+  type PublishedAttest,
   type TrustPolicy,
   type WorkingCopy
 } from '../editorial/keys';
 import { createMailboxClient } from '../editorial/mailbox-client';
-import { createEditorialStaging } from '../editorial/staging';
+import { createEditorialStaging, type EditorialStaging } from '../editorial/staging';
 import { startMailboxSync, type MailboxSync } from '../editorial/sync';
 import type { EditorialSyncGrant } from '@engine/editorial-sync';
 import type { AssetRecord } from '@shared/types';
 import type { HostingPublishOutcome, HostingPublishRequest } from '@shared/hosting';
-import type { EditorialDeployGuard } from '../editorial/deploy';
+import { printDigest, type DeployBaseline, type EditorialDeployGuard } from '../editorial/deploy';
 
 export interface EditorialHost {
   /** The app's data folder. */
@@ -48,7 +53,11 @@ export interface EditorialHost {
   ): Promise<{ record: AssetRecord; existing: boolean }>;
   /** Run `fn` with the library's imports held in turn (AssetManager.serialImport). */
   serialImport<T>(fn: () => Promise<T>): Promise<T>;
-  baseline(s: ProjectSession, bindingId: string): Promise<{ baseline: string; authored: string } | { reason: string }>;
+  baseline(
+    s: ProjectSession,
+    bindingId: string,
+    published: { host?: PublishedAttest; hostFull?: PublishedAttest }
+  ): Promise<(DeployBaseline & { revision: number }) | { reason: string }>;
   publishEditorial(request: HostingPublishRequest & { intent?: undefined }, guard: EditorialDeployGuard): Promise<HostingPublishOutcome>;
   log(message: string): void;
 }
@@ -84,6 +93,8 @@ export class EditorialService {
         client: (a) => createMailboxClient({ relay: a.relay, mailboxId: a.mailboxId, owner: a.owner.signing }),
         event: (e) => {
           if (e.kind === 'refused') return;
+          // Holding the lease (again): what was kept before and never finished is looked at once more.
+          if (e.kind === 'holding') return this.recover(running, staging, binding.mailboxId);
           // One at a time, after what came before: an Editor's acceptance is looked at once its submission was.
           running.queue = running.queue
             .then(() =>
@@ -95,11 +106,14 @@ export class EditorialService {
       })
     };
     this.running = running;
-    // What was kept before the app last stopped and never looked at: each looked at once more.
+  }
+
+  /** Each submission kept and not yet decided, looked at once more, in turn with the rest. */
+  private recover(running: NonNullable<EditorialService['running']>, staging: EditorialStaging, mailboxId: string): void {
     running.queue = running.queue.then(async () => {
       for (const d of await staging.deliveries().catch(() => [])) {
         if (this.running !== running) return;
-        if (d.mailboxId === binding.mailboxId && d.relay.kind === 'submission')
+        if (d.mailboxId === mailboxId && d.relay.kind === 'submission')
           await considerUnattended(this.approvalDeps(running), d.mailboxId, d.submissionId).catch((err: unknown) =>
             this.host.log(`editorial approval: ${(err as Error).message}`)
           );
@@ -120,18 +134,42 @@ export class EditorialService {
    * at the relay (best-effort here: the sync's next pass is no different, as the local revocation refuses its messages).
    */
   async revoke(grantId: string, generation: number): Promise<void> {
-    this.fence.revoke(grantId);
+    this.fence.revoke(grantId, generation);
     const running = this.running;
     if (!running) throw new Error('No project with a contributor mailbox is open.');
     await this.keys.updateGrant(running.copy, grantId, generation, (g) => void (g.revoked = true));
+    // Told to the relay by the sync, now and on every pass until the relay has it.
+    running.sync.wake();
+  }
+
+  /**
+   * Issue a grant from `payload` (an invitation the owner made, InvitationPayload): kept first, with its sealed invitation
+   * until the relay has its registration, then registered at the relay by the sync (again, the very same, until it
+   * is). Gives back the link's fragment, the secret the owner hands the writer and that is never kept.
+   */
+  async issueGrant(payload: InvitationPayload, name?: string): Promise<{ fragment: string }> {
+    const running = this.running;
+    if (!running) throw new Error('No project with a contributor mailbox is open.');
     const a = await this.keys.authority(running.copy);
-    if (!a) return;
-    try {
-      await createMailboxClient({ relay: a.relay, mailboxId: a.mailboxId, owner: a.owner.signing }).revoke({ grantId, generation });
-      await this.keys.updateGrant(running.copy, grantId, generation, (g) => void (g.revokeConfirmed = true));
-    } catch (e) {
-      this.host.log(`editorial: the relay was not told of a revocation yet: ${(e as Error).message}`);
-    }
+    if (!a || payload.mailboxId !== a.mailboxId) throw new Error('That invitation is for another mailbox.');
+    const link = await createInvitation(payload, a.owner.signing);
+    await this.keys.putGrant(running.copy, {
+      registration: link.registration,
+      briefs: payload.assignments.map((x) => x.brief),
+      ...(name ? { name } : {}),
+      deviceKey: null,
+      claimedBefore: null,
+      revoked: false,
+      policy: NO_TRUST,
+      unregistered: link.sealed
+    });
+    running.sync.wake();
+    return { fragment: link.fragment };
+  }
+
+  /** A publish to the bound host was recorded (HostingPublishing.onPublished): kept as this app's own word of it. */
+  async attest(s: ProjectSession, slot: 'host' | 'hostFull', attest: PublishedAttest): Promise<void> {
+    await this.keys.attestPublished({ projectId: s.state.manifest.projectId, dir: s.dir }, slot, attest);
   }
 
   /** Set the owner's trust in a grant (TrustPolicy): any approval under way on the trust before stops. */
@@ -151,6 +189,7 @@ export class EditorialService {
       keys: this.keys,
       staging: createEditorialStaging(s.dir),
       fence: this.fence,
+      holding: () => running.sync.holding,
       approveEntry: (ref, proposal, still) =>
         host.serialImport(() =>
           decideEntryProposal(
@@ -196,15 +235,27 @@ export class EditorialService {
             )
           )
         ),
-      baseline: (bindingId) => host.baseline(s, bindingId),
-      deploy: async (bindingId, baseline, revision): Promise<DeployResult> => {
+      baseline: async (bindingId) => host.baseline(s, bindingId, (await this.keys.authority(running.copy))?.published ?? {}),
+      deploy: async (bindingId, baseline, revision, still): Promise<DeployResult> => {
         if (!open() || s.revision !== revision) return { result: 'next-publish', reason: 'The project changed after the approval.' };
+        // The approval's own save, the very next after the baseline was judged: nothing else saved between goes with it.
+        if (revision !== baseline.revision + 1)
+          return { result: 'next-publish', reason: 'The project changed while the approval was being saved.' };
+        const print = websitePrint(s.state);
+        if ((await printDigest(print)) === baseline.print)
+          return { result: 'unchanged', reason: 'The approval changed nothing the website shows.' };
+        if (!still()) return { result: 'next-publish', reason: 'The owner’s trust changed before the site was deployed.' };
         const mode = runsOnNode(s.state.site) ? 'full' : 'static';
         const r = await host.publishEditorial(
           { bindingId, mode, checked: revision },
-          { baseline: baseline.baseline, print: websitePrint(s.state), authored: baseline.authored }
+          { baseline: baseline.baseline, target: baseline.target, print, authored: baseline.authored, still }
         );
-        if (r.ok && 'receipt' in r && !r.upToDate) return { result: 'deployed', deployId: r.receipt.deployId };
+        if (r.ok && 'receipt' in r && !r.upToDate)
+          return {
+            result: 'deployed',
+            deployId: r.receipt.deployId,
+            ...(r.receipt.smoke && r.receipt.smoke.status !== 'passed' ? { reason: 'Its check at the host did not pass.' } : {})
+          };
         if (r.ok) return { result: 'next-publish', reason: 'Nothing was sent.' };
         return { result: r.code === 'outcome-unknown' ? 'unknown' : 'next-publish', reason: r.message };
       },
