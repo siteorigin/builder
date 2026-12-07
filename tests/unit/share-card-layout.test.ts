@@ -3,7 +3,14 @@
  * out, and how many lines of title and description it keeps.
  */
 import { describe, expect, it } from 'vitest';
-import { cropWarning, fitWithin, pictureWarning, SHARE_PLATFORMS, shareCardLayout } from '../../src/renderer/src/lib/share-card-layout';
+import {
+  cropWarning,
+  faviconWarning,
+  fitWithin,
+  pictureWarning,
+  SHARE_PLATFORMS,
+  shareCardLayout
+} from '../../src/renderer/src/lib/share-card-layout';
 
 const size = (width?: number, height?: number) => ({ width, height });
 const slot = (platform: Parameters<typeof shareCardLayout>[0], width?: number, height?: number) =>
@@ -213,5 +220,49 @@ describe('cropWarning (#2166)', () => {
     expect(crop(600, 800, 'image/svg+xml')).toBeNull();
     expect(cropWarning({ mime: 'image/jpeg', ...size(600, 800) }, true)).toBeNull();
     expect(cropWarning(undefined, false)).toBeNull();
+  });
+});
+
+describe('faviconWarning (#4116)', () => {
+  const fav = (width?: number, height?: number, mime = 'image/png') => faviconWarning({ mime, ...size(width, height) });
+  const SHAPE = 'It will be shrunk to fit a square, with empty space around it. A square picture works best.';
+  const BLURRY = 'It is smaller than 48 × 48 pixels and will look blurry.';
+
+  it('says a noticeably wide or tall picture is shrunk to fit a square', () => {
+    for (const [w, h] of [
+      [1200, 630],
+      [300, 600],
+      [512, 400],
+      [1000, 800]
+    ])
+      expect(fav(w, h), `${w} × ${h}`).toBe(SHAPE);
+  });
+
+  it('says a square picture under 48 pixels will look blurry', () => {
+    for (const [w, h] of [
+      [32, 32],
+      [16, 16],
+      [47, 47]
+    ])
+      expect(fav(w, h), `${w} × ${h}`).toBe(BLURRY);
+    // Both notes show when both apply.
+    expect(fav(40, 20)).toBe(`${SHAPE} ${BLURRY}`);
+    // A picture whose original is gone is left to the field's Missing status.
+    expect(faviconWarning({ mime: 'image/png', ...size(32, 32) }, true)).toBeNull();
+  });
+
+  it('says nothing of a good square picture, an SVG, or a picture of unknown size', () => {
+    for (const [w, h] of [
+      [48, 48],
+      [512, 512],
+      [512, 500]
+    ])
+      expect(fav(w, h), `${w} × ${h}`).toBeNull();
+    expect(fav(1200, 630, 'image/svg+xml')).toBeNull();
+    expect(fav(16, 16, 'image/svg+xml')).toBeNull();
+    expect(fav(undefined, 512)).toBeNull();
+    expect(fav(512, undefined)).toBeNull();
+    expect(fav(0, 0)).toBeNull();
+    expect(faviconWarning(undefined)).toBeNull();
   });
 });
