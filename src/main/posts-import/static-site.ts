@@ -219,9 +219,8 @@ function inside(html: string, tag: string, last = false): string | null {
   return close < 0 ? html.slice(from) : html.slice(from, close);
 }
 
-/** What never shows as a page's own markup: with `all`, for its text; else, for the files it names. */
+/** Elements that are never a page's own text. */
 const HIDDEN: ReadonlySet<string> = new Set(['script', 'style', 'noscript']);
-const HIDDEN_TEXT: ReadonlySet<string> = new Set(['script', 'style']);
 
 /**
  * `text` less each outermost `<tag>` element and all it holds, counting how deep each tag is, in one pass. One never
@@ -258,21 +257,19 @@ export function firstHeading(body: string): string | undefined {
 }
 
 /**
- * A page's markup less what is never its own markup: its comments and the text of its scripts and styles, read from the
- * start as a browser does (a script's string holding `<!--` hides nothing, a comment holding `<script>` is no script,
- * nor is a quoted value holding one), each to its end or the page's. With `all`, its templates (each whole, however they
- * nest) and what shows only without scripts go too, so a script's string or a template holding `<main>` is none of the
- * page's text; without it, a script's own tag is kept, for the file it names.
+ * A page's markup less what is never its own text: its comments, scripts, styles, what shows only without scripts, and
+ * its templates (each whole, however they nest), read from the start as a browser does (a script's string holding `<!--`
+ * hides nothing, a comment holding `<script>` is no script, nor is a quoted value holding one), each to its end or the
+ * page's. So a script's string or a template holding `<main>` is none of the page's text.
  */
-function ownMarkup(html: string, all: boolean): string {
-  const hidden = all ? HIDDEN : HIDDEN_TEXT;
+function ownMarkup(html: string): string {
   let out = '';
   let from = 0;
   // How deep in templates (which nest: each goes whole, and one never closed hides the rest, as in a browser).
   let depth = 0;
   // Where the closing tag of an element just hidden starts: it goes with it.
   let shut = -1;
-  for (const t of tokensOf(html, all ? RAW_WITH_NOSCRIPT : RAW_TEXT)) {
+  for (const t of tokensOf(html, RAW_WITH_NOSCRIPT)) {
     if (t.at === shut) {
       from = t.end;
       shut = -1;
@@ -282,10 +279,10 @@ function ownMarkup(html: string, all: boolean): string {
     } else if (t.comment) {
       out += html.slice(from, t.at);
       from = t.end;
-    } else if (!t.close && hidden.has(t.name)) {
-      out += html.slice(from, t.at) + (!all && t.name === 'script' ? t.text : '');
+    } else if (!t.close && HIDDEN.has(t.name)) {
+      out += html.slice(from, t.at);
       from = shut = t.inner!;
-    } else if (all && !t.close && t.name === 'template') {
+    } else if (!t.close && t.name === 'template') {
       out += html.slice(from, t.at);
       depth = 1;
     }
@@ -296,7 +293,7 @@ function ownMarkup(html: string, all: boolean): string {
 /** What a page holds for its import: its title, description, the HTML of its text, and where it sends visitors on. */
 export function pageParts(html: string): { title: string; description: string; body: string; refresh: string | null } {
   // Never a title, a text or a link from what isn't shown as the page's.
-  const text = ownMarkup(html, true);
+  const text = ownMarkup(html);
   const head = inside(text, 'head') ?? '';
   const title = htmlToPlain(inside(head || text, 'title') ?? '', { autop: false });
   let description = '';
@@ -325,7 +322,8 @@ export function pageFiles(html: string): { stylesheets: string[]; scripts: strin
   const stylesheets: string[] = [];
   const scripts: string[] = [];
   let base: string | null | undefined;
-  for (const t of tagsOf(ownMarkup(html, false))) {
+  // Its tags as they are: comments and the text of scripts and styles are none, and what shows without scripts names files.
+  for (const t of tagsOf(html)) {
     if (t.close) continue;
     const a = t.name === 'base' || t.name === 'link' || t.name === 'script' ? attributes(t.text) : null;
     if (!a) continue;
