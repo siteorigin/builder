@@ -41,6 +41,7 @@ import {
   jumpToNote,
   noteAge,
   notePlaceLabel,
+  notePlaceIsEntry,
   notePlaceNow,
   noteRights,
   noteWidthLabel,
@@ -57,10 +58,10 @@ export type NotesView = 'tasks' | 'notes';
 
 /**
  * Where a new note pins, as the composer's foot says it: the selected element on its page, the page shown, or the
- * collection's entry the Posts workspace shows (#4035); and whether that is an entry, which has no part to select.
+ * collection's entry the Posts workspace shows (#4035).
  */
-function useNoteWhere(): { label: string; entry: boolean } | null {
-  const label = useStore((s) => {
+function useNoteWhere(): string | null {
+  return useStore((s) => {
     const place = notePlaceNow(s);
     const st = s.snapshot?.state;
     if (!place || !st) return null;
@@ -68,11 +69,6 @@ function useNoteWhere(): { label: string; entry: boolean } | null {
     const page = st.pages[place.pageId]?.title || 'Untitled page';
     return place.target ? `${refLabel(st, place.target)} on ${page}` : page;
   });
-  const entry = useStore((s) => {
-    const place = notePlaceNow(s);
-    return !!place && !('pageId' in place);
-  });
-  return label === null ? null : { label, entry };
 }
 
 /** A note being written, kept while the popover is closed and opened again within the same opening of a project. */
@@ -130,7 +126,7 @@ export function NotesControl({ compact = false }: { compact?: boolean }) {
     [opening]
   );
   // A note being written when the live session ends is offered back to copy (see registerUnsent), open or closed.
-  const where = useNoteWhere()?.label ?? null;
+  const where = useNoteWhere();
   const unsent = useRef({ draft: noteDraft, where });
   unsent.current = { draft: noteDraft, where };
   useEffect(
@@ -479,6 +475,7 @@ function NotesPopover({
   const done = list.filter((n) => n.resolved);
   const panel = `${id}-${view}`;
   const where = useNoteWhere();
+  const onEntry = useStore((s) => notePlaceIsEntry(notePlaceNow(s)));
   // Who wrote what is worth a face only once more than one person has written.
   const authors = new Set(list.map((n) => n.authorName)).size > 1;
   const notesView = (
@@ -499,16 +496,14 @@ function NotesPopover({
               <MapPin />
             </span>
             <p className="notes-empty-title">
-              {remote ? 'No notes yet' : where?.entry ? 'Pin a note to this entry' : 'Pin a note to this page'}
+              {remote ? 'No notes yet' : onEntry ? 'Pin a note to this entry' : 'Pin a note to this page'}
             </p>
             <p>
               {remote
                 ? 'Notes the host and guests pin to the site show here.'
-                : where?.entry
-                  ? `Type above and press Enter to pin one to ${where.label}.`
-                  : where
-                    ? `Type above and press Enter to pin one to ${where.label}. To pin to part of the page, select it first.`
-                    : 'Open a page or entry to pin a note to it.'}
+                : where
+                  ? `Type above and press Enter to pin one to ${where}.${onEntry ? '' : ' To pin to part of the page, select it first.'}`
+                  : 'Open a page or entry to pin a note to it.'}
             </p>
           </div>
         ) : (
@@ -733,7 +728,7 @@ function NoteForm({
   const { text, sending } = draft;
   const formId = useId();
   const field = useRef<HTMLTextAreaElement>(null);
-  const where = useNoteWhere()?.label ?? null;
+  const where = useNoteWhere();
   const length = [...text.normalize('NFC').replace(/\s+/gu, ' ').trim()].length;
   const usable = normalizeNoteText(text) !== null;
   const over = length > NOTE_TEXT_MAX;

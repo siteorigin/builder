@@ -8,6 +8,7 @@ import { hostPresenceOf } from './live-host';
 import { postAt, postShown } from './posts';
 import { activeWorkspace } from './workspace';
 import { admittedRemote, isRemoteShell } from './remote-session';
+import { sharedSelection } from './live-session';
 import { noteTargetShown as targetShown } from '@shared/noteHandoff';
 export { notePlaceLabel } from '@shared/noteHandoff';
 import { dayAndTime } from './when';
@@ -63,19 +64,20 @@ export function notePlaceNow(s: Parameters<typeof hostPresenceOf>[0] & Pick<Stat
   if (!state || s.definitionMode) return null;
   const workspace = activeWorkspace(s);
   if (workspace === 'seo' || workspace === 'site') return null;
+  const page = (pageId: string | null, selection = s.selection): NotePlaceNow | null =>
+    pageId && Object.hasOwn(state.pages, pageId) ? { pageId, target: sharedSelection(selection, pageId) } : null;
   if (workspace === 'write' || workspace === 'preview') {
+    // Asked once: in a preview that went on elsewhere it reads every entry's address.
     const shown = postShown(state, workspace, s.post, s.postPreviewAt);
-    if (shown.kind === 'address') return null;
-    if (shown.kind === 'post') {
-      const ref = shown.ref;
-      if (!ref || isRemoteShell(s) || !postAt(state, ref)) return null;
-      return { collectionId: ref.collectionId, entryId: ref.entryId, target: null };
-    }
+    if (shown.kind === 'page') return page(shown.pageId);
+    if (shown.kind === 'address' || !shown.ref || isRemoteShell(s) || !postAt(state, shown.ref)) return null;
+    return { collectionId: shown.ref.collectionId, entryId: shown.ref.entryId, target: null };
   }
-  const at = hostPresenceOf(s);
-  if (!at.pageId || !Object.hasOwn(state.pages, at.pageId)) return null;
-  return { pageId: at.pageId, target: at.selection };
+  return page(hostPresenceOf(s).pageId);
 }
+
+/** Whether a note left now is pinned to a collection's entry (#4035), which has no part of its own to select. */
+export const notePlaceIsEntry = (place: NotePlaceNow | null): boolean => !!place && !('pageId' in place);
 
 /** Leave a note where the editor is now. True once it is kept. */
 export async function addNote(text: string): Promise<boolean> {
