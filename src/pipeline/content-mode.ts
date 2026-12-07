@@ -248,6 +248,10 @@ function operationProblem(
     case 'task.move':
     case 'task.remove':
     case 'task.clearCompleted':
+    // The site's author profiles (#4325) are its writers' words and pictures, as its posts are.
+    case 'author.create':
+    case 'author.update':
+    case 'author.remove':
       return null;
     case 'asset.add':
       return op.asset.kind === 'font' || op.asset.font !== undefined || op.asset.fontSource !== undefined

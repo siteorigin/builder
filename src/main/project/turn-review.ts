@@ -13,6 +13,7 @@ import { BRIEF_FILE } from '@shared/brief';
 import { HANDOVER_FILE } from '@shared/handover-note';
 import { isNotFoundTextKey } from '@shared/visitor-text';
 import { TASKS_FILE } from '@shared/tasks';
+import { AUTHORS_FILE } from '@shared/authors';
 import { NOTE_CHANGE_SCHEMA } from '@shared/live/notes';
 import { endpointRoute, isApiEndpointFile } from '@shared/endpoints';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
@@ -368,6 +369,22 @@ export function docChanges(
   }
   if (path === TASKS_FILE) return taskChanges(a, b);
   if (path === HANDOVER_FILE) return existence('Project', 'Handover note');
+  // The site's authors (#4325), each by name: added, removed, or its profile changed.
+  if (path === AUTHORS_FILE) {
+    const profiles = (d: Obj | null) =>
+      new Map(
+        Object.values(isObj(d?.authors) ? d.authors : {}).flatMap((x) => (isObj(x) && typeof x.id === 'string' ? [[x.id, x] as const] : []))
+      );
+    const [p, q] = [profiles(a), profiles(b)];
+    const out: StepChange[] = [];
+    for (const [id, x] of q)
+      if (!p.has(id)) out.push({ owner: 'Authors', property: 'Author', change: 'added', after: words(x.name) ?? id });
+      else if (JSON.stringify(p.get(id)) !== JSON.stringify(x))
+        out.push({ owner: words(x.name) ?? id, property: 'Author profile', change: 'changed' });
+    for (const [id, x] of p)
+      if (!q.has(id)) out.push({ owner: 'Authors', property: 'Author', change: 'removed', before: words(x.name) ?? id });
+    return out.length ? out : existence('Authors', 'Author directory');
+  }
   if (path === `${DOC_DIR}/assets.json`) {
     const names = (d: Obj | null) =>
       new Map(

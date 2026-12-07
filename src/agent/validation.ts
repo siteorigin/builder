@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { splitRedirectTarget } from '@shared/redirects';
+import { projectAuthors } from '@shared/authors';
 import type { OwnerRef, ProjectState } from '@shared/types';
 import type { Diagnostic } from '@pipeline/validate';
 import { isReusabilityWarning } from '@engine/reusability';
@@ -628,5 +629,6 @@ function danglingAssetReferences(state: ProjectState): Diagnostic[] {
   check(state.site.identity?.logo, 'The site’s logo', 'logo');
   for (const p of Object.values(state.pages))
     check(p.seo?.socialImage, `${p.title}: the page’s sharing image`, 'socialImage', { kind: 'page', id: p.id });
+  for (const a of Object.values(projectAuthors(state))) check(a.avatar, `${a.name}: the author’s portrait`, `author:${a.id}`);
   return out;
 }

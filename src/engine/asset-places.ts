@@ -1,5 +1,6 @@
 import type { ProjectState } from '@shared/types';
 import { orderedEntries } from '@shared/collections';
+import { projectAuthors } from '@shared/authors';
 import { collectionAssetValues, isDocumentLink } from './apply-helpers';
 import { definitionIconTokens, iconTokenPlaces } from './image-uses';
 import { allTrees, displayName } from './tree';
@@ -16,7 +17,7 @@ export interface AssetPlace {
 /**
  * Every place a library image, video, recording or document is used, in the order Assets lists them: the site's trees
  * (shared header and footer, pages, collection layouts, component designs), components' starting values, pages'
- * sharing images, collection entries and fields, then the site's own images. A library SVG counts where the engine
+ * sharing images, collection entries and fields, then the site's own images and its authors' portraits. A library SVG counts where the engine
  * counts it, as an icon; text that only reads like one does not.
  */
 export function assetPlaces(state: ProjectState, assetId: string): AssetPlace[] {
@@ -84,6 +85,9 @@ export function assetPlaces(state: ProjectState, assetId: string): AssetPlace[] 
   add('favicon', 'the site', 'its browser tab icon', state.site.favicon === assetId ? 1 : 0);
   add('social', 'the site', 'its sharing image', state.site.socialImage === assetId ? 1 : 0);
   add('logo', 'the site', 'its publisher logo', state.site.identity?.logo === assetId ? 1 : 0);
+  // Each author's portrait (#4325), retired authors' too.
+  for (const a of Object.values(projectAuthors(state)))
+    add(`author/${a.id}`, `the author "${a.name || a.id}"`, 'their portrait', a.avatar === assetId ? 1 : 0);
   return out;
 }
 

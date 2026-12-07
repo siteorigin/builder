@@ -6,6 +6,7 @@
 import { type Stats, existsSync, promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import {
+  type AuthorsDoc,
   type PageDoc,
   type ProjectBriefDoc,
   type ProjectHandoverDoc,
@@ -19,6 +20,7 @@ import { BRIEF_FILE } from '@shared/brief';
 import { HANDOVER_FILE } from '@shared/handover-note';
 import { TASKS_FILE } from '@shared/tasks';
 import { PUBLISHED_FILE } from '@shared/published';
+import { AUTHORS_FILE } from '@shared/authors';
 import type { ApplyResult, ToolErrorCode } from '@shared/ops';
 import type { AiTurnReview, CloudCopy, RestoreVersionResult, TurnLaterChange, VersionReview, VersionsInfo } from '@shared/api';
 import { formatRefusal, isOtherFormat } from '@shared/format';
@@ -269,6 +271,9 @@ function docsToState(docs: Map<string, string>, current: ProjectState): ProjectS
   if (handover) next.handover = handover;
   const published = parse<PublishedDoc>(PUBLISHED_FILE);
   if (published) next.published = published;
+  // An author directory the documents lack is none: it is only a file while it holds a profile.
+  const authors = parse<AuthorsDoc>(AUTHORS_FILE);
+  if (authors) next.authors = authors;
   for (const [p, c] of docs) {
     const pm = p.match(/^siteorigin\/pages\/(.+)\.json$/);
     if (pm) next.pages[pm[1]] = JSON.parse(c);
@@ -1663,6 +1668,8 @@ export async function unloadedEdit(session: SavedVersionsHost, given: Set<string
   if (!session.docs.has(HANDOVER_FILE) && !skip.has(HANDOVER_FILE) && existsSync(join(session.dir, HANDOVER_FILE))) return HANDOVER_FILE;
   if (!session.docs.has(PUBLISHED_FILE) && !skip.has(PUBLISHED_FILE) && existsSync(join(session.dir, PUBLISHED_FILE)))
     return PUBLISHED_FILE;
+  // Or an author directory.
+  if (!session.docs.has(AUTHORS_FILE) && !skip.has(AUTHORS_FILE) && existsSync(join(session.dir, AUTHORS_FILE))) return AUTHORS_FILE;
   for (const f of await fs.readdir(join(session.dir, DOC_DIR, 'pages')).catch(() => [] as string[])) {
     const path = `${DOC_DIR}/pages/${f}`;
     if (isCanonicalPath(path) && !session.docs.has(path) && !skip.has(path)) return path;
@@ -2482,6 +2489,7 @@ export function docName(session: SavedVersionsHost, path: string): string {
   if (path === `${DOC_DIR}/assets.json`) return 'the library';
   if (path === TASKS_FILE) return 'the to-do list';
   if (path === HANDOVER_FILE) return 'the handover note';
+  if (path === AUTHORS_FILE) return 'the author directory';
   const source = sourcePathOf(path) ?? converterPathOf(path);
   if (source !== null) return session.state.sources?.[source]?.name ?? 'an external source';
   const component = Object.values(session.state.components).find((d) => componentDocPath(d.id) === path || d.sourcePath === path);

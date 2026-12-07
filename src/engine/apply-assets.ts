@@ -11,6 +11,7 @@ import { isAudioMime, audioFormat } from '@shared/audio-files';
 import { audioAssetId } from '@shared/audio';
 import { imageUses, chosenUses } from './image-uses';
 import { besideNamePlace } from './alt-review';
+import { setAuthorAvatar } from './apply-authors';
 import { fail } from './tree';
 import { clone } from './install';
 import { isSvgIconAsset, assetIconValue } from '@shared/asset-icons';
@@ -197,6 +198,7 @@ export function assetReplace(state: ProjectState, op: Op<'asset.replace'>): OpRe
     }
     if (!u.value) {
       if (t?.kind === 'pageSharing') state.pages[t.pageId].seo.socialImage = op.withAssetId;
+      else if (t?.kind === 'authorAvatar') setAuthorAvatar(state, t.authorId, op.withAssetId);
       else if (t?.kind === 'site') {
         if (t.field === 'logo') state.site.identity = { ...state.site.identity, logo: op.withAssetId };
         else state.site[t.field] = op.withAssetId;

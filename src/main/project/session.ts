@@ -3604,7 +3604,8 @@ function docsCopied(prev: ProjectState, next: ProjectState): number {
   const each = <T>(a: Record<string, T> | undefined, b: Record<string, T> | undefined, fn: (x: T | undefined, y: T) => void) => {
     for (const k of Object.keys(b ?? {})) fn(a && Object.hasOwn(a, k) ? a[k] : undefined, b![k]);
   };
-  for (const k of ['manifest', 'site', 'tokens', 'assets', 'themeLock', 'brief', 'tasks', 'published'] as const) one(prev[k], next[k]);
+  for (const k of ['manifest', 'site', 'tokens', 'assets', 'themeLock', 'brief', 'tasks', 'published', 'authors'] as const)
+    one(prev[k], next[k]);
   each(prev.pages, next.pages, one);
   each(prev.components, next.components, one);
   each(prev.sources, next.sources, one);
