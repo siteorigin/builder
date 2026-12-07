@@ -5,6 +5,7 @@ import { type PendingEdit } from '../../store';
 import { readNumberDraft } from '../../lib/number-draft';
 import { DraftInput, Switch, useFieldHome } from '../../components/ui';
 import { declaredTokens } from '@engine/tokens';
+import { DEFAULT_TEXT_MAX } from '@engine/values';
 import { richTextToMarkdown, toRichText } from '@shared/richtext';
 import { RichTextField } from '../../components/RichTextField';
 import { isCalendarDate } from '@shared/dates';
@@ -155,7 +156,7 @@ export function ScalarEditor({
     case 'string':
       // A calendar day: a date picker, which commits only a real date or nothing (clearing it).
       if (schema.format === 'date') return <DateProp wired={wired} value={String(value ?? '')} onChange={onChange} name={name} />;
-      // A text with a limit of its own (a photo's caption) counts against it, and keeps text over it to shorten.
+      // A text counts against its own limit (a photo's caption) or the engine's default, and keeps text over it to shorten.
       // In the content's language, but running the way its own text starts: a text property may be copy (a heading in
       // Arabic) or an address, a key or a field's name, which stay left to right.
       // A one-line text wraps rather than hiding its end (a heading, a button's words), and Enter still saves it.
@@ -175,7 +176,9 @@ export function ScalarEditor({
           ariaLabel={name}
           placeholder={placeholder}
           prose="auto"
-          {...(schema.maxLength !== undefined ? { limit: schema.maxLength, quietCount: true, tooLong } : {})}
+          limit={schema.maxLength ?? DEFAULT_TEXT_MAX}
+          quietCount
+          tooLong={tooLong}
         />
       );
     case 'richtext':
