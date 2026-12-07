@@ -180,73 +180,100 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
     // way, so neither a link nor another spelling of a name leads outside.
     const given = [project.dir, project.modules, libDir].filter((p): p is string => !!p);
     const roots = given.map(canonical).filter((p): p is string => !!p);
-    const under = (path: string, rs: string[]) => rs.some((r) => path === r || path.startsWith(r.endsWith('/') ? r : `${r}/`));
     // Before the disk is asked anything about a path, its name has to be in one of the folders, as given or as the disk
     // resolves them: a path elsewhere (a network share, an automounted folder, a device) is never even looked at, since
     // looking can be enough to reach it. Names are compared as loosely as the system compares them; the disk decides.
-    const fold = (p: string) => (caseSensitive ? p : p.toLowerCase());
-    const named = [...given.map((p) => slashes(resolve(p))), ...roots].map(fold);
-    /** Whether `p` is named as inside the folders above: the disk has not been asked. */
-    const namedInside = (p: string) => under(fold(slashes(resolve(p))), named);
-    /** How much of `path` names the folder it is in, or -1 when it is in none. */
-    const rootLength = (path: string) => {
-      const f = fold(path);
-      return named.find((r) => f === r || f.startsWith(r.endsWith('/') ? r : `${r}/`))?.length ?? -1;
+    const fold = (p: string) => {
+      if (caseSensitive) return p;
+      // A name that folding lengthens or shortens is compared as it is: measured folded, it would be cut in the wrong place.
+      const low = p.toLowerCase();
+      return low.length === p.length ? low : p;
     };
-    // The folders on the way to files, as the disk had them this question: plain ('') or a link to where ('...').
-    const folders = new Map<string, string>();
-    let foldersOf = -1;
+    const within = (f: string, r: string) => f === r || f.startsWith(r.endsWith('/') ? r : `${r}/`);
+    // Each folder as it may be named (as given, or as the disk resolves it), and where a walk into it starts: the disk's
+    // own spelling, so a link climbing out of a folder opened through a link climbs where the disk would.
+    const starts = given.flatMap((g): Array<[string, string]> => {
+      const c = canonical(g);
+      return c
+        ? [
+            [fold(slashes(resolve(g))), c.replace(/\/$/, '')],
+            [fold(c), c.replace(/\/$/, '')]
+          ]
+        : [];
+    });
+    const startOf = (path: string) => {
+      const f = fold(path);
+      return starts.find(([n]) => within(f, n));
+    };
+    /** Whether `p` is named as inside the folders above: the disk has not been asked. */
+    const namedInside = (p: string) => !!startOf(slashes(resolve(p)));
+    /** Whether `path` is in one of the folders or on the way to one: only then may the disk be asked about it. */
+    const onTheWay = (path: string) => {
+      const f = fold(path);
+      return starts.some(([n]) => within(f, n) || n.startsWith(f.endsWith('/') ? f : `${f}/`));
+    };
+    // What the disk said about each name on the way to files, this question: plain ('') or a link, to where.
+    const looked = new Map<string, string>();
+    let lookedAt = -1;
     /**
-     * `p` with every link below its folder followed by name: where each leads is checked by its name before the disk is
-     * asked about it, so a link in the project to a network share or an automounted folder is never followed there.
-     * Null when one leads outside, or the links go round.
+     * `p` resolved one name at a time, as the disk would, but asking it only about names in the folders or on the way
+     * to them: where each link leads is read from the link and checked by name before it is followed, so a link in
+     * the project to a network share or an automounted folder is never followed there. Null when one leads elsewhere,
+     * or the links go round.
      */
     const followed = (p: string): string | null => {
-      if (foldersOf !== questions) {
-        folders.clear();
-        foldersOf = questions;
+      if (lookedAt !== questions) {
+        looked.clear();
+        lookedAt = questions;
       }
-      let path = slashes(resolve(p));
-      for (let hops = 0; hops <= MAX_LINKS; hops++) {
-        const n = rootLength(path);
-        if (n < 0) return null;
-        const rest = path.slice(n).split('/').filter(Boolean);
-        let at = path.slice(0, n).replace(/\/$/, '');
-        let link: string | null = null;
-        for (let i = 0; i < rest.length && link === null; i++) {
-          const next = `${at}/${rest[i]}`;
-          let to = i < rest.length - 1 ? folders.get(next) : undefined;
-          if (to === undefined) {
-            try {
-              to = lstatSync(next).isSymbolicLink() ? slashes(resolve(dirname(next), readlinkSync(next))) : '';
-            } catch {
-              // Not there: nothing past it is a link either.
-              return path;
-            }
-            if (i < rest.length - 1) folders.set(next, to);
-          }
-          if (to)
-            link =
-              to +
-              rest
-                .slice(i + 1)
-                .map((r) => `/${r}`)
-                .join('');
-          else at = next;
+      const path = slashes(resolve(p));
+      const start = startOf(path);
+      if (!start) return null;
+      let at = start[1];
+      const pending = path.slice(start[0].length).split('/').reverse();
+      let hops = 0;
+      while (pending.length) {
+        const name = pending.pop()!;
+        if (!name || name === '.') continue;
+        if (name === '..') {
+          at = at.includes('/') ? at.slice(0, at.lastIndexOf('/')) : at;
+          continue;
         }
-        if (link === null) return path;
-        path = link;
+        const next = `${at}/${name}`;
+        if (!onTheWay(next)) return null;
+        let to = looked.get(next);
+        if (to === undefined) {
+          try {
+            to = lstatSync(next).isSymbolicLink() ? slashes(readlinkSync(next)).replace(/^\/(\/\?|\?\?)\/(?=[A-Za-z]:)/, '') || '.' : '';
+          } catch {
+            // Not there: nothing past it is a link either. What is left is named as it stands, and only if inside.
+            const rest = slashes(resolve([next, ...pending.slice().reverse()].join('/')));
+            return namedInside(rest) ? rest : null;
+          }
+          looked.set(next, to);
+        }
+        if (to === '') {
+          at = next;
+          continue;
+        }
+        if (++hops > MAX_LINKS) return null;
+        if (isAbsolute(to) || /^[A-Za-z]:\//.test(to)) {
+          // A full name: followed only into one of the folders, from where the disk has it.
+          const target = slashes(resolve(to));
+          const into = startOf(target);
+          if (!into) return null;
+          at = into[1];
+          pending.push(...target.slice(into[0].length).split('/').reverse());
+        } else pending.push(...to.split('/').reverse());
       }
-      return null;
+      return at || '/';
     };
     /** `p` as the disk resolves it, when that is inside the folders above, every link on the way included. */
     const inside = (p: string): string | null => {
       const path = followed(p);
       const real = path === null ? null : canonical(path);
-      return real !== null && under(real, roots) ? real : null;
+      return real !== null && roots.some((r) => within(real, r)) ? real : null;
     };
-    /** Where each file read is, as the disk resolved it then: its version is taken there, never through a link. */
-    const admitted = new Map<string, string>();
     const kind = (p: string): 'file' | 'dir' | null => {
       const real = inside(p);
       if (!real) return null;
@@ -269,7 +296,6 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
         const real = inside(p);
         const at = real ? statSync(real) : null;
         if (!at || at.dev !== st.dev || at.ino !== st.ino) return undefined;
-        admitted.set(p, where);
         const buf = Buffer.alloc(st.size);
         let n = 0;
         while (n < buf.length) {
@@ -391,8 +417,9 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
         if (asked?.name === name && asked.text !== undefined) return `o${asked.version}`;
         // The standard library is the app's own and never changes while it runs.
         if (name.startsWith(`${libDir}/`)) return 'lib';
-        const real = admitted.get(name);
-        return real ? stamp(real) : '-';
+        // Where its links lead now: one pointed at another file reads as changed.
+        const path = followed(name);
+        return path === null ? '-' : stamp(path);
       },
       getScriptSnapshot: (name) => {
         if (asked?.name === name && asked.text !== undefined) return ts.ScriptSnapshot.fromString(asked.text);
@@ -451,7 +478,10 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
   return {
     answer(project, query) {
       questions++;
-      const ls = graphFor(project).service;
+      const g = graphFor(project);
+      // What the stamps found is looked at afresh for the answer: a link moved meanwhile is followed where it leads now.
+      questions++;
+      const ls = g.service;
       const name = `${slashes(project.dir)}/${query.file}`;
       // Only the file asked about is taken as the editor holds it: every other file is read as it is saved.
       if (asked?.name !== name || asked.text !== query.text) asked = { name, text: query.text, version: ++askedVersion };

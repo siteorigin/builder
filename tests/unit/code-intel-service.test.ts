@@ -1,9 +1,9 @@
 // The code intelligence worker's language service (#4627), run on the checkout's own TypeScript against a project
 // folder on disk: what it answers, what it reads the project's options from, and when it builds the graph again.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import ts from 'typescript';
 import { createCodeIntelService, RESCAN_MS } from '../../src/main/code-intel/service';
 
@@ -403,6 +403,55 @@ describe('code intelligence service', () => {
       expect(builds).toBe(1);
     } finally {
       rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  it('follows a link to where it leads now, once it is pointed at another file', () => {
+    write('tsconfig.json', TSCONFIG);
+    write('kept/a.ts', 'export const n: number = 1;\n');
+    write('kept/b.ts', "export const n: number = 'x';\n");
+    mkdirSync(join(dir, 'src', 'lib'), { recursive: true });
+    symlinkSync('../../kept/a.ts', join(dir, 'src', 'lib', 'linked.ts'));
+    const svc = createCodeIntelService(ts);
+    const codes = () => {
+      const d = svc.answer({ dir }, { kind: 'diagnostics', file: 'src/lib/linked.ts' });
+      return d.kind === 'diagnostics' ? d.diagnostics.map((x) => x.code) : [];
+    };
+    expect(codes()).toEqual([]);
+    unlinkSync(join(dir, 'src', 'lib', 'linked.ts'));
+    symlinkSync('../../kept/b.ts', join(dir, 'src', 'lib', 'linked.ts'));
+    expect(codes()).toEqual([2322]);
+  });
+
+  it('climbs out of a linked folder as the disk does, not by the link’s name', () => {
+    // inner is a link to one/two, so inner/.. is one, not the project's own folder.
+    write('tsconfig.json', TSCONFIG);
+    write('one/two/.keep', '');
+    write('one/f.d.ts', 'declare function fromOne(): void;\n');
+    write('f.d.ts', 'declare function fromTop(): void;\n');
+    symlinkSync('one/two', join(dir, 'inner'), 'junction');
+    symlinkSync('inner/../f.d.ts', join(dir, 'ref.d.ts'));
+    write('src/lib/main.ts', '/// <reference path="../../ref.d.ts" />\nfromOne();\nexport {};\n');
+    const svc = createCodeIntelService(ts);
+    const d = svc.answer({ dir }, { kind: 'diagnostics', file: 'src/lib/main.ts' });
+    expect(d.kind === 'diagnostics' && d.diagnostics.map((x) => x.code)).toEqual([]);
+  });
+
+  it('follows a link that climbs out of a project opened through a link, back into it, as the disk does', () => {
+    const aliases = mkdtempSync(join(tmpdir(), 'so-code-intel-alias-'));
+    try {
+      const alias = join(aliases, 'site');
+      symlinkSync(dir, alias, 'junction');
+      write('tsconfig.json', TSCONFIG);
+      write('types/a.d.ts', 'declare function fromLinked(): void;\n');
+      // From the project's real folder, ../<its own name>/types/a.d.ts is inside it; from the alias it would not be.
+      symlinkSync(`../${basename(dir)}/types/a.d.ts`, join(dir, 'linked.d.ts'));
+      write('src/lib/main.ts', '/// <reference path="../../linked.d.ts" />\nfromLinked();\nexport {};\n');
+      const svc = createCodeIntelService(ts);
+      const d = svc.answer({ dir: alias }, { kind: 'diagnostics', file: 'src/lib/main.ts' });
+      expect(d.kind === 'diagnostics' && d.diagnostics.map((x) => x.code)).toEqual([]);
+    } finally {
+      rmSync(aliases, { recursive: true, force: true });
     }
   });
 });
