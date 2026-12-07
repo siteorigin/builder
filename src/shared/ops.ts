@@ -1410,7 +1410,11 @@ export const OPERATION_SCHEMAS = {
   'node.resetStyles': z.object({
     type: z.literal('node.resetStyles'),
     owner,
-    nodeId: z.string(),
+    nodeId: z
+      .string()
+      .describe(
+        "The element to reset. An element (not a component placement) goes back to the styles it started with: a basic element as inserted, starter content as it came; anything set since goes."
+      ),
     partId: z.string().optional(),
     itemId: z
       .string()

@@ -418,6 +418,13 @@ export function tokenRemove(state: ProjectState, op: Op<'token.remove'>): OpResu
         darkMap[site.tokenId] = dark;
       site.replace(clone(site.scheme === 'dark' ? dark : literal));
     });
+  } else {
+    // Only what elements started with names it (#4172): they keep its value, so a reset never brings back a style the
+    // site no longer has. A text style has no plain value, so its rule goes.
+    const literal = t.group === 'text' ? undefined : resolvedTokenValue(state, t.id);
+    forEachTokenRef(state, (id, site) => {
+      if (id === t.id && site.start) site.replace(literal === undefined ? undefined : clone(literal));
+    });
   }
   state.tokens.custom = state.tokens.custom.filter((x) => x.id !== t.id);
   delete state.tokens.overrides[t.id];

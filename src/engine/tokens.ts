@@ -65,7 +65,8 @@ export function forEachTokenRef(state: ProjectState, fn: (tokenId: string, site:
             label,
             kind: 'style',
             property: k,
-            replace: (next) => (scope[k] = atStrengthOf(v, next) as never),
+            // Nothing in its place takes the rule away (a starting style whose site style is gone, with no value).
+            replace: (next) => (next === undefined ? delete scope[k] : (scope[k] = atStrengthOf(v, next) as never)),
             ...(start ? { start } : {})
           });
       }
