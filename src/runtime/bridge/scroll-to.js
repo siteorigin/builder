@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { findAll, rectOf } from './dom.js';
+import { anchorOf, findAll, rectOf } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { stopKeeping } from './keep-in-view.js';
 import { coveredTop, heldInFrame } from './header.js';
@@ -228,7 +228,17 @@ export function scrollToDesc(desc, show, waiting = false, moved = false) {
   // moved to later, and one already in view (a pick on the page) leaves the page to the author.
   const shows = !!el;
   if (!el) {
-    if (waiting || !all.length || all.some((e) => getComputedStyle(e).display === 'contents')) return false;
+    if (waiting || !all.length) return false;
+    const wrappers = all.filter((e) => getComputedStyle(e).display === 'contents');
+    if (wrappers.length) {
+      // Still waited for, but the page is brought to where its content goes meanwhile: an empty wrapper picked in
+      // Layers, or moved, is marked there (#4515).
+      const wrapper = wrappers.find((e) => anchorOf(e));
+      const at = wrapper && anchorOf(wrapper);
+      if (at && !comfortable({ top: at.y, bottom: at.y + at.height }, clearTop(wrapper)))
+        scrollTo({ top: scrollY + at.y + at.height / 2 - innerHeight / 2, behavior: 'instant' });
+      return false;
+    }
     el = all[0];
   }
   stopKeeping();

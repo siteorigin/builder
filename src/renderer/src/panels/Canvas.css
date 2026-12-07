@@ -325,6 +325,22 @@
   .overlay-layer.paged .ov-space-group:not(:focus-within) * {
     pointer-events: none;
   }
+  /* A selected element with no height or no width (#4515): a line of the selection colour where it sits, between the
+     same keylines as the ring (ink outside a white edge), so it reads on any page. Over the selection's other looks, so a
+     dimmed or moving one stays a line; its ring returns once the element has a size both ways. */
+  .ov-selected.hairline,
+  .ov-selected.hairline.moving,
+  .ov-selected.hairline.dim {
+    background: var(--select);
+    box-shadow:
+      0 0 0 1px #fff,
+      0 0 0 2px #101828;
+    outline: none;
+    border-radius: 1px;
+  }
+  .ov-selected.hairline.dim {
+    background: color-mix(in srgb, var(--select) 50%, #fff);
+  }
   .ov-selected.moving {
     box-shadow:
       inset 0 0 0 1px #101828,
@@ -354,6 +370,19 @@
     .ov-selected.moving {
       outline-style: dashed;
       outline-color: SelectedItem;
+    }
+    .ov-selected.hairline,
+    .ov-selected.hairline.dim,
+    .ov-selected.hairline.moving {
+      forced-color-adjust: none;
+      background: SelectedItem;
+      box-shadow: none;
+      outline: 1px solid Canvas;
+      outline-offset: 0;
+    }
+    .ov-selected.hairline.dim {
+      background: Canvas;
+      outline: 1px dashed SelectedItem;
     }
     /* The preview's resize grips, in the gutter: system colours, the accent's place taken by Highlight. */
     .frame-handle {

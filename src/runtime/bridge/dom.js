@@ -370,6 +370,78 @@ export function rectOf(el) {
   return { x: r.left, y: r.top, width: r.width, height: r.height };
 }
 
+/** Whether the page lays an element out and paints it: one under display:none (on itself or around it) has no box, and
+ *  one under content-visibility:hidden (hidden="until-found" included) is laid out but not shown. */
+const laidOut = (el) => Element.prototype.getClientRects.call(el).length > 0 && Element.prototype.checkVisibility?.call(el) !== false;
+/** Whether `el`, laid out as its children inside `host`, is in what `host` shows: not in a closed disclosure's body, nor
+ *  in one whose content the page skips (content-visibility:hidden on `host` itself). */
+function shownIn(el, host) {
+  if (getComputedStyle(host).contentVisibility === 'hidden') return false;
+  if (host.tagName !== 'DETAILS' || host.open) return true;
+  let child = el;
+  while (child.parentElement !== host) child = child.parentElement;
+  return child.tagName === 'SUMMARY' && child === host.querySelector(':scope > summary');
+}
+/** The box an element's content is laid out in: its nearest ancestor that is not laid out as its children. */
+function boxHost(el) {
+  let p = el.parentElement;
+  while (p && getComputedStyle(p).display === 'contents') p = p.parentElement;
+  return p;
+}
+/** How many siblings flowNeighbour looks through at each level: a long run of empty ones (copies of an empty part) is
+ *  not searched to its end for every copy on every frame. */
+const NEIGHBOUR_LOOK = 50;
+/** The box beside `el` in the flow of `host`, before it (`dir` -1) or after it (1): the nearest sibling with a box that
+ *  is not taken out of the flow, through the wrappers around `el` that are laid out as their children. */
+function flowNeighbour(el, host, dir) {
+  for (let n = el; n && n !== host; n = n.parentElement)
+    for (
+      let s = dir < 0 ? n.previousElementSibling : n.nextElementSibling, k = 0;
+      s && k < NEIGHBOUR_LOOK;
+      s = dir < 0 ? s.previousElementSibling : s.nextElementSibling, k++
+    ) {
+      const position = getComputedStyle(s).position;
+      if (position === 'absolute' || position === 'fixed') continue;
+      const r = rectOf(s);
+      if (r) return r;
+    }
+  return null;
+}
+/**
+ * Where a selected element with no size sits on the page (#4515), as a box of no height, no width or neither, or null
+ * when the page does not lay it out (display:none on it or around it, or no longer on the page). An element of its
+ * own box is where the page put it. A wrapper laid out as its children, with none that show, is where its content
+ * would go: in a flow of blocks, across its box's content after what comes before it (or before what comes after it);
+ * in a flex or grid layout, which could place its content anywhere, at the start of that layout's content.
+ */
+export function anchorOf(el) {
+  // Through the prototypes: a form's control named "isConnected" or "clientWidth" would hide the form's own.
+  if (!Object.getOwnPropertyDescriptor(Node.prototype, 'isConnected').get.call(el)) return null;
+  if (getComputedStyle(el).display !== 'contents') {
+    if (!laidOut(el)) return null;
+    const r = Element.prototype.getBoundingClientRect.call(el);
+    return { x: r.left, y: r.top, width: r.width, height: r.height };
+  }
+  const host = boxHost(el);
+  if (!host || !laidOut(host) || !shownIn(el, host)) return null;
+  // Text straight inside it shows, which the boxes of its children leave out.
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const t = range.getBoundingClientRect();
+  if (t.width || t.height) return { x: t.left, y: t.top, width: t.width, height: t.height };
+  const hs = getComputedStyle(host);
+  const px = (v) => Number.parseFloat(v) || 0;
+  const hr = Element.prototype.getBoundingClientRect.call(host);
+  const left = hr.left + px(hs.borderLeftWidth) + px(hs.paddingLeft);
+  const top = hr.top + px(hs.borderTopWidth) + px(hs.paddingTop);
+  const inner = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth').get.call(host);
+  const width = Math.max(0, inner - px(hs.paddingLeft) - px(hs.paddingRight));
+  if (/(^|-)(flex|grid)$/.test(hs.display)) return { x: hs.direction === 'rtl' ? left + width : left, y: top, width: 0, height: 0 };
+  const before = flowNeighbour(el, host, -1);
+  const after = before ? null : flowNeighbour(el, host, 1);
+  return { x: left, y: before ? before.y + before.height : after ? after.y : top, width, height: 0 };
+}
+
 let emptySpaceSheet = null;
 export function setEmptySpace(next) {
   const height = next && Number.isFinite(next.height) ? Math.min(4000, Math.max(0, Math.ceil(next.height))) : 0;

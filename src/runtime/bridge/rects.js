@@ -4,7 +4,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { emptyArea, findAll, headerBoxes, rectOf, sameDesc, selectedTexts, send } from './dom.js';
+import { anchorOf, emptyArea, findAll, headerBoxes, rectOf, sameDesc, selectedTexts, send } from './dom.js';
 import { placeGhost } from './ghost.js';
 import { layoutReport, spacingOf } from './spacing.js';
 import { keepInView, sampleSelection } from './keep-in-view.js';
@@ -28,6 +28,8 @@ export function scheduleRects() {
   });
 }
 let measuringMs = 0;
+/** The most selected elements with no size reported where they sit (#4515). */
+const MAX_ANCHORS = 40;
 /** Where a point given as shares of the page's whole width and height is in the frame now: a box of no size. */
 function pointBox(point) {
   const root = document.documentElement;
@@ -89,6 +91,16 @@ export function sendRects() {
   const selBoxes = selEls.map(rectOf);
   sampleSelection(selEls, selBoxes);
   const sel = selBoxes.filter(Boolean);
+  // Each selected element with no size (an empty container, a wrapper with nothing in it) is reported where it sits,
+  // after those with a box, marked as such (#4515): the editor draws a hairline there, and its chip on the first when
+  // nothing selected has a box. Nothing else is measured on one: it has no box to keep in view, outline while scrolling,
+  // space or add around. At most a few dozen, since each looks around it on every frame; one hidden at this width is
+  // passed over at little cost and counts for none.
+  const anchors = [];
+  for (let i = 0; i < selEls.length && anchors.length < MAX_ANCHORS; i++) {
+    const at = selBoxes[i] ? null : anchorOf(selEls[i]);
+    if (at) anchors.push({ ...at, anchor: true });
+  }
   const headers = headerBoxes();
   placeGhost(sel, headers);
   // A slot's placeholder is outlined where it first shows: a copy hidden at this width (a layout's mobile copy on
@@ -159,7 +171,7 @@ export function sendRects() {
   // The marked text an Edit text from the editor's controls begins on (selectedTexts), when there is any.
   const texts = first >= 0 && bridge.selected.slot === undefined ? selectedTexts(selEls[first]) : [];
   const report = {
-    selected: sel,
+    selected: [...sel, ...anchors],
     selectedDesc: bridge.selected,
     ...(texts.length ? { selectedTexts: texts } : {}),
     hovered: hov,

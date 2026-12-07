@@ -221,6 +221,7 @@ import {
 } from './canvas/SelectionChrome';
 import { clearWantedVisit, setFrameVisit, setVisitorStep, showEditedPage, siteNow, visitWanted } from './canvas/navigation';
 import { editDescKey, frameTextFocus, inlineEdit, type PendingTextEdit } from './canvas/inline-edit-state';
+import { hairlineBox } from './canvas/hairline';
 import { canvasDraftBase, canvasView, releaseCanvasDrafts, restoreSeen, setLiveCanvasDrafts } from '../lib/canvas-drafts';
 import { SelectionChip } from './canvas/SelectionChrome';
 import { moveAxis, type MoveAxis } from './canvas/move-direction';
@@ -4308,6 +4309,16 @@ export function Canvas() {
             .map(toBox)
             .map((b) => ({ left: b.left - selPad, top: b.top - selPad, width: b.width + selPad * 2, height: b.height + selPad * 2 }))
         : [];
+    // A selected element with no height or no width (an empty container, a wrapper with nothing in it) is marked with a
+    // hairline where it sits, in place of a ring it has no room for (#4515); the ring takes over once it has both. Told
+    // apart by its size on the canvas before snapping, so a thin box never flips between the two as the page scrolls.
+    // Text being typed in keeps the ring it is typed in.
+    const selHair =
+      selBoxes.length && !editing
+        ? rects.selected.map((r) => hairlineBox(toBox(r), { width: r.width * z, height: r.height * z }, viewport * z))
+        : [];
+    // Where only some of the selection has a box of its own, the rest only marking where it sits.
+    const selAnchored = selBoxes.length > 0 && rects.selected.some((r) => r.anchor);
     // A hovered part gets the same room as a selected one, so its outline does not jump when it is clicked.
     const hovDef = !!definitionMode && inDefinition(hover, definitionMode.definitionId);
     const hovPad =
@@ -4332,7 +4343,8 @@ export function Canvas() {
         : [];
     // A part of a repeated item selected on the page, and outlined there, already marks its item: the item stays
     // revealed, without a second outline.
-    const selShown = rects.selected.some((r) => r.y + r.height > 0 && r.y < frameH);
+    // One with no height shows where its line is in the frame, its top edge included.
+    const selShown = rects.selected.some((r) => (r.height ? r.y + r.height > 0 && r.y < frameH : r.y >= 0 && r.y <= frameH));
     const revBoxes = mode === 'edit' && !staleFrame && !(selection?.itemPath?.length && selShown) ? rects.revealed.map(toBox) : [];
     // The part the Inspector's Style edits, each element of it: drawn only from a report measured for this selection
     // and this part, so a late one for the last never marks the wrong thing (#4179).
@@ -4351,6 +4363,8 @@ export function Canvas() {
     // items dimmed, nothing moved, placed, typed or arriving), and not while a control on it is in use.
     const plainInk =
       selBoxes.length > 0 &&
+      !selHair.some(Boolean) &&
+      !selAnchored &&
       !!selection &&
       !(selection.itemPath?.length && selBoxes.length > 1) &&
       !insertDrop &&
@@ -4408,7 +4422,11 @@ export function Canvas() {
       : !addReady
         ? []
         : [
-            ...(rects.selected.length === 1 && measuredFor(rectsFor.current.selected, spaceDesc)
+            // Not on where a selection with no size sits (#4515): it has no box to add before, after or into. Its empty
+            // copies, marked after the one with a box, leave that one's buttons as they were.
+            ...(!rects.selected[0]?.anchor &&
+            rects.selected.filter((r) => !r.anchor).length === 1 &&
+            measuredFor(rectsFor.current.selected, spaceDesc)
               ? addPoints(state!, addOwner!, selection).flatMap((p) => {
                   const box = selectedBox(p);
                   return box ? [{ p, box, rtl: selRtl }] : [];
@@ -4623,14 +4641,19 @@ export function Canvas() {
               {/* Placing something new, the selection steps aside: the marks are where it goes, not what is picked. */}
               {!(insertDrop && !insertDrop.moving) &&
                 !imageDrop &&
-                selBoxes.map((b, i) => (
-                  // The arrival cue's box is a new one, so the next insertion's cue starts from its beginning.
-                  <div
-                    key={i === 0 && arriving ? `s0-${arrival.n}` : `s${i}`}
-                    className={`ov-box ov-selected${i > 0 && selection?.itemPath?.length ? ' dim' : ''}${i === 0 && (reorder || insertDrop?.moving) ? ' moving' : ''}${i === 0 && editing ? ' editing' : ''}${i === 0 && arriving ? ' arriving' : ''}${inkPaged ? ' paged' : ''}`}
-                    style={{ ...b, clipPath: headerClip(selHeaders, b) }}
-                  />
-                ))}
+                selBoxes.map((b, i) => {
+                  const hair = selHair[i];
+                  const drawn = hair ?? b;
+                  return (
+                    // The arrival cue's box is a new one, so the next insertion's cue starts from its beginning. A hairline
+                    // keeps its key, so the ring takes its place when the element gains a size (#4515).
+                    <div
+                      key={i === 0 && arriving && !hair ? `s0-${arrival.n}` : `s${i}`}
+                      className={`ov-box ov-selected${hair ? ' hairline' : ''}${i > 0 && selection?.itemPath?.length ? ' dim' : ''}${i === 0 && (reorder || insertDrop?.moving) ? ' moving' : ''}${i === 0 && editing ? ' editing' : ''}${i === 0 && arriving && !hair ? ' arriving' : ''}${inkPaged ? ' paged' : ''}`}
+                      style={{ ...drawn, clipPath: headerClip(selHeaders, drawn) }}
+                    />
+                  );
+                })}
               {/* Over the selection's ring, so a part as large as the placement (its container) still shows apart from it. */}
               {partBoxes.map((b, i) => (
                 <div key={`p${i}`} className="ov-box ov-style-part" style={{ ...b, clipPath: headerClip(selHeaders, b) }} />
@@ -4836,6 +4859,8 @@ export function Canvas() {
                 more={menu.triggerProps('chip')}
                 onGrip={onGrip}
                 canMove={canMoveSelection}
+                // Dragged from where it shows: one with no box of its own on the page has nowhere to drag from (#4515).
+                gripless={!!rects.selected[0]?.anchor}
                 editing={editing}
                 onDone={() => post('commitTextEdit')}
                 onMove={(dir) => void announcedMove(() => moveLayers(dir))}
