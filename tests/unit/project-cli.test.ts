@@ -559,7 +559,7 @@ describe('project CLI: transactions', () => {
     for (const k of Object.keys(after)) if (!k.startsWith('.siteorigin')) expect(after[k]).toBe(before[k]);
   });
 
-  it('a lock lost part way puts back what was written (LOCKED)', async () => {
+  it('a lock lost part way leaves what was written, and its record, for undo to put back (LOCKED)', async () => {
     const { dir } = project();
     const site = readFileSync(join(dir, 'siteorigin/site.json'));
     const tokens = readFileSync(join(dir, 'siteorigin/tokens.json'));
@@ -574,7 +574,7 @@ describe('project CLI: transactions', () => {
       files,
       'apply',
       pushEntry({ command: 't', operations: [], at: '' }, files),
-      // Lost once the first file has its new bytes, so that one has to be put back, and the second is never written.
+      // Lost once the first file has its new bytes: the second is never written, and the first is left for undo.
       async () => {
         asked++;
         if (!readFileSync(join(dir, 'siteorigin/site.json')).equals(files[0].after)) return true;
@@ -585,8 +585,13 @@ describe('project CLI: transactions', () => {
     expect((err as CliError).code).toBe('LOCKED');
     expect(asked).toBeGreaterThanOrEqual(3);
     expect(tokensWrittenWhenLost).toBe(false);
+    // Whoever holds the project now may have made the same change again: a displaced CLI writes nothing more.
+    expect(readFileSync(join(dir, 'siteorigin/site.json'))).toEqual(files[0].after);
+    expect(existsSync(join(dir, JOURNAL_DIR, 'pending.json'))).toBe(true);
+    expect((await cli(['undo', '--project', dir, '--apply', '--json'])).code).toBe(EXIT.OK);
     expect(readFileSync(join(dir, 'siteorigin/site.json'))).toEqual(site);
     expect(readFileSync(join(dir, 'siteorigin/tokens.json'))).toEqual(tokens);
+    expect(existsSync(join(dir, JOURNAL_DIR, 'pending.json'))).toBe(false);
   });
 
   it('a project changed anywhere after it was read is a conflict, even a file the change does not write', async () => {
@@ -994,15 +999,36 @@ describe('project CLI: a second review', () => {
     }
   });
 
-  it('a cut-short change whose file someone else changed since says how to let its record go', async () => {
-    const { dir } = project();
-    cutShort(dir);
+  it('a cut-short change with one file changed since by something else still puts back every other file', async () => {
+    const { dir, state } = project();
+    const site = readFileSync(join(dir, 'siteorigin/site.json'));
+    const about = Object.values(state.pages).find((p) => p.route === '/about/')!;
+    const pagePath = `siteorigin/pages/${about.id}.json`;
+    const page = readFileSync(join(dir, pagePath));
+    mkdirSync(join(dir, JOURNAL_DIR), { recursive: true });
+    writeFileSync(
+      join(dir, JOURNAL_DIR, 'pending.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'deadbeef',
+        action: 'apply',
+        files: [
+          { path: pagePath, before: page.toString('base64'), beforeSha256: sha(page), afterSha256: null },
+          { path: 'siteorigin/site.json', before: site.toString('base64'), beforeSha256: sha(site), afterSha256: sha('{}') }
+        ]
+      })
+    );
+    // The change deleted the page and was cut short; since then something else wrote a third version of site.json.
+    rmSync(join(dir, pagePath));
     writeFileSync(join(dir, 'siteorigin/site.json'), '{"third":true}');
-    const r = await cli(['undo', '--project', dir, '--apply', '--json']);
+    const r = await cli(['undo', '--project', dir, '--apply', '--yes', '--json']);
     expect(r.code).toBe(EXIT.CONFLICT);
     expect(r.env).toMatchObject({
       error: { code: 'CONFLICT', paths: ['siteorigin/site.json'], message: expect.stringContaining(`delete ${JOURNAL_DIR}/pending.json`) }
     });
+    expect(readFileSync(join(dir, pagePath))).toEqual(page);
+    expect(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')).toBe('{"third":true}');
+    expect(existsSync(join(dir, JOURNAL_DIR, 'pending.json'))).toBe(true);
   });
 
   it.skipIf(process.platform === 'win32')('never reads or writes a journal folder that is a link to somewhere else', async () => {
