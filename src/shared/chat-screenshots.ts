@@ -180,7 +180,9 @@ export function screenshotCaption(s: ChatScreenshot): string {
  * file could not be read.
  */
 export function screenshotFacts(s: ChatScreenshot, n: number, picture: number | 'earlier' | 'missing'): string {
-  const page = s.page ? `page "${s.page.title}" (${s.page.id}${s.page.route ? `, ${s.page.route}` : ''})` : 'the canvas';
+  // The page's own words quoted as strings, so a title can never read as more of the request's words.
+  const q = (v: string) => JSON.stringify(v);
+  const page = s.page ? `page ${q(s.page.title)} (${q(s.page.id)}${s.page.route ? `, ${q(s.page.route)}` : ''})` : 'the canvas';
   const r = s.region;
   return (
     `Screenshot ${n}: ${page} at ${Math.round(s.viewport.width)} px wide (the ${s.viewport.breakpoint} breakpoint), ` +

@@ -1031,7 +1031,13 @@ export function Canvas() {
     () =>
       registerCanvasSurface({
         frame: () => frameRef.current,
-        view: () => scrollRef.current?.getBoundingClientRect() ?? null,
+        // Its client area: never the scroll view's own scrollbars.
+        view: () => {
+          const el = scrollRef.current;
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return new DOMRect(r.x + el.clientLeft, r.y + el.clientTop, el.clientWidth, el.clientHeight);
+        },
         scroll: () =>
           new Promise((resolve) => {
             const requestId = Math.random().toString(36).slice(2);

@@ -2680,7 +2680,10 @@ function registerIpc() {
       },
       request,
       (...parts) => session.local(...parts),
-      () => controller.openingKey === key && controller.session === session && !contents.isDestroyed()
+      {
+        still: () => controller.openingKey === key && controller.session === session && !session.readOnly && !contents.isDestroyed(),
+        own: (fn) => session.whileOwner(fn)
+      }
     );
   });
   // A screenshot's picture for its chip and preview, in the opening it was asked from. Reading changes nothing, so a

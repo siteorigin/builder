@@ -80,6 +80,21 @@ export function recordedAdapter(adapter: AgentModelAdapter, learn: LearnSink, ct
  * and bytes, never its data, which would fill the recording and could show another website's page.
  */
 export function withoutPictures(record: ChatRecord): ChatRecord {
+  return withoutPictureData(withoutPictureFields(record));
+}
+
+/** A picture's data wherever a record quotes it as text: a provider's error or a resend note can echo the request's. */
+const PICTURE_DATA = /data:image\/[\w.+-]+;base64,[A-Za-z0-9+/=]*/g;
+
+function withoutPictureData(record: ChatRecord): ChatRecord {
+  const json = JSON.stringify(record);
+  if (!json.includes(';base64,')) return record;
+  return JSON.parse(
+    json.replace(PICTURE_DATA, (m) => `${m.slice(0, m.indexOf(',') + 1)}(${m.length - m.indexOf(',') - 1} characters left out)`)
+  );
+}
+
+function withoutPictureFields(record: ChatRecord): ChatRecord {
   type Picture = { mediaType: string; width?: number; height?: number; bytes?: number; data?: string };
   // A message's pictures (#4538) carry no byte count: it is read from their base64.
   const blank = (p: Picture): Picture => {

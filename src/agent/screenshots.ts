@@ -13,6 +13,7 @@ import {
   screenshotFileName,
   type ChatScreenshot
 } from '@shared/chat-screenshots';
+import { privateFolder } from './orchestrator-conversations';
 import type { ModelImage } from './types';
 
 /** A file larger than this is not one the editor wrote (it keeps them under SCREENSHOT_MAX_BYTES). */
@@ -40,6 +41,8 @@ export async function screenshotImages(
 ): Promise<{ images: ModelImage[]; shown: Set<string> }> {
   const images: ModelImage[] = [];
   const shown = new Set<string>();
+  // Never through a link: a folder that is not this project's own could hold another project's pictures.
+  if (!shots.length || !(await privateFolder(local(), '', [...SCREENSHOTS_DIR]))) return { images, shown };
   for (const s of shots) {
     try {
       const path = local(...SCREENSHOTS_DIR, screenshotFileName(s));

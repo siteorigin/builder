@@ -832,6 +832,12 @@ export class Orchestrator extends ConversationStore {
     const request = prior?.text;
     // A Create component request goes on building a component, however many times it is told to continue.
     const requestTask = prior?.context?.task === 'component' ? ('component' as const) : undefined;
+    // A typed "continue" that attached no screenshots carries on with those of the request it continues (#4538), as the
+    // result card's Continue sends them again: the model sees them once more, and routing sends it where they can be seen.
+    if (!delegation && !screenshots.length && CONTINUE.test(userMsg.text)) {
+      const carried = messageScreenshots(prior);
+      if (carried.length) stored.screenshots = carried;
+    }
     // Make it my own (#3478) is never carried on: told to continue, it would run as an ordinary request with its words.
     // Nor is "continue" sent as a Make it my own request itself (an old card's Continue): it would start a second design.
     const rebuiltPrior =

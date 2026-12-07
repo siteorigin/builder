@@ -156,6 +156,7 @@ describe('a request that shows canvas screenshots (#4538)', () => {
     const opts = { codeComponent: false, continuesLowerTier: false };
     expect(routeFacts({ ...base, screenshots: [shot] }, opts).pictures).toBe(true);
     expect(routeFacts(base, opts).pictures).toBe(false);
+    expect(routeFacts({ ...base, screenshots: [] }, opts).pictures).toBe(false);
   });
 });
 

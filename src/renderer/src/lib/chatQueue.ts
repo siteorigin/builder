@@ -201,7 +201,7 @@ const NO_SHOTS: ChatScreenshots = {};
  * The unsent messages as they are saved with the opening: each conversation's draft with its queued message (this
  * opening's) put back in front of it, so a queued message closed or reloaded before it was sent comes back in the box
  * rather than being lost. Its images and text files come back with it while one message can carry them all; otherwise
- * the draft keeps its own and only the queued words come back. It comes back as a draft, with the composer's own mode
+ * the draft keeps its own and only the queued words come back. Its screenshots likewise, on their own count. It comes back as a draft, with the composer's own mode
  * and target. Unchanged lists are the same objects.
  */
 export function keptWithQueue(
@@ -231,16 +231,13 @@ export function keptWithQueue(
     const ownShots = q.context.screenshots ?? [];
     const allShots = [...ownShots, ...screenshotsFor(sh, id).filter((x) => !ownShots.some((o) => o.id === x.id))];
     // Nothing the draft holds is ever dropped to make room.
-    if (
-      allIds.length <= MAX_CHAT_IMAGES &&
-      allFiles.length <= MAX_TEXT_FILES &&
-      filesBytes(allFiles) <= MAX_TEXT_MESSAGE_BYTES &&
-      allShots.length <= MAX_CHAT_SCREENSHOTS
-    ) {
+    if (allIds.length <= MAX_CHAT_IMAGES && allFiles.length <= MAX_TEXT_FILES && filesBytes(allFiles) <= MAX_TEXT_MESSAGE_BYTES) {
       i = withImages(i, id, allIds);
       f = withTextFiles(f, id, allFiles);
-      sh = withScreenshots(sh, id, allShots);
     }
+    // Screenshots come back whenever they fit themselves (#4538): their pictures are kept only while a message or a
+    // draft names them, so they never wait on the images' or files' room.
+    if (allShots.length <= MAX_CHAT_SCREENSHOTS) sh = withScreenshots(sh, id, allShots);
   }
   const out = { drafts: d, images: i, files: f, shots: sh };
   keptMemo.set(queue, { drafts, images, files, shots, out });

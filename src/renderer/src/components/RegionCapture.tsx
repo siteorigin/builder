@@ -29,12 +29,13 @@ function Selector() {
   useEffect(() => ref.current?.focus({ preventScroll: true }), []);
   useEffect(() => {
     const measure = () => setArea(canvasArea());
-    // Escape closes it from anywhere, before the editor's own handler reads it as Deselect.
+    // The keyboard is the selector's while it is open, as a dialog's is: no key reaches the editor under it (a Tab or
+    // F6 would move into it, Cmd/Ctrl+K open the command menu). Escape, or the shortcut pressed again, closes it.
     const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
       e.preventDefault();
       e.stopPropagation();
-      if (!busy.current) cancelRegionCapture();
+      const toggle = (e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 's';
+      if ((e.key === 'Escape' || toggle) && !e.repeat && !busy.current) cancelRegionCapture();
     };
     // Leaving the window closes it too: a region dragged out after coming back would start from a stale press.
     const blur = () => !busy.current && cancelRegionCapture();

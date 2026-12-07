@@ -183,8 +183,11 @@ try {
   await dragOverPage();
   await eventually(async () => assert.equal(await chips().count(), 2));
   await win.locator('.composer').screenshot({ path: join(SHOTS, 'ai-screenshots-composer.png') });
+  const second = await chips().nth(1).getAttribute('data-screenshot-id');
+  assert.notEqual(second, id, 'a screenshot of its own');
   await win.getByRole('button', { name: 'Remove Screenshot 2 from the message' }).click();
   await eventually(async () => assert.equal(await chips().count(), 1));
+  assert.equal(await chips().first().getAttribute('data-screenshot-id'), id, 'the first one stays');
 
   step('sent, the model sees the picture with the page, width and region it was taken of');
   const before = posts().length;

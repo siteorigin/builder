@@ -94,17 +94,36 @@ export function encodeScreenshot(
 }
 
 /**
+ * Make SCREENSHOTS_DIR under `local()` one folder at a time, never through a link: each part already there must be a
+ * folder of its own, so nothing is created or written inside another project's folder or anywhere else a link leads.
+ * Says whether the folder is the project's own now.
+ */
+async function ensurePrivateDir(local: (...parts: string[]) => string): Promise<boolean> {
+  for (let i = 0; i <= SCREENSHOTS_DIR.length; i++) {
+    const path = local(...SCREENSHOTS_DIR.slice(0, i));
+    const stat = await fs.lstat(path).catch(() => null);
+    if (stat && !stat.isDirectory()) return false;
+    if (!stat) await fs.mkdir(path).catch((e: NodeJS.ErrnoException) => (e.code === 'EEXIST' ? undefined : Promise.reject(e)));
+  }
+  return privateFolder(local(), '', [...SCREENSHOTS_DIR]);
+}
+
+/** Runs a change to the project's files only while this app still owns it (the session's whileOwner); says whether it ran. */
+export type WhileOwner = (fn: () => Promise<unknown>) => Promise<boolean>;
+const anyway: WhileOwner = async (fn) => (await fn(), true);
+
+/**
  * Take the region `request` names of `win` and keep it in the project's private chat folder (`local` joins a path under
- * its `.siteorigin`). The region is clipped to the window; one wholly outside it, an empty capture, or a folder that is
- * not the project's own (reached through a link) takes nothing. `still` is asked before the file is written: a capture
- * for an opening that has ended keeps nothing.
+ * its `.siteorigin`). The region is clipped to the window, and the part of the page it names with it; one wholly
+ * outside the window, an empty capture, or a folder that is not the project's own (reached through a link) takes
+ * nothing. `still` is asked before the file is written, and the write runs under `own`: a capture for an opening that
+ * has ended, or for a project another app has taken over, keeps nothing.
  */
 export async function captureChatScreenshot(
   win: CaptureWindow,
   request: ScreenshotCaptureRequest,
   local: (...parts: string[]) => string,
-  still: () => boolean = () => true,
-  now = new Date()
+  { still = () => true, own = anyway, now = new Date() }: { still?: () => boolean; own?: WhileOwner; now?: Date } = {}
 ): Promise<{ ok: true; screenshot: ChatScreenshot } | { ok: false; message: string }> {
   const nothing = { ok: false as const, message: 'The screenshot couldn’t be taken. Try again.' };
   const want = captureRect(request.rect, win.zoomFactor);
@@ -117,6 +136,15 @@ export async function captureChatScreenshot(
   if (image.isEmpty()) return nothing;
   const kept = encodeScreenshot(image);
   if (!kept) return { ok: false, message: 'The screenshot is too large to attach. Capture a smaller region.' };
+  // The page's pixels per captured pixel, each way: what the window cut off the region is cut off what it names.
+  const sx = request.region.width / want.width;
+  const sy = request.region.height / want.height;
+  const region = {
+    x: Math.round(request.region.x + (x - want.x) * sx),
+    y: Math.round(request.region.y + (y - want.y) * sy),
+    width: Math.max(1, Math.round((right - x) * sx)),
+    height: Math.max(1, Math.round((bottom - y) * sy))
+  };
   const screenshot: ChatScreenshot = {
     id: newId('s'),
     mediaType: kept.mediaType,
@@ -124,17 +152,18 @@ export async function captureChatScreenshot(
     height: kept.height,
     ...(request.page ? { page: request.page } : {}),
     viewport: { ...request.viewport, breakpoint: scopeForWidth(request.viewport.width) },
-    region: request.region,
+    region,
     capturedAt: now.toISOString()
   };
-  const dir = local(...SCREENSHOTS_DIR);
   if (!still()) return nothing;
-  await fs.mkdir(dir, { recursive: true });
-  // Only into the project's own private folder: never through a link to the site's files or elsewhere.
-  if (!(await privateFolder(local(), '', [...SCREENSHOTS_DIR]))) return nothing;
-  if (!still()) return nothing;
-  await atomicWrite(join(dir, screenshotFileName(screenshot)), kept.data, { durable: false });
-  return { ok: true, screenshot };
+  let written = false;
+  const ran = await own(async () => {
+    // Only into the project's own private folder: never through a link to the site's files or elsewhere.
+    if (!still() || !(await ensurePrivateDir(local))) return;
+    await atomicWrite(join(local(...SCREENSHOTS_DIR), screenshotFileName(screenshot)), kept.data, { durable: false });
+    written = true;
+  });
+  return ran && written ? { ok: true, screenshot } : nothing;
 }
 
 /** A screenshot's picture as a data URL, read from the project's private chat folder; null when it can't be. */
@@ -142,6 +171,8 @@ export async function screenshotDataUrl(local: (...parts: string[]) => string, r
   const s = raw as Partial<ChatScreenshot> | null;
   if (!s || !isScreenshotId(s.id) || (s.mediaType !== 'image/png' && s.mediaType !== 'image/jpeg')) return null;
   try {
+    // Never through a link: the folder must be this project's own, or another project's pictures could be read.
+    if (!(await privateFolder(local(), '', [...SCREENSHOTS_DIR]))) return null;
     const path = join(local(...SCREENSHOTS_DIR), screenshotFileName({ id: s.id, mediaType: s.mediaType }));
     const stat = await fs.lstat(path);
     if (!stat.isFile() || stat.size > 2 * SCREENSHOT_MAX_BYTES) return null;
@@ -157,38 +188,46 @@ export const UNNAMED_SCREENSHOT_MS = 60 * 60 * 1000;
 /**
  * Remove the screenshots in the project's private chat folder that no stored conversation and no unsent draft names
  * (`drafts`, the workspace state's), once they are older than UNNAMED_SCREENSHOT_MS: one removed from its message
- * before it was sent, or whose conversation was deleted. A conversation that can't be read keeps every screenshot.
+ * before it was sent, or whose conversation was deleted. Nothing is removed unless every name could be read: `drafts`
+ * null (the workspace state could not be read), a chat folder that can't be listed, or a conversation that can't be
+ * read keeps every screenshot. The removals run under `own`, while this app still owns the project.
  */
 export async function pruneChatScreenshots(
   local: (...parts: string[]) => string,
-  drafts: Record<string, unknown> | undefined,
-  now = Date.now()
+  drafts: Record<string, unknown> | null,
+  { now = Date.now(), own = anyway }: { now?: number; own?: WhileOwner } = {}
 ): Promise<number> {
+  if (!drafts) return 0;
   const chat = local('sessions', 'chat');
   const dir = local(...SCREENSHOTS_DIR);
   const files = await fs.readdir(dir).catch(() => [] as string[]);
   if (!files.length || !(await privateFolder(local(), '', [...SCREENSHOTS_DIR]))) return 0;
   const named = new Set<string>();
-  for (const list of Object.values(drafts ?? {})) for (const s of readScreenshots(list)) named.add(s.id);
-  for (const f of await fs.readdir(chat).catch(() => [] as string[])) {
+  for (const list of Object.values(drafts)) for (const s of readScreenshots(list)) named.add(s.id);
+  const stored = await fs.readdir(chat).catch(() => null);
+  if (!stored) return 0;
+  for (const f of stored) {
     if (!/^c_[a-z0-9]+\.json$/.test(f)) continue;
     try {
-      const conv = JSON.parse(await fs.readFile(join(chat, f), 'utf8')) as { messages?: Array<{ context?: { screenshots?: unknown } }> };
-      for (const m of Array.isArray(conv?.messages) ? conv.messages : [])
+      const conv = JSON.parse(await fs.readFile(join(chat, f), 'utf8')) as { messages?: unknown } | null;
+      if (!conv || typeof conv !== 'object' || !Array.isArray(conv.messages)) return 0;
+      for (const m of conv.messages as Array<{ context?: { screenshots?: unknown } } | null>)
         for (const s of readScreenshots(m?.context?.screenshots)) named.add(s.id);
     } catch {
       return 0;
     }
   }
   let removed = 0;
-  for (const f of files) {
-    const id = screenshotIdOfFile(f);
-    if (!id || named.has(id)) continue;
-    const path = join(dir, f);
-    const stat = await fs.lstat(path).catch(() => null);
-    if (!stat?.isFile() || now - stat.mtimeMs < UNNAMED_SCREENSHOT_MS) continue;
-    await fs.rm(path, { force: true }).catch(() => undefined);
-    removed++;
-  }
+  await own(async () => {
+    for (const f of files) {
+      const id = screenshotIdOfFile(f);
+      if (!id || named.has(id)) continue;
+      const path = join(dir, f);
+      const stat = await fs.lstat(path).catch(() => null);
+      if (!stat?.isFile() || now - stat.mtimeMs < UNNAMED_SCREENSHOT_MS) continue;
+      await fs.rm(path, { force: true }).catch(() => undefined);
+      removed++;
+    }
+  });
   return removed;
 }

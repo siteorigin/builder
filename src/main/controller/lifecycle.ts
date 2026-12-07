@@ -172,6 +172,12 @@ import {
 import { defaultProjectsFolder, type CreateResult, type OpenResult } from './support';
 import { NEITHER_ZIP, wordpressStart } from '../wordpress-start';
 
+/**
+ * Openings whose saved workspace state could not be read, and so stands in as none: their unsent messages' screenshots
+ * are unknown, so none are removed as unnamed (#4538).
+ */
+const workspaceUnread = new WeakSet<ProjectSession>();
+
 const INSTANCE_ID = randomUUID();
 
 /**
@@ -1755,8 +1761,10 @@ export class ProjectLifecycle {
         // Only an object is saved state: anything else in the file (`null`, a list) is read as none.
         const saved: unknown = JSON.parse((await readIfExists(session.local('workspace.json'))) ?? '{}');
         if (saved && typeof saved === 'object' && !Array.isArray(saved)) workspace = saved as LocalWorkspaceState;
+        else workspaceUnread.add(session);
       } catch {
         workspace = {};
+        workspaceUnread.add(session);
       }
       // How its sources last synced (#1859), read now so its first snapshot says so.
       const read = await readSourceSyncStatus(session.local(SOURCE_SYNC_FILE));
@@ -2041,9 +2049,12 @@ export class ProjectLifecycle {
     this.localDirty = false;
     session.keepSamples(workspace.keptSampleContent, workspace.sampleFixtures);
     // Canvas screenshots no conversation or unsent message names any more go (#4538): those removed before they were
-    // sent, and those of deleted conversations. Never in a project open read-only, which must stay untouched.
+    // sent, and those of deleted conversations. Never in a project open read-only, which must stay untouched, and none
+    // when the unsent messages could not be read.
     if (!session.readOnly)
-      void pruneChatScreenshots((...parts) => session.local(...parts), workspace.chatScreenshots).catch(() => undefined);
+      void pruneChatScreenshots((...parts) => session.local(...parts), workspaceUnread.has(session) ? null : (workspace.chatScreenshots ?? {}), {
+        own: (fn) => session.whileOwner(fn)
+      }).catch(() => undefined);
     // A live session belongs to the opening it was started in, never the next one (closing has already ended it).
     if (this.context.live.running) void this.context.live.end();
     // A project of this computer's is open now: the editor shows it, not another computer's (#766).
