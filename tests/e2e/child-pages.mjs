@@ -232,11 +232,9 @@ try {
   await win.locator('.pages-head-add').click();
   await win.getByLabel('New page title').fill('お問い合わせ');
   assert.equal(await win.locator('#pages-add-route .value').innerText(), '/お問い合わせ/', 'the address previews as the title reads');
-  // Left out of the menu, so the menu the keyboard steps below walk through stays as it is.
-  await win
-    .locator('.pages-add-form')
-    .getByRole('checkbox', { name: /Add to header menu/ })
-    .uncheck();
+  // Left out of both menus: the menu the keyboard steps below walk through stays as it is, and Home looks no different.
+  for (const name of [/Add to header menu/, 'Add to footer links'])
+    await win.locator('.pages-add-form').getByRole('checkbox', { name }).uncheck();
   await win.locator('.pages-add-actions .btn-primary').click();
   await eventually(async () =>
     assert.equal((await pageBy('お問い合わせ'))?.route, '/お問い合わせ/', 'the page gets the previewed address')

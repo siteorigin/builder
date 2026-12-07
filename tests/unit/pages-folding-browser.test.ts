@@ -617,6 +617,92 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
         expect(await added(page)).toEqual({ route, afterPageId: idOf(after) });
       }));
 
+  const menuBoxes = (page: Page) => ({
+    header: page.getByRole('checkbox', { name: 'Add to header menu', exact: true }),
+    footer: page.getByRole('checkbox', { name: 'Add to footer links', exact: true })
+  });
+  const openNewPage = async (page: Page) => {
+    await page.evaluate(`window.dispatchEvent(new Event('builder-add-page'))`);
+    await page.getByLabel('New page title').fill('Privacy Policy');
+  };
+  const sentMenus = (page: Page) =>
+    page.evaluate<{ addToNavigation?: boolean; addToFooter?: boolean }>(
+      `(({ addToNavigation, addToFooter }) => ({ addToNavigation, addToFooter }))(window.calls[0].operations[0])`
+    );
+
+  for (const [case_, uncheck, sent] of [
+    ['both menus by default', [], { addToNavigation: true }],
+    ['the footer links only', ['header'], { addToFooter: true }],
+    ['the header menu only', ['footer'], { addToNavigation: true, addToFooter: false }],
+    ['neither menu', ['header', 'footer'], {}]
+  ] as const)
+    it(`chooses the header menu and the footer links apart for a new page: ${case_} (#4086)`, () =>
+      withPanel(async (page) => {
+        await openNewPage(page);
+        const boxes = menuBoxes(page);
+        expect(await boxes.header.isChecked()).toBe(true);
+        expect(await boxes.footer.isChecked()).toBe(true);
+        for (const menu of uncheck) await boxes[menu].uncheck();
+        await page.getByLabel('New page title').press('Enter');
+        await expect.poll(() => page.evaluate<number>(`window.calls.length`)).toBe(1);
+        expect(await sentMenus(page)).toEqual(sent);
+      }));
+
+  it('keeps the footer choice while a section takes the footer links off the form (#4086)', () =>
+    withPanel(async (page) => {
+      await openNewPage(page);
+      const boxes = menuBoxes(page);
+      const inSection = page.getByRole('checkbox', { name: /Add to header menu/ });
+      await boxes.footer.uncheck();
+      await page.getByLabel('Inside').selectOption(idOf('About'));
+      expect(await boxes.footer.count()).toBe(0);
+      expect(await inSection.isChecked()).toBe(false);
+      await page.getByLabel('Inside').selectOption('');
+      expect(await boxes.header.isChecked()).toBe(true);
+      expect(await boxes.footer.isChecked()).toBe(false);
+      // The header choice made by the author stays through a section, which would otherwise leave it unchecked.
+      await boxes.header.uncheck();
+      await boxes.header.check();
+      await page.getByLabel('Inside').selectOption(idOf('About'));
+      expect(await inSection.isChecked()).toBe(true);
+      // Closed and opened again, both start as they did.
+      await page.getByLabel('Inside').selectOption('');
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await openNewPage(page);
+      expect(await boxes.header.isChecked()).toBe(true);
+      expect(await boxes.footer.isChecked()).toBe(true);
+    }));
+
+  for (const part of ['header', 'footer'] as const)
+    it(`offers no link in a locked ${part} menu, and says why (#4086)`, () =>
+      withPanel(async (page) => {
+        await page.evaluate(
+          `window.store.setState((s) => { const state = structuredClone(s.snapshot.state); const shell = state.site.shell.${part}; shell.nodes[shell.rootIds[0]].locked = true; return { snapshot: { ...s.snapshot, state } }; })`
+        );
+        await openNewPage(page);
+        const boxes = menuBoxes(page);
+        const open = part === 'header' ? 'footer' : 'header';
+        expect(await boxes[open].isChecked()).toBe(true);
+        expect(await boxes[part].count()).toBe(0);
+        await page.getByText(part === 'header' ? 'The header menu is locked' : 'The footer links are locked').waitFor();
+        await page.getByLabel('New page title').press('Enter');
+        await expect.poll(() => page.evaluate<number>(`window.calls.length`)).toBe(1);
+        expect(await sentMenus(page)).toEqual(part === 'header' ? { addToFooter: true } : { addToNavigation: true, addToFooter: false });
+      }));
+
+  it('lets the footer links be left out where they are the only menu offered (#4086)', () =>
+    withPanel(async (page) => {
+      await page.evaluate(
+        `window.store.setState((s) => { const state = structuredClone(s.snapshot.state); const shell = state.site.shell.header; shell.nodes[shell.rootIds[0]].locked = true; return { snapshot: { ...s.snapshot, state } }; })`
+      );
+      await openNewPage(page);
+      await menuBoxes(page).footer.uncheck();
+      expect(await menuBoxes(page).footer.isChecked()).toBe(false);
+      await page.getByLabel('New page title').press('Enter');
+      await expect.poll(() => page.evaluate<number>(`window.calls.length`)).toBe(1);
+      expect(await sentMenus(page)).toEqual({});
+    }));
+
   it('folds from the row’s options, and a click on the row just before still opens its page', () =>
     withPanel(async (page) => {
       await row(page, 'About').focus();

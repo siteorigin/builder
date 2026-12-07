@@ -414,7 +414,7 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, chan
       .map(([k]) => k);
   if (op.type === 'page.create') {
     // The page itself is found from the state it led to; a linked page also shows on the others.
-    if (op.addToNavigation) reach.shared = reach.everywhere = true;
+    if (op.addToNavigation || op.addToFooter) reach.shared = reach.everywhere = true;
   } else if (op.type === 'page.duplicate') {
     // A copy is an ordinary page: no other page lists it.
   } else if (op.type === 'page.update') {

@@ -4,12 +4,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { InstanceNode, LinkValue, ProjectState } from '@shared/types';
-import type { EditOperation } from '@shared/ops';
+import { validateOperation, type EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { shellMenu } from '@engine/tree';
 import { followNote, followsSiteDescription, siteDescriptionNote } from '@shared/site-name';
 import { visibleReach } from '@agent/preview-check';
+import { pagesTouched } from '@agent/report';
 import { pageSharing } from '@shared/sharing';
 
 const apply = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops);
@@ -48,6 +49,36 @@ describe('pages and collections added to the site menus', () => {
     expect(links(s, 'footer')[3].link).toEqual({ type: 'collection', target: 'posts' });
     // Each row is the footer's own, with an ID of its own.
     expect(new Set(links(s, 'footer').map((l) => l.id)).size).toBe(4);
+  });
+
+  it('adds a page to the footer links only, or to the header menu only, as asked (#4086)', () => {
+    const s = createStarterState('business', 'Riverside Studio', false);
+    const privacy = apply(s, { type: 'page.create', title: 'Privacy Policy', addToFooter: true });
+    expect(privacy.results[0]).toMatchObject({ addedToFooter: true });
+    expect(privacy.results[0]).not.toHaveProperty('addedToNavigation');
+    expect(labels(privacy.state, 'footer')).toEqual(['Home', 'About', 'Contact', 'Privacy Policy']);
+    expect(links(privacy.state, 'header')).toEqual(links(s, 'header'));
+
+    const services = apply(s, { type: 'page.create', title: 'Services', addToNavigation: true, addToFooter: false });
+    expect(services.results[0]).toMatchObject({ addedToNavigation: true });
+    expect(services.results[0]).not.toHaveProperty('addedToFooter');
+    expect(labels(services.state, 'header')).toContain('Services');
+    expect(links(services.state, 'footer')).toEqual(links(s, 'footer'));
+
+    // Either value passes the check every edit goes through before it is applied.
+    for (const addToFooter of [true, false]) {
+      const op = { type: 'page.create', title: 'Terms', addToFooter };
+      expect(validateOperation(op)).toMatchObject({ ok: true, op: { addToFooter } });
+    }
+  });
+
+  it('puts a page inside another in no footer list, even when the footer is asked for', () => {
+    const s = createStarterState('business', 'Riverside Studio', false);
+    const r = apply(s, { type: 'page.create', title: 'Team', route: '/about/team/', addToFooter: true });
+    expect(r.results[0]).not.toHaveProperty('addedToFooter');
+    expect(r.results[0]).not.toHaveProperty('addedToNavigation');
+    expect(links(r.state, 'footer')).toEqual(links(s, 'footer'));
+    expect(links(r.state, 'header')).toEqual(links(s, 'header'));
   });
 
   it('keeps the footer as it is when the page or collection is not added to the menus', () => {
@@ -262,6 +293,17 @@ describe('the footer’s tagline and the site’s description', () => {
 });
 
 describe('what the AI’s preview check counts as reaching the shared parts', () => {
+  it('counts a page added to the footer links alone, which every page shows (#4086)', () => {
+    const s = createStarterState('business', 'Riverside Studio', false);
+    const op: EditOperation = { type: 'page.create', title: 'Privacy Policy', addToFooter: true };
+    expect(visibleReach([op], s)).toMatchObject({ shared: true, everywhere: true });
+    expect(pagesTouched([op], s)).toBe('all');
+    const header: EditOperation = { type: 'page.create', title: 'Services', addToNavigation: true, addToFooter: false };
+    expect(visibleReach([header], s)).toMatchObject({ shared: true, everywhere: true });
+    const neither: EditOperation = { type: 'page.create', title: 'Privacy Policy', addToFooter: false };
+    expect(visibleReach([neither], s)).toMatchObject({ shared: false, everywhere: false });
+  });
+
   it('counts a collection added to the menus, and a description the footer’s tagline shows', () => {
     const s = createStarterState('business', 'Riverside Studio', false);
     expect(visibleReach([{ type: 'collection.create', collectionId: 'posts', addToNavigation: true }], s).shared).toBe(true);

@@ -113,7 +113,7 @@ export function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult
   const at = after >= 0 ? after + 1 : newPageAt(Object.values(state.pages), order, route);
   if (at >= 0) order.splice(at, 0, id);
   else order.push(id);
-  const nav = op.addToNavigation ? addPageToMenus(state, page) : {};
+  const nav = addPageToMenus(state, page, !!op.addToNavigation, op.addToFooter ?? !!op.addToNavigation);
   return { pageId: id, route, ...nav };
 }
 
@@ -174,18 +174,27 @@ function addToFooterLinks(state: ProjectState, label: string, link: LinkValue, l
 }
 
 /**
- * Add a new page to the site's menus: the header's, where its place in the menu says (a page inside another under
- * that page's link), and the footer's links for a page at the top level of Pages. Each menu takes it on its own, so a
- * full header still lets the footer take it; `addedToFooter` is left out for a page inside another, which the footer's
- * flat list doesn't take.
+ * Add a new page to the site's menus, each as asked: the header's, where its place in the menu says (a page inside
+ * another under that page's link), and the footer's links for a page at the top level of Pages. Each menu takes it on
+ * its own, so a full header still lets the footer take it. The result says nothing of a menu not asked for, nor of the
+ * footer for a page inside another, which its flat list doesn't take.
  */
-function addPageToMenus(state: ProjectState, page: PageDoc): { addedToNavigation: boolean; addedToFooter?: boolean } {
-  const addedToNavigation = addToHeaderNavigation(state, page);
-  if (pageParents(Object.values(state.pages)).get(page.id)) return { addedToNavigation };
-  return {
-    addedToNavigation,
-    addedToFooter: addToFooterLinks(state, page.navLabel || page.title, { type: 'page', target: page.id }, pageLanguage(state.site, page))
-  };
+function addPageToMenus(
+  state: ProjectState,
+  page: PageDoc,
+  header: boolean,
+  footer: boolean
+): { addedToNavigation?: boolean; addedToFooter?: boolean } {
+  const result: { addedToNavigation?: boolean; addedToFooter?: boolean } = {};
+  if (header) result.addedToNavigation = addToHeaderNavigation(state, page);
+  if (footer && !pageParents(Object.values(state.pages)).get(page.id))
+    result.addedToFooter = addToFooterLinks(
+      state,
+      page.navLabel || page.title,
+      { type: 'page', target: page.id },
+      pageLanguage(state.site, page)
+    );
+  return result;
 }
 
 /**
