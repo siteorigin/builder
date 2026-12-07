@@ -52,6 +52,8 @@ const BRIDGE = `
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
       try { window.__calls.push({ path, args: JSON.parse(JSON.stringify(args)) }); } catch { window.__calls.push({ path, args: [] }); }
+      // An edit the test has the host answer (window.__answer), as the host would.
+      if (path === 'project.apply' && window.__answer) return Promise.resolve(window.__answer);
       return any('');
     }
   });
@@ -250,8 +252,22 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
 
   it('keeps Preview open to a guest whose unsaved text the host’s publish left behind, for a note on the post (#4323)', async () => {
     await load('collaborator', 'en_draft1');
+    // A save that goes before the host's publish arrives is refused, as the host refuses it once it has published.
+    await page.evaluate(() => {
+      (globalThis as unknown as { __answer: object }).__answer = {
+        ok: false,
+        revision: 2,
+        error: { code: 'PERMISSION_DENIED', message: 'Only the host can change a published entry.', recoverable: false }
+      };
+    });
     await page.locator('.post-writer .post-body').click();
     await page.keyboard.type('Late words.');
+    // Its save goes, and the host, which has published the post meanwhile, refuses it; then the post comes published.
+    await expect
+      .poll(() => page.evaluate(() => (globalThis as unknown as Win).__calls.filter((c) => c.path === 'project.apply').length), {
+        timeout: 15_000
+      })
+      .toBeGreaterThan(0);
     await hostSends(publish('en_draft1'), { workspace: 'posts' });
     await page.getByTestId('post-host-published').waitFor();
     // What was typed is still in the writer to copy, and nothing offers to save it again.
