@@ -3734,7 +3734,7 @@ export class ProjectLifecycle {
   /** The open project's npm packages (#1480), as Project health lists them, and why they can't be changed now. */
   async projectPackages(): Promise<ProjectPackages> {
     const s = this.context.session;
-    if (!s) return { packages: [], locked: 'No project is open.' };
+    if (!s) return { packages: [], locked: 'No project is open.', registryAllowed: false };
     // A package.json that is there but can't be read is said so, never listed as one with no packages.
     const pkg = await fs
       .readFile(join(s.dir, 'package.json'), 'utf8')

@@ -5,7 +5,7 @@
  * again for them before the preview starts again. A change is refused outside Developer mode, for build settings
  * changed outside the app, for a package code still imports, and once the project it was asked in has closed.
  */
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -679,5 +679,50 @@ describe('Vitest, given to a project with its first test (#3821)', () => {
     expect(await c.renameCodeFile(opening, 'src/lib/helpers.ts', 'src/lib/helpers.spec.js', hash)).toMatchObject({ ok: true });
     expect(npm.runs).toHaveLength(1);
     expect(JSON.parse(read('package.json')).scripts.test).toBe('vitest run');
+  });
+});
+
+describe('looking packages up on the npm registry (#4631)', () => {
+  it('asks nothing until the author allows it for the project, keeps that out of the project, and answers only the project asked in', async () => {
+    const { c, dir, opening } = await opened();
+    const fetches: string[] = [];
+    let hold: Promise<void> | null = null;
+    vi.stubGlobal('fetch', async (url: string) => {
+      fetches.push(url);
+      if (hold) await hold;
+      return new Response(JSON.stringify({ objects: [{ package: { name: 'zod', version: '4.1.0' } }] }));
+    });
+    try {
+      expect((await c.projectPackages()).registryAllowed).toBe(false);
+      expect(await c.searchPackages(opening, 'zod')).toMatchObject({ ok: false, retry: false, message: expect.stringMatching(/isn’t turned on/) });
+      expect(await c.packageDetails(opening, 'zod', null)).toMatchObject({ ok: false, message: expect.stringMatching(/isn’t turned on/) });
+      expect(fetches).toEqual([]);
+      // Only for the project open now.
+      expect(await c.setPackageRegistryConsent('another-opening', true)).toMatchObject({ ok: false, allowed: false });
+      expect((await c.projectPackages()).registryAllowed).toBe(false);
+      const before = readdirSync(dir).sort();
+      expect(await c.setPackageRegistryConsent(opening, true)).toEqual({ ok: true, allowed: true });
+      expect((await c.projectPackages()).registryAllowed).toBe(true);
+      // Kept in the app's settings folder, never in the project.
+      expect(readdirSync(dir).sort()).toEqual(before);
+      expect(await c.searchPackages(opening, 'zod')).toEqual({ ok: true, value: [{ name: 'zod', version: '4.1.0', description: null }] });
+      expect(fetches).toEqual(['https://registry.npmjs.org/-/v1/search?text=zod&size=10']);
+      expect(await c.searchPackages('another-opening', 'zod')).toMatchObject({ ok: false, message: expect.stringMatching(/was closed/) });
+      settings.developerMode = false;
+      expect(await c.searchPackages(opening, 'zod')).toMatchObject({ ok: false, message: expect.stringMatching(/Developer mode/) });
+      settings.developerMode = true;
+      expect(fetches).toHaveLength(1);
+      // An answer that comes once the project has closed is for no one.
+      let release = () => {};
+      hold = new Promise<void>((r) => (release = r));
+      const asking = c.searchPackages(opening, 'zod');
+      await until(() => fetches.length === 2);
+      await c.setPackageRegistryConsent(opening, false);
+      await c.closeProject();
+      release();
+      expect(await asking).toMatchObject({ ok: false, message: expect.stringMatching(/was closed/) });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
