@@ -376,7 +376,7 @@ function Row({
         ) : null}
       </div>
       {s.kind === 'alt' && !left && (
-        <span className="alt-run-acts" role="group" aria-label={`Alt text for ${name}`}>
+        <span className="alt-run-acts" role="group" aria-label={`Keep the alt text for ${name}?`}>
           <button
             className="btn btn-sm"
             aria-pressed={s.decision === 'accept'}
