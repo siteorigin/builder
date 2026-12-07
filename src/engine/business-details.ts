@@ -882,7 +882,8 @@ export function placeNote(place: DetailPlace, { localBusiness = true }: { localB
   const plural = place.detail === 'openingHours';
   const what = place.kind === 'link' ? 'Opens' : 'Shows';
   const one = plural ? name : `${/^[aeiou]/.test(name) ? 'an' : 'a'} ${name}`;
-  if (place.kept) return `${what} ${one} of its own, the same as the site's for now. Changing the site's in Site details leaves ${plural ? 'them' : 'it'}.`;
+  if (place.kept)
+    return `${what} ${one} of its own, the same as the site's for now. Changing the site's in Site details leaves ${plural ? 'them' : 'it'}.`;
   if (place.shows === 'site')
     return `${what} the site's ${name} from Site details, and ${plural ? 'changes with them' : 'changes with it'}.`;
   const sample = plural ? `sample ${name}` : `a sample ${name}`;
