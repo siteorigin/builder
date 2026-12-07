@@ -122,7 +122,10 @@ export const GUEST_NOTES_SCHEMA = z
     notes: z.array(NOTE_SCHEMA).max(MAX_NOTES),
     guestNotes: z.boolean(),
     places: z.record(z.string().regex(NOTE_ID_RE), z.string().min(1).max(NOTE_PLACE_MAX)),
-    paths: z.record(z.string().regex(NOTE_ID_RE), PREVIEW_PATH_SCHEMA.refine((path) => path.length <= NOTE_PATH_MAX))
+    paths: z.record(
+      z.string().regex(NOTE_ID_RE),
+      PREVIEW_PATH_SCHEMA.refine((path) => path.length <= NOTE_PATH_MAX)
+    )
   })
   .strict();
 

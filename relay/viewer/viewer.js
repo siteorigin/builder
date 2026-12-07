@@ -2028,7 +2028,9 @@ function renderNotes() {
   ui.notesDoneSummary.textContent = `Resolved (${done.length})`;
   ui.noteDoneList.replaceChildren(...done.map(noteItem));
   if (focused !== undefined)
-    [...ui.notes.querySelectorAll('.note-go')].find((b) => b instanceof HTMLElement && b.dataset.noteId === focused)?.focus({ preventScroll: true });
+    [...ui.notes.querySelectorAll('.note-go')]
+      .find((b) => b instanceof HTMLElement && b.dataset.noteId === focused)
+      ?.focus({ preventScroll: true });
 }
 
 function showNotes() {

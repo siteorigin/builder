@@ -1091,7 +1091,10 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await s.tab.click('#notes-button');
       answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed);
       await poll(async () => (await s.tab.locator('#note-list li').count()) === 4, 'the notes');
-      await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (Home)', 'the page named by its title');
+      await poll(
+        async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (Home)',
+        'the page named by its title'
+      );
       // A note whose page the preview shows is a button; one whose page has gone is only read.
       expect(await s.tab.locator('#note-list .note-go').count()).toBe(3);
       const gone = s.tab.locator('#note-list li', { hasText: 'Old page' });
@@ -1128,7 +1131,10 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       // A page with no title of its own is named by its address.
       await s.tab.click('.note-go[data-note-id="n4"]');
       await poll(async () => (await (await preview(s)).textContent('h1').catch(() => null)) === 'Plain', 'the frame on Plain');
-      await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (/plain/)', 'the page named by its address');
+      await poll(
+        async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (/plain/)',
+        'the page named by its address'
+      );
 
       // The host changes the site: with the notes open, they are read again, so a page that moved is gone where it was.
       s.host.send('host-to-relay', { type: 'preview:reload' });
@@ -1317,7 +1323,10 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(await s.tab.getAttribute('#note-text', 'readonly')).not.toBeNull();
       expect(await s.tab.isDisabled('#note-send')).toBe(true);
       // A page whose bridge never answers is taken as it last said, after a moment.
-      await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (Home)', 'the unanswered ask given up');
+      await poll(
+        async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (Home)',
+        'the unanswered ask given up'
+      );
       expect(await s.tab.getAttribute('#note-text', 'readonly')).toBeNull();
 
       // Asked again on opening, the frame loads About before Home answers: About is asked, answers, and the note is for it.
