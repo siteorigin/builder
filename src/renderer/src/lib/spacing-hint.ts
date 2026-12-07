@@ -171,7 +171,7 @@ export function hintText(stored: unknown, px: number, names: Array<{ token: stri
       : null;
   const named = token ? names.find((n) => n.token === token) : undefined;
   const size = `${Math.round(px)}px`;
-  return named ? `${named.label} · ${size}` : size;
+  return named ? `${named.label} (${size})` : size;
 }
 
 /**

@@ -779,10 +779,6 @@
     font-weight: 400;
     color: var(--text-3);
   }
-  .sd-record-order::before {
-    content: '·';
-    margin-right: 6px;
-  }
   /* A script's sample: what the source sent and what the script gave, each a list in its own order, side by side. */
   .sd-converted {
     display: grid;

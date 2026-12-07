@@ -520,7 +520,7 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
             >
               {behindChanged > 0 && <span className="studio-more-dot" aria-hidden="true" />}
               {behind.length} more<span className="sr-only"> preview {behind.length === 1 ? 'choice' : 'choices'}</span>
-              {behindChanged > 0 && <span className="studio-more-changed">· {behindChanged} changed</span>}
+              {behindChanged > 0 && <span className="studio-more-changed">({behindChanged} changed)</span>}
               <ChevronDown aria-hidden="true" />
             </button>
           </Tooltip>

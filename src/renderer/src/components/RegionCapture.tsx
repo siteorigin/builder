@@ -115,7 +115,7 @@ function Selector() {
             </div>
           )}
           <div className="region-capture-hint" role="status">
-            {area ? 'Drag over the page to capture it for the AI · Esc to cancel' : 'No page shows on the canvas · Esc to cancel'}
+            {area ? 'Drag over the page to capture it for the AI, or press Esc to cancel' : 'No page shows on the canvas. Press Esc to cancel'}
           </div>
         </>
       )}
