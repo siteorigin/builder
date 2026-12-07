@@ -18,7 +18,7 @@ const load = (path: string) => import(/* @vite-ignore */ path);
 const { getState, setState, previewSize, scopeAtWidth } = (await load('../../src/renderer/src/store')) as {
   getState: () => EditorState;
   setState: (p: Partial<EditorState>) => void;
-  previewSize: (size: 'phone' | 'tablet' | 'desktop') => void;
+  previewSize: (size: 'wide' | 'phone' | 'tablet' | 'desktop') => void;
   scopeAtWidth: (scope: StyleScope, width: number) => StyleScope;
 };
 const ref = (nodeId: string): ElementRef => ({ owner: { kind: 'page', id: 'pg_home' }, instancePath: [], nodeId });
@@ -61,6 +61,34 @@ describe('a preview size chosen as a size', () => {
     setState({ styleScope: 'cq-narrow' });
     previewSize('phone');
     expect(getState()).toMatchObject({ viewport: 390, styleScope: 'cq-narrow' });
+  });
+
+  it('styles from Wide desktop just what Desktop styles: it is a desktop width, not a size of its own (#4730)', () => {
+    previewSize('tablet');
+    previewSize('wide');
+    expect(getState()).toMatchObject({ viewport: 1440, styleScope: 'base' });
+    previewSize('phone');
+    previewSize('wide');
+    expect(getState()).toMatchObject({ viewport: 1440, styleScope: 'base' });
+    setState({ styleScope: 'cq-medium' });
+    previewSize('wide');
+    expect(getState().styleScope).toBe('cq-medium');
+  });
+
+  it('keeps Desktop alone from Desktop to Wide desktop, chosen again, and back', () => {
+    previewSize('desktop');
+    setState({ styleScope: 'desktop' });
+    previewSize('wide');
+    expect(getState()).toMatchObject({ viewport: 1440, styleScope: 'desktop' });
+    previewSize('wide');
+    expect(getState()).toMatchObject({ viewport: 1440, styleScope: 'desktop' });
+    previewSize('desktop');
+    expect(getState()).toMatchObject({ viewport: 1280, styleScope: 'desktop' });
+    // Desktop alone chosen in the Style section at Wide desktop's width keeps that width: it is already a desktop's.
+    previewSize('wide');
+    setState({ styleScope: 'base' });
+    setState({ styleScope: 'desktop' });
+    expect(getState().viewport).toBe(1440);
   });
 
   it('chooses the same in Preview, so the order of Preview, a size and Edit never decides what is styled', () => {

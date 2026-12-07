@@ -185,6 +185,9 @@ describe('activity labels', () => {
     expect(label('set_preview', { page: '/about/' }, { state })).toBe('Opening About');
     expect(label('set_preview', { page: about.id, viewport: 'phone' }, { state })).toBe('Switching the preview to Phone, About');
     expect(label('set_preview', { page: 'pg_missing' }, { state })).toBe('Opening a page');
+    // Wide desktop (#4730) in the toolbar's own name, and the width it checks at in words.
+    expect(label('set_preview', { page: about.id, viewport: 'wide' }, { state })).toBe('Switching the preview to Wide desktop, About');
+    expect(label('inspect_layout', { pageId: about.id, viewport: 'wide' }, { state })).toBe('Checking About at wide desktop width');
     for (const route of [about.id, '/about/'])
       expect(label('audit_performance', { route }, { state }), route).toBe('Reading the performance of About');
     // A post's address by its title, the collection's index by its name, read whole and never a title taken for an address.

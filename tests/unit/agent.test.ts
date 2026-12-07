@@ -12146,6 +12146,44 @@ describe('the preview check before a changed run finishes (#742)', () => {
     expect(requestedWidths('Does it work on an iPad?')).toEqual(new Set(['tablet']));
     expect(requestedWidths('Make it look good on desktop')).toEqual(new Set(['desktop']));
     expect(requestedWidths('Check it on a tablet and on desktop')).toEqual(new Set(['tablet', 'desktop']));
+    // Wide desktop (#4730) by its name or its width, alone; desktop named besides it is Desktop too.
+    expect(requestedWidths('Does the hero hold up on wide desktop?')).toEqual(new Set(['wide']));
+    expect(requestedWidths('Check it at 1440px')).toEqual(new Set(['wide']));
+    expect(requestedWidths('Check it at 1440 pixels and on phones')).toEqual(new Set(['phone', 'wide']));
+    expect(requestedWidths('Compare wide desktop with desktop')).toEqual(new Set(['wide', 'desktop']));
+    expect(requestedWidths('It looks off on wide screens')).toEqual(new Set(['desktop']));
+    expect(requestedWidths('Set the hero to 14400 px')).toEqual(new Set());
+  });
+
+  it('checks a request about Wide desktop at 1440px, and a turn started there at its width (#4730)', async () => {
+    const inspected: Array<[string, number]> = [];
+    const env = await setup([() => [restyle(env.session)], () => finish('Gave the hero more room.')], {
+      inspectLayout: async (pageId, width) => (inspected.push([pageId, width]), clean(width))
+    });
+    const homeId = env.session.state.site.homePageId;
+    const { result } = await env.run('Give the hero more room on wide desktop');
+    expect(result?.status).toBe('completed');
+    expect(inspected).toEqual([
+      [homeId, 1440],
+      [homeId, 390],
+      [homeId, 1440]
+    ]);
+    expect(result!.checks?.[0]).toEqual({ status: 'pass', text: 'Fits the screen at wide desktop width on Home.' });
+
+    const seen: Array<[string, number]> = [];
+    const again = await setup([() => [restyle(again.session)], () => finish('Gave the hero more room.')], {
+      inspectLayout: async (pageId, width) => (seen.push([pageId, width]), clean(width))
+    });
+    const second = await again.run('Give the hero more room', { viewport: 1440 });
+    expect(second.result?.status).toBe('completed');
+    expect(seen.map(([, w]) => w)).toEqual([1440, 390, 1440]);
+    // A width no preset names checks at the size it falls in, as before.
+    const other: number[] = [];
+    const third = await setup([() => [restyle(third.session)], () => finish('Gave the hero more room.')], {
+      inspectLayout: async (_pageId, width) => (other.push(width), clean(width))
+    });
+    await third.run('Give the hero more room', { viewport: 1500 });
+    expect(other).toEqual([1280, 390, 1280]);
   });
 
   it('sends overflow the run brought in back to the model, and finishes once it is fixed', async () => {

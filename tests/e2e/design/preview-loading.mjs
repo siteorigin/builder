@@ -227,7 +227,7 @@ await away();
 await shot('first-page-phone', 'main.canvas [data-testid="canvas-skeleton"]', LIGHT);
 await letPagesGo();
 await win.locator('main.canvas[data-frame="ready"]').waitFor({ timeout: 90000 });
-await win.getByRole('radio', { name: 'Desktop' }).click();
+await win.getByRole('radio', { name: 'Desktop', exact: true }).click();
 await pause(500);
 
 await app.close();
