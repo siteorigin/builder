@@ -334,17 +334,18 @@ describe('the recovery folder’s bounds', () => {
 
   it('keeps the newest hundred in all, by when they were kept, removing the oldest first and a page’s folder left empty', async () => {
     expect(PAGE_COPIES_PER_PROJECT).toBe(100);
-    // A hundred pages' copies, kept from 950 to 1049, put in the folder out of order: the oldest, at 950, sorts last
-    // by name, so only by time is it the first to go.
-    const ids = Array.from({ length: 100 }, (_, i) => `pg_${String(i).padStart(3, '0')}`);
+    // A hundred and one pages' copies (one more than the bound, as a prune that failed leaves), kept from 950 to 1050
+    // and put in the folder out of order: the oldest, from 950, sort last by name, so only by time are they first to go.
+    const ids = Array.from({ length: 101 }, (_, i) => `pg_${String(i).padStart(3, '0')}`);
     const dir = project([...ids, 'pg_new']);
-    const order = ids.map((id, i) => [id, 950 + i] as [string, number]).reverse();
-    const seeded = seed(dir, order);
+    const seeded = seed(dir, ids.map((id, i) => [id, 950 + i] as [string, number]).reverse());
     await keep(dir, ['pg_new'], () => 0);
     const [made] = copiesOf(dir, 'pg_new');
-    expect(made).toMatch(/^1050-[0-9a-f]{12}\.json$/);
-    expect(allCopies(dir).sort()).toEqual([...seeded.filter((p) => !p.startsWith('pg_000/')), `pg_new/${made}`].sort());
+    expect(made).toMatch(/^1051-[0-9a-f]{12}\.json$/);
+    const gone = (p: string) => p.startsWith('pg_000/') || p.startsWith('pg_001/');
+    expect(allCopies(dir).sort()).toEqual([...seeded.filter((p) => !gone(p)), `pg_new/${made}`].sort());
     expect(existsSync(join(dir, PAGE_RECOVERY_DIR, 'pg_000'))).toBe(false);
+    expect(existsSync(join(dir, PAGE_RECOVERY_DIR, 'pg_001'))).toBe(false);
   });
 
   it('makes room for a page’s sixth copy from its own when the folder is full', async () => {
