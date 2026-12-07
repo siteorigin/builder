@@ -259,6 +259,12 @@ describe.skipIf(!browserInstalled)(
       expect(await focused()).toBe(ids[0]);
       await page.keyboard.press('ArrowRight');
       expect(await focused()).toBe(ids[0]);
+      // Up and down keep to the column.
+      const cols = await columns();
+      await page.keyboard.press('ArrowDown');
+      expect(await focused()).toBe(ids[cols]);
+      await page.keyboard.press('ArrowUp');
+      expect(await focused()).toBe(ids[0]);
     });
 
     it('keeps the focused tile in the page while the grid scrolls away from it', async () => {

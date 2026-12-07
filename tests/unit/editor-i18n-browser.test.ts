@@ -22,6 +22,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import ${src('renderer/src/styles/index.css')};`,
   `import ${src('renderer/src/panels/PropEditors.css')};`,
+  `import ${src('renderer/src/panels/SiteStyles.css')};`,
   `import { SettingsModal } from ${src('renderer/src/panels/SettingsModal')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { editorI18n, followEditorLocale, setEditorLocale, useI18n } from ${src('renderer/src/lib/i18n')};`,
@@ -42,7 +43,9 @@ const ENTRY = [
   '  h(CodeArea, { id: "area", value: "a", onChange: noop, "aria-label": "area" }),',
   '  h(DraftInput, { id: "rtl-title", value: "عنوان الصفحة", onCommit: noop, ariaLabel: "rtl title", limit: 60, dir: "rtl" }),',
   '  h(DraftInput, { id: "ltr-title", value: "Page title", onCommit: noop, ariaLabel: "ltr title", limit: 60, dir: "ltr" }),',
-  '  h(DraftInput, { id: "rtl-wrap", value: "عنوان", onCommit: noop, ariaLabel: "rtl wrap", limit: 60, dir: "rtl", wrap: true, className: "input input-wrap", quietCount: true })',
+  '  h(DraftInput, { id: "rtl-wrap", value: "عنوان", onCommit: noop, ariaLabel: "rtl wrap", limit: 60, dir: "rtl", wrap: true, className: "input input-wrap", quietCount: true }),',
+  '  h(DraftInput, { id: "rtl-wrap-near", value: "عنوان طويل", onCommit: noop, ariaLabel: "rtl wrap near", limit: 12, dir: "rtl", wrap: true, className: "input input-wrap", quietCount: true }),',
+  '  h("div", { className: "vt-field" }, h(DraftInput, { id: "rtl-vt", value: "عنوان", onCommit: noop, ariaLabel: "rtl vt", limit: 60, dir: "rtl", wrap: true, className: "textarea vt-input", quietCount: true }))',
   ')));',
   'function TabRow() {',
   '  const [value, setValue] = useState("one");',
@@ -341,7 +344,11 @@ describe.skipIf(!browserInstalled)('the editor in another language', { timeout: 
     ['en', '#rtl-title', 'right'],
     ['ar', '#ltr-title', 'left'],
     // The Inspector's one-line text (PropEditors.css): its count quiet until the field is being typed in.
-    ['en', '#rtl-wrap', 'right']
+    ['en', '#rtl-wrap', 'right'],
+    // Near its limit the count shows whether or not the field is being typed in.
+    ['en', '#rtl-wrap-near', 'right'],
+    // Visitor text's (SiteStyles.css).
+    ['en', '#rtl-vt', 'right']
   ])('keeps a counted field’s room on its count’s side when its text runs the other way (%s editor, %s)', async (locale, field, side) => {
     await open();
     await call('setLocale', locale);
