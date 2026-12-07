@@ -26,8 +26,15 @@ export interface ListItemNote {
   field: string;
   hint?: ReactNode;
   error?: string;
-  /** A fix for the problem, offered under the field. */
+  /** A fix for the problem, or a way to where the field's value is styled (a picture's focus point), offered under it. */
   action?: FieldAction;
+}
+
+/** What the editor says about one list item: a note for each of its fields that has one, and a word on its row. */
+export interface ListItemNotes {
+  fields: ListItemNote[];
+  /** Said on the row under its name, open or closed: that its picture has a focus point of its own (#4094). */
+  meta?: string;
 }
 
 /**
