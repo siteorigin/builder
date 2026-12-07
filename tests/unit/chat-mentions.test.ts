@@ -11,6 +11,7 @@ import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/typ
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { displayName } from '@engine/tree';
+import { effectiveTokens } from '@engine/effective-tokens';
 import {
   maskMentions,
   MAX_MENTIONS,
@@ -23,15 +24,22 @@ import {
 } from '@shared/chat-mentions';
 import { storedTitle } from '@shared/conversations';
 import {
+  attachEdit,
+  attachmentWords,
+  componentDetails,
   draftBetween,
   draftOffset,
   editedDraft,
+  filterChipRows,
   insertMention,
+  mentionAtCaret,
   mentionMenuShows,
   mentionOptions,
   mentionQuery,
   shownDraft,
   shownOffset,
+  swapMentionEdit,
+  tokenSiblings,
   wholeMentionAt
 } from '../../src/renderer/src/lib/chatMentions';
 import { chatContextFor, composerScope } from '../../src/renderer/src/lib/chatTarget';
@@ -86,12 +94,16 @@ describe('mention tokens', () => {
       { kind: 'component', definitionId: 'def_calc', label: 'Solar Calculator' },
       { kind: 'collection', collectionId: 'journal', label: 'Journal' },
       { kind: 'entry', collectionId: 'journal', entryId: 'en_panels', label: 'Choosing solar panels' },
-      { kind: 'asset', assetId: 'a_roof', label: 'Roof install' }
+      { kind: 'asset', assetId: 'a_roof', label: 'Roof install' },
+      { kind: 'token', tokenId: 'color.brand', label: 'Brand' }
     ];
     const text = `Compare ${all.map(mentionToken).join(' and ')}.`;
     expect(messageMentions(text)).toEqual(all);
     expect(mentionToken(page)).toBe('@[Pricing](page:pg_pricing)');
     expect(mentionToken(sectionA)).toBe('@[Overview](section:pg_home/n_a)');
+    expect(mentionToken({ kind: 'token', tokenId: 'color.brand', label: 'Brand' })).toBe('@[Brand](token:color.brand)');
+    // A token's one ID: two read as no token at all.
+    expect(mentionSpans('@[Brand](token:color.brand/x)')).toEqual([]);
   });
 
   it('keeps two items that share a name apart, by position, and names each once', () => {
@@ -165,6 +177,11 @@ describe('mention tokens', () => {
     expect(readMentions([page, sectionA])).toEqual([page, sectionA]);
     // Extra fields never travel on.
     expect(readMentions([{ ...page, evil: true }])).toEqual([page]);
+    expect(readMentions([{ kind: 'token', tokenId: 'space.md', label: 'Medium' }])).toEqual([
+      { kind: 'token', tokenId: 'space.md', label: 'Medium' }
+    ]);
+    expect(readMentions([{ kind: 'token', tokenId: '', label: 'Medium' }])).toBeNull();
+    expect(readMentions([{ kind: 'token', label: 'Medium' }])).toBeNull();
     for (const bad of [
       null,
       'x',
@@ -536,5 +553,158 @@ describe('the context a message is sent with', () => {
     expect(chatContextFor(state, scope, { enabled, viewport: 1280, mentions }).mentions).toEqual(mentions);
     expect(chatContextFor(state, scope, { enabled, viewport: 1280, mentions: [] })).not.toHaveProperty('mentions');
     expect(chatContextFor(state, scope, { enabled, viewport: 1280 })).not.toHaveProperty('mentions');
+  });
+});
+
+describe('design token mentions and the composer’s chip popovers (#4544)', () => {
+  const state = project();
+  const tokens = effectiveTokens(state);
+  const brand = tokens.find((t) => t.id === 'color.brand')!;
+
+  it('lists design tokens with a swatch for a colour and the value for spacing, fonts, text styles and corners', () => {
+    const rows = mentionOptions(state, 'brand').filter((o) => o.group === 'Design tokens');
+    expect(rows[0]).toEqual({
+      key: 'token:color.brand',
+      group: 'Design tokens',
+      label: brand.label,
+      detail: `Color: ${brand.value}`,
+      mention: { kind: 'token', tokenId: 'color.brand', label: brand.label },
+      swatch: brand.value
+    });
+    expect(mentionOptions(state, 'medium').find((o) => o.key === 'token:space.md')?.detail).toBe('Spacing: 16px');
+    expect(mentionOptions(state, 'body font').find((o) => o.key === 'token:font.body')?.detail).toBe('Font: Inter Variable');
+    // A text style by its family, followed through its link to a font, and its size.
+    expect(mentionOptions(state, 'heading 3').find((o) => o.key === 'token:text.h3')?.detail).toBe('Text style: Inter Variable at 1.2rem');
+    // A token linked to another shows the value it comes to.
+    expect(mentionOptions(state, 'button corners').find((o) => o.key === 'token:radius.button')?.detail).toBe('Corner: 999px');
+    // Only a colour has a swatch.
+    expect(mentionOptions(state, 'medium').find((o) => o.key === 'token:space.md')).not.toHaveProperty('swatch');
+    // "Small" spacing, corner and text style read apart by their kind, with no IDs beside them.
+    const small = mentionOptions(state, 'small').filter((o) => o.group === 'Design tokens');
+    expect(small.length).toBeGreaterThan(1);
+    expect(small.every((o) => !o.detail.includes(o.mention.kind === 'token' ? o.mention.tokenId : '\0'))).toBe(true);
+  });
+
+  it('fills the site’s colour variables into a swatch, and tells same-named tokens of one kind apart by their IDs', () => {
+    const s = structuredClone(state);
+    s.tokens.custom.push(
+      { id: 'color.mixed', label: 'Mixed', group: 'color', value: 'color-mix(in srgb, var(--so-color-brand) 50%, white)' },
+      { id: 'color.spaced', label: 'Spaced', group: 'color', value: 'color-mix(in srgb, var( --so-color-mixed , red) 50%, black)' },
+      { id: 'x'.repeat(201), label: 'Too long to carry', group: 'color', value: '#111111' },
+      {
+        id: 'text.numeric',
+        label: 'Numeric',
+        group: 'text',
+        value: { family: 'Inter', size: 18 as unknown as string, lineHeight: '1', weight: 400, tracking: '0' }
+      },
+      { id: 'color.brand-2', label: brand.label, group: 'color', value: '#000000' }
+    );
+    expect(mentionOptions(s, 'mixed').find((o) => o.key === 'token:color.mixed')?.swatch).toBe(
+      `color-mix(in srgb, ${brand.value} 50%, white)`
+    );
+    // Through a variable with spaces and a fallback, and through one that is itself a mix of another.
+    expect(mentionOptions(s, 'spaced').find((o) => o.key === 'token:color.spaced')?.swatch).toBe(
+      `color-mix(in srgb, color-mix(in srgb, ${brand.value} 50%, white) 50%, black)`
+    );
+    expect(mentionOptions(s, 'numeric').find((o) => o.key === 'token:text.numeric')?.detail).toBe('Text style: Inter at 18');
+    // An ID no token can carry is never offered.
+    expect(mentionOptions(s, 'too long to carry')).toEqual([]);
+    const twins = mentionOptions(s, brand.label).filter((o) => o.label === brand.label && o.group === 'Design tokens');
+    expect(twins.map((o) => o.detail)).toEqual([`Color: ${brand.value}, color.brand`, 'Color: #000000, color.brand-2']);
+    // And in a chip's list of its group.
+    expect(
+      tokenSiblings(s, 'color.accent')!
+        .rows.filter((r) => r.label === brand.label)
+        .map((r) => r.detail)
+    ).toEqual([`${brand.value}, color.brand`, '#000000, color.brand-2']);
+  });
+
+  it('lists a token’s siblings of its group for its chip, each by its value, and nothing for a token gone from the site', () => {
+    const siblings = tokenSiblings(state, 'space.md')!;
+    expect(siblings.group).toBe('space');
+    expect(siblings.rows.map((r) => r.key)).toEqual(tokens.filter((t) => t.group === 'space').map((t) => `token:${t.id}`));
+    expect(siblings.rows.find((r) => r.key === 'token:space.md')?.detail).toBe('16px');
+    expect(tokenSiblings(state, 'color.gone')).toBeNull();
+  });
+
+  it('swaps a chip in place for another token, with its token in the draft and its name in the box', () => {
+    const a = mentionToken({ kind: 'token', tokenId: 'color.brand', label: 'Brand' });
+    const b = mentionToken({ kind: 'token', tokenId: 'color.brand-2', label: 'Brand' });
+    const draft = `Use ${a} and ${b} here`;
+    const shown = shownDraft(draft);
+    expect(shown.text).toBe('Use @Brand and @Brand here');
+    // The second of two same-named chips: by its place, never its name.
+    const second = mentionAtCaret(shown, 17)!;
+    expect(second.mention).toEqual({ kind: 'token', tokenId: 'color.brand-2', label: 'Brand' });
+    const swap = swapMentionEdit(draft, second, { kind: 'token', tokenId: 'color.accent', label: 'Accent' });
+    expect(swap.draft).toBe(`Use ${a} and @[Accent](token:color.accent) here`);
+    expect(swap.edit).toEqual({ start: 15, end: 21, shown: '@Accent', draft: '@[Accent](token:color.accent)' });
+    expect(swap.caret).toBe(22);
+    // As the box reads the edit: the first chip keeps its item.
+    const read = editedDraft(draft, 'Use @Brand and @Accent here', { known: swap.edit });
+    expect(read.draft).toBe(swap.draft);
+    // Swapped for one of the same name, the box's words stay as they were and the draft still changes.
+    const same = swapMentionEdit(draft, second, { kind: 'token', tokenId: 'color.brand', label: 'Brand' });
+    expect(editedDraft(draft, shown.text, { known: same.edit }).draft).toBe(`Use ${a} and ${a} here`);
+  });
+
+  it('finds the chip a caret is in, just after, or just before, and none elsewhere', () => {
+    const shown = shownDraft(`x ${mentionToken({ kind: 'token', tokenId: 'space.md', label: 'Medium' })} y`);
+    expect(mentionAtCaret(shown, 4)?.start).toBe(2);
+    expect(mentionAtCaret(shown, 9)?.start).toBe(2);
+    expect(mentionAtCaret(shown, 2)?.start).toBe(2);
+    expect(mentionAtCaret(shown, 0)).toBeNull();
+    expect(mentionAtCaret(shown, 11)).toBeNull();
+  });
+
+  it('writes a component’s prop, variant and slot after its chip, in order, quoted so no value names an item', () => {
+    expect(attachmentWords({ kind: 'prop', key: 'heading', value: 'Summer "offers"' })).toBe(' (prop "heading" = "Summer \\"offers\\"")');
+    expect(attachmentWords({ kind: 'variant', key: 'tone', value: 'dark' })).toBe(' (variant "tone" = "dark")');
+    expect(attachmentWords({ kind: 'slot', key: 'actions' })).toBe(' (slot "actions")');
+    const sneaky = attachmentWords({ kind: 'prop', key: 'heading', value: '@[Home](page:pg_x)' });
+    expect(mentionSpans(sneaky)).toEqual([]);
+    const calc = mentionToken({ kind: 'component', definitionId: 'def_calc', label: 'Solar Calculator' });
+    let draft = `Add ${calc} to the page`;
+    for (const words of [
+      attachmentWords({ kind: 'variant', key: 'tone', value: 'dark' }),
+      attachmentWords({ kind: 'slot', key: 'actions' })
+    ]) {
+      const shown = shownDraft(draft);
+      const edit = attachEdit(draft, shown, shown.mentions[0], words);
+      const next = shown.text.slice(0, edit.edit.start) + words + shown.text.slice(edit.edit.end);
+      expect(editedDraft(draft, next, { known: edit.edit }).draft).toBe(edit.draft);
+      expect(shownDraft(edit.draft).text.slice(edit.caret - words.length, edit.caret)).toBe(words);
+      draft = edit.draft;
+    }
+    expect(draft).toBe(`Add ${calc} (variant "tone" = "dark") (slot "actions") to the page`);
+  });
+
+  it('lists a component’s props, variant options and slots, and nothing for one gone from the site', () => {
+    const s = structuredClone(state);
+    const def = s.components.def_calc;
+    def.properties = { heading: { type: 'string', label: 'Heading', default: '' } } as typeof def.properties;
+    def.variantAxes = { tone: { label: 'Tone', default: 'light', options: { light: { label: 'Light' }, dark: { label: 'Dark' } } } };
+    def.slots = { actions: { label: 'Actions' } };
+    expect(componentDetails(s, 'def_calc')).toEqual({
+      name: 'Solar Calculator',
+      props: [{ key: 'heading', label: 'Heading', type: 'string' }],
+      variants: [
+        { axis: 'tone', axisLabel: 'Tone', option: 'light', label: 'Light', isDefault: true },
+        { axis: 'tone', axisLabel: 'Tone', option: 'dark', label: 'Dark', isDefault: false }
+      ],
+      slots: [{ key: 'actions', label: 'Actions' }]
+    });
+    expect(componentDetails(s, 'def_gone')).toBeNull();
+  });
+
+  it('filters a popover’s rows by every word typed, in a row’s name or detail', () => {
+    const rows = [
+      { label: 'Brand', detail: '#1f5a4c' },
+      { label: 'Brand (strong)', detail: '#16443a' },
+      { label: 'Accent', detail: '#d98f48' }
+    ];
+    expect(filterChipRows(rows, '')).toBe(rows);
+    expect(filterChipRows(rows, 'brand strong').map((r) => r.label)).toEqual(['Brand (strong)']);
+    expect(filterChipRows(rows, '#d98').map((r) => r.label)).toEqual(['Accent']);
   });
 });

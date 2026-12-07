@@ -1699,11 +1699,11 @@ export type ChatSeoView =
 /** A copied component attached to an AI chat message (#3476): one of the project's components, by its ID. */
 export type ChatCopiedComponent = { definitionId: string; label: string };
 
-export type ChatMentionKind = 'page' | 'section' | 'component' | 'collection' | 'entry' | 'asset';
+export type ChatMentionKind = 'page' | 'section' | 'component' | 'collection' | 'entry' | 'asset' | 'token';
 /**
  * One item an AI chat message names with `@`, by the IDs that make it that item and the name it had when it was named.
  * A section is one of a page's top-level sections; a component is one of the project's own; an asset is a library
- * image or document.
+ * image or document; a token is one of the site's design tokens (Site styles), the theme's or the project's own (#4544).
  */
 export type ChatMention =
   | { kind: 'page'; pageId: string; label: string }
@@ -1711,7 +1711,8 @@ export type ChatMention =
   | { kind: 'component'; definitionId: string; label: string }
   | { kind: 'collection'; collectionId: string; label: string }
   | { kind: 'entry'; collectionId: string; entryId: string; label: string }
-  | { kind: 'asset'; assetId: string; label: string };
+  | { kind: 'asset'; assetId: string; label: string }
+  | { kind: 'token'; tokenId: string; label: string };
 
 export interface ChatContext {
   pageId: string;

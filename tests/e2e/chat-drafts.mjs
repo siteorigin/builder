@@ -291,6 +291,40 @@ await win.locator('.toast', { hasText: 'Events is no longer in the site' }).wait
 assert.equal((await app.evaluate(() => globalThis.__sent)).length, 1, 'nothing is sent for a page that has gone');
 await message().fill('');
 
+step('a token chip swaps through its popover, and one Undo puts the previous token back (#4544)');
+const chips = () => win.locator('.composer-marks mark');
+await message().click();
+await message().pressSequentially('Make the buttons @Accen');
+await win
+  .getByRole('listbox', { name: /design token/ })
+  .getByRole('option', { name: /^Accent/ })
+  .click();
+await composerIs('Make the buttons @Accent ');
+await eventually(async () => assert.deepEqual(await chips().allInnerTexts(), ['@Accent']));
+// A click on the chip opens its group's tokens, the current one checked; Foundation's fifteen colours come with a search.
+const box = await chips().first().boundingBox();
+await win.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+const tokensPopover = win.getByRole('dialog', { name: 'Color tokens' });
+await tokensPopover.waitFor();
+assert.match(await tokensPopover.getByRole('option', { selected: true }).innerText(), /^Accent/);
+await tokensPopover.getByRole('combobox').pressSequentially('muted');
+await tokensPopover.getByRole('option', { name: /^Muted text/ }).click();
+await composerIs('Make the buttons @Muted text ');
+assert.equal(await tokensPopover.count(), 0, 'the popover closes on a pick');
+await eventually(async () => assert.deepEqual(await chips().allInnerTexts(), ['@Muted text']));
+assert.equal(await message().evaluate((el) => el === document.activeElement), true, 'focus is back in the message');
+// One Undo, from the keys, is the whole swap: the previous token comes back as a chip.
+await win.keyboard.press('ControlOrMeta+z');
+await composerIs('Make the buttons @Accent ');
+await eventually(async () => assert.deepEqual(await chips().allInnerTexts(), ['@Accent']));
+// The swap is still a mention: Send carries the restored token's ID.
+await sendButton().click();
+await eventually(async () => {
+  const s = await app.evaluate(() => globalThis.__sent);
+  assert.equal(s.length, 2, 'the message is sent');
+  assert.deepEqual(s[1].ctx.mentions, [{ kind: 'token', tokenId: 'color.accent', label: 'Accent' }]);
+});
+
 await app.close();
 allErrors.push(...errors);
 assert.deepEqual(allErrors, [], 'no uncaught errors in the editor');

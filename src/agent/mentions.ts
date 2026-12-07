@@ -2,15 +2,33 @@ import type { ChatMention } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import { entryRoute } from '@shared/collections';
 import { displayName } from '@engine/tree';
+import { effectiveTokens } from '@engine/effective-tokens';
+import { followToken, tokenVar, tokenVarNames } from '@shared/styles';
+import { hasDarkPalette } from '@shared/color-scheme';
 import { libraryAttachment } from './tools';
 import { liveEntry } from './scope';
 
 /** The guidance a run hears when its request names items with `@` (#1999). */
 export const MENTION_GUIDANCE =
-  '\n\nThe user named items in their message with @, written as @[Name](kind:ids). Each is that exact item: <editor_context> mentioned lists them with their IDs and current names (removed: true for one no longer in the site). Use those IDs instead of searching for an item by name, and never guess between items that share a name. Naming an item never widens what this request may change.';
+  '\n\nThe user named items in their message with @, written as @[Name](kind:ids). Each is that exact item: <editor_context> mentioned lists them with their IDs and current names (removed: true for one no longer in the site). Use those IDs instead of searching for an item by name, and never guess between items that share a name. A design token (kind token) is used in styles as { token: tokenId } and changed with its tokenId. Words such as (prop "heading" = "Summer offers"), (variant "tone" = "dark") or (slot "actions") right after a component mention name that component’s prop, variant axis option or slot by its key, with the value the user wants. Naming an item never widens what this request may change.';
 
 const own = <T>(record: Record<string, T> | undefined, id: string): T | undefined =>
   record && Object.hasOwn(record, id) ? record[id] : undefined;
+
+/**
+ * A colour's dark palette as read_project tells it: its value there (a colour, or a link followed within the dark
+ * palette), what a link comes to, and whether the site sets its own dark colour for it.
+ */
+function darkOf(state: ProjectState, tokenId: string): Record<string, unknown> {
+  const dark = effectiveTokens(state, 'dark');
+  const value = dark.find((x) => x.id === tokenId)?.value;
+  const linked = !!value && typeof value === 'object' && 'token' in value;
+  return {
+    darkValue: value ?? null,
+    ...(linked ? { darkResolvedValue: followToken(dark, tokenId) ?? null } : {}),
+    darkOverridden: Object.hasOwn(state.tokens.darkOverrides ?? {}, tokenId)
+  };
+}
 
 /**
  * The items a request names, as the AI is told them in <editor_context>: each by its IDs, with its name, address or
@@ -79,6 +97,26 @@ export function mentionedNow(state: ProjectState, mentions: ChatMention[]): Arra
         if (!a) return { kind: m.kind, assetId: m.assetId, name: m.label, removed: true };
         const name = (typeof a.name === 'string' && a.name.trim()) || (a.kind === 'document' ? 'Untitled document' : 'Untitled image');
         return { kind: m.kind, assetId: m.assetId, name, type: a.kind };
+      }
+      case 'token': {
+        const tokens = effectiveTokens(state);
+        const t = tokens.find((x) => x.id === m.tokenId);
+        if (!t) return { kind: m.kind, tokenId: m.tokenId, name: m.label, removed: true };
+        // A token linked to another is told by the link and the value it comes to, so the run never reads the link as the value.
+        const linked = t.value && typeof t.value === 'object' && 'token' in t.value;
+        const resolved = linked ? followToken(tokens, t.id) : undefined;
+        return {
+          kind: m.kind,
+          tokenId: t.id,
+          name: t.label,
+          group: t.group,
+          value: t.value,
+          ...(linked ? { resolvedValue: resolved ?? null } : {}),
+          // A text style is written out as one variable per metric; any other token as one.
+          ...(t.group === 'text' ? { cssVariables: [...tokenVarNames([t])] } : { cssVariable: tokenVar(t.id) }),
+          ...(Object.hasOwn(state.tokens.overrides, t.id) ? { overridden: true } : {}),
+          ...(t.group === 'color' && hasDarkPalette(state.tokens) ? darkOf(state, t.id) : {})
+        };
       }
     }
   });
