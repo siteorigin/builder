@@ -5,6 +5,7 @@ import { basename, dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ImportReviewRow, WebCopyPlan } from '@shared/api';
 import type { AssetEditSource, AssetRecord } from '@shared/types';
+import { altUnchecked } from '@shared/asset-alt';
 import { editProblem, editSourceOf, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { newId } from '@shared/ids';
 import { nameFromStem } from '@shared/asset-name';
@@ -1855,7 +1856,8 @@ export async function storeLibraryWebCopy(
     ...(stored.width !== undefined ? { width: stored.width, height: stored.height } : {}),
     ...(stored.variants ? { variants: stored.variants } : {}),
     ...(record.description ? { description: record.description } : {}),
-    ...(record.altSuggestion ? { altSuggestion: record.altSuggestion } : {})
+    ...(record.altSuggestion ? { altSuggestion: record.altSuggestion } : {}),
+    ...(altUnchecked(record) ? { altSuggestionUnchecked: true as const } : {})
   };
   return { record: copy, existing: false };
 }

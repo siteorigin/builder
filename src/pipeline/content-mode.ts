@@ -51,8 +51,8 @@ const NODE_CONTENT_FIELDS: ReadonlySet<string> = new Set(['text', 'label', 'imag
 /** The kinds of value a placement's property may hold to be content: text, rich text, a picture or a link. */
 const CONTENT_PROP_TYPES: ReadonlySet<PropSchema['type']> = new Set(['string', 'richtext', 'image', 'link']);
 
-/** The library's details a client may change: a picture's name and descriptions. */
-const ASSET_FIELDS: ReadonlySet<string> = new Set(['type', 'assetId', 'name', 'description', 'altSuggestion']);
+/** The library's details a client may change: a picture's name and descriptions, and checking AI's alt text (#4263). */
+const ASSET_FIELDS: ReadonlySet<string> = new Set(['type', 'assetId', 'name', 'description', 'altSuggestion', 'altSuggestionUnchecked']);
 
 const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined =>
   record && Object.hasOwn(record, key) ? record[key] : undefined;

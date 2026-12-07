@@ -2844,6 +2844,7 @@ export const OPERATION_SCHEMAS = {
       copiesPending: z.literal(true).optional(),
       description: z.string().optional(),
       altSuggestion: z.string().optional(),
+      altSuggestionUnchecked: z.literal(true).optional(),
       font: FONT_FACE.optional(),
       fontSource: FONT_SOURCE.optional(),
       originalName: z.string().max(255).optional(),
@@ -2856,6 +2857,9 @@ export const OPERATION_SCHEMAS = {
     name: z.string().max(120).optional(),
     description: limited(TEXT_LIMITS.assetDescription).optional(),
     altSuggestion: limited(TEXT_LIMITS.altSuggestion).optional(),
+    // Editor only (#4263): true with altSuggestion, AI wrote those words and no one has checked them yet; false, the
+    // author checked the suggestion as it is. Different words without it are the author's, and clear it.
+    altSuggestionUnchecked: z.boolean().optional(),
     font: FONT_FACE.optional(),
     // Editor only: the font library's record of where a font file it already holds came from (#1916).
     fontSource: FONT_SOURCE.optional()

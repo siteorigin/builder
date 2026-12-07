@@ -74,6 +74,7 @@ import {
 } from '../store';
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import { findEntry } from '@shared/collections';
+import { ASSET_ALT_UNCHECKED } from '@shared/asset-alt';
 import type { GuestRole } from '@shared/live/limits';
 import { breadcrumb, inDefinition, type Crumb } from '@shared/model';
 import { themeToName } from '../lib/theme-source';
@@ -2026,9 +2027,12 @@ export function HealthModal() {
     ) : null;
   const diagnosticRow = (d: Diagnostic, i: number, rest?: string) => {
     // An image whose files are missing keeps its uses: say how many, and open it where it can be fixed. A file too
-    // large for fast pages is opened there too, to be replaced.
+    // large for fast pages is opened there too, to be replaced, and an image with AI's alt text to be checked (#4263).
     const missing = d.code === 'ASSET_FILE_MISSING';
-    const asset = (missing || d.code === 'ASSET_PIXEL_LIMIT' || d.code === 'ASSET_LARGE') && d.owner?.kind === 'asset' ? d.owner.id : null;
+    const asset =
+      (missing || d.code === 'ASSET_PIXEL_LIMIT' || d.code === 'ASSET_LARGE' || d.code === ASSET_ALT_UNCHECKED) && d.owner?.kind === 'asset'
+        ? d.owner.id
+        : null;
     const uses = asset ? (snap.assetUsage[asset] ?? 0) : 0;
     // A page's heading outline is reviewed (and fixed) in its outline, beside the page.
     const outlinePage = headingOutlineOf(d, role, st);

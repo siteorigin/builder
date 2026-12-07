@@ -1,4 +1,5 @@
 import type { ExportNote } from '@shared/api';
+import { ASSET_ALT_UNCHECKED, altUnchecked } from '@shared/asset-alt';
 import { isLinkedFileKind } from '@shared/document-files';
 import { isCalendarDate } from '@shared/dates';
 import { isLocalHostname, localAddressIn } from '@shared/local-address';
@@ -1518,6 +1519,22 @@ export const pixelLimitMessage = (a: { name: string; width?: number; height?: nu
 export const largeFileMessage = (a: { name: string; kind: string; bytes: number }) =>
   `${a.name} is ${bytesText(a.bytes)}. Consider ${a.kind === 'font' ? 'a smaller font file, such as a WOFF2 subset with only the characters the site uses,' : 'a smaller image'} for faster pages.`;
 
+/** What Project health notes of a library image whose suggested alt text AI wrote and no one has checked (#4263). */
+export const uncheckedAltMessage = (a: { name: string }) =>
+  `${a.name} has suggested alt text written by AI that no one has checked yet. Read it in Assets, then confirm or change it.`;
+
+/**
+ * Library images whose suggested alt text AI wrote and no one has checked (#4263): a note each, used or not, since every
+ * new placement starts with those words and a featured image or sharing card publishes them as they are.
+ */
+function uncheckedAltDiagnostics(state: ProjectState): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  for (const a of Object.values(state.assets.assets))
+    if (altUnchecked(a))
+      out.push({ severity: 'info', code: ASSET_ALT_UNCHECKED, message: uncheckedAltMessage(a), owner: { kind: 'asset', id: a.id } });
+  return out;
+}
+
 /** Library files too large for fast pages: what coreValidation reports last. */
 function assetSizeDiagnostics(state: ProjectState): Diagnostic[] {
   const out: Diagnostic[] = [];
@@ -1610,7 +1627,8 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
     ...unfilledImageDiagnostics(state, keep),
     ...formNameDiagnostics(state, keep),
     ...runtimeFontDiagnostics(state),
-    ...missingFontDiagnostics(state)
+    ...missingFontDiagnostics(state),
+    ...uncheckedAltDiagnostics(state)
   ];
   append(
     rest,

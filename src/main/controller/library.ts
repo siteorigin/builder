@@ -406,8 +406,9 @@ export class LibraryCoordinator {
         this.peers.assets.writeFence(s)
       );
       if (made.restored) await this.peers.external.checkAssetFiles(s);
-      const { originalName: _o, ...record } = made.record;
-      void _o;
+      // A theme's own words describe it: never AI's unchecked ones of a picture already in the library (#4263).
+      const { originalName: _o, altSuggestionUnchecked: _u, ...record } = made.record;
+      void [_o, _u];
       ops.push({
         type: 'asset.add',
         asset: {
