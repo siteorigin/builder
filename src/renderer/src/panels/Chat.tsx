@@ -458,7 +458,7 @@ export function Chat() {
   const answerText = askingKey && answerBox.key === askingKey ? answerBox.text : '';
   const composerText = asking ? answerText : draft;
   // The box shows each mention in the draft by its name (#4187), and reads each edit back onto the draft.
-  const mentionBox = useMentionBox(draft, conversation?.id);
+  const mentionBox = useMentionBox(draft, conversation?.id, snap?.workspaceKey);
   const boxText = asking ? answerText : mentionBox.shown.text;
   // An `@` put away with Escape belongs to the message it was typed in: a message sent or cleared, or another
   // conversation, starts with the menu ready again.
@@ -730,6 +730,18 @@ export function Chat() {
   // A restored draft (after a restart, a retry, or returning to its conversation, or once a question is answered)
   // gets its full height back.
   useLayoutEffect(() => sizeToFit(taRef.current), [configured, draftFirst, aiOpen, conversation?.id, askingKey]);
+  // Another conversation's draft starts the box's own Undo afresh (#4187). React leaves the box alone when the new draft
+  // reads the same as the last, and two drafts can read alike while naming different items: the box's Undo would
+  // otherwise carry the last conversation's edits into this one.
+  const undoFor = useRef(conversation?.id);
+  useLayoutEffect(() => {
+    const ta = taRef.current;
+    if (!ta || undoFor.current === conversation?.id) return;
+    undoFor.current = conversation?.id;
+    const text = ta.value;
+    ta.value = '';
+    ta.value = text;
+  }, [conversation?.id]);
   // A draft is measured again when the box changes width (the dock resized), so it neither scrolls early nor keeps
   // the height of a narrower box.
   useEffect(() => {
@@ -3714,6 +3726,7 @@ export function Chat() {
               // An image pasted here (a screenshot, a copied picture) is imported into Assets and attached, as a dropped
               // one is (#1410). Text pastes as it always has.
               onInput={(e) => !asking && mentionBox.input(e)}
+              onCompositionStart={(e) => !asking && mentionBox.compositionStart(e)}
               onCopy={(e) => !asking && mentionBox.copy(e, false)}
               onCut={(e) => !asking && mentionBox.copy(e, true)}
               onPaste={(e) => {

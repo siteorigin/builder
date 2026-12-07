@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   type ClipboardEvent,
+  type CompositionEvent,
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
@@ -20,7 +21,7 @@ import {
   type ShownDraft
 } from '../../lib/chatMentions';
 import { isImeComposing } from '../../lib/ime';
-import { setChatDraft } from '../../store';
+import { api, setChatDraft } from '../../store';
 import { mentionSpans } from '@shared/chat-mentions';
 import { openMenus } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
@@ -136,8 +137,22 @@ export function MentionMenu({
 
 /** The clipboard type a copy from the composer carries its mentions in, beside the plain words, for a paste back into it. */
 const DRAFT_TYPE = 'application/x-siteorigin-chat-draft';
-/** The most drafts the box keeps for its Undo and Redo to bring back. */
-const STEPS = 100;
+
+/** The draft words a copy from the composer carried, when it was copied in this project; null otherwise. */
+function copiedDraft(data: string, project: string | null | undefined): string | null {
+  try {
+    const v = JSON.parse(data) as unknown;
+    if (!v || typeof v !== 'object') return null;
+    const r = v as { project?: unknown; draft?: unknown };
+    return typeof r.draft === 'string' && r.project === (project ?? null) ? r.draft : null;
+  } catch {
+    return null;
+  }
+}
+/** The most drafts the box keeps for its Undo and Redo to bring back, and the most text they hold between them: typing
+ *  the box undoes as one step is a draft a letter, so it keeps far more than the box's own steps. */
+const STEPS = 1000;
+const STEP_TEXT = 2_000_000;
 
 /**
  * The composer's box with each mention of the draft shown by its name (#4187): what the box shows, and the handlers
@@ -146,7 +161,7 @@ const STEPS = 100;
  * keeps the mentions it holds for a paste back into the box; and the box's Undo and Redo bring back the draft that
  * showed as the text they bring back, mentions and all.
  */
-export function useMentionBox(draft: string, conversationId: string | null | undefined) {
+export function useMentionBox(draft: string, conversationId: string | null | undefined, project: string | null | undefined) {
   const shown = useMemo(() => shownDraft(draft), [draft]);
   /** An edit the box is about to make whose words are known: a mention chosen, or one pasted. */
   const known = useRef<KnownEdit | null>(null);
@@ -162,6 +177,11 @@ export function useMentionBox(draft: string, conversationId: string | null | und
     drafts: [],
     at: -1
   });
+  /**
+   * Words being composed with an input method: the draft and the box's text when it began, and the stretch it replaces.
+   * Each step of it is read as that stretch rewritten, never by where its letters happen to match a name beside it.
+   */
+  const composing = useRef<{ draft: string; shown: string; start: number; end: number } | null>(null);
 
   /** The box's history from `prev`, the draft it holds now. */
   const history = (prev: string) => {
@@ -170,14 +190,19 @@ export function useMentionBox(draft: string, conversationId: string | null | und
       h.conversationId = conversationId;
       h.drafts = [prev];
       h.at = 0;
+      composing.current = null;
     }
     return h;
   };
-  /** A new draft after the one held now, which ends any Redo past it. */
+  /** A step of the box's after the one held now (one that left the draft as it was too, as the box keeps it), which
+   *  ends any Redo past it. */
   const took = (prev: string, next: string) => {
     const h = history(prev);
-    if (next === prev) return;
-    h.drafts = [...h.drafts.slice(Math.max(0, h.at + 2 - STEPS), h.at + 1), next];
+    const drafts = [...h.drafts.slice(0, h.at + 1), next];
+    let text = drafts.reduce((n, d) => n + d.length, 0);
+    let from = 0;
+    while (from < drafts.length - 1 && (drafts.length - from > STEPS || text > STEP_TEXT)) text -= drafts[from++].length;
+    h.drafts = drafts.slice(from);
     h.at = h.drafts.length - 1;
   };
 
@@ -202,7 +227,16 @@ export function useMentionBox(draft: string, conversationId: string | null | und
       h.at = i;
       return { draft: h.drafts[i], shown: s, caret };
     }
-    const next = editedDraft(prev, value, { caret, known: k });
+    const c = composing.current;
+    const tail = c ? c.shown.length - c.end : 0;
+    const composed =
+      !k && c && value.length >= c.start + tail && value.startsWith(c.shown.slice(0, c.start)) && value.endsWith(c.shown.slice(c.end))
+        ? value.slice(c.start, value.length - tail)
+        : null;
+    const next =
+      c && composed !== null
+        ? editedDraft(c.draft, value, { known: { start: c.start, end: c.end, shown: composed, draft: composed } })
+        : editedDraft(prev, value, { caret, known: k });
     took(prev, next.draft);
     const s = shownDraft(next.draft);
     return { draft: next.draft, shown: s, caret: s.text === value ? caret : shownOffset(s, next.caret) };
@@ -231,23 +265,36 @@ export function useMentionBox(draft: string, conversationId: string | null | und
     shown,
     read,
     write,
-    /** Backspace or Delete into a mention selects it first, so the key takes it out whole. */
+    /**
+     * Backspace or Delete into a mention selects it first, so the key takes it out whole: plain, or a word at a time
+     * (Option on a Mac, Ctrl elsewhere). Never Shift+Delete, which cuts on Windows and Linux, or Alt+Backspace there,
+     * which undoes.
+     */
     keyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
       known.current = null;
+      if (isImeComposing(e)) return;
+      composing.current = null;
       const box = e.currentTarget;
-      if ((e.key !== 'Backspace' && e.key !== 'Delete') || e.metaKey || isImeComposing(e)) return;
+      const back = e.key === 'Backspace';
+      if ((!back && e.key !== 'Delete') || e.metaKey || (!back && e.shiftKey) || (e.altKey && api.platform !== 'darwin')) return;
       if (box.selectionStart !== box.selectionEnd || box.value !== shown.text) return;
-      const whole = wholeMentionAt(shown, box.selectionStart, e.key === 'Backspace');
+      const whole = wholeMentionAt(shown, box.selectionStart, back);
       if (whole) box.setSelectionRange(whole.start, whole.end);
     },
-    /** A copy or cut of words holding a mention carries its token beside them, for a paste back into the box. */
+    /** Input method words begin over what is selected (or at the caret). */
+    compositionStart(e: CompositionEvent<HTMLTextAreaElement>) {
+      const box = e.currentTarget;
+      composing.current = box.value === shown.text ? { draft, shown: shown.text, start: box.selectionStart, end: box.selectionEnd } : null;
+    },
+    /** A copy or cut of words holding a mention carries its token beside them, for a paste back into the box: with the
+     *  project it names items in, so a paste into another project's composer never points at an item of its own. */
     copy(e: ClipboardEvent<HTMLTextAreaElement>, cut: boolean) {
       const box = e.currentTarget;
       const { selectionStart: start, selectionEnd: end } = box;
       if (box.value !== shown.text || !shown.mentions.some((m) => m.start >= start && m.end <= end)) return;
       e.preventDefault();
       e.clipboardData.setData('text/plain', shown.text.slice(start, end));
-      e.clipboardData.setData(DRAFT_TYPE, draftBetween(draft, shown, start, end));
+      e.clipboardData.setData(DRAFT_TYPE, JSON.stringify({ project: project ?? null, draft: draftBetween(draft, shown, start, end) }));
       if (!cut || box.readOnly) return;
       const edit = { start, end, shown: '', draft: '' };
       if (!write(box, edit))
@@ -262,12 +309,12 @@ export function useMentionBox(draft: string, conversationId: string | null | und
       // As the box takes them: its line breaks are always a single newline.
       const plain = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
       if (!plain || box.readOnly || box.value !== shown.text) return;
-      const words = e.clipboardData.getData(DRAFT_TYPE);
+      const words = copiedDraft(e.clipboardData.getData(DRAFT_TYPE), project);
       known.current = {
         start: box.selectionStart,
         end: box.selectionEnd,
         shown: plain,
-        draft: words && shownDraft(words).text === plain ? words : plain
+        draft: words !== null && shownDraft(words).text === plain ? words : plain
       };
     },
     /**
@@ -296,7 +343,8 @@ export function MentionMarks({ shown, box }: { shown: ShownDraft; box: RefObject
     const ta = box.current;
     const el = layer.current;
     if (!ta || !el) return;
-    el.style.width = `${ta.clientWidth}px`;
+    // Fractional, as the box lays its words out; less any scroll bar beside them.
+    el.style.width = `${ta.getBoundingClientRect().width - (ta.offsetWidth - ta.clientWidth)}px`;
     el.style.transform = `translateY(${-ta.scrollTop}px)`;
   };
   // After each change of the words, and as the box scrolls or changes size.

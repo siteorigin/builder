@@ -1574,9 +1574,15 @@
     border-radius: var(--r-xs);
     box-shadow: 0 0 0 1px var(--accent-soft);
   }
+  /* Forced colours would draw the layer's copy of the words over the box's: it keeps its own transparent text, and
+     each mention is outlined in the system's text colour. */
   @media (forced-colors: active) {
+    .composer-marks {
+      forced-color-adjust: none;
+    }
     .composer-marks mark {
       background: none;
+      box-shadow: none;
       outline: 1px solid CanvasText;
     }
   }
@@ -1619,7 +1625,8 @@
     display: flex;
     align-items: flex-end;
   }
-  .composer.answering .composer-field {
+  .composer.answering .composer-field,
+  .composer.answering > textarea {
     flex: 1;
     min-width: 0;
   }

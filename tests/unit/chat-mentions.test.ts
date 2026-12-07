@@ -322,10 +322,13 @@ describe('the box shows each mention by its name (#4187)', () => {
     ]);
     // Either side of a mention, offsets move by what its IDs take; inside its name, they are at the token's end.
     expect(draftOffset(shown, 5)).toBe(5);
+    expect(draftOffset(shown, 20)).toBe(20 + H.length - 11);
     expect(draftOffset(shown, 16)).toBe(5 + H.length);
     expect(draftOffset(shown, 10)).toBe(5 + H.length);
     expect(draftOffset(shown, shown.text.length)).toBe(draft.length);
+    expect(shownOffset(shown, 5)).toBe(5);
     expect(shownOffset(shown, 5 + H.length)).toBe(16);
+    expect(shownOffset(shown, 20 + H.length - 11)).toBe(20);
     expect(shownOffset(shown, 8)).toBe(16);
     expect(shownOffset(shown, draft.length)).toBe(shown.text.length);
     expect(shownDraft('No mentions here')).toEqual({ text: 'No mentions here', mentions: [] });
@@ -333,8 +336,11 @@ describe('the box shows each mention by its name (#4187)', () => {
 
   it('keeps every mention through typing before, between and after them', () => {
     // Typed at the start, between the two, at the end, and right against a mention's last letter.
-    expect(editedDraft(draft, 'Now move @Split hero above @Pricing now', { caret: 4 }).draft).toBe(`Now move ${H} above ${P} now`);
-    expect(editedDraft(draft, 'Move @Split hero just above @Pricing now', { caret: 22 }).draft).toBe(`Move ${H} just above ${P} now`);
+    expect(editedDraft(draft, 'Now Move @Split hero above @Pricing now', { caret: 4 })).toEqual({ draft: `Now ${draft}`, caret: 4 });
+    expect(editedDraft(draft, 'Move @Split hero just above @Pricing now', { caret: 22 })).toEqual({
+      draft: `Move ${H} just above ${P} now`,
+      caret: 5 + H.length + ' just '.length
+    });
     expect(editedDraft(draft, 'Move @Split hero above @Pricing now!', { caret: 36 })).toEqual({
       draft: `${draft}!`,
       caret: draft.length + 1
@@ -355,6 +361,8 @@ describe('the box shows each mention by its name (#4187)', () => {
     // A whole mention deleted leaves no trace of its item.
     expect(editedDraft(draft, 'Move  above @Pricing now', { caret: 5 }).draft).toBe(`Move  above ${P} now`);
     // What the box shows always reads back as the box.
+    expect(editedDraft(draft, 'Mo@Pricing now', { caret: 2 }).draft).toBe(`Mo${P} now`);
+    expect(editedDraft(draft, 'Move @Spl hero above @Pricing now', { caret: 9 }).draft).toBe(`Move @Spl hero above ${P} now`);
     for (const [next, caret] of [
       ['Move @Spl hero above @Pricing now', 9],
       ['Mo@Pricing now', 2],
@@ -393,6 +401,7 @@ describe('the box shows each mention by its name (#4187)', () => {
     expect(wholeMentionAt(shown, 9, true)).toEqual({ start: 5, end: 16 });
     expect(wholeMentionAt(shown, 5, true)).toBeNull();
     expect(wholeMentionAt(shown, 5, false)).toEqual({ start: 5, end: 16 });
+    expect(wholeMentionAt(shown, 9, false)).toEqual({ start: 5, end: 16 });
     expect(wholeMentionAt(shown, 16, false)).toBeNull();
     expect(wholeMentionAt(shown, 23, false)).toEqual({ start: 23, end: 31 });
     expect(wholeMentionAt(shown, 2, true)).toBeNull();
