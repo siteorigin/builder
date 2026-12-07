@@ -189,14 +189,18 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
 
   it('opens a right-clicked row’s menu where its keyboard menu opens, with Delete in view (#4157)', async () => {
     // A sidebar's width, as in the app, so there is room beside it for the menu, and its rows one line each however
-    // long their names are.
+    // long their names are. The menu is drawn with the app's own styles: its rows' height, and its height kept to the
+    // window's, decide whether it fits beside the sidebar. Without its opening animation, which would move it while it
+    // is measured.
     await page.addStyleTag({
       content:
+        readFileSync(resolve('src/renderer/src/styles/tokens.css'), 'utf8') +
+        readFileSync(resolve('src/renderer/src/styles/primitives.css'), 'utf8') +
         readFileSync(resolve('src/renderer/src/panels/LayersPanel.css'), 'utf8') +
         '.side-panel-view { width: 300px; } .layers-tree [role="treeitem"] { display: flex; height: 30px; } .grow { flex: 1 1 0; min-width: 0; } .ellipsis { overflow: hidden; white-space: nowrap; }' +
         // The menu's anchor placed as the app places it (styles/primitives.css), so the menu opens beside the row, as in
         // the app, rather than wherever an unplaced anchor puts it (over the row right-clicked, whose release picks an item).
-        ' .menu-anchor { position: fixed; pointer-events: none; visibility: hidden; }'
+        ' .menu-anchor { position: fixed; pointer-events: none; visibility: hidden; } * { animation: none !important; }'
     });
     const row = sections().nth(1);
     const menu = page.locator('[role="menu"]');
@@ -220,6 +224,8 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     await menu.waitFor();
     const pointer = await rect();
     expect(pointer.deleteInView).toBe(true);
+    // Beside the sidebar, never over the rows it acts on.
+    expect(pointer.left).toBeGreaterThanOrEqual(300);
     expect(pointer.top).toBeCloseTo(keyboard.top, 0);
     expect(pointer.left).toBeCloseTo(keyboard.left, 0);
     await page.keyboard.press('Escape');

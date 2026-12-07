@@ -1,4 +1,4 @@
-import { ClipboardCopy, ClipboardPaste } from 'lucide-react';
+import { ClipboardCopy, ClipboardPaste, Scissors } from 'lucide-react';
 import type { MenuItem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { api, getState, useStore, type State } from '../store';
@@ -8,9 +8,11 @@ import { shortcutLabel } from '../lib/shortcut-keys';
 /** A shortcut as this computer writes it: ⌘C on a Mac, Ctrl+C elsewhere (see shortcutLabel). */
 export const platformKeys = (k: string) => shortcutLabel(k, api.platform);
 
-/** What a menu does for Copy and Paste: `copy` when the selection can be copied (content on a page), `paste` where a
- *  paste is offered. Either is left out of the menu when null. */
+/** What a menu does for Cut, Copy and Paste: `cut` when the selection can be both copied and deleted (#4170), `copy`
+ *  when it can be copied (content on a page), `paste` where a paste is offered. Each is left out of the menu when null
+ *  (or, for `cut`, not given). */
 export interface CopyPasteActions {
+  cut?: (() => void) | null;
   copy: (() => void) | null;
   paste: (() => void) | null;
 }
@@ -20,6 +22,7 @@ function itemsFor(actions: CopyPasteActions, here: State['copyNote'], readOnly: 
   // menu opened anywhere else has nothing to paste. A component says which, as its paste adds another of it (#3467).
   const label = here?.kind === 'component' ? `Paste ${here.label}` : 'Paste';
   return [
+    ...(actions.cut ? [{ label: 'Cut', icon: <Scissors />, shortcut: platformKeys('⌘X'), onSelect: actions.cut }] : []),
     ...(actions.copy ? [{ label: 'Copy', icon: <ClipboardCopy />, shortcut: platformKeys('⌘C'), onSelect: actions.copy }] : []),
     // Stays in the menu, unavailable, until something is copied (and while the page is only being previewed): the way to
     // paste is then there to be found.

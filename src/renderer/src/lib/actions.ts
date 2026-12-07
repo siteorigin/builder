@@ -482,7 +482,7 @@ function groupLabel(st: ProjectState, verb: string, g: Group, detail?: string): 
  * Why the layers can't be moved, duplicated or deleted, or null when they can. `moving`: moved, wrapped, ungrouped or
  * deleted, which a locked layer (#2404) never is; a copy of one is the author's (the project refuses one into a locked layer).
  */
-function lockedGroup(st: ProjectState, g: Group, moving = true): string | null {
+export function lockedGroup(st: ProjectState, g: Group, moving = true): string | null {
   if (g.owner.kind === 'shell')
     return 'The shared header and footer cannot be moved, duplicated or deleted here. Hide either one on a page in its page settings instead.';
   if (g.owner.kind === 'component' && g.ids.includes(treeFor(st, g.owner)?.rootIds[0] ?? ''))
@@ -600,6 +600,38 @@ export async function deleteLayers(plan = planLayers()) {
   if (!r || getState().snapshot?.workspaceKey !== r.workspaceKey) return;
   if (stillOn(plan)) setState({ selection: null });
   toast(`Deleted ${name}${held ? ' and their contents' : ''}`, 'info', undoAction(r));
+}
+
+/**
+ * The second half of Cut (#4170, lib/clipboard cutSelection): remove `plan`'s layers once their copy has been taken, in
+ * one change, with an Undo beside its notice. Planned against the project as it was copied: a change landing meanwhile
+ * leaves them where they are (copied all the same), and says so, rather than removing what the copy no longer matches.
+ */
+export async function removeCut(plan: LayersPlan): Promise<boolean> {
+  const st = plan.snap.state;
+  const g = plan.group;
+  const why = lockedGroup(st, g);
+  if (why) return (toast(why, 'error'), false);
+  const name = groupName(st, g);
+  // An Undo of it selects them again, as a Delete's does (#4199).
+  const noted = noteDeletion(plan.snap.workspaceKey, { owner: g.owner, ids: g.ids, ...resultSelection(plan, g.ids) });
+  let r: Awaited<ReturnType<typeof commitOps>> = null;
+  try {
+    r = await commitOps(removeOps(g), groupLabel(st, 'Cut', g), undefined, plan.snap.revision, { replanStale: true });
+  } finally {
+    noted(r?.ok ? r : undefined);
+  }
+  if (!r || getState().snapshot?.workspaceKey !== r.workspaceKey) return false;
+  if (!r.ok) {
+    toast(
+      `The page changed before ${name} could be cut, so nothing was removed. ${g.ids.length > 1 ? 'They are' : 'It is'} copied: cut again to remove ${g.ids.length > 1 ? 'them' : 'it'}.`,
+      'error'
+    );
+    return false;
+  }
+  if (stillOn(plan)) setState({ selection: null });
+  toast(`Cut ${name}. Paste ${g.ids.length > 1 ? 'them' : 'it'} on any page with ⌘V.`, 'info', undoAction(r));
+  return true;
 }
 
 /** Move the layers into another container or slot (or the top level), at `to.index`, keeping their order. */

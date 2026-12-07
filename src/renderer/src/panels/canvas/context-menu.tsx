@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  ArrowUpDown,
   BookmarkPlus,
   Download,
   Component,
@@ -22,9 +23,12 @@ import {
 import { activeWorkspace, canvasCovered } from '../../lib/workspace';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { sameRef } from '@shared/types';
-import { getState, setState } from '../../store';
+import { applyOps, getState, setState } from '../../store';
 import { repeatAsListTarget } from '../../lib/repeat-as-list';
-import { createComponentTarget, refExists, resolveRef, withoutSlot } from '@shared/model';
+import { createComponentTarget, refExists, resolveRef, treeFor, withoutSlot } from '@shared/model';
+import { placeWords } from '../../lib/edit-label';
+import { withinPlaces } from '../move-within';
+import { layerRef } from '../../lib/layer-set';
 import { partOffer } from '../../lib/part-delete';
 import {
   askAiAbout,
@@ -45,7 +49,7 @@ import { selectionVisibilityMenu } from '../../lib/visibility-menu';
 import { exportComponentFile, placedDefinition, saveToLibrary } from '../../lib/saved-components';
 import { wrapItems } from '../WrapItems';
 import { styleCopyItems } from '../StylePaste';
-import type { useMenu } from '../../components/ui';
+import type { MenuItem, useMenu } from '../../components/ui';
 import { editWithAiOffered, structureOffered } from '../../lib/remote-session';
 import { elementMenu } from '../../lib/element-menu';
 import { contentJumpsOffered, entryTitle, openEntryFrom, openSourceCollection, sectionOf } from '../../lib/collection-jumps';
@@ -53,7 +57,7 @@ import { entryAt, sectionSources } from '../../lib/entry-source';
 import { isReadOnlyCollection } from '@shared/content';
 import { loopCollection } from '@engine/collection-sources';
 import { copyPasteItems } from '../CopyPaste';
-import { copySelection, pasteFromMenu } from '../../lib/clipboard';
+import { copySelection, cutOffered, cutSelection, pasteFromMenu } from '../../lib/clipboard';
 import { askAiHint } from '../../lib/ask-ai-key';
 import { keys } from './shortcut-text';
 import type { MoveAxis } from './move-direction';
@@ -132,6 +136,37 @@ export function openCanvasContextMenu(
     const now = getState().snapshot?.state;
     if (now && refExists(now, target)) void fn();
   };
+  // Every place in its own list, in one step (#4170): for what the menu moves (a part's placement), as the project is now.
+  // Not the shared header or footer, whose list holds each language's own (Layers moves neither).
+  const alone = reorderable && t && t.owner.kind !== 'shell' ? planOne(t) : null;
+  const aloneTree = alone && !alone.several ? treeFor(alone.snap.state, alone.group.owner) : undefined;
+  const moved = alone ? chromeLabel(alone.snap.state, layerRef(alone.group.owner, alone.group.ids[0])) : '';
+  const placesWithin = alone && aloneTree ? withinPlaces(alone.snap.state, aloneTree, alone.group, moved) : null;
+  // Opens where this menu did: under its trigger, or at the pointer.
+  const followOn = (items: MenuItem[], label: string) =>
+    trigger
+      ? menu.openAt(trigger, items, label)
+      : menu.open(x, y, items, label, wrapRef.current?.querySelector<HTMLElement>('.ov-chip [aria-haspopup="menu"]') ?? canvasRef.current);
+  const moveWithin =
+    alone && placesWithin?.places.length
+      ? () =>
+          followOn(
+            [
+              { heading: placesWithin.heading },
+              ...placesWithin.places.map((p) => ({
+                label: p.label,
+                description: p.description,
+                icon: p.icon,
+                onSelect: on(() =>
+                  announcedMove(() =>
+                    applyOps(p.ops, `Move ${moved} ${placeWords(alone.snap.state, alone.group.owner)}`, undefined, alone.snap.revision)
+                  )
+                )
+              }))
+            ],
+            placesWithin.label
+          )
+      : null;
   // Text that can be edited on the page can be reached without a double-click: the keyboard's way in. Focus goes
   // into the page with the text, where Tab reaches its formatting toolbar.
   const editable = mode === 'edit' && canEditTextFromChrome(ref);
@@ -141,7 +176,15 @@ export function openCanvasContextMenu(
   const clipboard =
     ref.owner.kind === 'shell'
       ? []
-      : copyPasteItems({ copy: t && t.owner.kind === 'page' ? on(() => copySelection()) : null, paste: on(() => pasteFromMenu()) });
+      : copyPasteItems({
+          // Copied and deleted in one (#4170): the element itself, where both Copy and Delete are offered for it.
+          cut:
+            t && !fixed && t.owner.kind === 'page' && !definitionMode && sameRef(t, ref) && cutOffered(getState())
+              ? on(() => cutSelection())
+              : null,
+          copy: t && t.owner.kind === 'page' ? on(() => copySelection()) : null,
+          paste: on(() => pasteFromMenu())
+        });
   // Wrap the element in a Stack, Row or Grid, or ungroup it, where it is: the same as Layers and the inspector.
   const wraps = locked ? [] : wrapItems(planOne(t), { wrap: (k) => on(() => wrapLayers(k))(), ungroup: on(() => ungroupLayers()) });
   // Copy style and Paste style for what the menu names, a section, part or element: the same as Layers and the inspector.
@@ -219,7 +262,8 @@ export function openCanvasContextMenu(
                       shortcut: keys('⇧⌘↓'),
                       disabled: sib!.index >= sib!.count - 1,
                       onSelect: on(() => announcedMove(() => moveSelection(1)))
-                    }
+                    },
+                    ...(moveWithin ? [{ label: 'Move within…', icon: <ArrowUpDown />, onSelect: () => setTimeout(moveWithin, 0) }] : [])
                   ]
                 : []),
               ...(wraps.length ? [...(reorderable ? [{ separator: true }] : []), ...wraps, { separator: true }] : []),

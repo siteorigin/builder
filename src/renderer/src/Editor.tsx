@@ -161,7 +161,7 @@ import {
   wrapLayers
 } from './lib/actions';
 import { StudioControls } from './panels/StudioControls';
-import { copyComponent, copySelection, pasteCopy, restoreHeldCopy } from './lib/clipboard';
+import { copyComponent, copySelection, cutSelection, pasteCopy, restoreHeldCopy } from './lib/clipboard';
 import { clipKeyIsEditors, deleteKeyIsEditors } from './lib/clip-keys';
 import { focusedSurface } from './lib/history';
 import { visitorStepKey } from '@shared/preview-keys';
@@ -331,6 +331,8 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   // is selected: the editor's own fields never get here (see Editor's key handler).
   if (mod && !shift && s.mode === 'edit' && !covered && !s.modal && !openDialogs.length && !openMenus.count) {
     if (key.toLowerCase() === 'c' && !textSelected() && !s.definitionMode) return copySelection();
+    // Cut (#4170): copied as Copy is, then removed as Delete does. Held down, it cuts once.
+    if (key.toLowerCase() === 'x' && !textSelected() && !s.definitionMode) return repeat || cutSelection();
     if (key.toLowerCase() === 'v') return pasteCopy();
   }
   // With Shift held, macOS reports the backslash key as "|".
@@ -1114,15 +1116,10 @@ export function Editor() {
         !deleteKeyIsEditors(e.target as HTMLElement, document.body, getState().selection, e.repeat)
       )
         return;
-      // Copy and paste of sections and elements: Copy only from the page, Layers, the selection's own controls and that
-      // Insert tile, Paste from any control that takes no typing.
-      if (
-        mod &&
-        !askAi &&
-        ['c', 'v'].includes(e.key.toLowerCase()) &&
-        !clipKeyIsEditors(e.key.toLowerCase() === 'c' ? 'copy' : 'paste', e.target as HTMLElement, document.body, getState().selection)
-      )
-        return;
+      // Cut, copy and paste of sections and elements: Copy only from the page, Layers, the selection's own controls and
+      // that Insert tile, Cut only from where Delete is, Paste from any control that takes no typing.
+      const clipChord = ({ c: 'copy', x: 'cut', v: 'paste' } as const)[e.key.toLowerCase() as 'c' | 'x' | 'v'];
+      if (mod && !askAi && clipChord && !clipKeyIsEditors(clipChord, e.target as HTMLElement, document.body, getState().selection)) return;
       if (handleShortcut(e.key, mod, e.shiftKey, askAi, e.repeat)) e.preventDefault();
     };
     const onCmd = (e: Event) => {
