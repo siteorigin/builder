@@ -416,11 +416,11 @@ export const pushEntry = (entry: Omit<JournalEntry, 'id' | 'files'>, files: read
 /** What `undo` would do: put back the newest change, or finish putting back one cut short. */
 type UndoPlan =
   | { kind: 'nothing' }
-  | { kind: 'recover'; files: FileChange[]; pending: Pending }
+  | { kind: 'recover'; files: FileChange[]; pending: Pending; leftAsIs: string[] }
   | { kind: 'undo'; entry: JournalEntry; files: FileChange[] };
 
 /** The files that put `journal`'s before-bytes back, each from what it holds now, or a conflict for one that holds neither. */
-async function restoring(dir: string, journal: readonly JournalFile[], strict: boolean, keepConflicts = false): Promise<FileChange[]> {
+async function restoring(dir: string, journal: readonly JournalFile[], strict: boolean, leftAsIs?: string[]): Promise<FileChange[]> {
   const out: FileChange[] = [];
   const conflicts: string[] = [];
   for (const f of journal) {
@@ -433,7 +433,8 @@ async function restoring(dir: string, journal: readonly JournalFile[], strict: b
     }
     out.push({ path: f.path, before: now, after: beforeBytes(f) });
   }
-  if (conflicts.length && !keepConflicts)
+  if (leftAsIs) leftAsIs.push(...conflicts.sort());
+  else if (conflicts.length)
     throw new CliError(
       'CONFLICT',
       `${conflicts.sort().join(', ')} changed after the CLI wrote ${conflicts.length > 1 ? 'them' : 'it'}, so nothing was undone.`,
@@ -448,8 +449,10 @@ export async function planUndo(dir: string): Promise<UndoPlan> {
   // Any record the history does not have is finished first, even one with nothing left to put back: it is what the app
   // refuses to open over, and finishing it lets it go.
   // A file changed since by something else is left for `recover` to name: every other file is still put back.
-  if (pending && history.lastTransactionId !== pending.id)
-    return { kind: 'recover', pending, files: await restoring(dir, pending.files, false, true) };
+  if (pending && history.lastTransactionId !== pending.id) {
+    const leftAsIs: string[] = [];
+    return { kind: 'recover', pending, files: await restoring(dir, pending.files, false, leftAsIs), leftAsIs };
+  }
   const entry = history.entries.at(-1);
   if (!entry) return { kind: 'nothing' };
   const files = await restoring(dir, entry.files, true);
@@ -474,14 +477,8 @@ export async function recover(dir: string, pending: Pending, owned: () => Promis
   await shielded(async () => {
     if (!(await owned())) throw new CliError('LOCKED', 'Another app took the project over, so nothing was put back.');
     const conflicts = await rollBack(dir, pending.files);
-    if (conflicts.length)
-      throw new CliError(
-        'CONFLICT',
-        `${conflicts.join(', ')} changed after the interrupted change, so ${conflicts.length > 1 ? 'they were' : 'it was'} left as ${conflicts.length > 1 ? 'they are' : 'it is'}${pending.files.length > conflicts.length ? ' and the rest put back' : ''}. Check ${conflicts.length > 1 ? 'them' : 'it'}, then delete ${JOURNAL_DIR}/${PENDING_FILE}.`,
-        { paths: conflicts }
-      );
-    // What was put back is made durable before the record that could put it back again goes: a file already back from
-    // an earlier attempt may still be waiting on its folder's flush.
+    // What was put back is made durable before the record that could put it back again goes (or a conflict says to
+    // delete it): a file already back from an earlier attempt may still be waiting on its folder's flush.
     // So is every folder up to the project's: one an earlier attempt made again may not be recorded in its parent yet.
     const folders = new Set<string>();
     for (const f of pending.files)
@@ -493,6 +490,12 @@ export async function recover(dir: string, pending: Pending, owned: () => Promis
       await syncDir(folder).catch((e: NodeJS.ErrnoException) => {
         if (e.code !== 'ENOENT') throw e;
       });
+    if (conflicts.length)
+      throw new CliError(
+        'CONFLICT',
+        `${conflicts.join(', ')} changed after the interrupted change, so ${conflicts.length > 1 ? 'they were' : 'it was'} left as ${conflicts.length > 1 ? 'they are' : 'it is'}${pending.files.length > conflicts.length ? ' and the rest put back' : ''}. Check ${conflicts.length > 1 ? 'them' : 'it'}, then delete ${JOURNAL_DIR}/${PENDING_FILE}.`,
+        { paths: conflicts }
+      );
     await removePending(dir, pending.id, owned, true);
   });
 }

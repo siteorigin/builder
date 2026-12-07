@@ -89,6 +89,8 @@ export interface WriteResult {
   /** Each operation's result, as the pipeline gave it (the IDs it made, say). */
   results: unknown[];
   files: FileChangeSummary[];
+  /** Files putting back an interrupted change leaves as they are, changed since by something else: it ends in a conflict. */
+  leftAsIs?: string[];
 }
 
 export interface Envelope {

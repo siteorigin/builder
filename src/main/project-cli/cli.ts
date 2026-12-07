@@ -171,6 +171,10 @@ function words(env: Envelope): string {
         `${what} ${w.status === 'applied' ? 'written' : 'planned (dry run)'}: ${w.files.length} file${w.files.length === 1 ? '' : 's'}.`
       );
       out.push(...w.files.map(fileLine));
+      if (w.leftAsIs?.length)
+        out.push(
+          `Left as they are, changed since by something else: ${w.leftAsIs.join(', ')}. Writing ends in a conflict that names them.`
+        );
       if (w.status === 'planned')
         out.push(w.requiresYes ? 'It removes something: run again with --apply --yes to write it.' : 'Run again with --apply to write it.');
     }

@@ -391,7 +391,8 @@ export const COMMANDS: CommandSpec[] = [
         requiresYes: removesSomething([], files),
         operations: plan.kind === 'undo' ? plan.entry.operations : [],
         results: [],
-        files: files.map(summarize)
+        files: files.map(summarize),
+        ...(plan.kind === 'recover' && plan.leftAsIs.length ? { leftAsIs: plan.leftAsIs } : {})
       };
       if (!args.apply) return okEnvelope('undo', result, { dryRun: true });
       if (result.requiresYes && !args.yes)

@@ -1021,6 +1021,10 @@ describe('project CLI: a second review', () => {
     // The change deleted the page and was cut short; since then something else wrote a third version of site.json.
     rmSync(join(dir, pagePath));
     writeFileSync(join(dir, 'siteorigin/site.json'), '{"third":true}');
+    // The dry run says so before anything is written.
+    const dry = await cli(['undo', '--project', dir, '--json']);
+    expect(dry.code).toBe(EXIT.OK);
+    expect(dry.env).toMatchObject({ result: { action: 'recover', leftAsIs: ['siteorigin/site.json'], files: [{ path: pagePath }] } });
     const r = await cli(['undo', '--project', dir, '--apply', '--yes', '--json']);
     expect(r.code).toBe(EXIT.CONFLICT);
     expect(r.env).toMatchObject({
