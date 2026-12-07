@@ -218,8 +218,16 @@ export async function openInvitation(
   return { payload: parsed.data, header: h.data, keys };
 }
 
-/** Sign a claim twice: with the link's key, proving the claimant holds the link, and with the device's own key. */
-export async function signDeviceClaim(keys: BootstrapKeys, device: SigningKeyPair, claim: DeviceClaim): Promise<SignedDeviceClaim> {
+/**
+ * Sign a claim twice: with the link's key, proving the claimant holds the link, and with the device's own key. Only
+ * the link's claim key is needed, so a writer's page that kept it (non-extractable) can finish a claim it began
+ * without the link's secret.
+ */
+export async function signDeviceClaim(
+  keys: Pick<BootstrapKeys, 'claimKey'>,
+  device: SigningKeyPair,
+  claim: DeviceClaim
+): Promise<SignedDeviceClaim> {
   if (claim.deviceKey !== device.publicKey) throw new Error('The claim names another device key.');
   const signed = {
     claim,

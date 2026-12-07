@@ -27,6 +27,7 @@ import {
   type Page,
   type Receipt,
   type SignerProof,
+  type SubmissionStatus,
   type UploadStatus
 } from '../../src/shared/editorial/mailbox';
 import { checkChallenge, checkClaim, checkReceipt, type ClaimState } from '../../src/shared/editorial/replay';
@@ -1635,6 +1636,35 @@ export class MailboxStore {
         ...scope.body.bindings
       );
       return m ? done(200, this.messageOf(m)) : refuse(404, 'not_found');
+    });
+  }
+
+  /**
+   * Where each of a writer's own submissions is now, for the browser writer to tell its writer the truth: queued for
+   * the owner, received (the owner's Builder acknowledged it, `host_acked_at`), or expired uncollected. Only receipts
+   * of submissions sent under the asking device's grant and generation are read, by the proof's own identity; any
+   * other ID, an upload not yet committed and a receipt already forgotten all answer `unknown` alike, so a device
+   * learns nothing of submissions that are not its own. Spends the request's challenge; reads no ciphertext.
+   */
+  submissionStatus(proof: CheckedProof, submissionIds: readonly string[], now: number): Outcome<{ items: SubmissionStatus[] }> {
+    return this.tx(now, () => {
+      if (proof.kind !== 'device') return refuse(401, 'unauthenticated');
+      const spent = this.spend(proof, now);
+      if (!spent.ok) return spent;
+      const grant = spent.body!;
+      const items = submissionIds.map((submissionId): SubmissionStatus => {
+        const r = this.row<ReceiptRow>(
+          `SELECT * FROM receipts WHERE kind = 'submission' AND message_id = ? AND sender_grant_id = ? AND sender_generation = ?`,
+          submissionId,
+          grant.grant_id,
+          grant.generation
+        );
+        if (!r) return { submissionId, state: 'unknown' };
+        const receipt = this.receiptOf(r);
+        if (r.host_acked_at !== null) return { submissionId, state: 'received', receipt, receivedAt: r.host_acked_at };
+        return { submissionId, state: r.expires_at > now ? 'queued' : 'expired', receipt };
+      });
+      return done(200, { items });
     });
   }
 

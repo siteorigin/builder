@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { checkRelayUrl } from '../live/relay-url';
-import { b64Length, digest64, fromBase64Url, newId, sha256, toBase64Url, transcript } from './bytes';
+import { parseFragment } from './bootstrap';
+import { b64Length, digest64, fixedBytes, fromBase64Url, newId, sha256, toBase64Url, transcript } from './bytes';
 import { chunksFor } from './frames';
 import { CHUNK_BYTES, EDITORIAL_VERSION, GCM_TAG_BYTES, MAX_ATTACHMENT_CHUNKS, MAX_ATTACHMENTS, MAX_STRUCTURED_BYTES } from './limits';
 import { signBytes, signingKeyId, verifySignature, type SigningKeyPair } from './signatures';
@@ -97,6 +98,7 @@ export const MAILBOX_OPERATIONS = [
   'submissions',
   'submissions/chunk',
   'submissions/commit',
+  'submissions/status',
   'decisions',
   'inbox/list',
   'inbox/fetch',
@@ -139,6 +141,30 @@ export function mailboxOrigin(relayUrl: string): string {
     throw new Error('A relay needs a host name with a dot, such as relay.localhost, to serve contributor mailboxes.');
   url.hostname = `w.${url.hostname}`;
   return url.origin;
+}
+
+/**
+ * Where the browser writer's page for one mailbox is on the mailbox origin: `/m/<mailboxId>`. The same page answers
+ * for every well-formed ID, so the address says nothing about which mailboxes exist.
+ */
+export const WRITER_PAGE_PREFIX = '/m/';
+export const writerPagePath = (mailboxId: string): string => `${WRITER_PAGE_PREFIX}${mailboxId}`;
+
+/** The mailbox ID a writer's page path names, or null for any other path. */
+export function parseWriterPath(pathname: string): string | null {
+  if (!pathname.startsWith(WRITER_PAGE_PREFIX)) return null;
+  const mailboxId = pathname.slice(WRITER_PAGE_PREFIX.length);
+  return fixedBytes(mailboxId, 16) ? mailboxId : null;
+}
+
+/**
+ * A contributor's link, as the owner hands it to a writer: the writer's page for the mailbox on the relay's mailbox
+ * origin, with the link's secret in the fragment (formatFragment), which a browser never sends to the relay.
+ */
+export function formatWriterLink(relayUrl: string, mailboxId: string, fragment: string): string {
+  if (!fixedBytes(mailboxId, 16)) throw new Error('Not a mailbox ID.');
+  if (!parseFragment(fragment)) throw new Error('Not a link secret.');
+  return `${mailboxOrigin(relayUrl)}${writerPagePath(mailboxId)}#${fragment.startsWith('#') ? fragment.slice(1) : fragment}`;
 }
 
 /** The owner's two public keys: its P-256 signing key and its X25519 key, the one submissions are sealed to. */
@@ -348,6 +374,20 @@ export const CHUNK_UPLOAD_DATA_SCHEMA = z.strictObject({
 });
 /** `submissions/commit` (the uploading device): check every chunk of the upload and queue its submission for the owner. */
 export const COMMIT_DATA_SCHEMA = z.strictObject({ submissionId: ID_SCHEMA, uploadId: ID_SCHEMA });
+/** The most submissions one `submissions/status` asks after. */
+export const MAX_STATUS_ITEMS = 32;
+/**
+ * `submissions/status` (a grant's device): where each of the submissions it sent is now, by ID: what the browser writer
+ * shows its writer (queued, or collected by the owner's Builder). Only submissions sent under the asking grant and
+ * generation are answered; any other ID is unknown, as is one whose upload is still open.
+ */
+export const STATUS_DATA_SCHEMA = z.strictObject({
+  submissionIds: z
+    .array(ID_SCHEMA)
+    .min(1)
+    .max(MAX_STATUS_ITEMS)
+    .refine((ids) => new Set(ids).size === ids.length, 'A submission is asked after twice.')
+});
 /** `decisions` (the owner, or an Editor's device): a sealed review decision. */
 export const DECISION_DATA_SCHEMA = z.strictObject({ envelope: DECISION_ENVELOPE_SCHEMA, body: BODY_FRAMES_SCHEMA });
 /** Every listing: the items after sequence number `after`, oldest first. */
@@ -399,6 +439,22 @@ export const RECEIPT_SCHEMA = z.strictObject({
 export type Receipt = z.infer<typeof RECEIPT_SCHEMA>;
 
 /**
+ * Where one submission is, answering `submissions/status`: queued for the owner (its receipt); received, once the
+ * owner's Builder collected and acknowledged it (when, as the mailbox recorded it); expired, when its ciphertext went
+ * after its 30 days without the owner collecting it; or unknown: never sent under this grant, still uploading, or so long
+ * ago that the mailbox has forgotten it.
+ */
+export const SUBMISSION_STATUS_SCHEMA = z.union([
+  z.strictObject({ submissionId: ID_SCHEMA, state: z.literal('unknown') }),
+  z.strictObject({ submissionId: ID_SCHEMA, state: z.literal('queued'), receipt: RECEIPT_SCHEMA }),
+  z.strictObject({ submissionId: ID_SCHEMA, state: z.literal('expired'), receipt: RECEIPT_SCHEMA }),
+  z.strictObject({ submissionId: ID_SCHEMA, state: z.literal('received'), receipt: RECEIPT_SCHEMA, receivedAt: TIME_SCHEMA })
+]);
+export type SubmissionStatus = z.infer<typeof SUBMISSION_STATUS_SCHEMA>;
+/** Every submission asked after, in the order asked. */
+export const STATUS_RESPONSE_SCHEMA = z.strictObject({ items: z.array(SUBMISSION_STATUS_SCHEMA).max(MAX_STATUS_ITEMS) });
+
+/**
  * An open upload, answering `submissions` (202) and each `submissions/chunk`: its ID, when it lapses, and the chunks
  * the mailbox has yet to receive, by attachment, each attachment's indices in order. None missing means it may be
  * committed. Sending `submissions` again with the same envelope answers it as it stands, so a writer resuming after a
@@ -427,6 +483,24 @@ export type Page = z.infer<typeof PAGE_SCHEMA>;
  */
 export const SIGNER_PROOF_SCHEMA = z.strictObject({ registration: GRANT_REGISTRATION_SCHEMA, claim: SIGNED_DEVICE_CLAIM_SCHEMA });
 export type SignerProof = z.infer<typeof SIGNER_PROOF_SCHEMA>;
+
+/**
+ * A writer's own copy of a sealed submission, as the browser writer downloads it: the signed envelope and every
+ * encrypted frame, with the writer's grant proof, for the owner's Builder to check and open as it would the message
+ * fetched from the mailbox, should the mailbox let it go before the owner collected it. It opens only for the
+ * submission's recipients, and holds no key and nothing of the draft in the clear.
+ */
+export const SUBMISSION_PACKAGE_FORMAT = 'siteorigin-editorial-submission';
+export const SUBMISSION_PACKAGE_SCHEMA = z.strictObject({
+  format: z.literal(SUBMISSION_PACKAGE_FORMAT),
+  v: VERSION_SCHEMA,
+  mailboxId: ID_SCHEMA,
+  envelope: SUBMISSION_ENVELOPE_SCHEMA,
+  body: BODY_FRAMES_SCHEMA,
+  attachments: z.array(z.array(FRAME_SCHEMA).min(1).max(MAX_ATTACHMENT_CHUNKS)).max(MAX_ATTACHMENTS),
+  signer: SIGNER_PROOF_SCHEMA
+});
+export type SubmissionPackage = z.infer<typeof SUBMISSION_PACKAGE_SCHEMA>;
 
 /** One fetched message: its receipt, its envelope and body, and its signer's proof (null when the owner signed it). */
 export const MESSAGE_SCHEMA = z.strictObject({

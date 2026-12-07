@@ -3,3 +3,5 @@ package-lock.json
 src/generator/*.generated.ts
 src/shared/icons.ts
 tests/unit/fixtures/
+# Built by scripts/build-writer.mjs.
+relay/viewer/writer.js
