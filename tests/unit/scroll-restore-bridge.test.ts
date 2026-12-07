@@ -23,7 +23,11 @@ html{overflow-anchor:none}body{margin:0;font:16px/20px sans-serif}
 #tall{height:3000px}
 section{height:400px}
 </style></head><body><div id="tall"><section id="hero" data-so-ctx="page:p" data-so-node="hero">hero</section></div>
-<script>window.grow = (px) => (document.getElementById('tall').style.height = px + 'px');</script>
+<script>
+  // As SvelteKit has it: the browser puts nothing back itself on a reload.
+  history.scrollRestoration = 'manual';
+  window.grow = (px) => (document.getElementById('tall').style.height = px + 'px');
+</script>
 <script type="module" src="/bridge.js"></script></body></html>`;
 
 const HOST = `<!doctype html><title>host</title>
@@ -47,6 +51,7 @@ describe.skipIf(!browserInstalled)('a page loaded again, taken back to where the
       const path = new URL(route.request().url()).pathname;
       if (path === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (path === '/frame') return route.fulfill({ contentType: 'text/html', body: FRAME });
+      if (path === '/missing') return route.fulfill({ status: 404, contentType: 'text/html', body: FRAME });
       return route.fulfill({ contentType: 'text/html', body: HOST });
     });
     await page.goto(`${origin}/`);
@@ -63,8 +68,6 @@ describe.skipIf(!browserInstalled)('a page loaded again, taken back to where the
     await page.evaluate(`window.replies = []; frames[0].location.reload();`);
     await expect.poll(async () => (await replies('ready')).length, { timeout: 10_000 }).toBe(1);
     frame = page.frames()[1];
-    // The browser puts a page it reloads back where the last one was: each test starts at the top.
-    await frame.evaluate(`scrollTo({ top: 0, behavior: 'instant' })`);
   });
 
   const post = (type: string, payload: unknown) => page.evaluate(`window.post(${JSON.stringify(type)}, ${JSON.stringify(payload)})`);
@@ -111,6 +114,11 @@ describe.skipIf(!browserInstalled)('a page loaded again, taken back to where the
     expect(await scrollY()).toBe(at);
     expect(await replies('scrollRestored')).toHaveLength(1);
   };
+  /** The page scrolled to `y`, and the scroll's event dispatched, as an author's scrolling has been long before. */
+  const scrolledTo = (y: number) =>
+    frame.evaluate(
+      `new Promise((done) => { addEventListener('scroll', () => requestAnimationFrame(done), { once: true }); scrollTo({ top: ${y}, behavior: 'instant' }); })`
+    );
   const key = (init: Record<string, unknown>) =>
     frame.evaluate(`dispatchEvent(new KeyboardEvent('keydown', ${JSON.stringify({ bubbles: true, ...init })}))`);
 
@@ -185,8 +193,7 @@ describe.skipIf(!browserInstalled)('a page loaded again, taken back to where the
   });
 
   it('takes a page a code placement’s note shortened back to where it was once the note is gone', async () => {
-    await frame.evaluate(`scrollTo({ top: 1500, behavior: 'instant' })`);
-    await expect.poll(scrollY).toBe(1500);
+    await scrolledTo(1500);
     // A component throws: its note takes its place, and the page, shorter, scrolls up as it does.
     await frame.evaluate(`{
       const note = document.createElement('div');
@@ -205,7 +212,7 @@ describe.skipIf(!browserInstalled)('a page loaded again, taken back to where the
   });
 
   it('leaves a page the author scrolled while a note showed where the author has it', async () => {
-    await frame.evaluate(`scrollTo({ top: 1500, behavior: 'instant' })`);
+    await scrolledTo(1500);
     await frame.evaluate(`{
       const note = document.createElement('div');
       note.id = 'note';
@@ -221,6 +228,33 @@ describe.skipIf(!browserInstalled)('a page loaded again, taken back to where the
     await page.waitForTimeout(300);
     expect(await scrollY()).toBe(0);
     expect(await replies('scrollRestored')).toEqual([]);
+  });
+
+  it('goes on to the place, once the note is gone, on a page loaded again showing one', async () => {
+    // Loaded again with a placement's note (the page shorter for it): as far as it goes, and done, said as broken.
+    await frame.evaluate(`{
+      const note = document.createElement('div');
+      note.id = 'note';
+      note.setAttribute('data-so-render-error', 'Boom');
+      document.getElementById('tall').prepend(note);
+      window.grow(800);
+    }`);
+    await post('restoreScroll', { y: 1500 });
+    await expect.poll(async () => (await replies('scrollRestored')).length, { timeout: 5_000 }).toBe(1);
+    expect((await replies('scrollRestored'))[0].payload).toMatchObject({ broken: true });
+    expect(await scrollY()).toBeLessThan(300);
+    // The change that fixes it arrives after the wait: the page goes on to where the author had it.
+    await frame.evaluate(`document.getElementById('note').remove(); window.grow(3000);`);
+    await expect.poll(scrollY).toBe(1500);
+  });
+
+  it('says the HTTP status the page came with', async () => {
+    expect((await replies('ready'))[0].payload.status).toBe(200);
+    await page.evaluate(`window.replies = []; frames[0].location.replace('/missing');`);
+    await expect.poll(async () => (await replies('ready')).length, { timeout: 10_000 }).toBe(1);
+    expect((await replies('ready'))[0].payload.status).toBe(404);
+    await page.evaluate(`window.replies = []; frames[0].location.replace('/frame');`);
+    await expect.poll(async () => (await replies('ready')).length, { timeout: 10_000 }).toBe(1);
   });
 
   it('reports a page showing a note as broken, so the editor keeps no place of it', async () => {

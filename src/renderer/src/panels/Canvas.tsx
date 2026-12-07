@@ -2263,7 +2263,8 @@ export function Canvas() {
     if (show && !desc) showOnArrival.current = key;
     else if (desc || showOnArrival.current !== key) showOnArrival.current = null;
     // A page loaded again and taken back to where the author had it (#4511) stays there: only a Show asked for now moves it.
-    const restored = !show && !!desc && arrivedRestored(scrollMemory.current, documentOf(session, viewNow()?.navigationId), key);
+    // Asked of every selection, none included, so one made since ends what the arrival kept from it.
+    const restored = arrivedRestored(scrollMemory.current, documentOf(session, viewNow()?.navigationId), key) && !show && !!desc;
     if (desc && (show || !quiet) && !restored) post('scrollTo', show ? { desc, show } : { desc });
   }, [ready, selection && refKey(selection), showSelection, keptHolding]); // eslint-disable-line react-hooks/exhaustive-deps
 

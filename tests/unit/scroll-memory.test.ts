@@ -88,6 +88,20 @@ describe('the place the canvas’s page keeps (#4511)', () => {
     expect(arrived(n, at('t:b', '/', { navType: 'navigate' }))).toBe(900);
   });
 
+  it('takes a frame that showed an error page for the frame it is: a visitor’s link in it starts at the top', () => {
+    const m = working();
+    // Try again opens a new frame, which shows an error page; a link in it opens the page.
+    arrivedBroken(m, 't:err');
+    expect(arrived(m, at('t:b', '/', { navType: 'navigate' }))).toBeNull();
+  });
+
+  it('forgets the canvas’s reload of a frame once it came to an error page', () => {
+    const m = working();
+    reloadingFrame(m, 's');
+    arrivedBroken(m, 's:err');
+    expect(arrived(m, at('s:b', '/', { navType: 'navigate' }))).toBeNull();
+  });
+
   it('starts a page a visitor’s link opened in the same frame at its top', () => {
     const m = working();
     expect(arrived(m, at('s:b', '/', { navType: 'navigate' }))).toBeNull();
@@ -111,6 +125,13 @@ describe('the place the canvas’s page keeps (#4511)', () => {
     arrived(m, at('s:b', '/', { selection: 'a' }));
     expect(arrivedRestored(m, 's:b', 'a')).toBe(true);
     expect(arrivedRestored(m, 's:b', 'b')).toBe(false);
+    expect(arrivedRestored(m, 's:b', 'a')).toBe(false);
+  });
+
+  it('scrolls to the selection made again after none was selected', () => {
+    const m = working();
+    arrived(m, at('s:b', '/', { selection: 'a' }));
+    expect(arrivedRestored(m, 's:b', null)).toBe(false);
     expect(arrivedRestored(m, 's:b', 'a')).toBe(false);
   });
 

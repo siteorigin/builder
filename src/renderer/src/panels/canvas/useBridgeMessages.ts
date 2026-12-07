@@ -411,9 +411,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const path = String(p.path);
           const intended = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
           const errorPage = typeof p.title === 'string' && /^Error (404|500)$/.test(p.title);
-          // An error page is no place the author had (#4511): what it reports is not kept, and the place stays for the
-          // page once it works.
-          if (errorPage) arrivedBroken(scrollMemory.current, documentOf(session, m.navigationId));
+          // An error page, or any page that answered an error (a Not Found in the site's own words), is no place the
+          // author had (#4511): what it reports is not kept, and the place stays for the page once it works.
+          const brokenPage = errorPage || (typeof p.status === 'number' && p.status >= 400);
+          if (brokenPage) arrivedBroken(scrollMemory.current, documentOf(session, m.navigationId));
           if (intended?.route && samePath(intended.route, path) && errorPage) {
             frameLoadFailed.current = true;
             frameAt.current = null;
@@ -491,7 +492,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const doc = documentOf(session, m.navigationId);
           const workspace = s.snapshot?.workspaceKey;
           const restoreTo =
-            !studio && !errorPage && doc && workspace
+            !studio && !brokenPage && doc && workspace
               ? arrived(scrollMemory.current, {
                   doc,
                   workspace,

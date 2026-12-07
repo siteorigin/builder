@@ -331,6 +331,9 @@ let restore = null;
 export function restoreScroll(y, since = performance.timeOrigin) {
   endRestore();
   if (!Number.isFinite(y) || y < 0 || tookOverSince(since)) return void restored();
+  // Where the author had the page, also for a page that shows a placement's note now: once the change that fixes it
+  // arrives, it goes back there.
+  healthy = { y, navigationId: bridge.navigationId, at: here() };
   stopShowing();
   stopKeeping();
   restore = { y, navigationId: bridge.navigationId, until: performance.now() + RESTORE_MS, timer: 0 };
@@ -358,13 +361,23 @@ function restored() {
   noteHealthyScroll();
   send('scrollRestored', { y: scrollY, ...(bridge.renderBroken ? { broken: true } : {}) });
 }
-/** Where the page was scrolled while no code placement on it showed its note, for the navigation it was on. */
+/** The page's address, its path and query, as the browser has it now. */
+const here = () => location.pathname + location.search;
+/** Where the page was scrolled while no code placement on it showed its note, for the navigation and address it was on. */
 let healthy = null;
 /** When the page began showing a placement's note (Date.now()), or 0 while it shows none. */
 let brokenAt = 0;
 /** The document scrolled: kept as the page's working place, unless a note shows or a scroll back is on its way. */
 export function noteHealthyScroll() {
-  if (!bridge.renderBroken && !restore) healthy = { y: scrollY, navigationId: bridge.navigationId };
+  if (!bridge.renderBroken && !restore) healthy = { y: scrollY, navigationId: bridge.navigationId, at: here() };
+}
+/**
+ * The page moved where the author or the site wanted it (a key with a modifier, Back or Forward, a #section, another
+ * width): a scroll back on its way ends, and the place kept for a note's going is forgotten.
+ */
+export function giveWay() {
+  endRestore();
+  healthy = null;
 }
 /**
  * Whether a code placement on the page shows its note (#1526), as the page has just been looked at. The page a note
@@ -377,7 +390,11 @@ export function noteRenderBroken(broken) {
   if (broken) return void (brokenAt = Date.now());
   const since = brokenAt;
   brokenAt = 0;
-  if (healthy && healthy.navigationId === bridge.navigationId && Math.abs(scrollY - healthy.y) > 0.5) restoreScroll(healthy.y, since);
+  const h = healthy;
+  if (!h || h.navigationId !== bridge.navigationId || h.at !== here() || Math.abs(scrollY - h.y) <= 0.5 || tookOverSince(since)) return;
+  // Something asked for since (an element to show, the selection held at another width, an item revealed) goes first.
+  if (bridge.pendingScroll || bridge.shownHold || bridge.keepHold || bridge.reveal) return;
+  restoreScroll(h.y, since);
 }
 /**
  * Brings what an Undo or Redo changed into view (#4060): the first of the elements `descs` names that shows decides.
@@ -465,10 +482,10 @@ export function installScrollTo() {
       if (!e.ctrlKey && !e.altKey && !e.metaKey) tookOver();
       // With a modifier the key may be the editor's shortcut, or the page's own move (Ctrl+End): a scroll back gives way
       // either way, and the page stays where it is.
-      else endRestore();
+      else giveWay();
     },
     { capture: true, passive: true }
   );
   // Back or Forward within the page, or a jump to a #section: the site puts the page where that entry had it.
-  for (const type of ['popstate', 'hashchange']) window.addEventListener(type, endRestore);
+  for (const type of ['popstate', 'hashchange']) window.addEventListener(type, giveWay);
 }

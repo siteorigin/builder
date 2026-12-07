@@ -33,6 +33,7 @@ import {
   comfortable,
   endRestore,
   endRevealing,
+  giveWay,
   landsAt,
   restoreScroll,
   REVISION_WAIT_MS,
@@ -292,7 +293,7 @@ export function installCommands() {
       // to an entry that is still there; a step that does not happen reports where the page still is.
       case 'traverse': {
         // Back or Forward from the editor's bar: the site puts the page where that entry had it (#4511).
-        endRestore();
+        giveWay();
         const nav = window.navigation;
         const key = String(m.payload.key || '');
         const current = nav && nav.currentEntry;

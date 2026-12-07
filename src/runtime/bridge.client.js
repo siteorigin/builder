@@ -224,6 +224,9 @@ if (!reloadMissingPage()) {
       title: document.title,
       // How the document came: Back or Forward ('back_forward') puts its own scroll back, so the editor leaves it be (#4511).
       navType: performance.getEntriesByType('navigation')[0]?.type ?? null,
+      // The HTTP status it came with: a page that answered an error (a Not Found in the site's own words) is no place
+      // the author had.
+      status: performance.getEntriesByType('navigation')[0]?.responseStatus ?? null,
       ...(previewAtStart ? { preview: previewAtStart } : {})
     },
     liveness ? [liveness] : []

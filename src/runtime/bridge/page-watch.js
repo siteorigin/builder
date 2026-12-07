@@ -15,12 +15,13 @@ import { closeLinkEditor } from './link-editor.js';
 import { markForced } from './forced-states.js';
 import { queueRenderErrors, RENDER_ERROR_ATTR, renderErrorsSent } from './reporting.js';
 import { reconcileMove } from './move-preview.js';
-import { endRestore, noteHealthyScroll, noteRenderBroken } from './scroll-to.js';
+import { giveWay, noteHealthyScroll, noteRenderBroken } from './scroll-to.js';
 
 /** Adds this module's listeners, observers and patches. Run once, at startup (bridge.client.js). */
 export function installPageWatch() {
   const noted = () => !!document.querySelector(`[${RENDER_ERROR_ATTR}]`);
-  bridge.renderBroken = noted();
+  // A note on the page as it loads: the page is not working from the start.
+  noteRenderBroken(noted());
   // Captured, so a box scrolling inside the page (a carousel's list) moves the outlines of what is in it too, while
   // there are any to move.
   window.addEventListener(
@@ -52,7 +53,7 @@ export function installPageWatch() {
     // height alone (the editor window resized) leaves the page where the author put it.
     const widthChanged = innerWidth !== bridge.lastWidth;
     // The author set another width: a scroll back to where the page was at the last one gives way (#4511).
-    if (widthChanged) endRestore();
+    if (widthChanged) giveWay();
     if (bridge.reveal && widthChanged) {
       bridge.revealScroll = 'resize';
       bridge.revealDirty = true;

@@ -418,6 +418,18 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await expect.poll(restores).toEqual([{ y: 500 }]);
     await send('scrollRestored', { y: 500 });
 
+    // Nor is a page that answered Not Found in the site's own words, or an error page on another address.
+    await reload();
+    await send('ready', { path: home.route, title: 'Page not found', navType: 'reload', status: 404 });
+    await rects({ viewport: { width: 900, height: 700, scrollY: 0 } });
+    await reload();
+    await send('ready', { path: '/gone/', title: 'Error 500', navType: 'reload' });
+    await rects({ viewport: { width: 900, height: 700, scrollY: 0 } });
+    await reload();
+    await send('ready', { path: home.route, title: 'Home', navType: 'reload', status: 200 });
+    await expect.poll(restores).toEqual([{ y: 500 }]);
+    await send('scrollRestored', { y: 500 });
+
     // A page that came by Back or Forward is where the browser put it: scrolled to nothing, the selection shown as before.
     await reload();
     await send('ready', { path: home.route, title: 'Home', navType: 'back_forward' });

@@ -85,6 +85,8 @@ export function arrived(
 /** A page that is not working arrived (an error page): nothing it reports is kept, and the place stays. */
 export function arrivedBroken(memory: ScrollMemory, doc: string | null): void {
   if (doc) memory.session = sessionOf(doc);
+  // The canvas's reload of the frame came to this: the next page in it is the canvas's again only if it reloads it again.
+  memory.reloading = null;
   memory.current = null;
   memory.restoring = null;
   memory.restored = null;
