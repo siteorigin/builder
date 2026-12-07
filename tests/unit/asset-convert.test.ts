@@ -589,7 +589,7 @@ describe('converting in Assets', () => {
     ).toEqual({ ok: false, message: 'Another app has this project open.' });
     (s as unknown as { readOnly: null }).readOnly = null;
     // Content mode protects how pictures look: refused before anything is made.
-    s.state.manifest.editingMode = 'content';
+    expect((await c.setEditingMode(c.snapshot()!.workspaceKey, 'content')).ok).toBe(true);
     expect(
       await c.convertImage(HERO, {
         target: 'image/avif',
@@ -597,7 +597,7 @@ describe('converting in Assets', () => {
         opening: c.snapshot()!.workspaceKey
       })
     ).toEqual({ ok: false, message: expect.stringMatching(/^Converting an image changes how it looks\. Content mode protects/) });
-    delete s.state.manifest.editingMode;
+    expect((await c.setEditingMode(c.snapshot()!.workspaceKey, 'full')).ok).toBe(true);
     expect(s.state.assets.assets[HERO]).toEqual(hero);
   }, 60_000);
 });
