@@ -3,6 +3,7 @@ import { Fragment } from 'react';
 import type { ProjectState, ComponentDefinition, InstanceNode, OwnerRef } from '@shared/types';
 import { isStateRef, isBinding } from '@shared/types';
 import { contentHiddenProps } from '@shared/hidden-fields';
+import { sectionHiddenAxesInDesign } from '@shared/section-position';
 import { listsEntries, entryQuery } from '@shared/entry-feed';
 import { formServiceSetup, TURNSTILE_PROP, siteKeyTooLong } from '@shared/form-contract';
 import { itemLinkPairs } from '@engine/tree';
@@ -42,7 +43,10 @@ export function NestedDesign({
   // a property or the component's UI state (a Redo, another window's edit) is never replaced unseen.
   const revision = useStore((s) => s.snapshot?.revision);
   const owner: OwnerRef = { kind: 'component', id: def.id };
-  const axes = axesOf(placedDef).filter(([, a]) => Object.keys(a.options).length > 1);
+  // Not an axis that changes nothing as the placement stands (a Section's Content position, #4067), as on a page, but
+  // read with what the design's placements and looks can give it.
+  const hiddenAxes = sectionHiddenAxesInDesign(def, placedDef, node);
+  const axes = axesOf(placedDef).filter(([id, a]) => Object.keys(a.options).length > 1 && !hiddenAxes.includes(id));
   if (!axes.length) return null;
   const chosen = selectedVariants(placedDef, node.variants);
   const followed = (v: unknown) =>

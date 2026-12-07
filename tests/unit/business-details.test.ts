@@ -627,7 +627,7 @@ describe('the site’s business details on its pages', () => {
     contact.fields.label.maxLength = 20;
     const snapshot = structuredClone(s0);
     expect(() => apply(s0, identity({ email: 'a@fernfield.co.za', address: '4 Bree Street, Gardens, Cape Town' }))).toThrow(
-      "The footer shows the site's address in Contact details → Label, which holds at most 20 characters. Use a shorter address, or give it its own text first."
+      "The footer shows the site's address in Contact details → Text shown, which holds at most 20 characters. Use a shorter address, or give it its own text first."
     );
     expect(s0).toEqual(snapshot);
   });
