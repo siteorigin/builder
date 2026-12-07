@@ -166,8 +166,10 @@ import {
   placeKey,
   treeShopifyBindings,
   unresolvedBindingMessage,
-  unresolvedShopifyBindings
+  unresolvedShopifyBindings,
+  unusedShopifyPlace
 } from '@engine/shopify-bindings';
+import { productGridHiddenProps } from '@shared/product-grid';
 import { verificationProblems } from '@shared/site-verification';
 import {
   formConnectionProblem,
@@ -247,6 +249,57 @@ export function introducedDiagnostics(before: readonly Diagnostic[], after: read
     left.set(placed(d), n - 1);
     return n <= 0;
   });
+}
+
+/** The nesting rules a block breaks by sitting in a paragraph or span container, by the container's tag. */
+const INLINE_RULES: Record<string, string> = { 'in-paragraph': 'p', 'in-span': 'span' };
+
+/**
+ * What a refused change is told, from the problems it would bring in (see introducedDiagnostics), in `after`, the
+ * project as the change would leave it: each one's message, but a block inside a paragraph or span container only once
+ * for all it holds. A layout put inside a Badge is named by its outermost element, not again for each column inside
+ * it, when the change brings that one in too; a block inside another such container of its own, between the two,
+ * breaks the rule there as well, and is still named.
+ */
+export function refusalText(after: ProjectState, introduced: readonly Diagnostic[]): string {
+  const ownerKey = (d: Diagnostic) => `${d.owner?.kind ?? ''}:${d.owner?.id ?? ''}`;
+  const ruleOf = (d: Diagnostic) =>
+    d.code === 'TAG_NESTING' && d.nodeId !== undefined ? Object.keys(INLINE_RULES).find((r) => d.site === `${d.nodeId}|${r}`) : undefined;
+  const broken = new Set(introduced.flatMap((d) => (ruleOf(d) ? [`${ownerKey(d)}|${d.nodeId}|${ruleOf(d)}`] : [])));
+  // Each document's nodes and their parents, read only when a problem in it could be held by another.
+  let trees: Map<string, NodeTree> | undefined;
+  const docs = new Map<string, { tree?: NodeTree; up: Map<string, string> }>();
+  const docOf = (d: Diagnostic) => {
+    const k = ownerKey(d);
+    let doc = docs.get(k);
+    if (!doc) {
+      trees ??= new Map(allTrees(after).map((t) => [`${t.owner.kind}:${t.owner.id}`, t.tree]));
+      const tree = trees.get(k);
+      const up = new Map<string, string>();
+      for (const n of Object.values(tree?.nodes ?? {})) for (const list of childLists(n)) for (const id of list.ids) up.set(id, n.id);
+      doc = { tree, up };
+      docs.set(k, doc);
+    }
+    return doc;
+  };
+  const held = (d: Diagnostic) => {
+    const rule = ruleOf(d);
+    if (!rule) return false;
+    const { tree, up } = docOf(d);
+    const seen = new Set<string>();
+    for (let p = up.get(d.nodeId!); p !== undefined && !seen.has(p); p = up.get(p)) {
+      if (broken.has(`${ownerKey(d)}|${p}|${rule}`)) return true;
+      // A container of the rule's own tag between the two: the block is in it whatever becomes of the one above.
+      const n = tree && Object.hasOwn(tree.nodes, p) ? tree.nodes[p] : undefined;
+      if (n?.kind === 'element' && n.tag === INLINE_RULES[rule]) return false;
+      seen.add(p);
+    }
+    return false;
+  };
+  return introduced
+    .filter((d) => !held(d))
+    .map((d) => d.message)
+    .join(' ');
 }
 
 /** "Home", "Home and About", "Home, About and Contact". */
@@ -363,7 +416,8 @@ export function coreValidation(state: ProjectState, cache?: ValidationCache): Co
     ...allTrees(state).flatMap((t) => keep.tree(t, 'shopifyBindings', () => treeShopifyBindings(t))),
     ...keep.shared('shopifyBindingDefaults', () => definitionShopifyBindings(state))
   ];
-  for (const use of unresolvedShopifyBindings(state, bindings))
+  // One a placement's settings leave unused (a Product grid's other source) shows nothing from any store: not flagged.
+  for (const use of unresolvedShopifyBindings(state, bindings).filter((u) => !unusedShopifyPlace(state, u.place)))
     out.push({
       severity: 'warning',
       code: 'SHOPIFY_BINDING_UNRESOLVED',
@@ -1433,7 +1487,11 @@ function shopifyBindingDiagnostics(state: ProjectState, n: InstanceNode, owner: 
         site
       });
   };
-  for (const [k, schema] of Object.entries(state.components[n.definitionId]?.properties ?? {})) {
+  const def = state.components[n.definitionId];
+  // The source a Product grid is not reading changes nothing, and its Content leaves it out (#4225).
+  const unused = productGridHiddenProps(def, n.props);
+  for (const [k, schema] of Object.entries(def?.properties ?? {})) {
+    if (unused.includes(k)) continue;
     // What the placement shows: its own value, or the default it follows.
     const v = Object.hasOwn(n.props, k) ? n.props[k] : schema.default;
     check(schema, v, `${n.id}|${k}`);

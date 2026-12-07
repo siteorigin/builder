@@ -3,8 +3,8 @@
  * a layout. Read by Insert in the editor and by the personal component library (#372), which records it when a
  * component is saved so a project that has never seen the component places it the same way.
  */
-import type { OwnerRef, ProjectState } from '@shared/types';
-import { catalogueComponent, findTheme } from '@catalogue/index';
+import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
+import { catalogueComponent, findTheme, getTheme } from '@catalogue/index';
 import { allTrees, findParent } from './tree';
 
 export type InsertRole = 'section' | 'element';
@@ -17,6 +17,25 @@ export type InsertRole = 'section' | 'element';
 export function themeCatalogueComponent(state: ProjectState, componentId: string, packId?: string) {
   if (packId === undefined || packId === state.site.themeId) return catalogueComponent(state.site.themeId, componentId);
   return findTheme(packId)?.components.find((c) => c.componentId === componentId);
+}
+
+/**
+ * What placing `componentId` installs along with it (see installComponent): the components its catalogue definition
+ * places in turn, however deep, from the same theme, that the project does not have yet.
+ */
+export function themeCatalogueDependencies(state: ProjectState, componentId: string, packId?: string): ComponentDefinition[] {
+  const pack = packId === undefined || packId === state.site.themeId ? getTheme(state.site.themeId) : findTheme(packId);
+  const found = new Map<string, ComponentDefinition>();
+  const visit = (def: ComponentDefinition | undefined) => {
+    for (const dep of def?.dependencies ?? []) {
+      if (found.has(dep) || Object.hasOwn(state.components, dep)) continue;
+      const d = pack?.components.find((c) => c.id === dep);
+      if (d) found.set(dep, d);
+      visit(d);
+    }
+  };
+  visit(pack?.components.find((c) => c.componentId === componentId));
+  return [...found.values()];
 }
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
