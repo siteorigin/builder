@@ -1459,6 +1459,10 @@ export function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpRe
     checkTokenRef(state, op.value);
     if (STYLE_PROP_MAP[op.property].kind === 'media') checkBackgroundAsset(state, op.value as BackgroundImageValue);
     if (isFilterValue(op.value)) checkFilterColors(state, op.value);
+    if (op.property === 'outlineColor' && typeof op.value === 'string') {
+      const missing = missingScrimColor(state, op.value);
+      if (missing) fail(`Outline color names ${missing}, which is not one of the site's colors.`);
+    }
     // A link is stored token first, its strength only when below full, so equal links compare equal.
     if (typeof op.value === 'object') op = { ...op, value: canonicalStyleValue(op.value) };
     // Column sizes are kept on one line with single spaces, as the inspector's field shows them.

@@ -13,6 +13,8 @@ import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { literalTokenUses } from '@engine/tokens';
 import { generateSiteCss } from '@generator/index';
+import { SELECTION_ARGS } from '../../src/agent/selection';
+import { DEFINITION_ARGS } from '../../src/agent/definition';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
 
 const PROPS = ['filter', 'mixBlendMode', 'outlineStyle', 'outlineWidth', 'outlineOffset', 'outlineColor'];
@@ -82,12 +84,50 @@ describe('filter, blend mode and outline styles', () => {
     expect(describeFilter(hidden)).toBe('Grayscale 100% (hidden), Blur 4px');
   });
 
+  it('apply visible layers in the order the list has them', () => {
+    const order: FilterValue = {
+      layers: [
+        { kind: 'sepia', amount: 1 },
+        { kind: 'blur', amount: '2px' }
+      ]
+    };
+    expect(styleToCss('filter', order)).toEqual(['filter: sepia(1) blur(2px)']);
+    expect(styleToCss('mixBlendMode', 'multiply')).toEqual(['mix-blend-mode: multiply']);
+    expect(styleToCss('transition', 'filter')).toEqual(['transition-property: filter']);
+  });
+
+  it('keep outline colours to ones a browser paints, in any hue unit', () => {
+    for (const ok of ['hsl(0.5turn 70% 50%)', 'rgb(255 0 0 / 1e-7)', 'rgb(0%, 50%, 0%)', 'currentcolor'])
+      expect(validateStyleValue('outlineColor', ok), ok).toBeNull();
+    expect(validateStyleValue('outlineColor', 'rgb(0, 50%, 0)')).toBeTruthy();
+    expect(() => set(withBoxes(), 'outlineColor', 'var(--so-color-nope)')).toThrow(/not one of the site's colors/);
+  });
+
+  it('are values the assistant tools accept', () => {
+    const value = { layers: [{ kind: 'grayscale', amount: 1 }] };
+    const args = { scope: 'base', styles: [{ property: 'filter', value }] };
+    expect(SELECTION_ARGS.style_selected_element.safeParse(args).success).toBe(true);
+    expect(DEFINITION_ARGS.style_definition_element.safeParse(args).success).toBe(true);
+  });
+
+  it('are not pasted where a drop shadow follows a colour the site lacks', () => {
+    const s = set(withBoxes(), 'filter', {
+      layers: [{ kind: 'drop-shadow', x: '0px', y: '2px', blur: '4px', color: 'var(--so-color-text)' }]
+    });
+    const copy = captureStyle(s, { owner: owner(s), instancePath: [], nodeId: 'n_box' })!;
+    (copy.sets[0].styles.base!.filter as FilterValue).layers = [
+      { kind: 'drop-shadow', x: '0px', y: '2px', blur: '4px', color: 'var(--so-color-nope)' }
+    ];
+    const plan = planStylePaste(s, copy, { owner: owner(s), instancePath: [], nodeId: 'n_other' }, 'every');
+    expect(plan.operations).toEqual([]);
+  });
+
   it('store the list as written, keeping a hidden layer, and export grayscale that a hover turns off', () => {
     let s = set(withBoxes(), 'filter', { layers: [{ kind: 'grayscale', amount: 1, hidden: false }] });
     expect(styles(s)?.base).toEqual({ filter: { layers: [{ kind: 'grayscale', amount: 1 }] } });
     s = set(s, 'filter', { layers: [{ kind: 'grayscale', amount: 1, hidden: true }] }, 'hover');
     expect(styles(s)?.['base:hover']).toEqual({ filter: { layers: [{ kind: 'grayscale', amount: 1, hidden: true }] } });
-    for (const state of STATES.filter((x) => !x.startsWith('group'))) set(s, 'mixBlendMode', 'multiply', state);
+    for (const state of STATES.filter((x) => !x.startsWith('group'))) s = set(s, 'mixBlendMode', 'multiply', state);
     s = set(s, 'outlineStyle', 'solid', 'focus');
     s = set(s, 'outlineWidth', '2px', 'focus');
     s = set(s, 'outlineOffset', '-2px', 'focus');
@@ -96,6 +136,7 @@ describe('filter, blend mode and outline styles', () => {
     for (const decl of [
       'filter: grayscale(1)',
       'filter: none',
+      'mix-blend-mode: multiply',
       'outline-style: solid',
       'outline-width: 2px',
       'outline-offset: -2px',
@@ -131,8 +172,13 @@ describe('filter, blend mode and outline styles', () => {
     expect(styleToCss(property, value as StyleValue)).toEqual([]);
     expect(() => set(withBoxes(), property, value)).toThrow();
     const s = withBoxes();
-    home(s).nodes.n_box.styles = { base: { [property]: value as StyleValue } };
-    expect(validateState(s).some((d) => d.code === 'STYLE_VALUE_INVALID' && d.nodeId === 'n_box')).toBe(true);
+    for (const key of ['base', 'base:hover'] as const) {
+      home(s).nodes.n_box.styles = { [key]: { [property]: value as StyleValue } };
+      expect(
+        validateState(s).some((d) => d.code === 'STYLE_VALUE_INVALID' && d.nodeId === 'n_box'),
+        key
+      ).toBe(true);
+    }
   });
 
   it('follow a site colour from a drop shadow only while the site has it, and count it as a use', () => {

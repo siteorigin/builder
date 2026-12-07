@@ -24,7 +24,7 @@ import {
   type ProjectState,
   type PropSchema
 } from '@shared/types';
-import { BACKGROUND_IMAGE, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
+import { BACKGROUND_IMAGE, FILTER_VALUE, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
 import { TILE_SIZE } from '@shared/background-image';
 import {
   CONTAINER_SCOPE_HELP,
@@ -99,7 +99,7 @@ export const SELECTION_ARGS = {
           z
             .object({
               property: z.string(),
-              value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, z.null()])
+              value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, FILTER_VALUE, z.null()])
             })
             .strict()
         )

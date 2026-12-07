@@ -989,6 +989,7 @@ export function StyleControls({
               value={value}
               under={under}
               underText={underText}
+              clears={scope === 'base' && !state && under === undefined}
               colors={tokens.filter((t) => t.group === 'color')}
               paint={(id) => linkedColor(tokens, { token: id })}
               describedBy={lines.length ? sourceId : undefined}

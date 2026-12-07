@@ -461,13 +461,12 @@ function prepare(
   }
   const token = tokenRef(property, v);
   if (token && !known.tokens.has(token)) return { error: removed(token) };
-  // A drop shadow's colour may follow a site colour by its variable: only one this project has.
-  if (isFilterValue(v)) {
+  // A drop shadow's or an outline's colour may follow a site colour by its variable: only one this project has.
+  const written = isFilterValue(v) ? filterColors(v) : property === 'outlineColor' && typeof v === 'string' ? [v] : [];
+  if (written.length) {
     const colors = scrimColorVars(state);
-    const missing = filterColors(v)
-      .flatMap(scrimVars)
-      .find((name) => !colors.has(name));
-    if (missing) return { error: `Its drop shadow follows the site style “${missing.slice(5)}”, which this project doesn’t have.` };
+    const missing = written.flatMap(scrimVars).find((name) => !colors.has(name));
+    if (missing) return { error: `Its color follows the site style “${missing.slice(5)}”, which this project doesn’t have.` };
   }
   // CSS text naming a site style's variable (or one of a text style's metrics): only a style there was when copied,
   // and is no longer, is missing.

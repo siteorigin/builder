@@ -259,8 +259,11 @@ export function PartLength({
   draft,
   autoFocus,
   describedBy,
+  refusal,
   onCommit
 }: {
+  /** A further limit on a length that reads: why it cannot be taken, or null. */
+  refusal?: (length: string) => string | null;
   name: string;
   ariaLabel: string;
   value: string;
@@ -276,10 +279,13 @@ export function PartLength({
     const s = text.trim();
     return partLength(/^-?(\d+(\.\d+)?|\.\d+)$/.test(s) ? `${s}px` : s, negative);
   };
-  const refuse = (text: string) =>
-    !text.trim() || read(text) !== null
-      ? null
-      : { message: `Use ${negative ? 'a' : 'a positive'} length such as 2px or 0.25rem for ${name}.` };
+  const refuse = (text: string) => {
+    if (!text.trim()) return null;
+    const length = read(text);
+    const message =
+      length === null ? `Use ${negative ? 'a' : 'a positive'} length such as 2px or 0.25rem for ${name}.` : (refusal?.(length) ?? null);
+    return message ? { message } : null;
+  };
   return (
     <>
       <label className="style-piece">
@@ -293,7 +299,7 @@ export function PartLength({
           onProblem={(p) => setProblem(p?.message ?? null)}
           onCommit={(t) => {
             const next = read(t);
-            if (next === null) return false;
+            if (next === null || refusal?.(next)) return false;
             onCommit(next);
           }}
           aria-invalid={problem ? true : undefined}

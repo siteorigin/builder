@@ -1992,11 +1992,11 @@ export function scrimStops(
  * SCRIM_PROPERTY_CSS).
  */
 /** A plain number, a percentage, or an angle in degrees, as one colour channel. */
-const SCRIM_NUMBER = '-?(?:\\d{1,4}(?:\\.\\d{1,10})?|\\.\\d{1,10})';
+const SCRIM_NUMBER = '-?(?:\\d{1,4}(?:\\.\\d{1,10})?|\\.\\d{1,10})(?:e-?\\d{1,3})?';
 const SCRIM_CHANNEL = {
   number: new RegExp(`^${SCRIM_NUMBER}%?$`),
   percent: new RegExp(`^${SCRIM_NUMBER}%$`),
-  hue: new RegExp(`^${SCRIM_NUMBER}(?:deg)?$`)
+  hue: new RegExp(`^${SCRIM_NUMBER}(?:deg|turn|rad|grad)?$`)
 };
 function isScrimColor(raw: string, mixed = false): boolean {
   const c = raw.trim();
@@ -2053,7 +2053,9 @@ function isScrimColor(raw: string, mixed = false): boolean {
   // Commas between every channel, or spaces with the alpha after a slash: never the two mixed.
   if (m[2].includes(',')) {
     const parts = m[2].split(',').map((x) => x.trim());
-    return !m[2].includes('/') && (parts.length === 3 || parts.length === 4) && fits(parts.slice(0, 3), parts[3], false);
+    // With commas, red, green and blue are all numbers or all percentages.
+    const mixedUnits = !hsl && new Set(parts.slice(0, 3).map((x) => x.endsWith('%'))).size > 1;
+    return !mixedUnits && !m[2].includes('/') && (parts.length === 3 || parts.length === 4) && fits(parts.slice(0, 3), parts[3], false);
   }
   const [rgb, alpha, ...more] = m[2].split('/');
   return !more.length && fits(rgb.trim().split(/\s+/), alpha?.trim(), true);

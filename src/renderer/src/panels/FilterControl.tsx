@@ -8,6 +8,7 @@ import {
   MAX_FILTER_LAYERS,
   MAX_HUE_ROTATION,
   canonicalFilter,
+  filterError,
   filterLayerError,
   isFilterValue,
   startingFilterLayer,
@@ -29,6 +30,7 @@ export function FilterControl({
   value,
   under,
   underText,
+  clears,
   colors,
   paint,
   describedBy,
@@ -39,6 +41,11 @@ export function FilterControl({
   /** What shows through where nothing is set here. */
   under: StyleValue | undefined;
   underText: string;
+  /**
+   * Removing the last layer removes the rule: only for the resting rule of all sizes with nothing beneath it. Any
+   * other size or state keeps an empty list, so no filter from elsewhere comes back.
+   */
+  clears: boolean;
   /** The site's colours. */
   colors: TokenDef[];
   /** The colour a site colour paints now. */
@@ -46,50 +53,66 @@ export function FilterControl({
   describedBy?: string;
   onSet: (v: StyleValue | null) => unknown;
 }) {
-  // What was sent and has not come back as the saved value yet, oldest first: the next change is made to the newest,
-  // so two made before the first save lands both hold.
+  // What was sent and has not come back as the saved value yet, oldest first ('' for the rule removed): the next
+  // change is made to the newest, so two made before the first save lands both hold.
   const saved = value === undefined ? '' : JSON.stringify(value);
   const sent = useRef<string[]>([]);
   const [pending, setPending] = useState<string | null>(null);
-  useEffect(() => {
-    const at = sent.current.indexOf(saved);
-    // A value never sent from here (a reset, an undo, another edit) replaces everything on its way.
-    sent.current = at < 0 ? [] : sent.current.slice(at + 1);
-    setPending(sent.current.at(-1) ?? null);
-  }, [saved]);
-
-  const shown: unknown = pending !== null ? JSON.parse(pending) : (value ?? under);
-  const layers = isFilterValue(shown) ? shown.layers : [];
-  const latest = useRef(layers);
-  latest.current = layers;
-  const draft = value === undefined && pending === null;
 
   // A key per layer, moved with it, so what is being typed in one stays with it through a reorder or a removal.
   const keys = useRef<number[]>([]);
   const nextKey = useRef(0);
+  // A list never sent from here (a reset, an undo, another edit) has no layer known to be one of these: they are all
+  // new, so nothing typed in one is saved on another.
+  const seen = useRef(saved);
+  if (seen.current !== saved) {
+    seen.current = saved;
+    if (!sent.current.includes(saved)) keys.current = [];
+  }
+  useEffect(() => {
+    const at = sent.current.indexOf(saved);
+    sent.current = at < 0 ? [] : sent.current.slice(at + 1);
+    setPending(sent.current.at(-1) ?? null);
+  }, [saved]);
+
+  const shown: unknown = pending === null ? (value ?? under) : pending === '' ? under : JSON.parse(pending);
+  const layers = isFilterValue(shown) ? shown.layers : [];
+  const latest = useRef(layers);
+  latest.current = layers;
+  const draft = pending === null ? value === undefined : pending === '';
+
   while (keys.current.length < layers.length) keys.current.push(nextKey.current++);
   keys.current.length = layers.length;
 
   const root = useRef<HTMLDivElement>(null);
   const focus = (selector: string) => requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(selector)?.focus());
-  const id = useId();
 
-  const save = (next: FilterLayer[]) => {
+  // Colours picked whose saves are still waiting for the one before them (see ColorPick), by layer: any change made
+  // meanwhile takes them along, so none is written over or lost.
+  const picked = useRef(new Map<number, string>());
+
+  const save = (changed: FilterLayer[]) => {
+    const next = changed.map((l, i) => {
+      const color = picked.current.get(keys.current[i]);
+      return color !== undefined && l.kind === 'drop-shadow' ? { ...l, color } : l;
+    });
+    picked.current.clear();
     latest.current = next;
-    // Nothing left and nothing beneath: the rule goes. Over a list showing through, an empty one turns it off.
-    if (!next.length && under === undefined) {
-      sent.current = [];
-      setPending(null);
-      return onSet(null);
-    }
-    const list: FilterValue = canonicalFilter({ layers: next });
-    const text = JSON.stringify(list);
+    const list: FilterValue | null =
+      !next.length && clears
+        ? null
+        : // A layer a hand-edited document holds wrong is left for the project to refuse, not tidied.
+          filterError({ layers: next }, isStrictColor)
+          ? { layers: next }
+          : canonicalFilter({ layers: next });
+    const text = list ? JSON.stringify(list) : '';
     sent.current.push(text);
     setPending(text);
     const refused = () => {
       const at = sent.current.indexOf(text);
       if (at < 0) return;
       sent.current.splice(at, 1);
+      keys.current = [];
       setPending(sent.current.at(-1) ?? null);
     };
     const result = onSet(list);
@@ -128,9 +151,6 @@ export function FilterControl({
     focus(after === undefined ? '[data-filter-add]' : `[data-layer="${after}"] [data-remove]`);
   };
 
-  // A colour picked whose save is still waiting for the one before it (see ColorPick).
-  const picked = useRef<string | null>(null);
-
   const fields = (layer: FilterLayer, key: number, name: string) => {
     if (layer.kind === 'drop-shadow') {
       const part = (p: 'x' | 'y' | 'blur', words: string, negative: boolean) => (
@@ -142,6 +162,7 @@ export function FilterControl({
           draft={draft}
           autoFocus={false}
           describedBy={describedBy}
+          refusal={(next) => filterLayerError({ ...layer, [p]: next }, isStrictColor)}
           onCommit={(next) => change(key, { [p]: next })}
         />
       );
@@ -158,15 +179,12 @@ export function FilterControl({
             draft={draft}
             describedBy={describedBy}
             onPreview={(next) => {
-              picked.current = next;
+              picked.current.set(key, next);
             }}
-            onPick={(next) => {
-              if (picked.current !== next) return false;
-              picked.current = null;
-              return change(key, { color: next });
-            }}
+            // False for a pick another change has already taken along, or replaced.
+            onPick={(next) => (picked.current.get(key) === next ? change(key, { color: next }) : false)}
             onChoose={(next) => {
-              picked.current = null;
+              picked.current.delete(key);
               return change(key, { color: next });
             }}
           />
@@ -186,8 +204,8 @@ export function FilterControl({
         <ol>
           {layers.map((layer, i) => {
             const key = keys.current[i];
-            const known = !!layer && (FILTER_KINDS as readonly string[]).includes(layer.kind);
-            const kind = known ? FILTER_NAMES[layer.kind] : 'Unknown filter';
+            const problem = filterLayerError(layer, isStrictColor);
+            const kind = FILTER_NAMES[layer?.kind as FilterKind] ?? 'Unknown filter';
             // Two of a kind are told apart by their place.
             const name = layers.filter((l) => l?.kind === layer?.kind).length > 1 ? `${kind} ${i + 1}` : kind;
             return (
@@ -196,7 +214,7 @@ export function FilterControl({
                   <span className="style-filter-name" id={`${id}-${key}`}>
                     {kind}
                   </span>
-                  {known && (
+                  {!problem && (
                     <Tooltip label={layer.hidden ? 'Show' : 'Hide'}>
                       <button
                         type="button"
@@ -239,7 +257,7 @@ export function FilterControl({
                     </button>
                   </Tooltip>
                 </div>
-                {known && fields(layer, key, name)}
+                {problem ? <p className="style-custom-hint">{problem} Remove it to go on.</p> : fields(layer, key, name)}
               </li>
             );
           })}
@@ -252,7 +270,11 @@ export function FilterControl({
         value=""
         disabled={layers.length >= MAX_FILTER_LAYERS}
         onChange={(e) => {
-          if (e.target.value) save([...latest.current, startingFilterLayer(e.target.value as FilterKind)]);
+          if (!e.target.value) return;
+          const next = [...latest.current, startingFilterLayer(e.target.value as FilterKind)];
+          save(next);
+          // The full list's menu is disabled, so focus goes to the layer just added.
+          if (next.length >= MAX_FILTER_LAYERS) focus('li:last-child [data-remove]');
         }}
       >
         <option value="">{layers.length >= MAX_FILTER_LAYERS ? `At most ${MAX_FILTER_LAYERS} filters` : 'Add a filter…'}</option>
@@ -291,6 +313,8 @@ function Amount({
     else {
       const n = s.replace(layer.kind === 'hue-rotate' ? /\s*(deg|°)$/ : /\s*%$/, '');
       if (!bare.test(n)) return null;
+      // Checked as typed, so rounding never brings an amount past its limit back inside it.
+      if (layer.kind !== 'hue-rotate' && Number(n) > FILTER_FACTORS[layer.kind].max * 100) return null;
       amount = layer.kind === 'hue-rotate' ? Number(n) : Math.round(Number(n) * 10) / 1000;
     }
     return filterLayerError({ kind: layer.kind, amount }, isStrictColor) ? null : amount;
@@ -324,7 +348,7 @@ function Amount({
           aria-describedby={[problem ? problemId : undefined, describedBy].filter(Boolean).join(' ') || undefined}
         />
         {unit && (
-          <span className="focus-unit" aria-hidden="true">
+          <span className="style-filter-unit" aria-hidden="true">
             {unit === '%' ? '%' : '°'}
           </span>
         )}

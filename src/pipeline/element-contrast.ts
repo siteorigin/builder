@@ -770,7 +770,8 @@ function treeContrast(
         if (blur !== undefined && blur !== 'none' && Number.parseFloat(String(blur)) !== 0) next.off = true;
         // Filtered or blended, it shows other colours than the ones set.
         const [filter] = at.filter === undefined ? [] : styleToCss('filter', at.filter);
-        if ((filter && filter !== 'filter: none') || (at.mixBlendMode !== undefined && at.mixBlendMode !== 'normal')) next.off = true;
+        if ((filter && filter !== 'filter: none') || (at.mixBlendMode !== undefined && String(at.mixBlendMode).trim() !== 'normal'))
+          next.off = true;
         // Placed or moved away from where it sits, it may be over anything.
         const position = at.position;
         const offset = at.inset !== undefined && position !== undefined && position !== 'static';
