@@ -82,6 +82,19 @@ export interface ResolvedArchivePreset {
 
 const one = <T>(list: readonly T[], value: unknown): T | undefined => (list.includes(value as T) ? (value as T) : undefined);
 
+/** Whether the index's cards have anything to show for `part` in this collection: its entries' groupings are only read from `categories`. */
+export function archivePartOffered(settings: { kind?: unknown; taxonomies?: unknown }, part: ArchiveShown): boolean {
+  if (collectionKind(settings) === 'structured' && (part === 'date' || part === 'author')) return false;
+  if (part !== 'categories') return true;
+  const t = settings.taxonomies;
+  return (
+    !!t &&
+    typeof t === 'object' &&
+    !!(t as Record<string, unknown>).categories &&
+    typeof (t as Record<string, unknown>).categories === 'object'
+  );
+}
+
 export function resolveArchivePreset(settings: { archivePreset?: unknown; hasBody?: unknown; kind?: unknown }): ResolvedArchivePreset {
   const stored = (
     settings.archivePreset && typeof settings.archivePreset === 'object' ? settings.archivePreset : {}

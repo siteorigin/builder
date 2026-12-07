@@ -12,6 +12,7 @@ import {
   ARCHIVE_LAYOUTS,
   ARCHIVE_LAYOUT_OPTIONS,
   ARCHIVE_SHOWN,
+  archivePartOffered,
   resolveArchivePreset,
   type ArchiveColumns,
   type ArchiveImageShape,
@@ -19,7 +20,6 @@ import {
   type ArchivePreset,
   type ArchiveShown
 } from '@shared/archive-presets';
-import { collectionKind } from '@shared/collections';
 import type { CollectionDoc } from '@shared/types';
 import { commitOps, confirmDialog, getState, toast, useStore } from '../store';
 import { Field } from '../components/ui';
@@ -85,8 +85,7 @@ export function CollectionIndexLayout(props: { collectionId: string; name: strin
   const designed = !!settings.archiveTemplate;
   const preset = resolveArchivePreset(settings);
   const options = ARCHIVE_LAYOUT_OPTIONS[preset.layout];
-  const records = collectionKind(settings) === 'structured';
-  const parts = ARCHIVE_SHOWN.filter((part) => part in options.show && !(records && (part === 'date' || part === 'author')));
+  const parts = ARCHIVE_SHOWN.filter((part) => part in options.show && archivePartOffered(settings, part));
   // Each change replaces the whole choice, so it is made from the one the project shows, one at a time: while a change
   // is on its way, until the project shows the revision it made (or it is refused), another does nothing.
   const revision = useStore((st) => st.snapshot?.revision ?? 0);
