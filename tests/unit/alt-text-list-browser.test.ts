@@ -153,7 +153,8 @@ describe.skipIf(!browserInstalled)('the alt text list, in a browser (#4143)', { 
 
     await hero.getByRole('button', { name: /^Edit the alt text of Image on Home/ }).click();
     const field = page.getByLabel('Alt text of Image on Home', { exact: true });
-    expect(await field.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
+    // The field takes the focus, ready to type.
+    expect(await page.evaluate('document.activeElement?.id')).toBe(await field.getAttribute('id'));
     await field.fill(WORDS);
     await field.press('Enter');
     const heroField = altRows(state).find((r) => r.field.nodeId === heroId && r.status === 'none')!.field;
