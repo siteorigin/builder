@@ -14,7 +14,6 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
-  Columns3,
   Component,
   Copy,
   CornerDownRight,
@@ -25,10 +24,6 @@ import {
   FileInput,
   FileText,
   Group as GroupGlyph,
-  Image,
-  LayoutGrid,
-  Link2,
-  Minus,
   Monitor,
   PanelBottom,
   PanelRight,
@@ -36,17 +31,13 @@ import {
   Pencil,
   Plus,
   Repeat,
-  Rows3,
   Search,
-  Shapes,
   Smartphone,
   Sparkles,
   Split,
-  Square,
   SquareDashed,
   Tablet,
   Trash2,
-  Type,
   Unlink,
   X,
   LayoutTemplate
@@ -146,6 +137,8 @@ import { describeConditions } from '../lib/conditions';
 import { OutlinePanel } from './OutlinePanel';
 import { templateOwner } from '@shared/template-view';
 import { layerSlots, placeOps } from '../lib/layer-drop';
+import { KIND_GLYPH, kindIcon } from './layer-glyphs';
+import { designOf, listName, MENU_FITS, withinPlaces } from './move-within';
 import { sameSlotTarget, shownSlots, type SlotTarget } from '@shared/slot-target';
 import { askAiHint } from '../lib/ask-ai-key';
 import { perfCount } from '../lib/perf';
@@ -190,48 +183,13 @@ const depthVar = (depth: number) => ({ '--depth': depth }) as React.CSSPropertie
  * same element, which it leaves as it is rather than drawing the icon again.
  */
 const GLYPH = {
-  instance: <Component />,
-  text: <Type />,
-  image: <Image />,
-  link: <Link2 />,
-  icon: <Shapes />,
-  divider: <Minus />,
-  repeat: <Repeat />,
-  slot: <SquareDashed />,
-  grid: <LayoutGrid />,
-  row: <Columns3 />,
-  stack: <Rows3 />,
-  element: <Square />,
-  other: <Box />,
+  ...KIND_GLYPH,
   open: <ChevronRight />,
   hider: <CornerLeftUp />,
   eye: <Eye />,
   eyeOff: <EyeOff />,
   more: <Ellipsis />
 };
-
-function kindIcon(n: GraphNode) {
-  switch (n.kind) {
-    case 'instance':
-    case 'text':
-    case 'image':
-    case 'link':
-    case 'icon':
-    case 'divider':
-    case 'repeat':
-    case 'slot':
-      return GLYPH[n.kind];
-    case 'element': {
-      const layout = n.styles?.base?.layout;
-      if (layout === 'grid') return GLYPH.grid;
-      if (layout === 'row') return GLYPH.row;
-      if (layout === 'stack') return GLYPH.stack;
-      return GLYPH.element;
-    }
-    default:
-      return GLYPH.other;
-  }
-}
 
 /** The layer being dragged (only nodes owned directly by a page or definition tree), with the layers selected
  *  together with it when it is one of them: they move as one, in their order. */
@@ -273,9 +231,6 @@ const refuse = (why: string) => {
 
 /** What the dot on a component's glyph means. */
 const MADE_HERE = 'Made in this project';
-/** About as many characters as a destination's label shows in a menu before the menu cuts it. */
-const MENU_FITS = 34;
-
 /** The sizes a layer hides itself at, for its tag: "Phone", "Tablet, Desktop". */
 const sizesTagText = (sizes: string[]) => sizes.map((z) => z[0].toUpperCase() + z.slice(1)).join(', ');
 
@@ -443,28 +398,6 @@ function pickRow(how: 'range' | 'toggle', ref: ElementRef) {
   setState({ selection: r.selection, layerSet: r.layerSet });
   return true;
 }
-
-/** The list a layer sits in, as a person would name it: "Project gallery wrapper", "Content of Spring 2026 …", "the page". */
-function listName(st: ProjectState, ref: ElementRef): string | null {
-  const tree = treeFor(st, ref.owner);
-  const here = tree && !ref.instancePath.length ? findParent(tree, ref.nodeId) : null;
-  if (!tree || !here) return null;
-  if (ref.owner.kind === 'shell') return ref.owner.id === 'footer' ? 'the shared footer' : 'the shared header';
-  if (here.parentId === null)
-    return ref.owner.kind === 'component'
-      ? 'the top level of this component'
-      : ref.owner.kind === 'template'
-        ? 'the top level of the layout'
-        : 'the top level of the page';
-  const holder = tree.nodes[here.parentId];
-  if (!holder) return null;
-  const name = layerLabel(st, tree, holder, designOf(st, ref.owner)).label;
-  const slot = holder.kind === 'instance' && here.slot ? st.components[holder.definitionId]?.slots?.[here.slot]?.label : undefined;
-  return slot ? `${slot} of ${name}` : name;
-}
-
-/** The component whose design an owner's tree is, if it is one. */
-const designOf = (st: ProjectState, owner: OwnerRef) => (owner.kind === 'component' ? st.components[owner.id] : undefined);
 
 /** "H2" for a heading's level, shown before its words; null for anything else. */
 const headingTag = (kind: string) => /^Heading (\d)$/.exec(kind)?.[1] ?? null;
@@ -1289,6 +1222,40 @@ export function LayersPanel() {
     ];
   };
 
+  /**
+   * Move within… for `plan`'s layers, one or several selected together (move-within): its follow-on menu of every place
+   * in their own list, each one change planned on the project as the menu found it. Null when they have nowhere else to go.
+   */
+  const withinMenu = (plan: LayersPlan, what: string, returnTo: HTMLElement | null) => {
+    const g = plan.group;
+    const shown = plan.snap.state;
+    const tree = treeFor(shown, g.owner);
+    const w = tree ? withinPlaces(shown, tree, g, what) : null;
+    if (!w?.places.length) return null;
+    return (anchor: Anchor) =>
+      menu.open(
+        anchor.x,
+        anchor.y,
+        [
+          { heading: w.heading },
+          ...w.places.map((p) => ({
+            label: p.label,
+            description: p.description,
+            icon: p.icon,
+            onSelect: () =>
+              void applyOps(p.ops, `Move ${what} ${placeWords(shown, g.owner)}`, undefined, plan.snap.revision).then((r) => {
+                if (!r) return;
+                focusSelectedRow();
+                announce(`Moved ${what} ${p.said}`);
+              })
+          }))
+        ],
+        w.label,
+        returnTo,
+        { beside: anchor.beside }
+      );
+  };
+
   /** The menu for several layers selected together: each command is one change for all of them, planned now. */
   const openGroupMenu = (el: HTMLElement | { x: number; y: number; returnTo?: HTMLElement }, g: Group) => {
     // Every command here changes the layers, or asks the AI to (#2778).
@@ -1320,50 +1287,8 @@ export function LayersPanel() {
           }),
         openerOf(el, primary)
       );
-    // Every place in their own list they can be put together, as a drag there would: before each other layer, or at
-    // the end. The keyboard's way to gather layers picked apart (A and C before D), which Move up and down cannot.
-    const places = (fixed ? [] : [...g.list.filter((id) => !g.ids.includes(id)), null])
-      .map((before) => ({ before, ops: placeOps(tree, g.owner, g.ids, { parentId: g.parentId, slot: g.slot, before }) }))
-      .filter((p): p is { before: string | null; ops: EditOperation[] } => !!p.ops);
-    const where = listName(st, layerRef(g.owner, g.ids[0])) ?? 'this list';
-    // Layers with the same name are told apart by their order ("Before Image (2 of 2)").
-    const fullNames = places.map((p) =>
-      p.before && tree.nodes[p.before] ? layerLabel(st, tree, tree.nodes[p.before], designOf(st, g.owner)).label : ''
-    );
-    const placeNames = fullNames.map((n) => clip(n || 'layer', 28));
-    const within = (anchor: Anchor) =>
-      menu.open(
-        anchor.x,
-        anchor.y,
-        [
-          { heading: `Move ${count} within ${clip(where.replace(/^the top level of /, ''), 24)}` },
-          ...places.map((p, i) => {
-            const at = p.before ? tree.nodes[p.before] : undefined;
-            const total = placeNames.filter((x) => x === placeNames[i]).length;
-            const nth = placeNames.slice(0, i).filter((x) => x === placeNames[i]).length + 1;
-            const named = p.before ? `${placeNames[i]}${total > 1 ? ` (${nth} of ${total})` : ''}` : '';
-            return {
-              label: p.before ? `Before ${named}` : 'To the end',
-              description:
-                p.before && fullNames[i] && (fullNames[i] !== placeNames[i] || named.length > MENU_FITS - 7) ? fullNames[i] : undefined,
-              icon: at ? kindIcon(at) : <CornerDownRight />,
-              onSelect: () =>
-                void applyOps(p.ops, `Move ${count} ${placeWords(st, g.owner)}`, undefined, plan.snap.revision).then((r) => {
-                  if (!r) return;
-                  focusSelectedRow();
-                  announce(
-                    p.before
-                      ? `Moved ${count} before ${fullNames[i]}${total > 1 ? ` (${nth} of ${total})` : ''}`
-                      : `Moved ${count} to the end of ${g.parentId === null ? (defOwner ? 'the component' : 'the page') : where}`
-                  );
-                })
-            };
-          })
-        ],
-        `Move ${count} within ${where}`,
-        openerOf(el, primary),
-        { beside: anchor.beside }
-      );
+    // The keyboard's way to gather layers picked apart (A and C before D), which Move up and down cannot.
+    const within = fixed ? null : withinMenu(plan, count, openerOf(el, primary));
     // Grouped by what the commands do, Delete last on its own. Opened from the selection bar, the menu needs no
     // heading: the bar right above it says how many are selected.
     const fromBar = el instanceof HTMLElement && !!el.closest('.layers-picked');
@@ -1402,9 +1327,7 @@ export function LayersPanel() {
                   onSelect: () => reported(moveLayers(1, plan), `Moved ${count} down`)
                 }
               ]),
-          ...(places.length
-            ? [{ label: 'Move within…', icon: <ArrowUpDown />, onSelect: () => setTimeout(() => within(anchorOf()), 0) }]
-            : []),
+          ...(within ? [{ label: 'Move within…', icon: <ArrowUpDown />, onSelect: () => setTimeout(() => within(anchorOf()), 0) }] : []),
           ...(destinations.length
             ? [{ label: 'Move into…', icon: <CornerDownRight />, onSelect: () => setTimeout(() => moveTo(anchorOf()), 0) }]
             : []),
@@ -1525,6 +1448,16 @@ export function LayersPanel() {
     const pages =
       editable && here?.parentId === null && ref.owner.kind === 'page' && !ref.instancePath.length ? otherPages(st, ref.owner.id) : [];
     const plan = planLayers();
+    // Every place in its own list, in one step (#4170): for the layer this menu names, as the project is now.
+    const alone =
+      plan &&
+      !plan.several &&
+      plan.group.owner.kind === ref.owner.kind &&
+      plan.group.owner.id === ref.owner.id &&
+      plan.group.ids[0] === ref.nodeId
+        ? plan
+        : null;
+    const moveWithin = editable && !fixed && here && alone ? withinMenu(alone, name, openerOf(el, ref.nodeId)) : null;
     const moveTo = (anchor: Anchor) =>
       destinationMenu(
         anchor,
@@ -1644,6 +1577,9 @@ export function LayersPanel() {
                 disabled: here.index >= here.list.length - 1,
                 onSelect: () => void moveSelection(1)
               },
+              ...(moveWithin
+                ? [{ label: 'Move within…', icon: <ArrowUpDown />, onSelect: () => setTimeout(() => moveWithin(anchorOf()), 0) }]
+                : []),
               ...(destinations.length
                 ? [{ label: 'Move into…', icon: <CornerDownRight />, onSelect: () => setTimeout(() => moveTo(anchorOf()), 0) }]
                 : []),
