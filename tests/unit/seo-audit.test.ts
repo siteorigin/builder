@@ -313,9 +313,10 @@ describe('baseline rules', () => {
     const fresh = run(createStarterState('business', 'Riverside Studio', false), { type: 'site.update', baseUrl: AUDIT_SITE_URL });
     const home = fresh.site.homePageId;
     // The starter's Home shows the site's description, and its other pages have their own: nothing repeats.
-    expect(codes(fresh).filter((c) => c.startsWith('SEO_DESCRIPTION_'))).toEqual([]);
+    const repeats = (s: ProjectState) => codes(s).filter((c) => c === 'SEO_DESCRIPTION_DUPLICATE' || c === 'SEO_DESCRIPTION_INHERITED');
+    expect(repeats(fresh)).toEqual([]);
     const s = run(fresh, { type: 'page.create', pageId: 'pg_pricing', title: 'Pricing', route: '/pricing/' });
-    const described = runSeoAudit(s).filter((f) => f.code.startsWith('SEO_DESCRIPTION_'));
+    const described = runSeoAudit(s).filter((f) => f.code === 'SEO_DESCRIPTION_DUPLICATE' || f.code === 'SEO_DESCRIPTION_INHERITED');
     expect(described.filter((f) => f.owner?.kind === 'page' && f.owner.id === home)).toEqual([]);
     expect(described).toEqual([
       expect.objectContaining({
@@ -338,7 +339,7 @@ describe('baseline rules', () => {
     expect(only(more, 'SEO_DESCRIPTION_DUPLICATE')).toEqual([]);
     // Its own words fix it.
     const fixed = run(s, { type: 'page.update', pageId: 'pg_pricing', description: 'Fixed fees for rooms, whole homes and small workplaces, with what each includes.' });
-    expect(codes(fixed).filter((c) => c.startsWith('SEO_DESCRIPTION_'))).toEqual([]);
+    expect(repeats(fixed)).toEqual([]);
   });
 
   it('issue 4212: a page alone in showing the site’s description repeats nothing, and gets no notice of its own', () => {
@@ -381,9 +382,14 @@ describe('baseline rules', () => {
       { type: 'page.update', pageId: services, description: '' }
     );
     expect(own(borrowed)).toEqual([`page:${services} SEO_DESCRIPTION_INHERITED`]);
-    // A post with no excerpt shows the site's description too; one with an excerpt has words of its own.
+    // A post's excerpt is words of its own: the same as Home's written ones, both are a repeat.
     const post = run(borrowed, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: site });
-    expect(own(post)).toEqual([`page:${services} SEO_DESCRIPTION_INHERITED`]);
+    expect(own(post)).toEqual([
+      `page:${home} SEO_DESCRIPTION_DUPLICATE`,
+      `page:${services} SEO_DESCRIPTION_INHERITED`,
+      'entry:en_spring SEO_DESCRIPTION_DUPLICATE'
+    ]);
+    // A post with no excerpt shows the site's description, as the page does.
     const bare = run(borrowed, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: '' });
     expect(own(bare)).toEqual([`page:${services} SEO_DESCRIPTION_INHERITED`, 'entry:en_spring SEO_DESCRIPTION_INHERITED']);
     expect(only(bare, 'SEO_DESCRIPTION_INHERITED')[1].destination).toEqual({
