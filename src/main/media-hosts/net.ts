@@ -107,12 +107,17 @@ export function createMediaTransport(
       const headers: Record<string, string> = { 'user-agent': 'SiteOriginBuilder', ...(req.headers ?? {}) };
       for (const [k, v] of Object.entries(headers))
         if (/[\r\n\0]/.test(k) || /[\r\n\0]/.test(v)) return fail(new MediaHostNetError('A request header holds a line break.'));
-      const length = req.body ? (Buffer.isBuffer(req.body) ? req.body.length : req.body.length) : req.method === 'PUT' || req.method === 'POST' ? 0 : null;
+      const length = req.body
+        ? Buffer.isBuffer(req.body)
+          ? req.body.length
+          : req.body.length
+        : req.method === 'PUT' || req.method === 'POST'
+          ? 0
+          : null;
       if (length !== null) headers['content-length'] = String(length);
       let settled = false;
       const r = (url.protocol === 'https:' ? https : http).request(url, { method: req.method, agent: false, lookup, signal, headers });
-      if (transfer)
-        r.setTimeout(MEDIA_HOST_IDLE_MS, () => r.destroy(new MediaHostNetError('The host stopped answering.')));
+      if (transfer) r.setTimeout(MEDIA_HOST_IDLE_MS, () => r.destroy(new MediaHostNetError('The host stopped answering.')));
       r.on('error', (e) => {
         if (!settled) fail(signal.aborted && signal.reason ? signal.reason : e);
       });

@@ -54,7 +54,9 @@ describe('media host transport', () => {
 
   it('refuses a name that also leads somewhere it may not go, before connecting', async () => {
     const before = seen.length;
-    await expect(transport(['127.0.0.1', '10.0.0.5'])({ method: 'GET', url: `http://media.test:${port}/` })).rejects.toThrow(/local network/);
+    await expect(transport(['127.0.0.1', '10.0.0.5'])({ method: 'GET', url: `http://media.test:${port}/` })).rejects.toThrow(
+      /local network/
+    );
     await expect(transport(['10.0.0.5'])({ method: 'GET', url: `http://media.test:${port}/` })).rejects.toThrow(/local network/);
     await expect(transport([])({ method: 'GET', url: `http://127.0.0.2:${port}/` })).rejects.toThrow(/local network/);
     expect(seen.length).toBe(before);
@@ -70,9 +72,12 @@ describe('media host transport', () => {
     await expect(
       transport(['127.0.0.1'])({ method: 'GET', url: `http://media.test:${port}/`, headers: { 'x-a': 'b\r\nx-injected: 1' } })
     ).rejects.toThrow(/line break/);
-    await expect(createMediaTransport(async () => [{ address: '127.0.0.1' }], () => true)({ method: 'GET', url: `http://media.test:${port}/` })).rejects.toThrow(
-      /https only/
-    );
+    await expect(
+      createMediaTransport(
+        async () => [{ address: '127.0.0.1' }],
+        () => true
+      )({ method: 'GET', url: `http://media.test:${port}/` })
+    ).rejects.toThrow(/https only/);
   });
 
   it('stops when its signal is aborted', async () => {

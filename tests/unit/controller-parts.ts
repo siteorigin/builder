@@ -5,7 +5,19 @@
 import type { Controller } from '../../src/main/controller';
 
 export type ControllerPart =
-  'snapshots' | 'notes' | 'lifecycle' | 'external' | 'editing' | 'assets' | 'library' | 'posts' | 'sources' | 'exports' | 'code' | 'media' | 'hosting';
+  | 'snapshots'
+  | 'notes'
+  | 'lifecycle'
+  | 'external'
+  | 'editing'
+  | 'assets'
+  | 'library'
+  | 'posts'
+  | 'sources'
+  | 'exports'
+  | 'code'
+  | 'media'
+  | 'hosting';
 
 /** Coordinator `name` of `c`, as `T`: the members the test reaches, private ones among them. */
 export function partOf<T extends object = Record<string, unknown>>(

@@ -57,7 +57,10 @@ export function canonicalQuery(query: ReadonlyArray<readonly [string, string]> =
 /** The header values a request is sent with once signed (lower-case names), and the query string to send. */
 export function signS3Request(r: SigV4Request): { headers: Record<string, string>; query: string } {
   const service = r.service ?? 's3';
-  const amzDate = (r.now ?? new Date()).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const amzDate = (r.now ?? new Date())
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}/, '');
   const day = amzDate.slice(0, 8);
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(r.headers ?? {})) headers[k.toLowerCase()] = String(v);

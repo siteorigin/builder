@@ -62,12 +62,17 @@ export interface MediaHostStore {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const text = (v: unknown, max = 2048): v is string => typeof v === 'string' && v.length > 0 && v.length <= max && !/[\0\r\n]/.test(v);
-const keysAre = (v: Record<string, unknown>, keys: string[]) => Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
+const keysAre = (v: Record<string, unknown>, keys: string[]) =>
+  Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
 
 export function secretOk(s: unknown): s is MediaHostSecret {
   if (!isRecord(s)) return false;
   if (keysAre(s, ['password'])) return text(s.password, MEDIA_HOST_SECRET_MAX);
-  return keysAre(s, ['accessKeyId', 'secretAccessKey']) && text(s.accessKeyId, MEDIA_HOST_SECRET_MAX) && text(s.secretAccessKey, MEDIA_HOST_SECRET_MAX);
+  return (
+    keysAre(s, ['accessKeyId', 'secretAccessKey']) &&
+    text(s.accessKeyId, MEDIA_HOST_SECRET_MAX) &&
+    text(s.secretAccessKey, MEDIA_HOST_SECRET_MAX)
+  );
 }
 
 const baseOk = (v: unknown) => v === null || (text(v) && /^https:\/\/[^/]+\/.*\/$|^https:\/\/[^/]+\/$/.test(v as string));
@@ -127,7 +132,11 @@ const entryOk = (e: unknown): e is Entry =>
 
 /** Where a connection's files are: the same bucket or zone is one connection per project. */
 const placeKey = (c: MediaHostPlace): string =>
-  c.provider === 'bunny' ? `bunny ${c.zone}` : c.provider === 'r2' ? `r2 ${c.accountId} ${c.jurisdiction} ${c.bucket}` : `s3 ${c.endpoint} ${c.bucket}`;
+  c.provider === 'bunny'
+    ? `bunny ${c.zone}`
+    : c.provider === 'r2'
+      ? `r2 ${c.accountId} ${c.jurisdiction} ${c.bucket}`
+      : `s3 ${c.endpoint} ${c.bucket}`;
 const owns = (e: Entry, owner: MediaHostOwner) => e.projectId === owner.projectId && e.dir === owner.dir;
 
 export function createMediaHostStore(file: () => string): MediaHostStore {

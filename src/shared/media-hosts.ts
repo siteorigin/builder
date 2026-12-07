@@ -68,9 +68,7 @@ export type MediaHostConnection = {
 );
 
 /** What Discover is asked with: a token that is used and never kept. */
-export type MediaHostDiscoverRequest =
-  | { provider: 'r2'; token: string; accountId?: string }
-  | { provider: 'bunny'; apiKey: string };
+export type MediaHostDiscoverRequest = { provider: 'r2'; token: string; accountId?: string } | { provider: 'bunny'; apiKey: string };
 
 /** A bucket or zone Discover found, to connect to with its candidate ID: its credentials stay in the main process. */
 export interface MediaHostCandidate {
@@ -135,8 +133,7 @@ export interface MediaHostFolder {
 }
 
 export type MediaHostListing =
-  | { ok: true; folder: string; folders: MediaHostFolder[]; files: MediaHostFile[]; truncated: boolean }
-  | { ok: false; message: string };
+  { ok: true; folder: string; folders: MediaHostFolder[]; files: MediaHostFile[]; truncated: boolean } | { ok: false; message: string };
 
 /** How one file of an upload went. */
 export type MediaHostUploadResult = { name: string; ok: true; file: MediaHostFile } | { name: string; ok: false; message: string };

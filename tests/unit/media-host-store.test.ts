@@ -23,7 +23,13 @@ const s3: MediaHostPlace = {
   bucket: 'media',
   addressing: 'path'
 };
-const bunny: MediaHostPlace = { provider: 'bunny', label: 'zone', publicBaseUrl: null, zone: 'zone', storageHost: 'ny.storage.bunnycdn.com' };
+const bunny: MediaHostPlace = {
+  provider: 'bunny',
+  label: 'zone',
+  publicBaseUrl: null,
+  zone: 'zone',
+  storageHost: 'ny.storage.bunnycdn.com'
+};
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'so-media-hosts-'));
@@ -40,7 +46,10 @@ describe('media host credential store', () => {
     expect(JSON.stringify(await store.list(owner))).not.toMatch(/AKIDEXAMPLE|wJalr/);
     expect(readFileSync(file(), 'utf8')).toContain(SECRET);
     if (process.platform !== 'win32') expect(statSync(file()).mode & 0o777).toBe(0o600);
-    expect(await store.access(saved.id, owner)).toEqual({ connection: saved, secret: { accessKeyId: 'AKIDEXAMPLE', secretAccessKey: SECRET } });
+    expect(await store.access(saved.id, owner)).toEqual({
+      connection: saved,
+      secret: { accessKeyId: 'AKIDEXAMPLE', secretAccessKey: SECRET }
+    });
     expect(await store.values()).toEqual([SECRET]);
     expect(isPrivateFileName(MEDIA_HOST_CREDENTIALS_FILE)).toBe(true);
     expect(isPrivateFileName('media-host-credentials (1).json')).toBe(true);
@@ -50,7 +59,10 @@ describe('media host credential store', () => {
     const store = createMediaHostStore(file);
     const saved = await store.save(owner, bunny, { password: 'zone-password' });
     // A copy of the project made in another folder, and another project in the same one, see none.
-    for (const other of [{ ...owner, dir: '/sites/copy' }, { ...owner, projectId: 'p2' }]) {
+    for (const other of [
+      { ...owner, dir: '/sites/copy' },
+      { ...owner, projectId: 'p2' }
+    ]) {
       expect(await store.list(other)).toEqual([]);
       expect(await store.access(saved.id, other)).toBeNull();
       expect(await store.forget(saved.id, other)).toBe(false);
@@ -91,7 +103,9 @@ describe('media host credential store', () => {
     await expect(store.save(owner, bunny, { accessKeyId: 'a', secretAccessKey: 'b' })).rejects.toThrow();
     await expect(store.save(owner, s3, { password: 'pw' })).rejects.toThrow();
     await expect(store.save(owner, bunny, { password: 'a\nb' })).rejects.toThrow();
-    await expect(store.save(owner, { ...s3, endpoint: 'http://s3.example.com' }, { accessKeyId: 'a', secretAccessKey: 'b' })).rejects.toThrow();
+    await expect(
+      store.save(owner, { ...s3, endpoint: 'http://s3.example.com' }, { accessKeyId: 'a', secretAccessKey: 'b' })
+    ).rejects.toThrow();
     expect(() => statSync(file())).toThrow();
   });
 });

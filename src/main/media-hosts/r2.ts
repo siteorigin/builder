@@ -37,7 +37,12 @@ export async function discoverR2Buckets(
   signal?: AbortSignal
 ): Promise<R2Discovery> {
   const get = async (path: string): Promise<{ status: number; body: Envelope | null }> => {
-    const res = await transport({ method: 'GET', url: `${API}${path}`, headers: { authorization: `Bearer ${token}`, accept: 'application/json' }, signal });
+    const res = await transport({
+      method: 'GET',
+      url: `${API}${path}`,
+      headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
+      signal
+    });
     if (res.status !== 200) {
       discard(res);
       return { status: res.status, body: null };
@@ -89,7 +94,12 @@ export async function discoverR2Buckets(
       cursor = typeof page.body.result_info?.cursor === 'string' ? page.body.result_info.cursor : '';
     } while (cursor && names.length < MAX_BUCKETS);
     for (const bucket of names.slice(0, MAX_BUCKETS))
-      buckets.push({ accountId: account.id, accountName: account.name, bucket, publicBaseUrl: await publicDomain(get, account.id, bucket) });
+      buckets.push({
+        accountId: account.id,
+        accountName: account.name,
+        bucket,
+        publicBaseUrl: await publicDomain(get, account.id, bucket)
+      });
   }
   return { buckets, credentials: { accessKeyId: tokenId, secretAccessKey: sha256Hex(token) } };
 }
@@ -107,5 +117,7 @@ async function publicDomain(
   if (on) return `https://${(on.domain as string).toLowerCase()}/`;
   const managed = await get(`${base}/managed`).catch(() => null);
   const m = managed?.body?.result as { domain?: unknown; enabled?: unknown } | undefined;
-  return m?.enabled === true && typeof m.domain === 'string' && /^[a-z0-9.-]+$/i.test(m.domain) ? `https://${m.domain.toLowerCase()}/` : null;
+  return m?.enabled === true && typeof m.domain === 'string' && /^[a-z0-9.-]+$/i.test(m.domain)
+    ? `https://${m.domain.toLowerCase()}/`
+    : null;
 }

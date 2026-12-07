@@ -41,7 +41,8 @@ export interface MediaHostAdapter {
 
 /** What a host's refusal says, by its status. */
 export function statusProblem(status: number, what: string): string {
-  if (status === 401 || status === 403) return `${what} refused the credentials. Check the keys, and that they may read and write this bucket or zone.`;
+  if (status === 401 || status === 403)
+    return `${what} refused the credentials. Check the keys, and that they may read and write this bucket or zone.`;
   if (status === 404) return `${what} has no such bucket or zone.`;
   if (status === 429) return `${what} is busy. Try again in a minute.`;
   if (status >= 500) return `${what} had a problem (${status}). Try again later.`;

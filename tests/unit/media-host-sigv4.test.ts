@@ -44,6 +44,11 @@ describe('S3 Signature Version 4', () => {
   it('encodes keys segment by segment, and query values fully', () => {
     expect(encodeKeyPath('photos/summer trip/a+b(1).jpg')).toBe('photos/summer%20trip/a%2Bb%281%29.jpg');
     expect(encodeKeyPath('ünï/x')).toBe('%C3%BCn%C3%AF/x');
-    expect(canonicalQuery([['prefix', 'a b/c'], ['delimiter', '/']])).toBe('delimiter=%2F&prefix=a%20b%2Fc');
+    expect(
+      canonicalQuery([
+        ['prefix', 'a b/c'],
+        ['delimiter', '/']
+      ])
+    ).toBe('delimiter=%2F&prefix=a%20b%2Fc');
   });
 });

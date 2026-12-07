@@ -48,7 +48,8 @@ const tag = (xml: string, name: string): string | null => {
   const m = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(xml);
   return m ? unxml(m[1]) : null;
 };
-const blocks = (xml: string, name: string): string[] => [...xml.matchAll(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, 'g'))].map((m) => m[1]);
+const blocks = (xml: string, name: string): string[] =>
+  [...xml.matchAll(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, 'g'))].map((m) => m[1]);
 
 /** An S3 error's code (`AccessDenied`, `NoSuchBucket`), from its XML. */
 export const s3ErrorCode = (xml: string): string | null => (/<Error>/.test(xml) ? tag(xml, 'Code') : null);
@@ -70,7 +71,9 @@ function problemOf(status: number, code: string | null): string {
     case 'IllegalLocationConstraintException':
       return 'The bucket is in another region, or needs another endpoint. Check its region and endpoint.';
     default:
-      return status === 301 || status === 307 ? 'The bucket is at another endpoint. Check its region and endpoint.' : statusProblem(status, WHAT);
+      return status === 301 || status === 307
+        ? 'The bucket is at another endpoint. Check its region and endpoint.'
+        : statusProblem(status, WHAT);
   }
 }
 
@@ -128,7 +131,8 @@ export function createS3Adapter(loc: S3Location, credentials: SigV4Credentials, 
       signal
     });
     const xml = await expect(res, (s) => s === 200);
-    if (!/<ListBucketResult[\s>]/.test(xml)) throw new MediaHostError('The bucket answered with something other than a listing. Check the endpoint.');
+    if (!/<ListBucketResult[\s>]/.test(xml))
+      throw new MediaHostError('The bucket answered with something other than a listing. Check the endpoint.');
     const folders = blocks(xml, 'CommonPrefixes')
       .map((b) => tag(b, 'Prefix'))
       .filter((p): p is string => !!p && p !== prefix && p.startsWith(prefix));

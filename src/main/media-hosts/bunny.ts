@@ -19,14 +19,19 @@ export const BUNNY_ZONE_RE = /^[A-Za-z0-9-]{1,64}$/;
 
 const WHAT = 'The storage zone';
 
-export function createBunnyAdapter(zone: { zone: string; storageHost: string }, password: string, transport: MediaTransport): MediaHostAdapter {
+export function createBunnyAdapter(
+  zone: { zone: string; storageHost: string },
+  password: string,
+  transport: MediaTransport
+): MediaHostAdapter {
   if (!isBunnyStorageHost(zone.storageHost)) throw new MediaHostError('That is not one of Bunny Storage’s regions.');
   const url = (key: string) => `https://${zone.storageHost}/${uriEncode(zone.zone)}/${encodeKeyPath(key)}`;
   const headers = (extra: Record<string, string> = {}) => ({ accesskey: password, ...extra });
 
   async function fail(res: MediaResponse): Promise<never> {
     discard(res);
-    if (res.status === 401) throw new MediaHostError('The storage zone refused the password. Use the zone’s password from its FTP & API Access page.');
+    if (res.status === 401)
+      throw new MediaHostError('The storage zone refused the password. Use the zone’s password from its FTP & API Access page.');
     throw new MediaHostError(statusProblem(res.status, WHAT));
   }
 
@@ -56,7 +61,10 @@ export function createBunnyAdapter(zone: { zone: string; storageHost: string }, 
       if (e.IsDirectory === true) out.folders.push(`${folder}${name}/`);
       else {
         // Bunny's times are UTC, written without a zone.
-        const at = typeof e.LastChanged === 'string' ? Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(e.LastChanged) ? e.LastChanged : `${e.LastChanged}Z`) : NaN;
+        const at =
+          typeof e.LastChanged === 'string'
+            ? Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(e.LastChanged) ? e.LastChanged : `${e.LastChanged}Z`)
+            : NaN;
         out.files.push({ key: `${folder}${name}`, size: Number(e.Length) || 0, modified: Number.isFinite(at) ? at : null });
       }
     }
@@ -86,7 +94,13 @@ export function createBunnyAdapter(zone: { zone: string; storageHost: string }, 
       discard(res);
     },
     async createFolder(folder, signal) {
-      const res = await transport({ method: 'PUT', url: url(`${folder}${FOLDER_MARKER}`), headers: headers(), body: Buffer.alloc(0), signal });
+      const res = await transport({
+        method: 'PUT',
+        url: url(`${folder}${FOLDER_MARKER}`),
+        headers: headers(),
+        body: Buffer.alloc(0),
+        signal
+      });
       if (res.status !== 201 && res.status !== 200) return fail(res);
       discard(res);
     },
@@ -132,7 +146,8 @@ function pullZoneBase(pullZones: unknown): string | null {
     const names = Array.isArray(pz?.Hostnames) ? (pz.Hostnames as Array<Record<string, unknown>>) : [];
     const custom = names.find((h) => h?.IsSystemHostname === false && h?.HasCertificate === true && typeof h.Value === 'string');
     const system = names.find((h) => h?.IsSystemHostname === true && typeof h.Value === 'string');
-    const host = (custom?.Value ?? system?.Value ?? (typeof pz?.Name === 'string' && pz.Name ? `${pz.Name}.b-cdn.net` : null)) as string | null;
+    const host = (custom?.Value ?? system?.Value ?? (typeof pz?.Name === 'string' && pz.Name ? `${pz.Name}.b-cdn.net` : null)) as
+      string | null;
     if (host && /^[a-z0-9.-]+$/i.test(host)) return `https://${host.toLowerCase()}/`;
   }
   return null;
@@ -160,7 +175,11 @@ export async function discoverBunnyZones(apiKey: string, transport: MediaTranspo
   } catch {
     throw new MediaHostError('Bunny answered with something other than a list of storage zones.');
   }
-  const zones = Array.isArray(body) ? body : Array.isArray((body as { Items?: unknown })?.Items) ? (body as { Items: unknown[] }).Items : null;
+  const zones = Array.isArray(body)
+    ? body
+    : Array.isArray((body as { Items?: unknown })?.Items)
+      ? (body as { Items: unknown[] }).Items
+      : null;
   if (!zones) throw new MediaHostError('Bunny answered with something other than a list of storage zones.');
   const out: BunnyZoneFound[] = [];
   for (const z of zones as Array<Record<string, unknown>>) {

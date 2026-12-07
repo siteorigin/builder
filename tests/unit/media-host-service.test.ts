@@ -76,7 +76,8 @@ function fakeWorld() {
           '</ListBucketResult>';
         return replyOf(200, xml, { 'content-type': 'application/xml' });
       }
-      if (req.method === 'HEAD') return objects.has(key) ? replyOf(200, '', { 'content-length': String(objects.get(key)!.length) }) : replyOf(404);
+      if (req.method === 'HEAD')
+        return objects.has(key) ? replyOf(200, '', { 'content-length': String(objects.get(key)!.length) }) : replyOf(404);
       if (req.method === 'PUT' && req.headers?.['x-amz-copy-source']) {
         const from = decodeURIComponent(req.headers['x-amz-copy-source'].split('/').slice(2).join('/'));
         if (!objects.has(from)) return replyOf(404, '<Error><Code>NoSuchKey</Code></Error>');
@@ -85,7 +86,8 @@ function fakeWorld() {
       }
       if (req.method === 'PUT') {
         const body = await bodyOf(req);
-        if (req.headers?.['x-amz-content-sha256'] !== sha(body)) return replyOf(400, '<Error><Code>XAmzContentSHA256Mismatch</Code></Error>');
+        if (req.headers?.['x-amz-content-sha256'] !== sha(body))
+          return replyOf(400, '<Error><Code>XAmzContentSHA256Mismatch</Code></Error>');
         objects.set(key, body);
         return replyOf(200);
       }
@@ -144,7 +146,8 @@ function fakeWorld() {
     if (path === '/client/v4/user/tokens/verify') return ok({ id: TOKEN_ID, status: 'active' });
     if (path === '/client/v4/accounts') return ok([{ id: ACCOUNT, name: 'Acme' }]);
     if (path === `/client/v4/accounts/${ACCOUNT}/r2/buckets`) return ok({ buckets: [{ name: 'media' }, { name: 'Not_DNS' }] });
-    if (path === `/client/v4/accounts/${ACCOUNT}/r2/buckets/media/domains/custom`) return ok({ domains: [{ domain: 'cdn.acme.com', enabled: true }] });
+    if (path === `/client/v4/accounts/${ACCOUNT}/r2/buckets/media/domains/custom`)
+      return ok({ domains: [{ domain: 'cdn.acme.com', enabled: true }] });
     if (path.endsWith('/domains/managed')) return ok({ domain: 'pub-x.r2.dev', enabled: false });
     return replyOf(404, '{"success":false}');
   }
@@ -154,7 +157,12 @@ function fakeWorld() {
     return replyOf(
       200,
       JSON.stringify([
-        { Name: 'zone', Password: ZONE_PASSWORD, Region: 'NY', PullZones: [{ Name: 'zonecdn', Hostnames: [{ Value: 'zonecdn.b-cdn.net', IsSystemHostname: true }] }] },
+        {
+          Name: 'zone',
+          Password: ZONE_PASSWORD,
+          Region: 'NY',
+          PullZones: [{ Name: 'zonecdn', Hostnames: [{ Value: 'zonecdn.b-cdn.net', IsSystemHostname: true }] }]
+        },
         { Name: 'gone', Password: 'x', Region: 'DE', Deleted: true }
       ])
     );
@@ -163,11 +171,13 @@ function fakeWorld() {
   const transport = async (req: MediaRequest): Promise<MediaResponse> => {
     requests.push(req);
     const u = new URL(req.url);
-    if (u.host === 's3.example.com' && u.pathname.startsWith('/media')) return s3Bucket(req, u.pathname.slice('/media/'.length), u.searchParams);
+    if (u.host === 's3.example.com' && u.pathname.startsWith('/media'))
+      return s3Bucket(req, u.pathname.slice('/media/'.length), u.searchParams);
     if (u.host === 'media.s3.example.com') return s3Bucket(req, u.pathname.slice(1), u.searchParams);
     if (u.host === `${ACCOUNT}.r2.cloudflarestorage.com` && u.pathname.startsWith('/media'))
       return r2Bucket(req, u.pathname.slice('/media/'.length), u.searchParams);
-    if (u.host === 'ny.storage.bunnycdn.com' && u.pathname.startsWith('/zone/')) return bunnyStorage(req, u.pathname.slice('/zone/'.length));
+    if (u.host === 'ny.storage.bunnycdn.com' && u.pathname.startsWith('/zone/'))
+      return bunnyStorage(req, u.pathname.slice('/zone/'.length));
     if (u.host === 'api.cloudflare.com') return cloudflare(req, u.pathname);
     if (u.host === 'api.bunny.net') return bunnyApi(req);
     throw Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' });
@@ -214,7 +224,12 @@ async function connectS3(draft: object = s3Draft) {
 describe('saving a connection', () => {
   it('keeps an S3 bucket once it lists with the keys, and never hands a key back', async () => {
     const c = await connectS3();
-    expect(c).toMatchObject({ provider: 's3', bucket: 'media', endpoint: 'https://s3.example.com', publicBaseUrl: 'https://cdn.example.com/media/' });
+    expect(c).toMatchObject({
+      provider: 's3',
+      bucket: 'media',
+      endpoint: 'https://s3.example.com',
+      publicBaseUrl: 'https://cdn.example.com/media/'
+    });
     expect(JSON.stringify(c)).not.toMatch(/AKIDS3|secret-key-s3/);
     expect(JSON.stringify(await hosts.connections(owner))).not.toMatch(/AKIDS3|secret-key-s3/);
     expect(await hosts.values()).toEqual([S3_SECRET]);
@@ -267,7 +282,9 @@ describe('discovery', () => {
     ]);
     expect(JSON.stringify(found)).not.toMatch(new RegExp(`${TOKEN}|${sha(TOKEN)}|${TOKEN_ID}`));
     // Another opening of a project cannot connect what this one found.
-    expect(await hosts.save(owner, 'opening-2', { kind: 'candidate', candidate: found.candidates[0].candidate })).toMatchObject({ ok: false });
+    expect(await hosts.save(owner, 'opening-2', { kind: 'candidate', candidate: found.candidates[0].candidate })).toMatchObject({
+      ok: false
+    });
     const saved = await hosts.save(owner, SCOPE, { kind: 'candidate', candidate: found.candidates[0].candidate });
     expect(saved).toMatchObject({ ok: true, connection: { provider: 'r2', accountId: ACCOUNT, bucket: 'media', jurisdiction: 'default' } });
     const kept = credentialFile();
@@ -277,7 +294,10 @@ describe('discovery', () => {
   });
 
   it('says why a token is refused', async () => {
-    expect(await hosts.discover(SCOPE, { provider: 'r2', token: 'nope' })).toEqual({ ok: false, message: expect.stringMatching(/refused the token/) });
+    expect(await hosts.discover(SCOPE, { provider: 'r2', token: 'nope' })).toEqual({
+      ok: false,
+      message: expect.stringMatching(/refused the token/)
+    });
     expect(await hosts.discover(SCOPE, { provider: 'r2', token: TOKEN, accountId: 'xyz' })).toEqual({
       ok: false,
       message: expect.stringMatching(/account ID/)
@@ -326,7 +346,15 @@ describe('a connected S3 bucket', () => {
       ok: true,
       folder: 'photos/',
       folders: [{ key: 'photos/raw/', name: 'raw' }],
-      files: [{ key: 'photos/a b.jpg', name: 'a b.jpg', size: JPEG.length, modified: Date.parse('2026-01-02T03:04:05Z'), url: 'https://cdn.example.com/media/photos/a%20b.jpg' }],
+      files: [
+        {
+          key: 'photos/a b.jpg',
+          name: 'a b.jpg',
+          size: JPEG.length,
+          modified: Date.parse('2026-01-02T03:04:05Z'),
+          url: 'https://cdn.example.com/media/photos/a%20b.jpg'
+        }
+      ],
       truncated: false
     });
     for (let i = 0; i <= MEDIA_HOST_LIST_MAX; i++) world.s3.set(`many/${String(i).padStart(5, '0')}.txt`, Buffer.from('x'));
@@ -384,10 +412,22 @@ describe('a connected S3 bucket', () => {
     writeFileSync(png, PNG);
     writeFileSync(fakeJpeg, PNG);
     writeFileSync(jpeg, Buffer.concat([JPEG, Buffer.from('more')]));
-    expect(await hosts.replace(owner, c.id, 'hero.jpg', png)).toMatchObject({ ok: false, message: expect.stringMatching(/another JPG file/) });
-    expect(await hosts.replace(owner, c.id, 'hero.jpg', fakeJpeg)).toMatchObject({ ok: false, message: expect.stringMatching(/not really a JPG/) });
-    expect(await hosts.replace(owner, c.id, 'gone.jpg', jpeg)).toMatchObject({ ok: false, message: expect.stringMatching(/no longer there/) });
-    expect(await hosts.replace(owner, c.id, 'hero.jpg', jpeg)).toMatchObject({ ok: true, file: { key: 'hero.jpg', size: JPEG.length + 4 } });
+    expect(await hosts.replace(owner, c.id, 'hero.jpg', png)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/another JPG file/)
+    });
+    expect(await hosts.replace(owner, c.id, 'hero.jpg', fakeJpeg)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/not really a JPG/)
+    });
+    expect(await hosts.replace(owner, c.id, 'gone.jpg', jpeg)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/no longer there/)
+    });
+    expect(await hosts.replace(owner, c.id, 'hero.jpg', jpeg)).toMatchObject({
+      ok: true,
+      file: { key: 'hero.jpg', size: JPEG.length + 4 }
+    });
     expect(world.s3.get('hero.jpg')).toEqual(Buffer.concat([JPEG, Buffer.from('more')]));
   });
 
@@ -395,7 +435,10 @@ describe('a connected S3 bucket', () => {
     const c = await connectS3();
     world.s3.set('a/one.jpg', JPEG);
     world.s3.set('a/two.jpg', PNG);
-    expect(await hosts.rename(owner, c.id, 'a/one.jpg', 'two.jpg')).toMatchObject({ ok: false, message: expect.stringMatching(/already in this folder/) });
+    expect(await hosts.rename(owner, c.id, 'a/one.jpg', 'two.jpg')).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/already in this folder/)
+    });
     expect(await hosts.rename(owner, c.id, 'a/one.jpg', 'three.jpg')).toMatchObject({ ok: true, file: { key: 'a/three.jpg' } });
     expect([...world.s3.keys()].sort()).toEqual(['a/three.jpg', 'a/two.jpg']);
     expect(await hosts.delete(owner, c.id, 'a/two.jpg')).toEqual({ ok: true });
@@ -404,7 +447,10 @@ describe('a connected S3 bucket', () => {
 
   it('reaches only the project’s own connections', async () => {
     const c = await connectS3();
-    expect(await hosts.list({ ...owner, dir: '/sites/copy' }, c.id, '')).toEqual({ ok: false, message: expect.stringMatching(/no longer connected/) });
+    expect(await hosts.list({ ...owner, dir: '/sites/copy' }, c.id, '')).toEqual({
+      ok: false,
+      message: expect.stringMatching(/no longer connected/)
+    });
     expect(await hosts.remove(owner, c.id)).toEqual({ ok: true });
     expect(await hosts.list(owner, c.id, '')).toMatchObject({ ok: false });
   });
@@ -412,17 +458,26 @@ describe('a connected S3 bucket', () => {
 
 describe('a connected Bunny zone', () => {
   async function connectBunny() {
-    const saved = await hosts.save(owner, SCOPE, { kind: 'bunny', zone: 'zone', storageHost: 'ny.storage.bunnycdn.com', password: ZONE_PASSWORD });
+    const saved = await hosts.save(owner, SCOPE, {
+      kind: 'bunny',
+      zone: 'zone',
+      storageHost: 'ny.storage.bunnycdn.com',
+      password: ZONE_PASSWORD
+    });
     if (!saved.ok) throw new Error(saved.message);
     return saved.connection;
   }
 
   it('refuses a wrong password, and a storage host that is not Bunny’s', async () => {
-    expect(await hosts.save(owner, SCOPE, { kind: 'bunny', zone: 'zone', storageHost: 'ny.storage.bunnycdn.com', password: 'nope' })).toEqual({
+    expect(
+      await hosts.save(owner, SCOPE, { kind: 'bunny', zone: 'zone', storageHost: 'ny.storage.bunnycdn.com', password: 'nope' })
+    ).toEqual({
       ok: false,
       message: expect.stringMatching(/refused the password/)
     });
-    expect(await hosts.save(owner, SCOPE, { kind: 'bunny', zone: 'zone', storageHost: '169.254.169.254', password: 'x' })).toMatchObject({ ok: false });
+    expect(await hosts.save(owner, SCOPE, { kind: 'bunny', zone: 'zone', storageHost: '169.254.169.254', password: 'x' })).toMatchObject({
+      ok: false
+    });
   });
 
   it('makes a folder that lists while empty, without its marker', async () => {
@@ -437,7 +492,10 @@ describe('a connected Bunny zone', () => {
     const c = await connectBunny();
     const a = join(dir, 'clip.mp4');
     writeFileSync(a, Buffer.alloc(5000, 3));
-    expect(await hosts.upload(owner, c.id, 'v/', [a])).toMatchObject({ ok: true, results: [{ ok: true, file: { key: 'v/clip.mp4', size: 5000 } }] });
+    expect(await hosts.upload(owner, c.id, 'v/', [a])).toMatchObject({
+      ok: true,
+      results: [{ ok: true, file: { key: 'v/clip.mp4', size: 5000 } }]
+    });
     expect(await hosts.rename(owner, c.id, 'v/clip.mp4', 'intro.mp4')).toMatchObject({ ok: true, file: { key: 'v/intro.mp4' } });
     expect([...world.bunny.keys()]).toEqual(['v/intro.mp4']);
     expect(world.bunny.get('v/intro.mp4')).toEqual(Buffer.alloc(5000, 3));
