@@ -552,6 +552,79 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
     }
   });
 
+  it('adds to the cart another tab made, however late what that tab stored reaches this one', async () => {
+    const store = memoryStorefront();
+    const { page: one, problems } = await open(store);
+    try {
+      const { page: two, problems: more } = await open(store, one);
+      await settled(one, 0);
+      await settled(two, 0);
+      // The second tab's page goes on seeing localStorage as it was, and hears of no change to it, until it is let
+      // through: as a page does when the cart's lock reaches it before what the tab before it stored there.
+      await two.evaluate(() => {
+        const w = window as unknown as { late: boolean };
+        const seen = new Map(Object.entries(localStorage));
+        const { getItem, setItem, removeItem } = Storage.prototype;
+        w.late = true;
+        Storage.prototype.getItem = function (this: Storage, k: string) {
+          return w.late ? (seen.get(k) ?? null) : getItem.call(this, k);
+        };
+        Storage.prototype.setItem = function (this: Storage, k: string, v: string) {
+          seen.set(k, String(v));
+          return setItem.call(this, k, v);
+        };
+        Storage.prototype.removeItem = function (this: Storage, k: string) {
+          seen.delete(k);
+          return removeItem.call(this, k);
+        };
+        addEventListener('storage', (e) => w.late && e.stopImmediatePropagation(), true);
+      });
+      await one.click('#add-sand');
+      await settled(one, 1);
+      await two.click('#add-ash');
+      await settled(two, 3);
+      // One cart: the second tab added to the one the first made, though its own storage still shows none.
+      expect(store.ops.filter((op) => op === 'CreateCart')).toHaveLength(1);
+      expect(store.sent.filter((s) => s.op === 'AddCartLines').map((s) => s.variables.cartId)).toEqual(['gid://shopify/Cart/hl-1?key=secret']);
+      expect(store.quantities()).toEqual({ Sand: 1, Ash: 2 });
+      await two.evaluate(() => ((window as unknown as { late: boolean }).late = false));
+      await settled(one, 3);
+      const kept = Object.fromEntries(await two.evaluate(() => Object.entries(localStorage)));
+      expect(Object.values(kept)).toContain('gid://shopify/Cart/hl-1?key=secret');
+      expect(Object.keys(kept)).toHaveLength(2);
+      expect([...problems, ...more]).toEqual([]);
+    } finally {
+      await one.context().close();
+    }
+  });
+
+  it('keeps to localStorage where IndexedDB is refused, still finding the cart again after a reload', async () => {
+    const store = memoryStorefront();
+    const { page, problems } = await open(store);
+    try {
+      await page.context().addInitScript(() =>
+        Object.defineProperty(window, 'indexedDB', {
+          get() {
+            throw new DOMException('The user denied permission to access the database.', 'SecurityError');
+          }
+        })
+      );
+      await page.reload();
+      await expect.poll(() => page.evaluate('window.mounted === true')).toBe(true);
+      await settled(page, 0);
+      await page.click('#add-sand');
+      await settled(page, 1);
+      await page.reload();
+      await expect.poll(() => page.evaluate('window.mounted === true')).toBe(true);
+      await settled(page, 1);
+      expect(store.ops.filter((op) => op === 'CreateCart')).toHaveLength(1);
+      expect(Object.keys(Object.fromEntries(await page.evaluate(() => Object.entries(localStorage))))).toHaveLength(2);
+      expect(problems).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  });
+
   it('moves the cart to the market chosen in the Market Selector, says what that changed, and asks for the pages and every later change in it (#3223)', async () => {
     const store = memoryStorefront();
     const { page, problems } = await open(store);
