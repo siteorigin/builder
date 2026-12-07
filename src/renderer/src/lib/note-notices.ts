@@ -19,14 +19,22 @@ function preview(text: string): string {
   return `${cut.trimEnd()}…`;
 }
 
-/** A note the notice is about, and its author as the notice names them. */
-type Said = { note: LiveNote; guestId: string; name: string };
+/** A note the notice is about, and the guest who left it. */
+type Said = { note: LiveNote; guestId: string };
 
-function wording(said: readonly Said[]): string {
-  if (said.length === 1) return `${said[0].name} left a note: “${preview(said[0].note.text)}”`;
+/**
+ * The notice's words. Authors are named as Share names them ("Ann (2)"), those who have left after those still there,
+ * all in one pass so no two ever read alike.
+ */
+function wording(said: readonly Said[], participants: Parameters<typeof distinctNames>[0]): string {
+  const here = new Set(participants.map((p) => p.guestId));
+  const authors = new Map(said.map((x) => [x.guestId, x.note.authorName]));
+  const gone = [...authors].filter(([id]) => !here.has(id)).map(([guestId, displayName]) => ({ guestId, displayName }));
+  const names = distinctNames([...participants, ...gone]);
   // One name for each guest, not for each spelling: two going by one name are two.
-  const names = new Map(said.map((x) => [x.guestId, x.name]));
-  return `${said.length} new notes from ${namesOf([...names.values()])}`;
+  const named = [...authors.keys()].map((id) => names.get(id)!);
+  if (said.length === 1) return `${named[0]} left a note: “${preview(said[0].note.text)}”`;
+  return `${said.length} new notes from ${namesOf(named)}`;
 }
 
 export function noteNotices() {
@@ -55,17 +63,9 @@ export function noteNotices() {
         const now = notes.find((n) => n.id === x.note.id);
         return now && !now.resolved ? [{ ...x, note: now }] : [];
       });
-      // Named as Share names them now ("Ann (2)"), all from one reading of the roster so no two read alike. One who
-      // has left keeps the name the notice gave them, and it stays theirs.
-      const here = new Set(live.participants.map((p) => p.guestId));
-      const names = distinctNames(
-        live.participants,
-        still.filter((x) => !here.has(x.guestId)).map((x) => x.name)
-      );
-      const newest = { note, guestId, name: still.find((x) => x.guestId === guestId)?.name ?? note.authorName };
-      const about = [newest, ...still].map((x) => ({ ...x, name: names.get(x.guestId) ?? x.name }));
+      const about = [{ note, guestId }, ...still];
       dismiss();
-      const id = toastWithId(wording(about), 'info');
+      const id = toastWithId(wording(about, live.participants), 'info');
       setState({ toasts: getState().toasts.map((t) => (t.id === id ? { ...t, guestNotes: true as const } : t)) });
       shown = { toast: id, said: about, runId: live.runId };
     }

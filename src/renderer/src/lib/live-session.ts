@@ -125,7 +125,10 @@ export function tickMs(state: LiveRoomState, at: number): number {
  * `shown` are names still on screen for guests no longer in the roster (a request just declined, held a moment in
  * Share): those are taken too, so the guest after one never shows under the same name beside it.
  */
-export function distinctNames(participants: readonly Participant[], shown: Iterable<string> = []): Map<string, string> {
+export function distinctNames(
+  participants: readonly Pick<Participant, 'guestId' | 'displayName'>[],
+  shown: Iterable<string> = []
+): Map<string, string> {
   const key = (name: string) => name.trim().toLocaleLowerCase();
   const held = [...shown].map(key);
   const taken = new Set([...participants.map((p) => key(p.displayName)), ...held]);

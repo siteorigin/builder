@@ -141,6 +141,15 @@ describe('a note a guest leaves while Notes & tasks is closed', () => {
     leftBy('g1', a, old);
     store.setState({ live: { ...hosting('w1'), participants: [guest('g2', 'Ann')] } });
     leftBy('g2', note('b'), a, old);
+    expect(said()).toEqual(['2 new notes from Ann and Ann (2)']);
+  });
+
+  it('keeps them apart when the one who just wrote has already left', () => {
+    store.setState({ live: { ...hosting('w1'), participants: [guest('g1', 'Ann'), guest('g2', 'Ann')] } });
+    const a = note('a');
+    leftBy('g2', a, old);
+    store.setState({ live: { ...hosting('w1'), participants: [guest('g2', 'Ann')] } });
+    leftBy('g1', note('b'), a, old);
     expect(said()).toEqual(['2 new notes from Ann (2) and Ann']);
   });
 
