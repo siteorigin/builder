@@ -3,7 +3,8 @@
  * process ever holds the whole batch: a private folder for each sync, under a root of the user's own outside every
  * project (userData/source-sync). The worker writes each picture there as it arrives (protocol.ts spoolFile), and the
  * sync reads them back one at a time as it imports them: only a regular file, never through a link, of exactly the
- * size the reply gave, in the very folder made for the sync. A folder is removed when its sync ends, however it ends;
+ * size the reply gave, in the very folder made for the sync. A contributor's attached pictures wait the same way, each
+ * written as its bytes arrive (`write`), under a root of their own (userData/editorial-spool, #4329). A folder is removed when its sync ends, however it ends;
  * one left by a sync that never ended (the app stopped) is removed when the app next starts, and when the next sync
  * does. Nothing is ever removed or read through a link: a root that is one is refused, and only real folders under it
  * are swept.
@@ -20,6 +21,12 @@ export interface Spool {
   holds(index: number, size: number): Promise<boolean>;
   /** The bytes of the picture at `index` of the reply, which said it is `size` bytes. Rejects for anything else. */
   read(index: number, size: number): Promise<Buffer>;
+  /**
+   * Write the picture at `index` from `chunks` as they arrive, into a file of this user's alone made new for it, when
+   * they come to exactly `size` bytes. Rejects, and reads no further, as soon as they come to more, and when they end
+   * short; what was written is then removed.
+   */
+  write(index: number, chunks: AsyncIterable<Uint8Array>, size: number): Promise<void>;
   /** Remove the folder and what is in it. Once is enough; it never rejects. */
   release(): Promise<void>;
 }
@@ -85,6 +92,28 @@ export async function openSpool(root: string): Promise<Spool> {
       } finally {
         await handle.close().catch(() => undefined);
       }
+    },
+    async write(index, chunks, size) {
+      if (!valid(index, size)) throw new Error('there is no such picture.');
+      if (!(await intact())) throw new Error('the folder it was kept in has changed.');
+      const at = join(dir, spoolFile(index));
+      const handle = await fs.open(at, 'wx', 0o600);
+      let written = 0;
+      try {
+        for await (const chunk of chunks) {
+          if (written + chunk.byteLength > size) throw new Error('it is larger than it said.');
+          // Each piece is on its way to the disk before the next is asked for.
+          for (let off = 0; off < chunk.byteLength; )
+            off += (await handle.write(chunk, off, chunk.byteLength - off)).bytesWritten;
+          written += chunk.byteLength;
+        }
+        if (written !== size) throw new Error('it is smaller than it said.');
+      } catch (e) {
+        await handle.close().catch(() => undefined);
+        await fs.rm(at, { force: true }).catch(() => undefined);
+        throw e;
+      }
+      await handle.close();
     },
     release() {
       // A folder that will not go (a file the worker still had open on Windows) is swept later.

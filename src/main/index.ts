@@ -173,6 +173,7 @@ import { MAX_ENV_NAMES } from '@shared/endpoint-env';
 import { installSourceTestHosts } from './sources/test-hosts';
 import { installHostingTestHook } from './hosting/test-hook';
 import { sweepSpools } from './sources/spool';
+import { EDITORIAL_SPOOL } from './editorial/intake';
 import { installAiJournal } from './ai-journal';
 import { aboutIcon, windowIcon } from './window-icon';
 import {
@@ -3721,6 +3722,8 @@ app.whenReady().then(async () => {
   );
   // Pictures a sync was fetching when the app last stopped, never checked or imported (sources/spool.ts).
   void sweepSpools(sourceSpoolRoot());
+  // A contributor's pictures that were arriving when the app last stopped, never staged (editorial/intake.ts).
+  void sweepSpools(join(app.getPath('userData'), EDITORIAL_SPOOL));
   // Registered once, not per window: macOS brings up a new window after the last one closes.
   // With Appearance on System, the window's backing color follows this computer's setting (the editor follows it itself).
   nativeTheme.on('updated', () => applyWindowAppearance());

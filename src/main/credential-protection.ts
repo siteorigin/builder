@@ -1,8 +1,9 @@
 /**
- * The files the app keeps credentials in (the five of private-files.ts: API keys, source secrets, and the Git, hosting
- * and web server sign-ins), and their encryption with a key the operating system keeps (#3200): the macOS Keychain,
- * Windows' data protection, or the Linux desktop's keyring. Off until the person turns it on in App settings, so
- * nothing asks for the keychain before that, and an automated launch never reaches it at all.
+ * The files the app keeps credentials in (those of private-files.ts: API keys, source secrets, the Git, hosting and web
+ * server sign-ins, the SiteOrigin AI session, and the keys behind contributor share links), and their encryption with a
+ * key the operating system keeps (#3200): the macOS Keychain, Windows' data protection, or the Linux desktop's keyring.
+ * Off until the person turns it on in App settings, so nothing asks for the keychain before that, and an automated
+ * launch never reaches it at all.
  *
  * Each file says for itself how it is kept: the plain JSON of its store, or one envelope holding that text encrypted. So
  * it is always read by what it is, however far a change of the setting got. The setting itself is a marker beside them,
@@ -195,7 +196,8 @@ const LABELS: Record<string, string> = {
   'remote-credentials': 'Your saved publishing credentials',
   'hosting-credentials': 'Your saved hosting connections',
   'web-server-credentials': 'Your saved web server passwords',
-  'siteorigin-ai-session': 'Your SiteOrigin AI session'
+  'siteorigin-ai-session': 'Your SiteOrigin AI session',
+  'editorial-keys': 'Your contributor link keys'
 };
 const filesIn = (dir: string) =>
   CREDENTIAL_STEMS.map((stem) => ({ file: join(dir, `${stem}.json`), label: LABELS[stem] ?? 'Your saved credentials' }));

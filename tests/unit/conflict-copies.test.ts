@@ -300,6 +300,10 @@ describe('copies of the project’s source', () => {
       '.vercel 2/project.json',
       '.netlify 3/x',
       '.SiteOrigin 2/history/history.json',
+      // Contributors' staged submissions (#4329), in the folder and in a sync tool's numbered copy of it.
+      `.siteorigin/editorial/proposals/${'a'.repeat(64)}/proposal.json`,
+      `.siteorigin/editorial/media/${'b'.repeat(64)}/image`,
+      `.siteorigin 2/editorial/receipts/${'c'.repeat(64)}/receipt.json`,
       '.git 2/HEAD',
       '.wrangler 2/state/x',
       'workers/.wrangler 2/x'

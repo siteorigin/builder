@@ -23,6 +23,7 @@ import { readRegularFile } from '../packs/files';
 import { sanitizeSvg } from './svg';
 import { fontInfo, heifBrands, heifHasAlpha, imageInfo, imageProblem, isAnimatedPng, type ImageProblem } from './media';
 import { createVariantClient, MAX_VARIANT_PIXELS, WEB_EDGE, webCopySize, type ModelCopyResult, type WebCopyResult } from './media-client';
+import type { SanitizeResult } from '../editorial/picture';
 import type { SiteIconRenderer } from './site-icons';
 import { DESKTOP_FONT_EXTENSIONS, DesktopFontError, FONT_COLLECTION_EXTENSIONS, sfntKind, sfntToWoff2 } from './woff2';
 
@@ -2135,6 +2136,13 @@ const iconWorker = createVariantClient(spawnMediaWorker);
 
 /** Draws the website's icons in the media worker: the renderer the app registers with setSiteIconRenderer. */
 export const renderSiteIconsInWorker: SiteIconRenderer = (data, mime, icons, opts) => iconWorker.icons(data, mime, icons, opts);
+
+/**
+ * A contributor's attached picture made safe to stage (#4329), in the media worker: the editor's main process never
+ * decodes what a stranger sent. Never rejects.
+ */
+export const sanitizeContributorPictureInWorker = (data: Buffer, mediaType: string): Promise<SanitizeResult> =>
+  mediaWorker.editorial(data, mediaType);
 
 /**
  * End the media workers once they have nothing left to do (a project closed), so none waits out its idle time at

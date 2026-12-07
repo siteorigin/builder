@@ -442,6 +442,7 @@ export function previewFsPolicy(dir: string, tools?: string) {
       '**/*hosting-credentials*.json*',
       '**/*web-server-credentials*.json*',
       '**/*siteorigin-ai-session*.json*',
+      '**/*editorial-keys*.json*',
       '**/generated/*/env/config.js',
       '**/generated/*/env/private/**'
     ]

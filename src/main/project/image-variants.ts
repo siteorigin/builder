@@ -22,6 +22,7 @@ import { cleanPhoto, copyColourProfile, creditText, pngWithProfile, type CreditT
 import { MAX_LIBRARY_FILE, readLibraryFile } from './library-image';
 import { stampOf } from './stable-read';
 import { sanitizeSvg } from './svg';
+import { sanitizeContributorPicture } from '../editorial/picture';
 import { isCopyMime, type CopyMime } from '@shared/picture-formats';
 import type { ImageEdit } from '@shared/image-edit';
 
@@ -753,6 +754,13 @@ async function handle(m: VariantRequest, tally?: Tally, post?: (early: VariantRe
         variants: [],
         model: { ...copy, data: new Uint8Array(copy.data.buffer, copy.data.byteOffset, copy.data.byteLength) }
       };
+    }
+    if (m.kind === 'editorial') {
+      // A stranger's picture: only ever from the bytes sent, never a file named by path. A refusal is the picture's.
+      const r = await sanitizeContributorPicture(Buffer.from(m.data.buffer, m.data.byteOffset, m.data.byteLength), m.mime);
+      if (!r.ok) return { id: m.id, ok: false, error: r.reason, unreadable: true };
+      const p = r.picture;
+      return { id: m.id, ok: true, variants: [], editorial: { ...p, data: new Uint8Array(p.data.buffer, p.data.byteOffset, p.data.byteLength) } };
     }
     const buf = m.path ? await readFile(m.path) : Buffer.from(m.data.buffer, m.data.byteOffset, m.data.byteLength);
     if (tally && m.path) tally.readBytes += buf.length;
