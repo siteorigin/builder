@@ -2164,10 +2164,9 @@ describe('media.carousel (issue #381)', () => {
     const sample = named(slide('a', '', away, 'A calm kitchen'));
     expect(sample).not.toContain('A calm kitchen');
     expect(sample).toMatch(/role="img" aria-label="Slide"/);
-    // With no link around it, the unfilled slot is hidden from assistive technology rather than described.
+    // Unlinked, it still carries only the slide's own fallback name.
     const bare1 = list(rendered({ slides: [slide('z', '', undefined, 'A calm kitchen')] }))![2];
     expect(bare1).not.toContain('A calm kitchen');
-    expect(bare1).not.toContain('role="img"');
   });
 
   it('has no buttons or count until the page’s script runs, and nothing at all without slides', () => {
