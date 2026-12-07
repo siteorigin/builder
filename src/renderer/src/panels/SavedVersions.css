@@ -56,4 +56,94 @@
     gap: 8px;
     color: var(--text-2);
   }
+  /* Looking at a saved version's pages (#4062): the dialog grows while its tab shows them, and the page takes the room
+     left under the heading, the note and the page picker. The frame scrolls the page itself. */
+  .modal:has(.history-panel:not([hidden]) .version-view) {
+    width: min(1120px, calc(100vw - 48px));
+    height: min(900px, max(240px, calc(94vh - max(32px, var(--toast-band, 0px)))));
+  }
+  .history-scroll.version-view {
+    padding-bottom: 14px;
+  }
+  .version-view-note {
+    flex: none;
+  }
+  .version-view-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+  }
+  .version-view-page {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 260px;
+    min-width: 0;
+    font-weight: 500;
+  }
+  .version-view-page .select {
+    flex: 1;
+    min-width: 0;
+    max-width: 440px;
+  }
+  .version-view-count {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .version-view-frame {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 220px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
+  .version-view-frame iframe {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border: 0;
+    transform-origin: 0 0;
+    background: #fff;
+  }
+  .version-view-state {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin: 0 !important;
+    padding: 24px;
+    color: var(--text-2);
+    text-align: center;
+    text-wrap: pretty;
+  }
+  .version-view-state[role='alert'] {
+    flex-direction: column;
+  }
+  .version-view-state p {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+  }
+  .version-view-state[role='alert'] svg {
+    flex: none;
+    color: var(--red);
+  }
+  .version-view-partial {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0 !important;
+    color: var(--text-2);
+  }
+  .version-view-partial svg {
+    flex: none;
+    margin-top: 2px;
+    color: var(--amber);
+  }
 }

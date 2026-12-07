@@ -278,6 +278,8 @@ export function previewState() {
   if (!p || typeof p !== 'object') return undefined;
   const out = { key: String(p.key || ''), mounted: p.mounted === true };
   if (p.error) out.error = String(p.error).slice(0, 2000);
+  // A part that threw, the rest on the page around it.
+  if (p.noted === true) out.noted = true;
   // Everything the component puts on the page: its boxes, and text with no box of its own, looking through wrappers
   // that take no box (a code component's, and any it has inside).
   let bounds = null;

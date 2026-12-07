@@ -147,7 +147,7 @@ export function crossDriveFile(url: string, dir: string): string | null {
 }
 
 /** What a package's file the browser loads as it is (a font, a picture) is served as, by its extension. */
-const RAW_TYPES: Record<string, string> = {
+export const RAW_TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
   '.ttf': 'font/ttf',

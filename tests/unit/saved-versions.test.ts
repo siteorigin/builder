@@ -2531,3 +2531,91 @@ describe('the saved version wording', () => {
     );
   });
 });
+
+describe('looking at a saved version (#4062)', () => {
+  /**
+   * Every file of the project's folder by path, with a hash of its bytes: what a look must leave exactly as it was. Its
+   * documents, generated site, media and saved versions (either store) are all in it; only the app's own scratch (the
+   * preview cache, the lock it renews) is left out.
+   */
+  const folder = (dir: string) =>
+    Object.fromEntries(
+      (readdirSync(dir, { recursive: true }) as string[])
+        .map((f) => f.split(sep).join('/'))
+        .filter((f) => !/^(?:node_modules|\.svelte-kit)(?:\/|$)|^\.siteorigin\/(?!versions)/.test(f))
+        .filter((f) => lstatSync(join(dir, f)).isFile())
+        .sort()
+        .map((f) => [f, sha(readFileSync(join(dir, f)))])
+    );
+  /** The site a version saved, or the test fails with why it couldn't be read. */
+  const site = async (s: ProjectSession, id: string) => {
+    const r = await s.savedVersionSite(id);
+    if (!r.ok) throw new Error(r.message);
+    return r;
+  };
+
+  both('reads the site a version saved, and the saved bytes of its media, changing nothing', async () => {
+    const { dir, s } = await make();
+    const a = picture(dir, 'photo', 1);
+    await ok(s.apply({ operations: [{ type: 'asset.add', asset: { id: 'a_photo', ...a.asset } }] }, { label: 'Import photo' }));
+    const home = s.state.site.homePageId;
+    const title = s.state.pages[home].title;
+    const saved = await ok(s.saveVersion('Before the redesign'));
+
+    // A redesign: Home renamed, and the photo replaced with another whose old files are deleted to free space.
+    await ok(s.apply({ operations: [{ type: 'page.update', pageId: home, title: 'Redesigned home' }] }, { label: 'Rename home' }));
+    const b = picture(dir, 'photo', 2);
+    const { name: _n, kind: _k, createdAt: _c, ...file } = b.asset;
+    await ok(s.apply({ operations: [{ type: 'asset.relink', assetId: 'a_photo', ...file }] }, { label: 'Change photo' }));
+    await ok(s.reclaimStorage((await s.storageInfo()).reclaim!.key));
+    for (const f of a.files) expect(existsSync(join(dir, f))).toBe(false);
+
+    const revision = s.revision;
+    const history = s.historyInfo().entries.map((e) => e.id);
+    const versions = s.versionsInfo().list.map((v) => [v.id, v.name]);
+    const before = folder(dir);
+    expect(Object.keys(before).some((f) => f.startsWith('siteorigin/'))).toBe(true);
+    expect(Object.keys(before).some((f) => f.startsWith('.siteorigin/versions'))).toBe(true);
+    const read = await site(s, saved.id!);
+    expect(read.name).toBe('Before the redesign');
+    expect(read.state.pages[home].title).toBe(title);
+    expect(read.state.assets.assets.a_photo.file).toBe(a.files[0]);
+    expect(read.media[a.files[0]]).toBe(sha(a.bytes[0]));
+    // Each file it holds, read and checked; a path it holds none of, or that no project file could be, is left out.
+    const media = await s.savedVersionMedia(saved.id!, [...a.files, `${ASSETS}/never-12345678.png`, '../outside.png', a.files[0]]);
+    expect([...(media?.keys() ?? [])].sort()).toEqual([...a.files].sort());
+    a.files.forEach((f, i) => expect(media?.get(f)).toEqual(a.bytes[i]));
+    // The project is as it was: its revision, History, versions, and every byte of its folder.
+    expect(s.revision).toBe(revision);
+    expect(s.historyInfo().entries.map((e) => e.id)).toEqual(history);
+    expect(s.versionsInfo().list.map((v) => [v.id, v.name])).toEqual(versions);
+    expect(folder(dir)).toEqual(before);
+    expect(s.state.pages[home].title).toBe('Redesigned home');
+    for (const f of a.files) expect(existsSync(join(dir, f))).toBe(false);
+  });
+
+  both('says a version deleted since it was read is gone, and gives none of its media', async () => {
+    const { dir, s } = await make();
+    const a = picture(dir, 'photo', 1);
+    await ok(s.apply({ operations: [{ type: 'asset.add', asset: { id: 'a_photo', ...a.asset } }] }, { label: 'Import photo' }));
+    const saved = await ok(s.saveVersion('Short-lived'));
+    expect((await site(s, saved.id!)).name).toBe('Short-lived');
+    expect((await s.savedVersionMedia(saved.id!, a.files))?.size).toBe(a.files.length);
+    await ok(s.deleteVersion(saved.id!));
+    expect(await s.savedVersionSite(saved.id!)).toEqual({ ok: false, message: 'That saved version is no longer there.' });
+    expect(await s.savedVersionMedia(saved.id!, a.files)).toBeNull();
+  });
+
+  it('can be read while the project is open read-only', async () => {
+    const { dir, s } = await make();
+    const saved = await ok(s.saveVersion('Read-only look'));
+    const home = s.state.site.homePageId;
+    const title = s.state.pages[home].title;
+    await ok(s.apply({ operations: [{ type: 'page.update', pageId: home, title: 'Changed' }] }, { label: 'Rename home' }));
+    await s.close();
+    const viewer = await ProjectSession.openReadOnly(dir, { reason: 'Open in another window', canUnlock: false });
+    open.push(viewer);
+    expect(viewer.readOnly).toBeTruthy();
+    expect((await site(viewer, saved.id!)).state.pages[home].title).toBe(title);
+  });
+});

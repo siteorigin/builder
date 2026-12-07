@@ -13,7 +13,7 @@ import { sampleFixtures } from '@pipeline/sample-content';
 import { constants as fsConstants, existsSync, promises as fs, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { WebsiteStart, WordPressStart } from '@shared/api';
+import type { SavedVersionPage, WebsiteStart, WordPressStart } from '@shared/api';
 import type {
   ConflictChoice,
   CreateProjectOptions,
@@ -125,12 +125,15 @@ import {
   clearComponentPreviews,
   componentPreviewsLeft,
   previewSpec,
+  referencedMedia,
   removeComponentPreview,
   writeComponentPreview
 } from '../runtime/component-preview';
 import { earlyTakeable, warmForOpen, WARM_LIMIT_MS, WARM_WATCH_MS } from '../runtime/warm-preview';
 import { inlinePackFonts } from '../runtime/ai-turn-captures';
-import { generateComponentPreview } from '@generator/preview';
+import { generateComponentPreview, generateSavedPagePreview } from '@generator/preview';
+import { PREVIEW_MEDIA_DIR } from '@shared/component-preview';
+import { savedVersionFirstPage, savedVersionPages } from '@shared/version-review';
 import { canonicalDir, LOCAL_ENV, realFileInside } from '../../runtime/policy';
 import { unservableLocation, unservableProject } from '../project-location';
 import { waitForPreviewPage } from '../../runtime/preview-ready';
@@ -3666,6 +3669,61 @@ export class ProjectLifecycle {
     }
     this.componentPreviews.set(written.key, root);
     return { ok: true, ...written, definitionId: made.definitionId };
+  }
+
+  /**
+   * A page of saved version `versionId` prepared to be looked at as it was saved (#4062), in the opening `opening`, for
+   * the preview server running now, as a component preview is: its files written under a new key, made from the
+   * version's own documents (its pages, header, footer, components and every stylesheet) with the saved bytes of the
+   * media the page shows, so nothing the project holds now changes how it looks, and nothing of the project is changed.
+   * `pageId` null opens its Home, else its first page. Gives back the page shown and every page the version has, to
+   * choose another. Release it with releaseComponentPreview once it is no longer shown.
+   */
+  async prepareSavedVersionPage(versionId: string, pageId: string | null, opening: string): Promise<SavedVersionPage> {
+    const notRunning = { ok: false as const, message: 'The preview is not running.' };
+    const session = this.openedAs(opening);
+    if (!session) return { ok: false, message: 'That project is no longer open.' };
+    const dev = this.context.dev;
+    if (!dev || dev.status.state !== 'ready') return notRunning;
+    // A project another app took over is previewed from a copy once its preview restarts: nothing is written into its
+    // folder meanwhile.
+    if (!this.stage && session.readOnly) return notRunning;
+    const site = await session.savedVersionSite(versionId);
+    if (!site.ok) return site;
+    const pages = savedVersionPages(site.state);
+    const shown = pageId ?? savedVersionFirstPage(pages);
+    if (!shown) return { ok: false, message: `“${site.name}” has no pages.` };
+    if (!pages.some((p) => p.id === shown)) return { ok: false, message: 'That page isn’t in this saved version.' };
+    // A page that can't be shown still leaves the version's other pages to choose from.
+    const failed = (message: string): SavedVersionPage => ({ ok: false, message, pages, pageId: shown });
+    const made = generateSavedPagePreview(site.state, shown);
+    if ('error' in made) return failed(made.error);
+    const inlined = await inlinePackFonts(made.files, site.state, readPackFile);
+    if ('error' in inlined) return failed(inlined.error);
+    const files = new Map<string, string | Uint8Array>(inlined.files);
+    // Every image and font the page names that the version holds, as saved: one deleted or replaced since included.
+    const media = await session.savedVersionMedia(versionId, referencedMedia(inlined.files, site.media));
+    if (!media) return { ok: false, message: 'That saved version is no longer there.' };
+    for (const [path, bytes] of media) files.set(`${PREVIEW_MEDIA_DIR}/${path}`, bytes);
+    const stillShown = () =>
+      this.context.session === session && this.context.dev === dev && dev.status.state === 'ready' && this.openedAs(opening) === session;
+    if (!stillShown()) return notRunning;
+    const root = this.stage ?? session.dir;
+    // The lock is read again before writing into the project: a takeover the heartbeat has not seen yet gets nothing.
+    if (!this.stage && !(await session.stillOwner())) return notRunning;
+    let written: { key: string; path: string };
+    try {
+      written = await writeComponentPreview(root, files);
+    } catch (e) {
+      return failed(`The saved version could not be prepared: ${(e as Error).message}`);
+    }
+    // The preview server it was made for stopped (or started stopping), or the project closed, meanwhile: its files go with it.
+    if (!stillShown() || (this.stage ?? session.dir) !== root) {
+      await removeComponentPreview(root, written.key).catch(() => undefined);
+      return notRunning;
+    }
+    this.componentPreviews.set(written.key, root);
+    return { ok: true, ...written, pageId: shown, pages };
   }
 
   /** Remove a prepared component preview's files. */

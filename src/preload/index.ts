@@ -261,6 +261,7 @@ const api: BuilderApi = {
     reclaimStorage: invoke('project:reclaimStorage'),
     saveVersion: invoke('project:saveVersion'),
     reviewVersion: invoke('project:reviewVersion'),
+    prepareSavedVersionPage: invoke('project:prepareSavedVersionPage'),
     restoreVersion: invoke('project:restoreVersion'),
     renameVersion: invoke('project:renameVersion'),
     pinVersion: invoke('project:pinVersion'),

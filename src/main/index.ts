@@ -2176,6 +2176,11 @@ function registerIpc() {
       ? controller.reviewVersion(id, key)
       : { ok: false, message: 'That saved version is no longer there.' }
   );
+  handle('project:prepareSavedVersionPage', (id: unknown, pageId: unknown, key: unknown) =>
+    typeof id === 'string' && (pageId === null || typeof pageId === 'string') && typeof key === 'string'
+      ? controller.prepareSavedVersionPage(id, pageId, key)
+      : { ok: false, message: 'That saved version is no longer there.' }
+  );
   const paths = (v: unknown): v is string[] => Array.isArray(v) && v.every((f) => typeof f === 'string');
   handle('project:restoreVersion', (id: unknown, revision: unknown, reviewed: unknown, key: unknown) => {
     const r = reviewed as { files?: unknown; replaced?: unknown; others?: unknown } | null;

@@ -281,6 +281,19 @@ describe('the bridge in an isolated component preview', () => {
   );
 
   it.skipIf(!browserInstalled)(
+    'says when a part threw and the rest is on the page, as a saved page’s view shows it (#4062)',
+    async () => {
+      const preview = { key: 'abcdefabcdefabcdef', mounted: false, noted: true, error: 'Invalid URL' };
+      const { ready } = await run('<main id="main"><p>The rest</p></main>', preview);
+      expect(ready.preview).toMatchObject({ key: 'abcdefabcdefabcdef', mounted: false, noted: true, error: 'Invalid URL' });
+      // Only a preview that says so: no part noted, no mark.
+      const { ready: whole } = await run('<main id="main"></main>', { key: 'abcdefabcdefabcdef', mounted: false, error: 'boom' });
+      expect(whole.preview).not.toHaveProperty('noted');
+    },
+    20000
+  );
+
+  it.skipIf(!browserInstalled)(
     'checks contrast in a component shown on its own only when the AI asks to check the design (#362)',
     async () => {
       const at = (node: string) => `data-so-ctx="preview:c1|preview" data-so-node="${node}"`;

@@ -43,6 +43,7 @@ import type {
   RetrySaveResult,
   StorageInfo,
   VersionReview,
+  SavedVersionPage,
   WebCopyPlan,
   WebsiteTools,
   ProjectPackages,
@@ -932,6 +933,10 @@ export class Controller {
 
   releaseComponentPreview(key: unknown): Promise<void> {
     return this.lifecycle.releaseComponentPreview(key);
+  }
+
+  prepareSavedVersionPage(id: string, pageId: string | null, key: string): Promise<SavedVersionPage> {
+    return this.lifecycle.prepareSavedVersionPage(id, pageId, key);
   }
 
   repairDependencies(): Promise<void> {

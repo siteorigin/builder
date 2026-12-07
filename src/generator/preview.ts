@@ -13,12 +13,13 @@ import {
   PREVIEW_PROJECT_STYLES,
   PREVIEW_SITE_STYLES,
   PREVIEW_SURROUND,
+  SAVED_PAGE_STYLES,
   previewCtx,
   previewSurround,
   type ComponentPreviewSpec
 } from '@shared/component-preview';
 import { axesOf } from '@shared/variants';
-import { siteDirection, siteLanguage } from '@shared/languages';
+import { pageDirection, pageLanguage, siteDirection, siteLanguage } from '@shared/languages';
 import { catalogueComponent, getTheme } from '@catalogue/index';
 import { namesFormFields } from '@shared/form-contract';
 import { defaultProps, installComponent } from '@engine/install';
@@ -27,7 +28,19 @@ import { declaredState, stateValueFits } from '@engine/schema';
 import { normalizeProp } from '@engine/values';
 import { placementContent } from '@engine/tree';
 import { formDefaults, settleFormKeys } from '@engine/form-keys';
-import { RUNTIME_DIR, STYLES_DIR, FONTS_DIR, generateIsolatedInstance, libraryFiles, type FileMap, type FileMaker } from './index';
+import {
+  RUNTIME_DIR,
+  STYLES_DIR,
+  FONTS_DIR,
+  generateIsolatedInstance,
+  generatePage,
+  generateSavedPageView,
+  libraryFiles,
+  pageFile,
+  type FileMap,
+  type FileMaker,
+  type LibraryFile
+} from './index';
 import { defFile } from '@shared/component-paths';
 import { inGenerationRun } from './structured-data';
 import { iconsJs } from './runtime-files';
@@ -198,28 +211,7 @@ function componentPreview(state: ProjectState, spec: ComponentPreviewSpec, opts:
   // Tokens, base styles and fonts are the project's own; page styles belong to pages.
   const unused = (path: string) =>
     path === icons || path.startsWith(`${FONTS_DIR}/`) || (path.startsWith(`${STYLES_DIR}/`) && path !== PREVIEW_COMPONENT_STYLES);
-  const code = new Set(Object.values(shown.components).flatMap((d) => (d.kind === 'code' ? [defFile(d)] : [])));
-  const files: FileMap = new Map();
-  const add = (specifier: string): boolean => {
-    // Generated TypeScript modules, such as the storefront helpers, can be imported without an extension.
-    const path = !library.has(specifier) && library.has(`${specifier}.ts`) ? `${specifier}.ts` : specifier;
-    if (files.has(path) || unused(path)) return true;
-    const make = library.get(path);
-    if (!make) return true;
-    if (code.has(path)) return false;
-    const content = make();
-    if (content === null) return true;
-    files.set(path, content);
-    return relativeImports(path, content).every(add);
-  };
-  if (![...relativeImports(PREVIEW_MODULE, module), PREVIEW_COMPONENT_STYLES].every(add)) {
-    files.clear();
-    for (const [path, make] of library) {
-      if (unused(path)) continue;
-      const content = make();
-      if (content !== null) files.set(path, content);
-    }
-  }
+  const files = importedLibrary(shown, library, [[PREVIEW_MODULE, module]], [PREVIEW_COMPONENT_STYLES], unused);
   files.set(icons, iconsJs(shown, node.props));
   files.set(PREVIEW_MODULE, module);
   if (opts.ownStyles)
@@ -234,6 +226,88 @@ function componentPreview(state: ProjectState, spec: ComponentPreviewSpec, opts:
   const surround = previewSurround(spec.surround);
   if (surround) files.set(PREVIEW_SURROUND, JSON.stringify(surround));
   return { files, definitionId: def.id, name: def.name };
+}
+
+/**
+ * The library files `modules` (each by its path in the preview's folder, and its text) import, and what those import
+ * in turn, each as `library` makes it, with the files named in `also`; or, once any of them reaches a code component,
+ * whose code can import any of the library in any way, the whole library. Files `unused` says are left out either way.
+ */
+function importedLibrary(
+  state: ProjectState,
+  library: Map<string, LibraryFile>,
+  modules: Array<[string, string]>,
+  also: string[],
+  unused: (path: string) => boolean
+): FileMap {
+  const code = new Set(Object.values(state.components).flatMap((d) => (d.kind === 'code' ? [defFile(d)] : [])));
+  const files: FileMap = new Map();
+  const add = (specifier: string): boolean => {
+    // Generated TypeScript modules, such as the storefront helpers, can be imported without an extension.
+    const path = !library.has(specifier) && library.has(`${specifier}.ts`) ? `${specifier}.ts` : specifier;
+    if (files.has(path) || unused(path)) return true;
+    const make = library.get(path);
+    if (!make) return true;
+    if (code.has(path)) return false;
+    const content = make();
+    if (content === null) return true;
+    files.set(path, content);
+    return relativeImports(path, content).every(add);
+  };
+  if (![...modules.flatMap(([path, text]) => relativeImports(path, text)), ...also].every(add)) {
+    files.clear();
+    for (const [path, make] of library) {
+      if (unused(path)) continue;
+      const content = make();
+      if (content !== null) files.set(path, content);
+    }
+  }
+  return files;
+}
+
+/** A page of a saved version as its view shows it (#4062), with the title it had; or why it can't be shown. */
+export type SavedPagePreview = { files: FileMap; title: string } | { error: string };
+
+/**
+ * Every file the view of page `pageId` of a saved version's site needs (#4062), by its path inside the preview's folder,
+ * which mirrors the project's: the view's module (generateSavedPageView), which places the page's own module, made at
+ * the page's own path so its imports resolve as on the site; a copy of what they import of the generated library; and
+ * every stylesheet of the site made from `state` (its tokens, base styles, component styles, page styles and Custom
+ * CSS), with their addresses made from the project's root, so nothing the project holds now changes how the page
+ * looks. `state` is never changed.
+ */
+export function generateSavedPagePreview(state: ProjectState, pageId: string): SavedPagePreview {
+  return inGenerationRun(() => savedPagePreview(state, pageId));
+}
+
+function savedPagePreview(state: ProjectState, pageId: string): SavedPagePreview {
+  const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
+  if (!page) return { error: 'That page isn’t in this saved version.' };
+  const opts = { instrument: true };
+  const pagePath = pageFile(page);
+  const pageModule = generatePage(state, page, opts);
+  const module = generateSavedPageView(state, PREVIEW_MODULE, page, pagePath);
+  const library = libraryFiles(state, opts, previewMaker(state));
+  // The stylesheets are added below, each as the saved site has it; fonts are the project's (inlinePackFonts).
+  const unused = (path: string) => path.startsWith(`${FONTS_DIR}/`) || path.startsWith(`${STYLES_DIR}/`);
+  const files = importedLibrary(
+    state,
+    library,
+    [
+      [PREVIEW_MODULE, module],
+      [pagePath, pageModule]
+    ],
+    [],
+    unused
+  );
+  files.set(pagePath, pageModule);
+  files.set(PREVIEW_MODULE, module);
+  for (const path of SAVED_PAGE_STYLES) {
+    const css = library.get(path)?.();
+    if (typeof css === 'string') files.set(path, rootedUrls(css, path));
+  }
+  files.set(PREVIEW_META, JSON.stringify({ lang: pageLanguage(state.site, page), dir: pageDirection(state.site, page) }));
+  return { files, title: page.title?.trim() || 'Untitled page' };
 }
 
 /**
