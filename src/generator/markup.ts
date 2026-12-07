@@ -1990,7 +1990,10 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
   const walk: SizingWalk = { state: ctx.state, parents: (ctx.sizingParents ??= new Map()), seen: new Set(), unknown: false };
   const boxes: SizingBox[] = [[{ styles: node.styles ?? {}, tier: 0 }]];
   sizingBoxes(walk, ctx.tree, node.id, null, '', boxes);
-  if (walk.unknown) return null;
+  // Past what the walk can read (a slot of a design written in code, say), the image's own pixel width or max width
+  // still caps it wherever it sits: only that box is read, and only a range it bounds gets a hint.
+  const unread = walk.unknown;
+  if (unread) boxes.length = 1;
   // A container width range can change how wide a box on the way is, or how much of the picture a crop needs, at a
   // width no screen size tells: the default holds.
   const inContainer = (box: SizingBox, props: string[]) =>
@@ -2087,6 +2090,7 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
         [share, cap] = [share * crop, cap * crop];
       }
     }
+    if (unread && cap === Infinity) return null;
     // Both are upper estimates; a fixed cap is the closer one when it is narrower than the range's widest screen.
     // A floor wider than the share on the range's narrowest screen is covered by the share on its widest, or on
     // desktops (which have no widest) by a larger share. Rounded up, never down, past float noise.
