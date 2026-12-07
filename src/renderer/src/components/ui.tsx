@@ -423,7 +423,8 @@ export interface MenuItem {
   action?: string;
   separator?: boolean;
   heading?: string;
-  /** With `heading`, a long one wraps instead of being cut: for a heading that names something shown cut short elsewhere. */
+  /** With `heading`, a long one wraps instead of being cut: for a heading that names something shown cut short elsewhere.
+   *  With `description`, the item's label wraps too: for a label that is a path whose end matters (a problems list). */
   wrap?: boolean;
 }
 
@@ -634,7 +635,7 @@ export function Menu({
         // An unavailable item stays in the arrow-key order (APG menu: disabled items are focusable, so the
         // author can find what exists), but choosing it does nothing and leaves the menu open.
         const props = {
-          className: `menu-item${it.danger ? ' danger' : ''}${it.muted ? ' muted' : ''}${it.description ? ' described' : ''}`,
+          className: `menu-item${it.danger ? ' danger' : ''}${it.muted ? ' muted' : ''}${it.description ? ` described${it.wrap ? ' wrap' : ''}` : ''}`,
           'aria-disabled': it.disabled || undefined,
           'aria-label': it.ariaLabel,
           'aria-describedby': it.ariaLabel && it.description ? `${idBase}-d${i}` : undefined,

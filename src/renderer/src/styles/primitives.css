@@ -2052,6 +2052,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .menu-item.wrap .menu-text > :first-child {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .menu-desc {
     font-size: 12px;
     line-height: 1.35;

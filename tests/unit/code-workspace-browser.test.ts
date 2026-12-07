@@ -1033,7 +1033,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     });
     const whole = async () =>
       (await page.evaluate(
-        `[...document.querySelectorAll('.schema-row .schema-label, .schema-row .schema-name')].filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.value)`
+        `[...document.querySelectorAll('.schema-row .schema-label, .schema-row .schema-name')].filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.value).concat([...document.querySelectorAll('.schema-row-title')].filter((el) => el.scrollHeight > el.clientHeight + 1).map((el) => el.textContent))`
       )) as string[];
     // 1440, 1280 and 1024 wide, and 1100 wide at 200% with the files asked for beside the editor.
     for (const [viewport, files] of [
@@ -1054,12 +1054,14 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
         await page.locator('.cw-files').waitFor();
       }
       await page.getByRole('tab', { name: /^Properties/ }).click();
-      await page.locator('.schema-row-toggle[aria-label^="slides settings"]').click();
+      // The list opens, and its item field inside it, so the fields that edit their labels and code names show.
+      await page.locator('.schema-row-toggle[aria-label^="Slides, List:"]').click();
+      await page.locator('.schema-field .schema-row-toggle').click();
       await page.locator('.schema-field .schema-name').waitFor();
       // Every label and code name shows whole, the item fields' among them, none cut mid-word.
       expect(await whole(), `at ${viewport.width}px`).toEqual([]);
-      // The settings summary keeps a readable share of the row.
-      expect((await box('.schema-row-toggle')).width, `at ${viewport.width}px`).toBeGreaterThanOrEqual(120);
+      // The type and settings summary keeps a readable share of each closed line.
+      expect((await box('.schema-row-kind')).width, `at ${viewport.width}px`).toBeGreaterThanOrEqual(120);
       // The component's name in the list stays on one line, cut short with an ellipsis where it has to be.
       const name = page.locator('.cw-file.component .cw-file-name', { hasText: 'ReleaseTime' });
       if (await name.isVisible()) {

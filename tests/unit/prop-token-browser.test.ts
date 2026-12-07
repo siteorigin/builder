@@ -92,23 +92,25 @@ describe.skipIf(!browserInstalled)('theme token properties in the Properties tab
   const properties = () => page.evaluate('window.__properties') as Promise<Record<string, unknown>>;
 
   it('names a token row’s group, chooses its default and makes another property a token', async () => {
+    // Closed, a token row's line says its type and the token it starts on; open, its type and default can be changed.
+    await page.getByRole('button', { name: 'Tint, Theme color: Default Brand, code name tint' }).click();
     const tint = page.getByRole('combobox', { name: 'tint type' });
     await tint.waitFor();
     expect(await tint.locator('option:checked').textContent()).toBe('Theme color');
-    await page.getByRole('button', { name: 'tint settings: Default Brand' }).click();
     const chosen = page.getByRole('combobox', { name: 'tint default' });
     await chosen.waitFor();
     expect(await chosen.locator('option').allTextContents()).toEqual(['Brand', 'Accent']);
     await chosen.selectOption({ label: 'Accent' });
-    await page.getByRole('button', { name: 'tint settings: Default Accent' }).waitFor();
+    await page.getByRole('button', { name: 'Tint, Theme color: Default Accent, code name tint' }).waitFor();
     expect(await chosen.inputValue()).toBe('color.accent');
     expect((await properties()).tint).toEqual({ type: 'token', label: 'Tint', tokenGroup: 'color', default: { token: 'color.accent' } });
 
+    await page.getByRole('button', { name: /^Heading, Text: / }).click();
     const heading = page.getByRole('combobox', { name: 'heading type' });
     // Only the groups the site has tokens of are offered.
     expect((await heading.locator('option').allTextContents()).slice(-2)).toEqual(['Theme color', 'Spacing']);
     await heading.selectOption({ label: 'Spacing' });
-    await page.getByRole('button', { name: 'heading settings: Default Medium' }).waitFor();
+    await page.getByRole('button', { name: 'Heading, Spacing: Default Medium, code name heading' }).waitFor();
     expect((await properties()).heading).toEqual({ type: 'token', label: 'Heading', tokenGroup: 'space', default: { token: 'space.md' } });
     expect(errors).toEqual([]);
   });

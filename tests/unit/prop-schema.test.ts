@@ -230,7 +230,7 @@ describe('list item fields', () => {
     expect(saved(removeItemField(pages, 2)).pageTeaser).toEqual({ link: 'url', title: 'name' });
     expect(saved(setItemField(pages, 2, retype(pages.fields![2], 'string'))).pageTeaser).toEqual({ link: 'url', title: 'name' });
     expect(schemaProblems([removeItemField(pages, 0)])).toEqual([
-      'pages: its items show pages, using the field "url" as the link. Keep that field as it was, or revert.'
+      'pages: its items show pages, using the field “url” as the link. Keep that field as it was, or revert.'
     ]);
   });
 });
@@ -242,7 +242,7 @@ describe('schema problems', () => {
     // Two fields with one name would collapse into one when the schema is built.
     const twice = setItemField(row, 1, rename(row.fields![1], 'title'));
     expect(Object.keys((propertiesFromRows([twice]).cards as { fields: object }).fields)).toEqual(['title']);
-    expect(schemaProblems([twice])).toEqual(['cards: the field name "title" is used twice.']);
+    expect(schemaProblems([twice])).toEqual(['cards: the field name “title” is used twice.']);
     expect(schemaProblems([removeItemField(removeItemField(row, 0), 0)])).toEqual(['cards: add at least one item field.']);
     let many = row;
     for (let i = 0; i < 19; i++) many = addItemField(many);
@@ -253,7 +253,7 @@ describe('schema problems', () => {
     const number = { key: 'n', name: 'size', schema: { type: 'number', label: 'Size', default: 0, min: 5, max: 1 } };
     expect(schemaProblems([number])).toEqual(['size: Maximum must be at least the minimum.']);
     const same = [rowsFromProperties({ a: stored.heading })[0], rowsFromProperties({ a: stored.heading })[0]];
-    expect(schemaProblems(same)).toEqual(['The property name "a" is used twice.']);
+    expect(schemaProblems(same)).toEqual(['The property name “a” is used twice.']);
     // The built schema keeps one of the two, so the edit is one it cannot show: it counts as unsaved.
     expect(JSON.stringify(propertiesFromRows(same))).toBe(JSON.stringify({ a: stored.heading }));
     expect(hiddenEdits(same)).toBe(true);
@@ -280,6 +280,15 @@ describe('schema problems', () => {
     expect(typeOptions('choices', false)[0]).toEqual(['choices', 'Multiple choice']);
     expect(typeOptions('string', true).map(([t]) => t)).not.toContain('list');
     expect(typeOptions('list', false).map(([t]) => t)).toContain('table');
+  });
+
+  it('starts several choices with options to edit, as a choice starts', () => {
+    // An item field turned into several choices once had no options and nothing to add them with.
+    const field = rowsFromProperties({ p: stored.heading })[0];
+    expect(retype(field, 'choices').schema.options).toEqual([
+      { value: 'one', label: 'One' },
+      { value: 'two', label: 'Two' }
+    ]);
   });
 });
 
