@@ -428,9 +428,14 @@ describe('the starter’s sample contact details in Project health', () => {
     expect(sampleContactMatches(entered).map((g) => g.kind)).toEqual(['phone', 'address']);
     // Held by the publisher, as the sample or as another value, its field is not empty.
     expect(marks(withIdentity()).map(([, unset]) => unset)).toEqual([undefined, undefined, undefined]);
+    // Each of its own, set without the sections following: the sample stays on the pages, with nothing to mark.
     const own = structuredClone(starter);
-    own.site.identity = { email: 'studio@riverside.example' };
-    expect(marks(own)[0]).toEqual(['email', undefined, undefined]);
+    own.site.identity = { email: 'studio@riverside.example', telephone: '+27 21 555 0199', address: '4 Kloof Street' };
+    expect(marks(own)).toEqual([
+      ['email', undefined, undefined],
+      ['phone', undefined, undefined],
+      ['address', undefined, undefined]
+    ]);
     // A value edited in by hand that the website leaves out is none.
     const unusable = structuredClone(starter);
     unusable.site.identity = { email: 'not an address', telephone: '   ', address: 12 as unknown as string };

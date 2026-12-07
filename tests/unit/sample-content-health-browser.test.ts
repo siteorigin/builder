@@ -171,7 +171,7 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
 
   it('offers Site details for each contact detail the publisher has none of, and not once it has its own (#4114)', async () => {
     await open();
-    const buttons = () => review().evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll('button')].map((b) => b.textContent)));
+    const buttons = async () => Promise.all((await review().all()).map((r) => r.getByRole('button').allTextContents()));
     const choices = ['Go to Site details', 'Replace everywhere…', 'Keep it'];
     expect(await buttons()).toEqual([choices, choices, choices]);
     // The publisher gives an email of its own while the pages still show the sample: that row is as before.
