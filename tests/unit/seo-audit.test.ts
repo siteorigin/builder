@@ -332,7 +332,7 @@ describe('baseline rules', () => {
     expect(described[0].message).not.toMatch(/Home/);
     // Each further page without one is flagged on its own; Home's count never grows.
     const more = run(s, { type: 'page.create', pageId: 'pg_faq', title: 'FAQ', route: '/faq/' });
-    expect(only(more, 'SEO_DESCRIPTION_INHERITED').map((f) => [f.owner?.id, f.message.match(/as (.+?):/)?.[1]])).toEqual([
+    expect(only(more, 'SEO_DESCRIPTION_INHERITED').map((f) => [f.owner?.id, f.message.match(/, as (.+?): “/)?.[1]])).toEqual([
       ['pg_pricing', '2 other pages do'],
       ['pg_faq', '2 other pages do']
     ]);
