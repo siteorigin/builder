@@ -386,17 +386,19 @@ export async function moveSelection(dir: -1 | 1) {
     [{ type: 'node.move', owner: t.owner, nodeId: t.nodeId, parentId: info.parentId, slot: info.slot, index }],
     editLabel(s.snapshot.state, 'Move', t, dir < 0 ? 'up' : 'down')
   );
-  showMovedSelection(s.selection, r);
+  showMovedSelection(s.selection, r, dir);
 }
 
 /**
- * After a move from the keyboard or a menu, the selection is shown where it went (issue #902), once the page has the
- * move: unless the author has picked something else, or left the project, meanwhile.
+ * After a move from the keyboard or a menu, the selection is shown where it went (issue #902), on the page and in
+ * Layers (#4169), once each has the move: unless the author has picked something else, or left the project, meanwhile.
  */
-function showMovedSelection(ref: ElementRef | null, r: (ApplyResult & { workspaceKey: string }) | null) {
+function showMovedSelection(ref: ElementRef | null, r: (ApplyResult & { workspaceKey: string }) | null, dir: -1 | 1) {
   const now = getState();
   if (!ref || !r?.ok || now.selection !== ref || now.snapshot?.workspaceKey !== r.workspaceKey) return;
-  setState({ showMoved: { ref, revision: r.revision } });
+  // A press sent before the one before it landed can ask for the same place again, and change nothing: nothing to show.
+  if (r.changed?.length === 0) return;
+  setState({ showMoved: { ref, revision: r.revision, dir } });
 }
 
 // ---------------------------------------------------------------------------
@@ -558,7 +560,7 @@ export async function moveLayers(dir: -1 | 1, plan = planLayers()) {
   const ops = moveStepOps(plan.group, dir);
   if (!ops) return;
   const r = await commitOps(ops, groupLabel(plan.snap.state, 'Move', plan.group, dir < 0 ? 'up' : 'down'), undefined, plan.snap.revision);
-  showMovedSelection(plan.selection, r);
+  showMovedSelection(plan.selection, r, dir);
 }
 
 /** Duplicate the layers selected together: the copies go together after the last of them, and are selected (with
