@@ -2045,8 +2045,11 @@ export function planPostImport(
     // and needs no published post, as the index is there whatever it lists.
     const keep = (address: string, tax: TaxonomyId | null, term: { id: string; keys: string[] }): string | null => {
       const from = websiteRoute(mount, address);
+      // Spelled otherwise as a route (a folder of the old site's own with a space in it), it would be kept at an
+      // address the old site never had: said once by its own spelling, leaving that route to the one that has it.
+      const misspelled = from !== null && lower(from) !== lower(onWebsite(mount, address)!);
       // Once by the website's route; one outside the folder (matched as it is spelled) by its own spelling.
-      const asked = from === null ? `\0${address}` : lower(from);
+      const asked = from === null || misspelled ? `\0${address}` : lower(from);
       if (sent.has(asked)) return sent.get(asked)!;
       sent.set(asked, null);
       const to = tax ? archiveRoute(route, { taxonomy: tax, id: term.id }, 1) : route;
@@ -2057,9 +2060,7 @@ export function planPostImport(
         return null;
       };
       if (from === null) return lose(outside(mount));
-      // Spelled otherwise as a route (a folder of the old site's own with a space in it), it would be kept at an
-      // address the old site never had.
-      if (lower(from) !== lower(onWebsite(mount, address)!)) return lose('its address can’t be spelled as an address of the website');
+      if (misspelled) return lose('its address can’t be spelled as an address of the website');
       const k = lower(from);
       // An imported post's own old address goes on to that post.
       if (redirects.has(k)) return null;
@@ -2155,7 +2156,13 @@ export function planPostImport(
       // A query names its grouping, whatever folders the two share.
       const old = at ? oldTermAddress(at.url, home, mount, read, at.taxonomy) : null;
       // A term the import brings, or one an earlier import of the site brought: the one it sends this very address to.
-      const term = old ? (bySlug[old.taxonomy].get(`/${old.slug}/`) ?? earlierTerm(old.address, old.taxonomy)) : undefined;
+      // A category under another by its own slug alone too, which an earlier import may have kept in its place.
+      const short = old?.taxonomy === 'categories' ? `${home}/${read.category}/${old.slug}/` : null;
+      const term = old
+        ? (bySlug[old.taxonomy].get(`/${old.slug}/`) ??
+          earlierTerm(old.address, old.taxonomy) ??
+          (short && short !== old.address ? earlierTerm(short, old.taxonomy) : undefined))
+        : undefined;
       let to: LinkValue | null = null;
       if (old && term) {
         const skip = termsOn && liveSkipping(old.taxonomy, term.id);
