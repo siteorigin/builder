@@ -721,6 +721,11 @@ export interface State {
    * canvas measures where it shows (see framedRatio), since the box it outlines is the whole placement's. Never saved.
    */
   framedPart: ElementRef | null;
+  /**
+   * The part of the selected code placement its Style → Part edits, when not the whole placement (#4179): the canvas
+   * marks every element of it, apart from the selection's outline, while the Inspector shows that selection. Never saved.
+   */
+  stylePart: { selection: ElementRef; part: string } | null;
   /** The list item open in the inspector, revealed on the page while it is edited. Never saved. */
   revealedItem: RevealedItem | null;
   /** A code placement's text being typed in the Inspector, shown on the page before it is saved. Never saved. */
@@ -1068,6 +1073,7 @@ const live = create<State>((set) => ({
   styleState: null,
   styleStatePart: null,
   framedPart: null,
+  stylePart: null,
   revealedItem: null,
   typedText: null,
   showSelection: 0,
@@ -1163,14 +1169,20 @@ export interface OverlayState {
   slots: SlotBox[];
   marks: Record<string, Rect>;
   empty: FrameEmptyArea | null;
+  /** Every box of the selected code placement's part its Style edits (the store's `stylePart`, #4179), under the key
+   *  of what it was measured for (stylePartKey), so a report for an earlier selection or part is never drawn. */
+  stylePart: { key: string; boxes: Rect[] } | null;
 }
 /** What the page measures besides its outlines, as it is before the page says anything. */
-export const NO_MEASURES: Pick<OverlayState, 'spacing' | 'slots' | 'marks' | 'empty'> = {
+export const NO_MEASURES: Pick<OverlayState, 'spacing' | 'slots' | 'marks' | 'empty' | 'stylePart'> = {
   spacing: null,
   slots: [],
   marks: {},
-  empty: null
+  empty: null,
+  stylePart: null
 };
+/** What the page measures a styled part's boxes for: the selection as the page names it, and the part. */
+export const stylePartKey = (selected: unknown, part: string) => JSON.stringify([selected ?? null, part]);
 const overlay = create<OverlayState>(() => ({
   hover: null,
   rects: { selected: [], hovered: [], revealed: [], headers: [] },

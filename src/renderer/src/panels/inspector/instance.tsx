@@ -74,6 +74,7 @@ import { getState, commitOps, toast, undoAction, useStore, setState, type Pendin
 import { Tooltip } from '../../components/Tooltip';
 import { openSection, FieldHome, Field, InfoTip, DraftInput } from '../../components/ui';
 import { contentMode } from '../../lib/content-mode';
+import { usePanelHidden } from '../../lib/hideable';
 import { contentModeOn } from '@shared/content-mode';
 import { isGridChild } from '../../lib/grid-child';
 import { countsLinks } from '@shared/link-count';
@@ -341,6 +342,22 @@ export function InstanceInspector({
     if (s.styleState && s.styleStatePart !== (partStyled === 'root' ? null : partStyled))
       setState({ styleState: null, styleStatePart: null });
   }, [partStyled]);
+  // A part chosen in Style → Part is marked on the canvas apart from the selection, which stays the placement's (#4179):
+  // while its Style shows (not in Content mode) and the Inspector is in view. The whole placement marks nothing.
+  const panelHidden = usePanelHidden();
+  const inContentMode = useStore((s) => contentMode(s.snapshot));
+  const markedPart =
+    !panelHidden && !inContentMode && partStyled !== 'root' && def?.kind === 'code' && codeTakesOverrides(def) ? partStyled : null;
+  const selectionSeen = JSON.stringify(selection);
+  useEffect(() => {
+    if (!markedPart) return;
+    const mine = { selection, part: markedPart };
+    setState({ stylePart: mine });
+    // Only its own: another Inspector (the next selection's) may have marked its part already.
+    return () => {
+      if (getState().stylePart === mine) setState({ stylePart: null });
+    };
+  }, [markedPart, selectionSeen]); // eslint-disable-line react-hooks/exhaustive-deps
   // A live session's guest copies nothing of the host's to paste elsewhere.
   const guest = useStore((s) => isRemoteShell(s));
   // Make it my own (#3478): a design of the author's own, rebuilt from a theme's code section by the AI.

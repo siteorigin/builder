@@ -14,6 +14,7 @@ import {
   markDraft,
   setOverlay,
   setState,
+  stylePartKey,
   toast,
   type OverlayState,
   type Rect
@@ -695,6 +696,14 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             markBoxesSeen.current = peerSeen;
             measured.marks = peerBoxes;
           }
+          // Every box of the part the Inspector's Style edits (#4179), under what it was measured for: kept only when it
+          // changes, as the slots' are.
+          const reported = (p.stylePart ?? null) as { part?: unknown; boxes?: unknown } | null;
+          const part =
+            reported && typeof reported.part === 'string'
+              ? { key: stylePartKey(p.selectedDesc, reported.part), boxes: rectList(reported.boxes) }
+              : null;
+          if (JSON.stringify(part) !== JSON.stringify(getOverlay().stylePart)) measured.stylePart = part;
           const slots = slotBoxes(p.slots);
           const slotsSeen = JSON.stringify(slots);
           if (slotsSeen !== slotRectsSeen.current) {

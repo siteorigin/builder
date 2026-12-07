@@ -105,8 +105,10 @@ export function installCommands() {
         break;
       }
       case 'track': {
-        const was = { selected: bridge.selected, hovered: bridge.hovered, slots: bridge.trackedSlots };
+        const was = { selected: bridge.selected, hovered: bridge.hovered, slots: bridge.trackedSlots, part: bridge.selectedPart };
         bridge.selected = m.payload.selected || null;
+        // Left out, the whole placement is what its Style edits: no part is marked.
+        bridge.selectedPart = bridge.selected && typeof m.payload.part === 'string' && m.payload.part ? m.payload.part : null;
         // Another selection: the replay of the last one stops. A change of hover alone lets it finish.
         if (!sameDesc(was.selected, bridge.selected)) stopReplay();
         // The page's outline is of what was selected: the editor draws the new selection's own.
@@ -130,6 +132,7 @@ export function installCommands() {
         const hoverOnly =
           !sameDesc(was.hovered, bridge.hovered) &&
           sameDesc(was.selected, bridge.selected) &&
+          was.part === bridge.selectedPart &&
           was.slots.length === bridge.trackedSlots.length &&
           was.slots.every((d, i) => sameDesc(d, bridge.trackedSlots[i])) &&
           sameMarks(marksWere, bridge.trackedMarks);
