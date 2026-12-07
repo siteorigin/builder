@@ -151,7 +151,6 @@ export class SnapshotFeed {
       revision: s.revision,
       history: s.historyInfo(),
       versions: s.versionsInfo(),
-      ...matching(this.versionMatch.ids(s)),
       // Missing image files are for the author, not the AI: it cannot bring them back, and its checks compare messages.
       diagnostics: [...this.healthOf(s, feed), ...safeMissingDiagnostics(s), ...s.refusedSourceDiagnostics()],
       runtime: this.peers.lifecycle.runtimeStatus(),
@@ -179,7 +178,10 @@ export class SnapshotFeed {
       ...(this.peers.lifecycle.keptPage ? { keptPage: this.peers.lifecycle.keptPage } : {}),
       ...(starter?.session === s && starter.standIn.active
         ? { starterPage: { pageId: starter.standIn.pageId, route: starter.standIn.route } }
-        : {})
+        : {}),
+      // Last: it comes and goes a moment after an edit (#4216), and the editor's copy adds a field it gets later at its
+      // end, so both hold the fields in one order.
+      ...matching(this.versionMatch.ids(s))
     };
     timing();
     return snap;
