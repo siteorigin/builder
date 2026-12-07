@@ -1030,7 +1030,7 @@ export async function readWordPressDump(
   const place = read.uploads?.network;
   const source = await wordpressSource(read, {
     label,
-    pictures: place ? networkScoped(networkScoped(lookup, place, []), place, ['wp-content']) : lookup,
+    pictures: place ? networkScoped(networkScoped(lookup, place, [], true), place, ['wp-content'], true) : lookup,
     pages,
     emit,
     known,

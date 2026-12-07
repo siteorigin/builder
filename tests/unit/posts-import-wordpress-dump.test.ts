@@ -1584,6 +1584,20 @@ describe('a database dump of a whole WordPress network (#4438)', () => {
       )
     );
     expect((await readSite(elsewhere, pages, undefined, undefined, true, ['post'])).posts.map((p) => p.title)).toEqual(titles);
+    // Its options here and its posts there: no site of it either.
+    const split = file(
+      'split.sql',
+      network(
+        blogs([
+          [1, '/', 0, 0],
+          [2, '/kitchen/', 0, 0]
+        ]),
+        Buffer.from(
+          subsite('wp_2_', 'Kitchen Notes', kitchen, 'Soup of the day').toString('utf8').replaceAll('`wp_2_posts`', '`other`.`wp_2_posts`')
+        )
+      )
+    );
+    expect((await readSite(split, pages, undefined, undefined, true, ['post'])).posts.map((p) => p.title)).toEqual(titles);
   });
 
   it('says a network of more sites than Import offers is one, and how to bring one of them', async () => {

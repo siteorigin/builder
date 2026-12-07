@@ -280,10 +280,15 @@ export async function zipReader(origin: ZipOrigin, password?: string): Promise<P
  * `content` names: the site's `wp-content`, as path segments from where the lookup looks) are the main site's. Anything
  * else (a theme's file) is no site's of its own, and is looked up as before.
  */
-export function networkScoped(lookup: PictureLookup, place: NetworkPlace, content: readonly string[]): PictureLookup {
+export function networkScoped(
+  lookup: PictureLookup,
+  place: NetworkPlace,
+  content: readonly string[],
+  /** Folders compared without regard to case, as a disk that ignores it opens them (a dump's folder beside it, #4438). */
+  anyCase = false
+): PictureLookup {
   const mine = (given: string[]) => {
-    // Folders compared without regard to case, as a disk that ignores it opens them (a dump's folder beside it, #4438).
-    const segments = given.map((s) => s.toLowerCase());
+    const segments = anyCase ? given.map((s) => s.toLowerCase()) : given;
     // Whose folder it is in, when a site's: the first mark of one, as the site's own address would name it.
     for (let i = 0; i + 1 < segments.length; i++) {
       if ((segments[i] === 'sites' || segments[i] === 'blogs.dir') && /^\d+$/.test(segments[i + 1]))
@@ -291,7 +296,7 @@ export function networkScoped(lookup: PictureLookup, place: NetworkPlace, conten
     }
     if (place.main) return true;
     // Unmarked, in the network's own uploads: the main site's.
-    const inContent = content.every((s, i) => segments[i] === s.toLowerCase());
+    const inContent = content.every((s, i) => segments[i] === (anyCase ? s.toLowerCase() : s));
     return !(inContent && (segments[content.length] === 'uploads' || segments[content.length] === 'blogs.dir'));
   };
   return {

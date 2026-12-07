@@ -559,7 +559,8 @@ export class DumpReader {
     // A list of sites is kept past the cap: what the network's sites are is told only from it.
     if (NETWORK_TABLE.test(name) && this.networkNames.size < MAX_NETWORK_TABLE_NAMES + (/blogs$/i.test(name) ? 64 : 0)) {
       const schema = this.schemaOf(ref);
-      this.networkNames.set(identity(schema, name), { name, schema });
+      // A database's name as written: only a table's is compared without regard to case here.
+      this.networkNames.set(`${schema ?? ''}\u0000${name.toLowerCase()}`, { name, schema });
     }
     if (this.tableNames.length >= MAX_TABLE_NAMES || this.seenTables.has(name)) return;
     this.seenTables.add(name);

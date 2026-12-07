@@ -1604,7 +1604,7 @@ describe('the import reader process', () => {
     // Nor slipped into a read's answer.
     await expect(
       read(
-        reply((m) => ({ id: m.id, ok: true, source: { ...source, sites, dump: network } as ParsedSource })),
+        reply((m) => ({ id: m.id, ok: true, source: { ...source, sites, dump: network } as unknown as ParsedSource })),
         { dump: true }
       )
     ).rejects.toThrow(refused);
