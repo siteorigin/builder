@@ -1469,6 +1469,40 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'pages.health-rules',
+    area: 'pages',
+    intent: 'Turn off a Project health check this site does not need, or show it at another severity',
+    start: 'a Project health finding whose check can be tuned',
+    routes: [
+      'item:HealthRules:Turn off',
+      'item:HealthRules:Error',
+      'item:HealthRules:Warning',
+      'item:HealthRules:Info',
+      'item:HealthRules:Use the check’s own severity'
+    ],
+    outcome:
+      'The rule is saved in the project for everyone on it: a check turned off leaves Project health, the status bar count, the export dialog and what the AI reads, and comes back when turned on again; a changed severity lists the finding at that level; a check whose findings stop the website being made cannot be tuned (#4553)',
+    scenario: 'Business starter · none',
+    proof: [
+      {
+        test: 'tests/unit/health-rules.test.ts',
+        kind: 'unit',
+        step: 'leaves out every finding of a rule turned off, and shows a changed one at its level, remembering its own'
+      },
+      {
+        test: 'tests/unit/health-rules.test.ts',
+        kind: 'unit',
+        step: 'drops a rule turned off from what the status bar counts, and brings it back when turned on again'
+      },
+      {
+        test: 'tests/unit/health-rules.test.ts',
+        kind: 'unit',
+        step: 'turns off a Search & AI readiness check in the audit Project health, the export dialog and the AI read'
+      },
+      { test: 'tests/unit/health-rules.test.ts', kind: 'unit', step: 'refuses a check whose findings stop the website being made' }
+    ]
+  },
+  {
     id: 'pages.outline',
     area: 'pages',
     intent: 'Check the page’s heading outline',
