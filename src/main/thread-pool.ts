@@ -273,6 +273,8 @@ export function createThreadPool(
   const dispatch = (slot: Slot, w: ThreadHandle, job: Job, payload: Payload<unknown> | undefined) => {
     // Failed, aborted or stopped, or its thread failed, while its input was being made: the input is dropped.
     if (job.settled || stopped || slot.worker !== w || slot.ending) {
+      // Each of those has already given the task its answer; this one only stands in should any not have.
+      settle(job, false, stopped ? stoppedError() : new ThreadTaskError('worker-failed', `The thread for ${job.task} ended.`));
       job.state = 'done';
       finish(slot);
       return;
