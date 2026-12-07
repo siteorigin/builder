@@ -1433,7 +1433,7 @@ export class Controller {
     draft: SourceSettingsDraft,
     opening: string,
     base: string | null = null
-  ): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply }> {
+  ): Promise<{ ok: true; revision: number; warning?: string } | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply }> {
     return this.sources.saveSource(draft, opening, base);
   }
 

@@ -1813,6 +1813,8 @@ export function SourceDialog({
     const sources = shown && snapNow.revision === r.revision ? snapNow.state.sources : undefined;
     const saved = sources && Object.hasOwn(sources, sourceId) ? sources[sourceId] : undefined;
     toast(`Saved “${name}”. Sync now to bring its entries in.`, 'info', saved ? syncSavedAction(saved, opening) : undefined);
+    // Saved, but not allowed to edit its drafts (#4651): said, so a refusal later is no surprise.
+    if (r.warning) toast(`“${name}” is saved, but ${r.warning}`, 'error');
   };
   /** Closing keeps what was typed and not saved, to open on again; settings as they were opened leave nothing to keep. */
   const close = () => {

@@ -22,9 +22,26 @@ const DECIMAL = /^-?\d+(?:\.\d+)?$/;
 export function formValue(field: DraftField, v: DraftValue | undefined): FormValue {
   if (v === null || v === undefined) return '';
   if (field.kind === 'boolean') return v === true ? 'yes' : v === false ? 'no' : '';
-  // A number as an author writes one, which a Save takes back: 0.0000001, never 1e-7.
-  if (typeof v === 'number') return v.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 });
+  if (typeof v === 'number') return plainNumber(v);
   return String(v);
+}
+
+/**
+ * A number as an author writes one, which a Save takes back exactly: its shortest decimal with the exponent written out
+ * (1e-7 as 0.0000001), never rounded.
+ */
+export function plainNumber(n: number): string {
+  const s = String(n);
+  const m = /^(-?)(\d)(?:\.(\d+))?e([+-]\d+)$/.exec(s);
+  if (!m) return s;
+  const [, sign, lead, frac = '', e] = m;
+  const exp = Number(e);
+  const digits = lead + frac;
+  if (exp < 0) return `${sign}0.${'0'.repeat(-exp - 1)}${digits}`;
+  const point = exp + 1;
+  return digits.length <= point
+    ? `${sign}${digits}${'0'.repeat(point - digits.length)}`
+    : `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
 }
 
 /** The controls' values for a version's details: blank where it has none. */

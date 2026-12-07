@@ -8,7 +8,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { afterEach, describe, expect, it } from 'vitest';
 import { detailsPatch, publishedCopy, runDraftRequest, SANITY_DRAFT_API, type DraftAction } from '../../src/main/sources/sanity-drafts';
 import type { DraftReply } from '../../src/main/sources/protocol';
-import type { DraftField } from '@shared/sanity-drafts';
+import { MAX_DETAIL_TEXT, type DraftField } from '@shared/sanity-drafts';
 
 const TOKEN = 'sk-editor-7f6e5d4c3b2a1908';
 const servers: Server[] = [];
@@ -397,6 +397,12 @@ describe('reading', () => {
     });
     const v = await run(api.origin, { kind: 'revision', id: 'post-1', variant: 'draft', revision: 'rev-3' });
     expect(v.ok && v.draft).toEqual({ kind: 'revision', details: { title: 'Older title', 'value:rating': 3 }, locked: [] });
+  });
+
+  it('shows text longer than the editor shows as edited in Sanity Studio only', async () => {
+    const api = await sanity([published, { ...draft, title: 'x'.repeat(MAX_DETAIL_TEXT + 1) }]);
+    const r = await run(api.origin, { kind: 'read', id: 'post-1' });
+    expect(r.ok && r.draft).toMatchObject({ kind: 'read', document: { locked: ['title'] } });
   });
 
   it('says which details a version held in a shape it cannot show, so a restore leaves them as they are', async () => {

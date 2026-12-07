@@ -180,21 +180,57 @@ describe('editing a Sanity source’s drafts', () => {
     expect(env.sent).toEqual([]);
   });
 
-  it('acts on an entry’s document only once a sync of the settings saved now made it', async () => {
+  it('acts on an entry’s document only once the source’s query gives it now', async () => {
     const o = await savedToEdit();
     env.records = [{ externalId: 'post-1', title: 'One' }];
     expect(await o.c.syncSource('posts', o.c.openingKey!)).toMatchObject({ ok: true });
+    let ids = ['post-1'];
+    env.draft = (m) =>
+      m.action?.kind === 'list'
+        ? {
+            ok: true,
+            draft: { kind: 'list', rows: ids.map((id) => ({ id, title: id, published: true, draft: false })), total: ids.length }
+          }
+        : { ok: true, draft: { kind: 'read', document: doc() } };
     env.sent = [];
-    env.draft = () => ({ ok: true, draft: { kind: 'read', document: doc() } });
     expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-1' }, o.c.openingKey!)).toMatchObject({ ok: true, kind: 'read' });
-    // Saved to point at another dataset: the entry an earlier sync made names a document there, not one here.
+    expect(env.sent.map((m) => m.action?.kind)).toEqual(['list', 'read']);
+    // Saved to point at another dataset, whose query does not give it: the entry an earlier sync made names a document
+    // there, not one here.
     expect(await o.c.saveSource(settings({ dataset: 'staging' }), o.c.openingKey!, base(o.c))).toMatchObject({ ok: true });
+    ids = ['post-2'];
     env.sent = [];
     expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-1' }, o.c.openingKey!)).toMatchObject({
       ok: false,
       code: 'unknown-document'
     });
-    expect(env.sent).toEqual([]);
+    expect(env.sent.map((m) => m.action?.kind)).toEqual(['list']);
+  });
+
+  it('refuses to save an editing secret linked to an endpoint variable, which the site’s code reads', async () => {
+    const o = await opened();
+    await o.secrets.set(o.projectId, 'editor', { env: 'SANITY_EDITOR' });
+    const r = await o.c.saveSource(settings(), o.c.openingKey!);
+    expect(r).toMatchObject({ ok: false, message: expect.stringContaining('endpoint variable SANITY_EDITOR') });
+    expect(await o.secrets.writeNames(o.projectId)).toEqual([]);
+  });
+
+  it('says a change was made when what came back cannot be shown, without it', async () => {
+    const o = await savedToEdit();
+    env.draft = () => ({
+      ok: true,
+      draft: { kind: 'list', rows: [{ id: 'post-1', title: 'Draft', published: true, draft: true }], total: 1 }
+    });
+    await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!);
+    const save = { kind: 'save' as const, id: 'post-1', base: { published: 'p1', draft: 'd1' }, values: { title: 'T' } };
+    // Holding a secret.
+    env.draft = () => ({ ok: true, draft: { kind: 'committed', document: { ...doc(), draft: { title: `Leak ${READER}` } } } });
+    const leaked = await o.c.sanityDraft('posts', save, o.c.openingKey!);
+    expect(leaked).toMatchObject({ ok: true, kind: 'committed', document: null });
+    expect(JSON.stringify(leaked)).not.toContain(READER);
+    // Not the document asked about.
+    env.draft = () => ({ ok: true, draft: { kind: 'committed', document: { ...doc(), id: 'post-2' } } });
+    expect(await o.c.sanityDraft('posts', save, o.c.openingKey!)).toMatchObject({ ok: true, kind: 'committed', document: null });
   });
 
   it('never reads with the editing token under another name, not even in a Test before it is saved', async () => {

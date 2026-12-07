@@ -210,6 +210,10 @@ describe('the details edited', () => {
     expect(groqProvenance('*[_type == "bundle"][0]["items"][]')).toBeNull();
     expect(groqProvenance('*[_type == "bundle"][0]')).toBeNull();
     expect(groqProvenance('*[_type == "post"][$which]')).toBeNull();
+    // A comment names nothing, whatever it says.
+    expect(groqProvenance('*[_type == "bundle"][0 // the first\n]["items" // its items\n][]')).toBeNull();
+    expect(groqProvenance('*[_type == "bundle"][0 // it\'s the first\n]')).toBeNull();
+    expect(groqProvenance('*[_type == "post"][@["featured"] == true]{ _id, title }')).toMatchObject({ whole: false });
     // Filters and a slice keep them the documents.
     expect(groqProvenance('*[_type == "post"][defined(slug)][0...10]{ _id, title }')).toMatchObject({ whole: false });
   });
@@ -367,8 +371,10 @@ describe('the settings form', () => {
     expect(saveValues([...fields], { ...was, 'value:live': 'no' }, { ...was, 'value:live': 'yes' }, [])).toEqual({
       values: { 'value:live': false }
     });
-    // A stored number is shown as one an author writes, which a Save takes back as it was.
+    // A stored number is shown as one an author writes, which a Save takes back as it was, never rounded.
     expect(formValue(fields[1], 0.0000001)).toBe('0.0000001');
+    for (const n of [1e-21, 1.2345678901234567e-8, 1.5e21, -2.5e-9, 4.5]) expect(Number(formValue(fields[1], n))).toBe(n);
+    expect(formValue(fields[1], 1e-21)).toBe('0.000000000000000000001');
     expect(saveValues([...fields], { ...was, 'value:rating': formValue(fields[1], 0.0000001) }, was, [])).toEqual({
       values: { 'value:rating': 0.0000001 }
     });

@@ -308,17 +308,26 @@ export class SourceCoordinator {
       opening === this.peers.lifecycle.workspaceKey &&
       !this.peers.lifecycle.closing &&
       s.state.sources?.[sourceId] === binding;
-    /** The values the run signed in with: with every secret kept now, what no answer may hold. */
-    let sent: string[] = [];
-    // Nothing comes back to the editor that holds one of the user's secrets (a document holding its own token, a
-    // label naming one), checked against the secrets as they are when it answers.
-    const clean = async (r: SanityDraftResult): Promise<SanityDraftResult> => {
+    /** The secrets kept as it was asked, and the one it signs in with: with those kept when it answers, what no answer may hold. */
+    let guarded: string[] = [];
+    const leaked: SanityDraftResult = {
+      ok: false,
+      code: 'secret',
+      message: 'What came back holds one of your secrets, which is never shown.'
+    };
+    /**
+     * What is answered: nothing that holds one of the user's secrets (a document holding its own token, a label naming
+     * one), as they were when it was asked or are as it answers, and nothing for a request that ended meanwhile. A change
+     * made is still said, as `withheld`, without what could not be shown.
+     */
+    const clean = async (r: SanityDraftResult, withheld?: SanityDraftResult): Promise<SanityDraftResult> => {
       const kept = await stores.secrets.values(projectId).catch(() => null);
+      if (!current()) return ended();
       if (kept === null)
         return { ok: false, code: 'secrets', message: 'Your saved secrets could not be read to check what came back, so it is not shown.' };
-      return holdsSecret(JSON.stringify(r), [...new Set([...sent, ...kept])])
-        ? { ok: false, code: 'secret', message: 'What came back holds one of your secrets, which is never shown.' }
-        : r;
+      const all = [...new Set([...guarded, ...kept])];
+      if (!holdsSecret(JSON.stringify(r), all)) return r;
+      return withheld && !holdsSecret(JSON.stringify(withheld), all) ? withheld : leaked;
     };
     // Settings changed outside the app (where it points, which detail is read from where) never edit anything.
     if (!secret || !(await stores.approvals.approved(projectId, source, { write: true }).catch(() => false)))
@@ -337,24 +346,12 @@ export class SourceCoordinator {
         code: 'incomplete',
         message: `It cannot be published here: ${unchecked.join(', ')} ${unchecked.length === 1 ? 'is' : 'are'} needed to publish and not edited here, so nothing can check ${unchecked.length === 1 ? 'it' : 'them'}. Publish it from Sanity Studio.`
       });
-    const listed = `${opening}\n${sourceId}\n${writingFingerprint(source)}`;
-    if (request.kind !== 'list') {
-      // Its entries are these settings' documents only once a sync of them succeeded: saved to point elsewhere, the
-      // entries an earlier sync made name documents there, which an unrelated one here may share an ID with.
-      const synced = !!this.sourceSyncStatus[sourceId]?.lastSuccessAt;
-      const own =
-        synced && Object.values(collection.entries).some((e) => e.source?.sourceId === sourceId && e.source.externalId === request.id);
-      if (!own && !this.draftListed.get(listed)?.has(request.id))
-        return clean({
-          ok: false,
-          code: 'unknown-document',
-          message: 'That document is not one this source reads. Open it from its list again.'
-        });
-    }
     let secrets: Record<string, string>;
     try {
       secrets = await stores.secrets.resolve(projectId, [secret], 'write');
-      sent = Object.values(secrets);
+      // As they are before anything is asked: a reply checked only against those kept when it answers would miss one
+      // replaced meanwhile.
+      guarded = [...new Set([...Object.values(secrets), ...(await stores.secrets.values(projectId))])];
     } catch (e) {
       return clean({ ok: false, code: 'secrets', message: (e as Error).message });
     }
@@ -385,18 +382,45 @@ export class SourceCoordinator {
      */
     const follow = async (): Promise<{ ok: true } | { ok: false; message: string } | undefined> => {
       if (!current()) return undefined;
-      const r = await this.syncSource(sourceId, opening);
-      return r.ok ? { ok: true } : { ok: false, message: redactSecrets(r.message, sent) };
+      const r = await this.syncBound(sourceId, opening, binding);
+      return r.ok ? { ok: true } : { ok: false, message: redactSecrets(r.message, guarded) };
     };
+    const listed = `${opening}\n${sourceId}\n${writingFingerprint(source)}`;
+    /** The documents a list named, for this opening and these settings: the only ones acted on. */
+    const remember = (ids: readonly string[]) => {
+      for (const k of [...this.draftListed.keys()]) if (!k.startsWith(`${opening}\n`)) this.draftListed.delete(k);
+      this.draftListed.set(listed, new Set(ids));
+    };
+    if (request.kind !== 'list' && !this.draftListed.get(listed)?.has(request.id)) {
+      // Opened from one of its entries: acted on only once the source's query gives it now, as its list would. An entry
+      // an earlier sync made, of these settings or others, may share its ID with an unrelated document here.
+      const entry = Object.values(collection.entries).some((e) => e.source?.sourceId === sourceId && e.source.externalId === request.id);
+      if (entry)
+        try {
+          const l = await ask({ kind: 'list' });
+          if (!current()) return ended();
+          if (l.kind === 'list') remember(l.rows.map((r) => r.id));
+        } catch {
+          if (!current()) return ended();
+        }
+      if (!this.draftListed.get(listed)?.has(request.id))
+        return clean({
+          ok: false,
+          code: 'unknown-document',
+          message: 'That document is not one this source reads. Open it from its list again.'
+        });
+    }
     try {
       if (!current()) return ended();
       const payload = await ask(request);
       if (!current()) return ended();
       switch (payload.kind) {
-        case 'list':
-          for (const k of [...this.draftListed.keys()]) if (!k.startsWith(`${opening}\n`)) this.draftListed.delete(k);
-          this.draftListed.set(listed, new Set(payload.rows.map((r) => r.id)));
-          return clean({ ok: true, kind: 'list', rows: payload.rows, total: payload.total, fields, skipped });
+        case 'list': {
+          const r = await clean({ ok: true, kind: 'list', rows: payload.rows, total: payload.total, fields, skipped });
+          // Named by a list shown: only then.
+          if (r.ok) remember(payload.rows.map((x) => x.id));
+          return r;
+        }
         case 'read':
           return clean({ ok: true, kind: 'read', document: payload.document, fields, skipped });
         case 'history':
@@ -421,10 +445,11 @@ export class SourceCoordinator {
             document: payload.document,
             ...(payload.gone ? { gone: true as const } : {})
           };
-          if (!syncs) return clean(done);
+          if (!syncs) return clean(done, { ...done, document: null });
           // Published or unpublished in Sanity: the collection follows it now, whether or not the dialog is still open.
           const synced = await follow();
-          return clean(synced ? { ...done, synced } : done);
+          const out = synced ? { ...done, synced } : done;
+          return clean(out, { ...out, document: null });
         }
       }
       return clean({ ok: false, code: 'invalid', message: draftFailureMessage(source.name, 'invalid', secret) });
@@ -441,7 +466,8 @@ export class SourceCoordinator {
       if (writes && (code === 'conflict' || lost) && 'id' in request) {
         const document = await reread(request.id);
         const synced = syncs && lost ? await follow() : undefined;
-        return clean({ ok: false, code, message, document, ...(synced ? { synced } : {}) });
+        const out = { ok: false as const, code, message, ...(synced ? { synced } : {}) };
+        return clean({ ...out, document }, { ...out, document: null });
       }
       return clean({ ok: false, code, message });
     }
@@ -453,6 +479,14 @@ export class SourceCoordinator {
    * from, or nothing does.
    */
   async syncSource(sourceId: string, opening: string, run?: LandingRun): Promise<SourceSyncResult> {
+    return this.syncBound(sourceId, opening, undefined, run);
+  }
+
+  /**
+   * Sync source `sourceId` as syncSource does, only while it is still `binding` when its turn comes and as it lands:
+   * after a Sanity draft was published or unpublished with those settings (#4651), never settings saved since.
+   */
+  private async syncBound(sourceId: string, opening: string, binding: SourceDoc | undefined, run?: LandingRun): Promise<SourceSyncResult> {
     const s = this.context.session;
     const closed = { ok: false as const, message: 'The project was closed before the source was synced.' };
     if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
@@ -469,14 +503,18 @@ export class SourceCoordinator {
       this.context.session === s &&
       opening === this.peers.lifecycle.workspaceKey &&
       !this.peers.lifecycle.closing &&
-      (!run || this.context.aiRunId() === run.id);
+      (!run || this.context.aiRunId() === run.id) &&
+      (binding === undefined || s.state.sources?.[sourceId] === binding);
     const timing = perf.span('source.sync');
     let result: SourceSyncResult = closed;
     try {
       return (result = await this.peers.assets.serialImport(async () => {
-        if (!current()) return closed;
+        if (!current())
+          return binding !== undefined && this.context.session === s && s.state.sources?.[sourceId] !== binding
+            ? { ok: false, message: 'The source’s settings changed before the collection was synced. Sync it again.' }
+            : closed;
         // The source as this sync reads it: its status is kept only while that is still the source.
-        const binding = Object.hasOwn(s.state.sources ?? {}, sourceId) ? s.state.sources![sourceId] : undefined;
+        const read = Object.hasOwn(s.state.sources ?? {}, sourceId) ? s.state.sources![sourceId] : undefined;
         const at = s.revision;
         const r = await syncSource(
           {
@@ -496,10 +534,10 @@ export class SourceCoordinator {
         if (run) {
           // The source as it is when the run ends, if its settings are still those this sync read (a save of the same
           // settings since makes a new copy of them).
-          const read = binding ? sourceFingerprint(binding) : null;
+          const readFp = read ? sourceFingerprint(read) : null;
           const still = () => {
             const now = s.state.sources?.[sourceId];
-            return now && read !== null && sourceFingerprint(now) === read ? now : binding;
+            return now && readFp !== null && sourceFingerprint(now) === readFp ? now : read;
           };
           this.stagedRunStatus.push({
             runId: run.id,
@@ -508,7 +546,7 @@ export class SourceCoordinator {
             failed: !r.ok,
             keep: () => this.keepSyncStatus(s, sourceId, still(), r, () => this.context.session === s && !this.peers.lifecycle.closing)
           });
-        } else await this.keepSyncStatus(s, sourceId, binding, r, current);
+        } else await this.keepSyncStatus(s, sourceId, read, r, current);
         return r;
       }));
     } finally {
@@ -585,7 +623,7 @@ export class SourceCoordinator {
     draft: SourceSettingsDraft,
     opening: string,
     base: string | null = null
-  ): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply }> {
+  ): Promise<{ ok: true; revision: number; warning?: string } | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply }> {
     const s = this.context.session;
     if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing)
       return { ok: false, message: 'The project was closed before the source was saved.' };
@@ -633,6 +671,7 @@ export class SourceCoordinator {
     // Tested and saved here: these settings may sign in with the user's secrets, and, when its drafts are edited here
     // (#4651), edit them with the secret they name for it.
     const saved = s.state.sources?.[draft.sourceId];
+    let warning: string | undefined;
     if (saved) {
       const stores = sourceStores(s);
       // Its editing secret is marked as one, so it never reads, from now on: only by a save, never by a Test.
@@ -641,12 +680,16 @@ export class SourceCoordinator {
         editing !== null &&
         (await stores.secrets.markWrite(s.state.manifest.projectId, editing).then(
           () => true,
-          () => false
+          (e: Error) => ((warning = `its drafts cannot be edited here yet: ${e.message}`), false)
         ));
-      await stores.approvals.approve(s.state.manifest.projectId, saved, { write: marked }).catch(() => undefined);
+      const approved = await stores.approvals.approve(s.state.manifest.projectId, saved, { write: marked }).then(
+        () => true,
+        () => false
+      );
+      if (!approved) warning ??= 'it could not be allowed to sign in with your secrets on this computer. Save it again.';
     }
     await kept;
-    return { ok: true, revision: r.revision };
+    return { ok: true, revision: r.revision, ...(warning ? { warning } : {}) };
   }
 
   /** The assistant's side of the open project's external sources (#680), each run's ended with its signal and the project. */

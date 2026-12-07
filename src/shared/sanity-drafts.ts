@@ -138,10 +138,16 @@ function keyOf(text: string): string | null {
  */
 function isFilterOrSlice(inner: string): boolean {
   const t = inner.trim();
-  if (/^-?\d+\s*\.{2,3}\s*-?\d+$/.test(t)) return true;
-  // What it reads beyond its strings and parameters: a filter names an attribute or a function of each document.
-  const bare = t.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, ' ').replace(/\$[A-Za-z_][A-Za-z0-9_]*/g, ' ');
-  return /[A-Za-z_]/.test(bare.replace(/\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g, ' ').replace(/\b(?:true|false|null)\b/g, ' '));
+  // What it reads beyond its strings, comments and parameters: a filter names an attribute or a function of each
+  // document, or the document itself (`@`). One that reads none (`0`, `"items"`, `$i`, `1 + 1`) is no filter.
+  // Strings and comments in one pass, whichever comes first: a quote in a comment, or `//` in a string, is neither.
+  const bare = t
+    .replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\/[^\n]*/g, ' ')
+    .replace(/\$[A-Za-z_][A-Za-z0-9_]*/g, ' ')
+    .replace(/\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g, ' ')
+    .replace(/\b(?:true|false|null)\b/g, ' ');
+  if (/^-?\d+\s*\.{2,3}\s*-?\d+$/.test(t.replace(/\/\/[^\n]*/g, ' ').trim())) return true;
+  return /[A-Za-z_@]/.test(bare);
 }
 
 export function groqProvenance(groq: string): GroqProvenance | null {

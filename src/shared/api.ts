@@ -3735,7 +3735,10 @@ export interface BuilderApi {
       draft: SourceSettingsDraft,
       opening: string,
       base: string | null
-    ): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply }>;
+    ): Promise<
+      | { ok: true; revision: number; /** Saved, but not all it asked for (editing its drafts, #4651): why, to say. */ warning?: string }
+      | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply }
+    >;
     /** Sync external source `sourceId` into its collection now. */
     syncSource(sourceId: string, opening: string): Promise<SourceSyncResult>;
     /**
