@@ -229,7 +229,7 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       );
       await item(page).click();
       await importDialog(page).waitFor();
-      expect(await importDialog(page).getByText('Into the site’s pages, with any posts into Posts').count()).toBe(1);
+      expect(await importDialog(page).getByText('goes into the site’s pages, and any posts into Posts').count()).toBe(1);
       // Nothing is read until a file or folder is chosen or dropped.
       expect(await reads(page)).toEqual([]);
       await chooseFile(page).click();

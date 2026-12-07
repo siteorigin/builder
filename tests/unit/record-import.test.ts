@@ -342,10 +342,12 @@ describe('planning an import into a structured collection', () => {
       'Row 2, starts: “11/18/2026” is not a date written YYYY-MM-DD, such as 2026-11-18.',
       'Row 2, level: “Expert” is not one of its choices (Introductory, Advanced).',
       'Row 2, online: “maybe” is not yes or no (true or false).',
-      'Row 2, duration: must be at least 0.',
+      'Row 2, duration: “-3” can’t be used: it must be at least 0.',
       'Row 3, title: the title is blank, and an entry needs one.'
     ]);
     expect(p.records).toEqual([]);
+    // Each problem is counted at its column, for the review to mark beside it.
+    expect(p.columnProblems).toEqual([1, 1, 1, 1, 1, 1]);
   });
 
   it('refuses a slug that is no slug, one two records share, and one another address has', () => {
@@ -637,9 +639,9 @@ describe('planning an import into a structured collection', () => {
       ['B', '', '12,34']
     ]);
     expect(both.problems).toEqual([
-      'Row 3, tuition: “12,34” is not a number written with digits and a point, such as 1200, 12.5 or $1,200.',
-      'The links and formatted text in the file are checked once the problems above are fixed.'
+      'Row 3, tuition: “12,34” is not a number written with digits and a point, such as 1200, 12.5 or $1,200.'
     ]);
+    expect(both.deferred).toBe(true);
     expect(
       plan(s, [
         ['title', 'site', 'tuition'],

@@ -253,7 +253,7 @@ const FORMULA = /^[=+\-@\t\r]/;
 // A value that already starts with that apostrophe is guarded too, so reading it back keeps its own apostrophe.
 const guarded = (t: string) => FORMULA.test(t) || (t.startsWith("'") && FORMULA.test(t.slice(1)));
 const asText = (s: string) => (guarded(s) ? `'${s}` : s);
-const fromText = (s: string) => (s.startsWith("'") && guarded(s.slice(1)) ? s.slice(1) : s);
+export const fromText = (s: string) => (s.startsWith("'") && guarded(s.slice(1)) ? s.slice(1) : s);
 
 /**
  * An entry's terms of a grouping as a cell holds them: their names between commas, in the entry's order. A name with a
@@ -593,6 +593,15 @@ export interface RecordImportPlan {
   unchanged: number;
   /** What stops the import, each naming its record and column where it has one. */
   problems: string[];
+  /** How many of those problems each column of the file has, by its place: what the review marks beside the column. */
+  columnProblems: number[];
+  /** The column (by its place) each problem is in, by the problem's words: what the review leads from it to. */
+  problemColumn: Record<string, number>;
+  /**
+   * Whether the links and formatted text in the file still wait for the engine's check, which runs once nothing else
+   * stops the import: said beside the problems, not counted as one.
+   */
+  deferred: boolean;
 }
 
 /**
@@ -635,7 +644,10 @@ export function planRecordImport(
     updates: 0,
     existing: 0,
     unchanged: 0,
-    problems: []
+    problems: [],
+    columnProblems: table.columns.map(() => 0),
+    problemColumn: {},
+    deferred: false
   };
   const target = recordImportTargetProblem(state, collectionId);
   if (target) return { ...plan, problems: [target] };
@@ -685,6 +697,8 @@ export function planRecordImport(
       const refuse = (message: string) => {
         refused.add(row);
         problems.push(message);
+        plan.columnProblems[slugAt]++;
+        plan.problemColumn[message] = slugAt;
       };
       // Only text names an entry: a JSON number (which may be read as another's) or a yes-or-no names none.
       if (typeof cell !== 'string') return refuse(`${at(row, slugAt)}: a slug is text: write it in quotes.`);
@@ -784,7 +798,12 @@ export function planRecordImport(
     let bad = false;
     const problem = (column: number, message: string) => {
       bad = true;
-      problems.push(column >= 0 ? `${at(row, column)}: ${message}.` : `${recordName(table, row)}: ${message}.`);
+      const said = column >= 0 ? `${at(row, column)}: ${message}.` : `${recordName(table, row)}: ${message}.`;
+      problems.push(said);
+      if (column >= 0) {
+        plan.columnProblems[column]++;
+        plan.problemColumn[said] = column;
+      }
     };
     // The title: a new entry needs one; an entry here keeps its own when the record leaves it out.
     const titleCell = cell(titleAt);
@@ -925,11 +944,18 @@ export function planRecordImport(
           deferred = true;
           return void (values[name] = given);
         }
+        // The engine's own words say what the value must be; the cell it was given is quoted before them.
+        const said = (e as Error).message
+          .replace(new RegExp(`^${schema.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: `), '')
+          .replace(/\.$/, '');
+        const shown = (typeof v === 'string' ? v : JSON.stringify(v)).replace(/\s+/g, ' ').trim();
         problem(
           column,
           e instanceof CellProblem
             ? e.message
-            : (e as Error).message.replace(new RegExp(`^${schema.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: `), '').replace(/\.$/, '')
+            : /^must /.test(said) && shown && shown.length <= 60
+              ? `“${shown}” can’t be used: it ${said}`
+              : said
         );
       }
     });
@@ -968,7 +994,7 @@ export function planRecordImport(
   // The engine checks the whole import once nothing else stops it: checked beside other problems, a record left out for
   // one would make the links to its entry look broken. Links and formatted text it alone can check are said to wait.
   if (check && !problems.length) checkRecordImport(state, table, plan);
-  else if (check && deferred) problems.push('The links and formatted text in the file are checked once the problems above are fixed.');
+  else if (check && deferred) plan.deferred = true;
   return plan;
 }
 

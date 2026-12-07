@@ -1,9 +1,15 @@
 @layer components {
   /* Import (#3695): where what it reads goes, a place to drop a file or folder with the choosers in it, then what it takes. */
+  /* Where what it reads goes: the first thing read, in reading ink. A place to start reading, not a control: no ring. */
   .import-dialog-where {
     margin: 0 0 12px;
     font-size: 13px;
-    color: var(--text-2);
+    line-height: 1.45;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .modal .import-dialog-where[data-autofocus]:focus {
+    outline: none;
   }
 
   /* The drop area: a dashed edge, which turns the accent while a file is held over it. */
@@ -48,23 +54,47 @@
     gap: 8px;
   }
 
-  /* A backup's password (#3709), asked in the drop area's place: what is protected, the field, then Cancel and Open. */
+  /* A backup's password (#3709), asked in the drop area's place: what is protected and what comes next, then the
+     field. Its actions are the dialog's footer. */
   .import-password {
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 20px 16px;
-    border: 1px solid var(--border-control);
+    padding: 16px;
     border-radius: var(--r-sm);
     background: var(--panel-2);
   }
   .import-password .field {
     margin: 0;
   }
-  .import-password-actions {
+  .import-password-reading {
     display: flex;
-    justify-content: flex-end;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+  }
+  .import-password-reading .import-drop-progress {
+    margin: 0;
+  }
+  .import-password-lead {
+    display: flex;
+    align-items: flex-start;
     gap: 8px;
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .import-password-lead b {
+    font-weight: 600;
+  }
+  .import-password-lead svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
+    color: var(--text-2);
   }
 
   .import-dialog-message {
@@ -91,16 +121,25 @@
   .import-dialog-formats li {
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 2px;
     font-size: 13px;
     line-height: 19px;
   }
   .import-dialog-formats li + li {
-    margin-top: 8px;
+    margin-top: 12px;
   }
+  .import-dialog-formats b {
+    font-weight: 600;
+  }
+  .import-dialog-formats span + span {
+    margin-top: 4px;
+  }
+  /* Each thing to know about a format on its own line: where to get it, then how its pictures come. */
   .import-dialog-formats span {
     font-size: 12px;
+    line-height: 1.45;
     color: var(--text-2);
+    text-wrap: pretty;
   }
 
   /* Choose a site (#3710): a network's sites, each a card with its name and address, the one chosen edged in the accent. */
@@ -112,18 +151,37 @@
     margin: 0;
     padding: 0;
     border: 0;
-    max-height: min(420px, 50vh);
-    overflow-y: auto;
   }
-  .import-site {
+  /* A radio card: the control edge, raised; the one chosen ringed in the accent. Two classes, so it holds over the
+     page dialog's option card it is drawn from. */
+  .page-dialog-option.import-site {
     cursor: pointer;
+    background: var(--raised);
+    border-color: var(--border-control);
   }
-  .import-site[data-chosen] {
+  .page-dialog-option.import-site:hover:not([data-chosen]) {
+    background: color-mix(in srgb, var(--text) 5%, var(--raised));
+  }
+  .page-dialog-option.import-site[data-chosen] {
     border-color: var(--accent);
+    box-shadow: var(--shadow-sm);
   }
+  /* While a site is read, the cards are drawn as the disabled controls they are. */
+  .import-sites:disabled .page-dialog-option.import-site {
+    background: var(--disabled-fill);
+    border-color: var(--border-strong);
+    box-shadow: none;
+  }
+  .import-sites:disabled .page-dialog-option.import-site[data-chosen] {
+    border-color: var(--disabled-ink);
+  }
+  .import-sites:disabled .import-site :is(.import-site-name, .import-site-address) {
+    color: var(--disabled-ink);
+  }
+  /* On the first line of a long name that wraps, as the house option's radio is: the mark and the badge with it. */
   .import-site-head {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 8px;
     min-width: 0;
   }
@@ -136,9 +194,7 @@
   .import-site-main {
     flex: none;
     margin-left: auto;
-    font-size: 11px;
-    font-weight: 500;
-    color: var(--text-2);
+    margin-top: max(0px, calc((1lh - 18px) / 2));
   }
   .import-site-address {
     overflow-wrap: anywhere;
@@ -146,21 +202,32 @@
   .import-sites:disabled .import-site {
     cursor: default;
   }
+  /* A site being read, above the sites: the step, how far it has got, and the way to stop it. */
   .import-site-progress {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    margin: 12px 0 0;
+    gap: 6px 12px;
+    margin: 0 0 12px;
     font-size: 12px;
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
+  }
+  .import-site-progress p {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+  }
+  .import-dialog-message.import-site-message {
+    margin: 0 0 12px;
   }
 
   @media (forced-colors: active) {
     .import-drop.over {
       border-color: Highlight;
     }
-    .import-site[data-chosen] {
+    .page-dialog-option.import-site[data-chosen] {
       border-color: Highlight;
     }
   }

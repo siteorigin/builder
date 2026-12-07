@@ -51,7 +51,7 @@ const pageOptions = win.getByRole('button', { name: 'Pages options' });
 const importDialog = win.getByRole('dialog', { name: 'Import', exact: true });
 await pageOptions.click();
 await win.getByRole('menuitem', { name: /^Import…/ }).click();
-await importDialog.getByText('Into the site’s pages, with any posts into Posts').waitFor();
+await importDialog.getByText('goes into the site’s pages, and any posts into Posts').waitFor();
 await importDialog.getByRole('button', { name: 'Choose a file…' }).click();
 await win.locator('.modal').getByRole('heading', { name: 'Import 3 posts and 1 page' }).waitFor({ timeout: 30000 });
 assert.equal(await importDialog.count(), 0, 'the review takes the place of Import');

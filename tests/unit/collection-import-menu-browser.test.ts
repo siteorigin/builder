@@ -468,7 +468,7 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     await dialog.getByTestId('record-import-column-3').selectOption('field:tuition');
     // The summer course already here is left as it is, so its fee is not read.
     await expect.poll(() => dialog.getByTestId('record-import-confirm').textContent()).toBe('Import 1 course');
-    expect(await dialog.getByTestId('record-import-existing').textContent()).toBe('1 record names a course already in Courses, by slug.');
+    expect(await dialog.getByTestId('record-import-existing').textContent()).toBe('1 course, skipped');
     // Updated, its fee written with a comma is named by its row and column, and nothing can be imported.
     await dialog.getByTestId('record-import-update').check();
     await expect.poll(() => dialog.getByTestId('record-import-problems').textContent()).toContain('Row 3, Fee: “1.234,5” is not a number');
@@ -527,13 +527,13 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     expect(await dialog.getByTestId('record-import-column-1').inputValue()).toBe('status');
     expect(await dialog.getByTestId('record-import-column-2').inputValue()).toBe('terms:categories');
     expect(await dialog.getByTestId('record-import-column-3').inputValue()).toBe('author');
-    await expect.poll(() => dialog.getByTestId('record-import-new').textContent()).toBe('2, as drafts to publish once checked.');
-    expect(await dialog.getByTestId('record-import-terms').textContent()).toBe('1 term the file names, added to Courses.');
+    await expect.poll(() => dialog.getByTestId('record-import-new').textContent()).toBe('2, as drafts to publish once checked');
+    expect(await dialog.getByTestId('record-import-terms').textContent()).toBe('Categories: Lab work');
     await dialog.getByTestId('record-import-publish').check();
-    await expect.poll(() => dialog.getByTestId('record-import-new').textContent()).toBe('2, as 1 draft and 1 published.');
+    await expect.poll(() => dialog.getByTestId('record-import-new').textContent()).toBe('2: 1 draft and 1 published');
     // Choosing drafts again takes it back.
     await dialog.getByTestId('record-import-draft').check();
-    await expect.poll(() => dialog.getByTestId('record-import-new').textContent()).toBe('2, as drafts to publish once checked.');
+    await expect.poll(() => dialog.getByTestId('record-import-new').textContent()).toBe('2, as drafts to publish once checked');
     await dialog.getByTestId('record-import-publish').check();
     await dialog.getByTestId('record-import-confirm').click();
     await dialog.waitFor({ state: 'detached' });
