@@ -39,7 +39,8 @@ export function sourceUpsert(state: ProjectState, op: Op<'source.upsert'>) {
     ...(op.removal !== undefined ? { removal: op.removal } : {})
   };
   const problem = sourceDocProblem(doc);
-  if (problem) fail(`The source ${doc.name ? `“${doc.name}”` : op.sourceId} cannot be saved: ${problem}`);
+  // The reason alone, too, for a caller that says it as a Test refused rather than a save.
+  if (problem) fail(`The source ${doc.name ? `“${doc.name}”` : op.sourceId} cannot be saved: ${problem}`, { sourceProblem: problem });
   const target = own(state.collections, op.collectionId);
   if (!target) fail(`The collection "${op.collectionId.slice(0, 60)}" does not exist. Add it before a source syncs into it.`);
   // A collection is synced from one source only, so its entries' origin is never in doubt.

@@ -347,7 +347,9 @@ const api: BuilderApi = {
     answer: invoke('ai:answer'),
     undoTurn: invoke('ai:undoTurn'),
     fixCode: invoke('ai:fixCode'),
-    cancelFix: invoke('ai:cancelFix')
+    cancelFix: invoke('ai:cancelFix'),
+    describeImage: invoke('ai:describeImage'),
+    cancelDescribeImage: invoke('ai:cancelDescribeImage')
   } as BuilderApi['ai'],
   notes: {
     list: invoke('notes:list'),

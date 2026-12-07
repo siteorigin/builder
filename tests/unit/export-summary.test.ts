@@ -21,6 +21,8 @@ import {
   dialogFixLines,
   draftEntriesSentence,
   editableExtrasText,
+  emptyCollectionIndexes,
+  emptyIndexesText,
   entryCounts,
   exportedCounts,
   failedExportLayout,
@@ -29,6 +31,7 @@ import {
   healthNotesText,
   nothingToFix,
   pagesSummaryText,
+  publishChecksText,
   publishedEntriesSentence,
   sampleContactsLine,
   sampleItemsText,
@@ -426,13 +429,23 @@ describe('the export result in the dialog’s words (#884)', () => {
       'hello@example.com is a sample detail from the starter.',
       '1 search and sharing suggestion is in Project health.'
     ]);
-    // The project's own problems and warnings the line counted are said too; its suggestions are not.
-    expect(dialogFixes({ samples: [], seo: 0, other: 1 })).toEqual(['1 note to check is in Project health.']);
-    expect(dialogFixes({ samples: [], seo: 2, other: 3 })).toEqual([
+    // The project's own problems and warnings the line counted are said too, called what Project health calls them
+    // (#4050); its suggestions are not.
+    expect(dialogFixes({ samples: [], seo: 0, warnings: 1 })).toEqual(['1 warning to check is in Project health.']);
+    expect(dialogFixes({ samples: [], seo: 2, warnings: 6 })).toEqual([
       '2 search and sharing suggestions are in Project health.',
-      '3 notes to check are in Project health.'
+      '6 warnings to check are in Project health.'
     ]);
-    expect(nothingToFix({ ok: true, warnings: [], fixesListed: dialogFixes({ samples: [], seo: 0, other: 1 }) })).toBe(false);
+    expect(dialogFixLines({ samples: [], seo: 0, warnings: 1 })).toEqual([
+      { kind: 'warnings', text: '1 warning to check is in Project health.' }
+    ]);
+    expect(dialogFixLines({ samples: [], seo: 0, problems: 1 })).toEqual([
+      { kind: 'warnings', text: '1 problem to check is in Project health.' }
+    ]);
+    expect(dialogFixLines({ samples: [], seo: 0, problems: 1, warnings: 3 })).toEqual([
+      { kind: 'warnings', text: '1 problem and 3 warnings to check are in Project health.' }
+    ]);
+    expect(nothingToFix({ ok: true, warnings: [], fixesListed: dialogFixes({ samples: [], seo: 0, warnings: 1 }) })).toBe(false);
   });
 
   it('says nothing is left to fix only when neither the export nor the dialog found anything', () => {
@@ -443,6 +456,76 @@ describe('the export result in the dialog’s words (#884)', () => {
     expect(nothingToFix({ ok: false, warnings: [] })).toBe(false);
     expect(dialogFixes({ samples: ['a', 'b'], seo: 0 })).toEqual(['a and b are sample details from the starter.']);
     expect(nothingToFix({ ok: true, warnings: [], fixesListed: dialogFixes({ samples: ['a'], seo: 0 }) })).toBe(false);
+  });
+});
+
+describe('a collection’s index published with nothing on it (#4213)', () => {
+  /** Posts holding only a draft: its index at /blog/ is still built, and lists nothing. */
+  const draftOnly = () => site({ type: 'collection.create', collectionId: 'posts' }, entry('posts', 'en_aaaa1', true));
+  const summary = (s: ProjectState) => {
+    const plan = publicationPlan(s);
+    const indexes = emptyCollectionIndexes(publishedState(s));
+    return {
+      text: pagesSummaryText(plan, null, indexes),
+      result: exportedCounts(plan.published.length, plan.publishedEntries, null, indexes),
+      pages: plan.published.length
+    };
+  };
+
+  it('says the website publishes the empty index, in the summary and in the export’s result', () => {
+    const s = draftOnly();
+    expect(emptyCollectionIndexes(publishedState(s))).toEqual([{ name: 'Posts', route: '/blog/' }]);
+    const { text, result, pages: n } = summary(s);
+    expect(text.published.rest).toMatch(/\. It also publishes an empty index for Posts at \/blog\/\.$/);
+    // The draft is still said to stay behind, after it.
+    expect(text.drafts).toEqual({ lead: '1 draft entry from Posts is left out.', rest: ' Drafts stay in the editable project.' });
+    expect(result).toBe(`${n} pages and an empty index for Posts at /blog/`);
+  });
+
+  it('stops saying so once an entry is published, or the index is turned off', () => {
+    const published = run(draftOnly(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_aaaa1', draft: false });
+    expect(emptyCollectionIndexes(publishedState(published))).toEqual([]);
+    expect(summary(published).text.published.rest).toMatch(/It also publishes 1 entry from Posts\.$/);
+    expect(summary(published).result).toBe(`${summary(published).pages} pages and 1 entry from Posts`);
+    const off = run(draftOnly(), { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } });
+    expect(emptyCollectionIndexes(publishedState(off))).toEqual([]);
+    expect(summary(off).text.published.rest).not.toContain('index');
+    expect(summary(off).result).toBe(`${summary(off).pages} pages`);
+  });
+
+  it('names it after the entries other collections publish', () => {
+    const s = run(
+      draftOnly(),
+      { type: 'collection.create', collectionId: 'news', name: 'News', route: '/news/' },
+      entry('news', 'en_bbbb1', false),
+      entry('news', 'en_bbbb2', false)
+    );
+    const { text, result, pages: n } = summary(s);
+    expect(text.published.rest).toMatch(/It also publishes 2 entries from News and an empty index for Posts at \/blog\/\.$/);
+    expect(result).toBe(`${n} pages and 2 entries from News, and an empty index for Posts at /blog/`);
+  });
+
+  it('names a few empty indexes and counts many', () => {
+    const at = (name: string) => ({ name, route: `/${name.toLowerCase()}/` });
+    expect(emptyIndexesText([])).toBe('');
+    expect(emptyIndexesText([at('Posts'), at('News')])).toBe('empty indexes for Posts at /posts/ and News at /news/');
+    expect(emptyIndexesText([at('Posts'), at('News'), at('Events'), at('Jobs')])).toBe('4 empty collection indexes');
+    expect(emptyIndexesText([at(`Posts ${'x'.repeat(60)}`), at(`News ${'y'.repeat(60)}`)])).toBe('2 empty collection indexes');
+    // Short names at long addresses run long too: the addresses are said with them.
+    const long = (name: string) => ({ name, route: `/${name.toLowerCase().repeat(60)}/` });
+    expect(emptyIndexesText([long('A'), long('B')])).toBe('2 empty collection indexes');
+    // One is always named, whatever its length.
+    expect(emptyIndexesText([at('z'.repeat(150))])).toBe(`an empty index for ${'z'.repeat(150)} at /${'z'.repeat(150)}/`);
+  });
+
+  it('says nothing of an index the website doesn’t build: its address held by a page', () => {
+    const held = structuredClone(draftOnly());
+    held.pages.pg_blog = { ...structuredClone(held.pages[held.site.homePageId]), id: 'pg_blog', title: 'Blog', route: '/blog/' };
+    held.site.pageOrder.push('pg_blog');
+    expect(emptyCollectionIndexes(publishedState(held))).toEqual([]);
+    // Made a draft, the page lets the index take its address again.
+    held.pages.pg_blog.draft = true;
+    expect(emptyCollectionIndexes(publishedState(held))).toEqual([{ name: 'Posts', route: '/blog/' }]);
   });
 });
 
@@ -491,9 +574,9 @@ describe('the rest of Project health, as one counted line (#1288)', () => {
       diagnostics: [diag('HEADINGS', 'warning'), diag('IMAGE_ALT', 'info')],
       shown: []
     });
-    // A warning of the project's own is in the summary above Search & AI readiness: Project health opens there.
-    expect(notes).toEqual({ seo: 2, other: 3, otherDue: 1, samples: 0, atSeo: false });
-    expect(healthNotesText(notes)).toBe('2 search and sharing suggestions and 3 more notes.');
+    // A warning of the project's own leads, and Project health opens at its Warnings (#4050).
+    expect(notes).toEqual({ seo: 2, other: 2, problems: 0, warnings: 1, samples: 0, atSeo: false, atWarnings: true });
+    expect(healthNotesText(notes)).toBe('1 warning, 2 search and sharing suggestions and 2 more notes.');
   });
 
   it('counts each finding once: a diagnostic the audit also lists, a form the dialog names, and never a conflict', () => {
@@ -504,7 +587,7 @@ describe('the rest of Project health, as one counted line (#1288)', () => {
       diagnostics: [{ ...shared }, form('pg_a', 'Lookbook: the contact form is not connected.'), diag('CONFLICT', 'error')],
       shown: [form('pg_a', 'Lookbook (published): the contact form is not connected.')]
     });
-    expect(notes).toEqual({ seo: 1, other: 0, otherDue: 0, samples: 0, atSeo: true });
+    expect(notes).toEqual({ seo: 1, other: 0, problems: 0, warnings: 0, samples: 0, atSeo: true, atWarnings: false });
     // A form the dialog doesn't name (on a draft page, say), or another warning about a named form, still counts.
     expect(
       healthNotes({
@@ -512,9 +595,11 @@ describe('the rest of Project health, as one counted line (#1288)', () => {
         diagnostics: [form('pg_draft'), diag('FORM_FIELD_KEYS', 'warning', { owner: { kind: 'page', id: 'pg_a' }, nodeId: 'n1' })],
         shown: [form('pg_a')]
       })
-    ).toEqual({ seo: 0, other: 2, otherDue: 2, samples: 0, atSeo: false });
-    // Two forms on one page, one of them named: the other still counts.
-    expect(healthNotes({ seo: [], diagnostics: [form('pg_a'), { ...form('pg_a'), nodeId: 'n2' }], shown: [form('pg_a')] }).other).toBe(1);
+    ).toEqual({ seo: 0, other: 0, problems: 0, warnings: 2, samples: 0, atSeo: false, atWarnings: true });
+    // Two forms on one page, one of them named: the other still counts, as a warning.
+    expect(healthNotes({ seo: [], diagnostics: [form('pg_a'), { ...form('pg_a'), nodeId: 'n2' }], shown: [form('pg_a')] }).warnings).toBe(
+      1
+    );
     // A project error that is not a conflict counts, and so does each finding that shares a code.
     expect(
       healthNotes({
@@ -527,23 +612,27 @@ describe('the rest of Project health, as one counted line (#1288)', () => {
         diagnostics: [diag('ASSET_MISSING', 'error')],
         shown: []
       })
-    ).toEqual({ seo: 2, other: 3, otherDue: 1, samples: 0, atSeo: false });
+    ).toEqual({ seo: 2, other: 2, problems: 1, warnings: 0, samples: 0, atSeo: false, atWarnings: false });
   });
 
   it('opens Project health at Search & AI readiness when the line leads with it, or it is all there is', () => {
     expect(healthNotes({ seo: [finding('SEO_TIP', 'info')], diagnostics: [], shown: [] })).toEqual({
       seo: 0,
       other: 1,
-      otherDue: 0,
+      problems: 0,
+      warnings: 0,
       samples: 0,
-      atSeo: true
+      atSeo: true,
+      atWarnings: false
     });
     expect(healthNotes({ seo: [finding('SEO_TIP', 'info')], diagnostics: [diag('HEADINGS', 'warning')], shown: [] })).toEqual({
       seo: 0,
-      other: 2,
-      otherDue: 1,
+      other: 1,
+      problems: 0,
+      warnings: 1,
       samples: 0,
-      atSeo: false
+      atSeo: false,
+      atWarnings: true
     });
     expect(
       healthNotes({ seo: [finding('SEO_BASE_URL_MISSING', 'warning')], diagnostics: [diag('HEADINGS', 'info')], shown: [] }).atSeo
@@ -565,21 +654,29 @@ describe('the rest of Project health, as one counted line (#1288)', () => {
       diag('SAMPLE_STARTER_PHOTO', 'warning'),
       diag('SAMPLE_ELEMENT_STUB', 'warning')
     ];
-    expect(healthNotes({ seo: [], diagnostics: samples, shown: [] })).toEqual({ seo: 0, other: 0, otherDue: 0, samples: 4, atSeo: true });
-    // Beside a real warning, which still counts and still opens Project health at the summary.
+    expect(healthNotes({ seo: [], diagnostics: samples, shown: [] })).toEqual({
+      seo: 0,
+      other: 0,
+      problems: 0,
+      warnings: 0,
+      samples: 4,
+      atSeo: true,
+      atWarnings: false
+    });
+    // Beside a real warning, which still counts and opens Project health at its Warnings.
     expect(
       healthNotes({ seo: [finding('SEO_BASE_URL_MISSING', 'warning')], diagnostics: [...samples, diag('HEADINGS', 'warning')], shown: [] })
-    ).toEqual({ seo: 1, other: 1, otherDue: 1, samples: 4, atSeo: false });
+    ).toEqual({ seo: 1, other: 0, problems: 0, warnings: 1, samples: 4, atSeo: false, atWarnings: true });
     // Sample content alone leaves Project health opening at search and sharing when that leads.
     expect(healthNotes({ seo: [finding('SEO_BASE_URL_MISSING', 'warning')], diagnostics: samples, shown: [] }).atSeo).toBe(true);
     expect(sampleItemsText(0)).toBe('');
     expect(sampleItemsText(1)).toBe('1 sample item to replace or keep.');
     expect(sampleItemsText(105)).toBe('105 sample items to replace or keep.');
     // An export's result lists it last, in the same words.
-    expect(dialogFixes({ samples: ['hello@example.com'], seo: 1, other: 2, content: 105 })).toEqual([
+    expect(dialogFixes({ samples: ['hello@example.com'], seo: 1, warnings: 2, content: 105 })).toEqual([
       'hello@example.com is a sample detail from the starter.',
       '1 search and sharing suggestion is in Project health.',
-      '2 notes to check are in Project health.',
+      '2 warnings to check are in Project health.',
       '105 sample items to replace or keep are in Project health.'
     ]);
     expect(dialogFixLines({ samples: [], seo: 0, content: 1 })).toEqual([
@@ -588,11 +685,122 @@ describe('the rest of Project health, as one counted line (#1288)', () => {
   });
 
   it('says whichever counts there are, and nothing on a clean site', () => {
-    expect(healthNotesText({ seo: 0, other: 0 })).toBe('');
-    expect(healthNotesText({ seo: 1, other: 0 })).toBe('1 search and sharing suggestion.');
-    expect(healthNotesText({ seo: 0, other: 1 })).toBe('1 note.');
-    expect(healthNotesText({ seo: 0, other: 4 })).toBe('4 notes.');
-    expect(healthNotesText({ seo: 1, other: 1 })).toBe('1 search and sharing suggestion and 1 more note.');
+    const none = { problems: 0, warnings: 0 };
+    expect(healthNotesText({ ...none, seo: 0, other: 0 })).toBe('');
+    expect(healthNotesText({ ...none, seo: 1, other: 0 })).toBe('1 search and sharing suggestion.');
+    expect(healthNotesText({ ...none, seo: 0, other: 1 })).toBe('1 note.');
+    expect(healthNotesText({ ...none, seo: 0, other: 4 })).toBe('4 notes.');
+    expect(healthNotesText({ ...none, seo: 1, other: 1 })).toBe('1 search and sharing suggestion and 1 more note.');
+  });
+
+  it('leads with the project’s own problems and warnings, never counting them as notes (#4050)', () => {
+    // The issue's kind of case: a blank page and two empty sections beside a search finding to fix, two search
+    // suggestions and two notes of the project's own.
+    const notes = healthNotes({
+      seo: [finding('SEO_TIP', 'info'), finding('SEO_TIP', 'info', { site: 'favicon' }), finding('SEO_DESC', 'warning')],
+      diagnostics: [
+        diag('PAGE_EMPTY', 'warning', { owner: { kind: 'page', id: 'pg_menu' } }),
+        diag('SECTION_EMPTY', 'warning', { owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_map' }),
+        diag('SECTION_EMPTY', 'warning', { owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_gallery' }),
+        diag('IMAGE_ALT', 'info'),
+        diag('HEADINGS', 'info')
+      ],
+      shown: []
+    });
+    expect(notes).toEqual({ seo: 1, other: 4, problems: 0, warnings: 3, samples: 0, atSeo: false, atWarnings: true });
+    expect(healthNotesText(notes)).toBe('3 warnings, 1 search and sharing suggestion and 4 more notes.');
+    // Warnings alone, and beside notes alone.
+    expect(healthNotesText({ seo: 0, other: 0, problems: 0, warnings: 1 })).toBe('1 warning.');
+    expect(healthNotesText({ seo: 0, other: 2, problems: 0, warnings: 6 })).toBe('6 warnings and 2 more notes.');
+    // A problem of the project's own (a link to a removed section) leads, in the status bar's words, and Project health
+    // opens at its summary, where the Problems are above the Warnings.
+    const mixed = healthNotes({
+      seo: [],
+      diagnostics: [diag('LINK_SECTION_MISSING', 'error'), diag('PAGE_EMPTY', 'warning'), diag('SECTION_EMPTY', 'warning')],
+      shown: []
+    });
+    expect(mixed).toEqual({ seo: 0, other: 0, problems: 1, warnings: 2, samples: 0, atSeo: false, atWarnings: false });
+    expect(healthNotesText(mixed)).toBe('1 problem and 2 warnings.');
+    // Every count says itself, search and sharing findings beside them too.
+    expect(healthNotesText({ seo: 2, other: 1, problems: 1, warnings: 3 })).toBe(
+      '1 problem, 3 warnings, 2 search and sharing suggestions and 1 more note.'
+    );
+    // A note of the project's own alone is still a note: Project health opens at its summary, as before.
+    const quiet = healthNotes({ seo: [], diagnostics: [diag('IMAGE_ALT', 'info')], shown: [] });
+    expect(quiet).toEqual({ seo: 0, other: 1, problems: 0, warnings: 0, samples: 0, atSeo: false, atWarnings: false });
+    expect(dialogFixes({ samples: [], seo: quiet.seo, problems: quiet.problems, warnings: quiet.warnings })).toEqual([]);
+    // What the status bar sets apart as review before publishing (a new site's empty Home page, #4080) is no warning
+    // here either: it stays with the notes, and the line leads nowhere in particular.
+    const home = diag('PAGE_EMPTY', 'warning', { owner: { kind: 'page', id: 'pg_home' } });
+    const setApart = healthNotes({ seo: [], diagnostics: [home, diag('HEADINGS', 'warning')], shown: [], review: (d) => d === home });
+    expect(setApart).toEqual({ seo: 0, other: 1, problems: 0, warnings: 1, samples: 0, atSeo: false, atWarnings: true });
+    expect(healthNotes({ seo: [], diagnostics: [home], shown: [], review: (d) => d === home })).toMatchObject({
+      other: 1,
+      warnings: 0,
+      atWarnings: false
+    });
+  });
+});
+
+describe('Before you publish, folded to one line (#4050)', () => {
+  const none = {
+    forms: 0,
+    sampleContacts: 0,
+    search: false,
+    localUrls: 0,
+    notices: 0,
+    sourceSyncs: 0,
+    tasks: 0,
+    problems: 0,
+    warnings: 0,
+    seo: 0,
+    other: 0,
+    samples: 0
+  };
+
+  it('leads with the project’s own warnings, as warnings, never behind its search suggestions', () => {
+    // The issue's case: a blank page and two empty sections beside four search suggestions and four other notes.
+    const checks = publishChecksText({ ...none, warnings: 3, seo: 4, other: 4 });
+    expect(checks.lead).toBe('3 warnings.');
+    expect(checks.also).toEqual(['4 search suggestions', '4 notes']);
+    expect(checks.advisory).toBe(true);
+    expect(checks.kinds).toBe(3);
+    // Six image fields still empty on the Business starter: warnings, not notes.
+    expect(publishChecksText({ ...none, warnings: 6 }).lead).toBe('6 warnings.');
+    // A problem of the project's own leads, in the status bar's words, and alone still carries a warning's weight.
+    expect(publishChecksText({ ...none, problems: 1, warnings: 3, seo: 2 }).lead).toBe('1 problem and 3 warnings.');
+    expect(publishChecksText({ ...none, problems: 1 })).toMatchObject({ lead: '1 problem.', advisory: true, kinds: 1 });
+    // What keeps visitors away keeps its weight too.
+    expect(publishChecksText({ ...none, localUrls: 1 }).advisory).toBe(true);
+    // Beside what keeps visitors from reaching the author: both named.
+    expect(publishChecksText({ ...none, warnings: 3, forms: 1 }).lead).toBe('3 warnings and 1 form visitors can’t send yet.');
+  });
+
+  it('names the sample content the pages still show, beside what else visitors would meet, without a warning’s weight', () => {
+    // The bakery's case: one form not sending and 99 sample items, with a search suggestion behind the fold.
+    const bakery = publishChecksText({ ...none, forms: 1, samples: 99, seo: 1 });
+    expect(bakery.lead).toBe('1 form visitors can’t send yet and 99 sample items to replace or keep.');
+    expect(bakery.also).toEqual(['1 search suggestion']);
+    expect(bakery.advisory).toBe(true);
+    expect(bakery.kinds).toBe(3);
+    expect(publishChecksText({ ...none, warnings: 3, samples: 99 }).lead).toBe('3 warnings and 99 sample items to replace or keep.');
+    // Sample content alone leads, before the search suggestions, and is not a warning.
+    const samples = publishChecksText({ ...none, samples: 99, seo: 4, other: 2 });
+    expect(samples.lead).toBe('99 sample items to replace or keep.');
+    expect(samples.also).toEqual(['4 search suggestions', '2 notes']);
+    expect(samples.advisory).toBe(false);
+    expect(samples.kinds).toBe(3);
+    // Alone, it is still a kind to check: the card shows.
+    expect(publishChecksText({ ...none, samples: 1 })).toMatchObject({ lead: '1 sample item to replace or keep.', kinds: 1 });
+  });
+
+  it('leads with the first suggestion when nothing else is named, calmly', () => {
+    const quiet = publishChecksText({ ...none, seo: 4, other: 7 });
+    expect(quiet.lead).toBe('4 search suggestions.');
+    expect(quiet.also).toEqual(['7 notes']);
+    expect(quiet.advisory).toBe(false);
+    expect(publishChecksText({ ...none, other: 2 })).toMatchObject({ lead: '2 notes.', kinds: 1, advisory: false });
+    expect(publishChecksText(none)).toEqual({ kinds: 0, lead: '', also: [], text: '', advisory: false });
   });
 });
 

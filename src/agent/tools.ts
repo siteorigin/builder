@@ -1142,6 +1142,10 @@ const NEVER_OFFERED = new Set<OperationType>([
   'task.move',
   'task.remove',
   'task.clearCompleted',
+  // The site's author directory (#4325) is changed in the editor until the assistant has tools of its own for it.
+  'author.create',
+  'author.update',
+  'author.remove',
   // So are external sources' settings (#676).
   'source.upsert',
   'source.remove',

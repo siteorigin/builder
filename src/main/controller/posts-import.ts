@@ -63,6 +63,7 @@ import {
 import { POSTS_COLLECTION_ID, collectionKind } from '@shared/collections';
 import { identifyImport, type ImportKind } from '../import-kind';
 import { wordpressStart } from '../wordpress-start';
+import { WORDPRESS_SOURCE_KINDS, WORDPRESS_SOURCE_WHERE } from '@shared/wordpress-sources';
 import { importOffer } from '@pipeline/content-import';
 import { defaultAssetName } from '@shared/asset-name';
 import { perf, timed } from '../perf';
@@ -308,7 +309,7 @@ export class PostsImport {
     if (!win) return { ok: false };
     const r = await dialog.showOpenDialog(win, {
       title: 'Start from a WordPress site',
-      message: 'Choose the WordPress export to start a new project from.',
+      message: `Choose ${WORDPRESS_SOURCE_KINDS} to start a new project from.`,
       buttonLabel: 'Choose',
       properties: ['openFile']
     });
@@ -322,11 +323,15 @@ export class PostsImport {
     }
     const wordpress = await wordpressStart(path, kind).catch(() => null);
     if (wordpress) return { ok: true, wordpress };
+    // Import's `instead` points into a project (Assets, importing what it holds), which Welcome hasn't: only the way to
+    // open a project is said here.
     const looks =
-      kind.kind === 'other' ? `${kind.looks}${kind.instead ? ` ${kind.instead}` : ''}` : `“${basename(path)}” isn’t a WordPress site.`;
+      kind.kind === 'other'
+        ? `${kind.looks}${kind.instead && /^To open\b/.test(kind.instead) ? ` ${kind.instead}` : ''}`
+        : `“${basename(path)}” isn’t a WordPress site.`;
     return {
       ok: false,
-      message: `${looks} To start from a WordPress site, choose Tools → Export in WordPress and choose the file it saves.`
+      message: `${looks} To start from a WordPress site, choose ${WORDPRESS_SOURCE_KINDS}. ${WORDPRESS_SOURCE_WHERE}`
     };
   }
 

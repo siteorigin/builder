@@ -64,11 +64,9 @@ import {
 import { contentMode } from '../lib/content-mode';
 import { Modal, Segmented, Spinner, SwitchRow, Tabs, claimDialogFocus, openSection } from '../components/ui';
 import {
-  contentChoiceCount,
   goToShellPart,
-  noteContentChoice,
   openAsset,
-  openCollectionList,
+  openCollectionFromDialog,
   pageOutOfSight,
   selectPage,
   openLayout,
@@ -78,7 +76,7 @@ import { treeFor } from '@shared/model';
 import { goToRefused, settleEdits } from '../lib/leave';
 import { afterEditsSettle, refusedTarget, type Refocusable } from '../lib/pending';
 import type { SampleContactGroup, SampleIdentityField } from '@shared/find-content';
-import { sampleGroups, sampleWhere } from '../lib/sample-review';
+import { neverPublished, reviewBeforePublishing, sampleGroups, sampleWhere } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
 import { LOCAL_URL_CODE, websiteFormProblems, websiteTrees } from '@pipeline/validate';
 import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
@@ -98,6 +96,7 @@ import {
   failedExportLayout,
   failedExportPage,
   editableExtrasText,
+  emptyCollectionIndexes,
   healthNotes,
   healthNotesText,
   nothingToFix,
@@ -791,31 +790,8 @@ function FailedSyncs({
 }) {
   const baseId = useId();
   if (!syncs.length) return null;
-  // As the command menu goes to a collection: the entry open now is saved first, and whatever the author goes to
-  // meanwhile (another page, panel, entry or dialog, or another project) takes its place.
-  const open = (collectionId: string) => {
-    setState({ modal: null });
-    noteContentChoice();
-    const choice = contentChoiceCount();
-    const start = getState();
-    // The held workspace, whether or not its list shows; outside one, the sidebar's list.
-    const view = (s: State) => JSON.stringify([s.snapshot?.workspaceKey, s.workspace ?? s.leftTab, s.mode, s.post?.entryId, s.postView]);
-    const from = view(start);
-    // Another page chosen, not one that stands in for a page removed meanwhile.
-    const moved = () => getState().pageId !== start.pageId && Object.hasOwn(getState().snapshot?.state.pages ?? {}, start.pageId ?? '');
-    // A dialog opened since (the writer's own picture dialog, say) is in the way; this one, still closing, is not.
-    const modals = () => [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')];
-    const closing = new Set(modals());
-    void openCollectionList(
-      collectionId,
-      () =>
-        view(getState()) === from &&
-        !moved() &&
-        contentChoiceCount() === choice &&
-        !getState().modal &&
-        modals().every((d) => closing.has(d))
-    );
-  };
+  // As the command menu goes to a collection (openCollectionFromDialog).
+  const open = (collectionId: string) => void openCollectionFromDialog(collectionId);
   return (
     <section
       className={`export-review${flat ? ' is-flat' : ''}`}
@@ -865,10 +841,10 @@ function FailedSyncs({
 }
 
 /**
- * Everything else Project health lists, as counted lines with the way there: the search and sharing findings and the
- * project's other notes, then the sample content the website still shows, in the words Project health and the status
- * bar count it in, leading to its own list. Each is dealt with in Project health, and none of them stops the export.
- * With nothing to count, there is no line.
+ * Everything else Project health lists, as counted lines with the way there: the project's own problems and warnings
+ * (#4050), with a warning's mark, then the search and sharing findings and the project's other notes, then the sample
+ * content the website still shows, in the words Project health and the status bar count it in, leading to its own list.
+ * Each is dealt with in Project health, and none of them stops the export. With nothing to count, there is no line.
  */
 function HealthSummary({ notes, disabled }: { notes: HealthNotes; disabled: boolean }) {
   const lineId = useId();
@@ -876,17 +852,29 @@ function HealthSummary({ notes, disabled }: { notes: HealthNotes; disabled: bool
   const text = healthNotesText(notes);
   const samples = sampleItemsText(notes.samples);
   if (!text && !samples) return null;
+  const due = notes.problems + notes.warnings > 0;
   return (
     <>
       {text && (
         <p className="export-health" data-testid="export-health-summary">
-          <span id={lineId}>{text}</span>
+          <span id={lineId}>
+            {due && <TriangleAlert className="export-health-mark" aria-hidden />}
+            {text}
+          </span>
           <button
             type="button"
             className="link-btn export-health-go"
             disabled={disabled}
             aria-describedby={lineId}
-            onClick={() => setState({ modal: notes.atSeo ? { kind: 'health', section: 'seo' } : { kind: 'health' } })}
+            onClick={() =>
+              setState({
+                modal: notes.atWarnings
+                  ? { kind: 'health', section: 'warnings' }
+                  : notes.atSeo
+                    ? { kind: 'health', section: 'seo' }
+                    : { kind: 'health' }
+              })
+            }
           >
             Review in Project health
             <ChevronRight size={13} aria-hidden />
@@ -1010,21 +998,31 @@ function BrowserCheckPages({ check, record, disabled }: { check: ExportBrowserCh
  * What the dialog lists to fix besides the export's own notes: the starter's sample contact details not kept on purpose,
  * and what keeps the website from being found or shared. A result never says "Nothing to fix." over them.
  */
-function listedFixes(state: ProjectState, kept: readonly string[], diagnostics: readonly Diagnostic[]): FixLine[] {
+function listedFixes(state: ProjectState, kept: readonly string[], diagnostics: readonly Diagnostic[], unpublished: boolean): FixLine[] {
   // A header notice past its end date (#2136) is worked out here, on this computer's today, not in the project's findings.
-  const notes = healthNotesOf(state, [...diagnostics, ...expiredHeaderNotices(state, todayDate())]);
+  const notes = healthNotesOf(state, [...diagnostics, ...expiredHeaderNotices(state, todayDate())], unpublished);
   return dialogFixLines({
     samples: sampleGroups(state).flatMap((g) => (kept.includes(g.value) ? [] : [g.value])),
     seo: notes.seo,
-    other: notes.otherDue,
+    problems: notes.problems,
+    warnings: notes.warnings,
     content: notes.samples
   });
 }
 
-/** What Project health lists beside what the dialog shows itself, counted once each (healthNotes). */
-function healthNotesOf(state: ProjectState, diagnostics: readonly Diagnostic[]): HealthNotes {
+/**
+ * What Project health lists beside what the dialog shows itself, counted once each (healthNotes), its warnings as the
+ * status bar counts them: what it sets apart as review before publishing while the website has never gone out is not
+ * one (#4080).
+ */
+function healthNotesOf(state: ProjectState, diagnostics: readonly Diagnostic[], unpublished: boolean): HealthNotes {
   const audit = auditForHealth(state);
-  return healthNotes({ seo: audit.ok ? audit.findings : [], diagnostics, shown: websiteFormProblems(state) });
+  return healthNotes({
+    seo: audit.ok ? audit.findings : [],
+    diagnostics,
+    shown: websiteFormProblems(state),
+    review: (d) => reviewBeforePublishing(d, state, unpublished)
+  });
 }
 
 /** Endpoint routes as the warning names them: all of a short list, the first few and a count of the rest otherwise. */
@@ -1224,6 +1222,7 @@ export function ExportModal() {
   // What else Project health lists, counted once each beside the forms named here: what keeps the website from being
   // found or shared (as its Search & AI readiness says it), its suggestions, and the project's other notes.
   const diagnostics = useStore((s) => s.snapshot?.diagnostics);
+  const unpublished = useStore((s) => neverPublished(s.snapshot));
   // The local addresses listed here are not counted again among Project health's notes, nor while the holding page is
   // all the website shows, when no code component of the site's goes out.
   const health = useMemo(
@@ -1231,10 +1230,11 @@ export function ExportModal() {
       state
         ? healthNotesOf(
             state,
-            (diagnostics ?? []).filter((d) => d.code !== LOCAL_URL_CODE)
+            (diagnostics ?? []).filter((d) => d.code !== LOCAL_URL_CODE),
+            unpublished
           )
         : null,
-    [state, diagnostics]
+    [state, diagnostics, unpublished]
   );
   // What the website card says it publishes: pages named when the list is short and counted when it is long, and a
   // connected store's pages after them (#3605), counted when a static website's build makes them.
@@ -1246,9 +1246,11 @@ export function ExportModal() {
   );
   // The addresses the website's own content holds, as the build gives them the place of the store's pages.
   const ownRoutes = useMemo(() => (state && hasStorefront(state.site) ? siteOwnRoutes(publishedState(state)) : []), [state]);
+  // The collection indexes the website publishes with no entry on them (#4213), said with what else it publishes.
+  const emptyIndexes = useMemo(() => (state ? emptyCollectionIndexes(publishedState(state)) : []), [state]);
   const pagesText = useMemo(
-    () => (plan ? pagesSummaryText(plan, site ? storePagesOf(site, ownRoutes, catalogue) : null) : null),
-    [plan, site, ownRoutes, catalogue]
+    () => (plan ? pagesSummaryText(plan, site ? storePagesOf(site, ownRoutes, catalogue) : null, emptyIndexes) : null),
+    [plan, site, ownRoutes, catalogue, emptyIndexes]
   );
   // What the website shows now, read once for every note about an earlier export.
   const liveTrees = useMemo(() => (state ? websiteTrees(publishedState(state)) : []), [state]);
@@ -1554,7 +1556,7 @@ export function ExportModal() {
     if (document.activeElement === document.body) firstControl()?.focus();
     // The count line goes too once Project health has nothing left, which can change without the project (a missing
     // file restored on disk).
-  }, [availability, longLinks, state, health?.seo, health?.other, health?.samples]);
+  }, [availability, longLinks, state, health?.problems, health?.warnings, health?.seo, health?.other, health?.samples]);
   const resultRef = useRef<HTMLDivElement>(null);
   const buttons = useRef<Record<ExportKind, HTMLButtonElement | null>>({ static: null, source: null });
   // Where focus goes once the job ends: the result when there is one to read, else back on the button used.
@@ -1689,7 +1691,10 @@ export function ExportModal() {
         setResult({
           ...r,
           report: newReportId(),
-          fixesListed: r.ok && now.snapshot ? listedFixes(now.snapshot.state, now.keptSamples, now.snapshot.diagnostics) : undefined
+          fixesListed:
+            r.ok && now.snapshot
+              ? listedFixes(now.snapshot.state, now.keptSamples, now.snapshot.diagnostics, neverPublished(now.snapshot))
+              : undefined
         });
       settle.current = r.message ? 'result' : (from ?? kind);
     } catch (e) {
@@ -1754,6 +1759,8 @@ export function ExportModal() {
     notices: noticeNotes.length,
     sourceSyncs: sourceSyncs.length,
     tasks: openTasks,
+    problems: health?.problems ?? 0,
+    warnings: health?.warnings ?? 0,
     seo: health?.seo ?? 0,
     other: health?.other ?? 0,
     samples: health?.samples ?? 0
@@ -2639,7 +2646,7 @@ export function ExportModal() {
       />
       {!locked && (checks.kinds > 0 || samplesKept.length > 0 || (plan && pagesText?.long && !held)) ? (
         <section
-          className={`publish-checks${checks.reach ? ' is-advisory' : ''}`}
+          className={`publish-checks${checks.advisory ? ' is-advisory' : ''}`}
           data-testid="publish-checks"
           aria-labelledby="publish-checks-title"
         >
@@ -2653,7 +2660,7 @@ export function ExportModal() {
             disabled={locked}
             onClick={() => setChecksOpen(!checksShown)}
           >
-            {checks.reach ? (
+            {checks.advisory ? (
               <TriangleAlert className="publish-checks-mark" aria-hidden />
             ) : (
               <ListChecks className="publish-checks-mark" aria-hidden />

@@ -2453,6 +2453,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                     ? 'Back to results'
                     : 'All images'}
           </button>
+          <span className="asset-detail-name" aria-hidden="true">
+            {nameOf(sel)}
+          </span>
         </div>
         <div className="asset-preview">
           {hurt === 'all' ? (

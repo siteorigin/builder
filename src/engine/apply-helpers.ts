@@ -28,6 +28,7 @@ import { isDocumentMime, documentFormat } from '@shared/document-files';
 import { isVideoMime, videoFormat } from '@shared/video-files';
 import { isAudioMime, audioFormat } from '@shared/audio-files';
 import { listCellDefaults, listFieldCells } from '@shared/list-field';
+import { authorAvatarIds } from '@shared/authors';
 import { GALLERY_ITEM_ID } from '@shared/gallery-field';
 import { getTheme } from '@catalogue/index';
 import { resolveFontStack } from '@catalogue/fonts';
@@ -217,11 +218,13 @@ function countUse(out: Map<string, number>, v: unknown) {
   if (isDocumentLink(v)) out.set(v.target, (out.get(v.target) ?? 0) + 1);
 }
 
-/** The site's own pictures, each page's sharing image, then each entry's featured and sharing images. */
+/** The site's own pictures, its authors' portraits, each page's sharing image, then each entry's featured and sharing images. */
 function pictureUses(state: ProjectState): Map<string, number> {
   const out = new Map<string, number>();
   const count = (id: string) => out.set(id, (out.get(id) ?? 0) + 1);
   for (const k of [state.site.favicon, state.site.socialImage, state.site.identity?.logo]) if (typeof k === 'string' && k) count(k);
+  // A retired author's portrait too: the posts that credit the author still show it (#4325).
+  for (const id of authorAvatarIds(state)) count(id);
   for (const p of Object.values(state.pages)) if (p.seo.socialImage) count(p.seo.socialImage);
   for (const e of collectionEntries(state)) {
     if (typeof e.featuredImage === 'string' && e.featuredImage) count(e.featuredImage);

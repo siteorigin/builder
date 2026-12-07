@@ -19,7 +19,7 @@ import { Tooltip } from '../../components/Tooltip';
 import { useMenu } from '../../components/ui';
 import { StyleControls } from '../StyleControls';
 import type { SharedReach } from '../../lib/component-reach';
-import { shellReach, shellPageNames, ownerLabel } from '@shared/model';
+import { shellReach, shellPageNames, sharedPagesPhrase, ownerLabel } from '@shared/model';
 import { planLayers, groupCount, followChange } from '../../lib/actions';
 import { siteLanguage, collectionLanguage, pageLanguage, languageKey } from '@shared/languages';
 import { LEVEL, Scope, Section, type Tokens } from './chrome';
@@ -184,7 +184,7 @@ export function OwnerScope({
           'No page shows it.'
         ) : (
           <>
-            Changes show on {n === 1 ? 'the 1 page' : `all ${n} pages`} that use it:{' '}
+            Changes show on {sharedPagesPhrase(n)}:{' '}
             <Tooltip label={names.all} silent={names.all === names.text}>
               <span className="insp-scope-pages">
                 {/* Each name is isolated, so an RTL page title keeps the commas and "and" between names in place. */}

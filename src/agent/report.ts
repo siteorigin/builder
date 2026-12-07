@@ -1404,6 +1404,13 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'task.clearCompleted':
         // Never sent by a run (update_project_tasks composes neither), and never what a task says.
         return plain(op, 'Changed the project’s to-do list', TASKS_LINK);
+      // Never sent by a run yet (the assistant has no author tools): each author by name (#4325).
+      case 'author.create':
+        return plain(op, `Added the author ${quoted(op.name.trim())}`);
+      case 'author.update':
+        return plain(op, `Changed the author ${quoted(before.authors?.authors[op.authorId]?.name ?? op.name?.trim() ?? op.authorId)}`);
+      case 'author.remove':
+        return plain(op, `Removed the author ${quoted(before.authors?.authors[op.authorId]?.name ?? op.authorId)}`);
       case 'source.upsert':
         return plain(op, `Changed the external source ${quoted(op.name)}`);
       case 'source.remove':

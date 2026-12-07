@@ -518,6 +518,20 @@ describe('what a Node.js server goes out with', () => {
     expect(existsSync(join(dir, 'client/_app/pkg.jpg.br'))).toBe(false);
   });
 
+  it('a README names the Shopify storefront only for a site connected to a store, and knows both as its own (#4215)', () => {
+    const none = projectReadme('Harbour Lane');
+    const shop = projectReadme('Harbour Lane', false, undefined, false, false, null, false, false, '', true);
+    expect(none).not.toContain('Shopify');
+    expect(none).not.toContain('_shop/');
+    expect(shop).toContain('### Shopify storefront');
+    expect(shop).toContain('build/_shop/');
+    expect(isGeneratedReadme(none)).toBe(true);
+    expect(isGeneratedReadme(shop)).toBe(true);
+    expect(projectReadme('Harbour Lane', false, undefined, false, false, null, true, false, '', true)).not.toContain(
+      '### Shopify storefront'
+    );
+  });
+
   it('a project README that says it is a Node.js server, which the app still knows as its own', () => {
     const node = projectReadme('Harbour Lane', false, undefined, false, false, null, true);
     expect(node).toContain('node build/index.js');

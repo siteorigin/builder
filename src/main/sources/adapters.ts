@@ -6,7 +6,8 @@
 import type { SourceConfig, SourcePagination } from '@shared/types';
 import { fillSecrets, pathSteps, readPath } from '@shared/source-paths';
 import { AdapterError, type AdapterEnv, type ReadContext, type SourceAdapter } from './registry';
-import { MAX_RECORDS } from './protocol';
+import { MAX_DETAIL, MAX_RECORDS } from './protocol';
+import type { JsonReply } from './transport';
 import { linkBase } from './richtext';
 
 /** Text with each `${secret:NAME}` filled in; a secret the store does not have stops the read. */
@@ -637,6 +638,21 @@ export function wordpressView(p: unknown): Record<string, unknown> {
   };
 }
 
+/**
+ * A WordPress site that has nothing at the address its posts are asked at (`asked`, without the paging the adapter adds),
+ * said with that address: the site may not be WordPress, or may not offer them through its REST API.
+ */
+function noPostsAt(asked: URL, resource: string | undefined): AdapterError {
+  const what = !resource || resource === 'posts' ? 'its posts' : `the type of post “${resource}”`;
+  const why = `, so the site may not be a WordPress site, or may not offer ${what} through its REST API`;
+  // Parentheses in the address are written as an address may write them, so none reads as a note inside the message's own.
+  let address = asked.href.replace(/\(/g, '%28').replace(/\)/g, '%29');
+  // A long address is cut, never the reason: the whole fits in the detail a sync reports.
+  const room = MAX_DETAIL - 'nothing was found at '.length - why.length;
+  if (address.length > room) address = `${address.slice(0, Math.max(room - 1, 0))}…`;
+  return new AdapterError('failed', `nothing was found at ${address}${why}`);
+}
+
 const wordpress: SourceAdapter = {
   origin: (config) => originOf(config.url),
   // Each post's own address, wherever the site shows it (never its API's): its relative links were read from there.
@@ -646,8 +662,20 @@ const wordpress: SourceAdapter = {
     let expected: number | null = null;
     for (let page = 1; ; page++) {
       const u = under(config.url!, `wp-json/wp/v2/${encodeURIComponent(config.resource ?? 'posts')}`);
-      for (const [k, v] of Object.entries({ per_page: '100', page: String(page), _embed: '1' })) u.searchParams.set(k, v);
-      const r = await transport.json(u.href);
+      const paging = { per_page: '100', page: String(page), _embed: '1' };
+      for (const [k, v] of Object.entries(paging)) u.searchParams.set(k, v);
+      let r: JsonReply;
+      try {
+        r = await transport.json(u.href);
+      } catch (e) {
+        // Nothing where the first page is asked: no WordPress posts there. A later page missing is a read cut short.
+        if (page === 1 && e instanceof AdapterError && (e as { status?: unknown }).status === 404) {
+          const asked = new URL(u);
+          for (const k of Object.keys(paging)) asked.searchParams.delete(k);
+          throw noPostsAt(asked, config.resource);
+        }
+        throw e;
+      }
       const items = listAt(r.body, undefined, 'the reply').map(wordpressView);
       const header = r.headers.get('x-wp-totalpages');
       const given = header === null || !/^\d+$/.test(header.trim()) ? NaN : Number(header);

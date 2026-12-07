@@ -483,6 +483,11 @@ describe('a layout of its own, started from the ready-made one (#3095)', () => {
       )
     );
   const section = (s: ProjectState, collectionId = 'posts') => tree(s, collectionId).nodes[tree(s, collectionId).rootIds[0]];
+  // The row inside the section lays the entries out and holds them to the page width (#4229).
+  const layoutRow = (s: ProjectState, collectionId = 'posts') => {
+    const sec = section(s, collectionId) as unknown as { children: string[] };
+    return tree(s, collectionId).nodes[sec.children[0]];
+  };
   const picture = (s: ProjectState, collectionId = 'posts') => nodes(s, collectionId).find((n) => n.kind === 'image');
 
   it('keeps the columns, the picture’s shape and the parts the cards show', () => {
@@ -494,7 +499,7 @@ describe('a layout of its own, started from the ready-made one (#3095)', () => {
       imageShape: '1/1',
       show: { author: false, readMore: true }
     });
-    expect(section(s).styles).toMatchObject({ base: { layout: 'grid', columns: 4 }, tablet: { columns: 2 }, phone: { columns: 1 } });
+    expect(layoutRow(s).styles).toMatchObject({ base: { layout: 'grid', columns: 4 }, tablet: { columns: 2 }, phone: { columns: 1 } });
     expect(picture(s)).toMatchObject({
       image: { $item: 'featuredImage' },
       when: { $item: 'featuredImage' },
@@ -539,9 +544,9 @@ describe('a layout of its own, started from the ready-made one (#3095)', () => {
   it('starts Text only without pictures, and one column of the default with its three', () => {
     const text = start(set(blog(), { layout: 'text' }));
     expect(picture(text)).toBeUndefined();
-    expect(section(text).styles).toMatchObject({ base: { layout: 'stack' } });
+    expect(layoutRow(text).styles).toMatchObject({ base: { layout: 'stack' } });
     const featured = start(blog());
-    expect(section(featured).styles).toMatchObject({ base: { layout: 'grid', columns: 3 }, tablet: { columns: 2 }, phone: { columns: 1 } });
+    expect(layoutRow(featured).styles).toMatchObject({ base: { layout: 'grid', columns: 3 }, tablet: { columns: 2 }, phone: { columns: 1 } });
     expect(picture(featured)).toMatchObject({ styles: { base: { aspectRatio: '3/2' } } });
     // Masonry leaves each picture its shape.
     expect((picture(start(set(blog(), { layout: 'masonry', columns: 2 }))) as { styles: { base: object } }).styles.base).not.toHaveProperty(

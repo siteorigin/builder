@@ -12,6 +12,7 @@ import { chromium } from 'playwright';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it } from 'vitest';
 import { findTheme } from '@catalogue/index';
+import { kitSheetCases } from '@catalogue/kit-sheets';
 import { generateProject, pageFile } from '@generator/index';
 import { packFileInfo } from '../../src/main/packs/files';
 import { frameOf, inkBoundsSource, previewHtml, previewProject, renderPreviews } from '../../scripts/packs/previews';
@@ -106,7 +107,80 @@ describe('the pages theme thumbnails are drawn from', () => {
   });
 });
 
+describe('the pages a style variation’s thumbnails are drawn from (#4053)', () => {
+  it('hold only the looks the kit sheets show, on a site in that variation', () => {
+    const pack = findTheme('foundation')!;
+    const night = pack.styleVariations!.find((v) => v.id === 'night')!;
+    const only = kitSheetCases(pack);
+    const { state, cases } = previewProject(pack, { variation: 'night', only });
+    // The variation's tokens are the site's own, as a project made with it has them.
+    for (const [id, value] of Object.entries(night.tokens)) expect(state.tokens.overrides[id], id).toEqual(value);
+    const key = (c: { componentId: string; axis?: string; option?: string }) => [c.componentId, c.axis ?? '', c.option ?? ''].join(' ');
+    expect(cases.map(key).sort()).toEqual(only.map(key).sort());
+    for (const c of cases) expect(c.variation).toBe('night');
+    // The theme's own look of everything stays as it was.
+    const own = previewProject(pack);
+    expect(own.state.tokens.overrides).toEqual({});
+    expect(own.cases.every((c) => !c.variation)).toBe(true);
+    expect(own.cases.length).toBeGreaterThan(cases.length);
+  });
+
+  it('are refused when two looks would be drawn to one file, before anything is drawn', async () => {
+    const pack = findTheme('foundation')!;
+    const banner = pack.components.find((c) => c.componentId === 'cta.banner')!;
+    const beside = (componentId: string) => ({
+      ...pack,
+      components: [
+        ...pack.components.filter((c) => c.category === 'shell' || c === banner),
+        { ...banner, id: `${banner.id}-${componentId}`, componentId, name: 'Banner twin' }
+      ]
+    });
+    const cache = mkdtempSync(join(tmpdir(), 'so-pack-previews-test-'));
+    dirs.push(cache);
+    // A component whose ID reads like the banner's Dark option names the same file.
+    await expect(renderPreviews(beside('cta.banner--tone-inverse'), new Map(), cache)).rejects.toThrow(
+      'foundation: cta.banner tone=inverse and cta.banner--tone-inverse would both be drawn to previews/cta.banner--tone-inverse.webp.'
+    );
+    // And one whose ID reads like the banner's Dark option in the Night style.
+    await expect(renderPreviews(beside('night_cta.banner--tone-inverse'), new Map(), cache)).rejects.toThrow(
+      'foundation: night_cta.banner--tone-inverse and night cta.banner tone=inverse would both be drawn to previews/night_cta.banner--tone-inverse.webp.'
+    );
+  });
+});
+
 describe.skipIf(!browserInstalled)('theme thumbnails', () => {
+  it('draw the kit sheets’ sections again in each style variation, in its colours (#4053)', async () => {
+    const { pack, files, media } = foundation();
+    const small = { ...pack, components: pack.components.filter((c) => c.componentId === 'intro.page' || c.category === 'shell') };
+    const cache = mkdtempSync(join(tmpdir(), 'so-pack-previews-test-'));
+    dirs.push(cache);
+    const { previews, bytes } = await renderPreviews(small, files, cache, { require: true, media });
+    const intro = previews['intro.page'];
+    expect(Object.keys(intro.variations ?? {})).toEqual(pack.styleVariations!.map((v) => v.id));
+    expect(intro.variations!.night.default).toBe('previews/night_intro.page.webp');
+    // The section's soft band (its tone is muted unless set) in the corner, in each style's own colour: none drawn in
+    // another's.
+    const corner = async (file: string) => {
+      const { data } = await sharp(bytes.get(file)!).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      return [data[0], data[1], data[2]];
+    };
+    const rgb = (hex: string) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
+    const soft = (tokens: Record<string, unknown> = {}) =>
+      rgb(String(tokens['color.surface-alt'] ?? pack.tokens.find((t) => t.id === 'color.surface-alt')!.value));
+    const near = (a: number[], b: number[]) => a.reduce((sum, x, k) => sum + Math.abs(x - b[k]), 0);
+    expect(near(await corner(intro.default), soft()), 'Foundation’s own').toBeLessThanOrEqual(12);
+    for (const v of pack.styleVariations!)
+      expect(near(await corner(intro.variations![v.id].default!), soft(v.tokens)), v.id).toBeLessThanOrEqual(12);
+    // Every file the manifest names is among the bytes, and nothing else is.
+    expect([...bytes.keys()].sort()).toEqual(
+      [
+        intro.default,
+        ...Object.values(intro.variants ?? {}).flatMap((o) => Object.values(o)),
+        ...Object.values(intro.variations!).map((v) => v.default!)
+      ].sort()
+    );
+  }, 120_000);
+
   it('frame a tall block whole, from its top to its last button', async () => {
     const browser = await chromium.launch();
     try {

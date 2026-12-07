@@ -334,6 +334,47 @@ describe('a collaborator’s request to the host’s AI', () => {
     expect(env.hero().props.heading).toBe((before.pages[env.home.id].nodes[env.hero().id] as InstanceNode).props.heading);
   });
 
+  it('refuses a guest’s AI write to a published entry as it is saved, and lets the same tool write a draft (#4323)', async () => {
+    const answers: ReturnType<typeof lastResult>[] = [];
+    const env = await setup([
+      () => [call('c1', 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_live01', title: 'Spring is here' })],
+      (req) => {
+        answers.push(lastResult(req));
+        return [call('c2', 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_draft1', title: 'Summer plans, revised' })];
+      },
+      (req) => {
+        answers.push(lastResult(req));
+        return finish('Retitled the draft.');
+      }
+    ]);
+    const made = await env.session.apply(
+      {
+        operations: [
+          { type: 'collection.create', collectionId: 'posts' },
+          { type: 'entry.create', collectionId: 'posts', entryId: 'en_live01', title: 'Spring opening', body: 'We open in spring.' },
+          { type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', draft: false, publishedAt: '2026-03-01' },
+          { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer plans' }
+        ]
+      } as never,
+      { label: 'Posts', source: 'user' }
+    );
+    expect(made.ok).toBe(true);
+    const live = env.session.state.collections.posts.entries.en_live01;
+    const revision = env.session.revision;
+    await env.orch.send('Retitle both posts', { ...env.ctx, scope: 'site' }, undefined, undefined, env.delegation());
+    await env.settled();
+    expect(answers[0]).toMatchObject({
+      ok: false,
+      error: { code: 'SCOPE_MISMATCH', message: expect.stringContaining('Only the host can change a published entry.') }
+    });
+    expect(answers[1]).toMatchObject({ ok: true });
+    expect(env.adapter.requests).toHaveLength(3);
+    const entries = env.session.state.collections.posts.entries;
+    expect(entries.en_live01).toEqual(live);
+    expect(entries.en_draft1.title).toBe('Summer plans, revised');
+    expect(env.session.revision).toBe(revision + 1);
+  });
+
   it('adds nothing to the conversation and asks no model when the host refuses it at the last moment', async () => {
     const env = await setup([() => finish('Should not run.')]);
     await env.orch.loadConversations();

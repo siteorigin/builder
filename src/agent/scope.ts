@@ -613,6 +613,9 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'task.move': 'wider',
   'task.remove': 'wider',
   'task.clearCompleted': 'wider',
+  'author.create': 'wider',
+  'author.update': 'wider',
+  'author.remove': 'wider',
   'storefront.customize': 'wider',
   'component.create': 'wider',
   // A rebuild moves every placement to the new contract.

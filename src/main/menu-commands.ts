@@ -18,6 +18,7 @@
  *  dialog over Welcome or the editor. */
 export type MenuCommand =
   | 'new-project'
+  | 'start-from-wordpress'
   | 'open-project'
   | 'open-project-folder'
   | 'join-live'

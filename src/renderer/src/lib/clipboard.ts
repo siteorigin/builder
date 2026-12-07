@@ -31,7 +31,7 @@ import { markArrival } from './arrival';
 import { isRemoteShell } from './remote-session';
 import { isVersionOf, originOf, themeCopyHere, themeCopyRefusal } from '@shared/component-lineage';
 import { catalogueDefinition } from '@engine/install';
-import { insertAt, insertOps, insertRole, insertSelection, listPlace, placementOf, slotRefusal } from '@shared/insert-at';
+import { insertAt, insertOps, insertRole, insertSelection, placeRefusal, placementOf, specPlace } from '@shared/insert-at';
 import { layerRef } from './layer-set';
 import type { InsertSpec } from '@shared/insert-search';
 import { refLabel, treeFor } from '@shared/model';
@@ -443,8 +443,8 @@ async function pasteCopied(latest: Copied, opening: string, follow: boolean) {
  * Where a fresh placement of the component `definitionId` goes for a Paste (#3467), with the editor as `s` has it
  * (`spec` names it by its theme's componentId when this project doesn't have it yet, #3480):
  * where its Insert tile would put it, by its role (a section, or a block that goes inside one), the selection and a
- * slot picked for Insert (see insertPlan). Why it can't go there, when the slot refuses it; null `at` when there is
- * nowhere for it.
+ * slot picked for Insert (see insertPlan). Why it can't go there, when the place refuses it (see placeRefusal); null
+ * `at` when there is nowhere for it.
  */
 export function componentPastePlace(
   definitionId: string,
@@ -458,8 +458,8 @@ export function componentPastePlace(
   // list, whatever the original's role: never inside the version's slot, nor after the section holding it. A slot
   // picked for Insert keeps its own place.
   const beside = s.slotTarget ? null : versionBeside(state, owner, s.selection, definitionId);
-  const at = beside ?? listPlace(state, insertAt(state, owner, insertRole(state, spec), s.selection, definitionId, s.slotTarget), spec);
-  return { at, refusal: slotRefusal(state, at, spec) };
+  const at = specPlace(state, beside ?? insertAt(state, owner, insertRole(state, spec), s.selection, definitionId, s.slotTarget), spec);
+  return { at, refusal: placeRefusal(state, at, spec) };
 }
 
 /** The place just after the placement of the author's own version of `definitionId` the selection is on (see isVersionOf), if it is on one. */
@@ -556,10 +556,13 @@ async function pasteElsewhere(copy: ComponentCopy, pressed: State, follow: boole
     if (planned.refusal) return void toast(`${copy.label} can’t go here. ${planned.refusal}`, 'error');
     at = planned.at;
   } else {
-    at = owner ? insertAt(snap.state, owner, copy.role, pressed.selection, undefined, pressed.slotTarget) : null;
+    // An inline one goes inside a selected paragraph or span container, as it was copied knowing; any other beside it
+    // (see specPlace).
+    const place = (p: InsertAt | null) => (copy.inline ? p : specPlace(snap.state, p, {}));
+    at = owner ? place(insertAt(snap.state, owner, copy.role, pressed.selection, undefined, pressed.slotTarget)) : null;
     // Beside the selected placement instead, should it land as the component placed there; main knows whether it does.
     const same = owner && at ? sameHere(snap, copy, pressed.selection) : undefined;
-    const beside = same ? insertAt(snap.state, owner!, copy.role, pressed.selection, same, pressed.slotTarget) : null;
+    const beside = same ? place(insertAt(snap.state, owner!, copy.role, pressed.selection, same, pressed.slotTarget)) : null;
     again =
       same && beside && at && JSON.stringify(placeOf(beside)) !== JSON.stringify(placeOf(at))
         ? { definitionId: same, place: placeOf(beside) }

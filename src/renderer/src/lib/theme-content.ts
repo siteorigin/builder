@@ -53,3 +53,23 @@ export function contentSections(pack: ThemePack, tree: PackTree): string[] {
     return [n.name ?? ('tag' in n ? `<${n.tag}>` : 'Text')];
   });
 }
+
+/** Names run together as a sentence does: "A", "A and B", "A, B and C". */
+function andList(names: string[]): string {
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '');
+}
+
+/**
+ * What Add page says a page made from `layout` starts with: the layout's own description, then the sections it
+ * places by the names Insert shows them under, so each can be found there again. A layout of the one section it is
+ * named for (Page introduction) is already named by the picker, so its description stands alone.
+ */
+export function layoutNote(pack: ThemePack, layout: Pick<PageLayout, 'name' | 'description' | 'tree'>): string {
+  const names = contentSections(pack, layout.tree);
+  const said = layout.description.trim();
+  const lead = said && !/[.!?…]$/.test(said) ? `${said}.` : said;
+  const fold = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+  const own = names.length === 1 && fold(names[0]) === fold(layout.name);
+  if (!names.length || own) return lead;
+  return `${lead ? `${lead} ` : ''}Starts with ${andList(names)}.`;
+}

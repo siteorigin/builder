@@ -425,6 +425,12 @@ export function planSplit(
   if (!target.offered.includes('gridTemplate') || layout?.kind !== 'grid' || layout.columnGap === null) return null;
   const shares = shownShares(state, target, shown);
   if (!shares || shares.length < 2 || shares.length !== layout.cols.length) return null;
+  // Column sizes for All sizes apply from tablet up, so dragged on a tablet with fewer columns than desktop has, they
+  // would take desktop's column count away. Tablet's own scope sizes only tablet.
+  if (scope === 'base' && shown === 'tablet') {
+    const wide = shownShares(state, target, 'desktop');
+    if (wide && wide.length !== shares.length) return null;
+  }
   // The page shows each column as wide as its share makes it, so nothing else (Custom CSS, a stronger rule) sizes
   // them: fr shares of less than 1 in all take only that part of the room.
   const room = contentBox(layout, edges).width - layout.columnGap * (shares.length - 1);
