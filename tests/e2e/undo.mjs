@@ -7,7 +7,7 @@
 // exercise before-input-event forwarding from a hidden window; the test invokes macOS menu copies explicitly.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { MOD, createProject, eventually, launch, scratch, step, clickPreview } from './harness.mjs';
+import { MOD, createProject, eventually, launch, menuItem, scratch, step, clickPreview } from './harness.mjs';
 
 const mac = process.platform === 'darwin';
 const { WORK, cleanup } = scratch('undo');
@@ -228,8 +228,12 @@ await eventually(async () => assert.ok(await h1.getAttribute('contenteditable'),
 await win.keyboard.press(`${MOD}+a`);
 await win.keyboard.type('Fresh copy');
 await textHistory('inline heading', h1, () => h1.innerText(), 'Fresh copy', original);
+// Shift+Cmd/Ctrl+F does nothing while text is typed on the page, so Edit > Find and Replace… is unavailable (#4141).
+const findOffered = async () => (await menuItem(app, 'Edit', 'Find and Replace…')).enabled;
+await eventually(async () => assert.equal(await findOffered(), false, 'no Find and Replace… while the heading is edited'));
 await win.keyboard.press('Escape');
 await eventually(async () => assert.equal(await h1.innerText(), original, 'Escape cancels the inline edit'));
+await eventually(async () => assert.equal(await findOffered(), true, 'Find and Replace… is back once the edit ends'));
 
 step('Layers undoes the project from the keyboard and the Edit menu');
 await clickPreview(win, h1);

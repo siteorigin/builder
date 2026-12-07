@@ -265,6 +265,10 @@ await choose('New Project…');
 await newProjectDialog().waitFor();
 await dismiss(newProjectDialog());
 
+step('Welcome: Edit > Find and Replace… is unavailable (#4141)');
+const FIND = ['Edit', 'Find and Replace…'];
+assert.equal((await menuItem(app, ...FIND)).enabled, false, 'no project to search on Welcome');
+
 step('a project: Export and Close Project become available and act');
 for (const [name, dir] of [
   ['Quay Books', dirB],
@@ -280,6 +284,20 @@ for (const [name, dir] of [
   await expectEditorFor(name, dir);
 }
 await expectProjectItems(true, 'with a project open');
+
+step('a project: Edit > Find and Replace… shows its shortcut and opens the dialog (#4141)');
+const findDialog = () => win.getByRole('dialog', { name: 'Find and replace' });
+const findOffered = (enabled, where) =>
+  eventually(async () => assert.equal((await menuItem(app, ...FIND)).enabled, enabled, `Find and Replace… ${where}`));
+await findOffered(true, 'is offered with a project open');
+assert.equal((await menuItem(app, ...FIND)).accelerator, 'Shift+CmdOrCtrl+F');
+await chooseMenu(app, FIND);
+await findDialog().waitFor();
+await findOffered(false, 'is unavailable over its own dialog');
+await win.keyboard.press('Escape');
+await findDialog().waitFor({ state: 'detached' });
+await findOffered(true, 'is offered again once the dialog has gone');
+
 step('a project: Settings… opens the Settings dialog over the editor, which takes no command, and Export comes back after it');
 await chooseMenu(app, SETTINGS);
 await settingsDialog().waitFor();

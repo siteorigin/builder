@@ -1,11 +1,14 @@
 /**
- * Renderer side of the native View menu's panel and mode items (issue #2889): derives the small state snapshot sent to
- * the main process and dispatches menu choices through the same actions the toolbar controls use.
+ * Renderer side of the native menu's editor items, View's panels and modes (issue #2889) and Edit's Find and Replace…
+ * (#4141): derives the small state snapshot sent to the main process and dispatches menu choices through the same actions
+ * the toolbar controls and shortcuts use.
  */
 import type { EditorViewMenuSnapshot, ViewMenuAction } from '@shared/view-menu';
-import { openDialogs, openMenus } from '../components/ui';
+import { openDialogs, openMenus, watchMenus } from '../components/ui';
+import { inlineEdit, watchInlineEdit } from '../panels/canvas/inline-edit-state';
 import { editRunStatus, getState, openRunThread, setState, toast, toggleRightPanel, toggleSidebar, type State } from '../store';
 import { focusWritingShown } from './focus-writing';
+import { focusedSurface, forwardedKeyRuns } from './history';
 import { setMode } from './actions';
 import { runCanvasCommand } from './canvas-commands';
 import { aiChatOffered, aiChatUnavailable } from './remote-session';
@@ -13,6 +16,47 @@ import { aiShown, shownDockView } from './right-rail';
 import { canOpenInBrowser, openPreviewInBrowser } from './open-in-browser';
 import { runPhase } from './savestate';
 import { activeWorkspace, canvasCovered } from './workspace';
+
+/**
+ * Whether something other than a dialog holds Cmd/Ctrl+Shift+F back from Find and replace: a menu or the screenshot
+ * selector has the keyboard, or focus is in a frame whose Find key the editor does not take (text being typed on the
+ * page, a theme component shown on its own).
+ */
+function findReplaceBlocked(s: Pick<State, 'regionCapture' | 'mode'>): boolean {
+  if (s.regionCapture || openMenus.count) return true;
+  const el = typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null);
+  if (el?.tagName !== 'IFRAME') return false;
+  const focus = focusedSurface(el);
+  return !forwardedKeyRuns(
+    { editor: true, mode: s.mode, inlineEdit: inlineEdit.active, frameText: false, overlay: false, focus },
+    'f',
+    true
+  );
+}
+
+/** Call `fn` when what the snapshot reads outside the store may have changed: menus, text on the page and focus. */
+export function watchViewMenuHolders(fn: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  // Looked at a turn later, once focus has landed; one look however many things changed.
+  const later = () => {
+    timer ??= setTimeout(() => {
+      timer = null;
+      fn();
+    });
+  };
+  const off = [watchMenus(later), watchInlineEdit(later)];
+  // Focus going into a frame blurs the window; coming back focuses it, or a control in it.
+  window.addEventListener('blur', later);
+  window.addEventListener('focus', later);
+  document.addEventListener('focusin', later);
+  return () => {
+    for (const stop of off) stop();
+    window.removeEventListener('blur', later);
+    window.removeEventListener('focus', later);
+    document.removeEventListener('focusin', later);
+    if (timer !== null) clearTimeout(timer);
+  };
+}
 
 /** Derive the mounted editor's View menu state, or null when no project is open in the editor. */
 export function editorViewMenuSnapshot(
@@ -30,6 +74,7 @@ export function editorViewMenuSnapshot(
     | 'post'
     | 'postView'
     | 'focusWriting'
+    | 'regionCapture'
   >
 ): EditorViewMenuSnapshot | null {
   if (s.screen !== 'editor' || !s.snapshot?.workspaceKey) return null;
@@ -42,7 +87,8 @@ export function editorViewMenuSnapshot(
     // Checked as the right rail presses its buttons (#2965): what the window shows.
     rightPanel: shownDockView(s) !== null && !focusing,
     ai: aiShown(s) && !focusing,
-    mode: covered ? 'other' : s.mode
+    mode: covered ? 'other' : s.mode,
+    ...(findReplaceBlocked(s) && { findBlocked: true })
   };
 }
 
@@ -117,13 +163,26 @@ export function openAiFromViewMenu() {
 }
 
 /**
- * Carry out a View menu panel or mode choice for `target` (the opening key it was chosen for). Returns true when
+ * Find and replace in the site's content, for Cmd/Ctrl+Shift+F and Edit → Find and Replace… (#4141). Never over another
+ * dialog, which could hold an unsaved draft. Returns whether it opened.
+ */
+export function openFindReplace(): boolean {
+  const s = getState();
+  if (s.leaving || !s.snapshot || s.modal || openDialogs.length) return false;
+  setState({ modal: { kind: 'find' } });
+  return true;
+}
+
+/**
+ * Carry out a View menu panel or mode choice, or Edit's Find and Replace…, for `target` (the opening key it was chosen for). Returns true when
  * dispatched, false if ignored because the editor is leaving, closed or showing a different opening.
  */
 export function runViewMenuAction(action: ViewMenuAction, target: string): boolean {
   const s = getState();
   if (s.leaving || s.screen !== 'editor' || !s.snapshot || s.snapshot.workspaceKey !== target) return false;
   switch (action) {
+    case 'find-replace':
+      return !findReplaceBlocked(s) && openFindReplace();
     case 'sidebar':
       toggleSidebar();
       return true;

@@ -3397,7 +3397,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'find',
     intent: 'Replace an email address or phone number everywhere on the site',
     start: 'Business site with the starter’s sample contact details',
-    routes: ['key:f', 'command:find', 'command:find:all', 'dialog:Find and replace › Replace'],
+    routes: ['key:f', 'menu:Edit > Find and Replace…', 'command:find', 'command:find:all', 'dialog:Find and replace › Replace'],
     outcome:
       'Every place the email appears is changed at once, and the number both as written and as dialled; the exported Contact page sends enquiries to the new details',
     scenario: 'Business starter · none',
@@ -3408,12 +3408,16 @@ export const INTERACTIONS: Interaction[] = [
         step: 'Replace everywhere changes the email in all five places, and the number as written and as dialled'
       },
       { test: 'tests/e2e/starter-content.mjs', kind: 'e2e', step: 'the exported Contact page sends enquiries to the new details' },
+      {
+        test: 'tests/e2e/menu.mjs',
+        kind: 'e2e',
+        step: 'a project: Edit > Find and Replace… shows its shortcut and opens the dialog (#4141)'
+      },
       { test: 'tests/unit/find-content.test.ts', kind: 'unit' }
     ],
     gaps: [
       {
-        missing:
-          'Find and replace is reached only from the Export dialog’s sample review; no e2e opens it with Shift+Cmd/Ctrl+F or from the command menu',
+        missing: 'No e2e replaces after opening Find and replace with Shift+Cmd/Ctrl+F or from the command menu, nor presses either',
         owner: 'find'
       }
     ]

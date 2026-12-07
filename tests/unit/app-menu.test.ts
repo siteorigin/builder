@@ -447,6 +447,33 @@ describe('the application menu (#810)', () => {
     }
   });
 
+  it('offers Edit > Find and Replace… on Shift+Cmd/Ctrl+F wherever an editor shows a project (#4141)', () => {
+    const find = (items: MenuItemConstructorOptions[]) => items.find((i) => i.id === 'edit-find-replace')!;
+    const view = { sidebar: false, rightPanel: false, ai: false, mode: 'edit' as const };
+    for (const p of PLATFORMS) {
+      const a = actions();
+      const item = find(menu(p, 'Edit', false, a, { view })!);
+      // The editor hears the key itself, from the page too: the menu shows it without taking it.
+      expect(item, p).toMatchObject({
+        label: 'Find and Replace…',
+        accelerator: 'Shift+CmdOrCtrl+F',
+        registerAccelerator: false,
+        enabled: true
+      });
+      click(item);
+      expect(a.viewClick.mock.calls, p).toEqual([['find-replace']]);
+      // The SEO view or the post writer over the canvas, and a live session's guest in the host's project, whose
+      // shortcut opens it too.
+      expect(find(menu(p, 'Edit', false, a, { view: { ...view, mode: 'other' } })!).enabled, p).toBe(true);
+      expect(find(menu(p, 'Edit', false, a, { projectOpen: false, view, guestRole: 'copy-editor' })!).enabled, p).toBe(true);
+      expect(find(menu(p, 'Edit', false, a, { projectOpen: false })!).enabled, p).toBe(false);
+      expect(find(menu(p, 'Edit', false, a, { view: null })!).enabled, p).toBe(false);
+      expect(find(menu(p, 'Edit', false, a, { view, dialogOpen: true })!).enabled, p).toBe(false);
+      // Where the editor says the shortcut would not open it.
+      expect(find(menu(p, 'Edit', false, a, { view: { ...view, findBlocked: true } })!).enabled, p).toBe(false);
+    }
+  });
+
   it('offers View > Open in Browser for the live preview, enabled with a mode available and dispatching its action (#3775)', () => {
     const byId = (items: MenuItemConstructorOptions[], id: string) => items.find((i) => i.id === id)!;
     for (const p of PLATFORMS) {
@@ -641,7 +668,8 @@ describe('the menu while a dialog is open (#4119)', () => {
     'view-zoom-in',
     'view-zoom-out',
     'view-zoom-fit',
-    'view-zoom-100'
+    'view-zoom-100',
+    'edit-find-replace'
   ];
   const shown = { sidebar: true, rightPanel: false, ai: true, mode: 'edit' as const };
 
@@ -716,7 +744,8 @@ describe('the menu while a dialog is open (#4119)', () => {
       null,
       shown,
       { ...shown, mode: 'other' as const },
-      { sidebar: false, rightPanel: true, ai: false, mode: 'preview' as const }
+      { sidebar: false, rightPanel: true, ai: false, mode: 'preview' as const },
+      { ...shown, findBlocked: true }
     ];
     for (const p of PLATFORMS)
       for (const view of views)

@@ -14,7 +14,9 @@ export type ViewMenuAction =
   | 'zoom-in'
   | 'zoom-out'
   | 'zoom-fit'
-  | 'zoom-100';
+  | 'zoom-100'
+  // Edit → Find and Replace… (#4141): the editor's too, so it takes the same road.
+  | 'find-replace';
 
 /** The View menu's canvas zoom actions (#4198). */
 export const CANVAS_ZOOM_ACTIONS = ['zoom-in', 'zoom-out', 'zoom-fit', 'zoom-100'] as const satisfies readonly ViewMenuAction[];
@@ -28,6 +30,9 @@ export interface EditorViewMenuState {
   ai: boolean;
   /** Active editor mode: `'other'` while another centre workspace such as SEO is open, so neither Edit nor Preview is checked. */
   mode: 'edit' | 'preview' | 'other';
+  /** Cmd/Ctrl+Shift+F would not open Find and replace now, so Edit → Find and Replace… is unavailable too (#4141): a
+   *  menu or the screenshot selector holds the keyboard, or text is being typed on the page. Dialogs are told apart. */
+  findBlocked?: boolean;
 }
 
 export interface EditorViewMenuSnapshot extends EditorViewMenuState {
@@ -49,12 +54,20 @@ export function isEditorViewMenuSnapshot(value: unknown): value is EditorViewMen
     Object.hasOwn(v, 'ai') &&
     typeof v.ai === 'boolean' &&
     Object.hasOwn(v, 'mode') &&
-    (v.mode === 'edit' || v.mode === 'preview' || v.mode === 'other')
+    (v.mode === 'edit' || v.mode === 'preview' || v.mode === 'other') &&
+    (v.findBlocked === undefined || typeof v.findBlocked === 'boolean')
   );
 }
 
 export function sameEditorViewMenuSnapshot(a: EditorViewMenuSnapshot | null, b: EditorViewMenuSnapshot | null): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
-  return a.target === b.target && a.sidebar === b.sidebar && a.rightPanel === b.rightPanel && a.ai === b.ai && a.mode === b.mode;
+  return (
+    a.target === b.target &&
+    a.sidebar === b.sidebar &&
+    a.rightPanel === b.rightPanel &&
+    a.ai === b.ai &&
+    a.mode === b.mode &&
+    !a.findBlocked === !b.findBlocked
+  );
 }

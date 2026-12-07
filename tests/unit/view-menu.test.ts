@@ -32,6 +32,8 @@ const viewMenu = (await load('../../src/renderer/src/lib/view-menu')) as {
   editorViewMenuSnapshot: (s: Record<string, any>) => EditorViewMenuSnapshot | null;
   runViewMenuAction: (action: ViewMenuAction, target: string) => boolean;
 };
+const { openMenus } = (await load('../../src/renderer/src/components/ui')) as { openMenus: { count: number } };
+const { inlineEdit } = (await load('../../src/renderer/src/panels/canvas/inline-edit-state')) as { inlineEdit: { active: boolean } };
 const transportMod = (await load('../../src/renderer/src/lib/transport')) as {
   DEVICE_CHANNELS: ReadonlySet<string>;
   createTransport: (local: () => BuilderApi) => { api: BuilderApi; use: (remote: Record<string, unknown> | null) => void };
@@ -50,6 +52,8 @@ describe('View menu snapshot validation (#2889)', () => {
     expect(isEditorViewMenuSnapshot({ ...valid, rightPanel: 1 })).toBe(false);
     expect(isEditorViewMenuSnapshot({ ...valid, ai: null })).toBe(false);
     expect(isEditorViewMenuSnapshot({ ...valid, mode: 'seo' })).toBe(false);
+    expect(isEditorViewMenuSnapshot({ ...valid, findBlocked: true })).toBe(true);
+    expect(isEditorViewMenuSnapshot({ ...valid, findBlocked: 'yes' })).toBe(false);
     for (const key of ['target', 'sidebar', 'rightPanel', 'ai', 'mode'] as const) {
       const missing = { ...valid } as Record<string, unknown>;
       delete missing[key];
@@ -71,6 +75,8 @@ describe('View menu snapshot validation (#2889)', () => {
     expect(sameEditorViewMenuSnapshot(a, { ...a, rightPanel: false })).toBe(false);
     expect(sameEditorViewMenuSnapshot(a, { ...a, ai: true })).toBe(false);
     expect(sameEditorViewMenuSnapshot(a, { ...a, mode: 'preview' })).toBe(false);
+    expect(sameEditorViewMenuSnapshot(a, { ...a, findBlocked: true })).toBe(false);
+    expect(sameEditorViewMenuSnapshot(a, { ...a, findBlocked: false })).toBe(true);
   });
 });
 
@@ -415,6 +421,56 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     store.setState({ leftTab: 'pages' });
     expect(viewMenu.runViewMenuAction('zoom-in', 'other-opening')).toBe(false);
     expect(store.getState().zoom).toBe('fit');
+  });
+
+  it('opens Find and replace from Edit, from a covered canvas too, but never over another dialog (#4141)', () => {
+    expect(viewMenu.runViewMenuAction('find-replace', target)).toBe(true);
+    expect(store.getState().modal).toEqual({ kind: 'find' });
+    // The SEO view in the canvas's place, as the shortcut opens it from there.
+    store.setState({ modal: null, leftTab: 'seo' });
+    expect(viewMenu.runViewMenuAction('find-replace', target)).toBe(true);
+    expect(store.getState().modal).toEqual({ kind: 'find' });
+    const open = { kind: 'settings' as const };
+    store.setState({ modal: open });
+    expect(viewMenu.runViewMenuAction('find-replace', target)).toBe(false);
+    expect(store.getState().modal).toBe(open);
+    store.setState({ modal: null });
+    expect(viewMenu.runViewMenuAction('find-replace', 'other-opening')).toBe(false);
+    store.setState({ leaving: true });
+    expect(viewMenu.runViewMenuAction('find-replace', target)).toBe(false);
+    expect(store.getState().modal).toBe(null);
+    store.setState({ leaving: false });
+  });
+
+  it('says Find and replace is blocked, and refuses it, where its shortcut would not open it (#4141)', () => {
+    const blocked = () => viewMenu.editorViewMenuSnapshot(store.getState())!.findBlocked === true;
+    const frame = (surface: '.frame-box' | '.cmp-preview-frame') =>
+      stubDocument({ initialActive: { tagName: 'IFRAME', closest: (sel: string) => (sel === surface ? {} : null) } });
+    const refused = (why: string) => {
+      expect(blocked(), why).toBe(true);
+      expect(viewMenu.runViewMenuAction('find-replace', target), why).toBe(false);
+      expect(store.getState().modal, why).toBe(null);
+    };
+    expect(blocked()).toBe(false);
+    // The page has focus: its Find key reaches the editor, until text is being typed there.
+    frame('.frame-box');
+    expect(blocked()).toBe(false);
+    inlineEdit.active = true;
+    refused('typing on the page');
+    // Focus elsewhere with that edit still open: the shortcut works from there.
+    stubDocument();
+    expect(blocked()).toBe(false);
+    inlineEdit.active = false;
+    frame('.cmp-preview-frame');
+    refused('a theme component on its own');
+    stubDocument();
+    openMenus.count++;
+    refused('a menu is open');
+    openMenus.count--;
+    store.setState({ regionCapture: true });
+    refused('the screenshot selector');
+    store.setState({ regionCapture: false });
+    expect(blocked()).toBe(false);
   });
 
   it('ignores commands for a stale target, while leaving, on Welcome, or without a snapshot', () => {

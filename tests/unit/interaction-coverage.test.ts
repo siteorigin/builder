@@ -57,6 +57,7 @@ describe('what the readers find in the app', () => {
     for (const label of ['Sidebar', 'Right Panel', 'AI Assistant', 'Edit', 'Preview']) {
       expect(menu.get(`menu:View > ${label}`), label).toEqual(['darwin', 'win32', 'linux']);
     }
+    expect(menu.get('menu:Edit > Find and Replace…')).toEqual(['darwin', 'win32', 'linux']);
     expect(menu.get('role:reload')).toEqual(['darwin', 'win32', 'linux']);
     expect(menu.get('role:help')).toEqual(['darwin', 'win32', 'linux']);
     // In the app menu on macOS, in File elsewhere.
