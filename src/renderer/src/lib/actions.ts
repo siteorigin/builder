@@ -26,6 +26,7 @@ import {
   getState,
   inspectorFocusRequest,
   leaveSeoView,
+  noteDeletion,
   ownSince,
   saveLocal,
   typedLanded,
@@ -319,8 +320,12 @@ export async function deleteSelection() {
         continue;
       }
       if (!landed(r)) return;
+      // An Undo of it selects it again (#4199).
+      noteDeletion(r, { owner: t.owner, ids: [t.nodeId], selection: t, layerSet: null });
       // What went with it goes, also picked again meanwhile; what the author selected elsewhere (another page) stays.
-      letGo(st);
+      // Not once a later change is shown, which kept the selection valid already: an Undo shown before this reply has
+      // brought it back, selected.
+      if ((getState().snapshot?.revision ?? 0) <= r.revision) letGo(st);
       return toast(said, 'info', undoAction(r));
     }
   } finally {
@@ -577,6 +582,8 @@ export async function deleteLayers(plan = planLayers()) {
   const held = !!tree && plan.group.ids.some((id) => heldItems(tree, id).length);
   const r = await commitOps(removeOps(plan.group), groupLabel(plan.snap.state, 'Delete', plan.group), undefined, plan.snap.revision);
   if (!r || getState().snapshot?.workspaceKey !== r.workspaceKey) return;
+  // An Undo of them selects them together again, the same one leading (#4199).
+  if (r.ok) noteDeletion(r, { owner: plan.group.owner, ids: plan.group.ids, ...resultSelection(plan, plan.group.ids) });
   if (stillOn(plan)) setState({ selection: null });
   toast(`Deleted ${name}${held ? ' and their contents' : ''}`, 'info', undoAction(r));
 }

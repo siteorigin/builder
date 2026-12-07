@@ -15,6 +15,7 @@ import {
   savedAltReview,
   setState,
   showConversation,
+  shownUpdate,
   claimNavigation,
   toast,
   transport,
@@ -36,8 +37,6 @@ import { runWriterHistory } from './lib/post-draft';
 import { pasteAndMatchStyle } from './lib/plain-paste';
 import { closeProject, endEditingHold, forgetKeptDrafts, prepareToLeave, projectClosed } from './lib/leave';
 import { RenderFailure, renderFailed } from './components/RenderFailure';
-import { keepViewValid } from '@shared/model';
-import { keepSeoSubject } from './lib/seo-view';
 import { placeOn, readPlaces } from './lib/page-place';
 import { readAltReviews } from './lib/alt-review-saved';
 import { prefetchKeptPage } from './lib/kept-page';
@@ -175,13 +174,8 @@ export function App() {
         // Another opening (of another project, or of this one again) loads its own state, drafts included. A project
         // that is closing names no opening, and is not one.
         if (s.screen !== 'editor' || (snap.workspaceKey && snap.workspaceKey !== s.snapshot?.workspaceKey)) openSnapshot(snap);
-        else {
-          // Keep the current page, the one editing everywhere returns to, and the selection valid, in the same update
-          // as the snapshot, so nothing is ever shown or sent for what has gone. A selection whose page, element, part
-          // or list item went (an Undo took it away) goes with it, so a Redo that brings it back never leaves it
-          // selected, and acted on, while the author has moved on; a component edited everywhere that went ends that mode.
-          setState({ snapshot: snap, runtime: snap.runtime, ...keepViewValid(snap.state, s), ...keepSeoSubject(snap.state, s.seoSubject) });
-        }
+        // The page shown and the selection kept valid with it, and what an Undo of a deletion brought back selected.
+        else setState(shownUpdate(snap, s));
       }),
       // A project opening, however it was asked for: its page as it last rendered is decoded meanwhile (#1766).
       api.on('projects:opening', (dir) => prefetchKeptPage(dir)),

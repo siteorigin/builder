@@ -30,7 +30,8 @@ const bridge = {
   project: {
     apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string; coalesceKey?: string } = {}) =>
       track(session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' }).then(refresh)),
-    undo: (_confirmed?: unknown, expected?: { revision: number; entryId: string }) => step(() => session.undo(undefined, undefined, expected)),
+    undo: (_confirmed?: unknown, expected?: { revision: number; entryId: string }) =>
+      step(() => session.undo(undefined, undefined, expected)),
     redo: (expected?: { revision: number; entryId: string }) => step(() => session.redo(expected)),
     undoEntry: (entryId: string) => step(() => session.undoEntry(entryId)),
     resync: async () => refresh(null),
@@ -68,10 +69,11 @@ const { deleteSelection, deleteLayers } = (await load('../../src/renderer/src/li
   deleteSelection: () => Promise<void>;
   deleteLayers: () => Promise<void>;
 };
-const { getState, setState, projectHistory } = (await load('../../src/renderer/src/store')) as {
+const { getState, setState, projectHistory, shownUpdate } = (await load('../../src/renderer/src/store')) as {
   getState: () => EditorState;
   setState: (p: Partial<EditorState>) => void;
   projectHistory: (action: 'undo' | 'redo') => void;
+  shownUpdate: (snap: ProjectSnapshot) => Partial<EditorState>;
 };
 
 const current = () =>
@@ -85,7 +87,7 @@ const current = () =>
 
 /** What the main process sends after every change (`project:changed`), as the editor applies it (App.tsx). */
 function refresh<T>(r?: T): T | undefined {
-  setState({ snapshot: current() });
+  setState(shownUpdate(current()));
   return r;
 }
 
@@ -105,6 +107,7 @@ beforeEach(async () => {
   opening = `opening#${dirs.length}`;
   replyGate = null;
   setState({
+    snapshot: null,
     toasts: [],
     selection: null,
     layerSet: null,
@@ -125,6 +128,12 @@ const homeId = () => session.state.site.homePageId;
 const home = (s: ProjectState = session.state) => s.pages[s.site.homePageId];
 const ref = (nodeId: string): ElementRef => ({ owner: { kind: 'page', id: homeId() }, instancePath: [], nodeId });
 const otherPage = () => Object.keys(session.state.pages).find((id) => id !== homeId())!;
+
+/** Wait until the editor shows section `id` on Home. */
+async function shows(id: string) {
+  for (let i = 0; i < 100 && !home(getState().snapshot!.state).rootIds.includes(id); i++) await new Promise((r) => setTimeout(r, 0));
+  expect(home(getState().snapshot!.state).rootIds).toContain(id);
+}
 
 async function undo() {
   projectHistory('undo');
@@ -170,13 +179,48 @@ describe('an Undo of a delete', () => {
     await deleteSection(id);
     let reply!: () => void;
     replyGate = new Promise<void>((r) => (reply = r));
-    projectHistory('undo');
-    for (let i = 0; i < 50 && !home(getState().snapshot!.state).rootIds.includes(id); i++) await new Promise((r) => setTimeout(r, 0));
-    expect(home(getState().snapshot!.state).rootIds).toContain(id);
-    expect(getState().selection).toEqual(ref(id));
-    reply();
+    try {
+      projectHistory('undo');
+      await shows(id);
+      expect(getState().selection).toEqual(ref(id));
+    } finally {
+      reply();
+    }
     await settle();
     expect(getState().selection).toEqual(ref(id));
+  });
+
+  it('selects an older deletion its notice puts back, as soon as it shows', async () => {
+    const [a, b] = home().rootIds.slice(1, 3);
+    await deleteSection(a);
+    const older = getState().toasts.find((t) => t.text.startsWith('Deleted '))!;
+    await deleteSection(b);
+    let reply!: () => void;
+    replyGate = new Promise<void>((r) => (reply = r));
+    try {
+      older.action!.run();
+      await shows(a);
+      // Put back as a new change: its own deletion stays in History, applied.
+      expect(session.historyInfo().undoLabel).toMatch(/^Restore /);
+      expect(getState().selection).toEqual(ref(a));
+    } finally {
+      reply();
+    }
+    await settle();
+    expect(home().rootIds).not.toContain(b);
+    expect(getState().selection).toEqual(ref(a));
+  });
+
+  it('selects each deletion in turn as Undo presses made quickly wait their turn', async () => {
+    const [a, b] = home().rootIds.slice(1, 3);
+    await deleteSection(a);
+    await deleteSection(b);
+    projectHistory('undo');
+    projectHistory('undo');
+    await settle();
+    expect(home().rootIds).toContain(a);
+    expect(home().rootIds).toContain(b);
+    expect(getState().selection).toEqual(ref(a));
   });
 
   it('selects the layers deleted together in Layers together again', async () => {
