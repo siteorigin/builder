@@ -130,7 +130,7 @@ import {
   nestedOverrideClass,
   nestedStateMarker
 } from './style-rules';
-import { nodeClass, nodeAxes, variantProp, pageNodeClass, overrideClass } from '@shared/component-names';
+import { nodeClass, nodeAxes, variantProp, pageNodeClass, overrideClass, CODE_ROOT_CLASS } from '@shared/component-names';
 import { slotIdent, detachedClasses } from '@shared/component-names';
 
 /**
@@ -2748,12 +2748,16 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
           .filter((pid) => pid !== 'root' && PART_CLASS_ID.test(pid))
           .sort()
       : [];
-  if (!ctx.def && ((node.overrides && Object.keys(node.overrides).length) || partMarks.length)) {
+  // Its root too (`so-code-root`), by the hook its root styles take, so a style chosen for the whole placement shows on
+  // the element its saved style will reach before that style is saved (the editor's early preview, lib/style-preview).
+  const rootMark = ctx.instrument && !ctx.def && code;
+  if (!ctx.def && ((node.overrides && Object.keys(node.overrides).length) || partMarks.length || rootMark)) {
     const map: Record<string, string> = {};
     // A code placement shows a part its code hides through classes, since its stylesheet cannot see those hides.
     for (const partId of Object.keys(node.overrides ?? {}).sort())
       map[partId] = overrideClass(node.id, partId) + shownClasses(def, node.overrides![partId]);
     for (const pid of partMarks) map[pid] = Object.hasOwn(map, pid) ? `${map[pid]} so-part--${pid}` : `so-part--${pid}`;
+    if (rootMark) map.root = Object.hasOwn(map, 'root') ? `${map.root} ${CODE_ROOT_CLASS}` : CODE_ROOT_CLASS;
     attrs.push(
       `so_o={${js(
         Object.fromEntries(

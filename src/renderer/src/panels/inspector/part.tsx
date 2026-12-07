@@ -42,8 +42,10 @@ import {
   parentOf,
   placementNoun,
   presetsAt,
+  previewStyle,
   renderedCode,
   resetWords,
+  savedWithPreview,
   sharedPartStyles,
   shownDesign,
   shownImage,
@@ -797,14 +799,20 @@ export function PartInspector({
                 hoverPresets={
                   nested ? undefined : presetsAt(state, instOwner, inst, inst.overrides?.[partId!], partId, undefined, part.label)
                 }
-                onSet={(property, value, expectedRevision, inState) =>
-                  commitOps(
-                    [{ type: 'node.setStyle', owner: instOwner, nodeId: instNodeId, partId, ...styleAt(scope, inState), property, value }],
-                    styleLabel(state, property, refTo(instOwner, instNodeId), part.label, value, inState),
-                    styleKey(property, `${keyAt}:${partId}:${styleScopeKey(scope, inState)}:${property}`),
-                    expectedRevision
-                  )
-                }
+                onSet={savedWithPreview(
+                  { owner: instOwner, nodeId: instNodeId, partId },
+                  scope,
+                  (property, value, expectedRevision, inState) =>
+                    commitOps(
+                      [
+                        { type: 'node.setStyle', owner: instOwner, nodeId: instNodeId, partId, ...styleAt(scope, inState), property, value }
+                      ],
+                      styleLabel(state, property, refTo(instOwner, instNodeId), part.label, value, inState),
+                      styleKey(property, `${keyAt}:${partId}:${styleScopeKey(scope, inState)}:${property}`),
+                      expectedRevision
+                    )
+                )}
+                onPreview={previewStyle({ owner: instOwner, nodeId: instNodeId, partId }, scope)}
                 onReset={(sc, states) =>
                   void applyOps(
                     styleResets({ type: 'node.resetStyles', owner: instOwner, nodeId: instNodeId, partId }, sc, states),

@@ -31,6 +31,11 @@ export const variantProp = (axis: string) => `variant_${safeIdent(axis)}`;
 export function overrideClass(instanceId: string, partId: string): string {
   return `so-o-${instanceId}-${partId}`.replace(/[^a-zA-Z0-9_-]/g, '-');
 }
+/**
+ * The class a code placement's root takes in the editor's preview only (never in the website), given through the same
+ * hook as its root styles, so the editor finds the element those styles reach before any is saved.
+ */
+export const CODE_ROOT_CLASS = 'so-code-root';
 export function pageNodeClass(nodeId: string): string {
   return `so-n-${nodeId}`.replace(/[^a-zA-Z0-9_-]/g, '-');
 }

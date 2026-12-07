@@ -46,8 +46,7 @@ import {
 import { isEmbedContract, embedFieldNotes } from '@shared/embed';
 import { listsEntries, entryQuery } from '@shared/entry-feed';
 import { SHOW_OWN_STYLE_EVENT, showItemStyle } from '../../lib/open-destination';
-import { scopeForWidth, MEDIA_QUERIES, placementStyleControls } from '@shared/styles';
-import { stylePreviewDecls, previewPick, pickRef, handOverShown, endPick } from '../../lib/style-preview';
+import { scopeForWidth, placementStyleControls } from '@shared/styles';
 import { codePartImage, codePartImageProps, footerSocialUnlinked, shippedCode, type UnlinkedButton } from '@generator/checks';
 import { photoVariants } from '@generator/photo-tone';
 import { repeatedPartList } from '@shared/item-styles';
@@ -172,8 +171,10 @@ import {
   inGroupAt,
   placementNoun,
   presetsAt,
+  previewStyle,
   renderedCode,
   resetWords,
+  savedWithPreview,
   shownDesign,
   shownImage,
   shownLayers,
@@ -300,9 +301,6 @@ function copyHeaderMenuToFooter(refused: () => boolean, footerId: string): Promi
   copying = { key, run };
   return run;
 }
-
-/** Set while a code part's style is being sent, so a held step it sends ahead of it shows nothing over it. */
-let codeStyleSending = false;
 
 export function InstanceInspector({
   state,
@@ -456,46 +454,9 @@ export function InstanceInspector({
       styleKey(property, `${node.id}:${partId}:${styleScopeKey(scope, inState)}:${property}`),
       expectedRevision
     );
-  // A code placement's part shows a style the moment it is chosen, before its save (lib/style-preview).
-  const showCodeStyle = (partId: string, property: string, value: StyleValue | null, inState?: StyleState) => {
-    const s = getState();
-    const size = scopeForWidth(s.viewport);
-    const decls =
-      partId === 'root' || s.snapshot?.aiBusy || s.styleState
-        ? null
-        : stylePreviewDecls({ state, owner, nodeId: node.id, partId, scope, inState, property, value, size });
-    return decls
-      ? previewPick(`${node.id}:${partId}:${property}`, pickRef(owner, node.id, partId, state), decls, MEDIA_QUERIES[size])
-      : null;
-  };
-  const onCodeStyle = (partId: string) => {
-    const save = onStyle(partId);
-    return (property: string, value: StyleValue | null, expectedRevision?: number, inState?: StyleState) => {
-      const id = `${node.id}:${partId}:${property}`;
-      // A colour step held for the save before it, sent now because a newer edit is being sent (see pick-gate): the
-      // newer one is what shows; this step only saves.
-      if (codeStyleSending) {
-        const held = save(property, value, expectedRevision, inState);
-        // The step it showed as it was picked is this one (the newest held): handed to this save.
-        handOverShown(id, held);
-        return held;
-      }
-      const handOver = showCodeStyle(partId, property, value, inState);
-      // One that cannot show early takes the control's last step off the canvas, so the save shows.
-      if (!handOver) endPick(id);
-      codeStyleSending = true;
-      let saved: unknown;
-      try {
-        saved = save(property, value, expectedRevision, inState);
-      } finally {
-        codeStyleSending = false;
-      }
-      handOver?.(saved);
-      return saved;
-    };
-  };
-  // A colour dragged in its picker shows each step at once; the step saved last is the one handed to its save.
-  const previewCodeStyle = (partId: string) => (property: string, value: StyleValue) => void showCodeStyle(partId, property, value);
+  // A style shows on the canvas the moment it is chosen, before its save (lib/style-preview).
+  const onShownStyle = (partId: string) => savedWithPreview({ owner, nodeId: node.id, partId }, scope, onStyle(partId));
+  const previewPartStyle = (partId: string) => previewStyle({ owner, nodeId: node.id, partId }, scope);
   // A component whose whole design is one image (made from a cropped page image) chooses its focus here.
   const rootNodeId = rootPart?.nodeId ?? def.tree?.rootIds[0];
   const rootNode = rootNodeId ? def.tree?.nodes[rootNodeId] : undefined;
@@ -1368,7 +1329,8 @@ export function InstanceInspector({
             tokens={tokens}
             image={rootImage}
             hoverPresets={presetsAt(state, owner, node, node.overrides?.root, 'root')}
-            onSet={onStyle('root')}
+            onSet={onShownStyle('root')}
+            onPreview={previewPartStyle('root')}
             onReset={(sc, states) =>
               void applyOps(
                 styleResets({ type: 'node.resetStyles', owner, nodeId: node.id, partId: 'root' }, sc, states),
@@ -1440,8 +1402,8 @@ export function InstanceInspector({
               undefined,
               styledPart === 'root' ? undefined : def.parts[styledPart]?.label
             )}
-            onSet={onCodeStyle(styledPart)}
-            onPreview={previewCodeStyle(styledPart)}
+            onSet={onShownStyle(styledPart)}
+            onPreview={previewPartStyle(styledPart)}
             onReset={(sc, states) =>
               void applyOps(
                 styleResets({ type: 'node.resetStyles', owner, nodeId: node.id, partId: styledPart }, sc, states),

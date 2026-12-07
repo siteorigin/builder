@@ -64,12 +64,14 @@ export function innermost(target) {
  * component's. A mark inside content placed in a slot (an element of the page's own), or in no placement at all,
  * names no part.
  */
-function partOwner(el) {
+export function partOwner(el) {
   const at = innermost(el.parentElement);
   return at && at.hasAttribute('data-so-code') ? at : null;
 }
 /** The class the editor gives a code placement's declared part through the hook its styles take (see the generator). */
 export const PART_CLASS = 'so-part--';
+/** The class the editor gives a code placement's root through the hook its root styles take (CODE_ROOT_CLASS). */
+export const CODE_ROOT_CLASS = 'so-code-root';
 /**
  * The part a code component's element is: the one its author marked with `data-so-part`, or the one whose class the
  * placement gave it (`so-part--total`). Only attributes are read.

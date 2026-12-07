@@ -1378,6 +1378,19 @@ function stylesCode(state: ProjectState, placed: ComponentDefinition, partId: st
   return false;
 }
 
+/**
+ * How the site stylesheet writes a page placement's override of one of its parts (the root included): how many times
+ * the selector repeats the part's override class, and whether every declaration is important. A code component's own
+ * styles are scoped (one class plus Svelte's hash class), so its overrides take one more class to win whatever order
+ * the stylesheets load in, and a part that is itself a placed component also carries its definition's three-class
+ * override rule. The editor's early preview of a style (lib/style-preview) is written as strong.
+ */
+export function overrideWeight(state: ProjectState, placed: ComponentDefinition, partId: string): { times: number; important: boolean } {
+  const def = calledFor(placed, designCalled(state, placed), partId);
+  const target = def.tree?.nodes[def.parts[partId]?.nodeId ?? def.tree.rootIds[0]];
+  return { times: target?.kind === 'instance' ? 4 : def.kind === 'code' ? 3 : 2, important: stylesCode(state, def, partId) };
+}
+
 function overrideOpts(
   state: ProjectState,
   def: ComponentDefinition,
@@ -1475,13 +1488,8 @@ export function generateSiteCss(state: ProjectState): string {
         for (const partId of Object.keys(n.overrides ?? {}).sort()) {
           if (!placedDef) continue;
           const def = calledFor(placedDef, design, partId);
-          const cls = overrideClass(n.id, partId);
-          // A code component's own styles are scoped (one class plus Svelte's hash class), so its overrides
-          // take one more class to win whatever order the stylesheets load in.
-          // A part that is itself a nested instance also carries its definition's three-class override rule.
-          const target = def.tree?.nodes[def.parts[partId]?.nodeId ?? def.tree.rootIds[0]];
-          const sel =
-            target?.kind === 'instance' ? `.${cls}.${cls}.${cls}.${cls}` : def.kind === 'code' ? `.${cls}.${cls}.${cls}` : `.${cls}.${cls}`;
+          // The class repeated as overrideWeight says (the editor's early preview reads it too).
+          const sel = `.${overrideClass(n.id, partId)}`.repeat(overrideWeight(state, placedDef, partId).times);
           addRules(rules, sel, n.overrides![partId], {
             ...overrideOpts(state, def, n, partId),
             grouped: partInInteractionGroup(def, partId, placed, lookups)

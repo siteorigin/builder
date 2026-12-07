@@ -1,20 +1,23 @@
 /**
  * A style chosen in the Inspector, shown on the canvas the moment it is chosen rather than once its save has been
  * generated, written and published (a second or more on a large project). An editing aid only: the page is told the
- * declarations the saved stylesheet will give the part, it shows them over the part until the page has the save, and
- * then lets them go as soon as the page shows the same without them (see `stylePreview` in the preview bridge). The
+ * declarations the saved stylesheet will give the element, it shows them over the element until the page has the save,
+ * and then lets them go as soon as the page shows the same without them (see `stylePreview` in the preview bridge). The
  * project, the save and History are untouched: the main process stays the only source of what the page shows.
  *
  * Shown only where the declarations are known to be what the generator will write and to win where they land: a
- * resting style of a code placement's declared part, at All sizes or the size the canvas shows, for a property whose
- * CSS is exactly `styleToCss` and that nothing else in the placement's rules for that part outranks at that width. Any
- * other change shows when its save does, as before. Plain functions, tested without a renderer.
+ * resting style of a page element, a placement's root or one of its declared parts, at All sizes or the size the canvas
+ * shows, for a property whose CSS is exactly `styleToCss` and that nothing else in the same styles outranks at that
+ * width. The page writes them as strong as the saved rule (its selector's classes, important or not) right after the
+ * site's stylesheet, so whatever beats the saved rule beats them. Any other change shows when its save does, as before.
+ * Plain functions, tested without a renderer.
  */
-import type { ElementRef, OwnerRef, ProjectState, ResponsiveStyles, StyleScope, StyleState, StyleValue } from '@shared/types';
-import { isContainerScope, parseStyleScopeKey } from '@shared/types';
+import type { ElementRef, GraphNode, OwnerRef, ProjectState, ResponsiveStyles, StyleScope, StyleState, StyleValue } from '@shared/types';
+import { isContainerScope, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import {
   canonicalStyleValue,
   isStylePropRef,
+  MEDIA_QUERIES,
   STYLE_PROP_MAP,
   styleFallbackCss,
   styleReducedMotionCss,
@@ -25,14 +28,18 @@ import {
 import { normalizeColorText } from '@shared/color-names';
 import { codeImportantProps, codeTakesOverrides } from '@engine/tree';
 import { designCalled } from '@generator/index';
+import { overrideWeight } from '@generator/style-rules';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { repeatedPartList } from '@shared/item-styles';
 import { treeFor } from '@shared/model';
+import { overrideClass, pageNodeClass } from '@shared/component-names';
 
 /**
- * The properties shown before their save: colour and type, whose CSS is plain declarations that follow the site's
- * variables. A family is left out (a font the page does not use yet has no face on it until the save adds one), and so
- * is anything the generator writes with more than its declarations (backgrounds, layout, visibility, motion, sizes).
+ * The properties shown before their save. Colour and type, whose CSS is plain declarations that follow the site's
+ * variables (a family is left out: a font the page does not use yet has no face on it until the save adds one). And the
+ * box's layout, spacing, size and resting transforms, whose CSS is plain declarations too (a shift also starts both
+ * axes at zero beneath every rule, as the saved stylesheet does). Anything the generator writes with more than that
+ * (backgrounds, columns, visibility, motion) waits for its save.
  */
 export const PREVIEW_PROPS: ReadonlySet<string> = new Set([
   'color',
@@ -44,7 +51,34 @@ export const PREVIEW_PROPS: ReadonlySet<string> = new Set([
   'textTransform',
   'lineHeight',
   'letterSpacing',
-  'textAlign'
+  'textAlign',
+  'layout',
+  'justify',
+  'align',
+  'gap',
+  'rowGap',
+  'columnGap',
+  'paddingBlock',
+  'paddingInline',
+  'paddingBlockStart',
+  'paddingBlockEnd',
+  'paddingInlineStart',
+  'paddingInlineEnd',
+  'marginBlockStart',
+  'marginBlockEnd',
+  'marginInlineStart',
+  'marginInlineEnd',
+  'marginInline',
+  'width',
+  'minWidth',
+  'maxWidth',
+  'height',
+  'minHeight',
+  'maxHeight',
+  'translateX',
+  'translateY',
+  'scale',
+  'rotate'
 ]);
 
 /** The most declarations one preview carries (a text style writes six). */
@@ -53,10 +87,10 @@ export const MAX_PREVIEW_DECLS = 12;
 export interface StylePick {
   state: ProjectState;
   owner: OwnerRef;
-  /** The code placement. */
+  /** The element, or the placement, whose styles are being set. */
   nodeId: string;
-  /** Its declared part being styled (never its root: the root is reached through the placement's own class). */
-  partId: string;
+  /** For a placement, its part being styled ('root' for the placement itself); none for an element's own styles. */
+  partId?: string;
   scope: StyleScope;
   /** A hover, focus or pressed style: never shown before its save. */
   inState?: StyleState;
@@ -66,42 +100,143 @@ export interface StylePick {
   size: 'phone' | 'tablet' | 'desktop';
 }
 
+/** What the page is told to show for a pick, and how strong to make it. */
+export interface StyleShow {
+  /** Where the canvas finds the element(s) the saved rule reaches. */
+  ref: ElementRef;
+  /** The set of styles the pick changes: another control's pick there that writes the same CSS waits for its save. */
+  target: string;
+  /** The declarations the saved stylesheet will give the element, as [property, value]. */
+  decls: Array<[string, string]>;
+  /** Starting values it gives the element beneath every rule (a shift's two axes at zero), as [property, value]. */
+  base: Array<[string, string]>;
+  /** How many classes the saved rule's selector carries. */
+  times: number;
+  /** Whether its declarations are important. */
+  important: boolean;
+  /** The class it names: an element that carries another placement style's class may take that one's rule instead. */
+  cls: string;
+}
+
 /** A declaration's property and value, split as `styleToCss` writes it ("color: var(--so-color-accent)"). */
 function split(decl: string): [string, string] | null {
   const i = decl.indexOf(':');
   if (i <= 0) return null;
   const prop = decl.slice(0, i).trim();
   const value = decl.slice(i + 1).trim();
-  return /^[a-z-]+$/.test(prop) && value ? [prop, value] : null;
+  return /^(--)?[a-z_-]+$/.test(prop) && value ? [prop, value] : null;
 }
 
-/** The CSS properties a stored style writes, or null when it could write anything (custom CSS). */
-function writes(property: string, value: unknown): Set<string> | null {
+/** The properties a shorthand the named styles write sets: two rules collide when they set the same one. */
+const LONGHANDS: Record<string, string[]> = {
+  gap: ['row-gap', 'column-gap'],
+  'padding-block': ['padding-block-start', 'padding-block-end'],
+  'padding-inline': ['padding-inline-start', 'padding-inline-end'],
+  'margin-block': ['margin-block-start', 'margin-block-end'],
+  'margin-inline': ['margin-inline-start', 'margin-inline-end']
+};
+const longhands = (prop: string) => LONGHANDS[prop] ?? [prop];
+
+/** The CSS a stored style writes, as [property, value], or null when it could write anything (custom CSS). */
+function writes(property: string, value: unknown): Array<[string, string]> | null {
   if (property === 'customCss') return null;
-  const out = new Set<string>();
-  for (const d of styleToCss(property, value as StyleValue)) {
+  return styleToCss(property, value as StyleValue).flatMap((d) => {
     const s = split(d);
-    if (s) out.add(s[0]);
+    return s ? [s] : [];
+  });
+}
+
+/** Whether two sets of declarations set the same property (a shorthand and its own longhand included) differently. */
+function collide(a: Array<[string, string]>, b: Array<[string, string]>): boolean {
+  return a.some(([k, v]) => b.some(([l, w]) => (k === l ? v !== w : longhands(k).some((x) => longhands(l).includes(x)))));
+}
+
+/** The code component a node renders: itself a code placement, or through the roots of the designs placed there. */
+function codeAt(state: ProjectState, node: GraphNode | undefined) {
+  for (let n = node, seen = new Set<string>(); n?.kind === 'instance' && !seen.has(n.definitionId);) {
+    seen.add(n.definitionId);
+    const def = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+    if (def?.kind === 'code') return def;
+    n = def?.tree?.nodes[def.tree.rootIds[0]];
   }
-  return out;
+  return undefined;
+}
+
+/** Where a pick's styles are kept and how the saved stylesheet writes them, or null for a target never shown early. */
+interface Target {
+  ref: ElementRef;
+  styles: ResponsiveStyles;
+  times: number;
+  important: boolean;
+  cls: string;
+  /** The code whose own important values beat the saved rule, when the rule reaches what a code component renders. */
+  code?: ReturnType<typeof codeAt>;
+  /** The element is a picture, whose box the stylesheet may write in a frame of its own. */
+  image: boolean;
+}
+
+function previewTarget(p: StylePick): Target | null {
+  // A design's own styles (edited everywhere) are written in the components' stylesheet, beside its variants.
+  if (p.owner.kind === 'component') return null;
+  const tree = treeFor(p.state, p.owner);
+  const node = tree && Object.hasOwn(tree.nodes, p.nodeId) ? tree.nodes[p.nodeId] : undefined;
+  if (!node) return null;
+  if (node.kind !== 'instance') {
+    // A page's own element: its one-class rule.
+    if (p.partId !== undefined || node.kind === 'repeat' || node.kind === 'slot') return null;
+    return {
+      ref: { owner: p.owner, instancePath: [], nodeId: node.id },
+      styles: node.styles ?? {},
+      times: 1,
+      important: false,
+      cls: pageNodeClass(node.id),
+      image: node.kind === 'image'
+    };
+  }
+  const partId = p.partId;
+  const def = Object.hasOwn(p.state.components, node.definitionId) ? p.state.components[node.definitionId] : undefined;
+  if (!partId || !def || (partId !== 'root' && !Object.hasOwn(def.parts, partId))) return null;
+  // One item's own styles outrank the rule every item shares: left to the save.
+  if (node.itemOverrides && Object.hasOwn(node.itemOverrides, partId)) return null;
+  const { times, important } = overrideWeight(p.state, def, partId);
+  const placement: ElementRef = { owner: p.owner, instancePath: [], nodeId: node.id };
+  if (def.kind === 'code') {
+    if (!codeTakesOverrides(def)) return null;
+    // A design converted to code styles the design's parts as the design did (see the generator's stylesCode).
+    if (designCalled(p.state, def)) return null;
+    // One rule for every copy of a repeated part, which the page marks by the copy it is: left to the save.
+    if (partId !== 'root' && repeatedPartList(def, partId)) return null;
+    const ref = partId === 'root' ? placement : pickRef(p.owner, node.id, partId, p.state);
+    return ref
+      ? { ref, styles: node.overrides?.[partId] ?? {}, times, important, cls: overrideClass(node.id, partId), code: def, image: false }
+      : null;
+  }
+  if (def.kind !== 'managed' || !def.tree) return null;
+  // The design's element the rule lands on, as the stylesheet finds it (its root for the placement's own styles).
+  const nodeId = (Object.hasOwn(def.parts, partId) ? def.parts[partId].nodeId : undefined) ?? def.tree.rootIds[0];
+  const at = nodeId && Object.hasOwn(def.tree.nodes, nodeId) ? def.tree.nodes[nodeId] : undefined;
+  if (!at) return null;
+  return {
+    ref: { owner: p.owner, instancePath: [node.id], nodeId },
+    styles: node.overrides?.[partId] ?? {},
+    times,
+    important,
+    cls: overrideClass(node.id, partId),
+    code: important ? codeAt(p.state, at) : undefined,
+    image: at.kind === 'image'
+  };
 }
 
 /**
- * The declarations the saved stylesheet will give the part for this pick, as [property, value] pairs, when they can be
- * shown now; null when the pick must wait for its save to show.
+ * What the page is told to show for a pick: the declarations the saved stylesheet will give the element, written as
+ * strong as the saved rule. Null when the pick must wait for its save to show.
  */
-export function stylePreviewDecls(p: StylePick): Array<[string, string]> | null {
+export function stylePreview(p: StylePick): StyleShow | null {
   if (p.inState || p.value === null || !PREVIEW_PROPS.has(p.property) || !Object.hasOwn(STYLE_PROP_MAP, p.property)) return null;
-  // All sizes, or the size the canvas shows; a container width depends on the box the part sits in.
+  // All sizes, or the size the canvas shows; a container width depends on the box the element sits in.
   if (isContainerScope(p.scope) || (p.scope !== 'base' && p.scope !== p.size)) return null;
-  const node = treeFor(p.state, p.owner)?.nodes[p.nodeId];
-  if (node?.kind !== 'instance') return null;
-  const def = Object.hasOwn(p.state.components, node.definitionId) ? p.state.components[node.definitionId] : undefined;
-  if (def?.kind !== 'code' || p.partId === 'root' || !Object.hasOwn(def.parts, p.partId) || !codeTakesOverrides(def)) return null;
-  // A design converted to code styles the design's parts as the design did (see the generator's stylesCode).
-  if (designCalled(p.state, def)) return null;
-  // One rule for every item of a repeated part, which an item's own styles outrank: left to the save.
-  if (repeatedPartList(def, p.partId) || node.itemOverrides?.[p.partId]) return null;
+  const t = previewTarget(p);
+  if (!t) return null;
   // The value as the save will store it (see nodeSetStyle): a hex colour with its #, a link token first.
   let value = p.value;
   if (isStylePropRef(value)) return null;
@@ -110,41 +245,66 @@ export function stylePreviewDecls(p: StylePick): Array<[string, string]> | null 
   if (typeof value === 'object') {
     value = canonicalStyleValue(value);
     const token = value && typeof value === 'object' && 'token' in value ? value.token : undefined;
-    if (token !== undefined && !effectiveTokens(p.state).some((t) => t.id === token)) return null;
+    if (token !== undefined && !effectiveTokens(p.state).some((tk) => tk.id === token)) return null;
   }
-  // Nothing the generator writes beside the declarations themselves.
-  if (
-    wideOnlyStyle(p.property, value, true) ||
-    styleFallbackCss(p.property, value).length ||
-    styleReducedMotionCss(p.property, value).length
-  )
-    return null;
+  // Nothing the generator writes beside the declarations themselves, but a shift's starting values.
+  const fallback = styleFallbackCss(p.property, value);
+  const shift = p.property === 'translateX' || p.property === 'translateY';
+  if (wideOnlyStyle(p.property, value, true) || (fallback.length && !shift) || styleReducedMotionCss(p.property, value).length) return null;
   const decls = styleToCss(p.property, value).map(split);
-  if (!decls.length || decls.length > MAX_PREVIEW_DECLS || decls.some((d) => !d)) return null;
+  const base = fallback.map(split);
+  if (!decls.length || decls.length > MAX_PREVIEW_DECLS || decls.some((d) => !d) || base.some((d) => !d)) return null;
   const pairs = decls as Array<[string, string]>;
-  const mine = new Set(pairs.map(([k]) => k));
-  // A value the component's own code marks important beats the placement's style, saved or shown: written out, as a
-  // shorthand of type (font), or as a Svelte style directive.
-  const important = new Set(codeImportantProps(def));
-  for (const m of (def.source ?? '').matchAll(/\bstyle:([a-z-]+)(?:\|[a-z|]*)?\|important\b/g)) important.add(m[1]);
-  if (important.has('font') && [...mine].some((k) => k.startsWith('font-') || k === 'line-height')) return null;
-  if ([...important].some((k) => mine.has(k))) return null;
-  // Nothing else in the placement's rules for this part writes the same CSS where the canvas is: another property of the
-  // same size (a size after a text style), the shown size's own value over All sizes, a container width's, a state's
-  // (hover, pressed: those rules are as strong and come later, so the shown pick could cover them), or custom CSS.
-  const layer: ResponsiveStyles = node.overrides?.[p.partId] ?? {};
-  for (const [key, props] of Object.entries(layer)) {
+  // A picture in a frame of its own is laid out at its content's width where it would be auto (see framedDecls).
+  if (t.image && pairs.some(([k, v]) => k === 'width' && v === 'auto')) return null;
+  const mine = new Set(pairs.flatMap(([k]) => longhands(k)));
+  // A value the code marks important beats the placement's style, saved or shown: written out, as a shorthand of type
+  // (font), or as a Svelte style directive.
+  if (t.code) {
+    const important = new Set(codeImportantProps(t.code));
+    for (const m of (t.code.source ?? '').matchAll(/\bstyle:([a-z-]+)(?:\|[a-z|]*)?\|important\b/g)) important.add(m[1]);
+    if (important.has('font') && [...mine].some((k) => k.startsWith('font-') || k === 'line-height')) return null;
+    if ([...important].some((k) => longhands(k).some((x) => mine.has(x)))) return null;
+  }
+  const styles = t.styles;
+  const own = styleScopeKey(p.scope);
+  // The value being replaced, where it writes something the new one does not: shown over it, that would stay.
+  const was = Object.hasOwn(styles, own) ? styles[own as keyof ResponsiveStyles]?.[p.property] : undefined;
+  if (was !== undefined) {
+    const old = writes(p.property, was);
+    if (!old || old.some(([k]) => !longhands(k).every((x) => mine.has(x)))) return null;
+  }
+  // Nothing else in these styles writes the same CSS where the canvas is: another property of the same size (a size
+  // after a text style, a gap's own row gap), the shown size's own value over All sizes, a container width's, a state's
+  // (hover, pressed: those rules are as strong and come later, so the shown pick could cover them), a hide, or custom
+  // CSS. A layout over styles that hide or show the element again at some size waits too: the stylesheet writes that
+  // display from the layout.
+  for (const [key, props] of Object.entries(styles)) {
     const at = parseStyleScopeKey(key);
     if (!at || !props || typeof props !== 'object') continue;
+    if (p.property === 'layout' && Object.hasOwn(props, 'hidden')) return null;
     const active = at.scope === 'base' || at.scope === p.size || isContainerScope(at.scope);
     if (!active) continue;
     for (const [k, v] of Object.entries(props)) {
       if (!at.state && at.scope === p.scope && k === p.property) continue;
       const theirs = writes(k, v);
-      if (!theirs || [...theirs].some((c) => mine.has(c))) return null;
+      if (!theirs || collide(pairs, theirs)) return null;
     }
   }
-  return pairs;
+  return {
+    ref: t.ref,
+    target: `${p.owner.kind}:${p.owner.id}/${p.nodeId}/${p.partId ?? ''}`,
+    decls: pairs,
+    base: base as Array<[string, string]>,
+    times: t.times,
+    important: t.important,
+    cls: t.cls
+  };
+}
+
+/** The declarations a pick shows before its save, or null when it must wait for its save to show. */
+export function stylePreviewDecls(p: StylePick): Array<[string, string]> | null {
+  return stylePreview(p)?.decls ?? null;
 }
 
 /** The part a pick styles, as the canvas finds it on the page: the placement's declared part. */
@@ -160,9 +320,9 @@ export function pickRef(owner: OwnerRef, nodeId: string, partId: string, state: 
 // The way to the canvas
 // ---------------------------------------------------------------------------
 
-/** What the canvas does with a preview: show it on the part (false when it cannot now), hand it to a save, or end it. */
+/** What the canvas does with a preview: show it on the page (false when it cannot now), hand it to a save, or end it. */
 export interface StylePreviewSink {
-  show(id: string, seq: number, ref: ElementRef, decls: Array<[string, string]>, media: string): boolean;
+  show(id: string, seq: number, pick: StyleShow, media: string): boolean;
   handoff(id: string, seq: number, revision: number): void;
   clear(id: string, seq: number): void;
 }
@@ -175,11 +335,10 @@ export function setStylePreviewSink(s: StylePreviewSink | null): void {
 
 let seq = 0;
 /**
- * The pick each control shows now, by its id, until its save is answered: the pick's number, its part, and the CSS
- * properties it writes there.
+ * The pick each control shows now, by its id, until its save is answered: the pick's number, the styles it changes, the
+ * CSS properties it writes there, and whether it was shown for a save of its own (rather than as a colour was dragged).
  */
-const shownNow = new Map<string, { n: number; part: string; props: Set<string> }>();
-const partOf = (ref: ElementRef) => `${ref.owner.kind}:${ref.owner.id}/${ref.instancePath.join('/')}/${ref.partId}`;
+const shownNow = new Map<string, { n: number; target: string; props: Set<string>; forSave: boolean }>();
 
 /** Take a control's pick off the canvas, if it shows one: a save of it that cannot be shown early is on its way. */
 export function endPick(id: string): void {
@@ -209,43 +368,72 @@ function handOver(id: string, n: number, saved: unknown): void {
 }
 
 /**
- * Hand whatever control `id` shows now over to `saved`: a colour step shown as it was picked, whose save went out
- * ahead of another edit (see pick-gate), and is that step's.
+ * Hand what control `id` shows now over to `saved`: a colour step shown as it was picked, whose save went out ahead of
+ * another edit (see pick-gate), and is that step's. Never a pick shown for a save of its own (a colour chosen from the
+ * list since the step was dragged): that one is its own save's.
  */
 export function handOverShown(id: string, saved: unknown): void {
   const now = shownNow.get(id);
-  if (now) handOver(id, now.n, saved);
+  if (now && !now.forSave) handOver(id, now.n, saved);
 }
 
 /**
- * Show a pick on the canvas now, keyed by `id` (one control of one part: a later pick there takes its place), while the
- * page's width matches `media` (the size the pick was judged at: the page shows nothing early at another). What it
+ * Show a pick on the canvas now, keyed by `id` (one control of one element: a later pick there takes its place), while
+ * the page's width matches `media` (the size the pick was judged at: the page shows nothing early at another). What it
  * returns takes the pick's save, and hands the pick over to it as it settles: to the revision it made, or ends the pick
- * when the save was refused or failed. Null when nothing is shown.
+ * when the save was refused or failed. `forSave` says that save is on its way now. Null when nothing is shown.
  */
-export function previewPick(
-  id: string,
-  ref: ElementRef | null,
-  decls: Array<[string, string]> | null,
-  media: string
-): ((saved: unknown) => void) | null {
+export function previewPick(id: string, pick: StyleShow | null, media: string, forSave = false): ((saved: unknown) => void) | null {
   const s = sink;
-  if (!s || !ref || !decls) return null;
-  // Another control's pick of the same part still on its way to the project, writing the same CSS: which of the two
+  if (!s || !pick) return null;
+  // Another control's pick of the same styles still on its way to the project, writing the same CSS: which of the two
   // the stylesheet writes last is the generator's to say, so this one waits for its save.
-  const part = partOf(ref);
-  const props = new Set(decls.map(([k]) => k));
+  const props = new Set(pick.decls.flatMap(([k]) => longhands(k)));
   for (const [other, o] of shownNow) {
-    if (other !== id && o.part === part && [...o.props].some((k) => props.has(k))) {
+    if (other !== id && o.target === pick.target && [...o.props].some((k) => props.has(k))) {
       endPick(id);
       return null;
     }
   }
   const n = ++seq;
-  if (!s.show(id, n, ref, decls, media)) {
+  if (!s.show(id, n, pick, media)) {
     endPick(id);
     return null;
   }
-  shownNow.set(id, { n, part, props });
+  shownNow.set(id, { n, target: pick.target, props, forSave });
   return (saved) => handOver(id, n, saved);
+}
+
+/** Show a pick on the canvas now if it can be, at the size it was judged at (see previewPick). */
+export function showPick(id: string, p: StylePick | null, forSave = false): ((saved: unknown) => void) | null {
+  const pick = p ? stylePreview(p) : null;
+  return p && pick ? previewPick(id, pick, MEDIA_QUERIES[p.size], forSave) : null;
+}
+
+/** Set while a style chosen in the Inspector is being saved: a held step it sends ahead of it shows nothing over it. */
+let sending = false;
+/**
+ * Save a style chosen in the Inspector, showing it on the canvas the moment it is chosen when it can be (`pick`, or
+ * null when it cannot) and handing what shows to the save as it settles. One that cannot show early takes the control's
+ * last step off the canvas, so the save shows. A colour step held for the save before it, sent now because a newer edit
+ * is being sent (see pick-gate), only saves: the newer edit is what shows, and the step the control showed as it was
+ * dragged is handed to this save.
+ */
+export function savePick(id: string, pick: () => StylePick | null, save: () => unknown): unknown {
+  if (sending) {
+    const held = save();
+    handOverShown(id, held);
+    return held;
+  }
+  const handOn = showPick(id, pick(), true);
+  if (!handOn) endPick(id);
+  sending = true;
+  let saved: unknown;
+  try {
+    saved = save();
+  } finally {
+    sending = false;
+  }
+  handOn?.(saved);
+  return saved;
 }
