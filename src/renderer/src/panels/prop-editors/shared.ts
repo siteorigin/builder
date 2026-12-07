@@ -36,10 +36,23 @@ export interface ListItemNote {
  * it resolves to the rows it added and how many it replaced, or null when nothing changed.
  */
 export type ListOp =
-  | { kind: 'insert'; item?: Record<string, unknown>; /** Where it goes: the end of the list without one. */ index?: number }
+  | {
+      kind: 'insert';
+      item?: Record<string, unknown>;
+      /** Where it goes: the end of the list without one. */ index?: number;
+      /** The project revision `index` was counted on: the insert is refused once the project has moved on. */ revision?: number;
+    }
   | { kind: 'pick'; assetIds: string[]; replace: string[] }
   | { kind: 'remove'; itemId: string; /** The row's name, for the notice that offers Undo. */ title?: string }
-  | { kind: 'move'; itemId: string; index: number }
+  | {
+      kind: 'move';
+      itemId: string;
+      /** Where the row lands, counted in the list after the move. */ index: number;
+      /** The rows under it that go with it, in order, landing just after it (a menu link's submenu, see ListEditor's `submenus`). */
+      with?: string[];
+      /** Rows whose `sub` switch goes off in the same step, so they stay at the top level of the menu. */ top?: string[];
+      /** The project revision the move was planned on: it is refused once the project has moved on. */ revision?: number;
+    }
   | { kind: 'field'; itemId: string; field: string; value: unknown; edit?: PendingEdit }
   | { kind: 'repair'; itemId: string; field: string; value: unknown; label: string; revision?: number };
 

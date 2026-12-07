@@ -1,13 +1,13 @@
 import type { OwnerRef, ListItem } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import type { TableEdit } from '@engine/table';
-import { listEditLabel } from '../../lib/list-editor';
+import { listEditLabel, moveOperations } from '../../lib/list-editor';
 import { getState, toast, applyOps, commitOps, undoAction, applyWith } from '../../store';
 import type { ListOp } from '../PropEditors';
 import { treeFor } from '@shared/model';
 import { pickImagesField, planChoice, pickOperations } from '../../lib/gallery-picks';
 
-function listOps(owner: OwnerRef, nodeId: string, prop: string, op: Exclude<ListOp, { kind: 'pick' }>): EditOperation {
+function listOps(owner: OwnerRef, nodeId: string, prop: string, op: Exclude<ListOp, { kind: 'pick' | 'move' }>): EditOperation {
   switch (op.kind) {
     case 'insert':
       return {
@@ -20,12 +20,17 @@ function listOps(owner: OwnerRef, nodeId: string, prop: string, op: Exclude<List
       };
     case 'remove':
       return { type: 'instance.listRemove', owner, nodeId, prop, itemId: op.itemId };
-    case 'move':
-      return { type: 'instance.listMove', owner, nodeId, prop, itemId: op.itemId, index: op.index };
     case 'field':
     case 'repair':
       return { type: 'instance.setProp', owner, nodeId, prop, itemId: op.itemId, field: op.field, value: op.value };
   }
+}
+
+/** A move as the engine's operations, on the list's rows as the project holds them now (moveOperations). */
+function moveOps(owner: OwnerRef, nodeId: string, prop: string, op: Extract<ListOp, { kind: 'move' }>): EditOperation[] {
+  const list = readProp(owner, nodeId, prop)?.value;
+  const order = Array.isArray(list) ? (list as Array<ListItem | null>).map((it) => it?.id ?? '') : [];
+  return moveOperations(owner, nodeId, prop, order, op);
 }
 
 /**
@@ -127,6 +132,10 @@ export function applyListOp(
       if (r?.ok && op.title) toast(`Removed ${op.title}.`, 'info', undoAction(r));
       return r ? (r.results ?? []) : null;
     });
+  // Planned on the rows of one revision (a menu link with its submenu): refused once the project has moved on, so a
+  // change that lands first (a link added under it) is never left behind or split off.
+  if (op.kind === 'move') return applyOps(moveOps(owner, nodeId, prop, op), named, undefined, op.revision);
+  if (op.kind === 'insert' && op.revision !== undefined) return applyOps([listOps(owner, nodeId, prop, op)], named, undefined, op.revision);
   return applyWith(
     op.kind === 'field' ? op.edit : undefined,
     [listOps(owner, nodeId, prop, op)],
