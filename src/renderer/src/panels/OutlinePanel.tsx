@@ -7,16 +7,19 @@ import { openInsertSearch } from '../lib/insert-focus';
 import { headingLevelOps, headingTarget, headingWords, levelField, pageOutline, type OutlineOwner, type OutlineRow } from '@shared/outline';
 import { inspectUnlessAi } from '../lib/right-rail';
 import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/BlockedNote';
-import { Tooltip } from '../components/Tooltip';
+import { Tooltip, quietFocus } from '../components/Tooltip';
 
 const WHERE: Record<string, string> = { header: 'Shared header', footer: 'Shared footer' };
 
-/** What a flagged row is flagged for, for its badge and its accessible name. */
+/** What a flagged row is flagged for, for its flag line and its accessible name. */
 function rowFlag(r: OutlineRow): string | null {
   if (r.extraTitle) return r.heading.repeated && !r.fix ? 'Heading 1 shown more than once' : 'Another Heading 1';
   if (r.skip) return `Skips Heading ${r.skip.suggest}`;
   return null;
 }
+
+/** A level's name keeps its number on its line: a narrow row never leaves "5" alone under "Skips Heading". */
+const unbroken = (text: string) => text.replace(/Heading (\d)/g, 'Heading $1');
 
 /** Why a heading's level is not offered for change here. */
 function fixedWhy(h: OutlineHeading): string {
@@ -25,7 +28,7 @@ function fixedWhy(h: OutlineHeading): string {
   if (h.levelFromSection)
     return 'Its level is one below its section’s heading: change the section’s Heading level in the Inspector to change it.';
   return h.owner.kind === 'shell'
-    ? 'Its level is part of the shared header’s or footer’s design.'
+    ? `Its level is part of the ${(WHERE[h.owner.id] ?? 'Shared header').toLowerCase()}’s design. Edit its component everywhere to change it.`
     : 'Its level is part of the component’s design. Edit the component everywhere to change it.';
 }
 
@@ -62,8 +65,17 @@ function flagHint(r: OutlineRow, titled = false): string | null {
   if (!h.levelSource) return fixedWhy(h);
   if (!offered(r)) return `Its design doesn’t offer Heading ${n} here. Edit the component everywhere to allow it.`;
   return r.sharedLevel
-    ? `One setting chooses the level of several headings here, so changing it to Heading ${n} in the Inspector changes them together.`
+    ? `Choose Heading ${n} in the Inspector. ${changesWith(r.sharedWith)}`
     : `Change it to Heading ${n} in the Inspector.`;
+}
+
+/** What else changes with a level chosen once for several headings, named where it can be. */
+function changesWith(others: string[] = []): string {
+  const q = (words: string) => `“${words.length > 40 ? `${words.slice(0, 39).trimEnd()}…` : words}”`;
+  if (others.length === 0) return 'Headings that share its setting change with it.';
+  if (others.length === 1) return `${q(others[0])} changes with it.`;
+  if (others.length === 2) return `${q(others[0])} and ${q(others[1])} change with it.`;
+  return `${q(others[0])} and ${others.length - 1} other headings change with it.`;
 }
 
 /** Whether a flagged heading's level is changed in a field the Inspector can open with focus on it, so the row leads there. */
@@ -75,13 +87,13 @@ const editable = (state: ProjectState, r: OutlineRow) =>
   offered(r) &&
   !!levelField(state, r.heading);
 
-/** "A second Heading 1 and a skipped level": what the page's flagged headings are, in one phrase. */
+/** "A second Heading 1 and a heading that skips a level": the page's flagged headings, counted as headings. */
 function diagnosis(rows: OutlineRow[]): string {
   const titles = rows.filter((r) => r.extraTitle).length;
   const skips = rows.filter((r) => r.skip && !r.extraTitle).length;
   const parts = [
     titles ? (titles === 1 ? 'a second Heading 1' : `${titles} more Heading 1s`) : '',
-    skips ? (skips === 1 ? 'a skipped level' : `${skips} skipped levels`) : ''
+    skips ? (skips === 1 ? 'a heading that skips a level' : `${skips} headings that skip levels`) : ''
   ].filter(Boolean);
   const text = parts.join(' and ');
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -182,7 +194,11 @@ export function OutlinePanel({
     const key = row.key;
     void applyOps(ops, `Make “${headingWords(h)}” Heading ${level}`, undefined, revision).then((done) => {
       if (!done || !stillShown()) return;
-      requestAnimationFrame(() => document.querySelector<HTMLElement>(rowSelector(key))?.focus());
+      // Put back by the app, not moved there by the person: the row's tooltip stays shut.
+      requestAnimationFrame(() => {
+        const el = document.querySelector<HTMLElement>(rowSelector(key));
+        if (el) quietFocus(el);
+      });
     });
   };
 
@@ -247,23 +263,28 @@ export function OutlinePanel({
     select(next);
     const row = document.querySelector<HTMLElement>(rowSelector(next.key));
     row?.focus();
-    // The whole heading, with its next step below it, comes into view.
-    row?.closest('.outline-item')?.scrollIntoView({ block: 'nearest' });
+    // The whole heading, with its next step below it, comes into view once that step is shown.
+    requestAnimationFrame(() => row?.closest('.outline-item')?.scrollIntoView({ block: 'nearest' }));
   };
   const onListBlur = (e: React.FocusEvent<HTMLOListElement>) => {
     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(null);
   };
 
-  // A subheading in text is styled by its level, so the promise is made only where no flagged heading is one.
+  // A subheading in text is styled by its level: the promise names it as the exception only where one is flagged, and
+  // makes it the whole promise only where every flagged heading is one.
+  // The missing title's change is one more the promise covers, never in text.
+  const richFlags = flaggedRows.filter((r) => r.heading.rich).length;
   const promise = held
     ? ''
-    : flaggedRows.some((r) => r.heading.rich)
-      ? 'A subheading in text takes the look of its new level.'
-      : 'Changing a level never changes how a heading looks.';
+    : richFlags === 0
+      ? 'Changing a level never changes how a heading looks.'
+      : richFlags === flagged + (review.missingTitle ? 1 : 0)
+        ? 'A subheading in text takes the look of its new level.'
+        : 'Changing a level never changes how a heading looks, except a subheading in text.';
   const goTo =
     flagged > 0 ? (
       <button className="btn btn-sm outline-summary-action" onClick={goToFirst}>
-        {flagged === 1 ? 'Go to it' : 'Go to the first one'}
+        {flagged === 1 ? 'Go to warning' : 'Go to first warning'}
       </button>
     ) : null;
   const summary = review.missingTitle ? (
@@ -302,7 +323,7 @@ export function OutlinePanel({
     <div className="scope-note info" role="note">
       <Info aria-hidden="true" />
       <span className="grow">
-        This page has no headings of its own yet. Its title should be its one Heading 1.
+        <strong>No headings of its own yet.</strong> This page’s title should be its one Heading 1.
         {!held && (
           <button className="btn btn-sm outline-summary-action" onClick={openInsertSearch}>
             <Plus aria-hidden="true" /> Add sections
@@ -313,7 +334,12 @@ export function OutlinePanel({
   ) : review.titles.length || review.titled ? (
     <div className="scope-note info outline-ok" role="note">
       <CircleCheck aria-hidden="true" />
-      <span className="grow">One main heading, no skipped levels.</span>
+      {/* Custom code's headings are not read here: the verdict covers only those listed, and says so where it is read. */}
+      <span className="grow">
+        {outline.uninspected
+          ? 'One main heading, no skipped levels among those listed. Custom code isn’t read here: check it in Preview.'
+          : 'One main heading, no skipped levels.'}
+      </span>
     </div>
   ) : null;
 
@@ -326,6 +352,8 @@ export function OutlinePanel({
       className="panel-body outline-view"
       {...(id ? { role: 'tabpanel', 'aria-labelledby': `${id}-tab` } : { role: 'region', 'aria-label': `Headings on ${subject}` })}
       tabIndex={-1}
+      // Scrolled: the Layers | Headings band above draws its bottom edge, as it does over the Layers tree.
+      onScroll={(e) => e.currentTarget.toggleAttribute('data-scrolled', e.currentTarget.scrollTop > 0)}
     >
       {/* A fix that settles the last flag changes the summary while focus stays on the row: it is announced. */}
       {/* Said by its own status, outside the summary's live region, so it is heard once. */}
@@ -372,7 +400,6 @@ export function OutlinePanel({
                   ? 'Page content'
                   : null;
             const words = headingWords(h);
-            const why = fixedWhy(h);
             // A held project says why once, above the list, rather than offering edits on every row.
             const hint = held ? null : flagHint(r, !!review.titled);
             const shellName = h.owner.kind === 'shell' ? WHERE[h.owner.id] : null;
@@ -380,8 +407,15 @@ export function OutlinePanel({
             const tab = r.key === stop ? 0 : -1;
             const isCurrent = r === current;
             const hintId = hint ? `${uid}-hint-${i}` : undefined;
+            // A subheading in text is styled by its level: its fix says so beside it, before it is pressed.
+            const lookId = r.fix && h.rich ? `${uid}-look-${i}` : undefined;
             // The fix is a stop only while focus is on its heading, so Shift+Tab into the list reaches the heading first.
             const fixTab = focused === r.key ? 0 : -1;
+            const inspect = !held && editable(state, r);
+            // What to do where no one-click fix exists is read on the heading chosen (selected, or focus on it), so a
+            // resting outline stays a list of headings; the row is always described by it.
+            const open = isCurrent || focused === r.key;
+            const showNext = !held && (!!r.fix || inspect || (!!hint && open));
             return (
               <li
                 key={r.key}
@@ -396,7 +430,8 @@ export function OutlinePanel({
                   </span>
                 )}
                 <div className="outline-item">
-                  <Tooltip side="right" label={words} state={why && !held ? why : undefined} clipped>
+                  {/* The full words, which a long heading's row clamps, in its tooltip. */}
+                  <Tooltip side="right" label={words} clipped>
                     <button
                       className={`outline-row${flag ? ' warn' : ''}`}
                       data-heading={r.key}
@@ -406,7 +441,6 @@ export function OutlinePanel({
                       aria-current={isCurrent ? 'true' : undefined}
                       aria-label={`Heading ${h.level}, ${words}${flag ? `. ${flag}` : mainNote ? `. ${mainNote}` : ''}${h.repeated && !r.extraTitle ? '. Shown more than once' : ''}${shellName ? `. ${shellName}` : ''}`}
                       aria-describedby={hintId}
-                      // The full words, which a long heading's row clamps, in its tooltip; why its level is set elsewhere only where it can be changed.
                       onFocus={() => setFocused(r.key)}
                       onClick={() => select(r)}
                     >
@@ -415,50 +449,62 @@ export function OutlinePanel({
                       </span>
                       <span className="outline-text">
                         <span className={`outline-words${h.text ? '' : ' empty'}`}>{words}</span>
+                        {/* What the heading is flagged for, or the page's title among several: a quiet line under its words. */}
                         {(flag || mainNote) && (
-                          <span className={`badge${flag ? ' amber' : ''}`} aria-hidden="true">
+                          <span className={`outline-state${flag ? ' warn' : ''}`} aria-hidden="true">
                             {flag && <TriangleAlert />}
-                            {flag ?? mainNote}
+                            {unbroken(flag ?? mainNote ?? '')}
                           </span>
                         )}
                       </span>
                     </button>
                   </Tooltip>
                   {!held && (r.fix || hint) && (
-                    <div className="outline-next">
-                      {hint && (
-                        <span className="outline-hint" id={hintId}>
-                          {hint}
-                        </span>
-                      )}
+                    <div className="outline-next" hidden={!showNext}>
                       {r.fix && (
                         <Tooltip
                           side="right"
                           state={
                             h.rich
-                              ? 'Changes the subheading in its text, which takes that level’s look'
+                              ? 'Changes the subheading in its text, which takes that level’s look.'
                               : 'Changes the heading’s level in the page outline. It looks the same.'
                           }
+                          silent={!!lookId}
                         >
                           <button
                             className="btn btn-sm"
                             tabIndex={fixTab}
                             aria-label={`Make Heading ${r.fix}: ${words}`}
+                            aria-describedby={lookId}
                             onClick={() => setLevel(r, r.fix!)}
                           >
                             Make Heading {r.fix}
                           </button>
                         </Tooltip>
                       )}
-                      {editable(state, r) && (
-                        <button
-                          className="btn btn-sm"
-                          tabIndex={fixTab}
-                          aria-label={`Open its level in the Inspector: ${words}`}
-                          onClick={() => editLevel(r)}
-                        >
-                          Open in Inspector
-                        </button>
+                      {lookId && (
+                        <span className="outline-hint" id={lookId}>
+                          This changes how it looks.
+                        </span>
+                      )}
+                      {inspect && (
+                        // What to choose there is read under the chosen heading, and on this button from rest.
+                        <Tooltip side="right" state={hint ?? undefined} silent={open || !hint}>
+                          <button
+                            className="btn btn-sm"
+                            tabIndex={fixTab}
+                            aria-label={`Open in Inspector: ${words}`}
+                            aria-describedby={hint ? hintId : undefined}
+                            onClick={() => editLevel(r)}
+                          >
+                            Open in Inspector
+                          </button>
+                        </Tooltip>
+                      )}
+                      {hint && (
+                        <span className="outline-hint" id={hintId} hidden={!open}>
+                          {unbroken(hint)}
+                        </span>
                       )}
                     </div>
                   )}

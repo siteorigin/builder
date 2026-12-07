@@ -1476,6 +1476,44 @@ describe('page outline rows and fixes', () => {
     expect(rows.find((x) => x.heading.text === 'Own')!.heading.textSource).toBeUndefined();
   });
 
+  it('opens the level a project design’s headings share in the Inspector, on its placement', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    const def = projectDef(
+      s,
+      'p_pair',
+      {
+        level: P.choice('Level', 'h4', [
+          ['h2', 'H2'],
+          ['h3', 'H3'],
+          ['h4', 'H4']
+        ])
+      },
+      [
+        { id: 'root', kind: 'element', tag: 'div', children: ['a', 'b'] },
+        { id: 'a', kind: 'text', tag: { $prop: 'level' }, text: 'First of two' },
+        { id: 'b', kind: 'text', tag: { $prop: 'level' }, text: 'Second of two' }
+      ]
+    );
+    const inst = makeInstance(def, {});
+    withHeadings(s, home, [
+      { id: 'n_title', tag: 'h1', text: 'Title' },
+      { id: 'n_section', tag: 'h2', text: 'Section' }
+    ]);
+    s.pages[home].nodes[inst.id] = inst;
+    s.pages[home].rootIds.push(inst.id);
+    const row = pageOutline(s, home).rows.find((r) => r.heading.text === 'First of two')!;
+    // One setting chooses both levels, so no one-click fix: the row leads to that setting instead.
+    expect(row).toMatchObject({ sharedLevel: true, sharedWith: ['Second of two'], skip: { suggest: 3 } });
+    expect(row.fix).toBeUndefined();
+    expect(levelField(s, row.heading)).toEqual({
+      owner: { kind: 'page', id: home },
+      nodeId: inst.id,
+      prop: 'level',
+      label: 'Heading level'
+    });
+  });
+
   it('says to add a Heading 2 where text would have to become one', () => {
     const s = fresh();
     const about = pageAt(s, '/about/');

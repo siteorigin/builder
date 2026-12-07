@@ -50,7 +50,7 @@ async function setTheme(theme) {
  * at the moment of capture. Without `prepare` the pointer is parked on the canvas and focus is dropped, so the panel
  * shows at rest.
  */
-async function shot(state, check, { themes = BOTH, prepare, canvas = 220 } = {}) {
+async function shot(state, check, { themes = BOTH, prepare, canvas = 220, full = false } = {}) {
   for (const theme of themes) {
     await setTheme(theme);
     if (prepare) await prepare();
@@ -70,7 +70,7 @@ async function shot(state, check, { themes = BOTH, prepare, canvas = 220 } = {})
     const b = await win.locator('.side-panel').boundingBox();
     if (!b) throw new Error(`state "${state}": the sidebar is not on screen`);
     const path = join(OUT, `${state}--${theme}.png`);
-    await win.screenshot({ path, clip: { x: 0, y: 0, width: Math.ceil(b.x + b.width + canvas), height: H } });
+    await win.screenshot(full ? { path } : { path, clip: { x: 0, y: 0, width: Math.ceil(b.x + b.width + canvas), height: H } });
     written.push(path);
     console.log('wrote', path);
   }
@@ -199,6 +199,27 @@ await shot('outline-clean', '.outline-view .outline-row');
     if (level !== 2)
       await apply([{ type: 'node.setContent', owner: gOwner, nodeId, field: 'tag', value: `h${level}` }], `Make it Heading ${level}`);
   }
+  // A design of the project's own whose one Heading level setting chooses two headings, placed at Heading 6 after a
+  // Heading 4: no one-step fix (it would change both), so the row says what to change instead.
+  const levels = [1, 2, 3, 4, 5, 6].map((n) => ({ value: `h${n}`, label: `Heading ${n}` }));
+  await apply(
+    [
+      {
+        type: 'component.upsert',
+        newDefinitionId: 'proj.fitting-notes-a1b2c',
+        name: 'Fitting notes',
+        category: 'content',
+        properties: { headingLevel: { type: 'enum', label: 'Heading level', default: 'h6', options: levels } },
+        nodes: [
+          { id: 'root', kind: 'element', tag: 'section', children: ['tiles', 'heating'] },
+          { id: 'tiles', kind: 'text', tag: { $prop: 'headingLevel' }, text: 'Tile adhesive and grout colours' },
+          { id: 'heating', kind: 'text', tag: { $prop: 'headingLevel' }, text: 'Underfloor heating' }
+        ]
+      }
+    ],
+    'Add a design whose headings share one level'
+  );
+  await apply([{ type: 'node.insert', owner: gOwner, definitionId: 'proj.fitting-notes-a1b2c', index: headings.length }], 'Place it');
 }
 await pause(800);
 
@@ -254,6 +275,32 @@ await showOutline('Renovation guide');
 await shot('outline-deep', '.outline-row[data-level="6"]');
 await resizeSidebar(-60);
 await shot('outline-deep-narrow', '.outline-row[data-level="6"]', { themes: LIGHT });
+// The deepest flagged headings at the minimum, scrolled into view: a one-step fix, and a Heading 6 whose level is
+// shared with another heading, so its row says what to change instead.
+await shot('outline-deep-narrow-fixes', '.outline-row.warn[data-level="6"]', {
+  prepare: async () => {
+    await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    // The same place in every theme: the list's end in view.
+    await win.locator('.outline-view').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await win.mouse.move(W - 200, 450);
+  }
+});
+// The shared-level Heading 6 chosen: what to do shows under it, beside the way to its setting.
+const sharedFlag = '.outline-row.warn[data-level="6"]';
+await win.locator(sharedFlag).click();
+await pause(500);
+await shot('outline-deep-narrow-chosen', `.outline-item:has(${sharedFlag}[aria-current="true"]) .outline-hint`, {
+  themes: LIGHT,
+  prepare: async () => {
+    await win.locator(sharedFlag).scrollIntoViewIfNeeded();
+    await win.mouse.move(W - 200, 450);
+  }
+});
+// Its Open in Inspector: the placement selected and the Inspector open with focus on its Heading level field.
+await win.locator('.outline-item:has(.outline-row.warn[data-level="6"]) .outline-next [aria-label^="Open in Inspector"]').click();
+await pause(900);
+await shot('outline-open-inspector', '[data-field="headingLevel"]:focus-within', { themes: LIGHT, full: true, prepare: async () => {} });
+await win.locator('.outline-view').evaluate((el) => el.scrollTo(0, 0));
 await resizeSidebar(60);
 
 // ---- Read-only: another copy of the app holds the project ----
