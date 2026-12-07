@@ -436,10 +436,12 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     it('offers a member’s picture on their portrait, and their row in the list', async () => {
       const person = team.people[1];
       await show(team.part('portrait', person.id), team.state, 'part-content');
-      expect(await title('part-content')).toBe('Content');
+      // Said to be this one member's, as a managed part's item fields are.
+      expect(await title('part-content')).toBe('ContentThis person only');
       expect(await fields()).toEqual(['portrait']);
       const content = page.locator('[data-section="part-content"]');
-      expect(await content.getByRole('button', { name: 'Change…', exact: true }).count()).toBe(1);
+      // The picker for the member's own picture: the sample people have none yet.
+      expect(await content.getByRole('button', { name: /^(Change…|Choose image…)$/ }).count()).toBe(1);
       expect(await content.getByRole('button', { name: 'Show in people list' }).count()).toBe(1);
       // Above the portrait's crop, in Style.
       const order = await sections();
@@ -450,7 +452,7 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
       const person = team.people[0];
       await show(team.part('card', person.id), team.state, 'part-content');
       expect(await fields()).toEqual(['portrait', 'name', 'role', 'bio', 'link']);
-      const name = page.locator('[data-section="part-content"] [data-field="name"] input');
+      const name = page.locator('[data-section="part-content"] [data-field="name"] :is(input, textarea)');
       expect(await name.inputValue()).toBe(person.name);
       await name.fill('Ada Lovelace');
       await name.blur();
