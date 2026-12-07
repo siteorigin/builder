@@ -1,12 +1,12 @@
 import './EntryList.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { AlertTriangle, ChevronRight, FileText, Newspaper, Plug, Plus, RefreshCw, Search, Settings2, X } from 'lucide-react';
+import { AlertTriangle, ChevronRight, FileDown, FileText, Newspaper, Plug, Plus, RefreshCw, Search, Settings2, X } from 'lucide-react';
 import type { Collection } from '@shared/types';
 import { getState, setState, useStore } from '../store';
 import { shellRole } from '../lib/remote-session';
 import { isCalendarDate } from '@shared/dates';
 import { SOURCE_SYNC_FAILURES, sourceOfCollection, sourceSyncFailureCode } from '@shared/sources';
-import { Segmented, Spinner, rovingKeys } from '../components/ui';
+import { Segmented, Spinner, dialogOpener, rovingKeys, useDialogOpen } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { Marked, found, fold, shortDate } from '../components/ListText';
 import { Picture } from '../components/AssetPicture';
@@ -22,11 +22,14 @@ import {
   entryListCountLine,
   entryListNoMatch,
   entryListView,
-  firstEntryLabel
+  firstEntryLabel,
+  importHint,
+  offersEmptyImport
 } from '../lib/entry-list';
 import { syncSourceNow } from '../lib/source-sync';
 import { cancelNewEntry, dropEmptyNewEntry, newEntryOf, newEntryShownAt, openSaved, startNewEntry, takesNewEntry } from '../lib/new-entry';
 import { openInContent } from '../lib/actions';
+import { openImport } from './ImportDialog';
 import { entryPicture } from './PostsPanel';
 import { NewEntryForm } from './NewEntryForm';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
@@ -107,6 +110,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const draft = useStore((s) => (newEntryShownAt(s) === 'list' ? newEntryOf(s) : null));
   /** The form shown here is this collection's own: its New opens and closes it. */
   const adding = draft?.collectionId === collection.settings.id;
+  /** The sidebar's form, on screen, stands in its empty state's place, Import… with it: this one's goes too. */
+  const sidebarAdding = useStore((s) => s.leftTab === 'posts' && newEntryShownAt(s) === 'sidebar');
   // A main list on screen: a new entry begun in one shows its form here while it is, else the sidebar's does. Left with
   // nothing typed in it, the form goes with this list (another collection's list starts without it).
   useLayoutEffect(() => {
@@ -186,6 +191,19 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
       (scrollRef.current?.querySelector<HTMLInputElement>('.entry-list-add .input') ?? findInput.current)?.focus();
     hadNone.current = none;
   }, [collection]);
+  // Import begun here: its button may be gone by the time its dialogs close (entries came in, or none can now), and
+  // focus with it. After their own return of focus, it goes on to the find, or the empty state's first action.
+  const dialogOpen = useDialogOpen();
+  const importedFrom = useRef(false);
+  useEffect(() => {
+    if (dialogOpen || !importedFrom.current) return;
+    const raf = requestAnimationFrame(() => {
+      importedFrom.current = false;
+      if (document.activeElement && document.activeElement !== document.body) return;
+      (findInput.current ?? emptyFocus())?.focus();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [dialogOpen]);
   // Back from an entry: its row in view and, where focus fell with the way back (the breadcrumb goes as the list
   // comes), on it, so the keyboard carries on from there. Focus put by a click shows no ring; the find stands in for a
   // row the find or filter no longer shows.
@@ -323,6 +341,11 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   );
   // Collection settings are the host's: a guest who can add entries is not sent there.
   const needsFields = role === null && emptyNeedsFields(collection, canAdd, fromSource);
+  // Import (#3695) into this collection, as the sidebar's empty state offers it: reviewed in its dialog.
+  const startImport = async () => {
+    const opener = dialogOpener();
+    if (opening && (await openSaved()) && openImport({ collectionId: id }, opening, opener)) importedFrom.current = true;
+  };
   const sourceName = source?.name;
   // A failure is old news while a sync is trying again.
   const shownFailure = syncingHere ? undefined : failure;
@@ -423,6 +446,20 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
               >
                 <Settings2 aria-hidden="true" /> Add fields
               </button>
+            )}
+            {!sidebarAdding && offersEmptyImport(state, collection, { guest: role !== null, readOnlyProject }) && (
+              <Tooltip state={importHint(collection)}>
+                <button
+                  type="button"
+                  className="btn"
+                  data-testid="entry-list-import"
+                  aria-haspopup="dialog"
+                  aria-label={`Import into ${collection.settings.name}…`}
+                  onClick={() => void startImport()}
+                >
+                  <FileDown aria-hidden="true" /> Import…
+                </button>
+              </Tooltip>
             )}
             {syncButton(true)}
           </div>

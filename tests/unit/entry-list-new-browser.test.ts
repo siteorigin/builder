@@ -28,11 +28,15 @@ const ENTRY = [
   `import { PostsPanel } from ${src('renderer/src/panels/PostsPanel')};`,
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
+  `import { Modal } from ${src('renderer/src/components/ui')};`,
+  `import { remoteOpening } from ${src('shared/remote-snapshot')};`,
   `import { applyOperations } from ${src('pipeline/apply')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
   'registerPacks(window.__packs);',
+  // The editor's Import dialog, stood in for by a dialog of the same kind: what it reads is not this test's.
+  'function Import() { const m = useStore((s) => s.modal); return m?.kind === "import" ? h(Modal, { title: "Import", opener: m.opener, onClose: () => useStore.setState({ modal: null }) }, h("button", null, "Choose a file…")) : null; }',
   'function Editor() {',
-  '  return h("div", { style: { display: "flex" } }, h("div", { id: "panel", style: { width: "280px" } }, h(PostsPanel)), h("div", { id: "writer", style: { flex: 1 } }, h(PostWriter, { hidden: false })));',
+  '  return h("div", { style: { display: "flex" } }, h("div", { id: "panel", style: { width: "280px" } }, h(PostsPanel)), h("div", { id: "writer", style: { flex: 1 } }, h(PostWriter, { hidden: false })), h(Import));',
   '}',
   'window.mount = (state, collection, readOnly) => {',
   '  flushSync(() => useStore.setState({',
@@ -65,9 +69,13 @@ const ENTRY = [
   '  focused: () => { const a = document.activeElement; if (!a || a === document.body) return "body"; const where = a.closest("#panel") ? "sidebar" : a.closest("#writer") ? "main" : "elsewhere"; return `${where}: ${a.getAttribute("aria-label") ?? a.textContent?.trim() ?? a.className}`; },',
   '  waiting: () => typeof window.release === "function",',
   '  set: (patch) => flushSync(() => useStore.setState(patch)),',
+  // The same project as a live session's collaborator sees it.
+  "  guest: () => flushSync(() => useStore.setState({ remote: { phase: 'admitted', joinId: 'j', role: 'collaborator', projectName: 'Studio', participants: [] }, snapshot: { ...useStore.getState().snapshot, workspaceKey: remoteOpening('j') } })),",
+  '  modal: () => { const m = useStore.getState().modal; return m ? { kind: m.kind, target: m.target } : null; },',
   // The project as another window or a source changes it: open read-only (or open again), or the blog synced from a source.
   '  readOnly: (r) => flushSync(() => useStore.setState({ snapshot: { ...useStore.getState().snapshot, readOnly: r } })),',
   '  syncPosts: () => { const s = useStore.getState().snapshot; const state = structuredClone(s.state); state.collections.posts.settings.sourceId = "src_feed"; flushSync(() => useStore.setState({ snapshot: { ...s, state, revision: s.revision + 1 } })); },',
+  '  add: (c) => { const s = useStore.getState().snapshot; const state = applyOperations(s.state, [{ type: "entry.create", collectionId: c, entryId: "en_came01", title: "Came in" }]).state; flushSync(() => useStore.setState({ snapshot: { ...s, state, revision: s.revision + 1 } })); },',
   '  release: () => window.release()',
   '};'
 ].join('\n');
@@ -396,5 +404,114 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
         .getByRole('button', { name: /Groupings|Categories/ })
         .count()
     ).toBe(0);
+  });
+
+  // #4205: the main list's empty state offers Import… wherever the sidebar's does, and nowhere else.
+  const imports = () => Promise.all([sidebar(), main()].map((side) => side.getByRole('button', { name: /^Import into .+…$/ }).count()));
+
+  it('offers Import into an empty collection from the main list, opening Import for that collection', async () => {
+    const empty = run(start, {
+      type: 'collection.create',
+      collectionId: 'notices',
+      name: 'Notices',
+      kind: 'editorial',
+      route: '/notices/'
+    });
+    for (const [collection, name] of [
+      ['notices', 'Notices'],
+      ['events', 'Events']
+    ]) {
+      await mount(collection, null, empty);
+      expect(await imports()).toEqual([1, 1]);
+      await main()
+        .getByRole('button', { name: `Import into ${name}…`, exact: true })
+        .click();
+      await expect.poll(() => so('modal')).toEqual({ kind: 'import', target: { collectionId: collection } });
+      await so('set', { modal: null });
+    }
+    // As the sidebar's: kept while the form is the main list's, gone while the sidebar's form is in its empty state's place.
+    await main().getByRole('button', { name: 'Add the first event', exact: true }).click();
+    await expect.poll(focused).toBe('main: New event title');
+    expect(await imports()).toEqual([1, 1]);
+    await sidebar().getByRole('button', { name: 'Add the first event', exact: true }).click();
+    await expect.poll(focused).toBe('sidebar: New event title');
+    expect(await imports()).toEqual([0, 0]);
+    // With the sidebar hidden, its form takes nothing's place: the main list, all there is, still offers it.
+    await so('set', { leftTab: null });
+    expect(await main().getByTestId('entry-list-import').count()).toBe(1);
+    await so('set', { leftTab: 'posts' });
+    await page.keyboard.press('Escape');
+    await sidebar().getByRole('button', { name: 'Add the first event', exact: true }).focus();
+    await page.keyboard.press('Escape');
+    await sidebar().getByTestId('posts-import-empty').waitFor();
+    expect(await imports()).toEqual([1, 1]);
+  });
+
+  it('gives focus back to Import when its dialog is closed, and on to the find once entries have come in', async () => {
+    await mount('events');
+    const button = main().getByTestId('entry-list-import');
+    await button.click();
+    await page.getByRole('dialog', { name: 'Import' }).waitFor();
+    await page.keyboard.press('Escape');
+    await expect.poll(focused).toBe('main: Import into Events…');
+    await button.click();
+    await page.getByRole('dialog', { name: 'Import' }).waitFor();
+    await so('add', 'events');
+    await page.keyboard.press('Escape');
+    await expect.poll(focused).toBe('main: Find events by title, address or fields');
+  });
+
+  it('keeps focus in the main list when Import goes while its dialog is open', async () => {
+    await mount('events');
+    await main().getByTestId('entry-list-import').click();
+    await page.getByRole('dialog', { name: 'Import' }).waitFor();
+    // Open read-only in this window meanwhile: no Import, nor New, so the heading is what is left.
+    await so('readOnly', { reason: 'locked' });
+    await page.keyboard.press('Escape');
+    await expect.poll(focused).toBe('main: Events');
+  });
+
+  it('offers no Import where the collection takes nothing, or a source it has lost locked it', async () => {
+    // Articles with no pages of their own take no posts.
+    const unpaged = run(start, {
+      type: 'collection.create',
+      collectionId: 'notices',
+      name: 'Notices',
+      kind: 'editorial',
+      pages: { detail: false, archive: false },
+      route: '/notices/'
+    });
+    await mount('notices', null, unpaged);
+    expect(await imports()).toEqual([0, 0]);
+    // Posts would still take an export's pages, but its entries are a source's, though the source is gone.
+    const orphaned = run(createStarterState('business', 'Riverside Studio', false), { type: 'collection.create', collectionId: 'posts' });
+    await mount('posts', null, orphaned);
+    expect(await imports()).toEqual([1, 1]);
+    orphaned.collections.posts.settings.sourceId = 'src_gone';
+    await mount('posts', null, orphaned);
+    expect(await imports()).toEqual([0, 0]);
+  });
+
+  it('offers no Import in either empty state where nothing can come in here', async () => {
+    // Open read-only in this window.
+    await mount('events', { reason: 'locked' });
+    expect(await imports()).toEqual([0, 0]);
+    // A guest, in the same project.
+    await mount('events');
+    expect(await imports()).toEqual([1, 1]);
+    await so('guest');
+    await expect.poll(imports).toEqual([0, 0]);
+    await page.goto(`${SITE}/`);
+    // Filled by a source, before its first sync and after.
+    const connected = structuredClone(start);
+    connected.sources = {
+      ...connected.sources,
+      src_feed: { id: 'src_feed', name: 'Feed', adapter: 'rest', collectionId: 'events' } as never
+    };
+    await mount('events', null, connected);
+    expect(await imports()).toEqual([0, 0]);
+    connected.collections.events.settings.sourceId = 'src_feed';
+    await mount('events', null, connected);
+    expect(await imports()).toEqual([0, 0]);
   });
 });
