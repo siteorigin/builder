@@ -26,6 +26,7 @@ import {
   type MailboxOperation
 } from '../../src/shared/editorial/mailbox';
 import type { SubmissionEnvelope } from '../../src/shared/editorial/wire';
+import { issueBrief, type Brief } from '../../src/shared/editorial/briefs';
 import { documentPageBrief, makeWorld, type World } from './editorial-fixtures';
 import { decisionAbout, frames64, newLink } from './mailbox-fixtures';
 import { randomAddress, startRelay, type Relay } from './relay-harness';
@@ -113,6 +114,42 @@ async function tab(context?: BrowserContext): Promise<{ page: Page; context: Bro
 }
 
 const badge = (page: Page, label: string) => page.locator(`.badge[data-status="${label}"]`).first().waitFor({ timeout: 20_000 });
+
+/** The owner's Builder collects the latest submission and opens it, as the writer's device signed it. */
+async function collectLatest(owner: Owner, world: World) {
+  const listed = await owner.as('inbox/list', { after: 0 });
+  const receipt = listed.body.items.at(-1);
+  const message = (await owner.as('inbox/fetch', { seq: receipt.seq })).body;
+  const writer = await verifyGrantDevice(world.owner.signing.publicKey, world.mailboxId, message.signer.registration, message.signer.claim);
+  const envelope = message.envelope as SubmissionEnvelope;
+  const frames = [];
+  for (const attachment of envelope.attachments) {
+    const chunks = [];
+    for (let index = 0; index < attachment.totalChunks; index++) {
+      const read = await owner.as('inbox/chunk', { seq: receipt.seq, attachmentId: attachment.attachmentId, index });
+      chunks.push(fromBase64Url(read.body.frame)!);
+    }
+    frames.push(chunks);
+  }
+  const opened = await openSubmission(
+    { envelope, body: message.body.map((f: string) => fromBase64Url(f)!), attachments: frames },
+    {
+      mailboxId: world.mailboxId,
+      grant: world.writer.scope,
+      deviceKey: writer!.deviceKey,
+      ownerKeyId: (world.owner.reader.recipient as { keyId: string }).keyId,
+      brief: world.brief
+    },
+    world.owner.reader
+  );
+  if (!opened.ok) throw new Error(opened.problem);
+  return { envelope, body: opened.value.body as any, attachments: opened.value.attachments };
+}
+
+/** How many submissions the owner's mailbox holds. */
+const inboxSize = async (owner: Owner) => (await owner.as('inbox/list', { after: 0 })).body.items.length;
+
+const saved = (page: Page) => page.locator('.save-state[data-state="saved"]', { hasText: 'Saved in this browser' }).waitFor();
 
 describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, () => {
   it('claims a link, keeps the draft in the browser, sends it sealed with a photo, and follows it to the owner’s decision', async () => {
@@ -240,7 +277,7 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
     }
   });
 
-  it('refuses a link already claimed elsewhere, an incomplete link, and says a page assignment needs another version', async () => {
+  it('refuses a link already claimed elsewhere and an incomplete link, and opens a page’s assignment in the page writer', async () => {
     const world = await makeWorld({ now: Date.now(), certified: true });
     const owner = new Owner(world);
     await owner.create();
@@ -257,11 +294,12 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       await second.page.getByRole('heading', { name: 'This link is incomplete' }).waitFor();
       expect(second.page.url()).toBe(`${origin}/m/${world.mailboxId}`);
 
+      // A page's assignment opens in the page writer.
       const pageWorld = await makeWorld({ now: Date.now(), certified: true, brief: await documentPageBrief() });
       const pageOwner = new Owner(pageWorld);
       await pageOwner.create();
       await second.page.goto(await pageOwner.link());
-      await second.page.getByText('which this version of the writer cannot make yet').waitFor();
+      await second.page.locator('.page-address', { hasText: '/privacy-policy' }).waitFor();
       expect([...first.problems, ...second.problems]).toEqual([]);
     } finally {
       await first.context.close();
@@ -333,6 +371,295 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       expect([...a.problems, ...b.problems]).toEqual([]);
     } finally {
       await a.context.close();
+    }
+  });
+  it('drafts a new prose page offline, refuses an address the site cannot take, and sends it sealed against its brief', async () => {
+    const brief = await issueBrief({
+      v: 1,
+      assignmentId: newId(),
+      target: 'document-page',
+      title: 'Write our privacy policy',
+      instructions: 'Plain English.',
+      mode: 'create',
+      pageId: null,
+      snapshot: {
+        title: '',
+        routeHint: '/',
+        seo: { title: '', description: '' },
+        regions: [{ regionId: 'body', label: 'Policy text', blocks: [] }]
+      }
+    });
+    const world = await makeWorld({ now: Date.now(), certified: true, brief });
+    const owner = new Owner(world);
+    await owner.create();
+    const address = await owner.link();
+    const { page, context, problems } = await tab();
+    try {
+      await page.goto(address);
+      await page.getByLabel('Page title').waitFor();
+      expect(await page.locator('.brief-title').textContent()).toBe('Write our privacy policy');
+      // Only what a page's text takes: no photos, tables, dividers or code.
+      for (const tool of ['Place a photo', 'Insert a table', 'Insert a divider', 'Code (Ctrl+E)'])
+        expect(await page.getByRole('button', { name: tool }).count()).toBe(0);
+
+      // Written with no connection: the draft is the browser's.
+      await context.setOffline(true);
+      await page.getByLabel('Page title').fill('Privacy');
+      await page.getByLabel('Suggested address').fill('/a/b/c/d/e');
+      await page.locator('.rt-body .rt-text').first().click();
+      await page.keyboard.type('Who we are');
+      await page.getByLabel('Block style').selectOption('h2');
+      await page.keyboard.press('End');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('We keep little.');
+      await page.locator('summary', { hasText: 'Search engines' }).click();
+      await page.getByLabel('Search description', { exact: true }).fill('What we keep and why.');
+      await saved(page);
+      await context.setOffline(false);
+      await page.reload();
+      await page.getByLabel('Page title').waitFor();
+      expect(await page.getByLabel('Page title').inputValue()).toBe('Privacy');
+      expect(await page.getByLabel('Suggested address').inputValue()).toBe('/a/b/c/d/e/');
+      expect(await page.locator('.rt-h2 .rt-text').textContent()).toBe('Who we are');
+
+      // An address five levels deep is not one the site can take: nothing is sent.
+      await page.getByRole('button', { name: 'Send to the site owner' }).click();
+      await page.locator('.field.invalid', { hasText: 'four levels deep' }).waitFor();
+      expect(await inboxSize(owner)).toBe(0);
+
+      await page.getByLabel('Suggested address').fill('Privacy Policy');
+      await page.getByRole('button', { name: 'Send to the site owner' }).click();
+      await badge(page, 'Queued for owner');
+      expect(await page.locator('.history-title').first().textContent()).toBe('Privacy');
+
+      const { body } = await collectLatest(owner, world);
+      expect(body).toMatchObject({ target: 'document-page', assignmentId: brief.assignmentId, baseDigest: brief.baseDigest });
+      expect(body.draft).toEqual({
+        title: 'Privacy',
+        routeHint: '/privacy-policy/',
+        seo: { title: '', description: 'What we keep and why.' },
+        regions: [
+          {
+            regionId: 'body',
+            blocks: [
+              { type: 'h2', spans: [{ text: 'Who we are' }] },
+              { type: 'p', spans: [{ text: 'We keep little.' }] }
+            ]
+          }
+        ]
+      });
+      expect(problems).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('revises only the parts of an assigned prose page the writer changed, keeping the page’s address, and shows the feedback', async () => {
+    const brief = await issueBrief({
+      v: 1,
+      assignmentId: newId(),
+      target: 'document-page',
+      title: 'Update the privacy policy',
+      instructions: '',
+      mode: 'assigned',
+      pageId: 'pg_privacy',
+      snapshot: {
+        title: 'Privacy',
+        routeHint: '/privacy-policy',
+        seo: { title: '', description: '' },
+        regions: [
+          { regionId: 'intro', label: 'Introduction', blocks: [{ type: 'p', spans: [{ text: 'We keep little.' }] }] },
+          { regionId: 'body', label: 'Policy', blocks: [{ type: 'p', spans: [{ text: 'Ask us.' }] }] }
+        ]
+      }
+    });
+    const world = await makeWorld({ now: Date.now(), certified: true, brief });
+    const owner = new Owner(world);
+    await owner.create();
+    const { page, context, problems } = await tab();
+    try {
+      await page.goto(await owner.link());
+      await page.locator('.page-address', { hasText: '/privacy-policy' }).waitFor();
+      expect(await page.getByLabel('Suggested address').count()).toBe(0);
+      // A section heading is the page's own on a revision: named, never offered.
+      expect(await page.locator('.field[data-region="body"] option[value="h2"][hidden]').count()).toBe(1);
+
+      await page.locator('.field[data-region="body"] .rt-text').first().click();
+      await page.keyboard.press('End');
+      await page.keyboard.type(' Write any time.');
+      await saved(page);
+      await page.getByRole('button', { name: 'Send to the site owner' }).click();
+      await badge(page, 'Queued for owner');
+
+      const { body, envelope } = await collectLatest(owner, world);
+      expect(body.baseDigest).toBe(brief.baseDigest);
+      expect(body.draft).toEqual({
+        title: 'Privacy',
+        routeHint: '/privacy-policy',
+        seo: { title: '', description: '' },
+        regions: [{ regionId: 'body', blocks: [{ type: 'p', spans: [{ text: 'Ask us. Write any time.' }] }] }]
+      });
+
+      const decision = await decisionAbout(world, envelope, 'owner', Date.now());
+      expect((await owner.as('decisions', { envelope: decision.envelope, body: frames64(decision.body) })).status).toBe(201);
+      await page.reload();
+      await badge(page, 'Changes requested');
+      expect(await page.locator('.feedback').textContent()).toBe('Tighter, please.');
+      expect(problems).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('fills a page’s copy worksheet, refuses copy left empty, and sends only the changed fields by ID with a new photo', async () => {
+    const link = { type: 'url' as const, target: 'https://example.com/menu' };
+    const brief: Brief = await issueBrief({
+      v: 1,
+      assignmentId: newId(),
+      target: 'page-copy',
+      title: 'Home page copy',
+      instructions: 'Warmer, please.',
+      pageId: 'pg_home',
+      pageTitle: 'Home',
+      sections: [
+        {
+          sectionId: 'hero',
+          label: 'Hero',
+          fields: [
+            {
+              fieldId: 'heading',
+              kind: 'text',
+              label: 'Heading',
+              maxLength: 80,
+              value: 'Welcome',
+              locator: { at: 'prop', nodeId: 'n1', prop: 'heading' }
+            },
+            {
+              fieldId: 'intro',
+              kind: 'richtext',
+              label: 'Introduction',
+              value: [{ type: 'p', spans: [{ text: 'See the ' }, { text: 'menu', link }] }],
+              locator: { at: 'prop', nodeId: 'n1', prop: 'body' }
+            },
+            {
+              fieldId: 'photo',
+              kind: 'image',
+              label: 'Photo',
+              value: { source: { assetId: 'a1' }, alt: 'The dining room' },
+              locator: { at: 'prop', nodeId: 'n1', prop: 'image' }
+            },
+            {
+              fieldId: 'col-a',
+              kind: 'text',
+              label: 'Prices: column Dish',
+              maxLength: 80,
+              value: 'Dish',
+              locator: { at: 'table-column', nodeId: 't', prop: 'rows', columnId: 'a' }
+            },
+            {
+              fieldId: 'col-b',
+              kind: 'text',
+              label: 'Prices: column Price',
+              maxLength: 80,
+              value: 'Price',
+              locator: { at: 'table-column', nodeId: 't', prop: 'rows', columnId: 'b' }
+            },
+            {
+              fieldId: 'r1a',
+              kind: 'cell',
+              label: 'Prices: row 1, Dish',
+              value: [{ text: 'Soup ' }, { text: 'menu', link }],
+              locator: { at: 'table-cell', nodeId: 't', prop: 'rows', rowId: 'r1', columnId: 'a' }
+            },
+            {
+              fieldId: 'r1b',
+              kind: 'cell',
+              label: 'Prices: row 1, Price',
+              value: [{ text: '$4' }],
+              locator: { at: 'table-cell', nodeId: 't', prop: 'rows', rowId: 'r1', columnId: 'b' }
+            }
+          ]
+        },
+        {
+          sectionId: 'search',
+          label: 'Search results',
+          fields: [
+            {
+              fieldId: 'seo',
+              kind: 'text',
+              label: 'Search description',
+              maxLength: 320,
+              value: 'Our place',
+              locator: { at: 'page', field: 'description' }
+            }
+          ]
+        }
+      ]
+    });
+    const world = await makeWorld({ now: Date.now(), certified: true, brief });
+    const owner = new Owner(world);
+    await owner.create();
+    const { page, context, problems } = await tab();
+    try {
+      await page.goto(await owner.link());
+      await page.locator('.copy-grid').waitFor();
+      expect(await page.locator('.form-section[data-section] > .section-title').allTextContents()).toEqual(['Hero', 'Search results']);
+      // Rich text is reworded only: no link can be made or changed.
+      expect(await page.locator('.field[data-field="intro"]').getByRole('button', { name: 'Link (Ctrl+K)' }).count()).toBe(0);
+
+      // Copy on the page is reworded, never removed: nothing is sent while it is empty.
+      await page.getByLabel('Heading', { exact: true }).fill('');
+      await saved(page);
+      await page.getByRole('button', { name: 'Send to the site owner' }).click();
+      await page.locator('.field.invalid[data-field="heading"]', { hasText: 'not removed' }).waitFor();
+      expect(await inboxSize(owner)).toBe(0);
+
+      await page.getByLabel('Heading', { exact: true }).fill('Hello there');
+      await page.getByLabel('Prices: column Price', { exact: true }).fill('Cost');
+      await page.getByRole('textbox', { name: 'Prices: row 1, Dish' }).click();
+      await page.keyboard.press('Home');
+      await page.keyboard.type('Hot ');
+      await page.getByLabel('Search description', { exact: true }).fill('Our place, by the sea');
+      // The picture is replaced by a photo attached here, described.
+      await page.locator('input[type="file"][aria-label="Attach photos"]').setInputFiles(PHOTO);
+      await page.locator('.photo .photo-name', { hasText: 'dining.jpg' }).waitFor();
+      await page.locator('.field[data-field="photo"]').getByRole('button', { name: 'Change' }).click();
+      await page.locator('dialog .picture-choice').first().click();
+      await page.locator('.field[data-field="photo"] input[placeholder^="What the photo shows"]').fill('Lunch tables');
+      expect(await page.locator('.field[data-field="photo"]').getByRole('button', { name: 'Remove' }).count()).toBe(0);
+      await saved(page);
+
+      // The worksheet is the browser's: as it was left, after a reload.
+      await page.reload();
+      await page.locator('.copy-grid').waitFor();
+      expect(await page.getByLabel('Heading', { exact: true }).inputValue()).toBe('Hello there');
+      expect(await page.getByLabel('Prices: column Price', { exact: true }).inputValue()).toBe('Cost');
+      expect(await page.getByRole('textbox', { name: 'Prices: row 1, Dish' }).textContent()).toBe('Hot Soup menu');
+
+      await page.getByRole('button', { name: 'Send to the site owner' }).click();
+      await badge(page, 'Queued for owner');
+      expect(await page.locator('.history-title').first().textContent()).toBe('Home');
+
+      const { body, envelope, attachments } = await collectLatest(owner, world);
+      expect(body).toMatchObject({ target: 'page-copy', baseDigest: brief.baseDigest });
+      const attachmentId = body.attachments[0].attachmentId;
+      // Only what changed, by field ID in the page's order; the cell keeps its link.
+      expect(body.draft.changes).toEqual([
+        { fieldId: 'heading', value: 'Hello there' },
+        { fieldId: 'photo', value: { source: { attachmentId }, alt: 'Lunch tables' } },
+        { fieldId: 'col-b', value: 'Cost' },
+        { fieldId: 'r1a', value: [{ text: 'Hot Soup ' }, { text: 'menu', link }] },
+        { fieldId: 'seo', value: 'Our place, by the sea' }
+      ]);
+      expect(Buffer.from(attachments[0].bytes).equals(readFileSync(PHOTO))).toBe(true);
+
+      const decision = await decisionAbout(world, envelope, 'owner', Date.now());
+      expect((await owner.as('decisions', { envelope: decision.envelope, body: frames64(decision.body) })).status).toBe(201);
+      await page.reload();
+      await badge(page, 'Changes requested');
+      expect(problems).toEqual([]);
+    } finally {
+      await context.close();
     }
   });
 });
