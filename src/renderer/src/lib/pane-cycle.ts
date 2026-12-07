@@ -130,15 +130,9 @@ export function cyclePane(dir: 1 | -1, doc: Document = document): boolean {
   const from = paneOf(doc.activeElement);
   const gap = from ? null : seamGap(doc.activeElement);
   // A resize handle sits between two panes: forward goes to the one after it, back to the one before.
-  const start = from
-    ? PANES.indexOf(from)
-    : gap !== null
-      ? dir === 1
-        ? gap
-        : gap + 1
-      : dir === 1
-        ? -1
-        : PANES.length;
+  let start = dir === 1 ? -1 : PANES.length;
+  if (from) start = PANES.indexOf(from);
+  else if (gap !== null) start = dir === 1 ? gap : gap + 1;
   for (let step = 1; step <= PANES.length; step++) {
     const pane = PANES[(((start + dir * step) % PANES.length) + PANES.length) % PANES.length];
     // The pane focus is already in is only come back to when no other can take it.
