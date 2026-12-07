@@ -200,6 +200,17 @@ export function isWpressHead(head: Buffer): boolean {
   return !!block && 'member' in block && block.member.name === 'package.json';
 }
 
+/**
+ * Whether `tail`, the last WPRESS_HEADER bytes of a file of `size` bytes whose start isWpressHead, is the end-of-file
+ * block a whole backup closes with, saying (when it says) that all the rest of the file comes before it. A backup cut
+ * short, or with anything after that block, ends otherwise, which is told here without walking the archive (#4106).
+ */
+export function isWpressTail(tail: Buffer, size: number): boolean {
+  if (tail.length !== WPRESS_HEADER || size < 2 * WPRESS_HEADER) return false;
+  const block = parseBlock(tail, size - WPRESS_HEADER);
+  return !!block && 'eof' in block && (block.eof.size === null || block.eof.size === size - WPRESS_HEADER);
+}
+
 /** The member whose header is at `offset`, or a WpressError when there is none there. */
 export async function wpressMemberAt(source: WpressSource, offset: number): Promise<WpressMember> {
   if (!Number.isSafeInteger(offset) || offset < 0 || offset + WPRESS_HEADER > source.size) throw new WpressError(DAMAGED);

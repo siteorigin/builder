@@ -21,7 +21,7 @@ import { damagedBackup, duplicatorFiles, duplicatorProblem } from './posts-impor
 import { dupArchiveHeader, isDupArchive } from './dup-archive';
 import { fileStamp } from './posts-import/files';
 import { openRegularFile } from './regular-file';
-import { isWpressHead, WPRESS_HEADER } from './wpress';
+import { isWpressHead, isWpressTail, WPRESS_HEADER } from './wpress';
 import { archiveStamp } from './posts-import/files';
 
 export type ImportKind =
@@ -79,17 +79,24 @@ export async function readHead(path: string, max: number): Promise<Buffer> {
 }
 
 /**
- * What the regular file at `path` is as an All-in-One WP Migration backup (#3703), told by its first header alone: its
- * archiveStamp, from the very file whose header was read, or null when it isn't one.
+ * What the regular file at `path` is as an All-in-One WP Migration backup (#3703), told by its first header and its last
+ * block alone: its archiveStamp, from the very file whose header was read, and whether it ends as a whole backup does
+ * (#4106); null when it isn't one. Nothing a member holds is read.
  */
-async function wpressStamp(path: string): Promise<string | null> {
+async function wpressStamp(path: string): Promise<{ stamp: string; whole: boolean } | null> {
   const { handle, stat } = await openRegularFile(path);
+  const readAt = async (buf: Buffer, position: number) => {
+    let read = 0;
+    for (let n = -1; n !== 0 && read < buf.length; read += n) n = (await handle.read(buf, read, buf.length - read, position + read)).bytesRead;
+    return buf.subarray(0, read);
+  };
   try {
     if (stat.size < WPRESS_HEADER) return null;
-    const buf = Buffer.alloc(WPRESS_HEADER);
-    let read = 0;
-    for (let n = -1; n !== 0 && read < buf.length; read += n) n = (await handle.read(buf, read, buf.length - read, read)).bytesRead;
-    return isWpressHead(buf.subarray(0, read)) ? archiveStamp(await handle.stat({ bigint: true })) : null;
+    if (!isWpressHead(await readAt(Buffer.alloc(WPRESS_HEADER), 0))) return null;
+    const now = await handle.stat({ bigint: true });
+    const size = Number(now.size);
+    const whole = size >= 2 * WPRESS_HEADER && isWpressTail(await readAt(Buffer.alloc(WPRESS_HEADER), size - WPRESS_HEADER), size);
+    return { stamp: archiveStamp(now), whole };
   } finally {
     await handle.close();
   }
@@ -121,10 +128,76 @@ export async function identifyImport(path: string, platform: NodeJS.Platform = p
   // An All-in-One WP Migration backup (.wpress), by its first header alone: nothing of what it holds is read before its
   // reader has said whether it can be imported (#3703).
   const wpress = await wpressStamp(path);
-  if (wpress) return { kind: 'wordpress', backup: { format: 'wpress', stamp: wpress } };
+  // One cut short is refused here, as a ZIP file that can't be listed is, before a project is made for it (#4106).
+  if (wpress && !wpress.whole)
+    return {
+      kind: 'other',
+      looks: `${name} is an All-in-One WP Migration backup that is damaged or incomplete. Download or copy it again, then try again.`
+    };
+  if (wpress) return { kind: 'wordpress', backup: { format: 'wpress', stamp: wpress.stamp } };
   const bytes = await readHead(path, SNIFF_BYTES);
   if (!bytes.length) return { kind: 'other', looks: `${name} is empty.` };
-  return (await binaryKind(path, bytes)) ?? textKind(path, bytes);
+  const kind = (await binaryKind(path, bytes)) ?? textKind(path, bytes);
+  // A dump that plainly stops partway through a statement is refused here, before a project is made for it (#4106). A
+  // gzipped one's end can't be told without unpacking all of it, and one in UTF-16 isn't looked at byte by byte: their
+  // reads say what is wrong with them.
+  const utf16 = startsWith(bytes, 0xff, 0xfe) || startsWith(bytes, 0xfe, 0xff);
+  if (kind.kind === 'wordpress' && kind.dump && !startsWith(bytes, 0x1f, 0x8b) && !utf16 && !dumpEndsWhole(await readTail(path, DUMP_TAIL)))
+    return {
+      kind: 'other',
+      looks: `${name} is a database dump that is damaged or incomplete: it stops partway through a statement. Download or copy it again, then try again.`
+    };
+  return kind;
+}
+
+/** The last `max` bytes of the regular file at `path` (all of it when it is shorter), opened as readHead opens it. */
+async function readTail(path: string, max: number): Promise<Buffer> {
+  const { handle, stat } = await openRegularFile(path);
+  try {
+    const size = Number(stat.size);
+    const buf = Buffer.alloc(Math.min(max, size));
+    const from = size - buf.length;
+    let read = 0;
+    for (let n = -1; n !== 0 && read < buf.length; read += n) n = (await handle.read(buf, read, buf.length - read, from + read)).bytesRead;
+    return buf.subarray(0, read);
+  } finally {
+    await handle.close();
+  }
+}
+
+/** How much of a dump's end is read to tell whether it stops partway through a statement. */
+const DUMP_TAIL = 16 * 1024;
+
+/**
+ * Whether a MySQL dump's last bytes (`tail`) end where a statement or a comment does, as a whole dump's do: false only
+ * when they plainly stop partway through a statement, as a dump cut short almost always does (in a row of its INSERT).
+ * Anything that can't be told from its end alone (a DELIMITER of its own, a comment too long to see the start of) is
+ * taken as whole: the dump's reader reads it all, and says what is wrong with it.
+ */
+export function dumpEndsWhole(tail: Buffer): boolean {
+  // Only the ASCII of SQL's punctuation and comments is looked at: whatever else a byte is, it is one character here.
+  let text = tail.toString('latin1');
+  // A statement may end in a delimiter of the dump's own choosing (a stored routine's), which isn't followed here.
+  if (/\bDELIMITER\b/i.test(text)) return true;
+  for (;;) {
+    text = text.replace(/\s+$/, '');
+    if (!text) return true;
+    const line = text.slice(text.lastIndexOf('\n') + 1).trim();
+    // A comment to the end of its line, on a line of its own (mysqldump's "-- Dump completed"), or after a statement's end.
+    if (/^(?:--(?:\s|$)|#)/.test(line)) {
+      text = text.slice(0, Math.max(0, text.lastIndexOf('\n')));
+      continue;
+    }
+    if (/;[ \t]*(?:--(?:[ \t]|$)|#)/.test(line)) return true;
+    // A comment closed at the end: what comes before it is what ends the dump. One opened before what was read is unclear.
+    if (text.endsWith('*/')) {
+      const open = text.lastIndexOf('/*');
+      if (open < 0) return true;
+      text = text.slice(0, open);
+      continue;
+    }
+    return text.endsWith(';');
+  }
 }
 
 /** The most names at a folder's top looked through to tell a website from a site generator's source. */
