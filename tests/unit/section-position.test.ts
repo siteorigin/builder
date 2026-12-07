@@ -52,7 +52,12 @@ describe('sectionHiddenAxes (#4067)', () => {
   });
 
   it('treats a copy made from the Section (Make unique) as a Section', () => {
-    const copy = { ...def, id: 'project.my-section', componentId: 'my-section', provenance: { ...def.provenance!, componentId: 'layout.section' } };
+    const copy = {
+      ...def,
+      id: 'project.my-section',
+      componentId: 'my-section',
+      provenance: { ...def.provenance!, componentId: 'layout.section' }
+    };
     expect(sectionHiddenAxes(copy, placed({}))).toEqual(['position']);
     expect(sectionHiddenAxes(copy, placed({ variants: { height: 'tall' } }))).toEqual([]);
   });

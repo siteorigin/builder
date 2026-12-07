@@ -124,10 +124,10 @@ describe.skipIf(!browserInstalled)('a placed Section’s Content position in the
     );
     await page.goto(`${SITE}/`);
     await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
-    await page.evaluate(
-      ([state, patch]) => (globalThis as unknown as { show: (s: unknown, p: unknown) => void }).show(state, patch),
-      [s, { selection: { owner, instancePath: [], nodeId: 'n_band' } }] as const
-    );
+    await page.evaluate(([state, patch]) => (globalThis as unknown as { show: (s: unknown, p: unknown) => void }).show(state, patch), [
+      s,
+      { selection: { owner, instancePath: [], nodeId: 'n_band' } }
+    ] as const);
   });
   afterEach(async () => {
     await context?.close();
@@ -137,10 +137,10 @@ describe.skipIf(!browserInstalled)('a placed Section’s Content position in the
   const change = (operations: unknown[]) =>
     page.evaluate((ops) => (globalThis as unknown as { change: (o: unknown) => void }).change(ops), operations);
   const variants = () =>
-    page.evaluate(
-      ([p, n]) => (globalThis as unknown as { variants: (p: string, n: string) => Record<string, unknown> }).variants(p, n),
-      [home, 'n_band'] as const
-    );
+    page.evaluate(([p, n]) => (globalThis as unknown as { variants: (p: string, n: string) => Record<string, unknown> }).variants(p, n), [
+      home,
+      'n_band'
+    ] as const);
   const design = () => page.locator('#dock-panel-inspect .section').filter({ has: page.locator('.section-head', { hasText: /^Design/ }) });
   const position = () => design().getByLabel('Content position', { exact: true });
   const height = () => design().getByLabel('Height', { exact: true });
