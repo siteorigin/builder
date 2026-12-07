@@ -1928,7 +1928,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'inspector',
     intent: 'Style a section on phones only, or one card without the others',
     start: 'Business site, a section or a pricing plan selected',
-    routes: ['inspector:Style › Phone', 'toolbar:Phone', 'inspector:Style', 'item:StyleControls:Any width', 'item:StyleControls:<data>'],
+    routes: ['inspector:Style › Phone', 'toolbar:Phone', 'inspector:Style', 'item:StyleControls:Any width', 'item:StyleControls:Style by container width', 'item:StyleControls:<data>'],
     outcome:
       'The phone-only padding override is saved on the section and leaves other sizes alone; an Alt drag while Phone is previewed writes exact pixels to the Phone override only; a style given to one pricing plan leaves its siblings as they were; a container width chosen from its menu saves to that width alone, and Any width goes back to All sizes',
     scenario: 'Business starter · none',
@@ -3536,7 +3536,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'preview',
     intent: 'Check the page at phone and tablet widths',
     start: 'Business site Home',
-    routes: ['toolbar:Phone', 'toolbar:Width', 'canvas:frame edge', 'command:desktop', 'command:tablet', 'command:phone'],
+    routes: ['toolbar:Phone', 'toolbar:Width', 'canvas:frame edge', 'command:wide', 'command:desktop', 'command:tablet', 'command:phone'],
     outcome:
       'The frame takes the chosen width from the toolbar, the command menu, a dragged edge or arrow keys, remembers it, and keeps the selected section in view; none of it changes the project',
     scenario: 'Business starter · none',
