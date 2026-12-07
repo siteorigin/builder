@@ -20,6 +20,7 @@ import {
   placeId
 } from '@engine/editorial-pages';
 import { fromEditorialRichText, toEditorialRichText } from '@engine/editorial-values';
+import { DEFAULT_TEXT_MAX } from '@engine/values';
 import { newId } from '@shared/editorial/bytes';
 import { sameValue } from '@shared/same';
 
@@ -312,6 +313,17 @@ describe('a page-copy worksheet', () => {
     expect(brief.sections.at(-1)?.fields.map((f) => f.fieldId)).toEqual(['page:seoTitle', 'page:description']);
     const heading = brief.sections.flatMap((s) => s.fields).find((f) => f.fieldId === 'prop:n_hero0001:heading');
     expect(heading).toMatchObject({ kind: 'text', value: 'We make bread' });
+    // A component's text carries the length the engine keeps of it (its own, or the default) and whether it keeps line
+    // breaks, so the writer holds the field to both.
+    for (const slot of slots) {
+      if (slot.locator.at !== 'prop') continue;
+      const node = state.pages.pg_about001.nodes[slot.locator.nodeId];
+      const schema = node.kind === 'instance' ? state.components[node.definitionId].properties[slot.locator.prop] : undefined;
+      if (schema?.type !== 'string') continue;
+      expect(slot.maxLength).toBe(schema.maxLength ?? DEFAULT_TEXT_MAX);
+      expect(slot.multiline).toBe(schema.multiline ? true : undefined);
+    }
+    expect(heading?.maxLength).toBeGreaterThan(0);
     // The same page gives the same worksheet IDs, whatever its values.
     const reworded = apply(state, [
       {
