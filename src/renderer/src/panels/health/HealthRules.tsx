@@ -21,6 +21,7 @@ import { commitOps, getState, setState, toast, undoAction, useStore, type State 
 import { Disclosure, SwitchRow, useMenu, type MenuItem } from '../../components/ui';
 import { isRemoteShell } from '../../lib/remote-session';
 import { isRemoteOpening } from '@shared/remote-snapshot';
+import { Tooltip } from '../../components/Tooltip';
 
 /** Whether the project's rules can be changed here: this computer's own project, open to edit. */
 export const canSetHealthRules = (s: Pick<State, 'snapshot' | 'remote'>): boolean =>
@@ -104,16 +105,17 @@ export function HealthRuleMenu({ finding }: { finding: RuledFinding }) {
   };
   return (
     <>
-      <button
-        type="button"
-        className="btn btn-sm btn-ghost health-rule-menu"
-        {...menu.triggerProps()}
-        aria-label={`Check options: ${name}`}
-        title="Check options"
-        onClick={(e) => menu.openAt(e.currentTarget, items, name)}
-      >
-        <Ellipsis aria-hidden="true" />
-      </button>
+      <Tooltip label="Check options">
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost health-rule-menu"
+          {...menu.triggerProps()}
+          aria-label={`Check options: ${name}`}
+          onClick={(e) => menu.openAt(e.currentTarget, items, name)}
+        >
+          <Ellipsis aria-hidden="true" />
+        </button>
+      </Tooltip>
       {menu.node}
     </>
   );
