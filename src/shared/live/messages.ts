@@ -422,6 +422,43 @@ const activityEdit = msg('activity:edit', { guestId, target: elementRef.nullable
 const activityEdited = msg('activity:edited', { guestId, target: elementRef.nullable() });
 
 // ---------------------------------------------------------------------------
+// Cursors
+
+/** A share of a width or height that JSON can carry: finite, from 0 to 1. */
+const share = z.number().finite().min(0).max(1);
+const point = z.object({ x: share, y: share }).strict();
+/**
+ * Where a participant's pointer is on the page its canvas shows (#4645): the page's address, the point as shares of the
+ * page's whole width and height, and, when the pointer is on an element the editor names, that element with the point
+ * as shares of the element's own box. Each reader places it on its own canvas: within the element where it shows, so
+ * it lands on the same spot of it at any width, and at the page's point where it does not.
+ *
+ * Every field is bounded (an ElementRef's IDs and depth), so the largest cursor is a few KiB: a longer one is refused as
+ * any malformed frame is, and the socket it came on stays open.
+ */
+export const CURSOR_SCHEMA = z
+  .object({
+    previewPath,
+    page: point,
+    target: z.object({ ref: elementRef, x: share, y: share }).strict().nullable()
+  })
+  .strict();
+const cursor = CURSOR_SCHEMA;
+/**
+ * A participant's pointer moved on its canvas, or (null) left it, or its canvas went to another page. Sent at most every
+ * CURSOR_INTERVAL_MS (limits.ts), and never kept: a reader shows it for CURSOR_IDLE_MS unless another comes.
+ */
+const cursorUpdate = msg('cursor:update', { cursor: cursor.nullable() });
+/** The relay names whose pointer it is; nobody takes the sender's word for it. */
+const cursorChanged = msg('cursor:changed', {
+  participant: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('host') }).strict(),
+    z.object({ kind: z.literal('guest'), guestId }).strict()
+  ]),
+  cursor: cursor.nullable()
+});
+
+// ---------------------------------------------------------------------------
 // The four directions
 
 const HOST_TO_RELAY = z.discriminatedUnion('type', [
@@ -445,7 +482,8 @@ const HOST_TO_RELAY = z.discriminatedUnion('type', [
   rpcResponse({ guestId }, liveMethod),
   rpcEvent({ guestId: guestId.optional() }),
   presenceUpdate,
-  activityEdit
+  activityEdit,
+  cursorUpdate
 ]);
 
 const RELAY_TO_HOST = z.discriminatedUnion('type', [
@@ -460,6 +498,7 @@ const RELAY_TO_HOST = z.discriminatedUnion('type', [
   msg('rpc:request', { guestId, requestId, method: liveMethod, args }),
   presenceChanged,
   spotlightPointed,
+  cursorChanged,
   protocolError
 ]);
 
@@ -468,7 +507,8 @@ const GUEST_TO_RELAY = z.discriminatedUnion('type', [
   guestLeave,
   msg('rpc:request', { requestId, method, args }),
   presenceUpdate,
-  spotlightPoint
+  spotlightPoint,
+  cursorUpdate
 ]);
 
 const RELAY_TO_GUEST = z.discriminatedUnion('type', [
@@ -481,6 +521,7 @@ const RELAY_TO_GUEST = z.discriminatedUnion('type', [
   rpcEvent({}),
   presenceChanged,
   activityEdited,
+  cursorChanged,
   protocolError
 ]);
 
@@ -500,6 +541,7 @@ export type FrameOf<D extends Direction> = z.infer<(typeof FRAME_SCHEMAS)[D]>;
 export type Frame<D extends Direction, T extends FrameOf<D>['type']> = Extract<FrameOf<D>, { type: T }>;
 export type Presence = z.infer<typeof presence>;
 export type Spotlight = z.infer<typeof spotlight>;
+export type Cursor = z.infer<typeof cursor>;
 export type ElementTarget = z.infer<typeof elementRef>;
 export type Participant = z.infer<typeof participant>;
 

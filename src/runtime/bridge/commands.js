@@ -20,6 +20,7 @@ import {
 } from './dom.js';
 import { dropGhost, ghostSpecOf, ghostWanted } from './ghost.js';
 import { marksOf, sameMarks, scheduleRects, sendRects } from './rects.js';
+import { setCursorOn } from './cursor.js';
 import { clearSpacing, measureSpace, settleSpacing, showSpacing, spacingShown } from './spacing.js';
 import { clearStyle, stylePreviewMessage } from './style-preview.js';
 import { clearTokens, tokenPreviewMessage } from './token-preview.js';
@@ -139,6 +140,7 @@ export function installCommands() {
           : [];
         const marksWere = bridge.trackedMarks;
         bridge.trackedMarks = marksOf(m.payload.marks);
+        setCursorOn(m.payload.cursor === true);
         bridge.timeRects = m.payload.timed === true;
         bridge.rectsPosted = '';
         // Only what is hovered changed, and the next frame has nothing to do before it measures (a reveal to put in place, a

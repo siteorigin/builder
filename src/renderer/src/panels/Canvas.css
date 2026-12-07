@@ -2472,6 +2472,42 @@
       0 0 0 1px #fff,
       0 1px 3px rgb(16 24 40 / 0.25);
   }
+  /* The others' pointers (#4645): an arrow in their color with its tip on the spot, and their name beside it. */
+  .ov-cursors {
+    position: absolute;
+    left: 0;
+    top: 0;
+    pointer-events: none;
+  }
+  .ov-cursor-arrow {
+    position: absolute;
+    overflow: visible;
+    filter: drop-shadow(0 1px 2px rgb(16 24 40 / 0.35));
+  }
+  .ov-cursor-arrow path {
+    fill: var(--peer);
+    stroke: #fff;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+  }
+  .ov-cursor-tag {
+    position: absolute;
+    height: 20px;
+    line-height: 20px;
+    padding: 0 7px;
+    border-radius: var(--r-xs);
+    background: var(--peer);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    box-sizing: border-box;
+    box-shadow:
+      0 0 0 1px #fff,
+      0 1px 3px rgb(16 24 40 / 0.25);
+  }
   @media (prefers-reduced-motion: reduce) {
     .ov-peer.edit,
     .ov-peer.editing,

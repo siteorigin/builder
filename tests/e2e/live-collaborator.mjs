@@ -1,7 +1,8 @@
 // A second SiteOrigin Builder joining a live session as a Collaborator (#1284), end to end: two real apps against the
 // relay in Cloudflare's local simulator. The host starts a session from Share; the second app, at its Welcome screen,
 // joins through the invite link the host shows and becomes a remote shell over the host's project once the host lets
-// it in and makes it a Collaborator. Its selection shows as an outline on the host's canvas; a visual edit it makes in
+// it in and makes it a Collaborator. Its selection shows as an outline on the host's canvas, and its pointer, shown at
+// Phone width, lands on the same spot of the same heading on the host's Desktop canvas (#4645); a visual edit it makes in
 // its Inspector is written to the host's project on disk, shows in the host's History as the collaborator's, and
 // reaches a viewer in the same room (played over the relay's own socket, as a browser would join) as a reload of the
 // preview alone, never the project's documents (#4324); it resolves a note
@@ -269,6 +270,59 @@ try {
   const box = await outline.boundingBox();
   assert.ok(box && box.width > 0 && box.height > 0, 'the outline has a size on the host’s canvas');
   await hw.screenshot({ path: join(SHOTS, 'live-collaborator-outline.png') });
+
+  step('the collaborator’s pointer lands on the same spot of the hero’s heading on the host’s canvas, at another width (#4645)');
+  // The collaborator shows the page at Phone width, the host at Desktop: its pointer is anchored to the element under it.
+  await gw.locator('.toolbar').getByRole('radio', { name: 'Phone', exact: true }).click();
+  const previewOf = async (win) => (await win.locator('.frame-box iframe').elementHandle()).contentFrame();
+  // Where a share of the heading's box shows on the window: the canvas scales the page it shows to fit (an element's
+  // own boundingBox inside a scaled frame leaves that scale out), so it is read inside the page and scaled here.
+  const headingSpot = async (win, fx, fy) => {
+    const frameBox = await win.locator('.frame-box iframe').boundingBox();
+    const inPage = await (
+      await previewOf(win)
+    )
+      .locator('h1', { hasText: heroHeading })
+      .first()
+      .evaluate((h) => {
+        const r = h.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height, viewport: innerWidth };
+      });
+    const z = frameBox.width / inPage.viewport;
+    return {
+      x: frameBox.x + (inPage.x + inPage.width * fx) * z,
+      y: frameBox.y + (inPage.y + inPage.height * fy) * z,
+      width: inPage.width
+    };
+  };
+  await eventually(async () => {
+    const [g, h] = [await headingSpot(gw, 0, 0), await headingSpot(hw, 0, 0)];
+    assert.ok(Math.abs(g.width - h.width) > 40, `the two lay the heading out at different widths: ${g.width} and ${h.width}`);
+  });
+  const along = await headingSpot(gw, 0.2, 0.4);
+  await gw.mouse.move(along.x, along.y);
+  const spot = await headingSpot(gw, 0.3, 0.5);
+  await gw.mouse.move(spot.x, spot.y);
+  const drawn = hw.locator(`.ov-cursor[data-peer="${ann.guestId}"]`);
+  const pointer = drawn.locator('.ov-cursor-arrow');
+  await pointer.waitFor({ state: 'attached', timeout: 15000 });
+  await hw.locator('.ov-cursor-tag', { hasText: /^Ann$/ }).waitFor({ state: 'attached' });
+  assert.equal(await drawn.getAttribute('data-anchor'), 'element', 'the pointer is placed by the element under it, not the page');
+  await eventually(async () => {
+    const [want, tip] = [await headingSpot(hw, 0.3, 0.5), await pointer.boundingBox()];
+    assert.ok(tip, 'the pointer shows on the host’s canvas');
+    // The arrow's tip is a pixel in from its box's corner.
+    const at = { x: tip.x + 1, y: tip.y + 1 };
+    assert.ok(
+      Math.abs(at.x - want.x) < 4 && Math.abs(at.y - want.y) < 4,
+      `the pointer's tip (${Math.round(at.x)}, ${Math.round(at.y)}) is on the heading's same spot (${Math.round(want.x)}, ${Math.round(want.y)})`
+    );
+  });
+  await hw.screenshot({ path: join(SHOTS, 'live-collaborator-cursor.png') });
+  // Off the collaborator's canvas: gone from the host's at once, not after the pointer has stood still a while.
+  await gw.mouse.move(4, 4);
+  await drawn.waitFor({ state: 'detached', timeout: 5000 });
+  await gw.locator('.toolbar').getByRole('radio', { name: 'Desktop', exact: true }).click();
 
   step('the collaborator’s visual edit is written to the host’s disk, shows in its History and reaches the viewer’s preview');
   const before = await hostSnap();

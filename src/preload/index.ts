@@ -408,6 +408,7 @@ const api: BuilderApi = {
     setGuestNotes: invoke('live:setGuestNotes'),
     extend: invoke('live:extend'),
     presence: invoke('live:presence'),
+    cursor: invoke('live:cursor'),
     setAi: invoke('live:setAi'),
     state: invoke('live:state')
   } as BuilderApi['live'],
@@ -431,6 +432,7 @@ const api: BuilderApi = {
     snapshot: invoke('remote:snapshot'),
     apply: invoke('remote:apply'),
     presence: invoke('remote:presence'),
+    cursor: invoke('remote:cursor'),
     ai: invoke('remote:ai'),
     aiSend: invoke('remote:aiSend'),
     aiStop: invoke('remote:aiStop'),

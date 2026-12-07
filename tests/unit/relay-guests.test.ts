@@ -780,3 +780,137 @@ describe('who is where, in color (#768)', () => {
     room.host.close();
   });
 });
+
+describe('collaborators’ pointers (#4645)', () => {
+  const ref = { owner: { kind: 'page' as const, id: 'pg_home' }, instancePath: [], nodeId: 'n_title' };
+  const cursor = { previewPath: '/about/', page: { x: 0.5, y: 0.25 }, target: { ref, x: 0.1, y: 0.9 } };
+  const queued = (g: { has(type: string): boolean }, type: string) => g.has(type);
+
+  it('passes the host’s pointer to everyone let in, and a collaborator’s to the host and the others, naming whose', async () => {
+    const room = await openRoom(relay);
+    const ann = await admittedGuest(relay, room, 'Ann', 'collaborator');
+    const bea = await admittedGuest(relay, room, 'Bea');
+    const waiting = await joinGuest(relay, room.roomId, 'Cid');
+    room.host.send('host-to-relay', { type: 'cursor:update', cursor });
+    const fromHost = { type: 'cursor:changed', participant: { kind: 'host' }, cursor };
+    expect(await ann.guest.next('cursor:changed')).toEqual(fromHost);
+    expect(await bea.guest.next('cursor:changed')).toEqual(fromHost);
+    ann.guest.send('guest-to-relay', { type: 'cursor:update', cursor: { ...cursor, target: null } });
+    const fromAnn = { type: 'cursor:changed', participant: { kind: 'guest', guestId: ann.guestId }, cursor: { ...cursor, target: null } };
+    expect(await room.host.next('cursor:changed')).toEqual(fromAnn);
+    expect(await bea.guest.next('cursor:changed')).toEqual(fromAnn);
+    // Off the canvas: passed on as at once, to the host and the others alike, and the host's own too.
+    ann.guest.send('guest-to-relay', { type: 'cursor:update', cursor: null });
+    expect(await room.host.next('cursor:changed')).toEqual({ ...fromAnn, cursor: null });
+    expect(await bea.guest.next('cursor:changed')).toEqual({ ...fromAnn, cursor: null });
+    room.host.send('host-to-relay', { type: 'cursor:update', cursor: null });
+    expect(await ann.guest.next('cursor:changed')).toEqual({ ...fromHost, cursor: null });
+    expect(await bea.guest.next('cursor:changed')).toEqual({ ...fromHost, cursor: null });
+    await wait(100);
+    // Never back to the one whose pointer it is, and never to anyone still waiting.
+    expect(queued(ann.guest, 'cursor:changed')).toBe(false);
+    expect(queued(waiting.guest, 'cursor:changed')).toBe(false);
+    room.host.close();
+  });
+
+  it('drops a viewer’s and a copy editor’s pointer quietly, and refuses a malformed or oversized one without closing the socket it came on', async () => {
+    const room = await openRoom(relay);
+    const ann = await admittedGuest(relay, room, 'Ann', 'collaborator');
+    const bea = await admittedGuest(relay, room, 'Bea');
+    const cid = await admittedGuest(relay, room, 'Cid', 'copy-editor');
+    bea.guest.send('guest-to-relay', { type: 'cursor:update', cursor });
+    cid.guest.send('guest-to-relay', { type: 'cursor:update', cursor });
+    await wait(150);
+    expect(room.host.has('cursor:changed')).toBe(false);
+    for (const g of [ann, bea, cid]) expect(queued(g.guest, 'cursor:changed')).toBe(false);
+    for (const g of [bea, cid]) expect(queued(g.guest, 'protocol:error')).toBe(false);
+    // Well formed, but its IDs escaped in JSON take far more room than any pointer needs.
+    const escaped = '\u0001'.repeat(128);
+    const oversized = { ...cursor, target: { ref: { ...ref, instancePath: Array(16).fill(escaped) }, x: 0, y: 0 } };
+    for (const bad of [
+      { ...cursor, page: { x: 2, y: 0 } },
+      { ...cursor, target: { ref: { ...ref, nodeId: 'n'.repeat(500) }, x: 0, y: 0 } },
+      { ...cursor, extra: true },
+      oversized
+    ]) {
+      ann.guest.sendRaw(JSON.stringify({ type: 'cursor:update', cursor: bad }));
+      expect(await ann.guest.next('protocol:error')).toMatchObject({ code: 'INVALID_FRAME' });
+    }
+    await wait(100);
+    expect(room.host.has('cursor:changed')).toBe(false);
+    // Still in the room, and its next pointer goes through.
+    ann.guest.send('guest-to-relay', { type: 'cursor:update', cursor });
+    expect(await room.host.next('cursor:changed')).toMatchObject({ participant: { guestId: ann.guestId }, cursor });
+    expect(await bea.guest.next('cursor:changed')).toMatchObject({ participant: { guestId: ann.guestId }, cursor });
+    room.host.close();
+  });
+
+  it('passes on a pointer leaving after the room’s object has slept, once', async () => {
+    const room = await openRoom(relay);
+    const ann = await admittedGuest(relay, room, 'Ann', 'collaborator');
+    const bea = await admittedGuest(relay, room, 'Bea');
+    ann.guest.send('guest-to-relay', { type: 'cursor:update', cursor });
+    await room.host.next('cursor:changed');
+    await bea.guest.next('cursor:changed');
+    await relay.hibernate(room.roomId);
+    ann.guest.send('guest-to-relay', { type: 'cursor:update', cursor: null });
+    expect(await room.host.next('cursor:changed')).toMatchObject({ participant: { guestId: ann.guestId }, cursor: null });
+    expect(await bea.guest.next('cursor:changed')).toMatchObject({ participant: { guestId: ann.guestId }, cursor: null });
+    ann.guest.send('guest-to-relay', { type: 'cursor:update', cursor: null });
+    await wait(150);
+    expect(room.host.has('cursor:changed')).toBe(false);
+    room.host.close();
+  });
+
+  it('drops pointers that come faster than a guest sends them, each guest on its own budget, refusing none', async () => {
+    const room = await openRoom(relay);
+    const ann = await admittedGuest(relay, room, 'Ann', 'collaborator');
+    const bea = await admittedGuest(relay, room, 'Bea', 'collaborator');
+    for (let i = 0; i < 60; i++)
+      ann.guest.send('guest-to-relay', { type: 'cursor:update', cursor: { ...cursor, page: { x: i / 60, y: 0 } } });
+    bea.guest.send('guest-to-relay', { type: 'cursor:update', cursor });
+    await wait(300);
+    const passed = { ann: 0, bea: 0 };
+    for (let f = room.host.take('cursor:changed', () => true); f; f = room.host.take('cursor:changed', () => true))
+      passed[f.participant.kind === 'guest' && f.participant.guestId === ann.guestId ? 'ann' : 'bea']++;
+    expect(passed.ann).toBeGreaterThanOrEqual(10);
+    expect(passed.ann).toBeLessThan(30);
+    expect(passed.bea).toBe(1);
+    expect(queued(ann.guest, 'protocol:error')).toBe(false);
+    // A pointer leaving, arriving right behind a burst that used every move up, still gets through.
+    for (let i = 0; i < 20; i++) ann.guest.send('guest-to-relay', { type: 'cursor:update', cursor });
+    ann.guest.send('guest-to-relay', { type: 'cursor:update', cursor: null });
+    await wait(300);
+    const after: Array<unknown> = [];
+    for (let f = room.host.take('cursor:changed', () => true); f; f = room.host.take('cursor:changed', () => true)) after.push(f.cursor);
+    expect(after.length).toBeLessThan(10);
+    expect(after.at(-1)).toBeNull();
+    // A second in a row has nothing to take off, and is dropped.
+    ann.guest.send('guest-to-relay', { type: 'cursor:update', cursor: null });
+    await wait(150);
+    expect(room.host.has('cursor:changed')).toBe(false);
+    // Crossing the canvas's edge back and forth: every leaving gets through, to the host and the others.
+    await wait(500);
+    bea.guest.discard('cursor:changed');
+    for (let i = 0; i < 5; i++) {
+      ann.guest.send('guest-to-relay', { type: 'cursor:update', cursor });
+      ann.guest.send('guest-to-relay', { type: 'cursor:update', cursor: null });
+    }
+    for (let i = 0; i < 5; i++) {
+      expect(await room.host.next('cursor:changed')).toMatchObject({ participant: { guestId: ann.guestId }, cursor });
+      expect(await room.host.next('cursor:changed')).toMatchObject({ participant: { guestId: ann.guestId }, cursor: null });
+      expect(await bea.guest.next('cursor:changed')).toMatchObject({ participant: { guestId: ann.guestId }, cursor });
+      expect(await bea.guest.next('cursor:changed')).toMatchObject({ participant: { guestId: ann.guestId }, cursor: null });
+    }
+    // At the pace a guest sends them, every one goes through, the pointer leaving the canvas last.
+    await wait(500);
+    for (let i = 0; i < 10; i++) {
+      ann.guest.send('guest-to-relay', { type: 'cursor:update', cursor: { ...cursor, page: { x: i / 10, y: 1 } } });
+      await wait(50);
+    }
+    ann.guest.send('guest-to-relay', { type: 'cursor:update', cursor: null });
+    for (let i = 0; i < 10; i++) expect(await room.host.next('cursor:changed')).toMatchObject({ cursor: { page: { x: i / 10, y: 1 } } });
+    expect(await room.host.next('cursor:changed')).toMatchObject({ cursor: null });
+    room.host.close();
+  });
+});

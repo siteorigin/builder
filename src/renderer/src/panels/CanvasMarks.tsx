@@ -1,11 +1,21 @@
-import { useMemo, type CSSProperties } from 'react';
+import { useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { MapPin } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
 import { getState, useStore, type Rect, type State } from '../store';
 import { selectPage } from '../lib/actions';
 import { presenceOf } from '../lib/live-host';
-import { canvasMarks, livePeers, peerColor, type CanvasMark, type SpotlightAway } from '../lib/live-marks';
+import {
+  canvasCursors,
+  canvasMarks,
+  cursorPoint,
+  livePeers,
+  peerColor,
+  type CanvasMark,
+  type CursorMark,
+  type SpotlightAway
+} from '../lib/live-marks';
+import { cursorPlace } from '../lib/live-cursor';
 import { descOf, type BridgeDesc } from '@shared/model';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 
@@ -27,6 +37,32 @@ export function marksNow(s: State): { marks: CanvasMark[]; away: SpotlightAway[]
   // A workspace over the canvas (the post writer, SEO) hides the page: whatever is pointed at is somewhere to go to.
   const at = canvasCovered(activeWorkspace(s)) ? { pageId: null, previewPath: null } : presenceOf(s);
   return canvasMarks(state, { pageId: at.pageId, previewPath: at.previewPath }, peers);
+}
+
+/** The others' pointers on the place the canvas shows now (#4645), from the editor's state. */
+export function cursorsNow(s: State): CursorMark[] {
+  const state = s.snapshot?.state;
+  if (!state) return [];
+  const peers = livePeers(s);
+  if (!peers.some((p) => p.cursor)) return [];
+  const previewPath = cursorPlace(s);
+  return previewPath === null ? [] : canvasCursors(state, { pageId: presenceOf(s).pageId, previewPath }, peers);
+}
+
+/** The pointers for the page to measure (see `track`): each one's element as the page names it, and its page point. */
+export function trackedCursors(
+  state: ProjectState,
+  cursors: CursorMark[]
+): Array<{ key: string; desc: BridgeDesc | null; point: { x: number; y: number } }> {
+  return cursors.map((c) => {
+    let desc: BridgeDesc | null = null;
+    try {
+      desc = c.ref ? descOf(state, c.ref) : null;
+    } catch {
+      desc = null;
+    }
+    return { key: c.key, desc, point: c.page };
+  });
 }
 
 /** What the canvas shows of the others, kept while it is the same: the canvas redraws only when it changes. */
@@ -202,6 +238,86 @@ export function SpotlightPrompts({ away }: { away: SpotlightAway[] }) {
     </div>
   );
   return covered ? createPortal(prompts, document.body) : prompts;
+}
+
+/** The longest a pointer's name is drawn, in pixels, and its height: a longer name ends in an ellipsis. */
+const CURSOR_TAG_MAX = 160;
+const CURSOR_TAG_H = 20;
+
+type CursorsProps = { boxes: Record<string, Rect>; toBox: (r: Rect) => Box; width: number; height: number };
+
+/**
+ * The others' pointers on the page (#4645), read from the store here, so a pointer's every move redraws only these,
+ * never the canvas.
+ */
+export function LivePeerCursors(props: CursorsProps) {
+  const key = useStore((s) => {
+    const now = cursorsNow(s);
+    return now.length ? JSON.stringify(now) : '';
+  });
+  const cursors = useMemo(() => (key ? (JSON.parse(key) as CursorMark[]) : []), [key]);
+  return <PeerCursors cursors={cursors} {...props} />;
+}
+
+/**
+ * The others' pointers on the page (#4645), each in its color with its name. `boxes` are what the page last measured
+ * for each (by key) and `toBox` places one on the canvas; `width` and `height` are how much of the page shows there: a
+ * pointer scrolled out of it is not drawn, and its name stays inside, at the edge nearest it. A pointer whose element
+ * the page has not measured yet (it has just moved onto another) stays where it was drawn last, so it never blinks out.
+ */
+export function PeerCursors({ cursors, boxes, toBox, width, height }: CursorsProps & { cursors: CursorMark[] }) {
+  // Where each was drawn in the last render shown (written once it is, so a render React drops is never read back).
+  const drawnAt = useRef(new Map<string, { left: number; top: number }>());
+  const drawn = cursors.flatMap((c) => {
+    let at = drawnAt.current.get(c.peer);
+    if (Object.hasOwn(boxes, c.key)) {
+      const p = cursorPoint(c, boxes[c.key]);
+      const b = toBox({ x: p.x, y: p.y, width: 0, height: 0 });
+      at = { left: b.left, top: b.top };
+    }
+    return at ? [{ c, at }] : [];
+  });
+  useLayoutEffect(() => {
+    drawnAt.current = new Map(drawn.map(({ c, at }) => [c.peer, at]));
+  });
+  if (!drawn.length) return null;
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  const tagMax = Math.max(0, Math.min(CURSOR_TAG_MAX, width - 8));
+  return (
+    <div className="ov-cursors" style={{ width, height }} aria-hidden="true" data-testid="peer-cursors">
+      {drawn.map(({ c, at }) => {
+        const inView = at.left >= 0 && at.left <= width && at.top >= 0 && at.top <= height;
+        // The name follows the pointer, kept inside what shows: beside it on the right, or on its left near the right edge.
+        const x = clamp(at.left, 0, width);
+        const top = clamp(clamp(at.top, 0, height) + 16, 4, Math.max(4, height - 4 - CURSOR_TAG_H));
+        // On the side with room for the whole name, else the roomier side, never wider than the room there.
+        const roomRight = width - 4 - Math.max(4, x + 12);
+        const right = clamp(width - x + 4, 4, width - 4);
+        const roomLeft = width - right - 4;
+        const onRight = roomRight >= tagMax || roomRight >= roomLeft;
+        const side = onRight ? { left: Math.max(4, x + 12) } : { right };
+        const maxWidth = Math.max(0, Math.min(tagMax, onRight ? roomRight : roomLeft));
+        return (
+          <div
+            key={c.peer}
+            className="ov-cursor"
+            style={{ '--peer': peerColor(c.color) } as CSSProperties}
+            data-peer={c.peer}
+            data-anchor={c.ref ? 'element' : 'page'}
+          >
+            {inView && (
+              <svg className="ov-cursor-arrow" style={{ left: at.left - 1, top: at.top - 1 }} width="16" height="20" viewBox="0 0 16 20">
+                <path d="M1 1 L1 16 L5 12 L8 19 L11 17.6 L8 11 L14 11 Z" />
+              </svg>
+            )}
+            <span className="ov-cursor-tag" style={{ ...side, top, maxWidth }}>
+              {c.who}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 /** What a screen reader hears of the others: the newest spotlight, here or elsewhere, said once. */
