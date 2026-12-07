@@ -548,7 +548,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(await page.evaluate(`[...document.querySelectorAll('.cw-preview input')].some((i) => i.value === 'sk-secret')`)).toBe(false);
     await vars.getByRole('button', { name: 'Change value' }).click();
     expect(await value.inputValue()).toBe('');
-    await vars.getByRole('button', { name: 'Change value' }).click();
+    await vars.getByRole('button', { name: 'Cancel' }).click();
     await vars.getByRole('button', { name: 'Clear value' }).click();
     await expect.poll(state).toBe('Not set on this computer');
     // Every other copy of the variables (Site settings, behind the workspace) is told to read them again.

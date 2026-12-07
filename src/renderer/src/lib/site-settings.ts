@@ -171,7 +171,8 @@ useStore.subscribe((s, prev) => {
  * is opened first. `control` may list several, the first that shows taking focus. What is selected or typed on the page is
  * left as it is: the page waits under the workspace. Nothing opens where the group asked for is not offered (the website's
  * own groups, or Project; see siteSettingsGroups), where Site settings is not at all, or for a section not shown (see
- * siteSectionShown): that is said instead. False then.
+ * siteSectionShown): that is said instead. False then. `fold` names a card the section's code builds beside its own
+ * (API endpoints' Environment variables): it is opened and searched in place of the section's, once it is built.
  */
 /**
  * Said on the window as Chat opens API endpoints (#3062): the panel, which stays built once shown, reads its endpoints
@@ -179,18 +180,21 @@ useStore.subscribe((s, prev) => {
  */
 export const ENDPOINTS_SHOWN = 'siteorigin:endpoints-shown';
 
+/** The card beside API endpoints' own in Site settings that holds their environment variables (panels/EndpointsPanel). */
+export const ENDPOINT_VARIABLES_SECTION = 'site-endpoint-variables';
+
 /**
  * Site settings' API endpoints, at their environment variables, where the author types each local value (#3062): read
- * again first. For Chat.
+ * again first, and their card opened at its heading. For Chat.
  */
 export function openApiEndpoints(): boolean {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(ENDPOINTS_SHOWN));
-  return openSiteSettings(null, { section: 'site-endpoints', control: '#ep-env-label' });
+  return openSiteSettings(null, { section: 'site-endpoints', fold: ENDPOINT_VARIABLES_SECTION });
 }
 
 export function openSiteSettings(
   field?: SiteDetailsField | null,
-  opts: { group?: SiteSettingsGroup; section?: SiteSettingsSection; control?: string | string[] } = {}
+  opts: { group?: SiteSettingsGroup; section?: SiteSettingsSection; control?: string | string[]; fold?: string } = {}
 ): boolean {
   const s = getState();
   if (!s.snapshot) return false;
@@ -224,20 +228,24 @@ export function openSiteSettings(
       return;
     const view = document.querySelector<HTMLElement>('.site-settings-view');
     const box = section ? view?.querySelector<HTMLElement>(`[data-section="${section}"]`) : view;
+    // A card the section's code builds beside its own (API endpoints' environment variables): opened and landed in
+    // instead, once it is there.
+    const beside = opts.fold ? (view?.querySelector<HTMLElement>(`[data-section="${opts.fold}"]`) ?? null) : null;
     // The first of the controls asked for that shows.
     const find = (within: HTMLElement) =>
       (typeof control === 'string' ? [control] : (control ?? []))
         .map((c) => within.querySelector<HTMLElement>(c))
         .find((e) => e && e.getClientRects().length) ?? null;
     let el: HTMLElement | null = null;
-    if (section && box && box.getClientRects().length) {
+    if (section && box && box.getClientRects().length && (!opts.fold || beside)) {
+      const within = beside ?? box;
       // Its body opens once it is built (a group is built the first time it shows): asked again until the control is there.
-      openSection(section, { scroll: false });
+      openSection(beside ? opts.fold! : section, { scroll: false });
       // A group's one section has no fold of its own (Site search, Redirects): its card, named by the group's title,
       // stands for it.
-      const fold = box.querySelector<HTMLElement>('.section-head');
-      const head = fold ?? box;
-      el = control ? find(box) : head;
+      const fold = within.querySelector<HTMLElement>('.section-head');
+      const head = fold ?? within;
+      el = control ? find(within) : head;
       // A section whose body is still loading its code (API endpoints, the first time; panels/Deferred.tsx) is waited
       // for, the control asked for coming with it.
       const loading = !!box.querySelector('.dialog-loading[role="status"]');

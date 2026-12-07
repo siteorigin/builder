@@ -86,7 +86,8 @@ export function WorkspaceEndpointTools({
         </div>
         {aside}
       </div>
-      {/* Both kept while hidden, so what is typed and the last answer are still there on coming back to them. */}
+      {/* Both kept while hidden, so what is typed and the last answer are still there on coming back to them. Each tab names
+          its tool, so neither repeats its heading on screen. */}
       <div
         role="tabpanel"
         id={`${idBase}-panel-request`}
@@ -101,6 +102,7 @@ export function WorkspaceEndpointTools({
           target={file}
           methods={methods}
           previewReady={previewReady}
+          heading={false}
         />
       </div>
       <div
@@ -110,7 +112,7 @@ export function WorkspaceEndpointTools({
         className="cw-side-panel"
         hidden={tab !== 'variables'}
       >
-        <EndpointVariables key={opening} opening={opening} readOnly={readOnly} publishLink={false} readAgain={varsShown} />
+        <EndpointVariables key={opening} opening={opening} readOnly={readOnly} publishLink={false} heading={false} readAgain={varsShown} />
       </div>
     </>
   );

@@ -9,7 +9,7 @@ import type { SiteSettingsGroup } from '@shared/api';
 import { DEPLOY_TARGET_HINTS, DEPLOY_TARGET_LABELS, DEPLOY_TARGETS, deployTarget } from '@shared/deploy-target';
 import { applyOps, commitOps, useStore } from '../store';
 import { ChoiceField, Section } from '../components/ui';
-import { siteSectionShown } from '../lib/site-settings';
+import { ENDPOINT_VARIABLES_SECTION, siteSectionShown } from '../lib/site-settings';
 import { hasStorefront } from '@engine/storefront-templates';
 import { asksConsent } from '@shared/integrations';
 import { showsTurnstile } from '@generator/turnstile';
@@ -21,6 +21,7 @@ import { CrawlerPolicyFields, crawlersScope } from './CrawlerPolicy';
 import { IntegrationFields, SiteCodeFields, VerificationFields, integrationsScope, siteCodeScope, verificationScope } from './SiteCode';
 // Loaded the first time it shows (Deferred.tsx), its stylesheets kept here, where it was, in the editor's.
 import { EndpointsPanel } from './Deferred';
+import type { VariableTally } from './EndpointTools';
 import './EndpointsPanel.css';
 import './SourceModal.css';
 import { ShopifySettings, shopifyScope } from './ShopifySettings';
@@ -29,6 +30,19 @@ import { VisitorTextFields, visitorTextScope } from './VisitorText';
 import { NotFoundFields, NotFoundRecoveryFields } from './NotFoundRecovery';
 import { notFoundScope } from './site-details';
 import './SiteStyles.css';
+
+/** API endpoints' card while closed: how many there are, once listed. */
+const endpointsScope = (n: number | null) => (n === null ? undefined : n ? `${n} endpoint${n === 1 ? '' : 's'}` : 'None yet');
+
+/** Environment variables' card while closed: how many still need a value on this computer, or else how many there are. */
+const variablesScope = (t: VariableTally | null) =>
+  !t
+    ? undefined
+    : t.unset
+      ? `${t.unset} need${t.unset === 1 ? 's' : ''} a value`
+      : t.total
+        ? `${t.total} variable${t.total === 1 ? '' : 's'}`
+        : 'None yet';
 
 /** A group's sections, in order. `say` is the workspace's status region, for what a section changes out of sight. */
 export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup; say: (text: string) => void }): ReactNode {
@@ -167,10 +181,30 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
         )}
 
         {endpointsShown && (
-          <Section title="API endpoints" id="site-endpoints" {...section} keepMounted>
-            {/* Keyed by the project's opening: what one project's panel had open never shows in the next. */}
-            <EndpointsPanel key={`endpoints-${opening}`} />
-          </Section>
+          // Keyed by the project's opening: what one project's panel had open never shows in the next. Its endpoints and
+          // their environment variables are a card each, each saying what it comes to while closed.
+          <EndpointsPanel
+            key={`endpoints-${opening}`}
+            frame={({ endpoints, variables, count, tally }) => (
+              <>
+                <Section title="API endpoints" id="site-endpoints" {...section} keepMounted scope={endpointsScope(count)}>
+                  {endpoints}
+                </Section>
+                {variables && (
+                  <Section
+                    title="Environment variables"
+                    id={ENDPOINT_VARIABLES_SECTION}
+                    headId="ep-env-label"
+                    {...section}
+                    keepMounted
+                    scope={variablesScope(tally)}
+                  >
+                    {variables}
+                  </Section>
+                )}
+              </>
+            )}
+          />
         )}
       </>
     );

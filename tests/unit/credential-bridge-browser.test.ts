@@ -278,7 +278,7 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
     );
     // Added with a saved secret's value: named for it unless named otherwise, with no value typed.
     await page.getByLabel('Where its value comes from').selectOption('cms-token');
-    expect(await page.getByLabel('Value on this computer (optional)').count()).toBe(0);
+    expect(await page.getByLabel('Value (optional)').count()).toBe(0);
     expect(await page.getByLabel('Variable name').getAttribute('placeholder')).toBe('CMS_TOKEN');
     await page.getByRole('button', { name: 'Add variable' }).click();
     await expect
@@ -336,9 +336,10 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
     // Name, where the value comes from, the value, Add variable.
     expect(await controlHeights(page.locator('.ep-var-add'))).toEqual([30, 30, 30, 30]);
     await row.getByRole('button', { name: 'Change value' }).click();
-    expect(await controlHeights(row.locator('.ep-var-edit'))).toEqual([30, 30, 30]);
-    // Language and Add endpoint.
-    expect(await controlHeights(page.locator('.ep-new-row'))).toEqual([30, 30]);
+    // Where the value comes from, the value, Save value and Cancel.
+    expect(await controlHeights(row.locator('.ep-var-edit'))).toEqual([30, 30, 30, 30]);
+    // The address, its language and Add endpoint (no endpoints yet, so the form is open with no Cancel).
+    expect(await controlHeights(page.locator('.ep-new-row'))).toEqual([30, 30, 30]);
 
     await page.context().close();
     await open('source', { links: { links: [], variables: ['CMS_TOKEN'] } });
