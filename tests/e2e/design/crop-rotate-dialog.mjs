@@ -191,7 +191,7 @@ const bothThemes = async (state, opts) => {
 
 // A wide photo, whole and free: what most opens look like.
 await bothThemes('wide-whole', { open: [wide(), {}] });
-// Held to 16:9 and moved down a little: the shape's direction appears, the shade covers what is cut.
+// Held to 16:9 and moved down a little: the shade covers what is cut.
 await bothThemes('wide-16x9', {
   open: [wide(), {}],
   prepare: async (page) => {
@@ -267,7 +267,7 @@ await bothThemes('missing', { open: [edited(), { locate: true }], image: 'fail',
 await shot('no-preview', { open: [wide(), { devUrl: null }], check: '.crop-dialog-off' });
 // Applying.
 await shot('applying', { open: [edited(), { busy: true }], check: '.modal-foot .btn-primary:disabled' });
-// A narrow window, a held shape showing its direction: the tools wrap.
+// A narrow window, a held shape: the tools wrap.
 await shot('narrow', { viewport: { width: 720, height: 820 }, open: [wide(), {}], prepare: pick('3:2') });
 
 await browser.close();

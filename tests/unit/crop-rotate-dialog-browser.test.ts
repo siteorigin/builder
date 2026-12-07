@@ -203,6 +203,105 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
     expect(await applied()).toEqual([{ rotate: 270, crop: { x: 0, y: 50, width: 300, height: 300 } }]);
   });
 
+  it('offers both directions before a shape is chosen, following the picture until one is picked (#4091)', async () => {
+    await open(photo({ width: 300, height: 400 }));
+    const direction = page.getByRole('radiogroup', { name: 'Shape’s direction' });
+    const wide = direction.getByRole('radio', { name: 'Wide' });
+    const tall = direction.getByRole('radio', { name: 'Tall' });
+    for (const name of ['Free', 'Original', '1:1']) {
+      await page.getByRole('radio', { name, exact: true }).click();
+      expect(await wide.isEnabled()).toBe(true);
+      expect(await tall.getAttribute('aria-checked')).toBe('true');
+    }
+    await page.getByRole('button', { name: 'Start over' }).click();
+    // From the keyboard: the picked direction relabels the shapes and leaves the crop as it is.
+    await tall.focus();
+    await page.keyboard.press('ArrowLeft');
+    expect(await wide.getAttribute('aria-checked')).toBe('true');
+    await expect.poll(size).toBe('300 × 400');
+    await page.getByRole('radio', { name: '16:9' }).click();
+    await expect.poll(size).toBe('300 × 169');
+    expect(await status()).toBe('16:9 · from the 300 × 400 original');
+    // The direction picked stays through a shape that has none; Start over follows the picture again.
+    await page.getByRole('radio', { name: '1:1' }).click();
+    expect(await wide.getAttribute('aria-checked')).toBe('true');
+    expect(await page.getByRole('radio', { name: '4:3' }).count()).toBe(1);
+    await page.getByRole('button', { name: 'Start over' }).click();
+    expect(await tall.getAttribute('aria-checked')).toBe('true');
+    expect(await page.getByRole('radio', { name: '3:4' }).count()).toBe(1);
+  });
+
+  it('crops a portrait to the largest wide shape, and a landscape to a tall one, the direction picked first (#4091)', async () => {
+    await open(photo({ width: 1024, height: 1280 }));
+    // A direction alone changes nothing of the picture, and Start over takes it back.
+    await page.getByRole('radio', { name: 'Wide' }).click();
+    expect(await apply().isDisabled()).toBe(true);
+    await page.getByRole('button', { name: 'Start over' }).click();
+    expect(await page.getByRole('radio', { name: 'Tall' }).getAttribute('aria-checked')).toBe('true');
+    await page.getByRole('radio', { name: 'Wide' }).click();
+    await page.getByRole('radio', { name: '16:9' }).click();
+    await apply().click();
+    expect(await applied()).toEqual([{ rotate: 0, crop: { x: 0, y: 352, width: 1024, height: 576 } }]);
+  });
+
+  it('lists tall shapes for a landscape picture from Original, leaving the crop as it is (#4091)', async () => {
+    await open(photo());
+    await page.getByRole('radio', { name: 'Original' }).click();
+    await page.getByRole('radio', { name: 'Tall' }).click();
+    await expect.poll(size).toBe('400 × 300');
+    expect(await status()).toBe('The whole picture, as it was added');
+    await page.getByRole('radio', { name: '9:16' }).click();
+    await expect.poll(size).toBe('169 × 300');
+  });
+
+  it('flips a shape held on a square picture when it is rotated', async () => {
+    await open(photo({ width: 400, height: 400 }));
+    await page.getByRole('radio', { name: '16:9' }).click();
+    await page.getByRole('button', { name: 'Rotate right' }).click();
+    expect(await page.getByRole('radio', { name: 'Tall' }).getAttribute('aria-checked')).toBe('true');
+    await expect.poll(size).toBe('225 × 400');
+    // Rotated back, nothing is pinned: with the shape let go, there is nothing left to start over.
+    await page.getByRole('button', { name: 'Rotate left' }).click();
+    await page.getByRole('radio', { name: 'Original' }).click();
+    await page.getByRole('radio', { name: 'Free', exact: true }).click();
+    expect(await page.getByRole('button', { name: 'Start over' }).isDisabled()).toBe(true);
+  });
+
+  it('keeps following the picture when Home or End lands on the direction already chosen (#4091)', async () => {
+    await open(photo({ width: 300, height: 400 }));
+    await page.getByRole('radio', { name: 'Tall' }).focus();
+    await page.keyboard.press('End');
+    expect(await page.getByRole('button', { name: 'Start over' }).isDisabled()).toBe(true);
+    await page.getByRole('button', { name: 'Rotate right' }).click();
+    expect(await page.getByRole('radio', { name: 'Wide' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('keeps a framing through a change of direction (#4091)', async () => {
+    await open(photo());
+    const width = page.getByRole('spinbutton', { name: 'Width in pixels' });
+    await width.fill('200');
+    await width.press('Enter');
+    await page.getByRole('radio', { name: 'Tall' }).click();
+    await expect.poll(size).toBe('200 × 300');
+    await page.getByRole('radio', { name: '9:16' }).click();
+    await expect.poll(size).toBe('169 × 300');
+    await page.getByRole('radio', { name: 'Wide' }).click();
+    await expect.poll(size).toBe('200 × 113');
+  });
+
+  it('reopens a saved wide crop of a portrait picture as Wide (#4091)', async () => {
+    const source = { file: 'static/assets/team-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 40_000, hash: '1'.repeat(64) };
+    await open(
+      photo({
+        width: 1024,
+        height: 576,
+        edit: { rotate: 0, crop: { x: 0, y: 352, width: 1024, height: 576 }, source: { ...source, width: 1024, height: 1280 } }
+      })
+    );
+    expect(await page.getByRole('radio', { name: 'Wide' }).getAttribute('aria-checked')).toBe('true');
+    expect(await page.getByRole('radio', { name: '16:9' }).getAttribute('aria-checked')).toBe('true');
+  });
+
   it('drags a corner and the box within the picture, and Escape puts a drag back without closing', async () => {
     await open(photo());
     const { stage } = await boxes();
