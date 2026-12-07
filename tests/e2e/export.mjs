@@ -1940,8 +1940,14 @@ step('#817, #884: a site exports with nothing to fix only once the dialog lists 
   );
   assert.match(
     await guide.innerText(),
-    /Cloudflare Pages, Netlify and Vercel use it automatically.*set the 404 error document to \/404\.html/s,
-    'the guidance names the hosts the Redirects setting offers'
+    /Cloudflare Pages, Netlify and Vercel need nothing.*any other host needs \/404\.html set as its 404 error document/s,
+    'the guidance summarises the hosts the Redirects setting offers (#4115)'
+  );
+  await guide.getByText('Show every host’s steps').click();
+  assert.match(
+    await guide.innerText(),
+    /Cloudflare Pages, Netlify and Vercel use it automatically.*set the 404 error document to \/404\.html.*Show Hidden Files/s,
+    'the full steps, cPanel included, open on demand'
   );
   const latest = dialog.getByRole('region', { name: 'Recent exports' }).getByRole('listitem').first();
   assert.equal(await latest.locator('.export-row-notes-wrap').count(), 0, 'the export row lists no notes');

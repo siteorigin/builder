@@ -860,6 +860,13 @@
   .export-hosting-guide .export-note-body {
     gap: 2px;
   }
+  .export-hosting-steps > summary {
+    cursor: pointer;
+    color: var(--text-muted, inherit);
+  }
+  .export-hosting-steps[open] > summary {
+    margin-bottom: 4px;
+  }
   .export-hosting-guide strong {
     color: var(--text);
   }

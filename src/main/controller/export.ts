@@ -195,6 +195,7 @@ import {
   missingWebsiteAssets,
   notFoundAddressWarning,
   notFoundHostNote,
+  notFoundHostSummary,
   notFoundPageProblem,
   omittedAssetsWarning,
   ownNotFoundFileNote,
@@ -2945,6 +2946,7 @@ export class ExportCoordinator {
         notes,
         revision,
         hosting,
+        ...(node ? {} : { hostingSummary: notFoundHostSummary(basePath(state)) }),
         ...(browserCheck ? { browserCheck } : {}),
         ...later
       };
@@ -2976,6 +2978,7 @@ export class ExportCoordinator {
       revision,
       previewUrl,
       hosting,
+      ...(node ? {} : { hostingSummary: notFoundHostSummary(basePath(state)) }),
       ...(browserCheck ? { browserCheck } : {}),
       ...later
     };

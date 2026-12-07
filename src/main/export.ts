@@ -4217,6 +4217,17 @@ export function notFoundHostNote(base: string, sections: string[] = [], rootFile
 }
 
 /**
+ * The short form of notFoundHostNote, for the export's result (#4115): which hosts need nothing and which need the
+ * not-found page set up. The full note, with the cPanel steps, stays one click away beside it.
+ */
+export function notFoundHostSummary(base: string): string {
+  const path = notFoundPath(base);
+  if (base)
+    return `Under ${base}/, Cloudflare Pages shows the not-found page on its own. Netlify and Vercel need ${path} set as it, and Apache, LiteSpeed and cPanel use the .htaccess in the export.`;
+  return `Cloudflare Pages, Netlify and Vercel need nothing: they show the not-found page on their own. Apache, LiteSpeed and cPanel use the .htaccess in the export; any other host needs ${path} set as its 404 error document.`;
+}
+
+/**
  * How a website goes onto cPanel hosting (#2643): its files into the document root (or the site's sub-folder there),
  * .htaccess with them, and nothing left that Apache serves ahead of its home page.
  */

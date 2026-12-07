@@ -2600,7 +2600,17 @@ export function ExportModal() {
               <Info aria-hidden />
               <span className="export-note-body">
                 <strong>Publishing it</strong>
-                <span>{shown.hosting}</span>
+                {shown.hostingSummary ? (
+                  <>
+                    <span>{shown.hostingSummary}</span>
+                    <details className="export-hosting-steps">
+                      <summary>Show every host’s steps</summary>
+                      <span>{shown.hosting}</span>
+                    </details>
+                  </>
+                ) : (
+                  <span>{shown.hosting}</span>
+                )}
               </span>
             </div>
           )}
