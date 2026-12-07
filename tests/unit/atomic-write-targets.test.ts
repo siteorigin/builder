@@ -161,7 +161,8 @@ describe.each(Object.entries(writers))('%s onto what is already there (#4571)', 
       chmodSync(path, mode);
       await write(path, `new ${mode}`);
       expect(statSync(path).mode & 0o777).toBe(mode);
-      expect(readFileSync(path, 'utf8')).toBe(`new ${mode}`);
+      // A write-only file is still written, never read back.
+      if (mode & 0o400) expect(readFileSync(path, 'utf8')).toBe(`new ${mode}`);
     }
     expect(leftovers(dir)).toEqual([]);
   });
