@@ -507,6 +507,10 @@ export const IPC = {
   'project:searchPackages': ch('project.searchPackages', str, str),
   'project:packageDetails': ch('project.packageDetails', str, str, opt(str)),
   'project:cancelPackageLookups': ch('project.cancelPackageLookups', str),
+  'project:checkPackageUpdates': ch('project.checkPackageUpdates', str),
+  'project:checkPackageAdvisories': ch('project.checkPackageAdvisories', str),
+  'project:setPackageAdvisoryConsent': ch('project.setPackageAdvisoryConsent', str, bool),
+  'project:cancelPackageChecks': ch('project.cancelPackageChecks', str),
   'project:packageUsage': ch('project.packageUsage', str, str),
   'project:codeIntel': ch('project.codeIntel', str, obj),
   'project:convertImage': ch(
@@ -752,8 +756,8 @@ export const IPC = {
   'project:reviewPackageChange': ch(
     'project.reviewPackageChange',
     either(
-      either(shape({ add: str, remove: absent, updateAll: absent }), shape({ remove: str, add: absent, updateAll: absent })),
-      shape({ updateAll: oneOf(true), add: absent, remove: absent })
+      either(shape({ add: str, remove: absent, update: absent }), shape({ remove: str, add: absent, update: absent })),
+      shape({ update: arrayOf(str), add: absent, remove: absent })
     ),
     str,
     str

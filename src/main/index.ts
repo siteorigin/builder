@@ -2566,6 +2566,12 @@ function registerIpc() {
     controller.packageDetails(opening, name, version)
   );
   handle('project:cancelPackageLookups', (opening: unknown) => controller.cancelPackageLookups(opening));
+  handle('project:checkPackageUpdates', (opening: unknown) => controller.checkPackageUpdates(opening));
+  handle('project:checkPackageAdvisories', (opening: unknown) => controller.checkPackageAdvisories(opening));
+  handle('project:setPackageAdvisoryConsent', (opening: unknown, allowed: unknown) =>
+    controller.setPackageAdvisoryConsent(opening, allowed)
+  );
+  handle('project:cancelPackageChecks', (opening: unknown) => controller.cancelPackageChecks(opening));
   handle('project:packageUsage', (opening: unknown, name: unknown) => controller.packageUsage(opening, name));
   handle('project:readSource', (id: unknown) => controller.readSource(id));
   handle('project:codeFiles', (opening: string) => controller.codeFiles(opening));

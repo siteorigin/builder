@@ -31,7 +31,7 @@ function declared(packageJson: string | null): Map<string, { section: Section; w
 }
 
 /** The version the lock resolves each top-level package to, by name. */
-function resolved(lock: string | null): Map<string, string> {
+export function lockedVersions(lock: string | null): Map<string, string> {
   const out = new Map<string, string>();
   let parsed: unknown;
   try {
@@ -56,11 +56,15 @@ function resolved(lock: string | null): Map<string, string> {
   return out;
 }
 
-const major = (v: string | null): number | null => {
-  const m = v ? /^(\d+)\.(\d+)\./.exec(v) : null;
+/**
+ * The line of releases `v` is on, which a breaking change leaves: its major version, and below 1.0 its minor one too
+ * (below 0.1, its patch), as npm's carets read them. Null for a version that isn't one.
+ */
+export const releaseLine = (v: string | null): string | null => {
+  const m = v ? /^v?(\d+)\.(\d+)\.(\d+)/.exec(v.trim()) : null;
   if (!m) return null;
-  // Below 1.0, a new minor is a breaking change, as npm's carets read it.
-  return m[1] === '0' ? Number(m[2]) / 1000 : Number(m[1]);
+  const [major, minor, patch] = m.slice(1).map(Number);
+  return major ? `${major}` : minor ? `0.${minor}` : `0.0.${patch}`;
 };
 
 /**
@@ -73,7 +77,7 @@ export function packageDiff(
   after: { 'package.json': string | null; 'package-lock.json': string | null }
 ): PackageDiffEntry[] {
   const [was, now] = [declared(before['package.json']), declared(after['package.json'])];
-  const [wasLocked, nowLocked] = [resolved(before['package-lock.json']), resolved(after['package-lock.json'])];
+  const [wasLocked, nowLocked] = [lockedVersions(before['package-lock.json']), lockedVersions(after['package-lock.json'])];
   const out: PackageDiffEntry[] = [];
   for (const name of new Set([...was.keys(), ...now.keys()])) {
     const a = was.get(name) ?? null;
@@ -81,8 +85,8 @@ export function packageDiff(
     const from = a ? (wasLocked.get(name) ?? null) : null;
     const to = b ? (nowLocked.get(name) ?? null) : null;
     if (a && b && a.wanted === b.wanted && a.section === b.section && from === to) continue;
-    const ma = major(from);
-    const mb = major(to);
+    const ma = releaseLine(from);
+    const mb = releaseLine(to);
     out.push({
       name,
       change: !a ? 'added' : !b ? 'removed' : 'changed',

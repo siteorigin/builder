@@ -77,6 +77,11 @@ export interface SafeFetchOptions {
   /** Whether a redirect is followed (at most five), or fails the fetch. `follow` when unsaid. */
   redirects?: 'follow' | 'refuse';
   /**
+   * A body sent with POST in place of a GET (#4632), with its Content-Type. Only with `redirects: 'refuse'`: what was
+   * sent is never sent on to another address.
+   */
+  post?: { body: Uint8Array | string; type: string };
+  /**
    * Why an address is not fetched, in the caller's words, or null: asked of the first address and of every redirect
    * (with the address it came from), once it parses and before the fetch's own checks. It can only refuse.
    */

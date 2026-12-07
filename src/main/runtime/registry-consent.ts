@@ -8,6 +8,8 @@ import { promises as fs } from 'node:fs';
 import { atomicWrite } from '../project/fsutil';
 
 export const REGISTRY_CONSENT_FILE = 'npm-registry-consent.json';
+/** The projects whose security check may send their public packages to npm (#4632), apart from looking packages up. */
+export const ADVISORY_CONSENT_FILE = 'npm-advisories-consent.json';
 
 export interface RegistryConsentStore {
   allowed(project: string): Promise<boolean>;

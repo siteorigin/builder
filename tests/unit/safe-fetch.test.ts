@@ -256,6 +256,30 @@ describe('redirects', () => {
   });
 });
 
+describe('a POST', () => {
+  it('sends its body and type to one address, and refuses one that would follow a redirect', async () => {
+    let got = { method: '', body: '' };
+    const s = await start((req, res) => {
+      let body = '';
+      req.on('data', (c: Buffer) => (body += c.toString('utf8')));
+      req.on('end', () => {
+        got = { method: req.method ?? '', body };
+        if (req.url === '/moved') return void res.writeHead(307, { location: 'https://acme.com/other' }).end();
+        res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
+      });
+    });
+    const net = testNetwork({ port: s.port });
+    const post = { body: '{"zod":["3.0.0"]}', type: 'application/json' };
+    const r = await net.fetch('https://acme.com/bulk', { ...ok, redirects: 'refuse', post });
+    expect(r).toMatchObject({ ok: true, status: 200 });
+    expect(got).toEqual({ method: 'POST', body: post.body });
+    expect(s.requests[0].headers).toMatchObject({ 'content-type': 'application/json', 'content-length': String(post.body.length) });
+    expect(failed(await net.fetch('https://acme.com/moved', { ...ok, redirects: 'refuse', post }))).toBe('refused');
+    expect(s.requests).toHaveLength(2);
+    await expect(net.fetch('https://acme.com/bulk', { ...ok, post })).rejects.toThrow(/refuses redirects/);
+  });
+});
+
 describe('replies', () => {
   it('fail by status unless any is asked for', async () => {
     const s = await start((_q, res) => res.writeHead(404, { 'content-type': 'text/html' }).end('<p>gone</p>'));

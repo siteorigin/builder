@@ -44,7 +44,8 @@ const platformFetch: Fetcher = async (url, init) => {
     httpsOnly: true,
     redirects: 'refuse',
     statuses: 'any',
-    accept: 'application/json'
+    accept: 'application/json',
+    ...(typeof init.body === 'string' ? { post: { body: init.body, type: 'application/json' } } : {})
   });
   if (!got.ok) {
     if (got.code === 'too-large') throw new RegistryError('The npm registry’s answer is larger than Packages reads.', false, false, true);
@@ -72,11 +73,12 @@ const OFFLINE = 'The npm registry couldn’t be reached. Check the internet conn
 
 /**
  * JSON from the registry at `url`, within `ms` (the answer and its body both) and read no further than `maxBytes`,
- * refusing a redirect: what it would lead to is never asked. `what` names it to the author.
+ * refusing a redirect: what it would lead to is never asked. `what` names it to the author. With `post`, that JSON is
+ * sent to it (#4632), and nothing else.
  */
 export async function fetchRegistryJson(
   url: string,
-  { maxBytes, ms, what }: { maxBytes: number; ms: number; what: string },
+  { maxBytes, ms, what, post }: { maxBytes: number; ms: number; what: string; post?: string },
   fetcher: Fetcher = platformFetch,
   signal?: AbortSignal
 ): Promise<unknown> {
@@ -97,7 +99,9 @@ export async function fetchRegistryJson(
       signal: both,
       redirect: 'manual',
       credentials: 'omit',
-      headers: { accept: 'application/json' },
+      ...(post === undefined
+        ? { headers: { accept: 'application/json' } }
+        : { method: 'POST', body: post, headers: { accept: 'application/json', 'content-type': 'application/json' } }),
       maxBytes,
       timeoutMs: ms
     });
