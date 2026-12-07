@@ -32,9 +32,11 @@ const PAGE = `<!doctype html><meta charset="utf-8"><body>
   <div class="workspace">
     <div class="rail" role="toolbar"><button data-rail="pages" tabindex="-1" id="rail-pages">Pages</button><button data-rail="layers" tabindex="0" id="rail-layers">Layers</button></div>
     <aside id="editor-sidebar"><input id="search" aria-label="Search"><button id="row">About</button></aside>
+    <div class="seam left" role="separator" tabindex="0" id="seam-left" aria-label="Resize sidebar"></div>
     <div class="canvas-holder"><main class="canvas" tabindex="-1" id="canvas" aria-label="Website preview"><iframe id="frame" srcdoc="<input>"></iframe></main></div>
     <div class="post-writer-holder" tabindex="-1" id="writer-view" hidden><textarea id="writer" aria-label="Post"></textarea></div>
     <div class="seo-view-holder" tabindex="-1" hidden><button id="seo">Overview</button></div>
+    <div class="seam right" role="separator" tabindex="0" id="seam-right" aria-label="Resize right panel"></div>
     <aside id="editor-dock"><div id="dock-panel-inspect" class="dock-panel" role="region" aria-label="Inspector"><div class="insp-head"><h3 tabindex="-1" id="insp-title">Home</h3><button id="insp-more">More actions</button></div><input id="field" aria-label="Heading"></div><div id="dock-panel-styles" class="dock-panel" role="region" aria-label="Site styles" hidden><button id="styles-jump">Colors</button></div></aside>
     <aside id="editor-ai"><div class="ai-column-head"><h2 class="ai-column-title" tabindex="-1" id="ai-title">AI</h2><button id="ai-notes">Working notes</button></div><div class="ai-column-body"><div class="composer"><textarea id="chat" aria-label="Message"></textarea></div></div></aside>
     <div class="rail rail-right" role="toolbar"><button data-rail="ai" tabindex="-1" id="rail-ai">AI</button><button data-rail="inspect" tabindex="0" id="rail-inspect">Inspector</button></div>
@@ -111,6 +113,17 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     // The toolbar's Page menu, the rail's one Tab stop, the canvas, the right panel's first control, the AI column's
     // message box (#2895) and the right rail's one Tab stop (#2965).
     expect(await walk('F6', 7)).toEqual(['page', 'rail-layers', 'canvas', 'insp-more', 'chat', 'rail-inspect', 'page']);
+  });
+
+  it('moves on from a resize handle to the pane after it, and back to the pane before it (#4153)', async () => {
+    await page.locator('#seam-left').focus();
+    expect(await walk('F6', 1)).toEqual(['canvas']);
+    await page.locator('#seam-left').focus();
+    expect(await walk('Shift+F6', 1)).toEqual(['rail-layers']);
+    await page.locator('#seam-right').focus();
+    expect(await walk('F6', 1)).toEqual(['insp-more']);
+    await page.locator('#seam-right').focus();
+    expect(await walk('Shift+F6', 1)).toEqual(['canvas']);
   });
 
   it('goes back with Shift+F6, starting at the last pane', async () => {
