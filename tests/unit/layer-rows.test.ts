@@ -8,6 +8,9 @@ import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import {
+  countLayers,
+  expandableKeys,
+  findLayers,
   flattenLayers,
   holdingKeys,
   insideKeys,
@@ -272,5 +275,75 @@ describe('Layers rows (#3889)', () => {
     const a = run() as Array<Extract<LayerRowItem, { kind: 'layer' }>>;
     const b = run() as Array<Extract<LayerRowItem, { kind: 'layer' }>>;
     expect(b[2].path).toBe(a[2].path);
+  });
+});
+
+describe('Finding in Layers (#4168)', () => {
+  const listOf = (s: ProjectState, pageId: string) => [
+    { owner: { kind: 'page' as const, id: pageId }, tree: s.pages[pageId], ids: s.pages[pageId].rootIds, path: [] }
+  ];
+  const findIn = (s: ProjectState, pageId: string, query: string) => findLayers(s, listOf(s, pageId), query, 'desktop');
+  const flatFound = (s: ProjectState, pageId: string, query: string, open = (_k: string) => true) => {
+    const find = findIn(s, pageId, query)!;
+    return {
+      find,
+      rows: flattenLayers({
+        state: s,
+        owner: { kind: 'page', id: pageId },
+        tree: s.pages[pageId],
+        ids: s.pages[pageId].rootIds,
+        path: [],
+        isOpen: (k) => find.holders.has(k) && open(k),
+        size: 'desktop',
+        find
+      })
+    };
+  };
+
+  it('finds a layer deep inside a closed section by every word, with the layers holding it', () => {
+    const t = stacks(3);
+    // Closed branches are searched too: the find walks the whole tree, whatever is open.
+    const { find, rows } = flatFound(t.s, t.pageId, 'second 1');
+    expect(find.matches.size).toBe(1);
+    // The section and its stack, opened for the match; the other sections and the other paragraph are left out.
+    expect(shape(rows)).toEqual([
+      ['layer', 0, '1/1', 0],
+      ['layer', 1, '1/1', 1],
+      ['layer', 2, '1/1', 0]
+    ]);
+    const [section, stack, text] = rows as Array<Extract<LayerRowItem, { kind: 'layer' }>>;
+    expect(section.id).toBe(t.s.pages[t.pageId].rootIds[1]);
+    expect([section.open, stack.open, text.expandable]).toEqual([true, true, false]);
+    expect(find.first).toBe(text.key);
+  });
+
+  it('matches folded words in any order, in a name, a type or the words a layer shows', () => {
+    const t = stacks(2);
+    const outer = t.s.pages[t.pageId].rootIds[0];
+    t.run([{ type: 'node.rename', owner: t.owner, nodeId: outer, name: 'Split hëro' } as EditOperation]);
+    expect(findIn(t.s, t.pageId, 'HERO split')!.matches).toEqual(new Set([layerKey(t.owner, outer)]));
+    // A named layer is still found by its type.
+    expect(findIn(t.s, t.pageId, 'stack')!.matches.has(layerKey(t.owner, outer))).toBe(true);
+    // Every word must be there.
+    expect(findIn(t.s, t.pageId, 'split second')!.matches.size).toBe(0);
+    // Text is found by its words, and by its type.
+    expect(findIn(t.s, t.pageId, 'first')!.matches.size).toBe(2);
+    expect(findIn(t.s, t.pageId, 'text first 1')!.matches.size).toBe(1);
+    expect(findIn(t.s, t.pageId, '   ')).toBeNull();
+  });
+
+  it('lists a branch closed while finding as closed, its matches out of the rows', () => {
+    const t = stacks(2);
+    const top = t.s.pages[t.pageId].rootIds;
+    const { rows } = flatFound(t.s, t.pageId, 'first', (k) => k !== layerKey(t.owner, top[0]));
+    expect(rows.map((r) => r.depth)).toEqual([0, 0, 1, 2]);
+    expect((rows[0] as Extract<LayerRowItem, { kind: 'layer' }>).open).toBe(false);
+    expect((rows[0] as Extract<LayerRowItem, { kind: 'layer' }>).expandable).toBe(true);
+  });
+
+  it('names every layer Expand all opens, and counts every layer, closed or not', () => {
+    const t = stacks(2);
+    expect(expandableKeys(t.s, listOf(t.s, t.pageId), 'desktop')).toHaveLength(4);
+    expect(countLayers(listOf(t.s, t.pageId))).toBe(8);
   });
 });

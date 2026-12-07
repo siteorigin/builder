@@ -596,7 +596,8 @@
     border-bottom: 1px solid transparent;
   }
   /* Scrolled: an edge where the rows or headings go under the Layers | Headings band (none at rest). */
-  .layers-views:has(~ .layers-tree[data-scrolled]:not([hidden])),
+  /* With the find between them, the edge is under the find instead (.layers-find-band). */
+  .layers-views:not(:has(~ .layers-find-band)):has(~ .layers-tree[data-scrolled]:not([hidden])),
   .layers-views:has(~ .outline-view[data-scrolled]) {
     border-bottom-color: var(--border);
   }
@@ -1069,6 +1070,34 @@
   }
   /* Locked (#2404). */
   .layers-tree .layer-lock {
+    color: var(--text-2);
+  }
+}
+
+@layer components {
+  /* Find among the layers (#4168): the field, and while finding how many match, between the view switch and the tree. */
+  .layers-find-band {
+    flex: none;
+    border-bottom: 1px solid transparent;
+  }
+  .layers-find-band:has(~ .layers-tree[data-scrolled]:not([hidden])) {
+    border-bottom-color: var(--border);
+  }
+  .layers-find-count {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 8px;
+    margin: -2px 14px 6px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .layers-find-note {
+    color: var(--text-3);
+  }
+  .layers-head-options {
+    flex: none;
     color: var(--text-2);
   }
 }
