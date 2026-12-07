@@ -138,18 +138,20 @@ let directOpens = 0;
 
 let measurer: CanvasRenderingContext2D | null | undefined;
 /**
- * The longest form of a path (up to `budget` characters) whose rendered width in `font` fits `width` pixels; the
- * shortest form when none does. Falls back to the character budget alone where text cannot be measured.
+ * The longest form of a path whose rendered width in `font` fits `width` pixels. A segment that tells it from a
+ * same-named project's path is kept while that fits, and given up (the folders nearest the project tell them apart
+ * too) before the line has to clip. Where text cannot be measured, the character budget decides.
  */
 function fitPath(path: string, others: string[], budget: number, width: number, font: string): string {
   if (measurer === undefined) measurer = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
-  const first = compactPath(path, others, budget);
-  if (!measurer || width <= 0) return first;
+  if (!measurer || width <= 0) return compactPath(path, others, budget);
   measurer.font = font;
-  let best = first;
-  for (let max = Math.min(budget, path.length); max >= 0; max--) {
-    best = compactPath(path, others, max);
-    if (measurer.measureText(best).width <= width) return best;
+  let best = path;
+  for (const twins of others.length > 0 ? [others, []] : [[]]) {
+    for (let max = path.length; max >= 0; max--) {
+      best = compactPath(path, twins, max);
+      if (measurer.measureText(best).width <= width) return best;
+    }
   }
   return best;
 }
