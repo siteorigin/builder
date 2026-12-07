@@ -215,7 +215,10 @@ describe('a source’s own origin on this computer', () => {
     // Every address a canned reply: a redirect where `answers` says, a picture anywhere else.
     const web = await cannedWeb({
       ...Object.fromEntries(
-        Object.entries(answers).map(([url, to]) => [new URL(url).href, () => new Response(null, { status: 302, headers: { location: to } })])
+        Object.entries(answers).map(([url, to]) => [
+          new URL(url).href,
+          () => new Response(null, { status: 302, headers: { location: to } })
+        ])
       ),
       '*': () => new Response(PNG, { headers: { 'content-type': 'image/png' } })
     });
@@ -248,14 +251,7 @@ describe('a source’s own origin on this computer', () => {
     expect(seen()).toEqual([]);
     // Any loopback address it leads to is this computer's.
     expect(
-      await createFetchImage(lookup({ localhost: ['127.0.0.2'] }))(
-        'http://localhost:1337/new.png',
-        1000,
-        signal,
-        check,
-        undefined,
-        own
-      )
+      await createFetchImage(lookup({ localhost: ['127.0.0.2'] }))('http://localhost:1337/new.png', 1000, signal, check, undefined, own)
     ).toMatchObject({ size: PNG.byteLength });
     web.server.requests.length = 0;
     // A redirect off the origin, to this computer, is refused; and one from the web back to it is too.

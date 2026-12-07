@@ -18,7 +18,8 @@ const env = vi.hoisted(() => ({ userData: '' }));
 const network = vi.hoisted(() => ({ fetch: null as SafeFetch | null }));
 vi.mock('../../src/main/safe-fetch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/main/safe-fetch')>()),
-  safeFetch: ((url, o) => (network.fetch ? network.fetch(url, o) : Promise.reject(new Error(`No network in this test: ${url}`)))) as SafeFetch
+  safeFetch: ((url, o) =>
+    network.fetch ? network.fetch(url, o) : Promise.reject(new Error(`No network in this test: ${url}`))) as SafeFetch
 }));
 
 class FakeRuntime extends EventEmitter {
@@ -288,7 +289,8 @@ describe('downloading a family from Fontsource', () => {
     });
     const web = await cannedWeb({
       'https://cdn.jsdelivr.net/npm/x@1.0.0/files/a.woff2': () => new Response(huge, { status: 200 }),
-      'https://cdn.jsdelivr.net/npm/x@1.0.0/files/b.woff2': () => new Response('x', { status: 200, headers: { 'content-length': '9000000' } })
+      'https://cdn.jsdelivr.net/npm/x@1.0.0/files/b.woff2': () =>
+        new Response('x', { status: 200, headers: { 'content-length': '9000000' } })
     });
     await expect(lib.fetchLimited('https://cdn.jsdelivr.net/npm/x@1.0.0/files/a.woff2', 1_000_000, web.fetch)).rejects.toThrow(
       'a.woff2 is larger than the font library takes.'
@@ -310,7 +312,8 @@ describe('downloading a family from Fontsource', () => {
     );
     // A redirect is not followed, even to the library's own host.
     const moved = await cannedWeb({
-      'https://cdn.jsdelivr.net/npm/x@1.0.0/a.woff2': () => new Response(null, { status: 302, headers: { location: '/npm/x@1.0.1/a.woff2' } })
+      'https://cdn.jsdelivr.net/npm/x@1.0.0/a.woff2': () =>
+        new Response(null, { status: 302, headers: { location: '/npm/x@1.0.1/a.woff2' } })
     });
     await expect(lib.fetchLimited('https://cdn.jsdelivr.net/npm/x@1.0.0/a.woff2', 10, moved.fetch)).rejects.toThrow(
       'Fontsource sent a.woff2 from another address, which the font library does not follow. Try again later.'

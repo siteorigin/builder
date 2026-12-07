@@ -1306,7 +1306,7 @@ In `scenarios.ts`, add a `Scenario` and list it in `SCENARIOS` after the one it 
 - `after`: `launch` for something done from Welcome, `open` for something done in the editor.
 - `run(ctx)`: do what a person does through `ctx.win` (Playwright, real input; answer native choosers through the
   driver's desktop fixtures, never by patching `dialog`), bracketed by `ctx.mark('scenario.start' | 'scenario.end',
-  { scenario })`, then check with `expect(...)` that the feature did its job, on what the person would see and on disk.
+{ scenario })`, then check with `expect(...)` that the feature did its job, on what the person would see and on disk.
 - `measure(trace)`: a `Collector`: `need()` each record the metrics depend on (a missing one fails the iteration),
   `since()` for times from the scenario's start, `span()` for spans, `count()` for counters from `dc` or the difference
   of two marks' `c`. Match records by revision or by the scenario's own boundary marks, never by "the next one".

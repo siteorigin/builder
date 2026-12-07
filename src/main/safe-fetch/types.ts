@@ -6,20 +6,7 @@
 
 /** What a body is by its first bytes, whatever its server calls it. */
 export type Sniffed =
-  | 'empty'
-  | 'html'
-  | 'xml'
-  | 'svg'
-  | 'text'
-  | 'binary'
-  | 'jpeg'
-  | 'png'
-  | 'gif'
-  | 'webp'
-  | 'avif'
-  | 'heic'
-  | 'woff2'
-  | 'gzip';
+  'empty' | 'html' | 'xml' | 'svg' | 'text' | 'binary' | 'jpeg' | 'png' | 'gif' | 'webp' | 'avif' | 'heic' | 'woff2' | 'gzip';
 
 /** Every way a fetch can fail. */
 export type SafeFetchErrorCode =

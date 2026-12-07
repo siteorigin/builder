@@ -295,7 +295,8 @@ describe('downloading the pictures the author asked for', () => {
   it('refuses a redirect to an address that is not secure, before asking it', async () => {
     const s = await store();
     const web = await cannedWeb({
-      'https://riverside.example.com/a.jpg': () => new Response(null, { status: 301, headers: { location: 'http://riverside.example.com/a.jpg' } })
+      'https://riverside.example.com/a.jpg': () =>
+        new Response(null, { status: 301, headers: { location: 'http://riverside.example.com/a.jpg' } })
     });
     const fetchImage = createFetchImage(web.fetch);
     await downloadPictures(s, ['https://riverside.example.com/a.jpg'], { signal: new AbortController().signal, fetchImage });

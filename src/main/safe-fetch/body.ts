@@ -18,7 +18,10 @@ const SNIFF_BYTES = 4096;
 
 /** A body that cannot be read, by why. */
 export class BodyError extends Error {
-  constructor(readonly code: 'too-large' | 'unsupported-encoding' | 'invalid-compression' | 'compression-ratio' | 'unsupported-content' | 'sink-failed') {
+  constructor(
+    readonly code:
+      'too-large' | 'unsupported-encoding' | 'invalid-compression' | 'compression-ratio' | 'unsupported-content' | 'sink-failed'
+  ) {
     super(code);
   }
 }
@@ -67,7 +70,8 @@ function unpacked(out: { n: number }, input: { n: number }, wire: { n: number },
 const asBodyError = (e: unknown): unknown =>
   e instanceof BodyError || (e as Error | null)?.name === 'AbortError'
     ? e
-    : typeof (e as NodeJS.ErrnoException | null)?.code === 'string' && /^(?:Z_|ERR__|ERR_ZLIB|ERR_BROTLI)/.test((e as NodeJS.ErrnoException).code!)
+    : typeof (e as NodeJS.ErrnoException | null)?.code === 'string' &&
+        /^(?:Z_|ERR__|ERR_ZLIB|ERR_BROTLI)/.test((e as NodeJS.ErrnoException).code!)
       ? new BodyError('invalid-compression')
       : e;
 

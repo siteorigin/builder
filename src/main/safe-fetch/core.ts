@@ -55,7 +55,8 @@ export const IDLE_MS = 10_000;
 /** How long this network's NAT64 translator is waited for. */
 const PROBE_MS = 3000;
 /** Headers the transport writes itself, never a caller's. */
-const RESERVED = /^(?:host|connection|keep-alive|content-length|transfer-encoding|te|trailer|upgrade|expect|accept-encoding|cookie|proxy-.*)$/;
+const RESERVED =
+  /^(?:host|connection|keep-alive|content-length|transfer-encoding|te|trailer|upgrade|expect|accept-encoding|cookie|proxy-.*)$/;
 
 /** A hop refused, by code, with the caller's own words when they gave some. */
 class Refused extends Error {
@@ -112,9 +113,10 @@ function codeOf(e: unknown): Refusal {
 export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFetchCheck } {
   /** This network's translator's answers for NAT64_PROBE, or none when it gives none in time. */
   const probe = async (signal: AbortSignal): Promise<string[]> => {
-    const found = await until(net.lookup(NAT64_PROBE, signal), AbortSignal.any([signal, AbortSignal.timeout(net.probeMs ?? PROBE_MS)])).catch(
-      () => [] as Array<{ address: string }>
-    );
+    const found = await until(
+      net.lookup(NAT64_PROBE, signal),
+      AbortSignal.any([signal, AbortSignal.timeout(net.probeMs ?? PROBE_MS)])
+    ).catch(() => [] as Array<{ address: string }>);
     signal.throwIfAborted();
     return found.map((a) => a.address);
   };
@@ -130,10 +132,12 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
     const family = isIP(host);
     const found: Address[] = family
       ? [{ address: host, family }]
-      : (await until(net.lookup(host, signal), signal).catch((e: unknown) => {
-          if (signal.aborted) throw e;
-          return [];
-        }))
+      : (
+          await until(net.lookup(host, signal), signal).catch((e: unknown) => {
+            if (signal.aborted) throw e;
+            return [];
+          })
+        )
           .map((a) => ({ address: a.address, family: a.family === 4 || a.family === 6 ? a.family : isIP(a.address) }))
           .filter((a) => a.family === 4 || a.family === 6);
     signal.throwIfAborted();
@@ -269,14 +273,23 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
           const location = REDIRECTS.has(status) ? res.headers.location : undefined;
           if (location !== undefined) {
             if (opts.redirects === 'refuse')
-              throw new Refused({ code: 'refused', message: 'The site sends the file from another address, which this download does not follow.' });
+              throw new Refused({
+                code: 'refused',
+                message: 'The site sends the file from another address, which this download does not follow.'
+              });
             if (hops >= MAX_REDIRECTS) throw new Refused({ code: 'too-many-redirects' });
             from = u;
             raw = location;
             continue;
           }
           if ((opts.statuses ?? 'ok') === 'ok' && (status < 200 || status > 299))
-            return failure('http-status', u, hops > 0, `${SAFE_FETCH_MESSAGES['http-status'].replace(/\.$/, '')} (it answered ${status}).`, status);
+            return failure(
+              'http-status',
+              u,
+              hops > 0,
+              `${SAFE_FETCH_MESSAGES['http-status'].replace(/\.$/, '')} (it answered ${status}).`,
+              status
+            );
           const contentType = String(res.headers['content-type'] ?? '').slice(0, 200);
           const wrongType = opts.checkType?.(contentType);
           if (wrongType) throw new Refused({ code: 'unsupported-content', message: wrongType });
@@ -288,7 +301,16 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
             sink: opts.sink
           });
           if (fieldsOf(res) > MAX_HEADER_FIELDS) throw new Refused({ code: 'headers-too-large' });
-          return { ok: true, url: u.href, status, contentType, sniffed: body.sniffed, size: body.size, bytes: body.bytes, redirected: hops > 0 };
+          return {
+            ok: true,
+            url: u.href,
+            status,
+            contentType,
+            sniffed: body.sniffed,
+            size: body.size,
+            bytes: body.bytes,
+            redirected: hops > 0
+          };
         } finally {
           res?.destroy();
           release();

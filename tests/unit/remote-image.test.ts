@@ -179,7 +179,9 @@ describe('the connection it is downloaded over', () => {
     // Public when the fetch checks it, this computer if it were asked again: it is not.
     const net = testNetwork({ resolve: () => [asked++ ? '127.0.0.1' : PUBLIC], port });
     const fetchImage = createFetchImage(net.fetch);
-    expect(await downloadRemoteImage(`http://rebind.example.com:${port}/a.png`, { signal: live(), fetchImage })).toMatchObject({ ok: true });
+    expect(await downloadRemoteImage(`http://rebind.example.com:${port}/a.png`, { signal: live(), fetchImage })).toMatchObject({
+      ok: true
+    });
     expect(asked).toBe(1);
     expect(net.dialled.map((d) => d.address)).toEqual([PUBLIC]);
   });
@@ -189,7 +191,12 @@ describe('the connection it is downloaded over', () => {
     const port = await serve((_req, res) => void (hits++, res.setHeader('content-type', 'image/png'), res.end(PNG)));
     const net = testNetwork({
       port,
-      resolve: { 'kiln.example.com': [PUBLIC], 'proxied.example.com': ['198.18.0.1'], 'doc.example.com': ['203.0.113.9'], 'away.example.com': ['1.1.1.1'] },
+      resolve: {
+        'kiln.example.com': [PUBLIC],
+        'proxied.example.com': ['198.18.0.1'],
+        'doc.example.com': ['203.0.113.9'],
+        'away.example.com': ['1.1.1.1']
+      },
       interfaces: {
         en0: [
           { address: '93.184.215.1', cidr: '93.184.215.1/24' },
@@ -212,7 +219,10 @@ describe('the connection it is downloaded over', () => {
       `http://proxied.example.com:${port}/a.png`,
       `http://doc.example.com:${port}/a.png`
     ])
-      expect(await get(url), url).toEqual({ ok: false, message: 'its address leads to this computer or the local network, which is never read' });
+      expect(await get(url), url).toEqual({
+        ok: false,
+        message: 'its address leads to this computer or the local network, which is never read'
+      });
     expect(hits).toBe(0);
     // A tunnel to everywhere is no network of its own.
     expect(await get(`http://away.example.com:${port}/a.png`)).toMatchObject({ ok: true });

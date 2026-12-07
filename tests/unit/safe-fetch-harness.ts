@@ -20,7 +20,15 @@ export const PUBLIC = '93.184.216.34';
 export const LOOPBACK_ONLY: NodeJS.Dict<NetworkInterfaceInfo[]> = {
   lo0: [
     { address: '127.0.0.1', netmask: '255.0.0.0', family: 'IPv4', mac: '00:00:00:00:00:00', internal: true, cidr: '127.0.0.1/8' },
-    { address: '::1', netmask: 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff', family: 'IPv6', mac: '00:00:00:00:00:00', internal: true, cidr: '::1/128', scopeid: 0 }
+    {
+      address: '::1',
+      netmask: 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff',
+      family: 'IPv6',
+      mac: '00:00:00:00:00:00',
+      internal: true,
+      cidr: '::1/128',
+      scopeid: 0
+    }
   ]
 };
 
@@ -100,9 +108,8 @@ export const ASKED = 'x-harness-asked';
 
 /**
  * A web of canned replies, each by the whole address asked (scheme, host, port, path and query), or `*` for any other
- * address: every name public
- * unless `opts.resolve` says otherwise, every connection to one server on loopback, and an address with no reply a
- * connection that is cut.
+ * address: every name public unless `opts.resolve` says otherwise, every connection to one server on loopback, and an
+ * address with no reply a connection that is cut.
  */
 export async function cannedWeb(
   replies: Record<string, () => Response>,

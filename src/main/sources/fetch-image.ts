@@ -1,5 +1,12 @@
 /** Fetching a record's picture, in the sync worker, and any picture another import fetches the same way. */
-import { checkFetchTarget, safeFetch as systemFetch, type SafeFetch, type SafeFetchCheck, type SafeFetchFailure, type Sniffed } from '../safe-fetch';
+import {
+  checkFetchTarget,
+  safeFetch as systemFetch,
+  type SafeFetch,
+  type SafeFetchCheck,
+  type SafeFetchFailure,
+  type Sniffed
+} from '../safe-fetch';
 import { AdapterError } from './registry';
 import { ownLoopbackOrigin } from './protocol';
 import type { ImageFetcher } from './run';

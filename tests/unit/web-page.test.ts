@@ -211,7 +211,12 @@ describe('which addresses are read', () => {
     const site = await serve((_q, res) => (asked(), res.end('secret')));
     const found = ['93.184.216.34', '127.0.0.1'];
     for (const all of [found, [...found].reverse()])
-      await expect(fetchPage('http://rebind.test.com/', resolving(site.port, () => all))).rejects.toMatchObject({
+      await expect(
+        fetchPage(
+          'http://rebind.test.com/',
+          resolving(site.port, () => all)
+        )
+      ).rejects.toMatchObject({
         kind: 'refused'
       });
     expect(asked).not.toHaveBeenCalled();
@@ -397,7 +402,12 @@ describe('fetching', () => {
       kind: 'failed',
       message: expect.stringMatching(/connection failed/)
     });
-    await expect(fetchPage('http://nowhere.com/', resolving(site.port, () => Promise.reject(new Error('ENOTFOUND'))))).rejects.toMatchObject({
+    await expect(
+      fetchPage(
+        'http://nowhere.com/',
+        resolving(site.port, () => Promise.reject(new Error('ENOTFOUND')))
+      )
+    ).rejects.toMatchObject({
       message: expect.stringMatching(/could not be found/)
     });
   });
@@ -543,7 +553,10 @@ describe("a run's reads", () => {
     const { host, site } = await start((req, res) => (paths.push(req.url!), res.end()));
     host.name('See acme.com/about?preview=abc');
     // Nothing is asked in the clear: the one connection is to the web's secure port.
-    expect(await host.read('http://acme.com/about?preview=abc')).toMatchObject({ ok: true, page: { url: 'https://acme.com/about?preview=abc' } });
+    expect(await host.read('http://acme.com/about?preview=abc')).toMatchObject({
+      ok: true,
+      page: { url: 'https://acme.com/about?preview=abc' }
+    });
     expect(site.net.dialled.map((d) => d.port)).toEqual([443]);
     expect(paths).toEqual(['/about?preview=abc']);
   });

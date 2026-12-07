@@ -591,7 +591,9 @@ describe('a sync with a spool (#1045)', () => {
 
   it('dials a picture’s host where its name was checked, never looking it up again (DNS rebinding)', async () => {
     const { createFetchImage } = await import('../../src/main/sources/fetch-image');
-    const web = await cannedWeb({ '*': () => new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), { headers: { 'content-type': 'image/png' } }) });
+    const web = await cannedWeb({
+      '*': () => new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), { headers: { 'content-type': 'image/png' } })
+    });
     // Public when the fetch checks it; this computer, were it asked again.
     let looked = 0;
     const net = testNetwork({ port: web.server.port, resolve: () => [looked++ ? '127.0.0.1' : '93.184.216.34'] });
@@ -608,9 +610,15 @@ describe('a sync with a spool (#1045)', () => {
     });
     const sunk: Uint8Array[] = [];
     await expect(
-      createFetchImage(web.fetch, { expect: SYNC_PICTURES })('https://cdn.example.com/a.png', 100_000, new AbortController().signal, () => null, async (c) => {
-        sunk.push(c);
-      })
+      createFetchImage(web.fetch, { expect: SYNC_PICTURES })(
+        'https://cdn.example.com/a.png',
+        100_000,
+        new AbortController().signal,
+        () => null,
+        async (c) => {
+          sunk.push(c);
+        }
+      )
     ).rejects.toMatchObject({ code: 'image', detail: 'a picture is not a JPEG, PNG, WebP, GIF or AVIF image' });
     expect(sunk).toEqual([]);
   });

@@ -138,8 +138,15 @@ describe('a source’s own server on this computer', () => {
     expect(failed(await net.fetch(`http://localhost:${s.port + 1}/a.png`, { ...ok, loopbackOrigin: own }))).toBe('blocked-address');
     // A redirect from the CDN back to the source's origin, once the way has left it, is this computer like any other.
     const back = await start((_q, res) => res.writeHead(302, { location: `${own}/a.png` }).end());
-    const net2 = testNetwork({ resolve: { localhost: ['127.0.0.1'], 'cdn.acme.com': [PUBLIC] }, port: (a, p) => (a === PUBLIC ? back.port : p) });
-    expect(await net2.fetch('https://cdn.acme.com/x', { ...ok, loopbackOrigin: own })).toMatchObject({ ok: false, code: 'blocked-address', redirected: true });
+    const net2 = testNetwork({
+      resolve: { localhost: ['127.0.0.1'], 'cdn.acme.com': [PUBLIC] },
+      port: (a, p) => (a === PUBLIC ? back.port : p)
+    });
+    expect(await net2.fetch('https://cdn.acme.com/x', { ...ok, loopbackOrigin: own })).toMatchObject({
+      ok: false,
+      code: 'blocked-address',
+      redirected: true
+    });
   });
 
   it('is refused when its name leads anywhere but loopback', async () => {
@@ -298,7 +305,9 @@ describe('bodies', () => {
     const r = await net.fetch('https://acme.com/s.xml.gz', { ...ok, unpackGzip: true });
     expect(r).toMatchObject({ ok: true, sniffed: 'xml' });
     expect(r.ok && r.bytes?.equals(xml)).toBe(true);
-    expect(failed(await net.fetch('https://acme.com/bomb.gz', { ...ok, maxBytes: 64_000_000, unpackGzip: true }))).toBe('compression-ratio');
+    expect(failed(await net.fetch('https://acme.com/bomb.gz', { ...ok, maxBytes: 64_000_000, unpackGzip: true }))).toBe(
+      'compression-ratio'
+    );
   });
 
   it('are said to be what their first bytes are, and refused before any reaches the caller when not what was expected', async () => {

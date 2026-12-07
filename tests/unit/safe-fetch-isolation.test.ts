@@ -65,7 +65,10 @@ describe('outbound fetches from the main process', () => {
     for (const file of FETCHERS) {
       const path = join(ROOT, file);
       const text = readFileSync(path, 'utf8');
-      expect(importsOf(path).some((i) => i === SAFE_FETCH || i === PICTURES), file).toBe(true);
+      expect(
+        importsOf(path).some((i) => i === SAFE_FETCH || i === PICTURES),
+        file
+      ).toBe(true);
       expect(
         importsOf(path).filter((i) => /^(?:node:)?(?:https?|http2|net|tls|dns(?:\/promises)?)$|^undici/.test(i)),
         file

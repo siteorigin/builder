@@ -99,7 +99,7 @@ export function createLimiter(limits: Limits = LIMITS, now: () => number = Date.
     timer = undefined;
     let soonest = Infinity;
     const t = now();
-    for (let i = 0; i < queue.length && active < limits.global; ) {
+    for (let i = 0; i < queue.length && active < limits.global;) {
       const w = queue[i];
       const h = hostOf(w.host);
       if (h.active >= limits.perHost) {

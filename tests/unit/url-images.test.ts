@@ -150,7 +150,9 @@ describe('the addresses an image may be imported from', () => {
       // The fetch's look at the name found a public address: the connection goes there, and the name is not asked again.
       let looked = 0;
       const rebinding = testNetwork({ port, resolve: () => [looked++ ? '127.0.0.1' : PUBLIC] });
-      expect(await get([`http://example.com:${port}/logo`], createFetchImage(rebinding.fetch))).toMatchObject([{ path: expect.any(String) }]);
+      expect(await get([`http://example.com:${port}/logo`], createFetchImage(rebinding.fetch))).toMatchObject([
+        { path: expect.any(String) }
+      ]);
       expect([looked, rebinding.dialled.map((d) => d.address)]).toEqual([1, [PUBLIC]]);
       reached = 0;
       // A translator of this network's own makes a public-looking IPv6 address lead to a private IPv4 one.

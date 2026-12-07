@@ -43,7 +43,6 @@ const TIMEOUT_MS = 30_000;
 /** Something the library can say to the author as it is. */
 export class FontLibraryError extends Error {}
 
-
 /** A file of a family, as its package's stylesheet declares it. */
 export interface LibraryFace {
   file: string;
@@ -73,7 +72,9 @@ export const libraryDir = (resources: string) => join(resources, 'resources', 'f
 
 /** Why an address is not one the library asks: anything but Fontsource and jsDelivr over HTTPS. */
 const notOurs = (u: URL): string | null =>
-  u.protocol === 'https:' && HOSTS.has(u.hostname) ? null : `The font library downloads only from Fontsource and jsDelivr, not ${u.hostname}.`;
+  u.protocol === 'https:' && HOSTS.has(u.hostname)
+    ? null
+    : `The font library downloads only from Fontsource and jsDelivr, not ${u.hostname}.`;
 
 /**
  * A file from one of the library's hosts, read no further than `maxBytes` (and, with `expect`, only when its first
