@@ -37,11 +37,12 @@ export function focusSelection(ref: ElementRef, ms = 3000): () => void {
   const key = refKey(ref);
   const until = performance.now() + ms;
   // Where focus was left: put on the canvas here, or put back by the dialog that closed. Anywhere else is the author's.
+  // What has gone with the dialog (its search field, focused until it unmounts) no longer counts.
   let held: Element | null = null;
   const moved = () => {
     const a = document.activeElement;
     if (!a || a === document.body) return false;
-    if (held && a !== held) return true;
+    if (held?.isConnected && a !== held) return true;
     held = a;
     return false;
   };

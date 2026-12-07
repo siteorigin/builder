@@ -196,14 +196,42 @@ describe.skipIf(!browserInstalled)('focus after the command menu selects somethi
     expect(errors).toEqual([]);
   });
 
-  it('gives focus back to where the menu was opened when no canvas takes the selection (Preview)', async () => {
+  it('takes a selection no canvas shows (Preview) to the Inspector, by way of where the menu was opened', async () => {
     await page.evaluate(`window.__store.setState({ mode: 'preview' }); delete document.getElementById('canvas').dataset.keys`);
-    await openAt('services', (p) => p.getByRole('group', { name: 'On the site', exact: true }).getByRole('option'));
+    await openAt('insert heading', (p) =>
+      p.getByRole('group', { name: 'Insert', exact: true }).getByRole('option', { name: /^Insert Heading\b/ })
+    );
     await page.keyboard.press('Enter');
+    await page.evaluate('window.__release()');
     await expect.poll(modal).toBeNull();
+    expect(await page.evaluate('window.__store.getState().mode')).toBe('preview');
+    // Not left on nothing (where Delete would act on the selection): back where the menu was opened.
     await expect.poll(focused).toBe('opener');
+    // Then the Inspector, once it shows the selection.
+    await page.evaluate(
+      `document.querySelector('.editor').insertAdjacentHTML('beforeend', '<div id="dock-panel-inspect"><div class="section"><div class="section-body"><input id="insp-field" aria-label="Title"></div></div></div>')`
+    );
+    await expect.poll(focused).toBe('insp-field');
+    expect(errors).toEqual([]);
+  });
+
+  it('leaves focus where the author takes it while the Inspector is on its way', async () => {
+    await page.evaluate(`window.__store.setState({ mode: 'preview' }); delete document.getElementById('canvas').dataset.keys`);
+    await openAt('insert heading', (p) =>
+      p.getByRole('group', { name: 'Insert', exact: true }).getByRole('option', { name: /^Insert Heading\b/ })
+    );
+    await page.keyboard.press('Enter');
+    await page.evaluate('window.__release()');
+    await expect.poll(focused).toBe('opener');
+    await page.evaluate(
+      `document.querySelector('.toolbar').insertAdjacentHTML('beforeend', '<button id="other">Other</button>'); document.getElementById('other').focus()`
+    );
+    await frames(2);
+    await page.evaluate(
+      `document.querySelector('.editor').insertAdjacentHTML('beforeend', '<div id="dock-panel-inspect"><div class="section"><div class="section-body"><input id="insp-field" aria-label="Title"></div></div></div>')`
+    );
     await frames(6);
-    expect(await focused()).toBe('opener');
+    expect(await focused()).toBe('other');
     expect(errors).toEqual([]);
   });
 
