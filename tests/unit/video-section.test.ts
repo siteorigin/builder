@@ -234,6 +234,9 @@ describe('the player helper', () => {
     expect(dev).toContain('data-so-editor-only=""');
     // The editor's player is a button from the start: a press there selects the section and never follows a link.
     expect(dev).not.toContain('videoWatchUrl');
+    // In Edit the visitor's note gives way to one saying where it plays; visitors' pages keep theirs.
+    expect(dev).toContain('Plays in Preview and on your published site, not in Edit.');
+    expect(videoPlayerSvelte(false)).not.toContain('not in Edit');
     expect(dev).not.toMatch(/<a\s/);
   });
 
