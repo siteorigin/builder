@@ -270,7 +270,8 @@ export function JoinRequests() {
         onFocus={(e) => {
           hadFocus.current = true;
           const from = e.relatedTarget as HTMLElement | null;
-          if (from && !e.currentTarget.contains(from)) cameFrom.current = from;
+          // Never another notice, which can go before this one does (the "more above" button, a status notice): Share then.
+          if (from && !e.currentTarget.contains(from)) cameFrom.current = from.closest('.toasts') ? null : from;
         }}
         onBlur={(e) => {
           if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) hadFocus.current = false;

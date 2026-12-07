@@ -43,6 +43,13 @@ const PAGE = `<!doctype html><meta charset="utf-8"><body>
   </div>
   <footer class="status-bar"><button id="status">Saved</button></footer>
 </div>
+<div class="toasts">
+  <div class="toast-group" role="status"><div class="toast"><span>Page renamed</span><button id="undo">Undo</button><button class="toast-dismiss" id="dismiss">Dismiss</button></div></div>
+  <div class="toast held" tabindex="-1" id="saving" hidden><span>Saving your edit</span></div>
+  <div class="toast held" tabindex="-1" id="held" hidden><button class="btn" id="held-discard">Discard</button><button class="btn btn-primary" id="held-apply">Apply my edit</button></div>
+  <div class="toast rename-offer" role="group" id="offer" hidden><ul><li><label><input type="checkbox" id="offer-tick" checked>Footer link</label></li></ul><button class="btn btn-primary" id="offer-update">Update label</button><button class="btn" id="offer-keep">Keep as they are</button></div>
+  <div class="toast live-request" role="group" id="request" hidden><button class="btn btn-primary" id="request-let-in">Let in</button><button class="btn" id="request-decline">Decline</button></div>
+</div>
 <script src="/app.js"></script>`;
 
 async function bundle(): Promise<string> {
@@ -256,6 +263,53 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     await page.evaluate(`document.getElementById('search').addEventListener('keydown', (e) => e.stopPropagation())`);
     await page.locator('#search').focus();
     expect(await walk('F6', 1)).toEqual(['canvas']);
+  });
+
+  it('visits a notice that waits for an answer as one stop after the right rail, on its expected answer (#4150)', async () => {
+    // Without one, status notices are never a stop.
+    await page.locator('#rail-inspect').focus();
+    expect(await walk('F6', 1)).toEqual(['page']);
+    await page.evaluate(`document.getElementById('offer').hidden = false`);
+    await page.locator('#rail-inspect').focus();
+    expect(await walk('F6', 2)).toEqual(['offer-update', 'page']);
+    // Back from the toolbar, and from outside every pane, the notice is the last stop.
+    expect(await walk('Shift+F6', 2)).toEqual(['offer-update', 'rail-inspect']);
+    await page.locator('#status').focus();
+    expect(await walk('Shift+F6', 1)).toEqual(['offer-update']);
+    // From the notice F6 goes on from the place focus left in each pane.
+    await page.locator('#field').focus();
+    expect(await walk('F6', 4)).toEqual(['chat', 'rail-inspect', 'offer-update', 'page']);
+  });
+
+  it('lands on a notice’s first answer when its expected one is unavailable, comes back where focus was in it, and passes over it once it goes (#4150)', async () => {
+    await page.evaluate(`document.getElementById('offer').hidden = false; document.getElementById('offer-update').disabled = true`);
+    await page.locator('#rail-inspect').focus();
+    expect(await walk('F6', 1)).toEqual(['offer-keep']);
+    await page.evaluate(`document.getElementById('offer-update').disabled = false`);
+    await page.locator('#offer-tick').focus();
+    await page.locator('#rail-inspect').focus();
+    expect(await walk('F6', 1)).toEqual(['offer-tick']);
+    // Gone: answered, or put away.
+    await page.evaluate(`document.getElementById('offer').hidden = true`);
+    await page.locator('#rail-inspect').focus();
+    expect(await walk('F6', 1)).toEqual(['page']);
+    // An edit being saved, with nothing to press, is passed over for the decision after it, even with focus left on it.
+    await page.evaluate(`document.getElementById('offer-tick').disabled = true`);
+    await page.evaluate(`document.getElementById('saving').hidden = false; document.getElementById('offer').hidden = false`);
+    await page.locator('#saving').focus();
+    await page.locator('#rail-inspect').focus();
+    expect(await walk('F6', 1)).toEqual(['offer-update']);
+    await page.evaluate(`document.getElementById('offer').hidden = true`);
+    await page.locator('#rail-inspect').focus();
+    expect(await walk('F6', 1)).toEqual(['page']);
+    // Another decision showing instead: the stop is that one.
+    await page.evaluate(`document.getElementById('request').hidden = false`);
+    await page.locator('#rail-inspect').focus();
+    expect(await walk('F6', 1)).toEqual(['request-let-in']);
+    // An edit held back instead: its expected answer, though Discard comes first.
+    await page.evaluate(`document.getElementById('request').hidden = true; document.getElementById('held').hidden = false`);
+    await page.locator('#rail-inspect').focus();
+    expect(await walk('F6', 1)).toEqual(['held-apply']);
   });
 
   it('does nothing outside the editor', async () => {

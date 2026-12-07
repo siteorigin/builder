@@ -997,7 +997,7 @@ export const INTERACTIONS: Interaction[] = [
       {
         test: 'tests/e2e/page-navigation.mjs',
         kind: 'e2e',
-        step: 'update all three: the heading and menu links follow, the address stays'
+        step: 'update all three from the keyboard: the heading and menu links follow, the address stays, focus goes back'
       },
       { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'rename from the inspector, choosing only the heading' },
       { test: 'tests/e2e/text-limits.mjs', kind: 'e2e', step: 'an inline rename over the limit keeps the old title' },
@@ -5695,15 +5695,20 @@ export const INTERACTIONS: Interaction[] = [
       'dialog:App settings › General › Keyboard shortcuts'
     ],
     outcome:
-      'F6 and Shift+F6 move focus through the toolbar, the rail and sidebar, the canvas (or the view over it) and the right panel, passing over closed or covered panes and out of the page frame; Cmd/Ctrl+/ and Keyboard shortcuts open Settings on a reference of every editor shortcut, written as the platform writes them',
+      'F6 and Shift+F6 move focus through the toolbar, the rail and sidebar, the canvas (or the view over it), the right panel, the AI column, the right rail and a notice waiting for an answer, passing over closed or covered panes and out of the page frame; Cmd/Ctrl+/ and Keyboard shortcuts open Settings on a reference of every editor shortcut, written as the platform writes them',
     scenario: 'Editor landmarks · none',
     proof: [
       { test: 'tests/unit/pane-cycle-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/keyboard-shortcuts-reference.test.ts', kind: 'unit' },
       { test: 'tests/unit/settings-shortcut-reference-browser.test.ts', kind: 'unit' },
-      { test: 'tests/unit/command-menu-search-browser.test.ts', kind: 'unit' }
+      { test: 'tests/unit/command-menu-search-browser.test.ts', kind: 'unit' },
+      {
+        test: 'tests/e2e/page-navigation.mjs',
+        kind: 'e2e',
+        step: 'F6 reaches the offer as a stop of its own, on its expected answer, and moves on from it (#4150)'
+      }
     ],
-    gaps: [{ missing: 'No e2e script presses F6 or Cmd/Ctrl+/ in the built app', owner: 'settings' }]
+    gaps: [{ missing: 'No e2e script presses Cmd/Ctrl+/ in the built app', owner: 'settings' }]
   },
   {
     id: 'settings.layout',

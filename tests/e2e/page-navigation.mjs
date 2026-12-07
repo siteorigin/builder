@@ -76,9 +76,27 @@ assert.equal(await heading(), 'Lookbook');
 assert.equal((await menu())[3], 'Lookbook');
 assert.equal(await win.evaluate(() => document.activeElement?.closest('.toast') ?? null), null, 'the offer takes no focus');
 
-step('update all three: the heading and menu links follow, the address stays');
-await offer.getByRole('button', { name: 'Update 3 labels' }).click();
+step('F6 reaches the offer as a stop of its own, on its expected answer, and moves on from it (#4150)');
+const focusedIn = () =>
+  win.evaluate(() => {
+    const el = document.activeElement;
+    return el?.closest('.toast.rename-offer') ? `offer:${el.textContent}` : el?.closest('.toolbar') ? 'toolbar' : (el?.tagName ?? '');
+  });
+let presses = 0;
+while (!(await focusedIn()).startsWith('offer:') && presses < 8) {
+  await win.keyboard.press('F6');
+  presses++;
+}
+assert.equal(await focusedIn(), 'offer:Update 3 labels', `F6 lands on the offer's answer within the cycle (${presses} presses)`);
+await win.keyboard.press('F6');
+assert.equal(await focusedIn(), 'toolbar', 'F6 moves on from the offer to the toolbar');
+await win.keyboard.press('Shift+F6');
+assert.equal(await focusedIn(), 'offer:Update 3 labels', 'Shift+F6 comes back to it');
+
+step('update all three from the keyboard: the heading and menu links follow, the address stays, focus goes back');
+await win.keyboard.press('Enter');
 await offer.waitFor({ state: 'detached' });
+await eventually(async () => assert.equal(await focusedIn(), 'toolbar', 'focus goes back where it came into the offer from'), 10000);
 await eventually(async () => assert.equal(await heading(), 'Portfolio'), 30000);
 await eventually(async () => assert.deepEqual(await menu(), ['Home', 'About', 'Contact', 'Portfolio']), 30000);
 const portfolio = await pageByTitle('Portfolio');

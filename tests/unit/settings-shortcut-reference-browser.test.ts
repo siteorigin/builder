@@ -138,7 +138,7 @@ describe.skipIf(!browserInstalled)('the keyboard shortcuts reference in Settings
     ])
       expect(await page.getByRole('table', { name }).count(), name).toBe(1);
     expect(await keysFor('Anywhere in the editor', 'Command menu')).toBe('Ctrl+K');
-    expect(await keysFor('Anywhere in the editor', 'Move to the next pane')).toBe('F6');
+    expect(await keysFor('Anywhere in the editor', 'Move to the next pane or waiting notice')).toBe('F6');
     // Edit with AI on the key it has now, which the recorder above it changes.
     expect(await keysFor('Anywhere in the editor', 'Edit with AI')).toBe('Ctrl+Shift+L');
     expect(await keysFor('Project', 'Redo')).toBe('Ctrl+Y');
