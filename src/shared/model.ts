@@ -1428,6 +1428,13 @@ export function studioRef(state: ProjectState, definitionId: string, ref: Elemen
   return out;
 }
 
+/** The edited component's own node a descriptor of the studio's preview names, exactly; null for anything else. */
+export function studioRefFromDesc(state: ProjectState, definitionId: string, d: BridgeDesc): ElementRef | null {
+  const ctx = swapHead(d.ctx, studioCtx(definitionId), `component:${definitionId}`);
+  const r = ctx === null ? null : refFromDesc(state, { ...d, ctx });
+  return r && resolveRef(state, r).node ? r : null;
+}
+
 /**
  * What a pick in the studio's preview selects, as definitionPick does on a page: the innermost of the component's own
  * nodes under the pointer, a component placed in the design picked whole, or null outside it (the code component's
@@ -1439,11 +1446,7 @@ export function studioPick(state: ProjectState, definitionId: string, chain: Bri
   if (!def?.tree) return null;
   chain = chain.filter((d) => d.slot === undefined);
   const owner: OwnerRef = { kind: 'component', id: definitionId };
-  const inDesign = (d: BridgeDesc) => {
-    const ctx = swapHead(d.ctx, studioCtx(definitionId), `component:${definitionId}`);
-    const r = ctx === null ? null : refFromDesc(state, { ...d, ctx });
-    return r && resolveRef(state, r).node ? r : null;
-  };
+  const inDesign = (d: BridgeDesc) => studioRefFromDesc(state, definitionId, d);
   for (const [i, d] of chain.entries()) {
     const r = inDesign(d);
     if (!r) continue;

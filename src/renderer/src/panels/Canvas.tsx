@@ -5012,6 +5012,7 @@ export function Canvas() {
                   spacing={spacing!}
                   zoom={z}
                   viewport={viewport}
+                  studio={studioView?.definitionId ?? null}
                 />
               )}
               {spaceShown && (

@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
 import type { InstanceNode } from '@shared/types';
+import { refLabel } from '@shared/model';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://spacing-hints.test';
@@ -28,7 +29,7 @@ const ENTRY = [
   "useStore.setState({ snapshot: { workspaceKey: 'opening-1', revision: 1, state }, viewport: 1280 });",
   'window.sets = [];',
   'const sides = (top, right, bottom, left) => ({ top, right, bottom, left });',
-  'const spacing = { padding: sides(10, 20, 30, 40), border: sides(0, 0, 0, 0), margin: sides(16, 0, 0, 0), rtl: !!window.__rtl, desc: {}, layout: null };',
+  'const spacing = { padding: sides(10, 20, 30, 40), border: sides(0, 0, 0, 0), margin: sides(16, 0, window.__collapse ? 8 : 0, 0), rtl: !!window.__rtl, desc: {}, layout: null, ...(window.__collapse ? { collapse: window.__collapse } : {}) };',
   'const box = { left: 100, top: 20, width: 400, height: 150 };',
   'const clip = window.__clip;',
   "const selection = window.__sel ?? { owner: { kind: 'page', id: 'none' }, nodeId: 'none', instancePath: [] };",
@@ -98,7 +99,8 @@ describe.skipIf(!browserInstalled)('Style panel spacing rows mark their sides on
     rtl = false,
     clip = { left: 0, top: 0, right: 600, bottom: 400 },
     project = projectJson,
-    sel = null as unknown
+    sel = null as unknown,
+    collapse = null as unknown
   } = {}) => {
     page = await (await browser.newContext()).newPage();
     errors = [];
@@ -108,7 +110,7 @@ describe.skipIf(!browserInstalled)('Style panel spacing rows mark their sides on
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><style>body{margin:0}.ov-space-band,.ov-space-tag{position:absolute}</style><body><div id="root"></div><script>${BRIDGE}window.__theme = ${theme}; window.__project = ${project}; window.__hints = ${hints}; window.__rtl = ${rtl}; window.__clip = ${JSON.stringify(clip)}; window.__sel = ${JSON.stringify(sel)};</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><style>body{margin:0}.ov-space-band,.ov-space-tag{position:absolute}</style><body><div id="root"></div><script>${BRIDGE}window.__theme = ${theme}; window.__project = ${project}; window.__hints = ${hints}; window.__rtl = ${rtl}; window.__clip = ${JSON.stringify(clip)}; window.__sel = ${JSON.stringify(sel)}; window.__collapse = ${JSON.stringify(collapse)};</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -212,6 +214,79 @@ describe.skipIf(!browserInstalled)('Style panel spacing rows mark their sides on
     // Space above is set nowhere: its size alone.
     await control('marginBlockStart').hover();
     expect((await bands()).map((b) => b.tag)).toEqual(['16px']);
+  });
+
+  it('marks a margin that collapses into a larger one by its edge, naming the margin the page shows (#4513)', async () => {
+    // The box's 8px bottom margin collapses into the 24px top margin of the paragraph below; its 16px top margin does not.
+    await open({ collapse: { bottom: { px: 24, side: 'top', relation: 'next', desc: null } } });
+    await control('marginBlockEnd').hover();
+    const [marked] = await bands();
+    expect(marked).toMatchObject({
+      side: 'margin-bottom',
+      band: '100px 169px 400px 2px',
+      tag: 'Collapses with the 24px top margin of the element below'
+    });
+    expect(await page.locator('#canvas [data-side="margin-bottom"]').getAttribute('data-collapsed')).toBe('');
+    expect(await page.locator('#canvas .ov-space-band.collapsed').count()).toBe(1);
+    // The margin that does show keeps its full band.
+    await control('marginBlockStart').hover();
+    expect((await bands()).map((b) => [b.side, b.band, b.tag])).toEqual([['margin-top', '100px 4px 400px 16px', '16px']]);
+    expect(await page.locator('#canvas [data-collapsed]').count()).toBe(0);
+    // Keyboard focus marks it the same way.
+    await away();
+    await control('marginBlockEnd').locator('input, select').first().focus();
+    expect((await bands()).map((b) => b.tag)).toEqual(['Collapses with the 24px top margin of the element below']);
+  });
+
+  it('names the box whose margin wins as the selection chip would, placing the tag clear of the line', async () => {
+    const st = createStarterState('business', 'Spacing', true);
+    const project = JSON.stringify(st).replace(/</g, '\\u003c');
+    const home = st.pages[st.site.homePageId];
+    const placed = home.nodes[home.rootIds[0]] as InstanceNode;
+    const label = refLabel(st, { owner: { kind: 'page', id: home.id }, instancePath: [], nodeId: placed.id });
+    const winner = (ctx: string, node: string) => ({ bottom: { px: 24, side: 'top', relation: 'next', desc: { ctx, node, items: '' } } });
+    await open({ project, collapse: winner(`page:${home.id}`, placed.id) });
+    await control('marginBlockEnd').hover();
+    const [marked] = await bands();
+    expect(marked.tag).toBe(`Collapses with the 24px top margin of ${label} below`);
+    // Under the 2px line along the bottom edge (169px to 171px), not over it.
+    expect(marked.tagAt[1]).toBeGreaterThanOrEqual(171);
+    await page.context().close();
+    // One no longer in the project is told by where it stands.
+    await open({ project, collapse: winner(`page:${home.id}`, 'gone') });
+    await control('marginBlockEnd').hover();
+    expect((await bands()).map((b) => b.tag)).toEqual(['Collapses with the 24px top margin of the element below']);
+  });
+
+  it('keeps a collapsed margin\u2019s tag off its line where the canvas has no room past it', async () => {
+    // The box's top edge is at 20px: no room above it for the tag, which goes below the line instead.
+    await open({ collapse: { top: { px: 40, side: 'bottom', relation: 'previous', desc: null } } });
+    await control('marginBlockStart').hover();
+    const [top] = await bands();
+    expect(top).toMatchObject({ side: 'margin-top', band: '100px 19px 400px 2px' });
+    expect(top.tagAt[1]).toBeGreaterThanOrEqual(21);
+    // The bottom edge at 170px, with the canvas ending at 180px: the tag goes above the line.
+    await page.context().close();
+    await open({
+      clip: { left: 0, top: 0, right: 600, bottom: 180 },
+      collapse: { bottom: { px: 24, side: 'top', relation: 'next', desc: null } }
+    });
+    await control('marginBlockEnd').hover();
+    const [bottom] = await bands();
+    expect(bottom.tagAt[1] + 20).toBeLessThanOrEqual(169);
+  });
+
+  it('cuts a collapsed margin\u2019s long tag short to what the canvas shows', async () => {
+    await open({
+      clip: { left: 120, top: 0, right: 300, bottom: 400 },
+      collapse: { bottom: { px: 24, side: 'top', relation: 'next', desc: null } }
+    });
+    await control('marginBlockEnd').hover();
+    const tag = await page.evaluate<{ left: number; max: string }>(
+      `(() => { const el = document.querySelector('#canvas .ov-space-tag'); return { left: parseFloat(el.style.left), max: el.style.maxWidth }; })()`
+    );
+    // As wide as the 180px the canvas shows, less the room kept either side; Canvas.css ends what is cut with an ellipsis.
+    expect(tag).toEqual({ left: 124, max: '172px' });
   });
 
   it('marks nothing from controls that are not the selected element’s own styles', async () => {

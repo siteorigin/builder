@@ -620,6 +620,9 @@
     line-height: 20px;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+    /* A collapsed margin's longer tag (#4513) is cut short to what the canvas shows. */
+    overflow: hidden;
+    text-overflow: ellipsis;
     pointer-events: none;
     /* Under a handle's own readout, which says more. */
     z-index: 1;

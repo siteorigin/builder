@@ -559,6 +559,35 @@ describe('the frame\u2019s spacing report', () => {
     expect(spacingOf(null)).toBeNull();
   });
 
+  it('reads the margins that collapse into a larger one (#4513), dropping a malformed side alone', () => {
+    const at = (collapse: unknown) =>
+      spacingOf({ padding: sides, border: sides, margin: { ...sides, top: 8, bottom: 12 }, ...desc, collapse });
+    const named = { px: 24, side: 'top', relation: 'next', ctx: 'page:p', node: 'm', items: '' };
+    expect(at({ top: null, bottom: named })?.collapse).toEqual({
+      bottom: { px: 24, side: 'top', relation: 'next', desc: { ctx: 'page:p', node: 'm', items: '' } }
+    });
+    // A winner the page does not name is told by where it stands.
+    expect(at({ top: { px: 40, side: 'bottom', relation: 'parent' } })?.collapse).toEqual({
+      top: { px: 40, side: 'bottom', relation: 'parent', desc: null }
+    });
+    // Neither side: no collapse at all, as before.
+    expect(at(undefined)).not.toHaveProperty('collapse');
+    expect(at({ top: null, bottom: null })).not.toHaveProperty('collapse');
+    // A winner no larger than the side's own margin, an unknown relation or side, or a bad size is dropped.
+    expect(at({ bottom: { ...named, px: 12 } })).not.toHaveProperty('collapse');
+    expect(at({ bottom: { ...named, relation: 'cousin' } })).not.toHaveProperty('collapse');
+    expect(at({ bottom: { ...named, side: 'left' } })).not.toHaveProperty('collapse');
+    expect(at({ bottom: { ...named, px: Infinity } })).not.toHaveProperty('collapse');
+    expect(at({ bottom: { ...named, px: 100000 } })).not.toHaveProperty('collapse');
+    expect(at({ bottom: { ...named, px: 100001 } })).not.toHaveProperty('collapse');
+    expect(at({ top: { ...named, px: 'x' }, bottom: named })?.collapse).toEqual({ bottom: expect.objectContaining({ px: 24 }) });
+    // Nor is a margin of its own that is not positive ever marked.
+    const flat = spacingOf({ padding: sides, border: sides, margin: { ...sides, top: 0 }, ...desc, collapse: { top: named } });
+    expect(flat).not.toHaveProperty('collapse');
+    // A malformed name keeps the side, told by where it stands.
+    expect(at({ bottom: { ...named, node: 7 } })?.collapse?.bottom?.desc).toBeNull();
+  });
+
   it('reads the measured scale in request order', () => {
     expect(spaceSizes([4, null, 'x', -1, 24], 5)).toEqual([4, null, null, null, 24]);
     expect(spaceSizes([4], 2)).toBeNull();
