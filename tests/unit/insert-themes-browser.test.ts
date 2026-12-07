@@ -159,7 +159,7 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
     const order = () =>
       panel()
         .locator('.insert-group')
-        .evaluateAll((els) => els.map((g) => (g as HTMLElement).dataset.group ?? (g as HTMLElement).dataset.kind));
+        .evaluateAll((els) => els.map((g) => g.getAttribute('data-group') ?? g.getAttribute('data-kind')));
     const groups = await order();
     expect(groups).toContain('blocks');
     expect(groups.indexOf('blocks')).toBeGreaterThan(groups.indexOf('section'));
