@@ -452,31 +452,23 @@ export function Canvas() {
   const [siblingAxis, setSiblingAxis] = useState<{ sel: string; axis: MoveAxis } | null>(null);
   const axisKey = selection ? `${refKey(selection)}@${snapshot?.revision ?? 0}@${viewport}` : '';
   useEffect(() => {
-    const s = getState();
-    const st = s.snapshot?.state;
-    const t = structuralTarget(s.selection);
-    const tree = st && t ? treeFor(st, t.owner) : null;
-    const info = tree && t ? findParent(tree, t.nodeId) : null;
-    if (!st || !t || !info || info.list.length < 2) return;
+    const sel = getState().selection;
+    if (!sel) return;
     let live = true;
     const requests: string[] = [];
-    const itemPath = s.selection?.itemPath;
-    const descs = info.list.map(
-      (id) =>
-        descFor({ owner: t.owner, instancePath: [], nodeId: id, ...(itemPath?.length ? { itemPath } : {}) }) ?? {
-          ctx: '',
-          node: '',
-          items: ''
-        }
-    );
-    void measureDescs(descs, requests).then((measured) => {
-      if (live) setSiblingAxis({ sel: refKey(s.selection!), axis: moveAxis(measured, info.index) });
-    });
+    void (async () => {
+      // A page still showing an older version of the project (or not yet drawn) would answer for the old layout.
+      for (let i = 0; i < 6 && live && shownRevision.current < (getState().snapshot?.revision ?? 0); i++)
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      if (!live) return;
+      const axis = await measureAxisFor(sel, requests);
+      if (live && axis) setSiblingAxis({ sel: refKey(sel), axis });
+    })();
     return () => {
       live = false;
       for (const id of requests) measureWaiters.current.delete(id);
     };
-  }, [axisKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [axisKey, frameReady]); // eslint-disable-line react-hooks/exhaustive-deps
   const moveAxisNow: MoveAxis = siblingAxis && selection && siblingAxis.sel === refKey(selection) ? siblingAxis.axis : 'vertical';
   const menu = useMenu();
   // A menu open while the guest's role or AI access changes offers what it no longer has: it closes (#2778).
@@ -2263,26 +2255,60 @@ export function Canvas() {
 
   /** See openCanvasContextMenu. */
   function openContextMenu(x: number, y: number, ref: ElementRef | null, trigger?: HTMLElement, focusLast?: boolean) {
-    openCanvasContextMenu(
-      {
-        state,
-        mode,
-        devMode,
-        definitionMode,
-        menu,
-        wrapRef,
-        canvasRef,
-        startTextEditFromChrome,
-        canEditTextFromChrome,
-        announcedMove,
-        moveAxis: moveAxisNow
-      },
-      x,
-      y,
-      ref,
-      trigger,
-      focusLast
+    const open = (axis: MoveAxis) =>
+      openCanvasContextMenu(
+        {
+          state,
+          mode,
+          devMode,
+          definitionMode,
+          menu,
+          wrapRef,
+          canvasRef,
+          startTextEditFromChrome,
+          canEditTextFromChrome,
+          announcedMove,
+          moveAxis: axis
+        },
+        x,
+        y,
+        ref,
+        trigger,
+        focusLast
+      );
+    // A menu on an element other than the selection (a right-click that selects it) names its moves by measuring its own
+    // siblings first, not by the last selection's.
+    if (!ref || (selection && sameRef(ref, selection))) open(moveAxisNow);
+    else void measureAxisFor(ref, []).then((axis) => open(axis ?? 'vertical'));
+  }
+
+  /** Which way the siblings of `ref` sit on the page at the size being previewed; null when it has none to move among. */
+  async function measureAxisFor(ref: ElementRef, requests: string[]): Promise<MoveAxis | null> {
+    const s = getState();
+    const st = s.snapshot?.state;
+    const t = structuralTarget(ref);
+    const tree = st && t ? treeFor(st, t.owner) : null;
+    const info = tree && t ? findParent(tree, t.nodeId) : null;
+    if (!t || !info || info.list.length < 2) return null;
+    const itemPath = ref.itemPath;
+    const descs = info.list.map(
+      (id) =>
+        descFor({ owner: t.owner, instancePath: [], nodeId: id, ...(itemPath?.length ? { itemPath } : {}) }) ?? {
+          ctx: '',
+          node: '',
+          items: ''
+        }
     );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const measured = await Promise.race([
+        measureDescs(descs, requests),
+        new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), 1500)))
+      ]);
+      return measured ? moveAxis(measured, info.index) : 'vertical';
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**

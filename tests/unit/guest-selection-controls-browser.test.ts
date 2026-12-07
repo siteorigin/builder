@@ -33,7 +33,7 @@ const ENTRY = [
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'layers', layersView: 'layers', dockOpen: dock, rightTab: 'inspect', pageId: home, snapshot: { state, revision: 1, workspaceKey: role ? 'remote:join-1' : 'w1', readOnly }, remote, remoteAi, selection }));",
   'const noop = () => {};',
   "const more = { 'aria-haspopup': 'menu', 'aria-expanded': false, 'data-menu-trigger': 'chip' };",
-  "const chip = h(SelectionChip, { box: { left: 0, top: 80, width: 600, height: 200 }, frameWidth: 900, view: null, name: 'Hero', icon: null, parent: null, repeats: 1, repeatsLabel: 'heroes', item: null, sib: { index: 1, count: 3 }, canMove: true, editing: false, onMore: noop, more, onGrip: noop, onWidth: noop, onLostFocus: noop, onDone: noop, onMove: noop, onStep: noop, stepBlocked: null, onEditText: text ? noop : null, onReveal: null });",
+  "const chip = h(SelectionChip, { box: { left: 0, top: 80, width: 600, height: 200 }, frameWidth: 900, view: null, name: 'Hero', icon: null, parent: null, repeats: 1, repeatsLabel: 'heroes', item: null, sib: { index: 1, count: 3 }, axis: 'vertical', canMove: true, editing: false, onMore: noop, more, onGrip: noop, onWidth: noop, onLostFocus: noop, onDone: noop, onMove: noop, onStep: noop, stepBlocked: null, onEditText: text ? noop : null, onReveal: null });",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h('div', { className: 'side-panel-view' }, h(LayersPanel)), h('div', { id: 'chip', style: { position: 'relative', marginTop: '80px' } }, chip))));",
   'window.store = useStore;'
 ].join('\n');
