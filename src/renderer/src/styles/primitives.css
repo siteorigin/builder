@@ -2651,8 +2651,10 @@
     display: block;
     cursor: default;
   }
+  /* A word wider than the column breaks, so it never runs under the switch or takes the info button out of sight. */
   .switch-row .switch-row-title {
     display: block;
+    overflow-wrap: anywhere;
     font-weight: 400;
     color: var(--text);
   }
@@ -2667,6 +2669,8 @@
   .switch-row-head {
     display: block;
     white-space: nowrap;
+    /* The button's room, kept clear of the title: a broken word that fills its line still leaves the button its place. */
+    padding-inline-end: 22px;
   }
   .switch-row-head > .switch-row-title {
     display: inline;
@@ -2676,7 +2680,7 @@
     cursor: default;
   }
   .switch-row-head > .info-tip {
-    margin-left: 2px;
+    margin-inline: 2px -22px;
     vertical-align: -3px;
   }
   .switch-row-text > label {
