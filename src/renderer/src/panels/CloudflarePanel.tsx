@@ -238,8 +238,8 @@ export function CloudflarePanel({
   const [signingIn, setSigningIn] = useState(false);
   const [tokenFirst, setTokenFirst] = useState(false);
   const signIn = !!connection.browserSignIn;
-  // Signed out here, but Cloudflare could not be told to revoke the sign-in: said until the next connection change,
-  // whichever way of publishing or host is shown meanwhile.
+  // What a sign-out left at Cloudflare (the app maybe still listed, or the revocation unconfirmed): said until
+  // Cloudflare is next connected or a later sign-out says its own, whichever way of publishing or host is shown meanwhile.
   const [warning, setWarning] = useSignOutWarning('cloudflare');
   // Publish waits while the browser is open: a publish to Cloudflare under way when the browser comes back would make
   // the main process refuse to keep the sign-in.
@@ -534,13 +534,16 @@ export function CloudflarePanel({
     const n = ++acts.current;
     setBusy('connect');
     setProblem('');
-    setWarning(null);
     setRefusedHere(false);
     let read = false;
     try {
       // A token replacing a refused one takes that account's place; any other is another account's, beside it.
       const r = await api.project.hostingConnect('cloudflare', token, replacing ? connectionNow.current : undefined);
-      if (r.ok) kept(r);
+      // A token refused connects nothing, so what the last sign-out left to do at Cloudflare stays said (#4427).
+      if (r.ok) {
+        setWarning(null);
+        kept(r);
+      }
       if (n !== acts.current) return;
       if (!r.ok) {
         fail(r, say(said(r, 'Cloudflare could not be connected.')));
@@ -640,7 +643,6 @@ export function CloudflarePanel({
     setBusy('disconnect');
     setVerified('');
     setProblem('');
-    setWarning(null);
     setRefusedHere(false);
     // Publish waits until the dialog shows the connections as they are now: the target's account may be the one gone.
     const release = hold();
@@ -648,9 +650,9 @@ export function CloudflarePanel({
     try {
       const r = await api.project.hostingDisconnect('cloudflare', gone);
       if (r.ok) reread = refresh();
-      // Said whatever became of this panel meanwhile, naming the account, as another may be shown next: the author must
-      // still revoke the app's access to it at Cloudflare.
-      if (r.ok && r.warning) setWarning({ message: goneName ? `${goneName}: ${r.warning}` : r.warning });
+      // Said whatever became of this panel meanwhile, naming the account, as another may be shown next: the author may
+      // still have the app to remove at Cloudflare.
+      if (r.ok && r.warning) setWarning({ message: goneName ? `${goneName}: ${r.warning}` : r.warning, revokeUrl: r.revokeUrl });
       // Only that account: another still connected is shown next.
       if (r.ok && gone) {
         who.forget(gone);
@@ -1380,6 +1382,7 @@ export function CloudflarePanel({
         <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} signIn={signIn} picker={false} />
       )}
       {warning && <HostProblem testId="cloudflare-sign-out-warning">{warning.message}</HostProblem>}
+      {warning?.revokeUrl && <HostLink url={warning.revokeUrl}>Open Connected Applications in Cloudflare</HostLink>}
     </div>
   );
 }

@@ -421,7 +421,7 @@ const HOSTING_BRIDGE = `
       }
       window.__connected = window.__connected.filter((p) => p !== provider);
       if (window.__hostAccounts) delete window.__hostAccounts[provider];
-      return { ok: true, connection: { provider, available: true, connected: false, accounts: [], capabilities: { targets: {} } }, accounts: [], ...(window.__signOutWarning ? { warning: window.__signOutWarning } : {}) };
+      return { ok: true, connection: { provider, available: true, connected: false, accounts: [], capabilities: { targets: {} } }, accounts: [], ...(window.__signOutWarning ? { warning: window.__signOutWarning } : {}), ...(window.__revokeUrl ? { revokeUrl: window.__revokeUrl } : {}) };
     },
     hostingListSites: async (provider, connectionId) => {
       window.__calls.push(['list', provider]);
@@ -8778,7 +8778,43 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await cf.getByTestId('cloudflare-sign-out-warning').count()).toBe(0);
     });
 
-    it('says a token connection is one, with Disconnect, and a sign-out Cloudflare was told of says nothing more', async () => {
+    it('says Cloudflare may still list the app after signing out, and opens Connected Applications (#4427)', async () => {
+      const warning = 'Signed out of Cloudflare. Cloudflare may still list SiteOrigin Builder.';
+      const url = 'https://dash.cloudflare.com/profile/access-management/authorization';
+      await open({
+        setup: `window.__binding = null; window.__connected = ['cloudflare']; window.__methods = { cloudflare: 'oauth' }; window.__signIn = ['cloudflare']; window.__signOutWarning = ${JSON.stringify(warning)}; window.__revokeUrl = ${JSON.stringify(url)};`
+      });
+      await showHost('Cloudflare');
+      const cf = card('host-panel-cloudflare');
+      const link = cf.getByRole('button', { name: 'Open Connected Applications in Cloudflare' });
+      await cf.getByRole('button', { name: 'Sign out' }).click();
+      await answerDisconnect(page, 'Sign out');
+      await expect.poll(() => cf.getByTestId('cloudflare-sign-out-warning').innerText()).toBe(`Studio and Agency: ${warning}`);
+      await settled();
+      expect(await calls('open')).toEqual([]);
+      await link.click();
+      await expect.poll(() => calls('open')).toEqual([['open', url]]);
+      // Kept with the warning, through the dialog closed and opened again, until Cloudflare is next connected.
+      await page.evaluate('window.__reopen()');
+      await showHost('Cloudflare');
+      await link.waitFor();
+      await cf.getByRole('button', { name: 'Paste a token instead' }).click();
+      // A token Cloudflare refuses connects nothing, so the way to remove the app stays.
+      await page.evaluate("window.__cf.refuse = 'Cloudflare refused the token.'");
+      await cf.getByLabel('API token', { exact: true }).fill('cf-refused-0123456789abcdef');
+      await cf.getByRole('button', { name: 'Test and connect' }).click();
+      await expect.poll(() => cf.innerText()).toContain('Cloudflare refused the token.');
+      expect(await link.count()).toBe(1);
+      expect(await cf.getByTestId('cloudflare-sign-out-warning').count()).toBe(1);
+      await page.evaluate('window.__cf.refuse = null');
+      await cf.getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
+      await cf.getByRole('button', { name: 'Test and connect' }).click();
+      await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('using a token');
+      expect(await link.count()).toBe(0);
+      expect(await cf.getByTestId('cloudflare-sign-out-warning').count()).toBe(0);
+    });
+
+    it('says a token connection is one, with Disconnect, and its disconnect says nothing more', async () => {
       await open({ setup: "window.__binding = null; window.__connected = ['cloudflare']; window.__signIn = ['cloudflare'];" });
       await showHost('Cloudflare');
       const cf = card('host-panel-cloudflare');
@@ -8787,15 +8823,6 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await signInButton('host-panel-cloudflare').count()).toBe(0);
       await cf.getByRole('button', { name: 'Disconnect' }).click();
       await answerDisconnect(page, 'Disconnect');
-      await signInButton('host-panel-cloudflare').waitFor();
-      await settled();
-      expect(await cf.getByRole('alert').count()).toBe(0);
-      // Signed in, then out with Cloudflare told: no warning either.
-      await signInButton('host-panel-cloudflare').click();
-      await waitingForBrowser();
-      await page.evaluate(signedIn('cloudflare', [{ id: 'acc-a', name: 'Studio' }]));
-      await cf.getByRole('button', { name: 'Sign out' }).click();
-      await answerDisconnect(page, 'Sign out');
       await signInButton('host-panel-cloudflare').waitFor();
       await settled();
       expect(await cf.getByRole('alert').count()).toBe(0);

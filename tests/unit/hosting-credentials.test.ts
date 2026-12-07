@@ -428,6 +428,8 @@ describe('the hosting credential store', () => {
     expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/could not renew/) });
     // Never called off: cut off after the host rotated the refresh token, the renewal would lose it.
     expect(signals.at(-1)?.aborted).toBe(false);
+    // Said of it, so a sign-out meanwhile never counts revoking the old token as the end of the access (#4427).
+    expect(store.renewalUnanswered(cf.id)).toBe(true);
     // Still in doubt: the refresh token may have been rotated, so it is not sent again.
     expect(await store.access(cf.id)).toMatchObject({
       ok: false,
@@ -452,6 +454,39 @@ describe('the hosting credential store', () => {
       scopes: CF_SCOPES
     });
     expect(asked).toHaveLength(1);
+    await vi.waitFor(() => expect(store.renewalUnanswered(cf.id)).toBe(false));
+  });
+
+  it('still counts a renewal as unanswered when the answer it gave up on never comes, until one renews (#4427)', async () => {
+    let lose!: (e: Error) => void;
+    let calls = 0;
+    const { store } = storeWith(
+      () =>
+        ++calls === 1
+          ? new Promise<HostingRenewal>((_, reject) => (lose = reject))
+          : Promise.resolve({
+              accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b',
+              refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s',
+              expiresAt: T0 + HOUR,
+              grantedScopes: CF_SCOPES
+            }),
+      { renewTimeoutMs: 30 }
+    );
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
+    const other = await store.connect('cloudflare', 'Agency', {
+      ...cloudflare(T0 + HOUR),
+      accessToken: 'cfat_other_1a2b3c4d5e6f7a8b',
+      refreshToken: 'cfrt_other_9z8y7x6w5v4u3t2s'
+    });
+    expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'failed' });
+    expect(store.renewalUnanswered(other.id)).toBe(false);
+    lose(new Error('connection reset'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(store.renewalUnanswered(cf.id)).toBe(true);
+    // The doubt is over (it may be renewed again), but nothing said the refresh token kept is still the one.
+    await vi.waitFor(async () => expect(await store.access(cf.id)).toMatchObject({ ok: true }));
+    expect(calls).toBe(2);
+    expect(store.renewalUnanswered(cf.id)).toBe(false);
   });
 
   it('removes a sign-in the host refused after it was given up on', async () => {

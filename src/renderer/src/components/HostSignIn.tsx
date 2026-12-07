@@ -28,13 +28,13 @@ import { Spinner } from './ui';
 
 /** How a card says its connection was made: through the browser, or with a pasted token. */
 
-/** What a sign-out the host was not told of left to say: `revokeUrl` is the host's page where the access is ended. */
+/** What a sign-out left to say of the host: `revokeUrl` is the host's page where the author ends what is left there. */
 export interface SignOutWarning {
   message: string;
   revokeUrl?: string;
 }
 
-// What signing out of each host said when the host could not be told to revoke the sign-in: kept here rather than by its
+// What signing out of each host left to say of the host (SignOutWarning): kept here rather than by its
 // card, so the author still reads it after showing another host, or reopening the dialog, until they next connect.
 const signOutWarnings = new Map<HostingProviderId, SignOutWarning>();
 const warningWatchers = new Set<() => void>();
@@ -44,7 +44,7 @@ const watchWarnings = (watcher: () => void) => {
 };
 
 /**
- * The warning a host's card shows after a sign-out the host could not be told of, kept for the card's next drawing too.
+ * The warning a host's card shows after a sign-out that left something at the host, kept for the card's next drawing too.
  * Setting it works after the card has gone (a sign-out that answered after the dialog closed), and a card drawn since
  * shows it as it arrives; null clears it.
  */

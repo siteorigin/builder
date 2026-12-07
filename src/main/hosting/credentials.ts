@@ -126,6 +126,11 @@ export interface HostingCredentialStore {
   access(id: string, opts?: { provider?: HostingProviderId; minValidMs?: number }): Promise<HostingAccess>;
   /** Forget connection `id`, and say what it held so a sign-in can be revoked at the host: null when there was none. */
   forget(id: string): Promise<HostingAuth | null>;
+  /**
+   * Whether a renewal of connection `id`, given up on, has not answered or was lost: the host may have rotated the refresh
+   * token, so revoking the one kept proves nothing of the sign-in having ended (#4427).
+   */
+  renewalUnanswered(id: string): boolean;
   /** Every secret kept, for a website to be searched for before it is published: never shown, logged or sent. */
   values(): Promise<string[]>;
 }
@@ -264,6 +269,8 @@ export function createHostingCredentialStore(
    * refresh token is not sent again until they answer, or for HOSTING_IN_DOUBT_MS at most, should they never answer.
    */
   const inDoubt = new Map<string, { refreshToken: string; since: number }>();
+  /** Connections whose given-up renewal ended without an answer to go by, until one renews. */
+  const unheard = new Set<string>();
 
   /**
    * The file as stored. Only a file that is not there is an empty store: one that cannot be read, or is damaged, stops
@@ -367,7 +374,10 @@ export function createHostingCredentialStore(
     };
     late.then(
       (r) => settleLate(renewedAuth(c, r) ?? undefined),
-      (e) => settleLate(e instanceof HostingRenewalRefused ? null : undefined)
+      (e) => {
+        if (!(e instanceof HostingRenewalRefused)) unheard.add(c.id);
+        return settleLate(e instanceof HostingRenewalRefused ? null : undefined);
+      }
     );
   };
 
@@ -410,6 +420,7 @@ export function createHostingCredentialStore(
     }
     const next = renewedAuth(c, renewal);
     if (!next) return transient;
+    unheard.delete(c.id);
     // Kept whatever its lifetime, as the host may have rotated the refresh token; handed out only when it is good for
     // the shortest time any call needs (a token shorter than a caller's window is still the best the host gives).
     const tooShort = next.expiresAt - now() < HOSTING_ACCESS_MARGIN_MS;
@@ -568,6 +579,9 @@ export function createHostingCredentialStore(
         if (gone) all.connections = all.connections.filter((c) => c !== gone);
         return { result: gone && plainAuth(gone.auth), changed: !!gone };
       });
+    },
+    renewalUnanswered(id) {
+      return inDoubt.has(id) || unheard.has(id);
     },
     values() {
       return locked(async () => {
