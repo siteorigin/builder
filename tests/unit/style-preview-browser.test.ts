@@ -93,7 +93,7 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
 
   beforeEach(async () => {
     await send('mode', { mode: 'edit' });
-    for (const id of ['a', 'b'])
+    for (const id of ['a', 'b', 'k', 'm', 'w'])
       for (let seq = 0; seq < 40; seq++) await page.evaluate(`window.post('stylePreview', { id: '${id}', seq: ${seq}, clear: true })`);
     await inFrame(`doc.getElementById('site').textContent = ''; doc.getElementById('global').textContent = '';`);
     await settle();
@@ -227,6 +227,8 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
     await settle();
     expect(await shown()).toBe(2);
     expect(await css('kid', 'width')).toBe('300px');
+    await send('stylePreview', { id: 'w', seq: 1, clear: true });
+    expect(await shown()).toBe(0);
   });
 
   it('starts a shift’s other axis at zero beneath every rule, as the saved stylesheet does', async () => {
