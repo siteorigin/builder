@@ -2008,14 +2008,15 @@ export function Chat() {
   /** The conversation that edit was in: another's box holds no draft of its own to undo until it is edited. */
   const typedIn = useRef<string | undefined>(undefined);
   const typed = (box: HTMLTextAreaElement, input?: string) => {
-    typedValue.current = box.value;
-    typedIn.current = conversation?.id;
+    let edited = true;
     if (asking && askingKey) setAnswerBox({ key: askingKey, text: box.value });
     else {
       // Editing the message that came back makes its next Enter a deliberate send.
       answeredAt.current = 0;
       const typedAt = box.selectionStart === box.selectionEnd ? box.selectionStart : null;
       const next = mentionBox.read(box.value, typedAt, selectChatDraft(getState()), input);
+      // An Undo or Redo of words this draft never held leaves it as it was, and is no edit of it.
+      edited = !next.kept;
       setChatDraft(conversation?.id, next.draft);
       const at = next.caret;
       if (next.shown.text !== box.value && at !== null) caretAfterPick.current = { text: next.shown.text, caret: at };
@@ -2023,6 +2024,10 @@ export function Chat() {
       // An `@` put away with Escape stays away only while it is being typed after.
       if (mentionShut !== null && mentionQuery(next.draft, at === null ? null : draftOffset(next.shown, at))?.start !== mentionShut)
         setMentionShut(null);
+    }
+    if (edited) {
+      typedValue.current = box.value;
+      typedIn.current = conversation?.id;
     }
     sizeToFit(box);
   };

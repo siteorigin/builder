@@ -36,7 +36,7 @@ const ENTRY = [
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',
-  "window.so = { draft: () => useStore.getState().chatDrafts[useStore.getState().conversation.id] ?? '', open: (id, draft) => useStore.setState({ conversation: { id, title: id, createdAt: time, messages: [] }, chatDrafts: { ...useStore.getState().chatDrafts, [id]: draft } }), project: (dir) => useStore.setState({ snapshot: { ...useStore.getState().snapshot, dir } }), addMessage: (m) => useStore.setState({ conversation: { ...useStore.getState().conversation, messages: [m] } }), toasts: () => useStore.getState().toasts.map((t) => t.text) };"
+  "window.so = { draft: () => useStore.getState().chatDrafts[useStore.getState().conversation.id] ?? '', open: (id, draft) => useStore.setState({ conversation: { id, title: id, createdAt: time, messages: [] }, chatDrafts: { ...useStore.getState().chatDrafts, [id]: draft } }), project: (dir, projectId) => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, dir, state: { ...s.state, manifest: { ...s.state.manifest, projectId: projectId ?? s.state.manifest.projectId } } } }); }, addMessage: (m) => useStore.setState({ conversation: { ...useStore.getState().conversation, messages: [m] } }), toasts: () => useStore.getState().toasts.map((t) => t.text) };"
 ].join('\n');
 
 /** The preload bridge: sends are recorded and accepted; anything else answers a promise of nothing. */
@@ -281,6 +281,8 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
   // DOM work in the page goes as text, as the test's own TypeScript has no DOM.
   const caretTo = (at: number) =>
     page.evaluate(`(() => { const ta = document.querySelector('textarea'); ta.focus(); ta.setSelectionRange(${at}, ${at}); })()`);
+  const selectWords = (start: number, end: number) =>
+    page.evaluate(`(() => { const ta = document.querySelector('textarea'); ta.focus(); ta.setSelectionRange(${start}, ${end}); })()`);
   const undo = () => page.evaluate("document.execCommand('undo')");
   const redo = () => page.evaluate("document.execCommand('redo')");
   /** A paste over `start`–`end` as the browser makes it: the paste event, then (unless it was refused) its words written in. */
@@ -443,10 +445,14 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     await expect.poll(draft).toBe(`@Roof install Use  here${roof}`);
     expect(await marks()).toEqual(['@Roof install']);
     // Words copied in another project paste as the plain words they show: their IDs name that project's items.
-    await page.evaluate("so.project('/another')");
+    await page.evaluate("so.project('/project', 'another-project-id')");
     await paste(0, 0, cut.data);
     await expect.poll(shownBox).toBe('@Roof install@Roof install Use  here@Roof install');
     expect(await draft()).toBe(`@Roof install@Roof install Use  here${roof}`);
+    // So do words copied in a project kept in another folder, whatever its projectId.
+    await page.evaluate(`so.project('/another', ${JSON.stringify(state.manifest.projectId)})`);
+    await paste(0, 0, cut.data);
+    await expect.poll(draft).toBe(`@Roof install@Roof install@Roof install Use  here${roof}`);
   });
 
   it('tells two same-named mentions apart through Undo and Redo, and through a paste of one over the other', async () => {
@@ -536,10 +542,55 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     for (let i = 0; i < 5; i++) await box().press('Backspace');
     await expect.poll(draft).toBe('');
     await page.evaluate(`so.open('c_empty', '')`);
+    // Its Undo shortcut is the project's, and the box's own Undo changes nothing either.
+    expect(await box().getAttribute('data-empty-history')).toBe('project');
     await caretTo(0);
     await undo();
     expect(await shownBox()).toBe('');
     expect(await draft()).toBe('');
+    // An Undo refused there is no edit of that conversation's draft: once it is sent, its empty box's Undo is the
+    // project's again.
+    await page.evaluate(`so.open('c_a', '')`);
+    await box().click();
+    await box().press('h');
+    await expect.poll(draft).toBe('h');
+    await page.evaluate(`so.open('c_b', 'h')`);
+    await caretTo(0);
+    await undo();
+    expect(await shownBox()).toBe('h');
+    expect(await draft()).toBe('h');
+    await page.evaluate(`so.open('c_b', '')`);
+    await expect.poll(() => box().getAttribute('data-empty-history')).toBe('project');
+  });
+
+  it('takes back every letter typed at the end of a long draft, past the oldest steps the box keeps of it', async () => {
+    const long = 'word '.repeat(4100);
+    await mount(long);
+    await caretTo(long.length);
+    await box().pressSequentially('x'.repeat(101));
+    await expect.poll(draft).toBe(`${long}${'x'.repeat(101)}`);
+    // However the browser groups them: one more Undo than there are letters changes nothing.
+    for (let i = 0; i < 102; i++) await undo();
+    await expect.poll(draft).toBe(long);
+    expect(await shownBox()).toBe(long);
+  });
+
+  it('puts a mention back whole with one Undo of words an input method composed over its name', async () => {
+    const roof = mentionToken({ kind: 'asset', assetId: 'a_roof1', label: 'Roof install' });
+    await mount(`Use ${roof} here`);
+    await selectWords('Use @'.length, 'Use @Roof install'.length);
+    const cdp = await context.newCDPSession(page);
+    // Composed as the name's own words first, then more: typed into, the mention is the plain words it shows.
+    await cdp.send('Input.imeSetComposition', { text: 'Roof install', selectionStart: 12, selectionEnd: 12 });
+    await expect.poll(draft).toBe('Use @Roof install here');
+    await cdp.send('Input.imeSetComposition', { text: 'Roof installs', selectionStart: 13, selectionEnd: 13 });
+    await cdp.send('Input.insertText', { text: 'Roof installs' });
+    await expect.poll(draft).toBe('Use @Roof installs here');
+    expect(await marks()).toEqual([]);
+    await undo();
+    await expect.poll(draft).toBe(`Use ${roof} here`);
+    expect(await shownBox()).toBe('Use @Roof install here');
+    expect(await marks()).toEqual(['@Roof install']);
   });
 
   it('keeps a mention whole while an input method composes words right after it', async () => {

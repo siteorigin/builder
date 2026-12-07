@@ -173,10 +173,13 @@ export function useMentionBox(draft: string, conversationId: string | null | und
    * the same (one mention put over another of its name) stay apart, and by text, so letters the box undoes as one step
    * are passed over together.
    */
-  const steps = useRef<{ conversationId: string | null | undefined; drafts: string[]; at: number }>({
+  /** The drafts the box's own edits left, in order, and the one it holds now. `lost` once the oldest were let go: an
+   *  Undo past those is the box's own too, read by its words. */
+  const steps = useRef<{ conversationId: string | null | undefined; drafts: string[]; at: number; lost: boolean }>({
     conversationId: undefined,
     drafts: [],
-    at: -1
+    at: -1,
+    lost: false
   });
   /**
    * Words being composed with an input method: the draft and the box's text when it began, and the stretch it replaces.
@@ -186,6 +189,8 @@ export function useMentionBox(draft: string, conversationId: string | null | und
     conversationId: string | null | undefined;
     /** The draft the last step of it left: an edit of any other is not the composition's. */
     last: string;
+    /** Whether it has taken its step yet: the box undoes a composition whole, so every later read replaces that one. */
+    took: boolean;
     draft: string;
     shown: string;
     start: number;
@@ -199,6 +204,7 @@ export function useMentionBox(draft: string, conversationId: string | null | und
       h.conversationId = conversationId;
       h.drafts = [prev];
       h.at = 0;
+      h.lost = false;
     }
     return h;
   };
@@ -213,6 +219,7 @@ export function useMentionBox(draft: string, conversationId: string | null | und
     while (drafts.length - from > STEPS || (text > STEP_TEXT && drafts.length - from > KEPT)) text -= drafts[from++].length;
     h.drafts = drafts.slice(from);
     h.at = h.drafts.length - 1;
+    if (from) h.lost = true;
   };
 
   /**
@@ -225,7 +232,7 @@ export function useMentionBox(draft: string, conversationId: string | null | und
     caret: number | null,
     prev: string,
     input?: string
-  ): { draft: string; shown: ShownDraft; caret: number | null } => {
+  ): { draft: string; shown: ShownDraft; caret: number | null; kept?: true } => {
     const k = known.current;
     known.current = null;
     const h = history(prev);
@@ -237,9 +244,17 @@ export function useMentionBox(draft: string, conversationId: string | null | und
         h.at = i;
         return { draft: h.drafts[i], shown: s, caret };
       }
+      // Back past the oldest step still kept: the box's own, read by its words, and the oldest step now.
+      if (step < 0 && h.lost) {
+        const back = editedDraft(prev, value, { caret });
+        h.drafts.unshift(back.draft);
+        h.at = 0;
+        const s = shownDraft(back.draft);
+        return { draft: back.draft, shown: s, caret: s.text === value ? caret : shownOffset(s, back.caret) };
+      }
       // Words this box never held for this draft: another conversation's, or from before it was set from elsewhere. The
       // draft stays as it is, and the box goes back to showing it.
-      return { draft: prev, shown: shownDraft(prev), caret: null };
+      return { draft: prev, shown: shownDraft(prev), caret: null, kept: true };
     }
     const c = composing.current?.conversationId === conversationId && composing.current.last === prev ? composing.current : null;
     const tail = c ? c.shown.length - c.end : 0;
@@ -251,8 +266,16 @@ export function useMentionBox(draft: string, conversationId: string | null | und
       c && composed !== null
         ? editedDraft(c.draft, value, { known: { start: c.start, end: c.end, shown: composed, draft: composed } })
         : editedDraft(prev, value, { caret, known: k });
-    if (c && composed !== null) c.last = next.draft;
-    took(prev, next.draft);
+    if (c && composed !== null) {
+      // The box undoes a composition as one step, so it is one here too: each read replaces the step the first one took.
+      if (c.took && h.at > 0) {
+        h.drafts.length = h.at;
+        h.at -= 1;
+      }
+      c.took = true;
+      c.last = next.draft;
+    }
+    took(h.drafts[h.at], next.draft);
     const s = shownDraft(next.draft);
     return { draft: next.draft, shown: s, caret: s.text === value ? caret : shownOffset(s, next.caret) };
   };
@@ -301,7 +324,7 @@ export function useMentionBox(draft: string, conversationId: string | null | und
       const box = e.currentTarget;
       composing.current =
         box.value === shown.text
-          ? { conversationId, last: draft, draft, shown: shown.text, start: box.selectionStart, end: box.selectionEnd }
+          ? { conversationId, last: draft, took: false, draft, shown: shown.text, start: box.selectionStart, end: box.selectionEnd }
           : null;
     },
     /** The composition ends with its last words read, and the edits after it are the box's own again. */

@@ -324,6 +324,7 @@ describe('the box shows each mention by its name (#4187)', () => {
     expect(draftOffset(shown, 5)).toBe(5);
     expect(draftOffset(shown, 20)).toBe(20 + H.length - 11);
     expect(draftOffset(shown, 23)).toBe(23 + H.length - 11);
+    expect(draftOffset(shown, 27)).toBe(23 + H.length - 11 + P.length);
     expect(draftOffset(shown, 16)).toBe(5 + H.length);
     expect(draftOffset(shown, 10)).toBe(5 + H.length);
     expect(draftOffset(shown, shown.text.length)).toBe(draft.length);
@@ -349,7 +350,7 @@ describe('the box shows each mention by its name (#4187)', () => {
     expect(editedDraft(draft, 'Move @Split heros above @Pricing now', { caret: 17 }).draft).toBe(`Move ${H}s above ${P} now`);
     // A newline typed between two mentions with nothing else between them.
     const pair = `${H}${P}`;
-    expect(editedDraft(pair, '@Split hero\n@Pricing', { caret: 12 }).draft).toBe(`${H}\n${P}`);
+    expect(editedDraft(pair, '@Split hero\n@Pricing', { caret: 12 })).toEqual({ draft: `${H}\n${P}`, caret: H.length + 1 });
   });
 
   it('turns a mention an edit cuts into back into the plain words it showed, and keeps the others', () => {
@@ -357,10 +358,13 @@ describe('the box shows each mention by its name (#4187)', () => {
     expect(editedDraft(draft, 'Move @Split heroo above @Pricing now', { caret: 16 }).draft).toBe(`Move @Split heroo above ${P} now`);
     expect(editedDraft(draft, 'Move @Split heroo above @Pricing now', { caret: 17 }).draft).toBe(`Move ${H}o above ${P} now`);
     // A letter of the name deleted, and a selection across a name's end replaced.
-    expect(editedDraft(draft, 'Move @Split her above @Pricing now', { caret: 15 }).draft).toBe(`Move @Split her above ${P} now`);
+    expect(editedDraft(draft, 'Move @Split her above @Pricing now', { caret: 15 })).toEqual({
+      draft: `Move @Split her above ${P} now`,
+      caret: 15
+    });
     expect(editedDraft(draft, 'Move @Split X @Pricing now', { caret: 13 }).draft).toBe(`Move @Split X ${P} now`);
     // A whole mention deleted leaves no trace of its item.
-    expect(editedDraft(draft, 'Move  above @Pricing now', { caret: 5 }).draft).toBe(`Move  above ${P} now`);
+    expect(editedDraft(draft, 'Move  above @Pricing now', { caret: 5 })).toEqual({ draft: `Move  above ${P} now`, caret: 5 });
     // What the box shows always reads back as the box.
     expect(editedDraft(draft, 'Mo@Pricing now', { caret: 2 }).draft).toBe(`Mo${P} now`);
     expect(editedDraft(draft, 'Move @Spl hero above @Pricing now', { caret: 9 }).draft).toBe(`Move @Spl hero above ${P} now`);
@@ -406,6 +410,9 @@ describe('the box shows each mention by its name (#4187)', () => {
     expect(wholeMentionAt(shown, 16, false)).toBeNull();
     expect(wholeMentionAt(shown, 23, false)).toEqual({ start: 23, end: 31 });
     expect(wholeMentionAt(shown, 2, true)).toBeNull();
+    expect(wholeMentionAt(shown, 31, true)).toEqual({ start: 23, end: 31 });
+    expect(wholeMentionAt(shown, 27, true)).toEqual({ start: 23, end: 31 });
+    expect(wholeMentionAt(shown, 22, false)).toBeNull();
   });
 });
 
