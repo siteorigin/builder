@@ -120,6 +120,7 @@ import {
   localCheckEpoch,
   localCheckRecorder,
   localEndpoint,
+  onRecentFound,
   onRecentsChanged,
   pinRecent,
   providerStatuses,
@@ -4164,6 +4165,13 @@ app.whenReady().then(async () => {
   buildMenu();
   // File → Open Recent follows the list wherever it changes: an opening, Pin, Remove, a rename (#4146).
   onRecentsChanged(refreshRecentMenu);
+  // A folder on a slow disk, shown unavailable because its check outlasted the wait, is offered as soon as it answers,
+  // with nothing asked of any folder again.
+  onRecentFound((dir) => {
+    if (!menuRecents.some((r) => r.dir === dir && r.missing)) return;
+    menuRecents = menuRecents.map((r) => (r.dir === dir ? { ...r, missing: false } : r));
+    buildMenu();
+  });
   refreshRecentMenu();
   markStarted();
   startedUp = true;

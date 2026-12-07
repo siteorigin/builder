@@ -467,11 +467,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     if (findInstead !== null) void open(undefined, { folder: true, replaces: findInstead });
   };
 
-  // File → Open Recent's project (#4146), opened as its card would: a missing one by Find folder… (#217).
-  openRecent.current = (dir: string) => {
-    const listed = recents?.find((r) => r.dir === dir);
-    void (listed?.missing ? open(undefined, { folder: true, replaces: dir }) : open(dir, { recent: true }));
-  };
+  // File → Open Recent's project (#4146), opened as its card would. Whether its folder is still there is asked again
+  // rather than taken from the cards, which may be older than the menu: a missing one is looked for by Find folder… (#217).
+  openRecent.current = (dir: string) => void open(dir, { recent: true });
 
   const filtering = filter.trim().toLowerCase();
   // The project to come back to: the newest, in the full, unfiltered list (a missing one too, with its Find folder),

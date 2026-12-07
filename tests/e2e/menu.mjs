@@ -400,6 +400,13 @@ await eventually(async () =>
 );
 await chooseMenu(app, ['File', 'Open Recent', 'Quay Books']);
 await expectEditorFor('Quay Books', dirB);
+// Asked for as Open Recent asks, a listed folder that has gone answers missing, before anything is read or asked.
+assert.deepEqual(
+  await win.evaluate((d) => window.builder.projects.open(d, { recent: true }), join(WORK, 'sites', 'gone-site')),
+  { ok: false, missing: true },
+  'a gone folder asked for from Open Recent answers missing'
+);
+await expectEditorFor('Quay Books', dirB);
 const beforeNew = await opening();
 await choose('New Project…');
 await newProjectDialog().waitFor();

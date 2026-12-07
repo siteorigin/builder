@@ -267,10 +267,6 @@ const recentsListeners = new Set<() => void>();
 function recentsChanged() {
   if (!cache || cache.recents === notifiedRecents) return;
   notifiedRecents = cache.recents;
-  tellRecentsListeners();
-}
-
-function tellRecentsListeners() {
   for (const listener of [...recentsListeners])
     try {
       listener();
@@ -637,45 +633,68 @@ const listedMissing = (dir: string) =>
     () => true
   );
 
+/** An Open Recent check still under way: its answer, and whether anyone has stopped waiting for it. */
+interface RecentCheck {
+  missing: Promise<boolean>;
+  late: boolean;
+}
+
 /** The Open Recent checks still under way, by folder: a share that has stopped answering is asked once, however often
  *  it is asked about, so its checks never pile up in the file system's worker threads. */
-const recentChecks = new Map<string, Promise<boolean>>();
-
-/**
- * Whether a project chosen from Open Recent or the App menu (#4146) is not to be opened from `dir` now: its folder no
- * longer holds it, or did not answer within RECENT_CHECK_MS (a share that has stopped answering). Never blocks: such a
- * share is never then read synchronously, which would hold the whole app until it answered.
- */
-export function recentUnavailable(dir: string): Promise<boolean> {
-  const late = lateAnswers.get(dir);
-  if (late !== undefined && Date.now() - late < LATE_ANSWER_MS) return Promise.resolve(false);
-  lateAnswers.delete(dir);
-  let check = recentChecks.get(dir);
-  if (!check) {
-    check = listedMissing(dir).finally(() => recentChecks.delete(dir));
-    recentChecks.set(dir, check);
-    const started = check;
-    let waited = false;
-    setTimeout(() => (waited = true), RECENT_CHECK_MS).unref?.();
-    // A slow disk that answers after the wait: its entry, shown unavailable meanwhile, is offered again at once rather
-    // than at the next refresh. The answer is kept a little while, so the menus read it again without asking the folder
-    // (which could be slow once more), and choosing the entry then opens it.
-    void started.then((missing) => {
-      if (!waited || missing) return;
-      lateAnswers.set(dir, Date.now());
-      tellRecentsListeners();
-    });
-  }
-  return Promise.race([check, new Promise<boolean>((done) => setTimeout(done, RECENT_CHECK_MS, true).unref?.())]);
-}
+const recentChecks = new Map<string, RecentCheck>();
 
 /** How long Open Recent waits to hear whether a listed folder is still there. */
 const RECENT_CHECK_MS = 1500;
 
-/** When each folder that answered only after Open Recent stopped waiting said it still holds its project, by folder. */
-const lateAnswers = new Map<string, number>();
-/** How long such an answer stands before the folder is asked again. */
-const LATE_ANSWER_MS = 10_000;
+const foundListeners = new Set<(dir: string) => void>();
+
+/**
+ * Calls `listener` with a listed folder whose check answered that it still holds its project only after Open Recent had
+ * stopped waiting (#4146): a slow disk, its entry shown unavailable meanwhile, which the menus can offer again without
+ * asking the folder once more. Returns the call that stops it.
+ */
+export function onRecentFound(listener: (dir: string) => void): () => void {
+  foundListeners.add(listener);
+  return () => void foundListeners.delete(listener);
+}
+
+/**
+ * Whether a project chosen from Open Recent or the App menu (#4146) is not to be opened from `dir` now: its folder no
+ * longer holds it, or did not answer within RECENT_CHECK_MS (a share that has stopped answering). Never blocks: such a
+ * share is never then read synchronously, which would hold the whole app until it answered. Each call asks again once
+ * the last check has answered.
+ */
+export function recentUnavailable(dir: string): Promise<boolean> {
+  let check = recentChecks.get(dir);
+  if (!check) {
+    const started: RecentCheck = { missing: listedMissing(dir), late: false };
+    check = started;
+    recentChecks.set(dir, started);
+    void started.missing.then((missing) => {
+      recentChecks.delete(dir);
+      // Still listed, and there after all: the menus offer it again (onRecentFound).
+      if (!started.late || missing || !cache?.recents.some((r) => r.dir === dir)) return;
+      for (const listener of [...foundListeners])
+        try {
+          listener(dir);
+        } catch (e) {
+          console.warn('A recent projects listener failed:', e);
+        }
+    });
+  }
+  const asked = check;
+  return new Promise<boolean>((done) => {
+    const wait = setTimeout(() => {
+      asked.late = true;
+      done(true);
+    }, RECENT_CHECK_MS);
+    wait.unref?.();
+    void asked.missing.then((missing) => {
+      clearTimeout(wait);
+      done(missing);
+    });
+  });
+}
 
 /**
  * The recent projects as File → Open Recent and the App menu offer them (#4146): only what names and orders them, and

@@ -321,42 +321,60 @@ describe('the menus that list the recent projects (#4146)', () => {
     }
   }, 10_000);
 
-  it('offer a folder that answered too slowly again once it answers, without asking it again', async () => {
+  it('hear of a folder that answered too slowly once it answers that it is there, and ask it again next time', async () => {
     const a = site('alpha');
     await settings.addRecent(a, 'Alpha', 'pa');
     const { promises } = await import('node:fs');
-    let answer: (() => void) | undefined;
-    const access = vi.spyOn(promises, 'access').mockImplementation(() => new Promise<void>((done) => (answer = done)));
+    const answers: Array<() => void> = [];
+    const access = vi.spyOn(promises, 'access').mockImplementation(() => new Promise<void>((done) => answers.push(done)));
     try {
-      let heard = 0;
-      settings.onRecentsChanged(() => heard++);
-      // A slow disk: the check outlasts the wait, so the entry is shown unavailable for now.
-      expect(await settings.recentChoices()).toEqual([{ dir: a, name: 'Alpha', missing: true }]);
-      expect(heard).toBe(0);
-      answer?.();
-      // Once it answers, the menus hear of it and list the project as there, and choosing it opens it.
-      await vi.waitFor(() => expect(heard).toBe(1));
-      expect(await settings.recentChoices()).toEqual([{ dir: a, name: 'Alpha', missing: false }]);
-      expect(await settings.recentUnavailable(a)).toBe(false);
-      expect(access).toHaveBeenCalledTimes(1);
+      const found: string[] = [];
+      settings.onRecentFound((dir) => found.push(dir));
+      // A slow disk: the check outlasts the wait, so the entry is shown unavailable for now, and a second look joins it.
+      const [first, second] = await Promise.all([settings.recentChoices(), settings.recentUnavailable(a)]);
+      expect(first).toEqual([{ dir: a, name: 'Alpha', missing: true }]);
+      expect(second).toBe(true);
+      expect(found).toEqual([]);
+      answers[0]();
+      // Once it answers, the menus hear of it, once, however many were waiting.
+      await vi.waitFor(() => expect(found).toEqual([a]));
+      // Nothing is kept: the next look asks the folder again, and an answer in time is not news.
+      const next = settings.recentUnavailable(a);
+      expect(access).toHaveBeenCalledTimes(2);
+      answers[1]();
+      expect(await next).toBe(false);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(found).toEqual([a]);
     } finally {
       access.mockRestore();
     }
   }, 10_000);
 
-  it('say nothing when a folder that answered too slowly answers that its project has gone', async () => {
+  it('say nothing of a folder that answered too slowly that its project has gone, or that left the list meanwhile', async () => {
     const a = site('alpha');
+    const b = site('beta');
     await settings.addRecent(a, 'Alpha', 'pa');
+    await settings.addRecent(b, 'Beta', 'pb');
     const { promises } = await import('node:fs');
-    let refuse: ((e: Error) => void) | undefined;
-    const access = vi.spyOn(promises, 'access').mockImplementation(() => new Promise<void>((_done, fail) => (refuse = fail)));
+    const pending = new Map<string, { done: () => void; fail: (e: Error) => void }>();
+    const access = vi
+      .spyOn(promises, 'access')
+      .mockImplementation((path) => new Promise<void>((done, fail) => pending.set(String(path), { done, fail })));
     try {
-      let heard = 0;
-      settings.onRecentsChanged(() => heard++);
-      expect(await settings.recentChoices()).toEqual([{ dir: a, name: 'Alpha', missing: true }]);
-      refuse?.(new Error('ENOENT'));
+      const found: string[] = [];
+      settings.onRecentFound((dir) => found.push(dir));
+      expect(await settings.recentChoices()).toEqual([
+        { dir: b, name: 'Beta', missing: true },
+        { dir: a, name: 'Alpha', missing: true }
+      ]);
+      pending.get(join(a, 'siteorigin.project.json'))?.fail(new Error('ENOENT'));
+      await settings.removeRecent(b);
+      pending.get(join(b, 'siteorigin.project.json'))?.done();
       await new Promise((r) => setTimeout(r, 50));
-      expect(heard).toBe(0);
+      expect(found).toEqual([]);
+      // The gone folder's check has ended: the next look asks again, and finds it back.
+      access.mockImplementation(() => Promise.resolve());
+      expect(await settings.recentUnavailable(a)).toBe(false);
     } finally {
       access.mockRestore();
     }
