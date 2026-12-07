@@ -116,7 +116,7 @@ export function tokenValueText(tokens: TokenDef[], token: TokenDef): string {
     typeof v.size === 'string' ? v.size : typeof v.size === 'number' && Number.isFinite(v.size) ? String(v.size) : ''
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(', ');
 }
 
 /** A design token as a mention row: its name, its kind and value, and for a colour, its swatch. */
@@ -126,7 +126,7 @@ function tokenRow(tokens: TokenDef[], t: TokenDef): Omit<MentionOption, 'group'>
   return {
     key: `token:${t.id}`,
     label,
-    detail: value ? `${TOKEN_GROUP_NAMES[t.group] ?? t.group} · ${value}` : (TOKEN_GROUP_NAMES[t.group] ?? t.group),
+    detail: value ? `${TOKEN_GROUP_NAMES[t.group] ?? t.group}: ${value}` : (TOKEN_GROUP_NAMES[t.group] ?? t.group),
     mention: { kind: 'token', tokenId: t.id, label },
     ...(t.group === 'color' && value ? { swatch: withSiteColors(tokens, value) } : {})
   };
@@ -334,13 +334,14 @@ export function mentionOptions(state: ProjectState, query: string, opts: { pageI
   );
 
   const tokens = siteTokens(state);
+  const groupOf = new Map(tokens.map((t) => [t.id, t.group]));
   add(
     'Design tokens',
     withTwinIds(
       tokens.map((t) => tokenRow(tokens, t)),
       'tokenId',
       // "Small" spacing and a "Small" corner read apart by their kind.
-      (r) => r.detail.split(' · ')[0]
+      (r) => (r.mention.kind === 'token' ? (groupOf.get(r.mention.tokenId) ?? '') : '')
     )
   );
 

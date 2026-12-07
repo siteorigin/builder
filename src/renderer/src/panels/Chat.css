@@ -2809,7 +2809,7 @@
     padding: 2px 4px 4px;
   }
   .chip-value .menu-label {
-    padding-left: 0;
+    padding-inline-start: 0;
   }
   .chip-value-actions {
     display: flex;

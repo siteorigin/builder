@@ -764,7 +764,7 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
       await box().pressSequentially('Make it @Accen');
       await menu().waitFor();
       const row = menu().getByRole('option', { name: /^Accent/ });
-      expect(await row.innerText()).toMatch(/Color · #/);
+      expect(await row.innerText()).toMatch(/Color: #/);
       expect(await row.locator('.mention-swatch').count()).toBe(1);
       expect(await page.getByRole('group', { name: 'Design tokens' }).count()).toBe(1);
       await row.click();
