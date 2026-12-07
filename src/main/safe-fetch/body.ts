@@ -109,10 +109,14 @@ export interface ReadOptions {
   sink?: (chunk: Uint8Array) => Promise<void>;
 }
 
+/** Kinds a body's first bytes show for certain, once there are enough of them to read its header. */
+const SIGNED: ReadonlySet<Sniffed> = new Set(['jpeg', 'png', 'gif', 'webp', 'avif', 'heic', 'woff2', 'gzip']);
+const SIGNATURE_BYTES = 32;
+
 /**
  * Read `res`'s body: its bytes (or their count, when they went to `sink`) and what they are. Its length as said is
- * believed only to refuse it early; its first bytes are held until there are enough to say what it is, and only then
- * handed on.
+ * believed only to refuse it early. When the caller says what it must be (`expect`), its first bytes are held until
+ * they show what it is, and only then handed on; otherwise each piece goes on as it comes, its first bytes noted.
  */
 export async function readBody(res: IncomingMessage, opts: ReadOptions): Promise<{ bytes?: Buffer; size: number; sniffed: Sniffed }> {
   const { max, signal } = opts;
@@ -121,13 +125,9 @@ export async function readBody(res: IncomingMessage, opts: ReadOptions): Promise
   const wire = { n: 0 };
   const out = { n: 0 };
   const chunks: Buffer[] = [];
-  let held: Buffer[] | null = [];
-  let heldBytes = 0;
-  let sniffed: Sniffed | null = null;
-  const settle = async (prefix: Buffer) => {
-    sniffed = sniff(prefix);
-    if (opts.expect && !opts.expect.includes(sniffed)) throw new BodyError('unsupported-content');
-  };
+  /** The first bytes, as they came: held back from the caller only while `expect` waits on them. */
+  let head = Buffer.alloc(0);
+  let settled = !opts.expect;
   const hand = async (c: Buffer) => {
     if (!opts.sink) return void chunks.push(c);
     try {
@@ -136,25 +136,24 @@ export async function readBody(res: IncomingMessage, opts: ReadOptions): Promise
       throw new BodyError('sink-failed');
     }
   };
+  /** Whether what is held says enough: all a sniff reads, the whole body, or a signature already plain. */
+  const decide = async (ended: boolean) => {
+    if (!ended && head.length < SNIFF_BYTES && !(head.length >= SIGNATURE_BYTES && SIGNED.has(sniff(head)))) return;
+    settled = true;
+    if (!opts.expect!.includes(sniff(head))) throw new BodyError('unsupported-content');
+    if (head.length) await hand(head);
+  };
   const keep = async (source: AsyncIterable<Buffer>) => {
     for await (const c of source) {
-      if (!held) {
+      if (settled) {
+        if (head.length < SNIFF_BYTES) head = Buffer.concat([head, c.subarray(0, SNIFF_BYTES - head.length)]);
         await hand(c);
         continue;
       }
-      held.push(c);
-      if ((heldBytes += c.length) < SNIFF_BYTES) continue;
-      const prefix = Buffer.concat(held);
-      held = null;
-      await settle(prefix);
-      await hand(prefix);
+      head = Buffer.concat([head, c]);
+      await decide(false);
     }
-    if (held) {
-      const prefix = Buffer.concat(held);
-      held = null;
-      await settle(prefix);
-      if (prefix.length) await hand(prefix);
-    }
+    if (!settled) await decide(true);
   };
   try {
     if (decoder) await pipeline(res, counted(wire, max), decoder, unpacked(out, wire, wire, max), keep, { signal });
@@ -163,9 +162,10 @@ export async function readBody(res: IncomingMessage, opts: ReadOptions): Promise
     throw asBodyError(e);
   }
   const size = decoder ? out.n : wire.n;
-  if (opts.sink) return { size, sniffed: sniffed ?? 'empty' };
+  const sniffed = sniff(head.subarray(0, SNIFF_BYTES));
+  if (opts.sink) return { size, sniffed };
   const bytes = Buffer.concat(chunks);
-  if (!opts.unpackGzip || sniffed !== 'gzip') return { bytes, size, sniffed: sniffed ?? 'empty' };
+  if (!opts.unpackGzip || sniffed !== 'gzip') return { bytes, size, sniffed };
   // A file that is itself a gzip file: unpacked as a body sent compressed is, held to the same cap and ratio, both to
   // what it was and to what was sent.
   const inner = { n: 0 };

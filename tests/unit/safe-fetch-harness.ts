@@ -96,19 +96,22 @@ export function testNetwork(opts: TestNetworkOptions = {}): TestNetwork {
 }
 
 /** The header a test server reads the address asked for by. */
-const ASKED = 'x-harness-asked';
+export const ASKED = 'x-harness-asked';
 
 /**
- * A web of canned replies, each by the whole address asked (scheme, host, port, path and query): every name public
- * unless `opts.resolve` says otherwise, every connection to one server on loopback, and an address with no reply a 599.
+ * A web of canned replies, each by the whole address asked (scheme, host, port, path and query), or `*` for any other
+ * address: every name public
+ * unless `opts.resolve` says otherwise, every connection to one server on loopback, and an address with no reply a
+ * connection that is cut.
  */
 export async function cannedWeb(
   replies: Record<string, () => Response>,
   opts: Omit<TestNetworkOptions, 'port'> = {}
 ): Promise<TestNetwork & { server: TestServer }> {
   const server = await serve((req, res) => {
-    const reply = replies[String(req.headers[ASKED])];
-    if (!reply) return void res.writeHead(599).end();
+    const reply = replies[String(req.headers[ASKED])] ?? replies['*'];
+    // An address with no reply is a server that hangs up.
+    if (!reply) return void req.socket.destroy();
     const r = reply();
     res.writeHead(r.status, Object.fromEntries(r.headers));
     if (!r.body) return void res.end();

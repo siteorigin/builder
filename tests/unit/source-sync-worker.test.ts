@@ -11,6 +11,7 @@ import { createSyncRunner, SyncError, type SyncHandle } from '../../src/main/sou
 import { runSync, type ImageFetcher } from '../../src/main/sources/run';
 import { AdapterError, type SourceAdapter } from '../../src/main/sources/registry';
 import { recordHash } from '../../src/main/sources/hash';
+import { cannedWeb, closeCannedWebs, testNetwork } from './safe-fetch-harness';
 import {
   MAX_IMAGE_BYTES,
   MAX_IMAGES_BYTES,
@@ -20,6 +21,8 @@ import {
   type SyncReply,
   type SyncRequest
 } from '../../src/main/sources/protocol';
+
+afterEach(() => closeCannedWebs());
 
 const SECRET = 'tok-9f8e7d6c5b4a';
 const request: Omit<SyncRequest, 'id'> = {
@@ -383,39 +386,25 @@ describe('a sync as the worker runs it', () => {
     expect(await one('https://cdn.example/field.png')).toMatchObject({ ok: true, images: [{ key: 'url:https://cdn.example/field.png' }] });
     // The real fetcher checks where a redirect leads before following it.
     const { createFetchImage } = await import('../../src/main/sources/fetch-image');
-    const real = createFetchImage(async () => [{ address: '93.184.216.34' }]);
-    const seen: string[] = [];
-    const fetchStub = async (u: string | URL, init?: RequestInit) => {
-      seen.push(`${String(u)} ${init?.redirect}`);
-      return new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/admin.png' } });
-    };
-    const original = globalThis.fetch;
-    globalThis.fetch = fetchStub as typeof fetch;
-    try {
-      await expect(
-        real('https://cdn.example/a.png', 1000, new AbortController().signal, (u) => (u.includes('127.0.0.1') ? 'local' : null))
-      ).rejects.toMatchObject({ code: 'image', detail: 'local' });
-    } finally {
-      globalThis.fetch = original;
-    }
-    // Asked once, following no redirect itself.
-    expect(seen).toEqual(['https://cdn.example/a.png manual']);
+    const signal = new AbortController().signal;
+    const web = await cannedWeb({
+      'https://cdn.example.com/a.png': () => new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/admin.png' } })
+    });
+    await expect(
+      createFetchImage(web.fetch)('https://cdn.example.com/a.png', 1000, signal, (u) => (u.includes('127.0.0.1') ? 'local' : null))
+    ).rejects.toMatchObject({ code: 'image', detail: 'local' });
+    // Asked once: the redirect's address is refused before it is asked.
+    expect(web.asked).toEqual(['https://cdn.example.com/a.png']);
     // A name that leads to this computer, or that cannot be found, is never asked.
-    globalThis.fetch = fetchStub as typeof fetch;
-    try {
-      const signal = new AbortController().signal;
-      await expect(
-        createFetchImage(async () => [{ address: '10.0.0.5' }])('https://cdn.example/b.png', 1000, signal, () => null)
-      ).rejects.toMatchObject({ code: 'image' });
-      await expect(
-        createFetchImage(async () => {
-          throw new Error('ENOTFOUND');
-        })('https://cdn.example/c.png', 1000, signal, () => null)
-      ).rejects.toMatchObject({ code: 'network' });
-    } finally {
-      globalThis.fetch = original;
-    }
-    expect(seen).toEqual(['https://cdn.example/a.png manual']);
+    const lan = testNetwork({ resolve: { 'cdn.example.com': ['10.0.0.5'] } });
+    await expect(createFetchImage(lan.fetch)('https://cdn.example.com/b.png', 1000, signal, () => null)).rejects.toMatchObject({
+      code: 'image'
+    });
+    const gone = testNetwork({ resolve: () => Promise.reject(new Error('ENOTFOUND')) });
+    await expect(createFetchImage(gone.fetch)('https://cdn.example.com/c.png', 1000, signal, () => null)).rejects.toMatchObject({
+      code: 'network'
+    });
+    expect([...lan.dialled, ...gone.dialled]).toEqual([]);
   });
 
   it('fails the whole sync, in fixed words, on a reader that fails part way, a bad record or a picture that will not load', async () => {
@@ -600,26 +589,54 @@ describe('a sync with a spool (#1045)', () => {
     expect(existsSync(gone)).toBe(false);
   });
 
+  it('dials a picture’s host where its name was checked, never looking it up again (DNS rebinding)', async () => {
+    const { createFetchImage } = await import('../../src/main/sources/fetch-image');
+    const web = await cannedWeb({ '*': () => new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), { headers: { 'content-type': 'image/png' } }) });
+    // Public when the fetch checks it; this computer, were it asked again.
+    let looked = 0;
+    const net = testNetwork({ port: web.server.port, resolve: () => [looked++ ? '127.0.0.1' : '93.184.216.34'] });
+    const got = await createFetchImage(net.fetch)('https://cdn.example.com/a.png', 1000, new AbortController().signal, () => null);
+    expect(got).toMatchObject({ size: 8, mime: 'image/png' });
+    expect(looked).toBe(1);
+    expect(net.dialled).toEqual([{ host: 'cdn.example.com', address: '93.184.216.34', port: 443 }]);
+  });
+
+  it('refuses a sync’s picture whose bytes are no picture, before any of it reaches the spool', async () => {
+    const { createFetchImage, SYNC_PICTURES } = await import('../../src/main/sources/fetch-image');
+    const web = await cannedWeb({
+      '*': () => new Response(`<!doctype html><title>Sign in</title>${' '.repeat(5000)}`, { headers: { 'content-type': 'image/png' } })
+    });
+    const sunk: Uint8Array[] = [];
+    await expect(
+      createFetchImage(web.fetch, { expect: SYNC_PICTURES })('https://cdn.example.com/a.png', 100_000, new AbortController().signal, () => null, async (c) => {
+        sunk.push(c);
+      })
+    ).rejects.toMatchObject({ code: 'image', detail: 'a picture is not a JPEG, PNG, WebP, GIF or AVIF image' });
+    expect(sunk).toEqual([]);
+  });
+
   it('streams a picture into the spool with the real fetcher, each piece as it arrives, and fails a sync whose file will not close', async () => {
     const { createFetchImage } = await import('../../src/main/sources/fetch-image');
     let second!: () => void;
     const released = new Promise<void>((r) => (second = r));
     const seen: number[] = [];
-    const platform = (async () =>
-      new Response(
-        new ReadableStream<Uint8Array>({
-          async start(c) {
-            c.enqueue(new Uint8Array([137, 80, 78]));
-            await released;
-            c.enqueue(new Uint8Array([71, 1]));
-            c.close();
-          }
-        }),
-        { headers: { 'content-type': 'image/png' } }
-      )) as unknown as typeof fetch;
-    const real = createFetchImage(async () => [{ address: '93.184.215.14' }], platform);
+    const web = await cannedWeb({
+      'https://cdn.example.com/a.png': () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            async start(c) {
+              c.enqueue(new Uint8Array([137, 80, 78]));
+              await released;
+              c.enqueue(new Uint8Array([71, 1]));
+              c.close();
+            }
+          }),
+          { headers: { 'content-type': 'image/png' } }
+        )
+    });
+    const real = createFetchImage(web.fetch);
     const got = await real(
-      'https://cdn.example/a.png',
+      'https://cdn.example.com/a.png',
       100,
       new AbortController().signal,
       () => null,

@@ -37,7 +37,6 @@ function adapterError(f: SafeFetchFailure): AdapterError {
     case 'unverifiable':
       return new AdapterError('image', 'a picture’s host could not be checked as public from this network');
     case 'headers-too-large':
-    case 'invalid-response':
     case 'unsupported-encoding':
     case 'invalid-compression':
       return new AdapterError('image', 'a picture could not be loaded');
@@ -85,6 +84,8 @@ export const createFetchImage =
       if (got.code === 'sink-failed' && sinkError) throw sinkError.e;
       throw adapterError(got);
     }
+    // A reply with no content is no picture, whatever its status says.
+    if (got.status === 204 || got.status === 205) throw new AdapterError('image', `a picture could not be loaded (${got.status})`);
     if (sink) return { size: got.size, mime: got.contentType };
     const bytes = got.bytes ?? Buffer.alloc(0);
     return { bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), size: got.size, mime: got.contentType };
