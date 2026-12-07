@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -34,7 +35,7 @@ import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
 import { Disclosure, openDialogs, Spinner } from './components/ui';
 import { NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
-import { recentGroups, whereLabels } from './lib/recent-places';
+import { compactPath, recentGroups, whereLabels } from './lib/recent-places';
 import { SettingsModal } from './panels/SettingsModal';
 import { AppMark } from './components/AppMark';
 import { switchScheme, useEditorScheme } from './lib/appearance';
@@ -117,43 +118,6 @@ function timeAgo(iso: string): string {
 /** A time standing on its own, as in the rows' date column: "Yesterday", "Just now". */
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/**
- * A path short enough to read on a card: its first folder or two, an ellipsis, and the folder itself, plus any
- * segment that tells it apart from a same-named project's path. CSS still clips from the left if it runs long.
- */
-function compactPath(path: string, others: string[] = [], max = 34): string {
-  if (path.length <= max) return path;
-  const sep = path.includes('\\') && !path.includes('/') ? '\\' : '/';
-  const parts = path.split(sep);
-  // Always: where it starts, the folder itself, and any segment that differs from a same-named project's path.
-  const required = new Set([0, parts.length - 1]);
-  for (const o of others) {
-    const op = o.split(sep);
-    const at = parts.findIndex((seg, i) => op[i] !== seg);
-    if (at > 0) required.add(at);
-  }
-  // Then, room allowing, the first real folder and a drive's own name ("/Volumes/Archive").
-  const preferred = new Set(required);
-  if (parts[0] === '' && parts.length > 2) preferred.add(1);
-  if (parts[0] === '' && parts[1] === 'Volumes' && parts.length > 3) preferred.add(2);
-  const keep = joinKept(parts, preferred, sep).length <= max ? preferred : required;
-  for (let i = 1; i < parts.length - 1; i++) {
-    if (keep.has(i)) continue;
-    const trial = new Set(keep).add(i);
-    if (joinKept(parts, trial, sep).length > max) break;
-    keep.add(i);
-  }
-  return joinKept(parts, keep, sep);
-}
-function joinKept(parts: string[], keep: Set<number>, sep: string) {
-  const out: string[] = [];
-  parts.forEach((seg, i) => {
-    if (keep.has(i)) out.push(seg);
-    else if (out[out.length - 1] !== '…') out.push('…');
-  });
-  return out.join(sep);
-}
-
 /** macOS's picker takes a folder or a file; Windows and Linux pickers take one or the other. */
 const pickerTakesFolders = api.platform === 'darwin';
 /** The File menu's accelerators for the two actions (src/main/index.ts), shown beside them. */
@@ -171,6 +135,46 @@ const FILTER_FROM = 8;
 
 /** Numbers the opens of a recent project straight from its card, so each knows whether the outline on show is its own. */
 let directOpens = 0;
+
+let measurer: CanvasRenderingContext2D | null | undefined;
+/**
+ * The longest form of a path (up to `budget` characters) whose rendered width in `font` fits `width` pixels; the
+ * shortest form when none does. Falls back to the character budget alone where text cannot be measured.
+ */
+function fitPath(path: string, others: string[], budget: number, width: number, font: string): string {
+  if (measurer === undefined) measurer = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
+  const first = compactPath(path, others, budget);
+  if (!measurer || width <= 0) return first;
+  measurer.font = font;
+  let best = first;
+  for (let max = Math.min(budget, path.length); max >= 0; max--) {
+    best = compactPath(path, others, max);
+    if (measurer.measureText(best).width <= width) return best;
+  }
+  return best;
+}
+
+/** A project's folder on one line, shortened at whole folders to fit the width the line has. */
+function FolderLine({ path, others, budget }: { path: string; others: string[]; budget: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [text, setText] = useState(() => compactPath(path, others, budget));
+  const key = others.join('\n');
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => setText(fitPath(path, others, budget, el.clientWidth, getComputedStyle(el).font));
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `others` is read through `key`
+  }, [path, key, budget]);
+  return (
+    <span ref={ref} className="path-line">
+      <bdi aria-hidden="true">{text}</bdi>
+    </span>
+  );
+}
 
 export function Welcome({ covered = false }: { covered?: boolean }) {
   // null until the first load, so returning users never see a flash of the first-run screen. The list asked for at
@@ -649,10 +653,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                   </>
                 ) : (
                   <>
-                    {/* Shortened at whole folders; past even that, clipped from the start, so the folder itself stays. */}
-                    <span className="ellipsis" style={{ direction: 'rtl', textAlign: 'left' }}>
-                      <bdi aria-hidden="true">{compactPath(where, twins, isLatest ? 84 : 78)}</bdi>
-                    </span>
+                    {/* Shortened once, at whole folders, to what the line has room for (the project's own folder and the one
+                        it sits in last to go). */}
+                    <FolderLine path={where} others={twins} budget={isLatest ? 84 : 78} />
                     <span className="sr-only">{r.dir}</span>
                   </>
                 )}

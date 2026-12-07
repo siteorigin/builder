@@ -552,6 +552,14 @@
     line-height: 1.4;
     color: var(--text-3);
   }
+  /* The folder line, already shortened at whole folders to fit; the clip only catches what even that cannot. */
+  .recent-meta .path-line {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   /* A missing project's whole path, up to two lines, breaking after any folder: it is what the user has to go and find. */
   .recent-meta .path-full {
     min-width: 0;
