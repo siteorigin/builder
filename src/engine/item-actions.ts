@@ -113,19 +113,18 @@ export function itemActionHidden(def: ComponentDefinition | undefined, listProp:
   const out: string[] = [];
   for (const [link, actions] of pairs) {
     // An action bound to something else is known only where the page renders: the link stays.
-    if (actions.every((a) => {
-      const v = itemValue(schema, item, a);
-      return typeof v === 'string' && v !== 'link';
-    }))
+    if (
+      actions.every((a) => {
+        const v = itemValue(schema, item, a);
+        return typeof v === 'string' && v !== 'link';
+      })
+    )
       out.push(link);
   }
   return out;
 }
 
 /** itemActionHidden as a list editor's `hiddenFields`, or undefined for a list with no such links. */
-export function itemActionHiddenFields(
-  def: ComponentDefinition | undefined,
-  listProp: string
-): ((item: ListItem) => string[]) | undefined {
+export function itemActionHiddenFields(def: ComponentDefinition | undefined, listProp: string): ((item: ListItem) => string[]) | undefined {
   return itemActionLinks(def, listProp).size ? (item) => itemActionHidden(def, listProp, item) : undefined;
 }

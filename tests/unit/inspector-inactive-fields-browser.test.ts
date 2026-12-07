@@ -174,16 +174,17 @@ describe.skipIf(!browserInstalled)('inactive Embed and Video settings (#2176)', 
     /** The labels and the Link field's text in each item's open row, every row opened. */
     const rows = async (images: unknown[]) => {
       await labels(gallery, { images }, 'Heading');
-      const out: Record<string, { labels: string[]; link: string | null }> = {};
+      const out: Record<string, { labels: string[]; field: boolean; link: string | null }> = {};
       for (const it of images as Array<{ id: string }>) {
         const head = page.locator(`#list-head-${it.id}`);
         if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
         const body = page.locator(`#list-item-${it.id}`);
         await body.getByText('When clicked', { exact: true }).first().waitFor();
-        const field = body.locator('.field').filter({ has: page.getByText('Link', { exact: true }) });
+        const address = body.getByRole('textbox', { name: /Web address/ });
         out[it.id] = {
           labels: (await body.locator('label').allInnerTexts()).map((l) => l.trim()),
-          link: (await field.count()) ? await field.first().innerText() : null
+          field: (await body.getByText('Link', { exact: true }).count()) > 0,
+          link: (await address.count()) ? await address.first().inputValue() : null
         };
       }
       return out;
@@ -192,10 +193,10 @@ describe.skipIf(!browserInstalled)('inactive Embed and Video settings (#2176)', 
     for (const action of [undefined, 'image', 'none']) {
       const shown = await rows([row('a', 'Kitchen', action), row('b', 'Loft', 'link')]);
       expect(shown.a.labels).toContain('When clicked');
-      expect(shown.a.link).toBeNull();
-      expect(shown.b.link).toContain('example.com/case-study');
+      expect(shown.a).toMatchObject({ field: false, link: null });
+      expect(shown.b).toMatchObject({ field: true, link: 'https://example.com/case-study' });
     }
     const back = await rows([row('a', 'Kitchen', 'link')]);
-    expect(back.a.link).toContain('example.com/case-study');
+    expect(back.a).toMatchObject({ field: true, link: 'https://example.com/case-study' });
   });
 });
