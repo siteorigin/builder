@@ -281,21 +281,23 @@ describe.skipIf(!browserInstalled)(
       await page.keyboard.press('Enter');
       await page.locator('.asset-detail .asset-back').waitFor();
       const seen = () =>
-        page.evaluate(() => {
-          const body = document.querySelector('.panel-body') as HTMLElement;
-          const top = document.querySelector('.asset-detail-top') as HTMLElement;
-          const b = body.getBoundingClientRect();
-          const t = top.getBoundingClientRect();
-          return { scrolled: body.scrollTop, gap: Math.abs(t.top - b.top), name: top.textContent ?? '' };
-        });
-      await page.evaluate(() => {
-        const body = document.querySelector('.panel-body') as HTMLElement;
-        // Make the details long enough to scroll, whatever the viewport.
+        page.evaluate<{ scrolled: number; gap: number; name: string }>(`(() => {
+          const body = document.querySelector('.asset-host .panel-body');
+          const top = document.querySelector('.asset-detail-top');
+          return {
+            scrolled: body.scrollTop,
+            gap: Math.abs(top.getBoundingClientRect().top - body.getBoundingClientRect().top),
+            name: top.textContent ?? ''
+          };
+        })()`);
+      // Make the details long enough to scroll, whatever the viewport, and scroll to the end.
+      await page.evaluate(`(() => {
+        const body = document.querySelector('.asset-host .panel-body');
         const spacer = document.createElement('div');
         spacer.style.height = '3000px';
-        document.querySelector('.asset-detail')!.append(spacer);
+        document.querySelector('.asset-detail').append(spacer);
         body.scrollTop = body.scrollHeight;
-      });
+      })()`);
       const after = await seen();
       expect(after.scrolled).toBeGreaterThan(100);
       expect(after.gap).toBeLessThan(2);
