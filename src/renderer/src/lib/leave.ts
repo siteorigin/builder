@@ -23,7 +23,7 @@ import {
   toast,
   useStore
 } from '../store';
-import { clearKeptDrafts, goneReport, keptDraftKey, pruneKeptDrafts } from './kept-drafts';
+import { clearKeptDrafts, goneNotice, keptDraftKey, pruneKeptDrafts } from './kept-drafts';
 import { discardDraftCopies, dropDraftCopy, resumeDraftCopies, unparkDraftCopies, writeDraftCopiesNow } from './draft-copies';
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -152,7 +152,9 @@ useStore.subscribe((s, prev) => {
     const opening = `${s.snapshot.workspaceKey ?? ''}|`;
     if (field.startsWith(opening)) dropDraftCopy(`field:${field.slice(opening.length)}`);
     retainRefused(keptDraftKey(field), null);
-    toast(goneReport(draft.name ?? ''), 'error', copyTextAction(draft.text, draft.name ? `Edit ${draft.name}` : 'Something you typed'));
+    // Nothing typed (a refused empty or blank draft) is nothing lost, so nothing is reported or offered to copy.
+    const gone = goneNotice(draft.name ?? '', draft.text);
+    if (gone) toast(gone, 'error', copyTextAction(draft.text, draft.name ? `Edit ${draft.name}` : 'Something you typed'));
   }
 });
 

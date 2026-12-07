@@ -16,8 +16,9 @@ export function planPageAddress(
 ): { route: string; moves: RouteMove[] } | { error: string } {
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
   if (!page) return { error: `Page "${pageId}" does not exist.` };
-  const route = normalizeRoute(input);
   const home = page.id === state.site.homePageId;
+  if (!home && !input.trim()) return { error: 'A page needs an address.' };
+  const route = normalizeRoute(input);
   if (home && route !== '/') return { error: 'The Home page is always at "/". Make another page Home first.' };
   if (!home && route === '/') return { error: 'Only the Home page can be at "/".' };
   const err = validateRoute(route);

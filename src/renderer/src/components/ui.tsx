@@ -2708,7 +2708,7 @@ function DraftField({
       // Named with the page it was typed on: the element it belonged to may be what went.
       const copy = copyTextAction(text, labelAt.current ?? unsentLabel(null, nameRef.current));
       if (over) toast(`${longReport(text)} The field went away, so copy it to keep it.`, 'error', copy);
-      else if (gone && refused) toast(goneReport(nameRef.current), 'error', copy);
+      else if (gone && refused && text.trim()) toast(goneReport(nameRef.current), 'error', copy);
       else if (dropped) toast(`${refusedReport(nameRef.current)} The field went away, so copy it to keep it.`, 'error', copy);
       else if (aiRan(from!)) {
         commitDraft(from!.base, () => from!.commit(text), text, { check: true, control: owner.current });
