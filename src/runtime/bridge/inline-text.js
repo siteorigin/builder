@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge, MAX_COMMIT_CHARS } from './state.js';
-import { descOf, findAll, keepTyped, markMoved, marksText, sameDesc, send, shownText, TEXT_ATTR, typeableText } from './dom.js';
+import { descOf, findAll, keepTyped, markMoved, marksText, plainText, sameDesc, send, shownText, TEXT_ATTR, typeableText } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { stopKeeping } from './keep-in-view.js';
 import { endScrolling, stopShowing } from './scroll-to.js';
@@ -153,7 +153,7 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     original: el.innerHTML,
     rich,
     copyOnly: !!copyOnly,
-    before: rich ? null : el.innerText.replace(/\s+/g, ' ').trim(),
+    before: rich ? null : plainText(el).replace(/\s+/g, ' ').trim(),
     base: editedForm(el, rich),
     keep: !!keep,
     composing: false
@@ -325,7 +325,7 @@ function sendCheckpoint() {
   if (rich && copy && JSON.stringify(copy).length <= MAX_COMMIT_CHARS) return send('textDraft', { desc, editId, rich: copy });
   // Plain text longer than a commit takes is kept as far as it goes (its quotes and backslashes counted as sent), to be
   // copied likewise.
-  const text = (moved ? bridge.editing.typed.text : left.innerText).replace(/\s+/g, ' ').trim();
+  const text = (moved ? bridge.editing.typed.text : plainText(left)).replace(/\s+/g, ' ').trim();
   let kept = text.slice(0, MAX_COMMIT_CHARS);
   while (JSON.stringify(kept).length > MAX_COMMIT_CHARS) kept = kept.slice(0, Math.floor(kept.length * 0.9));
   send('textDraft', { desc, editId, text: kept, ...(rich || kept !== text ? { wordsOnly: true } : {}) });
@@ -426,7 +426,7 @@ function onEditInput() {
  * that is too large to copy.
  */
 export function editedForm(el, rich) {
-  if (!rich) return [el.innerText, el.textContent].map((t) => t.replace(/\s+/g, ' ').trim()).join('\u0000');
+  if (!rich) return [plainText(el), el.textContent].map((t) => t.replace(/\s+/g, ' ').trim()).join('\u0000');
   const copy = richCopy(el);
   return copy ? JSON.stringify(copy) : null;
 }
@@ -551,14 +551,14 @@ export function commitEdit(detached = false) {
   // to turn into its stored form; plain text as its words.
   const payload = rich
     ? { desc, editId, rich: richCopy(left) }
-    : { desc, editId, text: (moved ? bridge.editing.typed.text : el.innerText).replace(/\s+/g, ' ').trim() };
+    : { desc, editId, text: (moved ? bridge.editing.typed.text : plainText(el)).replace(/\s+/g, ' ').trim() };
   if (detached) Object.assign(payload, { detached: true }, typeof before === 'string' ? { before } : {});
   // Too much to send: put the text back and say why, rather than lose the edit on the way. Anything less goes to the
   // editor, which holds it to its field's own limit and offers back text the field refuses (#1447).
   if ((rich && !payload.rich) || JSON.stringify(payload).length > MAX_COMMIT_CHARS) {
     // Measured before the saved text is put back. Rich text whose structure could not be copied is too intricate,
     // not too long: the editor says which.
-    const length = (rich ? (left.innerText ?? '') : payload.text).length;
+    const length = (rich ? plainText(left) : payload.text).length;
     // What was typed since the last report is reported first, kept as its words for the author to copy.
     if (bridge.editing.keep) {
       clearTimeout(checkpointTimer);

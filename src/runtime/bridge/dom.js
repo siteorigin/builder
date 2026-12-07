@@ -116,7 +116,7 @@ export const markMoved = (e) => !!e.desc.bind && e.el.getAttribute(TEXT_ATTR) !=
  */
 export function keepTyped() {
   if (bridge.editing && bridge.editing.desc.bind && !markMoved(bridge.editing))
-    bridge.editing.typed = { el: bridge.editing.el.cloneNode(true), text: bridge.editing.el.innerText };
+    bridge.editing.typed = { el: bridge.editing.el.cloneNode(true), text: plainText(bridge.editing.el) };
 }
 /** Whether `el` is the text `desc` names: its marker, inside the markup of the code placement `desc` names. */
 export function marksText(el, desc) {
@@ -254,6 +254,28 @@ export function chainFrom(target, parts = false) {
     }
   }
   return chain;
+}
+let plainSheet = null;
+/**
+ * The text of `el` as its words are, laid out (lines run apart as they show) but not as a style shows them: `innerText`
+ * applies `text-transform`, so an element shown in capitals would read, and be saved, in capitals (#4057). The reading
+ * is made with a constructed style sheet that sets the transform aside for the page, taken off straight after: nothing
+ * in the page's own markup is touched, so no observer of it hears of the reading.
+ */
+export function plainText(el) {
+  const doc = el.ownerDocument;
+  try {
+    plainSheet ??= new CSSStyleSheet();
+    plainSheet.replaceSync('*, *::before, *::after, *::first-line, *::first-letter { text-transform: none !important; }');
+    doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, plainSheet];
+  } catch {
+    return el.innerText || '';
+  }
+  try {
+    return el.innerText || '';
+  } finally {
+    doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((x) => x !== plainSheet);
+  }
 }
 export function textPreview(el) {
   const t = (el.innerText || '').trim().replace(/\s+/g, ' ');

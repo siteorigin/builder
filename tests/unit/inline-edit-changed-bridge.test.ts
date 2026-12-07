@@ -140,4 +140,19 @@ describe.skipIf(!browserInstalled)('an inline edit says when its text has change
     const commit = (await messages()).find((m) => m.type === 'textCommit') as unknown as { payload: { rich: unknown } };
     expect(JSON.stringify(commit.payload.rich)).toMatch(/"tag":"(b|strong)"|"b":true/);
   });
+
+  it.each(['uppercase', 'lowercase', 'capitalize'])('commits the casing typed under a %s style (#4057)', async (style) => {
+    await frame.evaluate(
+      `document.querySelector('[data-so-node="e"]').style.textTransform = '${style}'; document.querySelector('[data-so-node="e"]').textContent = 'Studio'`
+    );
+    await beginEdit('e');
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Bespoke INTERIOR architecture');
+    await post('commitTextEdit', {});
+    await expect.poll(ended).toEqual(['textCommit']);
+    const commit = (await messages()).find((m) => m.type === 'textCommit') as unknown as { payload: { text: string } };
+    expect(commit.payload.text).toBe('Bespoke INTERIOR architecture');
+    // The page's style is as it was, and shows again: the reading set it aside only while it read.
+    expect(await frame.evaluate(`getComputedStyle(document.querySelector('[data-so-node="e"]')).textTransform`)).toBe(style);
+  });
 });
