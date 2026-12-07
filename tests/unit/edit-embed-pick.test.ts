@@ -162,6 +162,27 @@ describe.skipIf(!browserInstalled)('picking embedded frames on the canvas', () =
     expect((await pressAt(await pointAt('b', 25), 'select'))[0]?.payload.chain?.[0]?.node).toBe('b');
   });
 
+  it('pins a comment dropped over a frame to its component', async () => {
+    const track = (comment: boolean) =>
+      page.evaluate(
+        `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'track', payload: { selected: null, hovered: null, slots: [], marks: [], comment: ${comment} } }, '*')`
+      );
+    await track(true);
+    try {
+      // The message is queued in the frame before this timer: once it fires, pin mode is on.
+      await frame.evaluate(`new Promise((r) => setTimeout(r, 50))`);
+      await page.evaluate(`window.seen = []`);
+      const at = await pointAt('c');
+      await page.mouse.click(at.x, at.y);
+      const seen = await flushed();
+      const point = seen.filter((m) => m.type === 'commentPoint').at(-1);
+      expect(point?.payload.chain?.[0]).toMatchObject({ node: 'k', part: 'player' });
+      expect(seen.some((m) => m.type === 'select')).toBe(false);
+    } finally {
+      await track(false);
+    }
+  });
+
   it("picks a frame inside a wrapper of the component's own, and where it reaches past its column", async () => {
     expect((await pressAt(await pointAt('w'), 'select'))[0]?.payload.chain?.[0]?.node).toBe('m');
     // The column is 100px wide and lets the 300px frame show past it: the frame's right half is still the frame.

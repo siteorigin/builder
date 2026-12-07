@@ -53,12 +53,12 @@ export function installEditMode() {
     (e) => {
       if (ownUi(e.target)) return;
       // Comment pin mode (#4547): the click drops a pin where it landed, and nothing on the page answers it, not even a
-      // shop section's way to its store.
+      // shop section's way to its store. A pin dropped over an embedded frame is pinned to the frame's component.
       if (bridge.comment && bridge.mode === 'edit') {
         e.preventDefault();
         e.stopPropagation();
         if (bridge.editing) commitEdit();
-        send('commentPoint', { ...pinChain(e.target), x: e.clientX, y: e.clientY, scroll: [window.scrollX, window.scrollY] });
+        send('commentPoint', { ...pinChain(eventTarget(e)), x: e.clientX, y: e.clientY, scroll: [window.scrollX, window.scrollY] });
         return;
       }
       if (bridge.editing && bridge.editing.el.contains(e.target)) {
