@@ -111,13 +111,15 @@ describe('runSeoAudit on a well set-up site', () => {
         ]
       }
     );
-    // The page has no description of its own, so it shows the site's, as the posts index does: both are the ones to fix.
+    // The page has no description of its own, nor the post one or an excerpt, so both show the site's, as the posts
+    // index does: all three are the ones to fix.
     expect(new Set(codes(live))).toEqual(
       new Set(['SEO_PAGE_UNLINKED', 'SEO_DESCRIPTION_INHERITED', 'SEO_ENTRY_HEADING_SKIP', 'ALT_MISSING'])
     );
-    expect(only(live, 'SEO_DESCRIPTION_INHERITED').map((f) => f.owner)).toEqual([
-      { kind: 'page', id: 'pg_secret' },
-      { kind: 'collection', id: 'posts' }
+    expect(only(live, 'SEO_DESCRIPTION_INHERITED').map((f) => [f.owner, f.severity])).toEqual([
+      [{ kind: 'page', id: 'pg_secret' }, 'warning'],
+      [{ kind: 'entry', id: 'en_draft' }, 'warning'],
+      [{ kind: 'collection', id: 'posts' }, 'warning']
     ]);
   });
 });

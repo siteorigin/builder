@@ -289,7 +289,17 @@ describe('the request for a finding', () => {
       text: 'Give the post “Spring” a meta description of its own that no other page shares'
     });
     // An index whose written words repeat another's asks the same.
-    expect(findingHandoff(s, { ...inherited[1], code: 'SEO_DESCRIPTION_DUPLICATE' })).toEqual(archiveHandoff(s, 'posts', undefined));
+    const spring = 'Spring classes, firings and new work for sale at the studio.';
+    const twins = applyOperations(s, [
+      { type: 'collection.update', collectionId: 'posts', description: spring },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: spring }
+    ]).state;
+    const repeated = runSeoAudit(twins).filter((f) => f.code === 'SEO_DESCRIPTION_DUPLICATE');
+    expect(repeated.map((f) => f.owner)).toEqual([
+      { kind: 'entry', id: 'en_spring' },
+      { kind: 'collection', id: 'posts' }
+    ]);
+    expect(findingHandoff(twins, repeated[1])).toEqual(archiveHandoff(twins, 'posts', undefined));
     // A synced collection's index is written at its source.
     const synced = structuredClone(s);
     (synced.collections.posts.settings as { sourceId?: string }).sourceId = 'src_posts';
