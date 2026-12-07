@@ -46,6 +46,8 @@ const ENTRY = [
   '  layers: (layerSet) => flushSync(() => useStore.setState({ layerSet })),',
   '  layerSet: () => useStore.getState().layerSet,',
   '  notesOpen: () => useStore.getState().notesOpen,',
+  '  page: (pageId) => flushSync(() => useStore.setState({ pageId })),',
+  '  opening: (workspaceKey) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, workspaceKey }, notes: { notes: [], guestNotes: true, opening: workspaceKey }, notesOpen: false }))),',
   '  notes: (notes, opening) => flushSync(() => useStore.setState({ notes: { notes, guestNotes: true, opening } })),',
   '  state: (state) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state, revision: s.snapshot.revision + 1 } }))),',
   // Whether Pin a note would be offered with the store changed by `patch`.
@@ -63,6 +65,8 @@ const BRIDGE = `
       const { text, pageId, target } = args[1];
       window.added.push(args[1]);
       notes = [{ id: 'n' + window.added.length, text, authorName: 'Host', authorRole: 'host', createdAt: Date.now(), pageId, target, resolved: false }, ...notes];
+      // Held back until the test lets it answer.
+      if (window.hold) return new Promise((done) => (window.release = () => done({ ok: true, notes: { notes, guestNotes: true } })));
     } else if (path === 'notes.resolve') notes = notes.map((n) => (n.id === args[1] ? { ...n, resolved: args[2] } : n));
     else return undefined;
     return { ok: true, notes: { notes, guestNotes: true } };
@@ -240,6 +244,116 @@ describe.skipIf(!browserInstalled)('pinning a note from the canvas, and a pageâ€
     await page.getByRole('textbox', { name: 'New note' }).waitFor();
     expect(await so('selection')).toEqual(section);
     expect(await so('layerSet')).toBeNull();
+  });
+
+  const composer = () => page.getByRole('textbox', { name: 'New note' });
+  const wholePage = () => page.getByRole('button', { name: 'Whole page' });
+  const pressed = () => wholePage().getAttribute('aria-pressed');
+  const where = () => page.textContent('.notes-where');
+  const added = () => page.evaluate<{ text: string; pageId: string; target: unknown }[]>('window.added');
+  const openNotes = async () => {
+    await page.locator('.notes-btn').click();
+    await page.getByRole('tab', { name: /^Notes/ }).click();
+    await composer().waitFor();
+  };
+  const closeNotes = async () => {
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect.poll(() => so('notesOpen')).toBe(false);
+  };
+
+  it('pins to the page while the element stays selected, then offers the element again (#4034)', async () => {
+    await openNotes();
+    expect(await where()).toBe(`Pins to ${home.title}`);
+    expect(await wholePage().count()).toBe(0);
+
+    await so('select', section);
+    const onElement = (await where())!;
+    expect(onElement).toMatch(new RegExp(`^Pins to .+ on ${home.title}$`));
+    expect(await pressed()).toBe('false');
+    expect(await page.textContent('.notes-empty p:not(.notes-empty-title)')).not.toContain('select it first');
+    await composer().click();
+    await wholePage().click();
+    expect(await pressed()).toBe('true');
+    expect(await where()).toBe(`Pins to ${home.title}`);
+    expect(await page.textContent('.notes-empty p:not(.notes-empty-title)')).toBe(
+      `Type above and press Enter to pin one to ${home.title}.`
+    );
+    // And back, by the same control.
+    await wholePage().click();
+    expect(await where()).toBe(onElement);
+    await wholePage().click();
+    // The caret stayed in the field through all three.
+    await page.keyboard.type('Rethink this page');
+    await page.keyboard.press('Enter');
+    await expect.poll(added).toMatchObject([{ text: 'Rethink this page', pageId: home.id, target: null }]);
+    expect(await so('selection')).toEqual(section);
+
+    // That was for the note just pinned: the next one is the element's again.
+    await expect.poll(pressed).toBe('false');
+    expect(await where()).toBe(onElement);
+    await page.keyboard.type('Swap this photo');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await added())[1]?.target).toEqual(section);
+  });
+
+  it('keeps the whole page for the note being written, and no further (#4034)', async () => {
+    await so('select', section);
+    await openNotes();
+    await wholePage().click();
+    // Closed with nothing written, there is no note to keep it for.
+    await closeNotes();
+    await openNotes();
+    expect(await pressed()).toBe('false');
+
+    // A note part written keeps it.
+    await wholePage().click();
+    await composer().fill('Half written');
+    await closeNotes();
+    await openNotes();
+    expect(await pressed()).toBe('true');
+    // Another element is the target again, and so is the first one when selected once more.
+    await so('select', { ...section, nodeId: home.rootIds[2] });
+    expect(await pressed()).toBe('false');
+    await so('select', section);
+    expect(await pressed()).toBe('false');
+
+    // The header's element is one ref on every page: chosen on one page, not on the next.
+    const header: ElementRef = { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: state.site.shell.header.rootIds[0] };
+    const other = Object.values(state.pages).find((p) => p.id !== home.id && p.showHeader !== false)!;
+    await so('select', header);
+    await wholePage().click();
+    expect(await pressed()).toBe('true');
+    await so('page', other.id);
+    await so('select', header);
+    expect(await pressed()).toBe('false');
+    expect(await composer().inputValue()).toBe('Half written');
+  });
+
+  it('goes back to the element when its menu asks to pin a note to it (#4034)', async () => {
+    await selectDrawn(section);
+    await openNotes();
+    await wholePage().click();
+    await composer().fill('Half written');
+    await closeNotes();
+    await openMore();
+    await pin().click();
+    await composer().waitFor();
+    await expect.poll(pressed).toBe('false');
+    expect(await composer().inputValue()).toBe('Half written');
+  });
+
+  it('leaves another projectâ€™s note alone when a pin is answered late', async () => {
+    await openNotes();
+    await page.evaluate('window.hold = true');
+    await composer().fill('For the first project');
+    await page.keyboard.press('Enter');
+    await expect.poll(added).toHaveLength(1);
+    await so('opening', 'w2');
+    await openNotes();
+    await composer().fill('For the second project');
+    await page.evaluate('window.release()');
+    await page.waitForTimeout(100);
+    expect(await composer().inputValue()).toBe('For the second project');
   });
 
   it('opens nothing when the element has gone while its menu was open', async () => {

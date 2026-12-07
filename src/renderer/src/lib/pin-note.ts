@@ -24,7 +24,7 @@ export function pinNoteOn(ref: ElementRef): void {
       // As the rest of the element's menu: layers selected with it are let go, so the note is about this one.
       ...(!sameRef(s.selection, ref) || s.layerSet ? { selection: ref } : {}),
       notesOpen: true,
-      notesFocusRequest: { opening, target: 'notes' }
+      notesFocusRequest: { opening, target: 'notes', element: true }
     });
   });
 }

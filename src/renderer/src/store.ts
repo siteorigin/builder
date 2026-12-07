@@ -204,6 +204,8 @@ export type NotesFocusTarget = 'notes' | 'tasks' | 'new-task';
 export interface NotesFocusRequest {
   opening: string;
   target: NotesFocusTarget;
+  /** The note being written goes to the selected element, whatever was chosen for it before (#4034). */
+  element?: true;
 }
 export type Modal =
   | null
