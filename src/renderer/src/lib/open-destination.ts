@@ -248,15 +248,23 @@ export async function openEntryField(
   field: Extract<EditorDestination, { kind: 'entry' }>['field'] | 'author' | 'featuredImageAlt',
   picture?: number,
   text?: PostTextAt,
-  valueName?: string
+  valueName?: string,
+  /** An image's alt text (#4140): a picture field's description, or picture `picture` of the text opened at its own. */
+  alt?: boolean
 ): Promise<boolean> {
   // A custom field is found by its own marker (see EntryValueFields).
   const writer = valueName
-    ? `[data-entry-value="${CSS.escape(valueName)}"] :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, [contenteditable="true"])`
+    ? `[data-entry-value="${CSS.escape(valueName)}"] ${alt ? 'textarea.insp-alt' : ':is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, [contenteditable="true"])'}`
     : field !== 'body' && Object.hasOwn(POST_FIELDS, field)
       ? POST_FIELDS[field]
       : undefined;
-  const ok = await openPost(collectionId, entryId, field === 'body' ? picture : undefined, field === 'body' ? text : undefined);
+  const ok = await openPost(
+    collectionId,
+    entryId,
+    field === 'body' ? picture : undefined,
+    field === 'body' ? text : undefined,
+    field === 'body' && !!picture && alt
+  );
   if (ok && writer && getState().post?.entryId === entryId) revealInWriter(writer);
   return ok;
 }
