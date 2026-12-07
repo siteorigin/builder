@@ -140,7 +140,10 @@ export async function captureRegion(drag: ScreenshotRect, hide: () => void, show
     await nextFrame();
     r = await api.ai
       .captureScreenshot(request, asked.workspaceKey)
-      .catch((e: unknown) => ({ ok: false as const, message: e instanceof Error && e.message ? e.message : 'The screenshot couldn’t be taken.' }));
+      .catch((e: unknown) => ({
+        ok: false as const,
+        message: e instanceof Error && e.message ? e.message : 'The screenshot couldn’t be taken.'
+      }));
   } finally {
     document.documentElement.classList.remove('region-capturing');
     show();

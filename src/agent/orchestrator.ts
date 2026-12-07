@@ -786,10 +786,7 @@ export class Orchestrator extends ConversationStore {
     // And its canvas screenshots (#4538): each one the editor captured, at most as many as a message carries. Their
     // pictures are read from the project's private folder when the run starts.
     const screenshots = readScreenshots(context.screenshots);
-    if (
-      context.screenshots !== undefined &&
-      (!Array.isArray(context.screenshots) || screenshots.length !== context.screenshots.length)
-    )
+    if (context.screenshots !== undefined && (!Array.isArray(context.screenshots) || screenshots.length !== context.screenshots.length))
       return { ok: false, message: 'Your message could not be read. Try sending it again.' };
     const runId = newId('run');
     // The request keeps the IDs it was checked with, so "Continue" and "Edit and try again" carry the same images.
@@ -1981,7 +1978,9 @@ export class Orchestrator extends ConversationStore {
      * later requests hear only what they showed.
      */
     const requestShots = messageScreenshots(userMsg);
-    const shots = requestShots.length ? await screenshotImages((...parts) => session.local(...parts), requestShots) : { images: [], shown: new Set<string>() };
+    const shots = requestShots.length
+      ? await screenshotImages((...parts) => session.local(...parts), requestShots)
+      : { images: [], shown: new Set<string>() };
     /**
      * The web pages this run may read (#3270): those the author's own words name, in this request (or the one a
      * "Continue" carries on), in an earlier one, or in an answer they typed. Never a pinned note's words, a choice the

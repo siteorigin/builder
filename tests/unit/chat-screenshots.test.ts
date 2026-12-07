@@ -59,10 +59,7 @@ const tempDir = (prefix: string) => {
 };
 
 /** A one-pixel PNG, as a window capture's would start. */
-const PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-  'base64'
-);
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 const shot = (id: string, over: Partial<ChatScreenshot> = {}): ChatScreenshot => ({
   id,
@@ -121,9 +118,9 @@ describe('a screenshot read back from a draft or a message', () => {
     expect(readScreenshot({ ...shot('s_abcdefgh'), mediaType: 'image/gif' })).toBeNull();
     expect(readScreenshot({ ...shot('s_abcdefgh'), region: { x: 0, y: 0, width: 0, height: 5 } })).toBeNull();
     // The breakpoint is read from the width, whatever was stored.
-    expect(readScreenshot({ ...shot('s_abcdefgh'), viewport: { width: 390, height: 800, breakpoint: 'desktop' } })?.viewport.breakpoint).toBe(
-      'phone'
-    );
+    expect(
+      readScreenshot({ ...shot('s_abcdefgh'), viewport: { width: 390, height: 800, breakpoint: 'desktop' } })?.viewport.breakpoint
+    ).toBe('phone');
     const many = ['s_aaaaaaaa', 's_aaaaaaaa', 's_bbbbbbbb', 's_cccccccc', 's_dddddddd', 's_eeeeeeee'].map((id) => shot(id));
     expect(readScreenshots(many).map((s) => s.id)).toEqual(['s_aaaaaaaa', 's_bbbbbbbb', 's_cccccccc', 's_dddddddd']);
     expect(readScreenshots('nope')).toEqual([]);
@@ -166,7 +163,11 @@ describe('a capture kept in the project’s private chat folder', () => {
     const local = (...parts: string[]) => join(dir, '.siteorigin', ...parts);
     const asked: unknown[] = [];
     const r = await captureChatScreenshot(
-      { zoomFactor: 1.5, size: { width: 700, height: 900 }, capture: async (rect) => (asked.push(rect), captured({ width: 800, height: 400 })) },
+      {
+        zoomFactor: 1.5,
+        size: { width: 700, height: 900 },
+        capture: async (rect) => (asked.push(rect), captured({ width: 800, height: 400 }))
+      },
       request,
       local
     );
@@ -194,7 +195,11 @@ describe('a capture kept in the project’s private chat folder', () => {
   it('keeps nothing for a region outside the window, an empty capture, or an opening that has ended', async () => {
     const dir = tempDir('so-shots-');
     const local = (...parts: string[]) => join(dir, '.siteorigin', ...parts);
-    const win = (img = captured({ width: 10, height: 10 })) => ({ zoomFactor: 1, size: { width: 50, height: 50 }, capture: async () => img });
+    const win = (img = captured({ width: 10, height: 10 })) => ({
+      zoomFactor: 1,
+      size: { width: 50, height: 50 },
+      capture: async () => img
+    });
     expect((await captureChatScreenshot(win(), request, local)).ok).toBe(false);
     const inside = { ...request, rect: { x: 0, y: 0, width: 40, height: 40 } };
     expect((await captureChatScreenshot(win(captured({ width: 0, height: 0 })), inside, local)).ok).toBe(false);
@@ -208,7 +213,11 @@ describe('a capture kept in the project’s private chat folder', () => {
     expect(big.resized).toEqual([{ width: 1600, height: 800, quality: 'best' }]);
     const heavy = captured({ width: 1000, height: 1000 }, Buffer.alloc(SCREENSHOT_MAX_BYTES + 1));
     expect(encodeScreenshot(heavy)).toMatchObject({ mediaType: 'image/jpeg', width: 1000, height: 1000 });
-    const hopeless = captured({ width: 1000, height: 1000 }, Buffer.alloc(SCREENSHOT_MAX_BYTES + 1), Buffer.alloc(SCREENSHOT_MAX_BYTES + 1));
+    const hopeless = captured(
+      { width: 1000, height: 1000 },
+      Buffer.alloc(SCREENSHOT_MAX_BYTES + 1),
+      Buffer.alloc(SCREENSHOT_MAX_BYTES + 1)
+    );
     expect(encodeScreenshot(hopeless)).toBeNull();
   });
 
@@ -290,7 +299,13 @@ async function setup() {
     inspectLayout: async () => ({ issues: [] }),
     onBusyChange: (b) => (busy = b)
   });
-  const base: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
+  const base: ChatContext = {
+    pageId: session.state.site.homePageId,
+    pageTitle: 'Home',
+    selection: null,
+    selectionLabel: null,
+    viewport: 1280
+  };
   const send = (text: string, extra: Partial<ChatContext> = {}) => orch.send(text, { ...base, ...extra });
   const run = async (text: string, extra: Partial<ChatContext> = {}) => {
     const r = await send(text, extra);
@@ -354,7 +369,10 @@ describe('a request that attaches canvas screenshots', () => {
   it('is refused before it joins the conversation when its screenshots can’t be read', async () => {
     const env = await setup();
     const bad = { ...shot('s_abcdefgh'), id: '../../secrets' };
-    expect(await env.send('Look', { screenshots: [bad] })).toMatchObject({ ok: false, message: expect.stringMatching(/could not be read/) });
+    expect(await env.send('Look', { screenshots: [bad] })).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/could not be read/)
+    });
     const five = ['s_aaaaaaaa', 's_bbbbbbbb', 's_cccccccc', 's_dddddddd', 's_eeeeeeee'].map((id) => shot(id));
     expect((await env.send('Look', { screenshots: five })).ok).toBe(false);
     expect(env.adapter.requests).toHaveLength(0);
@@ -401,7 +419,9 @@ describe('screenshots kept with an unsent message', () => {
   it('are saved with the opening and read back only as the editor made them', () => {
     const shots = withScreenshots({}, 'c_one', [a]);
     const drafts = {};
-    expect(chatStatePatch({ key: 'w1', drafts, shots: {}, conversationId: null }, { key: 'w1', drafts, shots, conversationId: null })).toEqual({
+    expect(
+      chatStatePatch({ key: 'w1', drafts, shots: {}, conversationId: null }, { key: 'w1', drafts, shots, conversationId: null })
+    ).toEqual({
       key: 'w1',
       patch: { chatScreenshots: shots }
     });

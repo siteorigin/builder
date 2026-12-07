@@ -59,7 +59,10 @@ export function readCaptureRequest(raw: unknown): ScreenshotCaptureRequest | nul
   if (!rect || !region || rect.width < MIN_SCREENSHOT_SIDE || rect.height < MIN_SCREENSHOT_SIDE) return null;
   if (!v || !finite(v.width) || !finite(v.height) || v.width <= 0 || v.height <= 0) return null;
   const p = r.page as Partial<NonNullable<ScreenshotCaptureRequest['page']>> | undefined;
-  if (p !== undefined && (!p || typeof p.id !== 'string' || typeof p.title !== 'string' || (p.route !== undefined && typeof p.route !== 'string')))
+  if (
+    p !== undefined &&
+    (!p || typeof p.id !== 'string' || typeof p.title !== 'string' || (p.route !== undefined && typeof p.route !== 'string'))
+  )
     return null;
   return {
     rect,
@@ -73,7 +76,9 @@ export function readCaptureRequest(raw: unknown): ScreenshotCaptureRequest | nul
  * The picture as it is kept: no larger than SCREENSHOT_MAX_EDGE on its longest side, as a PNG (sharp for text) unless
  * that is larger than SCREENSHOT_MAX_BYTES, then as a JPEG, made smaller again until it fits.
  */
-export function encodeScreenshot(image: CapturedImage): { mediaType: ChatScreenshot['mediaType']; data: Buffer; width: number; height: number } | null {
+export function encodeScreenshot(
+  image: CapturedImage
+): { mediaType: ChatScreenshot['mediaType']; data: Buffer; width: number; height: number } | null {
   const own = image.getSize();
   let size = fittedSize(own.width, own.height);
   let img = size.width === own.width && size.height === own.height ? image : image.resize({ ...size, quality: 'best' });
@@ -169,7 +174,8 @@ export async function pruneChatScreenshots(
     if (!/^c_[a-z0-9]+\.json$/.test(f)) continue;
     try {
       const conv = JSON.parse(await fs.readFile(join(chat, f), 'utf8')) as { messages?: Array<{ context?: { screenshots?: unknown } }> };
-      for (const m of Array.isArray(conv?.messages) ? conv.messages : []) for (const s of readScreenshots(m?.context?.screenshots)) named.add(s.id);
+      for (const m of Array.isArray(conv?.messages) ? conv.messages : [])
+        for (const s of readScreenshots(m?.context?.screenshots)) named.add(s.id);
     } catch {
       return 0;
     }

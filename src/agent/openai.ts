@@ -91,7 +91,11 @@ export class OpenAIAdapter implements AgentModelAdapter {
             it.images?.length && sees
               ? [
                   { type: 'input_text', text: it.text },
-                  ...it.images.map((img) => ({ type: 'input_image', image_url: `data:${img.mediaType};base64,${img.data}`, detail: 'auto' }))
+                  ...it.images.map((img) => ({
+                    type: 'input_image',
+                    image_url: `data:${img.mediaType};base64,${img.data}`,
+                    detail: 'auto'
+                  }))
                 ]
               : it.text
         });

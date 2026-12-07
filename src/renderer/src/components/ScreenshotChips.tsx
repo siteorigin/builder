@@ -61,7 +61,10 @@ function ScreenshotChip({ shot, n, onRemove }: { shot: ChatScreenshot; n: number
     </>
   );
   return (
-    <span className={`image-chip screenshot-chip${url === null ? ' missing' : ''}${onRemove ? ' removable' : ''}`} data-screenshot-id={shot.id}>
+    <span
+      className={`image-chip screenshot-chip${url === null ? ' missing' : ''}${onRemove ? ' removable' : ''}`}
+      data-screenshot-id={shot.id}
+    >
       {url ? (
         <Tooltip label="See larger" state={caption}>
           <button type="button" className="image-chip-open" aria-label={`See ${name} larger`} onClick={() => setOpen(true)}>

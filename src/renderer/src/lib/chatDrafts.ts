@@ -446,7 +446,8 @@ export function screenshotsFor(shots: ChatScreenshots | undefined, conversationI
   return (shots && conversationId && Object.hasOwn(shots, conversationId) && shots[conversationId]) || NO_SHOTS;
 }
 
-const sameShots = (a: readonly ChatScreenshot[], b: readonly ChatScreenshot[]) => a.length === b.length && a.every((s, i) => s.id === b[i].id);
+const sameShots = (a: readonly ChatScreenshot[], b: readonly ChatScreenshot[]) =>
+  a.length === b.length && a.every((s, i) => s.id === b[i].id);
 
 /** The screenshots with one conversation's list replaced. An empty list removes its entry; no change returns the same object. */
 export function withScreenshots(shots: ChatScreenshots, conversationId: string, list: readonly ChatScreenshot[]): ChatScreenshots {

@@ -4129,7 +4129,10 @@ export interface BuilderApi {
      * kept in the project's private chat folder under a new ID, and described by what the editor says it shows.
      * `workspaceKey` is the opening it is for; main refuses any other, and a project open read-only.
      */
-    captureScreenshot(request: ScreenshotCaptureRequest, workspaceKey: string): Promise<{ ok: true; screenshot: ChatScreenshot } | { ok: false; message: string }>;
+    captureScreenshot(
+      request: ScreenshotCaptureRequest,
+      workspaceKey: string
+    ): Promise<{ ok: true; screenshot: ChatScreenshot } | { ok: false; message: string }>;
     /** A screenshot's picture as a data URL, for its chip and preview; null when its file is gone. */
     screenshot(screenshot: Pick<ChatScreenshot, 'id' | 'mediaType'>, workspaceKey: string): Promise<string | null>;
     /**

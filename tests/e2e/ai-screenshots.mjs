@@ -83,7 +83,10 @@ try {
 
   step('a business site with its home page on the canvas');
   const frame = await createProject(win, { name: 'Shot Studio', parentDir: WORK, starter: 'business', sampleImages: false });
-  const projectDir = join(WORK, readdirSync(WORK).find((d) => existsSync(join(WORK, d, '.siteorigin'))));
+  const projectDir = join(
+    WORK,
+    readdirSync(WORK).find((d) => existsSync(join(WORK, d, '.siteorigin')))
+  );
   const folder = join(projectDir, '.siteorigin', 'sessions', 'chat', 'screenshots');
   const assetsBefore = Object.keys((await win.evaluate(() => window.builder.project.snapshot())).state.assets.assets).length;
   if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
@@ -106,7 +109,10 @@ try {
   // The heading, with room around it for the marks the canvas draws on it.
   const around = { x: h1.x - 24, y: h1.y - 36, width: Math.min(h1.width, 480) + 48, height: h1.height + 72 };
   // The region as the window shows it now, the selected hero's box and the heading's outline and tag drawn over it.
-  const shown = overlap(overlap(around, await win.locator('.frame-box iframe').boundingBox()), await win.locator('.canvas-scroll').boundingBox());
+  const shown = overlap(
+    overlap(around, await win.locator('.frame-box iframe').boundingBox()),
+    await win.locator('.canvas-scroll').boundingBox()
+  );
   const marked = await win.screenshot({ clip: shown, path: join(SHOTS, 'ai-screenshots-marked.png') });
   assert.ok((await editorBlue(marked)) > 0.002, 'the canvas marks the selection there');
   await win.keyboard.press(`${MOD}+Shift+S`);
@@ -115,7 +121,9 @@ try {
   const dragged = await dragOverPage(around);
   await selector().waitFor({ state: 'detached', timeout: 15000 });
   await eventually(async () => assert.equal(await chips().count(), 1));
-  await eventually(async () => assert.equal(await message().evaluate((el) => el === document.activeElement), true, 'the message box has the keyboard'));
+  await eventually(async () =>
+    assert.equal(await message().evaluate((el) => el === document.activeElement), true, 'the message box has the keyboard')
+  );
   const id = await chips().first().getAttribute('data-screenshot-id');
   assert.match(id, /^s_[a-z0-9]{8}$/);
   const file = join(folder, `${id}.png`);
@@ -124,7 +132,10 @@ try {
   // The region at the window's device pixels (1x or 2x), never the whole window.
   const scale = meta.width / dragged.width;
   assert.ok(scale > 0.9 && scale < 2.2, `captured at the region's size (${meta.width} for ${Math.round(dragged.width)} px)`);
-  assert.ok(Math.abs(meta.height / dragged.height - scale) < 0.1, `and its proportions (${meta.width} × ${meta.height} for ${Math.round(dragged.width)} × ${Math.round(dragged.height)})`);
+  assert.ok(
+    Math.abs(meta.height / dragged.height - scale) < 0.1,
+    `and its proportions (${meta.width} × ${meta.height} for ${Math.round(dragged.width)} × ${Math.round(dragged.height)})`
+  );
   // The page as it shows with nothing selected and nothing over it: the capture has neither the selector nor the
   // canvas's marks on the heading, and is of that very region.
   // Escape from the editor itself (not the message box) clears the selection.
@@ -137,13 +148,22 @@ try {
   copyFileSync(file, join(SHOTS, 'ai-screenshots-captured.png'));
   const blue = await editorBlue(file);
   const fromClean = await apart(file, clean);
-  console.log(`  editor blue: ${(blue * 100).toFixed(3)}%; from the clean page: ${fromClean.toFixed(2)}, from the marked one: ${(await apart(file, marked)).toFixed(2)}`);
+  console.log(
+    `  editor blue: ${(blue * 100).toFixed(3)}%; from the clean page: ${fromClean.toFixed(2)}, from the marked one: ${(await apart(file, marked)).toFixed(2)}`
+  );
   assert.ok(blue < 0.0005, 'none of the canvas marks are in it');
   assert.ok(fromClean < 1.5, 'it is the region dragged out, as the page shows it');
   const snap = await win.evaluate(() => window.builder.project.snapshot());
   assert.equal(Object.keys(snap.state.assets.assets).length, assetsBefore, 'nothing was added to Assets');
   await eventually(async () =>
-    assert.equal(await chips().first().locator('img').evaluate((img) => img.complete && img.naturalWidth > 0), true, 'the chip shows it')
+    assert.equal(
+      await chips()
+        .first()
+        .locator('img')
+        .evaluate((img) => img.complete && img.naturalWidth > 0),
+      true,
+      'the chip shows it'
+    )
   );
   assert.match(await chips().first().innerText(), /Screenshot 1/);
   assert.match(await chips().first().innerText(), /Home, Desktop/);
@@ -178,7 +198,10 @@ try {
   const said = strings(sent.body.messages).find((t) => t.includes('<editor_context>'));
   const context = JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec(said)[1]);
   assert.equal(context.screenshots.length, 1);
-  assert.match(context.screenshots[0], /^Screenshot 1: page "Home" \(.+\) at \d+ px wide \(the desktop breakpoint\), the region \d+ × \d+ px at x \d+, y \d+ of the page, shown as image 1/);
+  assert.match(
+    context.screenshots[0],
+    /^Screenshot 1: page "Home" \(.+\) at \d+ px wide \(the desktop breakpoint\), the region \d+ × \d+ px at x \d+, y \d+ of the page, shown as image 1/
+  );
   await win.locator('.chat-log .msg-user .screenshot-chip').waitFor();
   assert.equal(await chips().count(), 0, 'the sent screenshot left the composer');
   assert.deepEqual(readdirSync(folder).filter((f) => f.endsWith('.png')).length, 2, 'both pictures stay until the next opening tidies up');
