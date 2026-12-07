@@ -554,6 +554,7 @@ export function Chat() {
   const dictationEdits = useRef<{
     write: (make: (before: string, after: string) => string) => DictatedRange | null;
     erase: (range: DictatedRange) => boolean;
+    before: () => string;
     submit: () => void;
     submitNow: () => void;
   } | null>(null);
@@ -563,7 +564,7 @@ export function Chat() {
    * The draft as dictation's last edit left it, and where its words ended: the place for the next ones while the box
    * has yet to show that draft, and the proof that nothing else has changed the draft since (`scratch that`).
    */
-  const dictatedTo = useRef<{ draft: string; at: number } | null>(null);
+  const dictatedTo = useRef<{ draft: string; at: number; pending: boolean } | null>(null);
   /** The interim words put away by a click in the box, so what is clicked is the box's own words where they are. */
   const [interimHidden, setInterimHidden] = useState<string | null>(null);
   const [dictation] = useState(
@@ -577,6 +578,7 @@ export function Chat() {
         write: (words) => dictationEdits.current?.write((before, after) => joinDictated(before, words, after)) ?? null,
         writeBreak: (text) => dictationEdits.current?.write(() => text) ?? null,
         erase: (range) => dictationEdits.current?.erase(range) ?? false,
+        before: () => dictationEdits.current?.before() ?? '',
         submit: () => dictationEdits.current?.submit(),
         toast: (text, kind, action) => toast(text, kind, action),
         switchToFast: () => {
@@ -3265,10 +3267,9 @@ export function Chat() {
     const box = taRef.current;
     const last = dictatedTo.current;
     const mine = !!last && last.draft === selectChatDraft(getState());
-    // The author's caret while they are in the box showing the draft. Out of it, nobody has moved the caret since
-    // dictation wrote (a click would have focused the box), and the box may only just have been given its new words.
-    let at =
-      box && box.value === shown.text && (document.activeElement === box || !mine) ? box.selectionEnd : mine ? last!.at : shown.text.length;
+    // The box's caret once it shows the draft, unless dictation's own edit has yet to put the caret after its words
+    // (the box given them from the store, its caret set on the next frame, and the author not in it since).
+    let at = box && box.value === shown.text && !(mine && last!.pending) ? box.selectionEnd : mine ? last!.at : shown.text.length;
     at = Math.min(at, shown.text.length);
     return shown.mentions.find((m) => at > m.start && at < m.end)?.end ?? at;
   };
@@ -3295,12 +3296,15 @@ export function Chat() {
       const want = shownDraft(next).text;
       requestAnimationFrame(() => {
         const ta = taRef.current;
-        if (!ta || ta.value !== want || dictatedTo.current?.draft !== next) return;
-        ta.setSelectionRange(caretAt, caretAt);
-        sizeToFit(ta);
+        const last = dictatedTo.current;
+        if (!ta || !last || last.draft !== next) return;
+        // Not if the author has clicked or typed in the box since: their caret is theirs.
+        if (last.pending && ta.value === want) ta.setSelectionRange(caretAt, caretAt);
+        last.pending = false;
+        if (ta.value === want) sizeToFit(ta);
       });
     }
-    dictatedTo.current = { draft: selectChatDraft(getState()), at: caretAt };
+    dictatedTo.current = { draft: selectChatDraft(getState()), at: caretAt, pending: !native };
     return true;
   };
   dictationEdits.current = {
@@ -3315,6 +3319,10 @@ export function Chat() {
       const words = make(shown.text.slice(0, at), shown.text.slice(at));
       if (!words || !dictatedEdit(at, at, words)) return null;
       return { start: at, end: at + words.length, text: words };
+    },
+    before: () => {
+      const shown = shownDraft(selectChatDraft(getState()));
+      return shown.text.slice(0, dictationPoint(shown));
     },
     erase: (range) => {
       const now = selectChatDraft(getState());
@@ -4198,7 +4206,10 @@ export function Chat() {
               className={interim ? 'has-interim' : undefined}
               // A click in the box while interim words show puts them away until the next ones, so the words clicked
               // and selected are where the box has them.
-              onPointerDown={() => interim && setInterimHidden(dictationState.partial)}
+              onPointerDown={() => {
+                if (dictatedTo.current) dictatedTo.current.pending = false;
+                if (interim) setInterimHidden(dictationState.partial);
+              }}
               value={boxText}
               // Emptied by the editor (a message sent, nothing typed yet), it holds no draft to undo: Cmd/Ctrl+Z and Edit → Undo
               // undo the project, such as the turn just sent (#2758). Emptied by the author's own edit, its Undo and Redo stay
@@ -4300,6 +4311,8 @@ export function Chat() {
               }}
               aria-keyshortcuts={!asking && chipKeys ? 'Alt+ArrowDown' : undefined}
               onKeyDown={(e) => {
+                // A caret moved by the author is where dictation's next words go.
+                if (dictatedTo.current) dictatedTo.current.pending = false;
                 if (!asking) mentionBox.keyDown(e);
                 // Alt+Down at a token or component chip opens its popover, as a click on it does (#4544).
                 if (

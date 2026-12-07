@@ -55,6 +55,8 @@ export interface ComposerDictationHost {
   write(words: string): DictatedRange | null;
   /** Write a line break at the caret: where it went, or null. */
   writeBreak(text: string): DictatedRange | null;
+  /** What is written before where the next words would go. */
+  before(): string;
   /** Take back words written earlier, when the box still holds them where they were written: whether it did. */
   erase(range: DictatedRange): boolean;
   /** Send (or queue) the message as Enter would. */
@@ -74,15 +76,16 @@ interface Attempt {
   checking: boolean;
   /** Stopped (a hold released) while the model was checked for. */
   released: boolean;
-  /** The words this dictation wrote last, until a command: what a "send" after them would follow. */
-  lastWords: string | null;
   slowSaid: boolean;
 }
 
 const IDLE: ComposerDictationState = { phase: 'idle', mode: null, download: null, partial: '' };
 
-/** Words that lead into what follows them (a colon, an opening quote or bracket): a "send" after them is a word. */
-const opensQuote = (words: string) => /[:"“‘([]\s*$/u.test(words);
+/**
+ * Words that lead into what follows them (a colon, an opening quote or bracket): a "send" after them is a word. A
+ * straight quote opens only after a space or at the start; after a word it closes.
+ */
+const opensQuote = (words: string) => /(?:[:“‘([{]|(?:^|\s)["'])\s*$/u.test(words);
 
 const progressOf = (s: DictationModelStatus) =>
   s.state === 'ready' ? 1 : s.state === 'none' || !s.total ? 0 : Math.min(1, s.received / s.total);
@@ -247,7 +250,6 @@ export class ComposerDictation {
       offModels: null,
       checking: true,
       released: false,
-      lastWords: null,
       slowSaid: false
     };
     this.attempt = a;
@@ -365,19 +367,14 @@ export class ComposerDictation {
       if (p.kind === 'text') {
         const r = this.host.write(p.text);
         if (r) this.wrote(r, true);
-        a.lastWords = r ? p.text : a.lastWords;
       } else if (p.command === 'newline') {
         const r = this.host.writeBreak('\n\n');
         if (r) this.wrote(r, false);
-        a.lastWords = null;
-      } else if (p.command === 'scratch') {
-        this.scratch();
-        a.lastWords = null;
-      } else if (a.lastWords !== null && opensQuote(a.lastWords)) {
-        // "Send" after words that lead into what comes next ("Use the label:", "Call it “"): the words it is.
+      } else if (p.command === 'scratch') this.scratch();
+      else if (opensQuote(this.host.before())) {
+        // "Send" said alone after words that lead into it ("Use the label:", "Call it “"): the word it is.
         const r = this.host.write(text.trim());
         if (r) this.wrote(r, true);
-        a.lastWords = text;
       } else {
         // "Send": listening ends, whatever is still being said, and the message goes as Enter sends it.
         this.cancel();

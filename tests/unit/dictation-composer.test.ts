@@ -138,6 +138,7 @@ function stand(opts: { models?: Partial<Record<DictationTier, DictationStatus['m
     tier: () => opts.tier ?? 'balanced',
     write: (words) => insert(joinDictated(box.text.slice(0, box.caret), words, box.text.slice(box.caret))),
     writeBreak: (text) => insert(text),
+    before: () => box.text.slice(0, box.caret),
     erase: (r) => {
       if (box.text.slice(r.start, r.end) !== r.text) return false;
       box.text = box.text.slice(0, r.start) + box.text.slice(r.end);
@@ -384,6 +385,25 @@ describe('a dictation’s words in the composer', () => {
     expect(s.log.submitted).toEqual([]);
     expect(s.box.text).toBe('Use the label: Send. Keep it blue.');
     expect(s.d.state.phase).toBe('listening');
+  });
+
+  it('sends after words that only look as though they lead into it', async () => {
+    const s = stand();
+    s.d.toggle();
+    await s.listening();
+    s.say({ type: 'text', text: 'Use the label:' });
+    // Typed after it by hand: the colon is no longer what "send" follows.
+    s.box.text += ' Continue.';
+    s.box.caret = s.box.text.length;
+    s.d.edited();
+    s.say({ type: 'text', text: 'Send.' });
+    expect(s.log.submitted).toHaveLength(1);
+    const quoted = stand();
+    quoted.d.toggle();
+    await quoted.listening();
+    quoted.say({ type: 'text', text: 'Call it "the hero".' });
+    quoted.say({ type: 'text', text: 'Send.' });
+    expect(quoted.log.submitted).toHaveLength(1);
   });
 
   it('writes nothing once cancelled, a final still on its way included', async () => {
