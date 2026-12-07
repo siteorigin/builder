@@ -733,8 +733,9 @@ export function Toolbar() {
     { label: 'Home', icon: <House />, onSelect: () => selectPage(state.site.homePageId) },
     { label: 'Show project folder', icon: <FolderSearch />, onSelect: () => void api.projects.reveal() },
     { label: 'Duplicate project…', icon: <Copy />, onSelect: () => sendCommand('duplicate-project') },
-    { label: 'Version history…', icon: <History />, onSelect: () => setState({ modal: { kind: 'history' } }) },
-    // Opens Saved versions at its name field, ready to type the version's name and save it.
+    // Both open Saved versions, at its name field, ready to type a version's name and save it. The undo list is the
+    // dialog's other tab, Changes.
+    { label: 'Version history…', icon: <History />, onSelect: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
     { label: 'Save version…', icon: <BookmarkPlus />, onSelect: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
     ...lockRows,
     { label: 'Close project', icon: <LogOut />, shortcut: keys('⇧⌘W'), onSelect: () => void closeProject() }

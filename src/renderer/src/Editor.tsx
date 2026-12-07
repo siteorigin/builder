@@ -1078,6 +1078,8 @@ export function Editor() {
           cmd === 'open-project-folder' ||
           cmd === 'new-project' ||
           cmd === 'duplicate-project' ||
+          cmd === 'version-history' ||
+          cmd === 'save-version' ||
           cmd === 'import' ||
           cmd === 'settings' ||
           cmd === 'keyboard-shortcuts')
@@ -1113,6 +1115,7 @@ export function Editor() {
       }
       if (cmd === 'import') void importIntoSite();
       if (cmd === 'duplicate-project') setSwitching({ kind: 'duplicate' });
+      if (cmd === 'version-history' || cmd === 'save-version') setState({ modal: { kind: 'history', tab: 'versions' } });
     };
     // The project behind a switch dialog has closed (the switch happened): the dialog was about it, so it goes too.
     const offClosed = api.on('project:closed', () => setSwitching(null));

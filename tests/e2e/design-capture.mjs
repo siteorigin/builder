@@ -360,6 +360,7 @@ await closeModal();
 
 await win.locator('.toolbar-project').click();
 await win.getByRole('menuitem', { name: 'Version history…' }).click();
+await win.getByRole('tab', { name: 'Changes' }).click();
 await pause(400);
 await shot('history', '.modal', ['light']);
 await closeModal();
@@ -391,6 +392,7 @@ await pause(400);
 await shot('toast', '.toast', ['light']);
 await win.locator('.toolbar-project').click();
 await win.getByRole('menuitem', { name: 'Version history…' }).click();
+await win.getByRole('tab', { name: 'Changes' }).click();
 await pause(400);
 await shot('history-entries', '.modal');
 await closeModal();

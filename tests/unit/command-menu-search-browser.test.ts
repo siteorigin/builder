@@ -166,11 +166,17 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
   });
 
   it.each([
-    ['Version history', { kind: 'history' }],
+    ['Version history', { kind: 'history', tab: 'versions' }],
     ['Save version', { kind: 'history', tab: 'versions' }],
     ['App settings', { kind: 'settings' }]
   ])('"%s" runs the row the toolbar’s menus name the same way (#2888)', async (query, modal) => {
     expect((await pick(query)).modal).toEqual(modal);
+    expect(errors).toEqual([]);
+  });
+
+  // The undo list has a command of its own, named for what it lists (#4217).
+  it.each(['Change history', 'undo steps'])('"%s" opens History at Changes', async (query) => {
+    expect((await pick(query)).modal).toEqual({ kind: 'history' });
     expect(errors).toEqual([]);
   });
 
@@ -185,7 +191,7 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     const commands = (
       await page.getByRole('group', { name: 'Commands', exact: true }).locator('[role="option"] .cmdk-label').allTextContents()
     ).map((t) => t.replace(/\s+/g, ' ').trim());
-    expect(commands).toEqual(expect.arrayContaining(['Version history…', 'Save version…']));
+    expect(commands).toEqual(expect.arrayContaining(['Version history…', 'Change history…', 'Save version…']));
     for (const gone of ['Settings…', 'History…', 'Saved versions…']) expect(commands).not.toContain(gone);
     expect(errors).toEqual([]);
   });

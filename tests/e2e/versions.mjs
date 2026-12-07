@@ -144,7 +144,8 @@ async function run(mode) {
 
     step(`[${mode}] delete a version once the author confirms`);
     await projectMenu('Version history…');
-    await history.getByRole('tab', { name: 'Saved versions' }).click();
+    // It lands on the saved versions, not the undo list (#4217).
+    assert.equal(await history.getByRole('tab', { name: 'Saved versions' }).getAttribute('aria-selected'), 'true');
     if (inGit)
       await history
         .locator('.versions-list li', { hasText: 'Restored “Approved by client”' })

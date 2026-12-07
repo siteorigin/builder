@@ -620,7 +620,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     for (const [trigger, row, expected] of [
       [mark, 'App settings…', { kind: 'settings' }],
       [mark, 'Keyboard shortcuts', { kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' }],
-      [projectMenu, 'Version history…', { kind: 'history' }],
+      [projectMenu, 'Version history…', { kind: 'history', tab: 'versions' }],
       [projectMenu, 'Save version…', { kind: 'history', tab: 'versions' }]
     ] as const) {
       await set({ modal: null });

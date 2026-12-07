@@ -105,6 +105,8 @@ const expectProjectItems = async (enabled, where) => {
     const items = await fileMenu();
     assert.equal(items['Export…'].enabled, enabled, `Export is ${enabled ? 'enabled' : 'disabled'} ${where}`);
     assert.equal(items['Close Project'].enabled, enabled, `Close Project is ${enabled ? 'enabled' : 'disabled'} ${where}`);
+    for (const label of ['Version History…', 'Save Version…'])
+      assert.equal(items[label].enabled, enabled, `${label} is ${enabled ? 'enabled' : 'disabled'} ${where}`);
     assert.equal(items['New Project…'].enabled, true, `New Project is enabled ${where}`);
     assert.equal(items['Open Project…'].enabled, true, `Open Project is enabled ${where}`);
   });
@@ -125,7 +127,17 @@ async function dismiss(dialog) {
  *  and, over a project, the View menu's panels (#4119). Closing the window, or quitting, stays. */
 async function expectCommandsUnavailable(where, { project }) {
   const labels = ['New Project…', 'Open Project…', 'Join Live Session…'];
-  if (project) labels.push('Publish…', 'Publish Changes', 'Export…', 'Import…', 'Duplicate Project…', 'Close Project');
+  if (project)
+    labels.push(
+      'Publish…',
+      'Publish Changes',
+      'Export…',
+      'Import…',
+      'Duplicate Project…',
+      'Version History…',
+      'Save Version…',
+      'Close Project'
+    );
   await eventually(async () => {
     const items = await fileMenu();
     for (const label of labels) assert.equal(items[label].enabled, false, `${label} is unavailable ${where}`);
@@ -313,6 +325,19 @@ await eventually(async () =>
 await expectProjectItems(true, 'after the menu was rebuilt with a project open');
 await win.evaluate(() => window.builder.app.setSettings({ developerMode: false }));
 await eventually(async () => assert.deepEqual(await developerItems(), [], 'turning Developer mode off takes them away again'));
+step('a project: Version History and Save Version open Saved versions');
+const historyDialog = () => win.getByRole('dialog', { name: 'History' });
+for (const label of ['Version History…', 'Save Version…']) {
+  await choose(label);
+  await historyDialog().waitFor();
+  assert.equal(
+    await historyDialog().getByRole('tab', { name: 'Saved versions' }).getAttribute('aria-selected'),
+    'true',
+    `${label} opens on Saved versions`
+  );
+  await win.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Version name');
+  await dismiss(historyDialog());
+}
 await choose('Export…');
 await exportDialog().waitFor();
 assert.equal(

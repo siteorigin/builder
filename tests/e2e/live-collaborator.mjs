@@ -310,7 +310,9 @@ try {
   await hw.locator('[role="menu"] [role^="menuitem"]', { hasText: 'Version history…' }).click();
   const history = hw.getByRole('dialog', { name: 'History' });
   await history.waitFor();
+  await history.getByRole('tab', { name: 'Changes' }).click();
   const row = history.locator('.history-step', { has: hw.locator(`[id="history-meta-${made.entry.id}"]`) });
+  await row.waitFor();
   assert.equal(await row.locator('.history-step-label').innerText(), made.entry.label);
   await eventually(async () =>
     assert.match(await row.locator('.history-step-when').innerText(), /Ann \(guest\)/, 'the History row says the collaborator made it')

@@ -637,6 +637,7 @@ await pause(600);
   await win.locator('[role="menu"]').waitFor();
   await win.locator('[role="menu"] [role^="menuitem"]', { hasText: 'Version history…' }).click();
   await history.waitFor();
+  await history.getByRole('tab', { name: 'Changes' }).click();
   await pause(400);
   await readOnly();
   await shot('history-read-only', history, ['.history-note, .blocked-note', '.history-step']);

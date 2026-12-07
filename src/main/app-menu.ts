@@ -92,6 +92,9 @@ export function menuCommandsOffered({
     export: project,
     import: project && !remoteActive,
     'duplicate-project': project && !remoteActive,
+    // The saved versions are the host's in another computer's live session.
+    'version-history': project && !remoteActive,
+    'save-version': project && !remoteActive,
     'close-project': project,
     settings: free,
     'keyboard-shortcuts': free
@@ -392,6 +395,9 @@ export function appMenuTemplate(
         { id: 'import', label: 'Import…', enabled: offered.import, click: send('import') },
         // A copy is of this computer's own project, never of the host's in another's live session.
         { id: 'duplicate-project', label: 'Duplicate Project…', enabled: offered['duplicate-project'], click: send('duplicate-project') },
+        // Both open History at Saved versions, as the toolbar's project menu and the Command Menu do (#4217).
+        { id: 'version-history', label: 'Version History…', enabled: offered['version-history'], click: send('version-history') },
+        { id: 'save-version', label: 'Save Version…', enabled: offered['save-version'], click: send('save-version') },
         { type: 'separator' },
         {
           id: 'close-project',

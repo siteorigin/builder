@@ -585,7 +585,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
 /**
  * Paste style reviews what was copied in one opening, onto it, a removal review the placements of one opening, a
  * record import a file read for one opening, Import (#3695) reads into one opening, and so does its choice of a
- * network's site (#3710): another opening never shows any of them, nor keeps what they hold.
+ * network's site (#3710): another opening never shows any of them, nor keeps what they hold. Nor History, whose
+ * changes, versions and typed name are one opening's (#4217).
  */
 function openingModalsClosed(): { modal?: null } {
   const kind = getState().modal?.kind;
@@ -595,7 +596,8 @@ function openingModalsClosed(): { modal?: null } {
     kind === 'record-import' ||
     kind === 'import' ||
     kind === 'import-site' ||
-    kind === 'handover'
+    kind === 'handover' ||
+    kind === 'history'
     ? { modal: null }
     : {};
 }

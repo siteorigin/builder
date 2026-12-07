@@ -56,6 +56,7 @@ const ENTRY = [
   'window.so = {',
   "  packsReady: () => setState({ packs: { ready: true, refused: [], userDir: '', devDirs: [] } }),",
   '  opening: () => getState().openingProject,',
+  '  modal: () => getState().modal,',
   '  set: (p) => setState(p),',
   '  layout: () => { const s = getState(); return { leftTab: s.leftTab, leftWidth: s.leftWidth, rightWidth: s.rightWidth, viewport: s.viewport, zoom: s.zoom }; },',
   '  dock: () => { const s = getState(); return { workspace: s.workspace, dockOpen: s.dockOpen, dockSteppedAside: s.dockSteppedAside, dockAwaitsPick: s.dockAwaitsPick }; },',
@@ -506,6 +507,13 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await page.clock.runFor(60_000);
     expect(await visible('.welcome')).toBe(true);
     expect(await releases()).toBe(2);
+  });
+
+  it('closes History with its project, so it never shows over the one opened next (#4217)', async () => {
+    await so('packsReady');
+    await so('set', { modal: { kind: 'history', tab: 'versions' } });
+    await send('project:closed', undefined);
+    await expect.poll(() => so('modal')).toBeNull();
   });
 
   it('keeps Welcome for an open that starts with a chooser (Find folder…)', async () => {

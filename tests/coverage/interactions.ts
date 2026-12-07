@@ -3379,7 +3379,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'history',
     intent: 'Go back several changes at once',
     start: 'Business site after edits made with the editor’s own controls',
-    routes: ['command:history', 'item:Toolbar:Version history…'],
+    routes: ['command:change-history'],
     outcome:
       'History lists each change by what it did, to which element, on which page; the keyboard moves between changes without changing anything, Enter steps back several in one change, a click redoes several, and what was undone can be redone until a new change',
     scenario: 'Business starter · none',
@@ -3394,15 +3394,22 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/list-history.mjs', kind: 'e2e', step: 'the entries are told apart' },
       { test: 'tests/unit/history-steps.test.ts', kind: 'unit' },
       { test: 'tests/unit/edit-labels.test.ts', kind: 'unit' }
-    ],
-    gaps: [{ missing: 'History… from the command menu is never chosen by a test', owner: 'history' }]
+    ]
   },
   {
     id: 'history.versions',
     area: 'history',
     intent: 'Save a named version of the site and go back to it',
     start: 'Business site open',
-    routes: ['item:Toolbar:Save version…', 'command:save-version', 'dialog:History › Versions'],
+    routes: [
+      'item:Toolbar:Save version…',
+      'item:Toolbar:Version history…',
+      'command:save-version',
+      'command:history',
+      'menu:File > Version History…',
+      'menu:File > Save Version…',
+      'dialog:History › Versions'
+    ],
     outcome:
       'A named version is saved; restoring shows what it would change, keeps the replaced work as a version of its own, and the notification’s Undo takes the restore back; the list survives a reopen; a version is deleted only after confirming',
     scenario: 'Business starter · none',
@@ -3413,7 +3420,8 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/versions.mjs', kind: 'e2e', step: 'delete a version once the author confirms' },
       { test: 'tests/unit/saved-versions.test.ts', kind: 'unit' },
       { test: 'tests/unit/restore.test.ts', kind: 'unit' },
-      { test: 'tests/unit/command-menu-search-browser.test.ts', kind: 'unit' }
+      { test: 'tests/unit/command-menu-search-browser.test.ts', kind: 'unit' },
+      { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'a project: Version History and Save Version open Saved versions' }
     ]
   },
   {
