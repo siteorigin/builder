@@ -66,7 +66,16 @@ describe('siteorigin.mjs', () => {
       JSON.stringify([{ type: 'page.create', title: 'Services' }])
     );
     expect(made).toMatchObject({ status: 0, json: { dryRun: false, result: { status: 'applied' } } });
-    expect(run(['list', 'pages', '--project', dir]).stdout).toContain('/services/');
+    // One page a line: its id, title, route and whether it is a draft, between tabs.
+    const routes = (out: string) =>
+      out
+        .trim()
+        .split('\n')
+        .map((l) => l.split('\t')[2])
+        .sort();
+    const starter = routes(run(['list', 'pages', '--project', project('starter')]).stdout);
+    expect(starter.length).toBeGreaterThan(2);
+    expect(routes(run(['list', 'pages', '--project', dir]).stdout)).toEqual([...starter, '/services/'].sort());
 
     expect(run(['undo', '--project', dir, '--apply', '--json'])).toMatchObject({
       status: 4,
@@ -75,8 +84,7 @@ describe('siteorigin.mjs', () => {
     expect(run(['undo', '--project', dir, '--apply', '--yes']).status).toBe(0);
     const after = run(['list', 'pages', '--project', dir]);
     expect(after.status).toBe(0);
-    expect(after.stdout).toContain('/about/');
-    expect(after.stdout).not.toContain('/services/');
+    expect(routes(after.stdout)).toEqual(starter);
 
     writeFileSync(join(dir, 'siteorigin/site.json'), '{');
     const broken = run(['doctor', '--project', dir]);

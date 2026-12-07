@@ -365,7 +365,14 @@ export const COMMANDS: CommandSpec[] = [
         refuseAppPending(dir);
         // Planned again under the lock, its checks with it (the save gate on the project as it is now): anything that
         // changed since the plan was shown (another change made, or completed, or the project edited) is a conflict.
-        const again = await planUndo(dir);
+        const again = await planUndo(dir).catch((e: unknown) => {
+          // A document that stopped reading after the plan was shown was changed meanwhile: a conflict, as for an edit.
+          if (e instanceof CliError && e.code === 'INVALID_PROJECT')
+            throw new CliError('CONFLICT', `The project changed after the undo was planned: ${e.message} Nothing was undone.`, {
+              paths: e.extra.paths
+            });
+          throw e;
+        });
         if (!sameUndo(plan, again))
           throw new CliError(
             'CONFLICT',

@@ -899,6 +899,8 @@ export class ProjectSession extends EventEmitter {
   static async openReadOnly(dir: string, info: ReadOnlyInfo): Promise<ProjectSession> {
     const s = new ProjectSession(dir);
     s.readOnly = info;
+    // A CLI change part way (cut short, or being written while the CLI holds the lock) would read as the project's own.
+    if (await cliChangeCutShort(dir)) throw new ProjectFormatError(CLI_CHANGE_CUT_SHORT);
     const read = await readProject(dir);
     s.state = read.state;
     s.cloudCopies = read.cloudCopies;

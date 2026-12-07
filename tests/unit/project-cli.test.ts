@@ -18,7 +18,7 @@ import { stateToDocs } from '../../src/main/project/documents';
 import { runCli } from '../../src/main/project-cli/cli';
 import { COMMANDS } from '../../src/main/project-cli/commands';
 import { CliError, EXIT } from '../../src/main/project-cli/envelope';
-import { readSnapshot } from '../../src/main/project-cli/plan';
+import { readSnapshot, removesSomething } from '../../src/main/project-cli/plan';
 import {
   checkUnchanged,
   CLI_CHANGE_CUT_SHORT,
@@ -26,8 +26,10 @@ import {
   JOURNAL_DIR,
   MAX_ENTRIES,
   pushEntry,
-  readHistory
+  readHistory,
+  recover
 } from '../../src/main/project-cli/transaction';
+import type { ReadOnlyInfo } from '../../src/main/project/session-types';
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => tmpdir(), getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -274,7 +276,8 @@ describe('project CLI: golden envelopes and exit codes', () => {
     // An engine refusal: removing a page others link to needs somewhere for those links to go.
     const about = Object.values(state.pages).find((p) => p.route === '/about/')!;
     const r = await cli(['pages', 'delete', about.id, '--project', dir, '--json', '--apply', '--yes']);
-    expect(r.env).toMatchObject({ exitCode: 4, error: { code: 'REFUSED' } });
+    expect(r.code).toBe(EXIT.REFUSED);
+    expect(r.env).toMatchObject({ ok: false, exitCode: 4, error: { code: 'REFUSED' } });
     expect(tree(dir)).toEqual(before);
   });
 
@@ -290,6 +293,33 @@ describe('project CLI: golden envelopes and exit codes', () => {
       expect(tree(dir)).toEqual(before);
     }
   );
+
+  it('a switch set to false is off: --apply=false only plans, --yes=false confirms nothing', async () => {
+    const { dir, state } = project();
+    const about = Object.values(state.pages).find((p) => p.route === '/about/')!;
+    const before = tree(dir);
+    const del = ['pages', 'delete', about.id, '--replacement', homeOf(state).id, '--project', dir, '--json'];
+    expect((await cli([...del, '--apply=false', '--yes'])).env).toMatchObject({ exitCode: 0, dryRun: true, result: { status: 'planned' } });
+    expect((await cli([...del, '--apply=true', '--yes=false'])).env).toMatchObject({
+      exitCode: 4,
+      error: { code: 'CONFIRMATION_REQUIRED' }
+    });
+    expect(tree(dir)).toEqual(before);
+  });
+
+  it('counts as a removal a node or a collection field a document loses, though every file stays', () => {
+    const doc = (v: unknown) => Buffer.from(JSON.stringify(v));
+    const change = (before: unknown, after: unknown) => [{ path: 'siteorigin/x.json', before: doc(before), after: doc(after) }];
+    const fields = (...names: string[]) => ({
+      id: 'c_posts',
+      settings: { fields: Object.fromEntries(names.map((n) => [n, { type: 'text' }])) }
+    });
+    expect(removesSomething(['collection.update'], change(fields('title', 'summary'), fields('title')))).toBe(true);
+    expect(removesSomething(['collection.update'], change(fields('title'), fields('title', 'summary')))).toBe(false);
+    const tree = (...ids: string[]) => ({ rootIds: ids, nodes: Object.fromEntries(ids.map((i) => [i, { primitive: 'row' }])) });
+    expect(removesSomething(['component.containerToSlot'], change(tree('n_a', 'n_b'), tree('n_a')))).toBe(true);
+    expect(removesSomething(['node.insert'], change(tree('n_a'), tree('n_a', 'n_b')))).toBe(false);
+  });
 
   it('a change that empties something out of a document needs --yes, and so does undoing an insert', async () => {
     const { dir, state } = project();
@@ -472,9 +502,11 @@ describe('project CLI: transactions', () => {
       files,
       'apply',
       pushEntry({ command: 't', operations: [], at: '' }, files),
-      async () => ++asked < 2
+      // Lost once the first file has its new bytes, so that one has to be put back.
+      async () => (asked++, !readFileSync(join(dir, 'siteorigin/site.json')).equals(files[0].after))
     ).catch((e) => e);
     expect((err as CliError).code).toBe('LOCKED');
+    expect(asked).toBeGreaterThanOrEqual(3);
     expect(readFileSync(join(dir, 'siteorigin/site.json'))).toEqual(site);
     expect(readFileSync(join(dir, 'siteorigin/tokens.json'))).toEqual(tokens);
   });
@@ -578,7 +610,8 @@ describe('project CLI: undo', () => {
     for (let i = 0; i <= MAX_ENTRIES; i++)
       expect((await cli(['site', 'update', '--name', `Name ${i}`, '--project', dir, '--apply'])).code).toBe(0);
     const history = await readHistory(dir);
-    expect(history.entries).toHaveLength(MAX_ENTRIES);
+    expect(MAX_ENTRIES).toBe(20);
+    expect(history.entries).toHaveLength(20);
     // The newest are kept: the oldest left is the second change, made over the first one's name.
     const site = history.entries[0].files.find((f) => f.path === 'siteorigin/site.json')!;
     expect(JSON.parse(Buffer.from(site.before!, 'base64').toString()).name).toBe('Name 0');
@@ -634,7 +667,34 @@ describe('project CLI: review fixes', () => {
     expect(await ProjectSession.previewBeforeOpen(dir)).toMatch(/CLI/);
     await expect(ProjectSession.open(dir, 'test')).rejects.toThrow(CLI_CHANGE_CUT_SHORT);
     // Put back, it opens.
+    await expect(ProjectSession.openReadOnly(dir, { reason: 'open elsewhere', canUnlock: false } as ReadOnlyInfo)).rejects.toThrow(
+      CLI_CHANGE_CUT_SHORT
+    );
     expect((await cli(['undo', '--project', dir, '--apply'])).code).toBe(0);
-    expect((await ProjectSession.previewBeforeOpen(dir)) ?? '').not.toMatch(/CLI/);
+    expect(await ProjectSession.previewBeforeOpen(dir)).toBeNull();
+  });
+
+  it('recovery lets go of its own record only, never one a later change wrote', async () => {
+    const { dir } = project();
+    const site = readFileSync(join(dir, 'siteorigin/site.json'));
+    const record = (id: string) => ({
+      schemaVersion: 1,
+      id,
+      action: 'apply' as const,
+      files: [{ path: 'siteorigin/site.json', before: site.toString('base64'), beforeSha256: sha(site), afterSha256: sha(site) }]
+    });
+    mkdirSync(join(dir, JOURNAL_DIR), { recursive: true });
+    writeFileSync(join(dir, JOURNAL_DIR, 'pending.json'), JSON.stringify(record('b0b0b0b0')));
+    await recover(dir, record('a0a0a0a0'), async () => true);
+    expect(JSON.parse(readFileSync(join(dir, JOURNAL_DIR, 'pending.json'), 'utf8')).id).toBe('b0b0b0b0');
+  });
+
+  it.skipIf(process.platform === 'win32')('a journal record that is not a plain file is damaged, never waited on', async () => {
+    const { dir } = project();
+    mkdirSync(join(dir, JOURNAL_DIR), { recursive: true });
+    execFileSync('mkfifo', [join(dir, JOURNAL_DIR, 'pending.json')]);
+    const r = await cli(['doctor', '--project', dir, '--json']);
+    expect(r.code).toBe(EXIT.INTERRUPTED);
+    expect(await ProjectSession.previewBeforeOpen(dir)).toMatch(/CLI/);
   });
 });

@@ -124,7 +124,7 @@ export const appOnlyOperations = () =>
 /** Operation types that remove something by their name. */
 const REMOVES = /remove|clear|resetAll/i;
 
-/** What a document holds that has an identity of its own: every object's `id`, and the keys of every node map. */
+/** What a document holds that has an identity of its own: every object's `id`, and the keys of every node or field map. */
 function identities(bytes: Buffer | null): Set<string> {
   const out = new Set<string>();
   if (bytes === null) return out;
@@ -140,6 +140,8 @@ function identities(bytes: Buffer | null): Set<string> {
     const o = v as Record<string, unknown>;
     if (typeof o.id === 'string') out.add(o.id);
     if (o.nodes && typeof o.nodes === 'object' && !Array.isArray(o.nodes)) for (const k of Object.keys(o.nodes)) out.add(`node:${k}`);
+    // A collection's fields are keyed by name: one that goes takes its value out of every entry.
+    if (o.fields && typeof o.fields === 'object' && !Array.isArray(o.fields)) for (const k of Object.keys(o.fields)) out.add(`field:${k}`);
     for (const x of Object.values(o)) walk(x, depth + 1);
   };
   walk(doc, 0);

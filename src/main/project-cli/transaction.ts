@@ -91,6 +91,8 @@ function checkedFiles(raw: unknown): JournalFile[] | null {
 async function readJournalJson(dir: string, file: string): Promise<unknown> {
   let text: string;
   try {
+    // Only a plain file is read: anything else (a pipe would wait for a writer forever) is a damaged record.
+    if (!(await fs.lstat(journalPath(dir, file))).isFile()) throw damaged(file);
     text = await fs.readFile(journalPath(dir, file), 'utf8');
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
@@ -174,21 +176,39 @@ async function removeFile(dir: string, rel: string): Promise<void> {
 async function rollBack(dir: string, files: readonly JournalFile[]): Promise<string[]> {
   const conflicts: string[] = [];
   for (const f of [...files].reverse()) {
-    const now = shaOf(await diskBytes(dir, f.path).catch(() => Buffer.from('\0unreadable')));
+    const now = shaOf(await diskBytes(dir, f.path).catch(() => UNREADABLE));
     if (now === f.beforeSha256) continue;
     if (now !== f.afterSha256) {
       conflicts.push(f.path);
       continue;
     }
     const was = beforeBytes(f);
-    // Still what the transaction wrote at the moment it is replaced: an edit saved meanwhile is kept.
-    const ours = async () => shaOf(await diskBytes(dir, f.path).catch(() => null)) === f.afterSha256;
-    if (was === null) {
-      if (await ours()) await removeFile(dir, f.path);
-      else conflicts.push(f.path);
-    } else if (!(await atomicWrite(safeJoin(dir, f.path), was, { beforeReplace: ours, retryCheck: ours }))) conflicts.push(f.path);
+    // Still what the transaction wrote at the moment it is replaced: an edit saved meanwhile is kept. A file that cannot
+    // be read is not taken for one that is gone.
+    const ours = async () => shaOf(await diskBytes(dir, f.path).catch(() => UNREADABLE)) === f.afterSha256;
+    try {
+      if (was === null) {
+        if (await ours()) await removeFile(dir, f.path);
+        else conflicts.push(f.path);
+      } else if (!(await atomicWrite(safeJoin(dir, f.path), was, { beforeReplace: ours, retryCheck: ours }))) conflicts.push(f.path);
+    } catch {
+      // One file that cannot be put back durably leaves the rest to be put back all the same; the record stays for it.
+      conflicts.push(f.path);
+    }
   }
   return conflicts.sort();
+}
+
+/** What an unreadable file reads as: never what a transaction wrote, nor nothing. */
+const UNREADABLE = Buffer.from('\0unreadable');
+
+/**
+ * Let go of the record of transaction `id`, and only of it: a process that lost the lock while paused must not remove
+ * the record of a change made after it.
+ */
+async function removePending(dir: string, id: string): Promise<void> {
+  const now = await readPending(dir).catch(() => null);
+  if (now?.id === id) await fs.rm(journalPath(dir, PENDING_FILE), { force: true }).catch(() => undefined);
 }
 
 /** Signals that arrive while files are being written wait for the write to finish or be put back. */
@@ -262,11 +282,11 @@ export async function commit(
           { paths: journal.map((f) => f.path).sort() }
         );
       if (after.lastTransactionId === id) {
-        await fs.rm(journalPath(dir, PENDING_FILE), { force: true }).catch(() => undefined);
+        await removePending(dir, id);
         return;
       }
       const conflicts = await rollBack(dir, done);
-      if (!conflicts.length) await fs.rm(journalPath(dir, PENDING_FILE), { force: true });
+      if (!conflicts.length) await removePending(dir, id);
       else
         throw new CliError(
           'CONFLICT',
@@ -276,7 +296,7 @@ export async function commit(
       throw e;
     }
     // Done once the history has it: a record left behind is recognised as done and removed by the next change.
-    await fs.rm(journalPath(dir, PENDING_FILE), { force: true }).catch(() => undefined);
+    await removePending(dir, id);
   });
 }
 
@@ -373,7 +393,7 @@ export async function recover(dir: string, pending: Pending, owned: () => Promis
         `${conflicts.join(', ')} changed after the interrupted change, so ${conflicts.length > 1 ? 'they were' : 'it was'} left as ${conflicts.length > 1 ? 'they are' : 'it is'}. Check ${conflicts.length > 1 ? 'them' : 'it'}, then delete ${JOURNAL_DIR}/${PENDING_FILE}.`,
         { paths: conflicts }
       );
-    await fs.rm(journalPath(dir, PENDING_FILE), { force: true });
+    await removePending(dir, pending.id);
   });
 }
 
