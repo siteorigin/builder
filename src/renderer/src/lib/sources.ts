@@ -224,8 +224,13 @@ function valuesLines(fields: ConverterField[]): string[] {
     const at = read('item', f.key);
     const about = `${oneLine(f.label)} (${FIELD_KIND_WORDS[f.type] ?? f.type}${f.options?.length ? `: ${optionsText(f.options)}` : ''})`;
     if (f.cells) {
-      // Said on a line of its own: the line that opens the rows is long enough already.
-      lines.push(`    //   // ${about}`, `    //   ${prop(f.key, `(Array.isArray(${at}) ? ${at} : []).map((row) => ({`)}`);
+      // Said on a line of its own: the line that opens the rows is long enough already. A key a converter may not name
+      // is spread in, and its spread is closed on the line after the cells, so it is opened here without prop's close.
+      const opening = `(Array.isArray(${at}) ? ${at} : []).map((row) => ({`;
+      lines.push(
+        `    //   // ${about}`,
+        `    //   ${CONVERTER_FORBIDDEN_NAMES.has(f.key) ? `...Object.fromEntries([[${JSON.stringify(f.key)}, ${opening}` : prop(f.key, opening)}`
+      );
       for (const c of f.cells)
         lines.push(
           `    //     ${prop(c.key, valueExpression(c.type, read('row', c.key)))}, // ${oneLine(c.label)} (${FIELD_KIND_WORDS[c.type] ?? c.type})`
