@@ -181,7 +181,8 @@ async function decide(deps: DecisionDeps, ref: ReceiptRef, decision: EntryDecisi
   // The intent this call kept, taken back when every save of it was refused outright: one that throws, or is refused
   // in any other way, may have saved (or may yet, when the project's journal finishes it), and keeps it.
   let own: DecisionIntent | null = null;
-  let checked = false;
+  /** How far the unrecorded tries were checked: none yet, this kind's, or both (before writing the proposal). */
+  let checked: 'none' | 'own' | 'both' = 'none';
   /**
    * An intent with no decision of its kind: a try that may have saved, unrecorded. Of this decision's kind, or of either
    * when this one writes the proposal (an approval that only publishes what was accepted writes none of it again).
@@ -237,9 +238,9 @@ async function decide(deps: DecisionDeps, ref: ReceiptRef, decision: EntryDecisi
         return kept ? { status: 'staged', target } : CLOSED;
       }
       // A try that may have saved this submission's change, of either kind, unrecorded: never landed again unasked.
-      if (!checked) {
+      if (checked === 'none' || (plan.content && checked === 'own')) {
         if (!again && (await pending(plan.content))) return { status: 'interrupted', target };
-        checked = true;
+        checked = plan.content ? 'both' : 'own';
       }
       if (!own) {
         const kept = await staging.putIntent(

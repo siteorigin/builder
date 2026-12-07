@@ -504,6 +504,15 @@ describe('a decision stopped part way', () => {
     expect(stories(s).en_plan1).toMatchObject({ title: 'Summer plans', draft: false });
   });
 
+  it('publishes a draft that holds an acceptance whose record was lost, writing nothing of the proposal again', async () => {
+    const { dir, s, staging, deps } = await setup();
+    const { ref } = await stage(s, staging, 'en_plan1', (d) => (d.title = 'Summer plans'));
+    expect(await decideEntryProposal(deps, ref, 'accept-draft')).toMatchObject({ status: 'updated' });
+    rmSync(join(dir, EDITORIAL_DIR, 'decisions'), { recursive: true });
+    expect(await decideEntryProposal(deps, ref, 'approve')).toMatchObject({ status: 'updated' });
+    expect(stories(s).en_plan1).toMatchObject({ title: 'Summer plans', draft: false });
+  });
+
   it('stops when another try kept its intent first', async () => {
     const { s, staging, deps } = await setup();
     const { ref } = await stage(s, staging, 'en_live1', (d) => (d.title = 'Spring open day, 2026'));

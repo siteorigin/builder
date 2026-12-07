@@ -944,7 +944,9 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
   const target: EntryTarget = { kind: 'entry', collectionId: c.settings.id, entryId: entry.id, mode: 'update' };
   const base = brief.snapshot;
   const now = projectEntry(entry, scope);
-  const asBriefed = (await currentBaseDigest(brief, now.draft)) === brief.baseDigest && now.unavailable.size === 0;
+  // Text the project keeps but no digest can take (a lone surrogate) is drift like any other change.
+  const digest = await currentBaseDigest(brief, now.draft).catch(() => null);
+  const asBriefed = digest === brief.baseDigest && now.unavailable.size === 0;
   if (input.accepted && !asBriefed) return publishAsIs(entry.id);
   // A taxonomy the proposal leaves out stays as the entry has it.
   const proposedAt = (p: string) => (p.startsWith('terms.') && at(draft, p) === undefined ? at(base, p) : at(draft, p));
@@ -1001,7 +1003,8 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
     status: 'apply',
     target,
     published: !isDraftEntry(entry),
-    content: true,
+    // Publishing what the entry holds already writes none of the proposal.
+    content: effective.length > 0,
     attachments,
     drift,
     operation: (real) =>
