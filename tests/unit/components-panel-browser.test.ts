@@ -434,10 +434,10 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await load(createStarterState('business', 'Acme', false), { saved: [] });
     const empty = page.locator('.cmp-group[data-group="own"] .cmp-empty');
     const pointer = 'Right-click the section or group on the page or in Layers and choose Create component.';
-    await expect.poll(() => empty.textContent()).toContain(pointer);
+    await expect.poll(() => empty.innerText()).toContain(pointer);
     await page.evaluate('window.store.setState({ settings: { ...window.store.getState().settings, ai: { enabled: false } } })');
     await expect.poll(() => empty.getByRole('button', { name: 'New component' }).count()).toBe(1);
-    expect(await empty.textContent()).toContain(pointer);
+    expect(await empty.innerText()).toContain(pointer);
     // Nothing is selected, so there is nothing to make one from.
     expect(await empty.getByRole('button', { name: 'Create from selection…' }).count()).toBe(0);
   });
@@ -447,6 +447,7 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     const owner = page$(start.site.homePageId);
     // The starter's sections are the theme's configured ones, each of which can become a component.
     const [first, second, locked] = start.pages[owner.id].rootIds;
+    const other = Object.keys(start.pages).find((id) => id !== owner.id && start.pages[id].rootIds.length)!;
     const r = applyOperations(start, [{ type: 'node.setLocked', owner, nodeId: locked, locked: true }]);
     await load(r.state, { saved: [] });
     const offer = page.locator('.cmp-empty').getByRole('button', { name: 'Create from selection…' });
@@ -457,13 +458,19 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await offer.click();
     expect(await page.evaluate('window.store.getState().modal')).toEqual({ kind: 'create-component', ref: ref(first) });
     await set({ modal: null });
+    // It follows the selection: the one selected now, not the first it was offered for.
+    await set({ selection: ref(second) });
+    await offer.click();
+    expect(await page.evaluate('window.store.getState().modal')).toEqual({ kind: 'create-component', ref: ref(second) });
+    await set({ modal: null });
 
     // Not for several layers together, a locked layer, a part inside a placement, or another page's.
     const refused = [
       { selection: ref(first), layerSet: { owner, ids: [first, second], anchor: first } },
       { selection: ref(locked) },
       { selection: { owner, instancePath: [first], nodeId: second } },
-      { selection: { ...ref(first), owner: page$('elsewhere') } },
+      // A section another page has, as eligible there as any.
+      { selection: { owner: page$(other), instancePath: [], nodeId: start.pages[other].rootIds[0] } },
       // A theme component's preview covers the page the selection is on.
       { selection: ref(first), componentPreview: { opening: 'w1', id: 'hero.split' } }
     ];
@@ -483,6 +490,7 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     const empty = page.locator('.cmp-group[data-group="own"] .cmp-empty');
     await page.evaluate(`window.store.setState({ selection: ${json({ owner, instancePath: [], nodeId })} })`);
     await expect.poll(() => empty.getByRole('button', { name: 'Create from selection…' }).count()).toBe(1);
+    expect(await empty.innerText()).toContain('Right-click');
     await page.evaluate("window.store.setState({ snapshot: { ...window.store.getState().snapshot, readOnly: { reason: 'Read-only.' } } })");
     await expect.poll(() => empty.getByRole('button', { name: 'Create from selection…' }).count()).toBe(0);
     expect(await empty.textContent()).not.toContain('Right-click');

@@ -82,7 +82,8 @@ await panel
   .getByRole('button', { name: /^(Start blank|New component)$/ })
   .waitFor();
 // A section selected in Layers stays selected here, where the empty group offers to make a component of it (#4160).
-const [sectionId] = st.pages[homeId].rootIds;
+// Not the first, so what is made is seen to be the one selected.
+const sectionId = st.pages[homeId].rootIds[1];
 await rail('Layers').click();
 await win.locator(`.layers-tree [data-node="${sectionId}"]`).click();
 await rail('Components').click();
@@ -91,6 +92,7 @@ const dialog = win.getByRole('dialog');
 await dialog.getByLabel('Component name').fill('Harbour band');
 await dialog.getByRole('button', { name: 'Create component', exact: true }).click();
 await dialog.waitFor({ state: 'detached' });
+assert.ok(!(await snapshot()).pages[homeId].rootIds.includes(sectionId), 'the selected section is what became the component');
 await search.fill('harbour band');
 const mine = card('Your components', 'Harbour band');
 await mine.waitFor();
