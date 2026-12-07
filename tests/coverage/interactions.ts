@@ -3534,6 +3534,30 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'find.alt-text',
+    area: 'find',
+    intent: 'Check what every image on the site says to a screen reader, and describe the ones that say nothing',
+    start: 'Business site whose home hero has no alt text',
+    routes: ['command:alt-text', 'dialog:Alt text'],
+    outcome:
+      'One list shows every image on the pages, the shared header and footer, collection layouts and entries with its picture, where it is and its alt text, or that it is decorative or has none; it narrows to those with none, saves one image’s new words as one undoable edit, opens an image at its field, and says why a theme part’s can’t be changed there',
+    scenario: 'unit fixtures · none',
+    proof: [
+      {
+        test: 'tests/unit/alt-text-list-browser.test.ts',
+        kind: 'unit',
+        step: 'opens at the images without alt text, saves new words as one edit, and drops the image from that list once saved'
+      },
+      { test: 'tests/unit/alt-text-list.test.ts', kind: 'unit' }
+    ],
+    gaps: [
+      {
+        missing: 'No e2e script opens the alt text list from Project health or Assets, or opens an image at its field from it',
+        owner: 'find'
+      }
+    ]
+  },
+  {
     id: 'find.site-search',
     area: 'find',
     intent: 'Give visitors a search box for the site',

@@ -1,0 +1,105 @@
+@layer components {
+  /* Alt text (#4143): every image the site shows, grouped by where it is, each with its picture and its words. */
+  .alt-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .alt-list-summary {
+    margin: 0;
+    color: var(--text-2);
+  }
+  .alt-list-count {
+    margin-inline-start: 4px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .alt-list-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .alt-list-group h3 {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+    margin: 0 0 6px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .alt-list-reach {
+    color: var(--text-3);
+    font-weight: 400;
+  }
+  .alt-list-group ul {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .alt-list-row {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 12px;
+    padding: 8px;
+    border-radius: var(--r-sm);
+  }
+  .alt-list-row:hover,
+  .alt-list-row:focus-within {
+    background: var(--panel-2);
+  }
+  .alt-list-row .asset-thumb {
+    width: 48px;
+  }
+  .alt-list-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .alt-list-label {
+    color: var(--text-3);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  .alt-list-words {
+    overflow-wrap: anywhere;
+  }
+  .alt-list-state {
+    font-weight: 600;
+  }
+  .alt-list-row[data-status='none'] .alt-list-state {
+    color: var(--amber);
+  }
+  .alt-list-row[data-status='decorative'] .alt-list-state {
+    color: var(--text-2);
+  }
+  .alt-list-note {
+    color: var(--text-3);
+    font-size: 12px;
+  }
+  .alt-list-edit {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 2px;
+  }
+  .alt-list-edit textarea {
+    width: 100%;
+    resize: vertical;
+  }
+  .alt-list-error {
+    margin: 0;
+    color: var(--red-ink);
+    font-size: 12px;
+  }
+  .alt-list-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}

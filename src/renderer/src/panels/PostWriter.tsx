@@ -2453,7 +2453,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // which Replace everywhere and Locate file list for checking against a new picture (#3115); left empty, the picture's
   // suggested alt text in Assets shows, as the placeholder and the line under it say.
   const featuredImageField = (
-    <div className="post-image-field">
+    <div
+      className="post-image-field"
+      data-entry-field="featuredImage"
+      data-decorative={entry.featuredImageDecorative === true || undefined}
+    >
       <fieldset className="post-fields-lock" disabled={pictureLocked} style={{ display: 'contents' }}>
         <LockedFields value={pictureLocked}>
           <SiteImageField

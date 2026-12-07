@@ -28,6 +28,7 @@ import {
   Plus,
   RefreshCw,
   Replace,
+  ScanText,
   Search,
   Sparkles,
   Trash2,
@@ -2189,6 +2190,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             <Grid3x3 />
           </button>
         </Tooltip>
+        {/* What every image on the site says to a screen reader, its uses in pages and posts included (#4143). */}
+        {!replacing && (
+          <Tooltip side="right" label="Review alt text">
+            <button className="icon-btn" aria-label="Review alt text" onClick={() => setState({ modal: { kind: 'alt-text' } })}>
+              <ScanText />
+            </button>
+          </Tooltip>
+        )}
       </div>
       <AssetOrderControls series={series.list} value={series.key} onSeries={series.choose} />
       {!replacing && (unused.length > 0 || damaged.length > 0 || unchecked.length > 0) && (

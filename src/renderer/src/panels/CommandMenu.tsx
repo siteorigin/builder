@@ -55,6 +55,7 @@ import {
   Plus,
   Redo2,
   Replace,
+  ScanText,
   Search,
   SearchX,
   TextSearch,
@@ -875,6 +876,15 @@ export function CommandMenu() {
         group: 'Edit',
         icon: <Replace />,
         run: () => setState({ modal: { kind: 'find' } })
+      },
+      {
+        id: 'alt-text',
+        label: 'Review alt text…',
+        keywords: 'alt text alternative description images pictures accessibility screen reader decorative',
+        action: 'Open the alt text of every image',
+        group: 'Edit',
+        icon: <ScanText />,
+        run: () => setState({ modal: { kind: 'alt-text' } })
       },
       {
         id: 'copy',

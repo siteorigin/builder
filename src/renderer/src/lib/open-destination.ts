@@ -280,7 +280,8 @@ export async function openEntryField(
 ): Promise<boolean> {
   // A custom field is found by its own marker (see EntryValueFields).
   const writer = valueName
-    ? `[data-entry-value="${CSS.escape(valueName)}"] ${alt ? 'textarea.insp-alt' : ':is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, [contenteditable="true"])'}`
+    ? // A decorative picture's words are hidden: its Decorative switch, after them, is where it is described again.
+      `[data-entry-value="${CSS.escape(valueName)}"] ${alt ? ':is(textarea.insp-alt, [role="switch"])' : ':is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, [contenteditable="true"])'}`
     : field !== 'body' && Object.hasOwn(POST_FIELDS, field)
       ? POST_FIELDS[field]
       : undefined;
@@ -291,7 +292,13 @@ export async function openEntryField(
     field === 'body' ? text : undefined,
     field === 'body' && !!picture && alt
   );
-  if (ok && writer && getState().post?.entryId === entryId) revealInWriter(writer);
+  // A field whose control isn't showing (a gallery's photo, a list's row, folded) is still shown, its section opened.
+  if (ok && writer && getState().post?.entryId === entryId)
+    revealInWriter(
+      writer,
+      valueName ? `[data-entry-value="${CSS.escape(valueName)}"]` : undefined,
+      () => getState().post?.entryId === entryId
+    );
   return ok;
 }
 
@@ -486,7 +493,9 @@ const POST_FIELDS: Record<string, string> = {
   title: '.post-title-input',
   author: '[data-entry-field="author"] input',
   excerpt: '[data-entry-field="excerpt"] textarea',
-  featuredImageAlt: '[data-entry-field="featuredImageAlt"] :is(input, textarea)',
+  // A decorative featured image has no words to write: its Decorative switch, where it is described again (#4143).
+  featuredImageAlt:
+    ':is([data-entry-field="featuredImageAlt"] :is(input, textarea), [data-entry-field="featuredImage"][data-decorative] [role="switch"])',
   seoTitle: '[data-entry-field="seoTitle"] input',
   seoDescription: '[data-entry-field="seoDescription"] textarea',
   canonical: '[data-entry-field="canonical"] input',
@@ -510,10 +519,14 @@ function focusWhenShown(selector: string, from: Element | null) {
   requestAnimationFrame(step);
 }
 
-function revealInWriter(control: string) {
+function revealInWriter(control: string, field?: string, still: () => boolean = () => true) {
   let frames = 0;
+  const find = (selector: string) => document.querySelector<HTMLElement>(`.post-writer-holder:not([hidden]) ${selector}`);
   const step = () => {
-    const el = document.querySelector<HTMLElement>(`.post-writer-holder:not([hidden]) ${control}`);
+    // Another post opened meanwhile: its fields are not this one's.
+    if (!still()) return;
+    // Its control, else, on the last frame, the field holding it.
+    const el = find(control) ?? (field && frames === REVEAL_FRAMES - 1 ? find(field) : null);
     if (!el) return void (++frames < REVEAL_FRAMES && requestAnimationFrame(step));
     // The writer's settings are closed Sections (kept mounted): the one holding the field opens, then it is shown.
     const body = el.closest<HTMLElement>('.section-body[hidden]');
