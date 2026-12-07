@@ -421,11 +421,11 @@ function rowFindText(state: ProjectState, r: ItemRow): string {
   if (!n) return '';
   if (r.kind === 'part') return n.kind === 'instance' ? (state.components[n.definitionId]?.parts[r.pid]?.label ?? '') : '';
   const ownerDef = r.owner.kind === 'component' ? state.components[r.owner.id] : undefined;
-  if (ownerDef?.tree?.rootIds[0] === r.id) return ownerDef.name ?? displayName(state, n);
-  const label = layerLabel(state, r.tree, n, ownerDef);
-  // A layer named by the author is found by its type too ("Split hero" by "Hero").
-  const type = n.name ? displayName(state, { ...n, name: undefined }, ownerDef) : '';
-  return [label.full, type].join(' ');
+  // The component being edited is its root's name; a layer's own name. Its type and words are found either way: a
+  // named layer's are what it would show unnamed (a section renamed "Intro" is still found by its component and heading).
+  const own = ownerDef?.tree?.rootIds[0] === r.id ? (ownerDef.name ?? '') : (n.name ?? '');
+  const shown = layerLabel(state, r.tree, n.name ? ({ ...n, name: undefined } as GraphNode) : n, ownerDef);
+  return [own, shown.full].join(' ');
 }
 
 /**

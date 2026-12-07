@@ -330,6 +330,14 @@ describe('Finding in Layers (#4168)', () => {
     expect(findIn(t.s, t.pageId, 'first')!.matches.size).toBe(2);
     expect(findIn(t.s, t.pageId, 'text first 1')!.matches.size).toBe(1);
     expect(findIn(t.s, t.pageId, '   ')).toBeNull();
+    // A named text is still found by its words, as it would show them unnamed.
+    const para = (
+      t.s.pages[t.pageId].nodes[(t.s.pages[t.pageId].nodes[outer] as { children: string[] }).children[0]] as {
+        children: string[];
+      }
+    ).children[1];
+    t.run([{ type: 'node.rename', owner: t.owner, nodeId: para, name: 'Closing line' } as EditOperation]);
+    expect(findIn(t.s, t.pageId, 'closing second 0')!.matches).toEqual(new Set([layerKey(t.owner, para)]));
   });
 
   it('lists a branch closed while finding as closed, its matches out of the rows', () => {

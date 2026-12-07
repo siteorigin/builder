@@ -564,27 +564,36 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     const rows = () => page.locator('.layers-tree [role="treeitem"]');
     const live = () =>
       page.evaluate<string>(`[...document.querySelectorAll('[aria-live="polite"], [role="status"]')].map((e) => e.textContent).join('|')`);
-    /** Puts a section at the top of the home page holding a stack holding a paragraph named `name`, all closed. */
-    const nameDeep = async (name: string) => {
+    /**
+     * Puts sections at the top of the home page, in order, each holding a stack holding a paragraph named `deep` (and
+     * the section named `section`, when given), all closed.
+     */
+    const nest = async (specs: Array<{ deep: string; section?: string }>) => {
       const home = state.site.homePageId;
       const owner = { kind: 'page' as const, id: home };
       let s = state;
       const run = (ops: EditOperation[]) => (s = applyOperations(s, ops).state);
       const kids = (id: string) => (s.pages[home].nodes[id] as { children: string[] }).children;
-      run([{ type: 'node.insert', owner, parentId: null, index: 0, primitive: 'stack' }]);
-      const section = s.pages[home].rootIds[0];
-      run([{ type: 'node.insert', owner, parentId: section, index: 0, primitive: 'stack' }]);
-      const inner = kids(section)[0];
-      run([{ type: 'node.insert', owner, parentId: inner, index: 0, primitive: 'paragraph', text: 'Plain words' }]);
-      const deep = kids(inner)[0];
-      run([{ type: 'node.rename', owner, nodeId: deep, name } as EditOperation]);
+      const out: Array<{ deep: string; section: string }> = [];
+      for (const [i, spec] of specs.entries()) {
+        run([{ type: 'node.insert', owner, parentId: null, index: i, primitive: 'stack' }]);
+        const section = s.pages[home].rootIds[i];
+        run([{ type: 'node.insert', owner, parentId: section, index: 0, primitive: 'stack' }]);
+        const inner = kids(section)[0];
+        run([{ type: 'node.insert', owner, parentId: inner, index: 0, primitive: 'paragraph', text: 'Plain words' }]);
+        const deep = kids(inner)[0];
+        run([{ type: 'node.rename', owner, nodeId: deep, name: spec.deep } as EditOperation]);
+        if (spec.section) run([{ type: 'node.rename', owner, nodeId: section, name: spec.section } as EditOperation]);
+        out.push({ deep, section });
+      }
       await page.evaluate(`(() => {
         const { snapshot } = window.store.getState();
         window.store.setState({ snapshot: { ...snapshot, state: ${JSON.stringify(s).replace(/</g, '\\u003c')}, revision: snapshot.revision + 1 } });
       })()`);
-      await page.locator(`.layers-tree [role="treeitem"][data-node="${section}"]`).waitFor();
-      return { deep, section };
+      await page.locator(`.layers-tree [role="treeitem"][data-node="${out[0].section}"]`).waitFor();
+      return out;
     };
+    const nameDeep = async (name: string) => (await nest([{ deep: name }]))[0];
     const row = (id: string) => page.locator(`.layers-tree [role="treeitem"][data-node="${id}"]`);
 
     it('finds a layer inside a closed section, counts it, and gives back the tree as it was', async () => {
@@ -600,18 +609,24 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       await expect.poll(live).toContain('1 match');
       // Not dragged while finding: a drop could land beside layers the find leaves out.
       expect(await row(deep).getAttribute('draggable')).toBe('false');
-      // Arrow down goes to the match.
-      await find().press('ArrowDown');
-      expect(await page.evaluate(`document.activeElement?.dataset.node`)).toBe(deep);
       await find().fill('no such layer anywhere');
       await expect.poll(() => rows().count()).toBe(0);
-      await expect.poll(live).toContain('No layer matches');
+      await expect.poll(live).toContain('No layer matches “no such layer anywhere”');
       // Escape clears the find: the section closed again, as it was.
       await find().press('Escape');
       expect(await find().inputValue()).toBe('');
       await expect.poll(() => rows().count()).toBe(before);
       expect(await row(section).getAttribute('aria-expanded')).toBe('false');
       expect(await row(section).getAttribute('draggable')).toBe('true');
+      // Arrow down selects the first match, as an arrow in the tree does; clearing then shows its row, with focus on it.
+      await find().fill('zebra');
+      await find().press('ArrowDown');
+      expect(await page.evaluate(`document.activeElement?.dataset.node`)).toBe(deep);
+      expect(await storeRead<string>('s.selection?.nodeId')).toBe(deep);
+      await find().focus();
+      await find().press('Escape');
+      await expect.poll(() => page.evaluate(`document.activeElement?.dataset.node`)).toBe(deep);
+      expect(await row(section).getAttribute('aria-expanded')).toBe('true');
     });
 
     it('selects and renames a found row, and shows the selection’s row once the find clears', async () => {
@@ -637,6 +652,43 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       // The section opened for the selection stays open, its row shown.
       await expect.poll(() => row(section).getAttribute('aria-expanded')).toBe('true');
       expect(await row(deep).getAttribute('aria-selected')).toBe('true');
+    });
+
+    it('leaves the tree as it was for what is picked among the matches, opening only the last pick’s branch', async () => {
+      const [a, b] = await nest([{ deep: 'Zebra one' }, { deep: 'Zebra two' }]);
+      await find().fill('zebra');
+      await row(a.deep).locator('.layer-name').click();
+      await row(b.deep).locator('.layer-name').click();
+      await find().press('Escape');
+      await expect.poll(() => row(b.section).getAttribute('aria-expanded')).toBe('true');
+      expect(await row(a.section).getAttribute('aria-expanded')).toBe('false');
+      expect(await page.evaluate(`document.activeElement?.dataset.node`)).toBe(b.deep);
+    });
+
+    it('never selects together the matches and a layer between them that the find leaves out', async () => {
+      const [a, b, c] = await nest([
+        { deep: 'One', section: 'Zebra A' },
+        { deep: 'Two', section: 'Plain B' },
+        { deep: 'Three', section: 'Zebra C' }
+      ]);
+      await find().fill('zebra');
+      await expect.poll(() => rows().count()).toBe(2);
+      await row(a.section).locator('.layer-name').click();
+      await row(c.section)
+        .locator('.layer-name')
+        .click({ modifiers: ['Shift'] });
+      expect(await storeRead<[string | undefined, unknown]>('[s.selection?.nodeId, s.layerSet]')).toEqual([a.section, null]);
+      await row(a.section).focus();
+      await page.keyboard.press('ControlOrMeta+a');
+      expect(await storeRead<unknown>('s.layerSet')).toBeNull();
+      // Once the find clears, the same picks take the layer between too.
+      await find().fill('');
+      await row(c.section)
+        .locator('.layer-name')
+        .click({ modifiers: ['Shift'] });
+      expect(((await storeRead<string[] | undefined>('s.layerSet?.ids')) ?? []).toSorted()).toEqual(
+        [a.section, b.section, c.section].toSorted()
+      );
     });
 
     it('finds in the shared header and footer too', async () => {
