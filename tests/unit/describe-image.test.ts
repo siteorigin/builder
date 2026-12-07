@@ -803,7 +803,11 @@ describe('naming the model before a run, and keeping to it (#4266)', () => {
     // The local model refuses the picture once it is sent: with the run's provider named, OpenAI is never sent it.
     const refuses = adapter([{ type: 'error', code: 'invalid_request', message: 'image input is not supported', noVision: true }]);
     const pinned = deps({ profiles: TUNED, openLocal: async (m) => ({ adapter: refuses.adapter, model: m }) }, { local: tunedHere });
-    expect(await createImageDescriber(pinned.d).describe(target, { only: 'local' })).toMatchObject({
+    expect(
+      await createImageDescriber(pinned.d).describe(target, {
+        route: { provider: 'local', model: 'builder-tuned', server: tunedHere.server }
+      })
+    ).toMatchObject({
       ok: false,
       reason: 'unavailable',
       unavailable: 'local-no-vision'
@@ -812,19 +816,71 @@ describe('naming the model before a run, and keeping to it (#4266)', () => {
     expect(pinned.log).not.toContain('key:openai');
     // Named OpenAI, with the fine-tuned model chosen meanwhile: OpenAI still describes it, never the local model.
     const openai = deps({ profiles: TUNED }, { local: tunedHere });
-    expect(await createImageDescriber(openai.d).describe(target, { only: 'openai' })).toMatchObject({
+    expect(await createImageDescriber(openai.d).describe(target, { route: { provider: 'openai', model: 'gpt-6-luna' } })).toMatchObject({
       ok: true,
       by: { provider: 'openai' }
     });
     expect(openai.local.sent).toHaveLength(0);
     // Settings no longer reach the named provider at all: nothing is sent, and the author is told to start again.
     const moved = deps({}, { provider: 'anthropic' });
-    expect(await createImageDescriber(moved.d).describe(target, { only: 'openai' })).toEqual({
+    expect(await createImageDescriber(moved.d).describe(target, { route: { provider: 'openai', model: 'gpt-6-luna' } })).toEqual({
       ok: false,
       reason: 'unavailable',
       unavailable: 'no-vision-model',
       message: expect.stringContaining('Start a new run')
     });
     expect([moved.openai.sent.length, moved.anthropic.sent.length]).toEqual([0, 0]);
+  });
+
+  it('sends nothing once the named local server or model is no longer the one Settings choose', async () => {
+    const here = { provider: 'local' as const, local: { model: 'qwen3.5:4b', server: 'http://127.0.0.1:1' } };
+    // Another server chosen meanwhile (one on another computer, say): nothing goes to it.
+    const moved = deps({}, { ...here, local: { model: 'qwen3.5:4b', server: 'http://10.0.0.5:8080' } });
+    expect(
+      await createImageDescriber(moved.d).describe(target, {
+        route: { provider: 'local', model: 'qwen3.5:4b', server: 'http://127.0.0.1:1' }
+      })
+    ).toMatchObject({ ok: false, reason: 'unavailable', message: expect.stringContaining('Start a new run') });
+    expect(moved.local.sent).toHaveLength(0);
+    expect(moved.log.some((l) => l.startsWith('local:'))).toBe(false);
+    // The same server, now serving another model: opened to ask, but sent nothing.
+    const other = deps({}, here);
+    expect(
+      await createImageDescriber(other.d).describe(target, {
+        route: { provider: 'local', model: 'gemma4:12b', server: 'http://127.0.0.1:1' }
+      })
+    ).toMatchObject({ ok: false, reason: 'unavailable', message: expect.stringContaining('Start a new run') });
+    expect(other.local.sent).toHaveLength(0);
+    // The one named: described.
+    const same = deps({}, here);
+    expect(
+      await createImageDescriber(same.d).describe(target, {
+        route: { provider: 'local', model: 'qwen3.5:4b', server: 'http://127.0.0.1:1' }
+      })
+    ).toMatchObject({ ok: true, by: { provider: 'local', model: 'qwen3.5:4b' } });
+    // Named Anthropic with a fine-tuned local model here: the local model is never sent the picture.
+    const anthropic = deps({ profiles: TUNED }, { provider: 'anthropic', local: tunedHere });
+    expect(
+      await createImageDescriber(anthropic.d).describe(target, { route: { provider: 'anthropic', model: 'claude-haiku-5-5' } })
+    ).toMatchObject({ ok: true, by: { provider: 'anthropic' } });
+    expect([anthropic.local.sent.length, anthropic.log.some((l) => l.startsWith('local:'))]).toEqual([0, false]);
+  });
+
+  it('stops choosing when every description stops, opening nothing after', async () => {
+    let read!: () => void;
+    const slow = deps({
+      facts: () =>
+        new Promise((resolve) => {
+          read = () => resolve({ facts: facts({}), local: 'endpoint-as-read' });
+        })
+    });
+    const describer = createImageDescriber(slow.d);
+    const choosing = describer.choose();
+    await Promise.resolve();
+    describer.stopAll();
+    read();
+    expect(await choosing).toMatchObject({ ok: false });
+    expect(slow.log.some((l) => l.startsWith('key:') || l.startsWith('open:'))).toBe(false);
+    expect(describer.running).toBe(0);
   });
 });

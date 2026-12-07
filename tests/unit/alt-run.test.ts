@@ -65,7 +65,7 @@ describe('a run that writes alt text for many images (#4266)', () => {
     expect(h.runner.start('w1', ['a', 'b', 'c'], CHOICE)).toBe(true);
     await h.flush();
     // One at a time, each kept to the provider the author was told of.
-    expect(h.requests).toEqual([{ requestId: 'id2', opening: 'w1', assetId: 'a', provider: 'anthropic' }]);
+    expect(h.requests).toEqual([{ requestId: 'id2', opening: 'w1', assetId: 'a', route: CHOICE }]);
     expect(h.states()).toEqual([
       ['a', 'working'],
       ['b', 'queued'],
@@ -80,6 +80,8 @@ describe('a run that writes alt text for many images (#4266)', () => {
       ['c', 'failed']
     ]);
     expect(h.runner.run?.running).toBe(false);
+    // Every image went to the model named, never another.
+    expect(h.requests.map((r) => r.route)).toEqual([CHOICE, CHOICE, CHOICE]);
     expect(h.runner.run?.rows[0].state).toEqual({ kind: 'alt', text: 'A red door', draft: 'A red door', decision: null });
     expect(h.runner.run?.rows[2].state).toMatchObject({ message: expect.stringContaining('can’t be read') });
   });
@@ -124,6 +126,7 @@ describe('a run that writes alt text for many images (#4266)', () => {
       ['c', 'failed']
     ]);
     expect(h.runner.run?.stopped).toBe('AI features are off.');
+    expect(h.runner.run?.running).toBe(false);
     expect(h.requests).toHaveLength(1);
   });
 
@@ -152,6 +155,43 @@ describe('a run that writes alt text for many images (#4266)', () => {
     expect(h.runner.operations()).toEqual([{ type: 'asset.fillAlt', assetId: 'b', alt: 'A blue chair', hash: 'hash-b' }]);
     h.assets.b = { ...h.assets.b, altSuggestion: 'Mine' };
     expect(h.runner.operations()).toEqual([]);
+    // The image whose file changed is described again, as it is now.
+    h.runner.retry(['d']);
+    await h.flush();
+    expect(h.requests.at(-1)).toMatchObject({ assetId: 'd' });
+    await h.answer(alt('A green lamp, new photo'));
+    expect(h.runner.run?.rows.find((r) => r.assetId === 'd')).toEqual({
+      assetId: 'd',
+      hash: 'another-file',
+      state: { kind: 'alt', text: 'A green lamp, new photo', draft: 'A green lamp, new photo', decision: null }
+    });
+  });
+
+  it('never lets an answer to a cancelled request land in the run retried after it', async () => {
+    const assets = { a: image('a') };
+    const answers: Array<(r: DescribeImageResult) => void> = [];
+    let n = 0;
+    // A describer whose cancel never answers the request: it answers late, on its own.
+    const runner = createAltRunner({
+      describe: () => new Promise((resolve) => answers.push(resolve)),
+      cancel: () => undefined,
+      now: () => ({ opening: 'w1', assets }),
+      newId: () => `id${++n}`
+    });
+    const flush = () => new Promise((r) => setTimeout(r, 0));
+    runner.start('w1', ['a'], CHOICE);
+    await flush();
+    runner.cancel();
+    runner.retry();
+    await flush();
+    expect(answers).toHaveLength(2);
+    answers[0](alt('Old answer'));
+    await flush();
+    expect(runner.run?.rows[0].state).toEqual({ kind: 'working' });
+    answers[1](alt('New answer'));
+    await flush();
+    expect(runner.run?.rows[0].state).toMatchObject({ kind: 'alt', text: 'New answer' });
+    expect(runner.run?.running).toBe(false);
   });
 
   it('applies what is accepted, as edited, in one edit, and drops what is discarded', async () => {
@@ -165,6 +205,7 @@ describe('a run that writes alt text for many images (#4266)', () => {
     // Nothing is written until the author accepts it.
     expect(h.runner.operations()).toEqual([]);
     h.runner.decide('accept');
+    expect(h.runner.operations().map((o) => o.type === 'asset.fillAlt' && o.assetId)).toEqual(['a', 'b']);
     h.runner.decide('discard', 'b');
     h.runner.edit('a', '  A red front door  ');
     const ops = h.runner.operations();

@@ -140,7 +140,7 @@ import {
 import { SiteOriginAdapter, testSiteOrigin } from '@agent/siteorigin';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { localServerKey } from '@shared/local';
-import { PROVIDER_LABELS, type Recipient } from '@shared/turn-model';
+import type { Recipient } from '@shared/turn-model';
 import { offeredTiers, type RouteOptions } from '@agent/routing';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import { createWebPageHost } from './web-page/host';
@@ -156,7 +156,7 @@ import { checkSvelteSource, codeContractNames, codePropsTaken, componentSources,
 import { designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
 import { modelCopyOfLibraryImage, renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
-import { createImageDescriber, describeTarget } from './image-describer';
+import { createImageDescriber, describeRoute, describeTarget } from './image-describer';
 import { AI_OFF_MESSAGE } from '@agent/describe-image';
 import { setSiteIconRenderer } from './project/site-icons';
 import { setSlowStartLog, setToolsCheck, setToolsStore, stopWarmers, sweepToolsStore } from './runtime/manager';
@@ -2930,12 +2930,11 @@ function registerIpc() {
     const target = describeTarget(session.state, session.dir, request);
     if (typeof target === 'string') return { ok: false, reason: 'image', message: target };
     const opening = r.opening;
-    const provider = (request as { provider?: unknown }).provider;
-    const only = typeof provider === 'string' && Object.hasOwn(PROVIDER_LABELS, provider) ? (provider as ProviderId) : undefined;
-    if (provider !== undefined && !only) return { ok: false, reason: 'failed', message: 'That provider isn’t one Builder knows.' };
+    const route = describeRoute((request as { route?: unknown }).route);
+    if (route === null) return { ok: false, reason: 'failed', message: 'That model isn’t one Builder knows.' };
     return imageDescriber.describe(target, {
       requestId: r.requestId,
-      only,
+      ...(route ? { route } : {}),
       current: () => !controller.quitting && controller.session === session && controller.openingKey === opening
     });
   });

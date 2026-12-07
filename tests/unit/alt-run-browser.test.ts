@@ -181,7 +181,9 @@ describe.skipIf(!browserInstalled)('writing missing alt text for many images (#4
     await dialog().getByRole('checkbox', { name: 'Door' }).check();
     await dialog().getByRole('checkbox', { name: 'Kiln' }).check();
     await dialog().getByRole('button', { name: 'Describe 2 images' }).click();
-    await expect.poll(requests).toEqual([expect.objectContaining({ opening: 'w', assetId: 'a_door', provider: 'anthropic' })]);
+    await expect
+      .poll(requests)
+      .toEqual([expect.objectContaining({ opening: 'w', assetId: 'a_door', route: { provider: 'anthropic', model: 'claude-haiku-5-5' } })]);
     await answer('A red door');
     await expect.poll(async () => (await requests()).map((r) => r.assetId)).toEqual(['a_door', 'a_kiln']);
     await answer(null);
@@ -189,7 +191,7 @@ describe.skipIf(!browserInstalled)('writing missing alt text for many images (#4
     const text = dialog().getByLabel('Alt text for Door', { exact: true });
     await expect.poll(() => text.inputValue()).toBe('A red door');
     await dialog().getByText('can’t be read as a picture', { exact: false }).waitFor();
-    expect(await dialog().getByRole('button', { name: 'Retry' }).count()).toBe(1);
+    expect(await dialog().getByRole('button', { name: 'Retry Kiln' }).count()).toBe(1);
     // Nothing is applied until it is accepted; edited words are what is applied.
     expect(await dialog().getByRole('button', { name: 'Apply accepted' }).isDisabled()).toBe(true);
     await text.fill('A red front door');
@@ -198,10 +200,11 @@ describe.skipIf(!browserInstalled)('writing missing alt text for many images (#4
     await expect
       .poll(() => page.evaluate<EditOperation[][]>('window.applied'))
       .toEqual([[{ type: 'asset.fillAlt', assetId: 'a_door', alt: 'A red front door', hash: 'hash-a_door' }]]);
-    // The failed one stays to retry, described again with the same model.
-    await dialog().getByRole('button', { name: 'Retry' }).click();
+    // Applied, it leaves the review; the failed one stays to retry, described again with the same model.
+    await expect.poll(() => dialog().getByLabel('Alt text for Door', { exact: true }).count()).toBe(0);
+    await dialog().getByRole('button', { name: 'Retry Kiln' }).click();
     await expect
-      .poll(async () => (await requests()).map((r) => [r.assetId, r.provider]))
+      .poll(async () => (await requests()).map((r) => [r.assetId, r.route?.provider]))
       .toEqual([
         ['a_door', 'anthropic'],
         ['a_kiln', 'anthropic'],
@@ -217,13 +220,15 @@ describe.skipIf(!browserInstalled)('writing missing alt text for many images (#4
     await dialog().getByRole('button', { name: 'Close' }).first().click();
     await expect.poll(() => dialog().count()).toBe(0);
     await answer('A red door');
-    await page.getByText('Writing alt text: 1 of 3 described').waitFor();
+    await page.getByText('Writing alt text: 1 of 3 images done').waitFor();
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect.poll(() => page.evaluate<string[]>('window.described.cancels')).toHaveLength(1);
     await page.getByText('Alt text for 1 image to review').waitFor();
     await page.getByRole('button', { name: 'Review' }).click();
     await expect.poll(() => dialog().getByLabel('Alt text for Door', { exact: true }).inputValue()).toBe('A red door');
     expect(await dialog().getByText('Canceled before it was described.', { exact: false }).count()).toBe(2);
+    for (const name of ['Retry Shelf', 'Retry Kiln', 'Retry 2 not described'])
+      expect(await dialog().getByRole('button', { name, exact: true }).count()).toBe(1);
     expect(await requests()).toHaveLength(2);
   });
 });

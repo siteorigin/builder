@@ -826,7 +826,7 @@ export const IPC = {
       assetId: str,
       pageId: opt(str),
       context: opt(shape({ pageTitle: opt(str), nearbyText: opt(str) })),
-      provider: opt(str)
+      route: opt(shape({ provider: str, model: str, server: opt(str) }))
     })
   ),
   'ai:cancelDescribeImage': ch('ai.cancelDescribeImage', str),

@@ -321,10 +321,18 @@ export interface DescribeImageRequest {
   /** Context for the model: the title of what the picture is placed in (the page's own when omitted), and the text around it. */
   context?: { pageTitle?: string; nearbyText?: string };
   /**
-   * Describe with this provider's model alone (#4266): the one a bulk run named before it started, so a picture never
-   * goes to a provider the author wasn't told of. Without it, the next model is tried when one can't take the picture.
+   * Describe with this model alone (#4266): the one a bulk run named before it started (`DescriberChoice`), on the
+   * same local server for a local model, so a picture never goes to a model or server the author wasn't told of.
+   * Without it, the next model is tried when one can't take the picture.
    */
-  provider?: ProviderId;
+  route?: DescriberRoute;
+}
+
+/** A model that describes pictures, as a run names it: its provider, its ID, and a local model's server (`localServerKey`). */
+export interface DescriberRoute {
+  provider: ProviderId;
+  model: string;
+  server?: string;
 }
 
 /**
@@ -334,7 +342,7 @@ export interface DescribeImageRequest {
  * leave this computer.
  */
 export type DescriberChoice =
-  | { ok: true; provider: ProviderId; model: string; label: string; providerName: string; leaves: boolean }
+  | ({ ok: true; label: string; providerName: string; leaves: boolean } & DescriberRoute)
   | { ok: false; unavailable: DescribeImageUnavailable; message: string };
 
 /** What a model made of a picture: alt text, or the verdict that it looks purely decorative, which a caller only ever offers. */

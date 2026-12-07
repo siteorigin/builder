@@ -9,7 +9,7 @@
  * to the app.
  */
 import { createStore } from 'zustand/vanilla';
-import type { DescribeImageRequest, DescribeImageResult, ProviderId } from '@shared/api';
+import type { DescribeImageRequest, DescribeImageResult, DescriberRoute, ProviderId } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { libraryAlt } from '@shared/asset-alt';
@@ -38,9 +38,10 @@ export interface AltRun {
   id: string;
   /** The project opening it belongs to: another one ends it. */
   opening: string;
-  /** The model the author was told of, which alone describes the pictures. */
+  /** The model the author was told of, which alone describes the pictures, and a local model's server. */
   provider: ProviderId;
   model: string;
+  server?: string;
   /** The model's and provider's names, as the author was told them. */
   label?: string;
   providerName?: string;
@@ -69,6 +70,10 @@ export function leftWhy(row: Pick<AltRunRow, 'assetId' | 'hash'>, assets: Readon
   if (libraryAlt(a)) return 'described';
   return row.hash !== undefined && a.hash !== row.hash ? 'changed' : null;
 }
+
+/** A written row whose image's file changed after it was described: its text is of the old picture. */
+const retryable = (r: AltRunRow, assets: Readonly<Record<string, AssetRecord>>) =>
+  r.state.kind === 'alt' && leftWhy(r, assets) === 'changed';
 
 /** The library images a run can describe: pictures with no suggested alt text, in the library's order. */
 export function undescribedImages(assets: Readonly<Record<string, AssetRecord>>): AssetRecord[] {
@@ -119,7 +124,8 @@ export function createAltRunner(deps: AltRunDeps) {
       setRow(id, row.assetId, { kind: 'working' });
       let r: DescribeImageResult;
       try {
-        r = await deps.describe({ requestId, opening: run.opening, assetId: row.assetId, provider: run.provider });
+        const route: DescriberRoute = { provider: run.provider, model: run.model, ...(run.server ? { server: run.server } : {}) };
+        r = await deps.describe({ requestId, opening: run.opening, assetId: row.assetId, route });
       } catch (e) {
         r = { ok: false, reason: 'failed', message: e instanceof Error ? e.message : String(e) };
       }
@@ -170,11 +176,7 @@ export function createAltRunner(deps: AltRunDeps) {
      * Start describing `assetIds` (pictures with no suggestion) with `choice`, the model the author was told of. Refused
      * (false) while another run is describing.
      */
-    start(
-      opening: string,
-      assetIds: readonly string[],
-      choice: { provider: ProviderId; model: string; label?: string; providerName?: string }
-    ): boolean {
+    start(opening: string, assetIds: readonly string[], choice: DescriberRoute & { label?: string; providerName?: string }): boolean {
       if (store.getState().run?.running) return false;
       const assets = deps.now().assets;
       const rows = [...new Set(assetIds)].map((assetId): AltRunRow => ({
@@ -184,9 +186,19 @@ export function createAltRunner(deps: AltRunDeps) {
       }));
       if (!rows.length) return false;
       const id = deps.newId();
-      const { provider, model, label, providerName } = choice;
+      const { provider, model, server, label, providerName } = choice;
       store.setState({
-        run: { id, opening, provider, model, ...(label ? { label } : {}), ...(providerName ? { providerName } : {}), rows, running: true }
+        run: {
+          id,
+          opening,
+          provider,
+          model,
+          ...(server ? { server } : {}),
+          ...(label ? { label } : {}),
+          ...(providerName ? { providerName } : {}),
+          rows,
+          running: true
+        }
       });
       begin(id);
       return true;
@@ -207,12 +219,17 @@ export function createAltRunner(deps: AltRunDeps) {
         }
       });
     },
-    /** Describe again the images that couldn't be (`assetIds`, or every one), each as the library has it now. */
+    /**
+     * Describe again the images that couldn't be, or whose file changed after they were (`assetIds`, or every one), each
+     * as the library has it now.
+     */
     retry(assetIds?: readonly string[]) {
       const run = store.getState().run;
       if (!run) return;
       const assets = deps.now().assets;
-      const again = (r: AltRunRow) => r.state.kind === 'failed' && (!assetIds || assetIds.includes(r.assetId));
+      const again = (r: AltRunRow) =>
+        (r.state.kind === 'failed' || (r.state.kind === 'left' && r.state.why === 'changed') || retryable(r, assets)) &&
+        (!assetIds || assetIds.includes(r.assetId));
       if (!run.rows.some(again)) return;
       const next: AltRun = {
         ...run,

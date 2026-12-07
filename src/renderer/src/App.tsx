@@ -658,7 +658,9 @@ function openingModalsClosed(): { modal?: null } {
     kind === 'import' ||
     kind === 'import-site' ||
     kind === 'handover' ||
-    kind === 'history'
+    kind === 'history' ||
+    // Write missing alt text, whose run is one opening's and ends with it (#4266).
+    kind === 'alt-run'
     ? { modal: null }
     : {};
 }

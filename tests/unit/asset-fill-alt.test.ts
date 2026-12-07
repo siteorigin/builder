@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
+import { contentModeRefusal } from '@pipeline/content-mode';
 import { altFillUses } from '@engine/alt-fill';
 import type { EditOperation } from '@shared/ops';
 import type { AssetRecord, OwnerRef, ProjectState } from '@shared/types';
@@ -109,7 +110,7 @@ describe('filling alt text written with AI into an image and its blank uses (#42
     expect(uses).toHaveLength(5);
   });
 
-  it('sets the suggestion as checked, fills the blank uses, and clears their warnings in one undoable step', () => {
+  it('sets the suggestion as checked, fills the blank uses, and clears their warnings', () => {
     const { state } = studio();
     const before = missing(state);
     expect(before).toEqual(expect.arrayContaining(['n_blank', 'n_kept', 'n_card']));
@@ -139,7 +140,7 @@ describe('filling alt text written with AI into an image and its blank uses (#42
     const r = applyOperations(described, [
       { type: 'asset.fillAlt', assetId: 'a_wheel', alt: TEXT },
       { type: 'asset.fillAlt', assetId: 'a_gone', alt: TEXT },
-      { type: 'asset.fillAlt', assetId: 'a_kiln', alt: 'A brick kiln', hash: 'hash-another-file' },
+      { type: 'asset.fillAlt', assetId: 'a_kiln', alt: 'A brick kiln', hash: 'hash-a_kilm' },
       { type: 'asset.fillAlt', assetId: 'a_kiln', alt: 'A brick kiln' }
     ]);
     expect(r.results).toEqual([{ skipped: 'described' }, { skipped: 'removed' }, { skipped: 'changed' }, { filled: 0 }]);
@@ -147,6 +148,16 @@ describe('filling alt text written with AI into an image and its blank uses (#42
     const nodes = r.state.pages[r.state.site.homePageId].nodes as Record<string, { image?: unknown }>;
     expect(nodes.n_blank.image).toEqual({ assetId: 'a_wheel', alt: '' });
     expect(r.state.assets.assets.a_kiln.altSuggestion).toBe('A brick kiln');
+  });
+
+  it('is content in Content mode, unless it would change a component’s starting picture', () => {
+    const { state } = studio();
+    const content = (s: ProjectState) => ({ ...s, manifest: { ...s.manifest, editingMode: 'content' as const } });
+    const op: EditOperation = { type: 'asset.fillAlt', assetId: 'a_wheel', alt: TEXT };
+    expect(contentModeRefusal(content(state), [op])).toMatchObject({ message: expect.stringContaining('design') });
+    const plain = structuredClone(state);
+    delete (plain.components['proj.card-a1b2c'].properties as Record<string, unknown>).photo;
+    expect(contentModeRefusal(content(plain), [op])).toBeNull();
   });
 
   it('refuses empty text', () => {

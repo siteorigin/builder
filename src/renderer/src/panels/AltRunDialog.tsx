@@ -4,7 +4,7 @@
  * place: each picture beside its text, to accept, edit or discard, one by one or all at once, with the uses the text
  * will fill. Applying what is accepted is one change, undone in one step. Closing the dialog leaves the run going.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { Check, ImageIcon, RotateCcw, Sparkles, X } from 'lucide-react';
 import type { DescriberChoice } from '@shared/api';
 import type { AssetRecord, ProjectState } from '@shared/types';
@@ -25,7 +25,7 @@ const nameOf = (a: AssetRecord | undefined) => a?.name.trim() || 'Untitled image
 const LEFT: Record<AltRunLeft, string> = {
   removed: 'Removed from Assets meanwhile, so nothing is written for it.',
   described: 'Given alt text meanwhile, so it’s left as you have it.',
-  changed: 'Its file changed meanwhile, so this text may not fit it. Describe it again to write new text.'
+  changed: 'Its file changed meanwhile, so the text written for it may not fit.'
 };
 
 const HOW: Record<Exclude<AltFillHow, 'fill'>, string> = {
@@ -185,6 +185,8 @@ function Review({ onClose }: { onClose: () => void }) {
   const state = useStore((s) => s.snapshot?.state);
   const aiBusy = useStore((s) => !!s.snapshot?.aiBusy);
   const readOnly = useStore((s) => s.snapshot?.readOnly?.reason ?? null);
+  // The project as the review shows it: Apply changes it only as it is here, so no place it doesn't list is filled.
+  const revision = useStore((s) => s.snapshot?.revision);
   const devUrl = useStore((s) => (s.runtime.state === 'ready' ? s.runtime.url : null));
   const [busy, setBusy] = useState(false);
   const assets = state?.assets.assets ?? {};
@@ -197,7 +199,12 @@ function Review({ onClose }: { onClose: () => void }) {
     if (!ops.length) return;
     setBusy(true);
     try {
-      const results = await applyOps(ops, ops.length === 1 ? 'Write alt text with AI' : `Write alt text with AI for ${ops.length} images`);
+      const results = await applyOps(
+        ops,
+        ops.length === 1 ? 'Write alt text with AI' : `Write alt text with AI for ${ops.length} images`,
+        undefined,
+        revision
+      );
       if (!results) return;
       altRun.applied(ops, results);
       const left = ops.length - results.filter((r) => r && typeof r.skipped === 'string').length;
@@ -215,7 +222,14 @@ function Review({ onClose }: { onClose: () => void }) {
     altRun.clear();
     onClose();
   };
-  const blocked = readOnly ?? (aiBusy ? 'The AI is changing the project. Apply this once it’s done.' : null);
+  // Everything accepted is one change, undone in one step: applied once the run has finished or been cancelled.
+  const blocked =
+    readOnly ??
+    (aiBusy
+      ? 'The AI is changing the project. Apply this once it’s done.'
+      : run.running
+        ? 'Apply what you accept once every image is described, or cancel the run.'
+        : null);
   return (
     <Modal
       title="Write missing alt text"
@@ -260,7 +274,7 @@ function Review({ onClose }: { onClose: () => void }) {
         {run.stopped && (
           <p className="alt-run-problem">
             {run.stopped}{' '}
-            <button className="link-btn" onClick={() => setState({ modal: { kind: 'settings', tab: 'ai' } })}>
+            <button className="link-btn" disabled={busy} onClick={() => setState({ modal: { kind: 'settings', tab: 'ai' } })}>
               Open AI settings
             </button>
           </p>
@@ -302,7 +316,7 @@ function Review({ onClose }: { onClose: () => void }) {
   );
 }
 
-function Row({
+const Row = memo(function Row({
   row,
   asset,
   state,
@@ -318,7 +332,9 @@ function Row({
   const s = row.state;
   const name = nameOf(asset);
   const left = s.kind === 'left' ? s.why : s.kind === 'alt' && state ? leftWhy(row, state.assets.assets) : null;
-  const uses = s.kind === 'alt' && !left && state ? useLines(state, row.assetId) : [];
+  // Worked out again only when the project changes, never as the author types.
+  const all = useMemo(() => (state ? useLines(state, row.assetId) : []), [state, row.assetId]);
+  const uses = s.kind === 'alt' && !left ? all : [];
   const fills = uses.filter((u) => u.how === 'fill').length;
   return (
     <li className="alt-run-row" data-state={left ? 'left' : s.kind} data-decision={s.kind === 'alt' ? (s.decision ?? '') : undefined}>
@@ -328,7 +344,19 @@ function Row({
       <div className="alt-run-body">
         <span className="alt-run-name">{name}</span>
         {left ? (
-          <span className="alt-run-note">{LEFT[left]}</span>
+          <span className="alt-run-note">
+            {LEFT[left]}{' '}
+            {left === 'changed' && (
+              <button
+                className="link-btn"
+                disabled={busy}
+                aria-label={`Describe ${name} again`}
+                onClick={() => altRun.retry([row.assetId])}
+              >
+                Describe again
+              </button>
+            )}
+          </span>
         ) : s.kind === 'queued' ? (
           <span className="alt-run-note">Waiting</span>
         ) : s.kind === 'working' ? (
@@ -340,7 +368,7 @@ function Row({
         ) : s.kind === 'failed' ? (
           <span className="alt-run-note alt-run-problem">
             {s.message}{' '}
-            <button className="link-btn" disabled={busy} onClick={() => altRun.retry([row.assetId])}>
+            <button className="link-btn" disabled={busy} aria-label={`Retry ${name}`} onClick={() => altRun.retry([row.assetId])}>
               Retry
             </button>
           </span>
@@ -397,7 +425,7 @@ function Row({
       )}
     </li>
   );
-}
+});
 
 /**
  * Assets' way in (#4266): Write missing alt text, offered while the library has pictures without any and AI can
@@ -418,7 +446,7 @@ export function AltRunStrip() {
         <Sparkles aria-hidden="true" />
         <span className="grow" role="status">
           {run.running
-            ? `Writing alt text: ${done} of ${run.rows.length} described`
+            ? `Writing alt text: ${done} of ${plural(run.rows.length, 'image', 'images')} done`
             : toReview
               ? `Alt text for ${plural(toReview, 'image', 'images')} to review`
               : 'Alt text run finished'}
