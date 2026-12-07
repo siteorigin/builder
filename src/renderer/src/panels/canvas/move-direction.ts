@@ -16,8 +16,8 @@ type Box = Pick<FrameRect, 'x' | 'y' | 'width' | 'height'> & { order?: number };
 
 /**
  * The axis from the boxes of the selection's siblings, in document order (null where the page shows nothing, as for
- * one hidden at this width). A move swaps the selection with its neighbours in that order, so it is named for where
- * they are: side by side only when the nearest shown sibling each way sits on the selection's own line, clear of it
+ * one hidden at this width, which keeps up and down). A move swaps the selection with its neighbours in that order, so it is named for where
+ * they are: side by side only when the sibling next to it each way sits on the selection's own line, clear of it
  * across, and all on the same side. Wrapped lines, boxes that overlap, an Order style that shows siblings in another
  * order than the document's, and anything unmeasured keep the list's own words, up and down.
  */
@@ -26,10 +26,11 @@ export function moveAxis(rects: ReadonlyArray<Box | null>, index: number): MoveA
   if (!me) return 'vertical';
   const shown = rects.filter((r): r is Box => !!r);
   if (shown.some((r) => (r.order ?? 0) !== (me.order ?? 0))) return 'vertical';
-  let before: Box | null = null;
-  for (let i = index - 1; i >= 0 && !before; i--) before = rects[i] ?? null;
-  let after: Box | null = null;
-  for (let i = index + 1; i < rects.length && !after; i++) after = rects[i] ?? null;
+  // A move swaps with the sibling next to it in the document: one hidden at this width would make it move nowhere visible.
+  const before = index > 0 ? rects[index - 1] : null;
+  const after = index < rects.length - 1 ? rects[index + 1] : null;
+  if (before === null && index > 0) return 'vertical';
+  if (after === null && index < rects.length - 1) return 'vertical';
   const sides = new Set<MoveAxis>();
   for (const [other, earlier] of [
     [before, true],

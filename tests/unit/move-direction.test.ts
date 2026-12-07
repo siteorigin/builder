@@ -19,10 +19,15 @@ describe('canvas move direction (#4073)', () => {
     expect(moveAxis([box(110, 0), box(0, 0)], 0)).toBe('rtl');
   });
 
-  it('skips siblings the page does not show at this width', () => {
-    expect(moveAxis([box(0, 0), null, box(110, 0)], 2)).toBe('ltr');
+  it('keeps up and down when the sibling a move swaps with is hidden at this width', () => {
+    expect(moveAxis([box(0, 0), null, box(110, 0)], 2)).toBe('vertical');
+    expect(moveAxis([box(0, 0), null, box(110, 0)], 0)).toBe('vertical');
     expect(moveAxis([null, box(0, 0)], 1)).toBe('vertical');
-    expect(moveAxis([box(0, 0), box(110, 0)], 1)).toBe('ltr');
+  });
+
+  it('needs both neighbours to agree', () => {
+    expect(moveAxis([box(0, 0), box(110, 0), box(0, 50)], 1)).toBe('vertical');
+    expect(moveAxis([box(0, 0), box(110, 0), box(60, 0)], 1)).toBe('vertical');
   });
 
   it('is vertical when nothing was measured', () => {

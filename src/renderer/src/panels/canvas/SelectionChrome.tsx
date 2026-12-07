@@ -604,7 +604,8 @@ export function SelectionChip({
       {canReorder && (
         <>
           {([-1, 1] as const).map((dir) => {
-            const { label, arrow } = moveWords(axis, dir);
+            // Layers moved together shift as one block, which no single sibling's side says: they keep the list's words.
+            const { label, arrow } = moveWords(others > 0 ? 'vertical' : axis, dir);
             const ok = dir < 0 ? canUp : canDown;
             const Arrow = { up: ArrowUp, down: ArrowDown, left: ArrowLeft, right: ArrowRight }[arrow];
             return (

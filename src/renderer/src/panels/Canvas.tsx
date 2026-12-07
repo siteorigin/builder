@@ -449,8 +449,9 @@ export function Canvas() {
   useEffect(() => setStepBlocked(null), [selection && refKey(selection)]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Which way the selection's siblings sit on the page at the size being previewed (side by side, or stacked), for what
    *  the Move commands are called; an answer stands for its selection until the project or width changes and it is measured again. */
+  const menuAsked = useRef(0);
   const [siblingAxis, setSiblingAxis] = useState<{ sel: string; axis: MoveAxis } | null>(null);
-  const axisKey = selection ? `${refKey(selection)}@${snapshot?.revision ?? 0}@${viewport}` : '';
+  const axisKey = selection ? `${refKey(selection)}@${snapshot?.revision ?? 0}@${viewport}@${applied}` : '';
   useEffect(() => {
     const sel = getState().selection;
     if (!sel) return;
@@ -462,6 +463,7 @@ export function Canvas() {
         await new Promise((resolve) => setTimeout(resolve, 400));
       if (!live) return;
       const axis = await measureAxisFor(sel, requests);
+      for (const id of requests) measureWaiters.current.delete(id);
       if (live && axis) setSiblingAxis({ sel: refKey(sel), axis });
     })();
     return () => {
@@ -2278,8 +2280,16 @@ export function Canvas() {
       );
     // A menu on an element other than the selection (a right-click that selects it) names its moves by measuring its own
     // siblings first, not by the last selection's.
+    const asked = ++menuAsked.current;
     if (!ref || (selection && sameRef(ref, selection))) open(moveAxisNow);
-    else void measureAxisFor(ref, []).then((axis) => open(axis ?? 'vertical'));
+    else {
+      const requests: string[] = [];
+      void measureAxisFor(ref, requests).then((axis) => {
+        for (const id of requests) measureWaiters.current.delete(id);
+        // Another menu asked for meanwhile is the one that opens.
+        if (menuAsked.current === asked) open(axis ?? 'vertical');
+      });
+    }
   }
 
   /** Which way the siblings of `ref` sit on the page at the size being previewed; null when it has none to move among. */
