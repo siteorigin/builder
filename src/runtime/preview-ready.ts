@@ -59,7 +59,7 @@ const RETRY_MS = 200;
  * check and then some; a page that still does not match may name other nodes by now (a route added before it
  * renumbers them), which only rendering it again says.
  */
-export const CLIENT_NODES_POLL = { intervalMs: 50, windowMs: 300 };
+const CLIENT_NODES_POLL = { intervalMs: 50, windowMs: 300 };
 
 /**
  * Wait until the preview has API endpoint `route`, whose module exports `methods`, in its route list (#2234):
