@@ -1001,6 +1001,9 @@ export class Controller {
   cancelPackageLookups(opening: unknown) {
     return this.lifecycle.cancelPackageLookups(opening);
   }
+  packageUsage(opening: unknown, name: unknown) {
+    return this.lifecycle.packageUsage(opening, name);
+  }
 
   mayLeave(): Promise<boolean> {
     return this.lifecycle.mayLeave();

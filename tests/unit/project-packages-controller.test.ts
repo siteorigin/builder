@@ -847,7 +847,8 @@ describe('the IPC of Packages (#4631)', () => {
     ['setPackageRegistryConsent', 'controller.setPackageRegistryConsent(opening, allowed)'],
     ['searchPackages', 'controller.searchPackages(opening, query)'],
     ['packageDetails', 'controller.packageDetails(opening, name, version)'],
-    ['cancelPackageLookups', 'controller.cancelPackageLookups(opening)']
+    ['cancelPackageLookups', 'controller.cancelPackageLookups(opening)'],
+    ['packageUsage', 'controller.packageUsage(opening, name)']
   ])('project.%s invokes its own channel, which the main process hands to the controller', (method, call) => {
     // The preload builds each method from the contract (#4566), so the method's own channel is the contract's.
     expect(IPC[`project:${method}` as IpcChannel].api).toBe(`project.${method}`);

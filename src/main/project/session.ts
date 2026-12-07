@@ -18,6 +18,7 @@ import type {
   ConflictChoice,
   FileText,
   MissingAssetFiles,
+  PackageUsage,
   RestoreVersionResult,
   RetrySaveResult,
   SavedCopy,
@@ -1469,8 +1470,8 @@ export class ProjectSession extends EventEmitter {
   declaredPackages(): Promise<Set<string>> {
     return canonicalWrites.declaredPackages(this.host);
   }
-  packageUsers(name: string): Promise<string[]> {
-    return canonicalWrites.packageUsers(this.host, name);
+  packageUsage(name: string): Promise<PackageUsage> {
+    return canonicalWrites.packageUsage(this.host, name);
   }
   projectModules(state: ProjectState, files?: Map<string, string>, writes: ProjectState = state): (path: string) => boolean {
     return canonicalWrites.projectModules(this.host, state, files, writes);

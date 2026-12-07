@@ -2393,6 +2393,7 @@ function registerIpc() {
     controller.packageDetails(opening, name, version)
   );
   handle('project:cancelPackageLookups', (opening: unknown) => controller.cancelPackageLookups(opening));
+  handle('project:packageUsage', (opening: unknown, name: unknown) => controller.packageUsage(opening, name));
   handle('project:readSource', (id: unknown) => controller.readSource(id));
   handle('project:codeFiles', (opening: string) => controller.codeFiles(opening));
   handle('project:readCodeFile', (opening: string, path: string) => controller.readCodeFile(opening, path));

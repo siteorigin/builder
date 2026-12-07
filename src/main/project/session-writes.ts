@@ -10,7 +10,7 @@ import { existsSync, promises as fs, statSync } from 'node:fs';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import type { ApplyResult } from '@shared/ops';
-import type { SavedCopy } from '@shared/api';
+import type { PackageUsage, SavedCopy } from '@shared/api';
 import { frozen } from '@engine/draft';
 import { themePinProblem } from '@catalogue/index';
 import type { WriteFailure } from './save-error';
@@ -23,7 +23,8 @@ import { packFileInfo, readPackFile } from '../packs/files';
 import { type IconInput, SITE_ICON_PATHS, type SiteIconMaker, siteIconRecord } from './site-icons';
 import { ownServerHook as ownServerHookOf } from './server-hook';
 import { isPageModule, isSourceCode, ownRouteFiles } from './page-module';
-import { componentSources, declaredPackages as declaredPackagesOf, importedPackages } from '../codecheck';
+import { componentSources, declaredPackages as declaredPackagesOf } from '../codecheck';
+import { scanPackageUsage, usageOf } from './package-usage';
 import { isAppCodePath } from '@shared/code-workspace';
 import { isDiscoveryPath } from '@shared/llms';
 import { isRssPath } from '@generator/rss';
@@ -714,12 +715,12 @@ export async function declaredPackages(session: WritesHost): Promise<Set<string>
   return declaredPackagesOf(await readIfExists(join(session.dir, 'package.json')).catch(() => null));
 }
 
-/** The names of the code components whose code imports the npm package `name` (#1480), however it imports it. */
-export async function packageUsers(session: WritesHost, name: string): Promise<string[]> {
-  const users: string[] = [];
-  for (const def of Object.values(session.state.components))
-    if (def.kind === 'code' && def.source && (await importedPackages(def.source)).includes(name)) users.push(def.name);
-  return users;
+/**
+ * Where the project uses the npm package `name` (#4633): its code components' code, its own code files under src/ and
+ * package.json's scripts, as far as the scan's bounds let it read.
+ */
+export async function packageUsage(session: WritesHost, name: string): Promise<PackageUsage> {
+  return usageOf(await scanPackageUsage({ dir: session.dir, appWrites: appWrites(session), components: session.state.components }), name);
 }
 
 /**
