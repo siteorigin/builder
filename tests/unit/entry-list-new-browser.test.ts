@@ -436,6 +436,15 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     await sidebar().getByRole('button', { name: 'Add the first event', exact: true }).click();
     await expect.poll(focused).toBe('sidebar: New event title');
     expect(await imports()).toEqual([0, 0]);
+    // With the sidebar hidden, its form takes nothing's place: the main list, all there is, still offers it.
+    await so('set', { leftTab: null });
+    expect(await main().getByTestId('entry-list-import').count()).toBe(1);
+    await so('set', { leftTab: 'posts' });
+    await page.keyboard.press('Escape');
+    await sidebar().getByRole('button', { name: 'Add the first event', exact: true }).focus();
+    await page.keyboard.press('Escape');
+    await sidebar().getByTestId('posts-import-empty').waitFor();
+    expect(await imports()).toEqual([1, 1]);
   });
 
   it('gives focus back to Import when its dialog is closed, and on to the find once entries have come in', async () => {
@@ -452,6 +461,37 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     await expect.poll(focused).toBe('main: Find events by title, address or fields');
   });
 
+  it('keeps focus in the main list when Import goes while its dialog is open', async () => {
+    await mount('events');
+    await main().getByTestId('entry-list-import').click();
+    await page.getByRole('dialog', { name: 'Import' }).waitFor();
+    // Open read-only in this window meanwhile: no Import, nor New, so the heading is what is left.
+    await so('readOnly', { reason: 'locked' });
+    await page.keyboard.press('Escape');
+    await expect.poll(focused).toBe('main: Events');
+  });
+
+  it('offers no Import where the collection takes nothing, or a source it has lost locked it', async () => {
+    // Articles with no pages of their own take no posts.
+    const unpaged = run(start, {
+      type: 'collection.create',
+      collectionId: 'notices',
+      name: 'Notices',
+      kind: 'editorial',
+      pages: { detail: false, archive: false },
+      route: '/notices/'
+    });
+    await mount('notices', null, unpaged);
+    expect(await imports()).toEqual([0, 0]);
+    // Posts would still take an export's pages, but its entries are a source's, though the source is gone.
+    const orphaned = run(createStarterState('business', 'Riverside Studio', false), { type: 'collection.create', collectionId: 'posts' });
+    await mount('posts', null, orphaned);
+    expect(await imports()).toEqual([1, 1]);
+    orphaned.collections.posts.settings.sourceId = 'src_gone';
+    await mount('posts', null, orphaned);
+    expect(await imports()).toEqual([0, 0]);
+  });
+
   it('offers no Import in either empty state where nothing can come in here', async () => {
     // Open read-only in this window.
     await mount('events', { reason: 'locked' });
@@ -466,7 +506,7 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     const connected = structuredClone(start);
     connected.sources = {
       ...connected.sources,
-      src_feed: { id: 'src_feed', name: 'Feed', collectionId: 'events' } as never
+      src_feed: { id: 'src_feed', name: 'Feed', adapter: 'rest', collectionId: 'events' } as never
     };
     await mount('events', null, connected);
     expect(await imports()).toEqual([0, 0]);
