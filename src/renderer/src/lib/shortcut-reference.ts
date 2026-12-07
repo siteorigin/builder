@@ -37,6 +37,7 @@ export type ShortcutId =
   | 'zoomFit'
   | 'zoom100'
   | 'switchMode'
+  | 'columnGrid'
   | 'newProject'
   | 'openProject'
   | 'closeProject'
@@ -137,13 +138,14 @@ function referenceSource(platform: string, askAi: string): { title: string; rows
       ]
     },
     {
-      // The canvas's zoom and mode (#4198), from anywhere in the editor but text being typed.
+      // The canvas's zoom and mode (#4198) and its column grid (#4514), from anywhere in the editor but text being typed.
       title: 'Canvas',
       rows: [
         each('Zoom in or out', [canvas('zoom-in'), canvas('zoom-out')], ['zoomIn', 'zoomOut']),
         named('zoomFit', 'Fit to window', [canvas('zoom-fit')]),
         named('zoom100', 'Zoom to 100%', [canvas('zoom-100')]),
-        named('switchMode', 'Switch between Edit and Preview', [canvas('switch-mode')])
+        named('switchMode', 'Switch between Edit and Preview', [canvas('switch-mode')]),
+        named('columnGrid', 'Show or hide the column grid', [canvas('column-grid')])
       ]
     },
     {

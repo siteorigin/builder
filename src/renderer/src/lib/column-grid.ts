@@ -1,14 +1,14 @@
-// The canvas's column guides (#4514): columns drawn over the page to check what lines up with what at each preview
+// The canvas’s column grid (#4514): columns drawn over the page to check what lines up with what at each preview
 // width. The editor's own view, never part of the site. Pure and DOM-free, so the unit tests compile it as it is.
 
 import { scopeForWidth } from '@shared/styles';
 
 /**
- * How the guides are drawn. A null size follows the site: its widest content (`container.content`) for the max width,
+ * How the grid is drawn. A null size follows the site: its widest content (`container.content`) for the max width,
  * and the space it keeps between the content and the window's edge (`container.gutter`) for the margin and the gutter,
  * each as the page works it out at the width it is previewed at. A null count follows the width too (autoColumns).
  */
-export interface ColumnGuideSettings {
+export interface ColumnGridSettings {
   columns: number | null;
   gutter: number | null;
   margin: number | null;
@@ -21,7 +21,7 @@ export interface ColumnGuideSettings {
   numbers: boolean;
 }
 
-export const COLUMN_GUIDE_DEFAULTS: ColumnGuideSettings = {
+export const COLUMN_GRID_DEFAULTS: ColumnGridSettings = {
   columns: null,
   gutter: null,
   margin: null,
@@ -32,7 +32,7 @@ export const COLUMN_GUIDE_DEFAULTS: ColumnGuideSettings = {
 };
 
 /** What each setting may be. A size is in CSS pixels at the page's own scale, whatever the zoom. */
-export const COLUMN_GUIDE_LIMITS = {
+export const COLUMN_GRID_LIMITS = {
   columns: { min: 1, max: 24 },
   gutter: { min: 0, max: 200 },
   margin: { min: 0, max: 400 },
@@ -53,25 +53,25 @@ const HEX = /^#[0-9a-f]{6}$/i;
 /** One size as kept: a whole number in its range, or null (from the site) for anything else. */
 function sizeOf(key: Sized, value: unknown): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
-  const { min, max } = COLUMN_GUIDE_LIMITS[key];
+  const { min, max } = COLUMN_GRID_LIMITS[key];
   return Math.min(max, Math.max(min, Math.round(value)));
 }
 
 /** Settings read back from storage, or from a hand edit: whatever is missing or malformed takes its default. */
-export function parseColumnGuideSettings(raw: unknown): ColumnGuideSettings {
+export function parseColumnGridSettings(raw: unknown): ColumnGridSettings {
   const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
-  const { min, max } = COLUMN_GUIDE_LIMITS.opacity;
+  const { min, max } = COLUMN_GRID_LIMITS.opacity;
   return {
     columns: sizeOf('columns', o.columns),
     gutter: sizeOf('gutter', o.gutter),
     margin: sizeOf('margin', o.margin),
     maxWidth: sizeOf('maxWidth', o.maxWidth),
-    color: typeof o.color === 'string' && HEX.test(o.color) ? o.color.toLowerCase() : COLUMN_GUIDE_DEFAULTS.color,
+    color: typeof o.color === 'string' && HEX.test(o.color) ? o.color.toLowerCase() : COLUMN_GRID_DEFAULTS.color,
     opacity:
       typeof o.opacity === 'number' && Number.isFinite(o.opacity)
         ? Math.min(max, Math.max(min, Math.round(o.opacity)))
-        : COLUMN_GUIDE_DEFAULTS.opacity,
-    numbers: typeof o.numbers === 'boolean' ? o.numbers : COLUMN_GUIDE_DEFAULTS.numbers
+        : COLUMN_GRID_DEFAULTS.opacity,
+    numbers: typeof o.numbers === 'boolean' ? o.numbers : COLUMN_GRID_DEFAULTS.numbers
   };
 }
 
@@ -87,10 +87,10 @@ export interface SiteContainer {
 /** The custom properties the page is asked for, in SiteContainer's order. */
 export const SITE_CONTAINER_VARS = ['--so-container-content', '--so-container-gutter'] as const;
 
-/** What the guides use where the site has said nothing: Foundation's content width, and a common margin and gutter. */
+/** What the grid uses where the site has said nothing: Foundation's content width, and a common margin and gutter. */
 export const SITE_CONTAINER_FALLBACK = { content: 1200, gutter: 24 } as const;
 
-export interface ColumnGuideLayout {
+export interface ColumnGridLayout {
   /** The content box the columns fill: from the page's left edge, and its width. */
   left: number;
   width: number;
@@ -105,7 +105,7 @@ export interface ColumnGuideLayout {
  * each two. A gutter too wide for the columns to show is narrowed until each keeps a pixel; a page narrower than its
  * margins has none.
  */
-export function columnGuideLayout(width: number, settings: ColumnGuideSettings, site: SiteContainer): ColumnGuideLayout | null {
+export function columnGridLayout(width: number, settings: ColumnGridSettings, site: SiteContainer): ColumnGridLayout | null {
   if (!Number.isFinite(width) || width <= 0) return null;
   const fromSite = (v: number | null, fallback: number) => (v !== null && Number.isFinite(v) && v >= 0 ? v : fallback);
   const margin = settings.margin ?? fromSite(site.gutter, SITE_CONTAINER_FALLBACK.gutter);

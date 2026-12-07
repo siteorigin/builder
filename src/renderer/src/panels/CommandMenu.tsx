@@ -18,6 +18,7 @@ import {
   BadgeCheck,
   Bot,
   Code2,
+  Columns3,
   Globe,
   Languages,
   PlugZap,
@@ -547,6 +548,7 @@ export function CommandMenu() {
   const snap = useStore((s) => s.snapshot);
   const pageId = useStore((s) => s.pageId);
   const mode = useStore((s) => s.mode);
+  const gridShown = useStore((s) => s.columnGridShown);
   // In focus writing mode (#3028) every panel is out of sight: each toggle offers to show it.
   const focusing = useStore(focusWritingShown);
   const dockOpen = useStore((s) => s.dockOpen) && !focusing;
@@ -979,6 +981,28 @@ export function CommandMenu() {
               group: 'View',
               icon: <Percent />,
               run: () => void runCanvasCommand('zoom-100')
+            },
+            // The column grid over the page (#4514), Edit's alone, as Zoom's menu and its key show and hide it.
+            ...(mode === 'edit'
+              ? [
+                  {
+                    id: 'column-grid',
+                    shortcut: 'columnGrid' as const,
+                    label: gridShown ? 'Hide the column grid' : 'Show the column grid',
+                    keywords: 'canvas columns grid guides layout align alignment overlay',
+                    group: 'View',
+                    icon: <Columns3 />,
+                    run: () => void runCanvasCommand('column-grid')
+                  }
+                ]
+              : []),
+            {
+              id: 'column-grid-settings',
+              label: 'Column grid settings…',
+              keywords: 'canvas columns grid guides gutter margin max width',
+              group: 'View',
+              icon: <Columns3 />,
+              run: () => setState({ modal: { kind: 'column-grid' } })
             }
           ]),
       {

@@ -1,9 +1,9 @@
 /**
- * The canvas's own commands (#4198): its zoom and the switch between Edit and Preview, from their keys, the View menu,
- * the Command menu and the toolbar's Zoom menu alike.
+ * The canvas's own commands (#4198): its zoom, the switch between Edit and Preview and its column grid (#4514), from
+ * their keys, the View menu, the Command menu and the toolbar's Zoom menu alike.
  */
 import type { CanvasCommand } from '@shared/shortcuts';
-import { getState, setZoom } from '../store';
+import { getState, setState, setZoom } from '../store';
 import { setMode } from './actions';
 import { focusedSurface } from './history';
 import { steppedZoom } from './layout';
@@ -33,6 +33,11 @@ export function runCanvasCommand(command: CanvasCommand, repeat = false): boolea
       return true;
     case 'switch-mode':
       if (!repeat) setMode(s.mode === 'edit' ? 'preview' : 'edit');
+      return true;
+    // The grid is Edit's alone: Preview shows the page as a visitor sees it, and the key goes on there. Once per press.
+    case 'column-grid':
+      if (s.mode !== 'edit') return false;
+      if (!repeat) setState({ columnGridShown: !s.columnGridShown });
       return true;
   }
 }
