@@ -272,8 +272,40 @@ step('a project: Settings… opens the Settings dialog over the editor, which ta
 await chooseMenu(app, SETTINGS);
 await settingsDialog().waitFor();
 await expectCommandsUnavailable('with Settings open over the editor', { project: true });
+// A command that reaches the editor anyway, in the moment before the main process hears of the dialog, is answered and
+// never dropped without a word: chosen here through the item's own handler, past its unavailable state.
+const slipThrough = (...labels) =>
+  app.evaluate(({ BrowserWindow, Menu }, path) => {
+    const editor = BrowserWindow.fromId(globalThis[Symbol.for('siteorigin.desktopFixtures')].editor);
+    let items = Menu.getApplicationMenu().items;
+    let item = null;
+    for (const label of path) {
+      item = items.find((i) => i.label === label) ?? null;
+      items = item?.submenu?.items ?? [];
+    }
+    if (!item) throw new Error(`No menu item ${path.join(' > ')}`);
+    item.click(
+      { triggeredByAccelerator: false, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false },
+      editor,
+      editor.webContents
+    );
+  }, labels);
+const refusal = () => win.locator('.toasts .toast', { hasText: 'Close the open dialog first, then try again.' });
+await slipThrough('File', 'Export…');
+await refusal().waitFor();
+assert.equal(await exportDialog().count(), 0, 'Export did not open over Settings');
+assert.equal(await settingsDialog().count(), 1, 'Settings is still open');
+await refusal().locator('.toast-dismiss').click();
+await refusal().waitFor({ state: 'detached' });
+const sidebarShown = (await menuItem(app, 'View', 'Sidebar')).checked;
+await slipThrough('View', 'Sidebar');
+await refusal().waitFor();
+assert.equal((await menuItem(app, 'View', 'Sidebar')).checked, sidebarShown, 'the sidebar stayed as it was');
+await refusal().locator('.toast-dismiss').click();
+await refusal().waitFor({ state: 'detached' });
 await dismiss(settingsDialog());
 await expectProjectItems(true, 'once Settings has closed');
+assert.equal((await menuItem(app, 'View', 'Sidebar')).enabled, true, 'View > Sidebar is offered again once Settings has closed');
 await win.evaluate(() => window.builder.app.setSettings({ developerMode: true }));
 await eventually(async () =>
   assert.deepEqual(await developerItems(), DEVELOPER_ROLES, 'Developer mode offers Reload and the developer tools')

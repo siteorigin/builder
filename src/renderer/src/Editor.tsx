@@ -328,12 +328,11 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   }
   // ⌘E opens the Publish dialog; ⇧⌘E publishes changes to the project's host in one click (#2650).
   if (mod && key.toLowerCase() === 'e') {
-    // Never over another dialog, as Find and replace: the Publish dialog would take its place, and with it any unsaved
-    // work it holds (a key forwarded from the page, #4119), and Publish changes may open the Publish dialog.
-    if (!s.modal && !openDialogs.length) {
-      if (shift) void publishChanges();
-      else setState({ modal: { kind: 'export' } });
-    }
+    // Never over another dialog, as Find and replace: Publish changes may open the Publish dialog.
+    if (shift) void (!s.modal && !openDialogs.length && publishChanges());
+    // Nor over a dialog on screen, which File > Publish… isn't offered over either (#4119): the Publish dialog would take
+    // its place, and any unsaved work in it, from a key forwarded from the page.
+    else if (!openDialogs.length) setState({ modal: { kind: 'export' } });
     return true;
   }
   if (!mod && (key === 'Delete' || key === 'Backspace') && s.selection && !covered) {

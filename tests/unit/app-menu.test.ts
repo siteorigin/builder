@@ -464,13 +464,15 @@ describe('the menu while a dialog is open (#4119)', () => {
         expect(byId(covered, 'view-sidebar')?.checked, where).toBe(projectOpen);
         expect(byId(covered, 'view-ai')?.checked, where).toBe(projectOpen);
         expect(byId(covered, 'view-edit')?.checked, where).toBe(projectOpen);
-        if (projectOpen) for (const id of VIEW_ITEMS.slice(0, -1)) expect(byId(free, id)?.enabled, `${where} ${id}`).toBe(true);
+        if (projectOpen) for (const id of VIEW_ITEMS) expect(byId(free, id)?.enabled, `${where} ${id}`).toBe(true);
         // Leaving stays (it settles what the dialog holds), and so do Undo and Redo, which a dialog's fields use, and Help.
         const leave = covered.filter((i) => i.role === 'close' || i.role === 'quit');
         expect(leave.length, where).toBeGreaterThan(0);
         for (const i of leave) expect(i.enabled, `${where} ${i.role}`).not.toBe(false);
-        for (const id of ['edit-undo', 'edit-redo', 'report-problem', 'show-log'])
+        for (const id of ['edit-undo', 'edit-redo', 'report-problem', 'show-log']) {
+          expect(byId(covered, id), `${where} ${id}`).toBeDefined();
           expect(byId(covered, id)?.enabled, `${where} ${id}`).not.toBe(false);
+        }
       }
     }
   });

@@ -57,6 +57,18 @@ describe('the dialog state the menu follows', () => {
     expect(watchers.size).toBe(0);
   });
 
+  it('says a dialog already open at once', () => {
+    const said: boolean[] = [];
+    const stop = followDialogsForMenu(
+      (o) => said.push(o),
+      () => () => undefined,
+      () => true
+    );
+    expect(said).toEqual([true]);
+    stop();
+    expect(said).toEqual([true, false]);
+  });
+
   it('says nothing more when it stops with no dialog open', () => {
     const said: boolean[] = [];
     const stop = followDialogsForMenu(
@@ -88,17 +100,25 @@ describe('Cmd/Ctrl+E forwarded from the page', () => {
     expect(getState().modal).toEqual({ kind: 'export' });
   });
 
-  it('leaves a dialog in the store alone, with or without Shift, so the Publish dialog never takes its place', () => {
+  it('leaves a dialog on screen alone, with or without Shift, so the Publish dialog never takes its place', () => {
     setState({ modal: { kind: 'settings' } });
+    openDialogs.push({});
     expect(handleShortcut('e', true, false)).toBe(true);
     expect(getState().modal).toEqual({ kind: 'settings' });
     expect(handleShortcut('e', true, true)).toBe(true);
     expect(getState().modal).toEqual({ kind: 'settings' });
   });
 
-  it('leaves any other open dialog alone too', () => {
+  it('leaves any other open dialog alone too, one with nothing in the store', () => {
     openDialogs.push({});
     expect(handleShortcut('e', true, false)).toBe(true);
     expect(getState().modal).toBeNull();
+  });
+
+  it('is not held back by a dialog left in the store with nothing on screen, as File > Publish… is not', () => {
+    // A dialog whose subject went (a collection's Source settings, the collection removed meanwhile) draws nothing.
+    setState({ modal: { kind: 'settings' } });
+    expect(handleShortcut('e', true, false)).toBe(true);
+    expect(getState().modal).toEqual({ kind: 'export' });
   });
 });
