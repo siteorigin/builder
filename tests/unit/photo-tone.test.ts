@@ -50,30 +50,39 @@ const tone = (s: ProjectState, id: string) => {
 };
 
 describe('an overlay that darkens the picture (#4089)', () => {
-  it('is a darkening preset, or a custom overlay of dark colours at least 40% opaque in the middle, where the words sit', () => {
+  it('is a darkening preset, or a custom overlay of dark colours at least 40% opaque wherever the words may sit', () => {
     for (const label of ['Darken', 'Darken strongly', 'Darken toward the bottom'])
       expect(darkensPicture(SCRIM_PRESETS.find((p) => p.label === label)!.value)).toBe(true);
     expect(darkensPicture('#000000cc')).toBe(true);
     expect(darkensPicture('rgba(0, 0, 0, 0.4)')).toBe(true);
     expect(darkensPicture('rgba(51, 51, 51, 0.5)')).toBe(true);
     expect(darkensPicture('rgba(16, 24, 40, 0.6)')).toBe(true);
-    expect(darkensPicture('radial-gradient(circle, rgb(0 0 0 / 50%), rgb(0 0 0 / 80%))')).toBe(true);
-    expect(darkensPicture('radial-gradient(circle at center, rgb(0 0 0 / 50%), transparent)')).toBe(true);
-    expect(darkensPicture('linear-gradient(transparent, rgb(0 0 0 / 80%) 50%)')).toBe(true);
-    expect(darkensPicture('linear-gradient(to right, transparent 0 20%, rgb(0 0 0 / 60%) 40% 60%, transparent 80%)')).toBe(true);
     expect(darkensPicture('color-mix(in srgb, black 65%, transparent)')).toBe(true);
+    // Top to bottom, read across the middle, as CSS places the stops.
+    expect(darkensPicture('linear-gradient(transparent, rgb(0 0 0 / 80%) 50%)')).toBe(true);
+    expect(darkensPicture('linear-gradient(180deg, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.7))')).toBe(true);
+    expect(darkensPicture('linear-gradient(to top, transparent 0 20%, rgb(0 0 0 / 60%) 40% 60%, transparent 80%)')).toBe(true);
+    expect(darkensPicture('linear-gradient(rgb(0 0 0 / 80%) 60%, transparent 40%)')).toBe(true);
+    // Any other way, or placed in pixels, at its faintest.
+    expect(darkensPicture('linear-gradient(to right, rgb(0 0 0 / 50%), rgb(0 0 0 / 70%))')).toBe(true);
+    expect(darkensPicture('radial-gradient(circle, rgb(0 0 0 / 50%), rgb(0 0 0 / 80%))')).toBe(true);
+    expect(darkensPicture('radial-gradient(circle at top left, rgb(0 0 0 / 80%), rgb(0 0 0 / 60%))')).toBe(true);
+    expect(darkensPicture('linear-gradient(rgb(0 0 0 / 80%) 0, rgb(0 0 0 / 60%) 400px)')).toBe(true);
   });
 
-  it('is not a light one, a faint one, one that leaves the middle light, or one that follows a site colour', () => {
+  it('is not a light one, a faint one, one that leaves the words light anywhere, or one that follows a site colour', () => {
     expect(darkensPicture(FADE)).toBe(false);
-    // Darker at one side, or round the edges, than where the words sit.
-    expect(darkensPicture(SCRIM_PRESETS.find((p) => p.label === 'Darken from the left')!.value)).toBe(false);
-    expect(darkensPicture('radial-gradient(circle, transparent, rgb(0 0 0 / 80%))')).toBe(false);
+    // Lighter than 40% across the middle, top to bottom.
     expect(darkensPicture('linear-gradient(to bottom, transparent 100%, #000 101%)')).toBe(false);
     expect(darkensPicture('linear-gradient(transparent 30%, rgb(0 0 0 / 60%))')).toBe(false);
-    // Centred elsewhere, or placed in pixels: where the middle falls can't be read.
-    expect(darkensPicture('radial-gradient(circle at top left, rgb(0 0 0 / 80%), rgb(0 0 0 / 80%))')).toBe(false);
-    expect(darkensPicture('linear-gradient(rgb(0 0 0 / 80%) 0, rgb(0 0 0 / 80%) 400px)')).toBe(false);
+    expect(darkensPicture('linear-gradient(to bottom, transparent 20%, rgb(0 0 0 / 70%), transparent 60%)')).toBe(false);
+    // Clear somewhere across the section, or round a point, where start-aligned or wide words may sit.
+    expect(darkensPicture(SCRIM_PRESETS.find((p) => p.label === 'Darken from the left')!.value)).toBe(false);
+    expect(darkensPicture('linear-gradient(to right, transparent 35%, black 45%)')).toBe(false);
+    expect(darkensPicture('radial-gradient(circle, transparent, rgb(0 0 0 / 80%))')).toBe(false);
+    expect(darkensPicture('radial-gradient(circle at center, rgb(0 0 0 / 50%), transparent)')).toBe(false);
+    expect(darkensPicture('radial-gradient(black 0%, transparent 0%)')).toBe(false);
+    expect(darkensPicture('linear-gradient(rgb(0 0 0 / 80%) 0, transparent 400px)')).toBe(false);
     expect(darkensPicture('var(--so-color-inverse)')).toBe(false);
     expect(darkensPicture('rgba(255, 255, 255, 0.6)')).toBe(false);
     expect(darkensPicture('rgba(0, 0, 0, 0.39)')).toBe(false);
@@ -188,9 +197,14 @@ describe('a theme section over a darkened picture (#4089)', () => {
     expect(copy.owner).toBe('project');
     expect(tone(s, id)).toBe('inverse');
     expect(generateProject(s).get(pageFile(home(s)))).toContain('variant_tone="inverse"');
-    // A project component of its own that happens to carry the release's ID.
+    // A project component of its own that happens to carry the release's ID, or a copy not made from a placement.
     const lookalike = { ...copy, componentId: 'hero.centered', provenance: { createdBy: 'user' as const } };
     expect(selectedVariants(lookalike, photoVariants(s, lookalike, n)).tone).toBe('default');
+    const unforked = { ...copy, provenance: { ...copy.provenance, forkedFrom: undefined } };
+    expect(selectedVariants(unforked, photoVariants(s, unforked, n)).tone).toBe('default');
+    // A copy whose code was changed may paint a surface of its own behind the words.
+    copy.source = `${copy.source}\n<!-- a card behind the heading -->`;
+    expect(tone(s, id)).toBe('default');
   });
 
   it('leaves another kind of component alone', () => {
