@@ -147,10 +147,10 @@ import {
   siteNameHint,
   type Tokens
 } from './chrome';
+import { partChangeCounts } from './part-changes';
 import {
   changes,
   codePartPicture,
-  partChangeCounts,
   focusImage,
   inGroupAt,
   placementNoun,

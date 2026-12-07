@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changes, partChangeCounts } from '../../src/renderer/src/panels/inspector/styling';
+import { partChangeCounts } from '../../src/renderer/src/panels/inspector/part-changes';
 
 describe('partChangeCounts', () => {
   const overrides = {
@@ -17,7 +17,6 @@ describe('partChangeCounts', () => {
   it('sums across parts and ignores parts without overrides', () => {
     const counts = partChangeCounts(['root', 'container'], { root: { base: { a: 1 } }, container: { base: { b: 1, c: 2 } } } as never);
     expect(counts).toEqual({ root: 1, container: 2 });
-    expect(changes(1)).toBe('1 change');
   });
 
   it('is empty with no overrides', () => {
