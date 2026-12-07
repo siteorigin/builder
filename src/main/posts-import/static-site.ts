@@ -105,33 +105,101 @@ function attributes(tag: string): Record<string, string> {
   return out;
 }
 
-/**
- * The end of a tag's name in a regular expression: a space, `/` or `>` (a custom element's `<main-nav>` or `<script-x>`
- * is another element), then its attributes to its `>`. A value quoted after its `=` may hold `<` or `>` (`x-if="a < b"`);
- * a quote anywhere else is a letter of its value (`title=it's`), as a browser reads them. An unquoted `<` ends the
- * search, and each part can be read only one way, so a page of tags never closed takes no longer to read than its
- * length.
- */
-const TAG_END = `(?=[\\s/>])(?:[^<>=]|=\\s*"[^"]*"|=\\s*'[^']*'|=(?!\\s*["']))*>`;
-/** Any whole tag, opening or closing, with its name. */
-const ANY_TAG = new RegExp(`<(/?)([a-z][\\w:-]*)${TAG_END}`, 'gi');
+/** Elements whose text is no markup, read to their own close (or the page's end), as a browser reads them. */
+const RAW_TEXT: ReadonlySet<string> = new Set(['script', 'style', 'title', 'textarea', 'xmp', 'iframe', 'noembed', 'noframes']);
+/** The same, as a browser that runs scripts reads them: what shows only without scripts is text too. */
+const RAW_WITH_NOSCRIPT: ReadonlySet<string> = new Set([...RAW_TEXT, 'noscript']);
+const rawCloses = new Map<string, RegExp>();
 
-/** A tag as the page has it. */
+/** A tag as the page has it, or a comment; `inner` ends the text of an element whose text is no markup. */
 interface Tag {
+  comment: boolean;
   close: boolean;
   name: string;
   at: number;
   end: number;
   text: string;
+  inner?: number;
 }
 
+const isSpace = (c: number) => c === 32 || (c >= 9 && c <= 13);
+const isLetter = (c: number) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+/** Whether the character at `j` ends a tag's or an attribute's name: a space, `/` or `>` (or `=`, with `eq`). */
+const endsName = (html: string, j: number, eq: boolean) => {
+  const c = html.charCodeAt(j);
+  return isSpace(c) || c === 47 || c === 62 || (eq && c === 61);
+};
+
 /**
- * The tags of `html` in order, each read whole from its `<` to its own `>`, so what a quoted value holds
- * (`title="<nav>"`) is never a tag of its own.
+ * The tags and comments of `html` in order, read once from the start as a browser's tokenizer reads them. A tag runs from
+ * its `<` and letter to its own `>`, past a value quoted after its `=` (`x-if="a < b"`, `title="<nav>"`); a quote
+ * anywhere else is a letter of a value (`title=it's`). A comment runs to its `-->`. The text of a script, style, title or
+ * text box runs to its own close, so nothing it holds is a tag. A tag or comment never closed takes the rest of the page,
+ * as in a browser, so no page takes longer to read than its length.
  */
+function* tokensOf(html: string, raw: ReadonlySet<string> = RAW_TEXT): Generator<Tag> {
+  const n = html.length;
+  let i = 0;
+  while (i < n) {
+    const lt = html.indexOf('<', i);
+    if (lt < 0) return;
+    if (html.startsWith('<!--', lt)) {
+      const shut = html.indexOf('-->', lt + 4);
+      const end = shut < 0 ? n : shut + 3;
+      yield { comment: true, close: false, name: '', at: lt, end, text: '' };
+      i = end;
+      continue;
+    }
+    const close = html.charCodeAt(lt + 1) === 47;
+    let j = lt + (close ? 2 : 1);
+    if (!isLetter(html.charCodeAt(j))) {
+      i = lt + 1;
+      continue;
+    }
+    const nameAt = j;
+    while (j < n && !endsName(html, j, false)) j++;
+    const name = html.slice(nameAt, j).toLowerCase();
+    let end = -1;
+    while (j < n) {
+      const c = html.charCodeAt(j);
+      if (c === 62) {
+        end = j + 1;
+        break;
+      }
+      if (c === 47 || isSpace(c)) {
+        j++;
+        continue;
+      }
+      // An attribute: its name (its first letter may be anything), then its value after `=`, quoted to its quote or
+      // else to a space or `>`.
+      j++;
+      while (j < n && !endsName(html, j, true)) j++;
+      while (j < n && isSpace(html.charCodeAt(j))) j++;
+      if (html.charCodeAt(j) !== 61) continue;
+      j++;
+      while (j < n && isSpace(html.charCodeAt(j))) j++;
+      const q = html[j];
+      if (q === '"' || q === "'") {
+        const shut = html.indexOf(q, j + 1);
+        j = shut < 0 ? n : shut + 1;
+      } else while (j < n && !isSpace(html.charCodeAt(j)) && html.charCodeAt(j) !== 62) j++;
+    }
+    if (end < 0) return;
+    const tag: Tag = { comment: false, close, name, at: lt, end, text: html.slice(lt, end) };
+    if (!close && raw.has(name)) {
+      let re = rawCloses.get(name);
+      if (!re) rawCloses.set(name, (re = new RegExp(`</${name}(?=[\\s/>])`, 'gi')));
+      re.lastIndex = end;
+      tag.inner = re.exec(html)?.index ?? n;
+    }
+    yield tag;
+    i = tag.inner ?? end;
+  }
+}
+
+/** The tags of `html` in order (tokensOf), without its comments. */
 function* tagsOf(html: string): Generator<Tag> {
-  for (const m of html.matchAll(ANY_TAG))
-    yield { close: !!m[1], name: m[2].toLowerCase(), at: m.index, end: m.index + m[0].length, text: m[0] };
+  for (const t of tokensOf(html)) if (!t.comment) yield t;
 }
 
 /** The part of `html` between the first `<tag …>` and the `</tag>` after it (the last with `last`), or null when it has none. */
@@ -151,11 +219,9 @@ function inside(html: string, tag: string, last = false): string | null {
   return close < 0 ? html.slice(from) : html.slice(from, close);
 }
 
-/** A comment, an element whose text is no markup (each to its close, or the end), or any other tag, whole. */
-const hiding = (elements: string) =>
-  new RegExp(`<!--[^]*?(?:-->|$)|(<(${elements})${TAG_END})[^]*?(?:</\\2\\s*>|$)|<\\/?[a-z][\\w:-]*${TAG_END}`, 'gi');
-const HIDDEN = hiding('script|style|noscript');
-const SCRIPTS = hiding('script|style');
+/** What never shows as a page's own markup: with `all`, for its text; else, for the files it names. */
+const HIDDEN: ReadonlySet<string> = new Set(['script', 'style', 'noscript']);
+const HIDDEN_TEXT: ReadonlySet<string> = new Set(['script', 'style']);
 
 /**
  * `text` less each outermost `<tag>` element and all it holds, counting how deep each tag is, in one pass. One never
@@ -199,11 +265,32 @@ export function firstHeading(body: string): string | undefined {
  * page's text; without it, a script's own tag is kept, for the file it names.
  */
 function ownMarkup(html: string, all: boolean): string {
-  const text = html.replace(all ? HIDDEN : SCRIPTS, (m: string, open: string | undefined, tag: string | undefined) =>
-    tag ? (!all && tag.toLowerCase() === 'script' ? open! : '') : m.startsWith('<!--') ? '' : m
-  );
-  // Templates nest: each goes whole, and one never closed hides the rest, as it does in a browser.
-  return all ? withoutElements(text, 'template', 'drop') : text;
+  const hidden = all ? HIDDEN : HIDDEN_TEXT;
+  let out = '';
+  let from = 0;
+  // How deep in templates (which nest: each goes whole, and one never closed hides the rest, as in a browser).
+  let depth = 0;
+  // Where the closing tag of an element just hidden starts: it goes with it.
+  let shut = -1;
+  for (const t of tokensOf(html, all ? RAW_WITH_NOSCRIPT : RAW_TEXT)) {
+    if (t.at === shut) {
+      from = t.end;
+      shut = -1;
+    } else if (depth) {
+      if (!t.comment && t.name === 'template') depth += t.close ? -1 : 1;
+      if (!depth) from = t.end;
+    } else if (t.comment) {
+      out += html.slice(from, t.at);
+      from = t.end;
+    } else if (!t.close && hidden.has(t.name)) {
+      out += html.slice(from, t.at) + (!all && t.name === 'script' ? t.text : '');
+      from = shut = t.inner!;
+    } else if (all && !t.close && t.name === 'template') {
+      out += html.slice(from, t.at);
+      depth = 1;
+    }
+  }
+  return depth ? out : out + html.slice(from);
 }
 
 /** What a page holds for its import: its title, description, the HTML of its text, and where it sends visitors on. */

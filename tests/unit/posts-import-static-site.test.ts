@@ -209,6 +209,12 @@ describe('reading a plain static website (#4562)', () => {
     expect(pageParts('<body><p title="<script>">Text</p><p>More</p></body>').body).toBe('<p title="<script>">Text</p><p>More</p>');
     expect(pageParts('<a title="<main>">Skip</a><main><p>Shown</p></main>').body).toBe('<p>Shown</p>');
     expect(pageParts('<body><img alt="<template>"><p>Text</p></body>').body).toBe('<img alt="<template>"><p>Text</p>');
+    // A title's or a text box's text is no markup: a tag in it is none.
+    expect(pageFiles('<title><a href="</title><link rel="stylesheet" href="real.css">').stylesheets).toEqual(['real.css']);
+    expect(pageFiles('<textarea><style></textarea><link rel=stylesheet href=real.css>').stylesheets).toEqual(['real.css']);
+    expect(pageParts('<body><textarea><nav></textarea><p>Text</p></body>').body).toBe('<textarea><nav></textarea><p>Text</p>');
+    // What shows only without scripts, and a template, go from its text; what shows without scripts still names files.
+    expect(pageFiles('<noscript><link rel="stylesheet" href="fallback.css"></noscript>').stylesheets).toEqual(['fallback.css']);
     // Two navigation bars both go; one never closed stays.
     expect(pageParts('<body><nav>A</nav><p>Text</p><nav>B</nav></body>').body).toBe('<p>Text</p>');
     expect(stylesheetRefs('a { background: url( "x.png" ) } b { background: url(y.png) }').urls).toEqual(['x.png', 'y.png']);
@@ -223,6 +229,10 @@ describe('reading a plain static website (#4562)', () => {
       firstHeading(page);
     }
     stylesheetRefs(`url(${' '.repeat(200000)}`);
+    // Tags never closed whose quoted values run into the next, to the most a page may be.
+    const chained = `<a x="${'<a " x="'.repeat(260000)}`;
+    pageParts(chained);
+    pageFiles(chained);
     stylesheetRefs('url('.repeat(200000));
     expect(performance.now() - started).toBeLessThan(3000);
     // In a folder too, `index.html` is its page before `index.htm`.
