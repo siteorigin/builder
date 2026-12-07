@@ -54,6 +54,7 @@ import { perfMarkAtCommit, perfOn, perfWork } from './lib/perf';
 import { editorModule, loadEditor } from './lib/editor-module';
 import { askRecentsEarly, takeEarlyRecents } from './lib/early-recents';
 import { followForTrace, reasonOf, traceEditor } from './lib/trace';
+import { followDialogsForMenu, refusedUnderDialog } from './lib/menu-dialogs';
 
 /** What Undo and Redo, and keys forwarded from the preview frame, act on right now. */
 function historyContext(): HistoryContext {
@@ -306,6 +307,8 @@ export function App() {
         api.menuReceived(id);
         if (id <= lastMenuCommand) return;
         lastMenuCommand = id;
+        // A dialog open over the screen takes no command (#4119): it is said, not dropped without a word.
+        if (refusedUnderDialog()) return;
         window.dispatchEvent(new CustomEvent('builder-command', { detail: cmd }));
       }),
       api.on('menu:paste-plain', () => pasteAndMatchStyle()),
@@ -350,7 +353,9 @@ export function App() {
       // The shown project's pinned notes (#770).
       followNotes(),
       // The editor's steps in the app's trace (lib/trace.ts).
-      followForTrace()
+      followForTrace(),
+      // Whether a dialog is open, for the menu, which offers no command the screen would drop meanwhile (#4119).
+      followDialogsForMenu()
     ];
     // A project already open (the editor reloaded, or a window opened again over it) shows the editor at once, once
     // its code and the catalogue are here: Welcome never shows in between. The changes that follow are made against
@@ -549,6 +554,9 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     postOpening: null,
     contentReturn: null,
     contentRequest: null,
+    // A new entry begun in the last project is never this one's.
+    newEntry: null,
+    entryListShown: null,
     // The SEO view opens with no document chosen: a page or post of the last opening is never this one's.
     seoSubject: null,
     definitionMode: null,

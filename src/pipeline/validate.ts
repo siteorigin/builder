@@ -2,6 +2,7 @@ import type { ExportNote } from '@shared/api';
 import { ASSET_ALT_UNCHECKED, altUnchecked } from '@shared/asset-alt';
 import { isLinkedFileKind } from '@shared/document-files';
 import { isCalendarDate } from '@shared/dates';
+import { projectAuthors } from '@shared/authors';
 import { isLocalHostname, localAddressIn } from '@shared/local-address';
 import { storedCanonical } from '@shared/seo';
 import { findEntry } from '@shared/collections';
@@ -146,6 +147,7 @@ import { formDestinationLookup } from '@engine/form-destinations';
 import { SHELL_PARTS, showsPart } from '@shared/page-shell';
 import { isDraftEntry, siteEntries } from '@shared/collections';
 import { liveRedirects } from '@shared/redirects';
+import { headerLogoBesideName } from '@shared/header-logo';
 import { isDraftPage } from '@engine/published-state';
 import { publishedState } from '@engine/published-state';
 import { effectiveTokens } from '@engine/effective-tokens';
@@ -164,9 +166,11 @@ import {
   placeKey,
   treeShopifyBindings,
   unresolvedBindingMessage,
-  unresolvedShopifyBindings
+  unresolvedShopifyBindings,
+  unusedShopifyPlace
 } from '@engine/shopify-bindings';
 import { shopSectionsIn } from '@engine/shop-sections';
+import { productGridHiddenProps } from '@shared/product-grid';
 import { verificationProblems } from '@shared/site-verification';
 import {
   formConnectionProblem,
@@ -246,6 +250,57 @@ export function introducedDiagnostics(before: readonly Diagnostic[], after: read
     left.set(placed(d), n - 1);
     return n <= 0;
   });
+}
+
+/** The nesting rules a block breaks by sitting in a paragraph or span container, by the container's tag. */
+const INLINE_RULES: Record<string, string> = { 'in-paragraph': 'p', 'in-span': 'span' };
+
+/**
+ * What a refused change is told, from the problems it would bring in (see introducedDiagnostics), in `after`, the
+ * project as the change would leave it: each one's message, but a block inside a paragraph or span container only once
+ * for all it holds. A layout put inside a Badge is named by its outermost element, not again for each column inside
+ * it, when the change brings that one in too; a block inside another such container of its own, between the two,
+ * breaks the rule there as well, and is still named.
+ */
+export function refusalText(after: ProjectState, introduced: readonly Diagnostic[]): string {
+  const ownerKey = (d: Diagnostic) => `${d.owner?.kind ?? ''}:${d.owner?.id ?? ''}`;
+  const ruleOf = (d: Diagnostic) =>
+    d.code === 'TAG_NESTING' && d.nodeId !== undefined ? Object.keys(INLINE_RULES).find((r) => d.site === `${d.nodeId}|${r}`) : undefined;
+  const broken = new Set(introduced.flatMap((d) => (ruleOf(d) ? [`${ownerKey(d)}|${d.nodeId}|${ruleOf(d)}`] : [])));
+  // Each document's nodes and their parents, read only when a problem in it could be held by another.
+  let trees: Map<string, NodeTree> | undefined;
+  const docs = new Map<string, { tree?: NodeTree; up: Map<string, string> }>();
+  const docOf = (d: Diagnostic) => {
+    const k = ownerKey(d);
+    let doc = docs.get(k);
+    if (!doc) {
+      trees ??= new Map(allTrees(after).map((t) => [`${t.owner.kind}:${t.owner.id}`, t.tree]));
+      const tree = trees.get(k);
+      const up = new Map<string, string>();
+      for (const n of Object.values(tree?.nodes ?? {})) for (const list of childLists(n)) for (const id of list.ids) up.set(id, n.id);
+      doc = { tree, up };
+      docs.set(k, doc);
+    }
+    return doc;
+  };
+  const held = (d: Diagnostic) => {
+    const rule = ruleOf(d);
+    if (!rule) return false;
+    const { tree, up } = docOf(d);
+    const seen = new Set<string>();
+    for (let p = up.get(d.nodeId!); p !== undefined && !seen.has(p); p = up.get(p)) {
+      if (broken.has(`${ownerKey(d)}|${p}|${rule}`)) return true;
+      // A container of the rule's own tag between the two: the block is in it whatever becomes of the one above.
+      const n = tree && Object.hasOwn(tree.nodes, p) ? tree.nodes[p] : undefined;
+      if (n?.kind === 'element' && n.tag === INLINE_RULES[rule]) return false;
+      seen.add(p);
+    }
+    return false;
+  };
+  return introduced
+    .filter((d) => !held(d))
+    .map((d) => d.message)
+    .join(' ');
 }
 
 /** "Home", "Home and About", "Home, About and Contact". */
@@ -369,6 +424,8 @@ export function coreValidation(state: ProjectState, cache?: ValidationCache): Co
   );
   for (const use of unresolvedShopifyBindings(state, bindings)) {
     if (!('definitionId' in use.place) && storeless.has(`${use.place.owner.kind}:${use.place.owner.id}|${use.place.nodeId}`)) continue;
+    // One a placement's settings leave unused (a Product grid's other source) shows nothing from any store: not flagged.
+    if (unusedShopifyPlace(state, use.place)) continue;
     out.push({
       severity: 'warning',
       code: 'SHOPIFY_BINDING_UNRESOLVED',
@@ -1111,6 +1168,11 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
   let ignored = new Set<unknown>();
   // An audio property's values (#1945), by reference: a recording, never a picture, and with nothing to describe.
   let recordings = new Set<unknown>();
+  /**
+   * A header placement's logo shown beside the site name (#4081), by reference: Foundation's header shows it
+   * decorative there, so its description is never read and none is asked for.
+   */
+  let besideName: unknown;
   /** A project component's placement as it shows, with the defaults it follows filled in (#2831). */
   const shownNodes = new Map<string, GraphNode>();
   const walk = (v: unknown, nodeId: string, shown = true) => {
@@ -1214,6 +1276,7 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
       o.assetId &&
       !(isVideoValue(v) && asset?.kind !== 'image') &&
       !o.decorative &&
+      v !== besideName &&
       typeof o.alt !== 'object' &&
       !String(o.alt ?? '').trim() &&
       owner.kind !== 'component'
@@ -1247,6 +1310,8 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
         ? { ...Object.fromEntries(inherited.map(([k, sch]) => [k, sch.default])), ...n.props }
         : undefined;
     if (shownProps && n.kind === 'instance') shownNodes.set(n.id, { ...n, props: shownProps });
+    besideName =
+      n.kind === 'instance' && headerLogoBesideName(state, def, shownProps ?? n.props) ? (shownProps ?? n.props).logo : undefined;
     recordings = new Set();
     if (n.kind === 'instance')
       for (const [k, sch] of Object.entries(props ?? {}))
@@ -1461,7 +1526,11 @@ function shopifyBindingDiagnostics(state: ProjectState, n: InstanceNode, owner: 
         site
       });
   };
-  for (const [k, schema] of Object.entries(state.components[n.definitionId]?.properties ?? {})) {
+  const def = state.components[n.definitionId];
+  // The source a Product grid is not reading changes nothing, and its Content leaves it out (#4225).
+  const unused = productGridHiddenProps(def, n.props);
+  for (const [k, schema] of Object.entries(def?.properties ?? {})) {
+    if (unused.includes(k)) continue;
     // What the placement shows: its own value, or the default it follows.
     const v = Object.hasOwn(n.props, k) ? n.props[k] : schema.default;
     check(schema, v, `${n.id}|${k}`);
@@ -1546,6 +1615,19 @@ function defaultDiagnostics(state: ProjectState): Diagnostic[] {
   picture(state.site.identity?.logo, 'The site’s logo', 'logo');
   for (const p of Object.values(state.pages))
     picture(p.seo?.socialImage, `${p.title}: the page’s sharing image`, 'socialImage', { kind: 'page', id: p.id });
+  // Each author's portrait (#4325): a picture of the library's, so one whose image has gone is a problem too (an AI
+  // turn undone on its own that added it, a library changed outside the app).
+  for (const a of Object.values(projectAuthors(state))) {
+    const what = `${a.name}: the author’s portrait`;
+    if (typeof a.avatar === 'string' && a.avatar && !Object.hasOwn(state.assets.assets, a.avatar))
+      out.push({
+        severity: 'error',
+        code: 'ASSET_MISSING',
+        message: `${what} names an image that is not in the library ("${a.avatar}"). Choose another image.`,
+        site: `author:${a.id}`
+      });
+    else picture(a.avatar, what, `author:${a.id}`);
+  }
   return out;
 }
 

@@ -1544,6 +1544,48 @@
     line-height: 1.45;
     user-select: text;
   }
+  /* The box's words with each mention in them marked (#4187): a layer behind the box, laid out as its text is (the same
+     padding, font and wrapping, as wide as the box without its scroll bar, and scrolled with it), paints a chip under
+     each mention's name. The box's own text stays on top, so the caret, selection and spelling marks are the box's. */
+  .composer-field {
+    position: relative;
+  }
+  .composer-field textarea {
+    position: relative;
+  }
+  .composer-marks {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .composer-marks > div {
+    box-sizing: border-box;
+    padding: 4px 12px 4px;
+    font-size: 14px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    color: transparent;
+  }
+  .composer-marks mark {
+    color: transparent;
+    background: var(--accent-soft);
+    border-radius: var(--r-xs);
+    box-shadow: 0 0 0 1px var(--accent-soft);
+  }
+  /* Forced colours would draw the layer's copy of the words over the box's: it keeps its own transparent text, and
+     each mention is outlined in the system's text colour. */
+  @media (forced-colors: active) {
+    .composer-marks {
+      forced-color-adjust: none;
+    }
+    .composer-marks mark {
+      background: none;
+      box-shadow: none;
+      outline: 1px solid CanvasText;
+    }
+  }
   .composer-foot {
     display: flex;
     align-items: center;
@@ -1583,9 +1625,12 @@
     display: flex;
     align-items: flex-end;
   }
-  .composer.answering textarea {
+  .composer.answering .composer-field,
+  .composer.answering > textarea {
     flex: 1;
     min-width: 0;
+  }
+  .composer.answering textarea {
     min-height: 40px;
     padding: 9px 4px 9px 12px;
   }

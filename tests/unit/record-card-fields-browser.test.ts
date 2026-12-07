@@ -134,11 +134,11 @@ describe.skipIf(!browserInstalled)('a record’s excerpt and featured image (#27
   let page: Page;
   let errors: string[];
 
-  const mount = (collectionId: string, entryId: string, copyEditor = false) =>
+  const mount = (collectionId: string, entryId: string, copyEditor = false, state = site()) =>
     page.evaluate(
       ([state, c, e, g]) =>
         (globalThis as unknown as { mount(s: unknown, c: unknown, e: unknown, g: unknown): void }).mount(state, c, e, g),
-      [site(), collectionId, entryId, copyEditor] as const
+      [state, collectionId, entryId, copyEditor] as const
     );
   const choose = () => image().getByRole('button', { name: /^(Choose|Change)/ });
   const form = () => page.locator('.post-record');
@@ -196,7 +196,10 @@ describe.skipIf(!browserInstalled)('a record’s excerpt and featured image (#27
   });
 
   it('leave a copy editor the excerpt to write, and not the picture', async () => {
-    await mount('services', 'en_audit', true);
+    // A draft: a published record is the host's alone in a live session (#4323).
+    const drafted = site();
+    drafted.collections.services.entries.en_audit.draft = true;
+    await mount('services', 'en_audit', true, drafted);
     expect(await excerpt().isEditable()).toBe(true);
     expect(await choose().isDisabled()).toBe(true);
     expect(

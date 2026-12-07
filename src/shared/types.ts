@@ -201,13 +201,14 @@ export type EntryPlace = { collectionId: string; entryId: string; path: Array<st
 /**
  * One use of a library image, as a replacement in some places names it: an image value in an element (`node`) or in
  * a component property's starting value (`default`), reached by `path` as in ValuePlace but through list items only by
- * their ID; a page's sharing image; or the site's browser tab icon or sharing image.
+ * their ID; a page's sharing image; the site's browser tab icon or sharing image; or an author's portrait (#4325).
  */
 export type ImageUseTarget =
   | { kind: 'node'; owner: OwnerRef; nodeId: string; path: string[] }
   | { kind: 'default'; definitionId: string; path: string[] }
   | { kind: 'pageSharing'; pageId: string }
-  | { kind: 'site'; field: 'favicon' | 'socialImage' | 'logo' };
+  | { kind: 'site'; field: 'favicon' | 'socialImage' | 'logo' }
+  | { kind: 'authorAvatar'; authorId: string };
 
 /**
  * Binding to a property of the enclosing component, or a field of the current repeated item. `field` names one
@@ -2832,6 +2833,48 @@ export interface ProjectState {
   sources?: Record<string, SourceDoc>;
   /** The page addresses the website has been exported with (see shared/published). Absent until the first export. */
   published?: PublishedDoc;
+  /** The site's public author directory (#4325, shared/authors). Absent while it has no profile. */
+  authors?: AuthorsDoc;
+}
+
+/**
+ * One public author profile of the site's directory (#4325): who a byline names, as visitors may see it. It holds no
+ * credential and grants nothing: who may edit the project is never decided by it.
+ */
+export interface AuthorProfile {
+  /** `au_` and lowercase letters and numbers, the same as its key in the directory. Never changes. */
+  id: string;
+  /** The name the site shows, on one line. */
+  name: string;
+  /** Its part of an address (a single URL segment), unique in the directory whatever its case. */
+  slug: string;
+  /** A short title, on one line ("Editor", "Staff photographer"). */
+  role?: string;
+  /** A few words about the author, as plain text. */
+  bio?: string;
+  /** A library image's ID: the author's portrait. */
+  avatar?: string;
+  /** The author's own website. */
+  url?: string;
+  /** The author's profiles elsewhere (social networks, Wikidata), each an address. */
+  sameAs?: string[];
+  /** No longer writing for the site: kept for the posts that name it, offered for no new one. */
+  retired: boolean;
+  /** The WordPress user an import made it from, so importing that site again finds it. */
+  imported?: AuthorImport;
+}
+
+/** What an author profile was imported from: a WordPress site's user, by the site's key (wordpressSiteKey) and the user's ID there. */
+export interface AuthorImport {
+  kind: 'wordpress';
+  site: string;
+  authorId: string;
+}
+
+/** The site's author directory, as stored in siteorigin/authors.json: each profile by its ID. */
+export interface AuthorsDoc {
+  schemaVersion: number;
+  authors: Record<string, AuthorProfile>;
 }
 
 /** The page addresses exports delivered (see shared/published), as stored in siteorigin/published.json. */

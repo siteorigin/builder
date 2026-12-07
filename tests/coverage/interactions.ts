@@ -5156,6 +5156,7 @@ export const INTERACTIONS: Interaction[] = [
       'dialog:Import › Choose a folder…',
       'dialog:Import › Drop a file or folder',
       'menu:File > Import…',
+      'menu:File > New Project from WordPress Site…',
       'command:import',
       'item:Toolbar:Import…'
     ],

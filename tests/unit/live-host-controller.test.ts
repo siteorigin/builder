@@ -23,6 +23,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LiveHostState, LiveJoinRequest, LiveRun } from '../../src/shared/api';
 import type { GuestRole } from '../../src/shared/live/limits';
+import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import type { LiveProjectChanged, LiveProjectSnapshot } from '../../src/shared/live/snapshot';
 import { GUEST_NOTES_SCHEMA, isGuestNotes, type GuestNotes } from '../../src/shared/live/notes';
 import { notePlaceLabel } from '@shared/noteHandoff';
@@ -231,7 +232,7 @@ describe('a live session hosted by the open project', () => {
     expect(await c.closeProject()).toEqual({ ok: true });
     expect(await guest.guest.next('guest:status')).toEqual({ type: 'guest:status', status: 'ended' });
     expect(c.live.state.phase).toBe('idle');
-    expect((await relay.fetch(`/s/${state.roomId}/ws`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
+    expect(await relay.noRoomAnswer(state.roomId)).toBe(LIVE_CLOSE_CODES.NO_ROOM);
     // The editor was told before the project was gone.
     const idleAt = sent.findIndex(([ch, p]) => ch === 'live:state' && (p as LiveHostState).phase === 'idle');
     expect(idleAt).toBeGreaterThan(-1);
@@ -269,7 +270,7 @@ describe('a live session hosted by the open project', () => {
     expect(c.session?.dir).toBe(next);
     expect(await guest.guest.next('guest:status')).toEqual({ type: 'guest:status', status: 'ended' });
     expect(c.live.state.phase).toBe('idle');
-    expect((await relay.fetch(`/s/${state.roomId}/ws`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
+    expect(await relay.noRoomAnswer(state.roomId)).toBe(LIVE_CLOSE_CODES.NO_ROOM);
   });
 
   it('carries on when a switch to another project is called off', async () => {
@@ -877,6 +878,74 @@ describe('a live session hosted by the open project', () => {
     });
     expect(asked).toBeGreaterThan(1);
     expect(c.session!.revision).toBe(revision);
+  });
+
+  it('keeps a published entry the host’s, refusing a guest’s batch that writes one whole, even one published while it waited (#4323)', async () => {
+    const dir = await makeProject('acme');
+    const { c, sent } = controller();
+    await hosting(c, sent, dir, 'collaborator');
+    const opening = c.snapshot()!.workspaceKey;
+    const host = async (operations: unknown[]) => {
+      const r = await c.apply({ operations } as never);
+      if (!r.ok) throw new Error(r.error?.message);
+    };
+    await host([
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_live01', title: 'Spring opening', body: 'We open in spring.' },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', draft: false, publishedAt: '2026-03-01' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer plans', body: 'We plan.' }
+    ]);
+    const entries = () => c.session!.state.collections.posts.entries;
+    const guest = (role: GuestRole) => ({ guestId: 'g_test', displayName: 'Ann', role, check: () => null });
+    const draftEdit = { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer plans, revised' };
+    const liveEdit = { type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', title: 'Spring is here' };
+    // A draft's words and a published entry's together: nothing of either is saved, by either writing role.
+    for (const role of ['collaborator', 'copy-editor'] as const) {
+      const revision = c.session!.revision;
+      const was = structuredClone(entries());
+      expect(await c.applyGuest(opening, guest(role), { operations: [draftEdit, liveEdit] as never }), role).toMatchObject({
+        ok: false,
+        error: { code: 'PERMISSION_DENIED', message: 'Only the host can change a published entry.' }
+      });
+      expect(c.session!.revision, role).toBe(revision);
+      expect(entries(), role).toEqual(was);
+    }
+    // The draft alone is a guest's to write.
+    expect(await c.applyGuest(opening, guest('copy-editor'), { operations: [draftEdit] as never })).toMatchObject({ ok: true });
+    expect(entries().en_draft1.title).toBe('Summer plans, revised');
+
+    // The host publishes the draft while a guest's edit to it waits its turn behind a save already under way: the edit is
+    // saved over the published entry, so it is refused.
+    const session = c.session!;
+    let release!: () => void;
+    let saving!: Promise<void>;
+    await new Promise<void>((started) => {
+      saving = session.exclusive(
+        () =>
+          new Promise<void>((done) => {
+            release = done;
+            started();
+          })
+      );
+    });
+    const publishing = session.apply(
+      { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_draft1', draft: false, publishedAt: '2026-06-01' }] },
+      { label: 'Publish post', source: 'user' }
+    );
+    const late = c.applyGuest(opening, guest('collaborator'), {
+      operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_draft1', body: 'Written before it was published.' }] as never
+    });
+    release();
+    await saving;
+    expect(await publishing).toMatchObject({ ok: true });
+    const revision = session.revision;
+    expect(await late).toMatchObject({
+      ok: false,
+      error: { code: 'PERMISSION_DENIED', message: 'Only the host can change a published entry.' }
+    });
+    expect(session.revision).toBe(revision);
+    expect(entries().en_draft1).toMatchObject({ draft: false, title: 'Summer plans, revised' });
+    expect(JSON.stringify(entries().en_draft1.body)).not.toContain('Written before');
   });
 
   it('never lets a collaborator change where a contact form sends, however a design passes it on', async () => {

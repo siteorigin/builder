@@ -1,7 +1,8 @@
 /**
  * Typing `@` in the AI chat composer opens a menu of the project's pages, sections, components, collections, entries
  * and assets (#1999): the arrows and Enter or Tab choose from it, a click does too, Escape puts it away without
- * touching the message, and the chosen item is written in as its token and sent with its IDs in the request's context.
+ * touching the message, and the chosen item is written in as its token and sent with its IDs in the request's context,
+ * while the box shows it by its name (#4187).
  * The real Chat panel and store run in a real browser over a fake preload bridge that records what it is asked.
  */
 import { existsSync } from 'node:fs';
@@ -35,7 +36,7 @@ const ENTRY = [
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',
-  "window.so = { draft: () => useStore.getState().chatDrafts.c_m ?? '', addMessage: (m) => useStore.setState({ conversation: { ...useStore.getState().conversation, messages: [m] } }), toasts: () => useStore.getState().toasts.map((t) => t.text) };"
+  "window.so = { draft: () => useStore.getState().chatDrafts[useStore.getState().conversation.id] ?? '', open: (id, draft) => useStore.setState({ conversation: { id, title: id, createdAt: time, messages: [] }, chatDrafts: { ...useStore.getState().chatDrafts, [id]: draft } }), project: (dir, projectId) => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, dir, state: { ...s.state, manifest: { ...s.state.manifest, projectId: projectId ?? s.state.manifest.projectId } } } }); }, addMessage: (m) => useStore.setState({ conversation: { ...useStore.getState().conversation, messages: [m] } }), toasts: () => useStore.getState().toasts.map((t) => t.text) };"
 ].join('\n');
 
 /** The preload bridge: sends are recorded and accepted; anything else answers a promise of nothing. */
@@ -100,6 +101,8 @@ function project(): ProjectState {
 }
 
 type Call = [string, ...unknown[]];
+/** A hundred keys typed one at a time into a long draft, each re-rendering it: slow on a busy machine. */
+const TYPING = 30_000;
 
 describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout: 30_000 }, () => {
   let browser: Browser;
@@ -272,6 +275,407 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     await box().pressSequentially('example.com and @zzz qqq');
     expect(await menu().count()).toBe(0);
     expect(await page.getByRole('status').filter({ hasText: 'match' }).count()).toBe(0);
+  });
+
+  // The box shows each mention by its name, never its kind or IDs (#4187), while the draft keeps the token it sends.
+  const shownBox = () => box().inputValue();
+  const marks = () => page.locator('.composer-marks mark').allInnerTexts();
+  // DOM work in the page goes as text, as the test's own TypeScript has no DOM.
+  const caretTo = (at: number) =>
+    page.evaluate(`(() => { const ta = document.querySelector('textarea'); ta.focus(); ta.setSelectionRange(${at}, ${at}); })()`);
+  const selectWords = (start: number, end: number) =>
+    page.evaluate(`(() => { const ta = document.querySelector('textarea'); ta.focus(); ta.setSelectionRange(${start}, ${end}); })()`);
+  const undo = () => page.evaluate("document.execCommand('undo')");
+  const redo = () => page.evaluate("document.execCommand('redo')");
+  /** A paste over `start`–`end` as the browser makes it: the paste event, then (unless it was refused) its words written in. */
+  const paste = (start: number, end: number, data: Record<string, string>) =>
+    page.evaluate(`(([s, e, d]) => {
+      const ta = document.querySelector('textarea');
+      ta.focus();
+      ta.setSelectionRange(s, e);
+      const clip = new DataTransfer();
+      for (const [k, v] of Object.entries(d)) clip.setData(k, v);
+      if (ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clip, bubbles: true, cancelable: true })))
+        document.execCommand('insertText', false, clip.getData('text/plain'));
+    })(${JSON.stringify([start, end, data])})`);
+  /** A copy or cut of `start`–`end`: what it put on the clipboard, and whether the box took it over from the browser. */
+  const clip = (type: 'copy' | 'cut', start: number, end: number) =>
+    page.evaluate<{ data: Record<string, string>; taken: boolean }>(`(() => {
+      const ta = document.querySelector('textarea');
+      ta.focus();
+      ta.setSelectionRange(${start}, ${end});
+      const data = new DataTransfer();
+      const taken = !ta.dispatchEvent(new ClipboardEvent(${JSON.stringify(type)}, { clipboardData: data, bubbles: true, cancelable: true }));
+      return { data: Object.fromEntries(data.types.map((k) => [k, data.getData(k)])), taken };
+    })()`);
+  const DRAFT_TYPE = 'application/x-siteorigin-chat-draft';
+  /** What a copy says it was copied in: the project's folder and projectId. */
+  const PROJECT = `/project\n${state.manifest.projectId}`;
+  const removeWords = (start: number, end: number) =>
+    page.evaluate(
+      `(() => { const ta = document.querySelector('textarea'); ta.focus(); ta.setSelectionRange(${start}, ${end}); document.execCommand('delete'); })()`
+    );
+  const copiedWords = (data: Record<string, string>) => (JSON.parse(data[DRAFT_TYPE]) as { draft: string }).draft;
+
+  it('shows a chosen item in the box by its name, marked, with no kind or IDs, and sends it with its IDs', async () => {
+    await mount();
+    await box().click();
+    await box().pressSequentially(`Link the hero to @${other.title.slice(0, 4)}`);
+    await menu().waitFor();
+    const rows = await menu().getByRole('option').allInnerTexts();
+    for (let i = 0; i < rows.findIndex((t) => t.startsWith(other.title)); i++) await box().press('ArrowDown');
+    await box().press('Enter');
+    const token = mentionToken({ kind: 'page', pageId: other.id, label: other.title });
+    await expect.poll(draft).toBe(`Link the hero to ${token} `);
+    expect(await shownBox()).toBe(`Link the hero to @${other.title} `);
+    expect(await marks()).toEqual([`@${other.title}`]);
+    // The marks are paint only: a screen reader hears the box's own words, the name.
+    expect(await page.locator('.composer-marks').getAttribute('aria-hidden')).toBe('true');
+    // Typing right after it goes on after the mention, which keeps its item.
+    await box().pressSequentially('please');
+    await expect.poll(draft).toBe(`Link the hero to ${token} please`);
+    expect(await shownBox()).toBe(`Link the hero to @${other.title} please`);
+    await box().press('Enter');
+    await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
+    const [[text, ctx]] = (await calls('ai.send')) as Array<[string, ChatContext]>;
+    expect(text).toBe(`Link the hero to ${token} please`);
+    expect(ctx.mentions).toEqual([{ kind: 'page', pageId: other.id, label: other.title }]);
+  });
+
+  it('shows a kept draft’s mentions by name, and a token typed out in full by its name too', async () => {
+    const token = mentionToken({ kind: 'asset', assetId: 'a_roof2', label: 'Roof install' });
+    await mount(`Use ${token} for the hero`);
+    expect(await shownBox()).toBe('Use @Roof install for the hero');
+    expect(await marks()).toEqual(['@Roof install']);
+    await context.close();
+    await mount();
+    await box().click();
+    await box().pressSequentially('See ');
+    await page.keyboard.insertText(token);
+    await expect.poll(shownBox).toBe('See @Roof install');
+    expect(await draft()).toBe(`See ${token}`);
+    // The caret is after the name it became.
+    await box().pressSequentially(' now');
+    await expect.poll(draft).toBe(`See ${token} now`);
+  });
+
+  it('takes a mention out whole with Backspace or Delete, and Undo and Redo take it back and out again', async () => {
+    const token = mentionToken({ kind: 'page', pageId: other.id, label: other.title });
+    await mount();
+    await box().click();
+    await box().pressSequentially(`Fix @${other.title.slice(0, 4)}`);
+    await menu().waitFor();
+    const rows = await menu().getByRole('option').allInnerTexts();
+    for (let i = 0; i < rows.findIndex((t) => t.startsWith(other.title)); i++) await box().press('ArrowDown');
+    await box().press('Enter');
+    await box().pressSequentially('now');
+    await expect.poll(draft).toBe(`Fix ${token} now`);
+    const end = 'Fix @'.length + other.title.length;
+    await caretTo(end);
+    await box().press('Backspace');
+    await expect.poll(draft).toBe('Fix  now');
+    expect(await marks()).toEqual([]);
+    await undo();
+    await expect.poll(draft).toBe(`Fix ${token} now`);
+    expect(await shownBox()).toBe(`Fix @${other.title} now`);
+    expect(await marks()).toEqual([`@${other.title}`]);
+    await redo();
+    await expect.poll(draft).toBe('Fix  now');
+    await undo();
+    await expect.poll(draft).toBe(`Fix ${token} now`);
+    // Delete from just before it does the same.
+    await caretTo('Fix '.length);
+    await box().press('Delete');
+    await expect.poll(draft).toBe('Fix  now');
+    await undo();
+    await expect.poll(draft).toBe(`Fix ${token} now`);
+    // Backspace from inside the name takes it out whole too.
+    await caretTo('Fix @'.length + 2);
+    await box().press('Backspace');
+    await expect.poll(draft).toBe('Fix  now');
+    await undo();
+    await expect.poll(draft).toBe(`Fix ${token} now`);
+    // Undo of the choice itself takes the mention out and leaves what was typed after the @ (however the letters typed
+    // since were grouped into steps).
+    for (let i = 0; i < 4 && (await shownBox()) !== `Fix @${other.title} `; i++) await undo();
+    expect(await draft()).toBe(`Fix ${token} `);
+    await undo();
+    await expect.poll(shownBox).toBe(`Fix @${other.title.slice(0, 4)}`);
+    expect(await draft()).toBe(`Fix @${other.title.slice(0, 4)}`);
+    await redo();
+    await expect.poll(draft).toBe(`Fix ${token} `);
+  });
+
+  it('leaves a mention typed into as the plain words it shows, unmarked, until Undo puts it back', async () => {
+    const token = mentionToken({ kind: 'asset', assetId: 'a_roof1', label: 'Roof install' });
+    await mount(`Use ${token} here`);
+    await caretTo('Use @Roof'.length);
+    await box().pressSequentially('x');
+    await expect.poll(draft).toBe('Use @Roofx install here');
+    expect(await shownBox()).toBe('Use @Roofx install here');
+    expect(await marks()).toEqual([]);
+    await undo();
+    await expect.poll(draft).toBe(`Use ${token} here`);
+    expect(await marks()).toEqual(['@Roof install']);
+  });
+
+  it('cuts and pastes a mention with its item, and copies its name as the plain words', async () => {
+    const roof = mentionToken({ kind: 'asset', assetId: 'a_roof2', label: 'Roof install' });
+    await mount(`Use ${roof} here`);
+    await box().click();
+    const copied = await clip('copy', 0, 'Use @Roof install'.length);
+    expect(copied.taken).toBe(true);
+    expect(copied.data['text/plain']).toBe('Use @Roof install');
+    expect(copiedWords(copied.data)).toBe(`Use ${roof}`);
+    // Words with no mention in them copy as the box would, by the browser.
+    expect(await clip('copy', 0, 3)).toEqual({ data: {}, taken: false });
+    const cut = await clip('cut', 'Use '.length, 'Use @Roof install'.length);
+    expect(cut.data['text/plain']).toBe('@Roof install');
+    await expect.poll(draft).toBe('Use  here');
+    // The cut is the box's own edit: Undo puts the mention back with its item.
+    await undo();
+    await expect.poll(draft).toBe(`Use ${roof} here`);
+    await redo();
+    await expect.poll(draft).toBe('Use  here');
+    // Pasted back at the end.
+    const end = (await shownBox()).length;
+    await paste(end, end, cut.data);
+    await expect.poll(draft).toBe(`Use  here${roof}`);
+    expect(await marks()).toEqual(['@Roof install']);
+    // Plain words pasted stay plain words.
+    await paste(0, 0, { 'text/plain': '@Roof install ' });
+    await expect.poll(draft).toBe(`@Roof install Use  here${roof}`);
+    expect(await marks()).toEqual(['@Roof install']);
+    // Words copied in another project paste as the plain words they show: their IDs name that project's items.
+    await page.evaluate("so.project('/project', 'another-project-id')");
+    await paste(0, 0, cut.data);
+    await expect.poll(shownBox).toBe('@Roof install@Roof install Use  here@Roof install');
+    expect(await draft()).toBe(`@Roof install@Roof install Use  here${roof}`);
+    // So do words copied in a project kept in another folder, whatever its projectId.
+    await page.evaluate(`so.project('/another', ${JSON.stringify(state.manifest.projectId)})`);
+    await paste(0, 0, cut.data);
+    await expect.poll(draft).toBe(`@Roof install@Roof install@Roof install Use  here${roof}`);
+  });
+
+  it('tells two same-named mentions apart through Undo and Redo, and through a paste of one over the other', async () => {
+    const roof1 = mentionToken({ kind: 'asset', assetId: 'a_roof1', label: 'Roof install' });
+    const roof2 = mentionToken({ kind: 'asset', assetId: 'a_roof2', label: 'Roof install' });
+    await mount(`Use ${roof1} here`);
+    await caretTo('Use @Roof install'.length);
+    await box().press('Backspace');
+    await expect.poll(draft).toBe('Use  here');
+    // The other image of the same name, chosen in the same place: the box reads as it did with the first.
+    await box().pressSequentially('@roo');
+    await menu().waitFor();
+    await menu()
+      .getByRole('option', { name: /a_roof2/ })
+      .click();
+    await expect.poll(draft).toBe(`Use ${roof2} here`);
+    expect(await shownBox()).toBe('Use @Roof install here');
+    // Undo goes back through the typing to the first image, not the second that read the same; Redo comes forward again.
+    for (let i = 0; i < 8 && (await draft()) !== 'Use  here'; i++) await undo();
+    expect(await draft()).toBe('Use  here');
+    await undo();
+    await expect.poll(draft).toBe(`Use ${roof1} here`);
+    for (let i = 0; i < 8 && (await draft()) !== `Use ${roof2} here`; i++) await redo();
+    expect(await draft()).toBe(`Use ${roof2} here`);
+    // One pasted over the other of its name takes its place, though the box's words stay the same; Undo and Redo of
+    // that paste swap them back and forth.
+    await paste(4, 'Use @Roof install'.length, {
+      'text/plain': '@Roof install',
+      [DRAFT_TYPE]: JSON.stringify({ project: PROJECT, draft: roof1 })
+    });
+    await expect.poll(draft).toBe(`Use ${roof1} here`);
+    expect(await shownBox()).toBe('Use @Roof install here');
+    await undo();
+    await expect.poll(draft).toBe(`Use ${roof2} here`);
+    await redo();
+    await expect.poll(draft).toBe(`Use ${roof1} here`);
+    // Pasted over itself, it is a step of the box's that changes nothing: its Undo changes nothing either.
+    await paste(4, 'Use @Roof install'.length, {
+      'text/plain': '@Roof install',
+      [DRAFT_TYPE]: JSON.stringify({ project: PROJECT, draft: roof1 })
+    });
+    await undo();
+    expect(await draft()).toBe(`Use ${roof1} here`);
+  });
+
+  it('replaces a mention with plain words pasted over it, even words that start with its name or read the same', async () => {
+    const roof = mentionToken({ kind: 'asset', assetId: 'a_roof1', label: 'Roof install' });
+    await mount(`Use ${roof} here`);
+    await box().click();
+    await paste(4, 'Use @Roof install'.length, { 'text/plain': '@Roof install please' });
+    await expect.poll(draft).toBe('Use @Roof install please here');
+    expect(await marks()).toEqual([]);
+    await undo();
+    await expect.poll(draft).toBe(`Use ${roof} here`);
+    // The same words, plain: the box reads as before, and the mention is gone from it.
+    await paste(4, 'Use @Roof install'.length, { 'text/plain': '@Roof install' });
+    await expect.poll(draft).toBe('Use @Roof install here');
+    expect(await marks()).toEqual([]);
+    await undo();
+    await expect.poll(draft).toBe(`Use ${roof} here`);
+    expect(await marks()).toEqual(['@Roof install']);
+  });
+
+  it('never carries the box’s Undo into another conversation whose draft reads the same', async () => {
+    const roof1 = mentionToken({ kind: 'asset', assetId: 'a_roof1', label: 'Roof install' });
+    const roof2 = mentionToken({ kind: 'asset', assetId: 'a_roof2', label: 'Roof install' });
+    await mount('Use @roo here');
+    await box().click();
+    await box().press('End');
+    for (let i = 0; i < ' here'.length; i++) await box().press('ArrowLeft');
+    await menu().waitFor();
+    await menu()
+      .getByRole('option', { name: /a_roof1/ })
+      .click();
+    await expect.poll(draft).toBe(`Use ${roof1} here`);
+    await page.evaluate(`so.open('c_other', ${JSON.stringify(`Use ${roof2} here`)})`);
+    await expect.poll(draft).toBe(`Use ${roof2} here`);
+    expect(await shownBox()).toBe('Use @Roof install here');
+    await caretTo(0);
+    await undo();
+    expect(await shownBox()).toBe('Use @Roof install here');
+    expect(await draft()).toBe(`Use ${roof2} here`);
+    // Nor from one emptied by hand into another that is empty.
+    await page.evaluate(`so.open('c_m', '')`);
+    await box().click();
+    await box().pressSequentially('hello');
+    for (let i = 0; i < 5; i++) await box().press('Backspace');
+    await expect.poll(draft).toBe('');
+    await page.evaluate(`so.open('c_empty', '')`);
+    // Its Undo shortcut is the project's, and the box's own Undo changes nothing either.
+    expect(await box().getAttribute('data-empty-history')).toBe('project');
+    await caretTo(0);
+    await undo();
+    expect(await shownBox()).toBe('');
+    expect(await draft()).toBe('');
+    // An Undo refused there is no edit of that conversation's draft: once it is sent, its empty box's Undo is the
+    // project's again.
+    await page.evaluate(`so.open('c_a', '')`);
+    await box().click();
+    await box().press('h');
+    await expect.poll(draft).toBe('h');
+    await page.evaluate(`so.open('c_b', 'h')`);
+    await caretTo(0);
+    await undo();
+    expect(await shownBox()).toBe('h');
+    expect(await draft()).toBe('h');
+    await page.evaluate(`so.open('c_b', '')`);
+    await expect.poll(() => box().getAttribute('data-empty-history')).toBe('project');
+  });
+
+  it('takes back every letter typed at the end of a long draft, past the oldest steps the box keeps whole', async () => {
+    const long = 'word '.repeat(4100);
+    const roof1 = mentionToken({ kind: 'asset', assetId: 'a_roof1', label: 'Roof install' });
+    const roof2 = mentionToken({ kind: 'asset', assetId: 'a_roof2', label: 'Roof install' });
+    // One conversation's paste is the first step of the box's own Undo...
+    await mount(`${long}Use  here`);
+    await paste(`${long}Use `.length, `${long}Use `.length, {
+      'text/plain': '@Roof install',
+      [DRAFT_TYPE]: JSON.stringify({ project: PROJECT, draft: roof1 })
+    });
+    await expect.poll(draft).toBe(`${long}Use ${roof1} here`);
+    // ...and in another that reads the same, every letter typed after it comes back out, the oldest past the text the
+    // box keeps of each step, but that paste is still not this draft's to take out.
+    const other = `${long}Use ${roof2} here`;
+    await page.evaluate(`so.open('c_other', ${JSON.stringify(other)})`);
+    await caretTo(`${long}Use @Roof install here`.length);
+    await box().pressSequentially('x'.repeat(101), { timeout: TYPING });
+    await expect.poll(draft).toBe(`${other}${'x'.repeat(101)}`);
+    for (let i = 0; i < 102; i++) await undo();
+    await expect.poll(draft).toBe(other);
+    expect(await shownBox()).toBe(`${long}Use @Roof install here`);
+  }, 60_000);
+
+  it('keeps a mention through Undo and Redo of its paste, past the steps the box keeps whole', async () => {
+    const long = 'word '.repeat(4100);
+    const roof = mentionToken({ kind: 'asset', assetId: 'a_roof1', label: 'Roof install' });
+    await mount(`${long}Use  here`);
+    await paste(`${long}Use `.length, `${long}Use `.length, {
+      'text/plain': '@Roof install',
+      [DRAFT_TYPE]: JSON.stringify({ project: PROJECT, draft: roof })
+    });
+    await expect.poll(draft).toBe(`${long}Use ${roof} here`);
+    await caretTo(`${long}Use @Roof install here`.length);
+    await box().pressSequentially('x'.repeat(101), { timeout: TYPING });
+    for (let i = 0; i < 101; i++) await undo();
+    await expect.poll(draft).toBe(`${long}Use ${roof} here`);
+    await undo();
+    await expect.poll(draft).toBe(`${long}Use  here`);
+    await redo();
+    await expect.poll(draft).toBe(`${long}Use ${roof} here`);
+    expect(await marks()).toEqual(['@Roof install']);
+  }, 60_000);
+
+  it('keeps an edit made while an input method composes as a step of its own', async () => {
+    const roof = mentionToken({ kind: 'asset', assetId: 'a_roof1', label: 'Roof install' });
+    await mount(`Use ${roof} here`);
+    // Each event as the browser could send it, through the box's own handlers.
+    const input = (value: string, inputType: string, caret: number) =>
+      page.evaluate(`(() => {
+        const ta = document.querySelector('textarea');
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, ${JSON.stringify(value)});
+        ta.setSelectionRange(${caret}, ${caret});
+        ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: ${JSON.stringify(inputType)} }));
+      })()`);
+    await selectWords('Use @'.length, 'Use @Roof install'.length);
+    await page.evaluate(
+      "document.querySelector('textarea').dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }))"
+    );
+    await input('Use @xyz here', 'insertCompositionText', 8);
+    await expect.poll(draft).toBe('Use @xyz here');
+    // A cut before the composition ends reads the same at either end of the stretch it began over, but is not its.
+    await input('Use @yz here', 'deleteByCut', 5);
+    await expect.poll(draft).toBe('Use @yz here');
+    await input('Use @xyz here', 'historyUndo', 6);
+    await expect.poll(draft).toBe('Use @xyz here');
+    await input('Use @Roof install here', 'historyUndo', 17);
+    await expect.poll(draft).toBe(`Use ${roof} here`);
+  });
+
+  it('puts a mention back whole with one Undo of words an input method composed over its name', async () => {
+    const roof = mentionToken({ kind: 'asset', assetId: 'a_roof1', label: 'Roof install' });
+    await mount(`Use ${roof} here`);
+    await selectWords('Use @'.length, 'Use @Roof install'.length);
+    const cdp = await context.newCDPSession(page);
+    // Composed as the name's own words first, then more: typed into, the mention is the plain words it shows.
+    await cdp.send('Input.imeSetComposition', { text: 'Roof install', selectionStart: 12, selectionEnd: 12 });
+    await expect.poll(draft).toBe('Use @Roof install here');
+    await cdp.send('Input.imeSetComposition', { text: 'Roof installs', selectionStart: 13, selectionEnd: 13 });
+    await cdp.send('Input.insertText', { text: 'Roof installs' });
+    await expect.poll(draft).toBe('Use @Roof installs here');
+    expect(await marks()).toEqual([]);
+    await undo();
+    await expect.poll(draft).toBe(`Use ${roof} here`);
+    expect(await shownBox()).toBe('Use @Roof install here');
+    expect(await marks()).toEqual(['@Roof install']);
+  });
+
+  it('keeps a mention whole while an input method composes words right after it', async () => {
+    const roof = mentionToken({ kind: 'asset', assetId: 'a_roof1', label: 'Roof install' });
+    await mount(`Use ${roof}`);
+    await caretTo('Use @Roof install'.length);
+    const cdp = await context.newCDPSession(page);
+    // The composed letter is the name's own last letter, selected as it is composed.
+    await cdp.send('Input.imeSetComposition', { text: 'l', selectionStart: 0, selectionEnd: 1 });
+    await expect.poll(shownBox).toBe('Use @Roof installl');
+    expect(await draft()).toBe(`Use ${roof}l`);
+    await cdp.send('Input.imeSetComposition', { text: 'll', selectionStart: 0, selectionEnd: 2 });
+    await cdp.send('Input.insertText', { text: 'll' });
+    await expect.poll(shownBox).toBe('Use @Roof installll');
+    expect(await draft()).toBe(`Use ${roof}ll`);
+    expect(await marks()).toEqual(['@Roof install']);
+    // Once it is done, edits are read as their own, never against what the box held when it began: the other image of
+    // the name pasted over this one stays when the letters after it are taken out.
+    const roof2 = mentionToken({ kind: 'asset', assetId: 'a_roof2', label: 'Roof install' });
+    await paste(4, 'Use @Roof install'.length, {
+      'text/plain': '@Roof install',
+      [DRAFT_TYPE]: JSON.stringify({ project: PROJECT, draft: roof2 })
+    });
+    await expect.poll(draft).toBe(`Use ${roof2}ll`);
+    await removeWords('Use @Roof install'.length, 'Use @Roof installll'.length);
+    await expect.poll(draft).toBe(`Use ${roof2}`);
   });
 
   it('shows a sent message’s mentions as chips of their names, not their tokens', async () => {

@@ -16,7 +16,16 @@ import { isBinding } from '@shared/types';
 import { pageShowing } from '@shared/page-shell';
 import { archivePages } from '@shared/archives';
 import { siteEntries } from '@shared/collections';
-import { openComponentStudio, openLayout, openPost, openSiteStyles, selectPage, setMode, showArchiveLayout } from './actions';
+import {
+  openCollectionFromDialog,
+  openComponentStudio,
+  openLayout,
+  openPost,
+  openSiteStyles,
+  selectPage,
+  setMode,
+  showArchiveLayout
+} from './actions';
 import { formDestinationField } from './destinations';
 import { treeFor } from '@shared/model';
 import { showAsset, showLibrary } from './place';
@@ -114,6 +123,14 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
       : undefined;
     if (!collection || !Object.hasOwn(collection.entries, dest.entryId)) return toast('That post is no longer on the site.', 'info');
     return void openEntryField(dest.collectionId, dest.entryId, dest.field, dest.picture);
+  }
+  if (dest.kind === 'collection') {
+    if (!Object.hasOwn(snap.state.collections ?? {}, dest.collectionId)) return toast('That collection is no longer in the site.', 'info');
+    // Its entries in Content, with focus on its options, which hold its settings (#4213), not back on what opened the
+    // dialog: claimed only as the dialog closes on the way, so a jump that can't go leaves the dialog and its focus be.
+    const from = document.activeElement;
+    const options = `.posts-panel [data-testid="collection-options-${CSS.escape(dest.collectionId)}"]`;
+    return void openCollectionFromDialog(dest.collectionId, claimDialogFocus).then((opened) => opened && focusWhenShown(options, from));
   }
   if (dest.kind === 'element') return void showElement(snap.state, dest, sidebar);
   if (dest.kind === 'prop') return showField(snap.state, snap.workspaceKey, dest, sidebar);
@@ -249,15 +266,23 @@ export async function openEntryField(
   field: Extract<EditorDestination, { kind: 'entry' }>['field'] | 'author' | 'featuredImageAlt',
   picture?: number,
   text?: PostTextAt,
-  valueName?: string
+  valueName?: string,
+  /** An image's alt text (#4140): a picture field's description, or picture `picture` of the text opened at its own. */
+  alt?: boolean
 ): Promise<boolean> {
   // A custom field is found by its own marker (see EntryValueFields).
   const writer = valueName
-    ? `[data-entry-value="${CSS.escape(valueName)}"] :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, [contenteditable="true"])`
+    ? `[data-entry-value="${CSS.escape(valueName)}"] ${alt ? 'textarea.insp-alt' : ':is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, [contenteditable="true"])'}`
     : field !== 'body' && Object.hasOwn(POST_FIELDS, field)
       ? POST_FIELDS[field]
       : undefined;
-  const ok = await openPost(collectionId, entryId, field === 'body' ? picture : undefined, field === 'body' ? text : undefined);
+  const ok = await openPost(
+    collectionId,
+    entryId,
+    field === 'body' ? picture : undefined,
+    field === 'body' ? text : undefined,
+    field === 'body' && !!picture && alt
+  );
   if (ok && writer && getState().post?.entryId === entryId) revealInWriter(writer);
   return ok;
 }
@@ -433,6 +458,22 @@ const POST_FIELDS: Record<string, string> = {
 };
 
 /** Focus a field of the open post once the writer shows it, its details opened first when it is one of them. */
+/**
+ * Focus a control once it shows, within REVEAL_FRAMES frames; nothing when it never does, or once the author has put
+ * focus somewhere other than where it was (`from`, gone with its dialog).
+ */
+function focusWhenShown(selector: string, from: Element | null) {
+  let frames = 0;
+  const step = () => {
+    const now = document.activeElement;
+    if (now && now !== document.body && now !== from) return;
+    const el = document.querySelector<HTMLElement>(selector);
+    if (!el) return void (++frames < REVEAL_FRAMES && requestAnimationFrame(step));
+    el.focus();
+  };
+  requestAnimationFrame(step);
+}
+
 function revealInWriter(control: string) {
   let frames = 0;
   const step = () => {

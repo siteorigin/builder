@@ -244,3 +244,131 @@ export function insertMention(text: string, at: MentionQuery, mention: ChatMenti
   const next = `${text.slice(0, at.start)}${token}${gap}${after}`;
   return { text: next, caret: at.start + token.length + (gap ? 1 : /^\s/.test(after) ? 1 : 0) };
 }
+
+/**
+ * The composer shows a draft's mentions by name (#4187): each token reads `@Pricing` in the box, while the draft it
+ * keeps (and sends, queues and restores) holds the token with its IDs. Every edit of the box is read back onto the
+ * draft: a mention the edit does not touch keeps its item, and one it cuts into becomes the plain words it showed.
+ */
+
+/** A mention as the box shows it: its name at `start`–`end` of the box's text, its token at `from`–`to` of the draft. */
+export interface ShownMention {
+  start: number;
+  end: number;
+  from: number;
+  to: number;
+  mention: ChatMention;
+}
+
+/** A draft as the box shows it. */
+export interface ShownDraft {
+  text: string;
+  mentions: ShownMention[];
+}
+
+/** The box's text for a draft: each token as `@` and its name, so no kind or ID is ever in the box. */
+export function shownDraft(draft: string): ShownDraft {
+  let text = '';
+  let at = 0;
+  const mentions: ShownMention[] = [];
+  for (const s of mentionSpans(draft)) {
+    text += draft.slice(at, s.start);
+    const start = text.length;
+    text += `@${s.mention.label}`;
+    mentions.push({ start, end: text.length, from: s.start, to: s.end, mention: s.mention });
+    at = s.end;
+  }
+  return { text: text + draft.slice(at), mentions };
+}
+
+/** Where an offset in the box falls in the draft. One inside a mention's name is at the end of its token. */
+export function draftOffset(shown: ShownDraft, offset: number): number {
+  let shift = 0;
+  for (const m of shown.mentions) {
+    if (offset <= m.start) break;
+    if (offset < m.end) return m.to;
+    shift = m.to - m.end;
+  }
+  return offset + shift;
+}
+
+/** Where an offset in the draft falls in the box. One inside a token is at the end of its name. */
+export function shownOffset(shown: ShownDraft, offset: number): number {
+  let shift = 0;
+  for (const m of shown.mentions) {
+    if (offset <= m.from) break;
+    if (offset < m.to) return m.end;
+    shift = m.to - m.end;
+  }
+  return offset - shift;
+}
+
+/**
+ * The draft for a stretch of the box (`draft` being the draft `shown` was made from): each mention wholly inside it as
+ * its token, and any it cuts as the plain words that show. What a copy carries, and what an edit keeps either side of it.
+ */
+export function draftBetween(draft: string, shown: ShownDraft, start: number, end: number): string {
+  let out = '';
+  let at = start;
+  for (const m of shown.mentions) {
+    if (m.start < start || m.end > end) continue;
+    out += shown.text.slice(at, m.start) + draft.slice(m.from, m.to);
+    at = m.end;
+  }
+  return out + shown.text.slice(at, Math.max(at, end));
+}
+
+/** An edit whose words the composer knows: the stretch of the box it replaced, the words it shows there, and the draft for them. */
+export interface KnownEdit {
+  start: number;
+  end: number;
+  shown: string;
+  draft: string;
+}
+
+/**
+ * The draft once the box reads `next`, and where in it the edit ended. The edit is the stretch where the box changed:
+ * exactly `known` when the box reads as that edit made it (a mention chosen from the menu, or one pasted), and
+ * otherwise what differs between the two texts, ending no earlier than the caret, so a letter typed beside the same
+ * letter lands on the side the author typed it. Mentions either side of it keep their items; one it cuts into is left
+ * as the words it showed, plain, with no item.
+ */
+export function editedDraft(
+  draft: string,
+  next: string,
+  opts: { caret?: number | null; known?: KnownEdit | null } = {}
+): { draft: string; caret: number } {
+  const shown = shownDraft(draft);
+  const prev = shown.text;
+  const k = opts.known;
+  let start: number;
+  let end: number;
+  let words: string;
+  // Checked first: a mention put over another of the same name leaves the box's text as it was.
+  if (k && k.start >= 0 && k.start <= k.end && k.end <= prev.length && next === prev.slice(0, k.start) + k.shown + prev.slice(k.end)) {
+    ({ start, end } = k);
+    words = k.draft;
+  } else if (prev === next) return { draft, caret: draftOffset(shown, opts.caret ?? next.length) };
+  else {
+    let tail = 0;
+    const most = Math.min(prev.length, next.length);
+    while (tail < most && prev[prev.length - 1 - tail] === next[next.length - 1 - tail]) tail++;
+    if (typeof opts.caret === 'number') tail = Math.min(tail, Math.max(0, next.length - opts.caret));
+    let head = 0;
+    while (head < most - tail && prev[head] === next[head]) head++;
+    start = head;
+    end = prev.length - tail;
+    words = next.slice(head, next.length - tail);
+  }
+  const before = draftBetween(draft, shown, 0, start) + words;
+  return { draft: before + draftBetween(draft, shown, end, prev.length), caret: before.length };
+}
+
+/**
+ * The stretch Backspace (`back`) or Delete removes whole from a caret at `caret` with nothing selected: the mention the
+ * key would cut into, or null. A mention goes as one piece, never a letter at a time into a name that no longer names it.
+ */
+export function wholeMentionAt(shown: ShownDraft, caret: number, back: boolean): { start: number; end: number } | null {
+  const m = shown.mentions.find((s) => (back ? caret > s.start && caret <= s.end : caret >= s.start && caret < s.end));
+  return m ? { start: m.start, end: m.end } : null;
+}

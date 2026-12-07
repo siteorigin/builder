@@ -3,6 +3,7 @@ import { FileDown, FileText, FolderOpen, LockKeyhole } from 'lucide-react';
 import type { BackupPasswordAsk, ContentImportResult, ContentImportSource, ContentImportTarget, ImportSiteChoice } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
+import { WORDPRESS_SOURCE_NAME, WORDPRESS_SOURCE_PICTURES, WORDPRESS_SOURCE_WHERE } from '@shared/wordpress-sources';
 import { importOffer, type ImportFormat } from '@pipeline/content-import';
 import { api, getState, setState, useStore } from '../store';
 import { Modal, Spinner, dialogOpener } from '../components/ui';
@@ -67,8 +68,8 @@ function formatLine(f: ImportFormat, target: ContentImportTarget, state: Project
         ? ' Its pages come in as pages of the site.'
         : '';
     return {
-      name: 'A WordPress export, database dump or backup',
-      how: `In WordPress: Tools → Export; or the site’s database dump (.sql or .sql.gz) from its host or a backup plugin.${pages} For its pictures, put the site’s uploads folder beside it, or an export and its uploads in one ZIP file; or choose a backup that holds them instead: Duplicator’s (.zip or .daf) or All-in-One WP Migration’s (.wpress).`
+      name: WORDPRESS_SOURCE_NAME,
+      how: `${WORDPRESS_SOURCE_WHERE}${pages} ${WORDPRESS_SOURCE_PICTURES}`
     };
   }
   if (f === 'markdown')

@@ -6,6 +6,7 @@ import {
   DEFAULT_RELAY_URL,
   formatInviteLink,
   parseInviteLink,
+  parsePastedInviteLink,
   RELAY_URL_ENV,
   relaySocketUrl,
   resolveRelayUrl,
@@ -116,6 +117,7 @@ describe('invite links', () => {
   it('rejects anything that is not exactly an invite link', () => {
     for (const bad of [
       ROOM,
+      // Taken without its scheme only as pasted into Join live session (parsePastedInviteLink).
       `siteorigin.link/s/${ROOM}`,
       `wss://siteorigin.link/s/${ROOM}`,
       `javascript://siteorigin.link/s/${ROOM}`,
@@ -142,6 +144,52 @@ describe('invite links', () => {
     ])
       expect(parseInviteLink(bad)).toBeNull();
     expect(parseInviteLink(undefined)).toBeNull();
+  });
+
+  it('reads an invite link pasted without its scheme as the https one (#4209)', () => {
+    const relay = { relayUrl: 'https://siteorigin.link', roomId: ROOM };
+    expect(parsePastedInviteLink(`siteorigin.link/s/${ROOM}`)).toEqual(relay);
+    expect(parsePastedInviteLink(`  SiteOrigin.link/s/${ROOM}/  `)).toEqual(relay);
+    // A development relay, which only ever runs on a localhost name, is plain http.
+    expect(parsePastedInviteLink(`relay.localhost:8787/s/${ROOM}`)).toEqual({ relayUrl: 'http://relay.localhost:8787', roomId: ROOM });
+    expect(parsePastedInviteLink(`RELAY.LocalHost:8787/s/${ROOM}`)).toEqual({ relayUrl: 'http://relay.localhost:8787', roomId: ROOM });
+    expect(parsePastedInviteLink(`relay.notlocalhost/s/${ROOM}`)).toEqual({ relayUrl: 'https://relay.notlocalhost', roomId: ROOM });
+    expect(parsePastedInviteLink(`notlocalhost.link/s/${ROOM}`)).toEqual({ relayUrl: 'https://notlocalhost.link', roomId: ROOM });
+    expect(parsePastedInviteLink(`siteorigin.link:8443/s/${ROOM}`)).toEqual({ relayUrl: 'https://siteorigin.link:8443', roomId: ROOM });
+    // A whole link is read as it is, on its own scheme.
+    expect(parsePastedInviteLink(`https://siteorigin.link/s/${ROOM}`)).toEqual(relay);
+    expect(parsePastedInviteLink(`http://relay.localhost:8787/s/${ROOM}`)).toEqual({
+      relayUrl: 'http://relay.localhost:8787',
+      roomId: ROOM
+    });
+  });
+
+  it('gives no other scheme to a link that names one, and still refuses what is not an invite link', () => {
+    for (const bad of [
+      ROOM,
+      `/s/${ROOM}`,
+      `//siteorigin.link/s/${ROOM}`,
+      `wss://siteorigin.link/s/${ROOM}`,
+      `ftp://siteorigin.link/s/${ROOM}`,
+      `javascript:siteorigin.link/s/${ROOM}`,
+      `javascript:/s/${ROOM}`,
+      `data:/s/${ROOM}`,
+      `siteorigin.link:/s/${ROOM}`,
+      // A relay's previews need a host name with a dot, so a bare name is never one.
+      `localhost:8787/s/${ROOM}`,
+      `https:siteorigin.link/s/${ROOM}`,
+      `user@siteorigin.link/s/${ROOM}`,
+      `siteorigin.link/s/${ROOM}?utm_source=chat`,
+      `siteorigin.link/s/${ROOM.toUpperCase()}`,
+      `siteorigin.link/x/${ROOM}`,
+      `siteorigin.link/x/../s/${ROOM}`,
+      `siteorigin.link\\s\\${ROOM}`,
+      `siteorigin.link/s/${ROOM} extra`,
+      `https://siteorigin.link/s/${ROOM}#x`,
+      ''
+    ])
+      expect(parsePastedInviteLink(bad), bad).toBeNull();
+    expect(parsePastedInviteLink(undefined)).toBeNull();
   });
 });
 

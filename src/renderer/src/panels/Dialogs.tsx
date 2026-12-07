@@ -81,7 +81,7 @@ import { aiFeaturesOn, aiUnconnected, NO_PROVIDER_NOTE } from '../lib/ai-feature
 import { goToShellPart, insertionPoint, openComponentStudio, selectPage, setMode } from '../lib/actions';
 import { duplicateName, duplicateOperation } from '../lib/duplicate-component';
 import { copyNeedsDeveloperMode, copySource, isThemeCode, openCodeCopy, openDeveloperMode } from '../lib/editable-copy';
-import { editReach, reachOf } from '../lib/component-reach';
+import { editReach, reachOf, shellTitles } from '../lib/component-reach';
 import { contentMode } from '../lib/content-mode';
 import { isRemoteShell, shellRole } from '../lib/remote-session';
 import { componentRequest, componentRequestContext, newComponentPlace, startBlankOps } from '../lib/new-component';
@@ -208,7 +208,10 @@ export function ScrollList({
 
 /** How far a placement inside a shared part or another component shows: the copy shows there too. */
 function whereItShows(st: ProjectState, owner: OwnerRef): string {
-  if (owner.kind === 'shell') return ', on every page';
+  if (owner.kind === 'shell') {
+    const s = shellTitles(st, owner.id);
+    return s.everyPage ? ', on every page' : s.titles.length ? `, on ${listAll(s.titles)}` : ', on no page';
+  }
   if (owner.kind !== 'component') return '';
   const r = reachOf(st, placesOf(st, owner.id));
   return r.everyPage ? ', on every page' : r.pages ? `, on ${listAll(r.titles)}${r.appears > 1 ? `, ${r.appears} times` : ''}` : '';
@@ -3183,7 +3186,10 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
     );
   /** The pages a shared or nested placement actually reaches, so the list never leaves them to be inferred. */
   const reachOfPlace = (p: (typeof places)[number]) => {
-    if (p.owner.kind === 'shell') return 'shows on every page';
+    if (p.owner.kind === 'shell') {
+      const s = shellTitles(st, p.owner.id);
+      return s.everyPage ? 'shows on every page' : s.titles.length ? `shows on ${listAll(s.titles)}` : 'not on a page yet';
+    }
     if (p.owner.kind !== 'component') return '';
     const nested = reachOf(st, placesOf(st, p.owner.id));
     const times = p.nodeIds.length * Math.max(nested.appears, 1);
@@ -3224,7 +3230,7 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
     }
     setState({
       modal: null,
-      definitionMode: { definitionId: defId, returnPageId: getState().pageId! },
+      definitionMode: { definitionId: defId, returnPageId: getState().pageId!, returnSelection: { ...target } },
       selection: { owner: target.owner, instancePath: [node.id], nodeId: def.tree!.rootIds[0] },
       rightTab: 'inspect'
     });

@@ -90,6 +90,46 @@
     text-align: left;
   }
 
+  /* New <entry>'s form, under the toolbar whose New opened it (#4078): its heading, then the title with Create draft and
+     Cancel beside it, wrapping under it in a narrow pane. On the list's sheet; the scroller's scroll-padding keeps it
+     clear of the toolbar when it is brought into view. */
+  .entry-list-add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    padding: 12px 14px 14px;
+    border-radius: var(--r-md);
+    background: var(--panel);
+    box-shadow: var(--card-ring);
+  }
+  .entry-list-add-heading {
+    flex: 1 0 100%;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  .entry-list-add > .input {
+    flex: 1 1 240px;
+    min-width: 0;
+    height: 32px;
+  }
+  .entry-list-add-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  /* An empty collection's form takes its first action's place, as wide as its note, set into the empty sheet. */
+  .entry-list-empty > .entry-list-add {
+    width: 100%;
+    max-width: 30rem;
+    margin-top: 4px;
+    text-align: left;
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+
   /* The find and filter stay at the top of the pane while the list scrolls under them, on the pane's own ground; the
      scroller's scroll-padding keeps a row moved to by keyboard clear of them (WCAG 2.4.11). A sticky edge is measured
      inside the scroller's padding, so the toolbar sits that far up to meet the pane's top. */

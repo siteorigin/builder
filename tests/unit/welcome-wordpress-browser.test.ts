@@ -60,6 +60,7 @@ const BRIDGE = `
       pathForFile: (file) => '/drops/' + file.name,
       menuReady() {},
       menuReceived() {},
+      menuDialogState() {},
       leaveResult() {},
       inspectResult() {},
       componentPreviewResult() {},
@@ -206,6 +207,24 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
     expect(await calls('open')).toEqual([]);
   });
 
+  it('names the kinds of file and where to get one before anything is chosen, and starts from the File menu (#4201)', async () => {
+    const text = (await entry().innerText()).replace(/\s+/g, ' ');
+    expect(text).toContain('database dump (.sql or .sql.gz)');
+    expect(text).toContain('Duplicator');
+    expect(text).toContain('All-in-One WP Migration');
+    expect(text).toContain('Tools → Export');
+    expect(await calls('chooseWordPress')).toHaveLength(0);
+    await page.evaluate(() =>
+      (globalThis as unknown as { dispatchEvent: (e: unknown) => void }).dispatchEvent(
+        new (globalThis as unknown as { CustomEvent: new (t: string, o: unknown) => unknown }).CustomEvent('builder-command', {
+          detail: 'start-from-wordpress'
+        })
+      )
+    );
+    await expect.poll(() => calls('chooseWordPress')).toHaveLength(1);
+    await answer('chooseWordPress', { ok: false });
+  });
+
   it('says why a chosen file isn’t a WordPress site, and opens nothing', async () => {
     await entry().click();
     await expect.poll(() => calls('chooseWordPress')).toHaveLength(1);
@@ -247,7 +266,7 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
     await drop(['photos.zip']);
     await expect.poll(() => calls('open')).toHaveLength(1);
     const message =
-      'That ZIP file is neither a SiteOrigin Builder project nor a WordPress site. Welcome opens a SiteOrigin Builder project (its folder or ZIP file), and starts a new project from a WordPress export.';
+      'That ZIP file is neither a SiteOrigin Builder project nor a WordPress site. Welcome opens a SiteOrigin Builder project (its folder or ZIP file), and starts a new project from a WordPress export, a database dump (.sql or .sql.gz), or a Duplicator (.zip or .daf) or All-in-One WP Migration (.wpress) backup.';
     await answer('open', { ok: false, message });
     await expect.poll(() => page.getByText(message).count()).toBe(1);
     expect(await newProject().count()).toBe(0);

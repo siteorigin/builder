@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, Hourglass, Info, Users } from 'lucide-react';
 import { DISPLAY_NAME_MAX } from '@shared/live/limits';
 import { normalizeDisplayName } from '@shared/live/names';
-import { formatInviteLink, parseInviteLink } from '@shared/live/relay-url';
+import { formatInviteLink, parsePastedInviteLink } from '@shared/live/relay-url';
 import { projectDisplayName } from '@shared/project-name';
 import { getState, setState, useStore, whenThemesReady } from '../store';
 import { isRemoteShell, joinLive, leaveLive } from '../lib/remote-session';
@@ -45,7 +45,7 @@ const safeInviteLink = (relayUrl: string, roomId: string) => {
 /** What is wrong with the form as typed, field by field. */
 export function joinProblems(inviteLink: string, displayName: string): { link?: string; name?: string } {
   const problems: { link?: string; name?: string } = {};
-  if (!parseInviteLink(inviteLink))
+  if (!parsePastedInviteLink(inviteLink))
     problems.link = inviteLink.trim()
       ? 'That is not a live session invite link. Paste the whole link the host shared, such as https://siteorigin.link/s/…'
       : 'Paste the invite link the host shared.';
@@ -92,7 +92,8 @@ function JoinLiveForm() {
   const [problemSaid, setProblemSaid] = useState('');
   const [shown, setShown] = useState<{ link?: string; name?: string }>({});
   const [failure, setFailure] = useState<string | null>(null);
-  const declined = !!failure && remote.phase === 'idle' && remote.ended?.reason === 'declined';
+  // Only the host's decline itself is followed by the hint: not a later attempt's own failure while it is still the last ending.
+  const declined = !!failure && remote.phase === 'idle' && remote.ended?.reason === 'declined' && failure === remote.ended.message;
   const [submitting, setSubmitting] = useState(false);
   // Each Ask to join that finds something to fix: the first such field then takes focus, once it is marked invalid.
   const [fixes, setFixes] = useState(0);
@@ -118,6 +119,13 @@ function JoinLiveForm() {
     if (remote.phase === 'idle' && asked.current && remote.ended && remote.ended.reason !== 'left') setFailure(remote.ended.message);
   }, [remote]);
 
+  // What the last attempt ended with goes once the next begins, or once the link it was asked with changes: and a join
+  // that ended is no longer this dialog's to say again, so a repeat of the same idle state cannot bring it back.
+  const forgetFailure = () => {
+    setFailure(null);
+    asked.current = false;
+  };
+
   const close = () => {
     attempt.current++;
     // A request already on its way is given up too, so the host never sees one the guest cancelled.
@@ -128,6 +136,8 @@ function JoinLiveForm() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (submitting || inRoom) return;
+    // Each press is a new attempt: what the last one ended with goes, whether or not the fields pass their checks.
+    forgetFailure();
     const problems = joinProblems(inviteLink, displayName);
     setShown(problems);
     setProblemSaid(problems.link ?? problems.name ?? '');
@@ -135,19 +145,20 @@ function JoinLiveForm() {
       setFixes((n) => n + 1);
       return;
     }
-    setFailure(null);
     setSubmitting(true);
     asked.current = true;
     const name = normalizeDisplayName(displayName)!;
+    // The whole link, also for one pasted without its https:// (joinProblems found it is one).
+    const invite = parsePastedInviteLink(inviteLink)!;
     rememberName(name);
     // Cancel while a project of this computer's closes, or while the request goes out, calls the join off.
     const mine = ++attempt.current;
     // A guest's editor shows the host's project with this computer's themes: none is joined before they are in.
     await whenThemesReady();
-    const result = await joinLive(inviteLink.trim(), name, () => attempt.current === mine);
+    const result = await joinLive(formatInviteLink(invite.relayUrl, invite.roomId), name, () => attempt.current === mine);
     setSubmitting(false);
-    // The dialog was closed meanwhile: whatever came of it is the session's to show.
-    if (!getState().joinOpen) return;
+    // The dialog was closed meanwhile, or the attempt called off: whatever came of it is the session's to show.
+    if (!getState().joinOpen || attempt.current !== mine) return;
     if (!result.ok) setFailure(result.message);
   };
 
@@ -274,6 +285,7 @@ function JoinLiveForm() {
               onChange={(e) => {
                 setInviteLink(e.target.value);
                 setProblemSaid('');
+                forgetFailure();
                 // Once Ask to join has found it wrong, it is checked again as it is corrected: the error goes when it is right.
                 if (shown.link) setShown({ ...shown, link: joinProblems(e.target.value, displayName).link });
               }}

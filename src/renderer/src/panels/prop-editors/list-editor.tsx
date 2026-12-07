@@ -2,6 +2,7 @@ import { type ReactNode, useState, useEffect, useId, useRef, Fragment } from 're
 import { Images, CornerDownRight, TriangleAlert, ArrowUp, ArrowDown, Plus, Trash2, Copy } from 'lucide-react';
 import type { ListItem, ListProp, ProjectState, ScalarPropSchema } from '@shared/types';
 import { refKey } from '@shared/types';
+import { isShopifyConnection } from '@shared/shopify/connection';
 import { getState, useStore, toast } from '../../store';
 import type { ListPlace } from '../../lib/reveal';
 import { Tooltip } from '../../components/Tooltip';
@@ -32,6 +33,7 @@ import { effectiveItem, teaserPage } from '@shared/page-teasers';
 import { listItemImage, listRowTitle, groupFields } from '@shared/fields';
 import { menuGroups, shownUnder, menuRoom } from '@engine/tree';
 import { ImagesPicker, missingKey } from '../ImagesPicker';
+import { ConnectStoreNote } from '../ShopifyBindingField';
 import {
   MOVE_PENDING_MS,
   type LinkPairs,
@@ -75,6 +77,34 @@ const openingWords = (text: string | undefined): string | undefined => {
 /** "A", "A and B", "A, B and C". */
 const listWords = (names: string[]) =>
   names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '');
+
+/** The first control a row's open form offers to the keyboard. */
+const FIRST_CONTROL =
+  'input:not([type="hidden"]):not(:disabled), textarea:not(:disabled), select:not(:disabled), button:not(:disabled), [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
+
+/** The first control of an open form that a keyboard user fills in: not a field's help or action button, nor a toolbar's. */
+function firstControl(body: HTMLElement): HTMLElement | null {
+  return (
+    [...body.querySelectorAll<HTMLElement>(FIRST_CONTROL)].find(
+      (el) => el.getAttribute('aria-disabled') !== 'true' && !el.closest('.field-head, .switch-row-head, [role="toolbar"]')
+    ) ?? null
+  );
+}
+
+/** Scrolls an open row (its heading down through its form) into view in its scrolling ancestor: all of it when it fits, else from the heading. */
+function scrollRowIntoView(head: HTMLElement, body: HTMLElement) {
+  let scroller: HTMLElement | null = head.parentElement;
+  while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  const top = head.getBoundingClientRect().top;
+  const height = body.getBoundingClientRect().bottom - top;
+  const view = scroller ? scroller.clientHeight : window.innerHeight;
+  if (height > view) head.scrollIntoView({ block: 'start' });
+  else {
+    // The heading too, so the Inspector's scroll margin (its sticky header) is kept clear of it.
+    head.scrollIntoView({ block: 'nearest' });
+    body.scrollIntoView({ block: 'nearest' });
+  }
+}
 
 /**
  * A repeatable list. Each row is a disclosure named by its item, with what is wrong with the item said under its name
@@ -202,7 +232,7 @@ export function ListEditor({
     const focusRow = (id: string | null) =>
       (
         (id && root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(id)}`)) ||
-        root?.querySelector<HTMLElement>('.insp-add, .insp-pick-open')
+        root?.querySelector<HTMLElement>('.insp-add, .insp-pick-open, .shopify-connect-open')
       )?.focus();
     if (a.kind === 'added') {
       const added = items.find((i) => !a.before.includes(i.id));
@@ -216,7 +246,21 @@ export function ListEditor({
         !el || el === document.body || (!!root?.contains(el) && !!el.closest('.insp-add, .list-editor-add-page, .list-editor-add-under'));
       if (!fromAdd(active)) return;
       setOpen(added.id);
-      requestAnimationFrame(() => fromAdd(document.activeElement) && focusRow(added.id));
+      // The row opens on the next commit: look again a frame later if its form isn't there yet.
+      const land = (tries: number) =>
+        requestAnimationFrame(() => {
+          if (!fromAdd(document.activeElement)) return;
+          const head = root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(added.id)}`);
+          const body = root?.querySelector<HTMLElement>(`#list-item-${CSS.escape(added.id)}`);
+          if (body?.hidden && tries > 0) return void land(tries - 1);
+          // Typing follows an Add, so focus goes to the new row's first control (its heading when it has none) and the
+          // row is scrolled into view: all of it when it fits, otherwise from its heading down.
+          const target = (body && !body.hidden ? firstControl(body) : null) ?? head ?? null;
+          if (!target) return focusRow(added.id);
+          target.focus({ preventScroll: true });
+          if (head && body && !body.hidden) scrollRowIntoView(head, body);
+        });
+      land(2);
     } else if (a.kind === 'moved') {
       // The move lands with a later saved revision. Until then the item is still where it was (another item's move
       // may land first) and the request stays pending. Once the item is anywhere but where the move put it, or the
@@ -453,6 +497,12 @@ export function ListEditor({
   const removeNote = removeLimitNote(items.length, schema.itemLabel, schema.min, schema.max);
   // A fixed-size list gives one reason for both actions.
   const removeNoteShared = removeNote !== null && removeNote === addNote;
+  // Rows that are only a Shopify store's products or collections can't be filled while the site has none (#4225): in
+  // place of Add, where to connect one. Rows already there stay, to clear or remove. In a component's design no row is
+  // ever filled from a store, connected or not, so it is left as it is there.
+  const rowFields = Object.values(schema.fields);
+  const needsStore =
+    !everywhere && rowFields.length > 0 && rowFields.every((f) => f.type === 'shopify') && !isShopifyConnection(state.site.shopify);
   const fields = groupFields(Object.entries(schema.fields).map(([key, s]) => ({ key, schema: s, data: null })));
   // Settings that do nothing for an item are left out of its editor; what they hold stays for a switch back.
   const fieldsOf = (it: ListItem) => {
@@ -844,7 +894,10 @@ export function ListEditor({
               {items.length ? 'Every other page of the site is in this list.' : 'Add another page to the site to list it here.'}
             </p>
           )
-        ) : pickOnly ? null : (
+        ) : pickOnly ? null : needsStore ? (
+          // A full list says, beside it, to remove one first: it is the rows it has that are waiting for products.
+          <ConnectStoreNote then={`${addNote ? 'choose each' : 'add a'} ${schema.itemLabel.toLowerCase()}`} />
+        ) : (
           <button
             className="btn btn-sm insp-add"
             aria-disabled={addNote ? true : undefined}

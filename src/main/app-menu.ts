@@ -59,6 +59,68 @@ export interface AppMenuOptions {
   /** Where in-app updating is (app-updates.ts), or null/omitted when this launch never updates (a development build,
    *  an automated run): then the menu offers no update item. */
   updates?: UpdateState | null;
+  /** A dialog is open over Welcome or the editor, which acts on no menu command until it closes (#4119): the commands
+   *  it would drop are shown unavailable, as are the View menu's panels and modes. */
+  dialogOpen?: boolean;
+}
+
+/**
+ * Whether each menu command (File's, and Settings…) is offered now. Export, Publish and Close Project need a project
+ * open; nothing of this computer's own opens while it is in another computer's live session. None is offered while a
+ * dialog is open, since the screen under it would drop the command (#4119): the dialog is closed first, through its own
+ * question about unsaved work. Close Window and Quit stay, since leaving the project settles what a dialog holds.
+ * The template and the main process's in-place update (index.ts) both read it, so they never disagree.
+ */
+export function menuCommandsOffered({
+  projectOpen,
+  remoteActive = false,
+  dialogOpen = false
+}: Pick<AppMenuOptions, 'projectOpen' | 'remoteActive' | 'dialogOpen'>): Record<MenuCommand, boolean> {
+  const free = !dialogOpen;
+  const local = free && !remoteActive;
+  const project = free && projectOpen;
+  return {
+    'new-project': local,
+    // Starting from a WordPress site is Welcome's: offered only while no project is open (#4201).
+    'start-from-wordpress': local && !projectOpen,
+    'open-project': local,
+    'open-project-folder': local,
+    'join-live': local,
+    publish: project,
+    'publish-changes': project,
+    export: project,
+    import: project && !remoteActive,
+    'duplicate-project': project && !remoteActive,
+    'close-project': project,
+    settings: free
+  };
+}
+
+/** The View menu's items that the mounted editor acts on (#2889). */
+export type ViewMenuItemId = 'view-sidebar' | 'view-right-panel' | 'view-ai' | 'view-edit' | 'view-preview' | 'view-open-in-browser';
+
+/**
+ * Whether each of the View menu's editor items is offered, and checked, for the mounted editor's state (`null`: no
+ * editor shows a project). A check mark stays while a dialog is open, which only makes the item unavailable (#4119).
+ * The template and the main process's in-place update (index.ts) both read it, so they never disagree.
+ */
+export function viewMenuItems(
+  view: EditorViewMenuState | null,
+  { aiFeatures = true, guestRole = null, dialogOpen = false }: Pick<AppMenuOptions, 'aiFeatures' | 'guestRole' | 'dialogOpen'> = {}
+): Record<ViewMenuItemId, { enabled: boolean; checked: boolean }> {
+  const active = view !== null;
+  const modeAvailable = active && view.mode !== 'other';
+  const aiAvailable = active && aiFeatures && viewMenuAiAvailable(guestRole);
+  const item = (offered: boolean, checked: boolean) => ({ enabled: offered && !dialogOpen, checked: offered && checked });
+  return {
+    'view-sidebar': item(active, !!view?.sidebar),
+    'view-right-panel': item(active, !!view?.rightPanel),
+    'view-ai': item(aiAvailable, !!view?.ai),
+    'view-edit': item(modeAvailable, view?.mode === 'edit'),
+    'view-preview': item(modeAvailable, view?.mode === 'preview'),
+    // A live session's guest has no preview of their own to open (#3775).
+    'view-open-in-browser': item(modeAvailable && !guestRole, false)
+  };
 }
 
 /** The update item's label for each stage of updating. It can always be chosen: during a check or download it says how
@@ -117,7 +179,8 @@ export function appMenuTemplate(
     aiFeatures = true,
     guestRole = null,
     view,
-    updates = null
+    updates = null,
+    dialogOpen = false
   }: AppMenuOptions,
   actions: AppMenuActions
 ): MenuItemConstructorOptions[] {
@@ -126,20 +189,20 @@ export function appMenuTemplate(
   const updateItems: MenuItemConstructorOptions[] = updates
     ? [{ id: 'check-for-updates', label: updateMenuLabel(updates), click: () => actions.updates?.() }]
     : [];
+  const offered = menuCommandsOffered({ projectOpen, remoteActive, dialogOpen });
   const settings: MenuItemConstructorOptions = {
     id: 'settings',
     label: 'Settings…',
     accelerator: 'CmdOrCtrl+,',
+    enabled: offered.settings,
     click: () => actions.command('settings')
   };
   const send = (cmd: MenuCommand) => () => actions.command(cmd);
   const editorView =
     view !== undefined ? view : projectOpen ? { sidebar: false, rightPanel: false, ai: false, mode: 'edit' as const } : null;
-  const viewActive = editorView !== null;
-  const modeAvailable = viewActive && editorView.mode !== 'other';
+  const viewItems = viewMenuItems(editorView, { aiFeatures, guestRole, dialogOpen });
   // With AI features off (#3385), View has no AI Assistant at all.
   const aiShown = aiFeatures;
-  const aiAvailable = viewActive && aiShown && viewMenuAiAvailable(guestRole);
   const aiAccelerator = shortcutAccelerator(askAiShortcut ?? DEFAULT_SHORTCUTS.askAi);
   // Electron's own Edit menu, with Undo and Redo routed through the editor.
   const editMenu: MenuItemConstructorOptions = {
@@ -185,8 +248,7 @@ export function appMenuTemplate(
         id: 'view-sidebar',
         label: 'Sidebar',
         type: 'checkbox',
-        checked: viewActive && editorView.sidebar,
-        enabled: viewActive,
+        ...viewItems['view-sidebar'],
         accelerator: 'CmdOrCtrl+\\',
         registerAccelerator: false,
         click: actions.view('sidebar')
@@ -195,8 +257,7 @@ export function appMenuTemplate(
         id: 'view-right-panel',
         label: 'Right Panel',
         type: 'checkbox',
-        checked: viewActive && editorView.rightPanel,
-        enabled: viewActive,
+        ...viewItems['view-right-panel'],
         accelerator: 'Shift+CmdOrCtrl+\\',
         registerAccelerator: false,
         click: actions.view('right-panel')
@@ -208,8 +269,7 @@ export function appMenuTemplate(
               id: 'view-ai',
               label: 'AI Assistant',
               type: 'checkbox',
-              checked: aiAvailable && editorView.ai,
-              enabled: aiAvailable,
+              ...viewItems['view-ai'],
               accelerator: aiAccelerator,
               registerAccelerator: false,
               click: actions.view('ai')
@@ -221,23 +281,21 @@ export function appMenuTemplate(
         id: 'view-edit',
         label: 'Edit',
         type: 'checkbox',
-        checked: modeAvailable && editorView.mode === 'edit',
-        enabled: modeAvailable,
+        ...viewItems['view-edit'],
         click: actions.view('edit')
       },
       {
         id: 'view-preview',
         label: 'Preview',
         type: 'checkbox',
-        checked: modeAvailable && editorView.mode === 'preview',
-        enabled: modeAvailable,
+        ...viewItems['view-preview'],
         click: actions.view('preview')
       },
       // The live local preview in the default browser, with no export first (#3775).
       {
         id: 'view-open-in-browser',
         label: 'Open in Browser',
-        enabled: modeAvailable && !guestRole,
+        enabled: viewItems['view-open-in-browser'].enabled,
         click: actions.view('open-in-browser')
       },
       { type: 'separator' },
@@ -282,36 +340,62 @@ export function appMenuTemplate(
     {
       label: 'File',
       submenu: [
-        { id: 'new-project', label: 'New Project…', accelerator: 'CmdOrCtrl+Shift+N', enabled: !remoteActive, click: send('new-project') },
-        { id: 'open-project', label: 'Open Project…', accelerator: 'CmdOrCtrl+O', enabled: !remoteActive, click: send('open-project') },
+        {
+          id: 'new-project',
+          label: 'New Project…',
+          accelerator: 'CmdOrCtrl+Shift+N',
+          enabled: offered['new-project'],
+          click: send('new-project')
+        },
+        // Welcome's Start from a WordPress site… (#3698), offered while no project is open (#4201).
+        {
+          id: 'start-from-wordpress',
+          label: 'New Project from WordPress Site…',
+          enabled: offered['start-from-wordpress'],
+          click: send('start-from-wordpress')
+        },
+        {
+          id: 'open-project',
+          label: 'Open Project…',
+          accelerator: 'CmdOrCtrl+O',
+          enabled: offered['open-project'],
+          click: send('open-project')
+        },
         // Open Project's picker takes a file or ZIP file here; a project folder has its own.
         ...(isMac
           ? []
-          : [{ id: 'open-project-folder', label: 'Open Project Folder…', enabled: !remoteActive, click: send('open-project-folder') }]),
+          : [
+              {
+                id: 'open-project-folder',
+                label: 'Open Project Folder…',
+                enabled: offered['open-project-folder'],
+                click: send('open-project-folder')
+              }
+            ]),
         { type: 'separator' },
-        { id: 'join-live', label: 'Join Live Session…', enabled: !remoteActive, click: send('join-live') },
+        { id: 'join-live', label: 'Join Live Session…', enabled: offered['join-live'], click: send('join-live') },
         { type: 'separator' },
         // Publish opens the Publish dialog as the toolbar's Publish does, on its shortcut; Export opens it on Export files (#2497).
-        { id: 'publish', label: 'Publish…', accelerator: 'CmdOrCtrl+E', enabled: projectOpen, click: send('publish') },
+        { id: 'publish', label: 'Publish…', accelerator: 'CmdOrCtrl+E', enabled: offered.publish, click: send('publish') },
         // Publish Changes publishes to the project's host in one click, as the toolbar's Publish changes does (#2650).
         {
           id: 'publish-changes',
           label: 'Publish Changes',
           accelerator: 'CmdOrCtrl+Shift+E',
-          enabled: projectOpen,
+          enabled: offered['publish-changes'],
           click: send('publish-changes')
         },
-        { id: 'export', label: 'Export…', enabled: projectOpen, click: send('export') },
+        { id: 'export', label: 'Export…', enabled: offered.export, click: send('export') },
         // Opens the one Import dialog (#3695, #3697) with no destination chosen: a WordPress export, a folder of Markdown posts or a file of records.
-        { id: 'import', label: 'Import…', enabled: projectOpen && !remoteActive, click: send('import') },
+        { id: 'import', label: 'Import…', enabled: offered.import, click: send('import') },
         // A copy is of this computer's own project, never of the host's in another's live session.
-        { id: 'duplicate-project', label: 'Duplicate Project…', enabled: projectOpen && !remoteActive, click: send('duplicate-project') },
+        { id: 'duplicate-project', label: 'Duplicate Project…', enabled: offered['duplicate-project'], click: send('duplicate-project') },
         { type: 'separator' },
         {
           id: 'close-project',
           label: 'Close Project',
           accelerator: 'CmdOrCtrl+Shift+W',
-          enabled: projectOpen,
+          enabled: offered['close-project'],
           click: send('close-project')
         },
         // macOS keeps Settings in the app menu; Windows and Linux have none.

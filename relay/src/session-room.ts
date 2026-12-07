@@ -257,7 +257,7 @@ export class SessionRoom extends DurableObject<Env> {
     return this.accept(roomId, 'creating');
   }
 
-  /** A host reconnecting, or a guest joining, on the room's own socket. */
+  /** A host reconnecting, or a guest joining, on the room's own socket. The Worker says a 404 here as NO_ROOM (index.ts connect). */
   private openRoomSocket(roomId: string): Response {
     this.expireDue(Date.now());
     if (!this.room || this.room.roomId !== roomId) return textResponse(404, 'There is no live session here. It may have ended.');

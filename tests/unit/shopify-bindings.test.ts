@@ -25,7 +25,10 @@ const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@pipeline/apply');
 const { allTrees, getTree } = await import('@engine/tree');
 const { coreValidation } = await import('@pipeline/validate');
-const { isShopifyBinding, placeKey, shopifyBindingUses, unresolvedShopifyBindings } = await import('@engine/shopify-bindings');
+const { isShopifyBinding, placeKey, shopifyBindingUses, unresolvedShopifyBindings, unusedShopifyPlace } =
+  await import('@engine/shopify-bindings');
+const { installComponent, makeInstance } = await import('@engine/install');
+const { runInspectUnresolvedShopify } = await import('@agent/shopify-tools');
 const { toolsForRun } = await import('@agent/tools');
 
 const DEMO: ShopifyConnection = {
@@ -124,6 +127,58 @@ describe('the bindings in a project', () => {
     const none = ok(state, { type: 'shopify.disconnect' });
     expect(none.site.shopify).toBeUndefined();
     expect(shopifyWarnings(none)[0].message).toMatch(/the site is not connected to one/);
+  });
+
+  it('are not asked for again in the source a Product grid is not reading, which its Content leaves out (#4225)', () => {
+    const state = structuredClone(ok(createStarterState('business', 'Harbour Lane', false), { type: 'shopify.connect', connection: DEMO }));
+    const def = state.components[installComponent(state, 'shop.product-grid')];
+    const grid = makeInstance(def, { source: 'manual' });
+    // Both sources saved, one of them damaged: a product where the collection goes.
+    grid.props.collection = { ...COLLECTION };
+    grid.props.products = [{ id: 'r1', product: { ...PRODUCT } }];
+    const home = state.pages[state.site.homePageId];
+    home.nodes[grid.id] = grid;
+    home.rootIds.push(grid.id);
+    const owner = { kind: 'page' as const, id: home.id };
+    const at = (u: { place: unknown }) => (u.place as { path: unknown[] }).path.slice(0, 2).join('.');
+    const unused = (path: Array<string | number>) => unusedShopifyPlace(state, { owner, nodeId: grid.id, path });
+    const shown = (s: ProjectState) =>
+      shopifyWarnings(s)
+        .filter((d) => d.nodeId === grid.id)
+        .map((d) => d.message);
+    const asked = (s: ProjectState) =>
+      (
+        runInspectUnresolvedShopify({}, { state: () => s, revision: () => 1 } as never) as unknown as {
+          content: { findings: Array<{ handle: string }> };
+        }
+      ).content.findings.map((f) => f.handle);
+    // Switched to the live store, choosing products: only the chosen product waits to be chosen again.
+    const live = ok(state, { type: 'shopify.connect', connection: LIVE });
+    expect(
+      unresolvedShopifyBindings(live)
+        .filter((u) => 'nodeId' in u.place && u.place.nodeId === grid.id)
+        .map(at)
+    ).toEqual(['props.collection', 'props.products']);
+    expect(shown(live)).toEqual([expect.stringContaining('the product “deep-orange-soy-candle”')]);
+    expect(asked(live)).toContain('deep-orange-soy-candle');
+    expect(asked(live)).not.toContain('earthen-glow-vessels');
+    expect(unused(['props', 'collection'])).toBe(true);
+    expect(unused(['props', 'products', 0, 'product'])).toBe(false);
+    // A collection: only the collection, and the chosen products wait as they are for a switch back.
+    const set = (s: ProjectState, props: Record<string, unknown>) => {
+      const next = structuredClone(s);
+      Object.assign((next.pages[home.id].nodes[grid.id] as InstanceNode).props, props);
+      return next;
+    };
+    const collection = set(live, { source: 'collection' });
+    expect(shown(collection)).toEqual([expect.stringContaining('the collection “earthen-glow-vessels”')]);
+    expect(asked(collection)).toEqual(['earthen-glow-vessels']);
+    // A value of the wrong kind is said only where the grid reads it.
+    const invalid = (s: ProjectState) => coreValidation(s).core.filter((d) => d.code === 'SHOPIFY_BINDING_INVALID' && d.nodeId === grid.id);
+    expect(invalid(set(state, { collection: { ...PRODUCT } }))).toEqual([]);
+    expect(invalid(set(state, { collection: { ...PRODUCT }, source: 'collection' })).map((d) => d.message)).toEqual([
+      expect.stringContaining('it is a product, not a collection')
+    ]);
   });
 
   it('keep the site’s layouts and styles as they are across a switch', () => {

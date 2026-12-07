@@ -1537,7 +1537,7 @@ export function SiteStyles() {
             errorClassName="ss-color-extra"
             value={value}
             onSave={(v) => setShown(t.id, v)}
-            ariaLabel={`${t.label}${darkShown ? ' dark' : ''} color value`}
+            ariaLabel={`${t.label.replace(/\s+colou?rs?$/i, '')} color value${darkShown ? ', dark palette' : ''}`}
           />
         )}
         {/* Below the row, under the name: what it follows, and what is unreadable. Never squeezed beside the value. */}

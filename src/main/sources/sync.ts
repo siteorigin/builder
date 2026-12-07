@@ -480,16 +480,17 @@ export async function inspectSource(
 /**
  * The project `state` with source settings `draft` saved in it, as `source.upsert` saves them, or why they cannot be:
  * the engine's own reasons, a converter that may not run (each problem by its line), or one of the user's saved
- * secrets written into them.
+ * secrets written into them. For a Test (`doing`), the settings are said to be what could not be tested, not saved.
  */
 export async function sourceDraftState(
   state: ProjectState,
   draft: SourceSettingsDraft,
-  secrets: Pick<SecretStore, 'values'>
+  secrets: Pick<SecretStore, 'values'>,
+  doing: 'save' | 'test' = 'save'
 ): Promise<{ state: ProjectState; source: SourceDoc } | { message: string }> {
   const op = { ...draft, type: 'source.upsert' } as EditOperation;
   const checked = validateOperation(op);
-  if (!checked.ok) return { message: `The source cannot be saved: ${checked.message}` };
+  if (!checked.ok) return { message: `The source ${doing === 'test' ? 'could not be tested' : 'cannot be saved'}: ${checked.message}` };
   let values: string[];
   try {
     values = await secrets.values(state.manifest.projectId);
@@ -507,6 +508,8 @@ export async function sourceDraftState(
     const next = applyOperations(state, [op]).state;
     return { state: next, source: next.sources![draft.sourceId] };
   } catch (e) {
+    const problem = e instanceof EngineError ? (e.details as { sourceProblem?: unknown } | undefined)?.sourceProblem : undefined;
+    if (doing === 'test' && typeof problem === 'string') return { message: `The source could not be tested: ${problem}` };
     return { message: (e as Error).message };
   }
 }

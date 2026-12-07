@@ -2747,6 +2747,7 @@ describe('saved versions from Chat: after the changes, listed, compared and rest
       components: 0,
       library: false,
       tasks: false,
+      authors: false,
       other: true,
       documents: true,
       files: [],
@@ -12397,7 +12398,7 @@ describe('the preview check before a changed run finishes (#742)', () => {
     ]);
     expect(result!.checks?.slice(0, 2)).toEqual([
       { status: 'pass', text: 'Fits the screen at desktop width on About.' },
-      { status: 'unverified', text: "Didn't check the other pages that show the changes to what pages share in the preview." }
+      { status: 'unverified', text: "Some pages that show this change were not checked in the preview." }
     ]);
   });
 

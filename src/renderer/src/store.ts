@@ -119,6 +119,7 @@ import type { PostRef } from './lib/posts';
 import type { CanvasDraftOffer } from './lib/canvas-drafts';
 import { asksForPanel, focusWritingShown, focusWritingTarget, type FocusWriting } from './lib/focus-writing';
 import type { ContentRequest, ContentReturn } from './lib/entry-source';
+import type { NewEntryDraft } from './lib/new-entry';
 import { perfCount, perfMark, perfOn, perfSelector } from './lib/perf';
 import type { HostingRunView } from './lib/hosting-run';
 import type { PublishFocus } from './lib/publish-readiness';
@@ -230,7 +231,7 @@ export type Modal =
       /** The name it opens with: what was searched for when nothing matched. */ name?: string;
     }
   | { kind: 'edit-definition'; ref: ElementRef }
-  | { kind: 'health'; section?: 'seo' | 'samples' | 'updates' }
+  | { kind: 'health'; section?: 'seo' | 'warnings' | 'samples' | 'updates' }
   | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] }
   | {
       kind: 'import';
@@ -545,7 +546,8 @@ export interface State {
    * What of the open post's text to bring into view once the writer shows it: a picture (Show in Assets, counted from
    * 1), or words of a paragraph or list item to select (a Find and Replace match, see lib/find-content entryTextAt).
    */
-  postReveal: { entryId: string; seq: number; picture?: number; text?: PostTextAt } | null;
+  /** `alt`: picture `picture` opens at its description (a Find and Replace match in its alt text, #4140). */
+  postReveal: { entryId: string; seq: number; picture?: number; text?: PostTextAt; alt?: boolean } | null;
   /**
    * An entry the Content panel is making or copying, to open in the writer once it is (#1394). Until then the writer
    * still shows the entry open before it: that one takes nothing typed, and the writer says what it is waiting for
@@ -558,10 +560,17 @@ export interface State {
    */
   contentReturn: ContentReturn | null;
   /**
-   * What a jump asks of Content's list once it shows the collection (#3018): its new-entry form, ready and focused, or
-   * its drafts. The Posts panel takes it once, in the opening it was asked in.
+   * What a jump asks of Content's list once it shows the collection (#3018): its drafts. The Posts panel takes it once,
+   * in the opening it was asked in. A jump's new entry is begun as one (newEntry) instead.
    */
   contentRequest: ContentRequest | null;
+  /**
+   * A new entry being named in Content (#4078), whichever of its forms shows it, the sidebar's or the main list's
+   * (lib/new-entry). Kept while Content is left, so its title is never lost; never saved.
+   */
+  newEntry: NewEntryDraft | null;
+  /** The opening whose Content shows its main list of a collection now: a new entry begun in that list shows there. */
+  entryListShown: string | null;
   /**
    * The page, post or archive the SEO view has chosen (shown while the SEO panel is), kept while other panels are. Null with none
    * chosen, and once the project no longer has it (see App). Never saved: each opening starts with none.
@@ -705,9 +714,10 @@ export interface State {
   showSelection: number;
   /**
    * The selection a move just put somewhere else on the page, to be shown there once the page has the move's
-   * `revision` (issue #902): the selection itself is the same, so nothing else asks the page to scroll to it.
+   * `revision` (issue #902), and followed in Layers (#4169), one place up (`dir` -1) or down (1): the selection itself
+   * is the same, so nothing else asks the page or the tree to scroll to it.
    */
-  showMoved: { ref: ElementRef; revision: number } | null;
+  showMoved: { ref: ElementRef; revision: number; dir: -1 | 1 } | null;
   /** Bumped when the personal component library changes (#372), so Insert lists it again. */
   libraryVersion: number;
   pendingSave: number;
@@ -998,6 +1008,8 @@ const live = create<State>((set) => ({
   postOpening: null,
   contentReturn: null,
   contentRequest: null,
+  newEntry: null,
+  entryListShown: null,
   seoSubject: null,
   seoFilter: null,
   selection: null,

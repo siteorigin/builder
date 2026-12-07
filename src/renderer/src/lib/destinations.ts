@@ -405,6 +405,8 @@ export function destinationLabel(dest: EditorDestination): string {
           : dest.field === 'structuredType'
             ? 'Go to Search & sharing'
             : 'Open post';
+    case 'collection':
+      return 'Go to collection';
     case 'colors':
       return 'Go to Colors';
     case 'element':

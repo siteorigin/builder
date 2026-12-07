@@ -347,7 +347,9 @@ const api: BuilderApi = {
     answer: invoke('ai:answer'),
     undoTurn: invoke('ai:undoTurn'),
     fixCode: invoke('ai:fixCode'),
-    cancelFix: invoke('ai:cancelFix')
+    cancelFix: invoke('ai:cancelFix'),
+    describeImage: invoke('ai:describeImage'),
+    cancelDescribeImage: invoke('ai:cancelDescribeImage')
   } as BuilderApi['ai'],
   notes: {
     list: invoke('notes:list'),
@@ -400,6 +402,7 @@ const api: BuilderApi = {
   menuReady: () => ipcRenderer.send('menu:ready'),
   menuReceived: (id) => ipcRenderer.send('menu:received', id),
   menuViewState: (state) => ipcRenderer.send('menu:view-state', state),
+  menuDialogState: (open) => ipcRenderer.send('menu:dialog-state', open),
   popupMenu: (at) => ipcRenderer.invoke('menu:popup', at),
   leaveResult: (requestId, answer) => ipcRenderer.send('lifecycle:result', requestId, answer),
   pathForFile: (file: File) => webUtils.getPathForFile(file)

@@ -300,6 +300,26 @@ describe('the remote shell', () => {
     await until(() => g.manager.state.phase === 'idle', 'the end');
     expect(g.manager.state).toMatchObject({ ended: { reason: 'ended', message: 'The host ended the live session.' } });
   });
+
+  it('tells an invite to a session that has ended from a relay it cannot reach (#4209)', async () => {
+    const h = await host();
+    expect(await h.c.closeProject()).toEqual({ ok: true });
+    await until(() => h.c.live.state.phase === 'idle', 'the session ended');
+    // The relay no longer has the room, and says so over a real connection.
+    const late = guest();
+    const ended = await late.manager.join({ inviteLink: h.invite, displayName: 'Sarah' });
+    expect(ended).toEqual({ ok: false, message: expect.stringContaining('There is no live session at this invite link') });
+    expect(late.manager.state).toMatchObject({ phase: 'idle', ended: { reason: 'missing' } });
+    // Nothing listens where this relay would be: only the connection can be blamed.
+    const vacant = createServer();
+    await new Promise<void>((resolve) => vacant.listen(0, '127.0.0.1', resolve));
+    const port = (vacant.address() as AddressInfo).port;
+    await new Promise<void>((resolve) => vacant.close(() => resolve()));
+    const offline = guest();
+    const unreached = await offline.manager.join({ inviteLink: h.invite.replace(`:${relayPort}/`, `:${port}/`), displayName: 'Sarah' });
+    expect(unreached).toEqual({ ok: false, message: expect.stringContaining('Check the invite link and your connection') });
+    expect(offline.manager.state).toMatchObject({ phase: 'idle', ended: { reason: 'unavailable' } });
+  });
 });
 
 /** A model that answers with the turns a test gives it, each when the test lets it: no provider is ever called. */

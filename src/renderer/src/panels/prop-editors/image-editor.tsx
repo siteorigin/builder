@@ -78,7 +78,8 @@ export function ImageEditor({
   info,
   describedBy,
   copyOnly,
-  action
+  action,
+  undescribed
 }: {
   value: ImageValue;
   onChange: (v: ImageValue) => void;
@@ -91,6 +92,12 @@ export function ImageEditor({
   describedBy?: string;
   /** For a live session's copy editor (#1318): a picture already set is replaced from the library and described, and nothing more. */ copyOnly?: boolean;
   /** A way from the card to where its picture is framed (a section's Style on the part that shows it, #4219). */ action?: FieldAction;
+  /**
+   * Why a picture in this field needs no description (a header's logo beside the site name, #4081): said in place of
+   * the description and the Decorative switch while the card shows a picture, since they change nothing there, and no
+   * picture chosen here asks to check a description it kept. Both keep their values for when it does need one.
+   */
+  undescribed?: string;
 }) {
   const runtime = useStore((s) => s.runtime);
   // Locked (a copy editor's editing paused): nothing is chosen, and the description is read-only.
@@ -120,6 +127,9 @@ export function ImageEditor({
   // The value as it is now, for work that finishes later (an import) and for each change made from here.
   const latest = useRef(v);
   latest.current = saving.current ? { ...v, alt: saving.current.alt } : v;
+  // As the placement last said, for a choice that finishes later (an import).
+  const whyFor = useRef(undescribed);
+  whyFor.current = undescribed;
   // The same, as this render has it: what a description typed from here is saved onto. The field may save it with the
   // callback it had when typing began (the AI ran meanwhile), and then it must be saved onto the image shown then.
   const shownNow = latest.current;
@@ -137,7 +147,8 @@ export function ImageEditor({
     // A site image carries no description, and must never clear the flag another field has for the same picture.
     if (plain) return;
     const k = carryKey(of, project, field);
-    if (on && !of.decorative && !carriedDescriptions.has(k))
+    // A picture is chosen whenever a description is carried, so a field whose picture needs none says nothing of it.
+    if (on && !of.decorative && !whyFor.current && !carriedDescriptions.has(k))
       setCarriedSaid(
         (s) => announcementText('The description was kept from the previous image. Check it still describes this one.', s.count) ?? s
       );
@@ -213,7 +224,9 @@ export function ImageEditor({
           const next = chosen(state, start, a.id, a.altSuggestion);
           carry = { on: next.carried, value: next.value };
           write(next.value);
-          if (next.carried && !start.decorative) return 'Check its description still fits.';
+          // A card no longer shown cannot know the placement's settings now (the name may have been turned off since),
+          // so it still asks.
+          if (next.carried && !start.decorative && !(alive.current && whyFor.current)) return 'Check its description still fits.';
         }
       });
       if (r.kind !== 'placed' || !alive.current) return;
@@ -251,6 +264,8 @@ export function ImageEditor({
   };
   // Until there is an image (or something already set about it), the chooser is the only thing to do.
   const details = !plain && !picture && (!!asset || !!v.alt || !!v.decorative);
+  // Why the picture shown needs no description, said in place of the description and the switch.
+  const why = details && asset ? undescribed : undefined;
   // An image the field still names but Assets no longer has: said, and removable, rather than shown as empty.
   const gone = !!v.assetId && !asset;
   // The image a picture with none of its own stands for, while the library still has it.
@@ -314,7 +329,11 @@ export function ImageEditor({
       className={`insp-image${over ? ' drop-over' : ''}${plain ? ` plain-${plain}` : ''}${shownAsset ? ' filled' : ''}`}
       role={title ? 'group' : undefined}
       aria-labelledby={title ? titleId : undefined}
-      aria-describedby={title ? [describedBy ?? '', info ? `${titleId}-info` : ''].filter(Boolean).join(' ') || undefined : undefined}
+      aria-describedby={
+        title
+          ? [describedBy ?? '', info ? `${titleId}-info` : '', why ? `${titleId}-why` : ''].filter(Boolean).join(' ') || undefined
+          : undefined
+      }
       onKeyDown={(e) => {
         if (e.key === 'Escape' && browsing && !e.defaultPrevented) (e.stopPropagation(), closeBrowser());
       }}
@@ -391,7 +410,7 @@ export function ImageEditor({
                 ref={chooseBtn}
                 type="button"
                 className="btn btn-sm"
-                aria-describedby={`${titleId}-now${status ? ` ${titleId}-state` : ''}`}
+                aria-describedby={`${titleId}-now${status ? ` ${titleId}-state` : ''}${why ? ` ${titleId}-why` : ''}`}
                 aria-haspopup="dialog"
                 aria-expanded={browsing}
                 aria-controls={browsing ? browseId : undefined}
@@ -445,7 +464,12 @@ export function ImageEditor({
           onClose={closeBrowser}
         />
       )}
-      {details && !v.decorative && (
+      {why && (
+        <div className="field-hint" id={`${titleId}-why`}>
+          {why}
+        </div>
+      )}
+      {details && !why && !v.decorative && (
         <Field
           label="Image description"
           hint={
@@ -489,7 +513,7 @@ export function ImageEditor({
           />
         </Field>
       )}
-      {details && !v.decorative && carried && (
+      {details && !why && !v.decorative && carried && (
         <button
           type="button"
           className="btn btn-sm insp-image-fits"
@@ -501,7 +525,7 @@ export function ImageEditor({
           It still fits
         </button>
       )}
-      {details && !copyOnly && (
+      {details && !copyOnly && !why && (
         <SwitchRow
           checked={!!v.decorative}
           onChange={(d) => onChange({ ...latest.current, decorative: d })}

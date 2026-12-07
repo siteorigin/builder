@@ -15,6 +15,7 @@ import {
   desktopIntents,
   eventually,
   launch,
+  menuItem,
   openInspector,
   scratch,
   step
@@ -27,7 +28,12 @@ const dirB = join(WORK, 'sites', 'quayside-studio-b');
 let { app, win, errors } = await launch(WORK);
 
 /** Choose a File menu item by its label through its own handler, as the menu bar (or its shortcut) does. */
-const menu = (label) => chooseMenu(app, ['File', label]);
+/** Choose a File menu item once the menu offers it: a dialog that has just closed gives the commands back a moment later,
+ *  when the main process hears of it (#4119). */
+const menu = async (label) => {
+  await eventually(async () => assert.equal((await menuItem(app, 'File', label))?.enabled, true, `File > ${label} is offered`));
+  return chooseMenu(app, ['File', label]);
+};
 
 const readJson = (dir, rel) => JSON.parse(readFileSync(join(dir, rel), 'utf8'));
 const homeId = (dir) => readJson(dir, 'siteorigin/site.json').homePageId;

@@ -8,7 +8,18 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { answerChoosers, chooseMenu, choosersShown, createProject, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
+import {
+  answerChoosers,
+  chooseMenu,
+  choosersShown,
+  createProject,
+  eventually,
+  launch,
+  menuItem,
+  scratch,
+  step,
+  withTimeout
+} from './harness.mjs';
 
 const { WORK, cleanup } = scratch('open-zip');
 const { app, win, errors } = await launch(WORK);
@@ -31,7 +42,11 @@ const sha = (f) => createHash('sha256').update(readFileSync(f)).digest('hex');
 /** Every library file of a project, with its hash. */
 const library = (dir, snap) => Object.fromEntries(Object.values(snap.state.assets.assets).map((a) => [a.file, sha(join(dir, a.file))]));
 /** Choose File > Open Project… in the native menu, through its own handler, as the menu bar or its shortcut does. */
-const openProjectCommand = () => chooseMenu(app, ['File', 'Open Project…']);
+/** File > Open Project…, once the menu offers it: a dialog that has just closed gives it back a moment later (#4119). */
+const openProjectCommand = async () => {
+  await eventually(async () => assert.equal((await menuItem(app, 'File', 'Open Project…'))?.enabled, true, 'Open Project… is offered'));
+  return chooseMenu(app, ['File', 'Open Project…']);
+};
 
 step('the sender exports the editable project as a ZIP file');
 await createProject(win, { name, parentDir: join(WORK, 'sender'), starter: 'business', sampleImages: true });

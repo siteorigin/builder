@@ -40,3 +40,40 @@ export function recentGroups(all: RecentProject[], filter: string): { pinned: Re
   const shown = filter ? all.filter((r) => matchesFilter(r, filter)) : all;
   return { pinned: shown.filter((r) => r.pinned === true), recent: shown.filter((r) => r.pinned !== true) };
 }
+
+/**
+ * A path short enough to read on a card: folders dropped whole (each run shown as one ellipsis), never part of one.
+ * What stays, in order: where it starts, the folder itself, any segment that tells it apart from a same-named
+ * project's path, the folder it sits in, then the first real folders while room allows.
+ */
+export function compactPath(path: string, others: string[] = [], max = 34): string {
+  if (path.length <= max) return path;
+  const sep = path.includes('\\') && !path.includes('/') ? '\\' : '/';
+  const parts = path.split(sep);
+  const last = parts.length - 1;
+  const keep = new Set([0, last]);
+  for (const o of others) {
+    const op = o.split(sep);
+    const at = parts.findIndex((seg, i) => op[i] !== seg);
+    if (at > 0) keep.add(at);
+  }
+  const order: number[] = [];
+  if (last - 1 > 0) order.push(last - 1);
+  if (parts[0] === '' && parts.length > 2) order.push(1);
+  if (parts[0] === '' && parts[1] === 'Volumes' && parts.length > 3) order.push(2);
+  for (let i = 1; i < last; i++) order.push(i);
+  for (const i of order) {
+    if (keep.has(i)) continue;
+    if (joinKept(parts, new Set(keep).add(i), sep).length > max) continue;
+    keep.add(i);
+  }
+  return joinKept(parts, keep, sep);
+}
+function joinKept(parts: string[], keep: Set<number>, sep: string) {
+  const out: string[] = [];
+  parts.forEach((seg, i) => {
+    if (keep.has(i)) out.push(seg);
+    else if (out[out.length - 1] !== '…') out.push('…');
+  });
+  return out.join(sep);
+}

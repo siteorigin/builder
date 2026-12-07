@@ -46,6 +46,7 @@ export function describeReview(r: VersionReview): string[] {
   if (r.components) lines.push(`Changes ${plural(r.components, 'component', 'components')}`);
   if (r.library) lines.push('Changes the images and fonts in the library');
   if (r.tasks) lines.push('Replaces the project’s to-do list with the one it saved');
+  if (r.authors) lines.push('Replaces the site’s author profiles with the ones it saved');
   if (r.other) lines.push('Changes other project settings');
   const missing = r.files.length - r.replaced.length;
   if (missing) lines.push(`Puts back ${plural(missing, 'file', 'files')} the site uses`);

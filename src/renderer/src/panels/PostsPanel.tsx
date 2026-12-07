@@ -1,6 +1,5 @@
 import './PostsPanel.css';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
 import {
   ArrowLeft,
   CalendarDays,
@@ -28,19 +27,7 @@ import {
   Trash2,
   X
 } from 'lucide-react';
-import {
-  api,
-  commitIfUnchanged,
-  commitOps,
-  confirmDialog,
-  getState,
-  markDraft,
-  setState,
-  shownAt,
-  toast,
-  undoAction,
-  useStore
-} from '../store';
+import { api, commitOps, confirmDialog, getState, setState, toast, undoAction, useStore } from '../store';
 import { aiHandoffOffered, guestHeld, shellRole } from '../lib/remote-session';
 import { Field, Modal, Segmented, dialogOpener, rovingKeys, useMenu, type MenuItem } from '../components/ui';
 import { Tooltip, untruncated } from '../components/Tooltip';
@@ -66,14 +53,12 @@ import {
   type TermChange,
   duplicatePostOps,
   filedUnder,
-  newPostOps,
   postAt,
   postCounts,
   postShown,
   postRows,
   postSummaries,
   listedCollection,
-  MAX_POST_TITLE,
   deleteAsksWhere,
   deleteFingerprint,
   deleteHolds,
@@ -86,6 +71,17 @@ import {
 } from '../lib/posts';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
+import { NewEntryForm } from './NewEntryForm';
+import {
+  OPENING_NOW,
+  cancelNewEntry,
+  dropEmptyNewEntry,
+  newEntryOf,
+  newEntryShownAt,
+  openSaved,
+  startNewEntry,
+  takesNewEntry
+} from '../lib/new-entry';
 import { AddCollection } from './AddCollection';
 import { SourceSyncNote } from './SourceSyncNote';
 import { exportCollectionCsv } from './RecordImportDialog';
@@ -105,12 +101,10 @@ import {
 } from '@shared/content';
 import { contentChoiceCount, noteContentChoice, openLayout, openSeoChat, showContentIndex } from '../lib/actions';
 import type { EditOperation } from '@shared/ops';
-import { POSTS_COLLECTION_ID, collectionHasBody, collectionKind, hasDetailPages } from '@shared/collections';
+import { POSTS_COLLECTION_ID, collectionKind, hasDetailPages } from '@shared/collections';
 import type { AssetRecord, Collection, EntryDoc, ImageValue, ProjectState } from '@shared/types';
-import { saveOpenPost, savePostIfOpen, startOpenPost } from '../lib/post-draft';
+import { saveOpenPost, savePostIfOpen } from '../lib/post-draft';
 import { entryMarkdown } from '@generator/entry-markdown';
-import { typedAhead, typedAheadSettled } from '../lib/typed-ahead';
-import { trackApply } from '../lib/pending';
 import { perfMark, perfOn, perfWork } from '../lib/perf';
 import { isCalendarDate, formatCalendarDate, todayDate } from '@shared/dates';
 
@@ -120,17 +114,6 @@ const groupKeyToFilter = (key: string): PostGrouping | undefined => {
   const at = key.indexOf('/');
   return at > 0 ? { taxonomyId: key.slice(0, at), termId: key.slice(at + 1) } : undefined;
 };
-
-/**
- * Save the post open in the writer before another takes its place. False, said in a notice, when its text could not
- * be saved: the writer keeps it, with what to do about it above the text.
- */
-async function openSaved(): Promise<boolean> {
-  // Its fields as well as its text (#675): a record's form may hold a value that could not be saved.
-  if (await saveOpenPost()) return true;
-  toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
-  return false;
-}
 
 /**
  * Whether the status filter's row is too narrow for each count beside its label: the tray's width laid out that way
@@ -196,9 +179,6 @@ const titleCut = (row: HTMLElement) => {
 const isMac = api.platform === 'darwin';
 /** The key that picks one more row with a click, or with Space from the keyboard. */
 const pickKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (isMac ? e.metaKey : e.ctrlKey);
-
-/** Said when another entry is asked to open while one is still opening (#1394). */
-const OPENING_NOW = 'An entry is still opening. Try again once it has.';
 
 /**
  * Remove a post, letting go of it in the writer only once it is gone. `checked` is what the author confirmed it against
@@ -828,9 +808,18 @@ export function PostsPanel() {
   const [query, setQuery] = useState('');
   const [sort, setSortState] = useState<PostSort>(lastSort);
   const [fullTitles, setFullTitlesState] = useState(lastFullTitles);
-  const [adding, setAdding] = useState(false);
-  const [title, setTitle] = useState('');
-  const [busy, setBusy] = useState(false);
+  /** The new entry being named (lib/new-entry), and whether its form shows here: else the main list shows it. */
+  const draft = useStore(newEntryOf);
+  const adding = useStore(newEntryShownAt) === 'sidebar';
+  const title = draft?.title ?? '';
+  /**
+   * A new or copied entry on its way: no New begins another meanwhile, nor takes focus from what is typed ahead for it
+   * (`waitOpen`: still focusable, so a press on it never moves focus, as a disabled button's does).
+   */
+  const entryOpening = useStore((s) => !!s.postOpening);
+  const waitOpen = entryOpening
+    ? { 'aria-disabled': true as const, onMouseDown: (e: { preventDefault(): void }) => e.preventDefault() }
+    : { 'aria-disabled': undefined, onMouseDown: undefined };
   const [deleting, setDeleting] = useState<PostRef | null>(null);
   const [status, setStatus] = useState<PostStatus>('all');
   /** The term the list is narrowed to, as `grouping/term` (groupKey); empty for every post. */
@@ -948,8 +937,6 @@ export function PostsPanel() {
   };
   const headAdd = useRef<HTMLButtonElement>(null);
   const typeahead = useRef({ text: '', at: 0 });
-  /** The collection the new-entry form was opened for: what it creates in, whatever the list shows by then. */
-  const addTarget = useRef<{ collectionId: string; workspaceKey: string | undefined } | null>(null);
   /** Counts each choice of what the panel shows, so one still saving the open entry never undoes a later one. */
   const navigation = useRef(0);
   /** A choice made here, counted here and for a change Chat is still opening (#1963), which gives way to it. */
@@ -963,14 +950,8 @@ export function PostsPanel() {
     const choice = contentChoiceCount();
     return () => seq !== navigation.current || choice !== contentChoiceCount();
   };
-  const creating = useRef(false);
   const findInput = useRef<HTMLInputElement>(null);
-  const addInput = useRef<HTMLInputElement>(null);
   const uid = useId();
-  // A title typed for a new post is a change not made yet: Save and leaving the project say so.
-  const newKey = `posts-new:${uid}`;
-  useEffect(() => markDraft(newKey, adding && !!title.trim()), [newKey, adding, title]);
-  useEffect(() => () => markDraft(newKey, false), [newKey]);
   // An entry opened from elsewhere (the SEO view, Assets, an import) shows its own collection's list.
   // An entry opened from anywhere shows its collection's entries, never the collections above them.
   useEffect(() => {
@@ -995,8 +976,7 @@ export function PostsPanel() {
     setQuery('');
   }, [listedId]);
   // What a jump from a section on the page asks of the list once it shows that collection (#3018), taken once: its
-  // drafts, or its new-entry form ready and focused (nothing is made until the form is sent). A form with a title typed
-  // is resumed as it is, for the collection it was opened for, as the New button resumes it.
+  // drafts. A jump's new entry is begun as one (lib/new-entry), whose form the main list shows.
   const request = useStore((s) => s.contentRequest);
   useEffect(() => {
     const now = getState().snapshot?.workspaceKey;
@@ -1004,32 +984,9 @@ export function PostsPanel() {
     if (request.opening !== now) return void setState({ contentRequest: null });
     if (request.collectionId !== listedId) return;
     setState({ contentRequest: null });
-    if (request.kind === 'drafts') {
-      setGroup('');
-      setQuery('');
-      setStatus('drafts');
-      return;
-    }
-    if (!(adding && title.trim())) {
-      addTarget.current = { collectionId: request.collectionId, workspaceKey: now };
-      setAdding(true);
-    } else {
-      // A new entry begun for another collection is never turned into one of this: it is said, and resumed.
-      const cols = getState().snapshot?.state.collections ?? {};
-      const other =
-        addTarget.current && addTarget.current.collectionId !== request.collectionId && Object.hasOwn(cols, addTarget.current.collectionId)
-          ? cols[addTarget.current.collectionId]
-          : undefined;
-      if (other)
-        toast(
-          `The new ${entryNounLower(other)} begun in ${other.settings.name} is still open. Create or cancel it, then add ${withArticle(entryNounLower(Object.hasOwn(cols, request.collectionId) ? cols[request.collectionId] : undefined))}.`,
-          'info'
-        );
-    }
-    requestAnimationFrame(() => {
-      formRef.current?.scrollIntoView({ block: 'nearest' });
-      addInput.current?.focus();
-    });
+    setGroup('');
+    setQuery('');
+    setStatus('drafts');
   }, [request?.seq, listedId]); // eslint-disable-line react-hooks/exhaustive-deps
   // The date dialog goes with the collection it was opened for: with none shown, it is not kept to come back later.
   useEffect(() => {
@@ -1207,10 +1164,11 @@ export function PostsPanel() {
   const canDraft =
     !synced && !held && !(snap.readOnly && !snap.readOnly.copyOnly) && (!guest || role === 'collaborator' || role === 'copy-editor');
   // What the new-entry form makes, named as the collection it was opened for, whichever the list shows by now.
-  const formTarget =
-    addTarget.current && Object.hasOwn(state.collections, addTarget.current.collectionId)
-      ? state.collections[addTarget.current.collectionId]
-      : collection;
+  const formTarget = !draft
+    ? collection
+    : Object.hasOwn(state.collections, draft.collectionId)
+      ? state.collections[draft.collectionId]
+      : undefined;
   const dated = collectionKind(collection?.settings) === 'editorial';
   const groupings = collection ? postTaxonomies(collection) : [];
   // Import (#3695) takes into any collection that is the project's to write, or that can still take an export's pages
@@ -1251,7 +1209,7 @@ export function PostsPanel() {
     setStatus('all');
     setQuery('');
     // A form with a title typed keeps it, still for the collection it was opened for (its heading says which).
-    if (!title.trim()) setAdding(false);
+    dropEmptyNewEntry();
     focusLevel(from);
   };
   /**
@@ -1307,90 +1265,6 @@ export function PostsPanel() {
     const now = getState().post;
     if (now?.collectionId === collectionId && now.entryId === entryId)
       void openSeoChat({ mode: 'edit', scope: 'entry', collectionId, entryId, text: '' });
-  };
-
-  const create = async () => {
-    const t = title.trim();
-    const to = addTarget.current;
-    // One at a time: a second press while the open entry saves makes no second draft, nor one while a copy is made. Busy
-    // from the first wait, so the title, Cancel and Escape hold still while what was typed is on its way.
-    if (!t || busy || creating.current || !to) return;
-    if (getState().postOpening) return void toast(OPENING_NOW, 'info');
-    creating.current = true;
-    setBusy(true);
-    // Until the new entry opens, the writer keeps the one before it, which takes nothing typed: what is typed meanwhile
-    // (straight on after Enter, or with a click on the writer) goes into a field for the new one's text (#1394).
-    const opening = { label: `Opening “${t}”…`, field: `Text for “${t}”` };
-    // In the writer, shown now (not the post's preview), for that field to have focus.
-    setState({ postOpening: opening, postView: 'write' });
-    try {
-      await createIn(to, t, opening);
-    } finally {
-      creating.current = false;
-      setBusy(false);
-      if (getState().postOpening === opening) setState({ postOpening: null });
-    }
-  };
-  const createIn = async (to: { collectionId: string; workspaceKey: string | undefined }, t: string, opening: object) => {
-    // Creating opens the new entry: a choice made while it saves (another collection, another entry) wins over that.
-    const seq = nextChoice();
-    // Still the one the writer waits for, in the project it was typed in: another project opened meanwhile owns all that.
-    const mine = () => getState().postOpening === opening && getState().snapshot?.workspaceKey === to.workspaceKey;
-    // Nothing made: the form keeps its title, and what was typed for the entry is said to be gone, never quietly.
-    const notMade = () =>
-      void (mine() && typedAhead().text.trim() && toast(`What you typed for “${t}” was not kept: it was not made.`, 'error'));
-    if (!(await openSaved())) return notMade();
-    const s = getState().snapshot;
-    if (!s) return;
-    const target = to.collectionId;
-    // Only ever into the collection it was typed for: one gone meanwhile (an Undo), or another project, keeps the title.
-    if (s.workspaceKey !== to.workspaceKey || !Object.hasOwn(s.state.collections, target))
-      return void (toast('The collection this was typed for is no longer in the project.', 'error'), notMade());
-    const { ops, ref } = newPostOps(s.state, target, t);
-    const r = await commitOps(ops, `New ${noun}`);
-    if (!r) return notMade();
-    setAdding(false);
-    setTitle('');
-    // In the editor's copy of the project before it opens, so its writer is there at once to take what was typed.
-    const shown = await shownAt(r.revision, r.workspaceKey);
-    if (!mine()) return;
-    const saved = shown && (await openSaved());
-    // A composition in progress where the text was typed ahead ends first, so all of it goes in, wherever it goes.
-    await typedAheadSettled();
-    if (!mine()) return;
-    const typed = typedAhead();
-    // Filters that would hide the new draft let go of it once it opens (the reveal above); a find it matches stays.
-    // Something kept in the open entry, another choice made meanwhile, or typing gone on somewhere else (Find, a dialog,
-    // left as they are): the new one waits in the list, with what was typed for it as its text.
-    if (!saved || seq !== navigation.current || typed.elsewhere) return void keepTyped(ref, t, typed.text);
-    // Opened and started on in one go: no key typed between the two goes anywhere else.
-    flushSync(() => setState({ post: ref, postView: 'write', postReveal: null, postOpening: null }));
-    if (!startOpenPost(ref, typed.text)) void keepTyped(ref, t, typed.text);
-  };
-  /**
-   * What was typed for an entry made but not started on in the writer, saved as its text, so it is in the entry it was
-   * typed for: only while that text is still as it was made (empty; nothing else wrote it meanwhile), and said either
-   * way. Followed as a save in flight, so leaving the project waits for it.
-   */
-  const keepTyped = async (ref: PostRef, t: string, text: string) => {
-    const body = text
-      .split('\n')
-      .filter((line) => line.trim())
-      .map((line) => ({ type: 'p' as const, spans: [{ text: line }] }));
-    if (!body.length) return;
-    const s = getState().snapshot;
-    const c = s && Object.hasOwn(s.state.collections, ref.collectionId) ? s.state.collections[ref.collectionId] : undefined;
-    const e = s && postAt(s.state, ref);
-    const outcome =
-      s && c && e && collectionHasBody(c.settings) && !e.body?.length
-        ? commitIfUnchanged(s, () =>
-            commitOps([{ type: 'entry.update', collectionId: ref.collectionId, entryId: ref.entryId, body }], `Edit ${noun} text`)
-          )
-        : null;
-    if (outcome) trackApply(outcome.then((o) => (o.kind === 'applied' ? { ok: true } : { ok: false })));
-    const o = await outcome;
-    if (o?.kind === 'applied') toast(`What you typed is saved in “${t}”.`, 'info');
-    else toast(`What you typed for “${t}” was not kept: it could not be saved there.`, 'error');
   };
 
   const duplicate = async (entryId: string) => {
@@ -1988,21 +1862,15 @@ export function PostsPanel() {
     });
   };
 
-  /** Open the new-entry form for the collection shown, under the head that opened it. */
+  /**
+   * Open the new-entry form for the collection shown, under the head that opened it. A title typed is resumed as it is,
+   * for the collection it was opened for, never turned into another's: here, from the main list's form too.
+   */
   const openForm = () => {
-    if (!collection) return;
-    // A form with a title typed is resumed as it is, for the collection it was opened for, never turned into another's.
-    if (adding && title.trim()) {
-      formRef.current?.scrollIntoView({ block: 'nearest' });
-      return void requestAnimationFrame(() => addInput.current?.focus());
-    }
-    addTarget.current = { collectionId: collection.settings.id, workspaceKey: snap.workspaceKey };
-    setAdding(true);
-    requestAnimationFrame(() => addInput.current?.focus());
+    if (collection) startNewEntry(collection.settings.id, 'sidebar');
   };
   const cancelAdd = () => {
-    setAdding(false);
-    setTitle('');
+    cancelNewEntry();
     // To the New button, the empty list's own add (the head has none while it shows), or the options button where the
     // shown collection has neither (a synced one).
     requestAnimationFrame(() =>
@@ -2388,7 +2256,8 @@ export function PostsPanel() {
                 aria-expanded={adding}
                 aria-controls={adding ? `${uid}-add` : undefined}
                 aria-label={resumes ? `Continue draft: new ${entryNounLower(formTarget)} in ${formTarget!.settings.name}` : `New ${noun}`}
-                onClick={() => (adding && !title.trim() ? cancelAdd() : openForm())}
+                {...waitOpen}
+                onClick={() => !entryOpening && (adding && !title.trim() ? cancelAdd() : openForm())}
               >
                 <Plus aria-hidden="true" /> <span className="posts-head-label">{resumes ? 'Continue draft' : `New ${noun}`}</span>
               </button>
@@ -2545,45 +2414,18 @@ export function PostsPanel() {
         />
       )}
       <div className={`panel-body${scrolled ? ' scrolled' : ''}`} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
-        {adding && !isReadOnlyCollection(formTarget) && (
+        {adding && draft && (
           <div ref={formRef}>
-            <form
+            <NewEntryForm
+              draft={draft}
+              target={formTarget}
+              shown={collection}
+              // Never into one synced from a source meanwhile: its title stays in view, to cancel.
+              canDraft={canDraft && takesNewEntry(state, formTarget)}
+              place="sidebar"
               id={`${uid}-add`}
-              className="posts-add-form"
-              aria-labelledby={`${uid}-add-heading`}
-              onSubmit={(e) => {
-                e.preventDefault();
-                // Held while a guest's editing is paused: what was typed stays for when it resumes.
-                if (canDraft) void create();
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape' && !isImeComposing(e)) (e.stopPropagation(), !busy && cancelAdd());
-              }}
-            >
-              <div className="posts-add-heading" id={`${uid}-add-heading`}>
-                {formTarget && formTarget !== collection
-                  ? `New ${entryNounLower(formTarget)} in ${formTarget.settings.name}`
-                  : `New ${entryNounLower(formTarget)}`}
-              </div>
-              <input
-                ref={addInput}
-                className="input inline-edit"
-                placeholder={collectionKind(formTarget?.settings) === 'editorial' ? 'Title' : 'Name or title'}
-                aria-label={`New ${entryNounLower(formTarget)} title`}
-                maxLength={MAX_POST_TITLE}
-                value={title}
-                readOnly={busy}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-              <div className="posts-add-actions">
-                <button type="submit" className="btn btn-sm btn-primary" disabled={!title.trim() || busy || !canDraft}>
-                  {busy ? 'Creating draft…' : 'Create draft'}
-                </button>
-                <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={cancelAdd}>
-                  Cancel
-                </button>
-              </div>
-            </form>
+              onCancel={cancelAdd}
+            />
           </div>
         )}
         {previewing && post && (
@@ -2602,7 +2444,7 @@ export function PostsPanel() {
                 : `No ${pluralNoun(noun)} yet.`}
             </p>
             {canDraft && !connectedUnsynced && (
-              <button className="btn btn-sm btn-primary" onClick={openForm}>
+              <button className="btn btn-sm btn-primary" {...waitOpen} onClick={() => !entryOpening && openForm()}>
                 <Plus aria-hidden="true" /> {isBlog ? `Write the first ${noun}` : `Add the first ${noun}`}
               </button>
             )}

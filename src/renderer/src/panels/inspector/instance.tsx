@@ -31,6 +31,7 @@ import type {
 } from '@shared/types';
 import { isBinding, styleScopeKey } from '@shared/types';
 import { contentHiddenProps } from '@shared/hidden-fields';
+import { logoUndescribed } from '@shared/header-logo';
 import { sectionHiddenAxes } from '@shared/section-position';
 import { isVideoContract, videoFieldNotes, checkVideoValue } from '@shared/video';
 import { isMapContract, mapFieldNotes, MAP_PLACE_PROPS, pastedMapProps, type MapPlaceProp } from '@shared/map';
@@ -147,10 +148,10 @@ import {
   siteNameHint,
   type Tokens
 } from './chrome';
+import { partChangeCounts } from './part-changes';
 import {
   changes,
   codePartPicture,
-  countStyles,
   focusImage,
   inGroupAt,
   placementNoun,
@@ -475,7 +476,11 @@ export function InstanceInspector({
         : 'This picture can’t be shown here.'
     );
   const styledImage = styledPicture && !styledList ? { ...styledPicture, box: styledRef! } : (styledPicture ?? undefined);
-  const overrides = countStyles(node.overrides?.[styledPart]);
+  // Per part, so the heading and the Part menu show changes on every part, not only the one being edited.
+  const partChanges = partChangeCounts(['root', ...Object.keys(def.parts).filter((p) => p !== 'root')], node.overrides);
+  const overrides = Object.values(partChanges).reduce((a, b) => a + b, 0);
+  // A managed placement's Style section edits the root alone, so its heading counts the root alone.
+  const rootOverrides = partChanges.root ?? 0;
   const selectPart = (p: string) => selectAndFocus({ owner, instancePath: [node.id], nodeId: def.parts[p].nodeId, partId: p });
   const editEverywhere = () => setState({ modal: { kind: 'edit-definition', ref: selection } });
   const makeUnique = () => setState({ modal: { kind: 'make-unique', owner, nodeId: node.id, definitionId: def.id } });
@@ -1044,6 +1049,7 @@ export function InstanceInspector({
                     sameTab={key === 'redirect' && isFormDefinition(def)}
                     linkPairs={schema.type === 'list' ? itemLinkPairs(def, key) : undefined}
                     error={found ? unlinkedNote({ hide: own?.hide }) : fieldNote(key)?.error}
+                    undescribed={logoUndescribed(def, node.props, key)}
                     action={
                       hideAction(own) ?? (schema.type === 'image' ? framingAction(key, node.props[key] ?? schema.default) : undefined)
                     }
@@ -1152,7 +1158,13 @@ export function InstanceInspector({
         </Section>
       )}
       {def.kind === 'managed' && (
-        <Section title="Style" id="style" defaultOpen={false} level={LEVEL} scope={overrides ? `${whole} · ${changes(overrides)}` : whole}>
+        <Section
+          title="Style"
+          id="style"
+          defaultOpen={false}
+          level={LEVEL}
+          scope={rootOverrides ? `${whole} · ${changes(rootOverrides)}` : whole}
+        >
           {rootCode && <CodeImportantNote name={rootCode.name} props={codeImportantProps(rootCode)} />}
           {partIds.length > 0 && (
             <div className="insp-parts" role="group" aria-label="Style one part instead">
@@ -1225,7 +1237,7 @@ export function InstanceInspector({
                 >
                   {Object.entries(def.parts).map(([id, p]) => (
                     <option key={id} value={id}>
-                      {id === 'root' ? `Whole ${def.name.toLowerCase()}` : p.label}
+                      {`${id === 'root' ? `Whole ${def.name.toLowerCase()}` : p.label}${partChanges[id] ? ` · ${changes(partChanges[id])}` : ''}`}
                     </option>
                   ))}
                 </select>
