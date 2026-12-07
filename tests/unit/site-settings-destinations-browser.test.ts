@@ -252,6 +252,35 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await expect.poll(() => field.getByRole('group', { name: 'Publisher photo' }).count()).toBe(1);
   });
 
+  it('takes a local business’s address in parts for search engines, each saved on its own beside the line the site shows (#4107)', async () => {
+    await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'identity' })})`);
+    await landed('site-identity-kind');
+    const PARTS = ['site-identity-street', 'site-identity-locality', 'site-identity-region', 'site-identity-postal-code', 'site-identity-country'];
+    // An organization gives none.
+    expect(await page.locator(PARTS.map((id) => `#${id}`).join(', ')).count()).toBe(0);
+    await page.evaluate(
+      "window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, identity: { kind: 'LocalBusiness', address: '142 Oak Street, Portland, OR 97204' } } } } }))"
+    );
+    await expect.poll(() => page.locator('#site-identity-street').count()).toBe(1);
+    expect(
+      await page.evaluate(
+        `${JSON.stringify(PARTS)}.map((id) => document.querySelector('label[for="' + id + '"]')?.textContent)`
+      )
+    ).toEqual(['Street address', 'City or locality', 'Region', 'Postal code', 'Country']);
+    await page.locator('#site-identity-street').fill('142 Oak Street');
+    await page.locator('#site-identity-street').press('Tab');
+    await page.locator('#site-identity-country').fill('US');
+    await page.locator('#site-identity-country').press('Tab');
+    await expect
+      .poll(() => page.evaluate('window.calls.flatMap((c) => c.operations)'))
+      .toEqual([
+        { type: 'site.update', identity: { streetAddress: '142 Oak Street' } },
+        { type: 'site.update', identity: { addressCountry: 'US' } }
+      ]);
+    // The line the site shows stays as the author wrote it.
+    expect(await page.locator('#site-identity-address').inputValue()).toBe('142 Oak Street, Portland, OR 97204');
+  });
+
   it('links Site details to the header logo, on the canvas with its Logo field asked for (#3777)', async () => {
     await page.evaluate("window.open('favicon')");
     await landed('site-favicon');
