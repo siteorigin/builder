@@ -113,11 +113,13 @@ describe.skipIf(!browserInstalled)('the API endpoint editor in the right dock (#
     expect(errors).toEqual([]);
   });
 
-  async function openEditor(dock: number, readOnly = false) {
+  async function openEditor(dock: number, readOnly = false, wrapped = false) {
     const context = await browser.newContext({ viewport: { width: 900, height: 900 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     errors = [];
+    // The editor wraps by default (#4123); these checks are about long unwrapped lines unless a test asks for the default.
+    if (!wrapped) await page.addInitScript("localStorage.setItem('code-wrap:endpoint', '0')");
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
@@ -239,6 +241,22 @@ describe.skipIf(!browserInstalled)('the API endpoint editor in the right dock (#
       expect((await wrapAt()).y).toBe(wrapRest.y);
     }
   );
+
+  it('wraps an endpoint by default, so its long lines read in full, and remembers the choice apart from other editors (#4123)', async () => {
+    await openEditor(PANEL_LIMITS.right.min, false, true);
+    const fits = () =>
+      page.evaluate<boolean>(
+        "(() => { const s = document.querySelector('.ep-editor .cm-scroller'); return s.scrollWidth <= s.clientWidth + 1; })()"
+      );
+    expect(await wrapButton().getAttribute('aria-pressed')).toBe('true');
+    expect(await fits()).toBe(true);
+    await wrapButton().click();
+    expect(await fits()).toBe(false);
+    expect(await page.evaluate("[localStorage.getItem('code-wrap:endpoint'), localStorage.getItem('code-wrap:edit')]")).toEqual([
+      '0',
+      null
+    ]);
+  });
 
   it('keeps the strip whole on a read-only endpoint', async () => {
     await openEditor(PANEL_LIMITS.right.min, true);
