@@ -112,7 +112,8 @@ import {
   useMenu,
   type MenuItem
 } from '../components/ui';
-import { guestHeld, shellRole } from '../lib/remote-session';
+import { guestHeld, guestReadsPost, shellRole } from '../lib/remote-session';
+import { noteRights } from '../lib/notes';
 import {
   canSetPublishPostsLive,
   liveBinding,
@@ -137,7 +138,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { libraryAlt } from '@shared/asset-alt';
 import { isImeComposing } from '../lib/ime';
 import { assetArrived, reviewImport } from '../lib/import-review';
-import { appliesLanded, registerFlush, trackApply, type ApplyOutcome } from '../lib/pending';
+import { appliesLanded, registerFlush, registerUnsent, trackApply, type ApplyOutcome } from '../lib/pending';
 import { PostDraft, setOpenWriter, setWriterHistory, type DraftProblem, type DraftSaveOutcome } from '../lib/post-draft';
 import { perfOn, perfWork } from '../lib/perf';
 import { setTypedAheadField } from '../lib/typed-ahead';
@@ -736,9 +737,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   }, [dialogOpen]);
   const readOnlyRef = useRef(false);
   // A live session's guest (#2187): it writes and saves drafts, but publishing, dates and addresses are the host's, and
-  // a copy editor writes only words; nothing while its editing is paused, nor as a viewer.
+  // a copy editor writes only words; nothing while its editing is paused, nor as a viewer, nor of a published entry
+  // (#4323), on which it leaves a note instead, where it can.
   const role = useStore(shellRole);
   const guestHolds = useStore(guestHeld);
+  const notesOn = useStore((s) => noteRights(s).add);
   // The site the project publishes to in one click, if any (#3068): what the bar and its notices say a change reaches.
   const site = useStore(boundSite);
   const liveRunning = useStore((s) => !!s.hostingRun?.busy && s.hostingRun.opening === s.snapshot?.workspaceKey);
@@ -1011,6 +1014,23 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   ); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const offFlush = registerFlush(() => draft.flush());
+    // A live session the host ends reads the text the host never had, to offer it back (#1462): one the writer could not
+    // save (the host published the post meanwhile, #4323) as well as one waiting to be. Named and worded as its saves
+    // are, with no key of its own, so the same text on its way is counted once (sameUnsent).
+    const offUnsent = registerUnsent(() => {
+      const el = root.current ?? rootEl.current;
+      const now = getState().snapshot?.state;
+      if (!draft.dirty || !el || !now) return null;
+      const label = `Edit ${entryNounLower(Object.hasOwn(now.collections ?? {}, post.collectionId) ? now.collections[post.collectionId] : collection)} text`;
+      // Read as the session ends: text that will not read as the project's is still offered, as it shows.
+      let text: string;
+      try {
+        text = richTextToPlain(readArticle(el, now));
+      } catch {
+        text = el.innerText;
+      }
+      return { label, text };
+    });
     const offOpen = setOpenWriter(
       () => draft.flush(),
       () => saveAllRef.current(),
@@ -1025,6 +1045,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     );
     return () => {
       offFlush();
+      offUnsent();
       offOpen();
       offHistory();
       // Gone without being saved first (the project closed): what it held is read now, from the element kept for it.
@@ -1062,6 +1083,19 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const fig = root.current?.querySelectorAll<HTMLElement>('figure.post-figure')[reveal.picture - 1];
     if (!fig) return;
     fig.scrollIntoView({ block: 'center' });
+    // A Find and Replace match in its alt text: the picture opens at its description, once (#4140).
+    if (reveal.alt) {
+      setState({ postReveal: null });
+      openImage(fig);
+      let frames = 0;
+      const focus = () => {
+        const el = document.querySelector<HTMLElement>('textarea.post-picture-alt');
+        if (el) el.focus();
+        else if (++frames < 30) requestAnimationFrame(focus);
+      };
+      requestAnimationFrame(focus);
+      return;
+    }
     fig.classList.add('flash');
     const t = setTimeout(() => fig.classList.remove('flash'), 1600);
     return () => clearTimeout(t);
@@ -1197,11 +1231,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    */
   const command = (run: () => void) => {
     const el = root.current;
-    // A deleted entry's text is only kept to copy: nothing changes it.
+    // A deleted entry's text is only kept to copy, and read-only text (synced, held, a guest's published entry) is only
+    // read: nothing changes it.
     if (
       !el ||
       draft.isComposing ||
       unreadable ||
+      readOnlyRef.current ||
       draft.problem?.kind === 'gone' ||
       isReadOnlyCollection(getState().snapshot?.state.collections[post.collectionId] ?? collection)
     )
@@ -1875,6 +1911,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const saveAll = async (): Promise<boolean> => {
     // A synced entry holds nothing typed here: a saved value its controls mark (a link to a section gone) is not unsaved.
     if (isReadOnlyCollection(getState().snapshot?.state.collections[post.collectionId] ?? collection)) return draft.flush();
+    // Nor does one the host published while a guest wrote it (#4323), whose fields no longer take anything: text one of
+    // them holds goes with it, offered to copy as it goes, rather than keep the guest on this post for good. The text's
+    // own is the band's to copy or let go.
+    if (guestReadsPost(getState(), post)) return draft.flush();
     // The button pressed takes focus from the field being typed in, which commits it just before this runs: a refusal
     // from that moment on (an address another page has, an empty title) stops what the button does.
     const since = performance.now() - REFUSAL_WINDOW_MS;
@@ -2058,8 +2098,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const key = getState().snapshot?.workspaceKey;
     const from = document.activeElement;
     const away = putAway.current;
-    // The preview shows what is saved: text that could not be saved stays in view with its note.
-    if (!(await saveAll()))
+    // The preview shows what is saved: text that could not be saved stays in view with its note. A guest's published
+    // post saves nothing, so it previews as it is, for a note on it (#4323), whatever was typed before it was published.
+    if (!guestReadsPost(getState(), post) && !(await saveAll()))
       return notSaved(`Part of the ${entryNounLower(collection)} is not saved yet, so the preview would not show it.`);
     // Another post (or project) opened while this one saved: the preview was this post's, so it does not start (#578).
     // Nor once the writer was put away meanwhile (another panel, the SEO view), even if it is back: the author went
@@ -2123,7 +2164,25 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     });
     if (ok) draft.reset();
   };
-  /** The post is gone: its unsaved text copied, said either way, so a copy that failed is never taken for one made. */
+  /**
+   * The post was published while a guest wrote it (#4323), so only the host can change it: the guest lets its text go,
+   * asked first, and the writer shows the published text.
+   */
+  const letGo = async () => {
+    const ok = await confirmDialog({
+      title: 'Discard your text?',
+      body: `This ${entryNounLower(collection)} is published, so only the host can change it, and what you typed is the only copy. Copy it first if you want to keep it.`,
+      confirmLabel: 'Discard text',
+      stayLabel: 'Keep my text',
+      danger: true,
+      icon: 'discard'
+    });
+    if (ok) showSaved();
+  };
+  /**
+   * Text that can't be saved here (the post gone, or published while a guest wrote it): copied, said either way, so a
+   * copy that failed is never taken for one made.
+   */
   const copyText = () =>
     void (
       navigator.clipboard?.writeText(
@@ -2155,9 +2214,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const structured = collectionKind(collection.settings) === 'structured';
   const paged = hasDetailPages(collection.settings);
   const synced = isReadOnlyCollection(collection);
-  const readOnly = synced || guestHolds;
-  readOnlyRef.current = readOnly;
   const guest = role !== null;
+  // What visitors read is the host's to change (#4323): published, a writing guest's entry is only read here, however
+  // it got there (opened published, or published by the host while it was being written). A viewer writes nothing.
+  const hostsOwn = (role === 'collaborator' || role === 'copy-editor') && published;
+  const readOnly = synced || guestHolds || hostsOwn;
+  readOnlyRef.current = readOnly;
   const copyOnly = role === 'copy-editor';
   // Deleted, its unsaved text kept to copy.
   const gone = status.problem?.kind === 'gone';
@@ -2687,7 +2749,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             )}
             {paged && (
               <Tooltip state={`See the ${nounLower} on the canvas as visitors will, in the site’s header and footer`}>
-                <button className="btn btn-sm post-preview-btn" disabled={held} onClick={() => void preview()}>
+                {/* A guest's published post saves nothing, so its unsaved text never holds Preview, the way to a note (#4323). */}
+                <button className="btn btn-sm post-preview-btn" disabled={held && !hostsOwn} onClick={() => void preview()}>
                   <Eye aria-hidden="true" />
                   <span>
                     Preview<span className="post-preview-where"> in site</span>
@@ -2752,8 +2815,22 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           ) : (
             <TriangleAlert aria-hidden="true" />
           )}
-          <p>{problemText(problem, nounLower)}</p>
-          {problem.kind === 'changed' && (
+          <p>
+            {hostsOwn && (problem.kind === 'failed' || problem.kind === 'changed')
+              ? `This ${nounLower} was published, so only the host can change it. Your text is still here: copy it to keep it, or let it go.`
+              : problemText(problem, nounLower)}
+          </p>
+          {hostsOwn && (problem.kind === 'failed' || problem.kind === 'changed') ? (
+            <div className="post-problem-actions">
+              <button className={`btn btn-sm${liveRunning ? '' : ' btn-primary'}`} onClick={copyText}>
+                Copy text
+              </button>
+              <button className="btn btn-sm btn-danger" onClick={() => void letGo()}>
+                Discard my text
+              </button>
+            </div>
+          ) : null}
+          {!hostsOwn && problem.kind === 'changed' && (
             <div className="post-problem-actions">
               {/* Keeping the author's text replaces the one saved elsewhere: reading that one first is the way offered. */}
               <button className={`btn btn-sm${liveRunning ? '' : ' btn-primary'}`} onClick={() => setReviewing(true)}>
@@ -2764,7 +2841,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               </button>
             </div>
           )}
-          {problem.kind === 'failed' && (
+          {!hostsOwn && problem.kind === 'failed' && (
             <div className="post-problem-actions">
               <button className="btn btn-sm" onClick={() => void draft.retry()}>
                 Try again
@@ -2823,6 +2900,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               {synced && (
                 <p className="post-readonly" role="note">
                   Read-only: this {nounLower} is synced from an external source. Change it there, or detach the collection to edit it here.
+                </p>
+              )}
+              {hostsOwn && !synced && (
+                <p className="post-readonly" role="note" data-testid="post-host-published">
+                  Read-only: this {nounLower} is published, so only the host can change it.
+                  {paged && notesOn ? ' Preview it in the site and leave a note on it to suggest a change.' : ''}
                 </p>
               )}
               {/* A title is one line that wraps: all of it stays readable, and Enter saves it instead of adding a line. */}
@@ -3588,7 +3671,7 @@ function PicturePicker({
         >
           <textarea
             id={`${uid}-alt`}
-            className="textarea"
+            className="textarea post-picture-alt"
             rows={2}
             maxLength={TEXT_LIMITS.imageAlt}
             value={value.alt}

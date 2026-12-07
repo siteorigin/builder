@@ -21,6 +21,8 @@ import {
   dialogFixLines,
   draftEntriesSentence,
   editableExtrasText,
+  emptyCollectionIndexes,
+  emptyIndexesText,
   entryCounts,
   exportedCounts,
   failedExportLayout,
@@ -454,6 +456,76 @@ describe('the export result in the dialog’s words (#884)', () => {
     expect(nothingToFix({ ok: false, warnings: [] })).toBe(false);
     expect(dialogFixes({ samples: ['a', 'b'], seo: 0 })).toEqual(['a and b are sample details from the starter.']);
     expect(nothingToFix({ ok: true, warnings: [], fixesListed: dialogFixes({ samples: ['a'], seo: 0 }) })).toBe(false);
+  });
+});
+
+describe('a collection’s index published with nothing on it (#4213)', () => {
+  /** Posts holding only a draft: its index at /blog/ is still built, and lists nothing. */
+  const draftOnly = () => site({ type: 'collection.create', collectionId: 'posts' }, entry('posts', 'en_aaaa1', true));
+  const summary = (s: ProjectState) => {
+    const plan = publicationPlan(s);
+    const indexes = emptyCollectionIndexes(publishedState(s));
+    return {
+      text: pagesSummaryText(plan, null, indexes),
+      result: exportedCounts(plan.published.length, plan.publishedEntries, null, indexes),
+      pages: plan.published.length
+    };
+  };
+
+  it('says the website publishes the empty index, in the summary and in the export’s result', () => {
+    const s = draftOnly();
+    expect(emptyCollectionIndexes(publishedState(s))).toEqual([{ name: 'Posts', route: '/blog/' }]);
+    const { text, result, pages: n } = summary(s);
+    expect(text.published.rest).toMatch(/\. It also publishes an empty index for Posts at \/blog\/\.$/);
+    // The draft is still said to stay behind, after it.
+    expect(text.drafts).toEqual({ lead: '1 draft entry from Posts is left out.', rest: ' Drafts stay in the editable project.' });
+    expect(result).toBe(`${n} pages and an empty index for Posts at /blog/`);
+  });
+
+  it('stops saying so once an entry is published, or the index is turned off', () => {
+    const published = run(draftOnly(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_aaaa1', draft: false });
+    expect(emptyCollectionIndexes(publishedState(published))).toEqual([]);
+    expect(summary(published).text.published.rest).toMatch(/It also publishes 1 entry from Posts\.$/);
+    expect(summary(published).result).toBe(`${summary(published).pages} pages and 1 entry from Posts`);
+    const off = run(draftOnly(), { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } });
+    expect(emptyCollectionIndexes(publishedState(off))).toEqual([]);
+    expect(summary(off).text.published.rest).not.toContain('index');
+    expect(summary(off).result).toBe(`${summary(off).pages} pages`);
+  });
+
+  it('names it after the entries other collections publish', () => {
+    const s = run(
+      draftOnly(),
+      { type: 'collection.create', collectionId: 'news', name: 'News', route: '/news/' },
+      entry('news', 'en_bbbb1', false),
+      entry('news', 'en_bbbb2', false)
+    );
+    const { text, result, pages: n } = summary(s);
+    expect(text.published.rest).toMatch(/It also publishes 2 entries from News and an empty index for Posts at \/blog\/\.$/);
+    expect(result).toBe(`${n} pages and 2 entries from News, and an empty index for Posts at /blog/`);
+  });
+
+  it('names a few empty indexes and counts many', () => {
+    const at = (name: string) => ({ name, route: `/${name.toLowerCase()}/` });
+    expect(emptyIndexesText([])).toBe('');
+    expect(emptyIndexesText([at('Posts'), at('News')])).toBe('empty indexes for Posts at /posts/ and News at /news/');
+    expect(emptyIndexesText([at('Posts'), at('News'), at('Events'), at('Jobs')])).toBe('4 empty collection indexes');
+    expect(emptyIndexesText([at(`Posts ${'x'.repeat(60)}`), at(`News ${'y'.repeat(60)}`)])).toBe('2 empty collection indexes');
+    // Short names at long addresses run long too: the addresses are said with them.
+    const long = (name: string) => ({ name, route: `/${name.toLowerCase().repeat(60)}/` });
+    expect(emptyIndexesText([long('A'), long('B')])).toBe('2 empty collection indexes');
+    // One is always named, whatever its length.
+    expect(emptyIndexesText([at('z'.repeat(150))])).toBe(`an empty index for ${'z'.repeat(150)} at /${'z'.repeat(150)}/`);
+  });
+
+  it('says nothing of an index the website doesn’t build: its address held by a page', () => {
+    const held = structuredClone(draftOnly());
+    held.pages.pg_blog = { ...structuredClone(held.pages[held.site.homePageId]), id: 'pg_blog', title: 'Blog', route: '/blog/' };
+    held.site.pageOrder.push('pg_blog');
+    expect(emptyCollectionIndexes(publishedState(held))).toEqual([]);
+    // Made a draft, the page lets the index take its address again.
+    held.pages.pg_blog.draft = true;
+    expect(emptyCollectionIndexes(publishedState(held))).toEqual([{ name: 'Posts', route: '/blog/' }]);
   });
 });
 

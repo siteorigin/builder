@@ -75,7 +75,11 @@ describe('a basic element straight from Insert', () => {
     const { s: start, owner } = blank();
     let { s, id: grid } = insertBasic(start, owner, 'columns-2');
     const layout = node(s, grid) as ElementNode;
-    expect(layout.styles).toEqual({ base: { layout: 'grid', columns: 1, gap: { token: 'space.lg' } }, desktop: { columns: 2 } });
+    expect(layout.styles).toEqual({
+      base: { layout: 'grid', columns: 1, gap: { token: 'space.lg' } },
+      tablet: { columns: 2 },
+      desktop: { columns: 2 }
+    });
     expect(layout.startStyles).toEqual(layout.styles);
     const [first, second] = layout.children;
     expect(node(s, first)).toMatchObject({ name: 'Column 1', styles: { base: { layout: 'stack', gap: { token: 'space.md' } } } });
@@ -168,19 +172,25 @@ describe('a basic element straight from Insert', () => {
     const { s: inserted, id } = insertBasic(start, owner, 'columns-3');
     let s = applyOperations(inserted, [
       set(owner, id, 'columns', 4, 'desktop'),
+      // Tablet starts with two columns of its own (#4136); three is a change a Desktop reset must leave alone.
+      set(owner, id, 'columns', 3, 'tablet'),
       set(owner, id, 'gap', { token: 'space.sm' }),
       { type: 'node.setStyle', owner, nodeId: id, scope: 'desktop', state: 'hover', property: 'opacity', value: 0.8 }
     ]).state;
-    expect(changesOf(node(s, id))).toBe(3);
+    expect(changesOf(node(s, id))).toBe(4);
     s = applyOperations(s, [{ type: 'node.resetStyles', owner, nodeId: id, scope: 'desktop' }]).state;
-    // Desktop is back to its three columns, its hover change gone with it; the change for all sizes stays.
-    expect(node(s, id).styles).toEqual({ base: { layout: 'grid', columns: 1, gap: { token: 'space.sm' } }, desktop: { columns: 3 } });
-    expect(changesOf(node(s, id))).toBe(1);
+    // Desktop is back to its three columns, its hover change gone with it; the changes for all sizes and for Tablet stay.
+    expect(node(s, id).styles).toEqual({
+      base: { layout: 'grid', columns: 1, gap: { token: 'space.sm' } },
+      tablet: { columns: 3 },
+      desktop: { columns: 3 }
+    });
+    expect(changesOf(node(s, id))).toBe(2);
     s = applyOperations(s, [
       { type: 'node.setStyle', owner, nodeId: id, scope: 'base', state: 'hover', property: 'opacity', value: 0.8 },
       { type: 'node.resetStyles', owner, nodeId: id, state: 'hover' }
     ]).state;
-    expect(changesOf(node(s, id))).toBe(1);
+    expect(changesOf(node(s, id))).toBe(2);
     expect(node(s, id).styles?.desktop).toEqual({ columns: 3 });
     // A starting rule for a state comes back with that state's reset, and the resting rules are left alone.
     const r = applyOperations(start, [

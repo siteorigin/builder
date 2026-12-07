@@ -44,6 +44,9 @@ function expectValidDestination(s: ProjectState, f: SeoFinding) {
     case 'element':
       expect(Object.hasOwn(treeFor(s, d.owner)?.nodes ?? {}, d.nodeId), f.code).toBe(true);
       break;
+    case 'collection':
+      expect(Object.hasOwn(s.collections, d.collectionId), f.code).toBe(true);
+      break;
     case 'site':
       expect([
         'baseUrl',
@@ -1338,9 +1341,12 @@ describe('issue 1635: placeholder addresses, canonical URLs, collection indexes 
         owner: { kind: 'collection', id: 'posts' },
         site: 'archive',
         aiFixable: false,
-        message: expect.stringMatching(/publishes an index at \/blog\/ with no published entries to list\.$/)
+        message: expect.stringMatching(/publishes an index at \/blog\/ with no published entries to list\.$/),
+        // Its entries, and the settings that turn its index off (#4213).
+        destination: { kind: 'collection', collectionId: 'posts' }
       })
     ]);
+    for (const f of only(empty, 'SEO_ARCHIVE_EMPTY')) expectValidDestination(empty, f);
     expect(codes(empty)).not.toContain('SEO_ARCHIVE_UNLINKED');
     // With the header's Journal link gone, nothing leads to it: its own entry's text does not count.
     const unlinked = copy(state);

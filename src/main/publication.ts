@@ -20,6 +20,7 @@
  */
 import { holdingMode, passwordDeliveryStop, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { assetIconValue } from '@shared/asset-icons';
+import { isShopifyConnection } from '@shared/shopify/connection';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
@@ -714,7 +715,10 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
         false,
         false,
         null,
-        runsOnNode(projected.site)
+        runsOnNode(projected.site),
+        false,
+        '',
+        isShopifyConnection(projected.site.shopify)
       )
     );
   const listed = await publicationFiles(dir);

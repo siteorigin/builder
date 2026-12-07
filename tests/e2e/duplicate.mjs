@@ -15,7 +15,7 @@ const original = join(sites, 'storefront');
 const read = (dir, rel) => readFileSync(join(dir, rel), 'utf8');
 const originalSite = read(original, 'siteorigin/site.json');
 const originalManifest = read(original, 'siteorigin.project.json');
-const toolbarName = async () => (await win.locator('.toolbar .toolbar-project .site').innerText()).trim();
+const toolbarName = async () => (await win.locator('.toolbar .toolbar-project .site').evaluate((el) => (el.querySelector('.sr-only') ?? el).textContent ?? '')).trim();
 const dialog = () => win.getByRole('dialog');
 const duplicateButton = () => dialog().getByRole('button', { name: 'Duplicate', exact: true });
 // Folders are shown as the system writes them: with backslashes on Windows.

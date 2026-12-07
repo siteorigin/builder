@@ -27,11 +27,13 @@ import { IDLE_LIVE, sharedSelection } from './live-session';
 import { presenceOf } from './live-host';
 import { remoteApplyResult, remoteOpening, remoteSnapshot, type AdmittedRemote } from '@shared/remote-snapshot';
 import { copyBatchProblem, copyEditing, copyGrant } from './copy-only';
+import { HOST_PUBLISHED_ENTRY, publishedEntryEdit } from '@engine/guest-edits';
 import { endEditingHold, prepareToLeave } from './leave';
 import { readUnsent, sameUnsent, typedBeingSent, type UnsentText } from './pending';
 import { fieldKey } from '@shared/held';
 import { keptDraftsIn } from './kept-drafts';
 import { aiFeaturesOn } from './ai-features';
+import { postAt, type PostRef } from './posts';
 import type { RemoteApi } from './transport';
 
 /** The AI features switch (#3385) every AI gate here reads; a state without settings counts as on. */
@@ -193,6 +195,14 @@ export const REMOTE_MODALS: ReadonlySet<string> = new Set([
 export const shellRole = (s: Pick<State, 'remote' | 'snapshot'>): GuestRole | null =>
   isRemoteShell(s) && s.remote.phase === 'admitted' ? s.remote.role : null;
 /**
+ * Whether a live session's writing guest (a collaborator or a copy editor) only reads this post (#4323): it is
+ * published, so what visitors read of it is the host's to change. The guest previews it and leaves a note on it instead.
+ */
+export const guestReadsPost = (s: Pick<State, 'remote' | 'snapshot'>, post: PostRef | null | undefined): boolean => {
+  const role = shellRole(s);
+  return (role === 'collaborator' || role === 'copy-editor') && !!s.snapshot && postAt(s.snapshot.state, post)?.draft === false;
+};
+/**
  * Whether the editor offers Edit with AI (#2778): over this computer's own project, or to a guest whose role has the
  * AI view (a collaborator, which says there when the host hasn't allowed it). A viewer and a copy editor have none.
  */
@@ -288,8 +298,10 @@ export function guestReaches(dest: EditorDestination, role: GuestRole, state: Pr
       return remoteLeftTabs(role).has('site');
     case 'colors':
       return remoteRightTabs(role).has('styles');
-    // Deployment and API endpoints are the host's: never shown in the remote shell.
+    // Deployment and API endpoints are the host's: never shown in the remote shell. So are what puts a collection's empty
+    // index right (#4213): publishing an entry, and the collection's settings.
     case 'siteSection':
+    case 'collection':
       return false;
     case 'pageSeo':
       return Object.hasOwn(state.pages, dest.pageId) && (role !== 'copy-editor' || dest.field === 'title' || dest.field === 'description');
@@ -697,7 +709,8 @@ export function remoteApi(joinId: string): RemoteApi {
             error: { code: 'SCOPE_MISMATCH', message: 'That change was made in a live session that has ended.', recoverable: false }
           };
         // Whatever reaches here (a shortcut, a drag) is held to what the editor shows: no edit while editing is paused,
-        // and a copy editor's only to the words and pictures its editor offers (#1318), which the host checks again.
+        // a copy editor's only to the words and pictures its editor offers (#1318), and no guest's to an entry published
+        // in the project as this editor last had it (#4323), which the host checks again as it saves.
         // Nothing goes before the host's project has arrived: what may be changed is not known yet.
         if (!entry.snapshot)
           return {
@@ -707,16 +720,20 @@ export function remoteApi(joinId: string): RemoteApi {
           };
         const readOnly = entry.snapshot.readOnly;
         const grant = copyEditing(entry.snapshot);
-        const refused = grant ? copyBatchProblem(entry.snapshot.state, grant, batch.operations) : null;
-        if (readOnly && (!grant || refused))
+        const published = publishedEntryEdit(entry.snapshot.state, batch.operations);
+        const refused =
+          (grant ? copyBatchProblem(entry.snapshot.state, grant, batch.operations) : null) ??
+          (published >= 0 ? { message: HOST_PUBLISHED_ENTRY, operationIndex: published } : null);
+        const held = readOnly && !grant ? { message: readOnly.reason } : refused;
+        if (held)
           return {
             ok: false,
             revision: revision(),
             error: {
               code: 'CANCELLED',
-              message: refused?.message ?? readOnly.reason,
+              message: held.message,
               recoverable: false,
-              ...(refused && batch.operations.length > 1 ? { details: { operationIndex: refused.operationIndex } } : {})
+              ...('operationIndex' in held && batch.operations.length > 1 ? { details: { operationIndex: held.operationIndex } } : {})
             }
           };
         const label = opts?.label?.slice(0, LIVE_BATCH_LABEL_MAX);

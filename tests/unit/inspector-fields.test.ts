@@ -13,6 +13,7 @@ import { headerHiddenProps } from '@shared/header-logo';
 import { videoHiddenProps } from '@shared/video';
 import { postsHiddenProps } from '@shared/posts-section';
 import { logoStripHiddenProps } from '@shared/logo-strip';
+import { productGridHiddenProps } from '@shared/product-grid';
 
 /** Issue #203: answers name the Inspector's own labels, worked out the way the Inspector draws them. */
 
@@ -482,6 +483,56 @@ describe('locateField', () => {
     expect(postsHiddenProps({ ...structuredClone(def), componentId: 'studio.posts' }, {}, { layout: 'text' })).toEqual([]);
     expect(postsHiddenProps(state.components[installComponent(state, 'blog.featured')], {}, { layout: 'text' })).toEqual([]);
     expect(postsHiddenProps(undefined, {}, undefined)).toEqual([]);
+  });
+
+  it('offers the Product grid’s Collection or its chosen Products, whichever its From reads (#4225)', () => {
+    const { state, pageNamed } = business();
+    const about = pageNamed('About');
+    const owner = { kind: 'page' as const, id: about.id };
+    const def = state.components[installComponent(state, 'shop.product-grid')];
+    const grid = makeInstance(def, {});
+    about.nodes[grid.id] = grid;
+    about.rootIds.push(grid.id);
+    const chosen = [{ id: 'row-1', product: { kind: 'product', connectionId: 'c', id: 'gid://shopify/Product/1', handle: 'candle' } }];
+    grid.props.products = chosen;
+    grid.props.collection = { kind: 'collection', connectionId: 'c', id: 'gid://shopify/Collection/1', handle: 'all' };
+    const offered = () => ({
+      collection: locateField(state, { owner, nodeId: grid.id, prop: 'collection' }).ok,
+      products: locateField(state, { owner, nodeId: grid.id, prop: 'products', itemId: 'row-1', field: 'product' }).ok
+    });
+    // A collection, by default: the chosen products change nothing.
+    expect(offered()).toEqual({ collection: true, products: false });
+    // Products chosen here: the collection changes nothing, and each keeps its value for a switch back.
+    grid.props.source = 'manual';
+    expect(offered()).toEqual({ collection: false, products: true });
+    grid.props.source = 'collection';
+    expect(offered()).toEqual({ collection: true, products: false });
+    const collection = locateField(state, { owner, nodeId: grid.id, prop: 'collection' });
+    expect(collection.ok && collection.value).toEqual({
+      kind: 'collection',
+      connectionId: 'c',
+      id: 'gid://shopify/Collection/1',
+      handle: 'all'
+    });
+    grid.props.source = 'manual';
+    const product = locateField(state, { owner, nodeId: grid.id, prop: 'products', itemId: 'row-1', field: 'product' });
+    expect(product.ok && product.value).toEqual({ kind: 'product', connectionId: 'c', id: 'gid://shopify/Product/1', handle: 'candle' });
+    grid.props.source = 'collection';
+    // A value the grid doesn't know shows a collection, as the grid reads it.
+    grid.props.source = 'everything';
+    expect(offered()).toEqual({ collection: true, products: false });
+    // A source bound to data is known only where the page renders: both stay.
+    grid.props.source = { $prop: 'source' };
+    expect(offered()).toEqual({ collection: true, products: true });
+    // An unset source is the design's default, whichever that is.
+    const manualFirst = structuredClone(def);
+    (manualFirst.properties.source as { default: string }).default = 'manual';
+    expect(productGridHiddenProps(manualFirst, {})).toEqual(['collection']);
+    expect(productGridHiddenProps(manualFirst, { source: 'collection' })).toEqual(['products']);
+    // Only for Foundation's Product grid: another section's settings of those names stay.
+    expect(productGridHiddenProps({ ...structuredClone(def), componentId: 'studio.grid' }, { source: 'manual' })).toEqual([]);
+    expect(productGridHiddenProps(state.components[installComponent(state, 'blog.posts')], {})).toEqual([]);
+    expect(productGridHiddenProps(undefined, {})).toEqual([]);
   });
 
   it('finds a field in the shared header from a page that shows it', () => {

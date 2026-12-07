@@ -80,9 +80,12 @@ function siteGroupsOffered(s: Pick<State, 'snapshot' | 'remote'>): boolean {
   return !isRemoteShell(s) || remoteLeftTabs(shellRole(s)).has('site');
 }
 
+/** Why Content mode offers none of the website's own groups (#2403), as the author is told when something asks for one. */
+export const SITE_SETTINGS_CONTENT_MODE = `The site’s settings are part of how it is set up. ${CONTENT_MODE_UNLOCK}`;
+
 /** Why `group` (or the workspace, with none) is not offered now, as the author is told when something asks for it. */
 function refusal(s: Pick<State, 'snapshot' | 'remote'>, group: SiteSettingsGroup | null): string {
-  if (group !== 'project' && contentMode(s.snapshot)) return `The site’s settings are part of how it is set up. ${CONTENT_MODE_UNLOCK}`;
+  if (group !== 'project' && contentMode(s.snapshot)) return SITE_SETTINGS_CONTENT_MODE;
   if (group === 'project') return 'The project’s brief and handover note are the host’s.';
   return 'Site settings are the host’s to change.';
 }
