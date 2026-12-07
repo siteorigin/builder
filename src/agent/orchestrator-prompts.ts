@@ -165,7 +165,7 @@ const COPY_RULES =
  * samplePrices names so Project health asks for the real ones.
  */
 const SAMPLE_PRICES =
-  'A Pricing page, or a request for prices or plans, gets a plans section (such as pricing.plans) with two or three plans, or the plans the user names when the section holds that many. Use the prices the user gave; when they gave none, write sample prices that fit the business, name each in samplePrices, and say in your reply that they are sample prices to replace with real ones.';
+  'A Pricing page, or a request for prices or plans, gets a plans section (such as pricing.plans) with two or three plans, or the user’s count if the section holds it. Use the prices the user gave; when they gave none, write sample prices that fit the business, name each in samplePrices, and say in your reply that they are sample prices to replace with real ones.';
 /** How supplied copy becomes a page, for the runs that build pages. */
 const PAGE_FROM_COPY =
   'To populate a page from supplied copy, put every distinct block of it, in reading order, in the theme catalog section that fits it (a hero or intro, prose or a media split, feature cards, stats, testimonials, FAQs, a table, contact details, a call to action), add no section or text the copy does not call for, and set or clear the sample text those sections show so only the supplied copy remains.';
