@@ -133,6 +133,7 @@ import { discoverLocalContext, listedProblem, listLocalModels, openLocalAdapter,
 import { CompileCache, compileProject } from './compile';
 import { createCompilePool } from './compile-client';
 import { runThreadTask, stopThreadPool, trimThreadPool } from './thread-client';
+import { setDeployFileRunner } from './hosting/publish';
 import { checkSvelteSource, codeContractNames, codePropsTaken, componentSources, packagesUsed, projectTokenVars } from './codecheck';
 import { designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
@@ -3789,6 +3790,9 @@ app.whenReady().then(async () => {
     id: `${app.getVersion()} ${BUILD.commit ?? 'unbundled'} ${BUILD.builtAt ?? ''} ${process.platform} ${release()}`,
     records: join(app.getPath('userData'), 'site-icons')
   });
+  // A website handed to a host has each of its files hashed and searched for the user's secrets on the task threads,
+  // never on this process (#4285).
+  setDeployFileRunner((run) => runThreadTask<typeof import('./thread-tasks/deploy-file').default>('deploy-file', run));
   // What a new project's website tools need is worked out in a process of its own, never on this one (#961).
   setToolsCheck((req, signal) => toolsChecker.check(req, signal));
   // Every project's website tools are kept in one store in the app's data folder, each install shared by the projects
