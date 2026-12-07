@@ -2020,15 +2020,15 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
     );
   /**
    * The layout of the image's parent in a range. Past the Section's slot, '?' unless it is plainly a block or a
-   * column: the element around the image there, or else the Section's Container, a column unless its placement lays
-   * it out otherwise.
+   * column (a row or a grid can stretch the image's height): the element around the image there, or else the
+   * Section's Container, a column unless its placement lays it out otherwise.
    */
   const parentLayout = (range: SizeRange): unknown => {
     if (!unread) return parentBox ? boxStyle(parentBox, 'layout', range) : undefined;
     const box: SizingBox = parentBox ?? [{ styles: unread.placement.overrides?.container ?? {}, tier: 2 }];
     if (box.some((l) => relaidOut(l.styles))) return '?';
     const layout = boxStyle(box, 'layout', range) ?? (parentBox ? undefined : 'stack');
-    return layout === undefined || layout === 'stack' ? layout : '?';
+    return layout === 'row' || layout === 'grid' ? '?' : layout;
   };
   // A container width range can change how wide a box on the way is, or how much of the picture a crop needs, at a
   // width no screen size tells: the default holds.
@@ -2047,6 +2047,8 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
     let share = 1;
     let cap = Infinity;
     let frozen = false;
+    // A viewport width of the image's own is measured from the screen wherever the image sits.
+    let viewportWide = false;
     for (let i = 0; i < boxes.length; i++) {
       const box = boxes[i];
       const get = (prop: string) => boxStyle(box, prop, range);
@@ -2085,6 +2087,7 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
         share *= t;
       }
       if (i === 0 && (width?.unit === 'px' || width?.unit === 'vw' || maxPx !== null)) ownBound = true;
+      if (i === 0 && width?.unit === 'vw') viewportWide = true;
       if (maxPx !== null) cap = Math.min(cap, share * maxPx);
       if (width?.unit === 'px') {
         // A fixed width holds whatever its parent's track is (it can overflow it).
@@ -2112,6 +2115,13 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
     const fit = boxStyle(boxes[0], 'objectFit', range) ?? 'cover';
     const height = boxStyle(boxes[0], 'height', range) === 'auto' ? undefined : boxStyle(boxes[0], 'height', range);
     const minHeight = boxStyle(boxes[0], 'minHeight', range);
+    const ratioValue = boxStyle(boxes[0], 'aspectRatio', range);
+    // Past the Section's slot, a picture whose shape is not known (one a collection binds, say) may be cropped by
+    // any box not shaped by the picture itself, by however much.
+    if (unread && fit === 'cover' && !aspect) {
+      const shaped = [height, minHeight, ratioValue].some((v) => v !== undefined && v !== 'auto' && px(v) !== 0);
+      if (shaped || parentLayout(range) === '?') return null;
+    }
     if (fit === 'cover' && aspect) {
       // In a row (or past the Section's slot, anything but a block or a column) the image can stretch to a height
       // not known here.
@@ -2121,14 +2131,15 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
         if (px(h) === null) return null;
         floor = Math.max(floor, aspect * px(h)!);
       }
-      const ratio = String(boxStyle(boxes[0], 'aspectRatio', range) ?? '').match(/^\s*(\d+(?:\.\d+)?)\s*(?:\/\s*(\d+(?:\.\d+)?))?\s*$/);
+      const ratio = String(ratioValue ?? '').match(/^\s*(\d+(?:\.\d+)?)\s*(?:\/\s*(\d+(?:\.\d+)?))?\s*$/);
       if (ratio && height === undefined) {
         const crop = Math.max(1, aspect / (Number(ratio[1]) / Number(ratio[2] ?? 1)));
         [share, cap] = [share * crop, cap * crop];
       }
     }
-    // Past the Section's slot, nothing outside the image is known to be narrower than the screen: only its own cap.
-    if (unread) return cap < Infinity ? `${Math.ceil(Math.max(cap, floor) - 1e-6)}px` : null;
+    // Past the Section's slot, nothing outside the image is known to be narrower than the screen: only its own cap,
+    // or its own viewport width.
+    if (unread && !viewportWide) return cap < Infinity ? `${Math.ceil(Math.max(cap, floor) - 1e-6)}px` : null;
     // Both are upper estimates; a fixed cap is the closer one when it is narrower than the range's widest screen.
     // A floor wider than the share on the range's narrowest screen is covered by the share on its widest, or on
     // desktops (which have no widest) by a larger share. Rounded up, never down, past float noise.

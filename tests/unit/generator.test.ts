@@ -1135,7 +1135,7 @@ describe('SEO and performance', () => {
     placed.overrides = { container: { base: { layout: 'grid', columns: 2, gridAutoRows: '1200px', align: 'stretch' } } };
     expect(sizesOf({ maxWidth: '720px' })).toBe(null);
     // So can custom CSS, or styles for a container width range, on the Container.
-    placed.overrides = { container: { base: { customCss: 'display: flex; align-items: stretch' } } };
+    placed.overrides = { container: { base: { customCss: 'flex-direction: row' } } };
     expect(sizesOf({ maxWidth: '720px' })).toBe(null);
     placed.overrides = { container: { 'cq-wide': { customCss: 'flex-direction: row' } } } as never;
     expect(sizesOf({ maxWidth: '720px' })).toBe(null);
@@ -1151,11 +1151,26 @@ describe('SEO and performance', () => {
     expect(sizesOf({ maxWidth: '720px' })).toBe(null);
     page.nodes.n_wrap.styles = { base: { customCss: 'display: flex' } };
     expect(sizesOf({ maxWidth: '720px' })).toBe(null);
-    page.nodes.n_wrap.styles = { base: { customCss: 'border: 1px solid' } };
+    page.nodes.n_wrap.styles = { base: { customCss: 'opacity: 0.9' } };
+    expect(sizesOf({ maxWidth: '720px' })).toBe('720px');
+    // Flow is a block, which never stretches the image either.
+    page.nodes.n_wrap.styles = { base: { layout: 'block' } };
     expect(sizesOf({ maxWidth: '720px' })).toBe('720px');
     // A wrapper wider than the screen can hold the image wider than the screen: the cap holds at every size.
     page.nodes.n_wrap.styles = { base: { width: '1100px' } };
     expect(sizesOf({ maxWidth: '1000px' })).toBe('1000px');
+    // A viewport width of its own is the screen's wherever it sits.
+    expect(sizesOf({ width: '25vw', maxWidth: '1000px' })).toBe('(min-width: 1024px) 1000px, (min-width: 768px) 25vw, 25vw');
+    // A picture of unknown shape (one a collection binds, say) may need any width to fill a box of another shape.
+    const tall = r.state.assets.assets.a_tall;
+    const [w, h] = [tall.width, tall.height];
+    delete tall.width;
+    delete tall.height;
+    expect(sizesOf({ maxWidth: '720px' })).toBe('720px');
+    expect(sizesOf({ maxWidth: '720px', aspectRatio: '1/1' })).toBe(null);
+    expect(sizesOf({ maxWidth: '720px', height: '400px' })).toBe(null);
+    expect(sizesOf({ maxWidth: '720px', aspectRatio: '1/1', objectFit: 'contain' })).toBe('720px');
+    Object.assign(tall, { width: w, height: h });
     // Any other code component's styles may resize what its slot holds: the default, as before.
     const split = addToHome(r.state, 'layout.split');
     expect(r.state.components[split.definitionId].kind).toBe('code');
