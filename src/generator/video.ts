@@ -208,7 +208,7 @@ export function videoPlayerSvelte(instrument = false): string {
 				<svg class="so-video__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" /></svg>
 				<span class="so-video__label">{text().videoPlay}</span>
 				<span class="so-video__title">{name}</span>
-				<span class="so-video__note">{fill(text().videoLoads, { host })}</span>`;
+				<span class="so-video__note">${instrument ? "{live ? fill(text().videoLoads, { host }) : 'Plays in Preview and on your published site, not in Edit.'}" : '{fill(text().videoLoads, { host })}'}</span>`;
   // The editor's variant always shows the button: a press there selects the section, and must never follow a link.
   const button = `<button type="button" class="so-video__play"${instrument ? '' : ' bind:this={control}'} onclick={play}>`;
   const control = instrument

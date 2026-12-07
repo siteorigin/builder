@@ -177,7 +177,7 @@ export function mapFieldNotes(props: Record<string, unknown>): MapFieldNotes {
   if (check.status === 'unsupported') return { [check.field]: { error: `${check.message} Visitors see no map until then.` } };
   const name = MAP_PROVIDERS[check.place.provider].name;
   return {
-    provider: { hint: `Visitors’ browsers load the map from ${name} only when they press Show map. The directions link works without it.` }
+    provider: { hint: `Visitors’ browsers load the map from ${name} only when they press Show map, in Preview or on your published site. Edit never loads it. The directions link works without it.` }
   };
 }
 

@@ -327,8 +327,8 @@ describe('the map and embed helpers', () => {
     for (const clean of [mapFrameSvelte(false), embedFrameSvelte(false)])
       expect(clean).not.toMatch(/data-so-|__siteoriginBridge|MutationObserver|siteorigin|editor/i);
     const map = mapFrameSvelte(true);
-    expect(map).toMatch(/if \(!window\.__siteoriginBridge \|\| document\.documentElement\.hasAttribute\('data-so-editing'\)\) return;/);
-    expect(map).toMatch(/attributeFilter: \['data-so-editing'\]/);
+    expect(map).toMatch(/if \(!previewing\(\)\) return;/);
+    expect(map).toMatch(/attributeFilter: \['data-so-editing', 'data-so-bridge'\]/);
     expect(map).toMatch(/return \(\) => watch\.disconnect\(\);/);
     expect(map).toContain('data-so-editor-only=""');
   });
@@ -338,6 +338,9 @@ describe('the map and embed helpers', () => {
     expect(clean).toMatch(/const src = \$derived\(place \? mapFrameUrl\(place\) : ''\)/);
     expect(clean).toMatch(/\{#if shown && shown === src\}\s*<iframe bind:this=\{frame\} \{src\} title=\{name\}/);
     expect(clean).toContain('frame?.focus()');
+    // In Edit the visitor's note gives way to one saying where the map loads; visitors' pages keep theirs.
+    expect(mapFrameSvelte(true)).toContain('Loads in Preview and on your published site, not in Edit.');
+    expect(clean).not.toContain('not in Edit');
     // The directions link is outside the press: it is in the page before anything loads.
     expect(clean.indexOf('so-map__directions')).toBeGreaterThan(clean.indexOf('{/if}\n\t\t</div>'));
   });
@@ -555,7 +558,7 @@ describe('what the inspector says at a map’s and an embed’s fields', () => {
       /between -85\.05 and 85\.05.*Visitors see no map until then/
     );
     expect(mapFieldNotes(GOOGLE).provider?.hint).toMatch(
-      /from Google Maps only when they press Show map\. The directions link works without it\./
+      /from Google Maps only when they press Show map, in Preview or on your published site\. Edit never loads it\. The directions link works without it\./
     );
   });
 

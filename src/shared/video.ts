@@ -357,7 +357,7 @@ export function videoFieldNotes(props: Record<string, unknown>, assets: Record<s
   const name = VIDEO_PROVIDERS[check.source.provider].name;
   const notes: VideoFieldNotes = {
     url: {
-      hint: `A ${name} video. Visitors’ browsers load ${name}’s player from ${playerHost(check.source.provider)} only when they press Play.`
+      hint: `A ${name} video. Visitors’ browsers load ${name}’s player from ${playerHost(check.source.provider)} only when they press Play, in Preview or on your published site. Edit never plays it.`
     }
   };
   if (untitled)
