@@ -1397,12 +1397,13 @@ function registerIpc() {
   });
   // A canvas preview frame that stopped answering (#4510): its process is ended, so the page loaded in its place gets one
   // of its own. Never the editor's.
-  handle('app:endPreviewFrame', (frame: unknown) => {
+  handle('app:endPreviewFrame', (frame: unknown, at: unknown) => {
     if (typeof frame !== 'string' || !frame || frame.length > 200) throw new Error('A frame is named');
+    if (at !== null && (typeof at !== 'string' || at.length > 4000)) throw new Error('An address or none');
     if (!win) return 'none';
     // A page paused at a breakpoint answers nothing either: while the developer tools are open it is left as it is.
     if (win.webContents.isDevToolsOpened()) return 'debugging';
-    return endStuckFrame(win.webContents.mainFrame, frame);
+    return endStuckFrame(win.webContents.mainFrame, frame, at);
   });
   handle('app:catalogue', () => installedCatalogue());
   // For the failure screens (FailureScreen.tsx): the build to quote in a report, the themes folder, and Quit.

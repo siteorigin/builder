@@ -3209,9 +3209,10 @@ export interface BuilderApi {
      * Ends the process of the canvas's preview frame named `frame`, which stopped answering (#4510): a page stuck in a
      * loop of its own keeps its process, and a page loaded again into it would never arrive. Never the editor's own
      * process, and nothing while the window's developer tools are open (`debugging`: a page paused at a breakpoint
-     * answers nothing either, and is left as it is). This window's own, a guest's in a live session included.
+     * answers nothing either, and is left as it is). This window's own, a guest's in a live session included. `at` is
+     * the address the canvas last knew the stuck page at: a frame that has gone on to another page since is left alone.
      */
-    endPreviewFrame(frame: string): Promise<PreviewFrameEnd>;
+    endPreviewFrame(frame: string, at: string | null): Promise<PreviewFrameEnd>;
     info(): Promise<{ version: string; platform: string; dev: boolean }>;
     /** What the app's clipboard holds for the editor's Paste (#3467): the latest Copy, made in any project. */
     heldCopy(): Promise<HeldCopy | null>;

@@ -395,7 +395,7 @@ const settingsPatch = shape({
 
 /** Every channel the main process answers with `ipcMain.handle`, by its name on the wire. */
 export const IPC = {
-  'app:endPreviewFrame': ch('app.endPreviewFrame', str),
+  'app:endPreviewFrame': ch('app.endPreviewFrame', str, nullable(str)),
   'app:info': ch('app.info'),
   'app:heldCopy': ch('app.heldCopy'),
   'app:catalogue': ch('app.catalogue'),

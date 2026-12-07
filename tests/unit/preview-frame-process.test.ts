@@ -32,6 +32,14 @@ describe('ending a stuck preview frame’s process', () => {
     expect(stuckFrameProcess(main, 'so-1')).toBeNull();
   });
 
+  it('names it only while the frame is still at the address the stuck page was known at', () => {
+    const at = windowWith({ url: 'http://127.0.0.1:5173/about/?q=1#top' });
+    expect(stuckFrameProcess(at, 'so-1', 'http://127.0.0.1:5173/about')).toBe(200);
+    expect(stuckFrameProcess(at, 'so-1', 'http://127.0.0.1:5173/contact')).toBeNull();
+    expect(stuckFrameProcess(at, 'so-1', 'http://127.0.0.1:4000/about')).toBeNull();
+    expect(stuckFrameProcess(at, 'so-1', 'not an address')).toBeNull();
+  });
+
   it('answers nothing for a frame already gone', () => {
     const main = windowWith({});
     Object.defineProperty(main.framesInSubtree[1], 'osProcessId', {
@@ -45,7 +53,7 @@ describe('ending a stuck preview frame’s process', () => {
   it('ends the process and waits for it to be gone', async () => {
     let left = 3;
     const kill = vi.fn();
-    const ended = await endStuckFrame(windowWith({}), 'so-1', kill, () => left-- > 0);
+    const ended = await endStuckFrame(windowWith({}), 'so-1', null, kill, () => left-- > 0);
     expect(ended).toBe('ended');
     expect(kill).toHaveBeenCalledWith(200);
     expect(left).toBeLessThan(0);
@@ -53,11 +61,11 @@ describe('ending a stuck preview frame’s process', () => {
 
   it('ends nothing for a frame it may not end, and says so when ending it fails', async () => {
     const kill = vi.fn();
-    expect(await endStuckFrame(windowWith({ osProcessId: 100 }), 'so-1', kill, () => false)).toBe('none');
+    expect(await endStuckFrame(windowWith({ osProcessId: 100 }), 'so-1', null, kill, () => false)).toBe('none');
     expect(kill).not.toHaveBeenCalled();
     const gone = () => {
       throw new Error('ESRCH');
     };
-    expect(await endStuckFrame(windowWith({}), 'so-1', gone, () => false)).toBe('none');
+    expect(await endStuckFrame(windowWith({}), 'so-1', null, gone, () => false)).toBe('none');
   });
 });

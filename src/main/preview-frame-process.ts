@@ -13,12 +13,33 @@ export interface ProcessFrame {
   osProcessId: number;
 }
 
-/** The process to end for the editor's frame named `name`, or null when there is none it may end. */
-export function stuckFrameProcess(main: ProcessFrame & { framesInSubtree: ProcessFrame[] }, name: string): number | null {
+/** Whether two addresses are the same page: the same origin and path, whatever their query, hash or last slash. */
+function samePage(a: string, b: string): boolean {
+  try {
+    const x = new URL(a);
+    const y = new URL(b);
+    const path = (u: URL) => u.pathname.replace(/\/+$/, '') || '/';
+    return x.origin === y.origin && path(x) === path(y);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The process to end for the editor's frame named `name`, or null when there is none it may end. With `at`, the address
+ * the canvas last knew the stuck page at, only while the frame is still there: a page loaded in its place since (a
+ * visitor's link, in a process of its own) is not the stuck one.
+ */
+export function stuckFrameProcess(
+  main: ProcessFrame & { framesInSubtree: ProcessFrame[] },
+  name: string,
+  at: string | null = null
+): number | null {
   if (!name) return null;
   try {
     const frame = main.framesInSubtree.find((f) => f !== main && f.name === name);
     if (!frame || !/^https?:\/\//.test(frame.url)) return null;
+    if (at !== null && !samePage(frame.url, at)) return null;
     const pid = frame.osProcessId;
     if (!Number.isSafeInteger(pid) || pid <= 0 || pid === main.osProcessId || pid === process.pid) return null;
     return pid;
@@ -44,10 +65,11 @@ const alive = (pid: number) => {
 export async function endStuckFrame(
   main: ProcessFrame & { framesInSubtree: ProcessFrame[] },
   name: string,
+  at: string | null = null,
   kill: (pid: number) => void = (pid) => process.kill(pid),
   isAlive: (pid: number) => boolean = alive
 ): Promise<'ended' | 'none'> {
-  const pid = stuckFrameProcess(main, name);
+  const pid = stuckFrameProcess(main, name, at);
   if (pid === null) return 'none';
   try {
     kill(pid);
