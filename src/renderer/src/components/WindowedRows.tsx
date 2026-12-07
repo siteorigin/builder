@@ -209,26 +209,27 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     return changed;
   };
 
+  /** The rows in the view, in the page's order (a group added above another comes first there): a row past a spacer the
+   *  view is wholly inside is not what the view shows. */
+  const rowsInView = (box: HTMLElement) => {
+    const top = box.getBoundingClientRect().top + box.clientTop;
+    const bottom = top + box.clientHeight;
+    const out: Array<{ key: string; top: number }> = [];
+    for (const child of own.current?.querySelectorAll<HTMLElement>('[data-row]') ?? []) {
+      const r = child.getBoundingClientRect();
+      if (r.top >= bottom) break;
+      if (r.bottom > top && r.height) out.push({ key: child.dataset.row!, top: r.top - top });
+    }
+    return out;
+  };
   /** Note the first row in the view, how far below the view's top it starts, and the rows in the view. */
   const noteAnchor = () => {
     const box = shownBox();
     if (!box) return;
     // At the very top the list stays at the top, whatever is added above the first row.
     if (box.scrollTop <= 0) return void (anchor.current = null);
-    const top = box.getBoundingClientRect().top + box.clientTop;
-    const bottom = top + box.clientHeight;
-    let first: { key: string; top: number } | null = null;
-    const shown: string[] = [];
-    // In the page's order (a group added above another comes first there), and in the view: a row past a spacer the
-    // view is wholly inside is not what the view shows.
-    for (const child of own.current?.querySelectorAll<HTMLElement>('[data-row]') ?? []) {
-      const r = child.getBoundingClientRect();
-      if (r.top >= bottom) break;
-      if (r.bottom <= top || !r.height) continue;
-      first ??= { key: child.dataset.row!, top: r.top - top };
-      shown.push(child.dataset.row!);
-    }
-    anchor.current = first && { ...first, scroll: box.scrollTop, shown };
+    const rows = rowsInView(box);
+    anchor.current = rows.length ? { ...rows[0], scroll: box.scrollTop, shown: rows.map((r) => r.key) } : null;
   };
   /** Scroll so the noted row is where it was, when rows above it have changed. A scroll since it was noted (focus, a
    *  row scrolled into view) is where the view was meant to go: left as it is. */
@@ -324,7 +325,12 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
       noteAnchor();
       move(false);
     };
-    const onResize = () => move(true);
+    // A resize can take rows out of the view, or bring others in, with no scroll: the rows noted as shown follow it.
+    const onResize = () => {
+      const box = shownBox();
+      if (box && anchor.current) anchor.current.shown = rowsInView(box).map((r) => r.key);
+      move(true);
+    };
     onResize();
     box.addEventListener('scroll', onScroll, { passive: true });
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onResize);

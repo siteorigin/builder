@@ -806,13 +806,18 @@ export function LayersPanel() {
   }, [items, selection, slotTarget, definitionMode, snap]);
   // A move from the keys or a menu (Move up, Move down) is followed here (#4169): once the tree has the move, its row is
   // scrolled wholly into view with the row beside it on the side it went, when they are not already. The canvas takes
-  // each `showMoved` as soon as it is set, so it is caught as it is set; a later move's takes its place (the replies to
-  // one window's edits come in the order they were sent).
+  // each `showMoved` as soon as it is set, so it is caught as it is set. A later move's takes its place, and a reply
+  // for an earlier move of the same opening, come after it, is let go.
   const [moved, setMoved] = useState<{ ref: ElementRef; revision: number; dir: -1 | 1 } | null>(null);
+  const followed = useRef<{ opening: string; revision: number } | null>(null);
   useEffect(
     () =>
       useStore.subscribe((s, prev) => {
-        if (s.showMoved && s.showMoved !== prev.showMoved) setMoved(s.showMoved);
+        const m = s.showMoved;
+        if (!m || m === prev.showMoved) return;
+        const last = followed.current;
+        if (last && last.opening === s.snapshot?.workspaceKey && m.revision <= last.revision) return;
+        setMoved((was) => (was && was.revision > m.revision ? was : m));
       }),
     []
   );
@@ -832,18 +837,25 @@ export function LayersPanel() {
   // After the list's own layout (its rows drawn and placed), before the frame is painted.
   useLayoutEffect(() => {
     if (!moved) return;
-    // Something else selected meanwhile: the move is not followed.
-    if (selection !== moved.ref) return void setMoved(null);
-    const box = treeRef.current;
-    // Followed once the tree has the move, and is in sight (not under the headings outline or another sidebar list).
-    if (!followRows || !box?.clientHeight) return;
+    // Something else selected meanwhile, or another sidebar list shown (this one held as it was): not followed.
+    if (selection !== moved.ref || getState().leftTab !== 'layers') return void setMoved(null);
+    if (!followRows) return;
     setMoved(null);
+    if (snap) followed.current = { opening: snap.workspaceKey, revision: moved.revision };
+    // The tree out of sight (the headings outline, another sidebar list) has nothing to scroll: shown again, it shows
+    // the selection as it does any other.
+    const box = treeRef.current;
+    if (!box?.clientHeight) return;
     showRows(box, followRows);
     // Rows drawn for the first time can change the heights of the rows around them in the list's next pass: the moved
-    // row is looked at again once that is done.
+    // row is looked at again once that is done, unless the tree has been scrolled or something else selected since.
+    const at = box.scrollTop;
+    const ref = moved.ref;
     cancelAnimationFrame(settle.current);
-    settle.current = requestAnimationFrame(() => showRows(box, followRows));
-  }, [moved, followRows, selection, visible, view]);
+    settle.current = requestAnimationFrame(() => {
+      if (Math.abs(box.scrollTop - at) < 1 && getState().selection === ref) showRows(box, followRows);
+    });
+  }, [moved, followRows, selection, snap]);
   // A layer taken out of the tree while it is dragged (a live edit) ends the drag here: its dragend left with its row.
   useEffect(() => {
     if (!dragKey || items.some((it) => it.key === dragKey)) return;

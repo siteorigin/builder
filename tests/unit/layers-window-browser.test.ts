@@ -492,6 +492,26 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
       expect(await scrollTop()).toBe(aligned);
     }
 
+    // Two moved down together, the first open and its own row the first in view: the row they pass, in view, goes above
+    // them, and the view stays.
+    await scrollTo(3000);
+    const pair = await shown();
+    const [open, primary] = [pair[2], pair[3]];
+    await pick(open);
+    await page.keyboard.press('ArrowRight');
+    await settles(() => row(open).getAttribute('aria-expanded')).toBe('true');
+    const inside = long.paragraphs[long.sections.indexOf(open)];
+    await pick(primary, true);
+    await settles(() => page.evaluate<number>(`document.querySelectorAll('.layers-tree [aria-selected="true"]').length`)).toBe(2);
+    await page.evaluate(
+      `${tree}.scrollTop += document.querySelector('.layers-tree [data-node="${inside}"]').getBoundingClientRect().top - ${tree}.getBoundingClientRect().top - ${tree}.clientTop`
+    );
+    await frames();
+    expect((await shown())[0]).toBe(inside);
+    const held = await scrollTop();
+    await followed(await move(1), 1);
+    expect(await scrollTop()).toBe(held);
+
     // Several moved together, the primary row leading: it is followed up, then down.
     await scrollTo(2000);
     const upper = await shown();
