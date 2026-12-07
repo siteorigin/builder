@@ -203,7 +203,7 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
     await expectBackOnBrand(saved);
   });
 
-  it('reaches Brand when the right panel was hidden altogether, and its section closed and opened again', async () => {
+  it('reaches Brand when the right panel was hidden altogether', async () => {
     await open();
     const saved = await refuseBrand();
     await closeStylesForContact();
