@@ -111,8 +111,10 @@ describe('words still being spoken, in the composer', () => {
     const draft = `Move ${mentionToken(hero)} up`;
     // 'Move @Split hero up': the caret inside the name.
     const html = marks(draft, { at: 9, text: ' now' });
-    expect(html).toContain('<mark>@Split hero</mark><em class="composer-interim"> now</em> up');
-    expect(marks(draft, { at: 5, text: 'the ' })).toContain('Move <em class="composer-interim">the </em><mark>@Split hero</mark>');
+    expect(html).toContain('<mark data-start="5">@Split hero</mark><em class="composer-interim"> now</em> up');
+    expect(marks(draft, { at: 5, text: 'the ' })).toContain(
+      'Move <em class="composer-interim">the </em><mark data-start="5">@Split hero</mark>'
+    );
   });
 
   it('leave the layer as it was without them', () => {
