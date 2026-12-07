@@ -233,7 +233,7 @@ export function DefinitionNodeInspector({
     ...((create || repeat || slot) && designWraps.length ? [{ separator: true }] : []),
     ...designWraps,
     // The helper leads with a separator; the first group here needs none.
-    ...(designItems0(create, repeat, slot, designWraps) ? visibility : visibility.slice(1))
+    ...(create || repeat || slot || designWraps.length ? visibility : visibility.slice(1))
   ];
   const title =
     partId && partId !== 'root'

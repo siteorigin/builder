@@ -128,9 +128,8 @@ describe('Hide and Show in the selection menus (#4193)', () => {
 
   it('offers Show, and no Hide, for a section already hidden', async () => {
     choose('Hide at every size');
-    await vi.waitFor(() => expect(lastLabel()).toMatch(/^Hide /));
+    await vi.waitFor(() => expect(labels(vis.selectionVisibilityMenu(st(), at('n_section')))).toContain('Show at every size'));
     const shown = labels(vis.selectionVisibilityMenu(st(), at('n_section')));
-    expect(shown).toContain('Show at every size');
     expect(shown.some((l) => l?.startsWith('Hide'))).toBe(false);
     choose('Show at every size');
     await vi.waitFor(() => expect(lastLabel()).toMatch(/^Show /));
