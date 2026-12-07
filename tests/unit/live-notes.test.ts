@@ -329,6 +329,8 @@ describe('where a note is', () => {
     // A page whose address has letters a URL encodes.
     state.pages.p_cafe = { ...structuredClone(state.pages[home]), id: 'p_cafe', title: 'Café', route: '/café/' };
     state.site.pageOrder.push('p_cafe');
+    // A page the site does not list is not in the preview.
+    state.pages.p_unlisted = { ...structuredClone(state.pages[home]), id: 'p_unlisted', title: 'Unlisted', route: '/unlisted/' };
     state = { ...state };
     const notes = [
       note('n_home', { pageId: home }),
@@ -337,6 +339,7 @@ describe('where a note is', () => {
       note('n_entry', { pageId: undefined, collectionId: 'posts', entryId: 'en_a' }),
       note('n_index', { pageId: undefined, collectionId: 'posts' }),
       note('n_draft', { pageId: 'p_draft' }),
+      note('n_unlisted', { pageId: 'p_unlisted' }),
       note('n_gone', { pageId: 'p_gone' }),
       note('n_entry_gone', { pageId: undefined, collectionId: 'posts', entryId: 'en_gone' }),
       note('n_collection_gone', { pageId: undefined, collectionId: 'gone' })

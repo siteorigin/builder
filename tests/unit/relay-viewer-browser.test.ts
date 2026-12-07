@@ -1147,6 +1147,54 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     }
   });
 
+  it('keeps the page on screen when a note is clicked while the host is away, and goes there once they are back (#4039)', async () => {
+    const s = await scene();
+    try {
+      const guestId = await ask(s);
+      const answer = (requestId: string, method: string, result: unknown) =>
+        s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
+      const listed = {
+        notes: [
+          {
+            id: 'n1',
+            text: 'Too tight',
+            authorName: 'Bo',
+            authorRole: 'viewer',
+            createdAt: Date.now(),
+            pageId: 'pg_about',
+            target: null,
+            resolved: false
+          }
+        ],
+        guestNotes: true,
+        places: { n1: 'About' },
+        paths: { n1: '/about/' }
+      };
+      const frame = await admit(s, guestId);
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed);
+      await s.tab.click('#notes-button');
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed);
+      s.host.close();
+      await s.tab.waitForSelector('#connection[data-state="host-away"]');
+      const asked = s.server.asked.length;
+      // The preview can't open a page now: the one on screen stays, and nothing is asked of the host's server.
+      await s.tab.click('.note-go[data-note-id="n1"]');
+      await wait(300);
+      expect(await frame.textContent('h1')).toBe('Home');
+      expect(s.server.asked.slice(asked)).toEqual([]);
+      expect(await s.tab.isChecked('#follow')).toBe(false);
+
+      s.host = (await reconnectHost(relay, s.room.roomId, s.room.keys)).host;
+      await s.tab.waitForSelector('#connection[data-state="live"]');
+      await poll(
+        async () => (await (await preview(s)).textContent('h1').catch(() => null)) === 'About',
+        'the note’s page once the host is back'
+      );
+    } finally {
+      await s.done();
+    }
+  });
+
   it('closes the notes when the guest goes to a note’s page on a phone, so the page is seen (#4039)', async () => {
     const s = await scene();
     try {

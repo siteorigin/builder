@@ -274,6 +274,9 @@ let notesRetry;
  * each time, and how many times it is: a host that keeps refusing is asked no more until the next change it tells of.
  */
 const NOTES_RETRY_MS = 1500;
+/** How long after the host's last change to the site the open notes are read again (#4039). */
+const NOTES_REREAD_MS = 1000;
+let notesReread = /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined);
 const NOTES_RETRIES = 5;
 let notesRetries = 0;
 /** @type {Promise<void> | null} */
@@ -540,7 +543,14 @@ function onFrame(frame) {
       return render();
     case 'preview:reload':
       // The host changed the site: a page a note leads to may have moved, so the notes shown are read again.
-      if (notesWanted && !ui.notes.hidden) void loadNotes();
+      // Read once the changes pause, so a host editing quickly is not asked for its notes at every change.
+      if (notesWanted && !ui.notes.hidden) {
+        clearTimeout(notesReread);
+        const at = grant;
+        notesReread = setTimeout(() => {
+          if (at === grant && phase === 'admitted' && !ui.notes.hidden) void loadNotes();
+        }, NOTES_REREAD_MS);
+      }
       return reloadPreview();
     case 'presence:changed':
       if (frame.participant?.kind !== 'host' || !frame.presence) return;
@@ -754,6 +764,7 @@ function endAccess() {
   ui.openInBuilder.setAttribute('aria-expanded', 'false');
   failCalls('You are no longer in the live session.');
   clearTimeout(notesRetry);
+  clearTimeout(notesReread);
   notesWanted = false;
   notesRetries = 0;
   notesList = null;
@@ -928,6 +939,8 @@ function catchUp() {
   stale = false;
   layout();
   if (follow && hostPage?.previewPath && hostPage.previewPath !== framePath) navigate(hostPage.previewPath);
+  // A page the guest chose while the preview couldn't load it (a note's, #4039) is opened now.
+  else if (shownPath && !samePage(shownPath, framePath)) navigate(framePath);
   else reloadPreview();
 }
 
@@ -1849,7 +1862,7 @@ function pageName(/** @type {string} */ path) {
 /** Keep the title the frame's page says it has, as text, cut to fit; an empty one names nothing. */
 function takeTitle(/** @type {string} */ path, /** @type {unknown} */ title) {
   if (typeof title !== 'string') return;
-  const words = title.replace(/\s+/gu, ' ').trim();
+  const words = title.slice(0, 1024).replace(/\s+/gu, ' ').trim();
   const key = pageKey(path);
   pageTitles.delete(key);
   if (!words) return;
@@ -1954,7 +1967,14 @@ function goToNote(/** @type {string} */ id) {
     widthChosen = true;
   }
   if (!iframe) framePath = path;
-  else if (!shownPath || !samePage(shownPath, path)) navigate(path);
+  else if (!previewReady || redeeming || !hostConnected || reconnecting) {
+    // The preview can't load a page now (the host is away, or this connection is coming back): the frame goes there
+    // once it can (catchUp), and keeps the page it shows meanwhile.
+    framePath = path;
+    stale = true;
+  }
+  // A page still loading counts as where the frame is going: a note for another page goes there instead.
+  else if (!shownPath || !samePage(shownPath, path) || !samePage(framePath, path)) navigate(path);
   render();
   // On a phone the notes cover the page: they step aside so it is seen.
   if (narrow.matches && !ui.notes.hidden) closeNotes();
@@ -2027,10 +2047,11 @@ function renderNotes() {
   ui.notesDone.hidden = done.length === 0;
   ui.notesDoneSummary.textContent = `Resolved (${done.length})`;
   ui.noteDoneList.replaceChildren(...done.map(noteItem));
-  if (focused !== undefined)
-    [...ui.notes.querySelectorAll('.note-go')]
-      .find((b) => b instanceof HTMLElement && b.dataset.noteId === focused)
-      ?.focus({ preventScroll: true });
+  if (focused !== undefined) {
+    const again = [...ui.notes.querySelectorAll('.note-go')].find((b) => b instanceof HTMLElement && b.dataset.noteId === focused);
+    // Gone (its page went, or the host resolved it into the folded list): the focus stays in the notes.
+    (again instanceof HTMLElement && again.offsetParent ? again : ui.notesTitle).focus({ preventScroll: true });
+  }
 }
 
 function showNotes() {
