@@ -21,6 +21,7 @@ import { cascadeStyles, styleWinnerInRange, type StyleLayer, type StylePropDef }
 import { designLayers, startingVariants } from '@shared/variants';
 import { itemStylesOf } from '@shared/item-styles';
 import { findParent } from '@engine/tree';
+import { rendersAsShipped } from '@engine/shipped-copy';
 import { isCardLink, isCarouselTrack } from '@engine/card-links';
 import { treeFor } from '@shared/model';
 
@@ -30,6 +31,19 @@ export const GRID_CHILD_PROPS: readonly string[] = ['columnStart', 'columnSpan',
 /** The layouts whose items `order` moves: a grid, and a vertical or horizontal stack. */
 const ORDERED_LAYOUTS: readonly string[] = ['grid', 'stack', 'row'];
 const GRID_LAYOUTS: readonly string[] = ['grid'];
+
+/**
+ * Foundation's Section is written in code, so no tree shows the box around its content: a vertical stack, which the
+ * placement's Container styles arrange. Only the Section as the app ships it is known to draw that.
+ */
+function sectionContent(walk: Walk, node: InstanceNode, slot: string | undefined): StyleLayer[] | null {
+  const def = Object.hasOwn(walk.state.components, node.definitionId) ? walk.state.components[node.definitionId] : undefined;
+  if (def?.kind !== 'code' || def.componentId !== 'layout.section' || slot !== 'content' || !rendersAsShipped(def)) return null;
+  return [
+    { styles: { base: { layout: 'stack' } }, strength: 1 },
+    { styles: node.overrides?.container, strength: 3, wideColumns: true }
+  ];
+}
 
 /** One tree on the way to the styled element: its owner's own, or a design as one placement shows it. */
 interface Frame {
@@ -181,17 +195,18 @@ function parentLayoutIs(
   }
   const node = nodeOf(frame.tree, parent.parentId);
   if (!node) return false;
-  if (node.kind === 'element') {
-    const layers = boxLayers(walk, frame, node);
+  const section = node.kind === 'instance' ? sectionContent(walk, node, parent.slot) : null;
+  if (node.kind === 'element' || section) {
+    const layers = section ?? boxLayers(walk, frame, node);
     const styles = cascadeStyles(layers);
     const is = (layout: unknown) => typeof layout === 'string' && wanted.includes(layout);
     if (sizes.some((size) => is(styles[size]?.layout))) return true;
-    // Editing a container width: a parent that is a grid in some container width, at some screen size, may be one where
-    // this one's width holds. Its container rules apply only inside a query container of its own.
+    // A parent arranged only in some container width may be arranged so where this one's width holds. A grid's spans
+    // are offered for that only while editing a width, inside a query container. Order is offered at every size: it does
+    // nothing until the parent stacks, and which widths a screen size reaches cannot be told here.
     return (
-      ranged &&
       sizes.some((size) => CONTAINER_SCOPES.some((c) => is(styleWinnerInRange(layers, size, c, 'layout')?.value))) &&
-      inQueryContainer(walk, frame, node.id)
+      (wanted === ORDERED_LAYOUTS || (ranged && inQueryContainer(walk, frame, node.id)))
     );
   }
   // Repeats and slot outlets render no element of their own.

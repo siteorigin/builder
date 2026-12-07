@@ -2,6 +2,7 @@
 // which box that is, as the site renders it, and which style rows the Inspector then shows with every group closed.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ComponentDefinition, ElementNode, ElementRef, InstanceNode, OwnerRef, ProjectState, ResponsiveScope } from '@shared/types';
+import { CONTAINER_SCOPES } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
@@ -684,5 +685,16 @@ describe('whether Order moves an element', () => {
     expect(blocks).toHaveLength(1);
     expect(blocks[0]).toMatch(/^ \(max-width: 767\.98px\)/);
     expect(blocks[0].match(/(?<![\w-])order: -?\d+/g)).toEqual(['order: -1']);
+  });
+
+  it('counts a stack that only a container width makes, at any size, while a grid’s spans wait for that width', () => {
+    const s = site();
+    const box = s.insert({ parentId: s.section, slot: 'content', primitive: 'stack' });
+    const item = s.insert({ parentId: box, primitive: 'heading' });
+    s.style(box, 'layout', 'block');
+    expect(isOrderedChild(s.state, s.ref(item), 'phone')).toBe(false);
+    s.apply({ type: 'node.setStyle', owner: s.owner, nodeId: box, scope: CONTAINER_SCOPES[0], property: 'layout', value: 'grid' });
+    expect(isOrderedChild(s.state, s.ref(item), 'phone')).toBe(true);
+    expect(isGridChild(s.state, s.ref(item), 'phone')).toBe(false);
   });
 });
