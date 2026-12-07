@@ -308,8 +308,10 @@ export interface DumpSiteOptions {
   /**
    * The site's addresses as what holds the dump says them (a backup's own record of them, #3703), for a site whose
    * options name none: its options' always come first, since they are what its content's addresses were made from.
+   * `uploads`, where it says the site served its uploads from, is for a site whose options name no address or folder
+   * for them: `wp-config.php`'s `UPLOADS` moves them without the database saying (#4437).
    */
-  addresses?: { home?: string; siteurl?: string };
+  addresses?: { home?: string; siteurl?: string; uploads?: string };
   /**
    * The active theme's stylesheet and the active plugins' files as what holds the dump records them (a `.wpress`
    * backup's `package.json`, #4104), for a site whose options leave them blank, as All-in-One WP Migration writes
@@ -492,7 +494,7 @@ function assemble(
   const left = !listed || (typeof listed === 'object' && Object.keys(listed).length === 0);
   const activePlugins = left ? [...(active.plugins ?? [])] : fromDump;
   const primaryKeys = PRIMARY_CATEGORY_PLUGINS.filter(([folder]) => activePlugins.some((a) => a.startsWith(folder))).map(([, key]) => key);
-  const uploads = siteUploads(siteUrl || home, option('upload_path'), option('upload_url_path'), network);
+  const uploads = siteUploads(siteUrl || home, option('upload_path'), option('upload_url_path'), network, addresses.uploads);
   // WooCommerce's products are at its product base (`product` unless the shop chose another), never under the structure's front.
   const shop = phpUnserialize(option('woocommerce_permalinks'));
   const productBase =
@@ -585,10 +587,11 @@ function siteUploads(
   siteUrl: string,
   uploadPath: string,
   uploadUrlPath: string,
-  network?: NetworkPlace
+  network?: NetworkPlace,
+  served?: string
 ): { url: string; path: string; folders: string[][] } {
   const path = untrailed(uploadPath);
-  const url = uploadsUrl(siteUrl, uploadPath, uploadUrlPath);
+  const url = uploadsUrl(siteUrl, uploadPath, uploadUrlPath, served);
   const folders = uploadsFolders(path);
   if (!network || network.main) return { url, path, folders };
   const id = network.id;
@@ -662,12 +665,16 @@ function categoryPath(
   return path.join('/');
 }
 
-/** Where WordPress serves the site's uploads from (`_wp_upload_dir`): its own address for them, else the folder it names, else `wp-content/uploads`, under the site's address. */
-function uploadsUrl(siteUrl: string, uploadPath: string, uploadUrlPath: string): string {
+/**
+ * Where WordPress serves the site's uploads from (`_wp_upload_dir`): its own address for them, else the folder it names,
+ * under the site's address. A site that names neither is at `served`, the address what holds the dump gives for them,
+ * else at `wp-content/uploads` under the site's.
+ */
+function uploadsUrl(siteUrl: string, uploadPath: string, uploadUrlPath: string, served?: string): string {
   if (uploadUrlPath) return untrailed(withoutLogin(uploadUrlPath));
   const path = untrailed(uploadPath);
   // A path from the server's root (`/var/www/…`, `C:\inetpub\…`) is a folder on the server, not an address.
-  if (!path || path === 'wp-content/uploads' || SERVER_PATH.test(path)) return withoutLogin(`${siteUrl}/wp-content/uploads`);
+  if (!path || path === 'wp-content/uploads' || SERVER_PATH.test(path)) return served || withoutLogin(`${siteUrl}/wp-content/uploads`);
   return withoutLogin(`${siteUrl}/${path}`);
 }
 

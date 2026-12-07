@@ -173,6 +173,8 @@ export interface SiteShape {
   uploadPath?: string;
   /** The uploads folder's own address (`upload_url_path`: a CDN's), when it has one. */
   uploadUrl?: string;
+  /** The folder `wp-config.php`'s `UPLOADS` constant names (`media`): in the site's addresses and its `package.json`, never in its database. */
+  uploadsConstant?: string;
   /** The post's title, for a backup of the same site made later. */
   winterTitle?: string;
   /** The Team page's text, likewise. */
@@ -211,8 +213,9 @@ const TERMS: Array<[number, string, string, string]> = [
 ];
 
 /** The site's database tables, with something private in each a database has. */
-export function siteTables({ home = 'https://riverside.example', uploadPath = '', uploadUrl = '', winterTitle = 'Winter workshop', teamText = 'Sam and Alex.', name = 'Riverside Bakery', postedUploads, noUsers = false, options: extra = {}, primaryCategory = false }: SiteShape = {}): Table[] {
-  const uploads = postedUploads ?? (uploadUrl || (uploadPath ? `${home}/${uploadPath}` : `${home}/wp-content/uploads`));
+export function siteTables({ home = 'https://riverside.example', uploadPath = '', uploadUrl = '', uploadsConstant = '', winterTitle = 'Winter workshop', teamText = 'Sam and Alex.', name = 'Riverside Bakery', postedUploads, noUsers = false, options: extra = {}, primaryCategory = false }: SiteShape = {}): Table[] {
+  const folder = uploadsConstant || uploadPath;
+  const uploads = postedUploads ?? (uploadUrl || (folder ? `${home}/${folder}` : `${home}/wp-content/uploads`));
   const posts: Post[] = [
     {
       id: 5,
@@ -295,7 +298,8 @@ export function siteTables({ home = 'https://riverside.example', uploadPath = ''
 }
 
 /** `package.json` as `Ai1wm_Export_Config` writes it, with `over` merged in (`Encrypted`, `Compression`, …). */
-export function packageJson({ home = 'https://riverside.example', uploadPath = '', uploadUrl = '' }: SiteShape = {}, over: Record<string, unknown> = {}): string {
+export function packageJson({ home = 'https://riverside.example', uploadPath = '', uploadUrl = '', uploadsConstant = '' }: SiteShape = {}, over: Record<string, unknown> = {}): string {
+  const folder = uploadsConstant || uploadPath;
   return JSON.stringify({
     SiteURL: home,
     HomeURL: home,
@@ -308,8 +312,8 @@ export function packageJson({ home = 'https://riverside.example', uploadPath = '
       Content: '/var/www/html/wp-content',
       Plugins: '/var/www/html/wp-content/plugins',
       Themes: ['/var/www/html/wp-content/themes'],
-      Uploads: uploadPath ? `/var/www/html/${uploadPath}` : '/var/www/html/wp-content/uploads',
-      UploadsURL: uploadUrl ? `${uploadUrl}/` : uploadPath ? `${home}/${uploadPath}/` : `${home}/wp-content/uploads/`
+      Uploads: folder ? `/var/www/html/${folder}` : '/var/www/html/wp-content/uploads',
+      UploadsURL: uploadUrl ? `${uploadUrl}/` : folder ? `${home}/${folder}/` : `${home}/wp-content/uploads/`
     },
     Database: { Version: '8.0.36', Charset: 'utf8mb4', Collate: 'utf8mb4_unicode_520_ci', Prefix: 'wp_' },
     PHP: { Version: '8.2.12', System: 'Linux', Integer: 8 },

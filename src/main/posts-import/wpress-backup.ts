@@ -83,6 +83,8 @@ interface Package {
   /** The active theme's stylesheet and the active plugins, which its database leaves blank (#4104). */
   stylesheet?: string;
   plugins: string[];
+  /** Where the site served its uploads from (`WordPress.UploadsURL`, from `wp_upload_dir`), for a site whose database names no address for them. */
+  uploads?: string;
 }
 
 /** PHP's empty(): false, 0, '', '0', null, an empty array (a JSON object, decoded as one, too). */
@@ -107,6 +109,7 @@ function readPackage(bytes: Buffer, label: string): Package {
   const type = compression.Type;
   const on = !phpEmpty(compression.Enabled) && !phpEmpty(type);
   const plugins = pluginList(p.Plugins);
+  const wordpress = p.WordPress && typeof p.WordPress === 'object' ? (p.WordPress as Record<string, unknown>) : {};
   return {
     encrypted: !!p.Encrypted,
     signature: p.EncryptedSignature,
@@ -116,7 +119,8 @@ function readPackage(bytes: Buffer, label: string): Package {
     stylesheet: typeof p.Stylesheet === 'string' ? p.Stylesheet.trim() : undefined,
     noDatabase: !!p.NoDatabase,
     home: siteAddress(p.HomeURL),
-    siteurl: siteAddress(p.SiteURL)
+    siteurl: siteAddress(p.SiteURL),
+    uploads: siteAddress(wordpress.UploadsURL)
   };
 }
 
@@ -405,7 +409,7 @@ export async function readWpressBackup(
               }
             : {
                 prefix: SERVMASK_PREFIX,
-                addresses: { home: walked.pkg?.home, siteurl: walked.pkg?.siteurl },
+                addresses: { home: walked.pkg?.home, siteurl: walked.pkg?.siteurl, uploads: walked.pkg?.uploads },
                 active: { stylesheet: walked.pkg?.stylesheet, plugins: walked.pkg?.plugins }
               };
           read = await readDumpSite(bytes, { ...at, ...(signal ? { signal } : {}) });
