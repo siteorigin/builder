@@ -648,7 +648,7 @@ export function elementContrastDiagnostics(state: ProjectState, keep?: Keeper): 
     const styles = [state.site.themeId, state.site.globalCss, state.tokens];
     const context = keep ? keep.sharedReading('elementContrast', styles, shared) : shared();
     if (!context) return out;
-    const reads = [...styles, state.components, state.assets.assets];
+    const reads = [...styles, state.components, state.assets?.assets];
     // The shared header and footer, while a page or a collection's pages show them.
     const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]);
     const shown = (part: 'header' | 'footer') => Object.keys(state.collections ?? {}).length > 0 || pages.some((p) => showsPart(p, part));

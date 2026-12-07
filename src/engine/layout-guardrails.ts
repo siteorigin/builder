@@ -278,7 +278,7 @@ export function layoutGuardrailDiagnostics(state: ProjectState, themeCss?: strin
   }
   const shared: Shared = { theme, parents: new Map(), slotPaths: new Map() };
   // All a document's own read beyond its tree, its owner and its name (#4292).
-  const reads = [state.site.themeId, state.components];
+  const reads = [state.site?.themeId, state.components];
   for (const { owner, tree, label } of allTrees(state)) {
     const def = owner.kind === 'component' ? state.components[owner.id] : undefined;
     // Theme components are fixed theme data, though their styles count where they are placed; a code component
