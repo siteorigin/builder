@@ -23,7 +23,7 @@ import {
   PLACEHOLDER_NAME,
   formFieldsAsSent
 } from '@shared/form-contract';
-import { settleFormKeys } from '@engine/form-keys';
+import { keepPlaceholderMarks, settleFormKeys } from '@engine/form-keys';
 import { normalizeProp } from '@engine/values';
 import { checkProps, type FieldIssue } from '@agent/macros';
 import { getTheme } from '@catalogue/index';
@@ -390,6 +390,11 @@ describe('keys stay distinct and stable through edits', () => {
     // The form swapped to starts its new fields as "Question": the field still has the label it had.
     const swapped = settleFormKeys(before, [{ id: 'a', label: 'Field', name: 'field-2' }], new Set(), { name: '', label: 'Question' });
     expect(swapped).toEqual([{ id: 'a', label: 'Field', name: 'field-2', [PLACEHOLDER_NAME]: true }]);
+    // Nor does a label whose words stay the same.
+    const shouted = [{ id: 'a', label: 'FIELD', name: 'field-2' }];
+    expect(settleFormKeys(swapped, shouted, new Set(), { name: '', label: 'Question' })).toEqual([
+      { ...shouted[0], [PLACEHOLDER_NAME]: true }
+    ]);
     const labelled = settleFormKeys(swapped, [{ id: 'a', label: 'Service', name: 'field-2' }], new Set(), { name: '', label: 'Question' });
     expect(labelled).toEqual([{ id: 'a', label: 'Service', name: 'service' }]);
     // Whatever label new fields start with.
@@ -416,9 +421,19 @@ describe('keys stay distinct and stable through edits', () => {
       }
     ]).state;
     expect(s2.components[copy].properties.fields).toMatchObject({ itemLabel: 'Question' });
+    expect(fieldsOf(s2, nodeId).flatMap((f) => (PLACEHOLDER_NAME in f ? [f.id] : []))).toEqual([added]);
     expect(fieldsOf(s2, nodeId).at(-1)).toMatchObject({ id: added, name: 'field', [PLACEHOLDER_NAME]: true });
     const s3 = edit(s2, nodeId, { type: 'instance.setProp', itemId: added, field: 'label', value: 'Service' });
     expect(fieldsOf(s3, nodeId).at(-1)!.name).toBe('service');
+    // A row the rebuild changed (a name or label from a new default) is no longer the placeholder's.
+    const stored = [{ id: 'a', label: 'Field', name: 'field', [PLACEHOLDER_NAME]: true }];
+    const rebuilt = [
+      [{ id: 'a', label: 'Field', name: 'field' }],
+      [{ id: 'a', label: 'Field', name: 'crm_service' }],
+      [{ id: 'a', label: 'Question', name: 'field' }]
+    ];
+    for (const rows of rebuilt) keepPlaceholderMarks(stored, rows);
+    expect(rebuilt.map(([r]) => PLACEHOLDER_NAME in r)).toEqual([true, false, false]);
     // A mark sent with a row (a list default written by hand) is not the editor's, so it is dropped.
     const sent = [
       { id: 'r', label: 'Field', name: 'crm_service', type: 'text', required: false, placeholder: '', [PLACEHOLDER_NAME]: true }
@@ -484,6 +499,9 @@ describe('keys stay distinct and stable through edits', () => {
     const required = patch(s2, { name: 'field', required: true });
     expect(fieldsOf(required, nodeId).at(-1)).toMatchObject({ name: 'field', required: true, [PLACEHOLDER_NAME]: true });
     expect(fieldsOf(patch(required, { name: 'field', label: 'Service' }), nodeId).at(-1)).toMatchObject({ name: 'service' });
+    // A patch of the name alone is a name written, however it reads.
+    const pinned = patch(required, { name: 'field' });
+    expect(fieldsOf(patch(pinned, { label: 'Service' }), nodeId).at(-1)).toMatchObject({ label: 'Service', name: 'field' });
     const chosen = patch(required, { name: 'crm_service', label: 'Service' });
     expect(fieldsOf(chosen, nodeId).at(-1)).toMatchObject({ name: 'crm_service' });
     expect(fieldsOf(patch(chosen, { label: 'Type of service' }), nodeId).at(-1)!.name).toBe('crm_service');

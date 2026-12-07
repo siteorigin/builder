@@ -86,14 +86,19 @@ export function settleFormKeys(
 }
 
 /**
- * `rows` rebuilt from `stored` (a change to the form's own field list normalizes every placement's rows, which keeps
- * only the list's fields), with the placeholder marks the stored rows had, by row ID. Only a stored mark counts: one
- * sent with a row is never trusted, since settling the keys alone decides them.
+ * `rows` rebuilt from `stored` (a change to a form's own field list normalizes every placement's rows, which keeps
+ * only the list's fields), with the placeholder marks of the stored rows the rebuild left as they were: same row, same
+ * name, same label. Only a stored mark counts: one sent with a row is never trusted, since settling the keys alone
+ * decides them.
  */
 export function keepPlaceholderMarks(stored: unknown, rows: unknown): void {
   if (!Array.isArray(stored) || !Array.isArray(rows)) return;
-  const marked = new Set(stored.flatMap((r) => (r && typeof r.id === 'string' && r[PLACEHOLDER_NAME] === true ? [r.id] : [])));
-  for (const r of rows) if (r && typeof r === 'object' && marked.has((r as ListItem).id)) (r as ListItem)[PLACEHOLDER_NAME] = true;
+  const marked = new Map<string, ListItem>();
+  for (const r of stored) if (r && typeof r.id === 'string' && r[PLACEHOLDER_NAME] === true) marked.set(r.id, r as ListItem);
+  for (const r of rows) {
+    const was = r && typeof r === 'object' ? marked.get((r as ListItem).id) : undefined;
+    if (was && Object.is(r.name, was.name) && Object.is(r.label, was.label)) (r as ListItem)[PLACEHOLDER_NAME] = true;
+  }
 }
 
 /**

@@ -279,10 +279,14 @@ export function keepingFormKeys(
   const result = run();
   const after = node.props.fields;
   if (Array.isArray(after)) {
-    // A field's name set by this edit naming it. A name sent among an item's other fields (a row patch, a whole list)
-    // counts only where it differs: an agent sends back the rest of a row it edits.
+    // A field's name set by this edit naming it, alone or as all an item patch sends. A name sent among an item's other
+    // fields (a row patch, a whole list) counts only where it differs: an agent sends back the rest of a row it edits.
+    const patched =
+      op.type === 'instance.setProp' && !op.field && !!op.value && typeof op.value === 'object' && !Array.isArray(op.value)
+        ? Object.keys(op.value).filter((k) => k !== 'id')
+        : [];
     const at =
-      op.type === 'instance.setProp' && op.itemId && op.field === 'name'
+      op.type === 'instance.setProp' && op.itemId && (op.field === 'name' || (patched.length === 1 && patched[0] === 'name'))
         ? placedItemIndex(after as ListItem[], op.owner, node.id, op.itemId)
         : -1;
     const named = at >= 0 ? [(after as ListItem[])[at].id] : [];

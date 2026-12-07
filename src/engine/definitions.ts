@@ -94,6 +94,7 @@ import {
 import { setTemplate, templateKindOf } from './storefront-templates';
 import { defFile } from '@shared/component-paths';
 import { keepPlaceholderMarks } from './form-keys';
+import { namesFormFields } from '@shared/form-contract';
 
 type OpResult = Record<string, unknown>;
 
@@ -388,7 +389,7 @@ function applyPropSchema(state: ProjectState, def: ComponentDefinition, name: st
       const next = normalizeProp(optionalSchema(schema), kept, state, `${def.name} → ${schema.label}`);
       const emptied = emptiedByChange(prev, schema, v, next, `${def.name} → ${schema.label}`);
       if (emptied) fail(emptied, REQUIRED_REFUSAL);
-      keepPlaceholderMarks(v, next);
+      if (namesFormFields(def)) keepPlaceholderMarks(v, next);
       node.props[name] = next;
     } catch (e) {
       if (!(e instanceof EngineError)) throw e;
