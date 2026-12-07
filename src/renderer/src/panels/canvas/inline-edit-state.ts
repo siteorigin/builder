@@ -24,7 +24,22 @@ export interface PendingTextEdit {
 }
 
 /** True while an inline text edit is open in the preview; shortcuts must not act on the selection then. */
-export const inlineEdit = { active: false };
+export const inlineEdit = {
+  get active() {
+    return editing;
+  },
+  set active(on: boolean) {
+    editing = on;
+    for (const fn of editWatchers) fn();
+  }
+};
+let editing = false;
+const editWatchers = new Set<() => void>();
+/** Call `fn` whenever an inline edit may have started or ended. Returns what stops it. */
+export function watchInlineEdit(fn: () => void): () => void {
+  editWatchers.add(fn);
+  return () => void editWatchers.delete(fn);
+}
 /** A text field inside the preview has focus, as the page reports it. It only keeps Undo, Delete and paste in that field; it never starts a project change. */
 export const frameTextFocus = { active: false };
 

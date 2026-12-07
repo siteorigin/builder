@@ -206,7 +206,7 @@ import { Hideable, RevealPanel, ShownOnce } from './lib/hideable';
 import { PanelFailure } from './components/PanelFailure';
 import { canFocus, cyclePane, notePaneFocus, paneTarget } from './lib/pane-cycle';
 import { sameEditorViewMenuSnapshot, type EditorViewMenuSnapshot } from '@shared/view-menu';
-import { cancelPendingAiFocus, editorViewMenuSnapshot, runViewMenuAction } from './lib/view-menu';
+import { cancelPendingAiFocus, editorViewMenuSnapshot, openFindReplace, runViewMenuAction, watchViewMenuHolders } from './lib/view-menu';
 import { refusedUnderDialog } from './lib/menu-dialogs';
 import { openProjectSettings } from './lib/site-settings';
 import { useWordPressStart } from './lib/wordpress-start';
@@ -292,9 +292,9 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     if (!s.modal && !openDialogs.length && !openMenus.count) showProjectTasks(true);
     return true;
   }
-  // Find and replace in the site's content. Never over another dialog, which could hold an unsaved draft.
+  // Find and replace in the site's content, as Edit → Find and Replace… opens it.
   if (mod && shift && key.toLowerCase() === 'f') {
-    if (!s.modal && !openDialogs.length && s.snapshot) setState({ modal: { kind: 'find' } });
+    openFindReplace();
     return true;
   }
   // A canvas screenshot for the AI (#4538): a region of the page, dragged out over the window. Pressed again while the
@@ -1225,9 +1225,11 @@ export function Editor() {
     });
     publishView(editorViewMenuSnapshot(getState()));
     const offViewStore = useStore.subscribe((s) => publishView(editorViewMenuSnapshot(s)));
+    const offViewHolders = watchViewMenuHolders(() => publishView(editorViewMenuSnapshot(getState())));
     return () => {
       cancelPendingAiFocus();
       offViewStore();
+      offViewHolders();
       offViewCmd();
       api.menuViewState(null);
       window.removeEventListener('keydown', onPaneKey, true);

@@ -116,8 +116,9 @@ export function menuCommandsOffered({
   };
 }
 
-/** The View menu's items that the mounted editor acts on (#2889). */
+/** The menu items that the mounted editor acts on: View's (#2889) and Edit's Find and Replace… (#4141). */
 export type ViewMenuItemId =
+  | 'edit-find-replace'
   | 'view-sidebar'
   | 'view-right-panel'
   | 'view-ai'
@@ -130,7 +131,7 @@ export type ViewMenuItemId =
   | 'view-zoom-100';
 
 /**
- * Whether each of the View menu's editor items is offered, and checked, for the mounted editor's state (`null`: no
+ * Whether each of the menu's editor items is offered, and checked, for the mounted editor's state (`null`: no
  * editor shows a project). A check mark stays while a dialog is open, which only makes the item unavailable (#4119).
  * The template and the main process's in-place update (index.ts) both read it, so they never disagree.
  */
@@ -143,6 +144,8 @@ export function viewMenuItems(
   const aiAvailable = active && aiFeatures && viewMenuAiAvailable(guestRole);
   const item = (offered: boolean, checked: boolean) => ({ enabled: offered && !dialogOpen, checked: offered && checked });
   return {
+    // Wherever Cmd/Ctrl+Shift+F would open it, a live session's guest included (#4141).
+    'edit-find-replace': item(active && !view.findBlocked, false),
     'view-sidebar': item(active, !!view?.sidebar),
     'view-right-panel': item(active, !!view?.rightPanel),
     'view-ai': item(aiAvailable, !!view?.ai),
@@ -217,7 +220,7 @@ export const WEBSITE_URL = 'https://siteorigin.com';
 /**
  * The application menu bar for a platform, as data: the app menu (macOS, with Settings…), File (with Open Project
  * Folder… where the pickers cannot take a file or a folder at once, and Settings… off macOS), Edit (Undo and Redo
- * routed through the editor, then Electron's text roles), View, Window and Help (the website, reporting a problem,
+ * routed through the editor, then Electron's text roles and Find and Replace…), View, Window and Help (the website, reporting a problem,
  * copying the build details, the log file, the third-party notices, and About off macOS), with Check for Updates… beside
  * About in a launch that updates itself. Export and Close Project are offered only while a project is open; Reload and the developer
  * tools only to developers. No Electron import, so the menu can be listed for every platform in a test
@@ -265,7 +268,16 @@ export function appMenuTemplate(
     accelerator: shortcutAccelerator(CANVAS_SHORTCUTS[command].binding),
     registerAccelerator: false
   });
-  // Electron's own Edit menu, with Undo and Redo routed through the editor.
+  // Find and replace in the site's content (#4141). Its key is the editor's own, heard from the page too.
+  const findReplace: MenuItemConstructorOptions = {
+    id: 'edit-find-replace',
+    label: 'Find and Replace…',
+    accelerator: 'Shift+CmdOrCtrl+F',
+    registerAccelerator: false,
+    enabled: viewItems['edit-find-replace'].enabled,
+    click: actions.view('find-replace')
+  };
+  // Electron's own Edit menu, with Undo and Redo routed through the editor, and Find and Replace….
   const editMenu: MenuItemConstructorOptions = {
     label: 'Edit',
     submenu: [
@@ -286,6 +298,8 @@ export function appMenuTemplate(
             { role: 'delete' },
             { role: 'selectAll' },
             { type: 'separator' },
+            findReplace,
+            { type: 'separator' },
             {
               label: 'Substitutions',
               submenu: [
@@ -298,7 +312,13 @@ export function appMenuTemplate(
             },
             { label: 'Speech', submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] }
           ] satisfies MenuItemConstructorOptions[])
-        : ([{ role: 'delete' }, { type: 'separator' }, { role: 'selectAll' }] satisfies MenuItemConstructorOptions[]))
+        : ([
+            { role: 'delete' },
+            { type: 'separator' },
+            { role: 'selectAll' },
+            { type: 'separator' },
+            findReplace
+          ] satisfies MenuItemConstructorOptions[]))
     ]
   };
   // The editor's panels and modes, the canvas's zoom, developer tools for developers, app zoom (named apart from the

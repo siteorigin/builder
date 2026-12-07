@@ -2995,7 +2995,8 @@ function registerIpc() {
       return;
     }
     if (!isEditorViewMenuSnapshot(raw)) return;
-    cachedViewState = { win, state: { target: raw.target, sidebar: raw.sidebar, rightPanel: raw.rightPanel, ai: raw.ai, mode: raw.mode } };
+    const { target, sidebar, rightPanel, ai, mode, findBlocked } = raw;
+    cachedViewState = { win, state: { target, sidebar, rightPanel, ai, mode, findBlocked } };
     updateViewMenu();
   });
   // Whether a dialog is open over the screen (#4119): Welcome or the editor drops every menu command meanwhile, so the
@@ -3657,8 +3658,8 @@ function currentViewMenuState(): { view: EditorViewMenuState | null; target: str
   if (!cachedViewState || cachedViewState.win !== win || cachedViewState.state.target !== active.target) {
     return { view: null, target: null, guestRole: active.guestRole };
   }
-  const { sidebar, rightPanel, ai, mode } = cachedViewState.state;
-  return { view: { sidebar, rightPanel, ai, mode }, target: active.target, guestRole: active.guestRole };
+  const { sidebar, rightPanel, ai, mode, findBlocked } = cachedViewState.state;
+  return { view: { sidebar, rightPanel, ai, mode, findBlocked }, target: active.target, guestRole: active.guestRole };
 }
 
 /** Sync the View menu's panel and mode items to the mounted editor's state and active project or guest role. */
@@ -3900,6 +3901,7 @@ function buildMenu() {
       (CANVAS_ZOOM_ACTIONS as readonly string[]).includes(action);
     if (canvasAction && current.view.mode === 'other') return;
     if (action === 'open-in-browser' && current.guestRole) return;
+    if (action === 'find-replace' && current.view.findBlocked) return;
     win.webContents.send('menu:view-command', { action, target: current.target });
   };
   const { view: currentView, guestRole } = currentViewMenuState();

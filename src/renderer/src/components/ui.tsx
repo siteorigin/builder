@@ -443,7 +443,23 @@ export interface MenuItem {
 }
 
 /** Number of popup menus open; global editor shortcuts stay out of the way while one is. */
-export const openMenus = { count: 0 };
+let menusOpen = 0;
+const menuWatchers = new Set<() => void>();
+/** How many menus and popovers hold the keyboard now. */
+export const openMenus = {
+  get count() {
+    return menusOpen;
+  },
+  set count(n: number) {
+    menusOpen = n;
+    for (const fn of menuWatchers) fn();
+  }
+};
+/** Call `fn` whenever a menu or popover opens or closes. Returns what stops it. */
+export function watchMenus(fn: () => void): () => void {
+  menuWatchers.add(fn);
+  return () => void menuWatchers.delete(fn);
+}
 /** The trigger of the most recently used menu, so a dialog opened from a menu item can return focus to it. */
 const menuReturn: { target: HTMLElement | null } = { target: null };
 const ITEM = '[role^="menuitem"]:not([data-disabled], [aria-disabled="true"])';
