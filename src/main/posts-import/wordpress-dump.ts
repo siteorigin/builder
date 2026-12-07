@@ -310,6 +310,12 @@ export interface DumpSiteOptions {
    * options name none: its options' always come first, since they are what its content's addresses were made from.
    */
   addresses?: { home?: string; siteurl?: string };
+  /**
+   * The active theme's stylesheet and the active plugins' files as what holds the dump records them (a `.wpress`
+   * backup's `package.json`, #4104), for a site whose options leave them blank, as All-in-One WP Migration writes
+   * them: its options' always come first.
+   */
+  active?: { stylesheet?: string; plugins?: readonly string[] };
   signal?: AbortSignal;
   /** Every file must end with its end marker, as each of Duplicator's files of a table does: one without was cut short. */
   ended?: boolean;
@@ -328,7 +334,7 @@ export interface DumpSiteOptions {
  */
 export async function readDumpSite(
   open: () => DumpFiles,
-  { prefix, schema, addresses, signal, ended = false, network }: DumpSiteOptions = {}
+  { prefix, schema, addresses, active, signal, ended = false, network }: DumpSiteOptions = {}
 ): Promise<WordPressSite> {
   // Both reads find the site's tables alike, from the same bytes.
   const at = { ...(prefix !== undefined ? { prefix } : {}), ...(schema !== undefined ? { schema } : {}), ...(signal ? { signal } : {}) };
@@ -361,7 +367,7 @@ export async function readDumpSite(
   if (!kept.options.size) throw new DumpPrefixError('it holds no WordPress posts and options tables.', []);
   if (!items.size && !dropped.size) throw new DumpError('its WordPress site holds no posts or pages.');
   // Rows stand only once the whole dump has been read: a damaged one fails above, with nothing of it put together.
-  return assemble(kept, addresses, network);
+  return assemble(kept, addresses, network, active);
 }
 
 /** What a network's site says of itself in its options (#3710): its name and addresses, as written; each absent when it gives none. */
@@ -418,7 +424,12 @@ const byName = (a: WordPressTerm, b: WordPressTerm) => NAMES.compare(a.name, b.n
 const untrailed = (s: string) => s.replace(/\/+$/, '');
 
 /** The site the kept rows make, with WordPress's addresses and names as its code would give them. */
-function assemble(kept: Kept, addresses: DumpSiteOptions['addresses'] = {}, network?: NetworkPlace): WordPressSite {
+function assemble(
+  kept: Kept,
+  addresses: DumpSiteOptions['addresses'] = {},
+  network?: NetworkPlace,
+  active: DumpSiteOptions['active'] = {}
+): WordPressSite {
   const option = (name: string) => (kept.options.get(name) ?? '').trim();
   const usable = (url: string | undefined) =>
     typeof url === 'string' && /^https?:\/\/[^/\s]/i.test(url.trim()) && URL.canParse(url.trim()) ? untrailed(url.trim()) : '';
@@ -451,7 +462,7 @@ function assemble(kept: Kept, addresses: DumpSiteOptions['addresses'] = {}, netw
   const categories = new Map(terms.filter((t) => t.taxonomy === 'category').map((t) => [t.id, t]));
 
   // The active theme's custom logo, and its menus' locations.
-  const mods = kept.themeMods.get(option('stylesheet')) ?? { locations: [] };
+  const mods = kept.themeMods.get(option('stylesheet') || (active.stylesheet ?? '').trim()) ?? { locations: [] };
   kept.themeMods.clear();
   const options = new Map<string, string>();
   for (const [name, value] of kept.options) if (WORDPRESS_OPTIONS.has(name)) options.set(name, value);
@@ -475,8 +486,9 @@ function assemble(kept: Kept, addresses: DumpSiteOptions['addresses'] = {}, netw
   }
   kept.meta.clear();
   // A list, or an object once a plugin before the last was turned off and left a gap in its keys.
-  const active = phpUnserialize(option('active_plugins'));
-  const activePlugins = active && typeof active === 'object' ? Object.values(active).filter((a): a is string => typeof a === 'string') : [];
+  const listed = phpUnserialize(option('active_plugins'));
+  const fromDump = listed && typeof listed === 'object' ? Object.values(listed).filter((a): a is string => typeof a === 'string') : [];
+  const activePlugins = fromDump.length ? fromDump : [...(active.plugins ?? [])];
   const primaryKeys = PRIMARY_CATEGORY_PLUGINS.filter(([folder]) => activePlugins.some((a) => a.startsWith(folder))).map(([, key]) => key);
   const uploads = siteUploads(siteUrl || home, option('upload_path'), option('upload_url_path'), network);
   // WooCommerce's products are at its product base (`product` unless the shop chose another), never under the structure's front.
