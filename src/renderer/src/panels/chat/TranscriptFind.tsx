@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
 import { isImeComposing } from '../../lib/ime';
 import { Tooltip } from '../../components/Tooltip';
@@ -115,30 +115,51 @@ function scrollToHit(log: HTMLElement, hit: TranscriptHit) {
  * in another thread.
  */
 export function useTranscriptFind(log: RefObject<HTMLElement | null>, match: FindMatch | null, conversation: string | undefined) {
-  const [hits, setHits] = useState<TranscriptHit[]>([]);
-  const [active, setActive] = useState(0);
+  // The matches live outside React state: a reply streaming in searches the log again every frame, and the panel only
+  // draws again when the count or the match Find is on changes.
+  const hits = useRef<TranscriptHit[]>([]);
+  const [shown, setShown] = useState({ count: 0, active: -1 });
   /** The match Find is on, by message and place in it, kept as the log is searched again. */
   const on = useRef<{ message: string; nth: number } | null>(null);
   /** The next search brings its match into view: set by a new search, and by stepping to another match. */
   const reveal = useRef(false);
   const activeRef = useRef(0);
 
-  useEffect(() => {
+  const show = (i: number, scroll: boolean) => {
+    const list = hits.current;
+    activeRef.current = i;
+    const hit = list[i];
+    on.current = hit ? { message: hit.message, nth: hit.nth } : null;
+    paint(list, i);
+    setShown((s) => (s.count === list.length && s.active === (hit ? i : -1) ? s : { count: list.length, active: hit ? i : -1 }));
+    if (hit && scroll && log.current) scrollToHit(log.current, hit);
+  };
+
+  useLayoutEffect(() => {
     const el = log.current;
     on.current = null;
     activeRef.current = 0;
     reveal.current = true;
+    hits.current = [];
     if (!match || !el) {
-      setHits([]);
-      setActive(0);
+      unpaint();
+      setShown({ count: 0, active: -1 });
       return;
     }
     let frame = 0;
     const search = () => {
       frame = 0;
-      setHits(transcriptHits(el, match));
+      const list = transcriptHits(el, match);
+      hits.current = list;
+      const want = on.current;
+      let i = want ? list.findIndex((h) => h.message === want.message && h.nth === want.nth) : -1;
+      if (i < 0) i = list.length ? Math.min(activeRef.current, list.length - 1) : 0;
+      const scroll = reveal.current && !!list[i];
+      if (scroll) reveal.current = false;
+      show(i, scroll);
     };
     search();
+    // What the log shows changes (a reply arriving, a disclosure opening for the search): searched again once a frame.
     const watch = new MutationObserver(() => {
       if (!frame) frame = requestAnimationFrame(search);
     });
@@ -148,34 +169,14 @@ export function useTranscriptFind(log: RefObject<HTMLElement | null>, match: Fin
       cancelAnimationFrame(frame);
       unpaint();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [log, match, conversation]);
 
-  useLayoutEffect(() => {
-    if (!match) return unpaint();
-    const want = on.current;
-    let i = want ? hits.findIndex((h) => h.message === want.message && h.nth === want.nth) : -1;
-    if (i < 0) i = hits.length ? Math.min(activeRef.current, hits.length - 1) : 0;
-    activeRef.current = i;
-    setActive(i);
-    const hit = hits[i];
-    on.current = hit ? { message: hit.message, nth: hit.nth } : null;
-    paint(hits, i);
-    if (hit && reveal.current && log.current) {
-      reveal.current = false;
-      scrollToHit(log.current, hit);
-    }
-  }, [hits, match, log]);
-
   const step = (by: number) => {
-    if (!hits.length) return;
-    const i = (activeRef.current + by + hits.length) % hits.length;
-    activeRef.current = i;
-    setActive(i);
-    on.current = { message: hits[i].message, nth: hits[i].nth };
-    paint(hits, i);
-    if (log.current) scrollToHit(log.current, hits[i]);
+    const n = hits.current.length;
+    if (n) show((activeRef.current + by + n) % n, true);
   };
-  return { count: hits.length, active: hits.length ? active : -1, next: () => step(1), previous: () => step(-1) };
+  return { count: shown.count, active: shown.active, next: () => step(1), previous: () => step(-1) };
 }
 
 /** Whether a key press is plain Find: Cmd+F on a Mac, Ctrl+F elsewhere, with no other modifier. */
