@@ -1611,6 +1611,7 @@ export const INTERACTIONS: Interaction[] = [
     routes: [
       'key:ArrowUp',
       'key:ArrowDown',
+      'command:sel:*',
       'item:Layers:Move up',
       'item:Layers:Move down',
       'item:context-menu:Move up',
@@ -1628,6 +1629,11 @@ export const INTERACTIONS: Interaction[] = [
       'Shift+Cmd/Ctrl+↓ on a Layers row moves it one place as one change named in History; several layers move as a block, into a container in their order, and two sections move to the end of another page as one change',
     scenario: 'Business starter · none',
     proof: [
+      {
+        test: 'tests/unit/command-menu-selection-actions-browser.test.ts',
+        kind: 'unit',
+        step: 'moves the selection up and down as its keys do'
+      },
       { test: 'tests/e2e/history-steps.mjs', kind: 'e2e', step: 'edits made with the editor’s own controls' },
       { test: 'tests/unit/layer-set.test.ts', kind: 'unit', step: 'moves a run up and down as a block' },
       { test: 'tests/unit/layer-set.test.ts', kind: 'unit', step: 'moves them into a container in their order' },
@@ -1678,6 +1684,7 @@ export const INTERACTIONS: Interaction[] = [
     start: 'Business site, a Layers row selected',
     routes: [
       'key:d',
+      'command:sel:*',
       'item:Layers:Duplicate',
       'item:context-menu:Duplicate',
       'item:Inspector:Duplicate',
@@ -1693,6 +1700,11 @@ export const INTERACTIONS: Interaction[] = [
       'Cmd/Ctrl+D puts a copy right after the original and Delete removes it, each one change listed in History by what it did and where; several layers are copied or deleted together; a deleted section can be pasted back on another page',
     scenario: 'Business starter · none',
     proof: [
+      {
+        test: 'tests/unit/command-menu-selection-actions-browser.test.ts',
+        kind: 'unit',
+        step: 'duplicates and deletes the layers selected together, each as one change'
+      },
       { test: 'tests/e2e/history-steps.mjs', kind: 'e2e', step: 'edits made with the editor’s own controls' },
       { test: 'tests/unit/layer-set.test.ts', kind: 'unit', step: 'duplicates Gallery and Testimonials together' },
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'copy a section, delete it, then paste it on another page' },
@@ -1774,11 +1786,19 @@ export const INTERACTIONS: Interaction[] = [
     area: 'layers',
     intent: 'Group elements in a Stack, Row or Grid, and ungroup them',
     start: 'Blank site, a section holding a heading, two buttons and a paragraph',
-    routes: ['key:g', 'item:Layers:Wrap in…', 'item:WrapItems:Wrap* in *', 'item:WrapItems:Ungroup*', 'item:WrapItems:Ungroup'],
+    routes: [
+      'command:sel:*',
+      'key:g',
+      'item:Layers:Wrap in…',
+      'item:WrapItems:Wrap* in *',
+      'item:WrapItems:Ungroup*',
+      'item:WrapItems:Ungroup'
+    ],
     outcome:
       'Two buttons are wrapped in a Row from their Layers menu as one change that one Undo takes back; the Row’s menu ungroups it as one change; Cmd/Ctrl+G and Shift+Cmd/Ctrl+G wrap and ungroup the heading once each',
     scenario: 'Blank starter · none',
     proof: [
+      { test: 'tests/unit/command-menu-selection-actions-browser.test.ts', kind: 'unit', step: 'wraps and ungroups from the menu' },
       { test: 'tests/e2e/wrap.mjs', kind: 'e2e', step: 'their menu wraps them in a Row as one change' },
       { test: 'tests/e2e/wrap.mjs', kind: 'e2e', step: 'the Row’s menu in Layers ungroups it, as one change, and selects both buttons' },
       { test: 'tests/e2e/wrap.mjs', kind: 'e2e', step: 'Cmd/Ctrl+G wraps the selected heading in a Stack' },
@@ -5891,6 +5911,7 @@ export const INTERACTIONS: Interaction[] = [
       'key:|',
       'command:sidebar',
       'command:dock',
+      'command:inspector',
       'command:panel:*',
       'menu:View > Sidebar',
       'menu:View > Right Panel',
@@ -5901,6 +5922,11 @@ export const INTERACTIONS: Interaction[] = [
       'Show the Insert panel leaves the cursor in Insert’s search; the open view is listed but cannot be chosen again; the sidebar hides from the command menu and shows again; Shift+Cmd/Ctrl+\\ hides and brings back the right panel; the right panel opens on the Inspector with the AI in a column of its own beside it, the arrows move focus along the right rail and Enter opens the focused view, and the project reopens on the view chosen',
     scenario: 'Blank and Business starters · none',
     proof: [
+      {
+        test: 'tests/unit/command-menu-selection-actions-browser.test.ts',
+        kind: 'unit',
+        step: 'shows the Inspector from Site styles and from a hidden panel'
+      },
       { test: 'tests/e2e/command-insert.mjs', kind: 'e2e', step: 'Show the Insert panel opens Insert with the cursor in its search' },
       { test: 'tests/e2e/command-insert.mjs', kind: 'e2e', step: 'the open view is listed but cannot be chosen again; the others can' },
       {

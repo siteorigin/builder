@@ -322,7 +322,9 @@ export function guestCommand(id: string, role: GuestRole, writable: boolean): bo
   if (id === 'styles') return remoteRightTabs(role).has('styles');
   if (id === 'ai') return remoteAiOffered(role);
   if (id === 'header-menu') return writable && remoteRightTabs(role).has('inspect');
-  if (id === 'newpage' || id.startsWith('ins:')) return writable && remoteLeftTabs(role).has('insert');
+  if (id === 'inspector') return remoteRightTabs(role).has('inspect');
+  // Changing how a page is arranged (inserting, and the selection's actions) is a collaborator's, while they may write.
+  if (id === 'newpage' || id.startsWith('ins:') || id.startsWith('sel:')) return writable && remoteLeftTabs(role).has('insert');
   return GUEST_COMMANDS.has(id);
 }
 /**

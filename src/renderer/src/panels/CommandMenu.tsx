@@ -5,6 +5,7 @@ import { runsOnNode } from '@shared/deploy-target';
 import { integrationKeywords } from '@shared/integrations';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useShallow } from 'zustand/react/shallow';
 import {
   AppWindow,
   Building2,
@@ -34,6 +35,13 @@ import {
   ChevronDown,
   ClipboardCopy,
   ClipboardPaste,
+  CopyPlus,
+  Trash2,
+  ArrowUp,
+  ArrowDown,
+  Group,
+  Ungroup,
+  SlidersHorizontal,
   Code,
   Component,
   FileCode2,
@@ -76,7 +84,7 @@ import {
   Percent,
   Package
 } from 'lucide-react';
-import { claimDialogFocus, useDialogFocus, sendCommand } from '../components/ui';
+import { claimDialogFocus, dialogOpener, useDialogFocus, sendCommand } from '../components/ui';
 import { canvasTakesSelection, focusSelection } from '../lib/selection-focus';
 import type { ElementRef } from '@shared/types';
 import { closeProject } from '../lib/leave';
@@ -118,6 +126,8 @@ import { showProjectTasks } from '../lib/project-tasks';
 import { editHeaderMenu } from '../lib/edit-header-menu';
 import { shellMenus } from '@engine/tree';
 import { copiedHere, copySelection, pasteFromMenu } from '../lib/clipboard';
+import { runSelectionCommand, selectionRefusal, type SelectionCommand } from '../lib/selection-commands';
+import { rightRailPressed } from '../lib/right-rail';
 import { activeWorkspace, canvasCovered, viewChoice, workspaceFor } from '../lib/workspace';
 import { keepingPages } from '../lib/small-window-pages';
 import { platformKeys } from './CopyPaste';
@@ -158,6 +168,15 @@ import { VIEWPORT_PRESETS } from '@shared/styles';
  * whose changes it refuses too.
  */
 const DESIGN_COMMANDS: ReadonlySet<string> = new Set(['newpage', 'newcomponent', 'styles', 'paste', 'panel:insert', 'panel:components']);
+/** The selection's actions (#4196), in the order their shortcuts are listed in Settings. */
+const SELECTION_COMMANDS: ReadonlyArray<{ command: SelectionCommand; label: string; keywords: string; icon: ReactElement }> = [
+  { command: 'duplicate', label: 'Duplicate', keywords: 'copy clone selected section element layer', icon: <CopyPlus /> },
+  { command: 'wrap', label: 'Wrap in a Stack', keywords: 'group selected element layer container', icon: <Group /> },
+  { command: 'ungroup', label: 'Ungroup', keywords: 'unwrap selected container layer stack', icon: <Ungroup /> },
+  { command: 'moveUp', label: 'Move up', keywords: 'reorder earlier selected section element layer', icon: <ArrowUp /> },
+  { command: 'moveDown', label: 'Move down', keywords: 'reorder later selected section element layer', icon: <ArrowDown /> },
+  { command: 'delete', label: 'Delete', keywords: 'remove selected section element layer', icon: <Trash2 /> }
+];
 /** The AI's own commands, which AI features off take away (#3385). The working notes stay saved in Site settings. */
 const AI_COMMANDS: ReadonlySet<string> = new Set(['ai', 'ai:new', 'ai:manage', 'ai:ask', 'ai:site', 'brief-notes']);
 
@@ -190,6 +209,8 @@ interface Cmd {
   keywords?: string;
   /** Runs without closing the menu. */
   stay?: boolean;
+  /** One of the selection's actions (lib/selection-commands). */
+  acts?: SelectionCommand;
   /** Puts something on the page (or the component or template being edited), where `action` says. */
   inserts?: boolean;
   /** What it adds ("Element", "Section"), shown beside it, so a component and an element of one name are told apart. */
@@ -562,6 +583,8 @@ export function CommandMenu() {
   const keyEdits = useStore((s) => !!s.selection && !canvasCovered(activeWorkspace(s)));
   // The SEO view or the post writer in the canvas's place.
   const covered = useStore((s) => canvasCovered(activeWorkspace(s)));
+  // Where the menu was opened from, read before it takes the focus (as useDialogFocus does).
+  const [fromLayers] = useState(() => !!dialogOpener().closest('.layers-tree, .layers-picked'));
   const cmds = useMemo<Cmd[]>(() => {
     if (!snap) return [];
     const st = snap.state;
@@ -841,6 +864,16 @@ export function CommandMenu() {
         icon: <ClipboardPaste />,
         run: () => void pasteFromMenu()
       },
+      ...SELECTION_COMMANDS.map(({ command, label, keywords, icon }) => ({
+        id: `sel:${command}`,
+        acts: command,
+        shortcut: command,
+        label,
+        keywords,
+        group: 'Edit',
+        icon,
+        run: () => runSelectionCommand(useStore.getState(), command, fromLayers)
+      })),
       { id: 'undo', shortcut: 'undo', label: 'Undo', group: 'Edit', icon: <Undo2 />, run: () => projectHistory('undo') },
       { id: 'redo', shortcut: 'redo', label: 'Redo', group: 'Edit', icon: <Redo2 />, run: () => projectHistory('redo') },
       {
@@ -1120,6 +1153,16 @@ export function CommandMenu() {
         icon: <PanelLeft />,
         run: toggleSidebar
       },
+      // The right panel's Inspector (#4196), brought forward from Site styles, the AI column or a hidden panel.
+      {
+        id: 'inspector',
+        label: 'Inspector',
+        keywords: 'properties right panel show open',
+        action: 'Show the Inspector',
+        group: 'View',
+        icon: <SlidersHorizontal />,
+        run: () => setState({ rightTab: 'inspect', dockOpen: true })
+      },
       {
         id: 'dock',
         shortcut: 'toggleRightPanel',
@@ -1159,7 +1202,7 @@ export function CommandMenu() {
     if (contentMode(snap)) {
       const sections = new Set<string>(SITE_SECTIONS.map((c) => c.id));
       return offered.map((c) =>
-        c.inserts || sections.has(c.id) || c.id.startsWith('studio:') || c.id.startsWith('details:') || DESIGN_COMMANDS.has(c.id)
+        c.inserts || c.acts || sections.has(c.id) || c.id.startsWith('studio:') || c.id.startsWith('details:') || DESIGN_COMMANDS.has(c.id)
           ? { ...c, locked: true }
           : c.id === 'content-mode'
             ? // Asked here, as the toolbar's Project menu asks it, rather than in Site settings.
@@ -1426,6 +1469,10 @@ export function CommandMenu() {
   const editing = useStore((s) => s.mode === 'edit');
   const copyable = useStore((s) => s.mode === 'edit' && !s.definitionMode && planLayers(s)?.group.owner.kind === 'page');
   const pasteable = useStore((s) => !!copiedHere(s));
+  const refusals = useStore(
+    useShallow((s) => Object.fromEntries(SELECTION_COMMANDS.map(({ command }) => [command, selectionRefusal(s, command)])))
+  );
+  const inspecting = useStore((s) => rightRailPressed(s, 'inspect') && !focusWritingShown(s));
   // The page under the post writer or the SEO view, or behind a post's preview, is out of sight: nothing is copied from
   // it, pasted into it or inserted on it (#578, #700).
   const workspace = useStore(activeWorkspace);
@@ -1437,16 +1484,20 @@ export function CommandMenu() {
     if (c.locked) return 'Locked in Content mode';
     if (c.id === 'undo') return history?.canUndo ? undefined : 'Nothing to undo';
     if (c.id === 'redo') return history?.canRedo ? undefined : 'Nothing to redo';
-    if (workspace === 'seo' && (c.id === 'copy' || c.id === 'paste' || c.inserts || isPresetCommand(c.id))) return 'Not in the SEO view';
-    if (workspace === 'site' && (c.id === 'copy' || c.id === 'paste' || c.inserts || isPresetCommand(c.id))) return 'Not in Site settings';
+    if (workspace === 'seo' && (c.id === 'copy' || c.id === 'paste' || c.acts || c.inserts || isPresetCommand(c.id)))
+      return 'Not in the SEO view';
+    if (workspace === 'site' && (c.id === 'copy' || c.id === 'paste' || c.acts || c.inserts || isPresetCommand(c.id)))
+      return 'Not in Site settings';
     if (c.id === 'settings:site' && workspace === 'site') return 'Already open';
     if (workspace === 'write' && isPresetCommand(c.id)) return 'Not while writing a post';
-    if (workspace && (c.id === 'copy' || c.id === 'paste' || c.inserts))
+    if (workspace && (c.id === 'copy' || c.id === 'paste' || c.acts || c.inserts))
       return workspace === 'write' ? 'Not while writing a post' : 'Not while previewing a post';
     if (c.inserts) return readOnly ? 'Read-only' : role && !guestInsertsOn(currentOwner()) ? 'Only on a page in a live session' : c.refused;
     // A page tool listed beside a post's preview still has something to do: bring the page back.
     if (c.id === `panel:${leftTab}` && (!workspace || workspaceFor(leftTab))) return 'Already open';
     if (c.id === 'copy') return !editing ? 'Edit mode only' : copyable ? undefined : 'Nothing to copy';
+    if (c.acts) return refusals[c.acts];
+    if (c.id === 'inspector') return inspecting ? 'Already open' : undefined;
     if (c.id === 'newpage' && readOnly) return 'Read-only';
     // The files an import reads are the project's own computer's (#1964); one read at a time (#3691).
     if (c.id === 'import')

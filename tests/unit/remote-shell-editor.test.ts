@@ -1697,6 +1697,16 @@ describe('the host’s AI (#769)', () => {
       expect(session.REMOTE_MODALS.has(kind), kind).toBe(false);
   });
 
+  it('offers the selection’s actions to a collaborator who may write, and the Inspector to every guest (#4196)', () => {
+    for (const id of ['sel:duplicate', 'sel:delete', 'sel:moveUp', 'sel:moveDown', 'sel:wrap', 'sel:ungroup']) {
+      expect(session.guestCommand(id, 'collaborator', true), id).toBe(true);
+      expect(session.guestCommand(id, 'collaborator', false), id).toBe(false);
+      expect(session.guestCommand(id, 'viewer', false), id).toBe(false);
+      expect(session.guestCommand(id, 'copy-editor', true), id).toBe(false);
+    }
+    for (const role of ['collaborator', 'copy-editor', 'viewer']) expect(session.guestCommand('inspector', role, false), role).toBe(true);
+  });
+
   it('offers each guest only the Command Menu’s commands its role reaches (#1853)', () => {
     const offered = (role: string, writable: boolean, ids: string[]) => ids.filter((id) => session.guestCommand(id, role, writable));
     const ALL = [
