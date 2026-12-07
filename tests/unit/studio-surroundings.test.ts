@@ -28,7 +28,7 @@ import {
   studioSurround,
   surroundAnswer,
   takenSurround,
-  type StudioPalette,
+  type StudioScheme,
   type StudioView
 } from '@shared/studio';
 import { generateComponentPreview } from '@generator/preview';
@@ -53,12 +53,15 @@ const BAND: PreviewSurround = {
   text: { color: 'rgb(255, 255, 255)', 'font-family': 'Georgia, serif', 'line-height': '1.5' },
   surface: { 'background-color': 'rgb(16, 32, 64)', 'background-image': 'none' }
 };
-const LIGHT: StudioPalette = { choice: 'system', scheme: 'light' };
-const taken = (view: Partial<StudioView> = {}): StudioView => ({
+const LIGHT: StudioScheme = 'light';
+const taken = (view: Partial<StudioView> = {}, scheme: StudioScheme = LIGHT): StudioView => ({
   ...NEW_STUDIO,
-  surround: { label: 'Home', palette: LIGHT, styles: BAND },
+  surround: { label: 'Home', scheme, styles: BAND },
   ...view
 });
+/** All the text surroundings hold: each property's name and value. */
+const charsOf = (s: PreviewSurround) =>
+  [s.vars, s.text, s.surface].reduce((n, group) => n + Object.entries(group ?? {}).reduce((m, [k, v]) => m + k.length + v.length, 0), 0);
 
 /** The services grid with a Tone axis of three options, for the board. */
 function toned(): ComponentDefinition {
@@ -79,22 +82,22 @@ describe('Component Studio: surroundings taken from a page (#4533)', () => {
     const { surround, ...rest } = studioSpec(def, view, undefined, undefined, LIGHT);
     expect(surround).toBeDefined();
     expect(rest).toStrictEqual(studioSpec(def, { ...view, surround: undefined }));
-    // The toolbar's Light or Dark chosen since, or this computer's setting changed under System: the site's own surface.
-    for (const other of [
-      { choice: 'light', scheme: 'light' },
-      { choice: 'dark', scheme: 'dark' },
-      { choice: 'system', scheme: 'dark' }
-    ] as StudioPalette[]) {
-      expect(studioSurround(view, other)).toBeUndefined();
-      expect(studioSpec(def, view, undefined, undefined, other)).not.toHaveProperty('surround');
-    }
-    // Back in that palette, they show again.
-    expect(studioSpec(def, view, undefined, undefined, { ...LIGHT }).surround).toEqual(BAND);
+    // The toolbar's Dark chosen since, or this computer's setting changed: the site's own surface.
+    expect(studioSurround(view, 'dark')).toBeUndefined();
+    expect(studioSpec(def, view, undefined, undefined, 'dark')).not.toHaveProperty('surround');
+    // Back in that palette, they show again; taken in the dark one, they show only in it.
+    expect(studioSpec(def, view, undefined, undefined, 'light').surround).toEqual(BAND);
+    expect(studioSurround(taken({}, 'dark'), 'dark')).toEqual(BAND);
+    expect(studioSurround(taken({}, 'dark'), 'light')).toBeUndefined();
+    // A placement's own content shown in them, as its page shows it.
+    const placed = taken({ placement: { owner: { kind: 'page', id: 'p' }, nodeId: 'n' } });
+    expect(studioSpec(def, placed, undefined, undefined, LIGHT).surround).toEqual(BAND);
   });
 
   it('gives way to the site’s own surface when the author chooses it, and while the page is still being asked', () => {
     const def = toned();
     expect(studioSpec(def, taken({ surface: 'site' }), undefined, undefined, LIGHT)).not.toHaveProperty('surround');
+    expect(studioSurround(taken({ surface: 'site' }, 'dark'), 'dark')).toBeUndefined();
     const asking: StudioView = { ...NEW_STUDIO, surround: { capturing: true } };
     expect(capturingSurround(asking)).toBe(true);
     expect(takenSurround(asking)).toBeNull();
@@ -105,18 +108,21 @@ describe('Component Studio: surroundings taken from a page (#4533)', () => {
     expect(studioSpec(def, NEW_STUDIO)).not.toHaveProperty('surround');
   });
 
-  it('keeps the page’s answer in the palette it was asked in, and none once the canvas has changed palette since', () => {
-    expect(surroundAnswer({ ...BAND, text: { ...BAND.text, display: 'none' } }, 'Home', LIGHT, { ...LIGHT })).toEqual({
+  it('keeps the page’s answer in the palette the page says it measured it in', () => {
+    expect(surroundAnswer({ ...BAND, text: { ...BAND.text, display: 'none' }, scheme: 'light' }, 'Home', 'light')).toEqual({
       label: 'Home',
-      palette: LIGHT,
+      scheme: 'light',
       styles: BAND
     });
-    // The page measured the other palette's colours: kept, they would show as this one's.
-    expect(surroundAnswer(BAND, 'Home', LIGHT, { choice: 'dark', scheme: 'dark' })).toBeNull();
-    expect(surroundAnswer(BAND, 'Home', LIGHT, { choice: 'system', scheme: 'dark' })).toBeNull();
+    // The palette switched while the page measured: its colours are the other palette's, and named so.
+    expect(surroundAnswer({ ...BAND, scheme: 'dark' }, 'Home', 'light')).toEqual({ label: 'Home', scheme: 'dark', styles: BAND });
+    expect(surroundAnswer({ ...BAND, scheme: 'light' }, 'Home', 'dark')?.scheme).toBe('light');
+    // A page that says none (or nonsense): the canvas's as it asked.
+    expect(surroundAnswer(BAND, 'Home', 'dark')?.scheme).toBe('dark');
+    expect(surroundAnswer({ ...BAND, scheme: 'sepia' }, 'Home', 'dark')?.scheme).toBe('dark');
     // Nothing measured (the page left, the placement gone): nothing kept.
-    expect(surroundAnswer(null, 'Home', LIGHT, LIGHT)).toBeNull();
-    expect(surroundAnswer({ text: { display: 'none' } }, 'Home', LIGHT, LIGHT)).toBeNull();
+    expect(surroundAnswer(null, 'Home', LIGHT)).toBeNull();
+    expect(surroundAnswer({ text: { display: 'none' } }, 'Home', LIGHT)).toBeNull();
   });
 
   it('shows every frame of the board in them, as the studio’s own preview', () => {
@@ -125,11 +131,14 @@ describe('Component Studio: surroundings taken from a page (#4533)', () => {
     const board = studioBoard(def, view, undefined, undefined, LIGHT)!;
     expect(board.frames).toHaveLength(3);
     for (const f of board.frames) expect(f.spec.surround).toEqual(BAND);
-    const dark = studioBoard(def, view, undefined, undefined, { choice: 'dark', scheme: 'dark' })!;
+    const dark = studioBoard(def, view, undefined, undefined, 'dark')!;
     for (const f of dark.frames) expect(f.spec).not.toHaveProperty('surround');
+    // The site's own surface chosen: every frame shows it.
+    const site = studioBoard(def, taken({ board: 'tone', surface: 'site' }), undefined, undefined, LIGHT)!;
+    for (const f of site.frames) expect(f.spec).not.toHaveProperty('surround');
   });
 
-  it('keeps only custom properties with plain names and the properties the preview sets, as text, within bounds', () => {
+  it('keeps only custom properties and the properties the preview sets, as text, within bounds', () => {
     expect(previewSurround(BAND)).toEqual(BAND);
     for (const nothing of [undefined, null, 'x', [], {}, { vars: [] }, { vars: { color: 'red' } }, { text: { margin: '0' } }])
       expect(previewSurround(nothing)).toBeUndefined();
@@ -138,6 +147,7 @@ describe('Component Studio: surroundings taken from a page (#4533)', () => {
         '--ok': '1px',
         'not-custom': 'x',
         '--a b': 'x',
+        '--accentué': 'teal',
         '--num': 3,
         '--ctl': 'a\nb',
         '--long': 'x'.repeat(9000),
@@ -148,7 +158,7 @@ describe('Component Studio: surroundings taken from a page (#4533)', () => {
       extra: { anything: true }
     });
     expect(kept).toEqual({
-      vars: { '--ok': '1px', '--url': 'url("a.png")' },
+      vars: { '--ok': '1px', '--accentué': 'teal', '--url': 'url("a.png")' },
       text: { color: 'red', 'font-size': '18px' },
       surface: { 'background-color': '#fff', 'background-image': 'linear-gradient(red, blue)' }
     });
@@ -159,10 +169,12 @@ describe('Component Studio: surroundings taken from a page (#4533)', () => {
     const many = Object.fromEntries(Array.from({ length: SURROUND_MAX_VARS + 50 }, (_, i) => [`--v${i}`, 'v']));
     expect(Object.keys(previewSurround({ vars: many })!.vars!)).toHaveLength(SURROUND_MAX_VARS);
     const heavy = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`--h${i}`, 'x'.repeat(7000)]));
-    const cut = previewSurround({ vars: heavy, ...BAND })!;
+    const cut = previewSurround({ ...BAND, vars: heavy })!;
     expect(cut.surface).toEqual(BAND.surface);
     expect(cut.text).toEqual(BAND.text);
-    expect(JSON.stringify(cut.vars).length).toBeLessThanOrEqual(SURROUND_MAX_CHARS + 2000);
+    expect(charsOf(cut)).toBeLessThanOrEqual(SURROUND_MAX_CHARS);
+    const keptVars = Object.keys(cut.vars ?? {}).length;
+    expect(keptVars).toBe(Math.floor((SURROUND_MAX_CHARS - charsOf({ text: BAND.text, surface: BAND.surface })) / 7004));
   });
 
   it('is checked on its way to the preview, and never refuses the request it comes with', () => {
@@ -173,7 +185,7 @@ describe('Component Studio: surroundings taken from a page (#4533)', () => {
     const heavy = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`--h${i}`, 'x'.repeat(7900)]));
     const spec = previewSpec({ definitionId: 'c1', surround: { vars: heavy } });
     expect(spec?.definitionId).toBe('c1');
-    expect(Object.keys(spec?.surround?.vars ?? {}).length).toBeLessThan(60);
+    expect(Object.keys(spec?.surround?.vars ?? {}).length).toBe(Math.floor(SURROUND_MAX_CHARS / 7904));
     // A request too big on its own is still refused.
     expect(previewSpec({ definitionId: 'c1', props: { big: 'x'.repeat(300_000) }, surround: BAND })).toBeNull();
   });
@@ -201,8 +213,8 @@ describe('Component Studio: surroundings taken from a page (#4533)', () => {
     expect(at('setAll(document.body, surround.surface);')).toBeLessThan(at('mount(Preview'));
     expect(at('setAll(main, surround.vars);')).toBeGreaterThan(at('mount(Preview'));
     expect(at('setAll(main, surround.text);')).toBeLessThan(at('flushSync();'));
-    // Each value through the CSSOM, never into a stylesheet's text.
-    expect(entry).toContain('el.style.setProperty(name, value)');
+    // Each value through the CSSOM, never into a stylesheet's text, and over any rule the preview loads.
+    expect(entry).toContain("el.style.setProperty(name, value, 'important')");
 
     // Without surroundings, the entry is as it always was.
     const { key: bare } = await writeComponentPreview(dir, plain.files);
@@ -222,5 +234,11 @@ describe('Component Studio: surroundings taken from a page (#4533)', () => {
     expect(plugin.load(`\0virtual:siteorigin-component-preview/${broken}.js`)).not.toContain('surround');
     writeFileSync(join(dir, '.siteorigin', 'cache', 'dev', 'isolated', broken, PREVIEW_SURROUND), JSON.stringify(BAND));
     expect(plugin.load(`\0virtual:siteorigin-component-preview/${broken}.js`)).toContain('const surround');
+    // One far bigger than any the editor writes is never read.
+    writeFileSync(
+      join(dir, '.siteorigin', 'cache', 'dev', 'isolated', broken, PREVIEW_SURROUND),
+      JSON.stringify(BAND) + ' '.repeat(4 * SURROUND_MAX_CHARS)
+    );
+    expect(plugin.load(`\0virtual:siteorigin-component-preview/${broken}.js`)).not.toContain('surround');
   });
 });

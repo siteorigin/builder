@@ -40,7 +40,7 @@ import { declaredState } from '@engine/schema';
 import { STUDIO_SAMPLES, sampleChanges } from '@shared/studio-samples';
 import { Tooltip } from '../components/Tooltip';
 import { boardAxes, openStudioBoard } from './StudioBoard';
-import { useCanvasPalette } from '../lib/appearance';
+import { useCanvasScheme } from '../lib/appearance';
 
 export function StudioControls({ def }: { def: ComponentDefinition }) {
   const uid = useId();
@@ -48,7 +48,7 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
   const styled = useStore((s) => s.variantStyle);
   const project = useStore((s) => s.snapshot?.state);
   const editMode = useStore((s) => s.mode);
-  const palette = useCanvasPalette();
+  const palette = useCanvasScheme();
   // Every placement of the component, whose own content can be shown in place of a sample.
   const placements = useMemo(() => (project ? studioPlacements(project, def) : []), [project, def]);
   const chosen = view?.placement
@@ -107,9 +107,7 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
   // has some. Taken in one palette, they show only in it: in the other, the select says why the site's surface shows.
   const around = takenSurround(view);
   const aroundShown = !!studioSurround(view, palette);
-  const takenIn = around
-    ? `${around.palette.scheme === 'dark' ? 'Dark' : 'Light'} colors${around.palette.choice === 'system' ? ', following this computer' : ''}`
-    : '';
+  const takenIn = around?.scheme === 'dark' ? 'dark colors' : 'light colors';
   if (!axes.length && !stateRows.length && !propRows.length && contentChoices < 2 && !around) return null;
 
   const showOption = (axis: string, option: string) => showStudioVariant(def.id, axis, option);
@@ -199,7 +197,7 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
               ? 'The site’s own background, colors and type'
               : aroundShown
                 ? `The background, colors and type around it on ${around.label}`
-                : `Taken in ${takenIn}, so the site’s own background, colors and type show until the canvas is back in them`
+                : `Taken in ${takenIn}: the site’s own background, colors and type show until the canvas shows ${takenIn} again`
           )}
         </div>
       )}

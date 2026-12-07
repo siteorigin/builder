@@ -125,7 +125,7 @@ import {
   type StudioCapture,
   type StudioSurround
 } from '@shared/studio';
-import { useCanvasPalette } from '../lib/appearance';
+import { useCanvasScheme } from '../lib/appearance';
 import { StudioBoard } from './StudioBoard';
 import { ComponentPreviewPane } from './ComponentPreviewPane';
 import { componentPreviewShown } from '../lib/component-open';
@@ -738,15 +738,15 @@ export function Canvas() {
   const studioPlacementState = studioView?.studio?.placement ? state : undefined;
   // The palette the frame shows the studio's preview in (#4533): surroundings taken from a page in another palette
   // give way to the site's own surface until the canvas shows that one again.
-  const studioPalette = useCanvasPalette();
+  const studioScheme = useCanvasScheme();
   // While the page is still asked for the surroundings of the placement the studio was opened from, the frame keeps
   // the page and nothing is prepared: the first preview is shown in them, never without them first.
   const studioRequest = useMemo(
     () =>
       studioView?.studio && studioDef && !capturingSurround(studioView.studio)
-        ? JSON.stringify(studioSpec(studioDef, studioView.studio, variantStyle, studioPlacementState ?? undefined, studioPalette))
+        ? JSON.stringify(studioSpec(studioDef, studioView.studio, variantStyle, studioPlacementState ?? undefined, studioScheme))
         : null,
-    [studioView, studioDef, variantStyle, studioPlacementState, studioPalette]
+    [studioView, studioDef, variantStyle, studioPlacementState, studioScheme]
   );
   // Component Studio's board (#3465): every option of one axis side by side, over the canvas, while editing with the
   // canvas in view. The canvas's own frame stays loaded under it, out of reach.
@@ -759,7 +759,9 @@ export function Canvas() {
   }, [boardGone]);
   // A theme component opened from the Components tab (#3470) is shown over the canvas, and over the board.
   const themeShown = useStore(componentPreviewShown) && !covered;
-  const boardShown = !!boardAxis && !boardGone && !!studioDef && mode === 'edit' && !covered && !themeShown;
+  // Not while the studio still asks its page for surroundings (#4533): its frames would show first without them.
+  const boardShown =
+    !!boardAxis && !boardGone && !!studioDef && mode === 'edit' && !covered && !themeShown && !capturingSurround(studioView?.studio);
   /** The prepared preview waiting to replace the frame (if one is) goes in now. */
   const swapStudio = () => {
     const swap = studioSwap.current;
@@ -1408,41 +1410,66 @@ export function Canvas() {
   }, [workspaceKey]);
   useEffect(() => () => endInlineEdit(), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Component Studio opened from a placement on the page (#4533): the page still in the frame is asked, once, for the
+  // Component Studio opened from a placement on the page (#4533): the page in the frame is asked, once, for the
   // surroundings of that placement (the one the last pick went through, else the one editing everywhere was entered
-  // from), and the studio's previews are shown in them. No answer (the frame not ready or on another page, the
-  // placement gone, no reply in time), or one that comes after the palette has changed, leaves the site's own surface.
-  // Only the studio that asked takes the answer: one opened again since has a request of its own, or none.
+  // from), and the studio's previews are shown in them. The frame on its way to that page (loading again, or back from
+  // another) and a save the page has not shown yet are waited for, all within one deadline from the request. No answer
+  // by then (the placement gone, the page never there) leaves the site's own surface. Only the studio that asked takes
+  // the answer: one opened again since has a request of its own, or none.
   const surroundAsked = studioView?.studio && capturingSurround(studioView.studio) ? (studioView.studio.surround as StudioCapture) : null;
-  const studioPaletteNow = useRef(studioPalette);
-  studioPaletteNow.current = studioPalette;
+  const surroundBy = useRef<{ asked: StudioCapture; at: number } | null>(null);
+  const studioSchemeNow = useRef(studioScheme);
+  studioSchemeNow.current = studioScheme;
   useEffect(() => {
     const asked = surroundAsked;
     if (!asked) return;
+    if (surroundBy.current?.asked !== asked) surroundBy.current = { asked, at: Date.now() + SURROUND_WAIT_MS };
+    const left = surroundBy.current.at - Date.now();
     const settle = (got: StudioSurround | null) => settleStudioSurround(asked, got);
     const s = getState();
     const st = s.snapshot?.state;
     const placement = [placementRef.current, s.definitionMode?.returnSelection].find(shownPlacement);
     const page = st && s.pageId && Object.hasOwn(st.pages, s.pageId) ? st.pages[s.pageId] : undefined;
-    if (!st || !placement || !page || !ready || readySession.current !== session || showsStudio()) return settle(null);
-    // Taken in the palette the page shows now: a change of palette before the answer comes makes it another's.
-    const palette = studioPaletteNow.current;
+    if (left <= 0 || !st || !placement || !page || showsStudio()) return settle(null);
+    let live = true;
     const requestId = Math.random().toString(36).slice(2);
     const timer = setTimeout(() => {
+      live = false;
       measureWaiters.current.delete(requestId);
       settle(null);
-    }, 1500);
-    measureWaiters.current.set(requestId, (raw) => {
-      clearTimeout(timer);
-      settle(surroundAnswer(raw, page.title, palette, studioPaletteNow.current));
-    });
-    post('measureSurroundings', { requestId, desc: descOf(st, placement) });
-    // Gone before the answer (the canvas closed): a canvas opened again asks again, as the studio is still asking.
+    }, left);
+    const ask = () => {
+      // Resolved against the project as the page shows it once caught up: a move undone meanwhile is where it is now.
+      const now = getState().snapshot?.state;
+      if (!live) return;
+      if (!now || !shownPlacement(placement)) {
+        live = false;
+        clearTimeout(timer);
+        return settle(null);
+      }
+      // In the palette the page says it measured them in, else the one the canvas shows as it is asked.
+      const scheme = studioSchemeNow.current;
+      measureWaiters.current.set(requestId, (raw) => {
+        live = false;
+        clearTimeout(timer);
+        settle(surroundAnswer(raw, page.title, scheme));
+      });
+      post('measureSurroundings', { requestId, desc: descOf(now, placement) });
+    };
+    // Asked only of that page, ready in this frame: until then, its ready runs this again.
+    const onPage = ready && readySession.current === session && !!view?.route && samePath(view.route, frameAt.current);
+    if (onPage) {
+      if (pageBehind()) gate.current!.hold(ask);
+      else ask();
+    }
+    // Gone before the answer (the canvas closed, the frame reloading): asked again as the frame is ready, as the studio
+    // is still asking.
     return () => {
+      live = false;
       clearTimeout(timer);
       measureWaiters.current.delete(requestId);
     };
-  }, [surroundAsked]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [surroundAsked, ready, session]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Component Studio: a preview of what it shows, prepared again whenever that or the project changes (a quick run of
   // changes is one more preview once it pauses). While an inline text edit is open the frame is left as it is, since replacing it would
@@ -4913,7 +4940,7 @@ export function Canvas() {
       )}
       {/* Above the canvas's foot, whose notices (the AI at work, a page problem) stay in view and in reach. */}
       {boardShown && (
-        <StudioBoard def={studioDef!} url={url} viewport={viewport} scheme={frameScheme} palette={studioPalette} bottom={foot.top} />
+        <StudioBoard def={studioDef!} url={url} viewport={viewport} scheme={frameScheme} palette={studioScheme} bottom={foot.top} />
       )}
       {themeShown && <ComponentPreviewPane url={url} viewport={viewport} scheme={frameScheme} bottom={foot.top} />}
       <div
@@ -5014,6 +5041,11 @@ const PASTEBOARD_PAD = 28;
 const FRAME_LABEL = 14;
 /** How long the outline of a project's first page takes to lift off the page once it has arrived (EditorSkeleton.css). */
 const OUTLINE_FADE_MS = 150;
+/**
+ * How long Component Studio opened from a placement waits for its page's surroundings (#4533): the frame getting to the
+ * page, a save the page has not shown yet, and the answer, before its first preview shows on the site's own surface.
+ */
+const SURROUND_WAIT_MS = 1500;
 /** How long a page ready under the picture kept of it waits for its first screen to be drawn before it takes the picture's place anyway (#1766). */
 const KEPT_HOLD_MS = 2000;
 /** How long the page shown must stay as it is before it is pictured for the project's next opening (#1766). */

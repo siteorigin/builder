@@ -52,18 +52,18 @@ export interface StudioView {
   surface?: 'site';
 }
 
-/** The palette the canvas shows a preview in: the author's choice in the toolbar, and the scheme the frame reads. */
-export interface StudioPalette {
-  choice: string;
-  scheme: 'light' | 'dark';
-}
+/**
+ * The palette a page or a preview is shown in, as its prefers-color-scheme reads: the author's Light or Dark on a site
+ * with a dark palette, else this computer's setting.
+ */
+export type StudioScheme = 'light' | 'dark';
 
 /** Surroundings taken from a page: where, in which palette, and what the preview sets. */
 export interface StudioSurround {
   /** The page they were taken on, by its title, for the Surroundings select. */
   label: string;
-  /** The palette the page was shown in: its colours are that palette's, so they show only while the studio shows it. */
-  palette: StudioPalette;
+  /** The palette the page measured them in: its colours are that palette's, so they show only while the canvas shows it. */
+  scheme: StudioScheme;
   styles: PreviewSurround;
 }
 
@@ -87,23 +87,23 @@ export const takenSurround = (view: StudioView | undefined): StudioSurround | nu
  * site's own surface, and the canvas shows the palette they were taken in. Switching the palette (or choosing Site
  * default) shows the site's own surface in its place; switching back shows the page's again.
  */
-export function studioSurround(view: StudioView, palette?: StudioPalette): PreviewSurround | undefined {
+export function studioSurround(view: StudioView, scheme?: StudioScheme): PreviewSurround | undefined {
   const taken = takenSurround(view);
-  if (!taken || view.surface === 'site') return undefined;
-  if (palette && (palette.choice !== taken.palette.choice || palette.scheme !== taken.palette.scheme)) return undefined;
+  if (!taken || view.surface === 'site' || (scheme && scheme !== taken.scheme)) return undefined;
   return taken.styles;
 }
 
 /**
  * The surroundings a page answered with, as the studio keeps them: what the preview takes of them (previewSurround),
- * named by the page, in the palette the page was asked in. Null when the page measured nothing, or when the canvas
- * shows another palette by the time it answers (the page measured that one's colours, which the studio would show
- * as the other's).
+ * named by the page, in the palette the page says it measured them in (`asked`, the canvas's when it was asked, if it
+ * says none). The page reports its own: a palette switched while it measured leaves them that palette's, shown once
+ * the canvas is back in it. Null when the page measured nothing.
  */
-export function surroundAnswer(raw: unknown, label: string, asked: StudioPalette, now: StudioPalette): StudioSurround | null {
+export function surroundAnswer(raw: unknown, label: string, asked: StudioScheme): StudioSurround | null {
   const styles = previewSurround(raw);
-  if (!styles || asked.choice !== now.choice || asked.scheme !== now.scheme) return null;
-  return { label, palette: { choice: asked.choice, scheme: asked.scheme }, styles };
+  if (!styles) return null;
+  const said = (raw as { scheme?: unknown }).scheme;
+  return { label, scheme: said === 'light' || said === 'dark' ? said : asked, styles };
 }
 
 /** A value Component Studio previews a property at. */
@@ -368,14 +368,14 @@ function withTried(
 
 /**
  * The isolated preview request for what the studio shows: the design, its variant options, its sample content, its UI
- * state, and the surroundings of the page it was opened from while the canvas shows them (studioSurround, in `palette`).
+ * state, and the surroundings of the page it was opened from while the canvas shows them (studioSurround, in `scheme`).
  */
 export function studioSpec(
   def: ComponentDefinition,
   view: StudioView,
   styled?: Styled,
   state?: ProjectState,
-  palette?: StudioPalette
+  scheme?: StudioScheme
 ): ComponentPreviewSpec {
   const all = studioVariants(def, view, styled);
   // Defaults are left out, so the same look is always the same request; so are states at their starting value.
@@ -391,7 +391,7 @@ export function studioSpec(
   const props = placed || view.placement ? undefined : withTried(studioSampleProps(def, view.sample), studioProps(def, view));
   // The right-to-left table is shown on a page that reads that way, so its columns and alignment turn too.
   const dir = !view.placement && view.sample === 'rtl' && sampleChanges(def, 'rtl') ? { dir: 'rtl' as const } : null;
-  const surround = studioSurround(view, palette);
+  const surround = studioSurround(view, scheme);
   return {
     definitionId: def.id,
     ...(Object.keys(variants).length ? { variants } : {}),
@@ -433,7 +433,7 @@ export function studioBoard(
   view: StudioView,
   styled?: Styled,
   state?: ProjectState,
-  palette?: StudioPalette
+  scheme?: StudioScheme
 ): StudioBoard | null {
   if (!view.board) return null;
   const found = axesOf(def).find(([axis]) => axis === view.board);
@@ -451,7 +451,7 @@ export function studioBoard(
       { ...view, variants: { ...view.variants, [axis]: option } },
       styled && styled.axis === axis ? null : styled,
       state,
-      palette
+      scheme
     )
   }));
   return { axis, label: a.label || axis, frames, hidden: options.length - frames.length };

@@ -16,7 +16,7 @@ import type { PaletteScheme } from '@shared/color-scheme';
 import { axesOf } from '@shared/variants';
 import { getState, setState, useStore } from '../store';
 import { setStudioView } from '../lib/actions';
-import { studioBoard, studioBoardChoice, type StudioBoardFrame, type StudioPalette } from '@shared/studio';
+import { studioBoard, studioBoardChoice, type StudioBoardFrame, type StudioScheme } from '@shared/studio';
 import { IsolatedFrame } from '../components/IsolatedFrame';
 import { Tooltip } from '../components/Tooltip';
 import './StudioBoard.css';
@@ -61,7 +61,7 @@ export function StudioBoard({
   viewport: number;
   scheme?: PaletteScheme;
   /** The palette the frames show it in, which the surroundings taken from a page show only in (studioSurround). */
-  palette?: StudioPalette;
+  palette?: StudioScheme;
   bottom?: number;
 }) {
   const uid = useId();

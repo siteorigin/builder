@@ -1,8 +1,8 @@
-import { useMemo, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import type { AppSettings, Appearance } from '@shared/api';
 import { editorScheme, knownAppearance } from '@shared/appearance';
 import { hasDarkPalette } from '@shared/color-scheme';
-import type { StudioPalette } from '@shared/studio';
+import type { StudioScheme } from '@shared/studio';
 import { api, useStore } from '../store';
 
 /**
@@ -68,16 +68,15 @@ const watchDeviceScheme = (changed: () => void) => {
 export const useDeviceDark = () => useSyncExternalStore(watchDeviceScheme, deviceDark);
 
 /**
- * The palette the canvas shows the website in, kept current: the author's choice in the toolbar, and the scheme the
- * frame reads with it (the author's Light or Dark on a site with a dark palette, else this computer's setting, as the
- * frame's own color scheme says, Canvas.tsx). Component Studio shows surroundings taken from a page only in the
- * palette they were taken in (#4533).
+ * The palette the canvas shows the website in, kept current, as the frame's page reads it (prefers-color-scheme): the
+ * author's Light or Dark on a site with a dark palette, else this computer's setting (Canvas.tsx gives the frame its
+ * color scheme). Component Studio shows surroundings taken from a page only in the palette they were taken in (#4533).
  */
-export function useCanvasPalette(): StudioPalette {
+export function useCanvasScheme(): StudioScheme {
   const choice = useStore((s) => s.previewScheme);
   const dual = useStore((s) => hasDarkPalette(s.snapshot?.state.tokens));
   const dark = useDeviceDark();
-  return useMemo(() => ({ choice, scheme: choice !== 'system' && dual ? choice : dark ? 'dark' : 'light' }), [choice, dual, dark]);
+  return choice !== 'system' && dual ? choice : dark ? 'dark' : 'light';
 }
 
 let switching = false;

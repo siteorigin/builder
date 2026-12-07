@@ -104,14 +104,16 @@ export function previewEntry(
   const site = (rel: string) => (own(rel) ? url(rel) : `/${rel}`);
   const styles = [...PREVIEW_PROJECT_STYLES.map(site), url(PREVIEW_COMPONENT_STYLES), site(PREVIEW_SITE_STYLES)];
   const around = previewSurround(surround);
-  // Each value is handed to the CSSOM, which leaves out one it cannot read: never written into a stylesheet.
+  // Each value is handed to the CSSOM, which leaves out one it cannot read: never written into a stylesheet. Each is set
+  // as important: they are what the page computed, its own rules (Custom CSS's body background, an important main
+  // rule) already counted, so a rule the preview loads never shows through them.
   const setAround = around
     ? `
 // The surroundings of the placement Component Studio was opened from: its page's surface, and its parent's type and
 // custom properties.
 const surround = ${JSON.stringify(around)};
 const setAll = (el, decls) => {
-	for (const [name, value] of Object.entries(decls || {})) el.style.setProperty(name, value);
+	for (const [name, value] of Object.entries(decls || {})) el.style.setProperty(name, value, 'important');
 };
 setAll(document.body, surround.surface);
 `
@@ -221,8 +223,10 @@ export function previewModuleKey(url: string | undefined, dirs: string[] = []): 
 /** The surroundings a preview's editor recorded beside it (Component Studio opened from a placement), checked again. */
 function previewSurroundFile(file: string | null): PreviewSurround | undefined {
   try {
-    // Quoting can make the file longer than the text it holds, never four times longer.
-    if (!file || statSync(file).size > 4 * SURROUND_MAX_CHARS) return undefined;
+    // Quoting can make the file longer than the text it holds, never four times longer. Only a file is read: anything
+    // else put there (a pipe) could hold the preview server waiting.
+    const stat = file ? statSync(file) : null;
+    if (!file || !stat?.isFile() || stat.size > 4 * SURROUND_MAX_CHARS) return undefined;
     return previewSurround(JSON.parse(readFileSync(file, 'utf8')));
   } catch {
     return undefined;
