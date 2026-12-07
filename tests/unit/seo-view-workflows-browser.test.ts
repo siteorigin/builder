@@ -298,8 +298,11 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(await homeRow.textContent()).not.toMatch(/Same as|repeated/);
     expect(await homeRow.textContent()).toContain('From the site’s description');
     expect(await pricingRow.getAttribute('data-level')).toBe('warning');
-    // Said once, under its name; its description's cell says only where its words come from.
-    expect(await pricingRow.locator('.seo-ov-lead').textContent()).toBe('No description of its own');
+    // Said once, under its name: the audit's readiness warning for the new page (nothing links to it) leads, as a problem no
+    // column shows, and the description is the one more to fix; its cell says only where its words come from.
+    expect((await pricingRow.locator('.seo-ov-lead').textContent())?.replace(/\u00a0/g, ' ')).toBe(
+      'Search & AI readiness warning and 1 more to fix'
+    );
     expect(await pricingRow.locator('td.seo-ov-text').nth(1).textContent()).toContain('From the site’s description');
     expect(await pricingRow.textContent()).not.toMatch(/No description of its own.*No description of its own/);
     // In the sidebar, Pricing is marked and Home isn't.
@@ -349,7 +352,7 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
       const findings = doc.locator('.seo-findings');
       await findings.waitFor();
       expect(await findings.textContent()).toContain(`names ${url} as its canonical URL: an address where the website has no page.`);
-      expect(await findings.locator('li', { hasText: 'as its canonical URL' }).locator('.seo-ov-status.warn').count()).toBe(1);
+      expect(await findings.locator('li.warn', { hasText: 'as its canonical URL' }).count()).toBe(1);
       expect(await doc.locator('.seo-clear').count()).toBe(0);
       await findings.getByRole('button', { name: 'Edit the canonical URL' }).click();
       expect(await page.locator(':focus').getAttribute('id')).toBe('seo-view-canonical');
@@ -375,8 +378,8 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(texts[0]).toMatch(/is marked as a Product, but its structured data can’t name it until the page has a title/);
     // It is the page's title that is missing, not a page type setting: no button leads to the page type for it.
     expect(await items.first().getByRole('button', { name: 'Edit the page type' }).count()).toBe(0);
-    expect(await items.first().locator('.seo-ov-status.warn').count()).toBe(1);
-    expect(await items.last().locator('.seo-ov-status.note').count()).toBe(1);
+    expect(await items.first().getAttribute('class')).toContain('warn');
+    expect(await items.last().getAttribute('class')).toContain('note');
     expect(texts.some((t) => /Its search title is short/.test(t))).toBe(true);
     expect(await doc.locator('.seo-clear').count()).toBe(0);
     expect(await page.locator('aside .seo-list [data-seo="page:pg_services"] .seo-mark.warn').count()).toBe(1);
