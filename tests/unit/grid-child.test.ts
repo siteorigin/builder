@@ -611,9 +611,11 @@ describe('whether Order moves an element', () => {
     const s = site();
     const stack = s.insert({ parentId: s.section, slot: 'content', primitive: 'stack' });
     const card = s.insert({ parentId: stack, primitive: 'stack' });
+    s.insert({ parentId: card, primitive: 'image' });
     expect(isOrderedChild(s.state, s.ref(card), 'base')).toBe(true);
-    s.apply({ type: 'node.update', owner: s.owner, nodeId: card, patch: { action: { type: 'url', url: 'https://example.com' } } });
-    expect(isOrderedChild(s.state, s.ref(card), 'base')).toBe(false);
+    const state = structuredClone(s.state);
+    (state.pages[s.owner.id].nodes[card] as ElementNode).action = 'image';
+    expect(isOrderedChild(state, s.ref(card), 'base')).toBe(false);
   });
 
   it('is added to a design’s own list, without making it long or leading it', () => {
