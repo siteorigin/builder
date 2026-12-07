@@ -229,6 +229,7 @@ export function Tooltip({
   skip,
   silent,
   clipped = false,
+  className,
   children
 }: {
   label?: string;
@@ -250,6 +251,8 @@ export function Tooltip({
    * those the control cuts short as it opens, in place of `label`, and nothing it shows whole.
    */
   clipped?: boolean | string;
+  /** A class of the call site's on the bubble, for one that needs room of its own (a table row's words said whole). */
+  className?: string;
   children: ReactElement<ControlProps>;
 }) {
   return (
@@ -265,6 +268,7 @@ export function Tooltip({
         skip={skip}
         silent={silent}
         clipped={clipped}
+        className={className}
       >
         {children}
       </Shown>
@@ -283,6 +287,7 @@ function Shown({
   skip,
   silent,
   clipped,
+  className,
   children
 }: {
   label?: string;
@@ -295,6 +300,7 @@ function Shown({
   skip?: (control: HTMLElement) => boolean;
   silent?: boolean;
   clipped: boolean | string;
+  className?: string;
   children: ReactElement<ControlProps>;
 }) {
   /** The words a selector's parts cut short, each whole, joined; empty when none is cut. */
@@ -489,7 +495,7 @@ function Shown({
       </Tip.Trigger>
       <Tip.Portal>
         <Tip.Content
-          className="tip"
+          className={className ? `tip ${className}` : 'tip'}
           side={side}
           align={align}
           sideOffset={offset}

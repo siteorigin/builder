@@ -190,7 +190,6 @@ function PlatformCard({ platform, card, gone }: { platform: (typeof SHARE_PLATFO
  */
 export function SharingPreview({ card }: { card: LinkCard }) {
   const snapshot = useStore((s) => s.snapshot);
-  const readOnly = !!snapshot?.readOnly;
   // Which card a jump brought into view, said to screen readers, since focus stays on the jump.
   const [jumped, setJumped] = useState('');
   const gone = !!card.image && !!snapshot?.missingAssets.some((m) => m.assetId === card.image!.id && m.original);
@@ -199,6 +198,8 @@ export function SharingPreview({ card }: { card: LinkCard }) {
     <div className="share-preview">
       <p className="field-hint share-preview-image">
         {card.imageSaid}
+        {/* The cards below draw the picture so its crop can be judged; without a public URL no shared link carries it yet. */}
+        {card.image && card.addressNote && ' Shared links show it once the site has a public URL.'}
         {warning && ` ${warning}`}
       </p>
       {/* A way straight to each platform's card, for a view too short to show them all at once: it stays at the top of
@@ -221,15 +222,8 @@ export function SharingPreview({ card }: { card: LinkCard }) {
       <span className="sr-only" role="status">
         {jumped}
       </span>
-      {/* A picture the exported page can't give an address for yet: the cards show it, so say what it waits on. */}
-      {card.image && card.addressNote && (
-        <p className="field-hint share-preview-note">
-          Shared links can show this picture once the site has a public URL.{' '}
-          <button type="button" className="link-btn" onClick={() => openSiteSharing('baseUrl')}>
-            {readOnly ? 'Show Site details' : 'Set the public URL'}
-          </button>
-        </p>
-      )}
+      {/* A picture the exported page can't give an address for yet waits on the site's public URL: the view says so once,
+          with the way to set it, over the previews. */}
       {/* Each card at its platform's width, side by side wherever two fit (the narrow message and chat cards, mostly),
           so they all show without a long scroll and none is shrunk to make room. */}
       <div className="share-samples">

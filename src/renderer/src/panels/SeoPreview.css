@@ -10,15 +10,19 @@
     margin: 0;
     padding: 0;
   }
-  /* 34px and the rule under them: the settings' heading row beside them is the same 35px, so both rules meet. */
+  /* The previews' tabs at the app's tab size: the view's own navigation, not the sample page's. */
   .seo-preview .tab {
-    height: 34px;
-    padding: 0 8px;
-    font-size: 12px;
+    height: 36px;
+    padding: 0 10px;
+    font-size: 13px;
   }
   /* The first tab's words start at the column's edge, level with what the panels show under them. */
   .seo-preview .tab:first-child {
-    margin-left: -8px;
+    margin-left: -10px;
+  }
+  /* The app's focus ring, 2px out: this strip stands free of a dock's edges, which is what the shared inset is for. */
+  .seo-preview .tab {
+    outline-offset: 2px;
   }
   .seo-inline-actions {
     display: flex;
@@ -38,11 +42,18 @@
   }
   /* Write or Improve with AI at the end of a search title's or description's label row (#3109): as small as the label. */
   .seo-field-ai {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 4px;
     font-size: 12px;
     white-space: nowrap;
+  }
+  /* A 24px target, though its words are a label's size. */
+  .seo-field-ai::before {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
   }
   .seo-field-ai svg {
     width: 12px;
@@ -75,23 +86,37 @@
     margin-top: 2px;
     color: var(--text-3);
   }
+  /* The controls further from the sample than the tabs are from them: app chrome over the page, not part of it. */
   .serp-previews {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 16px;
   }
+  /* The results page's own toolbar, under the tabs and over the page: which screen and which colours, side by side, so
+     they read as the app's controls for the sample rather than part of it. */
   .serp-controls {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-start;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 8px 20px;
+  }
+  /* Which screen the sample shows is chosen as the toolbar's preview width is (Toolbar.css): the chosen face ringed at
+     3:1 on the tray a step lighter, so the choice reads by more than its weight. */
+  .serp-controls .segmented {
+    background: var(--seg-tray-ringed);
+  }
+  .serp-controls .segmented button:is([aria-checked='true'], [aria-pressed='true']):not(:disabled, [aria-disabled='true']) {
+    box-shadow:
+      var(--shadow-sm),
+      inset 0 0 0 1px var(--border-control);
   }
   .serp-theme {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     font-size: 12px;
+    font-weight: 500;
     color: var(--text-2);
   }
   /* The results page (#704) is laid out at its real size and scaled to fit (see ScaledPage). Its width is the container's
@@ -282,6 +307,14 @@
     display: inline-block;
     transform-origin: left center;
   }
+  /* Compact (too little room to scale the whole page and still read it): the own result at its real size, its lines
+     wrapping to the room, its cuts the device's own. */
+  .serp-fit[data-compact='true'] .serp-title-line {
+    white-space: normal;
+  }
+  .serp-fit[data-compact='true'] .serp-title-text {
+    display: inline;
+  }
   /* A right-to-left line starts at the right, and is narrowed towards it. */
   .serp-title:dir(rtl) .serp-title-text {
     transform-origin: right center;
@@ -300,16 +333,25 @@
     font-style: italic;
     color: var(--serp-text-3);
   }
+  /* The sample's caption under the page, at the page's edges: never wider than the page, never into the marker's margin. */
   .serp-note {
     margin: 0;
     line-height: 1.45;
   }
+  .serp-row > .serp-note {
+    grid-column: 2;
+    width: 0;
+    min-width: 100%;
+    margin-top: 8px;
+  }
+  /* The bar level with the first line of its words, which may wrap in a narrow column. */
   .seo-meter {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 6px;
     margin-top: 4px;
     font-variant-numeric: tabular-nums;
+    text-wrap: pretty;
   }
   /* The track's own edge holds 3:1, so the bar's whole length reads and a short fill never floats (WCAG 1.4.11). */
   .seo-meter-bar {
@@ -317,6 +359,7 @@
     flex: none;
     width: 44px;
     height: 6px;
+    margin-top: max(0px, calc((1lh - 6px) / 2));
     overflow: hidden;
     border-radius: 3px;
     background: var(--raised);
@@ -587,9 +630,22 @@
     align-items: baseline;
     gap: 4px 12px;
     margin: 0 -4px;
-    padding: 6px 4px;
-    background: var(--bg);
-    box-shadow: 0 1px 0 var(--border);
+    padding: 2px 4px 3px;
+    /* Out over the scroller's padding, so cards scrolling under it never show at its ends; its rule is as wide as the
+       column, level with the tabs' above. */
+    background:
+      linear-gradient(var(--border), var(--border)) 4px 100% / calc(100% - 8px) 1px no-repeat,
+      var(--bg);
+  }
+  /* A platform's name is a target of a control's size, however short ("X"). */
+  /* A 24px-tall target, and as wide as the gaps allow, without spacing a short name (X) wider than the rest. */
+  .share-jumps .link-btn {
+    position: relative;
+  }
+  .share-jumps .link-btn::before {
+    content: '';
+    position: absolute;
+    inset: -4px -6px;
   }
   /* A card jumped to lands under the row of jumps, not behind it. */
   .share-preview:has(.share-jumps) .share-sample {
@@ -610,6 +666,7 @@
   .share-preview-image {
     margin: 0;
     overflow-wrap: anywhere;
+    text-wrap: pretty;
   }
   .share-preview-note {
     margin: 0;
@@ -853,11 +910,16 @@
   /* The sharing image's one line: what the picker can't show itself, and the way to the site's image. */
   .seo-image-status {
     display: flex;
-    align-items: baseline;
-    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 8px;
   }
+  /* A link's target the 24px of a control, though its words are a hint's size. */
   .seo-image-status > .link-btn {
     font-size: 12px;
     flex: none;
+    min-height: 24px;
+    display: inline-flex;
+    align-items: center;
   }
 }

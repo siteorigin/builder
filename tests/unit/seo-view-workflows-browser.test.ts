@@ -237,8 +237,8 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await search.fill('SPRING pottery');
     expect(await listed(page)).toEqual(['entry:posts:en_spring']);
     expect(await rows(page)).toEqual(['entry:posts:en_spring']);
-    expect(await live.textContent()).toBe(`1 of ${all.length} listed`);
-    expect(await page.locator('.seo-ov .seo-filter-count').textContent()).toBe(`1 of ${all.length} listed`);
+    expect(await live.textContent()).toBe(`Showing 1 of ${all.length}`);
+    expect(await page.locator('.seo-ov .seo-filter-count').textContent()).toBe(`Showing 1 of ${all.length}`);
     // The overview's counts stay the whole site's.
     expect(await page.locator('.seo-ov-summary').textContent()).toContain(`${all.length} pages and posts`);
     // An address, as a browser copies it (percent-encoded and decoded).
@@ -247,11 +247,11 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await search.fill('/blog/summer-glazing');
     expect(await listed(page)).toEqual(['entry:posts:en_summer']);
     await search.fill('');
-    expect(await live.textContent()).toBe(`All ${all.length} listed`);
+    expect(await live.textContent()).toBe(`Showing all ${all.length}`);
     await scope.selectOption('pages');
     expect(await listed(page)).toEqual(pages);
     expect((await rows(page)).sort()).toEqual([...pages].sort());
-    expect(await live.textContent()).toBe(`${pages.length} of ${all.length} listed`);
+    expect(await live.textContent()).toBe(`Showing ${pages.length} of ${all.length}`);
     // Exactly one of them is in the Tab order.
     expect(pages.length).toBeGreaterThan(1);
     expect(await page.locator('aside .seo-open[tabindex="0"]').count()).toBe(1);
@@ -274,7 +274,7 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(await listed(page)).toEqual(all);
     expect(await problemsOnly.isChecked()).toBe(false);
     await focusIn(page, '.seo-ov .seo-search');
-    expect(await live.textContent()).toBe(`All ${all.length} listed`);
+    expect(await live.textContent()).toBe(`Showing all ${all.length}`);
   });
 
   it('flags the page added without a description, never Home showing the site’s (#4212)', async () => {
@@ -298,7 +298,10 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(await homeRow.textContent()).not.toMatch(/Same as|repeated/);
     expect(await homeRow.textContent()).toContain('From the site’s description');
     expect(await pricingRow.getAttribute('data-level')).toBe('warning');
-    expect(await pricingRow.textContent()).toContain('No description of its own · shows the site’s, the same as 1 other');
+    // Said once, under its name; its description's cell says only where its words come from.
+    expect(await pricingRow.locator('.seo-ov-lead').textContent()).toBe('No description of its own');
+    expect(await pricingRow.locator('td.seo-ov-text').nth(1).textContent()).toContain('From the site’s description');
+    expect(await pricingRow.textContent()).not.toMatch(/No description of its own.*No description of its own/);
     // In the sidebar, Pricing is marked and Home isn't.
     const mark = (key: string) => page.locator(`aside .seo-list [data-seo="${key}"] .seo-mark.warn`);
     expect(await mark(`page:${home}`).count()).toBe(0);
