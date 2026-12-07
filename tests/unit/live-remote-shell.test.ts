@@ -200,8 +200,10 @@ async function joined(h: Awaited<ReturnType<typeof host>>, g: ReturnType<typeof 
     'the join request'
   );
   expect(h.c.live.admit(h.run, request.guestId, role)).toEqual({ ok: true });
-  await until(() => g.manager.state.phase === 'admitted' && g.snapshots.length > 0, 'the host’s project');
+  // A viewer follows the preview and is never sent the host's project (#4324); anyone else is sent it on arrival.
+  await until(() => g.manager.state.phase === 'admitted' && (role === 'viewer' || g.snapshots.length > 0), 'the host’s project');
   await until(() => g.manager.previewAccess, 'the preview');
+  if (role === 'viewer') expect(g.snapshots).toEqual([]);
   return request.guestId;
 }
 
@@ -260,8 +262,20 @@ describe('the remote shell', () => {
     expect(
       await g.manager.apply(g.admitted().joinId, { operations: [{ type: 'page.update', pageId: home, title: 'Not allowed' }] })
     ).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+    // As a viewer it holds none of the host's project, and sees the host's changes in the preview alone (#4324).
+    expect(await g.manager.snapshot(g.admitted().joinId)).toBeNull();
+    const shown = g.snapshots.length;
+    const reloaded = g.reloads.length;
+    expect((await h.c.apply({ operations: [{ type: 'page.update', pageId: home, seoTitle: 'Drafted while Sarah watched' }] })).ok).toBe(
+      true
+    );
+    await until(() => g.reloads.length > reloaded, 'the viewer’s reload');
+    await wait(100);
+    expect(g.snapshots).toHaveLength(shown);
     expect(h.c.live.setRole(h.run, guestId, 'collaborator')).toEqual({ ok: true });
     await until(() => g.admitted().role === 'collaborator', 'the promotion');
+    // Made a collaborator again, it asks for the project afresh, with what changed meanwhile.
+    await until(() => g.snapshots.at(-1)?.state.pages[home].seo.title === 'Drafted while Sarah watched', 'the project asked for afresh');
     // The cookie of the new grant is in place again for the preview.
     for (let i = 0; i < 200 && (await viaShell(g.manager.previewAccess)).status !== 200; i++) await wait(20);
     expect((await viaShell(g.manager.previewAccess)).status).toBe(200);

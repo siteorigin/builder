@@ -504,7 +504,7 @@ describe('admitted guests', () => {
     expect((await late.closed()).code).toBe(LIVE_CLOSE_CODES.REFUSED);
 
     // Inside, everything goes on: the admitted guest's calls, and the host letting in someone already waiting.
-    ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'locked', method: 'project.snapshot', args: [] });
+    ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'locked', method: 'notes.list', args: [] });
     expect((await room.host.next('rpc:request')).requestId).toBe('locked');
     expect((await admitGuest(room.host, waiting)).status).toBe('admitted');
     expect(ann.guest.closeEvent).toBeNull();
@@ -621,7 +621,7 @@ describe('a guest whose socket drops', () => {
     second.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Ann', resumeToken: ann.resumeToken });
     expect((await second.next('guest:status')).status).toBe('admitted');
     expect((await ann.guest.closed()).code).toBe(LIVE_CLOSE_CODES.REPLACED);
-    second.send('guest-to-relay', { type: 'rpc:request', requestId: 'second', method: 'project.snapshot', args: [] });
+    second.send('guest-to-relay', { type: 'rpc:request', requestId: 'second', method: 'notes.list', args: [] });
     expect(await room.host.next('rpc:request')).toMatchObject({ requestId: 'second', guestId: ann.guestId });
     room.host.close();
   });

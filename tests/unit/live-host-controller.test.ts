@@ -334,10 +334,13 @@ describe('a live session hosted by the open project', () => {
     await until(() => worker.published.includes(before + 1), 'the preview to have the change');
     const step = c.snapshot()!.history.entries.at(-1)!;
     expect(step).toMatchObject({ label: 'Rename page (Ann)', source: 'user', guestName: 'Ann', applied: true });
-    // The host's editor and every guest hear of it.
+    // The host's editor and the guest editing hear of it. The viewer sees it in the preview, which reloads, and is sent
+    // none of the documents (#4324).
     expect(sent.some(([ch, p]) => ch === 'project:changed' && (p as { revision: number }).revision === before + 1)).toBe(true);
-    for (const g of [guest, bob])
-      expect(await changedTo(g, before + 1)).toMatchObject({ kind: 'snapshot', snapshot: { revision: before + 1 } });
+    expect(await changedTo(guest, before + 1)).toMatchObject({ kind: 'snapshot', snapshot: { revision: before + 1 } });
+    await bob.guest.next('preview:reload');
+    expect(bob.guest.take('rpc:event', (e) => e.event === 'project:changed')).toBeUndefined();
+    expect(await rpc(bob, 'project.snapshot')).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
     // Each edit is a step of its own, which the host can undo.
     expect((await rpc(guest, 'project.apply', [{ operations: [{ type: 'page.update', pageId: home, title: 'Fresh bread' }] }])).ok).toBe(
       true
