@@ -1295,7 +1295,24 @@ export function HealthModal() {
           </HealthGroup>
         )}
         {warned > 0 && (
-          <HealthGroup title="Warnings" count={warned} tone="warn" anchor="warnings" focusOnOpen={toWarnings}>
+          <HealthGroup
+            title="Warnings"
+            count={warned}
+            tone="warn"
+            anchor="warnings"
+            focusOnOpen={toWarnings}
+            note={
+              // An image without alt text is one warning here; every image's words, right or not, are in one list (#4143).
+              warnings.some((d) => d.code === 'ALT_MISSING') ? (
+                <>
+                  {warnings.filter((d) => d.code === 'ALT_MISSING').length === 1 ? 'An image has' : 'Images have'} no alt text.{' '}
+                  <button type="button" className="link-btn" onClick={() => setState({ modal: { kind: 'alt-text', missing: true } })}>
+                    Review every image’s alt text
+                  </button>
+                </>
+              ) : undefined
+            }
+          >
             {diagnosticRows(warnings, 'w')}
             {copies.length > 0 && (
               <li className="health-place">

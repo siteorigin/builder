@@ -18,7 +18,8 @@ const heroOf = (s: ProjectState) =>
     (n): n is InstanceNode => n.kind === 'instance' && (n.props.image as ImageValue | undefined)?.alt === HERO
   )!;
 const imageOf = (s: ProjectState, n: number) => Object.values(s.assets.assets).filter((a) => a.kind === 'image')[n].id;
-const heroRow = (s: ProjectState, rows = altRows(s)) => rows.find((r) => r.field.nodeId === heroOf(s).id && r.label === 'Image')!;
+/** The home hero's row, by the hero's ID (its words change in some tests). */
+const heroRow = (s: ProjectState, id: string, rows = altRows(s)) => rows.find((r) => r.field.nodeId === id && r.label === 'Image')!;
 const brief = (r: AltRow) => [r.field.where, r.label, r.status, r.words];
 
 function withPost(): ProjectState {
@@ -50,7 +51,7 @@ describe('listing every image’s alt text', () => {
   it('lists the Business starter’s sample words with their picture, page and field, and nothing without a picture', () => {
     const s = starter();
     const rows = altRows(s);
-    const hero = heroRow(s, rows);
+    const hero = heroRow(s, heroOf(s).id, rows);
     expect(brief(hero)).toEqual(['Home', 'Image', 'described', HERO]);
     expect(hero.assetId).toBe((heroOf(s).props.image as ImageValue).assetId);
     expect(hero.held).toBeUndefined();
@@ -66,9 +67,9 @@ describe('listing every image’s alt text', () => {
     const hero = heroOf(s);
     const image = hero.props.image as ImageValue;
     hero.props.image = { ...image, decorative: true };
-    expect(brief(heroRow(s))).toEqual(['Home', 'Image', 'decorative', HERO]);
+    expect(brief(heroRow(s, hero.id))).toEqual(['Home', 'Image', 'decorative', HERO]);
     hero.props.image = { ...image, alt: '   ' };
-    expect(brief(heroRow(s))).toEqual(['Home', 'Image', 'none', '']);
+    expect(brief(heroRow(s, hero.id))).toEqual(['Home', 'Image', 'none', '']);
     // Find itself is as it was: neither says anything to search.
     expect(contentFields(s).filter((f) => f.alt && f.nodeId === hero.id)).toEqual([]);
   });
@@ -112,6 +113,11 @@ describe('listing every image’s alt text', () => {
 
   it('lists an entry’s featured image, picture field and pictures in its text, decorative and empty ones too', () => {
     const s = withPost();
+    // A picture field without words of its own says the library's suggestion for its picture, as the site publishes it.
+    const suggested = s.assets.assets[imageOf(s, 2)].altSuggestion!;
+    expect(suggested).toBeTruthy();
+    expect(brief(altRows(s).find((r) => r.label === 'Photo')!)).toEqual(['Choosing fabrics', 'Photo', 'described', suggested.trim()]);
+    delete s.assets.assets[imageOf(s, 2)].altSuggestion;
     const rows = altRows(s).filter((r) => r.field.entry);
     expect(rows.map(brief)).toEqual([
       ['Choosing fabrics', 'Photo', 'none', ''],
@@ -155,7 +161,7 @@ describe('changing one image’s alt text from the list', () => {
     const hero = heroOf(s);
     hero.props.image = { ...(hero.props.image as ImageValue), alt: '' };
     const was = structuredClone(hero.props);
-    const { plan, after } = apply(s, heroRow(s), '  A sunlit studio with oak shelves ');
+    const { plan, after } = apply(s, heroRow(s, hero.id), '  A sunlit studio with oak shelves ');
     expect(plan.operations).toEqual([
       {
         type: 'instance.setProp',
@@ -167,13 +173,14 @@ describe('changing one image’s alt text from the list', () => {
     ]);
     const now = after.pages[pageAt(s, '/').id].nodes[hero.id] as InstanceNode;
     expect({ ...now.props, image: was.image }).toEqual(was);
-    expect(brief(heroRow(after))).toEqual(['Home', 'Image', 'described', 'A sunlit studio with oak shelves']);
+    expect(brief(heroRow(after, hero.id))).toEqual(['Home', 'Image', 'described', 'A sunlit studio with oak shelves']);
   });
 
   it('replaces the starter’s sample words whole', () => {
     const s = starter();
-    const { after } = apply(s, heroRow(s), 'Our Leeds workshop');
-    expect(heroRow(after).words).toBe('Our Leeds workshop');
+    const id = heroOf(s).id;
+    const { after } = apply(s, heroRow(s, id), 'Our Leeds workshop');
+    expect(heroRow(after, id).words).toBe('Our Leeds workshop');
   });
 
   it('changes an entry’s picture field and one picture of its text alone', () => {
@@ -192,14 +199,14 @@ describe('changing one image’s alt text from the list', () => {
 
   it('changes nothing for the words it already has', () => {
     const s = starter();
-    const plan = planAltText(s, heroRow(s).field, ` ${HERO} `);
+    const plan = planAltText(s, heroRow(s, heroOf(s).id).field, ` ${HERO} `);
     expect(plan.error).toBeUndefined();
     expect(plan.operations).toEqual([]);
   });
 
   it('refuses no words, too many, a decorative image and one it can’t change, saying why', () => {
     const s = withPost();
-    const hero = heroRow(s);
+    const hero = heroRow(s, heroOf(s).id);
     expect(planAltText(s, hero.field, '   ').error).toBe('Write what the picture shows, or open it to mark it decorative.');
     expect(planAltText(s, hero.field, 'x'.repeat(301)).error).toBe('Alt text can be up to 300 characters long.');
     expect(planAltText(s, hero.field, 'x'.repeat(300)).error).toBeUndefined();

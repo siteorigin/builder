@@ -223,6 +223,8 @@ export type Modal =
   | { kind: 'page-source'; pageId: string }
   | { kind: 'cmdk' }
   | { kind: 'find'; query?: string; sample?: SampleContactKind; replace?: boolean }
+  /** Every image's alt text (#4143); `missing` opens it at the images that have none. */
+  | { kind: 'alt-text'; missing?: boolean }
   | { kind: 'create-component'; ref: ElementRef }
   | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string }
   | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string }

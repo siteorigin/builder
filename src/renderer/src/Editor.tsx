@@ -109,6 +109,7 @@ import { RightRail } from './panels/RightRail';
 import { shownDockView } from './lib/right-rail';
 import { Rail } from './panels/Rail';
 import { FindReplaceModal } from './panels/FindReplace';
+import { AltTextModal } from './panels/AltTextList';
 import { PackagesDialog } from './panels/PackagesDialog';
 import { isRemoteOpening } from '@shared/remote-snapshot';
 import './panels/PropSchemaEditor.css';
@@ -1849,6 +1850,7 @@ export function Editor() {
       {modal?.kind === 'cmdk' && <CommandMenu />}
       <RegionCapture />
       {modal?.kind === 'find' && <FindReplaceModal initial={modal.query} sample={modal.sample} replace={modal.replace} />}
+      {modal?.kind === 'alt-text' && <AltTextModal missing={modal.missing} />}
       {modal?.kind === 'source' && <SourceModal definitionId={modal.definitionId} />}
       {modal?.kind === 'code-workspace' && (
         <CodeWorkspace
