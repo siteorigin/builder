@@ -13,6 +13,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { ChatContext } from '@shared/api';
 import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
+import { findTheme } from '@catalogue/index';
 import { mentionToken } from '@shared/chat-mentions';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -25,8 +26,11 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { Chat } from ${src('renderer/src/panels/Chat')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
+  // The site's theme, for the design tokens an `@` can name (#4544).
+  "import { registerPacks } from '@catalogue/index';",
   "const time = '2026-11-29T00:00:00.000Z';",
-  'window.mount = (state, draft) => {',
+  'window.mount = (state, draft, theme) => {',
+  '  registerPacks([theme]);',
   "  const settings = { ai: { provider: 'openai', models: { openai: 'gpt-a', anthropic: '', local: '' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: true }, developerMode: false };",
   "  const providers = [{ id: 'openai', label: 'OpenAI', configured: true, source: 'stored', storage: 'local-file', models: [{ id: 'gpt-a', label: 'GPT A' }] }];",
   '  flushSync(() => useStore.setState({',
@@ -152,7 +156,11 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
           })
     );
     await page.goto(`${SITE}/`);
-    await page.evaluate(([s, d]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(s, d), [state, draft] as unknown[]);
+    await page.evaluate(([s, d, t]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(s, d, t), [
+      state,
+      draft,
+      findTheme(state.site.themeId)
+    ] as unknown[]);
   };
   const calls = (path: string) =>
     page.evaluate(
