@@ -42,26 +42,43 @@
   .mode-band-text span {
     color: var(--text-2);
   }
-  /* --border-control is set for neutral panels; on the band's tint it falls under 3:1, so the band's neutral controls
-     take an edge a step toward the ink (3.7:1 light, 3.4:1 dark). */
-  .mode-band :is(.select, .mode-band-studio, .mode-band-ai) {
+  /* --border-control is set for neutral panels; on the band's tint it falls under 3:1, so every neutral control the band
+     draws (its buttons, Studio's choices and fields) takes an edge a step toward the ink (3.7:1 light, 3.4:1 dark), and
+     a further step under the pointer. Unavailable ones keep the shared disabled edge. */
+  .mode-band :is(.btn:not(.mode-band-done), .studio-pick):not(:disabled, [aria-disabled='true'], :has(:disabled)) {
     border-color: color-mix(in srgb, var(--border-control) 70%, var(--text-2));
   }
-  .mode-band-studio,
-  .mode-band-ai {
+  .mode-band :is(.btn:not(.mode-band-done), .studio-pick):not(:disabled, [aria-disabled='true'], :has(:disabled)):hover {
+    border-color: var(--text-2);
+  }
+  .mode-band-text span {
+    text-wrap: pretty;
+  }
+  .mode-band .btn {
     flex: none;
   }
-  :is(.mode-band-studio, .mode-band-ai) svg {
+  .mode-band .btn svg {
     width: 14px;
     height: 14px;
   }
-  /* The way out: outlined in the mode's colour, never filled (plum is the mode's meaning, not a second primary).
-     Under the pointer the edge doubles and the face takes a plum tint, so it strengthens rather than fading into the band. */
+  /* The way out, the one in either authoring mode: outlined in the mode's colour, never filled (plum is the mode's
+     meaning, not a second primary), last in the row after a hairline that sets it apart from the band's actions. Under
+     the pointer the edge doubles and the face takes a plum tint, so it strengthens rather than fading into the band. */
   .mode-band-done {
-    flex: none;
+    position: relative;
+    margin-left: 9px;
     border-color: var(--plum);
     color: var(--plum);
     font-weight: 600;
+  }
+  .mode-band-done::before {
+    content: '';
+    position: absolute;
+    left: -11px;
+    top: 4px;
+    bottom: 4px;
+    width: 1px;
+    background: color-mix(in srgb, var(--plum) 35%, transparent);
   }
   .mode-band-done:hover:not(:disabled) {
     background: color-mix(in srgb, var(--plum) 16%, var(--raised));
@@ -69,106 +86,235 @@
     box-shadow: inset 0 0 0 1px var(--plum);
   }
 
-  /* Component Studio's preview choices: a full-width second row led by what they are, grouped by kind (sample content,
-     variants, a code component's properties, UI states). Groups wrap whole, so a narrow window splits the row between kinds, not inside one. */
-  .studio-controls {
-    flex: 0 0 calc(100% - 24px);
-    margin-left: 24px;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 22px;
-    min-width: 0;
-    overflow: clip;
-    overflow-clip-margin: 4px;
+  /* Component Studio's preview bar: a second tier of the band, under a hairline, always one line. "Preview only" leads
+     it; the choices follow grouped by kind (sample content, variants, a code component's properties, UI states), with a
+     hairline between kinds; those with no room wait behind More after the last one (StudioControls). */
+  .mode-band.studio {
+    position: relative;
   }
-  /* A quiet row heading: semibold is kept for a changed choice's name. */
+  .studio-controls {
+    flex: 0 0 calc(100% + 24px);
+    margin: 0 -10px 0 -14px;
+    padding: 6px 10px 0 38px;
+    border-top: 1px solid color-mix(in srgb, var(--plum) 22%, transparent);
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    column-gap: 12px;
+    min-width: 0;
+  }
   .studio-caption {
+    position: relative;
+    flex: none;
+    padding-right: 13px;
     font-size: 12px;
     font-weight: 500;
     color: var(--text-2);
     white-space: nowrap;
   }
+  .studio-caption::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    top: 2px;
+    bottom: 2px;
+    width: 1px;
+    background: var(--border-strong);
+  }
+  /* The row clips rather than wraps while it is measured; the margin keeps the focus rings whole. */
+  .studio-row {
+    flex: 0 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 21px;
+    overflow: clip;
+    overflow-clip-margin: 6px;
+  }
   .studio-group {
     position: relative;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
-    gap: 6px 10px;
+    gap: 6px;
   }
-  /* A hairline between kinds, in the gap before a group. A group that wraps to the start of a line has its hairline
-     outside the row, where the clip (wide enough for focus rings) hides it, so no line starts with a stray rule. After
-     a group it sits a little past the middle, so it stays clear of a reset dot in the group's last slot. */
-  :is(.studio-caption, .studio-group) + .studio-group::before {
+  /* A hairline between kinds, centred in the gap before a group. */
+  .studio-row > .studio-group + .studio-group::before {
     content: '';
     position: absolute;
-    left: -14px;
+    left: -11px;
     top: 4px;
     bottom: 4px;
     width: 1px;
     background: var(--border-strong);
   }
-  .studio-caption + .studio-group::before {
-    left: -11px;
-  }
   .studio-control {
     display: flex;
     align-items: center;
-    gap: 6px;
     font-size: 12px;
     color: var(--text-2);
   }
-  /* A choice away from the design's own: its name in full ink and weight, and, as every changed value in the editor
-     has, a reset dot (plum while defining). The name reserves its bold width and the dot its slot, so nothing moves. */
-  .studio-control > label {
-    display: inline-grid;
+  /* One choice: its name and its value in one control, as wide as what it shows. The name opens the list as the value
+     does; the focus ring and the hover edge belong to the whole control. */
+  .studio-pick {
+    display: inline-flex;
+    align-items: center;
+    height: 26px;
+    padding-left: 8px;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    transition: border-color 120ms;
   }
-  .studio-control > label::after {
+  .studio-pick:has(:is(select, input, textarea, [role='switch']):focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .studio-pick > label {
+    display: inline-grid;
+    padding-right: 2px;
+    white-space: nowrap;
+    cursor: default;
+  }
+  /* A choice away from the design's own: its name in full ink and weight, and, as every changed value in the editor
+     has, a reset dot (plum while defining). The name reserves its bold width, so only the value moves it. */
+  .studio-pick > label::after {
     content: attr(data-label);
     height: 0;
     overflow: hidden;
     visibility: hidden;
     font-weight: 600;
   }
-  .studio-control.changed > label {
+  .studio-control.changed .studio-pick > label {
     color: var(--text);
     font-weight: 600;
   }
-  .studio-control .select {
+  .studio-pick :is(.select, .input, .textarea) {
+    height: 24px;
+    border: 0;
+    border-radius: 0 var(--r-sm) var(--r-sm) 0;
+    background-color: transparent;
+    color: var(--text);
+    font-weight: 500;
+    box-shadow: none;
+  }
+  .studio-pick :is(.select, .input, .textarea, .switch):focus-visible {
+    outline: none;
+  }
+  .studio-pick .select {
     width: auto;
-    max-width: 180px;
+    max-width: 200px;
+    field-sizing: content;
+    padding-left: 4px;
+    padding-right: 24px;
+    background-position: right 8px center;
   }
-  /* A code component's number or text, tried in the preview: about as wide as a select. */
-  .studio-control .studio-prop-input {
+  .studio-pick .switch {
+    margin: 0 6px 0 6px;
+  }
+  /* A code component's number or text, tried in the preview. */
+  .studio-pick .studio-prop-input {
     width: 140px;
+    padding-left: 6px;
   }
-  .studio-control .studio-prop-input[type='number'] {
-    width: 80px;
+  .studio-pick .studio-prop-input[type='number'] {
+    width: 72px;
   }
-  /* Text over several lines is one line high, as tall as a select, so the band never crowds the preview; its handle
-     makes it taller. */
-  .studio-control textarea.studio-prop-input {
-    height: 26px;
-    min-height: 26px;
-    max-height: 120px;
-    field-sizing: fixed;
+  /* Text over several lines waits behind More, where it has room to grow under its handle. */
+  .studio-more-panel .studio-pick:has(textarea) {
+    height: auto;
+    align-items: flex-start;
     padding-top: 4px;
+  }
+  .studio-pick textarea.studio-prop-input {
+    width: 220px;
+    height: auto;
+    min-height: 44px;
+    max-height: 160px;
+    padding-top: 0;
     padding-bottom: 4px;
     font-size: 12px;
-    line-height: 16px;
+    line-height: 18px;
     resize: vertical;
   }
-  .studio-reset-slot {
+  /* A changed choice's reset, its last segment after a straight hairline: the shared dot, its tile fitted to the
+     control's inner corner and its focus drawn inside the control. On the band it takes the mode's tint. */
+  .studio-reset {
+    position: relative;
     display: inline-flex;
-    width: 16px;
-    margin-left: -4px;
+    padding-left: 1px;
   }
-  .studio-reset-slot .reset-dot {
-    margin: -4px;
+  .studio-reset::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 5px;
+    bottom: 5px;
+    width: 1px;
+    background: var(--border-strong);
   }
-  /* The shared dot's hover is the accent's tint; on the band it takes the mode's, like Done editing. */
-  .studio-reset-slot .reset-dot:hover {
+  .studio-reset .reset-dot {
+    margin: 0;
+    border-radius: calc(var(--r-sm) - 1px);
+  }
+  .studio-reset .reset-dot:hover {
     background: color-mix(in srgb, var(--plum) 16%, transparent);
+  }
+  .studio-reset .reset-dot:focus-visible {
+    outline-offset: -2px;
+  }
+  /* Compare while its board is open, and More while its panel is: pressed in, as a button whose menu is up. */
+  .mode-band :is(.studio-board-open[aria-pressed='true'], .studio-more[aria-expanded='true']):not(:disabled) {
+    background: var(--active);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  :where(:root[data-appearance='dark'])
+    .mode-band
+    :is(.studio-board-open[aria-pressed='true'], .studio-more[aria-expanded='true']):not(:disabled) {
+    background: var(--bg);
+  }
+  .studio-more {
+    gap: 5px;
+    padding-right: 7px;
+  }
+  /* A changed choice behind More: the mode's dot, and how many differ written after the count, in full weight. */
+  .studio-more-changed {
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .studio-more-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--plum);
+  }
+  .studio-more-panel {
+    position: absolute;
+    z-index: var(--z-popover);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 12px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--shadow-md);
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    outline: none;
+  }
+  .studio-more-panel .studio-group {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .studio-more-heading {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-2);
   }
 
   /* A band under the toolbar (editing a component everywhere, Content mode) takes a row of its own, so the workspace

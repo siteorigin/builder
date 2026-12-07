@@ -24,6 +24,7 @@ mkdirSync(OUT, { recursive: true });
 const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-design-band-')));
 const THEMES = ['light', 'dark'];
 const WIDE = { width: 1440, height: 900 };
+const LAPTOP = { width: 1280, height: 800 };
 
 const app = await electron.launch({
   args: ['.'],
@@ -275,6 +276,12 @@ await pause(900);
 if (!(await win.locator('[role="tree"][aria-label="Layers"] .list-item.selected').first().isVisible()))
   throw new Error('no selected layer in Edit everywhere');
 await shot('everywhere-selected-window', ['Editing Pricing panel everywhere']);
+// A laptop window: the band and the Inspector's heading share the top of the screen.
+await win.setViewportSize(LAPTOP);
+await pause(800);
+await shot('everywhere-selected-1280-window', ['Editing Pricing panel everywhere'], { themes: ['light'] });
+await win.setViewportSize(WIDE);
+await pause(800);
 
 // Keyboard focus on Done editing, the way out.
 await win.locator('.mode-band-done').focus();
@@ -306,6 +313,12 @@ async function openStudio(name, id) {
 await openStudio('Pricing panel', defId);
 await shot('studio-window', ['Pricing panel in Component Studio', 'Preview only']);
 await shot('studio-band', ['Pricing panel in Component Studio'], { region: 'band' });
+await win.setViewportSize(LAPTOP);
+await pause(800);
+await shot('studio-1280-window', ['Pricing panel in Component Studio'], { themes: ['light'] });
+await shot('studio-1280-band', ['Pricing panel in Component Studio'], { region: 'band', themes: ['dark'] });
+await win.setViewportSize(WIDE);
+await pause(800);
 
 // A narrower window: the sentence and the six selects share the row.
 await win.setViewportSize({ width: 1180, height: 820 });
@@ -328,8 +341,78 @@ await shot('studio-changed-band', ['Pricing panel in Component Studio', 'Preview
 await win.setViewportSize({ width: 980, height: 760 });
 await pause(800);
 await shot('studio-changed-narrowest-band', ['Preview only'], { region: 'band', themes: ['light'] });
+// What the row has no room for at the narrowest window, opened under More, a changed choice among it.
+const more = band.locator('.studio-more');
+if (!(await more.isVisible())) throw new Error('at 980 px the preview row put nothing behind More');
+await more.click();
+await win.locator('.studio-more-panel').waitFor();
+await shot('studio-more-narrowest-window', ['Preview only'], { themes: ['light', 'dark'] });
+await win.keyboard.press('Escape');
+await win.locator('.studio-more-panel').waitFor({ state: 'detached' });
+if (!(await more.evaluate((el) => el === document.activeElement))) throw new Error('Escape in the More panel did not return focus to More');
+await win.setViewportSize(LAPTOP);
+await pause(800);
+await shot('studio-changed-1280-band', ['Pricing panel in Component Studio'], { region: 'band', themes: ['light'] });
 await win.setViewportSize(WIDE);
 await pause(800);
+
+// The Compare board: every Tone option side by side over the canvas, the shown one marked. The pointer rests on the
+// status bar so no card takes its hover edge.
+const board = win.getByTestId('studio-board');
+async function boardReady() {
+  await board.waitFor();
+  const options = await board
+    .locator('[data-studio-board-option]')
+    .evaluateAll((els) => els.map((el) => el.getAttribute('data-studio-board-option')));
+  if (options.length !== 3) throw new Error(`the board shows ${options.length} options, not Tone's three; refusing to write`);
+  for (const o of options) {
+    const f = win.frameLocator(`[data-testid="studio-board"] [data-studio-board-option="${o}"] iframe`);
+    await f
+      .locator(
+        `[data-so-ctx="preview:${defId}|preview"] [data-so-node="root"], [data-so-ctx="preview:${defId}|preview"][data-so-node="root"]`
+      )
+      .first()
+      .waitFor({ timeout: 60000 });
+    await f.locator('html[data-so-bridge="preview"]').waitFor({ state: 'attached', timeout: 30000 });
+  }
+  await pause(1200);
+}
+const rest = async () => {
+  const v = win.viewportSize();
+  await win.mouse.move(v.width - 8, v.height - 6);
+};
+await band.locator('[data-studio-board-open]').click();
+await boardReady();
+await rest();
+await shot('studio-board-window', ['Pricing panel in Component Studio'], { keepPointer: true });
+await win.setViewportSize(LAPTOP);
+await pause(800);
+await boardReady();
+await rest();
+await shot('studio-board-1280-window', ['Pricing panel in Component Studio'], { themes: ['light'], keepPointer: true });
+// A card under the pointer, and its choose button focused from the keyboard.
+await board.locator('[data-studio-board-option]').nth(2).hover();
+await pause(300);
+await board.locator('[data-studio-board-option] button').first().focus();
+await win.keyboard.press('Tab');
+await pause(300);
+await shot('studio-board-hover-1280-window', ['Pricing panel in Component Studio'], { themes: ['light'], keepPointer: true });
+// The small print: the board's zoom at 100%, every frame drawn at it, the frames scrolling as one, panned sideways
+// with each option's name kept in view.
+await board.getByRole('radio', { name: '100%' }).click();
+await boardReady();
+await board.locator('.studio-board-row').evaluate((el) => (el.scrollLeft = 360));
+await pause(600);
+await rest();
+await shot('studio-board-zoom-1280-window', ['Pricing panel in Component Studio'], { themes: ['light'], keepPointer: true });
+await board.getByRole('radio', { name: 'Fit' }).click();
+await pause(600);
+await win.setViewportSize(WIDE);
+await pause(800);
+await board.focus();
+await win.keyboard.press('Escape');
+await board.waitFor({ state: 'detached' });
+await pause(600);
 await win.locator('.mode-band-done').click();
 await band.waitFor({ state: 'detached' });
 await pause(600);

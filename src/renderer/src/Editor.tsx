@@ -76,11 +76,12 @@ import { LayersPanel } from './panels/LayersPanel';
 import { InsertPanel } from './panels/InsertPanel';
 import { AssetsPanel } from './panels/AssetsPanel';
 import { ComponentsPanel } from './panels/ComponentsPanel';
-import { cardToReturnTo, closeComponentPreview, componentPreviewShown } from './lib/component-open';
+import { closeComponentPreview, componentPreviewShown } from './lib/component-open';
+import { doneEditing } from './panels/inspector/reveal';
 import { Inspector } from './panels/Inspector';
 import { SiteStyles } from './panels/SiteStyles';
 import { HandoverCard, useHandoverWelcome } from './components/HandoverCard';
-import { dismissTooltip, quietFocus, Tooltip } from './components/Tooltip';
+import { dismissTooltip, Tooltip } from './components/Tooltip';
 import { usePublishingRecovery } from './lib/publishing-recovery';
 import { Chat } from './panels/Chat';
 import { SettingsModal } from './panels/SettingsModal';
@@ -133,13 +134,11 @@ import {
   deleteLayers,
   duplicateLayers,
   leaveLayout,
-  leaveStudioToEdit,
   moveLayers,
   openComponentStudio,
   openPost,
   openSeoView,
   openSiteStyles,
-  placementToReturnTo,
   planLayers,
   setMode,
   setStudioView,
@@ -209,31 +208,6 @@ const showWriter = () => {
 };
 /** The SEO view, on the document it last chose: a field in it gone back to while the view is put away. */
 const showSeoView = () => void openSeoView();
-
-/** Leave "editing everywhere" for the page it was entered from. However it is left (Done editing, Esc), focus
- *  lands on the page switcher, where the page now being edited is named, or on the Components tab's card it was
- *  opened from. */
-function leaveDefinitionMode() {
-  const d = getState().definitionMode;
-  if (!d) return;
-  // Done in Component Studio's Preview goes back to editing, on the page.
-  // Entered from a card in the Components tab (#3470), focus goes back to that card while the tab still lists it.
-  const card = d.studio ? cardToReturnTo(d.definitionId) : null;
-  if (d.studio) leaveStudioToEdit();
-  else setState({ definitionMode: null, pageId: d.returnPageId, selection: placementToReturnTo(d) });
-  // A placement selected again is named in the Inspector, where focus goes; with the Inspector hidden, to the page switcher.
-  if (!card && getState().selection)
-    return void requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        const name = document.querySelector<HTMLElement>('#dock-panel-inspect .insp-name h3');
-        if (name) quietFocus(name);
-        else document.querySelector<HTMLElement>('.toolbar button.toolbar-page')?.focus();
-      })
-    );
-  requestAnimationFrame(() =>
-    ((card?.isConnected ? card : null) ?? document.querySelector<HTMLElement>('.toolbar button.toolbar-page'))?.focus()
-  );
-}
 
 /**
  * The reference's "Anywhere in the editor" keys that type nothing (lib/shortcut-reference): the command menu, the
@@ -409,7 +383,7 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     // While Component Studio previews, Escape is the visitor's (it closes the component's drawer or dialog): it never
     // ends the studio.
     else if (s.definitionMode) {
-      if (!(s.definitionMode.studio && s.mode === 'preview')) leaveDefinitionMode();
+      if (!(s.definitionMode.studio && s.mode === 'preview')) doneEditing();
     }
     // A collection's layout is left the same way, once nothing in it is selected, as its Done leaves it.
     else if (s.templateMode && s.mode === 'edit') leaveLayout();
@@ -1043,8 +1017,9 @@ export function Editor() {
         return;
       }
       // Nor is Escape in the layout band's closed entry picker (an open one takes the key itself): it leaves the layout.
-      // Nor in the closed axis picker of Component Studio's board, which it closes, or the variant pickers of a theme
-      // component shown from the Components tab (#3470), which it closes too.
+      // Nor in the closed axis picker of Component Studio's board, which it closes, or the component band's closed preview
+      // pickers (any preview field there while the board is open), or the variant pickers of a theme component shown
+      // from the Components tab (#3470), which it closes too.
       const typing =
         isTyping(e) &&
         !(
@@ -1057,6 +1032,14 @@ export function Editor() {
           e.key === 'Escape' &&
           e.target instanceof HTMLSelectElement &&
           !!e.target.closest('[data-testid="template-strip"], [data-testid="studio-board"], [data-testid="component-preview"]')
+        ) &&
+        // A closed preview picker in the component band, as its buttons and switches are (an open list takes the key
+        // itself); and, while Studio's board is open, any preview field there: one holding typed text keeps Escape to
+        // put it back, so one that lets it through has nothing to undo.
+        !(
+          e.key === 'Escape' &&
+          !!(e.target as Element | null)?.closest?.('.mode-band') &&
+          (e.target instanceof HTMLSelectElement || !!getState().definitionMode?.studio?.board)
         );
       // On Component Studio's board, the selection under it is out of sight: nothing but Escape, Undo and Redo and the
       // editor-wide shortcuts acts from there (no Delete, move or paste on a layer it covers).
@@ -1469,15 +1452,16 @@ export function Editor() {
           <p className="mode-band-text">
             <Component aria-hidden="true" />
             <strong>{studio ? `${defInfo.name} in Component Studio` : `Editing ${defInfo.name} everywhere`}</strong>
-            {/* Design changes reach every placement; only the text a placement fills in (its properties) stays its own. */}
+            {/* Design changes reach every placement; what a placement changes on its own (its text, a part restyled
+                there) still wins, as the Inspector says beside the fields. */}
             <span>
               {defInfo.template
                 ? `Design changes reach every ${defInfo.template} page of the store.`
                 : defInfo.uses === 0
                   ? 'Not placed anywhere yet. Design changes reach wherever you add it.'
                   : defInfo.uses === 1
-                    ? `Design changes reach its one placement, on ${defInfo.places}. It keeps its own text.`
-                    : `Design changes reach all ${defInfo.uses} placements, on ${defInfo.places}. Each keeps its own text.`}
+                    ? `Design changes reach its one placement, on ${defInfo.places}. Its own changes there still win.`
+                    : `Design changes reach all ${defInfo.uses} placements, on ${defInfo.places}. A placement’s own changes still win.`}
             </span>
           </p>
           {!studio && studied?.owner === 'project' && (
@@ -1533,14 +1517,18 @@ export function Editor() {
           {/* In Component Studio's Preview, Escape is the visitor's and does not finish. */}
           <Tooltip
             state={
-              studio && !editMode ? 'Finish editing everywhere.' : 'Finish editing everywhere. Esc also finishes once nothing is selected.'
+              studio
+                ? editMode
+                  ? 'Finish editing this component. Esc also finishes once nothing is selected.'
+                  : 'Finish editing this component.'
+                : 'Finish editing everywhere. Esc also finishes once nothing is selected.'
             }
           >
             <button
               ref={doneRef}
               className="btn btn-sm mode-band-done"
               aria-keyshortcuts={studio && !editMode ? undefined : 'Escape'}
-              onClick={leaveDefinitionMode}
+              onClick={doneEditing}
             >
               <Check aria-hidden="true" />
               Done editing

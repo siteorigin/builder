@@ -2624,7 +2624,7 @@
     margin: -4px 0;
     flex: none;
     border: 0;
-    border-radius: var(--r-xs);
+    border-radius: var(--r-sm);
     background: none;
     color: var(--accent-text);
   }

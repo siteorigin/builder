@@ -86,16 +86,31 @@ export function selectAndFocus(ref: ElementRef) {
   focusName();
 }
 
-/** Leave Edit everywhere for the page it was entered from, selecting the placement it started from; focus lands on that name. */
+/** The page switcher, where the page now being edited is named: where focus goes when nothing nearer can take it. */
+const pageSwitcher = () => document.querySelector<HTMLElement>('.toolbar button.toolbar-page');
+
+/**
+ * Leave the component authoring modes (Edit everywhere, Component Studio) for the page they were entered from: the
+ * one way out, the band's Done editing, and Escape once nothing is selected. The placement it was entered from is
+ * selected again (#4158). Focus lands on that placement's name in the Inspector while the Inspector is on screen, on
+ * the Components tab's card it was opened from (#3470), else on the page switcher, so it is never left on the page.
+ */
 export const doneEditing = () => {
-  const dm = useStore.getState().definitionMode;
+  const dm = getState().definitionMode;
   if (!dm) return;
-  // Entered from a card in the Components tab (#3470), focus goes back to that card.
   const card = dm.studio ? cardToReturnTo(dm.definitionId) : null;
   if (dm.studio) leaveStudioToEdit();
   else setState({ definitionMode: null, pageId: dm.returnPageId, selection: placementToReturnTo(dm) });
-  if (card) requestAnimationFrame(() => card.isConnected && card.focus());
-  else focusName();
+  if (!card && getState().selection)
+    return void requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        // The Inspector stays mounted while another view or a closed dock hides it: only a name on screen takes focus.
+        const name = document.querySelector<HTMLElement>('#dock-panel-inspect .insp-name h3');
+        if (name?.checkVisibility()) quietFocus(name);
+        if (!name || document.activeElement !== name) pageSwitcher()?.focus();
+      })
+    );
+  requestAnimationFrame(() => ((card?.isConnected && card.checkVisibility() ? card : null) ?? pageSwitcher())?.focus());
 };
 
 /** A list item by its title (“Planning & layout”), else by its place ("card 2"), for a problem row. */

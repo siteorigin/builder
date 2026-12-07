@@ -57,7 +57,7 @@ import {
 } from './styling';
 import { SelectionActions, wrapMenu } from './selection-actions';
 import { focusName, revealContentField, selectAndFocus } from './reveal';
-import { DoneButton, EverywhereScope, PlacementRoleSection, styleLook } from './definition-parts';
+import { EverywhereScope, PlacementRoleSection, styleLook } from './definition-parts';
 import { ColumnLayout, PartsButton } from './scopes';
 import { DesignContentSection } from './design-content';
 import { NestedDesign, NestedInputs } from './nested-placement';
@@ -348,18 +348,15 @@ export function DefinitionNodeInspector({
         tone="definition"
         icon={isRoot ? <Component /> : elementKind(node).icon}
         actions={
-          <>
-            {designItems.length > 0 && (
-              <SelectionActions
-                title={title}
-                selection={create ?? designRef}
-                ask={false}
-                items={designItems}
-                group={several ? groupCount(designPlan!.group) : undefined}
-              />
-            )}
-            <DoneButton />
-          </>
+          designItems.length > 0 && (
+            <SelectionActions
+              title={title}
+              selection={create ?? designRef}
+              ask={false}
+              items={designItems}
+              group={several ? groupCount(designPlan!.group) : undefined}
+            />
+          )
         }
       >
         <EverywhereScope

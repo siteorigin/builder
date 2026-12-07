@@ -11,15 +11,32 @@
     background-size: 16px 16px;
     outline: none;
   }
+  /* Drawn as an outline, inside the edge: it paints over the header, so the ring is whole on all four sides. */
   .studio-board:focus-visible {
-    box-shadow: inset 0 0 0 2px var(--focus);
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
   }
+  /* The heading's first line is the title, the axis's picker (with several axes), the pager (with more options than
+     the board holds), the zoom and, at its end whatever the room, the close button; what the frames are drawn at is
+     the line under it. */
+  /* A straight divider under it: frames scrolled up pass under the line, never into the note. */
   .studio-board-head {
     display: flex;
-    align-items: center;
     flex-wrap: wrap;
-    gap: 8px 16px;
-    padding: 12px 16px 0;
+    align-items: flex-start;
+    gap: 4px 12px;
+    padding: 10px 10px 8px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--canvas);
+  }
+  .studio-board-heading {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    min-height: 30px;
   }
   .studio-board-title {
     margin: 0;
@@ -28,15 +45,28 @@
     color: var(--text);
   }
   .studio-board-axis {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
     font-size: 12px;
     color: var(--text-2);
   }
+  .studio-board-pager {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .studio-board-pager > span {
+    margin-right: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  /* On the heading's first line, beside the close button. */
+  .studio-board-head > .segmented {
+    flex: none;
+    margin-top: 1px;
+  }
   .studio-board-note {
-    flex: 1;
-    min-width: 200px;
+    flex-basis: 100%;
+    margin: 0;
     font-size: 12px;
     color: var(--text-2);
   }
@@ -44,30 +74,58 @@
     font-weight: 600;
     color: var(--text);
   }
+  /* The frames in rows of as many as stay readable (StudioBoard), scrolling down past what fits; at a set zoom wider
+     than the board, sideways too, all frames together. */
   .studio-board-row {
     flex: 1;
     min-height: 0;
-    display: flex;
-    align-items: flex-start;
+    display: grid;
+    align-content: start;
+    align-items: start;
     margin: 0;
     list-style: none;
     overflow: auto;
     scrollbar-width: thin;
+    scrollbar-gutter: stable;
   }
+  /* One option: its name and the frame under it, one target. The pointer over either strengthens both; keyboard focus
+     on its name rings the whole card. */
   .studio-board-card {
-    flex: none;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 6px;
+    border-radius: var(--r-md);
   }
+  .studio-board-card:has(.studio-board-choose:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 4px;
+  }
+  /* At a set zoom a card runs past the board's edges: the ring goes on the name, which stays in view. */
+  .studio-board-row[data-zoomed] .studio-board-card:has(.studio-board-choose:focus-visible) {
+    outline: none;
+  }
+  .studio-board-row[data-zoomed] .studio-board-choose:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  /* The name's text lines up with its frame's edge; its hover tile reaches past it. Panned sideways at a set zoom, it
+     stays at the board's left edge, so every frame keeps its name and the current one its badge. The offset counts
+     from inside the list's padding, where the name already rests, so at Fit nothing moves. */
   .studio-board-choose {
+    position: sticky;
+    left: -6px;
+    z-index: 1;
+    align-self: flex-start;
+    margin-left: -6px;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
+    max-width: 100%;
     min-height: 24px;
     padding: 2px 6px;
     border: 0;
-    border-radius: var(--r-xs);
+    border-radius: var(--r-sm);
     background: none;
     color: var(--text);
     font: inherit;
@@ -76,12 +134,11 @@
     text-align: left;
     cursor: pointer;
   }
-  .studio-board-choose:hover {
-    background: var(--raised);
-  }
   .studio-board-choose:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: 1px;
+    outline: none;
+  }
+  .studio-board-card:hover .studio-board-choose {
+    background: var(--hover);
   }
   .studio-board-label {
     min-width: 0;
@@ -91,23 +148,17 @@
   }
   .studio-board-badge {
     flex: none;
-    padding: 0 6px;
-    border-radius: 999px;
-    background: var(--select);
-    color: var(--on-ink);
-    font-size: 11px;
-    font-weight: 500;
-    line-height: 18px;
   }
   .studio-board-frame {
     position: relative;
     overflow: hidden;
-    border-radius: 6px;
+    border-radius: var(--r-md);
     background: white;
     box-shadow:
-      0 0 0 1px rgb(0 0 0 / 0.06),
+      0 0 0 1px rgb(0 0 0 / 0.08),
       var(--shadow-md);
     cursor: pointer;
+    transition: box-shadow 120ms;
   }
   :where(:root[data-appearance='dark']) {
     .studio-board-frame {
@@ -116,14 +167,17 @@
         var(--shadow-md);
     }
   }
-  .studio-board-card.current .studio-board-frame {
-    box-shadow:
-      0 0 0 2px var(--select),
-      var(--shadow-md);
-  }
   .studio-board-card:hover .studio-board-frame {
     box-shadow:
-      0 0 0 2px var(--hover-edge),
+      0 0 0 2px var(--border-control),
+      var(--shadow-md);
+  }
+  /* The option the canvas shows keeps its ring under the pointer too: the mode's plum, as the canvas's selection is
+     while defining. Drawn on the board, not the page, so it takes the theme's plum and keeps 3:1 in dark. */
+  .studio-board-card.current .studio-board-frame,
+  .studio-board-card.current:hover .studio-board-frame {
+    box-shadow:
+      0 0 0 2px var(--plum),
       var(--shadow-md);
   }
   /* Drawn at the editor's width and scaled to the card: nothing in it takes the pointer, which chooses the card. */

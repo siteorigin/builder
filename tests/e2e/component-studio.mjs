@@ -181,7 +181,7 @@ for (const o of options) {
 const widths = await cards.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
 assert.equal(new Set(widths).size, 1, `the frames share one width (${widths.join(', ')})`);
 await win.screenshot({ path: join(SHOTS, 'component-studio-board.png') });
-await board.getByRole('button', { name: /^Edit Compact/ }).click();
+await board.getByRole('button', { name: /^Show Compact on the canvas/ }).click();
 await board.waitFor({ state: 'detached' });
 assert.equal(await band.locator(`[data-studio-axis="${axis}"]`).inputValue(), 'compact', 'the canvas edits the option chosen');
 await frame
