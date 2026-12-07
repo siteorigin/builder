@@ -101,7 +101,22 @@ function checkedFiles(raw: unknown): JournalFile[] | null {
   return files as JournalFile[];
 }
 
+/**
+ * The journal's folders, each a folder of the project's own when there: one that is a link (to another project's
+ * journal, say) is never read or written through.
+ */
+async function checkJournalFolder(dir: string): Promise<void> {
+  for (const rel of [LOCAL_DIR, JOURNAL_DIR]) {
+    const st = await fs.lstat(join(dir, rel)).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
+    if (st && !st.isDirectory())
+      throw new CliError('INVALID_PROJECT', `${rel} is not a folder of the project's own (a link, say), so the CLI does not use it.`, {
+        paths: [rel]
+      });
+  }
+}
+
 async function readJournalJson(dir: string, file: string): Promise<unknown> {
+  await checkJournalFolder(dir);
   let text: string;
   try {
     // Only a plain file is read: anything else (a pipe would wait for a writer forever) is a damaged record.
@@ -291,6 +306,7 @@ export async function commit(
     const journal = files.map(journalFile);
     const lost = () => new CliError('LOCKED', 'Another app took the project over part way through the change, so it was put back.');
     if (!(await owned())) throw lost();
+    await checkJournalFolder(dir);
     // Made durably, each folder recorded in its parent, before any document is replaced: the record must survive what they do.
     await ensureDir(join(dir, JOURNAL_DIR), { durable: true });
     // Folders an earlier command made, and was stopped before recording in their parents, are recorded now.
@@ -419,8 +435,19 @@ export async function planUndo(dir: string): Promise<UndoPlan> {
   const history = await readHistory(dir);
   // Any record the history does not have is finished first, even one with nothing left to put back: it is what the app
   // refuses to open over, and finishing it lets it go.
-  if (pending && history.lastTransactionId !== pending.id)
-    return { kind: 'recover', pending, files: await restoring(dir, pending.files, false) };
+  if (pending && history.lastTransactionId !== pending.id) {
+    const files = await restoring(dir, pending.files, false).catch((e: unknown) => {
+      // Its record holds the project as cut short until it goes, so say how to let it go.
+      if (!(e instanceof CliError) || e.code !== 'CONFLICT') throw e;
+      const paths = [...(e.extra.paths ?? [])];
+      throw new CliError(
+        'CONFLICT',
+        `${paths.join(', ')} changed after the interrupted change, so nothing was put back. Check ${paths.length > 1 ? 'them' : 'it'}, then delete ${JOURNAL_DIR}/${PENDING_FILE}.`,
+        { paths }
+      );
+    });
+    return { kind: 'recover', pending, files };
+  }
   const entry = history.entries.at(-1);
   if (!entry) return { kind: 'nothing' };
   const files = await restoring(dir, entry.files, true);
@@ -451,6 +478,12 @@ export async function recover(dir: string, pending: Pending, owned: () => Promis
         `${conflicts.join(', ')} changed after the interrupted change, so ${conflicts.length > 1 ? 'they were' : 'it was'} left as ${conflicts.length > 1 ? 'they are' : 'it is'}. Check ${conflicts.length > 1 ? 'them' : 'it'}, then delete ${JOURNAL_DIR}/${PENDING_FILE}.`,
         { paths: conflicts }
       );
+    // What was put back is made durable before the record that could put it back again goes: a file already back from
+    // an earlier attempt may still be waiting on its folder's flush.
+    for (const folder of new Set(pending.files.map((f) => dirname(safeJoin(dir, f.path)))))
+      await syncDir(folder).catch((e: NodeJS.ErrnoException) => {
+        if (e.code !== 'ENOENT') throw e;
+      });
     await removePending(dir, pending.id, owned, true);
   });
 }

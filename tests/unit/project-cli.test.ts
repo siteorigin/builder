@@ -903,6 +903,7 @@ describe('project CLI: a second review', () => {
       ['site', 'update', '--name', '--apply'],
       ['site', 'update', '--name', 'One', '--name', 'Two', '--apply'],
       ['apply', '--ops', ops, '--file', '-', '--apply'],
+      ['apply', '--operations', ops, '--ops', ops, '--apply'],
       ['pages', 'update', home, '--page-id', home, '--title', 'Twice', '--apply']
     ]) {
       const r = await cli([...argv, '--project', dir, '--json'], ops);
@@ -991,6 +992,33 @@ describe('project CLI: a second review', () => {
       expect(r.code, argv.join(' ')).toBe(EXIT.LOCKED);
       expect(r.env, argv.join(' ')).toMatchObject({ error: { code: 'LOCKED' } });
     }
+  });
+
+  it('a cut-short change whose file someone else changed since says how to let its record go', async () => {
+    const { dir } = project();
+    cutShort(dir);
+    writeFileSync(join(dir, 'siteorigin/site.json'), '{"third":true}');
+    const r = await cli(['undo', '--project', dir, '--apply', '--json']);
+    expect(r.code).toBe(EXIT.CONFLICT);
+    expect(r.env).toMatchObject({
+      error: { code: 'CONFLICT', paths: ['siteorigin/site.json'], message: expect.stringContaining(`delete ${JOURNAL_DIR}/pending.json`) }
+    });
+  });
+
+  it.skipIf(process.platform === 'win32')('never reads or writes a journal folder that is a link to somewhere else', async () => {
+    const { dir } = project();
+    const other = mkdtempSync(join(tmpdir(), 'so-cli-other-'));
+    dirs.push(other);
+    writeFileSync(join(other, 'history.json'), 'theirs');
+    mkdirSync(join(dir, '.siteorigin'), { recursive: true });
+    symlinkSync(other, join(dir, JOURNAL_DIR), 'dir');
+    const site = readFileSync(join(dir, 'siteorigin/site.json'));
+    const r = await cli(['site', 'update', '--name', 'Linked', '--project', dir, '--apply', '--json']);
+    expect(r.code).toBe(EXIT.INVALID_PROJECT);
+    expect(r.env).toMatchObject({ error: { code: 'INVALID_PROJECT', paths: [JOURNAL_DIR] } });
+    expect(readdirSync(other)).toEqual(['history.json']);
+    expect(readFileSync(join(other, 'history.json'), 'utf8')).toBe('theirs');
+    expect(readFileSync(join(dir, 'siteorigin/site.json'))).toEqual(site);
   });
 
   it('undo in a folder that is no project says so (exit 3)', async () => {

@@ -76,13 +76,13 @@ async function parse(argv: readonly string[], io: CliIo, seen: { name: string | 
     const unnegated = flag.startsWith('no-') ? option(camel(flag.slice(3))) : undefined;
     const negated = !!unnegated && flagKind(unnegated) === 'boolean';
     const key = camel(negated ? flag.slice(3) : flag);
-    if (spec.name === 'apply' && (key === 'file' || key === 'ops')) {
+    if (spec.name === 'apply' && (key === 'file' || key === 'ops' || key === 'operations')) {
       // One source of operations: two would leave which one is used to the order they were typed in.
       if (source !== undefined) throw new CliError('USAGE', `Give the operations once: --${source} or --${flag}, not both.`);
       source = flag;
       const value = valueOf(flag, inline, inline === undefined ? ++i : i);
       if (key === 'file') file = value;
-      else args.operations = readJson(value, '--ops');
+      else args.operations = readJson(value, `--${flag}`);
       continue;
     }
     const schema = option(key);
