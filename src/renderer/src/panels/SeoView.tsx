@@ -1,5 +1,5 @@
 import './SeoView.css';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { pageDirection, pageLanguage } from '@shared/languages';
 import { ContentLanguageContext } from '../lib/content-language';
 import {
@@ -70,7 +70,7 @@ import { LengthMeter, SeoPreview, useDocumentPreview, useTypedSeo, type SeoField
 import { openSiteSharing } from './SharingPreview';
 import { previewArchive, resultNoun, type DocumentPreview } from '../lib/seo-preview';
 import { StructuredDataFields } from '../components/StructuredDataFields';
-import { PageSearchFields } from './PageSearchFields';
+import { PageSearchFields, type SeoFieldPart } from './PageSearchFields';
 import { pageUpdater } from '../lib/page-settings';
 import { Tooltip, quietFocus, untruncated } from '../components/Tooltip';
 import { DraftInput, Field, LockedFields, SwitchRow, useLockedFields } from '../components/ui';
@@ -173,12 +173,12 @@ export function SeoPanel() {
                         <span className="seo-row-title">
                           {d.home && <House role="img" aria-label="Home page" />}
                           <span className="ellipsis">{d.title}</span>
-                          <LevelMark level={levels.get(d.key)} draft={d.draft} />
                         </span>
                         <span className="seo-row-meta">
                           <span className="seo-row-address ellipsis">{d.address}</span>
                           {d.subject.kind === 'archive' && <span className="badge">{d.archiveKind}</span>}
                           {d.draft && <span className="badge">Draft</span>}
+                          <LevelMark level={levels.get(d.key)} draft={d.draft} />
                         </span>
                       </button>
                     </Tooltip>
@@ -267,10 +267,22 @@ const OVERVIEW_KEY = 'overview';
 
 /** A row's standing as a mark after its name in the sidebar: nothing when it is fine, or a draft (its badge says so). */
 function LevelMark({ level, draft }: { level: SeoOverviewLevel | undefined; draft: boolean }) {
-  if (level === 'warning') return <TriangleAlert className="seo-mark warn" role="img" aria-label="Something to fix" />;
-  if (level === 'note') return <Info className="seo-mark note" role="img" aria-label="Worth a look" />;
-  if (level === 'excluded' && !draft) return <EyeOff className="seo-mark quiet" role="img" aria-label="Kept out of search" />;
-  return null;
+  // Words with the glyph, as every status is said: short, at the end of the row's second line, the address giving way.
+  const [Icon, tone, words] =
+    level === 'warning'
+      ? [TriangleAlert, 'warn', 'To fix']
+      : level === 'note'
+        ? [Info, 'note', 'Worth a look']
+        : level === 'excluded' && !draft
+          ? [EyeOff, 'quiet', 'Hidden']
+          : [null, '', ''];
+  if (!Icon) return null;
+  return (
+    <span className={`seo-row-state ${tone}`}>
+      <Icon className={`seo-mark ${tone}`} aria-hidden="true" />
+      {words}
+    </span>
+  );
 }
 
 /** What a document is, in words: the home page, a page, an entry of its collection, or one of its archives. */
@@ -284,47 +296,50 @@ function kindOf(d: SeoDocument, collectionName: string | undefined): string {
 
 const plural = (n: number, word: string, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;
 
-/** How a title or description measures up, in words, with the tone its status line shows in. */
+/**
+ * What a title or description cell says under its words, in its tone: its own problem in a few words, else where
+ * borrowed words come from. A problem is said once in a row: the one the row's name leads with is left to it, and the
+ * cell says what else it has (a length), else where its words come from; the document's findings and meters say the rest.
+ */
 function textNote(
   t: SeoOverviewText,
   field: 'title' | 'description',
-  listed: boolean
-): { tone: 'warn' | 'note' | 'ok'; label: string; detail: string } {
+  listed: boolean,
+  lead: SeoOverviewProblem | undefined
+): { tone: 'warn' | 'note' | 'ok'; label: string } | null {
+  // A cell with nothing to say about its words says nothing, unless they are borrowed from elsewhere (the site's
+  // description, an excerpt): its count is in the document's meter.
+  const source =
+    t.fallback && t.from !== 'name'
+      ? t.from === 'excerpt'
+        ? 'From the excerpt'
+        : t.from === 'written'
+          ? field === 'title'
+            ? 'Default title'
+            : 'Default description'
+          : 'From the site’s description'
+      : '';
+  const quiet = source ? { tone: 'ok' as const, label: source } : null;
   // A document search engines can't list has nothing wrong in search results yet: what it would need is a note.
   const warn = listed ? 'warn' : 'note';
-  if (t.status === 'missing') return { tone: warn, label: field === 'title' ? 'No title' : 'No description', detail: '' };
-  // The finding leads, in its tone; the count and where the words come from follow, quieter.
-  const findings: string[] = [];
-  let tone: 'warn' | 'note' | 'ok' = 'ok';
-  // A document search engines don't list repeats only the published ones they can: it would compete with them once listed.
-  const others = plural(t.duplicates, listed ? 'other' : 'published one', listed ? 'others' : 'published ones');
-  // Left to the site's description, a document is at fault for having no words of its own, not for repeating another (#4212).
-  const inherited = field === 'description' && t.duplicates > 0 && t.from === 'site';
-  if (t.duplicates > 0) {
-    tone = warn;
-    findings.push(inherited ? 'No description of its own' : `Same as ${others}`);
-  }
-  // A length is a note: beside a repeat (a warning) it is said in the quieter detail, so it never takes the amber.
-  const length = t.status === 'short' ? 'Too short' : t.status === 'long' ? 'Too long' : '';
-  if (length && !findings.length) findings.push(length);
-  if (t.status !== 'good' && tone === 'ok') tone = 'note';
-  const detail = [
-    findings.length && length && findings[0] !== length ? length.toLowerCase() : '',
-    inherited ? `shows the site’s, the same as ${others}` : '',
-    plural(t.chars, 'character'),
-    t.fallback && !inherited
-      ? t.from === 'name'
-        ? 'from its name'
-        : t.from === 'excerpt'
-          ? 'from the excerpt'
-          : t.from === 'written'
-            ? 'written for it'
-            : 'from the site’s description'
-      : ''
-  ]
-    .filter(Boolean)
-    .join(' · ');
-  return findings.length ? { tone, label: findings.join(' · '), detail } : { tone, label: detail, detail: '' };
+  const problem: { id: SeoOverviewProblem; tone: 'warn' | 'note'; label: string } | null =
+    t.status === 'missing'
+      ? { id: `${field}-missing`, tone: warn, label: field === 'title' ? 'No title' : 'No description' }
+      : // Left to the site's description, a document is at fault for having no words of its own, not for repeating another (#4212).
+        field === 'description' && t.duplicates > 0 && t.from === 'site'
+        ? { id: 'description-inherited', tone: warn, label: 'No description of its own' }
+        : // A document search engines don't list repeats only the published ones they can: it would compete with them once listed.
+          t.duplicates > 0
+          ? {
+              id: `${field}-duplicate`,
+              tone: warn,
+              label: `Same as ${plural(t.duplicates, listed ? 'other' : 'published one', listed ? 'others' : 'published ones')}`
+            }
+          : null;
+  if (problem && problem.id !== lead) return problem;
+  // A length is a note, never amber, and terse: the document's meter has the count.
+  if ((t.status === 'short' || t.status === 'long') && lead !== `${field}-length`) return { tone: 'note', label: `Too ${t.status}` };
+  return quiet;
 }
 
 const IMAGE_LABELS: Record<SeoImageStatus, string> = {
@@ -333,20 +348,24 @@ const IMAGE_LABELS: Record<SeoImageStatus, string> = {
   field: 'Picture field',
   site: 'Site image',
   none: 'None',
-  gone: 'Missing from Assets'
+  gone: 'File missing'
 };
 
-/** A problem in a few words, as the row's name and the document's findings lead with it. */
+/**
+ * A problem in a few words, as the row's name and the document's findings lead with it. The ones no column of the
+ * overview shows (Home hidden aside, which Search engines says) come first, so a row leads with what it can't show
+ * elsewhere and the rest stay in sight in their own cells.
+ */
 const PROBLEM_LABELS: Record<SeoOverviewProblem, string> = {
   'home-hidden': 'Home is hidden from search engines',
+  'archive-empty': 'Index lists nothing',
+  'archive-unlinked': 'Nothing links to it',
   'title-missing': 'No search title',
   'title-duplicate': 'Search title repeated',
   'description-missing': 'No description',
   'description-duplicate': 'Description repeated',
   'description-inherited': 'No description of its own',
   'image-missing': 'No sharing image',
-  'archive-empty': 'Index lists nothing',
-  'archive-unlinked': 'Nothing links to it',
   'title-length': 'Search title length',
   'description-length': 'Description length'
 };
@@ -363,25 +382,84 @@ const WARNING_PROBLEMS: ReadonlySet<SeoOverviewProblem> = new Set([
   'archive-unlinked'
 ]);
 
-/** What a row leads with under its name: its first problem, how many more, or why search engines can't list it. */
-function rowSummary(r: SeoOverviewRow): { tone: 'warn' | 'note' | 'quiet'; label: string } | null {
-  if (r.level === 'excluded') return { tone: 'quiet', label: r.draft ? 'Kept out of search until published' : 'Kept out of search' };
+/** The column a problem shows in, when it has one: the cell then leaves it to the row's name when that leads with it. */
+type ProblemCell = 'title' | 'description' | 'image' | 'engines';
+const problemCell = (p: SeoOverviewProblem): ProblemCell | null =>
+  p.startsWith('title-')
+    ? 'title'
+    : p.startsWith('description-')
+      ? 'description'
+      : p === 'image-missing'
+        ? 'image'
+        : p === 'home-hidden'
+          ? 'engines'
+          : null;
+
+/**
+ * What a row leads with under its name: its first problem in a few words, and how many more there are, quieter. A
+ * document search engines can't list leads with nothing: the Search engines column says why, and its cells' notes say
+ * what it would need once they can.
+ */
+function rowSummary(r: SeoOverviewRow): {
+  tone: 'warn' | 'note';
+  label: string;
+  first: SeoOverviewProblem;
+  more: string;
+  /** The count where the Sharing image column gives way, and a missing image is named under the lead instead. */
+  moreNarrow: string;
+  cell: ProblemCell | null;
+} | null {
+  if (r.level === 'excluded') return null;
   const problems = PROBLEM_ORDER.filter((p) => r.problems.includes(p));
   if (!problems.length) return null;
+  const first = problems[0];
   // What follows the first: more to fix, or notes, said as such so a note never borrows a warning's weight.
   const rest = problems.slice(1);
-  // As the document's findings rank them: for a document search engines can't list, only Home hidden is to fix.
-  const notes = rest.filter((p) => !(p === 'home-hidden' || (r.listed && WARNING_PROBLEMS.has(p)))).length;
-  const fixes = rest.length - notes;
-  const more = [fixes ? `${fixes} more to fix` : '', notes ? plural(notes, 'note') : ''].filter(Boolean).join(' and ');
-  return { tone: r.level === 'warning' ? 'warn' : 'note', label: `${PROBLEM_LABELS[problems[0]]}${more ? ` and ${more}` : ''}` };
+  const count = (of: SeoOverviewProblem[]) => {
+    // As the document's findings rank them: for a document search engines can't list, only Home hidden is to fix.
+    const notes = of.filter((p) => !(p === 'home-hidden' || (r.listed && WARNING_PROBLEMS.has(p)))).length;
+    const fixes = of.length - notes;
+    // A count stays with its words when the line wraps.
+    const said = [fixes ? `${fixes}\u00a0more to\u00a0fix` : '', notes ? `${notes}\u00a0${notes === 1 ? 'note' : 'notes'}` : '']
+      .filter(Boolean)
+      .join(' and ');
+    return said ? `and ${said}` : '';
+  };
+  // A length leads with which way it is out, as its cell would have said; a picture's file gone is not one never chosen.
+  const label =
+    first === 'title-length' || first === 'description-length'
+      ? `${first === 'title-length' ? 'Search title' : 'Description'} too ${(first === 'title-length' ? r.title : r.description).status === 'short' ? 'short' : 'long'}`
+      : first === 'image-missing' && r.image === 'gone'
+        ? 'Sharing image file missing'
+        : PROBLEM_LABELS[first];
+  return {
+    tone: r.level === 'warning' ? 'warn' : 'note',
+    label,
+    first,
+    more: count(rest),
+    moreNarrow: count(rest.filter((p) => p !== 'image-missing')),
+    cell: problemCell(first)
+  };
 }
 
-/** A status line with its glyph: words always, a colour only where something is to fix. */
-function Status({ tone, children, className = '' }: { tone: 'warn' | 'note' | 'ok' | 'quiet'; children: ReactNode; className?: string }) {
+/**
+ * A status line with its glyph: words always, a colour only where something is to fix. `muted`: a fix the row's lead
+ * already counts, named in ink with the warning's glyph, so each row has one amber diagnosis.
+ */
+function Status({
+  tone,
+  muted = false,
+  children,
+  className = ''
+}: {
+  tone: 'warn' | 'note' | 'ok' | 'quiet';
+  muted?: boolean;
+  children: ReactNode;
+  className?: string;
+}) {
   const Icon = tone === 'warn' ? TriangleAlert : tone === 'note' ? Info : tone === 'ok' ? Check : EyeOff;
   return (
-    <span className={`seo-ov-status ${tone} ${className}`}>
+    <span className={`seo-ov-status ${tone}${muted ? ' muted' : ''} ${className}`}>
       <Icon aria-hidden="true" />
       <span>{children}</span>
     </span>
@@ -392,7 +470,7 @@ function Status({ tone, children, className = '' }: { tone: 'warn' | 'note' | 'o
 function listing(r: SeoOverviewRow, siteHidden: boolean): { tone: 'warn' | 'ok' | 'quiet'; label: string } {
   // Short, under a column already named "Search engines"; the row's first cell says what it means for search results.
   if (r.noindex) return { tone: r.home ? 'warn' : 'quiet', label: 'Hidden' };
-  if (r.draft) return { tone: 'quiet', label: 'Draft' };
+  if (r.draft) return { tone: 'quiet', label: 'After publishing' };
   // The whole site is hidden from search engines (Site visibility), whatever the document says itself.
   if (siteHidden) return { tone: 'quiet', label: 'Site hidden' };
   if (!r.listed) return { tone: 'quiet', label: 'Off the website' };
@@ -400,33 +478,45 @@ function listing(r: SeoOverviewRow, siteHidden: boolean): { tone: 'warn' | 'ok' 
   return { tone: 'ok', label: 'Can be listed' };
 }
 
-function TextCell({ t, field, listed }: { t: SeoOverviewText; field: 'title' | 'description'; listed: boolean }) {
-  const note = textNote(t, field, listed);
+function TextCell({
+  t,
+  field,
+  listed,
+  lead
+}: {
+  t: SeoOverviewText;
+  field: 'title' | 'description';
+  listed: boolean;
+  /** The problem the row's name leads with, when the row has one. */
+  lead: SeoOverviewProblem | undefined;
+}) {
+  const note = textNote(t, field, listed, lead);
   return (
     <td className="seo-ov-text">
-      {/* Clamped to two lines: the whole of it is in the document's previews, a click away. */}
+      {/* Clamped: the whole of it is in the row's tooltip, and in the document's previews a click away. */}
       {t.text ? (
-        <span className="seo-ov-words" dir="auto">
+        <span className="seo-ov-words" dir="auto" data-field={field}>
           {t.text}
         </span>
       ) : null}
-      {/* A cell with nothing to say about its words says nothing, unless they are borrowed from elsewhere (the site's
-          description, an excerpt): the count is in the document's meter. */}
-      {note.tone === 'ok' ? (
-        t.fallback && t.from !== 'name' ? (
-          <span className="seo-ov-status ok">
-            {t.from === 'excerpt' ? 'From the excerpt' : t.from === 'written' ? 'Written for it' : 'From the site’s description'}
-          </span>
-        ) : null
-      ) : (
-        <Status tone={note.tone}>
-          {note.label}
-          {note.detail && <span className="seo-ov-detail"> · {note.detail}</span>}
-        </Status>
-      )}
+      {note &&
+        (note.tone === 'ok' ? (
+          <span className="seo-ov-status ok">{note.label}</span>
+        ) : (
+          <Status tone={note.tone} muted={!!lead && note.tone === 'warn'}>
+            {note.label}
+          </Status>
+        ))}
     </td>
   );
 }
+
+/** Words a row's cell clamps or its button cuts short: overflowing their box. */
+const cutShort = (e: Element | null | undefined) => !!e && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1);
+
+/** Whether a row shows all its words: its name and address, and the title and description its cells clamp. */
+const rowWhole = (control: HTMLElement): boolean =>
+  untruncated(control) && ![...(control.closest('tr')?.querySelectorAll<HTMLElement>('.seo-ov-words') ?? [])].some(cutShort);
 
 /**
  * The SEO view's overview (#707), shown while no document is chosen: every page and post with its search title and
@@ -440,9 +530,12 @@ function SeoOverview({
   returnTo,
   reenterTo,
   onFocusRow,
-  onOpen
+  onOpen,
+  siteLocked
 }: {
   state: ProjectState;
+  /** The site's settings are not this window's to change (read-only, a guest): its notice shows them instead. */
+  siteLocked: boolean;
   problemsOnly: boolean;
   onProblemsOnly: (on: boolean) => void;
   returnTo: { current: string | null };
@@ -472,16 +565,32 @@ function SeoOverview({
   const restored = narrowState.restored;
   const countText = narrowed
     ? rows.length
-      ? `${rows.length} of ${all.length} listed`
+      ? `Showing ${rows.length} of ${all.length}`
       : matching && !matching.size
         ? `No ${noun.one} matches`
         : matching
           ? `Nothing to fix among the ${noun.many} that match`
           : `No ${noun.any} need a fix`
     : restored
-      ? `All ${all.length} listed`
+      ? `Showing all ${all.length}`
       : '';
   const ref = useRef<HTMLDivElement>(null);
+  const uid = useId();
+  // What the row under the pointer or the keyboard's focus cuts short, measured as its tooltip would open: the tooltip
+  // says those whole, and nothing the row already shows.
+  const [cut, setCut] = useState<{ key: string; where: boolean; title: boolean; description: boolean } | null>(null);
+  const measureCut = (key: string, control: HTMLElement) => {
+    const row = control.closest('tr');
+    const next = {
+      key,
+      where: cutShort(control.querySelector('.seo-ov-where')),
+      title: cutShort(row?.querySelector('.seo-ov-words[data-field="title"]')),
+      description: cutShort(row?.querySelector('.seo-ov-words[data-field="description"]'))
+    };
+    setCut((c) =>
+      c && c.key === key && c.where === next.where && c.title === next.title && c.description === next.description ? c : next
+    );
+  };
   // Back or Escape from a document puts focus on its row while it is still listed, else on what left it out: the search,
   // the kind or collection chosen, else Problems only (or the first row / Search if the document was deleted).
   // Re-entering the view restores the last focused row if it still renders, without falling back to a filter control.
@@ -513,113 +622,201 @@ function SeoOverview({
       at?.scrollIntoView({ block: 'nearest' });
     }
   }, [returnTo, reenterTo]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What holds back every row at once, said once over the table rather than in each: the site has no address yet.
+  const noAddress = all.length > 0 && !publicUrl(state.site);
   return (
     <div className="seo-ov" ref={ref}>
-      <div className="seo-ov-head">
-        <p className="seo-ov-summary">
-          {plural(all.length, noun.one, noun.many)}
-          {fixes ? ` · ${fixes} to fix` : ''}
-          {notes ? ` · ${notes} worth a look` : ''}
-          {!problems.length && all.length ? ' · nothing to fix' : ''}
-          {excluded ? ` · ${excluded} kept out of search` : ''}
-        </p>
-        <div className="seo-ov-narrow">
-          <SeoFilterControls groups={groups} />
-          <label className="seo-ov-filter">
-            <input type="checkbox" checked={problemsOnly} onChange={(e) => onProblemsOnly(e.target.checked)} /> Problems only
-          </label>
-          {narrowed && (
-            <span className="seo-filter-count" aria-hidden="true">
-              {rows.length} of {all.length} listed
+      {noAddress && (
+        <div className="seo-doc-status seo-ov-site" role="note">
+          <p className="seo-finding note">
+            <Info aria-hidden="true" />
+            <span className="seo-finding-text">
+              The site has no public URL yet, so no search result or shared link can give an address, and shared links can’t show pictures.
             </span>
-          )}
+            <button type="button" className="link-btn seo-finding-go" onClick={() => openSiteSharing('baseUrl')}>
+              {siteLocked ? 'Show Site details' : 'Set the public URL'}
+            </button>
+          </p>
         </div>
-        <span className="sr-only" aria-live="polite">
-          {countText}
-        </span>
-      </div>
-      {rows.length ? (
-        <table className="seo-ov-table" aria-label={`Search status of every ${noun.one.replace(' or ', ' and ')}`}>
-          <thead>
-            <tr>
-              <th scope="col">{noun.one === 'page' ? 'Page' : 'Page or post'}</th>
-              <th scope="col">Search title</th>
-              <th scope="col">Description</th>
-              <th scope="col">Sharing image</th>
-              <th scope="col">Search engines</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => {
-              const listed = listing(r, siteNoindex(state.site));
-              const imageMissing = r.image === 'none' || r.image === 'gone';
-              const summary = rowSummary(r);
-              const where = r.collection ? `${r.collection} · ${r.address}` : r.address;
-              return (
-                <tr key={r.key} data-seo-row={r.key} data-level={r.level} className="seo-ov-row">
-                  <th scope="row">
-                    {/* The row's one action: its hit area covers the whole row (SeoView.css), so the row's highlight never promises more than it does. */}
-                    <Tooltip label={r.name} state={where} skip={untruncated}>
-                      <button className="seo-ov-open" onFocus={() => onFocusRow(r.key)} onClick={() => onOpen(r)}>
-                        <span className="seo-ov-name">
-                          {r.home && <House role="img" aria-label="Home page" />}
-                          <span dir="auto">{r.name}</span>
-                          {r.draft && <span className="badge">Draft</span>}
-                        </span>
-                        <span className="seo-ov-where ellipsis">{where}</span>
-                      </button>
-                    </Tooltip>
-                    {summary && (
-                      <Status tone={summary.tone} className="seo-ov-lead">
-                        {summary.label}
-                      </Status>
-                    )}
-                  </th>
-                  <TextCell t={r.title} field="title" listed={r.listed} />
-                  <TextCell t={r.description} field="description" listed={r.listed} />
-                  <td className="seo-ov-image">
-                    {imageMissing ? (
-                      <Status tone={r.listed ? 'warn' : 'note'}>{IMAGE_LABELS[r.image]}</Status>
-                    ) : (
-                      <span className="seo-ov-status ok">{IMAGE_LABELS[r.image]}</span>
-                    )}
-                  </td>
-                  <td>
-                    <Status tone={listed.tone}>{listed.label}</Status>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      ) : (
-        <p className="seo-ov-empty">
-          {!all.length ? (
-            'The site has no pages yet.'
-          ) : matching ? (
-            <>
-              {matching.size ? `Nothing to fix among the ${noun.many} that match.` : `No ${noun.one} matches.`}{' '}
-              <button
-                type="button"
-                className="link-btn"
-                onClick={() => {
-                  change({ query: '', scope: 'all' });
-                  onProblemsOnly(false);
-                  ref.current?.querySelector<HTMLElement>('.seo-search input')?.focus();
-                }}
-              >
-                Show them all
-              </button>
-            </>
-          ) : problemsOnly && excluded ? (
-            `No ${noun.any} need a fix. Those kept out of search are left out of this list.`
-          ) : siteNoindex(state.site) ? (
-            `No ${noun.any} need a fix. Site visibility hides the whole site from search engines until it is turned off.`
-          ) : (
-            `Nothing to fix: every ${noun.one === 'page' ? 'page' : 'page and post'} reads well in search results and when shared.`
-          )}
-        </p>
       )}
+      <div className="seo-ov-card">
+        <div className="seo-ov-head">
+          {/* The site's counts, each a word and a glyph, and how many of them the list shows while narrowed: on the left,
+            so the search, filter and Problems only to the right never move as the list narrows. */}
+          <p className="seo-ov-summary">
+            <span className="seo-ov-total">{plural(all.length, noun.one, noun.many)}</span>
+            {fixes ? <Status tone="warn">{fixes} to fix</Status> : null}
+            {notes ? <Status tone="note">{notes} worth a look</Status> : null}
+            {!problems.length && all.length ? <Status tone="ok">Nothing to fix</Status> : null}
+            {excluded ? <Status tone="quiet">{excluded} kept out of search</Status> : null}
+            {narrowed && (
+              <span className="seo-filter-count" aria-hidden="true">
+                Showing {rows.length} of {all.length}
+              </span>
+            )}
+          </p>
+          <div className="seo-ov-narrow">
+            <SeoFilterControls groups={groups} />
+            <label className="seo-ov-filter">
+              <input type="checkbox" checked={problemsOnly} onChange={(e) => onProblemsOnly(e.target.checked)} /> Problems only
+            </label>
+          </div>
+          <span className="sr-only" aria-live="polite">
+            {countText}
+          </span>
+        </div>
+        {rows.length ? (
+          <table className="seo-ov-table" aria-label={`Search status of every ${noun.one.replace(' or ', ' and ')}`}>
+            <thead>
+              <tr>
+                <th scope="col">{noun.one === 'page' ? 'Page' : 'Page or post'}</th>
+                <th scope="col">Search title</th>
+                <th scope="col">Description</th>
+                <th scope="col">Sharing image</th>
+                <th scope="col">Search engines</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => {
+                const listed = listing(r, siteNoindex(state.site));
+                const imageMissing = r.image === 'none' || r.image === 'gone';
+                const summary = rowSummary(r);
+                const leadId = `${uid}-lead-${i}`;
+                const whyId = `${uid}-why-${i}`;
+                const imageNoteId = `${uid}-image-${i}`;
+                // An index is named for its collection already, and an address says which collection a post is in: the
+                // address alone, as the sidebar gives it, and the Index badge.
+                const index = r.subject.kind === 'archive' && !r.subject.term;
+                const where = r.address;
+                // The row's tooltip: whole, what the row cuts short (its address, its title, its description), nothing it shows.
+                const mine = cut?.key === r.key ? cut : null;
+                const whole =
+                  [
+                    mine?.where && where,
+                    mine?.title && r.title.text && `Search title: ${r.title.text}`,
+                    mine?.description && r.description.text && `Description: ${r.description.text}`
+                  ]
+                    .filter(Boolean)
+                    .join('\n') || undefined;
+                // Narrow, with the Sharing image column gone, a missing image is named under the name: under the lead, which
+                // then counts it no longer, or alone for a row with no lead.
+                const imageAlone = imageMissing && !summary;
+                const imageUnder = imageMissing && !!summary && summary.cell !== 'image';
+                const imageWords = r.image === 'gone' ? 'Sharing image file missing' : 'No sharing image';
+                const describedBy = summary
+                  ? leadId
+                  : [!r.listed && whyId, imageAlone && imageNoteId].filter(Boolean).join(' ') || undefined;
+                return (
+                  <tr key={r.key} data-seo-row={r.key} data-level={r.level} className="seo-ov-row">
+                    <th scope="row">
+                      {/* The row's one action: its hit area covers the whole row (SeoView.css), so the row's highlight never promises more than it does. */}
+                      {/* Opens on its own only while the row cuts something short: the name, the address, or the words. */}
+                      {/* To the right of the name, over the row's own words: never over its lead, or the rows below. */}
+                      <Tooltip label={r.name} state={whole} skip={rowWhole} side="right" align="start" className="seo-ov-tip">
+                        <button
+                          className="seo-ov-open"
+                          // Its description is the address alone: the words are in their cells, and the tooltip is for the eye.
+                          {...{ 'aria-description': where }}
+                          // The row's diagnosis, or for one search engines can't list, why: what its one Tab stop says.
+                          aria-describedby={describedBy}
+                          onPointerEnter={(e) => measureCut(r.key, e.currentTarget)}
+                          onFocus={(e) => {
+                            measureCut(r.key, e.currentTarget);
+                            onFocusRow(r.key);
+                          }}
+                          onClick={() => onOpen(r)}
+                        >
+                          <span className="seo-ov-name">
+                            {r.home && <House role="img" aria-label="Home page" />}
+                            <span dir="auto">{r.name}</span>
+                            {r.draft && <span className="badge">Draft</span>}
+                            {index && <span className="badge">Index</span>}
+                          </span>
+                          <span className="seo-ov-where ellipsis">{where}</span>
+                        </button>
+                      </Tooltip>
+                      {summary && (
+                        <span className="seo-ov-lead" id={leadId}>
+                          <Status tone={summary.tone}>
+                            {summary.label}
+                            {summary.moreNarrow === summary.more ? (
+                              summary.more && <span className="seo-ov-more"> {summary.more}</span>
+                            ) : (
+                              <>
+                                <span className="seo-ov-more seo-ov-if-wide"> {summary.more}</span>
+                                {summary.moreNarrow && <span className="seo-ov-more seo-ov-if-narrow"> {summary.moreNarrow}</span>}
+                              </>
+                            )}
+                          </Status>
+                          {/* Where the Sharing image column gives way to the words (a narrow view), a missing image is named
+                              here, in the lead's description: only one of the two counts above shows at a time. */}
+                          {imageUnder && (
+                            <span className="seo-ov-image-note">
+                              <Status tone={r.listed ? 'warn' : 'note'} muted={r.listed}>
+                                {imageWords}
+                              </Status>
+                            </span>
+                          )}
+                        </span>
+                      )}
+                      {imageAlone && (
+                        <span className="seo-ov-image-note" id={imageNoteId}>
+                          <Status tone={r.listed ? 'warn' : 'note'}>{imageWords}</Status>
+                        </span>
+                      )}
+                    </th>
+                    <TextCell t={r.title} field="title" listed={r.listed} lead={summary?.first} />
+                    <TextCell t={r.description} field="description" listed={r.listed} lead={summary?.first} />
+                    {/* A status cell keeps its terse state: in ink where the row's lead already counts it, and quiet where
+                        the lead is it. */}
+                    <td className="seo-ov-image">
+                      {imageMissing && summary?.cell !== 'image' ? (
+                        <Status tone={r.listed ? 'warn' : 'note'} muted={!!summary}>
+                          {IMAGE_LABELS[r.image]}
+                        </Status>
+                      ) : (
+                        <span className="seo-ov-status ok">{IMAGE_LABELS[r.image]}</span>
+                      )}
+                    </td>
+                    <td>
+                      <span id={whyId} className="seo-ov-why">
+                        <Status tone={summary?.cell === 'engines' ? 'quiet' : listed.tone}>{listed.label}</Status>
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : (
+          <p className="seo-ov-empty">
+            {!all.length ? (
+              'The site has no pages yet.'
+            ) : matching ? (
+              <>
+                {matching.size ? `Nothing to fix among the ${noun.many} that match.` : `No ${noun.one} matches.`}{' '}
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => {
+                    change({ query: '', scope: 'all' });
+                    onProblemsOnly(false);
+                    ref.current?.querySelector<HTMLElement>('.seo-search input')?.focus();
+                  }}
+                >
+                  Show them all
+                </button>
+              </>
+            ) : problemsOnly && excluded ? (
+              `No ${noun.any} need a fix. Those kept out of search are left out of this list.`
+            ) : siteNoindex(state.site) ? (
+              `No ${noun.any} need a fix. Site visibility hides the whole site from search engines until it is turned off.`
+            ) : (
+              `Nothing to fix: every ${noun.one === 'page' ? 'page' : 'page and post'} reads well in search results and when shared.`
+            )}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
@@ -644,29 +841,29 @@ function SeoViewPostSettings({
   action: ReactNode;
   ai?: SeoFieldAi;
 }) {
-  const headId = useId();
+  const cardId = useId();
   const post = { collectionId: subject.collectionId, entryId: subject.entryId };
   const collection = Object.hasOwn(state.collections, post.collectionId) ? state.collections[post.collectionId] : undefined;
   const entry = postAt(state, post);
   if (!collection || !entry) return null;
   return (
     <div className="seo-settings">
-      <section className="seo-settings-group" aria-labelledby={headId}>
-        <SettingsHead id={headId} action={action}>
-          Search & sharing
-        </SettingsHead>
-        <SeoViewEntryAddress state={state} collection={collection} entry={entry} post={post} />
-        <PostSearchFields
-          state={state}
-          collection={collection}
-          entry={entry}
-          doc={preview}
-          on={on}
-          save={(edit) => savePostSeo(post, edit)}
-          ids="seo-view"
-          ai={ai}
-        />
-      </section>
+      <PostSearchFields
+        state={state}
+        collection={collection}
+        entry={entry}
+        doc={preview}
+        on={on}
+        save={(edit) => savePostSeo(post, edit)}
+        ids="seo-view"
+        ai={ai}
+        section={(part, fields) => (
+          <SettingsCard id={`${cardId}-${part}`} title={PART_TITLES[part]} action={part === 'search' ? action : undefined}>
+            {part === 'search' && <SeoViewEntryAddress state={state} collection={collection} entry={entry} post={post} />}
+            {fields}
+          </SettingsCard>
+        )}
+      />
     </div>
   );
 }
@@ -740,16 +937,27 @@ function SeoViewEntryAddress({
   );
 }
 
+/** What each part of a document's settings is called on its card. */
+const PART_TITLES: Record<SeoFieldPart, string> = {
+  search: 'Search result',
+  sharing: 'Sharing',
+  visibility: 'Search visibility',
+  structured: 'Structured data'
+};
+
 /**
- * A settings group's heading, on the same line as the previews' tabs beside it, with the group's actions at its end
- * (Back to the previews, while they are above rather than beside).
+ * One part of a document's settings, a card of its own as Site settings' are: its title, with its actions at its end
+ * (Back to the previews, while they are above rather than beside), and its fields under it.
  */
-function SettingsHead({ id, action, children }: { id: string; action?: ReactNode; children: ReactNode }) {
+function SettingsCard({ id, title, action, children }: { id: string; title: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <div className="seo-settings-head">
-      <h3 id={id}>{children}</h3>
-      {action}
-    </div>
+    <section className="seo-card seo-settings-group" aria-labelledby={id}>
+      <div className="seo-card-head">
+        <h3 id={id}>{title}</h3>
+        {action}
+      </div>
+      {children}
+    </section>
   );
 }
 
@@ -784,45 +992,46 @@ function SeoViewPageSettings({
   if (!Object.hasOwn(state.pages, pageId)) return null;
   const page = state.pages[pageId];
   const upd = pageUpdater(page);
+  const address = (
+    <PageAddressField
+      page={page}
+      state={state}
+      upd={upd}
+      id="seo-view-address"
+      lockedBecause={
+        content
+          ? `A page’s address is part of how the site is arranged. ${CONTENT_MODE_UNLOCK}`
+          : scope === 'text' || scope === 'none'
+            ? 'A page’s address is the host’s to change in a live session.'
+            : undefined
+      }
+    />
+  );
+  // Typed in the page's language, as the Inspector's are (#2215); its address is a path, in none.
+  const language = { lang: pageLanguage(state.site, page), dir: pageDirection(state.site, page) };
   return (
     <div className="seo-settings">
-      <section className="seo-settings-group" aria-labelledby="seo-view-search-head">
-        <SettingsHead id="seo-view-search-head" action={action}>
-          Search & sharing
-        </SettingsHead>
-        <PageAddressField
-          page={page}
-          state={state}
-          upd={upd}
-          id="seo-view-address"
-          lockedBecause={
-            content
-              ? `A page’s address is part of how the site is arranged. ${CONTENT_MODE_UNLOCK}`
-              : scope === 'text' || scope === 'none'
-                ? 'A page’s address is the host’s to change in a live session.'
-                : undefined
-          }
-        />
-        {/* Typed in the page's language, as the Inspector's are (#2215). */}
-        <ContentLanguageContext.Provider value={{ lang: pageLanguage(state.site, page), dir: pageDirection(state.site, page) }}>
-          <PageSearchFields
-            page={page}
-            state={state}
-            draft={isDraftPage(state, page)}
-            upd={upd}
-            on={on}
-            doc={preview}
-            ids="seo-view"
-            ai={ai}
-          />
-        </ContentLanguageContext.Provider>
-      </section>
-      <section className="seo-settings-group" aria-labelledby="seo-view-structured-head">
-        <SettingsHead id="seo-view-structured-head">Structured data</SettingsHead>
+      <PageSearchFields
+        page={page}
+        state={state}
+        draft={isDraftPage(state, page)}
+        upd={upd}
+        on={on}
+        doc={preview}
+        ids="seo-view"
+        ai={ai}
+        section={(part, fields) => (
+          <SettingsCard id={`seo-view-${part}-head`} title={PART_TITLES[part]} action={part === 'search' ? action : undefined}>
+            {part === 'search' && address}
+            <ContentLanguageContext.Provider value={language}>{fields}</ContentLanguageContext.Provider>
+          </SettingsCard>
+        )}
+      />
+      <SettingsCard id="seo-view-structured-head" title={PART_TITLES.structured}>
         <fieldset className="seo-field-group" disabled={locked}>
           <StructuredDataFields page={page} upd={upd} />
         </fieldset>
-      </section>
+      </SettingsCard>
     </div>
   );
 }
@@ -876,14 +1085,14 @@ function SeoViewDocument({
   const reason =
     row && !row.listed && !doc.draft
       ? row.noindex
-        ? 'It asks search engines to leave it out of their results. Shared links to it still show a link preview.'
+        ? 'It asks search engines to leave it out of their results, so the search result shows how it would look if they listed it. Shared links to it still show a link preview.'
         : 'It is not on the website, so search engines and link previews don’t see it.'
       : row?.listed && !doc.draft && siteNoindex(seen.site)
         ? 'Site visibility hides the whole site from search engines. What follows is how it would show once they may list it.'
         : null;
   // Site-wide, so not one of the document's own findings: without a public URL no result or shared link can give its
   // address. Said once here, with the way to fix it, rather than under every preview.
-  const noAddress = !doc.draft && !publicUrl(seen.site);
+  const noAddress = !publicUrl(seen.site);
   const clear = !!row && row.listed && !doc.draft && !findings.length && !noAddress && !siteNoindex(seen.site);
   const settingsRef = useRef<HTMLDivElement>(null);
   const previewsRef = useRef<HTMLDivElement>(null);
@@ -896,9 +1105,10 @@ function SeoViewDocument({
         : field === 'structured'
           ? box?.querySelector<HTMLElement>('#page-structured-type')
           : box?.querySelector<HTMLElement>(`#seo-view-${field}`);
-    if (field === 'image') el = el?.querySelector<HTMLElement>('button:not(:disabled)') ?? el;
+    // The picker's own button, not the ⓘ beside its title.
+    if (field === 'image') el = el?.querySelector<HTMLElement>('.insp-image-acts button:not(:disabled)') ?? el;
     // A locked control can't take focus: its row or group does, so the jump still lands on what it shows.
-    if (el && (el as HTMLButtonElement).disabled) el = el.closest<HTMLElement>('.switch-row, [data-seo-field]') ?? el;
+    if (el && (el as HTMLButtonElement).disabled) el = el.closest<HTMLElement>('.switch-row, [data-seo-field], .field') ?? el;
     if (el && el.tabIndex < 0 && !el.hasAttribute('tabindex')) el.tabIndex = -1;
     (el ?? box?.querySelector<HTMLElement>('h3'))?.scrollIntoView({ block: 'center' });
     el?.focus({ preventScroll: true });
@@ -923,40 +1133,54 @@ function SeoViewDocument({
     <div className="seo-doc" data-seo-doc={doc.key}>
       <Hideable hidden={!shown}>
         <div className="seo-doc-head">
-          {doc.draft && (
-            <p className="seo-note">
-              A draft is left out of the website, so search engines and link previews don’t see it until it’s published. What follows is how
-              it would show once it is.
-            </p>
-          )}
-          {reason && (
-            <p className="seo-note seo-doc-lock">
-              <EyeOff aria-hidden="true" />
-              {reason}
-            </p>
-          )}
-          {synced && (
-            <p className="seo-note seo-doc-lock" role="note">
-              <Lock aria-hidden="true" />
-              Read-only: this {resultNoun(state, subject)} is synced from an external source. Change it there, or detach the collection to
-              edit it here.
-            </p>
-          )}
-          {hostsOwn && !synced && (
-            <p className="seo-note seo-doc-lock" role="note" data-testid="seo-host-published">
-              <Lock aria-hidden="true" />
-              Read-only: this {resultNoun(state, subject)} is published, so only the host can change it.
-            </p>
-          )}
-          {(findings.length > 0 || noAddress) && (
-            <ul className="seo-findings" aria-label="What to fix">
-              {findings.map((f) => (
-                <li key={f.label}>
-                  <Status tone={f.tone}>
-                    {f.label}
-                    {f.field && (
-                      <>
-                        {' '}
+          {/* Where the document stands, in one card: why search engines don't list it, what locks it, then what to fix,
+              each a sentence with the way to its field at its end; else that nothing needs fixing. */}
+          {(doc.draft || reason || synced || hostsOwn || findings.length > 0 || noAddress || clear) && (
+            <div className="seo-doc-status">
+              {doc.draft && (
+                <p className="seo-finding">
+                  <EyeOff aria-hidden="true" />
+                  <span className="seo-finding-text">
+                    A draft is left out of the website, so search engines and link previews don’t see it until it’s published. The previews
+                    show how it would look once it is.
+                  </span>
+                </p>
+              )}
+              {reason && (
+                <p className="seo-finding">
+                  <EyeOff aria-hidden="true" />
+                  <span className="seo-finding-text">{reason}</span>
+                  {row?.noindex && !row.home && (
+                    <button type="button" className="link-btn seo-finding-go" onClick={() => goTo('noindex')}>
+                      {settingsLocked ? 'Show the setting' : 'Review search visibility'}
+                    </button>
+                  )}
+                </p>
+              )}
+              {synced && (
+                <p className="seo-finding" role="note">
+                  <Lock aria-hidden="true" />
+                  <span className="seo-finding-text">
+                    Read-only: this {resultNoun(state, subject)} is synced from an external source. Change it there, or detach the
+                    collection to edit it here.
+                  </span>
+                </p>
+              )}
+              {hostsOwn && !synced && (
+                <p className="seo-finding" role="note" data-testid="seo-host-published">
+                  <Lock aria-hidden="true" />
+                  <span className="seo-finding-text">
+                    Read-only: this {resultNoun(state, subject)} is published, so only the host can change it.
+                  </span>
+                </p>
+              )}
+              {(findings.length > 0 || noAddress) && (
+                <ul className="seo-findings" aria-label="What to fix">
+                  {findings.map((f) => (
+                    <li key={f.label} className={`seo-finding ${f.tone}`}>
+                      {f.tone === 'warn' ? <TriangleAlert aria-hidden="true" /> : <Info aria-hidden="true" />}
+                      <span className="seo-finding-text">{f.label}</span>
+                      {f.field && (
                         <button type="button" className="link-btn seo-finding-go" onClick={() => goTo(f.field!)}>
                           {settingsLocked
                             ? f.field === 'structured'
@@ -978,32 +1202,34 @@ function SeoViewDocument({
                                     ? 'Review search visibility'
                                     : 'Edit the description'}
                         </button>
-                      </>
-                    )}
-                  </Status>
-                </li>
-              ))}
-              {noAddress && (
-                <li>
-                  <Status tone="note">
-                    The site has no public URL yet, so search results and shared links can’t give this {resultNoun(state, subject)}’s
-                    address.{' '}
-                    <button type="button" className="link-btn seo-finding-go" onClick={() => openSiteSharing('baseUrl')}>
-                      {settingsLocked ? 'Show Site details' : 'Set the public URL'}
-                    </button>
-                  </Status>
-                </li>
+                      )}
+                    </li>
+                  ))}
+                  {noAddress && (
+                    <li className="seo-finding note">
+                      <Info aria-hidden="true" />
+                      <span className="seo-finding-text">
+                        The site has no public URL yet, so search results and shared links can’t give this {resultNoun(state, subject)}’s
+                        address{preview?.card.image ? ', and shared links can’t show its picture' : ''}.
+                      </span>
+                      <button type="button" className="link-btn seo-finding-go" onClick={() => openSiteSharing('baseUrl')}>
+                        {settingsLocked ? 'Show Site details' : 'Set the public URL'}
+                      </button>
+                    </li>
+                  )}
+                </ul>
               )}
-            </ul>
-          )}
-          {clear && (
-            <p className="seo-clear">
-              <Status tone="ok">Nothing to fix for search or sharing.</Status>
-            </p>
+              {clear && (
+                <p className="seo-clear seo-finding ok">
+                  <Check aria-hidden="true" />
+                  <span className="seo-finding-text">Nothing to fix for search or sharing.</span>
+                </p>
+              )}
+            </div>
           )}
           {/* Under the previews while the view is narrow: a way straight down to the fields. */}
           <button type="button" className="link-btn seo-doc-jump" onClick={() => goTo('title')}>
-            Go to Search & sharing settings
+            Go to the settings
           </button>
         </div>
         <div className="seo-doc-previews" ref={previewsRef}>
@@ -1014,6 +1240,7 @@ function SeoViewDocument({
             doc={preview}
             shown={shown}
             onEditType={page ? () => goTo('structured') : undefined}
+            stateSaid
           />
         </div>
       </Hideable>
@@ -1059,9 +1286,14 @@ function SeoViewArchive({
   const headId = useId();
   const seen = useShownValue(state, !shown);
   const archive = seoDocument(seen, subject)?.archive ?? doc.archive;
+  // The description as it is typed, laid over the project for the previews and the meter, as a page's and a post's
+  // are: what it would show is in sight before it is saved. The findings stay the saved project's.
+  const [typed, setTyped] = useState<string | null>(null);
+  const onTyped = useCallback((dirty: boolean, text: string) => setTyped(dirty ? text : null), []);
+  const shownState = useMemo(() => (typed === null ? seen : withArchiveDescription(seen, subject, typed)), [seen, subject, typed]);
   const preview = useMemo(
-    () => (archive ? previewArchive(seen, archive, !!archiveOwnDescription(seen, subject)) : null),
-    [seen, archive, subject]
+    () => (archive ? previewArchive(shownState, archive, !!archiveOwnDescription(shownState, subject)) : null),
+    [shownState, archive, subject]
   );
   const row = useMemo(() => seoOverviewOnce(seen).find((r) => r.key === doc.key), [seen, doc.key]);
   const findings = row ? docFindings(row, docWords(seen)) : [];
@@ -1107,49 +1339,56 @@ function SeoViewArchive({
     <div className="seo-doc" data-seo-doc={doc.key}>
       <Hideable hidden={!shown}>
         <div className="seo-doc-head">
-          <p className="seo-note">
-            {!term
-              ? `The website writes this page from ${name}: it lists its published entries, ${orderNote}.`
-              : `The website writes this page from ${name}: it lists the published entries in “${termLabel}”, ${orderNote}.`}
-            {archive && archive.pages > 1 ? ` Its ${archive.pages} pages say the same, each at its own address.` : ''}
-          </p>
-          {(findings.length > 0 || noAddress) && (
-            <ul className="seo-findings" aria-label="What to fix">
-              {findings.map((f) => (
-                <li key={f.label}>
-                  <Status tone={f.tone}>
-                    {f.label}
+          {/* What the website makes of it, then what to fix, in one card as a page's or a post's are. */}
+          <div className="seo-doc-status">
+            <p className="seo-finding">
+              <LayoutList aria-hidden="true" />
+              <span className="seo-finding-text">
+                {!term
+                  ? `The website writes this page from ${name}: it lists its published entries, ${orderNote}.`
+                  : `The website writes this page from ${name}: it lists the published entries in “${termLabel}”, ${orderNote}.`}
+                {archive && archive.pages > 1 ? ` Its ${archive.pages} pages say the same, each at its own address.` : ''}
+              </span>
+            </p>
+            {(findings.length > 0 || noAddress) && (
+              <ul className="seo-findings" aria-label="What to fix">
+                {findings.map((f) => (
+                  <li key={f.label} className={`seo-finding ${f.tone}`}>
+                    {f.tone === 'warn' ? <TriangleAlert aria-hidden="true" /> : <Info aria-hidden="true" />}
+                    <span className="seo-finding-text">{f.label}</span>
                     {f.field === 'description' && (
-                      <>
-                        {' '}
-                        <button type="button" className="link-btn seo-finding-go" onClick={goToDescription}>
-                          {locked ? 'Show the description' : 'Edit the description'}
-                        </button>
-                      </>
+                      <button type="button" className="link-btn seo-finding-go" onClick={goToDescription}>
+                        {locked ? 'Show the description' : 'Edit the description'}
+                      </button>
                     )}
                     {f.field === 'image' && (
-                      <>
-                        {' '}
-                        <button type="button" className="link-btn seo-finding-go" onClick={() => openSiteSharing('socialImage')}>
-                          {locked ? 'Show Site details' : 'Set a site image'}
-                        </button>
-                      </>
+                      <button type="button" className="link-btn seo-finding-go" onClick={() => openSiteSharing('socialImage')}>
+                        {locked ? 'Show Site details' : 'Set a site image'}
+                      </button>
                     )}
-                  </Status>
-                </li>
-              ))}
-              {noAddress && (
-                <li>
-                  <Status tone="note">
-                    The site has no public URL yet, so search results and shared links can’t give this page’s address.{' '}
+                  </li>
+                ))}
+                {noAddress && (
+                  <li className="seo-finding note">
+                    <Info aria-hidden="true" />
+                    <span className="seo-finding-text">
+                      The site has no public URL yet, so search results and shared links can’t give this page’s address
+                      {preview?.card.image ? ', and shared links can’t show its picture' : ''}.
+                    </span>
                     <button type="button" className="link-btn seo-finding-go" onClick={() => openSiteSharing('baseUrl')}>
                       {locked ? 'Show Site details' : 'Set the public URL'}
                     </button>
-                  </Status>
-                </li>
-              )}
-            </ul>
-          )}
+                  </li>
+                )}
+              </ul>
+            )}
+            {clear && (
+              <p className="seo-clear seo-finding ok">
+                <Check aria-hidden="true" />
+                <span className="seo-finding-text">Nothing to fix for search or sharing.</span>
+              </p>
+            )}
+          </div>
           {/* Its description is the one of its words the AI writes: its title is its name, and its image the site's. */}
           {offersAi && !locked && row?.problems.some((p) => p.startsWith('description-')) && archiveHandoff(state, collectionId, term) && (
             <div className="seo-preview-ai">
@@ -1159,11 +1398,6 @@ function SeoViewArchive({
               />
             </div>
           )}
-          {clear && (
-            <p className="seo-clear">
-              <Status tone="ok">Nothing to fix for search or sharing.</Status>
-            </p>
-          )}
         </div>
         <div className="seo-doc-previews">
           <SeoPreview state={seen} subject={subject} overlay={seen} doc={preview} shown={shown} />
@@ -1172,8 +1406,7 @@ function SeoViewArchive({
       <div className="seo-doc-settings" data-locked={locked || undefined} ref={settingsRef}>
         <LockedFields value={locked}>
           <div className="seo-settings">
-            <section className="seo-settings-group" aria-labelledby={headId}>
-              <SettingsHead id={headId}>Search & sharing</SettingsHead>
+            <SettingsCard id={`${headId}-search`} title={PART_TITLES.search}>
               <Field label="Search title" hint={<LengthMeter kind="title" doc={preview} />} info={titleFrom}>
                 <p className="seo-archive-value">{preview?.meta.title}</p>
               </Field>
@@ -1199,6 +1432,7 @@ function SeoViewArchive({
                   keepWhile={() => !!seoDocument(getState().snapshot?.state, subject)}
                   value={description}
                   placeholder={fallback}
+                  onDirty={onTyped}
                   onCommit={(v) =>
                     commitOps(
                       [
@@ -1215,6 +1449,8 @@ function SeoViewArchive({
                   }
                 />
               </Field>
+            </SettingsCard>
+            <SettingsCard id={`${headId}-sharing`} title={PART_TITLES.sharing}>
               <Field label="Sharing image" info="Every collection index and term archive is shared with the site’s sharing image.">
                 <div className="field-hint seo-image-status">
                   <span>{preview?.card.image ? 'The site’s sharing image' : 'None: the site has no sharing image'}</span>
@@ -1225,6 +1461,8 @@ function SeoViewArchive({
                   )}
                 </div>
               </Field>
+            </SettingsCard>
+            <SettingsCard id={`${headId}-visibility`} title={PART_TITLES.visibility}>
               {term ? (
                 <SwitchRow
                   checked={hidden}
@@ -1254,7 +1492,7 @@ function SeoViewArchive({
                   </p>
                 </Field>
               )}
-            </section>
+            </SettingsCard>
           </div>
         </LockedFields>
       </div>
@@ -1263,6 +1501,29 @@ function SeoViewArchive({
 }
 
 type FindingField = 'title' | 'description' | 'image' | 'noindex' | 'structured';
+
+/** The project with an index's or a term archive's description as typed, for its previews while it is not saved yet. */
+function withArchiveDescription(state: ProjectState, subject: ArchiveViewSubject, text: string): ProjectState {
+  const collection = Object.hasOwn(state.collections, subject.collectionId) ? state.collections[subject.collectionId] : undefined;
+  if (!collection) return state;
+  const { settings } = collection;
+  let next = settings;
+  if (!subject.term) next = { ...settings, description: text };
+  else {
+    const { taxonomy: taxonomyId, id: termId } = subject.term;
+    const taxonomy = settings.taxonomies && Object.hasOwn(settings.taxonomies, taxonomyId) ? settings.taxonomies[taxonomyId] : undefined;
+    const term = taxonomy && Object.hasOwn(taxonomy.terms, termId) ? taxonomy.terms[termId] : undefined;
+    if (!taxonomy || !term) return state;
+    next = {
+      ...settings,
+      taxonomies: {
+        ...settings.taxonomies,
+        [taxonomyId]: { ...taxonomy, terms: { ...taxonomy.terms, [termId]: { ...term, description: text } } }
+      }
+    };
+  }
+  return { ...state, collections: { ...state.collections, [subject.collectionId]: { ...collection, settings: next } } };
+}
 
 /** A page type whose details can't all be used, as a note: what search engines get without them is still the web page. */
 function structuredFinding(state: ProjectState, pageId: string): Array<{ tone: 'note'; label: string; field: FindingField }> {
@@ -1570,6 +1831,7 @@ export function SeoView({ shown }: { shown: boolean }) {
         ) : state && !hidden ? (
           <SeoOverview
             state={state}
+            siteLocked={archiveLocked}
             problemsOnly={problemsOnly}
             onProblemsOnly={setProblemsOnly}
             returnTo={returnTo}

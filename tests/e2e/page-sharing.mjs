@@ -60,8 +60,10 @@ const openPage = async (title) => {
 };
 const inspectorSection = () =>
   win.locator('#dock-panel-inspect .section', { has: win.locator('button.section-head', { hasText: 'Search & sharing' }) });
-/** The page's Search & sharing settings in the SEO view. */
-const section = () => view.locator('.seo-settings-group', { has: win.locator('h3', { hasText: 'Search & sharing' }) });
+/** The page's settings in the SEO view: its cards for the search result, sharing and search visibility. */
+const section = () => view.locator('.seo-doc-settings .seo-settings');
+/** What the view says over the previews: the document's status card, with the site's missing public URL among it. */
+const status = () => view.locator('.seo-doc-status');
 /** One platform's card in the view, which shows every platform's (#708); Facebook's unless another is named. */
 const card = (name = 'Facebook') => view.getByRole('group', { name: `${name} link preview`, exact: true }).locator('.share-card');
 /** The link card with the note under it, beside the settings in the SEO view. */
@@ -175,9 +177,9 @@ assert.match(
 assert.equal(await picker().getByLabel('Alt text').count(), 0, 'a sharing image has no description to write');
 assert.equal(await picker().getByRole('switch', { name: 'Decorative image' }).count(), 0, 'and is never decorative');
 assert.match(
-  await sharePreview().innerText(),
-  /Shared links can show this picture once the site has a public URL/,
-  'it says the image address needs a public URL'
+  await status().innerText(),
+  /The site has no public URL yet, so search results and shared links can’t give this page’s address/,
+  'it says the page and its image need a public URL, once, over the previews'
 );
 assert.equal(await back().innerText(), 'Remove image', 'with no site image there is nothing to return to, so it offers Remove');
 await section().scrollIntoViewIfNeeded();
@@ -328,8 +330,8 @@ assert.equal(
   'the site’s image is a link away from a page with its own'
 );
 assert.equal(
-  await sharePreview()
-    .getByText(/Shared links can show this picture once the site has a public URL/)
+  await status()
+    .getByText(/The site has no public URL yet/)
     .count(),
   0,
   'the address note goes once the site has a public URL'
