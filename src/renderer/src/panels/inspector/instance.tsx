@@ -124,7 +124,7 @@ import { footerCopyPlan } from '../../lib/page-navigation';
 import { followsPageOrder } from '@engine/header-order';
 import { inheritsDefault } from '@engine/install';
 import { contentModeRefusal } from '@pipeline/content-mode';
-import { detailPlaces, placeNote } from '@engine/business-details';
+import { detailPlaces, placeNote, publishesLocalBusiness } from '@engine/business-details';
 import { FOLLOWING_MOVE_NOTE } from '../../lib/header-menu-order';
 import { HeaderMenuOrderSelect } from '../../components/HeaderMenuOrder';
 import { appliesLanded } from '../../lib/pending';
@@ -694,9 +694,10 @@ export function InstanceInspector({
   const formNotes = (key: string) => (key === 'fields' && namesFormFields(def) ? formKeyNotes(def, node.props.fields) : undefined);
   // Where this placement shows the site's business details, or their samples, which Site details changes (#1368).
   const detailShown = detailPlaces(state, { owner, node });
+  const noteOptions = { localBusiness: publishesLocalBusiness(state.site) };
   const detailHint = (key: string) => {
     const place = detailShown.find((d) => d.prop === key && d.itemId === undefined && d.field === undefined);
-    return place ? placeNote(place) : undefined;
+    return place ? placeNote(place, noteOptions) : undefined;
   };
   const notes = (key: string) => {
     const form = formNotes(key);
@@ -712,7 +713,7 @@ export function InstanceInspector({
       if (note) return note;
       // A row's text that shows a detail says so; a row whose words are a label of its own, its link.
       const place = details.find((d) => d.itemId === item.id && d.kind === 'text') ?? details.find((d) => d.itemId === item.id);
-      return place?.field ? { field: place.field, hint: placeNote(place) } : undefined;
+      return place?.field ? { field: place.field, hint: placeNote(place, noteOptions) } : undefined;
     };
   };
   // Buttons whose link this placement cannot set (it comes from the design or a component inside it).
