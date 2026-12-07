@@ -48,6 +48,7 @@ import {
   scopeAtWidth,
   setOverlay,
   setState,
+  showLayer,
   stepHistory,
   stylePartKey,
   toast,
@@ -56,6 +57,9 @@ import {
   type State,
   type Rect
 } from '../store';
+import { canvasStep, type CanvasStep } from '../lib/canvas-steps';
+import { layerLists } from '../lib/layer-rows';
+import { selectionToolbarStop } from '../lib/selection-focus';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
 import { newSessionId, postToFrame, type BridgeMessage, type FrameView } from '@shared/bridge';
 import { selectedTextsOf, measuredRects, pointedAt, spaceSizes } from '../lib/payload';
@@ -4433,7 +4437,8 @@ export function Canvas() {
               <span className="hint">Esc to cancel</span>
             </div>
           )}
-          {frameNode}
+          {/* Before the page in the order Tab takes (#4151), so the selection's toolbar and its Add buttons are reached from
+              the canvas without passing through every link on the page. Drawn over it all the same (its z-index). */}
           <div className={`overlay-layer${inkPaged ? ' paged' : ''}`}>
             <div className="overlay-clip">
               {/* The others in a live session, under everything of the editor's own. */}
@@ -4746,15 +4751,60 @@ export function Canvas() {
               />
             )}
           </div>
+          {frameNode}
         </>
       )
     };
+  };
+
+  // The canvas's own keys, pressed with focus on the canvas itself while editing (#4151): Tab goes to the selection's
+  // toolbar, before the page's own links, and the arrows move the selection as Layers lists it (↑ and ↓ among its
+  // siblings, → into it, ← out to what holds it), the outline, the toolbar and Layers following. Keys pressed on the
+  // page, the toolbar or a notice inside it are theirs, and Preview keeps the page's own order for visitors.
+  const canvasKeys = mode === 'edit' && !covered && !boardShown && !themeShown;
+  const onCanvasKey = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (!canvasKeys || e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing) return;
+    const s = getState();
+    if (e.key === 'Tab') {
+      const stop = !e.shiftKey && s.selection ? selectionToolbarStop(e.currentTarget, refKey(s.selection)) : null;
+      if (stop) (e.preventDefault(), stop.focus());
+      return;
+    }
+    // Not while the page's text is being edited: the selection stays on what is being written in.
+    const how: CanvasStep | null =
+      e.shiftKey || openMenus.count || inlineEdit.active
+        ? null
+        : e.key === 'ArrowDown'
+          ? 'next'
+          : e.key === 'ArrowUp'
+            ? 'previous'
+            : e.key === 'ArrowRight'
+              ? 'in'
+              : e.key === 'ArrowLeft'
+                ? 'out'
+                : null;
+    if (!how) return;
+    e.preventDefault();
+    const st = s.snapshot?.state;
+    if (!st || !s.pageId || !Object.hasOwn(st.pages, s.pageId)) return;
+    const defOwner: OwnerRef | null = s.definitionMode ? { kind: 'component', id: s.definitionMode.definitionId } : null;
+    const layoutOwner = s.templateMode ? templateOwner(s.templateMode) : null;
+    const lists = layerLists(st, s.pageId, { kind: 'page', id: s.pageId }, defOwner, s.templateMode, layoutOwner);
+    const to = canvasStep(st, lists, s.selection, how, s.definitionMode);
+    if (!to) return;
+    showLayer(to);
+    // Picked on the page as a click picks: Site styles, which draws no selection, gives way to the Inspector.
+    const panel = clickPickPanel(getState());
+    if (panel) setState(panel);
+    setAnnouncement(`${refLabel(st, to)} selected.`);
   };
 
   return (
     <main
       ref={canvasRef}
       tabIndex={-1}
+      data-keys={canvasKeys ? 'selection' : undefined}
+      onKeyDown={onCanvasKey}
       className={`canvas${mode === 'edit' ? ' edit-mode' : ''}${selShared ? ' sel-shared' : ''}${reorder ? ' reordering' : ''}${insertDrop || imageDrop ? ' placing' : ''}${resizing ? ' resizing' : ''}`}
       aria-label="Website preview"
       // How high the foot stands, for the state card to keep clear of (PreviewStatus.css).

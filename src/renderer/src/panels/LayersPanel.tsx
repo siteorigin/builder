@@ -50,9 +50,6 @@ import {
 import type { EditOperation } from '@shared/ops';
 import type { ElementRef, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { refKey, sameRef, slotChildren, slotFallback } from '@shared/types';
-import { showsPart } from '@shared/page-shell';
-import { collectionLanguage, pageLanguage, siteLanguage } from '@shared/languages';
-import { shownShellRoots } from '@shared/shell-languages';
 import { scopeForWidth } from '@shared/styles';
 import { canvasCommandKey } from '@shared/shortcuts';
 import { resolveEntrance } from '@engine/entrance';
@@ -155,8 +152,10 @@ import {
   insideKeys,
   isItem,
   layerKey,
+  layerLists,
   parentKeyOf,
   type ItemRow,
+  type LayerListKey,
   type LayerRowItem,
   type PathCache
 } from '../lib/layer-rows';
@@ -440,11 +439,6 @@ function listName(st: ProjectState, ref: ElementRef): string | null {
 const headingTag = (kind: string) => /^Heading (\d)$/.exec(kind)?.[1] ?? null;
 
 /** The owners and paths the panel's lists are shown with: the same objects every render, so rows left alone stay so. */
-const HEADER: OwnerRef = { kind: 'shell', id: 'header' };
-const FOOTER: OwnerRef = { kind: 'shell', id: 'footer' };
-const TOP: string[] = [];
-const IN_HEADER = ['Shared header'];
-const IN_FOOTER = ['Shared footer'];
 
 /** The row to keep as the tree's one tab stop: the focused one while focus is in the tree (moved alone with
  *  Cmd/Ctrl+arrows, Tab leaves from there), else the selection's (of several selected together), any selected, the first. */
@@ -511,65 +505,28 @@ function layerSections(
   templateMode: ReturnType<typeof getState>['templateMode'],
   layoutOwner: OwnerRef | null
 ): Section[] {
-  if (defOwner) {
-    const tree = st.components[defOwner.id]?.tree;
-    // A code component (in Component Studio) has no layers of its own: its markup is its code.
-    return [
-      {
-        key: 'component',
-        labelId: 'layers-sec-component',
-        icon: <Component />,
-        label: 'Component layers',
-        ...(tree ? { list: { owner: defOwner, tree, ids: tree.rootIds, path: TOP } } : { empty: 'code' as const })
-      }
-    ];
-  }
-  const site = siteLanguage(st.site);
-  const header = (language: string): Section => ({
-    key: 'header',
-    labelId: 'layers-sec-header',
-    icon: <PanelTop />,
-    label: 'Shared header',
-    list: { owner: HEADER, tree: st.site.shell.header, ids: shownShellRoots(st.site.shell.header, language, site), path: IN_HEADER }
+  return layerLists(st, pageId, pageOwner, defOwner, templateMode, layoutOwner).map(({ key, owner, tree, ids, path }) => {
+    const head = SECTION_HEADS[key];
+    const section = { key, labelId: `layers-sec-${key}`, icon: head.icon, label: head.label(templateMode) };
+    // A code component (in Component Studio) has no layers of its own: its markup is its code. A page or a layout
+    // with nothing on it says so; the shared header and footer are listed empty.
+    if (!tree) return { ...section, empty: 'code' as const };
+    if (!ids.length && (key === 'page' || key === 'layout')) return { ...section, empty: key };
+    return { ...section, list: { owner, tree, ids, path } };
   });
-  const footer = (language: string): Section => ({
-    key: 'footer',
-    labelId: 'layers-sec-footer',
-    icon: <PanelBottom />,
-    label: 'Shared footer',
-    list: { owner: FOOTER, tree: st.site.shell.footer, ids: shownShellRoots(st.site.shell.footer, language, site), path: IN_FOOTER }
-  });
-  // A collection's layout being edited: its layers, between the shared header and footer every entry shows.
-  const settings =
-    templateMode && Object.hasOwn(st.collections, templateMode.collectionId)
-      ? st.collections[templateMode.collectionId].settings
-      : undefined;
-  const layoutTree = templateMode ? (templateMode.archive ? settings?.archiveTemplate : settings?.template) : undefined;
-  if (templateMode && layoutTree && layoutOwner) {
-    // A collection's pages show the header and footer its language picks (#2126).
-    const language = settings ? collectionLanguage(st, settings) : site;
-    const body: Section = {
-      key: 'layout',
-      labelId: 'layers-sec-layout',
-      icon: <LayoutTemplate />,
-      label: templateMode.archive ? 'Layout of the index' : 'Layout of every entry',
-      ...(layoutTree.rootIds.length
-        ? { list: { owner: layoutOwner, tree: layoutTree, ids: layoutTree.rootIds, path: TOP } }
-        : { empty: 'layout' as const })
-    };
-    return [header(language), body, footer(language)];
-  }
-  const page = st.pages[pageId];
-  const language = pageLanguage(st.site, page);
-  const body: Section = {
-    key: 'page',
-    labelId: 'layers-sec-page',
-    icon: <FileText />,
-    label: 'Page content',
-    ...(page.rootIds.length ? { list: { owner: pageOwner, tree: page, ids: page.rootIds, path: TOP } } : { empty: 'page' as const })
-  };
-  return [...(showsPart(page, 'header') ? [header(language)] : []), body, ...(showsPart(page, 'footer') ? [footer(language)] : [])];
 }
+
+/** Each section's heading. */
+const SECTION_HEADS: Record<
+  LayerListKey,
+  { icon: React.ReactNode; label: (templateMode: ReturnType<typeof getState>['templateMode']) => string }
+> = {
+  component: { icon: <Component />, label: () => 'Component layers' },
+  header: { icon: <PanelTop />, label: () => 'Shared header' },
+  layout: { icon: <LayoutTemplate />, label: (t) => (t?.archive ? 'Layout of the index' : 'Layout of every entry') },
+  page: { icon: <FileText />, label: () => 'Page content' },
+  footer: { icon: <PanelBottom />, label: () => 'Shared footer' }
+};
 
 export function LayersPanel() {
   const snap = useStore((s) => s.snapshot);

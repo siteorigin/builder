@@ -8,6 +8,88 @@ import type { ElementRef, GraphNode, NodeTree, OwnerRef, ProjectState } from '@s
 import { childLists, displayName } from '@engine/tree';
 import { layerSlots } from './layer-drop';
 import { hiddenAncestor, layerLabel, nodesHolding, rowVisibility, type Size } from '@shared/layers';
+import { showsPart } from '@shared/page-shell';
+import { collectionLanguage, pageLanguage, siteLanguage } from '@shared/languages';
+import { shownShellRoots } from '@shared/shell-languages';
+import type { TemplateMode } from '@shared/template-view';
+
+/** Which of its lists Layers shows in a section of its own. */
+export type LayerListKey = 'component' | 'header' | 'layout' | 'page' | 'footer';
+
+/**
+ * One of the lists of layers Layers shows, in its order. `tree` is null for a code component, whose markup is its code;
+ * `ids` is empty for a page or layout with nothing on it yet. `path` names what the list sits in, for the rows' tooltips.
+ */
+export interface LayerList {
+  key: LayerListKey;
+  owner: OwnerRef;
+  tree: NodeTree | null;
+  ids: string[];
+  path: string[];
+}
+
+const HEADER: OwnerRef = { kind: 'shell', id: 'header' };
+const FOOTER: OwnerRef = { kind: 'shell', id: 'footer' };
+// Kept the same arrays, so the rows given them are left as they are.
+const TOP: string[] = [];
+const IN_HEADER = ['Shared header'];
+const IN_FOOTER = ['Shared footer'];
+
+/**
+ * The lists Layers shows, in its order: a component's own tree while it is edited everywhere (`defOwner`), a
+ * collection's layout between the shared header and footer its entries show, or the page's content between the header
+ * and footer it shows. The canvas steps through the same lists (lib/canvas-steps).
+ */
+export function layerLists(
+  st: ProjectState,
+  pageId: string,
+  pageOwner: OwnerRef,
+  defOwner: OwnerRef | null,
+  templateMode: TemplateMode | null,
+  layoutOwner: OwnerRef | null
+): LayerList[] {
+  if (defOwner) {
+    const tree = st.components[defOwner.id]?.tree ?? null;
+    return [{ key: 'component', owner: defOwner, tree, ids: tree?.rootIds ?? [], path: TOP }];
+  }
+  const site = siteLanguage(st.site);
+  const header = (language: string): LayerList => ({
+    key: 'header',
+    owner: HEADER,
+    tree: st.site.shell.header,
+    ids: shownShellRoots(st.site.shell.header, language, site),
+    path: IN_HEADER
+  });
+  const footer = (language: string): LayerList => ({
+    key: 'footer',
+    owner: FOOTER,
+    tree: st.site.shell.footer,
+    ids: shownShellRoots(st.site.shell.footer, language, site),
+    path: IN_FOOTER
+  });
+  // A collection's layout being edited: its layers, between the shared header and footer every entry shows.
+  const settings =
+    templateMode && Object.hasOwn(st.collections, templateMode.collectionId)
+      ? st.collections[templateMode.collectionId].settings
+      : undefined;
+  const layoutTree = templateMode ? (templateMode.archive ? settings?.archiveTemplate : settings?.template) : undefined;
+  if (templateMode && layoutTree && layoutOwner) {
+    // A collection's pages show the header and footer its language picks (#2126).
+    const language = settings ? collectionLanguage(st, settings) : site;
+    return [
+      header(language),
+      { key: 'layout', owner: layoutOwner, tree: layoutTree, ids: layoutTree.rootIds, path: TOP },
+      footer(language)
+    ];
+  }
+  const page = st.pages[pageId];
+  const language = pageLanguage(st.site, page);
+  return [
+    ...(showsPart(page, 'header') ? [header(language)] : []),
+    { key: 'page', owner: pageOwner, tree: page, ids: page.rootIds, path: TOP },
+    ...(showsPart(page, 'footer') ? [footer(language)] : [])
+  ];
+}
 
 interface RowBase {
   /** Unique in the panel, and the same while the row is the same one. */
