@@ -12,11 +12,15 @@ import { INVITATION_PAYLOAD_SCHEMA } from '@shared/editorial/briefs';
 import { createInvitation } from '@shared/editorial/bootstrap';
 import { INVITE_DRAFT_SCHEMA, type InviteDraft } from '@shared/editorial/management';
 import { mailboxIdForKeys } from '@shared/editorial/mailbox';
+import { fromBase64Url, newId } from '@shared/editorial/bytes';
+import { importHpkePrivateKey } from '@shared/editorial/hpke';
+import { generateSigningKeyPair } from '@shared/editorial/signatures';
 import { newOwnerKeys, NO_TRUST, type EditorialAuthority, type StoredGrant } from '../../src/main/editorial/keys';
 import { contributorTargets, draftAssignments, InviteError, inviteFor, reissueAssignments } from '../../src/main/editorial/invite';
 
 const NOW = 1_780_000_000_000;
 const DAY = 24 * 60 * 60_000;
+const GRANT = newId();
 
 const run = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
 
@@ -38,10 +42,20 @@ function site(): ProjectState {
   ]);
 }
 
+/** A mailbox's authority, its owner's keys opened as the key store opens them. */
 async function authority(): Promise<EditorialAuthority> {
   const owner = await newOwnerKeys();
-  const mailboxId = await mailboxIdForKeys({ signingKey: owner.signing.publicKey, encryptionKey: owner.encryption.publicKey });
-  return { mailboxId, relay: 'https://siteorigin.link', owner, provisioned: true, grants: [] } as unknown as EditorialAuthority;
+  const signing = await generateSigningKeyPair();
+  const encryption = await importHpkePrivateKey(fromBase64Url(owner.encryption.privateKey)!);
+  const mailboxId = await mailboxIdForKeys({ signingKey: signing.publicKey, encryptionKey: owner.encryption.publicKey });
+  return {
+    mailboxId,
+    relay: 'https://siteorigin.link',
+    provisioned: true,
+    published: {},
+    owner: { encryption, encryptionKeyId: owner.encryption.keyId, signing },
+    grants: []
+  };
 }
 
 const draft = (over: Partial<InviteDraft> = {}): InviteDraft =>
@@ -114,7 +128,7 @@ describe('a new link’s invitation', () => {
       state,
       a,
       {
-        grantId: 'gr_test0001',
+        grantId: GRANT,
         generation: 1,
         role: d.role,
         name: d.name,
@@ -129,7 +143,7 @@ describe('a new link’s invitation', () => {
     expect(payload.mailboxId).toBe(a.mailboxId);
     expect(payload.grant).toMatchObject({ name: 'Sam Rivers', authorId: 'au_ana1' });
     expect(payload.grant.scope).toMatchObject({
-      grantId: 'gr_test0001',
+      grantId: GRANT,
       generation: 1,
       role: 'author',
       expiresAt: NOW + 7 * DAY,
@@ -139,12 +153,13 @@ describe('a new link’s invitation', () => {
     expect(payload.grant.scope.assignments.every((x) => x.reviewers.length === 0)).toBe(true);
     expect(payload.reviewing).toEqual([]);
     const briefs = payload.assignments.map((x) => x.brief);
-    expect(briefs.map((b) => [b.target, b.mode, b.title])).toEqual([
+    // A page's copy is always an assignment of what is there: its brief names no mode.
+    expect(briefs.map((b) => [b.target, 'mode' in b ? b.mode : null, b.title])).toEqual([
       ['entry', 'create', 'Write a new entry for Stories'],
       ['entry', 'assigned', 'Revise “Spring open day”'],
       ['document-page', 'create', 'Draft the Privacy policy page'],
       ['document-page', 'assigned', 'Revise the text of “About”'],
-      ['page-copy', 'assigned', 'Rewrite the copy of “About”']
+      ['page-copy', null, 'Rewrite the copy of “About”']
     ]);
     expect(briefs.every((b) => b.instructions === 'Keep it short.')).toBe(true);
     const page = briefs[2];
@@ -158,7 +173,7 @@ describe('a new link’s invitation', () => {
     const state = site();
     const a = await authority();
     const input = (d: InviteDraft) => ({
-      grantId: 'gr_test0002',
+      grantId: newId(),
       generation: 1,
       role: d.role,
       name: d.name,
@@ -186,7 +201,7 @@ describe('a reissue', () => {
       state,
       a,
       {
-        grantId: 'gr_test0003',
+        grantId: GRANT,
         generation: 1,
         role: d.role,
         name: d.name,
@@ -217,7 +232,7 @@ describe('a reissue', () => {
       now,
       a,
       {
-        grantId: 'gr_test0003',
+        grantId: GRANT,
         generation: 2,
         role: d.role,
         name: d.name,
@@ -230,8 +245,8 @@ describe('a reissue', () => {
     );
     const before = first.assignments.map((x) => x.brief);
     const after = again.assignments.map((x) => x.brief);
-    expect(after.map((b) => [b.assignmentId, b.title, b.target, b.mode])).toEqual(
-      before.map((b) => [b.assignmentId, b.title, b.target, b.mode])
+    expect(after.map((b) => [b.assignmentId, b.title, b.target, 'mode' in b ? b.mode : null])).toEqual(
+      before.map((b) => [b.assignmentId, b.title, b.target, 'mode' in b ? b.mode : null])
     );
     const entry = after[1];
     if (entry.target !== 'entry') throw new Error('Not an entry.');

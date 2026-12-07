@@ -50,10 +50,10 @@ const CLOSED_COPY =
 
 const day = (at: number) => new Date(at).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
 
-/** A request's value, or a toast saying why it was refused (null). */
-async function ask<T>(request: Promise<ContributorsResult<T>>): Promise<T | null> {
+/** What a request answered, when it was done (its value may be null), or null and a toast saying why it was refused. */
+async function ask<T>(request: Promise<ContributorsResult<T>>): Promise<{ value: T } | null> {
   const r = await request.catch((e: unknown): ContributorsResult<T> => ({ ok: false, message: (e as Error).message }));
-  if (r.ok) return r.value;
+  if (r.ok) return { value: r.value };
   toast(r.message, 'error');
   return null;
 }
@@ -64,6 +64,35 @@ export function openContributors(collectionId?: string): void {
   if (opening) setState({ modal: { kind: 'contributors', opening, ...(collectionId ? { collectionId } : {}) } });
 }
 
+/**
+ * Opening a project in a folder other than the one its contributor links were kept for, as a moved project is: it says
+ * so once, with the way to choose, since nothing writers send is taken in until then. A copy says nothing: the original
+ * receives them.
+ */
+export function useMovedContributorsNotice(opening: string | undefined): void {
+  useEffect(() => {
+    if (!opening) return;
+    let live = true;
+    void Promise.resolve()
+      .then(() => api.project.editorialContributors(opening, false))
+      .then(
+        (r) => {
+          if (!live || !r?.ok || r.value?.state !== 'moved' || getState().snapshot?.workspaceKey !== opening) return;
+          toast(
+            'This project was moved, so what its writers send waits at the relay until you choose to receive it here.',
+            'info',
+            { label: 'Contributor links…', run: () => openContributors(), opening },
+            true
+          );
+        },
+        () => {}
+      );
+    return () => {
+      live = false;
+    };
+  }, [opening]);
+}
+
 export function ContributorsDialog({ opening, collectionId }: { opening: string; collectionId?: string }) {
   const [view, setView] = useState<ContributorsView | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -71,20 +100,28 @@ export function ContributorsDialog({ opening, collectionId }: { opening: string;
   const [creating, setCreating] = useState(!!collectionId);
   const [fresh, setFresh] = useState<string | null>(null);
   const asking = useRef(false);
+  /** A look asked for while another is under way: taken once that one ends, so what a change did is always seen. */
+  const again = useRef(false);
   const close = () => setState({ modal: null });
 
   const load = useCallback(
     async (refresh: boolean) => {
-      if (asking.current) return;
+      if (asking.current) {
+        again.current = true;
+        return;
+      }
       asking.current = true;
       try {
-        const r = await api.project
-          .editorialContributors(opening, refresh)
-          .catch((e: unknown) => ({ ok: false as const, message: (e as Error).message }));
-        if (r.ok) {
-          setView(r.value);
-          setProblem(null);
-        } else setProblem(r.message);
+        do {
+          again.current = false;
+          const r = await api.project
+            .editorialContributors(opening, refresh)
+            .catch((e: unknown) => ({ ok: false as const, message: (e as Error).message }));
+          if (r.ok) {
+            setView(r.value);
+            setProblem(null);
+          } else setProblem(r.message);
+        } while (again.current);
       } finally {
         asking.current = false;
       }
@@ -99,7 +136,7 @@ export function ContributorsDialog({ opening, collectionId }: { opening: string;
   }, [load]);
 
   /** Run one change, then look again. */
-  const act = async <T,>(request: () => Promise<ContributorsResult<T>>): Promise<T | null> => {
+  const act = async <T,>(request: () => Promise<ContributorsResult<T>>): Promise<{ value: T } | null> => {
     setBusy(true);
     try {
       return await ask(request());
@@ -110,7 +147,7 @@ export function ContributorsDialog({ opening, collectionId }: { opening: string;
   };
 
   const copy = async (link: Pick<ContributorLink, 'grantId' | 'generation' | 'name'>) => {
-    if ((await ask(api.project.editorialCopyLink(opening, { grantId: link.grantId, generation: link.generation }))) !== null)
+    if (await ask(api.project.editorialCopyLink(opening, { grantId: link.grantId, generation: link.generation })))
       toast(`Link copied. Send it to ${link.name} yourself: anyone with it can open it until it is claimed.`, 'success');
   };
 
@@ -267,7 +304,7 @@ function LinkList({
   view: Extract<ContributorsView, { state: 'bound' }>;
   fresh: string | null;
   busy: boolean;
-  act: <T>(request: () => Promise<ContributorsResult<T>>) => Promise<T | null>;
+  act: <T>(request: () => Promise<ContributorsResult<T>>) => Promise<{ value: T } | null>;
   copy: (link: ContributorLink) => Promise<void>;
   onNew: () => void;
 }) {
@@ -332,7 +369,7 @@ function LinkRow({
   authorName: string | null;
   fresh: boolean;
   busy: boolean;
-  act: <T>(request: () => Promise<ContributorsResult<T>>) => Promise<T | null>;
+  act: <T>(request: () => Promise<ContributorsResult<T>>) => Promise<{ value: T } | null>;
   copy: (link: ContributorLink) => Promise<void>;
 }) {
   const ref = { grantId: link.grantId, generation: link.generation };
@@ -348,7 +385,7 @@ function LinkRow({
     });
     if (!ok) return;
     const next = await act(() => api.project.editorialReissue(opening, ref));
-    if (next) await copy({ ...link, ...next });
+    if (next) await copy({ ...link, ...next.value });
   };
   const revoke = async () => {
     const ok = await confirmDialog({
@@ -522,7 +559,7 @@ function NewLinkForm({
       })
     );
     setBusy(false);
-    if (ref) await onCreated(ref, name.trim());
+    if (ref) await onCreated(ref.value, name.trim());
   };
 
   const offered = (t: InviteTarget) => !chosen.some((c) => key(c) === key(t));
