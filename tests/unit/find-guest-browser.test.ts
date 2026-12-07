@@ -67,7 +67,7 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-/** The business starter named for Acme, with a post naming it, and a paragraph of the home page's own that does. */
+/** The business starter named for Acme, with a published post and a draft naming it, and a paragraph of the home page's own that does. */
 function site(): ProjectState {
   let s = applyOperations(createStarterState('business', 'Acme Kilns', false), [
     { type: 'collection.create', collectionId: 'posts', name: 'Posts' },
@@ -78,7 +78,8 @@ function site(): ProjectState {
       title: 'Launching Acme Kilns',
       draft: false,
       publishedAt: '2026-01-02'
-    }
+    },
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_plans', title: 'Planning at Acme Kilns' }
   ]).state;
   const owner = { kind: 'page' as const, id: s.site.homePageId };
   s = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, primitive: 'paragraph', text: 'Acme fires on Fridays.' }]).state;
@@ -171,7 +172,7 @@ describe.skipIf(!browserInstalled)('Find and replace for a live session’s gues
     expect(await page.locator('.foot-blocked').innerText()).toContain('The host is reconnecting.');
   });
 
-  it('starts a collaborator’s host-only matches held and unticked, and turns off an Open that leads nowhere it can go, but not an entry’s (#2187)', async () => {
+  it('starts a collaborator’s host-only matches held and unticked, and turns off an Open that leads nowhere it can go, but not an entry’s (#2187, #4323)', async () => {
     await open('collaborator');
     await replaceWith('Birch');
     await expect.poll(() => replaceButton().isEnabled()).toBe(true);
@@ -179,14 +180,20 @@ describe.skipIf(!browserInstalled)('Find and replace for a live session’s gues
     expect(await details.locator('li.find-match').count()).toBeGreaterThan(0);
     expect(await details.locator('li.find-match:not(.blocked)').count()).toBe(0);
     expect(await details.locator('li input:checked').count()).toBe(0);
-    // An entry's words are a collaborator's (#2187), and open in the post writer.
+    // A draft's words are a collaborator's (#2187), and open in the post writer.
     expect(
-      await groupOf(/Launching/)
+      await groupOf(/Planning/)
         .locator('li.find-match:not(.blocked)')
         .count()
     ).toBeGreaterThan(0);
+    // A published post's are the host's (#4323): held, unticked, with why, and still open in the post writer to read.
+    const live = groupOf(/Launching/);
+    expect(await live.locator('li.find-match').count()).toBeGreaterThan(0);
+    expect(await live.locator('li.find-match:not(.blocked)').count()).toBe(0);
+    expect(await live.locator('li input:checked').count()).toBe(0);
+    expect(await live.innerText()).toContain('Only the host can change a published entry.');
     expect(
-      await groupOf(/Launching/)
+      await live
         .getByRole('button', { name: /^Open .* in the post writer$/ })
         .first()
         .isEnabled()

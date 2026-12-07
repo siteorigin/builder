@@ -10,11 +10,12 @@ import { applyOperations } from '@pipeline/apply';
 import { copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { findContent, planReplace, type ContentMatch } from '@shared/find-content';
+import { HOST_PUBLISHED_ENTRY, guestEditProblem } from '@engine/guest-edits';
 import { COPY_CLEARS, COPY_LINKS, HOST_SITE_DETAILS, guestBatchProblem, guestMatches } from '../../src/renderer/src/lib/find-guest';
 
 const NAME = 'Acme Kilns';
 
-/** The business starter with a published post and a structured entry, each naming the site. */
+/** The business starter with a published post, a draft and a published structured entry, each naming the site. */
 function withEntries(): ProjectState {
   return applyOperations(createStarterState('business', NAME, false), [
     { type: 'collection.create', collectionId: 'posts', name: 'Posts' },
@@ -27,6 +28,7 @@ function withEntries(): ProjectState {
       draft: false,
       publishedAt: '2026-01-02'
     },
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_plans', title: 'What Acme Kilns fires next' },
     { type: 'collection.create', collectionId: 'work', name: 'Work', kind: 'structured' },
     { type: 'entry.create', collectionId: 'work', entryId: 'en_vase', title: 'An Acme vase', draft: false }
   ]).state;
@@ -43,6 +45,11 @@ const defaultPlan = (s: ProjectState, ms: ContentMatch[], replacement: string) =
   return plan;
 };
 const defaultBatch = (s: ProjectState, ms: ContentMatch[], replacement: string) => defaultPlan(s, ms, replacement).operations;
+/** A guest's entry match is held for the host in a published entry (#4323), and never in a draft. */
+const heldIfPublished = (m: ContentMatch) =>
+  m.field.entry!.draft
+    ? expect(m.hostOnly, m.field.entry!.entryId).toBeFalsy()
+    : expect([m.blocked, m.hostOnly], m.field.entry!.entryId).toEqual([HOST_PUBLISHED_ENTRY, true]);
 
 describe('a collaborator’s Find and replace (#2189)', () => {
   it('holds the site’s details, and replaces the rest, entries’ words too (#2187), in a batch the host accepts', () => {
@@ -57,8 +64,9 @@ describe('a collaborator’s Find and replace (#2189)', () => {
     const ms = guestMatches(s, found, 'collaborator', null);
     for (const m of ms.filter((m) => m.field.setting?.kind === 'site' || m.field.setting?.kind === 'identity'))
       expect([m.blocked, m.hostOnly]).toEqual([HOST_SITE_DETAILS, true]);
-    // A page's search settings, its content, the shared header and footer, and entries' words are a collaborator's.
-    for (const m of ms.filter((m) => m.field.entry)) expect(m.hostOnly).toBeFalsy();
+    // A page's search settings, its content, the shared header and footer, and drafts' words are a collaborator's; a
+    // published entry's are the host's (#4323).
+    for (const m of ms.filter((m) => m.field.entry)) heldIfPublished(m);
     const free = ms.filter((m) => !m.blocked);
     expect(free.some((m) => m.field.entry)).toBe(true);
     expect(free.some((m) => m.field.setting?.kind === 'page')).toBe(true);
@@ -69,6 +77,36 @@ describe('a collaborator’s Find and replace (#2189)', () => {
     expect(ops.length).toBeGreaterThan(0);
     expect(checkEditBatch('collaborator', { operations: ops })).toMatchObject({ ok: true });
     expect(guestBatchProblem(s, defaultPlan(s, ms, 'Birch'), 'collaborator', null)).toBeNull();
+  });
+
+  it('holds every match in a published entry, which opens to read, and still replaces a draft’s (#4323)', () => {
+    const s = withEntries();
+    const found = findContent(s, 'Acme');
+    for (const role of ['collaborator', 'copy-editor'] as const) {
+      const grant: CopyOnlyGrant | null = role === 'copy-editor' ? { props: copyEditableProps(s), paused: false } : null;
+      const ms = guestMatches(s, found, role, grant);
+      const entries = ms.filter((m) => m.field.entry);
+      expect(new Set(entries.map((m) => m.field.entry!.entryId)), role).toEqual(new Set(['en_launch', 'en_plans', 'en_vase']));
+      for (const m of entries.filter((m) => m.field.entry!.entryId !== 'en_plans'))
+        expect([m.blocked, m.hostOnly], role).toEqual([HOST_PUBLISHED_ENTRY, true]);
+      expect(entries.filter((m) => m.field.entry!.entryId === 'en_plans' && !m.blocked).length, role).toBeGreaterThan(0);
+      // The draft's words go in the batch, and the host takes it.
+      const ops = defaultBatch(s, ms, 'Birch');
+      expect(
+        ops.some((op) => op.type === 'entry.update' && op.entryId === 'en_plans'),
+        role
+      ).toBe(true);
+      expect(guestBatchProblem(s, defaultPlan(s, ms, 'Birch'), role, grant), role).toBeNull();
+      expect(guestEditProblem(s, applyOperations(s, ops).state), role).toBeNull();
+      // A plan that still names a published entry (made before the host published it) is held whole, as the host would.
+      const stale = defaultPlan(
+        s,
+        found.filter((m) => m.field.entry),
+        'Birch'
+      );
+      expect(guestBatchProblem(s, stale, role, grant), role).toBe(HOST_PUBLISHED_ENTRY);
+      expect(guestEditProblem(s, applyOperations(s, stale.operations).state), role).toBe(HOST_PUBLISHED_ENTRY);
+    }
   });
 
   it('leaves the host’s own matches as they were, and a viewer’s to the read-only hold', () => {
@@ -115,7 +153,7 @@ describe('a copy editor’s Find and replace (#2189)', () => {
     for (const m of pageSearch) expect(m.blocked).toBeUndefined();
     const entries = ms.filter((m) => m.field.entry);
     expect(entries.some((m) => !m.blocked)).toBe(true);
-    for (const m of entries) expect(m.hostOnly).toBeFalsy();
+    for (const m of entries) heldIfPublished(m);
     // The words of the shared header and footer are a copy editor's too (#2340): the shipped footer's copy is free,
     // and whatever else the shell shows stays the host's.
     const shell = ms.filter((m) => m.field.owner.kind === 'shell');

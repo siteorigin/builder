@@ -112,6 +112,7 @@ import {
   type MenuItem
 } from '../components/ui';
 import { guestHeld, shellRole } from '../lib/remote-session';
+import { noteRights } from '../lib/notes';
 import {
   canSetPublishPostsLive,
   liveBinding,
@@ -715,9 +716,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   }, [dialogOpen]);
   const readOnlyRef = useRef(false);
   // A live session's guest (#2187): it writes and saves drafts, but publishing, dates and addresses are the host's, and
-  // a copy editor writes only words; nothing while its editing is paused, nor as a viewer.
+  // a copy editor writes only words; nothing while its editing is paused, nor as a viewer, nor of a published entry
+  // (#4323), on which it leaves a note instead, where it can.
   const role = useStore(shellRole);
   const guestHolds = useStore(guestHeld);
+  const notesOn = useStore((s) => noteRights(s).add);
   // The site the project publishes to in one click, if any (#3068): what the bar and its notices say a change reaches.
   const site = useStore(boundSite);
   const liveRunning = useStore((s) => !!s.hostingRun?.busy && s.hostingRun.opening === s.snapshot?.workspaceKey);
@@ -1176,11 +1179,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    */
   const command = (run: () => void) => {
     const el = root.current;
-    // A deleted entry's text is only kept to copy: nothing changes it.
+    // A deleted entry's text is only kept to copy, and read-only text (synced, held, a guest's published entry) is only
+    // read: nothing changes it.
     if (
       !el ||
       draft.isComposing ||
       unreadable ||
+      readOnlyRef.current ||
       draft.problem?.kind === 'gone' ||
       isReadOnlyCollection(getState().snapshot?.state.collections[post.collectionId] ?? collection)
     )
@@ -2134,9 +2139,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const structured = collectionKind(collection.settings) === 'structured';
   const paged = hasDetailPages(collection.settings);
   const synced = isReadOnlyCollection(collection);
-  const readOnly = synced || guestHolds;
-  readOnlyRef.current = readOnly;
   const guest = role !== null;
+  // What visitors read is the host's to change (#4323): published, a guest's entry is only read here, however it got
+  // there (opened published, or published by the host while it was being written).
+  const hostsOwn = guest && published;
+  const readOnly = synced || guestHolds || hostsOwn;
+  readOnlyRef.current = readOnly;
   const copyOnly = role === 'copy-editor';
   // Deleted, its unsaved text kept to copy.
   const gone = status.problem?.kind === 'gone';
@@ -2802,6 +2810,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               {synced && (
                 <p className="post-readonly" role="note">
                   Read-only: this {nounLower} is synced from an external source. Change it there, or detach the collection to edit it here.
+                </p>
+              )}
+              {hostsOwn && !synced && (
+                <p className="post-readonly" role="note" data-testid="post-host-published">
+                  Read-only: this {nounLower} is published, so only the host can change it.
+                  {paged && notesOn ? ' Preview it in the site and leave a note on it to suggest a change.' : ''}
                 </p>
               )}
               {/* A title is one line that wraps: all of it stays readable, and Enter saves it instead of adding a line. */}

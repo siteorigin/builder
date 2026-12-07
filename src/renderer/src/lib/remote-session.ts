@@ -27,6 +27,7 @@ import { IDLE_LIVE, sharedSelection } from './live-session';
 import { presenceOf } from './live-host';
 import { remoteApplyResult, remoteOpening, remoteSnapshot, type AdmittedRemote } from '@shared/remote-snapshot';
 import { copyBatchProblem, copyEditing, copyGrant } from './copy-only';
+import { HOST_PUBLISHED_ENTRY, publishedEntryEdit } from '@engine/guest-edits';
 import { endEditingHold, prepareToLeave } from './leave';
 import { readUnsent, sameUnsent, typedBeingSent, type UnsentText } from './pending';
 import { fieldKey } from '@shared/held';
@@ -697,7 +698,8 @@ export function remoteApi(joinId: string): RemoteApi {
             error: { code: 'SCOPE_MISMATCH', message: 'That change was made in a live session that has ended.', recoverable: false }
           };
         // Whatever reaches here (a shortcut, a drag) is held to what the editor shows: no edit while editing is paused,
-        // and a copy editor's only to the words and pictures its editor offers (#1318), which the host checks again.
+        // a copy editor's only to the words and pictures its editor offers (#1318), and no guest's to an entry published
+        // in the project as this editor last had it (#4323), which the host checks again as it saves.
         // Nothing goes before the host's project has arrived: what may be changed is not known yet.
         if (!entry.snapshot)
           return {
@@ -707,16 +709,20 @@ export function remoteApi(joinId: string): RemoteApi {
           };
         const readOnly = entry.snapshot.readOnly;
         const grant = copyEditing(entry.snapshot);
-        const refused = grant ? copyBatchProblem(entry.snapshot.state, grant, batch.operations) : null;
-        if (readOnly && (!grant || refused))
+        const published = publishedEntryEdit(entry.snapshot.state, batch.operations);
+        const refused =
+          (grant ? copyBatchProblem(entry.snapshot.state, grant, batch.operations) : null) ??
+          (published >= 0 ? { message: HOST_PUBLISHED_ENTRY, operationIndex: published } : null);
+        const held = readOnly && !grant ? { message: readOnly.reason } : refused;
+        if (held)
           return {
             ok: false,
             revision: revision(),
             error: {
               code: 'CANCELLED',
-              message: refused?.message ?? readOnly.reason,
+              message: held.message,
               recoverable: false,
-              ...(refused && batch.operations.length > 1 ? { details: { operationIndex: refused.operationIndex } } : {})
+              ...('operationIndex' in held && batch.operations.length > 1 ? { details: { operationIndex: held.operationIndex } } : {})
             }
           };
         const label = opts?.label?.slice(0, LIVE_BATCH_LABEL_MAX);

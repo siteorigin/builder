@@ -26,6 +26,7 @@ const ENTRY = [
   `import { PostsPanel } from ${renderer('panels/PostsPanel')};`,
   `import { PostWriter } from ${renderer('panels/PostWriter')};`,
   `import { useStore } from ${renderer('store')};`,
+  'window.__store = useStore;',
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'registerPacks(window.__packs);',
   'const role = window.__role;',
@@ -34,7 +35,9 @@ const ENTRY = [
   // Paused (the host's AI making changes), a guest's project is read-only to it, a copy editor's grant paused with it.
   "const readOnly = role === 'copy-editor' ? { reason: 'You edit words and pictures.', copyOnly: { props: {}, paused: !!window.__paused } } : window.__paused ? { reason: 'The host’s AI is making changes.' } : null;",
   "const snapshot = { state: window.__project, revision: 1, dir: '/acme', workspaceKey: role ? 'remote:join-1' : 'w1', conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: [], missingAssets: [], history: { canUndo: false, canRedo: false, entries: [] }, readOnly };",
-  "flushSync(() => useStore.setState({ screen: 'editor', remote, snapshot, pageId: window.__project.site.homePageId, modal: null, leftTab: 'posts', postView: 'write', contentCollection: 'posts', post: window.__post }));",
+  // The host lets guests leave notes (#770), so a guest is offered one on a post it can only read (#4323).
+  "const notes = role ? { notes: [], guestNotes: true, opening: 'remote:join-1' } : null;",
+  "flushSync(() => useStore.setState({ screen: 'editor', remote, snapshot, notes, pageId: window.__project.site.homePageId, modal: null, leftTab: 'posts', postView: 'write', contentCollection: 'posts', post: window.__post }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(PostsPanel), h(PostWriter, { hidden: false }))));"
 ].join('\n');
 
@@ -178,25 +181,55 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
     }
   );
 
+  /** What a guest is offered of a post it can only read: no field, picture, text or saving, and Preview to leave a note. */
+  const readsOnly = async () => {
+    expect(await bar().getByRole('button', { name: 'Save draft' }).count()).toBe(0);
+    expect(await bar().getByRole('button', { name: 'Move to drafts' }).count()).toBe(0);
+    for (const label of ['Publication date', 'Address', 'Author', 'Excerpt'])
+      expect(await page.getByLabel(label).isDisabled(), label).toBe(true);
+    expect(await page.locator('button', { hasText: 'Choose image…' }).first().isDisabled()).toBe(true);
+    expect(await page.locator('.post-writer .post-body').getAttribute('contenteditable')).toBe('false');
+    expect(await page.locator('.post-save-state').innerText()).toBe('Read-only');
+    expect(await page.getByTestId('post-host-published').innerText()).toBe(
+      'Read-only: this post is published, so only the host can change it. Preview it in the site and leave a note on it to suggest a change.'
+    );
+    expect(
+      await bar()
+        .getByRole('button', { name: /Preview/ })
+        .isEnabled()
+    ).toBe(true);
+  };
+
   it.each(['collaborator', 'copy-editor'] as const)(
-    'leaves a published post published for a %s, and its date and address to the host',
+    'shows a %s a published post to read, and Preview to leave a note on it, leaving every change to the host (#4323)',
     async (role) => {
       await load(role, 'en_live01');
-      expect(await bar().getByRole('button', { name: 'Move to drafts' }).count()).toBe(0);
-      expect(await page.getByLabel('Publication date').isDisabled()).toBe(true);
-      expect(await page.getByLabel('Address').isDisabled()).toBe(true);
-      expect(await page.getByLabel('Author').isDisabled()).toBe(false);
-      expect(await page.getByLabel('Excerpt').isDisabled()).toBe(false);
+      await readsOnly();
     }
   );
+
+  it('locks a draft a guest is writing once the host publishes it (#4323)', async () => {
+    await load('collaborator', 'en_draft1');
+    expect(await page.getByLabel('Author').isDisabled()).toBe(false);
+    expect(await page.getByTestId('post-host-published').count()).toBe(0);
+    const published = applyOperations(state, [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft1', draft: false, publishedAt: '2026-06-01' }
+    ]).state;
+    await page.evaluate((s) => {
+      const store = (window as unknown as { __store: { getState: () => { snapshot: object }; setState: (p: object) => void } }).__store;
+      store.setState({ snapshot: { ...store.getState().snapshot, state: s, revision: 2 } });
+    }, published);
+    await page.getByTestId('post-host-published').waitFor();
+    await readsOnly();
+  });
 
   it('leaves the featured image to a collaborator and the host, never a copy editor', async () => {
     // The featured image's picker comes before the sharing image's.
     const picker = () => page.locator('button', { hasText: 'Choose image…' }).first();
-    await load('collaborator', 'en_live01');
+    await load('collaborator', 'en_draft1');
     expect(await picker().isDisabled()).toBe(false);
     await page.context().close();
-    await load('copy-editor', 'en_live01');
+    await load('copy-editor', 'en_draft1');
     expect(await picker().isDisabled()).toBe(true);
   });
 
