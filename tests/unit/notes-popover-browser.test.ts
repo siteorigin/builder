@@ -714,7 +714,9 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
   it('copies the notes as a checklist with their places, and clears the resolved ones after a confirmation (#4033)', async () => {
     await open();
     // The page is not a secure context, so the clipboard is a stand-in that keeps what was written.
-    await page.evaluate("window.__copied = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.__copied = t; } } })");
+    await page.evaluate(
+      "window.__copied = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.__copied = t; } } })"
+    );
     await openNotes();
     const menu = page.getByRole('menu', { name: 'Notes list options' });
     const openMenu = async () => {
@@ -741,9 +743,7 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await menu.getByRole('menuitem', { name: 'Clear resolved' }).click();
     await expect.poll(() => page.evaluate('window.__confirms().length')).toBe(1);
     await page.evaluate('window.__confirms()[0].resolve(true)');
-    await expect
-      .poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "notes.delete").map((c) => c[2])'))
-      .toEqual(['n5', 'n2']);
+    await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "notes.delete").map((c) => c[2])')).toEqual(['n5', 'n2']);
     await expect.poll(() => page.locator('.notes-row').count()).toBe(1);
     // With none resolved left, the item is disabled.
     await openMenu();
