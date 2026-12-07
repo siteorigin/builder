@@ -5,7 +5,7 @@
  * picked from it are attached to the message. Closing the sheet discards the recording.
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Pause, Play, Square, X } from 'lucide-react';
+import { Check, ChevronDown, Pause, Play, Square } from 'lucide-react';
 import { MAX_RECORDING_MS } from '@shared/chat-screenshots';
 import { useStore, type CanvasRecordingState } from '../store';
 import { attachPicked, cancelRecording, freeSlots, recordedFrames, recordingDuration, stopRecording } from '../lib/canvas-recording';
@@ -188,7 +188,13 @@ function FramePicker({ rec }: { rec: CanvasRecordingState }) {
             disabled={keeping || !picks.length || picks.length > cap}
             onClick={() => void attachPicked(picks)}
           >
-            {keeping ? 'Adding…' : picks.length === 1 ? 'Attach 1 frame' : `Attach ${picks.length} frames`}
+            {keeping
+              ? 'Adding…'
+              : picks.length === 0
+                ? 'Attach frames'
+                : picks.length === 1
+                  ? 'Attach 1 frame'
+                  : `Attach ${picks.length} frames`}
           </button>
         </>
       }
@@ -226,8 +232,8 @@ function FramePicker({ rec }: { rec: CanvasRecordingState }) {
           </span>
           <span className="grow" />
           <button type="button" className="btn btn-sm" aria-pressed={picked} aria-keyshortcuts="Enter" onClick={() => toggle(current)}>
-            {picked ? <X aria-hidden="true" /> : <Check aria-hidden="true" />}
-            {picked ? 'Unpick frame' : 'Pick frame'}
+            <Check aria-hidden="true" />
+            Pick frame
           </button>
           <button
             type="button"
