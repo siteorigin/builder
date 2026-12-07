@@ -280,7 +280,8 @@ export async function openEntryField(
 ): Promise<boolean> {
   // A custom field is found by its own marker (see EntryValueFields).
   const writer = valueName
-    ? `[data-entry-value="${CSS.escape(valueName)}"] ${alt ? 'textarea.insp-alt' : ':is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, [contenteditable="true"])'}`
+    ? // A decorative picture's words are hidden: its Decorative switch, after them, is where it is described again.
+      `[data-entry-value="${CSS.escape(valueName)}"] ${alt ? ':is(textarea.insp-alt, [role="switch"])' : ':is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, [contenteditable="true"])'}`
     : field !== 'body' && Object.hasOwn(POST_FIELDS, field)
       ? POST_FIELDS[field]
       : undefined;
@@ -486,7 +487,9 @@ const POST_FIELDS: Record<string, string> = {
   title: '.post-title-input',
   author: '[data-entry-field="author"] input',
   excerpt: '[data-entry-field="excerpt"] textarea',
-  featuredImageAlt: '[data-entry-field="featuredImageAlt"] :is(input, textarea)',
+  // A decorative featured image has no words to write: its Decorative switch, where it is described again (#4143).
+  featuredImageAlt:
+    ':is([data-entry-field="featuredImageAlt"] :is(input, textarea), [data-entry-field="featuredImage"][data-decorative] [role="switch"])',
   seoTitle: '[data-entry-field="seoTitle"] input',
   seoDescription: '[data-entry-field="seoDescription"] textarea',
   canonical: '[data-entry-field="canonical"] input',

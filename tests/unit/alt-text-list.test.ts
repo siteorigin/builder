@@ -4,7 +4,7 @@
  * from the list as one undoable edit that keeps the picture and every other field.
  */
 import { describe, expect, it } from 'vitest';
-import type { GraphNode, ImageValue, InstanceNode, ProjectState, RichText } from '@shared/types';
+import type { ComponentDefinition, GraphNode, ImageValue, InstanceNode, ProjectState, RichText } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { contentFields, planAltText } from '@shared/find-content';
@@ -55,7 +55,7 @@ describe('listing every image’s alt text', () => {
     expect(brief(hero)).toEqual(['Home', 'Image', 'described', HERO]);
     expect(hero.assetId).toBe((heroOf(s).props.image as ImageValue).assetId);
     expect(hero.held).toBeUndefined();
-    expect(rows.every((r) => typeof r.assetId === 'string' && r.assetId)).toBe(true);
+    expect(rows.every((r) => typeof r.assetId === 'string' && Object.hasOwn(s.assets.assets, r.assetId))).toBe(true);
     // Every image Find reads is here, and the keys tell each one apart.
     const found = contentFields(s).filter((f) => f.alt);
     expect(rows.map((r) => r.key)).toEqual(expect.arrayContaining(found.map((f) => f.key)));
@@ -72,6 +72,9 @@ describe('listing every image’s alt text', () => {
     expect(brief(heroRow(s, hero.id))).toEqual(['Home', 'Image', 'none', '']);
     // Find itself is as it was: neither says anything to search.
     expect(contentFields(s).filter((f) => f.alt && f.nodeId === hero.id)).toEqual([]);
+    // An image with no picture chosen shows a placeholder, whose sample words are never read out: not listed.
+    hero.props.image = { assetId: null, alt: 'Sample photo' };
+    expect(heroRow(s, hero.id)).toBeUndefined();
   });
 
   it('narrows to the images with no alt text, grouped by where they are in the site’s order', () => {
@@ -99,6 +102,8 @@ describe('listing every image’s alt text', () => {
     expect(altGroups(logo())[0].reach).toMatch(/^Shared header on \d+ pages$/);
     header.props.showSiteName = true;
     expect(logo().map(brief)).toEqual([['Header', 'Logo', 'decorative', 'Test Studio monogram']]);
+    // Find still leaves it out: its words are never read beside the name.
+    expect(contentFields(s).filter((f) => f.alt && f.owner.kind === 'shell')).toEqual([]);
   });
 
   it('lists an image in a collection’s layout', () => {
@@ -127,11 +132,87 @@ describe('listing every image’s alt text', () => {
     ]);
     expect(rows.map((r) => r.assetId)).toEqual([imageOf(s, 2), imageOf(s, 0), imageOf(s, 1), imageOf(s, 2)]);
     expect(altGroups(rows)[0].reach).toBe('Posts entry');
+    // Described, the featured image reads its words.
+    Object.assign(s.collections.posts.entries.en_linen, { featuredImageDecorative: false, featuredImageAlt: 'Linen on a rail' });
+    expect(brief(altRows(s).find((r) => r.label === 'Featured image')!)).toEqual([
+      'Choosing fabrics',
+      'Featured image',
+      'described',
+      'Linen on a rail'
+    ]);
+  });
+
+  it('lists a gallery’s photos and a list row’s picture, changed in the entry’s field, and opened there', () => {
+    const s = applyOperations(starter(), [
+      {
+        type: 'collection.create',
+        collectionId: 'work',
+        name: 'Work',
+        fields: {
+          shots: { type: 'gallery', label: 'Shots', default: [] },
+          steps: { type: 'list', label: 'Steps', itemLabel: 'Step', fields: { photo: { type: 'image', label: 'Photo' } }, default: [] }
+        }
+      }
+    ]).state;
+    const [a, b] = [imageOf(s, 0), imageOf(s, 1)];
+    for (const id of [a, b]) delete s.assets.assets[id].altSuggestion;
+    s.collections.work.entries.en_job = {
+      id: 'en_job',
+      title: 'Kitchen refit',
+      slug: 'kitchen-refit',
+      draft: false,
+      values: {
+        shots: [
+          { id: 'g1', image: { assetId: a, alt: 'The finished kitchen' }, caption: '' },
+          { id: 'g2', image: { assetId: b, alt: '' }, caption: '' }
+        ],
+        steps: [{ id: 's1', photo: { assetId: b, alt: '' } }]
+      }
+    } as unknown as (typeof s.collections.work.entries)[string];
+    const rows = altRows(s).filter((r) => r.field.entry?.collectionId === 'work');
+    expect(rows.map(brief)).toEqual([
+      ['Kitchen refit', 'Shots › Photo 1', 'described', 'The finished kitchen'],
+      ['Kitchen refit', 'Shots › Photo 2', 'none', ''],
+      ['Kitchen refit', 'Steps › Step 1 › Photo', 'none', '']
+    ]);
+    expect(rows.map((r) => r.held)).toEqual([
+      'A gallery photo: change its alt text in the entry’s gallery.',
+      'A gallery photo: change its alt text in the entry’s gallery.',
+      'In a list row: change its alt text in the entry’s list.'
+    ]);
+    expect(rows.map((r) => r.field.entry?.valueName)).toEqual(['shots', 'shots', 'steps']);
+    expect(planAltText(s, rows[1].field, 'A tiled splashback').operations).toEqual([]);
+    // Find is as it was: none of them.
+    expect(contentFields(s).filter((f) => f.entry?.collectionId === 'work' && f.alt)).toEqual([]);
   });
 
   it('says why a theme section’s own image can’t be changed here, as the Assets panel does', () => {
     const s = starter();
+    // A theme section whose design is a tree with a picture fixed in it, placed on the home page.
+    s.components.c_fixed = {
+      schemaVersion: 1,
+      id: 'c_fixed',
+      componentId: 'c_fixed',
+      contractVersion: 1,
+      kind: 'managed',
+      owner: 'theme',
+      name: 'Fixed band',
+      description: '',
+      category: 'content',
+      tags: [],
+      properties: {},
+      parts: {},
+      tree: {
+        nodes: { n_fixed: { id: 'n_fixed', kind: 'image', image: { assetId: imageOf(s, 1), alt: 'A fixed photo' } } as GraphNode },
+        rootIds: ['n_fixed']
+      }
+    } as unknown as ComponentDefinition;
+    const home = pageAt(s, '/');
+    home.nodes.n_place = { id: 'n_place', kind: 'instance', definitionId: 'c_fixed', props: {} } as unknown as GraphNode;
+    home.rootIds.push('n_place');
+    const placed = { id: 'n_place' };
     const rows = altRows(s).filter((r) => !r.field.source && !r.field.entry);
+    expect(rows.filter((r) => r.field.nodeId === placed.id && r.held === THEME_HELD).map((r) => r.words)).toContain('A fixed photo');
     for (const r of rows) {
       const tree = r.field.owner.kind === 'page' ? s.pages[r.field.owner.id] : undefined;
       const node = tree?.nodes[r.field.nodeId];
@@ -195,13 +276,43 @@ describe('changing one image’s alt text from the list', () => {
       { ...(was[1] as object), alt: 'Linen samples on the studio table' },
       ...was.slice(2)
     ]);
+    // The second picture is the fourth block: changed alone, by its place among the blocks.
+    const second = apply(s, rows[3], 'Curtains drawn at dusk');
+    expect(second.plan.operations).toEqual([
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_linen', bodyPicture: { block: 3, alt: 'Curtains drawn at dusk' } }
+    ]);
+    expect(second.after.collections.posts.entries.en_linen.body).toEqual([
+      ...was.slice(0, 3),
+      { ...(was[3] as object), alt: 'Curtains drawn at dusk' }
+    ]);
+  });
+
+  it('changes a picture in text Find holds, every other block exactly as stored', () => {
+    const s = withPost();
+    // Two runs of one formatting, which the writer would join: Find holds the text, since writing it back joins them.
+    const body = s.collections.posts.entries.en_linen.body as RichText;
+    body[0] = { type: 'p', spans: [{ text: 'A first ' }, { text: 'paragraph.' }] };
+    const found = contentFields(s).find((f) => f.entry?.field === 'pictureAlt' && f.alt?.picture === 2)!;
+    expect(found.entry?.problem).toBeTruthy();
+    const row = altRows(s).find((r) => r.label === 'Picture 2 in the text')!;
+    expect(row.held).toBeUndefined();
+    const { after } = apply(s, row, 'Curtains drawn at dusk');
+    expect(after.collections.posts.entries.en_linen.body).toEqual([
+      ...body.slice(0, 3),
+      { ...(body[3] as object), alt: 'Curtains drawn at dusk' }
+    ]);
   });
 
   it('changes nothing for the words it already has', () => {
     const s = starter();
-    const plan = planAltText(s, heroRow(s, heroOf(s).id).field, ` ${HERO} `);
+    const hero = heroOf(s);
+    const plan = planAltText(s, heroRow(s, hero.id).field, ` ${HERO} `);
     expect(plan.error).toBeUndefined();
     expect(plan.operations).toEqual([]);
+    // Stored with spaces around them, the words shown are the same: still nothing to change.
+    hero.props.image = { ...(hero.props.image as ImageValue), alt: `  ${HERO} ` };
+    expect(planAltText(s, heroRow(s, hero.id).field, HERO).operations).toEqual([]);
+    expect(planAltText(s, heroRow(s, hero.id).field, `${HERO} again`).operations).toHaveLength(1);
   });
 
   it('refuses no words, too many, a decorative image and one it can’t change, saying why', () => {
@@ -209,7 +320,9 @@ describe('changing one image’s alt text from the list', () => {
     const hero = heroRow(s, heroOf(s).id);
     expect(planAltText(s, hero.field, '   ').error).toBe('Write what the picture shows, or open it to mark it decorative.');
     expect(planAltText(s, hero.field, 'x'.repeat(301)).error).toBe('Alt text can be up to 300 characters long.');
-    expect(planAltText(s, hero.field, 'x'.repeat(300)).error).toBeUndefined();
+    const longest = planAltText(s, hero.field, 'x'.repeat(300));
+    expect(longest.error).toBeUndefined();
+    expect(longest.operations).toHaveLength(1);
     const featured = altRows(s).find((r) => r.label === 'Featured image')!;
     expect(planAltText(s, featured.field, 'A living room').error).toBe(
       'A decorative image has no alt text. Open it to describe it instead.'

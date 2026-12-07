@@ -242,7 +242,8 @@ export const REMOTE_MODALS: ReadonlySet<string> = new Set([
   'cmdk',
   'health',
   // The canvas's column grid (#4514): the guest's own view, kept on this computer.
-  'column-grid'
+  'column-grid',
+  'alt-text'
 ]);
 /** The guest's role while the editor shows the host's project; null over this computer's own project. */
 export const shellRole = (s: Pick<State, 'remote' | 'snapshot'>): GuestRole | null =>
@@ -291,6 +292,8 @@ export function aiChatUnavailable(s: Pick<State, 'remote' | 'snapshot'>): string
  */
 const GUEST_COMMANDS: ReadonlySet<string> = new Set([
   'find',
+  // The alt text list (#4143): a guest's holds are said on each image there.
+  'alt-text',
   'preview',
   'edit',
   'desktop',

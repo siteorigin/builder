@@ -2708,13 +2708,12 @@ export function describedImage(v: unknown): ImageValue | null {
 }
 
 /**
- * An image value a visitor sees a picture for, whatever its words: one with a picture chosen, decorative or without
- * alt text included (#4143), or one that says something (describedImage).
+ * An image value a visitor sees a picture for, whatever its words (#4143): one with a picture chosen, decorative or
+ * without alt text included.
  */
 export function pictureImage(v: unknown): ImageValue | null {
-  const described = describedImage(v);
-  if (described) return described;
   if (!v || typeof v !== 'object' || isBinding(v)) return null;
+  // With no picture chosen a placeholder shows, and its words (a sample's) are never read out.
   const id = (v as Partial<ImageValue>).assetId;
   return typeof id === 'string' && id ? (v as ImageValue) : null;
 }

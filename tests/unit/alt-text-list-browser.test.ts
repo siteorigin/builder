@@ -1,7 +1,8 @@
 /**
  * The alt text list (#4143), in a real browser: opened at the images with no alt text, as Project health opens it; an
  * image given words there sends one edit made on the project as shown, leaves the narrowed list once the project comes
- * back with them, and reads its new words under All images. Escape leaves the editor, not the dialog.
+ * back with them, and reads its new words under All images. Escape leaves the editor, not the dialog; an edit the
+ * filter hides is left; and words for an image changed meanwhile are never saved on it unseen.
  */
 import { dirname, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -9,7 +10,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
-import type { ImageValue, InstanceNode, ProjectState } from '@shared/types';
+import type { GraphNode, ImageValue, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { planAltText } from '@shared/find-content';
@@ -91,6 +92,10 @@ function project(): { state: ProjectState; heroId: string } {
     (n): n is InstanceNode => n.kind === 'instance' && (n.props.image as ImageValue | undefined)?.alt === HERO
   )!;
   hero.props.image = { ...(hero.props.image as ImageValue), alt: '' };
+  // And a picture after it with no words either, for the list to carry on to.
+  const asset = (hero.props.image as ImageValue).assetId!;
+  home.nodes.n_pic = { id: 'n_pic', kind: 'image', image: { assetId: asset, alt: '' } } as GraphNode;
+  home.rootIds.push('n_pic');
   return { state, heroId: hero.id };
 }
 
@@ -168,7 +173,9 @@ describe.skipIf(!browserInstalled)('the alt text list, in a browser (#4143)', { 
     await receive(after, 2);
     await expect.poll(() => hero.count()).toBe(0);
     expect(await page.locator('.alt-list-row').count()).toBe(missing.length - 1);
-    expect(await page.evaluate(`!!document.activeElement?.closest('.alt-list')`)).toBe(true);
+    // The next image without words, not the filter: there are others left to describe.
+    expect(missing.length).toBeGreaterThan(1);
+    expect(await page.evaluate(`document.activeElement?.closest('.alt-list-row')?.dataset.status`)).toBe('none');
 
     // Under All images it reads its new words.
     await page.getByRole('radio', { name: /All images/ }).click();
@@ -180,8 +187,17 @@ describe.skipIf(!browserInstalled)('the alt text list, in a browser (#4143)', { 
     const { state, heroId } = project();
     await open(state);
     const hero = row(heroId);
-    await hero.getByRole('button', { name: /^Edit the alt text/ }).click();
     const field = page.getByLabel('Alt text of Image on Home', { exact: true });
+    // From the field as it opens, and from its Cancel button.
+    await hero.getByRole('button', { name: /^Edit the alt text/ }).click();
+    await field.press('Escape');
+    await expect.poll(() => field.count()).toBe(0);
+    await hero.getByRole('button', { name: /^Edit the alt text/ }).click();
+    await hero.getByRole('button', { name: 'Cancel' }).focus();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => field.count()).toBe(0);
+    expect(await page.evaluate('so.modal()?.kind')).toBe('alt-text');
+    await hero.getByRole('button', { name: /^Edit the alt text/ }).click();
     await field.fill('   ');
     await field.press('Enter');
     expect(await page.getByRole('alert').textContent()).toBe('Write what the picture shows, or open it to mark it decorative.');
@@ -191,5 +207,41 @@ describe.skipIf(!browserInstalled)('the alt text list, in a browser (#4143)', { 
     expect(await applied()).toEqual([]);
     // Focus is back on the row's Edit.
     expect(await page.evaluate('document.activeElement?.textContent')).toBe('Edit');
+  });
+
+  it('leaves an edit the filter hides, and shows an image changed meanwhile as it is now rather than save over it', async () => {
+    const { state, heroId } = project();
+    await open(state);
+    await page.getByRole('radio', { name: /All images/ }).click();
+    const described = page.locator('.alt-list-row[data-status="described"]').first();
+    await described.getByRole('button', { name: /^Edit the alt text/ }).click();
+    expect(await page.locator('.alt-list-edit').count()).toBe(1);
+    await page.getByRole('radio', { name: /No alt text/ }).click();
+    expect(await page.locator('.alt-list-edit').count()).toBe(0);
+    expect(
+      await row(heroId)
+        .getByRole('button', { name: /^Edit the alt text/ })
+        .isEnabled()
+    ).toBe(true);
+
+    // Under All images, the hero is given words elsewhere while its editor is open.
+    await page.getByRole('radio', { name: /All images/ }).click();
+    await row(heroId)
+      .getByRole('button', { name: /^Edit the alt text/ })
+      .click();
+    const field = page.getByLabel('Alt text of Image on Home', { exact: true });
+    await field.fill(WORDS);
+    const theirs = structuredClone(state);
+    const hero = theirs.pages[theirs.site.homePageId].nodes[heroId] as InstanceNode;
+    hero.props.image = { ...(hero.props.image as ImageValue), alt: 'Words from the other window' };
+    await receive(theirs, 2);
+    await field.press('Enter');
+    expect(await page.getByRole('alert').textContent()).toBe(
+      'This image changed while you were editing, so its words are shown as they are now. Change them, then save again.'
+    );
+    expect(await field.inputValue()).toBe('Words from the other window');
+    expect(await applied()).toEqual([]);
+    // The field has focus back, to change them.
+    expect(await page.evaluate('document.activeElement?.tagName')).toBe('TEXTAREA');
   });
 });

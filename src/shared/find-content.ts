@@ -49,6 +49,7 @@ import {
 } from '@shared/collections';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { featuredPicture, storedPicture } from '@shared/entry-fields';
+import { galleryRows } from '@shared/gallery-field';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
 import { patchIdentity, sitePublisher, type IdentityPatch } from '@shared/site-identity';
 import { walkCount } from '@shared/perf-walks';
@@ -153,9 +154,12 @@ export interface ContentField {
    * The alternative text of an image (#4140), which `value` holds as words: `image` is the image as stored, written
    * back whole with its new words; for a picture in an entry's text, `picture` counts it among the text's pictures
    * (from 1), as the writer shows them. `decorative`: listed by `contentFields`' `alts: 'all'` (#4143), a picture a
-   * screen reader passes over, marked so or made so where it shows (the header's logo beside the site's name).
+   * screen reader passes over, marked so or made so where it shows (the header's logo beside the site's name). Listed
+   * by `alts: 'all'` too: `block`, a picture in an entry's text by its place among the text's blocks, changed alone
+   * with `bodyPicture`, the words around it as stored; `item`, a gallery's photo or a list row's picture, by the row's
+   * id, whose words are changed where the entry's field shows it.
    */
-  alt?: { image?: ImageValue; picture?: number; decorative?: true };
+  alt?: { image?: ImageValue; picture?: number; decorative?: true; block?: number; item?: string };
 }
 
 /** A searchable run of one field: its text, a block or list item of rich text, a destination. */
@@ -595,7 +599,7 @@ function entryFields(state: ProjectState, allAlts = false): ContentField[] {
         field: EntryField,
         words: string,
         label: string,
-        at: { image?: ImageValue; picture?: number; valueName?: string } = {},
+        at: { image?: ImageValue; picture?: number; valueName?: string; block?: number; item?: string } = {},
         held?: { problem: string }
       ) =>
         // The image is kept for its picture; its words are `words` (the library's suggestion, for one without its own).
@@ -614,6 +618,8 @@ function entryFields(state: ProjectState, allAlts = false): ContentField[] {
           alt: {
             ...(at.image ? { image: at.image } : {}),
             ...(at.picture ? { picture: at.picture } : {}),
+            ...(at.block !== undefined ? { block: at.block } : {}),
+            ...(at.item !== undefined ? { item: at.item } : {}),
             ...(at.image?.decorative === true ? { decorative: true as const } : {})
           },
           entry: {
@@ -677,6 +683,47 @@ function entryFields(state: ProjectState, allAlts = false): ContentField[] {
       }
       // Its custom fields: the words of a text or rich text field and the destination of a link field, in the order the collection lists them.
       for (const [name, schema] of Object.entries(c.settings.fields ?? {})) {
+        // Listing every picture (#4143): a gallery's photos and a list's pictures, row by row, each changed in the
+        // entry's field, where the row is.
+        if (allAlts && (schema?.type === 'gallery' || schema?.type === 'list')) {
+          const value: unknown = own(e.values ?? {}, name) ?? schema.default;
+          const name_ = schema.label || name;
+          const rows: Array<{ id: string; label: string; raw: unknown }> =
+            schema.type === 'gallery'
+              ? galleryRows(value).map((r, i) => ({ id: r.id, label: `${name_} › Photo ${i + 1}`, raw: r.image }))
+              : (Array.isArray(value) ? value : []).flatMap((row: unknown, i) => {
+                  if (!row || typeof row !== 'object' || typeof (row as ListItem).id !== 'string') return [];
+                  const item = row as ListItem;
+                  return Object.entries(schema.fields).flatMap(([cell, cs]) =>
+                    cs.type === 'image'
+                      ? [
+                          {
+                            id: `${item.id}|${cell}`,
+                            label: `${name_} › ${schema.itemLabel || 'Row'} ${i + 1} › ${cs.label || cell}`,
+                            raw: own(item, cell) ?? cs.default
+                          }
+                        ]
+                      : []
+                  );
+                });
+          for (const r of rows) {
+            const shown = imageOf(storedPicture(state, r.raw));
+            if (shown)
+              alt(
+                ['value', name, r.id],
+                'value',
+                shown.alt,
+                `${r.label} › Alt text`,
+                {
+                  image: { ...(r.raw && typeof r.raw === 'object' ? (r.raw as ImageValue) : {}), assetId: shown.assetId, alt: shown.alt },
+                  valueName: name,
+                  item: r.id
+                },
+                { problem: schema.type === 'gallery' ? GALLERY_PHOTO_HELD : LIST_PICTURE_HELD }
+              );
+          }
+          continue;
+        }
         // A picture field's alt text: its own words, else the library's suggestion for the picture, as published.
         if (schema?.type === 'image') {
           const raw: unknown = own(e.values ?? {}, name) ?? schema.default;
@@ -731,12 +778,14 @@ function entryFields(state: ProjectState, allAlts = false): ContentField[] {
       const featured = imageOf(featuredPicture(state, e));
       if (featured) alt(['featured'], 'featuredImageAlt', featured.alt, ENTRY_LABELS.featuredImageAlt, allAlts ? { image: featured } : {});
       // Each picture's in its text, numbered as the writer shows them: changed with the text, so held as its words are.
+      // Listing every picture (#4143), each is changed alone by its block, the text around it kept as stored, so text
+      // the writer can't show, or would tidy, holds none of its pictures.
       if (bodied && Array.isArray(e.body) && e.body.length) {
-        const held = textProblem(state, e.body);
+        const held = allAlts ? null : textProblem(state, e.body);
         if (held?.unreadable) continue;
         let n = 0;
-        for (const b of e.body as unknown[]) {
-          if (!isImageBlock(b as RichText[number])) continue;
+        (e.body as unknown[]).forEach((b, block) => {
+          if (!isImageBlock(b as RichText[number])) return;
           n++;
           const shown = imageOf(b);
           if (shown)
@@ -745,10 +794,10 @@ function entryFields(state: ProjectState, allAlts = false): ContentField[] {
               'pictureAlt',
               typeof shown.alt === 'string' ? shown.alt : '',
               `Picture ${n} in the text › Alt text`,
-              { picture: n, ...(allAlts ? { image: shown } : {}) },
+              { picture: n, ...(allAlts ? { image: shown, block } : {}) },
               held ?? undefined
             );
-        }
+        });
       }
     }
   }
@@ -1473,7 +1522,24 @@ export function planAltText(state: ProjectState, f: ContentField, words: string)
   if (!part) return fail('That image’s alt text can’t be read.');
   const m = matchAt(f, part, 0, part.text.length);
   if (m.blocked) return { ...fail(m.blocked), skipped: 1 };
-  return planReplace(state, [m], next);
+  // The words it shows, spaces aside, are no change: an image following its default or the library's words still does.
+  if (next === part.text.trim()) return { operations: [], changes: [], skipped: 0, replaced: [] };
+  const block = f.alt.block;
+  if (f.entry?.field !== 'pictureAlt' || block === undefined) return planReplace(state, [m], next);
+  // A picture in an entry's text, alone: every other block as stored.
+  const v = validateOperation({
+    type: 'entry.update',
+    collectionId: f.entry.collectionId,
+    entryId: f.entry.entryId,
+    bodyPicture: { block, alt: next }
+  });
+  if (!v.ok) return fail(v.message);
+  try {
+    applyOperations(state, [v.op]);
+  } catch (e) {
+    return fail(plainError(e));
+  }
+  return { operations: [v.op], changes: [{ field: f, kind: 'text', before: part.text, after: next }], skipped: 0, replaced: [m.id] };
 }
 
 /** Replaces the ranges (right to left, so earlier offsets hold) in a string. */
@@ -1669,6 +1735,9 @@ const ENTRY_EXCERPT_MAX = 320;
 const ENTRY_AUTHOR_MAX = TEXT_LIMITS.entryCredit;
 
 /** Why a byline that credits an author of the site's directory, or several names, is not replaced as words (#4327). */
+/** Why a gallery's photo (#4143) or a list row's picture is described where the entry shows the row, not from a list of every image. */
+const GALLERY_PHOTO_HELD = 'A gallery photo: change its alt text in the entry’s gallery.';
+const LIST_PICTURE_HELD = 'In a list row: change its alt text in the entry’s list.';
 const CREDITS_HELD = 'Its byline credits an author of the site’s directory or several names, so change it in the post’s details.';
 const clipped = (t: string) => (t.length > 60 ? `${t.slice(0, 60)}…` : t);
 

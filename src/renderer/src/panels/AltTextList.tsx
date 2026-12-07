@@ -11,6 +11,7 @@ import { copyEditing, copyGrant } from '../lib/copy-only';
 import { guestBatchProblem, guestHold } from '../lib/find-guest';
 import { shellRole } from '../lib/remote-session';
 import { savePostIfOpen } from '../lib/post-draft';
+import { isImeComposing } from '../lib/ime';
 import { altGroups, altRows, type AltRow } from '../lib/alt-text-list';
 import { openContentMatch } from './FindReplace';
 import './AssetsPanel.css';
@@ -30,9 +31,13 @@ let kept: { workspaceKey: string; filter: Filter } | null = null;
 
 /**
  * Where a row opens: at its alt text, or for a decorative image, whose words are hidden, at the image itself, where
- * Decorative is turned off.
+ * Decorative is turned off. A gallery's photo or a list row's picture opens at the entry's field.
  */
 function opensAt(r: AltRow): ContentField {
+  if (r.field.alt?.item !== undefined) {
+    const { alt: _alt, ...rest } = r.field;
+    return rest;
+  }
   const dest = r.field.destination;
   if (r.status !== 'decorative' || dest?.kind !== 'prop') return r.field;
   const { control: _control, ...rest } = dest;
@@ -60,6 +65,8 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [said, setSaid] = useState('');
   const [busy, setBusy] = useState(false);
+  // An image being opened: an entry's waits for the writer to save the post open in it, and nothing else opens meanwhile.
+  const [opening, setOpening] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLDivElement>(null);
   /**
@@ -67,6 +74,8 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
    * the change took it out of the list, the next row's.
    */
   const focusAfter = useRef<{ key: string; next: string | null; revision: number } | null>(null);
+  /** The field to take focus back once a save it was waiting on is refused. */
+  const focusField = useRef<string | null>(null);
   const summaryId = useId();
   const errorId = useId();
 
@@ -96,6 +105,11 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
   }, [rows, editing]);
   // After a save, focus goes back to the row's Edit, or, when the row left the list, to the next row, or the filter.
   useEffect(() => {
+    const field = focusField.current;
+    if (field && !busy) {
+      focusField.current = null;
+      document.getElementById(field)?.focus();
+    }
     const at = focusAfter.current;
     if (!at || (snap?.revision ?? 0) < at.revision) return;
     focusAfter.current = null;
@@ -109,6 +123,8 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
     if (getState().modal === own) setState({ modal: null });
   };
   const edit = (r: AltRow) => {
+    // A save's focus still to come is not taken from the field this opens.
+    focusAfter.current = null;
     setError(null);
     setSaid('');
     setEditing({ key: r.key, words: r.words, was: { words: r.words, assetId: r.assetId, revision: snap?.revision ?? 0 } });
@@ -119,13 +135,18 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
     focusAfter.current = { key, next: null, revision: 0 };
   };
   const open = (r: AltRow) => {
-    if (busy) return;
-    void openContentMatch(opensAt(r));
+    if (busy || opening) return;
+    const went = openContentMatch(opensAt(r));
+    if (!went) return;
+    setOpening(true);
+    void went.finally(() => setOpening(false));
   };
 
   const save = async () => {
     if (!editing || busy || block) return;
     const at = editing;
+    // Refused, the field takes focus back once it can be typed in again.
+    focusField.current = `alt-list-${at.key}`;
     // A post open in the writer is saved first, so its words and this change don't overtake each other.
     const before = getState().snapshot;
     const entry = before && rows.find((r) => r.key === at.key)?.field.entry;
@@ -144,12 +165,22 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
         row.assetId !== at.was.assetId ||
         (row.field.entry?.field === 'pictureAlt' && now.revision !== at.was.revision);
       if (moved) {
-        setEditing({ ...at, was: { words: row.words, assetId: row.assetId, revision: now.revision } });
-        return setError('This image changed while you were editing. Check its words, then save again.');
+        // Words written for a picture since changed (or another picture now in its place) are not saved on it unseen:
+        // the field shows it as it is now. A picture in a post's text that only may have moved keeps what was typed.
+        const same = row.words === at.was.words && row.assetId === at.was.assetId;
+        setEditing({ ...at, words: same ? at.words : row.words, was: { words: row.words, assetId: row.assetId, revision: now.revision } });
+        return setError(
+          same
+            ? 'The post changed while you were editing. Check this is still the picture, then save again.'
+            : 'This image changed while you were editing, so its words are shown as they are now. Change them, then save again.'
+        );
       }
       const plan = planAltText(now.state, row.field, at.words);
       if (plan.error) return setError(plan.error);
-      if (!plan.operations.length) return cancel(at.key);
+      if (!plan.operations.length) {
+        focusField.current = null;
+        return cancel(at.key);
+      }
       const refused = guestBatchProblem(now.state, plan, role, grant);
       if (refused) return setError(refused);
       const where = `${row.label} on ${row.field.where}`;
@@ -158,6 +189,7 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
       if (!done) return setError('The alt text could not be saved. Try again.');
       // The row after this one, in case the change takes this one out of the list.
       const order = groups.flatMap((g) => g.rows.map((r) => r.key));
+      focusField.current = null;
       focusAfter.current = {
         key: at.key,
         next: order[order.indexOf(at.key) + 1] ?? order[order.indexOf(at.key) - 1] ?? null,
@@ -170,16 +202,27 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
       setBusy(false);
     }
   };
-  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>, key: string) => {
-    if (e.key === 'Escape') {
-      // Escape leaves the editor, not the dialog.
-      e.preventDefault();
-      e.stopPropagation();
-      cancel(key);
-    } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-      // Alt text is one line: Enter saves.
+  // Escape, in the field or on its buttons, leaves the editor, not the dialog; one ending a composition is the IME's.
+  const onEditorKeyDown = (e: KeyboardEvent<HTMLDivElement>, key: string) => {
+    if (e.key !== 'Escape' || isImeComposing(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!busy) cancel(key);
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Alt text is one line: Enter saves.
+    if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) {
       e.preventDefault();
       void save();
+    }
+  };
+  const choose = (v: Filter) => {
+    setFilter(v);
+    setSaid('');
+    // An image being given words that the filter hides leaves its editor.
+    if (editing && v === 'missing' && rows.find((r) => r.key === editing.key)?.status !== 'none') {
+      setEditing(null);
+      setError(null);
     }
   };
 
@@ -202,10 +245,7 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
               radio
               label="Show images"
               value={filter}
-              onChange={(v) => {
-                setFilter(v);
-                setSaid('');
-              }}
+              onChange={choose}
               options={[
                 {
                   value: 'all' as const,
@@ -251,7 +291,7 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
                       <div className="alt-list-main">
                         <span className="alt-list-label">{r.label}</span>
                         {open_ ? (
-                          <div className="alt-list-edit">
+                          <div className="alt-list-edit" onKeyDown={(e) => onEditorKeyDown(e, r.key)}>
                             <label className="sr-only" htmlFor={inputId}>
                               Alt text of {r.label} on {r.field.where}
                             </label>
@@ -262,14 +302,14 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
                               autoFocus
                               maxLength={TEXT_LIMITS.imageAlt}
                               value={editing.words}
-                              disabled={busy}
+                              readOnly={busy}
                               aria-invalid={!!error || undefined}
                               aria-describedby={error ? errorId : undefined}
                               onChange={(e) => {
                                 setEditing({ ...editing, words: e.target.value.replace(/\s*\n\s*/g, ' ') });
                                 setError(null);
                               }}
-                              onKeyDown={(e) => onKeyDown(e, r.key)}
+                              onKeyDown={onKeyDown}
                             />
                             {error && (
                               <p id={errorId} className="alt-list-error" role="alert">
@@ -302,7 +342,7 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
                           {!r.held && r.status !== 'decorative' && (
                             <button
                               className="btn btn-sm"
-                              disabled={busy || !!block || !!editing}
+                              disabled={busy || opening || !!block || !!editing}
                               aria-label={`Edit the alt text of ${r.label} on ${r.field.where}`}
                               onClick={() => edit(r)}
                             >
@@ -311,7 +351,7 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
                           )}
                           <button
                             className="btn btn-sm"
-                            disabled={busy}
+                            disabled={busy || opening}
                             aria-label={`Open ${r.label} on ${r.field.where}`}
                             onClick={() => open(r)}
                           >
@@ -327,7 +367,7 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
           ))}
         </div>
         {state && filter === 'missing' && !shown && rows.length > 0 && (
-          <button className="btn btn-sm" onClick={() => setFilter('all')}>
+          <button className="btn btn-sm" onClick={() => choose('all')}>
             Show all images
           </button>
         )}
