@@ -112,7 +112,8 @@ async function openRename(name) {
 async function openDefinition(name) {
   await select(name);
   await componentSection();
-  await inspector.getByRole('button', { name: /Edit everywhere/ }).click();
+  // The Component section's own button; a shared placement's note offers one in the header too.
+  await inspector.getByRole('button', { name: /Edit everywhere/ }).last().click();
   await modal.waitFor();
   await pause(250);
 }

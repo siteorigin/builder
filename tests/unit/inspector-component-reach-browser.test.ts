@@ -184,6 +184,19 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
       );
   });
 
+  it('offers Edit everywhere in the shared note, and Detach component in the Component section (#4156)', async () => {
+    await show(s);
+    const head = page.locator('#dock-panel-inspect .insp-head');
+    await expect.poll(() => head.getByRole('button', { name: /^Edit everywhere/ }).count()).toBe(1);
+    await head.getByRole('button', { name: /^Edit everywhere/ }).click();
+    await expect.poll(async () => ((await view()).modal as { kind?: string } | null)?.kind).toBe('edit-definition');
+    const section = page
+      .locator('#dock-panel-inspect .section')
+      .filter({ has: page.locator('.section-head', { hasText: /^Component/ }) });
+    await section.locator('.section-head').first().click();
+    await expect.poll(() => section.getByRole('button', { name: 'Detach component' }).count()).toBe(1);
+  });
+
   it('follows the placements as they go, back to page-only once About holds the last one', async () => {
     await show(s);
     const onPage = (id: string) =>
@@ -294,5 +307,6 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
     await show(s);
     await page.evaluate(() => (globalThis as unknown as { readOnly: () => void }).readOnly());
     await expect.poll(contentNote).toBe('This section has no settings of its own: its content is part of its design.');
+    expect(await page.locator('#dock-panel-inspect .insp-head').getByRole('button', { name: /^Edit everywhere/ }).count()).toBe(0);
   });
 });
