@@ -311,6 +311,8 @@ export function entryRow(state: ProjectState, collection: Collection, entry: Ent
 export interface RecordFact {
   label: string;
   value: string;
+  /** A date fact's date as stored (YYYY-MM-DD, or YYYY-MM-DDTHH:MM with a time), which a card states in a `<time>`. */
+  datetime?: string;
 }
 
 /** How many facts a record's card shows at most: enough to say what it is, few enough to stay a card. */
@@ -358,7 +360,12 @@ export function recordFacts(state: ProjectState, collection: Collection, entry: 
     const shown = entryFieldValue(ctx, `field.${name}`);
     const value = (typeof shown === 'number' ? String(shown) : typeof shown === 'string' ? shown : '').trim();
     if (!value) continue;
-    out.push({ label: typeof f.label === 'string' && f.label.trim() ? f.label.trim() : name, value });
+    const raw = f.type === 'date' ? entryFieldValue(ctx, `field.${name}`, 'raw') : undefined;
+    out.push({
+      label: typeof f.label === 'string' && f.label.trim() ? f.label.trim() : name,
+      value,
+      ...(typeof raw === 'string' && raw ? { datetime: raw } : {})
+    });
   }
   return out;
 }

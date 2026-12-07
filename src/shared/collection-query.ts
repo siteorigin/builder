@@ -22,6 +22,9 @@
  * A date field's `eq`, `ne`, `gt`, `gte`, `lt` and `lte` clause may compare with `today` (#2266): the date the list is
  * shown on, worked out when it is (`QueryOptions.today`, this computer's date unless given), never kept in the query.
  * The exported website works out the entries again with each visitor's own date (see generator/collection-loops.ts).
+ * A date field that includes a time (YYYY-MM-DDTHH:MM, #4228) compares with a calendar day, `today` or a fixed one,
+ * by the day it falls on: an event at 10:00 on the 14th is on the 14th, and not after it. With any other value, and
+ * when sorting, it compares as stored, to the minute.
  *
  * Values are compared as they are, so `true` never equals `"true"` and `10` never equals `"10"`. Drafts are left out,
  * and so is an entry whose collection gives it a page at an
@@ -32,7 +35,7 @@ import type { Collection, EntryDoc, ProjectState, RichText } from './types';
 import { compareSameDayEntries, entryTitleKey, hasDetailPages, isDraftEntry, siteEntries } from './collections';
 import { entryFieldSchema, entryFieldValue, isEntryDateField, type EntryReadContext } from './entry-fields';
 import { termNamed } from './entry-feed';
-import { todayDate } from './dates';
+import { calendarDayOf, isCalendarDate, todayDate } from './dates';
 import { isRichBlock, richTextToPlain } from './richtext';
 
 /** The collection whose entry's page a query is on. */
@@ -316,6 +319,11 @@ function fieldReader(state: ProjectState, collection: Collection, field: string)
   return undefined;
 }
 
+/** A date field's value as the calendar day it falls on: a date with a time as its day, anything else as it is. */
+function dayOf(v: Read): Read {
+  return typeof v === 'string' ? calendarDayOf(v) : v;
+}
+
 /** A value read as one a clause can compare: rich text as its words; anything else of no comparable kind as nothing. */
 function scalar(v: unknown): QueryScalar | undefined {
   if (Array.isArray(v)) return v.every(isRichBlock) ? richTextToPlain(v as RichText) : undefined;
@@ -459,6 +467,17 @@ function evaluate(state: ProjectState, query: CollectionQuery, place: QueryPlace
       want = known;
     }
     const exists = clause.value !== false;
+    // A date with a time compared with a day is compared by its day (#4228); `in` compares it with each value in turn.
+    if (op !== 'exists' && want.some((w) => isCalendarDate(w)) && isEntryDateField(collection, clause.field)) {
+      const values = want;
+      filters.push((e) => {
+        const v = read(e);
+        return op === 'in'
+          ? values.some((w) => passes(isCalendarDate(w) ? dayOf(v) : v, 'eq', [w], exists))
+          : passes(dayOf(v), op, values, exists);
+      });
+      continue;
+    }
     filters.push((e) => passes(read(e), op, want, exists));
   }
 
@@ -569,10 +588,11 @@ export function todayDates(
   const collection = queryCollection(state, plan.candidates, normalizePlace(place));
   if (!collection) return entries.map(() => plan.clauses.map(() => null));
   const readers = plan.clauses.map((c) => fieldReader(state, collection, c.field));
+  // A date with a time is listed by the day it falls on, as queryEntries compares it with today (#4228).
   return entries.map((e) =>
     readers.map((read) => {
       const v = read?.(e);
-      return typeof v === 'string' ? v : null;
+      return typeof v === 'string' ? calendarDayOf(v) : null;
     })
   );
 }

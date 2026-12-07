@@ -39,7 +39,7 @@ import { propBindingSchema } from '@shared/bindings';
 import type { Op } from '@shared/ops';
 import { newId } from '@shared/ids';
 import { richTextToPlain, toRichText } from '@shared/richtext';
-import { isCalendarDate } from '@shared/dates';
+import { isDateFieldValue } from '@shared/dates';
 import { COPYRIGHT_PROP, shownCopyright } from '@shared/site-name';
 import {
   containerVisibilityKept,
@@ -543,7 +543,7 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
         if (n.datetime !== undefined) {
           const date = text(value(n.datetime, at)).trim();
           // A value that is not a date renders as ordinary text.
-          if (date && isCalendarDate(date)) n.datetime = date;
+          if (date && isDateFieldValue(date, true)) n.datetime = date;
           else delete n.datetime;
         }
         break;

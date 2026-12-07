@@ -866,10 +866,10 @@ export function iconsJs(state: ProjectState, alsoShown?: unknown): string {
 }
 
 export const UTIL_JS = `/** Returns whether a resolved value should be shown. Text of only spaces counts as empty. */
-/** Whether a value is a calendar date written YYYY-MM-DD, as a <time> element's datetime states one. */
+/** Whether a value is a calendar date written YYYY-MM-DD, or one with a time written YYYY-MM-DDTHH:MM, as a <time> element's datetime states one. */
 export function isDate(value) {
-	if (typeof value !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
-	const [y, m, d] = value.split('-').map(Number);
+	if (typeof value !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}(T([01]\\d|2[0-3]):[0-5]\\d)?$/.test(value)) return false;
+	const [y, m, d] = value.slice(0, 10).split('-').map(Number);
 	const t = new Date(0);
 	t.setUTCFullYear(y, m - 1, d);
 	return y > 0 && t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;

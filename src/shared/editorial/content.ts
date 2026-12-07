@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isCalendarDate } from '../dates';
+import { isCalendarDate, isDateFieldValue } from '../dates';
 import { ID_SCHEMA } from './wire';
 
 /**
@@ -200,7 +200,8 @@ const enumField = z.strictObject({
 const imageField = z.strictObject({ ...fieldBase, kind: z.literal('image') });
 const linkField = z.strictObject({ ...fieldBase, kind: z.literal('link') });
 const richTextField = z.strictObject({ ...fieldBase, kind: z.literal('richtext') });
-const dateField = z.strictObject({ ...fieldBase, kind: z.literal('date') });
+// A date that includes a time takes a day alone or a day and its time of day, YYYY-MM-DDTHH:MM (#4228).
+const dateField = z.strictObject({ ...fieldBase, kind: z.literal('date'), time: z.literal(true).optional() });
 const referenceField = z.strictObject({
   ...fieldBase,
   kind: z.literal('reference'),
@@ -306,7 +307,9 @@ export function fieldValueSchema(d: FieldDescriptor | CellDescriptor, filled = t
     case 'richtext':
       return RICH_TEXT_SCHEMA;
     case 'date':
-      return z.string().refine((v) => v === '' || isCalendarDate(v), 'Not a calendar day written YYYY-MM-DD.');
+      return 'time' in d && d.time
+        ? z.string().refine((v) => v === '' || isDateFieldValue(v, true), 'Not a date written YYYY-MM-DD or YYYY-MM-DDTHH:MM.')
+        : z.string().refine((v) => v === '' || isCalendarDate(v), 'Not a calendar day written YYYY-MM-DD.');
     case 'reference': {
       const ids = d.choices.map((c) => c.entryId);
       return d.multiple

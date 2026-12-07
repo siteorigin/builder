@@ -48,7 +48,7 @@ export const COLLECTION_QUERY = z
               .union([scalar, z.array(scalar).max(50)])
               .optional()
               .describe(
-                `A list for in; true or false for exists (default true); one value for the rest. A date is YYYY-MM-DD, or "${TODAY}" with eq, ne, gt, gte, lt or lte for the date the list is seen on (the website keeps it to each visitor's date): upcoming events are gte "${TODAY}", past ones lt "${TODAY}".`
+                `A list for in; true or false for exists (default true); one value for the rest. A date is YYYY-MM-DD, or "${TODAY}" with eq, ne, gt, gte, lt or lte for the date the list is seen on (the website keeps it to each visitor's date): upcoming events are gte "${TODAY}", past ones lt "${TODAY}". A date field with a time (YYYY-MM-DDTHH:MM) compares with a date by its day, and sorts to the minute.`
               )
           })
           .strict()

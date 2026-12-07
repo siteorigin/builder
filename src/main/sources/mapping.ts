@@ -9,7 +9,7 @@ import type { LinkValue, RichText, SourceListMapping, SourceMapping } from '@sha
 import { ITEM_PATH, readItemPath, readPath } from '@shared/source-paths';
 import { isListMapping } from '@shared/sources';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { isCalendarDate } from '@shared/dates';
+import { isCalendarDate, isDateFieldValue } from '@shared/dates';
 import {
   contentfulRichText,
   htmlRichText,
@@ -46,6 +46,8 @@ export class MappingError extends Error {}
 
 /** A day, alone or followed by its time (`2026-11-18`, `2026-11-18T13:30:00Z`, `2026-11-18 13:30`). */
 const DAY = /^(\d{4}-\d{2}-\d{2})(?:$|[Tt ]\d{2}:\d{2})/;
+/** A day, alone or with its time of day as its hours and minutes: what a date field that includes a time reads. */
+const DAY_TIME = /^(\d{4}-\d{2}-\d{2})(?:$|[Tt ](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}:?\d{2})?$)/;
 
 /** Text as one line, cut to `max` characters at a word where it can be, and never inside a character. */
 export function oneLine(v: string, max: number): string {
@@ -78,6 +80,21 @@ export function calendarDay(v: unknown): string | undefined {
   const t = text(v);
   const m = t ? DAY.exec(t.trim()) : null;
   return m && isCalendarDate(m[1]) ? m[1] : undefined;
+}
+
+/**
+ * A date field's value that includes a time (#4228), from a date or a date and time: the day alone (YYYY-MM-DD), or the
+ * day and the clock time it is written with (YYYY-MM-DDTHH:MM), seconds left out. A field's time is the wall-clock
+ * time where the thing happens, so a time zone the value names is not converted: "2027-05-14T19:30:00+02:00" is 19:30.
+ * A number is a moment, read in UTC. Undefined when it is neither, or names a day or time the clock lacks.
+ */
+export function calendarDateTime(v: unknown): string | undefined {
+  if (typeof v === 'number' && Number.isFinite(new Date(v).getTime())) return new Date(v).toISOString().slice(0, 16);
+  const t = text(v);
+  const m = t ? DAY_TIME.exec(t.trim()) : null;
+  if (!m) return undefined;
+  const value = m[2] ? `${m[1]}T${m[2]}` : m[1];
+  return isDateFieldValue(value, true) ? value : undefined;
 }
 
 /** How a date is said to be written, where one cannot be read. */
@@ -304,6 +321,7 @@ const KIND_WORDS: Record<string, string> = {
   number: 'a number',
   boolean: 'true or false',
   date: DATE_WORDS,
+  datetime: 'a date written YYYY-MM-DD, or a date and time written YYYY-MM-DDTHH:MM, such as 2026-11-18T19:30',
   image: 'a picture’s web address',
   link: 'a web, email or phone address',
   richtext: 'text',
@@ -328,6 +346,8 @@ export function fieldValue(v: unknown, kind: string | undefined, read: LinkRead 
             : undefined;
     case 'date':
       return calendarDay(v);
+    case 'datetime':
+      return calendarDateTime(v);
     case 'image':
       return imageRef(v);
     case 'link': {

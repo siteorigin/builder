@@ -1539,7 +1539,9 @@ export const OPERATION_SCHEMAS = {
         'prop',
         'variant'
       ])
-      .describe('"datetime" (plain text only): a YYYY-MM-DD date text property the text states, rendered as a <time> element.'),
+      .describe(
+        '"datetime" (plain text only): a YYYY-MM-DD date (or YYYY-MM-DDTHH:MM date and time) text property the text states, rendered as a <time> element.'
+      ),
     prop: z.string().optional().describe('For field "prop": the nested instance property to bind.'),
     axis: z.string().optional().describe('For field "variant": the nested instance variant axis to bind to an enum property.'),
     binding: binding

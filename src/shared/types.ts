@@ -2332,9 +2332,15 @@ export interface ThemeLock {
 // Collections
 // ---------------------------------------------------------------------------
 
-/** A calendar day an entry states (an event's date, a project's completion), written YYYY-MM-DD; '' for none. */
+/**
+ * A calendar day an entry states (an event's date, a project's completion), written YYYY-MM-DD; '' for none. With
+ * `time`, the field also holds a time of day (an event's start, a class's session): YYYY-MM-DDTHH:MM, 24-hour, the
+ * wall-clock time where it happens with no time zone, or still a day alone while the time isn't known (#4228).
+ */
 export interface DateFieldSchema extends PropBase {
   type: 'date';
+  /** Whether the field holds a time of day with its date. Only ever `true`; absent for a day alone. */
+  time?: true;
   default: string;
 }
 /**

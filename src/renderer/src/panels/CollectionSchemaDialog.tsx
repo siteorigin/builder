@@ -1039,6 +1039,7 @@ function fieldSummary(row: FieldRow, collections: Array<{ id: string; name: stri
   const parts: string[] = [];
   const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
   if (s.type === 'string' && s.multiline) parts.push('Several lines');
+  if (s.type === 'date' && s.time) parts.push('With a time of day');
   if (s.type === 'number' && (s.min !== undefined || s.max !== undefined))
     parts.push(
       s.min !== undefined && s.max !== undefined ? `${s.min} to ${s.max}` : s.min !== undefined ? `From ${s.min}` : `Up to ${s.max}`
@@ -1089,7 +1090,7 @@ function FieldSettings({
   const put = (schema: CollectionFieldSchema) => onChange({ ...row, schema });
   // Label and hint always share the first row; what the kind takes (its kind while new, a range, the collection it
   // names) has a row of its own under them, so every field reads the same way down the list.
-  const kindSettings = row.added || s.type === 'number' || s.type === 'reference';
+  const kindSettings = row.added || s.type === 'number' || s.type === 'reference' || s.type === 'date';
   return (
     <div className="cs-field-settings">
       <div className="cs-field-grid">
@@ -1184,6 +1185,25 @@ function FieldSettings({
                 />
               </Field>
             ))}
+          {s.type === 'date' && (
+            <div className="cs-wide">
+              {/* A time can be added to a saved field at any time: each entry's day stays, its time to be filled in. */}
+              <label className="cs-check">
+                <input
+                  type="checkbox"
+                  checked={!!s.time}
+                  onChange={(e) => {
+                    const { time: _time, ...rest } = s;
+                    void _time;
+                    put(e.target.checked ? { ...rest, time: true } : rest);
+                  }}
+                />
+                <span>
+                  Include a time <span className="cs-check-why">(such as when an event starts; entries sort by it to the minute)</span>
+                </span>
+              </label>
+            </div>
+          )}
           {s.type === 'reference' && (
             <div className="cs-wide">
               {/* A saved reference keeps whether it names one entry or several: said under the collection it names; while

@@ -57,7 +57,7 @@ import {
 import type { Op } from '@shared/ops';
 import { STYLE_PROP_MAP, isStylePropRef, partStyleControls, styleSetFor } from '@shared/styles';
 import { slugify } from '@shared/routes';
-import { isCalendarDate } from '@shared/dates';
+import { isDateFieldValue } from '@shared/dates';
 import { placementItems, repeatedPartList } from '@shared/item-styles';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { findVariant } from '@shared/variants';
@@ -716,7 +716,8 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
       if (s.datetime !== undefined) {
         const d = s.datetime;
         if (bound(d)) n.datetime = clone(d);
-        else if (d.trim() && !isCalendarDate(d.trim())) refuse('a date is written YYYY-MM-DD.');
+        else if (d.trim() && !isDateFieldValue(d.trim(), true))
+          refuse('a date is written YYYY-MM-DD, or YYYY-MM-DDTHH:MM with a time of day.');
         else if (d.trim()) n.datetime = d.trim();
       }
       return n;

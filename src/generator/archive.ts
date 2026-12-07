@@ -188,7 +188,7 @@ export function generateArchive(state: ProjectState, collectionId: string, route
       ...(meta.length ? [`\t\t\t\t<p class="so-archive__meta">${meta.join(' ')}</p>`] : []),
       ...(facts.length
         ? [
-            `\t\t\t\t<dl class="so-archive__facts">${facts.map((f) => `<div><dt>{${js(f.label)}}</dt><dd>{${js(f.value)}}</dd></div>`).join('')}</dl>`
+            `\t\t\t\t<dl class="so-archive__facts">${facts.map((f) => `<div><dt>{${js(f.label)}}</dt><dd>${f.datetime ? `<time datetime=${js(f.datetime)}>{${js(f.value)}}</time>` : `{${js(f.value)}}`}</dd></div>`).join('')}</dl>`
           ]
         : [])
     ];
@@ -565,7 +565,7 @@ function browseResults(
   if (records) {
     uses.add('facts');
     lines.push(
-      `\t\t\t\t\t\t{#if entry.facts.length}<dl class="so-archive__facts">{#each entry.facts as fact, f (f)}<div><dt>{fact.label}</dt><dd>{fact.value}</dd></div>{/each}</dl>{/if}`
+      `\t\t\t\t\t\t{#if entry.facts.length}<dl class="so-archive__facts">{#each entry.facts as fact, f (f)}<div><dt>{fact.label}</dt><dd>{#if fact.datetime}<time datetime={fact.datetime}>{fact.value}</time>{:else}{fact.value}{/if}</dd></div>{/each}</dl>{/if}`
     );
   } else if (preset.show.date || preset.show.author) {
     uses.add('meta');

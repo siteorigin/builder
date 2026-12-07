@@ -235,7 +235,9 @@ const DESIGN_NODES = [
       tag: bindable(z.string()).optional().describe('h2, h3, p, span… Defaults to p.'),
       text: bindable(z.union([z.string(), z.array(z.string())])),
       rich: z.boolean().optional().describe('Rich text (paragraphs, lists, links), bound to a richtext property.'),
-      datetime: bindable(z.string()).optional().describe('A YYYY-MM-DD date the text states, rendered as a <time>.'),
+      datetime: bindable(z.string())
+        .optional()
+        .describe('A YYYY-MM-DD date (or YYYY-MM-DDTHH:MM date and time) the text states, rendered as a <time>.'),
       appear: TEXT_APPEAR,
       appearDelay: APPEAR_DELAY,
       styles: STYLES,

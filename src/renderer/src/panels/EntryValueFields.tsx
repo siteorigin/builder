@@ -23,7 +23,7 @@ import type {
 } from '@shared/types';
 import { MAX_LIST_FIELD_ROWS } from '@shared/types';
 import { isDraftEntry, orderedEntries } from '@shared/collections';
-import { formatCalendarDate, isCalendarDate } from '@shared/dates';
+import { formatCalendarDate, formatDateFieldValue, isCalendarDate, isCalendarDateTime } from '@shared/dates';
 import { MAX_REFERENCES } from '@engine/collections';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { AutosaveFields, DraftInput, Field, LockedFields } from '../components/ui';
@@ -388,8 +388,40 @@ function ListValue({
 }
 
 /**
- * A calendar day, or none. The browser's date field gives '' for a day typed only in part, which would read as
- * clearing it: that is refused and said at the field, and the saved day stays, until the date is finished or cleared.
+ * Whether the browser's date or time field `input` holds a value typed only in part, which it gives as '' and so would
+ * read as clearing the saved one: that is refused and said at the field, and the saved value stays, until it is finished
+ * or cleared. Said from the field itself, so it goes as soon as the value is finished, cleared or put back.
+ */
+function usePartialInput() {
+  const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const [partial, setPartial] = useState(false);
+  const unfinished = useCallback(() => !!(input.current as HTMLInputElement | null)?.validity?.badInput, []);
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    const left = () => {
+      setPartial(unfinished());
+      // The field may put the saved value back once it is left (or on Escape) without an input event: checked again then.
+      requestAnimationFrame(() => setPartial(unfinished()));
+    };
+    const typed = () => !unfinished() && setPartial(false);
+    const key = (e: Event) => (e as KeyboardEvent).key === 'Escape' && requestAnimationFrame(() => !unfinished() && setPartial(false));
+    el.addEventListener('blur', left);
+    el.addEventListener('input', typed);
+    el.addEventListener('keydown', key);
+    return () => (el.removeEventListener('blur', left), el.removeEventListener('input', typed), el.removeEventListener('keydown', key));
+  }, [unfinished]);
+  // The field putting its saved value back (after a refusal, or Escape) says so here: the error goes with it. Stable,
+  // and returning nothing, since the field calls it from an effect.
+  const redrawn = useCallback(() => void requestAnimationFrame(() => setPartial((p) => p && unfinished())), [unfinished]);
+  return { input, partial, setPartial, unfinished, redrawn };
+}
+
+/**
+ * A calendar day, or none; for a field that includes a time (#4228), a day and a time of day beside it, the time
+ * optional (a day alone while it isn't known). A day or a time typed only in part is refused and said at the field,
+ * and the saved value stays. A time needs its day: one typed with no day is refused with why, and clearing the day
+ * clears the time with it.
  */
 function DateValue({
   schema,
@@ -403,49 +435,67 @@ function DateValue({
   refuse: () => boolean;
 }) {
   const shown = typeof value === 'string' ? value : '';
-  const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
-  const [partial, setPartial] = useState(false);
-  const unfinished = () => !!(input.current as HTMLInputElement | null)?.validity?.badInput;
-  // Left part-typed where nothing was saved, the field's text is still its saved '' and nothing is committed: said
-  // here. Said from the field itself, so it goes as soon as the date is finished, cleared or put back.
-  useEffect(() => {
-    const el = input.current;
-    if (!el) return;
-    const left = () => {
-      setPartial(unfinished());
-      // The field may put the saved date back once it is left (or on Escape) without an input event: checked again then.
-      requestAnimationFrame(() => setPartial(unfinished()));
-    };
-    const typed = () => !unfinished() && setPartial(false);
-    const key = (e: Event) => (e as KeyboardEvent).key === 'Escape' && requestAnimationFrame(() => !unfinished() && setPartial(false));
-    el.addEventListener('blur', left);
-    el.addEventListener('input', typed);
-    el.addEventListener('keydown', key);
-    return () => (el.removeEventListener('blur', left), el.removeEventListener('input', typed), el.removeEventListener('keydown', key));
-  }, []);
-  // The field putting its saved date back (after a refusal, or Escape) says so here: the error goes with it. Stable,
-  // and returning nothing, since the field calls it from an effect.
-  const redrawn = useCallback(() => void requestAnimationFrame(() => setPartial((p) => p && unfinished())), []); // eslint-disable-line react-hooks/exhaustive-deps
-  const error = partial
-    ? shown
-      ? `Finish the date or clear it. ${formatCalendarDate(shown, undefined)} is still saved.`
-      : 'Finish the date or clear it.'
-    : undefined;
+  const timed = isCalendarDateTime(shown);
+  const day = timed ? shown.slice(0, 10) : shown;
+  const time = timed ? shown.slice(11) : '';
+  const dayField = usePartialInput();
+  const timeField = usePartialInput();
+  const [needsDay, setNeedsDay] = useState(false);
+  const saved = shown ? ` ${formatDateFieldValue(shown, undefined)} is still saved.` : '';
+  const error = dayField.partial
+    ? `Finish the date or clear it.${saved}`
+    : timeField.partial
+      ? `Finish the time or clear it.${saved}`
+      : needsDay && !day
+        ? 'Choose the date first, then the time.'
+        : undefined;
+  const dayInput = (
+    <DraftInput
+      type="date"
+      className={`input entry-date${day ? '' : ' empty'}`}
+      inputRef={dayField.input}
+      onDirty={dayField.redrawn}
+      value={day}
+      ariaLabel={schema.time ? `${schema.label}: date` : schema.label}
+      onCommit={(v) => {
+        if (dayField.unfinished()) return (dayField.setPartial(true), refuse());
+        dayField.setPartial(false);
+        if (v === day) return undefined;
+        if (v === '') return onSet('');
+        if (!isCalendarDate(v)) return refuse();
+        setNeedsDay(false);
+        return onSet(time ? `${v}T${time}` : v);
+      }}
+    />
+  );
+  if (!schema.time)
+    return (
+      <Field label={schema.label} hint={schema.description} error={error}>
+        {dayInput}
+      </Field>
+    );
   return (
     <Field label={schema.label} hint={schema.description} error={error}>
-      <DraftInput
-        type="date"
-        className={`input entry-date${shown ? '' : ' empty'}`}
-        inputRef={input}
-        onDirty={redrawn}
-        value={shown}
-        ariaLabel={schema.label}
-        onCommit={(v) => {
-          if (unfinished()) return (setPartial(true), refuse());
-          setPartial(false);
-          return v === shown ? undefined : v === '' || isCalendarDate(v) ? onSet(v) : refuse();
-        }}
-      />
+      <div className="entry-when">
+        {dayInput}
+        <DraftInput
+          type="time"
+          className={`input entry-date${time ? '' : ' empty'}`}
+          inputRef={timeField.input}
+          onDirty={timeField.redrawn}
+          value={time}
+          ariaLabel={`${schema.label}: time`}
+          onCommit={(v) => {
+            if (timeField.unfinished()) return (timeField.setPartial(true), refuse());
+            timeField.setPartial(false);
+            if (v === time) return undefined;
+            if (!day || !isCalendarDate(day)) return v ? (setNeedsDay(true), refuse()) : undefined;
+            setNeedsDay(false);
+            if (v === '') return onSet(day);
+            return isCalendarDateTime(`${day}T${v}`) ? onSet(`${day}T${v}`) : refuse();
+          }}
+        />
+      </div>
     </Field>
   );
 }

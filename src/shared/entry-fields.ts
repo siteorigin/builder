@@ -52,7 +52,7 @@ import type {
 } from './types';
 import { collectionHasBody, collectionKind, hasDetailPages, isSyncedCollection } from './collections';
 import { libraryAlt } from './asset-alt';
-import { formatCalendarDate, isCalendarDate } from './dates';
+import { formatDateFieldValue, isDateFieldValue } from './dates';
 import { collectionLanguage } from './languages';
 import { richTextToPlain, isRichBlock } from './richtext';
 import { visitorTextFor } from './visitor-text';
@@ -264,7 +264,7 @@ function customField(collection: Pick<Collection, 'settings'>, field: string): C
   return f && typeof f === 'object' ? f : undefined;
 }
 
-/** Whether a field's value is a date (YYYY-MM-DD): the only ones a text's `datetime` can read. */
+/** Whether a field's value is a date (YYYY-MM-DD, or with a time of day): the only ones a text's `datetime` can read. */
 export function isEntryDateField(collection: Pick<Collection, 'settings'>, field: string): boolean {
   return ENTRY_DATE_FIELDS.has(field) || customField(collection, field)?.type === 'date';
 }
@@ -469,12 +469,9 @@ function linkedReferenceValue(state: Pick<ProjectState, 'collections'>, schema: 
 export function entryFieldValue(ctx: EntryReadContext, field: string, form: EntryValueForm = 'shown'): unknown {
   const { state, collection, entry, neighbours } = ctx;
   if (typeof field !== 'string') return undefined;
-  const date = (d: unknown) =>
-    typeof d === 'string' && isCalendarDate(d)
-      ? form === 'raw'
-        ? d
-        : formatCalendarDate(d, collectionLanguage(state, collection.settings))
-      : '';
+  // A date field that includes a time reads with it (#4228): raw as stored, shown with the time as the language writes it.
+  const date = (d: unknown, time?: boolean) =>
+    isDateFieldValue(d, time) ? (form === 'raw' ? d : formatDateFieldValue(d, collectionLanguage(state, collection.settings))) : '';
   switch (field) {
     case 'title':
       return str(entry.title);
@@ -544,7 +541,7 @@ export function entryFieldValue(ctx: EntryReadContext, field: string, form: Entr
     if (schema.type === 'gallery') return galleryPhotos(state, v);
     // Each row as the entry wrote it, whatever a damaged default says; a damaged row is left out.
     if (schema.type === 'list') return listRows(state, schema, v, form);
-    if (schema.type === 'date') return date(value);
+    if (schema.type === 'date') return date(value, schema.time);
     // A recording that can't play (gone from the library, not a recording, an address no player takes) is none.
     if (schema.type === 'audio') return playableAudio(state, v);
     // A reference names no entry unless the entry chooses one, whatever a damaged default says.
