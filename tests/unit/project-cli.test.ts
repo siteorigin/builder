@@ -6,7 +6,18 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -305,17 +316,22 @@ describe('project CLI: golden envelopes and exit codes', () => {
       error: { code: 'CONFIRMATION_REQUIRED' }
     });
     expect(tree(dir)).toEqual(before);
+    expect((await cli([...del, '--apply=true', '--yes=true'])).env).toMatchObject({ exitCode: 0, result: { status: 'applied' } });
+    expect((await readSnapshot(dir)).state.pages[about.id]).toBeUndefined();
   });
 
   it('counts as a removal a node or a collection field a document loses, though every file stays', () => {
     const doc = (v: unknown) => Buffer.from(JSON.stringify(v));
     const change = (before: unknown, after: unknown) => [{ path: 'siteorigin/x.json', before: doc(before), after: doc(after) }];
-    const fields = (...names: string[]) => ({
+    // Stored as a collection document stores them, at its top; a list's cells are fields of their own, by the same names.
+    const list = (...cells: string[]) => ({ type: 'list', fields: Object.fromEntries(cells.map((n) => [n, { type: 'number' }])) });
+    const fields = (names: string[], cells = ['price']) => ({
       id: 'c_posts',
-      settings: { fields: Object.fromEntries(names.map((n) => [n, { type: 'text' }])) }
+      fields: { items: list(...cells), ...Object.fromEntries(names.map((n) => [n, { type: 'text' }])) }
     });
-    expect(removesSomething(['collection.update'], change(fields('title', 'summary'), fields('title')))).toBe(true);
-    expect(removesSomething(['collection.update'], change(fields('title'), fields('title', 'summary')))).toBe(false);
+    expect(removesSomething(['collection.update'], change(fields(['title', 'price']), fields(['title'])))).toBe(true);
+    expect(removesSomething(['collection.update'], change(fields(['title']), fields(['title', 'price'])))).toBe(false);
+    expect(removesSomething(['collection.update'], change(fields(['title']), fields(['title'], [])))).toBe(true);
     const tree = (...ids: string[]) => ({ rootIds: ids, nodes: Object.fromEntries(ids.map((i) => [i, { primitive: 'row' }])) });
     expect(removesSomething(['component.containerToSlot'], change(tree('n_a', 'n_b'), tree('n_a')))).toBe(true);
     expect(removesSomething(['node.insert'], change(tree('n_a'), tree('n_a', 'n_b')))).toBe(false);
@@ -497,16 +513,23 @@ describe('project CLI: transactions', () => {
       { path: 'siteorigin/tokens.json', before: tokens, after: Buffer.from('{"changed":2}\n') }
     ];
     let asked = 0;
+    let tokensWrittenWhenLost = false;
     const err = await commit(
       dir,
       files,
       'apply',
       pushEntry({ command: 't', operations: [], at: '' }, files),
-      // Lost once the first file has its new bytes, so that one has to be put back.
-      async () => (asked++, !readFileSync(join(dir, 'siteorigin/site.json')).equals(files[0].after))
+      // Lost once the first file has its new bytes, so that one has to be put back, and the second is never written.
+      async () => {
+        asked++;
+        if (!readFileSync(join(dir, 'siteorigin/site.json')).equals(files[0].after)) return true;
+        tokensWrittenWhenLost ||= !readFileSync(join(dir, 'siteorigin/tokens.json')).equals(tokens);
+        return false;
+      }
     ).catch((e) => e);
     expect((err as CliError).code).toBe('LOCKED');
     expect(asked).toBeGreaterThanOrEqual(3);
+    expect(tokensWrittenWhenLost).toBe(false);
     expect(readFileSync(join(dir, 'siteorigin/site.json'))).toEqual(site);
     expect(readFileSync(join(dir, 'siteorigin/tokens.json'))).toEqual(tokens);
   });
@@ -613,8 +636,12 @@ describe('project CLI: undo', () => {
     expect(MAX_ENTRIES).toBe(20);
     expect(history.entries).toHaveLength(20);
     // The newest are kept: the oldest left is the second change, made over the first one's name.
-    const site = history.entries[0].files.find((f) => f.path === 'siteorigin/site.json')!;
-    expect(JSON.parse(Buffer.from(site.before!, 'base64').toString()).name).toBe('Name 0');
+    // The newest twenty, oldest first: each made over the name before it.
+    const names = history.entries.map((e) => {
+      const site = e.files.find((f) => f.path === 'siteorigin/site.json')!;
+      return JSON.parse(Buffer.from(site.before!, 'base64').toString()).name as string;
+    });
+    expect(names).toEqual(Array.from({ length: 20 }, (_, i) => `Name ${i}`));
     // The journal is the user's own: private to them.
     if (process.platform !== 'win32') expect(statSync(join(dir, JOURNAL_DIR, 'history.json')).mode & 0o777).toBe(0o600);
   });
@@ -667,7 +694,7 @@ describe('project CLI: review fixes', () => {
     expect(await ProjectSession.previewBeforeOpen(dir)).toMatch(/CLI/);
     await expect(ProjectSession.open(dir, 'test')).rejects.toThrow(CLI_CHANGE_CUT_SHORT);
     // Put back, it opens.
-    await expect(ProjectSession.openReadOnly(dir, { reason: 'open elsewhere', canUnlock: false } as ReadOnlyInfo)).rejects.toThrow(
+    await expect(ProjectSession.openReadOnly(dir, { reason: 'open elsewhere', canUnlock: true } as ReadOnlyInfo)).rejects.toThrow(
       CLI_CHANGE_CUT_SHORT
     );
     expect((await cli(['undo', '--project', dir, '--apply'])).code).toBe(0);
@@ -687,14 +714,24 @@ describe('project CLI: review fixes', () => {
     writeFileSync(join(dir, JOURNAL_DIR, 'pending.json'), JSON.stringify(record('b0b0b0b0')));
     await recover(dir, record('a0a0a0a0'), async () => true);
     expect(JSON.parse(readFileSync(join(dir, JOURNAL_DIR, 'pending.json'), 'utf8')).id).toBe('b0b0b0b0');
+    // Nor its own once the lock has gone; with the lock, its own it lets go of.
+    await expect(recover(dir, record('b0b0b0b0'), async () => false)).rejects.toMatchObject({ code: 'LOCKED' });
+    expect(existsSync(join(dir, JOURNAL_DIR, 'pending.json'))).toBe(true);
+    await recover(dir, record('b0b0b0b0'), async () => true);
+    expect(existsSync(join(dir, JOURNAL_DIR, 'pending.json'))).toBe(false);
   });
 
   it.skipIf(process.platform === 'win32')('a journal record that is not a plain file is damaged, never waited on', async () => {
     const { dir } = project();
     mkdirSync(join(dir, JOURNAL_DIR), { recursive: true });
-    execFileSync('mkfifo', [join(dir, JOURNAL_DIR, 'pending.json')]);
-    const r = await cli(['doctor', '--project', dir, '--json']);
-    expect(r.code).toBe(EXIT.INTERRUPTED);
+    const pending = join(dir, JOURNAL_DIR, 'pending.json');
+    execFileSync('mkfifo', [pending]);
+    expect((await cli(['doctor', '--project', dir, '--json'])).code).toBe(EXIT.INTERRUPTED);
     expect(await ProjectSession.previewBeforeOpen(dir)).toMatch(/CLI/);
+    // Nor a link to one that reads.
+    rmSync(pending);
+    writeFileSync(join(dir, 'elsewhere.json'), '{}');
+    symlinkSync(join(dir, 'elsewhere.json'), pending);
+    expect((await cli(['doctor', '--project', dir, '--json'])).code).toBe(EXIT.INTERRUPTED);
   });
 });

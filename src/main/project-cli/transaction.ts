@@ -203,12 +203,21 @@ async function rollBack(dir: string, files: readonly JournalFile[]): Promise<str
 const UNREADABLE = Buffer.from('\0unreadable');
 
 /**
- * Let go of the record of transaction `id`, and only of it: a process that lost the lock while paused must not remove
- * the record of a change made after it.
+ * Let go of the record of transaction `id`, and only of it, and only while the lock is still this process's: one that
+ * lost the lock while paused leaves the record for the next command, which finds it done, rather than remove the record
+ * of a change made after it. With `strict` (a recovery, whose record is all that marks the project as needing one), a
+ * record that cannot be removed is an error; otherwise it is left for the next command.
  */
-async function removePending(dir: string, id: string): Promise<void> {
+async function removePending(dir: string, id: string, owned: () => Promise<boolean>, strict = false): Promise<void> {
+  if (!(await owned())) {
+    if (strict) throw new CliError('LOCKED', 'Another app took the project over, so the record of the change was left.');
+    return;
+  }
   const now = await readPending(dir).catch(() => null);
-  if (now?.id === id) await fs.rm(journalPath(dir, PENDING_FILE), { force: true }).catch(() => undefined);
+  if (now?.id !== id) return;
+  await fs.rm(journalPath(dir, PENDING_FILE), { force: true }).catch((e: unknown) => {
+    if (strict) throw e;
+  });
 }
 
 /** Signals that arrive while files are being written wait for the write to finish or be put back. */
@@ -282,11 +291,11 @@ export async function commit(
           { paths: journal.map((f) => f.path).sort() }
         );
       if (after.lastTransactionId === id) {
-        await removePending(dir, id);
+        await removePending(dir, id, owned);
         return;
       }
       const conflicts = await rollBack(dir, done);
-      if (!conflicts.length) await removePending(dir, id);
+      if (!conflicts.length) await removePending(dir, id, owned);
       else
         throw new CliError(
           'CONFLICT',
@@ -296,7 +305,7 @@ export async function commit(
       throw e;
     }
     // Done once the history has it: a record left behind is recognised as done and removed by the next change.
-    await removePending(dir, id);
+    await removePending(dir, id, owned);
   });
 }
 
@@ -393,7 +402,7 @@ export async function recover(dir: string, pending: Pending, owned: () => Promis
         `${conflicts.join(', ')} changed after the interrupted change, so ${conflicts.length > 1 ? 'they were' : 'it was'} left as ${conflicts.length > 1 ? 'they are' : 'it is'}. Check ${conflicts.length > 1 ? 'them' : 'it'}, then delete ${JOURNAL_DIR}/${PENDING_FILE}.`,
         { paths: conflicts }
       );
-    await removePending(dir, pending.id);
+    await removePending(dir, pending.id, owned, true);
   });
 }
 
@@ -425,6 +434,20 @@ export async function cliChangeCutShort(dir: string): Promise<boolean> {
   if (!pending) return false;
   return (await readHistory(dir).catch(() => null))?.lastTransactionId !== pending.id;
 }
+
+/**
+ * Where the CLI's journal stands: its pending record and its last completed change. The app reads a project it does
+ * not hold the lock of (read-only) between two of these: if they differ, a CLI change ran while it read.
+ */
+export async function cliJournalMark(dir: string): Promise<string> {
+  const pending = await readPending(dir).catch(() => ({ id: '\0damaged' }));
+  const history = await readHistory(dir).catch(() => ({ lastTransactionId: '\0damaged' }));
+  return JSON.stringify([pending?.id ?? null, history.lastTransactionId]);
+}
+
+/** What the app says when a CLI change ran while it read the project without its lock. */
+export const CLI_CHANGE_DURING_READ =
+  'The project was being changed with the siteorigin command-line tool while it was read. Open it again.';
 
 /** The history without its newest entry, which an undo just put back. */
 export const popEntry = (h: History) => ({ ...h, entries: h.entries.slice(0, -1) });

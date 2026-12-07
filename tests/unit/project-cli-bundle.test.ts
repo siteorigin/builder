@@ -74,7 +74,7 @@ describe('siteorigin.mjs', () => {
         .map((l) => l.split('\t')[2])
         .sort();
     const starter = routes(run(['list', 'pages', '--project', project('starter')]).stdout);
-    expect(starter.length).toBeGreaterThan(2);
+    expect(starter).toEqual(['/', '/about/', '/contact/']);
     expect(routes(run(['list', 'pages', '--project', dir]).stdout)).toEqual([...starter, '/services/'].sort());
 
     expect(run(['undo', '--project', dir, '--apply', '--json'])).toMatchObject({

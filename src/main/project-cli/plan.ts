@@ -134,17 +134,19 @@ function identities(bytes: Buffer | null): Set<string> {
   } catch {
     return out; // Code, not a document.
   }
-  const walk = (v: unknown, depth: number) => {
+  const walk = (v: unknown, at: string, depth: number) => {
     if (!v || typeof v !== 'object' || depth > 64) return;
-    if (Array.isArray(v)) return v.forEach((x) => walk(x, depth + 1));
+    if (Array.isArray(v)) return v.forEach((x, i) => walk(x, `${at}/${i}`, depth + 1));
     const o = v as Record<string, unknown>;
     if (typeof o.id === 'string') out.add(o.id);
     if (o.nodes && typeof o.nodes === 'object' && !Array.isArray(o.nodes)) for (const k of Object.keys(o.nodes)) out.add(`node:${k}`);
-    // A collection's fields are keyed by name: one that goes takes its value out of every entry.
-    if (o.fields && typeof o.fields === 'object' && !Array.isArray(o.fields)) for (const k of Object.keys(o.fields)) out.add(`field:${k}`);
-    for (const x of Object.values(o)) walk(x, depth + 1);
+    // A collection's fields are keyed by name, by where they are (a list's cells are fields of their own): one that
+    // goes takes its value out of every entry.
+    if (o.fields && typeof o.fields === 'object' && !Array.isArray(o.fields))
+      for (const k of Object.keys(o.fields)) out.add(`field:${at}/fields/${JSON.stringify(k)}`);
+    for (const [k, x] of Object.entries(o)) walk(x, `${at}/${JSON.stringify(k)}`, depth + 1);
   };
-  walk(doc, 0);
+  walk(doc, '', 0);
   return out;
 }
 

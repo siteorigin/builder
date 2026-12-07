@@ -79,7 +79,7 @@ import {
   stateToAuthoredSources,
   stateToDocs
 } from './documents';
-import { CLI_CHANGE_CUT_SHORT, cliChangeCutShort } from '../project-cli/transaction';
+import { CLI_CHANGE_CUT_SHORT, CLI_CHANGE_DURING_READ, cliChangeCutShort, cliJournalMark } from '../project-cli/transaction';
 import { perf, perfNow, timed } from '../perf';
 import { svelteCompiler } from '../lazy-packages';
 import { checkHeld, readFields, sameValue } from '@shared/held';
@@ -899,9 +899,12 @@ export class ProjectSession extends EventEmitter {
   static async openReadOnly(dir: string, info: ReadOnlyInfo): Promise<ProjectSession> {
     const s = new ProjectSession(dir);
     s.readOnly = info;
-    // A CLI change part way (cut short, or being written while the CLI holds the lock) would read as the project's own.
+    // A CLI change part way (cut short, or written while the CLI holds the lock) would read as the project's own, and so
+    // would one that ran while the documents were read.
     if (await cliChangeCutShort(dir)) throw new ProjectFormatError(CLI_CHANGE_CUT_SHORT);
+    const mark = await cliJournalMark(dir);
     const read = await readProject(dir);
+    if ((await cliJournalMark(dir)) !== mark) throw new ProjectFormatError(CLI_CHANGE_DURING_READ);
     s.state = read.state;
     s.cloudCopies = read.cloudCopies;
     if (read.cloudCopies.length) s.openNotes.push(cloudCopiesNote(read.cloudCopies.length));
