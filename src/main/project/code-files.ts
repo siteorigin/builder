@@ -42,16 +42,29 @@ const hidden = (name: string) => name.startsWith('.') || isPrivateFileName(name)
  * app's folder, that the app does not write. Links, hidden names, credentials and `node_modules` are passed by. A
  * project with more than MAX_CODE_FILES of them is listed in part (`truncated`).
  */
-export async function listCodeFiles(dir: string, appWrites: AppWrites): Promise<{ files: CodeFileEntry[]; truncated: boolean }> {
+export async function listCodeFiles(
+  dir: string,
+  appWrites: AppWrites,
+  options: {
+    /** Files listed besides the workspace's own kinds, named as its own are (the package scan's JSX and Sass, #4633). */
+    extra?: RegExp;
+  } = {}
+): Promise<{ files: CodeFileEntry[]; truncated: boolean; partial: boolean }> {
   const files: CodeFileEntry[] = [];
   let truncated = false;
+  // A folder too deep, or one that couldn't be read, was passed by: the listing doesn't hold every file there is.
+  let partial = false;
+  const listed = (path: string) =>
+    !codePathProblem(path) || (!!options.extra?.test(path) && !codePathProblem(path.replace(/\.[^./]+$/, '.ts')));
   const walk = async (rel: string, depth: number): Promise<void> => {
-    if (truncated || depth > MAX_DEPTH) return;
+    if (truncated) return;
+    if (depth > MAX_DEPTH) return void (partial = true);
     let entries: import('node:fs').Dirent[];
     try {
       entries = await fs.readdir(join(dir, ...rel.split('/')), { withFileTypes: true });
     } catch {
       // A folder that cannot be read lists nothing.
+      partial = true;
       return;
     }
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -64,11 +77,12 @@ export async function listCodeFiles(dir: string, appWrites: AppWrites): Promise<
         if (!SKIPPED_DIRS.has(e.name) && !isAppCodePath(path)) await walk(path, depth + 1);
         continue;
       }
-      if (!e.isFile() || codePathProblem(path) || appWrites(path)) continue;
+      if (!e.isFile() || !listed(path) || appWrites(path)) continue;
       let size: number;
       try {
         size = (await fs.lstat(join(dir, ...path.split('/')))).size;
       } catch {
+        partial = true;
         continue;
       }
       if (files.length >= MAX_CODE_FILES) {
@@ -81,7 +95,7 @@ export async function listCodeFiles(dir: string, appWrites: AppWrites): Promise<
   // src/ itself is the project's own folder, never a link to another.
   const root = await fs.lstat(join(dir, 'src')).catch(() => null);
   if (root?.isDirectory()) await walk('src', 0);
-  return { files, truncated };
+  return { files, truncated, partial };
 }
 
 /**

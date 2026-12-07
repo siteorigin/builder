@@ -16,6 +16,7 @@ import { api, setState, useStore } from '../store';
 import { Modal, Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { isImeComposing } from '../lib/ime';
+import { codePathProblem } from '@shared/code-workspace';
 
 /** What each caution says (#4631): never a reason not to add the package, only something to know first. */
 export const CAUTIONS: Record<PackageCaution, { label: string; detail: string }> = {
@@ -113,6 +114,9 @@ type UsageState = { state: 'loading' } | { state: 'done'; usage: PackageUsage } 
 /** What a spot is written in, as the author knows it: a code component by name, a script by its name, else the file. */
 const spotFile = (s: PackageSpot) => (s.component ? s.component.name : s.script ? `package.json, the “${s.script}” script` : s.file);
 
+/** Whether the code workspace opens a spot: a code component's, or a file of the kinds it opens (not JSX or Sass). */
+const opens = (s: PackageSpot) => !!s.component || (s.kind !== 'script' && !codePathProblem(s.file));
+
 /** Open the code workspace at a spot: a code component in its own editor, a file of the project's own in the workspace's. */
 const openSpot = (s: PackageSpot) =>
   setState({
@@ -129,6 +133,15 @@ const openSpot = (s: PackageSpot) =>
 function PackageUses({ name, opening }: { name: string; opening: string }) {
   const [usage, setUsage] = useState<UsageState>({ state: 'loading' });
   const [asks, setAsks] = useState(0);
+  // Why package.json couldn't be handed to the developer's code editor, when it couldn't.
+  const [handOff, setHandOff] = useState<string | null>(null);
+  const openManifest = () => {
+    setHandOff(null);
+    void api.project.openInEditor(opening, { kind: 'manifest' }).then(
+      (r) => !r.ok && setHandOff(r.message),
+      (e: Error) => setHandOff(e.message || String(e))
+    );
+  };
   useEffect(() => {
     let live = true;
     setUsage({ state: 'loading' });
@@ -157,6 +170,19 @@ function PackageUses({ name, opening }: { name: string; opening: string }) {
             {usage.usage.spots.map((s, i) => (
               <li key={i} data-spot={`${s.file}:${s.line}:${s.column}`}>
                 {s.kind === 'script' ? (
+                  // package.json is no file the workspace opens: it goes to the developer's own code editor.
+                  <button
+                    type="button"
+                    className="packages-use go"
+                    aria-label={`Open package.json in your code editor, line ${s.line}, where the “${s.script}” script runs ${s.spec}`}
+                    onClick={openManifest}
+                  >
+                    <FileCode aria-hidden="true" />
+                    <span className="packages-use-file">{spotFile(s)}</span>
+                    <span className="packages-use-at muted">line {s.line}</span>
+                    <code className="packages-use-spec">{s.spec}</code>
+                  </button>
+                ) : !opens(s) ? (
                   <span className="packages-use">
                     <FileCode aria-hidden="true" />
                     <span className="packages-use-file">{spotFile(s)}</span>
@@ -167,7 +193,7 @@ function PackageUses({ name, opening }: { name: string; opening: string }) {
                   <button
                     type="button"
                     className="packages-use go"
-                    aria-label={`Open ${spotFile(s)} at line ${s.line}, where it uses ${s.spec}`}
+                    aria-label={`Open ${spotFile(s)} at line ${s.line}, column ${s.column}, where it uses ${s.spec}`}
                     onClick={() => openSpot(s)}
                   >
                     <FileCode aria-hidden="true" />
@@ -179,8 +205,13 @@ function PackageUses({ name, opening }: { name: string; opening: string }) {
               </li>
             ))}
           </ul>
+          {handOff && (
+            <p className="packages-uses-note failed" role="alert">
+              {handOff}
+            </p>
+          )}
           {!usage.usage.complete && (
-            <p className="packages-uses-note">The project has more code than is read here, so it may be used in other places too.</p>
+            <p className="packages-uses-note">Not all of the project’s code could be read here, so it may be used in other places too.</p>
           )}
         </>
       ) : (
@@ -188,7 +219,7 @@ function PackageUses({ name, opening }: { name: string; opening: string }) {
           No direct use found.{' '}
           {usage.usage.complete
             ? 'Code can still load a package by a name it works out as it runs.'
-            : 'The project has more code than is read here, so a use may be in a file that wasn’t read.'}
+            : 'Not all of the project’s code could be read here, so a use may be in a file or script that wasn’t read.'}
         </p>
       )}
     </section>

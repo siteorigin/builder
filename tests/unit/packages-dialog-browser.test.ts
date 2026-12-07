@@ -65,6 +65,10 @@ const BRIDGE = `
       window.__calls.push(['details', opening, name, version]);
       return window.__registry.details(name, version);
     },
+    openInEditor: async (opening, target) => {
+      window.__calls.push(['editor', opening, target]);
+      return window.__editorRefuses ? { ok: false, message: 'No code editor is set up.' } : { ok: true };
+    },
     packageUsage: async (opening, name) => {
       window.__calls.push(['usage', opening, name]);
       return (window.__usage ?? {})[name] ?? { ok: true, usage: { name, spots: [], complete: true } };
@@ -239,7 +243,8 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
             spots: [
               spot({ file: 'src/lib/siteorigin/custom/Schema.svelte', line: 2, column: 21, component: { id: 'c-schema', name: 'Schema' } }),
               spot({ file: 'src/routes/api/orders/+server.ts', line: 4, column: 20, spec: 'zod/mini', subpath: 'mini' }),
-              spot({ file: 'package.json', line: 6, column: 15, kind: 'script', script: 'schema', spec: 'zod' })
+              spot({ file: 'package.json', line: 6, column: 15, kind: 'script', script: 'schema', spec: 'zod' }),
+              spot({ file: 'src/lib/Chart.tsx', line: 1, column: 19 })
             ]
           }
         },
@@ -250,7 +255,7 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     // A scan that stopped short says no use was found, and why that doesn't mean none.
     await shown.getByText('No direct use found.').waitFor();
     expect(await shown.locator('.packages-uses-note').textContent()).toBe(
-      'No direct use found. The project has more code than is read here, so a use may be in a file that wasn’t read.'
+      'No direct use found. Not all of the project’s code could be read here, so a use may be in a file or script that wasn’t read.'
     );
     await page.getByRole('list', { name: 'Project packages' }).getByRole('button', { name: /zod/ }).click();
     const uses = shown.getByRole('list', { name: 'Where the project uses zod' });
@@ -258,11 +263,17 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     expect(await uses.getByRole('listitem').allTextContents()).toEqual([
       'Schemaline 2zod',
       'src/routes/api/orders/+server.tsline 4zod/mini',
-      'package.json, the “schema” scriptline 6zod'
+      'package.json, the “schema” scriptline 6zod',
+      'src/lib/Chart.tsxline 1zod'
     ]);
-    // A script is where it is: package.json isn't opened in the workspace.
-    expect(await uses.getByRole('button').count()).toBe(2);
-    await uses.getByRole('button', { name: /^Open src\/routes\/api\/orders\/\+server\.ts at line 4/ }).click();
+    // A script's package.json goes to the developer's own code editor; a file the workspace doesn't open is where it is.
+    await uses.getByRole('button', { name: /^Open package\.json in your code editor, line 6, where the “schema” script runs zod/ }).click();
+    expect((await calls()).filter((c) => c[0] === 'editor')).toEqual([['editor', 'w1', { kind: 'manifest' }]]);
+    await page.evaluate('window.__editorRefuses = true');
+    await uses.getByRole('button', { name: /^Open package\.json/ }).click();
+    await shown.getByRole('alert').filter({ hasText: 'No code editor is set up.' }).waitFor();
+    expect(await uses.locator('[data-spot^="src/lib/Chart.tsx"]').getByRole('button').count()).toBe(0);
+    await uses.getByRole('button', { name: /^Open src\/routes\/api\/orders\/\+server\.ts at line 4, column 20/ }).click();
     expect(await page.evaluate('window.__modal()')).toEqual({
       kind: 'code-workspace',
       file: 'src/routes/api/orders/+server.ts',

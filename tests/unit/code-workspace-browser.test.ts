@@ -1274,13 +1274,31 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.evaluate('window.__added = true');
     const checks = (await sent('validate')).length;
     await add.click();
-    await page.locator('.code-problems-adding', { hasText: 'Added “chart.js” 4.0.0. Save again to check the code with it.' }).waitFor();
+    await page.locator('.code-problems-adding', { hasText: 'Added “chart.js” 4.0.0.' }).waitFor();
+    // The problem it settles goes, and nothing offers to add it again.
+    await expect.poll(() => page.getByRole('button', { name: 'Add “chart.js”' }).count()).toBe(0);
     expect(await sent('change')).toEqual([['change', { add: 'chart.js' }, 'w1']]);
     // The code is checked again with the package added, and is still there, unsaved.
     await expect.poll(async () => (await sent('validate')).length).toBeGreaterThan(checks);
     await expect.poll(() => page.locator('.code-save').textContent()).not.toBe('Review errors');
     expect(await page.locator('.cm-content').textContent()).toContain("import Chart from 'chart.js/auto';");
     expect(await sent('apply')).toEqual([]);
+  });
+
+  it('adds a missing package from the problem’s mark as the code is typed, and says when it can’t (#4633)', async () => {
+    await open({ start: { kind: 'component', definitionId: def.id } });
+    await page.evaluate(
+      `window.__changePackage = { ok: false, message: 'Turn on Developer mode in Settings to change the project’s packages.' }; window.__diagnose = (code) => code.includes('zod') ? [{ severity: 'error', line: 1, column: 0, message: '"zod" is not a package this project has. Add it under Packages in Project health, then import it.' }] : []`
+    );
+    await page.locator('.cm-content').click();
+    await page.keyboard.type("<script>import { z } from 'zod';</script>");
+    const mark = page.locator('.cm-lintRange-error').first();
+    await mark.waitFor();
+    await mark.hover();
+    await page.locator('.cm-tooltip-lint').getByRole('button', { name: 'Add “zod”' }).click();
+    expect(await sent('change')).toEqual([['change', { add: 'zod' }, 'w1']]);
+    // Refused, it says why, though no save has listed the problem.
+    await page.locator('.code-problems-adding.failed', { hasText: 'Turn on Developer mode in Settings' }).waitFor();
   });
 
   it('offers no package to add when the project can’t be changed (#4633)', async () => {

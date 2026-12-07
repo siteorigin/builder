@@ -113,21 +113,68 @@ describe('scanPackageUsage (#4633)', () => {
     ]);
   });
 
-  it('is incomplete when a script runs a command a package whose commands are unknown may install', async () => {
+  it('is unsure of a package whose commands are unknown when a script runs a command no package is known to install', async () => {
     const dir = project({
       'package.json': JSON.stringify({
         scripts: { gen: 'cross-env NODE_ENV=production site-build' },
-        devDependencies: { '@acme/build-kit': '1.0.0' }
-      })
+        devDependencies: { '@acme/build-kit': '1.0.0', 'cross-env': '7.0.0', zod: '4.0.0' }
+      }),
+      'node_modules/cross-env/package.json': JSON.stringify({ bin: { 'cross-env': 'x.js' } }),
+      'node_modules/zod/package.json': JSON.stringify({ name: 'zod' })
     });
     const scan = await scanPackageUsage({ dir, appWrites: none, components: {} });
-    expect(scan.spots).toEqual([]);
-    expect(scan.complete).toBe(false);
+    expect(scan.spots.map((s) => [s.name, s.spec])).toEqual([['cross-env', 'cross-env']]);
+    // Only a package whose commands are unknown may be the one: a package known to install none is still told apart.
+    expect(usageOf(scan, '@acme/build-kit')).toMatchObject({ spots: [], complete: false });
+    expect(usageOf(scan, 'zod')).toMatchObject({ spots: [], complete: true });
     // The shell's own commands never make it so.
     const plain = project({
       'package.json': JSON.stringify({ scripts: { clean: 'rm -rf build && echo ok' }, devDependencies: { mystery: '1.0.0' } })
     });
-    expect((await scanPackageUsage({ dir: plain, appWrites: none, components: {} })).complete).toBe(true);
+    expect(usageOf(await scanPackageUsage({ dir: plain, appWrites: none, components: {} }), 'mystery').complete).toBe(true);
+    // A package.json that can't be read leaves every package unsure.
+    const broken = project({ 'package.json': '{ "scripts": ' });
+    expect(usageOf(await scanPackageUsage({ dir: broken, appWrites: none, components: {} }), 'zod').complete).toBe(false);
+  });
+
+  it('counts the commands of both the installed package and the lock, but not a linked one’s lock entry', async () => {
+    const dir = project({
+      'package.json': JSON.stringify({ scripts: { a: 'new-cmd', b: 'linked-cmd' }, devDependencies: { tool: '2.0.0', linked: '1.0.0' } }),
+      'node_modules/tool/package.json': JSON.stringify({ bin: { 'old-cmd': 'x.js' } }),
+      'package-lock.json': JSON.stringify({
+        packages: {
+          'node_modules/tool': { bin: { 'new-cmd': 'y.js' } },
+          'node_modules/linked': { link: true, resolved: 'packages/linked' }
+        }
+      })
+    });
+    const scan = await scanPackageUsage({ dir, appWrites: none, components: {} });
+    expect(usageOf(scan, 'tool').spots.map((s) => s.script)).toEqual(['a']);
+    expect(usageOf(scan, 'linked')).toMatchObject({ spots: [], complete: false });
+  });
+
+  it('reads the files Vite builds that the workspace doesn’t open, and every TypeScript way to name a module', async () => {
+    const dir = project({
+      'src/lib/Chart.tsx': `import { z } from 'zod';\nexport const C = () => <div>{String(z)}</div>;\n`,
+      'src/styles/app.scss': `@use "sass-kit";\n@import"modern-normalize/modern-normalize.css";\n`,
+      'src/lib/legacy.cts': `import d3 = require('d3');\ntype T = import('three').Vector3;\nexport = d3;\n`
+    });
+    const scan = await scanPackageUsage({ dir, appWrites: none, components: {} });
+    expect(scan.complete).toBe(true);
+    expect(scan.spots.map((s) => [s.file, s.name, s.line])).toEqual([
+      ['src/lib/Chart.tsx', 'zod', 1],
+      ['src/lib/legacy.cts', 'd3', 1],
+      ['src/lib/legacy.cts', 'three', 2],
+      ['src/styles/app.scss', 'sass-kit', 1],
+      ['src/styles/app.scss', 'modern-normalize', 2]
+    ]);
+  });
+
+  it('says it stopped short when a folder is deeper than it reads', async () => {
+    const deep = `src/${Array.from({ length: 26 }, (_, i) => `d${i}`).join('/')}/x.ts`;
+    const dir = project({ [deep]: `import 'zod';\n` });
+    const scan = await scanPackageUsage({ dir, appWrites: none, components: {} });
+    expect(usageOf(scan, 'zod')).toMatchObject({ spots: [], complete: false });
   });
 
   it('says it stopped short when it reaches its bounds, a file too large, or the listing’s end', async () => {
@@ -161,15 +208,42 @@ describe('scanPackageUsage (#4633)', () => {
       ['zod', 1],
       ['d3', 3]
     ]);
+    // Many uses in one large file are placed without reading the file again for each.
+    const many = project({ 'src/lib/many-imports.ts': `import 'zod';\n`.repeat(36000) });
+    const at = performance.now();
+    const lots = await scanPackageUsage({ dir: many, appWrites: none, components: {} });
+    expect(performance.now() - at).toBeLessThan(3000);
+    expect(lots.spots).toHaveLength(36000);
+    expect(lots.spots[35999]).toMatchObject({ line: 36000, column: 9 });
   });
 });
 
 describe('scriptCommands and withoutComments (#4633)', () => {
-  it('finds the command each part of a script runs, past variables and runners', () => {
-    expect(
-      scriptCommands('NODE_ENV=x vite build && tsc -p . || npx --yes svelte-kit sync; pnpm exec playwright test | cat').map((c) => c.word)
-    ).toEqual(['vite', 'tsc', 'svelte-kit', 'playwright', 'cat']);
-    expect(scriptCommands('./scripts/x.sh && node scripts/y.js').map((c) => c.word)).toEqual(['node']);
+  it('finds the command each part of a script runs, past variables and runners, and the runners themselves', () => {
+    const words = (s: string) => scriptCommands(s).map((c) => (c.pkg ? `pkg:${c.word}` : c.word));
+    expect(words('NODE_ENV=x vite build && tsc -p . || npx --yes svelte-kit sync; pnpm exec playwright test | cat')).toEqual([
+      'vite',
+      'tsc',
+      'npx',
+      'svelte-kit',
+      'pnpm',
+      'playwright',
+      'cat'
+    ]);
+    expect(words('./scripts/x.sh && node scripts/y.js')).toEqual(['node']);
+    expect(words('cross-env NODE_ENV=production eslint .')).toEqual(['cross-env', 'eslint']);
+    expect(words('"eslint" . && ./node_modules/.bin/prettier --check . && node_modules/.bin/tsc')).toEqual(['eslint', 'prettier', 'tsc']);
+    expect(words('npx -p typescript tsc && npx --package=@acme/kit kit-cli')).toEqual([
+      'npx',
+      'pkg:typescript',
+      'tsc',
+      'npx',
+      'pkg:@acme/kit',
+      'kit-cli'
+    ]);
+    // Where each starts, so a spot lands on it.
+    const s = 'A=1 "eslint" . && ./node_modules/.bin/prettier . && npx --package=zod z';
+    for (const c of scriptCommands(s)) expect(s.slice(c.at)).toMatch(new RegExp(`^${c.word}`));
   });
 
   it('blanks comments in place and leaves strings that look like them', () => {

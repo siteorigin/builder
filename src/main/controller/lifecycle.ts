@@ -279,7 +279,7 @@ export function packageInUse(usage: PackageUsage): string | null {
   if (!places.length)
     return usage.complete
       ? null
-      : `The project has more code than SiteOrigin Builder reads to find where “${usage.name}” is used, and no direct use was found in what it read. Make sure nothing uses it, then remove it with npm in a terminal.`;
+      : `Not all of the project’s code and scripts could be read to find where “${usage.name}” is used, and no direct use was found in what was read. Make sure nothing uses it, then remove it with npm in a terminal.`;
   const shown = places.slice(0, 5);
   const more = places.length - shown.length;
   const list =

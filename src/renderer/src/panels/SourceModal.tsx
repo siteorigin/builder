@@ -238,7 +238,6 @@ function SaveProblems({
           })}
         </ul>
       )}
-      {addPackage?.adding && <AddingPackageLine adding={addPackage.adding} />}
       {advice.map((p, i) => (
         <p key={i} className="code-problems-advice">
           {isAiAdvice(p) && <Sparkles aria-hidden="true" />}
@@ -254,7 +253,7 @@ function AddingPackageLine({ adding }: { adding: AddingPackage }) {
   const text = adding.working
     ? `Adding “${adding.name}”… The website tools are set up again for it, which can take a minute.`
     : adding.ok
-      ? `${adding.message} Save again to check the code with it.`
+      ? (adding.message ?? `Added “${adding.name}”.`)
       : (adding.message ?? 'Nothing was changed.');
   return (
     <p className={`code-problems-adding${!adding.working && !adding.ok ? ' failed' : ''}`} role="status">
@@ -449,7 +448,11 @@ export function ComponentSourceEditor({
   // What the code took from $props() when the live check last reported on it, and the code it read.
   const [taken, setTaken] = useState<{ source: string; props: CodePropsTaken | null } | null>(null);
   const editor = useRef<CodeEditorHandle | null>(null);
-  const addPackage = useAddPackage(() => editor.current?.recheck());
+  // The problems an added package settles go, and the code is checked again with it.
+  const addPackage = useAddPackage((name) => {
+    setErrors((e) => e.filter((p) => missingPackageOf(p) !== name));
+    editor.current?.recheck();
+  });
   const body = useRef<HTMLDivElement>(null);
   const problemsList = useRef<HTMLElement | null>(null);
   // A discard prompt still open: a save waits for its answer before it writes anything.
@@ -1070,6 +1073,7 @@ export function ComponentSourceEditor({
         )}
         {aiFix.offer && src?.editable && <AiFixOffer offer={aiFix.offer} disabled={saving} onUse={takeFix} onDismiss={aiFix.dismiss} />}
         <SaveProblems problems={errors} onGoTo={goToLine} focusRef={problemsList} addPackage={addPackage} />
+        {addPackage.adding && <AddingPackageLine adding={addPackage.adding} />}
         <span className="sr-only" role="status">
           {refusal(errors)}
         </span>
@@ -1294,7 +1298,11 @@ export function NewCodeComponentModal() {
   const [saving, setSaving] = useState(false);
   const [writing, setWriting] = useState(false);
   const editor = useRef<CodeEditorHandle | null>(null);
-  const addPackage = useAddPackage(() => editor.current?.recheck());
+  // The problems an added package settles go, and the code is checked again with it.
+  const addPackage = useAddPackage((name) => {
+    setErrors((e) => e.filter((p) => missingPackageOf(p) !== name));
+    editor.current?.recheck();
+  });
   const nameInput = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const problemsList = useRef<HTMLElement | null>(null);
@@ -1583,6 +1591,7 @@ export function NewCodeComponentModal() {
         />
         {aiFix.offer && <AiFixOffer offer={aiFix.offer} disabled={saving} onUse={takeFix} onDismiss={aiFix.dismiss} />}
         <SaveProblems problems={errors} onGoTo={goToLine} focusRef={problemsList} heading="Not created" addPackage={addPackage} />
+        {addPackage.adding && <AddingPackageLine adding={addPackage.adding} />}
         <span className="sr-only" role="status">
           {refusal(errors, 'Not created')}
         </span>

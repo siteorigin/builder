@@ -413,6 +413,10 @@ export function CodeEditor({
   const manifestKey = `${manifest ? JSON.stringify(manifest) : ''}\u0000${checkKey}`;
   const heldKey = useRef(manifestKey);
   heldKey.current = manifestKey;
+  // Counts each check asked for again with the text unchanged (recheck): an answer to one before it is old news.
+  const rechecks = useRef(0);
+  /** What a check holds the text to, as it stands now: the manifest, and which recheck it is. */
+  const checkFor = () => `${heldKey.current}#${rechecks.current}`;
   // The marks last put on the text, with the text and key they were found for. A check that reports late, for a key
   // since changed, keeps them: CodeMirror shows whatever a run returns on the same text, so an empty answer would
   // wipe the marks a later run already put there.
@@ -459,6 +463,7 @@ export function CodeEditor({
   };
   const recheck = () => {
     if (!view.current) return;
+    rechecks.current++;
     view.current.dispatch({ annotations: manifestChanged.of(true) });
     forceLinting(view.current);
   };
@@ -488,15 +493,14 @@ export function CodeEditor({
     /** Set when this view is put away (read-only switched, code intelligence turned on or off): its late runs say nothing. */
     let retired = false;
     /** What a run that reported late returns: the marks already found for this text as things stand, if any. */
-    const keep = (doc: DocText) =>
-      marked.current.doc?.eq(doc) && marked.current.key === heldKey.current ? marked.current.diagnostics : [];
+    const keep = (doc: DocText) => (marked.current.doc?.eq(doc) && marked.current.key === checkFor() ? marked.current.diagnostics : []);
     const svelteLint = linter(
       async (v) => {
         const doc = v.state.doc;
         let found: Placed[] = [];
         let taken: CodePropsTaken | null = null;
         let failed: Lint['failed'] | null = null;
-        const asked = heldKey.current;
+        const asked = checkFor();
         const own = checker.current;
         const ask = own ? undefined : asker.current;
         try {
@@ -527,7 +531,7 @@ export function CodeEditor({
         // The view that asked is gone; the one that replaced it checks for itself.
         if (retired) return [];
         if (failed) {
-          if (asked !== heldKey.current) return keep(doc);
+          if (asked !== checkFor()) return keep(doc);
           // The check itself failed: say nothing about the code rather than leave "Checking" on screen.
           if (doc === v.state.doc) {
             marked.current = { doc, key: asked, diagnostics: [] };
@@ -540,7 +544,7 @@ export function CodeEditor({
         }
         // The text or the manifest moved on while this ran; the next run reports on it. (The same text typed back is
         // another document: CodeMirror would not mark this run's findings in it, so the strip does not count them.)
-        if (doc !== v.state.doc || asked !== heldKey.current) return keep(doc);
+        if (doc !== v.state.doc || asked !== checkFor()) return keep(doc);
         const diagnostics = found.map((d): Diagnostic => ({
           from: d.from,
           to: d.to,

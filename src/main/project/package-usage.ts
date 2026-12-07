@@ -16,6 +16,12 @@ import { toolsLocation } from '../runtime/project-tools';
 import { svelteCompiler } from '../lazy-packages';
 import { editorText, listCodeFiles, type AppWrites } from './code-files';
 
+/**
+ * Files Vite builds that the workspace doesn't open (JSX, Sass, Less): the scan reads them too, so a package one uses
+ * still counts.
+ */
+const SCANNED_ONLY = /\.(?:jsx|tsx|scss|sass|less)$/i;
+
 /** The most bytes of the project's own files one scan reads. */
 export const MAX_SCAN_BYTES = 16 * 1024 * 1024;
 
@@ -32,10 +38,14 @@ export interface PackageScanInput {
   maxBytes?: number;
 }
 
-/** Every use the scan found, of any package, and whether it read everything it meant to. */
+/**
+ * Every use the scan found, of any package, and whether it read everything it meant to; `uncertain` names packages a
+ * script may use in a way the scan can't tell (`*` for any package).
+ */
 export interface PackageScan {
   spots: PackageSpot[];
   complete: boolean;
+  uncertain: string[];
 }
 
 /** `text` with every comment turned to spaces (line breaks kept), so offsets still count in the text as written. */
@@ -89,7 +99,7 @@ const CODE_PATTERNS: Array<[RegExp, SpotKind]> = [
   [/(?:^|[^.\w$])require\s*\(\s*(['"`])([^'"`\n$]+)\1\s*\)/g, 'require']
 ];
 /** A stylesheet's `@import`, `@use` or `@forward` of a module, quoted or as `url(…)`. */
-const CSS_PATTERN = /@(?:import|use|forward)\s+(?:url\(\s*(['"]?)([^'"()\s]+)\1\s*\)|(['"])([^'"\n]+)\3)/g;
+const CSS_PATTERN = /@(?:import|use|forward)(?:\s+|(?=['"])|\s*(?=url\())(?:url\(\s*(['"]?)([^'"()\s]+)\1\s*\)|(['"])([^'"\n]+)\3)/g;
 
 function codeSpecs(code: string, base = 0, patterns = CODE_PATTERNS): Found[] {
   const text = withoutComments(code);
@@ -163,7 +173,12 @@ function treeSpecs(root: unknown, shift: number): Found[] {
     if (node.type === 'ImportDeclaration' || node.type === 'ExportAllDeclaration' || node.type === 'ExportNamedDeclaration')
       add(node.source, 'import');
     else if (node.type === 'ImportExpression') add(node.source, 'dynamic');
-    else if (
+    // `import z = require('zod')` and a type's `import('zod').Type`.
+    else if (node.type === 'TSExternalModuleReference') add(node.expression, 'require');
+    else if (node.type === 'TSImportType') {
+      const arg = node.argument as Node | undefined;
+      add(arg?.type === 'TSLiteralType' ? arg.literal : arg, 'import');
+    } else if (
       node.type === 'CallExpression' &&
       (node.callee as Node | undefined)?.type === 'Identifier' &&
       (node.callee as Node).name === 'require' &&
@@ -210,8 +225,10 @@ function scriptSpecs(code: string): Found[] {
 function specsOf(path: string, text: string): Found[] {
   const ext = path.slice(path.lastIndexOf('.')).toLowerCase();
   if (ext === '.svelte') return svelteSpecs(text);
-  if (ext === '.css') return cssSpecs(text);
+  if (ext === '.css' || ext === '.scss' || ext === '.sass' || ext === '.less') return cssSpecs(text);
   if (['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts'].includes(ext)) return scriptSpecs(text);
+  // JSX, which the parser doesn't read, is looked through as text.
+  if (ext === '.jsx' || ext === '.tsx') return codeSpecs(text);
   return [];
 }
 
@@ -229,19 +246,28 @@ function packageSpec(spec: string): { name: string; subpath: string | null } | n
   return { name, subpath: rest || null };
 }
 
-/** The line and column (each from 1) of `offset` in `text`. */
-function lineColumn(text: string, offset: number): { line: number; column: number } {
-  let line = 1;
-  let start = 0;
-  for (let i = text.indexOf('\n'); i !== -1 && i < offset; i = text.indexOf('\n', i + 1)) {
-    line++;
-    start = i + 1;
+/** Where each line of `text` starts, for lineColumn. */
+function lineStarts(text: string): number[] {
+  const starts = [0];
+  for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) starts.push(i + 1);
+  return starts;
+}
+
+/** The line and column (each from 1) of `offset`, found among the lines' starts, however many spots a file has. */
+function lineColumn(starts: number[], offset: number): { line: number; column: number } {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (starts[mid] <= offset) lo = mid;
+    else hi = mid - 1;
   }
-  return { line, column: offset - start + 1 };
+  return { line: lo + 1, column: offset - starts[lo] + 1 };
 }
 
 function spotsIn(path: string, text: string, component?: { id: string; name: string }): PackageSpot[] {
   const spots: PackageSpot[] = [];
+  const starts = lineStarts(text);
   for (const f of specsOf(path, text)) {
     const pkg = packageSpec(f.spec);
     if (!pkg) continue;
@@ -252,7 +278,7 @@ function spotsIn(path: string, text: string, component?: { id: string; name: str
       kind: f.kind,
       file: path,
       ...(component ? { component } : {}),
-      ...lineColumn(text, f.at)
+      ...lineColumn(starts, f.at)
     });
   }
   return spots.sort((a, b) => a.line - b.line || a.column - b.column);
@@ -299,15 +325,89 @@ const SHELL_COMMANDS = new Set(
   )
 );
 
-/** The first word of each command a script runs (`vite` of `NODE_ENV=x vite build && tsc`), with where it starts. */
-export function scriptCommands(script: string): Array<{ at: number; word: string }> {
-  const out: Array<{ at: number; word: string }> = [];
-  const re =
-    /(?:^|&&|\|\||[;|&(])\s*((?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*)((?:(?:npx|pnpx|bunx|npm\s+exec|pnpm\s+exec|pnpm|yarn\s+exec|yarn\s+run|yarn|exec|env|cross-env|dotenv)(?:\s+-{1,2}[^\s]+)*\s+(?:--\s+)?(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*)*)([^\s;&|()'"=]+)/g;
-  for (const m of script.matchAll(re)) {
-    const word = m[3];
-    if (/^[-./$~]/.test(word)) continue;
-    out.push({ at: m.index! + m[0].length - word.length, word });
+/** Commands that run another command named after them (`npx tsc`, `cross-env A=1 vite`), with its own options first. */
+const RUNNERS = new Set(['npx', 'pnpx', 'bunx', 'cross-env', 'cross-env-shell', 'dotenv', 'env', 'exec', 'nohup', 'time']);
+/** Package managers whose next word makes them a runner (`npm exec tsc`, `pnpm dlx x`). */
+const MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
+const MANAGER_RUNS = new Set(['exec', 'x', 'dlx']);
+/** A shell variable set for one command (`NODE_ENV=production vite build`). */
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+
+/** A script's words, unquoted, each with where its text starts, and the operators between commands as words of their own. */
+function scriptWords(script: string): Array<{ at: number; word: string; op?: true }> {
+  const words: Array<{ at: number; word: string; op?: true }> = [];
+  let i = 0;
+  while (i < script.length) {
+    const c = script[i];
+    if (/\s/.test(c)) {
+      i++;
+      continue;
+    }
+    const op = /^(?:&&|\|\||[;|&()])/.exec(script.slice(i, i + 2));
+    if (op) {
+      words.push({ at: i, word: op[0], op: true });
+      i += op[0].length;
+      continue;
+    }
+    let word = '';
+    let at = -1;
+    while (i < script.length && !/[\s;&|()]/.test(script[i])) {
+      const q = script[i];
+      if (q === '"' || q === "'") {
+        const end = script.indexOf(q, i + 1);
+        const stop = end < 0 ? script.length : end;
+        if (at < 0) at = i + 1;
+        word += script.slice(i + 1, stop);
+        i = stop + 1;
+      } else {
+        if (at < 0) at = i;
+        word += q === '\\' && i + 1 < script.length ? script[++i] : q;
+        i++;
+      }
+    }
+    if (at >= 0) words.push({ at, word });
+  }
+  return words;
+}
+
+/**
+ * The commands a script runs, each with where it starts: the first word of each command (`vite` of `NODE_ENV=x vite
+ * build && tsc`), a runner's command and the runner itself (`cross-env` and `vite` of `cross-env A=1 vite`), a command
+ * run from the project's own `node_modules/.bin`, and a package a runner is told to use (`npx -p typescript tsc`), which
+ * is marked `pkg`.
+ */
+export function scriptCommands(script: string): Array<{ at: number; word: string; pkg?: true }> {
+  const out: Array<{ at: number; word: string; pkg?: true }> = [];
+  const words = scriptWords(script);
+  // `command`: the next word runs; `runner`: options of a runner, then the word that runs; `args`: the rest.
+  let mode: 'command' | 'runner' | 'manager' | 'args' = 'command';
+  for (let i = 0; i < words.length; i++) {
+    const { at, op } = words[i];
+    let word = words[i].word;
+    if (op) {
+      mode = 'command';
+      continue;
+    }
+    if (mode === 'args') continue;
+    if (mode === 'manager') {
+      mode = MANAGER_RUNS.has(word) ? 'runner' : 'args';
+      continue;
+    }
+    if (ASSIGNMENT.test(word)) continue;
+    if (mode === 'runner' && word.startsWith('-')) {
+      const pkg = /^--package=(.+)$/.exec(word)?.[1] ?? (word === '-p' || word === '--package' ? words[++i]?.word : undefined);
+      if (pkg) out.push({ at: /^--package=/.test(word) ? at + 10 : words[i].at, word: pkg, pkg: true });
+      continue;
+    }
+    const bin = /^(?:\.\/)?node_modules\/\.bin\//.exec(word);
+    const start = bin ? at + bin[0].length : at;
+    if (bin) word = word.slice(bin[0].length);
+    if (!word || /^[-./$~]/.test(word)) {
+      mode = 'args';
+      continue;
+    }
+    out.push({ at: start, word });
+    mode = RUNNERS.has(word) ? 'runner' : MANAGERS.has(word) ? 'manager' : 'args';
   }
   return out;
 }
@@ -318,7 +418,7 @@ const binCommands = (name: string, bin: unknown): string[] =>
 
 /**
  * The commands each declared package installs, by command (a command two packages install names both), as the
- * installed package's package.json names them, else as the lock does; and the declared packages neither tells of.
+ * installed package's package.json and the lock name them, both counted; and the declared packages neither tells of.
  */
 async function binaries(
   dir: string,
@@ -327,7 +427,7 @@ async function binaries(
 ): Promise<{ byCommand: Map<string, Set<string>>; unknown: string[] }> {
   const byCommand = new Map<string, Set<string>>();
   const unknown: string[] = [];
-  let locked: Record<string, { bin?: unknown }> = {};
+  let locked: Record<string, { bin?: unknown; link?: unknown }> = {};
   try {
     const parsed = lock ? (JSON.parse(lock) as { packages?: unknown }).packages : null;
     if (parsed && typeof parsed === 'object') locked = parsed as typeof locked;
@@ -336,40 +436,43 @@ async function binaries(
   }
   const modules = toolsLocation(dir).modules;
   for (const name of declared) {
-    let bin: unknown;
-    let known = false;
+    // A name that is no package's is never made into a path.
+    if (packageOf(name) !== name) {
+      unknown.push(name);
+      continue;
+    }
+    const bins: unknown[] = [];
     const read = await readText(join(modules, ...name.split('/'), 'package.json'), MAX_CODE_FILE_BYTES);
     if (read !== 'too-large' && read.text)
       try {
-        bin = (JSON.parse(read.text) as { bin?: unknown }).bin;
-        known = true;
+        bins.push((JSON.parse(read.text) as { bin?: unknown }).bin);
       } catch {
-        // Read from the lock below.
+        // Told of by the lock, if at all.
       }
     const entry = Object.hasOwn(locked, `node_modules/${name}`) ? locked[`node_modules/${name}`] : undefined;
-    if (!known && entry && typeof entry === 'object') {
-      bin = entry.bin;
-      known = true;
-    }
-    if (!known) unknown.push(name);
-    for (const command of binCommands(name, bin)) byCommand.set(command, (byCommand.get(command) ?? new Set()).add(name));
+    // A linked package's commands are in its own folder's entry, which isn't looked for: the lock doesn't tell them.
+    if (entry && typeof entry === 'object' && !entry.link) bins.push(entry.bin);
+    if (!bins.length) unknown.push(name);
+    for (const bin of bins)
+      for (const command of binCommands(name, bin)) byCommand.set(command, (byCommand.get(command) ?? new Set()).add(name));
   }
   return { byCommand, unknown };
 }
 
 /**
- * The uses of packages in package.json's scripts: a command a declared package installs, or one named as the package
- * (or as its name without the scope). Incomplete when a script runs a command no package is known to install while a
- * declared package's commands are unknown (not installed, and not in the lock): it may be that package's.
+ * The uses of packages in package.json's scripts: a command a declared package installs, one named as the package (or
+ * as its name without the scope), or a package a runner is told to use. A command no package is known to install may
+ * be one a declared package whose commands are unknown (not installed, not in the lock) installs: those packages are
+ * `uncertain`, and a scan never calls one unused.
  */
-async function scriptSpots(dir: string, text: string, lock: string | null): Promise<{ spots: PackageSpot[]; complete: boolean }> {
+async function scriptSpots(dir: string, text: string, lock: string | null): Promise<{ spots: PackageSpot[]; uncertain: string[] }> {
   let pkg: { scripts?: unknown; [k: string]: unknown };
   try {
     pkg = JSON.parse(text);
   } catch {
-    return { spots: [], complete: false };
+    return { spots: [], uncertain: ['*'] };
   }
-  if (!pkg || typeof pkg !== 'object' || !pkg.scripts || typeof pkg.scripts !== 'object') return { spots: [], complete: true };
+  if (!pkg || typeof pkg !== 'object' || !pkg.scripts || typeof pkg.scripts !== 'object') return { spots: [], uncertain: [] };
   const declared = new Set<string>();
   for (const section of PACKAGE_SECTIONS) {
     const deps = pkg[section];
@@ -379,7 +482,8 @@ async function scriptSpots(dir: string, text: string, lock: string | null): Prom
   const byName = new Map<string, Set<string>>();
   for (const n of declared) for (const k of new Set([n, n.split('/').pop()!])) byName.set(k, (byName.get(k) ?? new Set()).add(n));
   const spots: PackageSpot[] = [];
-  let complete = true;
+  const uncertain = new Set<string>();
+  const starts = lineStarts(text);
   // Where each script is written, found in order after "scripts", so a spot points at the command itself.
   let from = Math.max(0, text.indexOf('"scripts"'));
   for (const [script, command] of Object.entries(pkg.scripts as Record<string, unknown>)) {
@@ -387,19 +491,19 @@ async function scriptSpots(dir: string, text: string, lock: string | null): Prom
     const key = text.indexOf(JSON.stringify(script), from);
     const value = key < 0 ? -1 : text.indexOf(JSON.stringify(command), key + JSON.stringify(script).length);
     if (value >= 0) from = value + 1;
-    for (const { at, word } of scriptCommands(command)) {
-      const owners = byCommand.get(word) ?? byName.get(word);
-      if (!owners) {
-        if (unknown.length && !SHELL_COMMANDS.has(word)) complete = false;
-        continue;
-      }
+    for (const { at, word, pkg: named } of scriptCommands(command)) {
+      const installed = named ? undefined : byCommand.get(word);
+      const owners = installed ?? (named ? (declared.has(word) ? new Set([word]) : undefined) : byName.get(word));
+      // Known to no package's commands: any package whose commands are unknown may install it.
+      if (!installed && !named && !SHELL_COMMANDS.has(word)) for (const n of unknown) uncertain.add(n);
+      if (!owners) continue;
       // The command as written in the file: its offset in the value, counted in the value's JSON spelling.
       const offset = value < 0 ? Math.max(0, key) : value + JSON.stringify(command.slice(0, at)).length - 1;
       for (const name of owners)
-        spots.push({ name, subpath: null, spec: word, kind: 'script', file: 'package.json', script, ...lineColumn(text, offset) });
+        spots.push({ name, subpath: null, spec: word, kind: 'script', file: 'package.json', script, ...lineColumn(starts, offset) });
     }
   }
-  return { spots, complete };
+  return { spots, uncertain: [...uncertain] };
 }
 
 /** Lets the main process go on with other work between files of a long scan. */
@@ -414,6 +518,7 @@ export async function scanPackageUsage(input: PackageScanInput): Promise<Package
   const maxBytes = input.maxBytes ?? MAX_SCAN_BYTES;
   const spots: PackageSpot[] = [];
   let complete = true;
+  let uncertain: string[] = [];
   let bytes = 0;
   let files = 0;
   const take = (size: number): boolean => {
@@ -442,11 +547,11 @@ export async function scanPackageUsage(input: PackageScanInput): Promise<Package
     const lock = await readText(join(input.dir, 'package-lock.json'), MAX_SCAN_BYTES);
     const scripts = await scriptSpots(input.dir, pkg.text, lock === 'too-large' ? null : lock.text);
     spots.push(...scripts.spots);
-    if (!scripts.complete) complete = false;
+    uncertain = scripts.uncertain;
   }
 
-  const listed = await listCodeFiles(input.dir, input.appWrites);
-  if (listed.truncated) complete = false;
+  const listed = await listCodeFiles(input.dir, input.appWrites, { extra: SCANNED_ONLY });
+  if (listed.truncated || listed.partial) complete = false;
   let read = 0;
   for (const f of listed.files) {
     // JSON names no modules.
@@ -464,12 +569,12 @@ export async function scanPackageUsage(input: PackageScanInput): Promise<Package
     }
     spots.push(...spotsIn(f.path, got.text));
   }
-  return { spots, complete };
+  return { spots, complete, uncertain };
 }
 
 /** What a scan found of the package `name`. */
 export const usageOf = (scan: PackageScan, name: string): PackageUsage => ({
   name,
   spots: scan.spots.filter((s) => s.name === name),
-  complete: scan.complete
+  complete: scan.complete && !scan.uncertain.includes(name) && !scan.uncertain.includes('*')
 });
