@@ -64,7 +64,7 @@ export interface AiRunsHost {
   docs: Map<string, string>;
   emit: (eventName: string | symbol, ...args: unknown[]) => boolean;
   emitNotes: (pending: PendingNotes[]) => void;
-  tickResolutions: (before: ProjectState, after: ProjectState) => NoteChange[];
+  tickResolutions: (before: ProjectState, after: ProjectState) => Array<Extract<NoteChange, { kind: 'resolve' }>>;
   gcCountdown: number;
   readonly history: HistoryFile;
   holdConflict: (

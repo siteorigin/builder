@@ -15,7 +15,9 @@ const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => env.userData, isPackaged: false } }));
 
 const { validateOperation } = await import('@shared/ops');
-const { MAX_TASKS, TASKS_FILE, isTaskOp, newTaskId, taskTargetFound, tasksDocProblem } = await import('@shared/tasks');
+const { MAX_TASKS, TASKS_FILE, isTaskOp, newTaskId, notesTickedOff, taskFromNote, taskTargetFound, tasksDocProblem } = await import(
+  '@shared/tasks'
+);
 const { TEXT_LIMITS } = await import('@shared/text-limits');
 const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@pipeline/apply');
@@ -209,6 +211,44 @@ describe('the task operations', () => {
     expect(taskTargetFound(s, { kind: 'entry', entryId: 'en_gone' })).toBe(false);
     expect(taskTargetFound(s, { kind: 'site', field: 'name' })).toBe(true);
   });
+
+  it('keep the note a task was made from for the task’s life, and make a note a task once (#4040)', () => {
+    const s = apply(fresh(), [add(A, 'Swap the hero photo', { sourceNoteId: 'n-photo001' }), add(B, 'Fix the menu')]);
+    expect(s.tasks!.items[0]).toEqual({ id: A, title: 'Swap the hero photo', done: false, sourceNoteId: 'n-photo001' });
+    expect(taskFromNote(s, 'n-photo001')?.id).toBe(A);
+    expect(taskFromNote(s, 'n-other001')).toBeUndefined();
+    // Edits, ticks and moves keep it.
+    const edited = apply(s, [
+      { type: 'task.update', taskId: A, title: 'Swap the photo', note: 'The client sent one.', queued: true },
+      { type: 'task.move', taskId: A, anchorId: B, side: 'after' },
+      { type: 'task.setDone', taskId: A, done: true }
+    ]);
+    expect(edited.tasks!.items[1]).toMatchObject({ id: A, done: true, sourceNoteId: 'n-photo001' });
+    // A second task from the same note is refused, its task done or not; removing it frees the note.
+    for (const at of [s, edited])
+      expect(() => apply(at, [add(C, 'Swap it again', { sourceNoteId: 'n-photo001' })])).toThrow(/already a task/);
+    const freed = apply(edited, [{ type: 'task.remove', taskId: A }]);
+    expect(taskFromNote(apply(freed, [add(C, 'Swap it again', { sourceNoteId: 'n-photo001' })]), 'n-photo001')?.id).toBe(C);
+    // Only a note's ID is one.
+    expect(validateOperation(add(C, 'Bad', { sourceNoteId: 'not a note id' })).ok).toBe(false);
+  });
+
+  it('name the notes whose tasks a change ticked off, and no others (#4040)', () => {
+    const s = apply(fresh(), [
+      add(A, 'Swap the hero photo', { sourceNoteId: 'n-photo001' }),
+      add(B, 'Fix the menu', { sourceNoteId: 'n-menu0001' }),
+      add(C, 'Finish the privacy page')
+    ]);
+    const ticked = apply(s, [
+      { type: 'task.setDone', taskId: A, done: true },
+      { type: 'task.setDone', taskId: C, done: true }
+    ]);
+    expect(notesTickedOff(s, ticked)).toEqual(['n-photo001']);
+    // Already done, reopened, or added done in the same change: nothing ticked off by it.
+    expect(notesTickedOff(ticked, ticked)).toEqual([]);
+    expect(notesTickedOff(ticked, s)).toEqual([]);
+    expect(notesTickedOff(fresh(), ticked)).toEqual([]);
+  });
 });
 
 describe('the to-do list on disk', () => {
@@ -251,7 +291,18 @@ describe('the to-do list on disk', () => {
       [{ schemaVersion: SCHEMA_VERSION, items: [item, { ...item, title: 'Twice' }] }, /two tasks with the ID task_aaaa1111/],
       [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, done: 'yes' }] }, /items\.0\.done/],
       [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, target: { kind: 'page' } }] }, /items\.0\.target/],
-      [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, colour: 'red' }] }, /is not a project to-do list/]
+      [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, colour: 'red' }] }, /is not a project to-do list/],
+      [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, sourceNoteId: 'no such id' }] }, /items\.0\.sourceNoteId/],
+      [
+        {
+          schemaVersion: SCHEMA_VERSION,
+          items: [
+            { ...item, sourceNoteId: 'n-photo001' },
+            { ...item, id: B, sourceNoteId: 'n-photo001' }
+          ]
+        },
+        /two tasks made from the note n-photo001/
+      ]
     ] as Array<[unknown, RegExp]>) {
       expect(tasksDocProblem(doc), JSON.stringify(doc)).toMatch(why);
       writeFileSync(join(dir, TASKS_FILE), JSON.stringify(doc));
@@ -259,6 +310,7 @@ describe('the to-do list on disk', () => {
       await expect(readState(dir)).rejects.toThrow(/siteorigin\/tasks\.json/);
     }
     expect(tasksDocProblem({ schemaVersion: SCHEMA_VERSION, items: [item] })).toBeNull();
+    expect(tasksDocProblem({ schemaVersion: SCHEMA_VERSION, items: [{ ...item, sourceNoteId: 'n-photo001' }] })).toBeNull();
   });
 });
 

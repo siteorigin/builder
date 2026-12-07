@@ -3237,7 +3237,7 @@ export class ProjectSession extends EventEmitter {
    * note resolved, if it is open. A note already resolved, or gone, is left out, so undoing the tick never opens one the
    * author resolved themselves; notes not read yet are each resolved, a change that leaves a resolved note as it is.
    */
-  tickResolutions(before: ProjectState, after: ProjectState): NoteChange[] {
+  tickResolutions(before: ProjectState, after: ProjectState): Array<Extract<NoteChange, { kind: 'resolve' }>> {
     const ids = notesTickedOff(before, after);
     if (!ids.length) return [];
     const known = this.notesKnown();
