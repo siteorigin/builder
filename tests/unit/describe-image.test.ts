@@ -780,6 +780,7 @@ describe('naming the model before a run, and keeping to it (#4266)', () => {
       ok: true,
       provider: 'local',
       model: 'qwen3.5:4b',
+      server: 'http://127.0.0.1:1',
       providerName: 'Local model',
       leaves: false
     });

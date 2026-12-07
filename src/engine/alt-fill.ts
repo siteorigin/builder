@@ -38,6 +38,18 @@ const undescribed = (v: { alt?: unknown; decorative?: unknown } | undefined) =>
   !!v && v.decorative !== true && typeof v.alt !== 'object' && blank(v.alt);
 
 /**
+ * Whether a copy of component `definitionId` is locked where it is placed: on a page, in the header or footer, in a
+ * layout, or inside another component that is itself placed locked there, however deep.
+ */
+function lockedCopy(state: ProjectState, definitionId: string, seen = new Set<string>()): boolean {
+  if (seen.has(definitionId)) return false;
+  seen.add(definitionId);
+  return instancesOf(state, definitionId).some(({ owner, node }) =>
+    lockableOwner(owner) ? !!lockedAt(getTree(state, owner), node.id) : owner.kind === 'component' && lockedCopy(state, owner.id, seen)
+  );
+}
+
+/**
  * The uses of `assetId` that have no alt text of their own and aren't decorative, each with how it takes the image's
  * suggested alt text once it has one, in the order Assets lists an image's uses.
  */
@@ -54,10 +66,7 @@ function found(state: ProjectState, assetId: string): Found[] {
       // A theme component's starting value can't be changed; the site's own is shown by every copy without one of its own,
       // so it is left as it is while any copy is locked: a locked element never changes what it shows.
       if (state.components[place.definitionId]?.owner !== 'project') continue;
-      const lockedCopy = instancesOf(state, place.definitionId).some(
-        ({ owner, node }) => lockableOwner(owner) && !!lockedAt(getTree(state, owner), node.id)
-      );
-      out.push(lockedCopy ? { place, how: 'locked' } : { place, how: 'fill', value: u.value });
+      out.push(lockedCopy(state, place.definitionId) ? { place, how: 'locked' } : { place, how: 'fill', value: u.value });
       continue;
     }
     // A design's own pictures are checked as its placements show them, never on their own (see validate's ALT_MISSING).
@@ -91,6 +100,15 @@ function found(state: ProjectState, assetId: string): Found[] {
   return out;
 }
 
+/** Why `op` would leave its image as it is (gone, described meanwhile, or its file changed), or null when it fills it. */
+export function fillSkip(state: ProjectState, op: Pick<Op<'asset.fillAlt'>, 'assetId' | 'hash'>): AltFillSkip | null {
+  const a = Object.hasOwn(state.assets.assets, op.assetId) ? state.assets.assets[op.assetId] : undefined;
+  if (a?.kind !== 'image') return 'removed';
+  if (libraryAlt(a)) return 'described';
+  if (op.hash !== undefined && a.hash !== op.hash) return 'changed';
+  return null;
+}
+
 /**
  * Give a library image the suggested alt text a bulk run wrote and the author accepted (#4266), and write it into
  * each of its uses `altFillUses` fills. An image no longer in the library, one given a suggestion meanwhile, or one
@@ -100,12 +118,9 @@ function found(state: ProjectState, assetId: string): Found[] {
 export function assetFillAlt(state: ProjectState, op: Op<'asset.fillAlt'>): OpResult {
   const text = op.alt.trim();
   if (!text) fail('Alt text to fill with can’t be empty.');
-  const a = Object.hasOwn(state.assets.assets, op.assetId) ? state.assets.assets[op.assetId] : undefined;
-  let skipped: AltFillSkip | null = null;
-  if (a?.kind !== 'image') skipped = 'removed';
-  else if (libraryAlt(a)) skipped = 'described';
-  else if (op.hash !== undefined && a.hash !== op.hash) skipped = 'changed';
-  if (skipped || !a) return { skipped: skipped ?? 'removed' };
+  const skipped = fillSkip(state, op);
+  if (skipped) return { skipped };
+  const a = state.assets.assets[op.assetId];
   const fills = found(state, op.assetId).filter((u) => u.how === 'fill' && u.value);
   a.altSuggestion = text;
   // The author read these words in the review and accepted them: they are checked (#4263).

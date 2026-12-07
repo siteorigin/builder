@@ -146,6 +146,28 @@ describe('filling alt text written with AI into an image and its blank uses (#42
     });
   });
 
+  it('leaves it as it is too when the locked copy is inside another component placed locked', () => {
+    const { state, owner } = studio();
+    const wrapped = applyOperations(state, [
+      { type: 'component.create', definitionId: 'proj.wrap-d4e5f', name: 'Wrap' } as EditOperation
+    ]).state;
+    const tree = wrapped.components['proj.wrap-d4e5f'].tree!;
+    const inner = applyOperations(wrapped, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'component', id: 'proj.wrap-d4e5f' },
+        parentId: tree.rootIds[0] ?? null,
+        index: 0,
+        definitionId: 'proj.card-a1b2c',
+        newNodeId: 'n_inner'
+      } as EditOperation,
+      { type: 'node.insert', owner, parentId: null, index: 0, definitionId: 'proj.wrap-d4e5f', newNodeId: 'n_wrap' } as EditOperation
+    ]).state;
+    expect(altFillUses(inner, 'a_wheel').find((u) => 'definitionId' in u.place)?.how).toBe('fill');
+    const locked = applyOperations(inner, [{ type: 'node.setLocked', owner, nodeId: 'n_wrap', locked: true } as EditOperation]).state;
+    expect(altFillUses(locked, 'a_wheel').find((u) => 'definitionId' in u.place)?.how).toBe('locked');
+  });
+
   it('leaves an image described, removed or changed while the run worked as the author has it, and fills the rest', () => {
     const { state } = studio();
     const described = applyOperations(state, [{ type: 'asset.update', assetId: 'a_wheel', altSuggestion: 'The author’s words' }]).state;
@@ -170,6 +192,8 @@ describe('filling alt text written with AI into an image and its blank uses (#42
     const plain = structuredClone(state);
     delete (plain.components['proj.card-a1b2c'].properties as Record<string, unknown>).photo;
     expect(contentModeRefusal(content(plain), [op])).toBeNull();
+    // One the edit would leave as it is (described just before it, in the same batch) changes nothing, so is allowed.
+    expect(contentModeRefusal(content(state), [{ type: 'asset.update', assetId: 'a_wheel', altSuggestion: 'Mine' }, op])).toBeNull();
   });
 
   it('refuses empty text', () => {

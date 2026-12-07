@@ -213,8 +213,8 @@ export function createImageDescriber<L>(deps: DescriberDeps<L>) {
   function planFor(facts: DescriberFacts, route?: DescriberRoute): ReturnType<typeof describerPlan> {
     const plan = describerPlan(facts, deps.profiles);
     if ('unavailable' in plan || !route) return plan;
-    const server = route.provider === 'local' ? (facts.local.server ?? undefined) : undefined;
-    const tries = server === route.server ? plan.tries.filter((t) => t.provider === route.provider) : [];
+    const server = route.provider === 'local' ? facts.local.server || undefined : undefined;
+    const tries = server === (route.server || undefined) ? plan.tries.filter((t) => t.provider === route.provider) : [];
     if (tries.length) return { tries };
     return CHANGED;
   }

@@ -155,7 +155,10 @@ describe('a run that writes alt text for many images (#4266)', () => {
     expect(h.runner.operations()).toEqual([{ type: 'asset.fillAlt', assetId: 'b', alt: 'A blue chair', hash: 'hash-b' }]);
     h.assets.b = { ...h.assets.b, altSuggestion: 'Mine' };
     expect(h.runner.operations()).toEqual([]);
-    // The image whose file changed is described again, as it is now.
+    // Retry for every image never takes it: only its own Describe again does, as it is now.
+    h.runner.retry();
+    await h.flush();
+    expect(h.requests).toHaveLength(3);
     h.runner.retry(['d']);
     await h.flush();
     expect(h.requests.at(-1)).toMatchObject({ assetId: 'd' });

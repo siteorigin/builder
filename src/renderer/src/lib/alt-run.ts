@@ -220,16 +220,17 @@ export function createAltRunner(deps: AltRunDeps) {
       });
     },
     /**
-     * Describe again the images that couldn't be, or whose file changed after they were (`assetIds`, or every one), each
-     * as the library has it now.
+     * Describe again the images that couldn't be (`assetIds`, or every one), each as the library has it now; and one
+     * whose file changed after it was described only when named, so a text the author is editing is never lost to it.
      */
     retry(assetIds?: readonly string[]) {
       const run = store.getState().run;
       if (!run) return;
       const assets = deps.now().assets;
       const again = (r: AltRunRow) =>
-        (r.state.kind === 'failed' || (r.state.kind === 'left' && r.state.why === 'changed') || retryable(r, assets)) &&
-        (!assetIds || assetIds.includes(r.assetId));
+        r.state.kind === 'failed'
+          ? !assetIds || assetIds.includes(r.assetId)
+          : !!assetIds?.includes(r.assetId) && ((r.state.kind === 'left' && r.state.why === 'changed') || retryable(r, assets));
       if (!run.rows.some(again)) return;
       const next: AltRun = {
         ...run,

@@ -45,12 +45,14 @@ const ENTRY = [
  */
 const BRIDGE = `
   window.applied = [];
+  window.revisions = [];
   window.described = { requests: [], cancels: [], answers: [] };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
       if (path === 'project.apply') {
         window.applied.push(args[0].operations);
+        window.revisions.push(args[0].expectedRevision);
         return Promise.resolve({ ok: true, revision: 2, results: args[0].operations.map(() => ({ filled: 1 })) });
       }
       if (path === 'ai.describerChoice')
@@ -200,6 +202,8 @@ describe.skipIf(!browserInstalled)('writing missing alt text for many images (#4
     await expect
       .poll(() => page.evaluate<EditOperation[][]>('window.applied'))
       .toEqual([[{ type: 'asset.fillAlt', assetId: 'a_door', alt: 'A red front door', hash: 'hash-a_door' }]]);
+    // Applied to the project as the review showed it, and nothing else.
+    expect(await page.evaluate<number[]>('window.revisions')).toEqual([1]);
     // Applied, it leaves the review; the failed one stays to retry, described again with the same model.
     await expect.poll(() => dialog().getByLabel('Alt text for Door', { exact: true }).count()).toBe(0);
     await dialog().getByRole('button', { name: 'Retry Kiln' }).click();

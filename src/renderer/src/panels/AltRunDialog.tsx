@@ -194,6 +194,7 @@ function Review({ onClose }: { onClose: () => void }) {
   const written = run.rows.filter((r) => r.state.kind === 'alt' && !leftWhy(r, assets));
   const failed = run.rows.filter((r) => r.state.kind === 'failed');
   const accepted = altRun.operations().length;
+  const undecided = written.filter((r) => r.state.kind === 'alt' && !r.state.decision).length;
   const apply = async () => {
     const ops = altRun.operations();
     if (!ops.length) return;
@@ -229,7 +230,9 @@ function Review({ onClose }: { onClose: () => void }) {
       ? 'The AI is changing the project. Apply this once it’s done.'
       : run.running
         ? 'Apply what you accept once every image is described, or cancel the run.'
-        : null);
+        : undecided
+          ? `Accept or discard ${undecided === 1 ? 'the last text' : `the ${undecided} texts left`} first, so everything is applied as one change.`
+          : null);
   return (
     <Modal
       title="Write missing alt text"
@@ -332,9 +335,9 @@ const Row = memo(function Row({
   const s = row.state;
   const name = nameOf(asset);
   const left = s.kind === 'left' ? s.why : s.kind === 'alt' && state ? leftWhy(row, state.assets.assets) : null;
-  // Worked out again only when the project changes, never as the author types.
-  const all = useMemo(() => (state ? useLines(state, row.assetId) : []), [state, row.assetId]);
-  const uses = s.kind === 'alt' && !left ? all : [];
+  // Only for a text to review, and worked out again only when the project changes, never as the author types.
+  const shown = s.kind === 'alt' && !left;
+  const uses = useMemo(() => (shown && state ? useLines(state, row.assetId) : []), [shown, state, row.assetId]);
   const fills = uses.filter((u) => u.how === 'fill').length;
   return (
     <li className="alt-run-row" data-state={left ? 'left' : s.kind} data-decision={s.kind === 'alt' ? (s.decision ?? '') : undefined}>

@@ -22,7 +22,7 @@ import { sameValue } from '@shared/same';
 import { walkOperations } from './apply';
 import { formDestinationLookup } from '@engine/form-destinations';
 import { imageUses } from '@engine/image-uses';
-import { altFillUses } from '@engine/alt-fill';
+import { altFillUses, fillSkip } from '@engine/alt-fill';
 import { placedItemIndex } from '@engine/install';
 import { getTree } from '@engine/tree';
 import { normalizeRichText } from '@engine/values';
@@ -270,7 +270,9 @@ function operationProblem(
     // A picture's alt text, in the library and in the places that show it with none (#4266), is content; the starting
     // picture of a component every copy shows is its design.
     case 'asset.fillAlt':
-      return altFillUses(state, op.assetId).some((u) => u.how === 'fill' && 'definitionId' in u.place) ? DESIGN : null;
+      return !fillSkip(state, op) && altFillUses(state, op.assetId).some((u) => u.how === 'fill' && 'definitionId' in u.place)
+        ? DESIGN
+        : null;
     default:
       return op.type.startsWith('token.') ||
         op.type.startsWith('theme.') ||
