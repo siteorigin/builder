@@ -125,7 +125,9 @@ describe('the package that owns a bundled module', () => {
     plugin.configResolved({ root: join(root, 'src/renderer') });
     plugin.buildStart();
     // The worker is bundled while the build runs, and comes into it as its finished script alone.
-    plugin.worker().generateBundle({}, { 'assets/workers/w-1.js': { type: 'chunk', moduleIds: [join(root, 'node_modules/zod/index.js')] } });
+    plugin
+      .worker()
+      .generateBundle({}, { 'assets/workers/w-1.js': { type: 'chunk', moduleIds: [join(root, 'node_modules/zod/index.js')] } });
     plugin.generateBundle(
       {},
       {

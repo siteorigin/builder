@@ -31,14 +31,17 @@ channel.port1.onmessage = () => {
   fn?.();
 };
 
-const mirror = createMirror(Object.values(import.meta.glob<QueryHandler>('./queries/*.worker-query.ts', { eager: true, import: 'default' })), {
-  post: (message) => scope.postMessage(message),
-  install: registerPacks,
-  later: (fn) => {
-    next = fn;
-    channel.port2.postMessage(null);
-  },
-  now: () => performance.now()
-});
+const mirror = createMirror(
+  Object.values(import.meta.glob<QueryHandler>('./queries/*.worker-query.ts', { eager: true, import: 'default' })),
+  {
+    post: (message) => scope.postMessage(message),
+    install: registerPacks,
+    later: (fn) => {
+      next = fn;
+      channel.port2.postMessage(null);
+    },
+    now: () => performance.now()
+  }
+);
 
 scope.onmessage = (event) => mirror.receive(event.data);

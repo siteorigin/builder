@@ -21,7 +21,6 @@ import { editorWorkerBuild } from '../../src/shared/editor-workers';
 // What the page runs, imported here too, so a change to any of it runs this test (vitest --changed follows imports).
 import '../../src/renderer/src/lib/project-worker/bridge';
 import '../../src/renderer/src/lib/project-worker/mirror';
-import '../../src/renderer/src/lib/project-worker/spawn';
 import '../../src/renderer/src/lib/project-worker/queries/project-info.worker-query';
 
 const { oneByteScriptsPlugin } = createRequire(import.meta.url)('../../build/one-byte.cjs') as typeof OneByte;
@@ -87,7 +86,7 @@ const DEV_ENTRY = [
 const BRIDGE = () => {
   const any = (): unknown =>
     new Proxy(function () {}, { get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any()), apply: () => any() });
-  (window as unknown as { builder: unknown }).builder = new Proxy(
+  (globalThis as unknown as { builder: unknown }).builder = new Proxy(
     {},
     { get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any()) }
   );
@@ -119,7 +118,13 @@ async function bundle(): Promise<Map<string, string | Uint8Array>> {
       minify: 'oxc',
       rolldownOptions: {
         input: { entry: 'project-worker-entry' },
-        output: { format: 'es', charset: 'ascii', keepNames: true, entryFileNames: 'assets/[name].js', chunkFileNames: 'assets/[name]-[hash].js' }
+        output: {
+          format: 'es',
+          charset: 'ascii',
+          keepNames: true,
+          entryFileNames: 'assets/[name].js',
+          chunkFileNames: 'assets/[name]-[hash].js'
+        }
       }
     }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
@@ -128,7 +133,12 @@ async function bundle(): Promise<Map<string, string | Uint8Array>> {
   return files;
 }
 
-const typeOf = (file: string) => (file.endsWith('.js') ? 'text/javascript; charset=utf-8' : file.endsWith('.html') ? 'text/html; charset=utf-8' : 'application/octet-stream');
+const typeOf = (file: string) =>
+  file.endsWith('.js')
+    ? 'text/javascript; charset=utf-8'
+    : file.endsWith('.html')
+      ? 'text/html; charset=utf-8'
+      : 'application/octet-stream';
 
 interface Info {
   value?: { name: string; pages: number; entries: number; theme: { id: string; loaded: string | null } };
@@ -161,28 +171,33 @@ describe.skipIf(!browserInstalled)('the project worker in a browser (#4277)', { 
     errors = [];
   });
 
-  const load = async (url: string, serve?: (ctx: BrowserContext) => Promise<void>): Promise<Page> => {
+  const load = async (url: string, serve?: (ctx: BrowserContext) => Promise<unknown>): Promise<Page> => {
     context = await browser.newContext();
-    await context.route('http://elsewhere.test/**', (route) => route.fulfill({ headers: { 'access-control-allow-origin': '*' }, body: 'reached' }));
+    await context.route('http://elsewhere.test/**', (route) =>
+      route.fulfill({ headers: { 'access-control-allow-origin': '*' }, body: 'reached' })
+    );
     await serve?.(context);
     await context.addInitScript(BRIDGE);
-    await context.addInitScript(({ project, packs }) => Object.assign(window, { __project: project, __packs: packs }), { project, packs });
+    await context.addInitScript(({ project, packs }) => Object.assign(globalThis, { __project: project, __packs: packs }), {
+      project,
+      packs
+    });
     const p = await context.newPage();
     p.on('pageerror', (e) => errors.push(e.message));
     p.on('console', (m) => void (m.type() === 'error' && errors.push(m.text())));
     await p.goto(url);
-    await p.waitForFunction(() => 'running' in ((window as unknown as { __test?: object }).__test ?? {}));
+    await p.waitForFunction(() => 'running' in ((globalThis as unknown as { __test?: object }).__test ?? {}));
     return p;
   };
   const call = <T>(p: Page, name: string, arg?: string) =>
-    p.evaluate(([n, a]) => (window as unknown as { __test: Record<string, (a?: string) => unknown> }).__test[n!](a ?? undefined), [name, arg]) as Promise<T>;
+    p.evaluate(
+      ([n, a]) => (globalThis as unknown as { __test: Record<string, (a?: string) => unknown> }).__test[n!](a ?? undefined),
+      [name, arg]
+    ) as Promise<T>;
   const closed = (w: Worker) => new Promise<void>((done) => w.once('close', () => done()));
   /** What the worker's own script came with: its type, and the policy it runs under. */
   const headersOf = (p: Page, url: string) =>
-    p.evaluate(
-      (u) => fetch(u).then((r) => ({ type: r.headers.get('content-type'), csp: r.headers.get('content-security-policy') })),
-      url
-    );
+    p.evaluate((u) => fetch(u).then((r) => ({ type: r.headers.get('content-type'), csp: r.headers.get('content-security-policy') })), url);
   /**
    * Whether the worker itself may reach another origin: never, under the editor's policy (connect-src 'self'), which
    * only the worker's own script can have brought it. The other origin answers anyone who reaches it.
@@ -207,7 +222,13 @@ describe.skipIf(!browserInstalled)('the project worker in a browser (#4277)', { 
     const started = p.waitForEvent('worker');
     const first = await call<Info>(p, 'info');
     expect(first).toEqual({
-      value: { name: 'Riverside Studio', pages: Object.keys(project.pages).length, components: Object.keys(project.components).length, entries, theme: { id: project.themeLock.theme.id, loaded } }
+      value: {
+        name: 'Riverside Studio',
+        pages: Object.keys(project.pages).length,
+        components: Object.keys(project.components).length,
+        entries,
+        theme: { id: project.themeLock.theme.id, loaded }
+      }
     });
     const worker = await started;
     expect(p.workers()).toEqual([worker]);
@@ -263,7 +284,7 @@ describe.skipIf(!browserInstalled)('the project worker in a browser (#4277)', { 
       const body = file === 'index.html' ? withEditorCsp(page('./assets/entry.js'), false) : files.get(file);
       if (body === undefined) return route.fulfill({ status: 404, body: '' });
       served.push(file);
-      const fetched = new Response(body as BodyInit, { headers: { 'content-type': typeOf(file) } });
+      const fetched = new Response(body as string | Uint8Array, { headers: { 'content-type': typeOf(file) } });
       // As app://editor serves it: the editor's policy as a header on its page and its workers' scripts.
       const res = headers ? withEditorHeaders(fetched, `/app/out/renderer/${file}`) : fetched;
       return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
@@ -325,7 +346,11 @@ describe.skipIf(!browserInstalled)('the project worker in a browser (#4277)', { 
     it('runs from the development server’s origin, under its policy', async () => {
       const p = await load(`${origin}/`);
       const escaped = origin.replace(/[.:/]/g, '\\$&');
-      await exercise(p, new RegExp(`^${escaped}/src/lib/project-worker/project-state\\.worker\\.ts\\?worker_file&type=module$`), editorCsp(true));
+      await exercise(
+        p,
+        new RegExp(`^${escaped}/src/lib/project-worker/project-state\\.worker\\.ts\\?worker_file&type=module$`),
+        editorCsp(true)
+      );
     });
   });
 });

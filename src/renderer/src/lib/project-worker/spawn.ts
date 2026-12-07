@@ -6,4 +6,4 @@ import type { WorkerLike } from './bridge';
  * (shared/editor-workers.ts).
  */
 export const spawnProjectWorker = (): WorkerLike =>
-  new Worker(new URL('./project-state.worker.ts', import.meta.url), { type: 'module', name: 'project-state' }) as WorkerLike;
+  new Worker(new URL('./project-state.worker.ts', import.meta.url), { type: 'module', name: 'project-state' }) as unknown as WorkerLike;

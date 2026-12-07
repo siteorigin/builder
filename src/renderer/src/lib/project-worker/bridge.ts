@@ -24,9 +24,10 @@ import { sameStamp, type FromWorker, type ProjectQuery, type Stamp, type ToWorke
 export interface WorkerLike {
   postMessage(message: ToWorker): void;
   terminate(): void;
-  onmessage: ((event: MessageEvent<FromWorker>) => void) | null;
-  onerror: ((event: Event) => void) | null;
-  onmessageerror: ((event: MessageEvent) => void) | null;
+  onmessage: ((event: { data: FromWorker }) => void) | null;
+  /** Its script could not load or threw: an ErrorEvent, whose message says why when the script is the editor's own. */
+  onerror: ((event: { message?: string; preventDefault?(): void }) => void) | null;
+  onmessageerror: (() => void) | null;
 }
 
 /** The open project as the editor holds it: its snapshot, as far as the worker needs it. */
@@ -155,7 +156,14 @@ export function createProjectWorkerBridge(editor: BridgeEditor): ProjectWorkerBr
     const packs = editor.packs();
     const stamp: Stamp = { opening: project.workspaceKey, seq: ++seq, revision: project.revision, packs: packs.generation };
     const worker = editor.spawn();
-    const r: Running = { worker, opening: project.workspaceKey, sent: project.state, stamp, pending: new Map(), unsubscribe: () => undefined };
+    const r: Running = {
+      worker,
+      opening: project.workspaceKey,
+      sent: project.state,
+      stamp,
+      pending: new Map(),
+      unsubscribe: () => undefined
+    };
     run = r;
     worker.onmessage = ({ data }) => {
       if (run !== r) return;
@@ -178,8 +186,7 @@ export function createProjectWorkerBridge(editor: BridgeEditor): ProjectWorkerBr
     worker.onerror = (event) => {
       if (run !== r) return;
       event.preventDefault?.();
-      const message = (event as ErrorEvent).message;
-      stop('failed', `The project worker stopped${message ? `: ${message}` : '.'}`);
+      stop('failed', `The project worker stopped${event.message ? `: ${event.message}` : '.'}`);
     };
     worker.onmessageerror = () => {
       if (run === r) stop('failed', 'The project worker sent an answer the editor could not read.');

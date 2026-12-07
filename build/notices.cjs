@@ -290,21 +290,21 @@ function bundledPackagesPlugin(target, file) {
   let base = process.cwd();
   const record = (bundle) => {
     for (const out of Object.values(bundle)) {
-        const ids =
-          out.type === 'chunk'
-            ? (out.moduleIds ?? Object.keys(out.modules ?? {}))
-            : [...(out.originalFileNames ?? [])].map((n) => (isAbsolute(n) ? n : resolve(base, n)));
-        for (const id of ids) {
-          const root = packageRootOf(id);
-          if (root) {
-            if (existsSync(join(root, 'package.json'))) roots.add(root);
-            continue;
-          }
-          const provider = virtualProvider(id, base);
-          if (provider?.dir) roots.add(provider.dir);
-          else if (provider?.notice) virtual.set(`${provider.notice.name}@${provider.notice.version}`, provider.notice);
+      const ids =
+        out.type === 'chunk'
+          ? (out.moduleIds ?? Object.keys(out.modules ?? {}))
+          : [...(out.originalFileNames ?? [])].map((n) => (isAbsolute(n) ? n : resolve(base, n)));
+      for (const id of ids) {
+        const root = packageRootOf(id);
+        if (root) {
+          if (existsSync(join(root, 'package.json'))) roots.add(root);
+          continue;
         }
+        const provider = virtualProvider(id, base);
+        if (provider?.dir) roots.add(provider.dir);
+        else if (provider?.notice) virtual.set(`${provider.notice.name}@${provider.notice.version}`, provider.notice);
       }
+    }
   };
   return {
     name: 'siteorigin-bundled-packages',

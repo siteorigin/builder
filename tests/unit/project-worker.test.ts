@@ -6,8 +6,8 @@
  * (shared/project-feed.ts), as transport.ts makes it. The real worker, built and loaded under the editor's content
  * security policy, is tested in project-worker-browser.test.ts.
  */
-import { afterEach, describe, expect, it } from 'vitest';
-import type { ThemePack } from '@catalogue/index';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { listThemes, packsGeneration, type ThemePack } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import type { ProjectSnapshot } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
@@ -15,11 +15,32 @@ import type { InstanceNode, ProjectState } from '@shared/types';
 import { applyOperations } from '@pipeline/apply';
 import { frozen } from '@engine/draft';
 import { applyState, diffState, ProjectFeed, ProjectFeedReader } from '@shared/project-feed';
-import { createProjectWorkerBridge, ProjectQueryError, type OpenProject, type WorkerLike } from '../../src/renderer/src/lib/project-worker/bridge';
+import {
+  createProjectWorkerBridge,
+  ProjectQueryError,
+  type OpenProject,
+  type WorkerLike
+} from '../../src/renderer/src/lib/project-worker/bridge';
 import { createMirror, SLICE_MS } from '../../src/renderer/src/lib/project-worker/mirror';
-import { answers, projectQuery, type FromWorker, type QueryHandler, type ToWorker } from '../../src/renderer/src/lib/project-worker/protocol';
+import {
+  answers,
+  projectQuery,
+  type FromWorker,
+  type QueryHandler,
+  type ToWorker
+} from '../../src/renderer/src/lib/project-worker/protocol';
 import { projectInfo } from '../../src/renderer/src/lib/project-worker/queries/project-info';
 import projectInfoAnswer from '../../src/renderer/src/lib/project-worker/queries/project-info.worker-query';
+
+// The editor's project worker as the editor has it, on its store: renderer code outside this test project's types,
+// loaded by a path the type checker does not follow.
+const load = (path: string) => import(/* @vite-ignore */ path);
+const { projectWorker } = (await load('../../src/renderer/src/lib/project-worker/index')) as {
+  projectWorker: import('../../src/renderer/src/lib/project-worker/bridge').ProjectWorkerBridge;
+};
+const { useStore } = (await load('../../src/renderer/src/store')) as {
+  useStore: { setState(patch: { screen?: 'welcome' | 'editor'; snapshot?: ProjectSnapshot | null }): void };
+};
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => frozen(applyOperations(s, ops).state);
 const STARTED = run(
@@ -103,7 +124,7 @@ function world() {
     }
     /** Hands the editor what the worker has sent so far. */
     deliver() {
-      for (const data of this.outbox.splice(0)) this.onmessage?.({ data } as MessageEvent<FromWorker>);
+      for (const data of this.outbox.splice(0)) this.onmessage?.({ data });
     }
   }
 
@@ -340,7 +361,7 @@ describe('the project worker’s lifecycle', () => {
     const w = make();
     w.open();
     const waiting = w.outcome(w.bridge.ask(counting, { n: 50, tag: 'x' }));
-    w.workers[0].onerror?.({ message: 'Failed to load the worker', preventDefault: () => undefined } as unknown as Event);
+    w.workers[0].onerror?.({ message: 'Failed to load the worker', preventDefault: () => undefined });
     const out = await waiting;
     expect(reason(out)).toBe('failed');
     expect((out as { error: Error }).error.message).toMatch(/Failed to load the worker/);
@@ -484,8 +505,8 @@ describe('answers that are no longer the project’s', () => {
     w.open('/projects/riverside#2');
     const waiting = w.outcome(w.bridge.ask(projectInfo, undefined));
     // The ended worker's last words, numbered as the new question is, arrive late.
-    const [query] = w.workers[1].received.filter((m) => m.kind === 'query');
-    handler({ data: { kind: 'answer', id: (query as { id: number }).id, stamp: (query as { stamp: never }).stamp, value: 'from the old worker' } } as MessageEvent<FromWorker>);
+    const query = w.workers[1].received.find((m): m is Extract<ToWorker, { kind: 'query' }> => m.kind === 'query')!;
+    handler({ data: { kind: 'answer', id: query.id, stamp: query.stamp, value: 'from the old worker' } });
     await w.settle();
     expect((await waiting) as { value: { name: string } }).toMatchObject({ value: { name: 'Riverside Studio' } });
   });
@@ -538,7 +559,12 @@ describe('the worker’s side', () => {
       posted,
       later,
       tick: (ms: number) => (clock += ms),
-      host: { post: (m: FromWorker) => void posted.push(m), install: () => undefined, later: (fn: () => void) => void later.push(fn), now: () => clock }
+      host: {
+        post: (m: FromWorker) => void posted.push(m),
+        install: () => undefined,
+        later: (fn: () => void) => void later.push(fn),
+        now: () => clock
+      }
     };
   };
   const stamp = (seq: number) => ({ opening: 'w1', seq, revision: seq, packs: 1 });
@@ -597,5 +623,93 @@ describe('the worker’s side', () => {
     for (const id of Object.keys(STARTED.pages)) if (id !== STARTED.site.homePageId) expect(applied.pages[id]).toBe(STARTED.pages[id]);
     expect(applied.components).toBe(STARTED.components);
     expect(diffState(next, next)).toBeUndefined();
+  });
+});
+
+describe('the editor’s project worker, on the editor’s store', () => {
+  it('starts only for a project open in the editor, from the worker module beside it, and ends back on Welcome', async () => {
+    interface Made {
+      url: string;
+      options: unknown;
+      posted: ToWorker[];
+      terminated: boolean;
+    }
+    const made: Made[] = [];
+    class StubWorker {
+      onmessage = null;
+      onerror = null;
+      onmessageerror = null;
+      private made: Made;
+      constructor(url: URL | string, options: unknown) {
+        this.made = { url: String(url), options, posted: [], terminated: false };
+        made.push(this.made);
+      }
+      postMessage(m: ToWorker) {
+        this.made.posted.push(m);
+      }
+      terminate() {
+        this.made.terminated = true;
+      }
+    }
+    vi.stubGlobal('Worker', StubWorker);
+    const snapshot = (state: ProjectState, revision: number, workspaceKey: string) =>
+      ({
+        dir: '/p',
+        state,
+        revision,
+        history: { canUndo: false, canRedo: false, entries: [] },
+        diagnostics: [],
+        recoveryNotes: [],
+        aiBusy: false,
+        aiRunId: null,
+        assetUsage: {},
+        missingAssets: [],
+        conflicts: [],
+        localState: {},
+        workspaceKey,
+        recentExports: []
+      }) as unknown as ProjectSnapshot;
+    const outcome = (p: Promise<unknown>) =>
+      p.then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error })
+      );
+    try {
+      useStore.setState({ screen: 'welcome', snapshot: null });
+      expect(reason(await outcome(projectWorker.ask(projectInfo, undefined)))).toBe('closed');
+      // A project closing names no opening, and is not one to ask about.
+      useStore.setState({ screen: 'editor', snapshot: snapshot(STARTED, 1, '') });
+      expect(reason(await outcome(projectWorker.ask(projectInfo, undefined)))).toBe('closed');
+      // Open, and nobody has asked: nothing starts.
+      useStore.setState({ screen: 'editor', snapshot: snapshot(STARTED, 1, 'w1') });
+      expect(made).toEqual([]);
+
+      const asked = outcome(projectWorker.ask(projectInfo, undefined));
+      expect(made.length).toBe(1);
+      expect(made[0].url).toMatch(/project-state\.worker\.ts/);
+      expect(made[0].options).toEqual({ type: 'module', name: 'project-state' });
+      const [seed, query] = made[0].posted;
+      expect(seed).toMatchObject({ kind: 'seed', stamp: { opening: 'w1', revision: 1, packs: packsGeneration() } });
+      expect(seed.kind === 'seed' && seed.packs.length).toBe(listThemes().length);
+      expect(query).toMatchObject({ kind: 'query', query: projectInfo.id, stamp: (seed as { stamp: object }).stamp });
+
+      // The store's next state reaches it as the documents that changed, and the question asked before is stale.
+      const edited = run(STARTED, setText(STARTED, 'Edited in the store'));
+      useStore.setState({ snapshot: snapshot(edited, 2, 'w1') });
+      expect(made[0].posted[2]).toMatchObject({
+        kind: 'patch',
+        base: 1,
+        state: { sub: { pages: { set: { [STARTED.site.homePageId]: expect.any(Object) } } } }
+      });
+      expect(reason(await asked)).toBe('stale');
+
+      useStore.setState({ screen: 'welcome', snapshot: null });
+      expect(made[0].terminated).toBe(true);
+      expect(projectWorker.running).toBe(false);
+    } finally {
+      projectWorker.stop();
+      useStore.setState({ screen: 'welcome', snapshot: null });
+      vi.unstubAllGlobals();
+    }
   });
 });
