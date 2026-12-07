@@ -298,8 +298,10 @@ export function guestReaches(dest: EditorDestination, role: GuestRole, state: Pr
       return remoteLeftTabs(role).has('site');
     case 'colors':
       return remoteRightTabs(role).has('styles');
-    // Deployment and API endpoints are the host's: never shown in the remote shell.
+    // Deployment and API endpoints are the host's: never shown in the remote shell. So are what puts a collection's empty
+    // index right (#4213): publishing an entry, and the collection's settings.
     case 'siteSection':
+    case 'collection':
       return false;
     case 'pageSeo':
       return Object.hasOwn(state.pages, dest.pageId) && (role !== 'copy-editor' || dest.field === 'title' || dest.field === 'description');

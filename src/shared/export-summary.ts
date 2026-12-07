@@ -1,4 +1,5 @@
 import { hasArchivePages, isDraftEntry, routeOwners, type SiteEntry } from '@shared/collections';
+import { archivePages, type ArchivePage } from '@shared/archives';
 import { resolveRedirects } from '@shared/redirects';
 import type { SeoFinding } from '@shared/seo';
 import type { Diagnostic, ExportBrowserCheck, ExportFormat, ExportLayoutTarget } from '@shared/api';
@@ -153,13 +154,48 @@ function storeParts(store: StorePages): { published: string; after: string } {
 /** "A and B", or "A, and B" when A already has an "and" in it (a collection's name may). */
 const andAfter = (a: string, b: string) => (a && b ? `${a}${/ and /i.test(a) ? ',' : ''} and ${b}` : a || b);
 
+/** A collection's index the website publishes with no published entry to list (#4213): the collection's name, and the index's address. */
+export interface EmptyIndex {
+  name: string;
+  route: string;
+}
+
 /**
- * What the website publishes besides pages, in the sentences that follow the pages': its entries and the store's pages
- * (#3605), and how the store's other pages are made. Empty when there are neither.
+ * The collection indexes the website `live` (the published project) publishes with nothing on them (#4213): each is a
+ * page of its own, in the sitemap, though no entry of its collection goes out. Read from the archive pages the build
+ * makes (`archives`, when they are read already), so an index whose address something else holds is none.
  */
-export function alsoPublishedText(entries: SiteEntry[], store: StorePages | null): string {
+export function emptyCollectionIndexes(live: ProjectState, archives: readonly ArchivePage[] = archivePages(live)): EmptyIndex[] {
+  return archives
+    .filter((p) => p.page === 1 && p.term === undefined && !p.entryIds.length)
+    .map((p) => {
+      const name: unknown = live.collections?.[p.collectionId]?.settings?.name;
+      return { name: (typeof name === 'string' ? name.trim() : '') || p.collectionId, route: p.route };
+    });
+}
+
+/**
+ * The empty indexes, as the summary and an export's result name them: "an empty index for Posts at /blog/", "empty
+ * indexes for Posts at /blog/ and News at /news/", or counted when there are many or their names run long, "4 empty
+ * collection indexes". Empty when there are none.
+ */
+export function emptyIndexesText(indexes: readonly EmptyIndex[]): string {
+  if (!indexes.length) return '';
+  const each = indexes.map((i) => `${i.name} at ${i.route}`);
+  if (indexes.length === 1) return `an empty index for ${each[0]}`;
+  return indexes.length <= MAX_NAMED_COLLECTIONS && each.reduce((n, e) => n + e.length, 0) <= MAX_NAME_CHARS
+    ? `empty indexes for ${joinAnd(each)}`
+    : `${indexes.length} empty collection indexes`;
+}
+
+/**
+ * What the website publishes besides pages, in the sentences that follow the pages': its entries, the collection
+ * indexes it publishes with nothing on them (#4213), and the store's pages (#3605), and how the store's other pages
+ * are made. Empty when there are none of them.
+ */
+export function alsoPublishedText(entries: SiteEntry[], store: StorePages | null, indexes: readonly EmptyIndex[] = []): string {
   const parts = store ? storeParts(store) : { published: '', after: '' };
-  const also = andAfter(entries.length ? entryCounts(entries, 'entry') : '', parts.published);
+  const also = andAfter(andAfter(entries.length ? entryCounts(entries, 'entry') : '', emptyIndexesText(indexes)), parts.published);
   return [also ? `It also publishes ${also}.` : '', parts.after].filter(Boolean).join(' ');
 }
 
@@ -187,18 +223,20 @@ export interface PagesSummaryText {
 /**
  * The words of the summary: pages named when the list is short and counted when it is long, and collection entries
  * (blog posts, say) counted by their collection after them, so a published post is seen to go out and a draft post to
- * stay behind. A site without entries reads as its pages alone.
+ * stay behind. A collection index published with no entry on it (`indexes`, #4213) is named with them, so a collection
+ * whose entries are all drafts is not taken to publish nothing. A site without entries reads as its pages alone.
  */
 export function pagesSummaryText(
   plan: { published: PageDoc[]; drafts: PageDoc[]; publishedEntries: SiteEntry[]; draftEntries: SiteEntry[] },
-  store: StorePages | null = null
+  store: StorePages | null = null,
+  indexes: readonly EmptyIndex[] = []
 ): PagesSummaryText {
   const { published, drafts, publishedEntries, draftEntries } = plan;
   const all = [...published, ...drafts];
   // Counted, not named, when there are many pages or their names, as the summary would write them, would run long: the
   // website card it is written on stays in view in the dialog's footer.
   const long = all.length > LONG_PAGE_LIST || listTitles(published, all).length + listTitles(drafts, all).length > LONG_TITLES;
-  const alsoPublished = alsoPublishedText(publishedEntries, store);
+  const alsoPublished = alsoPublishedText(publishedEntries, store, indexes);
   const line: SummaryLine = {
     lead: `The website publishes ${published.length === 1 ? '1 page' : `${published.length} pages`}${long ? '.' : ':'}`,
     rest: `${long ? '' : ` ${listTitles(published, all)}.`}${alsoPublished && ` ${alsoPublished}`}`
@@ -412,10 +450,19 @@ export function builtStore(site: SiteDoc, routes: readonly string[], built: Iter
 
 /**
  * What a website export says it published: "3 pages", "3 pages and 3 entries from Posts", as the dialog counts them,
+ * the collection indexes it published with nothing on them, "4 pages and an empty index for Posts at /blog/" (#4213),
  * and the store's pages the build made: "3 pages and the shop, with pages for 48 products and 7 collections".
  */
-export function exportedCounts(pages: number, entries: SiteEntry[], store: BuiltStore | null = null): string {
-  const counted = `${pages} page${pages === 1 ? '' : 's'}${entries.length ? ` and ${entryCounts(entries, 'entry')}` : ''}`;
+export function exportedCounts(
+  pages: number,
+  entries: SiteEntry[],
+  store: BuiltStore | null = null,
+  indexes: readonly EmptyIndex[] = []
+): string {
+  const counted = andAfter(
+    `${pages} page${pages === 1 ? '' : 's'}${entries.length ? ` and ${entryCounts(entries, 'entry')}` : ''}`,
+    emptyIndexesText(indexes)
+  );
   if (!store) return counted;
   const made = catalogueCounts({
     products: { count: store.products, more: false },

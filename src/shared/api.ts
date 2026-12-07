@@ -1195,6 +1195,11 @@ export type EditorDestination =
       field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'structuredType' | 'body';
       picture?: number;
     }
+  /**
+   * A collection, listed in Content with its entries, whose options hold its settings (the switch for its index page
+   * among them): where an index with nothing on it is put right, by publishing an entry or turning the index off (#4213).
+   */
+  | { kind: 'collection'; collectionId: string }
   | { kind: 'element'; owner: OwnerRef; nodeId: string; entryId?: string }
   /** Colors in Site styles, showing one of the site's palettes, with a colour's row (`token`) focused when there is one. */
   | { kind: 'colors'; scheme: 'light' | 'dark'; token?: string }

@@ -2988,6 +2988,50 @@ export async function openCollectionList(collectionId: string, still: () => bool
   return true;
 }
 
+/**
+ * A collection's entries, listed in Content, from a dialog that names the collection (the Export dialog's failed
+ * syncs, Project health's empty index, #4213), as the command menu goes there. Everything the entry open now holds is
+ * saved first, with the dialog still open: when it can't be, the entry and the dialog stay as they are, as on the way to
+ * an entry (openPost). Then the dialog closes (`beforeClose` runs just before, to claim focus for where the jump leads),
+ * and whatever the author goes to meanwhile (another page, panel, entry or dialog, or another project) takes its place.
+ * True when it opened.
+ */
+export async function openCollectionFromDialog(collectionId: string, beforeClose?: () => void): Promise<boolean> {
+  // A new or duplicated entry on its way holds what is typed ahead for it, and would take the list's place once made.
+  if (getState().postOpening) {
+    toast('A new entry is still opening. Try again once it has.', 'info');
+    return false;
+  }
+  const dialog = getState().modal;
+  const asked = document.activeElement;
+  if (getState().post && !(await saveOpenPost())) {
+    toast(OPEN_ENTRY_NOT_SAVED, 'error');
+    return false;
+  }
+  // The author has moved on while it saved: the dialog closed or another took its place, focus went on from the control
+  // that asked (an export started in the dialog, say, which closing it would cut off), or an entry started opening.
+  if (getState().modal !== dialog || document.activeElement !== asked || getState().postOpening) return false;
+  beforeClose?.();
+  setState({ modal: null });
+  noteContentChoice();
+  const choice = contentChoiceCount();
+  const start = getState();
+  // The held workspace, whether or not its list shows; outside one, the sidebar's list.
+  const view = (s: typeof start) =>
+    JSON.stringify([s.snapshot?.workspaceKey, s.workspace ?? s.leftTab, s.mode, s.post?.entryId, s.postView]);
+  const from = view(start);
+  // Another page chosen, not one that stands in for a page removed meanwhile.
+  const moved = () => getState().pageId !== start.pageId && Object.hasOwn(getState().snapshot?.state.pages ?? {}, start.pageId ?? '');
+  // A dialog opened since (the writer's own picture dialog, say) is in the way; this one, still closing, is not.
+  const modals = () => [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')];
+  const closing = new Set(modals());
+  return openCollectionList(
+    collectionId,
+    () =>
+      view(getState()) === from && !moved() && contentChoiceCount() === choice && !getState().modal && modals().every((d) => closing.has(d))
+  );
+}
+
 /** Focus a control of the Content sidebar once it has drawn, unless the author has put focus somewhere else meanwhile. */
 function focusContent(selector: string, from: Element | null, fallbacks: string[] = []) {
   requestAnimationFrame(() => {
