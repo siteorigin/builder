@@ -1239,7 +1239,7 @@ export function Editor() {
           // A record with no page of its own (#675) has nothing to preview: the writer stays.
           if (c && e && route === undefined) {
             setMode('edit');
-            return toast(`“${e.title}” has no page of its own: it shows wherever a list of ${inSentence(c.settings.name)} does.`, 'info');
+            return toast(`“${e.title}” has no page of its own: it shows wherever a list of ${entriesInSentence(c)} does.`, 'info');
           }
           setState({ postView: 'preview' });
           // Unless the preview ended meanwhile (a page chosen): the canvas stays on that page, which the editor names.

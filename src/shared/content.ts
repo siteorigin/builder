@@ -338,7 +338,8 @@ const IRREGULAR_PLURAL: Record<string, string> = {
   woman: 'women',
   criterion: 'criteria',
   phenomenon: 'phenomena',
-  alumnus: 'alumni'
+  alumnus: 'alumni',
+  quiz: 'quizzes'
 };
 
 /**
