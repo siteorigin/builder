@@ -769,7 +769,7 @@ describe('the uneven layout starters come with their empty cells, in one change 
       undefined,
       undefined
     ]);
-    // Spans only on desktop: a phone or tablet keeps one column, with no tracks grown to fit a span.
+    // Spans only on desktop: a phone keeps one column and a tablet two, with no tracks grown to fit a span.
     expect(rule(grid.id, null)).toContain('grid-template-columns: repeat(1, minmax(0, 1fr))');
     expect(rule(grid.id, DESKTOP)).toContain('grid-template-columns: repeat(3, minmax(0, 1fr))');
     expect(rule(featured.id, DESKTOP)).toContain('grid-column-start: var(--_so-full-start, var(--_so-column-line, auto));');
