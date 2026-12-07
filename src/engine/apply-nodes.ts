@@ -82,8 +82,8 @@ import { isPictureAsset } from '@shared/background-image';
 import { insertsInline, tagKindProblem } from './semantic-tags';
 import { loopNode, pruneChoiceSources, loopMembers } from './collection-sources';
 import { takesChoiceSources } from '@shared/form-choice-sources';
-import { hoverPresetRules, HOVER_PRESET_LABELS, hoverPresetProblem, hoverPresetHeld } from '@shared/hover-presets';
-import { hoverPresetTarget } from './hover-presets';
+import { hoverPresetRules, HOVER_PRESET_LABELS, hoverPresetProblem, hoverPresetHeld, hoverPresetMatch } from '@shared/hover-presets';
+import { framed, hoverPresetTarget } from './hover-presets';
 import {
   fail,
   getNode,
@@ -1534,14 +1534,24 @@ export function nodeSetHoverPreset(state: ProjectState, op: Op<'node.setHoverPre
     if (problem) fail(problem);
     for (const r of rules)
       nodeSetStyle(state, { type: 'node.setStyle', ...at, ...(r.state ? { state: r.state } : {}), property: r.property, value: r.value });
+    // A picture nothing around clips gets a clipping box of its own, at every size, so it zooms inside its edges (#4096).
+    if (op.preset === 'zoom-image' && node.kind === 'image' && !framed(tree, node.id)) node.zoomFrame = true;
     return {};
   }
   // Only what still holds the preset's values: a rule changed since keeps its new value.
   const held = hoverPresetHeld(presetStylesOf(state, op, node), op.preset, scope);
   for (const r of held)
     nodeSetStyle(state, { type: 'node.setStyle', ...at, ...(r.state ? { state: r.state } : {}), property: r.property, value: null });
+  // Its box goes with the last of it: while some size still zooms, or keeps a trace of it to remove, the box stays.
+  if (op.preset === 'zoom-image' && node.kind === 'image' && node.zoomFrame) {
+    const styles = 'styles' in node ? node.styles : undefined;
+    if (PRESET_SCOPES.every((sc) => hoverPresetMatch(styles, 'zoom-image', sc) === 'none')) delete node.zoomFrame;
+  }
   return {};
 }
+
+/** The sizes a hover preset is written for (never a container width). */
+const PRESET_SCOPES = ['base', 'phone', 'tablet', 'desktop'] as const;
 
 /** The styles a hover preset's rules are stored in: one item's own, a placement part's, or the element's. */
 function presetStylesOf(state: ProjectState, op: Op<'node.setHoverPreset'>, node: GraphNode): ResponsiveStyles | undefined {

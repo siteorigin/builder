@@ -5,7 +5,7 @@ import { findParent } from './tree';
 import { bundledClippedPictures } from './shipped-copy';
 
 /** Whether the element around `nodeId` in `tree` is a box that clips what spills out of it, at every size. */
-function framed(tree: NodeTree, nodeId: string): boolean {
+export function framed(tree: NodeTree, nodeId: string): boolean {
   const at = findParent(tree, nodeId);
   const frame = at?.parentId ? tree.nodes[at.parentId] : undefined;
   return frame?.kind === 'element' && clipsOverflow(frame.styles);
@@ -26,7 +26,9 @@ export function hoverPresetTarget(
       kind: node.kind,
       controls: styleSetFor(node),
       appearance: node.kind === 'link' ? node.appearance : undefined,
-      framed: framed(tree, node.id)
+      framed: (node.kind === 'image' && node.zoomFrame === true) || framed(tree, node.id),
+      // An image element can be given its own clipping box (#4096); a design's picture part, styled per placement, can't.
+      framesItself: node.kind === 'image'
     };
   const def = Object.hasOwn(components, node.definitionId) ? components[node.definitionId] : undefined;
   const id = partId ?? 'root';

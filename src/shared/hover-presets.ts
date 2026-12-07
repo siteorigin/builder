@@ -22,7 +22,7 @@ export const HOVER_PRESET_LABELS: Record<HoverPreset, string> = {
 /** What each preset does, for the Inspector's hint and the assistant's instructions. */
 export const HOVER_PRESET_WORDS: Record<HoverPreset, string> = {
   'lift-card': 'a card rises 4px with a larger shadow on hover and focus',
-  'zoom-image': 'a picture in a clipping frame scales to 1.04 on hover',
+  'zoom-image': 'a picture scales to 1.04 on hover inside its own edges (an image nothing around clips gets a clipping box of its own)',
   'underline-link': "a text link's underline draws in on hover and focus"
 };
 
@@ -108,8 +108,10 @@ export interface PresetTarget {
   controls?: readonly string[];
   /** A link's appearance. */
   appearance?: unknown;
-  /** For a picture: whether the element around it clips what spills out of it at every size. */
+  /** For a picture: whether the element around it clips what spills out of it at every size, or its own box does. */
   framed?: boolean;
+  /** For an image element: Zoom image gives it a clipping box of its own when nothing around it clips (#4096). */
+  framesItself?: boolean;
 }
 
 /** Appearances a drawn underline suits: a text link, or a button drawn as text. */
@@ -143,7 +145,7 @@ export function hoverPresetProblem(preset: HoverPreset, target: PresetTarget): s
   if (wrongKind) return wrongKind;
   const missing = controls ? hoverPresetProps(preset).filter((p) => !controls.includes(p)) : [];
   if (missing.length) return `${name} cannot be applied here: this element does not offer ${missing.join(', ')}.`;
-  if (preset === 'zoom-image' && target.framed !== true)
+  if (preset === 'zoom-image' && target.framed !== true && target.framesItself !== true)
     return kind === 'image'
       ? `${name} needs a frame that clips the picture, or it would spill over what is around it: set overflow "clip" (Overflow: Clip) on the element around it, for all sizes and not undone at any size, first.`
       : `${name} needs a frame that clips the picture, and this component draws its picture in none, so it would spill over what is around it.`;

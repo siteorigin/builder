@@ -187,7 +187,7 @@ describe('hover presets in the document', () => {
     rejects(() => apply(s, [preset(s, 'n_card', 'lift-card', true, { scope: 'cq-wide' })]), /not a container width/);
   });
 
-  it('Zoom image scales a picture whose frame clips it, and refuses one that would spill', () => {
+  it('Zoom image scales a picture whose frame clips it, and gives one that would spill a box of its own', () => {
     let s = withTargets();
     s = apply(s, [preset(s, 'n_pic', 'zoom-image', true)]);
     expect(node(s, 'n_pic').styles).toEqual({
@@ -195,45 +195,72 @@ describe('hover presets in the document', () => {
       'base:hover': { scale: 1.04 }
     });
     expect(hoverPresetMatch(node(s, 'n_pic').styles, 'zoom-image')).toBe('all');
+    expect((home(s).nodes.n_pic as ImageNode).zoomFrame).toBeUndefined();
     s = apply(s, [preset(s, 'n_pic', 'zoom-image', false)]);
     expect(node(s, 'n_pic').styles).toBeUndefined();
-    // A picture with no clipping frame around it is refused, and the batch changes nothing.
-    const before = node(s, 'n_card').styles;
-    rejects(() => apply(s, [preset(s, 'n_card', 'lift-card', true), preset(s, 'n_loose', 'zoom-image', true)]), /frame that clips/);
-    expect(node(s, 'n_card').styles).toBe(before);
+    const framedBy = (st: ProjectState) => (home(st).nodes.n_pic as ImageNode).zoomFrame;
     // A frame set to clip earlier in the same batch is a frame.
     const unclipped = apply(s, [
       { type: 'node.setStyle', owner: owner(s), nodeId: 'n_frame', scope: 'base', property: 'overflow', value: null }
     ]);
-    rejects(() => apply(unclipped, [preset(unclipped, 'n_pic', 'zoom-image', true)]), /frame that clips/);
-    const visible = apply(unclipped, [
-      { type: 'node.setStyle', owner: owner(s), nodeId: 'n_frame', scope: 'base', property: 'overflow', value: 'visible' }
-    ]);
-    rejects(() => apply(visible, [preset(visible, 'n_pic', 'zoom-image', true)]), /frame that clips/);
     const framed = apply(unclipped, [
       { type: 'node.setStyle', owner: owner(s), nodeId: 'n_frame', scope: 'base', property: 'overflow', value: 'hidden' },
       preset(unclipped, 'n_pic', 'zoom-image', true)
     ]);
     expect(hoverPresetMatch(node(framed, 'n_pic').styles, 'zoom-image')).toBe('all');
-    // A frame that stops clipping at one size would let the picture spill there.
+    expect(framedBy(framed)).toBeUndefined();
+    // A frame that doesn't clip, or stops clipping at one size or through its own CSS, would let the picture spill: it
+    // gets a box of its own instead.
+    expect(framedBy(apply(unclipped, [preset(unclipped, 'n_pic', 'zoom-image', true)]))).toBe(true);
+    const visible = apply(unclipped, [
+      { type: 'node.setStyle', owner: owner(s), nodeId: 'n_frame', scope: 'base', property: 'overflow', value: 'visible' }
+    ]);
+    expect(framedBy(apply(visible, [preset(visible, 'n_pic', 'zoom-image', true)]))).toBe(true);
     const spilling = withTargets();
     const phoneSpill = apply(spilling, [
       { type: 'node.setStyle', owner: owner(spilling), nodeId: 'n_frame', scope: 'phone', property: 'overflow', value: 'visible' }
     ]);
-    rejects(() => apply(phoneSpill, [preset(phoneSpill, 'n_pic', 'zoom-image', true)]), /frame that clips/);
-    const custom = apply(framed, [
-      {
-        type: 'node.setStyle',
-        owner: owner(framed),
-        nodeId: 'n_frame',
-        scope: 'phone',
-        property: 'customCss',
-        value: 'OVERFLOW-X: visible'
-      }
+    expect(framedBy(apply(phoneSpill, [preset(phoneSpill, 'n_pic', 'zoom-image', true)]))).toBe(true);
+    const custom = apply(s, [
+      { type: 'node.setStyle', owner: owner(s), nodeId: 'n_frame', scope: 'phone', property: 'customCss', value: 'OVERFLOW-X: visible' }
     ]);
-    expect(hoverPresetProblem('zoom-image', hoverPresetTarget(custom.components, home(custom), node(custom, 'n_pic'))!)).toMatch(
-      /frame that clips/
-    );
+    expect(hoverPresetTarget(custom.components, home(custom), node(custom, 'n_pic'))!.framed).toBe(false);
+    expect(framedBy(apply(custom, [preset(custom, 'n_pic', 'zoom-image', true)]))).toBe(true);
+    // A loose picture too, in the same batch as another preset.
+    const loose = apply(s, [preset(s, 'n_card', 'lift-card', true), preset(s, 'n_loose', 'zoom-image', true)]);
+    expect((home(loose).nodes.n_loose as ImageNode).zoomFrame).toBe(true);
+  });
+
+  it('Zoom image gives a picture nothing clips its own clipping box, in a Foundation Section too, and None takes it away (#4096)', () => {
+    let s = fresh();
+    const o = owner(s);
+    const placed = applyOperations(s, [{ type: 'node.insert', owner: o, parentId: null, componentId: 'layout.section' }]);
+    s = placed.state;
+    const section = placed.results[0].nodeId as string;
+    const inserted = applyOperations(s, [{ type: 'node.insert', owner: o, parentId: section, slot: 'content', primitive: 'image' }]);
+    s = inserted.state;
+    const pic = inserted.results[0].nodeId as string;
+    const before = structuredClone(home(s).nodes[pic]) as ImageNode;
+    const slotted = () => (home(s).nodes[section] as InstanceNode).slots?.content;
+    const at = slotted();
+    // Nothing around it clips, yet Zoom image fits: the edit gives it a box of its own.
+    expect(hoverPresetProblem('zoom-image', hoverPresetTarget(s.components, home(s), home(s).nodes[pic])!)).toBeNull();
+    s = apply(s, [preset(s, pic, 'zoom-image', true)]);
+    const zoomed = home(s).nodes[pic] as ImageNode;
+    expect(zoomed.zoomFrame).toBe(true);
+    expect(hoverPresetMatch(zoomed.styles, 'zoom-image')).toBe('all');
+    // The same picture, in the same place: no layer is added around it, so the slot still holds just it.
+    expect(slotted()).toEqual(at);
+    expect(zoomed.image).toEqual(before.image);
+    // Removing it at one size leaves the box while another size still zooms; removing the last takes the box too.
+    s = apply(s, [preset(s, pic, 'zoom-image', true, { scope: 'desktop' }), preset(s, pic, 'zoom-image', false)]);
+    expect((home(s).nodes[pic] as ImageNode).zoomFrame).toBe(true);
+    s = apply(s, [preset(s, pic, 'zoom-image', false, { scope: 'desktop' })]);
+    expect(home(s).nodes[pic]).toEqual(before);
+    // A picture whose frame already clips it scales in that frame, as before, and takes no box of its own.
+    let t = withTargets();
+    t = apply(t, [preset(t, 'n_pic', 'zoom-image', true)]);
+    expect((home(t).nodes.n_pic as ImageNode).zoomFrame).toBeUndefined();
   });
 
   it('Underline link draws the line in on hover and focus, and fits only a link shown as text', () => {
@@ -257,7 +284,8 @@ describe('hover presets in the document', () => {
     const fits = (id: string) => HOVER_PRESETS.filter((p) => !hoverPresetProblem(p, target(id)));
     expect(fits('n_card')).toEqual(['lift-card']);
     expect(fits('n_pic')).toEqual(['zoom-image']);
-    expect(fits('n_loose')).toEqual([]);
+    // A loose picture takes Zoom image too: the edit gives it a clipping box of its own (#4096).
+    expect(fits('n_loose')).toEqual(['zoom-image']);
     expect(fits('n_link')).toEqual(['underline-link']);
     rejects(() => apply(s, [preset(s, 'n_link', 'lift-card', true)]), /for a card/);
     rejects(() => apply(s, [preset(s, 'n_card', 'zoom-image', true)]), /for a picture/);
