@@ -1863,13 +1863,18 @@ export function Canvas() {
 
   // What an Undo or Redo changed on the page shown is brought into view, unless the first of it that shows is in sight
   // already (#4060): the page waits for the step's revision, and leaves the selection where the author has it. Asked
-  // once, of the page as the step left it, when the frame is ready there (a page still loading is asked once it is);
-  // one that has moved on since (another change, another page, Preview) or waited too long is not asked.
+  // once, of the page as the step left it, when the frame is ready there (a page still loading, or still on its way
+  // from the page before, is asked once it arrives); one that has moved on since (another change, another page,
+  // Preview, another pick) or waited too long is not asked.
   useEffect(() => {
     if (!showChange) return;
     const s = getState();
+    const { picked } = showChange;
     const stale =
       s.mode !== 'edit' ||
+      (s.selection ? refKey(s.selection) : null) !== (picked.selection ? refKey(picked.selection) : null) ||
+      s.layerSet !== picked.layerSet ||
+      s.slotTarget !== picked.slotTarget ||
       s.snapshot?.workspaceKey !== showChange.workspaceKey ||
       s.snapshot.revision !== showChange.revision ||
       !pageInSight(s, showChange.pageId) ||
@@ -1890,7 +1895,7 @@ export function Canvas() {
       wait: shownRevision.current < showChange.revision,
       asked: showChange.asked
     });
-  }, [showChange, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [showChange, ready, frameReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * The list item open in the inspector, revealed on the page while it is edited (see lib/reveal): only while

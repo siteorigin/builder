@@ -196,14 +196,17 @@ export function installCommands() {
           .slice(0, 20);
         const rev = Number.isSafeInteger(m.payload.revision) ? m.payload.revision : 0;
         const asked = Number.isFinite(m.payload.asked) ? m.payload.asked : 0;
-        // Whatever was shown for the step before goes no further, a smooth scroll to it included: this one replaces it.
-        stopShowing();
-        endScrolling();
         // Not while the page is previewed, edited in place or showing an item from the inspector; not once the page has
         // moved past the step (another change may have moved or taken what it changed); and not once the author has
-        // scrolled or clicked in the page since the step was asked for, which has the last word.
+        // scrolled or clicked in the page since the step was asked for, which has the last word. Any scroll on its way
+        // then goes on: this request has nothing to say about it.
         if (bridge.mode !== 'edit' || bridge.editing || bridge.reveal || !descs.length) break;
         if ((rev && bridge.revision > rev) || (asked && tookOverSince(asked))) break;
+        // What was shown for the step before goes no further, a smooth scroll to it included: this one replaces it.
+        if (bridge.shownHold?.change || bridge.pendingScroll?.change) {
+          stopShowing();
+          endScrolling();
+        }
         // Under the selection the editor has, which may reach the page just after this (one the step let go of).
         const change = { selected: 'selected' in m.payload ? (m.payload.selected ?? null) : bridge.selected, rev };
         // One about a revision the page is known not to have yet waits for it.

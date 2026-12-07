@@ -723,9 +723,18 @@ export interface State {
   /**
    * The elements an Undo or Redo just changed on the page the canvas shows (#4060, lib/history-change), to be brought
    * into view once the page has the step's `revision`, unless the first that shows is in sight already. `asked` is
-   * when the step was sent (Date.now()): the author scrolling the page since keeps it where it is. Taken once by the canvas.
+   * when the step was sent (Date.now()): the author scrolling the page since keeps it where it is. `picked` is what was
+   * selected once the step showed: another pick before the canvas asks the page has the last word. Taken once by the
+   * canvas.
    */
-  showChange: { workspaceKey: string; pageId: string; revision: number; refs: ElementRef[]; asked: number } | null;
+  showChange: {
+    workspaceKey: string;
+    pageId: string;
+    revision: number;
+    refs: ElementRef[];
+    asked: number;
+    picked: Pick<State, 'selection' | 'layerSet' | 'slotTarget'>;
+  } | null;
   /** Bumped when the personal component library changes (#372), so Insert lists it again. */
   libraryVersion: number;
   pendingSave: number;
@@ -2137,7 +2146,8 @@ const placeSent = (): SentFrom => {
  * an element still there. One the step itself took away (its selection let go as the change showed) is no pick.
  */
 function pickedSince(s: State, sent: SentFrom, state: ProjectState): boolean {
-  if (s.selection) return !sent.selection || refKey(s.selection) !== refKey(sent.selection);
+  // The same element leading other layers picked with it, or alone now, is another pick too.
+  if (s.selection) return !sent.selection || refKey(s.selection) !== refKey(sent.selection) || s.layerSet !== sent.layerSet;
   if (sent.selection && refExists(state, sent.selection)) return true;
   return (!!s.layerSet && s.layerSet !== sent.layerSet) || (!!s.slotTarget && s.slotTarget !== sent.slotTarget);
 }
@@ -2161,7 +2171,9 @@ async function showHistoryChange(r: ApplyResult, before: ProjectSnapshot, sent: 
   if (snap?.workspaceKey !== opening || snap.revision !== r.revision || s.mode !== 'edit') return;
   if (s.pageId !== pageId || !pageInSight(s, pageId) || pickedSince(s, sent, snap.state)) return;
   const refs = historyChangeRefs(before.state, snap.state, pageId, r.changed);
-  if (refs.length) setState({ showChange: { workspaceKey: opening, pageId, revision: r.revision, refs, asked: sent.at } });
+  if (!refs.length) return;
+  const picked = { selection: s.selection, layerSet: s.layerSet, slotTarget: s.slotTarget };
+  setState({ showChange: { workspaceKey: opening, pageId, revision: r.revision, refs, asked: sent.at, picked } });
 }
 
 /** The page the latest History notice offers to show, until it is shown. */

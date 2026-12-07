@@ -51,6 +51,8 @@ interface ShowChange {
   pageId: string;
   revision: number;
   refs: ElementRef[];
+  asked: number;
+  picked: { selection: ElementRef | null; layerSet: unknown; slotTarget: unknown };
 }
 interface EditorState {
   toasts: Array<{ text: string }>;
@@ -58,6 +60,7 @@ interface EditorState {
   modal: unknown;
   selection: ElementRef | null;
   layerSet: unknown;
+  slotTarget: unknown;
   pageId: string | null;
   definitionMode: unknown;
   templateMode: unknown;
@@ -109,6 +112,7 @@ beforeEach(async () => {
     toasts: [],
     selection: null,
     layerSet: null,
+    slotTarget: null,
     modal: null,
     definitionMode: null,
     templateMode: null,
@@ -168,7 +172,8 @@ describe('an Undo or Redo of a change on the page shown', () => {
       pageId: homeId(),
       revision: session.revision,
       refs: [ref(top)],
-      asked: expect.any(Number)
+      asked: expect.any(Number),
+      picked: { selection: ref(last), layerSet: null, slotTarget: null }
     });
     expect(getState().selection).toEqual(ref(last));
     // The page shows the change itself: no notice says so.
@@ -182,7 +187,8 @@ describe('an Undo or Redo of a change on the page shown', () => {
       pageId: homeId(),
       revision: session.revision,
       refs: [ref(top)],
-      asked: expect.any(Number)
+      asked: expect.any(Number),
+      picked: { selection: ref(last), layerSet: null, slotTarget: null }
     });
     expect(getState().selection).toEqual(ref(last));
   });
@@ -217,6 +223,21 @@ describe('an Undo or Redo of a change on the page shown', () => {
     replyGate = new Promise<void>((r) => (reply = r));
     await stepShown();
     setState({ selection: ref(second) });
+    reply();
+    await settle();
+    expect(getState().showChange).toBeNull();
+  });
+
+  it('asks nothing once the author has picked the selected layer alone, out of several, while the step was on its way', async () => {
+    const [top, second] = home().rootIds;
+    const last = home().rootIds.at(-1)!;
+    await reword(top, 'Reworded');
+    const owner = { kind: 'page', id: homeId() };
+    setState({ selection: ref(last), layerSet: { owner, ids: [second, last], anchor: second } });
+    let reply!: () => void;
+    replyGate = new Promise<void>((r) => (reply = r));
+    await stepShown();
+    setState({ selection: ref(last), layerSet: null });
     reply();
     await settle();
     expect(getState().showChange).toBeNull();

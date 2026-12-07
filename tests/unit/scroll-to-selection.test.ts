@@ -316,6 +316,22 @@ describe.skipIf(!browserInstalled)('showing the section the editor asks for once
       expect(await inFrame<number>(`return doc.getElementById('track').scrollLeft;`)).toBeGreaterThan(0);
     });
 
+    it('leaves a scroll on its way alone when the change shows already, or the request is too late', async () => {
+      await send('track', { selected: sel('contact'), hovered: null });
+      await inFrame(`win.scrollTo({ top: doc.getElementById('team').offsetTop - 20, behavior: 'instant' });`);
+      await settle();
+      revision += 1;
+      await inFrame(`win.applyRevision(${revision});`);
+      // The author picks the contact section in Layers, and the page sets off for it, as an Undo's request for a change
+      // in sight, and one for the step before, reach it.
+      const late = { descs: [sel('hero')], revision: revision - 1 };
+      await page.evaluate(
+        `window.post('scrollTo', ${JSON.stringify({ desc: sel('contact') })}); window.post('showChange', ${JSON.stringify({ descs: [sel('team')] })}); window.post('showChange', ${JSON.stringify(late)});`
+      );
+      await scrolled();
+      expect(await inView('contact')).toBe(true);
+    });
+
     it('shows the first change the page shows, past one it does not', async () => {
       await send('track', { selected: null, hovered: null });
       await send('showChange', { descs: [sel('gone'), sel('faq'), sel('footer')] });

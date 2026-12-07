@@ -286,8 +286,8 @@ function inSight(target) {
 const passed = (change) => !!change && change.rev > 0 && bridge.revision > change.rev;
 /** When the author last scrolled or clicked in the page (Date.now()). */
 let tookOverAt = 0;
-/** Whether the author has scrolled or clicked in the page since `at` (Date.now()). */
-export const tookOverSince = (at) => tookOverAt > at;
+/** Whether the author has scrolled or clicked in the page since `at` (Date.now()), or in the same millisecond. */
+export const tookOverSince = (at) => tookOverAt >= at;
 /**
  * Brings what an Undo or Redo changed into view (#4060): the first of the elements `descs` names that shows decides.
  * In sight already, the author sees the change and the page stays; otherwise it is shown, from its top when it is too
@@ -305,6 +305,8 @@ export function showChange(descs, change, waiting = false) {
       continue;
     }
     if (inSight(target)) return true;
+    // Shown in place of anything else asked for: a scroll still waiting for its element would end this one's hold.
+    stopShowing();
     stopKeeping();
     const clear = clearTop(target);
     bridge.shownHold = { desc, show: true, until: performance.now() + SHOWN_SETTLE_MS, still: 0, lastY: scrollY, at: null, clear, change };
