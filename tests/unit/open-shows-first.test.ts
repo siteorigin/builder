@@ -17,8 +17,9 @@ import {
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PAGE_RECOVERY_DIR } from '../../src/main/project/page-recovery';
 import { editorView } from './editor-feed';
 import { partOf } from './controller-parts';
 
@@ -483,6 +484,9 @@ describe('what an opening finds after the editor has the project (#959)', () => 
     await until(() => watched.includes(join(dir, 'static')), 'static/ to be watched');
     // What the watch would have told of before it was there is looked for once it is.
     expect(checks).toHaveBeenCalled();
+    // The recovery folder of pages a save wiped (#4572) is the project's own state: no watch takes it in.
+    const recovery = join(dir, PAGE_RECOVERY_DIR);
+    expect(watched.filter((d) => recovery === d || recovery.startsWith(d + sep))).toEqual([]);
   });
 });
 

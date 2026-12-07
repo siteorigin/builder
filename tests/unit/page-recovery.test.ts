@@ -152,9 +152,15 @@ describe('recovery copies of a page a save wipes (#4572)', () => {
 
   it('keeps a page that holds anything before it is deleted', async () => {
     const { dir, s } = await make();
-    const other = s.state.site.pageOrder.find((id) => id !== s.state.site.homePageId && s.state.pages[id].rootIds.length)!;
+    const made = await s.apply({ operations: [{ type: 'page.create', title: 'Spare' }] }, { label: 'Add page' });
+    const other = made.results![0].pageId as string;
+    const owner = { kind: 'page' as const, id: other };
+    expect(
+      (await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, primitive: 'container' }] }, { label: 'Add' })).ok
+    ).toBe(true);
     const before = readFileSync(join(dir, pageFile(other)), 'utf8');
-    expect((await s.apply({ operations: [{ type: 'page.remove', pageId: other }] }, { label: 'Delete page' })).ok).toBe(true);
+    const r = await s.apply({ operations: [{ type: 'page.remove', pageId: other }] }, { label: 'Delete page' });
+    expect(r.error?.message).toBeUndefined();
     expect(existsSync(join(dir, pageFile(other)))).toBe(false);
     expect(copiesOf(dir, other).map((n) => readFileSync(join(dir, PAGE_RECOVERY_DIR, other, n), 'utf8'))).toEqual([before]);
   });
@@ -195,10 +201,10 @@ describe('recovery copies of a page a save wipes (#4572)', () => {
     // An Undo that empties a page: Undo the clear first, then the container added to the new page.
     expect((await s.undo()).ok).toBe(true);
     expect(s.state.pages[home].rootIds.length).toBeGreaterThan(0);
-    const cursor = s.history.cursor;
     const undone = await s.undo();
     expect(undone.error?.message).toBeUndefined();
-    expect(s.history.cursor).toBe(cursor - 1);
+    // The Undo moved History back a step: the added container is what Redo would put back.
+    expect(s.historyInfo().redoLabel).toContain('Add');
     expect(JSON.parse(readFileSync(join(dir, pageFile(fresh)), 'utf8')).rootIds).toEqual([]);
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`recovery copy of ${pageFile(fresh)}.*ENOSPC`)));
     expect(full).toHaveBeenCalled();
