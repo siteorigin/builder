@@ -26,6 +26,8 @@ import { applyOperations } from '@pipeline/apply';
 import { makeInstance } from '@engine/install';
 import { STYLES_DIR, generateProject, generateStandaloneComponent } from '@generator/index';
 import { GRID_CLASS, placeGrid } from './fixtures/styles-designs';
+import { projectDesign } from './fixtures/packs';
+import { hoverPresetProblem } from '@shared/hover-presets';
 import { withoutThemeMotion } from './fixtures/packs';
 
 // What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
@@ -1714,5 +1716,113 @@ describe('winningRival', () => {
     const unset = { desktop: { gridTemplate: '1fr 2fr' } } as ResponsiveStyles;
     expect(winningRival('columns', 'desktop', unset)).toBe('gridTemplate');
     expect(winningRival('gridTemplate', 'desktop', { desktop: { columns: 2 } } as ResponsiveStyles)).toBe('columns');
+  });
+});
+
+describe("a basic Button's type, padding, border and shadow (#4175)", () => {
+  const TYPE = ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing', 'textTransform'];
+  const BOX = ['paddingBlock', 'paddingInline', 'paddingBlockStart', 'paddingBlockEnd', 'paddingInlineStart', 'paddingInlineEnd'];
+  const EDGE = ['border', 'borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd', 'shadow'];
+
+  it('offers them beside what a button already had', () => {
+    const set = styleSetFor({ kind: 'link' })!;
+    expect(set).toEqual(expect.arrayContaining([...TYPE, ...BOX, ...EDGE]));
+    expect(set).toEqual(expect.arrayContaining(['width', 'minWidth', 'color', 'background', 'radius', 'backdropBlur', 'underlineReveal']));
+    expect(new Set(set).size).toBe(set.length);
+  });
+
+  it('writes them on the button itself at rest, at each size and in its states', () => {
+    const s = fresh();
+    const page = home(s);
+    page.nodes.n_link = {
+      id: 'n_link',
+      kind: 'link',
+      link: { type: 'url', target: 'https://example.com/' },
+      label: 'Talk to us',
+      appearance: 'secondary'
+    } as LinkNode;
+    page.rootIds.push('n_link');
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    const set = (scope: string, property: string, value: unknown, state?: string) =>
+      ({ type: 'node.setStyle', owner, nodeId: 'n_link', scope, ...(state ? { state } : {}), property, value }) as EditOperation;
+    const out = applyOperations(s, [
+      set('base', 'fontSize', '1.25rem'),
+      set('base', 'fontWeight', '800'),
+      set('base', 'letterSpacing', '0.08em'),
+      set('base', 'textTransform', 'uppercase'),
+      set('base', 'paddingInline', '2.5rem'),
+      set('base', 'border', '3px solid #112233'),
+      set('base', 'shadow', { token: 'shadow.md' }),
+      set('phone', 'paddingInline', '1rem'),
+      set('base', 'border', '3px solid #445566', 'hover'),
+      set('base', 'shadow', { token: 'shadow.sm' }, 'active')
+    ]).state;
+    const site = css(out, 'site');
+    const rest = site.match(/(^|\n)([^{}\n:]*n_link[^{}\n:]*)\{([^}]*)\}/);
+    expect(rest?.[3]).toContain('font-size: 1.25rem');
+    expect(rest?.[3]).toContain('font-weight: 800');
+    expect(rest?.[3]).toContain('letter-spacing: 0.08em');
+    expect(rest?.[3]).toContain('text-transform: uppercase');
+    expect(rest?.[3]).toMatch(/padding-inline: 2\.5rem/);
+    expect(rest?.[3]).toMatch(/border: 3px solid #112233/);
+    expect(rest?.[3]).toMatch(/box-shadow: /);
+    expect(section(site, PHONE)).toMatch(/padding-inline: 1rem/);
+    expect(site).toMatch(/:hover[^{}]*\{[^}]*border: 3px solid #445566/);
+    expect(site).toMatch(/:active[^{}]*\{[^}]*box-shadow: /);
+    // A secondary button's theme hover turns its edge to the label's colour; its own borders are written again to beat it.
+    expect(site).toMatch(/n_link:is\(a, button\)\.so-btn--secondary:where\(:hover\) \{\n\tborder: 3px solid #112233;\n\}/);
+    expect(site).toMatch(
+      /n_link:is\(a, button\)\.so-btn--secondary:where\(:hover\):where\(:hover\) \{\n\t+border: 3px solid #445566;\n\t*\}/
+    );
+  });
+
+  it('keeps the border a placement gives a component whose root is a button, through a component around it', () => {
+    const s = fresh();
+    const button = projectDesign(s, {
+      componentId: 'project.cta',
+      name: 'Call to action',
+      properties: {},
+      parts: { root: { nodeId: 'cta', label: 'Button' } },
+      build: (b) => b.link('cta', { type: 'url', target: 'https://example.com/' }, 'Talk to us', 'secondary')
+    });
+    const inner = makeInstance(button);
+    inner.overrides = { root: { base: { border: '3px solid #0000ff' } } };
+    s.components['project.wrapper'] = {
+      ...structuredClone(button),
+      id: 'project.wrapper',
+      componentId: 'project.wrapper',
+      parts: { root: { nodeId: inner.id, label: 'Button' } },
+      tree: { rootIds: [inner.id], nodes: { [inner.id]: inner } }
+    };
+    const placed = makeInstance(s.components['project.wrapper']);
+    placed.overrides = { root: { base: { border: '3px solid #ff0000' } } };
+    home(s).nodes[placed.id] = placed;
+    home(s).rootIds.push(placed.id);
+    const hovered = /so-btn--secondary:where\(:hover\) \{\n\t+border: 3px solid #(\w+);/g;
+    // The placement's border is written for the theme's hover as the nested one is, so it still wins there.
+    expect([...css(s, 'site').matchAll(hovered)].map((m) => m[1])).toContain('ff0000');
+    expect([...css(s, 'components').matchAll(hovered)].map((m) => m[1])).toContain('0000ff');
+  });
+
+  it('keeps a button that offers a shadow from being taken for a card', () => {
+    expect(hoverPresetProblem('lift-card', { controls: styleSetFor({ kind: 'link' }) })).not.toBeNull();
+    const card = ['shadow', 'translateY', 'transition', 'transitionDuration', 'transitionEasing'];
+    expect(hoverPresetProblem('lift-card', { controls: card })).toBeNull();
+    expect(hoverPresetProblem('lift-card', { controls: [...card, 'underlineReveal'] })).not.toBeNull();
+    expect(hoverPresetProblem('lift-card', { controls: styleSetFor({ kind: 'element' }) })).toBeNull();
+  });
+
+  it('leaves a button with none of them set as it was', () => {
+    const s = fresh();
+    const page = home(s);
+    page.nodes.n_link = {
+      id: 'n_link',
+      kind: 'link',
+      link: { type: 'url', target: 'https://example.com/' },
+      label: 'Talk to us',
+      appearance: 'primary'
+    } as LinkNode;
+    page.rootIds.push('n_link');
+    expect(css(s, 'site')).not.toContain('n_link');
   });
 });

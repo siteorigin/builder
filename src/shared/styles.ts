@@ -818,13 +818,22 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
         ...drifting
       ];
     case 'link':
+      // A button's label type, padding, edge and lift, as a theme section's button offers (#4175).
       return [
         'width',
         'minWidth',
-        ...margins,
+        ...spacing,
+        'textStyle',
+        'fontFamily',
+        'fontSize',
+        'fontWeight',
+        'textTransform',
+        'letterSpacing',
         'color',
         'background',
+        ...borders,
         'radius',
+        'shadow',
         'backdropBlur',
         'underlineReveal',
         ...child,
