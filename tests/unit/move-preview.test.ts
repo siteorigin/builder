@@ -3,7 +3,8 @@
  * page's bridge places its copy of the element by them: the destination as node.move will leave it.
  */
 import { describe, expect, it } from 'vitest';
-import { moveLists } from '../../src/renderer/src/lib/move-preview';
+import { moveLists, moveShow, saveShown, type MoveShow } from '../../src/renderer/src/lib/move-preview';
+import type { BridgeDesc } from '@shared/model';
 import type { NodeTree, ProjectState } from '@shared/types';
 
 const state = { components: { card: { slots: { body: {}, aside: {} } }, plain: {} } } as unknown as ProjectState;
@@ -41,6 +42,18 @@ describe('the lists a canvas move leaves and lands in', () => {
     });
     // An index past the end lands last.
     expect(moveLists(state, tree(), { nodeId: 'b', index: 9 })).toMatchObject({ to: ['a', 'c', 'b'], at: 2 });
+    // No parent named, or an empty one, is the top level, as node.move reads it.
+    expect(moveLists(state, tree(), { nodeId: 'b', parentId: '', index: 0 })?.to).toEqual(['b', 'a', 'c']);
+    // Within a placement's slot, named or not, the same list: nothing is left elsewhere.
+    expect(moveLists(state, tree(), { nodeId: 'c1', parentId: 'c', index: 0 })).not.toHaveProperty('from');
+  });
+
+  it('takes the node out at its own place, as node.move does, from a list that names it twice', () => {
+    const t = tree();
+    (t.nodes.a as { children: string[] }).children = ['a1', 'a2', 'a3', 'a2'];
+    // node.move takes out the first a2 only and puts it in at 0: the later one stays where it is.
+    expect(moveLists(state, t, { nodeId: 'a2', parentId: 'a', index: 0 })).toMatchObject({ to: ['a2', 'a1', 'a3', 'a2'], at: 0 });
+    expect(moveLists(state, t, { nodeId: 'a2', parentId: 'b', index: 0 })).toMatchObject({ to: ['a2'], from: ['a1', 'a3', 'a2'] });
   });
 
   it('names the list it leaves when it lands in another, an empty container’s and a placement’s slot included', () => {
@@ -79,5 +92,90 @@ describe('the lists a canvas move leaves and lands in', () => {
     expect(moveLists(state, tree(), { nodeId: 'a1', parentId: 'b', slot: 'body', index: 0 })).toBeNull();
     expect(moveLists(state, tree(), { nodeId: 'a1', parentId: 'c1', index: 0 })).toBeNull();
     expect(moveLists(state, tree(), { nodeId: 'a1', parentId: 'p', index: 0 })).toBeNull();
+    // A slot the component does not declare, a node listed but gone, a node into itself, an index before the start.
+    expect(moveLists(state, tree(), { nodeId: 'a1', parentId: 'c', slot: 'nope', index: 0 })).toBeNull();
+    const t = tree();
+    (t.nodes.a as { children: string[] }).children.push('ghost');
+    expect(moveLists(state, t, { nodeId: 'ghost', parentId: 'b', index: 0 })).toBeNull();
+    expect(moveLists(state, tree(), { nodeId: 'a', parentId: 'a', index: 0 })).toBeNull();
+    expect(moveLists(state, tree(), { nodeId: 'a1', parentId: 'a', index: -1 })).toBeNull();
+  });
+});
+
+describe('a canvas move shown on the page while it saves', () => {
+  const desc = (nodeId: string, slot?: string): BridgeDesc | null =>
+    nodeId === 'hidden' ? null : { ctx: 'page:p', node: nodeId, items: 'r2', ...(slot ? { slot } : {}) };
+  const lists = { to: ['b', 'a', 'hidden'], at: 1, from: ['x'], into: { nodeId: 'c', slot: 'body' }, out: null };
+
+  it('names each element of the lists as the page finds it, and shows nothing for an element it has none of', () => {
+    expect(moveShow(lists, 'a', desc)).toEqual({
+      at: 1,
+      to: [desc('b'), desc('a'), null],
+      from: [desc('x')],
+      into: { ctx: 'page:p', node: 'c', items: 'r2', slot: 'body' },
+      out: null
+    });
+    expect(moveShow({ ...lists, to: ['hidden'], at: 0 }, 'hidden', desc)).toBeNull();
+  });
+
+  /** A save that answers when told to, and the page's messages in order. */
+  const deferred = <R>() => {
+    let answer!: (r: R) => void;
+    let fail!: (e: Error) => void;
+    const promise = new Promise<R>((res, rej) => ((answer = res), (fail = rej)));
+    return { promise, answer, fail };
+  };
+  const show = moveShow(lists, 'a', desc) as MoveShow;
+
+  it('shows the move before the save answers, then hands it to the revision the save made', async () => {
+    const posted: unknown[] = [];
+    const save = deferred<{ ok: boolean; revision: number }>();
+    const done = saveShown(
+      (_t, p) => posted.push(p),
+      show,
+      () => save.promise,
+      'm1'
+    );
+    await Promise.resolve();
+    expect(posted).toEqual([{ id: 'm1', ...show }]);
+    save.answer({ ok: true, revision: 42 });
+    expect(await done).toEqual({ ok: true, revision: 42 });
+    expect(posted[1]).toEqual({ id: 'm1', handoff: 42 });
+  });
+
+  it('puts the element back when the save is refused, answers nothing, or fails', async () => {
+    for (const end of [{ ok: false, revision: 7 }, null, new Error('gone')]) {
+      const posted: unknown[] = [];
+      const save = deferred<{ ok: boolean; revision: number } | null>();
+      const done = saveShown(
+        (_t, p) => posted.push(p),
+        show,
+        () => save.promise,
+        'm2'
+      );
+      if (end instanceof Error) {
+        save.fail(end);
+        await expect(done).rejects.toThrow('gone');
+      } else {
+        save.answer(end);
+        expect(await done).toEqual(end);
+      }
+      expect(posted).toEqual([
+        { id: 'm2', ...show },
+        { id: 'm2', clear: true }
+      ]);
+    }
+  });
+
+  it('only saves a move it has nothing to show for', async () => {
+    const posted: unknown[] = [];
+    expect(
+      await saveShown(
+        (_t, p) => posted.push(p),
+        null,
+        async () => ({ ok: true, revision: 3 })
+      )
+    ).toEqual({ ok: true, revision: 3 });
+    expect(posted).toEqual([]);
   });
 });

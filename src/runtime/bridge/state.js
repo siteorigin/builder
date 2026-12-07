@@ -31,6 +31,11 @@ export const documentId = 'd' + Array.from(crypto.getRandomValues(new Uint32Arra
 export const bridge = {
   mode: 'edit',
   revision: 0,
+  /**
+   * A move dropped on the canvas is shown before its save reaches the page (move-preview.js): what it hides where the
+   * element was is left out of findAll, so every lookup finds the element where the move shows it.
+   */
+  moving: false,
   selected: null, // descriptor
   /**
    * The part of the selected code placement the Inspector's Style edits (#4179), or null for the whole placement: every

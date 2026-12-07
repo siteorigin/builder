@@ -20,22 +20,28 @@ li{height:30px}
 </style></head><body><div id="root"></div>
 <script type="module" src="/bridge.js"></script></body></html>`;
 
-/** The page as the site renders it: sections a, b and c (c inside a link, as an action wraps it), two rows of a list
- *  that repeats x and y, an empty container and a code placement with an empty slot. */
+/** The page as the site renders it: sections a, b and c (c inside the link an action wraps it in, Action.svelte), two
+ *  rows of a list that repeats x and y, an empty container, a code placement with an empty slot, one with two slots
+ *  holding a linked card each (k1 and k2), and one that shows its empty slot twice, the phone layout's hidden. */
 const sections = (order: string[]) =>
   order
     .map((n) =>
       n === 'c'
-        ? `<a class="act" href="#"><section data-so-ctx="page:p" data-so-node="c">C<svg width="10" height="10"><defs><linearGradient id="g"></linearGradient></defs><rect width="10" height="10" fill="url(#g)"></rect></svg><iframe src="/embed" title="map"></iframe></section></a>`
+        ? `<a class="so-card-link so-action" href="#"><section data-so-ctx="page:p" data-so-node="c">C<svg width="10" height="10"><defs><linearGradient id="g"></linearGradient></defs><rect width="10" height="10" fill="url(#g)"></rect></svg><iframe src="/embed" title="map"></iframe><input type="radio" name="pick" value="c" checked><button type="button" aria-controls="dlg">Peek</button><dialog id="dlg"></dialog></section></a>`
         : `<section data-so-ctx="page:p" data-so-node="${n}">${n.toUpperCase()}</section>`
     )
     .join('');
 const row = (items: string, order: string[]) =>
   `<ul>${order.map((n) => `<li data-so-ctx="page:p" data-so-node="${n}" data-so-items="${items}">${n}${items}</li>`).join('')}</ul>`;
+const card = (n: string) => `<a class="so-card-link so-action" href="#"><div data-so-ctx="page:p" data-so-node="${n}">${n}</div></a>`;
+const slotMark = (node: string, slot: string) =>
+  `<span class="so-slot-empty" data-so-editor-only="" data-so-slot-empty="${slot}" data-so-slot-ctx="page:p" data-so-slot-node="${node}">${slot}</span>`;
 const PAGE = `<main id="page">${sections(['a', 'b', 'c'])}</main>
 <div id="rows">${row('r1', ['x', 'y'])}${row('r2', ['x', 'y'])}</div>
 <div id="box" data-so-ctx="page:p" data-so-node="box" data-so-empty-layout="Stack"></div>
-<div style="display: contents" data-so-ctx="page:p" data-so-node="card" data-so-code="true"><div class="inner"><span class="so-slot-empty" data-so-editor-only="" data-so-slot-empty="body" data-so-slot-ctx="page:p" data-so-slot-node="card"><strong>Body</strong></span></div></div>`;
+<div style="display: contents" data-so-ctx="page:p" data-so-node="card" data-so-code="true"><div class="inner"><span class="so-slot-empty" data-so-editor-only="" data-so-slot-empty="body" data-so-slot-ctx="page:p" data-so-slot-node="card"><strong>Body</strong></span></div></div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="split" data-so-code="true"><div class="cols"><div class="col left">${card('k1')}</div><div class="col right">${card('k2')}</div></div></div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="dup" data-so-code="true"><div class="phone" style="display: none">${slotMark('dup', 'body')}</div><div class="desk">${slotMark('dup', 'body')}</div></div>`;
 
 const HOST = `<!doctype html><title>host</title>
 <iframe name="so-test" src="/frame" style="width:800px;height:900px;border:0;display:block"></iframe>
@@ -93,7 +99,7 @@ describe.skipIf(!browserInstalled)('the page’s side of a move dropped on the c
       return { order: (${SHOWN})('#page section'), leftovers: doc.querySelectorAll('[data-so-move-copy], [data-so-move-hidden]').length };
     `);
   const lastRects = () =>
-    page.evaluate<{ selected: Array<{ y: number }>; spacing: { node: string } | null }>(
+    page.evaluate<{ selected: Array<{ y: number }>; hovered: Array<{ y: number }>; spacing: { node: string; margin: object } | null }>(
       `window.replies.filter((m) => m.type === 'rects').at(-1).payload`
     );
   let n = 0;
@@ -107,11 +113,12 @@ describe.skipIf(!browserInstalled)('the page’s side of a move dropped on the c
     await inFrame(`doc.getElementById('root').innerHTML = ${JSON.stringify(PAGE)};`);
     revision += 10;
     await send('revision', { revision });
-    await send('track', { selected: null });
+    await send('track', { selected: null, hovered: null });
   });
 
   it('shows the element where it lands at once, and the selection’s outline and spacing go with it', async () => {
-    await send('track', { selected: d('a') });
+    // Selected on the page, and hovered in Layers (no pointer on the page): each outline is of the one copy shown.
+    await send('track', { selected: d('a'), hovered: d('a') });
     expect((await lastRects()).selected[0].y).toBe(0);
     await moveA();
     expect(await shown('#page section')).toEqual(['b', 'a*', 'c']);
@@ -120,7 +127,9 @@ describe.skipIf(!browserInstalled)('the page’s side of a move dropped on the c
     const rects = await lastRects();
     expect(rects.selected).toHaveLength(1);
     expect(rects.selected[0].y).toBe(100);
-    expect(rects.spacing?.node).toBe('a');
+    expect(rects.hovered.map((r) => r.y)).toEqual([100]);
+    // Measured on the copy: the hidden element has no spacing of its own to show.
+    expect(rects.spacing).toMatchObject({ node: 'a', margin: { top: 0, bottom: 0 } });
   });
 
   it('gives way to the page’s own render of the move in the same task, so it never shows twice or back where it was', async () => {
@@ -145,6 +154,9 @@ describe.skipIf(!browserInstalled)('the page’s side of a move dropped on the c
 
   it('puts the element back where it was when the save is refused', async () => {
     await moveA();
+    // Another move's word changes nothing about this one.
+    await send('movePreview', { id: 'other', clear: true });
+    expect(await shown('#page section')).toEqual(['b', 'a*', 'c']);
     await send('movePreview', { id: `m${n}`, clear: true });
     expect(await shown('#page section')).toEqual(['a', 'b', 'c']);
     expect(await leftovers()).toBe(0);
@@ -155,6 +167,9 @@ describe.skipIf(!browserInstalled)('the page’s side of a move dropped on the c
     // Another change rendered the page before the move's: the move is shown again over it, before it is painted.
     expect(await render(['a', 'b', 'c'])).toEqual({ order: ['b', 'a*', 'c'], leftovers: 2 });
     await send('movePreview', { id: `m${n}`, handoff: revision + 1 });
+    // Handed to a save the page has not got yet: no time runs out on it until the page has it.
+    await page.waitForTimeout(1200);
+    expect(await shown('#page section')).toEqual(['b', 'a*', 'c']);
     await send('revision', { revision: revision + 1 });
     // The page has the save but shows the old order: it is given a moment, then the page is shown as it is.
     expect(await shown('#page section')).toEqual(['b', 'a*', 'c']);
@@ -185,17 +200,113 @@ describe.skipIf(!browserInstalled)('the page’s side of a move dropped on the c
   it('moves a wrapped element with its wrapper, and a copy plays nothing and keeps its pictures’ references its own', async () => {
     await send('movePreview', { id: `m${++n}`, at: 0, to: [d('c'), d('a'), d('b')] });
     expect(await shown('#page section')).toEqual(['c*', 'a', 'b']);
-    const copy = await inFrame<{ tag: string; wrapper: boolean; gradient: string; fill: string; src: string | null }>(`
+    const copy = await inFrame(`
       const copy = doc.querySelector('[data-so-move-copy]');
       return {
         tag: copy.tagName,
-        wrapper: doc.querySelector('#page > a.act:not([data-so-move-copy])').hasAttribute('data-so-move-hidden'),
+        wrapper: doc.querySelector('#page > a.so-action:not([data-so-move-copy])').hasAttribute('data-so-move-hidden'),
         gradient: copy.querySelector('linearGradient').id,
         fill: copy.querySelector('rect').getAttribute('fill'),
-        src: copy.querySelector('iframe').getAttribute('src')
+        src: copy.querySelector('iframe').getAttribute('src'),
+        // Its radio button is in a group of its own, so the page's own stays checked, and its button opens its own dialog.
+        radio: copy.querySelector('input').name,
+        checked: doc.querySelector('[data-so-move-hidden] input').checked,
+        controls: copy.querySelector('button').getAttribute('aria-controls'),
+        dialog: copy.querySelector('dialog').id
       };
     `);
-    expect(copy).toEqual({ tag: 'A', wrapper: true, gradient: 'g--so-move', fill: 'url(#g--so-move)', src: null });
+    expect(copy).toEqual({
+      tag: 'A',
+      wrapper: true,
+      gradient: 'g--so-move',
+      fill: 'url(#g--so-move)',
+      src: null,
+      radio: 'pick--so-move',
+      checked: true,
+      controls: 'dlg--so-move',
+      dialog: 'dlg--so-move'
+    });
+  });
+
+  it('lands beside the one card of another slot, outside that card’s link, and leaves with its own link', async () => {
+    // k1 from the left slot to before k2 in the right: the two already follow each other on the page, but in other slots.
+    const split = (slot: string) => ({ ctx: 'page:p', node: 'split', items: '', slot });
+    await send('movePreview', { id: `m${++n}`, at: 0, to: [d('k1'), d('k2')], from: [], into: split('right'), out: split('left') });
+    const cols = await inFrame(`
+      const kids = (sel) => [...doc.querySelector(sel).children].map((el) =>
+        el.tagName + (el.hasAttribute('data-so-move-copy') ? '*' : '') + (el.hasAttribute('data-so-move-hidden') ? '-' : '') + ':' + el.textContent);
+      return { left: kids('.col.left'), right: kids('.col.right') };
+    `);
+    expect(cols).toEqual({ left: ['A-:k1'], right: ['A*:k1', 'A:k2'] });
+  });
+
+  it('lands in the slot the page shows when a component shows it in two layouts', async () => {
+    await send('movePreview', {
+      id: `m${++n}`,
+      at: 0,
+      to: [d('b')],
+      from: [d('a'), d('c')],
+      into: { ctx: 'page:p', node: 'dup', items: '', slot: 'body' },
+      out: null
+    });
+    expect(await shown('.desk section')).toEqual(['b*']);
+    expect(await inFrame(`return doc.querySelectorAll('.phone [data-so-move-copy]').length;`)).toBe(0);
+  });
+
+  it('places the copy again when the page moves what is around it or shows the list in another row', async () => {
+    await moveA();
+    // A keyed list puts a new element between the copy and the one it stands before: the copy keeps to its place.
+    await inFrame(
+      `doc.querySelector('#page > a.so-action').insertAdjacentHTML('beforebegin', '<section data-so-ctx="page:p" data-so-node="d">D</section>');`
+    );
+    await settle();
+    expect(await shown('#page section')).toEqual(['b', 'd', 'a*', 'c']);
+    // A row added while the move shows gets its copy too.
+    await send('movePreview', { id: `m${++n}`, at: 1, to: [d('y'), d('x')] });
+    await inFrame(`doc.getElementById('rows').insertAdjacentHTML('beforeend', ${JSON.stringify(row('r3', ['x', 'y']))});`);
+    await settle();
+    expect(await shown('#rows li')).toEqual(['y', 'x*', 'y', 'x*', 'y', 'x*']);
+  });
+
+  it('gives up on a page that takes the copy away, rather than put it back for ever', async () => {
+    await inFrame(`
+      window.taken = 0;
+      window.keeper = new MutationObserver(() => {
+        for (const el of doc.querySelectorAll('#page > [data-so-move-copy]')) (el.remove(), window.taken++);
+      });
+      window.keeper.observe(doc.getElementById('page'), { childList: true });
+    `);
+    await moveA();
+    const taken = await inFrame<number>(`window.keeper.disconnect(); return window.taken;`);
+    expect(taken).toBe(1);
+    expect(await shown('#page section')).toEqual(['a', 'b', 'c']);
+    expect(await leftovers()).toBe(0);
+  });
+
+  it('takes every copy and mark off the page, those its own script copied included, and ends on another page', async () => {
+    await moveA();
+    // A looping carousel copies what it shows, the bridge's copy and marks with it.
+    await inFrame(`
+      const box = doc.getElementById('box');
+      box.append(doc.querySelector('[data-so-move-copy]').cloneNode(true), doc.querySelector('[data-so-move-hidden]').cloneNode(true));
+    `);
+    await settle();
+    await send('movePreview', { id: `m${n}`, clear: true });
+    expect(await leftovers()).toBe(0);
+
+    // The carousel's copy of the page's own element stays its own: it goes before the next move.
+    await inFrame(`doc.getElementById('box').replaceChildren();`);
+    await moveA();
+    expect(await leftovers()).toBe(2);
+    // Another page arrives in place: the move shown on this one ends with it.
+    await inFrame(`
+      history.pushState({}, '', '/elsewhere');
+      dispatchEvent(new Event('siteorigin:navigated'));
+      doc.getElementById('box').append(doc.createElement('p'));
+    `);
+    await settle();
+    expect(await leftovers()).toBe(0);
+    await inFrame(`history.pushState({}, '', '/frame'); dispatchEvent(new Event('siteorigin:navigated'));`);
   });
 
   it('lands in an empty slot in place of its placeholder, and in an empty container without its empty frame', async () => {

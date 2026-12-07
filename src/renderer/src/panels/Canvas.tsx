@@ -22,7 +22,7 @@ import { findParent } from '@engine/tree';
 import { newId } from '@shared/ids';
 import { presetForWidth } from '@shared/styles';
 import { commitOps } from '../store';
-import { moveLists, type NodeMove } from '../lib/move-preview';
+import { MOVE_SHOW_MS, moveLists, moveShow, saveShown, type NodeMove } from '../lib/move-preview';
 import { REPLAY_ENTRANCE_EVENT, type ReplayEntranceDetail } from '../lib/entrance-replay';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { CANVAS_DRAFT, setCanvasCommit } from '../lib/pending';
@@ -2745,9 +2745,17 @@ export function Canvas() {
     };
   };
 
-  /** A move dropped on the canvas whose save has not answered yet: the grip starts no other drag until it has, since the
-   *  page shows that move only as the bridge's copy (commitCanvasMove) and a drag would read its places from it. */
-  const movePending = useRef(false);
+  /**
+   * A move dropped on the canvas the page may still show as the bridge's copy (commitCanvasMove): `until` is the
+   * revision its save made (Infinity until the save answers), `at` when it was dropped. The grip starts no other drag
+   * until the page shows that revision, or MOVE_SHOW_MS has passed: a second move shown meanwhile takes the first
+   * one's copy off the page and would be placed among the elements where the page still has them.
+   */
+  const movePending = useRef<{ until: number; at: number } | null>(null);
+  const moveShowing = () => {
+    const p = movePending.current;
+    return !!p && shownRevision.current < p.until && Date.now() - p.at < MOVE_SHOW_MS;
+  };
   /**
    * Save a move dropped on the canvas (#4507), shown on the page in its new place at once: the page shows a copy of the
    * element where it lands (src/runtime/bridge/move-preview.js) until it renders the saved change itself, and puts the
@@ -2766,26 +2774,16 @@ export function Canvas() {
         ...(slot !== undefined ? { slot } : {}),
         ...(itemPath?.length ? { itemPath } : {})
       });
-    const id = Math.random().toString(36).slice(2);
-    const shown = !!lists && !!desc(op.nodeId);
-    if (lists && shown)
-      post('movePreview', {
-        id,
-        at: lists.at,
-        to: lists.to.map((n) => desc(n)),
-        ...(lists.from ? { from: lists.from.map((n) => desc(n)) } : {}),
-        into: lists.into && desc(lists.into.nodeId, lists.into.slot),
-        out: lists.out && desc(lists.out.nodeId, lists.out.slot)
-      });
-    movePending.current = true;
+    // Never shown when the save is refused before it is sent (the AI is working on the project).
+    const show = lists && !getState().snapshot?.aiBusy ? moveShow(lists, op.nodeId, desc) : null;
+    const pending = { until: Infinity, at: Date.now() };
+    movePending.current = pending;
     let r: Awaited<ReturnType<typeof commitOps>> = null;
     try {
-      r = await commitOps([op], label, undefined, revision);
+      r = await saveShown(post, show, () => commitOps([op], label, undefined, revision));
       return r;
     } finally {
-      movePending.current = false;
-      // Handed to the save, which the page shows once it has its revision; a refused one is put back now.
-      if (shown) post('movePreview', r?.ok ? { id, handoff: r.revision } : { id, clear: true });
+      if (movePending.current === pending) movePending.current = show && r?.ok ? { ...pending, until: r.revision } : null;
     }
   }
 
@@ -2812,7 +2810,7 @@ export function Canvas() {
 
   /** The chip's grip: the selection moves anywhere on the page a drop can take it, or else among its siblings. */
   const onGrip = (e: React.PointerEvent) => {
-    if (movePending.current) return;
+    if (moveShowing()) return;
     const started = startMoveDrag(e);
     if (started === 'unsupported') void startReorder(e);
   };

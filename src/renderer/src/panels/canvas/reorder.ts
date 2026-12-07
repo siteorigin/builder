@@ -4,7 +4,7 @@ import { findParent } from '@engine/tree';
 import type { commitOps } from '../../store';
 import { treeFor } from '@shared/model';
 import { editLabel } from '../../lib/edit-label';
-import type { ElementRef } from '@shared/types';
+import { refKey, type ElementRef } from '@shared/types';
 import { getState, toast, type Rect } from '../../store';
 import { measuredRects } from '../../lib/payload';
 import { dropAt, dropReaches, moveIndex, shownOrder } from '../../lib/reorder';
@@ -59,6 +59,8 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
   const st = s.snapshot?.state;
   if (!t || !st || pageBehind() || structuralLockWhy(st, t)) return;
   const revision = s.snapshot!.revision;
+  const workspaceKey = s.snapshot!.workspaceKey;
+  const source = refKey(s.selection!);
   const tree = treeFor(st, t.owner);
   const info = tree && findParent(tree, t.nodeId);
   if (!info || info.list.length < 2) return;
@@ -160,8 +162,11 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
     if (index === null) return;
     // The siblings were measured on the page before a save that has since reached the editor (#755): where it would
     // go was read from the page before the save.
-    if (getState().snapshot?.revision !== revision || pageBehind())
+    const now = getState();
+    if (now.snapshot?.revision !== revision || pageBehind())
       return void toast(`${name} wasn’t moved: the page was still updating. Drag it again.`, 'info');
+    // Planned for what was selected when the drag began, in the project it began in: another selection takes none of it.
+    if (now.snapshot?.workspaceKey !== workspaceKey || !now.selection || refKey(now.selection) !== source) return;
     // Shown in its new place at once, in every copy of a repeated list, the one dragged in included.
     void announcedMove(() =>
       commitMove(
