@@ -163,11 +163,8 @@ describe('traceRedirect', () => {
     expect(traceRedirect(nowhere, blog)).toMatchObject({ end: { kind: 'missing' } });
     expect(createRedirectTracer(nowhere)(blog)).toMatchObject({ hops: [], end: { kind: 'archive', to: blog } });
     // A redirect leading nowhere with no archive to take its address still says why.
-    const lost = run(
-      site(),
-      { type: 'redirect.add', from: '/gone/', to: '/nowhere/' },
-      { type: 'page.update', pageId: 'pg_draft0001', draft: true }
-    );
+    // (site() has a draft, so the published state is worked out.)
+    const lost = run(site(), { type: 'redirect.add', from: '/gone/', to: '/nowhere/' });
     expect(createRedirectTracer(lost)('/gone/')).toMatchObject({ end: { kind: 'missing', to: '/nowhere/' } });
     // Where the website agrees, the way as the author made it is kept, hop by hop.
     const chain = run(site(), { type: 'redirect.add', from: '/b/', to: '/docs/' }, { type: 'redirect.add', from: '/a/', to: '/b/' });
