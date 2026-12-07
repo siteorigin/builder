@@ -87,7 +87,13 @@ vi.mock('../../src/main/posts-import/process', async () => {
     kind === 'wordpress'
       ? readWordPress(path, pages, undefined, known, withPages, postTypes, undefined, opts.keeping)
       : readMarkdownFolder(path, pages);
-  return { postReader: { read }, stopPostReads: () => undefined };
+  // An archive's pictures, opened here rather than in the import reader's process (#4283).
+  const archivePictures = {
+    open: async (...a: Parameters<typeof import('../../src/main/posts-import/pictures').openPictures>) =>
+      (await import('../../src/main/posts-import/pictures')).openPictures(...a),
+    stop: () => undefined
+  };
+  return { postReader: { read }, archivePictures, stopPostReads: () => undefined };
 });
 
 const { copyFileSync } = await import('node:fs');

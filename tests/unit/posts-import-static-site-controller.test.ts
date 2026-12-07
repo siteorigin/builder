@@ -37,7 +37,13 @@ vi.mock('../../src/main/posts-import/process', async () => {
     if (kind !== 'static-site') throw new Error(`Not a website: ${kind}`);
     return structuredClone(await readStaticSite(file, pages));
   };
-  return { postReader: { read, stop: () => undefined }, stopPostReads: () => undefined };
+  // An archive's pictures, opened here rather than in the import reader's process (#4283).
+  const archivePictures = {
+    open: async (...a: Parameters<typeof import('../../src/main/posts-import/pictures').openPictures>) =>
+      (await import('../../src/main/posts-import/pictures')).openPictures(...a),
+    stop: () => undefined
+  };
+  return { postReader: { read, stop: () => undefined }, archivePictures, stopPostReads: () => undefined };
 });
 
 const { Controller } = await import('../../src/main/controller');

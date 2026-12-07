@@ -36,7 +36,7 @@ import {
   type WriteFence
 } from '../project/assets';
 import { zipEntries } from '../zip';
-import { postReader } from '../posts-import/process';
+import { archivePictures, postReader } from '../posts-import/process';
 import { ReadStopped } from '../posts-import/client';
 import { BackupLocked } from '../posts-import/source';
 import type { SiteKeeping } from '../posts-import/wxr';
@@ -61,6 +61,7 @@ import { applyDownloads, createDownloadStore, downloadPictures, dropDownloads, t
 import type { ImageFetcher } from '../sources/run';
 import { dropPlan, loadPlan, siteFolder, storePlan, sweepPlans, type StoredPlan } from '../posts-import/review-store';
 import { folderReader, openPictures, type PictureReader } from '../posts-import/pictures';
+import { isArchiveOrigin } from '../posts-import/picture-client';
 import { isImageBlock } from '@shared/richtext';
 import {
   MAX_PICTURE_BYTES,
@@ -1373,9 +1374,14 @@ export class PostsImport {
         // The import's pictures, opened when the first is read and closed once the last is (#3692); the review's own
         // downloads (#2131) are read from their folder.
         let opened: Promise<PictureReader> | undefined;
+        // An archive's are opened, their password checked and each decompressed in the import reader, never here (#4283).
+        const openSource = () =>
+          (opened ??= isArchiveOrigin(pending.pictures)
+            ? archivePictures.open(pending.pictures, password, this.postReviewRoot())
+            : openPictures(pending.pictures, password));
         const downloads = pending.downloads ? folderReader(pending.downloads.realDir) : null;
         const readerOf = (m: SourceMedia): Promise<PictureReader> => {
-          if (!m.downloaded) return (opened ??= openPictures(pending.pictures, password));
+          if (!m.downloaded) return openSource();
           return downloads ? Promise.resolve(downloads) : Promise.reject(new Error('its download is gone.'));
         };
         try {
@@ -1450,7 +1456,7 @@ export class PostsImport {
           }
           // A plain website's own files (#4562), each read from the very file the review found.
           if (plan.siteFiles) {
-            const r = await this.addSiteFiles(s.dir, plan.siteFiles, () => (opened ??= openPictures(pending.pictures, password)), {
+            const r = await this.addSiteFiles(s.dir, plan.siteFiles, openSource, {
               known,
               byFile,
               createdAt,
