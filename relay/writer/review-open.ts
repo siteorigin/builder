@@ -4,13 +4,17 @@ import { fromBase64Url, type Bytes } from '../../src/shared/editorial/bytes';
 import {
   openSubmission,
   recipientKeyId,
+  recipientsProblem,
   submissionDigest,
   verifySubmissionEnvelope,
   type OpenedSubmission
 } from '../../src/shared/editorial/envelope';
+import { checkStreamFrames } from '../../src/shared/editorial/frames';
 import type { HpkeKeyPair } from '../../src/shared/editorial/hpke';
+import { MAX_ATTACHMENT_PIXELS } from '../../src/shared/editorial/limits';
 import type { MailboxMessage, Receipt } from '../../src/shared/editorial/mailbox';
 import type { GrantScope, SubmissionEnvelope } from '../../src/shared/editorial/wire';
+import { pictureHeader } from './picture-header';
 
 /**
  * Opening one submission an Editor's link was named to review, as the review queue fetched it, trusting nothing the
@@ -88,7 +92,7 @@ export async function openForReview(input: ReviewInput): Promise<ReviewOpening> 
   const named = assignment?.reviewers.some(
     (r) => r.grantId === editor.grantId && r.generation === editor.generation && r.keyId === editor.keyId
   );
-  if (!named) return refused('The site owner did not name this link to review the writer’s assignment.');
+  if (!assignment || !named) return refused('The site owner did not name this link to review the writer’s assignment.');
   const sealedHere = envelope.wraps.some(
     (w) =>
       w.recipient.kind === 'grant' &&
@@ -97,6 +101,9 @@ export async function openForReview(input: ReviewInput): Promise<ReviewOpening> 
       w.recipient.keyId === editor.keyId
   );
   if (!sealedHere) return refused('The submission is not sealed to this link.');
+  const ownerKeyId = await recipientKeyId(invitation.owner.encryptionKey);
+  const recipients = recipientsProblem(envelope, ownerKeyId, assignment);
+  if (recipients) return refused(recipients);
 
   // The writer's device signed exactly what was listed, before anything more is fetched for it.
   const verified = await verifySubmissionEnvelope(envelope, writer.deviceKey);
@@ -109,6 +116,7 @@ export async function openForReview(input: ReviewInput): Promise<ReviewOpening> 
     if (!bytes) return refused('The submission is damaged.');
     body.push(bytes);
   }
+  if (!(await checkStreamFrames(verified.body, body))) return refused('The submission is damaged.');
   const attachments: Bytes[][] = [];
   for (const a of verified.attachments) {
     const frames: Bytes[] = [];
@@ -125,11 +133,18 @@ export async function openForReview(input: ReviewInput): Promise<ReviewOpening> 
       mailboxId,
       grant: writer.scope,
       deviceKey: writer.deviceKey,
-      ownerKeyId: await recipientKeyId(invitation.owner.encryptionKey),
+      ownerKeyId,
       brief
     },
     { recipient: { kind: 'grant', grantId: editor.grantId, generation: editor.generation, keyId: editor.keyId }, keyPair: input.reader }
   );
   if (!opened.ok) return refused(opened.problem);
+  // Its photos are shown here: each must be a picture this browser can decode without running out of memory, as the
+  // writer's page checked before attaching it.
+  for (const a of opened.value.attachments) {
+    const header = pictureHeader(a.bytes, a.mediaType);
+    if (!header || header === 'animated' || header.width * header.height * header.frames > MAX_ATTACHMENT_PIXELS)
+      return refused(`${a.name} is not a picture this page can show.`);
+  }
   return { ok: true, value: { ...opened.value, brief, writer } };
 }

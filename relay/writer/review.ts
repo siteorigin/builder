@@ -33,109 +33,162 @@ export const reviews = (grant: GrantRecord): boolean => grant.invitation.grant.s
 
 export const reviewKey = (grant: GrantRecord, submissionId: string): string => `${grant.key}/${submissionId}`;
 
-/**
- * The revisions that answer one brief from one writer, its link's generation and the base it started from: one
- * thread, ordered by when the mailbox took each.
- */
+/** The revisions that answer one brief from one writer, its link's generation and the base it started from: one thread. */
 export const threadKey = (r: Pick<ReviewRecord, 'writer' | 'assignmentId' | 'envelope'>): string =>
   `${r.writer.grantId}/${r.writer.generation}/${r.assignmentId}/${r.envelope.context.baseDigest}`;
 
+/**
+ * Revisions in the order the writer made them: by when the writer's device signed each, then by when the mailbox took
+ * it. Two sent while offline may reach the mailbox in either order; the signed time is the writer's own.
+ */
+export const revisionOrder = (a: ReviewRecord, b: ReviewRecord): number =>
+  a.envelope.context.createdAt - b.envelope.context.createdAt || a.receipt.seq - b.receipt.seq;
+
 /** Whether a later revision of the same thread is held: the writer has moved on, and this one is not decided now. */
 export const superseded = (review: ReviewRecord, held: readonly ReviewRecord[]): boolean =>
-  held.some((r) => r.key !== review.key && threadKey(r) === threadKey(review) && r.receipt.seq > review.receipt.seq);
+  held.some((r) => r.key !== review.key && threadKey(r) === threadKey(review) && revisionOrder(r, review) > 0);
 
 /** Run `fn` holding a lock named `name` across this browser's tabs, or at once where the browser has no Web Locks. */
 async function locked<T>(name: string, fn: () => Promise<T>): Promise<T> {
   return navigator.locks ? navigator.locks.request(name, fn) : fn();
 }
 
+/** What the last reading of a link's review queue found, for the queue to say. */
+export interface QueueCheck {
+  /** Whether the mailbox's whole list was read. */
+  read: boolean;
+  /** Submissions listed for this link that do not open here: not ones it may review, or damaged. */
+  refused: number;
+  /** Submissions opened but not kept, this browser's storage being full or failing. */
+  unsaved: number;
+}
+
+const checks = new Map<string, QueueCheck>();
+
+/** What the last reading of this link's queue found, in this page, or undefined before the first. */
+export const queueCheck = (grant: GrantRecord): QueueCheck | undefined => checks.get(grant.key);
+
+/** Submissions refused once, by link, message and digest: not fetched again while the page is open. */
+const refusedHere = new Set<string>();
+
 /**
  * Read the review queue as the mailbox lists it now, and open and keep each submission this browser does not hold
  * yet. The whole list is read each time (it is at most the mailbox's waiting submissions), so one that could not be
- * read is tried again next time rather than passed over. Returns how many were newly kept.
+ * read is tried again next time rather than passed over, and one that could not be kept does not hold up the rest.
+ * Returns how many were newly kept.
  */
 export async function refreshReviews(client: MailboxClient, grant: GrantRecord): Promise<number> {
   if (!reviews(grant)) return 0;
   const identity = deviceIdentity(grant);
   const held = new Set((await all('reviews', { name: 'grantKey', value: grant.key })).map((r) => r.submissionId));
   let reader: Awaited<ReturnType<typeof importHpkePrivateKey>> | null = null;
+  const check: QueueCheck = { read: false, refused: 0, unsaved: 0 };
   let kept = 0;
   let after = 0;
-  for (;;) {
-    const page = await client.asDevice(identity, 'review/list', { after, limit: MAX_PAGE_ITEMS }, PAGE_SCHEMA);
-    if (!page.ok) break;
-    for (const receipt of page.body.items) {
-      // A page that does not move on is the mailbox misbehaving: stop, and ask again next time.
-      if (receipt.seq <= after) return kept;
-      after = receipt.seq;
-      if (receipt.kind !== 'submission' || held.has(receipt.messageId)) continue;
-      const fetched = await client.asDevice(identity, 'review/fetch', { seq: receipt.seq }, MESSAGE_SCHEMA);
-      // Collected by the owner meanwhile, or out of reach: tried again next time if it is still listed.
-      if (!fetched.ok) continue;
-      reader ??= await importHpkePrivateKey(fromBase64Url(grant.invitation.grantKey)!);
-      const opened = await openForReview({
-        invitation: grant.invitation,
-        listed: receipt,
-        message: fetched.body,
-        reader,
-        chunk: async (attachmentId, index) => {
-          const read = await client.asDevice(identity, 'review/chunk', { seq: receipt.seq, attachmentId, index }, CHUNK_RESPONSE_SCHEMA);
-          return read.ok ? fromBase64Url(read.body.frame) : null;
+  try {
+    for (;;) {
+      const page = await client.asDevice(identity, 'review/list', { after, limit: MAX_PAGE_ITEMS }, PAGE_SCHEMA);
+      if (!page.ok) return kept;
+      for (const receipt of page.body.items) {
+        // A page that does not move on is the mailbox misbehaving: stop, and ask again next time.
+        if (receipt.seq <= after) return kept;
+        after = receipt.seq;
+        if (receipt.kind !== 'submission' || held.has(receipt.messageId)) continue;
+        const refusal = `${grant.key}/${receipt.messageId}/${receipt.digest}`;
+        if (refusedHere.has(refusal)) {
+          check.refused++;
+          continue;
         }
-      });
-      if (!opened.ok) continue;
-      const { value } = opened;
-      const key = reviewKey(grant, value.envelope.context.submissionId);
-      const photos = await Promise.all(
-        value.attachments.map(async (a, i) => ({
-          attachmentId: a.attachmentId,
-          name: a.name,
-          mediaType: a.mediaType,
-          bytes: value.body.attachments[i].bytes,
-          key: `photo:${await digest64(a.bytes)}`
-        }))
-      );
-      const record: ReviewRecord = {
-        key,
-        grantKey: grant.key,
-        submissionId: value.envelope.context.submissionId,
-        assignmentId: value.envelope.context.assignmentId,
-        receipt,
-        envelope: value.envelope,
-        digest: value.digest,
-        body: value.body,
-        writer: {
-          grantId: value.writer.scope.grantId,
-          generation: value.writer.scope.generation,
-          keyId: value.writer.scope.keyId,
-          encryptionKey: value.writer.encryptionKey,
-          role: value.writer.scope.role
-        },
-        photos,
-        openedAt: Date.now()
-      };
-      const files: ReviewPhotoRecord[] = value.attachments.map((a) => ({
-        key: `${key}/${a.attachmentId}`,
-        grantKey: grant.key,
-        blob: new Blob([a.bytes], { type: a.mediaType })
-      }));
-      // The grant removed from this browser meanwhile keeps nothing more.
-      if (!(await keepReview(record, files))) return kept;
-      held.add(record.submissionId);
-      kept++;
+        const fetched = await client.asDevice(identity, 'review/fetch', { seq: receipt.seq }, MESSAGE_SCHEMA);
+        // Collected by the owner meanwhile, or out of reach: tried again next time if it is still listed.
+        if (!fetched.ok) continue;
+        reader ??= await importHpkePrivateKey(fromBase64Url(grant.invitation.grantKey)!);
+        const opened = await openForReview({
+          invitation: grant.invitation,
+          listed: receipt,
+          message: fetched.body,
+          reader,
+          chunk: async (attachmentId, index) => {
+            const read = await client.asDevice(identity, 'review/chunk', { seq: receipt.seq, attachmentId, index }, CHUNK_RESPONSE_SCHEMA);
+            return read.ok ? fromBase64Url(read.body.frame) : null;
+          }
+        });
+        if (!opened.ok) {
+          if (opened.reason === 'refused') {
+            console.warn('A submission listed for review does not open here:', opened.problem);
+            refusedHere.add(refusal);
+            check.refused++;
+          }
+          continue;
+        }
+        const { value } = opened;
+        const key = reviewKey(grant, value.envelope.context.submissionId);
+        const photos = await Promise.all(
+          value.attachments.map(async (a, i) => ({
+            attachmentId: a.attachmentId,
+            name: a.name,
+            mediaType: a.mediaType,
+            bytes: value.body.attachments[i].bytes,
+            key: `photo:${await digest64(a.bytes)}`
+          }))
+        );
+        const record: ReviewRecord = {
+          key,
+          grantKey: grant.key,
+          submissionId: value.envelope.context.submissionId,
+          assignmentId: value.envelope.context.assignmentId,
+          receipt,
+          envelope: value.envelope,
+          digest: value.digest,
+          body: value.body,
+          writer: {
+            grantId: value.writer.scope.grantId,
+            generation: value.writer.scope.generation,
+            keyId: value.writer.scope.keyId,
+            encryptionKey: value.writer.encryptionKey,
+            role: value.writer.scope.role
+          },
+          photos,
+          openedAt: Date.now()
+        };
+        const files: ReviewPhotoRecord[] = value.attachments.map((a) => ({
+          key: `${key}/${a.attachmentId}`,
+          grantKey: grant.key,
+          blob: new Blob([a.bytes], { type: a.mediaType })
+        }));
+        let stored: boolean;
+        try {
+          stored = await keepReview(record, files);
+        } catch (error) {
+          // Storage full or failing: this one is tried again next time, and the rest still are now.
+          console.error('Could not keep a submission for review', error);
+          check.unsaved++;
+          continue;
+        }
+        // The grant removed from this browser meanwhile keeps nothing more.
+        if (!stored) return kept;
+        held.add(record.submissionId);
+        kept++;
+      }
+      if (page.body.items.length < MAX_PAGE_ITEMS) break;
     }
-    if (page.body.items.length < MAX_PAGE_ITEMS) break;
+    check.read = true;
+    return kept;
+  } finally {
+    checks.set(grant.key, check);
   }
-  return kept;
 }
 
 /** Why a decision cannot be made on a review now, in the Editor's words, or null when it can. */
 export function decisionProblem(grant: GrantRecord, review: ReviewRecord, held: readonly ReviewRecord[], now = Date.now()): string | null {
   if (review.decision) return 'This revision is decided.';
   if (grant.claim.expiresAt <= now) return 'This link has ended: nothing more can be sent with it.';
-  if (superseded(review, held)) return 'The writer sent a newer revision since. Review that one instead.';
+  if (superseded(review, held)) return SUPERSEDED;
   return null;
 }
+
+const SUPERSEDED = 'The writer sent a newer revision since. Review that one instead.';
+const DECIDED_ELSEWHERE = 'This revision was decided in another tab meanwhile: that decision stands.';
 
 /**
  * Decide on one revision: seal the decision about exactly its envelope, for the site owner and the writer, store it
@@ -157,7 +210,7 @@ export async function decide(
     const held = await all('reviews', { name: 'grantKey', value: grant.key });
     const current = held.find((r) => r.key === review.key);
     if (!current) return REMOVED;
-    if (current.decision) return current;
+    if (current.decision) return DECIDED_ELSEWHERE;
     const problem = decisionProblem(grant, current, held);
     if (problem) return problem;
     const sealed = await sealDecision({
@@ -178,7 +231,7 @@ export async function decide(
     };
     const outcome = await installDecision(grant.key, review.key, record, (r, all) => !superseded(r, all));
     if (!outcome.review) return REMOVED;
-    if (!outcome.installed && !outcome.review.decision) return 'The writer sent a newer revision since. Review that one instead.';
+    if (!outcome.installed) return outcome.review.decision ? DECIDED_ELSEWHERE : SUPERSEDED;
     return outcome.review;
   });
   return typeof stored === 'string' ? stored : sendDecision(client, grant, stored);

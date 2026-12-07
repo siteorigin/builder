@@ -24,7 +24,8 @@ import {
   signChallengeRequest,
   signMailboxCreate,
   signOwnerChallenge,
-  type MailboxOperation
+  type MailboxOperation,
+  type Receipt
 } from '../../src/shared/editorial/mailbox';
 import { signingKeyId } from '../../src/shared/editorial/signatures';
 import type { SubmissionEnvelope } from '../../src/shared/editorial/wire';
@@ -723,6 +724,8 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       await writer.page.locator('.rt-body .rt-text').first().click();
       await writer.page.keyboard.type('The gates opened at nine.');
       await writer.page.locator('input[type="file"][aria-label="Attach photos"]').setInputFiles(PHOTO);
+      // Attached before the picker opens: it lists the photos held when it opens.
+      await writer.page.locator('.photo .photo-name', { hasText: 'dining.jpg' }).waitFor();
       await writer.page.getByRole('button', { name: 'Place a photo' }).click();
       await writer.page.locator('dialog .picture-choice').first().click();
       await writer.page.locator('.rt-figure input[placeholder^="What the photo shows"]').fill('Tables laid for lunch');
@@ -746,7 +749,14 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       expect(await title.locator('ins.diff-add').textContent()).toBe('Spring open day');
       const photo = editor.page.locator('.diff-row.changed img.diff-picture-img').first();
       await photo.waitFor();
-      await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+      await expect
+        .poll(() =>
+          photo.evaluate((img) => {
+            const shown = img as unknown as { complete: boolean; naturalWidth: number };
+            return shown.complete && shown.naturalWidth > 0;
+          })
+        )
+        .toBe(true);
 
       // Changes need feedback; once written, they are asked for, signed and sent.
       await editor.page.getByRole('button', { name: 'Request changes' }).click();
@@ -754,6 +764,13 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       await editor.page.getByLabel('Feedback for the writer').fill('Open with the queue at the gate.');
       await editor.page.getByRole('button', { name: 'Request changes' }).click();
       await editor.page.locator('.decision .badge[data-status="Changes requested"]').waitFor({ timeout: 20_000 });
+
+      // The owner's Builder collects revision 1: the mailbox lets its ciphertext go, and the Editor keeps its own copy.
+      const [firstListed] = ((await owner.as('inbox/list', { after: 0 })).body.items as Receipt[]).filter((i) => i.kind === 'submission');
+      const first = (await owner.as('inbox/fetch', { seq: firstListed.seq })).body;
+      const lease = (await owner.as('lease/acquire', { holderId: newId() })).body.lease;
+      const ack = { lease, seq: firstListed.seq, messageId: firstListed.messageId, digest: firstListed.digest };
+      expect((await owner.as('inbox/ack', ack)).status).toBe(204);
 
       // The writer reads them, from an editor.
       await writer.page.reload();
@@ -766,7 +783,7 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       await writer.page.locator('.save-state[data-state="saved"]', { hasText: 'Saved in this browser' }).waitFor();
       await sendDraft();
 
-      // The Editor sees revision 2, compared with the revision it reviewed: only the title changed.
+      // The Editor sees revision 2, compared with the revision it reviewed, kept in its browser: only the title changed.
       await editor.page.reload();
       await editor.page.getByRole('heading', { name: 'Review queue' }).waitFor();
       const revised = editor.page.locator('.review-item', { hasText: 'Revision 2' });
@@ -788,10 +805,10 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       expect(await editor.page.getByRole('button', { name: 'Approve this revision' }).count()).toBe(0);
 
       // The owner's Builder opens the Editor's approval: signed by its device, about revision 2 and nothing else.
-      const items = (await owner.as('inbox/list', { after: 0 })).body.items as { kind: string; seq: number }[];
-      expect(items.map((i) => i.kind)).toEqual(['submission', 'decision', 'submission', 'decision']);
-      const second = (await owner.as('inbox/fetch', { seq: items[2].seq })).body;
-      const approval = (await owner.as('inbox/fetch', { seq: items[3].seq })).body;
+      const items = (await owner.as('inbox/list', { after: 0 })).body.items as Receipt[];
+      expect(items.map((i) => i.kind)).toEqual(['decision', 'submission', 'decision']);
+      const second = (await owner.as('inbox/fetch', { seq: items[1].seq })).body;
+      const approval = (await owner.as('inbox/fetch', { seq: items[2].seq })).body;
       const editorDevice = await verifyGrantDevice(
         world.owner.signing.publicKey,
         world.mailboxId,
@@ -810,7 +827,6 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       const opened = await openDecision(sealed, { ...trust, subject: second.envelope }, world.owner.reader);
       if (!opened.ok) throw new Error(opened.problem);
       expect(opened.value.body.decision).toBe('accept');
-      const first = (await owner.as('inbox/fetch', { seq: items[0].seq })).body;
       expect(await openDecision(sealed, { ...trust, subject: first.envelope }, world.owner.reader)).toMatchObject({ ok: false });
 
       // And the writer sees revision 2 approved.
@@ -820,6 +836,73 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
     } finally {
       await writer.context.close();
       await editor.context.close();
+    }
+  });
+
+  it('keeps one decision when two tabs decide at once, resends it unchanged after a lost answer, and leaves an overtaken revision undecided', async () => {
+    const world = await makeWorld({ now: Date.now(), certified: true });
+    const owner = new Owner(world);
+    await owner.create();
+    const writerAddress = await owner.link();
+    const editorAddress = await owner.link(world, world.editor.invitation);
+    const writer = await tab();
+    const a = await tab();
+    // A second tab of the same Editor's browser.
+    const b = await tab(a.context);
+    try {
+      // Two revisions sent before the Editor looks: only the later one can be decided.
+      await writer.page.goto(writerAddress);
+      await writer.page.locator('.title-input').fill('Spring open day');
+      await writer.page.getByLabel('Subtitle').fill('A day in the garden');
+      await writer.page.locator('.save-state[data-state="saved"]', { hasText: 'Saved in this browser' }).waitFor();
+      await writer.page.getByRole('button', { name: 'Send to the site owner' }).click();
+      await badge(writer.page, 'Queued for owner');
+      await writer.page.locator('.title-input').fill('Spring open day, again');
+      await writer.page.locator('.save-state[data-state="saved"]', { hasText: 'Saved in this browser' }).waitFor();
+      await writer.page.getByRole('button', { name: 'Send to the site owner' }).click();
+      await expect.poll(() => writer.page.locator('.badge[data-status="Queued for owner"]').count(), { timeout: 20_000 }).toBe(2);
+
+      for (const t of [a, b]) {
+        await t.page.goto(editorAddress);
+        await t.page.locator('.review-item', { hasText: 'Revision 2' }).click({ timeout: 30_000 });
+        await t.page.getByRole('button', { name: 'Approve this revision' }).waitFor();
+      }
+
+      // The mailbox takes the first tab's decision, and its answer is lost on the way back.
+      let lost = 0;
+      await a.page.route('**/mailboxes/*/decisions', async (route) => {
+        await route.fetch();
+        lost++;
+        await route.abort('failed');
+      });
+      await a.page.getByLabel('Feedback for the writer').fill('Lead with the queue at the gate.');
+      await a.page.getByRole('button', { name: 'Request changes' }).click();
+      await a.page.locator('.decision .badge[data-status="Sending your decision"]').waitFor({ timeout: 20_000 });
+      expect(lost).toBe(1);
+
+      // The second tab, still showing the revision undecided, approves it: the first decision stands, and it says so.
+      await b.page.getByRole('button', { name: 'Approve this revision' }).click();
+      await b.page.getByRole('dialog').getByRole('button', { name: 'Approve', exact: true }).click();
+      await b.page.getByText('This revision was decided in another tab meanwhile').waitFor({ timeout: 20_000 });
+      await b.page.getByText('You asked for changes').waitFor();
+      expect(await b.page.getByRole('button', { name: 'Approve this revision' }).count()).toBe(0);
+
+      // Sent again, the same sealed decision: the mailbox answers with the receipt it gave the first time.
+      await a.page.unroute('**/mailboxes/*/decisions');
+      await a.page.getByRole('button', { name: 'Try again now' }).click();
+      await a.page.locator('.decision .badge[data-status="Changes requested"]').waitFor({ timeout: 20_000 });
+      const decisions = ((await owner.as('inbox/list', { after: 0 })).body.items as Receipt[]).filter((i) => i.kind === 'decision');
+      expect(decisions).toHaveLength(1);
+
+      // Revision 1, overtaken before anyone decided on it, is shown but cannot be decided.
+      await a.page.locator('.history-item button', { hasText: 'Revision 1' }).click();
+      await a.page.getByText('The writer sent a newer revision since this one.').waitFor();
+      await a.page.getByText('Review that one instead.').waitFor();
+      expect(await a.page.getByRole('button', { name: 'Request changes' }).count()).toBe(0);
+      expect([...writer.problems, ...a.problems, ...b.problems]).toEqual([]);
+    } finally {
+      await writer.context.close();
+      await a.context.close();
     }
   });
 });

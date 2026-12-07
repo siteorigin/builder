@@ -17,8 +17,8 @@ import {
   type Revision
 } from '../../relay/writer/diff';
 import { openForReview, type ReviewInput } from '../../relay/writer/review-open';
-import { documentPageBrief, entryBody, makeWorld, NOW, pageCopyBrief, type World } from './editorial-fixtures';
-import { claimFor, frames64, photoSubmission } from './mailbox-fixtures';
+import { documentPageBrief, entryBody, makeWorld, NOW, pageCopyBrief, picture, type World } from './editorial-fixtures';
+import { claimFor, frames64 } from './mailbox-fixtures';
 
 /**
  * An Editor's review queue in the browser writer (relay/writer/), its pure parts: comparing a revision with what it is
@@ -78,10 +78,19 @@ describe('comparing words', () => {
         50
       )
     ).toBeNull();
+    // The bound is the most edits it looks for: five edits are found within five, not within four.
+    expect(diffSequence(['a', 'b', 'c'], ['x', 'y'], 5)).toHaveLength(5);
+    expect(diffSequence(['a', 'b', 'c'], ['x', 'y'], 4)).toBeNull();
+    // Only adding counts every token added against the bound too.
+    expect(diffSequence([], ['a', 'b', 'c'], 3)).toHaveLength(3);
+    expect(diffSequence([], ['a', 'b', 'c'], 2)).toBeNull();
     // Too different to compare in reasonable time: the whole of one removed, the whole of the other added.
     const many = Array.from({ length: 1000 }, (_, i) => `w${i}`);
     const [before, after] = [many.join(' '), many.map((w) => `${w}x`).join(' ')];
     expect(diffText(before, after)).toEqual([del(before), add(after)]);
+    // A very long insertion is not a list of steps too long for the browser to handle.
+    const appended = `Start.${' word'.repeat(200_000)}`;
+    expect(sides(diffText('Start.', appended))).toEqual(['Start.', appended]);
   });
 });
 
@@ -111,15 +120,53 @@ describe('comparing rich text', () => {
     expect(changed.formatting).toBe(false);
   });
 
-  it('says when a block became another kind, or only its formatting or links changed', () => {
+  it('says when a block became another kind, was indented, gained a header row or changed its code language', () => {
     const [retyped] = diffBlocks([{ type: 'p', spans: [{ text: 'Title' }] }], [{ type: 'h2', spans: [{ text: 'Title' }] }], photo);
-    expect(retyped).toMatchObject({ op: 'change', retyped: true, text: [same('Title')] });
-    const [bolded] = diffBlocks(
-      [{ type: 'p', spans: [{ text: 'Read more' }] }],
-      [{ type: 'p', spans: [{ text: 'Read more', link: { type: 'url', target: 'https://example.com/' } }] }],
+    expect(retyped).toMatchObject({ op: 'change', retyped: true, notes: [{ kind: 'type', was: 'p' }], text: [same('Title')] });
+    const [indented] = diffBlocks(
+      [{ type: 'ul', items: [[{ text: 'Tea' }]] }],
+      [{ type: 'ul', items: [[{ text: 'Tea' }]], depth: 2 }],
       photo
     );
+    expect(indented).toMatchObject({ op: 'change', retyped: false, notes: [{ kind: 'depth', was: 1, now: 2 }] });
+    const [headed] = diffBlocks(
+      [{ type: 'table', rows: [[[{ text: 'Day' }]], [[{ text: 'Monday' }]]] }],
+      [{ type: 'table', head: true, rows: [[[{ text: 'Day' }]], [[{ text: 'Monday' }]]] }],
+      photo
+    );
+    expect(headed).toMatchObject({ op: 'change', retyped: false, notes: [{ kind: 'header', now: true }] });
+    const [code] = diffBlocks(
+      [{ type: 'pre', lang: 'js', spans: [{ text: 'go()' }] }],
+      [{ type: 'pre', lang: 'ts', spans: [{ text: 'go()' }] }],
+      photo
+    );
+    expect(code).toMatchObject({ op: 'change', formatting: false, notes: [{ kind: 'language', was: 'js', now: 'ts' }] });
+  });
+
+  it('says when formatting or a link changed, with the words or without them', () => {
+    const p = (...spans: { text: string; strong?: boolean; link?: { type: 'url'; target: string } }[]) => [{ type: 'p' as const, spans }];
+    const [linked] = diffBlocks(
+      p({ text: 'Read more' }),
+      p({ text: 'Read more', link: { type: 'url', target: 'https://example.com/' } }),
+      photo
+    );
+    expect(linked).toMatchObject({ op: 'change', formatting: true, text: [same('Read more')] });
+    const [bolded] = diffBlocks(p({ text: 'Read more' }), p({ text: 'Read more', strong: true }), photo);
     expect(bolded).toMatchObject({ op: 'change', formatting: true, text: [same('Read more')] });
+    // The words and where their link goes changed together: both are shown.
+    const [both] = diffBlocks(
+      p({ text: 'See ' }, { text: 'the guide', link: { type: 'url', target: 'https://a.example/' } }),
+      p({ text: 'See ' }, { text: 'our guide', link: { type: 'url', target: 'https://b.example/' } }),
+      photo
+    );
+    expect(both).toMatchObject({ op: 'change', formatting: true, text: [same('See '), del('the'), add('our'), same(' guide')] });
+    // Only plain words changed: nothing more to say.
+    const [words] = diffBlocks(
+      p({ text: 'Open at nine' }, { text: 'daily', strong: true }),
+      p({ text: 'Open at ten' }, { text: 'daily', strong: true }),
+      photo
+    );
+    expect(words).toMatchObject({ op: 'change', formatting: false });
   });
 
   it('compares a list’s items, a table’s cells and a picture’s file and caption', () => {
@@ -135,20 +182,61 @@ describe('comparing rich text', () => {
       [{ type: 'table', rows: [[[{ text: 'a' }], [{ text: 'c' }]]] }],
       photo
     );
-    expect((table as { cells: unknown }).cells).toEqual([[[same('a')], [del('b'), add('c')]]]);
-    // The same attachment ID holding another file is another picture.
+    expect((table as { cells: unknown }).cells).toMatchObject([
+      [
+        { text: [same('a')], formatting: false },
+        { text: [del('b'), add('c')], formatting: false }
+      ]
+    ]);
+    // The same attachment ID holding another file is another picture, its caption the same.
     const image = { type: 'image' as const, image: { source: { attachmentId: newId() }, alt: 'Hall' }, caption: 'Morning' };
     const [kept] = diffBlocks([image], [image], () => 'photo:same');
     expect(kept.op).toBe('same');
     const [swapped] = diffBlocks(
       [image],
-      [{ ...image, caption: 'Noon' }],
+      [image],
       () => 'photo:old',
       () => 'photo:new'
     );
-    expect(swapped).toMatchObject({ op: 'change', picture: true, text: [del('Morning'), add('Noon')] });
+    expect(swapped).toMatchObject({ op: 'change', picture: true, text: [same('Morning')] });
+    // The same file with another caption: the picture is the same.
+    const [recaptioned] = diffBlocks([image], [{ ...image, caption: 'Noon' }], () => 'photo:same');
+    expect(recaptioned).toMatchObject({ op: 'change', picture: false, text: [del('Morning'), add('Noon')] });
   });
 });
+
+/** The world's brief with more fields: values that read alike, false and zero, a link and a gallery. */
+async function widerBrief(world: World): Promise<Brief> {
+  if (world.brief.target !== 'entry') throw new Error('An entry brief was expected.');
+  const { baseSalt: _salt, baseDigest: _digest, ...brief } = world.brief;
+  return issueBrief({
+    ...brief,
+    fields: [
+      ...brief.fields,
+      { name: 'featured', label: 'Featured', kind: 'boolean' },
+      { name: 'guests', label: 'Guests', kind: 'number', min: 0 },
+      {
+        name: 'seeAlso',
+        label: 'See also',
+        kind: 'reference',
+        collectionId: 'posts',
+        choices: [
+          { entryId: 'en_aaaa1111', label: 'Open day' },
+          { entryId: 'en_bbbb2222', label: 'Open day' }
+        ]
+      },
+      { name: 'more', label: 'More', kind: 'link' },
+      { name: 'pictures', label: 'Pictures', kind: 'gallery' }
+    ]
+  });
+}
+
+/** The world's entry, its custom values changed, as a revision with no photos. */
+function withValues(world: World, values: Record<string, unknown>): Revision {
+  const body = entryBody(world, []);
+  if (body.target === 'entry') body.draft.values = { ...body.draft.values, ...values };
+  return { body, photos: [] };
+}
 
 const rows = (sections: DiffSection[]): Record<string, DiffRow> =>
   Object.fromEntries(sections.flatMap((s) => s.rows.map((r) => [`${s.title}/${r.label}`, r])));
@@ -176,14 +264,83 @@ describe('comparing a revision', () => {
 
     // Against itself, nothing changed; a later revision shows only what it changed.
     expect(changeCount(compareRevision(world.brief, revision, revision))).toBe(0);
-    const zero = structuredClone(body);
-    if (zero.target === 'entry') zero.draft.values.rating = 0;
-    const next: Revision = { body: zero, photos: revision.photos };
+    const rated = structuredClone(body);
+    if (rated.target === 'entry') rated.draft.values.rating = 5;
+    const next: Revision = { body: rated, photos: revision.photos };
     expect(changed(compareRevision(world.brief, revision, next))).toEqual(['Posts details/Rating']);
     expect(rows(compareRevision(world.brief, revision, next))['Posts details/Rating'].value).toEqual({
       kind: 'text',
-      ops: [del('4'), add('0')]
+      ops: [del('4'), add('5')]
     });
+  });
+
+  it('shows a change in a value that reads as the one before did, and keeps false and zero as values', async () => {
+    const world = await makeWorld();
+    const brief = await widerBrief(world);
+    const first = withValues(world, {
+      featured: true,
+      guests: 5,
+      seeAlso: 'en_aaaa1111',
+      more: { type: 'url', target: 'https://example.com/' }
+    });
+    const second = withValues(world, {
+      featured: false,
+      guests: 0,
+      seeAlso: 'en_bbbb2222',
+      more: { type: 'url', target: 'https://example.com/', newTab: true }
+    });
+    const sections = compareRevision(brief, first, second);
+    expect(changed(sections)).toEqual(['Posts details/Featured', 'Posts details/Guests', 'Posts details/See also', 'Posts details/More']);
+    const all = rows(sections);
+    expect(all['Posts details/Featured'].value).toEqual({ kind: 'text', ops: [del('Yes'), add('No')] });
+    expect(all['Posts details/Guests'].value).toEqual({ kind: 'text', ops: [del('5'), add('0')] });
+    expect(all['Posts details/More'].value).toEqual({ kind: 'text', ops: [same('https://example.com/'), add(', opens in a new tab')] });
+    // Two entries of one name, told apart by which each is.
+    expect(sides((all['Posts details/See also'].value as { ops: { op: string; text: string }[] }).ops)).toEqual([
+      'en_aaaa1111',
+      'en_bbbb2222'
+    ]);
+    // From nothing to false is a value given; from nothing to an empty string is still nothing.
+    const fromBrief = rows(compareRevision(brief, null, withValues(world, { featured: false })));
+    expect(fromBrief['Posts details/Featured']).toMatchObject({ changed: true, value: { ops: [add('No')] } });
+    expect(changed(compareRevision(brief, withValues(world, { subtitle: '' }), withValues(world, { subtitle: undefined })))).toEqual([]);
+  });
+
+  it('shows items added, removed or moved in a gallery or a list, though no value of their own changed', async () => {
+    const world = await makeWorld();
+    const brief = await widerBrief(world);
+    const hall = { id: 'g1', image: { source: { assetId: 'as_hall' }, alt: 'Hall' }, caption: 'Hall' };
+    const gate = { id: 'g2', image: { source: { assetId: 'as_gate' }, alt: 'Gate' }, caption: 'Gate' };
+    const facts = [
+      { id: 'f1', values: { text: 'Free entry' } },
+      { id: 'f2', values: { text: 'Cake' } }
+    ];
+    const first = withValues(world, { pictures: [hall, gate], facts });
+    // The photos swapped, and a row added with nothing in it yet.
+    const second = withValues(world, { pictures: [gate, hall], facts: [...facts, { id: 'f3', values: {} }] });
+    const sections = compareRevision(brief, first, second);
+    expect(changed(sections)).toEqual(['Posts details/Key facts, fact rows in order', 'Posts details/Pictures, photos in order']);
+    const all = rows(sections);
+    expect(all['Posts details/Key facts, fact rows in order'].value).toEqual({
+      kind: 'text',
+      ops: [same('Free entry, Cake'), add(', Fact 3')]
+    });
+    expect(sides((all['Posts details/Pictures, photos in order'].value as { ops: { op: string; text: string }[] }).ops)).toEqual([
+      'Hall, Gate',
+      'Gate, Hall'
+    ]);
+    // Unmoved, nothing is said of their order.
+    expect(changed(compareRevision(brief, first, first))).toEqual([]);
+  });
+
+  it('counts a second copy of one photo as a photo added, and one copy fewer as a photo removed', async () => {
+    const world = await makeWorld();
+    const body = entryBody(world, []);
+    const one: Revision = { body, photos: [{ attachmentId: newId(), name: 'hall.jpg', key: 'photo:hall' }] };
+    const two: Revision = { body, photos: [...one.photos, { attachmentId: newId(), name: 'hall copy.jpg', key: 'photo:hall' }] };
+    expect(changed(compareRevision(world.brief, one, two))).toEqual(['Photos attached/hall copy.jpg']);
+    expect(changed(compareRevision(world.brief, two, one))).toEqual(['Photos attached/hall copy.jpg']);
+    expect(rows(compareRevision(world.brief, two, one))['Photos attached/hall copy.jpg'].value).toMatchObject({ after: null });
   });
 
   it('tells a new file under a photo’s old ID from the same file kept', async () => {
@@ -194,12 +351,15 @@ describe('comparing a revision', () => {
     const kept: Revision = { body, photos: [{ attachmentId, name: 'photo-0.png', key: 'photo:one' }] };
     const replaced: Revision = { body, photos: [{ attachmentId, name: 'photo-0.png', key: 'photo:two' }] };
     expect(changed(compareRevision(world.brief, first, kept))).toEqual([]);
-    expect(changed(compareRevision(world.brief, first, replaced))).toEqual([
-      'Entry/Body',
-      'Entry/Featured image',
-      'Photos attached/photo-0.png',
-      'Photos attached/photo-0.png'
-    ]);
+    const swapped = compareRevision(world.brief, first, replaced);
+    expect(changed(swapped)).toEqual(['Entry/Body', 'Entry/Featured image', 'Photos attached/photo-0.png', 'Photos attached/photo-0.png']);
+    // In the body, the picture block itself is the one changed, its caption kept.
+    const blocks = (rows(swapped)['Entry/Body'].value as { blocks: { op: string }[] }).blocks;
+    expect(blocks.filter((b) => b.op !== 'same')).toMatchObject([{ op: 'change', picture: true, text: [same('Morning')] }]);
+    expect(rows(swapped)['Entry/Featured image'].value).toMatchObject({
+      before: { source: { attachmentId } },
+      after: { source: { attachmentId } }
+    });
   });
 
   it('lays a prose page’s rewritten regions over its brief, so a later revision that leaves one out shows it restored', async () => {
@@ -227,6 +387,10 @@ describe('comparing a revision', () => {
     expect(region.blocks).toMatchObject([{ op: 'change', text: [same('We keep '), del('little'), add('nothing'), same('.')] }]);
     const vsFirst = compareRevision(brief, { body: first, photos: [] }, { body: second, photos: [] });
     expect(changed(vsFirst)).toEqual(['Page/Title', 'Page/Policy text']);
+    // The region left out reads as the brief had it again.
+    expect((rows(vsFirst)['Page/Policy text'].value as { blocks: unknown }).blocks).toMatchObject([
+      { op: 'change', text: [same('We keep '), del('nothing'), add('little'), same('.')] }
+    ]);
   });
 
   it('compares a page’s copy field by field, section by section', async () => {
@@ -243,7 +407,9 @@ describe('comparing a revision', () => {
     expect(sections.map((s) => s.title)).toEqual(['Hero']);
     expect(rows(sections)['Hero/Heading']).toMatchObject({ changed: true, value: { kind: 'text', ops: [same('Welcome'), add(' home')] } });
     // A revision that drops a change puts the field back as the brief had it.
-    expect(changeCount(compareRevision(brief, { body, photos: [] }, { body: { ...body, draft: { changes: [] } }, photos: [] }))).toBe(1);
+    const dropped = compareRevision(brief, { body, photos: [] }, { body: { ...body, draft: { changes: [] } }, photos: [] });
+    expect(changeCount(dropped)).toBe(1);
+    expect(rows(dropped)['Hero/Heading'].value).toEqual({ kind: 'text', ops: [same('Welcome'), del(' home')] });
   });
 
   it('compares a worksheet’s rich text, pictures and table cells', async () => {
@@ -295,7 +461,7 @@ describe('comparing a revision', () => {
         changes: [
           { fieldId: 'r1', value: [{ type: 'p', spans: [{ text: 'Founded in 1991.' }] }] },
           { fieldId: 'i1', value: { source: { assetId: 'as_1' }, alt: 'Our founder' } },
-          { fieldId: 'c1', value: [{ text: '$12' }] }
+          { fieldId: 'c1', value: [{ text: '$12', link: { type: 'url', target: 'https://shop.example/' } }] }
         ]
       }
     };
@@ -310,7 +476,7 @@ describe('comparing a revision', () => {
     });
     expect(all['Story/Price']).toMatchObject({
       changed: true,
-      value: { kind: 'rich', blocks: [{ op: 'change', text: [same('$'), del('10'), add('12')] }] }
+      value: { kind: 'rich', blocks: [{ op: 'change', formatting: true, text: [same('$'), del('10'), add('12')] }] }
     });
   });
 });
@@ -343,8 +509,41 @@ async function writerProof(world: World, signedBy?: SigningKeyPair) {
   return { registration, claim };
 }
 
-async function fetched(world: World, sizes: number[] = [300_000]) {
-  const { sealed, photos } = await photoSubmission(world, NOW, sizes);
+/** A PNG whose header says it is `width` by `height`, `length` bytes in all: what a page checks before showing one. */
+function png(width: number, height: number, length = 300_000, seed = 1): Uint8Array<ArrayBuffer> {
+  const out = picture('png', length, seed);
+  const view = new DataView(out.buffer);
+  const ascii = (at: number, text: string) =>
+    out.set(
+      [...text].map((c) => c.charCodeAt(0)),
+      at
+    );
+  view.setUint32(8, 13);
+  ascii(12, 'IHDR');
+  view.setUint32(16, width);
+  view.setUint32(20, height);
+  view.setUint32(33, 0);
+  ascii(37, 'IDAT');
+  return out;
+}
+
+/**
+ * A submission as the review queue fetches it, with its photos. `sealWith` seals it under another copy of the writer's
+ * invitation than the one the owner registered (another set of reviewers), as only a misbehaving writer would.
+ */
+async function fetched(world: World, options: { pictures?: Uint8Array<ArrayBuffer>[]; sealWith?: World['writer']['invitation'] } = {}) {
+  const photos = (options.pictures ?? [png(640, 480)]).map((bytes) => ({ attachmentId: newId(), bytes }));
+  const sealed = await sealSubmission({
+    invitation: options.sealWith ?? world.writer.invitation,
+    assignmentId: world.brief.assignmentId,
+    device: world.writer.device,
+    body: entryBody(
+      world,
+      photos.map((p) => ({ attachmentId: p.attachmentId, kind: 'png' as const, bytes: p.bytes.length }))
+    ),
+    attachments: photos,
+    now: NOW
+  });
   const receipt: Receipt = {
     kind: 'submission',
     messageId: sealed.envelope.context.submissionId,
@@ -389,43 +588,82 @@ describe('opening a submission for review', () => {
         return input.chunk(id, i);
       }
     };
-    const refused = async (change: Partial<ReviewInput>) => {
+    const refused = async (change: Partial<ReviewInput>, problem: RegExp) => {
       const outcome = await openForReview({ ...counting, ...change });
-      expect(outcome).toMatchObject({ ok: false, reason: 'refused' });
+      expect(outcome).toMatchObject({ ok: false, reason: 'refused', problem: expect.stringMatching(problem) });
     };
+    const editorScope = world.editor.invitation.grant.scope;
+    const asEditor = (scope: typeof editorScope) => ({ ...world.editor.invitation, grant: { ...world.editor.invitation.grant, scope } });
 
     // A brief this Editor does not review, or the same assignment issued again on another base.
-    await refused({ invitation: { ...world.editor.invitation, reviewing: [] } });
+    await refused({ invitation: { ...world.editor.invitation, reviewing: [] } }, /does not review/);
     const other = { ...world.brief, baseDigest: toBase64Url(randomBytes(32)) };
-    await refused({ invitation: { ...world.editor.invitation, reviewing: [other] } });
-    // Another Editor grant, or another generation of this one.
-    const scope = { ...world.editor.invitation.grant.scope, generation: 2 };
-    await refused({ invitation: { ...world.editor.invitation, grant: { ...world.editor.invitation.grant, scope } } });
+    await refused({ invitation: { ...world.editor.invitation, reviewing: [other] } }, /does not review/);
+    // Another Editor grant, or another generation or key of this one: not the reviewer the owner named.
+    await refused({ invitation: asEditor({ ...editorScope, grantId: newId() }) }, /did not name this link/);
+    await refused({ invitation: asEditor({ ...editorScope, generation: 2 }) }, /did not name this link/);
+    await refused({ invitation: asEditor({ ...editorScope, keyId: toBase64Url(randomBytes(32)) }) }, /did not name this link/);
     // A writer the owner never registered: the registration is signed by another key.
-    await refused({ message: { ...input.message, signer: await writerProof(world, await generateSigningKeyPair()) } });
-    await refused({ message: { ...input.message, signer: null } });
-    // Another message than the one listed.
-    await refused({ listed: { ...input.listed, seq: input.listed.seq + 1 } });
-    await refused({ listed: { ...input.listed, digest: toBase64Url(randomBytes(32)) } });
+    await refused(
+      { message: { ...input.message, signer: await writerProof(world, await generateSigningKeyPair()) } },
+      /not one the site owner registered/
+    );
+    await refused({ message: { ...input.message, signer: null } }, /not one the site owner registered/);
+    // Another message than the one listed, or one whose envelope is not the one the receipt names.
+    await refused({ listed: { ...input.listed, seq: input.listed.seq + 1 } }, /another message/);
+    await refused({ listed: { ...input.listed, digest: toBase64Url(randomBytes(32)) } }, /another message/);
+    const elsewhere = toBase64Url(randomBytes(32));
+    await refused(
+      {
+        listed: { ...input.listed, digest: elsewhere },
+        message: { ...input.message, receipt: { ...input.message.receipt, digest: elsewhere } }
+      },
+      /not one the writer’s device signed/
+    );
     // A link that is not an Editor's opens nothing for review.
-    await refused({ invitation: world.writer.invitation });
+    await refused({ invitation: world.writer.invitation }, /not an Editor/);
     expect(fetchedChunks).toBe(0);
   });
 
-  it('refuses a submission whose writer’s grant does not name the Editor as its reviewer', async () => {
+  it('refuses a submission whose writer’s grant does not name the Editor, or that is not sealed to it', async () => {
     const world = await makeWorld({ certified: true });
+    // Sealed by a writer who left the Editor out, though the owner named it: no key for it to open.
+    const unsealed = structuredClone(world.writer.invitation);
+    unsealed.assignments[0].reviewers = [];
+    const left = await fetched(world, { sealWith: unsealed });
+    expect(await openForReview(left.input)).toMatchObject({
+      ok: false,
+      reason: 'refused',
+      problem: expect.stringMatching(/not sealed to this link/)
+    });
     // The writer's assignment names no reviewer, so its submission is sealed to the owner alone.
     world.writer.scope.assignments[0].reviewers = [];
     world.writer.invitation.assignments[0].reviewers = [];
     const { input } = await fetched(world);
-    expect(await openForReview(input)).toMatchObject({ ok: false, reason: 'refused' });
+    expect(await openForReview(input)).toMatchObject({
+      ok: false,
+      reason: 'refused',
+      problem: expect.stringMatching(/did not name this link/)
+    });
+  });
+
+  it('refuses a photo too large to show without running this browser out of memory', async () => {
+    const world = await makeWorld({ certified: true });
+    const { input } = await fetched(world, { pictures: [png(10_000, 10_000)] });
+    expect(await openForReview(input)).toMatchObject({
+      ok: false,
+      reason: 'refused',
+      problem: expect.stringMatching(/not a picture this page can show/)
+    });
   });
 
   it('stops, to be tried again, when a photo’s part cannot be fetched (the owner collected it meanwhile)', async () => {
     const world = await makeWorld({ certified: true });
     const { input } = await fetched(world);
-    const outcome = await openForReview({ ...input, chunk: async (id, i) => (i === 1 ? null : input.chunk(id, i)) });
-    expect(outcome).toMatchObject({ ok: false, reason: 'unavailable' });
+    for (const missing of [0, 1]) {
+      const outcome = await openForReview({ ...input, chunk: async (id, i) => (i === missing ? null : input.chunk(id, i)) });
+      expect(outcome).toMatchObject({ ok: false, reason: 'unavailable' });
+    }
   });
 
   it('refuses a damaged photo or body even when the envelope checks out', async () => {
@@ -441,7 +679,18 @@ describe('opening a submission for review', () => {
     const bytes = fromBase64Url(body[0])!;
     bytes[3] ^= 1;
     body[0] = toBase64Url(bytes);
-    expect(await openForReview({ ...input, message: { ...input.message, body } })).toMatchObject({ ok: false, reason: 'refused' });
+    let fetchedChunks = 0;
+    const counting = async (id: string, i: number) => {
+      fetchedChunks++;
+      return input.chunk(id, i);
+    };
+    // A damaged body is refused before any photo is fetched for it.
+    expect(await openForReview({ ...input, message: { ...input.message, body }, chunk: counting })).toMatchObject({
+      ok: false,
+      reason: 'refused',
+      problem: expect.stringMatching(/damaged/)
+    });
+    expect(fetchedChunks).toBe(0);
   });
 
   it('signs an approval for exactly the revision reviewed: it never stands for a later one', async () => {
@@ -483,5 +732,8 @@ describe('opening a submission for review', () => {
       });
     expect(await check(first.envelope)).toBeNull();
     expect(await check(later.envelope)).toMatch(/another submission/);
+    // Nor for the same submission with anything about it changed: its digest is another.
+    const altered = { ...first.envelope, context: { ...first.envelope.context, createdAt: first.envelope.context.createdAt + 1 } };
+    expect(await check(altered)).toMatch(/another version/);
   });
 });

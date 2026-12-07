@@ -359,6 +359,8 @@ async function openReview(grant: GrantRecord, submissionId: string): Promise<voi
   view = detail;
   shown = grant.key;
   window.scrollTo(0, 0);
+  // A sync may have kept a newer revision while this one was being drawn.
+  void detail.refresh();
 }
 
 async function removeGrant(grant: GrantRecord): Promise<void> {
@@ -415,7 +417,10 @@ async function sync(): Promise<void> {
     // Once the link has ended, the mailbox answers it nothing: what this browser knows is all there is, and the page
     // still moves on with the clock (a submission's last week in the mailbox, the day it leaves).
     if (s.grant.claim.expiresAt > Date.now()) {
-      const waiting = (await all('outbox', { name: 'grantKey', value: s.grant.key })).filter((r) => !r.receipt && !r.refused);
+      // In the order they were sealed: an Editor reads the later of two revisions sent offline as the later one.
+      const waiting = (await all('outbox', { name: 'grantKey', value: s.grant.key }))
+        .filter((r) => !r.receipt && !r.refused)
+        .sort((a, b) => a.envelope.context.createdAt - b.envelope.context.createdAt);
       for (const record of waiting) await send(client, s.grant, record);
       await refreshDelivery(client, s.grant);
       await refreshDecisions(client, s.grant);

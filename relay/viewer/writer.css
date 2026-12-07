@@ -1152,11 +1152,52 @@ pre.diff-text {
   color: var(--amber);
 }
 
-.diff-was {
+.diff-formatting {
+  margin-top: 6px;
+}
+
+.diff-sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
   margin-top: 4px;
+}
+
+.diff-side-content {
   padding-left: 10px;
   border-left: 2px solid var(--border-strong);
-  color: var(--text-3);
+}
+
+.diff-side-content > .diff-side {
+  display: block;
+}
+
+.diff-side-content > :not(.diff-side) {
+  margin-top: 2px;
+}
+
+.diff-links {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.diff-list[data-depth='2'] {
+  margin-left: 22px;
+}
+.diff-list[data-depth='3'] {
+  margin-left: 44px;
+}
+.diff-list[data-depth='4'] {
+  margin-left: 66px;
+}
+.diff-list[data-depth='5'] {
+  margin-left: 88px;
+}
+.diff-list[data-depth='6'] {
+  margin-left: 110px;
+}
+.diff-list[data-depth='7'] {
+  margin-left: 132px;
 }
 
 .diff-fold summary {
@@ -1255,7 +1296,8 @@ pre.diff-text {
   .photo .small {
     display: none;
   }
-  .diff-pictures {
+  .diff-pictures,
+  .diff-sides {
     grid-template-columns: minmax(0, 1fr);
   }
   .link-button {

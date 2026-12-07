@@ -8,15 +8,26 @@ import { announce, h, replace, uid } from './dom';
 import {
   compareRevision,
   changeCount,
+  linkText,
   type BlockDiff,
+  type BlockNote,
   type DiffSection,
   type ItemDiff,
   type Revision,
   type TextOp,
   type ValueDiff
 } from './diff';
-import { describeLink } from './editable';
-import { decide, decisionProblem, reviewKey, sendDecision, superseded, threadKey } from './review';
+import {
+  decide,
+  decisionProblem,
+  queueCheck,
+  revisionOrder,
+  reviewKey,
+  sendDecision,
+  superseded,
+  threadKey,
+  type QueueCheck
+} from './review';
 import type { Block } from './runs';
 import { formatTime, type Tone } from './status';
 import type { WriterView } from './editor';
@@ -42,10 +53,18 @@ export function briefKind(brief: Brief): string {
   }
 }
 
-/** Who sent a revision: the name the site owner gave the Editor for the writer, or a short name for the link. */
-export function writerName(invitation: InvitationPayload, writerGrantId: string): string {
-  return invitation.writers?.find((w) => w.grantId === writerGrantId)?.name ?? `Writer ${writerGrantId.slice(0, 5)}`;
+/**
+ * Who sent a revision: the name the site owner gave the Editor for the writer's link, as issued at that generation, or
+ * a short name for the link.
+ */
+export function writerName(invitation: InvitationPayload, writer: { grantId: string; generation: number }): string {
+  return (
+    invitation.writers?.find((w) => w.grantId === writer.grantId && w.generation === writer.generation)?.name ??
+    `Writer ${writer.grantId.slice(0, 5)}`
+  );
 }
+
+const ended = (grant: GrantRecord): boolean => grant.claim.expiresAt <= Date.now();
 
 const briefOf = (grant: GrantRecord, review: ReviewRecord): Brief | undefined =>
   grant.invitation.reviewing.find((b) => b.assignmentId === review.assignmentId && b.baseDigest === review.envelope.context.baseDigest);
@@ -66,11 +85,13 @@ function byline(review: ReviewRecord, brief: Brief | undefined): string | null {
   return `Credited to ${listFormat.format(names)}`;
 }
 
-/** Where a revision stands with this Editor, in a word and a tone. */
-export function reviewState(review: ReviewRecord): { label: string; tone: Tone } {
+/** Where a revision stands with this Editor, in a word and a tone, its link having ended or not. */
+export function reviewState(review: ReviewRecord, linkEnded: boolean): { label: string; tone: Tone } {
   const d = review.decision;
   if (!d) return { label: 'Waiting for your review', tone: 'progress' };
   if (d.refused) return { label: 'Decision not sent', tone: 'danger' };
+  // Nothing more is sent once the link has ended: the mailbox may have taken it before, or not.
+  if (!d.receipt && linkEnded) return { label: 'Not confirmed as sent', tone: 'warning' };
   if (!d.receipt) return { label: 'Sending your decision', tone: 'neutral' };
   if (d.decision === 'request-changes') return { label: 'Changes requested', tone: 'warning' };
   if (d.decision === 'accept') return { label: 'Approved', tone: 'good' };
@@ -83,14 +104,58 @@ const DECIDED: Record<ReviewDecision, string> = {
   reject: 'You rejected this revision'
 };
 
-/** Revisions grouped into threads, each oldest first, the threads with the latest revision first. */
+/** Revisions grouped into threads, each in the order the writer made them, the thread with the latest one first. */
 function threads(held: readonly ReviewRecord[]): ReviewRecord[][] {
   const byThread = new Map<string, ReviewRecord[]>();
-  for (const r of [...held].sort((a, b) => a.receipt.seq - b.receipt.seq)) {
+  for (const r of [...held].sort(revisionOrder)) {
     const key = threadKey(r);
     byThread.set(key, [...(byThread.get(key) ?? []), r]);
   }
-  return [...byThread.values()].sort((a, b) => b[b.length - 1].receipt.seq - a[a.length - 1].receipt.seq);
+  return [...byThread.values()].sort((a, b) => revisionOrder(b[b.length - 1], a[a.length - 1]));
+}
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many.replace('{n}', String(n)));
+
+/** What the queue says about its last reading of the mailbox, when there is something to say. */
+function checkNotes(grant: GrantRecord, check: QueueCheck | undefined, held: number): HTMLElement[] {
+  const notes: HTMLElement[] = [];
+  if (!check) {
+    if (!ended(grant) && !held) notes.push(h('p', { class: 'muted', role: 'status' }, 'Checking the mailbox for submissions to review.'));
+    return notes;
+  }
+  if (!check.read)
+    notes.push(
+      h(
+        'div',
+        { class: 'banner warning', role: 'status' },
+        'The mailbox could not be checked just now, so something new may be missing here. It is checked again every minute.'
+      )
+    );
+  if (check.unsaved)
+    notes.push(
+      h(
+        'div',
+        { class: 'banner warning', role: 'status' },
+        plural(
+          check.unsaved,
+          'One submission could not be kept in this browser because its storage is full. Free some space and it is tried again.',
+          '{n} submissions could not be kept in this browser because its storage is full. Free some space and they are tried again.'
+        )
+      )
+    );
+  if (check.refused)
+    notes.push(
+      h(
+        'p',
+        { class: 'muted small' },
+        plural(
+          check.refused,
+          'One submission listed for this link does not open here: it is damaged, or not one this link was named to review.',
+          '{n} submissions listed for this link do not open here: they are damaged, or not ones this link was named to review.'
+        )
+      )
+    );
+  return notes;
 }
 
 const badge = (state: { label: string; tone: Tone }) =>
@@ -112,7 +177,10 @@ export async function reviewQueue(grant: GrantRecord, options: QueueOptions): Pr
     const held = await all('reviews', { name: 'grantKey', value: grant.key });
     if (disposed) return;
     const groups = threads(held);
+    const linkEnded = ended(grant);
+    const check = queueCheck(grant);
     list.replaceChildren(
+      ...checkNotes(grant, check, held.length),
       groups.length
         ? h(
             'ul',
@@ -135,23 +203,27 @@ export async function reviewQueue(grant: GrantRecord, options: QueueOptions): Pr
                     'span',
                     { class: 'review-item-head' },
                     h('span', { class: 'review-item-title' }, revisionTitle(latest, brief)),
-                    badge(reviewState(latest))
+                    badge(reviewState(latest, linkEnded))
                   ),
                   h(
                     'span',
                     { class: 'muted small' },
-                    `${brief ? briefKind(brief) : 'A submission'}, from ${writerName(grant.invitation, latest.writer.grantId)}`
+                    `${brief ? briefKind(brief) : 'A submission'}, from ${writerName(grant.invitation, latest.writer)}`
                   ),
                   h('span', { class: 'muted small' }, `Revision ${thread.length}, sent ${formatTime(latest.envelope.context.createdAt)}`)
                 )
               );
             })
           )
-        : h(
-            'p',
-            { class: 'muted' },
-            'Nothing is waiting for review. Submissions the site owner asked you to review appear here once their writers send them.'
-          )
+        : check || linkEnded
+          ? h(
+              'p',
+              { class: 'muted' },
+              linkEnded
+                ? 'Nothing was kept for review in this browser.'
+                : 'Nothing is waiting for review. Submissions the site owner asked you to review appear here once their writers send them.'
+            )
+          : null
     );
   }
 
@@ -209,10 +281,15 @@ export async function reviewQueue(grant: GrantRecord, options: QueueOptions): Pr
 /** Finds an attached photo's address on the page, by its attachment ID, for one side of a comparison. */
 type Pictures = (attachmentId: string) => string | null;
 
+/** Said before each added or removed stretch for screen readers, which may not announce `ins` and `del` themselves. */
+const spoken = (op: 'add' | 'del') => h('span', { class: 'visually-hidden' }, op === 'add' ? ' added: ' : ' removed: ');
+
 function drawText(ops: readonly TextOp[]): Node[] {
   if (!ops.length) return [h('span', { class: 'muted' }, 'Empty')];
-  return ops.map((o) =>
-    o.op === 'same' ? document.createTextNode(o.text) : h(o.op === 'add' ? 'ins' : 'del', { class: `diff-${o.op}` }, o.text)
+  return ops.flatMap((o) =>
+    o.op === 'same'
+      ? [document.createTextNode(o.text)]
+      : [spoken(o.op), h(o.op === 'add' ? 'ins' : 'del', { class: `diff-${o.op}` }, o.text)]
   );
 }
 
@@ -223,14 +300,41 @@ function drawRun(run: EditorialRun): Node[] {
     if (span.em) node = h('em', {}, node);
     if (span.strong) node = h('strong', {}, node);
     // A link is shown, never followed from here: its address is said beside it.
-    if (span.link) node = h('span', { class: 'diff-link', title: describeLink(span.link) }, node);
+    if (span.link) node = h('span', { class: 'diff-link', title: linkText(span.link) }, node);
     return node;
   });
 }
 
-/** Links a run holds, said in words, for a change only its links show. */
+/** Links a run holds, said in words. */
 function linksOf(run: EditorialRun): string[] {
-  return run.flatMap((s) => (s.link ? [`“${s.text}” links to ${describeLink(s.link)}`] : []));
+  return run.flatMap((s) => (s.link ? [`“${s.text}” links to ${linkText(s.link)}`] : []));
+}
+
+/** The runs of a block of words or a list, for the links it holds. */
+const runsOf = (block: Block): EditorialRun[] =>
+  'spans' in block ? [block.spans] : 'items' in block ? block.items : block.type === 'table' ? block.rows.flat() : [];
+
+/**
+ * A change in formatting or links, shown as each side reads with its marks, and the links each side holds in words:
+ * the word-by-word comparison shows only the words.
+ */
+function formattingChange(label: string, before: Node, after: Node, links: { before: EditorialRun[]; after: EditorialRun[] }): HTMLElement {
+  const side = (name: string, content: Node, runs: EditorialRun[]) => {
+    const said = runs.flatMap(linksOf);
+    return h(
+      'div',
+      { class: 'diff-side-content' },
+      h('span', { class: 'diff-side' }, name),
+      content,
+      said.length ? h('ul', { class: 'diff-links muted small' }, ...said.map((l) => h('li', {}, l))) : null
+    );
+  };
+  return h(
+    'div',
+    { class: 'diff-formatting' },
+    note(label),
+    h('div', { class: 'diff-sides' }, side('Before', before, links.before), side('After', after, links.after))
+  );
 }
 
 function picture(ref: ImageRef | null, pictures: Pictures, label?: string): HTMLElement {
@@ -295,7 +399,11 @@ function drawBlock(block: Block, pictures: Pictures): HTMLElement {
     case 'ul':
     case 'ol':
     case 'check':
-      return h(listTag(block.type), { class: `diff-list list-${block.type}` }, ...block.items.map((item) => h('li', {}, ...drawRun(item))));
+      return h(
+        listTag(block.type),
+        { class: `diff-list list-${block.type}`, 'data-depth': block.depth ?? 1 },
+        ...block.items.map((item) => h('li', {}, ...drawRun(item)))
+      );
     case 'table':
       return h(
         'div',
@@ -317,21 +425,56 @@ function drawBlock(block: Block, pictures: Pictures): HTMLElement {
   }
 }
 
-function drawItems(type: string, items: readonly ItemDiff[]): HTMLElement {
+function drawItems(type: string, depth: number, items: readonly ItemDiff[]): HTMLElement {
   return h(
     listTag(type),
-    { class: `diff-list list-${type}` },
+    { class: `diff-list list-${type}`, 'data-depth': depth },
     ...items.map((item) => {
       if (item.op === 'change')
-        return h('li', { class: 'diff-changed' }, ...drawText(item.text), item.formatting ? note('Formatting or links changed') : null);
+        return h(
+          'li',
+          { class: 'diff-changed' },
+          ...drawText(item.text),
+          item.formatting
+            ? formattingChange(
+                'Formatting or links changed',
+                h('span', {}, ...drawRun(item.before)),
+                h('span', {}, ...drawRun(item.after)),
+                {
+                  before: [item.before],
+                  after: [item.after]
+                }
+              )
+            : null
+        );
       const content = drawRun(item.run);
       return h(
         'li',
         { class: item.op === 'same' ? '' : `diff-${item.op}-block` },
-        ...(item.op === 'same' ? content : [h(item.op === 'add' ? 'ins' : 'del', { class: `diff-${item.op}` }, ...content)])
+        ...(item.op === 'same'
+          ? content
+          : [spoken(item.op), h(item.op === 'add' ? 'ins' : 'del', { class: `diff-${item.op}` }, ...content)])
       );
     })
   );
+}
+
+/** What else changed about a block, in words. */
+function noteText(n: BlockNote): string {
+  switch (n.kind) {
+    case 'type':
+      return `Was ${BLOCK_NAME[n.was] ?? 'another kind of block'}`;
+    case 'depth':
+      return `Indented from level ${n.was} to level ${n.now}`;
+    case 'header':
+      return n.now ? 'Its first row is a header row now' : 'Its first row is no longer a header row';
+    case 'language':
+      return n.was && n.now
+        ? `Code language changed from ${n.was} to ${n.now}`
+        : n.now
+          ? `Code language set to ${n.now}`
+          : `Code language ${n.was} removed`;
+  }
 }
 
 const note = (text: string) => h('span', { class: 'diff-note' }, text);
@@ -347,16 +490,18 @@ function marked(op: 'add' | 'del', content: HTMLElement): HTMLElement {
 }
 
 function drawChange(d: Extract<BlockDiff, { op: 'change' }>, before: Pictures, after: Pictures): HTMLElement {
-  const notes: (HTMLElement | null)[] = [d.retyped ? note(`Was ${BLOCK_NAME[d.before.type] ?? 'another kind of block'}`) : null];
+  const notes: (HTMLElement | null)[] = d.notes.map((n) => note(noteText(n)));
   let body: HTMLElement;
   if (d.text && 'spans' in d.after) {
     body = h(BLOCK_TAG[d.after.type], { class: 'diff-text' }, ...drawText(d.text));
-    if (d.formatting && 'spans' in d.before) {
-      const links = [...new Set([...linksOf(d.before.spans), ...linksOf(d.after.spans)])];
-      notes.push(note('Formatting or links changed. It read:'), h('div', { class: 'diff-was' }, drawBlock(d.before, before)));
-      if (links.length) notes.push(h('p', { class: 'muted small' }, `Now: ${linksOf(d.after.spans).join('; ') || 'no links'}.`));
-    }
-  } else if (d.items && 'items' in d.after) body = drawItems(d.after.type, d.items);
+    if (d.formatting)
+      notes.push(
+        formattingChange('Formatting or links changed', drawBlock(d.before, before), drawBlock(d.after, after), {
+          before: runsOf(d.before),
+          after: runsOf(d.after)
+        })
+      );
+  } else if (d.items && 'items' in d.after) body = drawItems(d.after.type, d.after.depth ?? 1, d.items);
   else if (d.cells && d.after.type === 'table') {
     const head = d.after.head;
     body = h(
@@ -368,11 +513,23 @@ function drawChange(d: Extract<BlockDiff, { op: 'change' }>, before: Pictures, a
         h(
           'tbody',
           {},
-          ...d.cells.map((row, r) => h('tr', {}, ...row.map((cell) => h(head && r === 0 ? 'th' : 'td', {}, ...drawText(cell)))))
+          ...d.cells.map((row, r) => h('tr', {}, ...row.map((cell) => h(head && r === 0 ? 'th' : 'td', {}, ...drawText(cell.text)))))
         )
       )
     );
-    if (d.formatting) notes.push(note('Formatting or links changed in a cell'));
+    d.cells.forEach((row, r) =>
+      row.forEach((cell, c) => {
+        if (cell.formatting)
+          notes.push(
+            formattingChange(
+              `Row ${r + 1}, column ${c + 1}: formatting or links changed`,
+              h('span', {}, ...drawRun(cell.before)),
+              h('span', {}, ...drawRun(cell.after)),
+              { before: [cell.before], after: [cell.after] }
+            )
+          );
+      })
+    );
   } else if (d.before.type === 'image' && d.after.type === 'image') {
     body = h(
       'div',
@@ -494,8 +651,8 @@ export async function reviewDetail(
   let drawing = 0;
   const revoke = (list: readonly string[]) => list.forEach((url) => URL.revokeObjectURL(url));
 
-  const thread = () => held.filter((r) => threadKey(r) === threadKey(review)).sort((a, b) => a.receipt.seq - b.receipt.seq);
-  const earlierDecided = () => thread().filter((r) => r.receipt.seq < review.receipt.seq && r.decision);
+  const thread = () => held.filter((r) => threadKey(r) === threadKey(review)).sort(revisionOrder);
+  const earlierDecided = () => thread().filter((r) => revisionOrder(r, review) < 0 && r.decision);
   // The latest earlier revision this Editor decided on, when there is one: what the writer was answering.
   let base: Base = earlierDecided().at(-1)?.key ?? 'brief';
 
@@ -522,21 +679,33 @@ export async function reviewDetail(
   }) as HTMLSelectElement;
   const summary = h('p', { class: 'muted small', role: 'status' });
 
+  /** Whether the comparison on screen is still being made: nothing is decided against one being replaced. */
+  let comparing = false;
+
   async function drawComparison(chosen: Base): Promise<void> {
     base = chosen;
     const at = ++drawing;
+    comparing = true;
+    comparison.setAttribute('aria-busy', 'true');
+    summary.textContent = 'Comparing.';
+    drawDecision();
     const baseReview = chosen === 'brief' ? null : (held.find((r) => r.key === chosen) ?? null);
     const made: string[] = [];
     const before = await picturesOf(baseReview, made);
     const after = await picturesOf(review, made);
     // Another comparison was asked for meanwhile, or the view went: this one is not shown.
-    if (disposed || at !== drawing || !brief) return revoke(made);
+    if (disposed || at !== drawing) return revoke(made);
     revoke(shownUrls);
     shownUrls = made;
-    const sections = compareRevision(brief, baseReview ? revisionOf(baseReview) : null, revisionOf(review));
-    const changes = changeCount(sections);
-    summary.textContent = changes === 0 ? 'Nothing changed.' : changes === 1 ? 'One part changed.' : `${changes} parts changed.`;
-    comparison.replaceChildren(drawSections(sections, before, after));
+    if (brief) {
+      const sections = compareRevision(brief, baseReview ? revisionOf(baseReview) : null, revisionOf(review));
+      const changes = changeCount(sections);
+      summary.textContent = changes === 0 ? 'Nothing changed.' : changes === 1 ? 'One part changed.' : `${changes} parts changed.`;
+      comparison.replaceChildren(drawSections(sections, before, after));
+    } else summary.textContent = '';
+    comparison.removeAttribute('aria-busy');
+    comparing = false;
+    drawDecision();
   }
 
   function drawCompare(): void {
@@ -561,7 +730,7 @@ export async function reviewDetail(
           'ol',
           { class: 'history-list' },
           ...revisions.map((r, i) => {
-            const state = reviewState(r);
+            const state = reviewState(r, ended(grant));
             const current = r.key === review.key;
             return h(
               'li',
@@ -590,14 +759,30 @@ export async function reviewDetail(
   const banner = h('div', {});
   const decisionArea = h('section', { class: 'decision', 'aria-labelledby': 'decision-title' });
   const feedback = h('textarea', { id: uid('feedback'), class: 'input', rows: 4, maxLength: 20_000 }) as HTMLTextAreaElement;
+  // Said where the decision is, whichever way it is drawn: why the last attempt did not go.
   const decisionError = h('p', { class: 'field-error', role: 'alert', hidden: true });
   let deciding = false;
+  let retrying = false;
   let drawnState = '';
 
+  async function retry(): Promise<void> {
+    if (retrying) return;
+    retrying = true;
+    drawDecision();
+    try {
+      review = await sendDecision(client, grant, review);
+    } finally {
+      retrying = false;
+    }
+    await refresh();
+  }
+
   function drawDecision(): void {
-    const problem = decisionProblem(grant, review, held);
+    const linkEnded = ended(grant);
+    const problem =
+      decisionProblem(grant, review, held) ?? (brief ? null : 'This revision cannot be compared here, so it cannot be decided here.');
     const d = review.decision;
-    const state = JSON.stringify([d?.decision, !!d?.receipt, d?.refused, d?.problem, problem, deciding]);
+    const state = JSON.stringify([d?.decision, !!d?.receipt, d?.refused, d?.problem, problem, deciding, comparing, retrying, linkEnded]);
     // Redrawn only when where it stands changes, so feedback being typed is never lost to a refresh.
     if (state === drawnState) return;
     drawnState = state;
@@ -607,7 +792,9 @@ export async function reviewDetail(
         ? 'Signed for this exact revision and sent to the site owner and the writer.'
         : d.refused
           ? (d.problem ?? 'The mailbox refused it.')
-          : (d.problem ?? 'Signed for this exact revision and on its way to the site owner and the writer.');
+          : linkEnded
+            ? 'This link ended before the mailbox confirmed it took your decision, so the site owner may not have it.'
+            : (d.problem ?? 'Signed for this exact revision and on its way to the site owner and the writer.');
       replace(
         decisionArea,
         title,
@@ -615,36 +802,23 @@ export async function reviewDetail(
           'div',
           { class: 'history-head' },
           h('span', {}, `${DECIDED[d.decision]} on ${formatTime(d.decidedAt)}.`),
-          badge(reviewState(review))
+          badge(reviewState(review, linkEnded))
         ),
         h('p', { class: 'muted' }, sent),
         d.feedback ? h('blockquote', { class: 'feedback' }, d.feedback) : null,
-        !d.receipt && !d.refused && grant.claim.expiresAt > Date.now()
-          ? h(
-              'button',
-              {
-                type: 'button',
-                class: 'button small',
-                on: {
-                  click: async (e) => {
-                    (e.currentTarget as HTMLButtonElement).disabled = true;
-                    review = await sendDecision(client, grant, review);
-                    await refresh();
-                  }
-                }
-              },
-              'Try again now'
-            )
-          : null
+        !d.receipt && !d.refused && !linkEnded
+          ? h('button', { type: 'button', class: 'button small', disabled: retrying, on: { click: () => void retry() } }, 'Try again now')
+          : null,
+        decisionError
       );
       return;
     }
     if (problem) {
-      replace(decisionArea, title, h('p', { class: 'muted' }, problem));
+      replace(decisionArea, title, h('p', { class: 'muted' }, problem), decisionError);
       return;
     }
     const button = (label: string, decision: ReviewDecision, cls: string) =>
-      h('button', { type: 'button', class: cls, disabled: deciding, on: { click: () => void decideNow(decision) } }, label);
+      h('button', { type: 'button', class: cls, disabled: deciding || comparing, on: { click: () => void decideNow(decision) } }, label);
     replace(
       decisionArea,
       title,
@@ -672,7 +846,7 @@ export async function reviewDetail(
   }
 
   async function decideNow(decision: ReviewDecision): Promise<void> {
-    if (deciding) return;
+    if (deciding || comparing) return;
     decisionError.hidden = true;
     if (decision === 'request-changes' && !feedback.value.trim()) {
       decisionError.textContent = 'Say what the writer should change.';
@@ -710,11 +884,12 @@ export async function reviewDetail(
       deciding = false;
     }
     if (typeof outcome === 'string') {
-      drawnState = '';
-      drawDecision();
       decisionError.textContent = outcome;
       decisionError.hidden = false;
       announce(outcome);
+      // Decided in another tab, or overtaken by a newer revision: shown as it stands now.
+      drawnState = '';
+      await refresh();
       return;
     }
     review = outcome;
@@ -760,7 +935,7 @@ export async function reviewDetail(
       { class: 'brief' },
       h('p', { class: 'eyebrow' }, brief ? briefKind(brief) : 'A submission'),
       h('h1', { class: 'brief-title' }, brief?.title ?? 'A submission'),
-      h('p', { class: 'review-from' }, `From ${writerName(grant.invitation, review.writer.grantId)}`, credited ? `. ${credited}.` : '.'),
+      h('p', { class: 'review-from' }, `From ${writerName(grant.invitation, review.writer)}`, credited ? `. ${credited}.` : '.'),
       instructions ? h('details', { class: 'instructions' }, h('summary', {}, 'What the site owner asked for'), instructions) : null
     ),
     banner,

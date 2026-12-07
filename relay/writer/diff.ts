@@ -10,14 +10,14 @@ import type {
 import { canonicalJson } from '../../src/shared/editorial/bytes';
 import {
   creditKey,
+  type EditorialLink,
   type EditorialRichText,
   type EditorialRun,
   type FieldDescriptor,
   type ImageRef,
   type ImageSource
 } from '../../src/shared/editorial/content';
-import { describeLink } from './editable';
-import { runText, type Block } from './runs';
+import { describeLink, runText, type Block } from './runs';
 
 /**
  * What an Editor reads when reviewing a revision: the content it proposes beside what it started from (the brief's
@@ -62,7 +62,8 @@ export function diffSequence(a: readonly string[], b: readonly string[], maxEdit
   if (!middle) return null;
   const steps: Step[] = [];
   for (let i = 0; i < start; i++) steps.push({ op: 'same', a: i, b: i });
-  steps.push(...middle);
+  // One at a time: a long middle spread into one call would pass the browser's limit on arguments.
+  for (const step of middle) steps.push(step);
   for (let i = 0; endA + i < a.length; i++) steps.push({ op: 'same', a: endA + i, b: endB + i });
   return steps;
 }
@@ -78,6 +79,8 @@ function shortestEdit(
 ): Step[] | null {
   const n = a1 - a0;
   const m = b1 - b0;
+  // Only adding or only removing takes as many edits as there are tokens: as bounded as any other comparison.
+  if ((!n || !m) && n + m > maxEdits) return null;
   if (!n) return Array.from({ length: m }, (_, j) => ({ op: 'add' as const, a: a0, b: b0 + j }));
   if (!m) return Array.from({ length: n }, (_, i) => ({ op: 'del' as const, a: a0 + i, b: b0 }));
   const max = n + m;
@@ -178,6 +181,25 @@ export function diffText(before: string, after: string): TextOp[] {
   );
 }
 
+// ---- Links ----
+
+const WRITER_LINKS = new Set(['url', 'email', 'tel', 'anchor']);
+
+/**
+ * A link as a reviewer reads it: where it goes (a place on the site by its kind and ID, which this page cannot look
+ * up) and everything about how it opens, so two links that differ in any way read differently.
+ */
+export function linkText(link: EditorialLink): string {
+  const parts = [WRITER_LINKS.has(link.type) ? describeLink(link) : `A ${link.type} on the site, ${link.target}`];
+  if (link.anchor) parts.push(`at section ${link.anchor}`);
+  if (link.query) parts.push(`with ${link.query}`);
+  if (link.term) parts.push(`for ${link.term.taxonomy} ${link.term.id}`);
+  if (link.newTab) parts.push('opens in a new tab');
+  if (link.rel?.length) parts.push(`marked ${link.rel.join(' and ')}`);
+  if (link.count) parts.push(link.count.event ? `counted as ${link.count.event}` : 'counted');
+  return parts.join(', ');
+}
+
 // ---- Pictures ----
 
 /**
@@ -210,6 +232,13 @@ export type ItemDiff =
   | { op: 'same' | 'add' | 'del'; run: EditorialRun }
   | { op: 'change'; before: EditorialRun; after: EditorialRun; text: TextOp[]; formatting: boolean };
 
+/** What changed about a block besides its words, in the Editor's words. */
+export type BlockNote =
+  | { kind: 'type'; was: Block['type'] }
+  | { kind: 'depth'; was: number; now: number }
+  | { kind: 'header'; now: boolean }
+  | { kind: 'language'; was: string; now: string };
+
 /** One block of rich text, compared: kept, added, removed, or changed in place with its words marked. */
 export type BlockDiff =
   | { op: 'same'; block: Block }
@@ -224,10 +253,12 @@ export type BlockDiff =
       /** A list's items compared. */
       items?: ItemDiff[];
       /** A table's cells compared, row by row, when both have the same rows and columns. */
-      cells?: TextOp[][][];
+      cells?: CellDiff[][];
       /** It is another kind of block now (a paragraph made a heading, a list numbered). */
       retyped: boolean;
-      /** Its words are the same or not, but its formatting or links changed. */
+      /** What else about the block changed: its kind, a list's indent, a table's header row, code's language. */
+      notes: BlockNote[];
+      /** Its formatting or links changed, whether its words did or not. */
       formatting: boolean;
       /** An image block's picture or description changed. */
       picture: boolean;
@@ -247,11 +278,15 @@ function pairable(a: Block, b: Block): boolean {
 
 const runsKey = (run: EditorialRun) => canonicalJson(run);
 
+/**
+ * A run's formatting and links, without the words around them: each marked or linked stretch with its marks and link,
+ * in order. Two runs with the same are formatted alike, however their plain words differ.
+ */
+const styling = (run: EditorialRun): string =>
+  canonicalJson(run.filter((s) => s.strong || s.em || s.code || s.link).map(({ text, ...style }) => [text, style]));
+
 function diffRuns(before: EditorialRun, after: EditorialRun): { text: TextOp[]; formatting: boolean } {
-  const text = diffText(runText(before), runText(after));
-  const plainSame = runText(before) === runText(after);
-  // Formatting is only called out where the words alone do not show the change.
-  return { text, formatting: plainSame && runsKey(before) !== runsKey(after) };
+  return { text: diffText(runText(before), runText(after)), formatting: styling(before) !== styling(after) };
 }
 
 /** Line up two sequences by a key, then pair what was removed with what was added where `pairs` says they match. */
@@ -324,24 +359,41 @@ function diffItems(before: readonly EditorialRun[], after: readonly EditorialRun
   });
 }
 
+function blockNotes(before: Block, after: Block): BlockNote[] {
+  const notes: BlockNote[] = [];
+  if (before.type !== after.type) notes.push({ kind: 'type', was: before.type });
+  const depth = (b: Block) => ('items' in b ? (b.depth ?? 1) : 1);
+  if ('items' in before && 'items' in after && depth(before) !== depth(after))
+    notes.push({ kind: 'depth', was: depth(before), now: depth(after) });
+  if (before.type === 'table' && after.type === 'table' && !!before.head !== !!after.head)
+    notes.push({ kind: 'header', now: !!after.head });
+  if ('spans' in before && 'spans' in after && (before.lang ?? '') !== (after.lang ?? ''))
+    notes.push({ kind: 'language', was: before.lang ?? '', now: after.lang ?? '' });
+  return notes;
+}
+
+/** Each cell of two tables of one shape compared: its words, and whether its formatting or links changed. */
+export interface CellDiff {
+  text: TextOp[];
+  formatting: boolean;
+  before: EditorialRun;
+  after: EditorialRun;
+}
+
 function changeOf(before: Block, after: Block, photoBefore: PhotoKey, photoAfter: PhotoKey): BlockDiff {
-  const retyped =
-    before.type !== after.type || ('depth' in before ? before.depth : undefined) !== ('depth' in after ? after.depth : undefined);
-  const base = { op: 'change' as const, before, after, retyped, formatting: false, picture: false };
-  if ('spans' in before && 'spans' in after) {
-    const runs = diffRuns(before.spans, after.spans);
-    return { ...base, text: runs.text, formatting: runs.formatting || before.lang !== after.lang };
+  const notes = blockNotes(before, after);
+  const base = { op: 'change' as const, before, after, retyped: before.type !== after.type, notes, formatting: false, picture: false };
+  if ('spans' in before && 'spans' in after) return { ...base, ...diffRuns(before.spans, after.spans) };
+  if ('items' in before && 'items' in after) {
+    const items = diffItems(before.items, after.items);
+    return { ...base, items, formatting: items.some((i) => i.op === 'change' && i.formatting) };
   }
-  if ('items' in before && 'items' in after) return { ...base, items: diffItems(before.items, after.items) };
-  if (before.type === 'table' && after.type === 'table')
-    return {
-      ...base,
-      retyped: !!before.head !== !!after.head,
-      cells: after.rows.map((row, r) => row.map((cell, c) => diffText(runText(before.rows[r][c]), runText(cell)))),
-      formatting: before.rows.some((row, r) =>
-        row.some((cell, c) => runText(cell) === runText(after.rows[r][c]) && runsKey(cell) !== runsKey(after.rows[r][c]))
-      )
-    };
+  if (before.type === 'table' && after.type === 'table') {
+    const cells = after.rows.map((row, r) =>
+      row.map((cell, c): CellDiff => ({ ...diffRuns(before.rows[r][c], cell), before: before.rows[r][c], after: cell }))
+    );
+    return { ...base, cells, formatting: cells.some((row) => row.some((c) => c.formatting)) };
+  }
   if (before.type === 'image' && after.type === 'image')
     return {
       ...base,
@@ -401,6 +453,23 @@ const textRow = (label: string, before: string, after: string): DiffRow => ({
   value: { kind: 'text', ops: diffText(before, after) }
 });
 
+/** Nothing, as a field holds it: no value, an empty string or an empty list. `false` and 0 are values. */
+const blank = (v: unknown): unknown => (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length) ? null : v);
+
+/**
+ * A value shown as words, changed when the value is, not only when its words are: two choices that read alike (two
+ * entries of one name, a link that now opens in a new tab) still show as changed, by what they hold.
+ */
+function valueRow(label: string, before: { text: string; value: unknown }, after: { text: string; value: unknown }): DiffRow {
+  const changed = canonicalJson(blank(before.value)) !== canonicalJson(blank(after.value));
+  const alike = before.text === after.text;
+  const words = (side: { text: string; value: unknown }) => (changed && alike ? held(side.value) : side.text);
+  return { label, changed, value: { kind: 'text', ops: diffText(words(before), words(after)) } };
+}
+
+/** What a value holds, spelled out, for two that read alike. */
+const held = (v: unknown): string => (blank(v) === null ? '' : typeof v === 'string' ? v : canonicalJson(v));
+
 function richRow(label: string, before: Side<EditorialRichText>, after: Side<EditorialRichText>): DiffRow {
   return {
     label,
@@ -449,7 +518,7 @@ function valueText(field: AnyField, v: unknown): string {
       return field.choices.find((c) => c.assetId === id)?.label ?? asString(id);
     }
     case 'link':
-      return describeLink(v as never);
+      return linkText(v as EditorialLink);
     default:
       return '';
   }
@@ -470,31 +539,64 @@ function fieldRows(field: AnyField, label: string, before: Side<unknown>, after:
       return [imageRow(label, before as Side<ImageRef | null>, after as Side<ImageRef | null>)];
     case 'gallery': {
       type Photo = { id: string; image: ImageRef; caption: string };
-      return byId(asArray(before.value) as Photo[], asArray(after.value) as Photo[]).flatMap(([b, a], i) => {
-        const name = `${label}, photo ${i + 1}`;
-        return [
-          imageRow(name, { ...before, value: b?.image ?? null }, { ...after, value: a?.image ?? null }),
-          ...(b?.caption || a?.caption ? [textRow(`${name}, caption`, b?.caption ?? '', a?.caption ?? '')] : [])
-        ];
-      });
+      const [was, now] = [asArray(before.value) as Photo[], asArray(after.value) as Photo[]];
+      const named = (p: Photo, i: number) => p.caption?.trim() || p.image?.alt?.trim() || `Photo ${i + 1}`;
+      return [
+        ...orderRow(`${label}, photos in order`, was, now, named),
+        ...byId(was, now).flatMap(([b, a], i) => {
+          const name = `${label}, photo ${i + 1}`;
+          return [
+            imageRow(name, { ...before, value: b?.image ?? null }, { ...after, value: a?.image ?? null }),
+            ...(b?.caption || a?.caption ? [textRow(`${name}, caption`, b?.caption ?? '', a?.caption ?? '')] : [])
+          ];
+        })
+      ];
     }
     case 'list': {
       type Row = { id: string; values: Record<string, unknown> };
-      return byId(asArray(before.value) as Row[], asArray(after.value) as Row[]).flatMap(([b, a], i) =>
-        field.fields.flatMap((cell) => {
-          const cellOf = (row: Row | undefined) => (row && Object.hasOwn(row.values ?? {}, cell.name) ? row.values[cell.name] : undefined);
-          return fieldRows(
-            cell,
-            `${label}, ${field.itemLabel} ${i + 1}: ${cell.label}`,
-            { ...before, value: cellOf(b) },
-            { ...after, value: cellOf(a) }
-          );
-        })
-      );
+      const [was, now] = [asArray(before.value) as Row[], asArray(after.value) as Row[]];
+      const cellOf = (row: Row | undefined, name: string) => (row && Object.hasOwn(row.values ?? {}, name) ? row.values[name] : undefined);
+      // A row by its first cell that reads as words, or by its place.
+      const named = (row: Row, i: number) =>
+        field.fields.map((c) => valueText(c, cellOf(row, c.name)).trim()).find(Boolean) ?? `${field.itemLabel} ${i + 1}`;
+      return [
+        ...orderRow(`${label}, ${field.itemLabel.toLowerCase()} rows in order`, was, now, named),
+        ...byId(was, now).flatMap(([b, a], i) =>
+          field.fields.flatMap((cell) =>
+            fieldRows(
+              cell,
+              `${label}, ${field.itemLabel} ${i + 1}: ${cell.label}`,
+              { ...before, value: cellOf(b, cell.name) },
+              { ...after, value: cellOf(a, cell.name) }
+            )
+          )
+        )
+      ];
     }
     default:
-      return [textRow(label, valueText(field, before.value), valueText(field, after.value))];
+      return [
+        valueRow(
+          label,
+          { text: valueText(field, before.value), value: before.value },
+          { text: valueText(field, after.value), value: after.value }
+        )
+      ];
   }
+}
+
+/**
+ * For a gallery or a list whose items were added, removed or moved, a row naming its items in order on each side: a
+ * move, or an item added with nothing in it yet, changes no value of its own.
+ */
+function orderRow<T extends { id: string }>(
+  label: string,
+  before: readonly T[],
+  after: readonly T[],
+  name: (item: T, i: number) => string
+): DiffRow[] {
+  const ids = (items: readonly T[]) => canonicalJson(items.map((x) => x?.id));
+  if (ids(before) === ids(after)) return [];
+  return [{ ...textRow(label, before.map(name).join(', '), after.map(name).join(', ')), changed: true }];
 }
 
 /** Items of two lists matched by their IDs: those `after` holds in its order, then those only `before` held. */
@@ -523,6 +625,8 @@ function entrySections(brief: EntryBrief, before: Side<EntryDraft>, after: Side<
   };
   const termNames = (draft: EntryDraft, taxonomy: EntryBrief['taxonomies'][number]) =>
     (draft.terms[taxonomy.id] ?? []).map((id) => taxonomy.terms.find((t) => t.id === id)?.label ?? id).join(', ');
+  const credits = (draft: EntryDraft) => ({ text: draft.credits.map(creditName).join(', '), value: draft.credits.map(creditKey) });
+  const terms = (draft: EntryDraft, t: EntryBrief['taxonomies'][number]) => ({ text: termNames(draft, t), value: draft.terms[t.id] ?? [] });
   const sections: DiffSection[] = [
     {
       title: 'Entry',
@@ -531,10 +635,8 @@ function entrySections(brief: EntryBrief, before: Side<EntryDraft>, after: Side<
         textRow('Summary', b.excerpt, a.excerpt),
         richRow('Body', side(before, b.body), side(after, a.body)),
         imageRow('Featured image', side(before, b.featuredImage), side(after, a.featuredImage)),
-        ...(brief.credits.length || b.credits.length || a.credits.length
-          ? [textRow('Byline', b.credits.map(creditName).join(', '), a.credits.map(creditName).join(', '))]
-          : []),
-        ...brief.taxonomies.map((t) => textRow(t.label, termNames(b, t), termNames(a, t)))
+        ...(brief.credits.length || b.credits.length || a.credits.length ? [valueRow('Byline', credits(b), credits(a))] : []),
+        ...brief.taxonomies.map((t) => valueRow(t.label, terms(b, t), terms(a, t)))
       ]
     }
   ];
@@ -638,22 +740,28 @@ export interface PhotoInfo {
 /** Every photo a revision carries, placed or not, beside those the content it is compared with carried. */
 function photoSection(before: readonly PhotoInfo[], after: readonly PhotoInfo[]): DiffSection | null {
   if (!before.length && !after.length) return null;
-  const kept = new Set(before.map((p) => p.key));
-  const now = new Set(after.map((p) => p.key));
+  // Matched one for one by what they are, so a second copy of one file is a photo added, and one copy fewer removed.
+  const unmatched = new Map<string, number>();
+  for (const p of before) unmatched.set(p.key, (unmatched.get(p.key) ?? 0) + 1);
   const ref = (p: PhotoInfo): ImageRef => ({ source: { attachmentId: p.attachmentId }, alt: '' });
-  return {
-    title: 'Photos attached',
-    rows: [
-      ...after.map((p) => ({
-        label: p.name,
-        changed: !kept.has(p.key),
-        value: { kind: 'image' as const, before: kept.has(p.key) ? ref(p) : null, after: ref(p) }
-      })),
-      ...before
-        .filter((p) => !now.has(p.key))
-        .map((p) => ({ label: p.name, changed: true, value: { kind: 'image' as const, before: ref(p), after: null } }))
-    ]
-  };
+  const rows: DiffRow[] = after.map((p) => {
+    const left = unmatched.get(p.key) ?? 0;
+    if (left) unmatched.set(p.key, left - 1);
+    return { label: p.name, changed: !left, value: { kind: 'image', before: left ? ref(p) : null, after: ref(p) } };
+  });
+  // The copies of one file the revision dropped: the last ones, in the order the earlier side had them.
+  const kept = new Map<string, number>();
+  for (const p of before) kept.set(p.key, (kept.get(p.key) ?? 0) + 1);
+  for (const [key, left] of unmatched) kept.set(key, (kept.get(key) ?? 0) - left);
+  for (const p of before) {
+    const keep = kept.get(p.key) ?? 0;
+    if (keep) {
+      kept.set(p.key, keep - 1);
+      continue;
+    }
+    rows.push({ label: p.name, changed: true, value: { kind: 'image', before: ref(p), after: null } });
+  }
+  return { title: 'Photos attached', rows };
 }
 
 /** One side of a review's comparison: a revision (its body and photos), or null for the content its brief started from. */

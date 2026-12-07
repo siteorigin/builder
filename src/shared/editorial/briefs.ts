@@ -397,14 +397,15 @@ export const INVITATION_PAYLOAD_SCHEMA = z.strictObject({
     .max(MAX_ASSIGNMENTS_PER_GRANT),
   reviewing: z.array(BRIEF_SCHEMA).max(MAX_ASSIGNMENTS_PER_GRANT * 4),
   /**
-   * For an Editor, the names the owner knows the writers it reviews by, by their grants' IDs: who a submission is from,
-   * in the owner's words, since a writer's own name is sealed in that writer's invitation alone. A writer it does not
-   * name is shown without one.
+   * For an Editor, the names the owner knows the writers it reviews by, by their grants' IDs and generations: who a
+   * submission is from, in the owner's words, since a writer's own name is sealed in that writer's invitation alone. A
+   * reissued link may be someone else's, so a name holds for one generation; a writer it does not name is shown
+   * without one.
    */
   writers: z
-    .array(z.strictObject({ grantId: ID_SCHEMA, name: label }))
+    .array(z.strictObject({ grantId: ID_SCHEMA, generation: GENERATION_SCHEMA, name: label }))
     .max(MAX_GRANTS)
-    .refine((w) => unique(w.map((x) => x.grantId)), 'A writer is named twice.')
+    .refine((w) => unique(w.map((x) => `${x.grantId}/${x.generation}`)), 'A writer is named twice.')
     .optional(),
   issuedAt: TIME_SCHEMA
 });
