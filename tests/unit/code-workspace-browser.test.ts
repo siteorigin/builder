@@ -471,12 +471,11 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.keyboard.press('Backspace');
     await counted.waitFor({ timeout: 15000 });
 
-    // The project's Svelte files ask TypeScript nothing.
+    // The project's Svelte files ask TypeScript nothing. (The text put back as it was saved, so nothing asks first.)
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
     await page.keyboard.press('Backspace');
     await page.keyboard.type('export const total = 1;\n');
-    await save(page);
-    await page.getByText('Saved to the file.', { exact: true }).waitFor();
+    await page.locator('.code-chip.unsaved').waitFor({ state: 'detached' });
     await openFile('Card.svelte');
     await page.waitForTimeout(1000);
     expect((await calls()).filter((c) => c[0] === 'intel' && c[2] === 'src/lib/Card.svelte')).toEqual([]);
