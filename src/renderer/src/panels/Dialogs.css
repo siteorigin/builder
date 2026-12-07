@@ -680,6 +680,16 @@
   .history-empty {
     padding: 24px 12px 48px;
   }
+  /* Where Git saved versions go (#4218), above the list: with none yet, the empty state keeps the rest of the height. */
+  .versions-git {
+    margin-bottom: 10px;
+  }
+  .history-scroll:has(> .versions-git) {
+    grid-template-rows: auto 1fr;
+  }
+  .history-scroll > .versions-git {
+    place-self: start stretch;
+  }
   .history-foot {
     display: contents;
   }

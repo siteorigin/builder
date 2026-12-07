@@ -23,7 +23,13 @@ async function run(mode) {
   try {
     if (inGit) {
       step('[git] turn on Git snapshots in Settings: the built-in Git is ready at once');
-      await win.evaluate(() => window.builder.app.setSettings({ gitSnapshots: true }));
+      // Through the switch, so the editor knows it as main does (#4218).
+      await win.locator('.welcome-foot').getByRole('button', { name: 'App settings' }).click();
+      const settings = win.getByRole('dialog', { name: 'App settings' });
+      await settings.getByRole('switch', { name: 'Git snapshots' }).click();
+      await eventually(async () => assert.equal((await win.evaluate(() => window.builder.app.getSettings())).gitSnapshots, true));
+      await win.keyboard.press('Escape');
+      await settings.waitFor({ state: 'detached' });
       const runtime = await win.evaluate(() => window.builder.app.gitRuntime());
       assert.equal(runtime.bundled.ready, true, `the built-in Git starts: ${runtime.bundled.reason ?? ''}`);
       assert.ok(['present', 'missing', 'unusable'].includes(runtime.system.status), 'the computer’s own Git is looked for');
@@ -79,6 +85,11 @@ async function run(mode) {
       inGit ? 'the version is in the project’s Git repository' : 'no Git repository is made with the setting off'
     );
     assert.equal((await snapshot()).versions.list[0].bytes === null, inGit, 'a version in Git frees nothing when deleted');
+    const gitNote = history.getByTestId('versions-git');
+    if (inGit) {
+      await eventually(async () => assert.match(await gitNote.innerText(), /Git snapshots is on.*not the project’s \.git/));
+      await eventually(async () => assert.match(await row.innerText(), /In Git/, 'the row says it is in Git'));
+    } else assert.doesNotMatch(await history.innerText(), /\bGit\b/, 'nothing of Git with the setting off (#1153)');
 
     step(`[${mode}] change the site, then review what restoring the version changes`);
     const approved = (await snapshot()).state.site.name;
@@ -171,7 +182,19 @@ async function run(mode) {
 
     if (inGit) {
       step('[git] turn Git snapshots off: the version in Git is still reviewed and restored');
-      await win.evaluate(() => window.builder.app.setSettings({ gitSnapshots: false }));
+      await gitNote.getByRole('button', { name: 'Git snapshots setting' }).click();
+      const settings = win.getByRole('dialog', { name: 'App settings' });
+      const toggle = settings.getByRole('switch', { name: 'Git snapshots' });
+      await eventually(async () =>
+        assert.ok(await toggle.evaluate((el) => el === document.activeElement), 'the note leads to the switch, with focus on it')
+      );
+      await toggle.click();
+      await eventually(async () => assert.equal((await win.evaluate(() => window.builder.app.getSettings())).gitSnapshots, false));
+      await win.keyboard.press('Escape');
+      await settings.waitFor({ state: 'detached' });
+      await projectMenu('Version history…');
+      await history.getByRole('tab', { name: 'Saved versions' }).click();
+      await eventually(async () => assert.match(await gitNote.innerText(), /Git snapshots is off/, 'versions still in Git are spoken of'));
       assert.ok((await apply([{ type: 'site.update', name: 'Third' }], 'Rename again')).ok);
       await history.getByRole('button', { name: 'Restore “Before restoring “Approved by client””…' }).click();
       await eventually(async () => assert.match(await review.innerText(), /Changes site settings/));

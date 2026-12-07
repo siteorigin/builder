@@ -64,6 +64,11 @@ export function SavedVersionsPanel({
   const runStatus = useStore((s) => s.runStatus);
   const info = snap?.versions;
   const list = info?.list ?? [];
+  // Git is spoken of only once it matters (#1153): while snapshots are on, or a listed version is in Git (#4218).
+  const gitOn = useStore((s) => s.settings?.gitSnapshots);
+  // A version in Git is the one whose size can't be told (SavedVersionInfo.bytes).
+  const inGit = (v: SavedVersionInfo) => v.bytes === null;
+  const sayGit = gitOn !== undefined && !info?.problem && (gitOn || list.some(inGit));
   const twins = twinsOf(list);
   const [name, setName] = useState('');
   const [busy, setBusyState] = useState(false);
@@ -507,6 +512,23 @@ export function SavedVersionsPanel({
             </form>
           </div>
           <div className="history-scroll" ref={scrollRef} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
+            {/* Scrolls with the list: pinned, it would leave a short dialog no room for the versions. */}
+            {sayGit && (
+              <p className="history-intro versions-git" data-testid="versions-git">
+                {gitOn
+                  ? 'Git snapshots is on: versions you save go into SiteOrigin Builder’s own Git history inside this project, not the project’s .git.'
+                  : 'Git snapshots is off: versions you save stay inside this project, without Git. Those marked “In Git” are in SiteOrigin Builder’s own Git history there, not the project’s .git.'}{' '}
+                {/* A name still being saved keeps History open: leaving would lose it, and why, if it failed. */}
+                <button
+                  type="button"
+                  className="link-btn"
+                  aria-disabled={busy || savingName || undefined}
+                  onClick={() => !busy && !savingName && setState({ modal: { kind: 'settings', tab: 'general', focus: 'git-snapshots' } })}
+                >
+                  Git snapshots setting
+                </button>
+              </p>
+            )}
             {list.length === 0 ? (
               // When the list could not be read, its note says so: an empty list here would read as "none saved".
               !info?.problem && (
@@ -569,6 +591,7 @@ export function SavedVersionsPanel({
                             {/* Versions sharing a name are told apart by the second each was saved. */}
                             {twin ? savedAt(v.time).replace(/\d{1,2}:\d{2}(\s?[AP]M)?$/i, twin.precise) : savedAt(v.time)} ·{' '}
                             {plural(v.pages, 'page', 'pages')}
+                            {inGit(v) ? ' · In Git' : ''}
                             {twin ? ` · ${twin.place}` : ''}
                             {v.missing.length ? ` · ${plural(v.missing.length, 'file', 'files')} missing` : ''}
                           </small>

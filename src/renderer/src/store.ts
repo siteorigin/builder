@@ -193,7 +193,12 @@ export interface NotesFocusRequest {
 }
 export type Modal =
   | null
-  | { kind: 'settings'; tab?: string; provider?: ProviderId; focus?: 'developer-mode' | 'keyboard-shortcuts' | 'ai-features' }
+  | {
+      kind: 'settings';
+      tab?: string;
+      provider?: ProviderId;
+      focus?: 'developer-mode' | 'git-snapshots' | 'keyboard-shortcuts' | 'ai-features';
+    }
   | { kind: 'export'; section?: 'review'; tab?: PublishTab; /** What it opens at, from Publish changes (#2650). */ focus?: PublishFocus }
   | { kind: 'source'; definitionId: string }
   | { kind: 'code-workspace'; file?: string }
@@ -4007,14 +4012,15 @@ export async function saveSettings(patch: SettingsPatch): Promise<AppSettings> {
   } catch (e) {
     // Only the provider, model and local server are taken from it, which the composer names to main, whether AI
     // features are on, which main admits requests by (#3385), and automatic routing and its frontier model, which
-    // decide whether a paid provider may be sent a request (#3866): those never show other than what main holds. The
-    // rest shows what is saved.
+    // decide whether a paid provider may be sent a request (#3866), and Git snapshots, by which main decides where the
+    // next version is saved (#4218): those never show other than what main holds. The rest shows what is saved.
     const held = await api.app.getSettings().catch(() => null);
     const shown = getState().settings;
     if (held && shown)
       setState({
         settings: {
           ...shown,
+          gitSnapshots: held.gitSnapshots,
           ai: {
             ...shown.ai,
             enabled: held.ai.enabled,

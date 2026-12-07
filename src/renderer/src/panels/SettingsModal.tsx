@@ -81,6 +81,7 @@ const hostOf = (url: string) => {
 };
 /** The Developer mode switch, which a chat turn that needed it opens Settings at. */
 export const DEVELOPER_MODE_SWITCH = 'settings-developer-mode';
+const GIT_SNAPSHOTS_SWITCH = 'settings-git-snapshots';
 /** The AI features switch (#3385), which the way back to AI (AI assistant settings… with AI off) opens Settings at. */
 export const AI_FEATURES_SWITCH = 'settings-ai-features';
 /** The Default model menu's value for automatic routing (#3866), which no model's key can be. */
@@ -303,11 +304,13 @@ export function SettingsModal() {
       ? null
       : modal.focus === 'developer-mode'
         ? DEVELOPER_MODE_SWITCH
-        : modal.focus === 'ai-features'
-          ? AI_FEATURES_SWITCH
-          : modal.focus === 'keyboard-shortcuts'
-            ? SHORTCUT_REFERENCE_HEADING
-            : null;
+        : modal.focus === 'git-snapshots'
+          ? GIT_SNAPSHOTS_SWITCH
+          : modal.focus === 'ai-features'
+            ? AI_FEATURES_SWITCH
+            : modal.focus === 'keyboard-shortcuts'
+              ? SHORTCUT_REFERENCE_HEADING
+              : null;
   useEffect(() => {
     if (!loaded) return;
     const target = focusTarget ? document.getElementById(focusTarget) : null;
@@ -1965,6 +1968,7 @@ export function SettingsModal() {
                     )}
                     <div className="settings-row">
                       <SwitchRow
+                        id={GIT_SNAPSHOTS_SWITCH}
                         checked={settings.gitSnapshots}
                         onChange={(v) => void update({ gitSnapshots: v })}
                         label="Git snapshots"
