@@ -313,13 +313,13 @@ export class SourceCoordinator {
   /**
    * The open project with source settings `draft` saved in it, as `source.upsert` saves them, or why they cannot be:
    * the engine's own reasons, a converter that may not run (each problem by its line), or one of the user's saved
-   * secrets written into them.
+   * secrets written into them, said as a Test refused (a save tests them first).
    */
   private sourceDraft(
     s: ProjectSession,
     draft: SourceSettingsDraft
   ): Promise<{ state: ProjectState; source: SourceDoc } | { message: string }> {
-    return sourceDraftState(s.state, draft, sourceStores(s).secrets);
+    return sourceDraftState(s.state, draft, sourceStores(s).secrets, 'test');
   }
 
   /**
