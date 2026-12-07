@@ -80,7 +80,7 @@ async function opened({ synced = false } = {}) {
       publishedAt: '2026-03-04',
       updatedAt: '2026-04-05',
       draft: false,
-      author: 'Dr Rose',
+      authors: [{ credit: 'Dr Rose' }],
       terms: { categories: ['earth', 'lab-work'] },
       values: { code: 'S-1', tuition: 1200 }
     }

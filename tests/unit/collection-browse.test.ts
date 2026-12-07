@@ -348,7 +348,7 @@ describe('the browse index', () => {
   });
 
   it('gives a record no author, and keeps an article\u2019s date and author with no facts, in the index and its results (#1857)', () => {
-    const s = run(homes(FULL), { type: 'entry.update', collectionId: 'homes', entryId: 'en_cliff', author: 'Zoë Lane' } as EditOperation);
+    const s = run(homes(FULL), { type: 'entry.update', collectionId: 'homes', entryId: 'en_cliff', authors: [{ credit: 'Zoë Lane' }] } as EditOperation);
     expect(buildBrowseIndex(s, 'homes').find((r) => r.id === 'en_cliff')).toMatchObject({ byline: '', date: '' });
     const records = generateProject(s).get(archiveFile('/homes/'))!;
     expect(records).toContain('{#each entry.facts as fact');
@@ -368,7 +368,7 @@ describe('the browse index', () => {
         title: 'Hello',
         draft: false,
         publishedAt: '2026-03-01',
-        author: 'Ana',
+        authors: [{ credit: 'Ana' }],
         body: ['Hi.'],
         values: { price: '£5' }
       } as EditOperation

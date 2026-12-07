@@ -49,7 +49,7 @@ function blog(theme = 'foundation') {
       title: 'Winter workshop',
       publishedAt: '2026-01-12',
       draft: false,
-      author: 'Ana Ruiz',
+      authors: [{ credit: 'Ana Ruiz' }],
       excerpt: 'Three evenings of glazing.',
       body: ['Bring an apron.'],
       terms: { categories: ['craft', 'news'] }
@@ -791,7 +791,7 @@ describe('content checks on entries’ pages', () => {
     const button = r.results[2].nodeId as string;
     s = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: button, field: 'when', binding: { $entry: 'author' } });
     expect(publicationPlan(s).draftLinks).toHaveLength(1);
-    expect(publicationPlan(run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', author: '' })).draftLinks).toEqual(
+    expect(publicationPlan(run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', authors: null })).draftLinks).toEqual(
       []
     );
     // A section placed in the layout whose button's words are each entry's title is checked with those words.
@@ -818,7 +818,7 @@ describe('content checks on entries’ pages', () => {
         .map((i) => i.owner.id)
     ).toEqual(['en_spring']);
     expect(
-      missingSectionLinks(run(anchored, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', author: 'Ana' })).filter(
+      missingSectionLinks(run(anchored, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', authors: [{ credit: 'Ana' }] })).filter(
         (i) => i.fragment === 'byline'
       )
     ).toEqual([]);

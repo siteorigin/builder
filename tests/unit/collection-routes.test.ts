@@ -63,7 +63,7 @@ function blogOps(baseUrl = 'https://example.com'): EditOperation[] {
       title: 'Winter workshop',
       publishedAt: '2026-01-12',
       draft: false,
-      author: 'Ana Ruiz',
+      authors: [{ credit: 'Ana Ruiz' }],
       excerpt: 'Three evenings of glazing.',
       body: ['Bring an apron.']
     },

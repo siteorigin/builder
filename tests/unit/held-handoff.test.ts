@@ -2315,13 +2315,13 @@ describe('a post’s text saved while its fields save as the author pauses (#313
       ['seoTitle', 'Spring open studio'],
       ['description', 'Come and see the studio'],
       ['slug', 'spring-open-studio'],
-      ['author', 'Ana Ruiz'],
+      ['authors', 'Ana Ruiz'],
       ['publishedAt', '2027-03-02']
     ];
     const texts: Array<{ kind: string; message?: string }> = [];
     try {
       // The fields save as the author pauses in each, one after another, while the text saves as it is typed.
-      const typed = fields.map(([k, v]) => typeAndCommit(entry({ [k]: v }), 'Edit post details', v, store.getState().snapshot));
+      const typed = fields.map(([k, v]) => typeAndCommit(entry({ [k]: k === 'authors' ? [{ credit: v }] : v }), 'Edit post details', v, store.getState().snapshot));
       let agreed: unknown = stored(session).body;
       for (let i = 1; i <= 4; i++) {
         const outcome = await saveText(`Draft ${i}`, agreed);
@@ -2338,7 +2338,7 @@ describe('a post’s text saved while its fields save as the author pauses (#313
     expect(stored(session)).toMatchObject({
       excerpt: 'A short look ahead',
       slug: 'spring-open-studio',
-      author: 'Ana Ruiz',
+      authors: [{ credit: 'Ana Ruiz' }],
       publishedAt: '2027-03-02',
       seo: { title: 'Spring open studio', description: 'Come and see the studio' }
     });
@@ -2371,7 +2371,7 @@ describe('a post’s text saved while its fields save as the author pauses (#313
       const base = store.getState().snapshot!;
       const fields = [
         typeAndCommit(entry({ excerpt: 'A short look ahead' }), 'Edit post details', 'A short look ahead', base),
-        typeAndCommit(entry({ author: 'Ana Ruiz' }), 'Edit post details', 'Ana Ruiz', base)
+        typeAndCommit(entry({ authors: [{ credit: 'Ana Ruiz' }] }), 'Edit post details', 'Ana Ruiz', base)
       ];
       const text = saveText('Opening day', stored(session).body, base);
       const after = typeAndCommit(entry({ slug: 'spring-open-studio' }), 'Edit post details', 'spring-open-studio', base);
@@ -2388,14 +2388,14 @@ describe('a post’s text saved while its fields save as the author pauses (#313
     // Each written once, on the revision the one ahead of it left, never refused as stale first.
     expect(watch.sent).toEqual([
       { keys: ['excerpt'], expectedRevision: r0 },
-      { keys: ['author'], expectedRevision: r0 + 1 },
+      { keys: ['authors'], expectedRevision: r0 + 1 },
       { keys: ['body'], expectedRevision: r0 + 2 },
       { keys: ['slug'], expectedRevision: r0 + 3 }
     ]);
     expect(store.getState().heldEdits).toEqual([]);
     expect(stored(session)).toMatchObject({
       excerpt: 'A short look ahead',
-      author: 'Ana Ruiz',
+      authors: [{ credit: 'Ana Ruiz' }],
       slug: 'spring-open-studio',
       body: body('Opening day')
     });
@@ -2449,7 +2449,7 @@ describe('a post’s text saved while its fields save as the author pauses (#313
     ],
     [
       'an edit of this window’s that writes the field with another',
-      () => store.applyOps([entry({ excerpt: 'Written elsewhere', author: 'Ana Ruiz' })], 'Edit post details')
+      () => store.applyOps([entry({ excerpt: 'Written elsewhere', authors: [{ credit: 'Ana Ruiz' }] })], 'Edit post details')
     ]
   ])('still holds a field left after its pause-save when %s changed it after', async (_, change) => {
     const { session } = await post();

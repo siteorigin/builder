@@ -355,10 +355,6 @@ export const danglingAuthorReferences = (state: Pick<ProjectState, 'collections'
 export const authorReferenceKey = (r: AuthorReference): string =>
   r.kind === 'entry' ? `entry:${r.collectionId}:${r.entryId}:${r.authorId}` : `default:${r.collectionId}:${r.authorId}`;
 
-/** What a missing author's reference is, for the author: the post that credits them, or the collection that defaults to them. */
-export const authorReferencePlace = (r: AuthorReference): string =>
-  r.kind === 'entry' ? `“${r.title}” credits` : `${r.name} gives new entries the author`;
-
 /** The authors the entries in `state` credit, by ID: those of the published site, given the published state. */
 export function creditedAuthorIds(state: Pick<ProjectState, 'collections'>): Set<string> {
   const out = new Set<string>();
@@ -367,25 +363,34 @@ export function creditedAuthorIds(state: Pick<ProjectState, 'collections'>): Set
   return out;
 }
 
+/** Up to three names, then how many more: "“A”, “B” and “C”", "“A”, “B”, “C” and 2 more". */
+function listed(names: readonly string[]): string {
+  if (names.length > 3) return `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`;
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '');
+}
+
 /**
  * Why a change leaves the project naming authors its directory lacks (`refs`, as danglingAuthorReferences finds them),
- * for the author: each author by the name `before` gave them (one removed) or their ID (one never there), and up to
- * three places naming them.
+ * for the author: each author by the name `before` gave them (one the change removes) or their ID (one never there),
+ * with the posts that credit them and the collections that default to them.
  */
 export function danglingAuthorsMessage(before: Pick<ProjectState, 'authors'>, refs: readonly AuthorReference[]): string {
   const byAuthor = new Map<string, AuthorReference[]>();
   for (const r of refs) byAuthor.set(r.authorId, [...(byAuthor.get(r.authorId) ?? []), r]);
   const was = projectAuthors(before);
-  const parts = [...byAuthor].map(([id, places]) => {
-    const shown = places.slice(0, 3).map(authorReferencePlace);
-    const more = places.length > 3 ? ` and ${places.length - 3} more` : '';
-    const who = Object.hasOwn(was, id) && typeof was[id]?.name === 'string' ? was[id].name : id;
-    return `${who} (${shown.join('; ')}${more})`;
+  let removed = false;
+  const sentences = [...byAuthor].map(([id, places]) => {
+    const posts = places.flatMap((r) => (r.kind === 'entry' ? [`“${r.title}”`] : []));
+    const defaults = places.flatMap((r) => (r.kind === 'default' ? [r.name] : []));
+    const named = [posts.length ? `credited by ${listed(posts)}` : '', defaults.length ? `the default author of ${listed(defaults)}` : '']
+      .filter(Boolean)
+      .join(' and ');
+    const name = Object.hasOwn(was, id) ? was[id]?.name : undefined;
+    if (typeof name !== 'string') return `The site’s author directory has no author ${id}, who would be ${named}.`;
+    removed = true;
+    return `${name} is still ${named}.`;
   });
-  const removed = [...byAuthor.keys()].every((id) => Object.hasOwn(was, id));
-  return removed
-    ? `Still credited: ${parts.join(', ')}. Credit those to another author or write out the name, in the same change, then remove the author.`
-    : `There is no such author in the site’s author directory: ${parts.join(', ')}. Add the author first, or credit someone who is there.`;
+  return `${sentences.join(' ')} ${removed ? 'Credit those to someone else in the same change, then remove the author.' : 'Add the author first, or credit someone who is there.'}`;
 }
 
 /** Why a live session guest may not give an entry an author of the directory, take one away or reorder them (#4327). */

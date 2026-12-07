@@ -3,7 +3,7 @@
  * for a find and a status filter, and what it says. Plain functions over the collection, tested without a renderer; the
  * rows and counts are the Content sidebar's own (lib/posts postRows, postCounts), so both lists find the same entries.
  */
-import type { Collection } from '@shared/types';
+import type { Collection, ProjectState } from '@shared/types';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
 import { postCounts, postRows, type PostRow, type PostSort, type PostStatus } from './posts';
 import { entriesCount, entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/content';

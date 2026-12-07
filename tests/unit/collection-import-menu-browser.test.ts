@@ -522,7 +522,7 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     expect(batches[0].operations.map((o) => o.type)).toEqual(['collection.createTerm', 'entry.create', 'entry.create']);
     const after = await project();
     const entry = (slug: string) => Object.values(after.collections.courses.entries).find((e) => e.slug === slug);
-    expect(entry('soil-science')).toMatchObject({ draft: false, author: 'Ana', terms: { categories: ['earth', 'lab-work'] } });
+    expect(entry('soil-science')).toMatchObject({ draft: false, authors: [{ credit: 'Ana' }], terms: { categories: ['earth', 'lab-work'] } });
     expect(entry('botany')).toMatchObject({ draft: true, terms: { categories: ['earth'] } });
     await expect.poll(() => so('toasts')).toContain('Imported 2 courses as 1 draft and 1 published in Courses.');
   });

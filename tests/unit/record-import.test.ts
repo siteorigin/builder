@@ -1051,7 +1051,7 @@ describe('groupings, dates, authors and status (#2129)', () => {
         entryId: 'en_summer01',
         publishedAt: '2025-06-01',
         updatedAt: '2025-07-02',
-        author: '=Ana',
+        authors: [{ credit: '=Ana' }],
         terms: { categories: ['featured', 'ceramics', 'arts', 'hobby'], tags: ['evening'], audience: ['adults'] }
       }
     ] as EditOperation[]).state;
@@ -1123,10 +1123,10 @@ describe('groupings, dates, authors and status (#2129)', () => {
     });
     expect([published.problems, published.creates, published.published]).toEqual([[], 3, 2]);
     const after = apply(s, published);
-    expect(bySlug(after, 'a')).toMatchObject({ draft: false, publishedAt: '2025-02-03', updatedAt: '2025-03-04', author: 'Ana' });
+    expect(bySlug(after, 'a')).toMatchObject({ draft: false, publishedAt: '2025-02-03', updatedAt: '2025-03-04', authors: [{ credit: 'Ana' }] });
     expect(bySlug(after, 'b').draft).toBe(true);
     expect(bySlug(after, 'c').draft).toBe(false);
-    expect(bySlug(after, 'c').author).toBeUndefined();
+    expect(bySlug(after, 'c').authors).toBeUndefined();
     // A yes or no says as much under a column named for what it says.
     expect(
       apply(
@@ -1222,7 +1222,7 @@ describe('groupings, dates, authors and status (#2129)', () => {
         entryId: 'en_summer01',
         publishedAt: '2025-06-01',
         updatedAt: '2025-07-02',
-        author: 'Ana',
+        authors: [{ credit: 'Ana' }],
         terms: { categories: ['clay'] }
       }
     ] as EditOperation[]).state;
@@ -1235,11 +1235,11 @@ describe('groupings, dates, authors and status (#2129)', () => {
       'update'
     );
     expect(p.records.map((r) => r.op)).toEqual([
-      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', updatedAt: null, author: null, terms: { categories: [] } }
+      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', updatedAt: null, authors: null, terms: { categories: [] } }
     ]);
     const after = apply(s, p).collections.courses.entries.en_summer01;
     expect(after).toMatchObject({ draft: false, publishedAt: '2025-06-01' });
-    expect([after.updatedAt, after.author, after.terms]).toEqual([undefined, undefined, {}]);
+    expect([after.updatedAt, after.authors, after.terms]).toEqual([undefined, undefined, {}]);
     const unpublish = plan(
       s,
       [
@@ -1263,7 +1263,7 @@ describe('groupings, dates, authors and status (#2129)', () => {
         title: 'Autumn',
         slug: 'autumn',
         publishedAt: '2020-01-01',
-        author: 'Ana',
+        authors: [{ credit: 'Ana' }],
         terms: { categories: ['clay'] }
       }
     ] as EditOperation[]).state;
@@ -1284,7 +1284,7 @@ describe('groupings, dates, authors and status (#2129)', () => {
         draft: false,
         publishedAt: '2024-01-02',
         updatedAt: '2024-02-03',
-        author: 'Bo',
+        authors: [{ credit: 'Bo' }],
         terms: { categories: ['ceramics', 'hobby'] }
       }
     ]);
@@ -1324,7 +1324,7 @@ describe('groupings, dates, authors and status (#2129)', () => {
       draft: false,
       publishedAt: '2024-05-06',
       updatedAt: '2024-06-07',
-      author: 'Bo',
+      authors: [{ credit: 'Bo' }],
       terms: { categories: ['ceramics', 'glaze'] }
     });
     expect(apply(s, ok).collections.courses.settings.taxonomies.categories.terms.glaze).toEqual({ label: 'Glaze' });

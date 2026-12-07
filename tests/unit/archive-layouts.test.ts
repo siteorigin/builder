@@ -43,7 +43,7 @@ const post = (entryId: string, title: string, publishedAt: string, extra: Record
     draft: false,
     body: [`${title} body.`],
     excerpt: `${title} in short.`,
-    author: 'Mara Quinn',
+    authors: [{ credit: 'Mara Quinn' }],
     featuredImage: PHOTO.id,
     terms: { categories: ['news'] },
     ...extra

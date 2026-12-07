@@ -180,14 +180,14 @@ function project(): ProjectState {
         slug: 'first',
         title: 'first steps',
         publishedAt: '2026-01-10',
-        author: 'Ana',
+        authors: [{ credit: 'Ana' }],
         terms: { categories: ['news'] }
       }),
       entry('en_second', {
         slug: 'second',
         title: 'Second Thoughts',
         publishedAt: '2026-03-02',
-        author: 'Ben',
+        authors: [{ credit: 'Ben' }],
         terms: { categories: ['craft'], tags: ['oak'] },
         body: [{ type: 'p', spans: [{ text: 'Working with OAK beams' }] }] as EntryDoc['body']
       }),

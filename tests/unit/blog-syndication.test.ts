@@ -93,7 +93,7 @@ describe('the RSS feed', () => {
     const { state } = seoSite();
     const s = run(
       state,
-      create('en_older', 'Winter kiln report', { publishedAt: '2026-12-01', author: 'Ana Ruiz', excerpt: 'How the winter firing went.' }),
+      create('en_older', 'Winter kiln report', { publishedAt: '2026-12-01', authors: [{ credit: 'Ana Ruiz' }], excerpt: 'How the winter firing went.' }),
       create('en_newer', 'Summer open studio', { publishedAt: '2027-06-20' }),
       create('en_draft', 'Unannounced workshop', { publishedAt: '2027-07-01', draft: true })
     );
@@ -188,7 +188,7 @@ describe('the RSS feed', () => {
     expect(placed).not.toHaveLength(0);
     for (const n of placed) n.when = { $entry: 'author' };
     // Shown for a post with a byline, so quoted for that one; without one, not.
-    expect(first(run(hidden, update('en_plain', { author: 'Ana Ruiz' })))).toBe('Doors open at nine. Bring an apron A lovely morning.');
+    expect(first(run(hidden, update('en_plain', { authors: [{ credit: 'Ana Ruiz' }] })))).toBe('Doors open at nine. Bring an apron A lovely morning.');
     expect(first(hidden)).toBeUndefined();
     expect(generateLlmsTxt(hidden)).toMatch(/\/blog\/open-day\/\)\n/);
     // A post with no words at all has none to give.
@@ -562,7 +562,7 @@ describe('a feed edited outside the app', () => {
 describe('a post’s BlogPosting', () => {
   it('is the main thing on its page, with its headline, dates, author, description and image, published by the site’s publisher', () => {
     const { state } = seoSite();
-    const s = run(state, update('en_spring', { author: 'Ana Ruiz', updatedAt: '2027-03-09', featuredImage: 'img_bowls' }));
+    const s = run(state, update('en_spring', { authors: [{ credit: 'Ana Ruiz' }], updatedAt: '2027-03-09', featuredImage: 'img_bowls' }));
     const { graph, posting } = postingOf(s);
     const ids = Object.fromEntries(graph!['@graph'].map((n) => [n['@type'] as string, n['@id']]));
     expect(posting).toEqual({
