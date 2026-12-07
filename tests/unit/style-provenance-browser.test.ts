@@ -120,7 +120,7 @@ describe.skipIf(!browserInstalled)('Style provenance popover (#4605)', { timeout
     page.evaluate<
       string[]
     >(`[...document.querySelectorAll('[role="menu"] .menu-label, [role="menu"] [role="menuitem"], [role="menu"] .menu-info')]
-      .map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim())`);
+      .map((el) => (el.textContent ?? '').replace(/\\s+/g, ' ').trim())`);
   /** Where the Style section edits now: its size, its state, and the property whose control has focus. */
   const where = () =>
     page.evaluate<{ scope: string; state: string | null; focused: string | null }>(`({

@@ -165,8 +165,8 @@ describe('styleProvenance, rules that take part together', () => {
   it('keeps another state’s rule out of the state being edited, and gives the selected rule its own reason', () => {
     const own = { base: { opacity: 0.5 }, 'base:hover': { opacity: 0.7 }, 'base:focus': { opacity: 0.9 } } as ResponsiveStyles;
     expect(summary(trace('opacity', [{ styles: own, strength: OWN }], { state: 'hover' }))).toEqual([
-      '0 base:focus opacity state',
       '0 base:hover opacity wins current',
+      '0 base:focus opacity state',
       '0 base opacity beaten:state'
     ]);
     const chosen = trace(
@@ -193,8 +193,8 @@ describe('styleProvenance, rules that take part together', () => {
     const own = { base: { opacity: 0.5 }, 'cq-narrow': { opacity: 0.2 }, 'cq-medium': { opacity: 0.4 } } as ResponsiveStyles;
     const layers = [{ styles: own, strength: OWN }];
     expect(summary(trace('opacity', layers, { measuredRange: 'cq-narrow' }))).toEqual([
-      '0 cq-medium opacity range',
       '0 cq-narrow opacity wins',
+      '0 cq-medium opacity range',
       '0 base opacity beaten:narrower current'
     ]);
     // Editing one width reads that width, whatever the canvas measures.
@@ -264,7 +264,7 @@ describe('styleProvenance, rules that take part together', () => {
           { styles: { base: { paddingBlock: 'xs' } }, strength: OWN }
         ])
       )
-    ).toEqual(['1 base paddingBlock wins current', '0 base paddingBlockStart beaten:stronger']);
+    ).toEqual(['1 base paddingBlock wins current', '0 base paddingBlockStart beaten:side']);
   });
 
   it('names group states as rules in plain words', () => {
