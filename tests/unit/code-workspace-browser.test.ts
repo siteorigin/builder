@@ -397,16 +397,16 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
         range.setStart(node, i + 1);
         range.setEnd(node, i + 2);
         const box = range.getBoundingClientRect();
-        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2, top: box.top };
       }
       return null;
-    })()`)) as { x: number; y: number };
+    })()`)) as { x: number; y: number; top: number };
     await page.mouse.move(at.x, at.y);
     const tip = page.locator('.cm-intel-hover');
     await tip.waitFor();
     expect(await tip.textContent()).toBe('const total: 1The total so far.');
-    const word = (await page.locator('.cm-line').first().boundingBox())!;
-    expect((await tip.boundingBox())!.y + (await tip.boundingBox())!.height).toBeLessThanOrEqual(word.y + 1);
+    const shown = (await tip.boundingBox())!;
+    expect(shown.y + shown.height, 'above the word').toBeLessThanOrEqual(at.top + 1);
     // Escape puts it away, spent on that, and it stays away while the pointer rests there.
     await page.keyboard.press('Escape');
     await tip.waitFor({ state: 'detached' });
