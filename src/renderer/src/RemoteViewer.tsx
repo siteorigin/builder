@@ -88,7 +88,7 @@ function ViewerBar({ follow, onFollow }: { follow: boolean; onFollow: (follow: b
     <header className="remote-viewer-bar drag">
       <h1 className="remote-viewer-title ellipsis">{remote.projectName}</h1>
       <div className="remote-session no-drag">
-        <span className={`remote-pill ${pill.kind}`} title={pill.label}>
+        <span className={`remote-pill ${pill.kind}`}>
           <Glyph aria-hidden="true" className="remote-glyph" />
           <span className="ellipsis">{pill.text}</span>
         </span>
