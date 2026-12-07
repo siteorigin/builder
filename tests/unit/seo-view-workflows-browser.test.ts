@@ -10,7 +10,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
-import { run, seoSite } from './fixtures/seo-site';
+import { auditSite, run, seoSite } from './fixtures/seo-site';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://seo-workflows.test';
@@ -298,9 +298,12 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(await homeRow.textContent()).not.toMatch(/Same as|repeated/);
     expect(await homeRow.textContent()).toContain('From the site’s description');
     expect(await pricingRow.getAttribute('data-level')).toBe('warning');
-    // Said once, under its name; its description's cell says only where its words come from.
-    expect(await pricingRow.locator('.seo-ov-lead').textContent()).toBe('No description of its own');
-    expect(await pricingRow.locator('td.seo-ov-text').nth(1).textContent()).toContain('From the site’s description');
+    // Said once: the audit's readiness warning for the new page (nothing links to it) leads under its name, as a problem no
+    // column shows, and the description is the one more to fix, said by its own cell.
+    expect((await pricingRow.locator('.seo-ov-lead').textContent())?.replace(/\u00a0/g, ' ')).toBe(
+      'Search & AI readiness warning and 1 more to fix'
+    );
+    expect(await pricingRow.locator('td.seo-ov-text').nth(1).textContent()).toContain('No description of its own');
     expect(await pricingRow.textContent()).not.toMatch(/No description of its own.*No description of its own/);
     // In the sidebar, Pricing is marked and Home isn't.
     const mark = (key: string) => page.locator(`aside .seo-list [data-seo="${key}"] .seo-mark.warn`);
@@ -314,6 +317,72 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
       'It has no description of its own, so it shows the site’s: the same words as 1 other page or post. Write one of its own.'
     );
     expect(await findings.getByRole('button', { name: 'Edit the description' }).count()).toBe(1);
+    await page.context().close();
+  });
+
+  it('warns of a canonical URL Project health warns of, in the sidebar, the overview and the page, with the way to the field (#4109)', async () => {
+    const base = auditSite().state;
+    const site = base.site.baseUrl!.replace(/\/$/, '');
+    // The well set-up site has nothing to fix to begin with.
+    const clean = await open(null, base);
+    await clean.locator('.seo-ov-row[data-seo-row="page:pg_services"]').waitFor();
+    expect(await clean.locator('aside').textContent()).toContain('Nothing to fix');
+    await clean.context().close();
+    const project = structuredClone(base);
+    project.pages.pg_services.seo = { ...project.pages.pg_services.seo, canonical: `${site}/nowhere/` };
+    project.collections.posts.entries.en_spring.seo = {
+      ...project.collections.posts.entries.en_spring.seo,
+      canonical: `${site}/elsewhere/`
+    };
+    const page = await open(null, project);
+    const servicesRow = page.locator('.seo-ov-row[data-seo-row="page:pg_services"]');
+    await servicesRow.waitFor();
+    expect(await servicesRow.getAttribute('data-level')).toBe('warning');
+    expect(await servicesRow.textContent()).toContain('Canonical URL sends search engines wrong');
+    const mark = (key: string) => page.locator(`aside .seo-list [data-seo="${key}"] .seo-mark.warn`);
+    expect(await mark('page:pg_services').count()).toBe(1);
+    expect(await mark('entry:posts:en_spring').count()).toBe(1);
+    expect(await page.locator('aside').textContent()).toContain('2 pages and posts to fix');
+    for (const [subject, key, url] of [
+      [services, 'page:pg_services', `${site}/nowhere/`],
+      [spring, 'entry:posts:en_spring', `${site}/elsewhere/`]
+    ] as const) {
+      await page.evaluate((s) => (globalThis as unknown as Win).choose(s), subject);
+      const doc = page.locator(`[data-seo-doc="${key}"]`);
+      const findings = doc.locator('.seo-findings');
+      await findings.waitFor();
+      expect(await findings.textContent()).toContain(`names ${url} as its canonical URL: an address where the website has no page.`);
+      expect(await findings.locator('li.warn', { hasText: 'as its canonical URL' }).count()).toBe(1);
+      expect(await doc.locator('.seo-clear').count()).toBe(0);
+      await findings.getByRole('button', { name: 'Edit the canonical URL' }).click();
+      expect(await page.locator(':focus').getAttribute('id')).toBe('seo-view-canonical');
+    }
+    await page.context().close();
+  });
+
+  it('never clears a page the audit warns of for its page type, and lists its warnings before its notes (#4109)', async () => {
+    const project = structuredClone(auditSite().state);
+    // A Product with every fact, but no page title for its structured data to name it by: the view's own check of the
+    // facts finds nothing, the audit warns. A short search title is a note.
+    project.pages.pg_services.title = '';
+    project.pages.pg_services.seo = {
+      ...project.pages.pg_services.seo,
+      title: 'Classes',
+      structuredData: { type: 'Product', price: '129', currency: 'ZAR' }
+    } as never;
+    const page = await open(services, project);
+    const doc = page.locator('[data-seo-doc="page:pg_services"]');
+    const items = doc.locator('.seo-findings > li');
+    await items.first().waitFor();
+    const texts = await items.allTextContents();
+    expect(texts[0]).toMatch(/is marked as a Product, but its structured data can’t name it until the page has a title/);
+    // It is the page's title that is missing, not a page type setting: no button leads to the page type for it.
+    expect(await items.first().getByRole('button', { name: 'Edit the page type' }).count()).toBe(0);
+    expect(await items.first().getAttribute('class')).toContain('warn');
+    expect(await items.last().getAttribute('class')).toContain('note');
+    expect(texts.some((t) => /Its search title is short/.test(t))).toBe(true);
+    expect(await doc.locator('.seo-clear').count()).toBe(0);
+    expect(await page.locator('aside .seo-list [data-seo="page:pg_services"] .seo-mark.warn').count()).toBe(1);
     await page.context().close();
   });
 

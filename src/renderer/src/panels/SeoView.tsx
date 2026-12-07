@@ -22,7 +22,7 @@ import {
 import { publicUrl } from '@shared/public-url';
 import { inspectPageStructuredData, PAGE_STRUCTURED_TYPE_LABELS } from '@shared/page-structured-data';
 import type { Collection, EntryDoc, ProjectState } from '@shared/types';
-import { siteNoindex, type SeoSubject } from '@shared/seo';
+import { siteNoindex, type SeoFinding, type SeoSubject } from '@shared/seo';
 import { commitOps, getState, leaveSeoView, setState, useStore } from '../store';
 import { openSiteSettings, siteSettingsGroups } from '../lib/site-settings';
 import {
@@ -50,6 +50,8 @@ import { PageAddressField } from '../components/PageAddressField';
 import { entryNounLower } from '@shared/content';
 import { isImeComposing } from '../lib/ime';
 import {
+  ALWAYS_WARNINGS,
+  auditProblem,
   seoOverviewOnce,
   seoOverviewProblems,
   type SeoImageStatus,
@@ -363,6 +365,9 @@ const PROBLEM_LABELS: Record<SeoOverviewProblem, string> = {
   'home-hidden': 'Home is hidden from search engines',
   'archive-empty': 'Index lists nothing',
   'archive-unlinked': 'Nothing links to it',
+  canonical: 'Canonical URL sends search engines wrong',
+  'structured-data': 'Page type details incomplete',
+  readiness: 'Search & AI readiness warning',
   'title-missing': 'No search title',
   'title-duplicate': 'Search title repeated',
   'description-missing': 'No description',
@@ -382,8 +387,18 @@ const WARNING_PROBLEMS: ReadonlySet<SeoOverviewProblem> = new Set([
   'description-inherited',
   'image-missing',
   'archive-empty',
-  'archive-unlinked'
+  'archive-unlinked',
+  'canonical',
+  'structured-data',
+  'readiness'
 ]);
+
+/**
+ * The problems that are the audit's own findings (#4109), said in its words, one line each: Project health's warning
+ * about the document, word for word. A page type's details are said by structuredFinding where it finds them.
+ */
+type AuditProblem = 'canonical' | 'structured-data' | 'readiness';
+const AUDIT_PROBLEMS: ReadonlySet<SeoOverviewProblem> = new Set<AuditProblem>(['canonical', 'structured-data', 'readiness']);
 
 /** The column a problem shows in, when it has one: the cell then leaves it to the row's name when that leads with it. */
 type ProblemCell = 'title' | 'description' | 'image' | 'engines';
@@ -413,14 +428,18 @@ function rowSummary(r: SeoOverviewRow): {
   cell: ProblemCell | null;
 } | null {
   if (r.level === 'excluded') return null;
-  const problems = PROBLEM_ORDER.filter((p) => r.problems.includes(p));
+  // The audit's own problems once per finding (two placeholder links are two warnings, as Project health counts them).
+  const problems = PROBLEM_ORDER.filter((p) => r.problems.includes(p)).flatMap((p) =>
+    AUDIT_PROBLEMS.has(p) ? (r.findings.filter((f) => auditProblem(f.code) === p).map(() => p) as SeoOverviewProblem[]) : [p]
+  );
   if (!problems.length) return null;
   const first = problems[0];
   // What follows the first: more to fix, or notes, said as such so a note never borrows a warning's weight.
   const rest = problems.slice(1);
   const count = (of: SeoOverviewProblem[]) => {
-    // As the document's findings rank them: for a document search engines can't list, only Home hidden is to fix.
-    const notes = of.filter((p) => !(p === 'home-hidden' || (r.listed && WARNING_PROBLEMS.has(p)))).length;
+    // As the document's findings rank them: for a document search engines can't list, only Home hidden and what the audit
+    // warns of (#4109) are to fix.
+    const notes = of.filter((p) => !(ALWAYS_WARNINGS.has(p) || (r.listed && WARNING_PROBLEMS.has(p)))).length;
     const fixes = of.length - notes;
     // A count stays with its words when the line wraps.
     const said = [fixes ? `${fixes}\u00a0more to\u00a0fix` : '', notes ? `${notes}\u00a0${notes === 1 ? 'note' : 'notes'}` : '']
@@ -683,6 +702,8 @@ function SeoOverview({
               {rows.map((r, i) => {
                 const listed = listing(r, siteNoindex(state.site));
                 const imageMissing = r.image === 'none' || r.image === 'gone';
+                // A lost sharing image is the audit's warning (#4109) whether or not search engines list the document.
+                const imageWarn = r.listed || r.findings.some((f) => f.code === 'SEO_SOCIAL_IMAGE_MISSING');
                 const summary = rowSummary(r);
                 const leadId = `${uid}-lead-${i}`;
                 const whyId = `${uid}-why-${i}`;
@@ -755,7 +776,7 @@ function SeoOverview({
                               here, in the lead's description: only one of the two counts above shows at a time. */}
                           {imageUnder && (
                             <span className="seo-ov-image-note">
-                              <Status tone={r.listed ? 'warn' : 'note'} muted={r.listed}>
+                              <Status tone={imageWarn ? 'warn' : 'note'} muted={r.listed}>
                                 {imageWords}
                               </Status>
                             </span>
@@ -764,7 +785,7 @@ function SeoOverview({
                       )}
                       {imageAlone && (
                         <span className="seo-ov-image-note" id={imageNoteId}>
-                          <Status tone={r.listed ? 'warn' : 'note'}>{imageWords}</Status>
+                          <Status tone={imageWarn ? 'warn' : 'note'}>{imageWords}</Status>
                         </span>
                       )}
                     </th>
@@ -774,7 +795,7 @@ function SeoOverview({
                         the lead is it. */}
                     <td className="seo-ov-image">
                       {imageMissing && summary?.cell !== 'image' ? (
-                        <Status tone={r.listed ? 'warn' : 'note'} muted={!!summary}>
+                        <Status tone={imageWarn ? 'warn' : 'note'} muted={!!summary}>
                           {IMAGE_LABELS[r.image]}
                         </Status>
                       ) : (
@@ -1082,9 +1103,17 @@ function SeoViewDocument({
   );
   // What the overview says of it, carried here so a finding is in sight, a click from the field that fixes it.
   const row = useMemo(() => seoOverviewOnce(seen).find((r) => r.key === doc.key), [seen, doc.key]);
-  // The page type's own details, as its field checks them: what the overview doesn't rank, said here too, so the
-  // all-clear never stands over a Service or Product the page can't describe yet.
-  const findings = [...(row ? docFindings(row, docWords(seen)) : []), ...(page && row?.listed ? structuredFinding(seen, page) : [])];
+  // The page type's own details, as its field checks them and in its words (the overview counts the audit's warning
+  // about them as `structured-data`), so the all-clear never stands over a Service or Product the page can't describe
+  // yet. Warnings first, then notes, each in its own order.
+  // Without a page title to name it by, the audit's warning says so as well as what the facts lack, so it is said in its
+  // words in place of the view's check of the facts alone.
+  const unnamed = !!row?.findings.some((f) => f.destination?.kind === 'pageSeo' && f.destination.field === 'pageTitle');
+  const structured = page && row?.listed && !unnamed ? structuredFinding(seen, page) : [];
+  const findings = [...(row ? docFindings(row, docWords(seen), structured.length > 0) : []), ...structured]
+    .map((f, i) => ({ f, i }))
+    .sort((a, b) => (a.f.tone === b.f.tone ? a.i - b.i : a.f.tone === 'warn' ? -1 : 1))
+    .map(({ f }) => f);
   const reason =
     row && !row.listed && !doc.draft
       ? row.noindex
@@ -1179,8 +1208,8 @@ function SeoViewDocument({
               )}
               {(findings.length > 0 || noAddress) && (
                 <ul className="seo-findings" aria-label="What to fix">
-                  {findings.map((f) => (
-                    <li key={f.label} className={`seo-finding ${f.tone}`}>
+                  {findings.map((f, i) => (
+                    <li key={`${i}:${f.label}`} className={`seo-finding ${f.tone}`}>
                       {f.tone === 'warn' ? <TriangleAlert aria-hidden="true" /> : <Info aria-hidden="true" />}
                       <span className="seo-finding-text">{f.label}</span>
                       {f.field && (
@@ -1194,7 +1223,9 @@ function SeoViewDocument({
                                   ? 'Show the search title'
                                   : f.field === 'noindex'
                                     ? 'Show the setting'
-                                    : 'Show the description'
+                                    : f.field === 'canonical'
+                                      ? 'Show the canonical URL'
+                                      : 'Show the description'
                             : f.field === 'structured'
                               ? 'Edit the page type'
                               : f.field === 'image'
@@ -1203,7 +1234,9 @@ function SeoViewDocument({
                                   ? 'Edit the search title'
                                   : f.field === 'noindex'
                                     ? 'Review search visibility'
-                                    : 'Edit the description'}
+                                    : f.field === 'canonical'
+                                      ? 'Edit the canonical URL'
+                                      : 'Edit the description'}
                         </button>
                       )}
                     </li>
@@ -1355,8 +1388,8 @@ function SeoViewArchive({
             </p>
             {(findings.length > 0 || noAddress) && (
               <ul className="seo-findings" aria-label="What to fix">
-                {findings.map((f) => (
-                  <li key={f.label} className={`seo-finding ${f.tone}`}>
+                {findings.map((f, i) => (
+                  <li key={`${i}:${f.label}`} className={`seo-finding ${f.tone}`}>
                     {f.tone === 'warn' ? <TriangleAlert aria-hidden="true" /> : <Info aria-hidden="true" />}
                     <span className="seo-finding-text">{f.label}</span>
                     {f.field === 'description' && (
@@ -1503,7 +1536,7 @@ function SeoViewArchive({
   );
 }
 
-type FindingField = 'title' | 'description' | 'image' | 'noindex' | 'structured';
+type FindingField = 'title' | 'description' | 'image' | 'noindex' | 'structured' | 'canonical';
 
 /** The project with an index's or a term archive's description as typed, for its previews while it is not saved yet. */
 function withArchiveDescription(state: ProjectState, subject: ArchiveViewSubject, text: string): ProjectState {
@@ -1528,8 +1561,11 @@ function withArchiveDescription(state: ProjectState, subject: ArchiveViewSubject
   return { ...state, collections: { ...state.collections, [subject.collectionId]: { ...collection, settings: next } } };
 }
 
-/** A page type whose details can't all be used, as a note: what search engines get without them is still the web page. */
-function structuredFinding(state: ProjectState, pageId: string): Array<{ tone: 'note'; label: string; field: FindingField }> {
+/**
+ * A page type whose details can't all be used, in the view's words. The audit warns of it (Project health lists it as a
+ * warning), so it is one here too (#4109); its row in the overview carries the same warning as `structured-data`.
+ */
+function structuredFinding(state: ProjectState, pageId: string): Array<{ tone: 'warn'; label: string; field: FindingField }> {
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
   const found = inspectPageStructuredData(page?.seo?.structuredData);
   if (!found.issues.length) return [];
@@ -1539,7 +1575,7 @@ function structuredFinding(state: ProjectState, pageId: string): Array<{ tone: '
     : found.ready
       ? `Some of its ${what} details can’t be used, so search engines get it without them.`
       : `Its ${what} details aren’t complete, so search engines don’t get them yet.`;
-  return [{ tone: 'note', label, field: 'structured' }];
+  return [{ tone: 'warn', label, field: 'structured' }];
 }
 const FINDING_FIELDS: Partial<Record<SeoOverviewProblem, FindingField>> = {
   // An archive's findings are fixed in its collection and on the rest of the site, not in a field here.
@@ -1551,17 +1587,24 @@ const FINDING_FIELDS: Partial<Record<SeoOverviewProblem, FindingField>> = {
   'description-duplicate': 'description',
   'description-inherited': 'description',
   'description-length': 'description',
-  'image-missing': 'image'
+  'image-missing': 'image',
+  canonical: 'canonical'
 };
 
-/** A document's findings in full sentences, the ones that count in search results first, each with the field that fixes it. */
+/**
+ * A document's findings in full sentences, the ones that count in search results first, each with the field that fixes
+ * it. `structuredSaid`: structuredFinding already says what its page type's details lack, in the view's own words; the
+ * audit's words stand in where it says nothing (a Product with every fact but no page title to name it by).
+ */
 function docFindings(
   r: SeoOverviewRow,
-  noun: { one: string; many: string }
+  noun: { one: string; many: string },
+  structuredSaid = false
 ): Array<{ tone: 'warn' | 'note'; label: string; field?: FindingField }> {
   // Amber only for what counts in search results now: anything a document search engines can't list would need is a
-  // note, Home hidden aside, which is the problem itself.
-  const tone = (p: SeoOverviewProblem) => (p === 'home-hidden' ? 'warn' : !r.listed || !WARNING_PROBLEMS.has(p) ? 'note' : 'warn');
+  // note, Home hidden aside, which is the problem itself, and the audit's own warnings, which Project health lists as
+  // warnings however the document is listed (#4109).
+  const tone = (p: SeoOverviewProblem) => (ALWAYS_WARNINGS.has(p) ? 'warn' : !r.listed || !WARNING_PROBLEMS.has(p) ? 'note' : 'warn');
   // The documents it shares words with, by name while they are few.
   const others = (t: SeoOverviewText, verb: boolean) => {
     const names = t.peers.length && t.peers.length <= 3 ? t.peers.map((n) => `“${n}”`) : null;
@@ -1572,7 +1615,7 @@ function docFindings(
       : plural(t.duplicates, `${r.listed ? 'other' : 'published'} ${noun.one}`, `${r.listed ? 'other' : 'published'} ${noun.many}`);
     return `${who}${verb ? (t.duplicates === 1 ? ' has' : ' have') : ''}`;
   };
-  const said: Record<SeoOverviewProblem, string> = {
+  const said: Record<Exclude<SeoOverviewProblem, AuditProblem>, string> = {
     'home-hidden': 'Home, the site’s main page, asks search engines to leave it out of their results.',
     'title-missing': 'It has no search title.',
     'title-duplicate': `${others(r.title, true)} the same search title, so results can’t tell them apart.`,
@@ -1589,11 +1632,32 @@ function docFindings(
     'archive-unlinked':
       'No link on the rest of the site leads to it or to any of its entries, so visitors and search engines may never find it. Link to it from a menu or a page.'
   };
-  return PROBLEM_ORDER.filter((p) => r.problems.includes(p)).map((p) => ({
-    tone: tone(p) as 'warn' | 'note',
-    label: said[p],
-    field: FINDING_FIELDS[p]
-  }));
+  return PROBLEM_ORDER.filter((p) => r.problems.includes(p)).flatMap<{ tone: 'warn' | 'note'; label: string; field?: FindingField }>((p) =>
+    p === 'structured-data' && structuredSaid
+      ? []
+      : AUDIT_PROBLEMS.has(p)
+        ? r.findings.filter((f) => auditProblem(f.code) === p).map((f) => auditFinding(p, f))
+        : [{ tone: tone(p) as 'warn' | 'note', label: said[p as Exclude<SeoOverviewProblem, AuditProblem>], field: FINDING_FIELDS[p] }]
+  );
+}
+
+/**
+ * One of the audit's warnings, in its words: with the field here that fixes it, or, with nowhere in the editor to send
+ * the author (nothing links to the page), what to do about it, as Project health says it. A finding fixed elsewhere
+ * (a link in the text, a picture's alt text) is reached through Open in editor.
+ */
+function auditFinding(p: SeoOverviewProblem, f: SeoFinding): { tone: 'warn'; label: string; field?: FindingField } {
+  const field: FindingField | undefined =
+    p === 'canonical'
+      ? 'canonical'
+      : p === 'structured-data'
+        ? f.destination?.kind === 'pageSeo' && f.destination.field === 'structuredData'
+          ? 'structured'
+          : undefined
+        : f.code === 'SEO_SOCIAL_IMAGE_MISSING'
+          ? 'image'
+          : undefined;
+  return { tone: 'warn', label: field || f.destination || !f.explanation ? f.message : `${f.message} ${f.explanation}`, field };
 }
 
 /**

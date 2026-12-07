@@ -14,8 +14,12 @@
  * words would need is still said on its row, but it is not counted among the documents with something to fix, since
  * nothing about it is wrong in search results today. Home hidden from search engines is the exception: that is the
  * problem itself.
+ *
+ * Whatever else the audit warns of about one page or post (its canonical URL, its page type's details, a link on it,
+ * nothing linking to it) is that document's warning here too (#4109), whether or not search engines may list it, so
+ * the view never calls a document fine while Project health lists a warning about it.
  */
-import type { EffectiveSeo, SeoSubject } from '@shared/seo';
+import type { EffectiveSeo, SeoFinding, SeoSubject } from '@shared/seo';
 import { seoText } from '@shared/seo';
 import { lengthStatus, serpLength } from '@shared/serp';
 import type { ProjectState } from '@shared/types';
@@ -33,7 +37,7 @@ import {
 } from '@pipeline/seo-rules';
 import { seoDocuments, seoSubjectKey, type SeoViewSubject } from './seo-view';
 import type { ArchivePage } from '@shared/archives';
-import { auditOnce } from './seo-health';
+import { auditOnce, needsFixing } from './seo-health';
 import { ownSettings } from './seo-preview';
 
 /** How a title or description measures up: none at all, shorter or longer than reads well, or within the range. */
@@ -83,7 +87,13 @@ export type SeoOverviewProblem =
   /** A collection's index lists no published entries (the audit's SEO_ARCHIVE_EMPTY). */
   | 'archive-empty'
   /** No link on the rest of the site leads to the collection (the audit's SEO_ARCHIVE_UNLINKED). */
-  | 'archive-unlinked';
+  | 'archive-unlinked'
+  /** Its canonical URL sends search engines wrong (the audit's SEO_CANONICAL_* findings, #4109). */
+  | 'canonical'
+  /** Its page type's details can't all be used (the audit's SEO_PAGE_STRUCTURED_DATA_* findings). */
+  | 'structured-data'
+  /** Any other warning the audit makes about it alone: a link on it, nothing linking to it, a heading level skipped. */
+  | 'readiness';
 
 export interface SeoOverviewRow {
   subject: SeoViewSubject;
@@ -106,8 +116,14 @@ export interface SeoOverviewRow {
   image: SeoImageStatus;
   problems: SeoOverviewProblem[];
   /**
-   * The most its problems ask: `warning` (missing, repeated, no image, Home hidden), `note` (only a length), else
-   * `ok`; `excluded` for a document search engines can't list, whatever its words would need once they can.
+   * The audit's warnings about this document that the overview doesn't work out itself, as Project health lists them:
+   * the ones behind `canonical`, `structured-data` and `readiness`. Empty for an archive, whose own are its problems.
+   */
+  findings: SeoFinding[];
+  /**
+   * The most its problems ask: `warning` (missing, repeated, no image, Home hidden, a warning of the audit's), `note`
+   * (only a length), else `ok`; `excluded` for a document search engines can't list, whatever its words would need
+   * once they can, unless Home is hidden or the audit warns of it (ALWAYS_WARNINGS).
    */
   level: SeoOverviewLevel;
 }
@@ -121,8 +137,61 @@ const WARNINGS: ReadonlySet<SeoOverviewProblem> = new Set([
   'image-missing',
   'home-hidden',
   'archive-empty',
-  'archive-unlinked'
+  'archive-unlinked',
+  'canonical',
+  'structured-data',
+  'readiness'
 ]);
+
+/**
+ * The problems the audit finds that are warnings whatever search engines are told of the document: Home hidden, and
+ * what the audit itself warns of, since Project health lists it as a warning however the document is listed.
+ */
+export const ALWAYS_WARNINGS: ReadonlySet<SeoOverviewProblem> = new Set(['home-hidden', 'canonical', 'structured-data', 'readiness']);
+
+/**
+ * The audit's findings about a page or post that the overview works out itself, from the same rules. A missing sharing
+ * image is one of them only while search engines may list the document (see IMAGE_FINDING).
+ */
+const OWN_FINDINGS = /^SEO_(TITLE|DESCRIPTION)_|^SEO_HOME_NOINDEX$/;
+/**
+ * The audit warns of a document's own sharing image gone from the library whether or not search engines may list it.
+ * On a listed document that is the overview's own `image-missing` warning; on one they can't list, where the overview's
+ * is only a note, the audit's warning takes its place.
+ */
+const IMAGE_FINDING = 'SEO_SOCIAL_IMAGE_MISSING';
+
+/** The problem an audit finding about one document is, among those the overview doesn't work out itself. */
+export const auditProblem = (code: string): SeoOverviewProblem =>
+  code.startsWith('SEO_CANONICAL_') ? 'canonical' : code.startsWith('SEO_PAGE_STRUCTURED_DATA_') ? 'structured-data' : 'readiness';
+
+/**
+ * The audit's warnings about each page and post, by the overview's row key, leaving out what the overview works out
+ * itself. An entry is found by its collection where the finding says it, else by its id (unique across collections).
+ */
+function documentFindings(project: ProjectState): Map<string, SeoFinding[]> {
+  const out = new Map<string, SeoFinding[]>();
+  const audit = auditOnce(project);
+  if (!audit.ok) return out;
+  for (const f of audit.findings) {
+    if (!needsFixing(f) || !f.owner || OWN_FINDINGS.test(f.code)) continue;
+    let key: string | null = null;
+    if (f.owner.kind === 'page') key = `page:${f.owner.id}`;
+    else if (f.owner.kind === 'entry') {
+      const id = f.owner.id;
+      const collectionId =
+        f.destination?.kind === 'entry' && f.destination.entryId === id
+          ? f.destination.collectionId
+          : Object.values(project.collections ?? {}).find((c) => c?.entries && Object.hasOwn(c.entries, id))?.settings.id;
+      if (collectionId) key = `entry:${collectionId}:${id}`;
+    }
+    if (!key) continue;
+    const list = out.get(key);
+    if (list) list.push(f);
+    else out.set(key, [f]);
+  }
+  return out;
+}
 
 /** The audit's findings about a collection's index, as the problems the overview names them by. */
 const ARCHIVE_FINDINGS: Readonly<Record<string, SeoOverviewProblem>> = {
@@ -131,7 +200,7 @@ const ARCHIVE_FINDINGS: Readonly<Record<string, SeoOverviewProblem>> = {
 };
 
 const levelOf = (problems: readonly SeoOverviewProblem[], listed: boolean): SeoOverviewLevel =>
-  problems.includes('home-hidden')
+  problems.some((p) => ALWAYS_WARNINGS.has(p))
     ? 'warning'
     : !listed
       ? 'excluded'
@@ -185,6 +254,7 @@ export function seoOverview(project: ProjectState): SeoOverviewRow[] {
   const repeats = descriptionRepeats(
     [...listedDocs, ...listedIndexes(state)].map((d) => descriptionCandidate(state, seoDocumentId(d.subject), d))
   );
+  const audited = documentFindings(project);
   /** The listed documents a description repeats, by key, to name once every row is known. */
   const describedLike = new Map<SeoOverviewRow, Set<string>>();
 
@@ -235,6 +305,13 @@ export function seoOverview(project: ProjectState): SeoOverviewRow[] {
       }
       if (image === 'none' || image === 'gone') problems.push('image-missing');
       if (doc.home && meta.noindex) problems.push('home-hidden');
+      const findings = (audited.get(doc.key) ?? []).filter((f) => !(listed && f.code === IMAGE_FINDING));
+      const imageAt = findings.some((f) => f.code === IMAGE_FINDING) ? problems.indexOf('image-missing') : -1;
+      if (imageAt >= 0) problems.splice(imageAt, 1);
+      for (const f of findings) {
+        const problem = auditProblem(f.code);
+        if (!problems.includes(problem)) problems.push(problem);
+      }
       const row: SeoOverviewRow = {
         subject: doc.subject,
         key: doc.key,
@@ -249,6 +326,7 @@ export function seoOverview(project: ProjectState): SeoOverviewRow[] {
         description,
         image,
         problems,
+        findings,
         level: levelOf(problems, listed)
       };
       rows.push(row);
@@ -336,6 +414,7 @@ function archiveRow(
     description,
     image,
     problems,
+    findings: [],
     level: levelOf(problems, meta.visibility.website && meta.visibility.indexable)
   };
   return { row, like };
